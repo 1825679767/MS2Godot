@@ -4,8 +4,9 @@ using Ms2.Avm2.Flash;
 namespace Ms2.Ui.Hud;
 
 /// <summary>A place and a size for the minimap from outside (a screen without a mouse shows a smaller one). <paramref name="Bare"/>:
-/// the map alone in its frame, without the title bar and the row of players.</summary>
-public sealed record MinimapView(double X, double Y, double Width, double Height, bool Bare = false);
+/// the map alone in its frame, without the title bar and the row of players. Without <paramref name="Names"/> the places have none and
+/// the row of players is gone too. <paramref name="Whole"/>: the whole picture, as the held key shows it.</summary>
+public sealed record MinimapView(double X, double Y, double Width, double Height, bool Bare = false, bool Names = true, bool Whole = false);
 
 /// <summary>
 /// The minimap drawn by the engine in place of its whole movie (ours). <see cref="MinimapController"/> stays the only source of what
@@ -43,7 +44,7 @@ public sealed partial class NativeMinimap : NativeHudPart
     public static readonly string[] Layers =
     {
         "watchtower", "portal", "apartment", "home", "myhome", "enemy", "friendly", "taming_pet", "telescope", "pc", "buddy", "guild", "party",
-        "interact", "npc", "shop", "taxi", "triggerobject", "text", "quest_epic", "quest_world", "quest_repeat", "quest_event", "quest_target", "player",
+        "interact", "npc", "shop", "taxi", "triggerobject", "text", "quest_epic", "quest_world", "quest_repeat", "quest_event", "quest_target", MinimapController.PinIcon, "player",
     };
     public static readonly int TextLayer = Array.IndexOf(Layers, "text");
 
@@ -106,7 +107,7 @@ public sealed partial class NativeMinimap : NativeHudPart
         ListenToMouse();
         Channels.ScrollSpeed = () => Host.Model.EffectiveUiScrollSpeed;
         Channels.Moved = () => Mark(Marks.List);
-        host.Cursor?.Watch(() => Hovered == FieldName, () => false);
+        host.Cursor?.Watch(() => Hovered == FieldName ? CursorDelegate.Move : CursorDelegate.Hand, () => false);
     }
 
     // ---- state
@@ -133,7 +134,7 @@ public sealed partial class NativeMinimap : NativeHudPart
 
     public Marks Marked { get; private set; } = Marks.All;
 
-    bool HasPlayerRow => PlayersShown && !Minimized && View is not { Bare: true };
+    bool HasPlayerRow => PlayersShown && !Minimized && View is not ({ Bare: true } or { Names: false });
     public bool HasTitle => View is not { Bare: true };
     public bool RowShown => HasPlayerRow;
     public double PanelTop => View is { Bare: true } ? 0 : HasPlayerRow ? PanelBelowPlayersY : PanelY;
@@ -352,16 +353,28 @@ public sealed partial class NativeMinimap : NativeHudPart
         if (view == View) return;
         EndLarge();
         EndDrag();
-        if (View == null) (ownHeight, ownWidth) = (Height, Width);
+        if (View == null) (ownHeight, ownWidth, ownMinimized) = (Height, Width, Forced ? forcedFrom : Minimized);
         View = view;
+        Minimized = Forced || view == null && ownMinimized;     // not told: the controller keeps the player's own choice
+        closeAsked = false;
         (Height, Width) = view == null ? (ownHeight, ownWidth) : (view.Bare ? view.Height : view.Height - PanelTop, view.Width);
         Align(Host.Player.StageW);
         CloseList();
         WindowChanged();
         Refit();
+        if (view is { Whole: true }) ShowLarge();
     }
 
     double ownHeight, ownWidth;
+    bool ownMinimized, closeAsked;
+
+    /// <summary>The minimize button of a view from outside asks who gave the view to take it away; true once for each press.</summary>
+    public bool TakeClose()
+    {
+        bool asked = closeAsked;
+        closeAsked = false;
+        return asked;
+    }
 
     /// <summary>In the stage's upper right corner, or where it was told to be.</summary>
     internal void Align(double stageWidth)

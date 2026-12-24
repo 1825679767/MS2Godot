@@ -197,4 +197,12 @@ public class PvpPacketTests {
         var m = PlayerKillNotice.Read(R(w => { w.WriteByte(2); w.WriteInt(9); }));
         Assert.That((m.Mode, m.Text), Is.EqualTo(((byte)2, (StringIdText)null)));
     }
+
+    /// <summary>The global ranking row has no fifth value (@0x1408cce40).</summary>
+    [Test]
+    public void TheGlobalRankingRowEndsAfterTheDeaths() {
+        var r = R(w => { w.WriteByte(0x67); w.WriteLong(1234567890123); w.WriteInt(-50); w.WriteInt(2); w.WriteInt(3); });
+        Assert.That(PvpMessage.Read(r, ProtocolProfile.Gms2), Is.EqualTo(new PvpRankRow(1234567890123, -50, 2, 3, 0)));
+        Assert.That(r.Available, Is.EqualTo(0));
+    }
 }

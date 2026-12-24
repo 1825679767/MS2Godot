@@ -73,7 +73,7 @@ public sealed class MeratMarketErrors
             case 0xaa: Notice(TextKey("s_meratmarket_error_search_ing")); break;
             case 0xb6: Notice(ClientFormat.Format(Text(0x688), ProtectionTime(), ClientFormat.Format(Text(0x5a7)))); break;
             case 0xbc: break;
-            default: Notice(ClientFormat.Format(Text(0xa0c), error.Code)); break;     // 0x68 and 0x7c too
+            default: Notice(ClientFormat.Format(Text(0xa0c), error.ShownCode)); break;     // 0x68 and 0x7c too
         }
         if (error.Kind == PurchaseKind) EndPurchases();
     }

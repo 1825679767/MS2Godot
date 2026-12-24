@@ -1629,13 +1629,39 @@ public class RuntimeTests
     }
 
     [Test]
-    public void KoreanKeepsPerCharacterBreaking()
+    public void AKoreanWordWiderThanTheBoxBreaksInside()
     {
         var (rt, _) = Empty();
         var tf = Field(rt, 40, true);
         tf.text = "\uAC00\uB098\uB2E4\uB77C\uB9C8\uBC14";
         Assert.That(tf.Lines().Count, Is.GreaterThan(1));
         Assert.That(string.Concat(tf.Lines()), Is.EqualTo("\uAC00\uB098\uB2E4\uB77C\uB9C8\uBC14"));
+    }
+
+    /// <summary>ParagraphFormatter::Format's break points (sfr_render_03b.cpp:2003, WordWrapHelper::IsLineBreakOpportunityAt).</summary>
+    [TestCase("\uAC00\uB098 \uB2E4\uB77C", "\uAC00\uB098 \uB2E4", "\uAC00\uB098 |\uB2E4\uB77C", TestName = "Movie text: a Korean word goes to the next line whole")]
+    [TestCase("a bb\u00A0cc", "a bb\u00A0c", "a |bb\u00A0cc", TestName = "Movie text: no break at a no-break space")]
+    [TestCase("\u4E00\u4E01\u4E02\u3002", "\u4E00\u4E01\u4E02", "\u4E00\u4E01|\u4E02\u3002", TestName = "Movie text: a full stop starts no line")]
+    [TestCase("\u4E00\u4E01\u300C\u4E02", "\u4E00\u4E01\u300C", "\u4E00\u4E01|\u300C\u4E02", TestName = "Movie text: an open bracket ends no line")]
+    [TestCase("aa bb   cc", "aa bb", "aa bb   |cc", TestName = "Movie text: every space after the last word hangs")]
+    [TestCase("aa bb\u3000cc", "aa bb", "aa bb\u3000|cc", TestName = "Movie text: a wide space hangs too")]
+    public void MovieTextBreaksWhereTheClientBreaksIt(string text, string fits, string lines)
+    {
+        var (rt, _) = Empty();
+        // room for the chars of `fits` and not for one more
+        var tf = Field(rt, (int)Math.Ceiling(TextMeasure.Width("", 12, fits)) + 4, true);
+        tf.text = text;
+        Assert.That(string.Join("|", tf.Lines()), Is.EqualTo(lines));
+    }
+
+    [Test]
+    public void NoBreakAfterAnImage()
+    {
+        var (rt, _) = Empty();
+        var tf = Field(rt, 64, true);
+        tf.htmlText = "aa <img src='x' width='30' height='10'/>bbbb";
+        Assert.That(tf.Lines(), Has.Count.EqualTo(2));
+        Assert.That(tf.Lines()[0], Is.EqualTo("aa "), "the image goes to the next line with the word after it");
     }
 
     [Test]

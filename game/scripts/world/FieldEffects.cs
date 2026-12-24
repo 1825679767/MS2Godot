@@ -14,6 +14,11 @@ namespace Ms2Godot.World;
 /// </summary>
 public static class FieldEffects
 {
+    /// <summary>A random whole number from 0 below its argument: the client's rand() for an entity's RandomStartDelay (a check sets it).</summary>
+    internal static Func<int, int> Roll = Random.Shared.Next;
+
+    /// <summary>The effects of the field's effect entities, each looping at its place. One with a RandomStartDelay starts late, with every
+    /// controller of its nif (<see cref="RandomStart"/>).</summary>
     /// <param name="portals">Filled with each portal entity's effect (Ms2.Ui.PortalDraws shows and hides it). A portal hidden
     /// at the load starts hidden and not processing.</param>
     /// <param name="timed">Only when the day and night cycle runs on the field: filled with each effect whose model shows by
@@ -31,11 +36,14 @@ public static class FieldEffects
         {
             try
             {
-                if (!scenes.TryGetValue(entry, out var scene))
-                    scenes[entry] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry));
+                int range = (int)e.Number("RandomStartDelay");
+                string key = range > 0 ? entry + "|started" : entry;
+                if (!scenes.TryGetValue(key, out var scene))
+                    scenes[key] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry), started: range > 0);
                 // the entity's full rotation R = Rx * Ry * Rz and scale (FieldEntity.EffectSpace, XBlock.cs), as the field props
                 // take it; the position goes on the node
                 var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "Effect_" + n, Position = FieldBuilder.ToGodotPoint(e.Position), FileSpace = ModelBuilder.ToGodot(e.EffectSpace) };
+                if (range > 0) fx.Delay = (float)RandomStart.Wait(range, Roll(range), Time.GetUnixTimeFromSystem());
                 if (e.HasMixin("Portal"))
                 {
                     portals?.TryAdd(e, fx);
@@ -68,7 +76,7 @@ public static class FieldEffects
             try
             {
                 if (!scenes.TryGetValue(entry, out var scene))
-                    scenes[entry] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry));
+                    scenes[entry] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry), started: false);
                 var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true)
                 {
                     Name = "Attached_" + n,

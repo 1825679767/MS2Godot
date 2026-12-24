@@ -102,6 +102,9 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual bool BarAt(double x, double y) => false;
     /// <summary>A link of a text lies at a place of the window.</summary>
     protected virtual bool LinkAt(double x, double y) => false;
+
+    /// <summary>The mouse cursor over a place of the window.</summary>
+    protected virtual uint CursorAt(double x, double y) => BarAt(x, y) ? CursorDelegate.Move : LinkAt(x, y) ? CursorDelegate.Interact : CursorDelegate.Hand;
     /// <summary>A press on the window brings it over the other dialogs.</summary>
     protected virtual bool RaisedByPress => true;
     /// <summary>The item in a slot, 0 for none.</summary>
@@ -127,6 +130,19 @@ public abstract class NativeWindowHost : INativeWindowHost
 
     protected T Make<T>(string cls) where T : AsObject => (T)rt.GetClass(cls).Construct();
 
+    /// <summary>A field for typed white text of a size in the window's clip. The size is the window's own: a field the text size option
+    /// makes larger would have its caret where the letters of 100 % end.</summary>
+    protected AsTextField TextInput(AsMovieClip e, string name, double size, int maxChars)
+    {
+        var f = Make<AsTextField>("flash.text.TextField");
+        (f.name, f.type, f.maxChars, f.HasChosenSize) = (name, "input", maxChars, true);
+        var format = Make<AsTextFormat>("flash.text.TextFormat");
+        (format.font, format.size, format.color, format.align) = ("$Font_SD_Neo_1", size, 0xffffffu, "left");
+        f.defaultTextFormat = format;
+        e.addChild(f);
+        return f;
+    }
+
     protected AsSprite Box(AsContainer parent, string name, double width, double height)
     {
         var s = Make<AsSprite>("flash.display.Sprite");
@@ -144,9 +160,10 @@ public abstract class NativeWindowHost : INativeWindowHost
         if (Entity != null) return Entity;
         var e = Entity = Make<AsMovieClip>("flash.display.MovieClip");
         ((AsContainer)Player.Root).addChild(e);
+        // a window that has no size yet still gets boxes: one drawn 0 wide could never be made wider
         var (width, height, barWidth, barHeight) = Sizes;
-        panel = Box(e, "m_panel", width, height);
-        bar = Box(e, DragBarName, barWidth, barHeight);
+        panel = Box(e, "m_panel", Math.Max(width, 1), Math.Max(height, 1));
+        bar = Box(e, DragBarName, Math.Max(barWidth, 1), Math.Max(barHeight, 1));
         bar.mouseEnabled = false;
         (panel.x, panel.y, bar.x, bar.y) = Places;
         if (OuterSize == null) e.SetDynamic("m_panel", panel);
@@ -156,14 +173,14 @@ public abstract class NativeWindowHost : INativeWindowHost
             Answer(e, "getWindowHeight", () => OuterSize?.Height);
         }
         e.SetDynamic(DragBarName, bar);
+        Resize();
         Function(e, "setDragBar", _ => { });
         Function(e, "startOpen", _ => StartMotion(true));
         Function(e, "startClose", _ => StartMotion(false));
         Function(e, "stopTweens", _ => StopMotion());
         Function(e, "stopOpenTweens", _ => { if (motion == Motion.Open) StopMotion(); });
         Built(e);
-        host.Cursor?.Watch(() => motion != Motion.Close && BarAt(At().X, At().Y), () => SlotAt(At().X, At().Y) is { } slot && ItemIn(slot) != 0,
-            () => motion != Motion.Close && LinkAt(At().X, At().Y));
+        host.Cursor?.Watch(() => motion == Motion.Close ? CursorDelegate.Hand : CursorAt(At().X, At().Y), () => SlotAt(At().X, At().Y) is { } slot && ItemIn(slot) != 0);
 
         var stage = Player.Stage;
         Listen(stage, "mouseMove", Move);
@@ -247,10 +264,13 @@ public abstract class NativeWindowHost : INativeWindowHost
     void Up(AsMouseEvent ev)
     {
         if (DragBinding != null) { EndSlotDrag(); return; }
-        if (!Over(ev)) { window.MouseGone(); return; }   // let go beside the window, or over one that covers this part of it
         var (x, y) = At();
+        if (!Over(ev)) { LetGoBeside(x, y); return; }
         window.MouseUp(x, y, Player.ShiftKeyDown);
     }
+
+    /// <summary>The button came up beside the window, or over one that covers this part of it.</summary>
+    protected virtual void LetGoBeside(double x, double y) => window.MouseGone();
 
     // ---- an item dragged out of a slot
 
@@ -335,7 +355,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     // ---- tooltips
 
     // the host gives every tooltip its own number, so the window needs one only
-    const int TooltipId = 1;
+    const int TooltipId = 1, PinnedTooltipId = 2;
     bool tooltipShown;
     long hoverUid;   // the item the mouse came to
 
@@ -365,6 +385,10 @@ public abstract class NativeWindowHost : INativeWindowHost
         Player.External?.Invoke("Tooltip", new[] { "createTooltip", TooltipId, what, Host.Obj(("x", gx), ("y", gy), ("width", width), ("height", height)) });
     }
 
+    /// <summary>A tooltip that stays until its own close button is pressed (its data asks for one), beside the hover tooltip.</summary>
+    protected void PinTooltip(object what, double x, double y) =>
+        Player.External?.Invoke("Tooltip", new[] { "createTooltip", PinnedTooltipId, what, Host.Obj(("x", x), ("y", y), ("width", 0d), ("height", 0d)) });
+
     protected void HideTooltip()
     {
         if (!tooltipShown) return;
@@ -385,6 +409,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     void StartMotion(bool open)
     {
         if (motion != Motion.None) StopMotion();
+        if (!open && Player.Focus is AsTextField) Player.SetFocus(null, null);     // the keys are the game's again
         bool snappy = Host?.Model.EffectiveWindowAnimation == WindowAnimationMode.Snappy;
         motionScale = snappy ? WindowMotionOptions.SnappyDurationScale : 1;
         startOffset = StartOffset * (snappy ? WindowMotionOptions.SnappyStartOffsetScale : 1);

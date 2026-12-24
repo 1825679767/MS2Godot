@@ -131,4 +131,12 @@ public class EmotePacketTests
         Assert.That(req.Op, Is.EqualTo(Outbound.Emote));
         Assert.That(BytesOf(req), Is.EqualTo(new byte[] { 4, 4, 3, 2, 1, 2, 0, 0, 0, 1 }));
     }
+
+    /// <summary>The global client has no favourite mark to send (@0x140d3f040, @0x140647750).</summary>
+    [Test]
+    public void TheFavoriteRequestIsNotSentToAGlobalServer()
+    {
+        var req = new EmoteFavoriteRequest(1, 2, true);
+        Assert.That((req.SentOn(ProtocolProfile.Gms2), req.SentOn(ProtocolProfile.Kms2525)), Is.EqualTo((false, true)));
+    }
 }

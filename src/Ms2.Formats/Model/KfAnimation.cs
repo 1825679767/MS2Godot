@@ -1118,13 +1118,15 @@ public sealed partial class KfAnimation
     /// <param name="period">Above 0: a looping clip of that many seconds, in which every controller runs its own time from 0
     /// (<see cref="TimeCtl.Local"/>: a clamped one that ends sooner holds, a looping one cycles) and starts again with the clip,
     /// as CNifEffect::vfunc_9 starts a bipedLoop part's again (nifeffectparam.cpp:831-843).</param>
-    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false, bool loopAll = false, Func<string, bool> take = null, double period = 0)
+    /// <param name="started">The client starts every controller of the nif (<see cref="TimeCtl.Runs"/>): an effect, a pet's
+    /// drop. Else only the ones the file has active play.</param>
+    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false, bool loopAll = false, Func<string, bool> take = null, double period = 0, bool started = false)
     {
         var B = nif.Blocks;
         var ctrls = new List<(NifStruct c, string target, bool mesh, TimeCtl tc)>();
         foreach (var c in B)
         {
-            if (c.Type != "NiTransformController" || !c.Has("Target")) continue;
+            if (c.Type != "NiTransformController" || !c.Has("Target") || !TimeCtl.Runs(c, started)) continue;
             long ti = c.Int("Target"), ii = c.IntOr("Interpolator", -1);
             if (ti < 0 || ii < 0) continue;
             var it = B[(int)ii].Type;

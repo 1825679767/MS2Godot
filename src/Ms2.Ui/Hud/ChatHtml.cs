@@ -18,6 +18,16 @@ public static class ChatHtml
         IconMoveToHouse = "export_common_icon_movetohouse", IconOxQuiz = "export_common_icon_ox_quiz",
         IconReturn = "export_common_icon_return", IconSystem = "export_common_icon_system", IconWhisper = "export_common_icon_whisper";
 
+    /// <summary>The megaphone picture of a row of the talk target list, null for a channel without one.</summary>
+    public static string MegaphoneOf(string frame) => frame switch
+    {
+        null => null,
+        "world" => IconMegaphone3,
+        "channel" => IconMegaphone2,
+        "guildMegaphone" => IconMegaphone5,
+        _ => IconMegaphone6,
+    };
+
     /// <summary>CFeatureManager ids FUN_14183f310 tests: 0xde picks the chat formats without the gender argument.</summary>
     public const int ChatFormatFeature = 0xde;
 
@@ -37,6 +47,8 @@ public static class ChatHtml
         /// <summary>Web addresses in a player's chat text become links that ask before they open (<see cref="ChatWebLinks"/>;
         /// our own addition, on by default in the settings; off draws the line as the client does).</summary>
         public bool WebLinks;
+        /// <summary>How the local player's name is marked in what others write (<see cref="ChatNameMark"/>; our own addition).</summary>
+        public int NameMark;
         /// <summary>Optional local-time prefix on formatted chat lines (off by default, matching texttohtml.cpp).</summary>
         public ChatTimestampMode TimestampMode;
         /// <summary>Local time used when <see cref="TimestampMode"/> is enabled (defaults to <see cref="DateTime.Now"/>).</summary>
@@ -64,6 +76,8 @@ public static class ChatHtml
         string name = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ChatSender(rawName, me, c.StreamerMode));
         text = Ms2.Formats.Options.StreamerMode.ChatText(m.Type, text, c.StreamerMode);
         if (c.WebLinks && !m.Common && PlayerText.IsPlayerChatType(m.Type)) text = ChatWebLinks.Linkify(text);
+        if (c.NameMark != ChatNameMark.Off && !me && !c.StreamerMode && !m.Common && ChatNameMark.Applies(m.Type))
+            text = ChatNameMark.Mark(text, c.LocalName, c.NameMark);
         string user = $"'event:userSelect,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string home = $"'event:moveToHome,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string img = HasImage(t, m) ? ClientFormat.Format(t.Common("s_html_chat_img"), IconReturn) : "";

@@ -104,7 +104,7 @@ public sealed partial class MeratMarketDialogController
     /// <summary>Raised on OnAvatarClickPose (pose index) for PC avatar slots (models 0 and 1).</summary>
     public event Action<int> AvatarPoseChanged;
 
-    MeratRowEnv RowEnv() => new() { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice, PaybackButton = PaybackButton, CanOpenPage = CanOpenWebPage, Translate = Host?.Player?.Translate };
+    MeratRowEnv RowEnv() => new() { Model = Model, Gms2 = Gms2, Now = Buyer.ServerTime(), SalePrice = SalePrice, PaybackButton = PaybackButton, CanOpenPage = CanOpenWebPage, Translate = Host?.Player?.Translate };
     string Common(int id, params object[] args) => ClientFormat.Format(Model?.Tables.Common(id) ?? "", args);
     string CommonKey(string key, params object[] args) => ClientFormat.Format(Model?.Tables.Common(key) ?? "", args);
     bool HasAchieve(int id, int grade) => Buyer.BeforeStartGrade(id, grade);
@@ -1382,12 +1382,14 @@ public sealed partial class MeratMarketDialogController
     }
 
     /// <summary>OnClickExtraButton (@0x1413025a0, uimeratmarketdialog.cpp:4145-4186), by the product's button kind (m_n158): 0 the shop of
-    /// the coin its gacha box takes (ItemGachaBoxTable::FUN_14059e6a0), 1 the payback window, 2 the product's address.</summary>
+    /// the coin its gacha box takes (ItemGachaBoxTable::FUN_14059e6a0), 1 the payback window, 2 the product's address. The global client (@0x140a2e190)
+    /// answers 1 only.</summary>
     void OnClickExtraButton(object[] args)
     {
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         var key = ExtractOid(args[0]);
         if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { Kind: 0, Premium: { } prem }) return;
+        if (Gms2 && prem.Value158 != 1) return;
         switch (prem.Value158)
         {
             case 0:

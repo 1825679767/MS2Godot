@@ -28,6 +28,19 @@ public class LimitBreakPacketTests {
         Assert.That(p.Ingredients, Is.EqualTo(new[] { new EnchantIngredient(40100001, 0, 3), new EnchantIngredient(0, 0x60, 5000) }));
     }
 
+    /// <summary>GMS2 (@0x14089fce0): the meso price sits between the uid and the ingredients.</summary>
+    [Test] public void TheGms2PreviewCarriesThePrice() {
+        var w = new ByteWriter(); w.WriteByte(0); w.WriteLong(0x1122); w.WriteLong(7_500_000);
+        w.WriteByte(1); w.WriteInt(40100001); w.WriteInt(0); w.WriteInt(3);
+        w.WriteInt(0x7777);   // the start of the item body
+        var r = Reader(w); var p = LimitBreakPacket.Read(r, ProtocolProfile.Gms2);
+        Assert.That((p.Uid, p.Fee, r.Available), Is.EqualTo((0x1122L, (long?)7_500_000, 4)));
+        Assert.That(p.Ingredients, Is.EqualTo(new[] { new EnchantIngredient(40100001, 0, 3) }));
+
+        var kms = new ByteWriter(); kms.WriteByte(0); kms.WriteLong(0x1122); kms.WriteByte(0);
+        Assert.That(LimitBreakPacket.Read(Reader(kms), ProtocolProfile.Kms2525).Fee, Is.Null, "KMS2 has no price");
+    }
+
     [Test] public void ResultReadsTheUidAndLeavesTheItemBody() {
         var w = new ByteWriter(); w.WriteByte(1); w.WriteLong(-5); w.WriteInt(9);
         var r = Reader(w); var p = LimitBreakPacket.Read(r);

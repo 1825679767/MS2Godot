@@ -22,6 +22,30 @@ public static class SettingsBackupHost
         ?? ProjectSettings.GlobalizePath("user://Config");
     public static string BackupDirectoryPath => System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "backups");
 
+    static string ProfilesFolder => System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "profiles");
+
+    /// <summary>The player's named sets of settings.</summary>
+    public static SettingsProfiles Profiles => new(ProfilesFolder);
+
+    /// <summary>Whether a profile saved now can hold the keys: they are the character's who is in the game.</summary>
+    public static bool HasKeys => KeyTable.Game != null && ActiveCharacter() != null;
+
+    /// <summary>Keeps the settings in force under a name. An install that never saved its game options runs on the shipped ones:
+    /// they are written first, or the profile would not hold them.</summary>
+    public static SettingsProfile SaveProfile(string name, bool keys)
+    {
+        if (GameOptions.Current != null && GameOptions.FromDefault) GameOptions.Save();
+        return Profiles.Save(name, SettingsCfgPath, GameOptionXmlPath, ConfigRootPath, keys && HasKeys ? KeyTable.Game.ExportBindings() : null);
+    }
+
+    /// <summary>Puts a profile in force as an import does (<see cref="ImportNow"/>, with its copy of the settings before). Its keys
+    /// go to the character who is in the game; without one they wait for the next field entry.</summary>
+    public static SettingsImportResult LoadProfile(SettingsProfile profile)
+    {
+        var to = profile.Keys ? ActiveCharacter() : null;
+        return ImportNow(profile.Path, to?.AccountId, to?.CharacterId, new ProfileParts(profile.Keys));
+    }
+
     /// <summary>The currently active character's (accountId, characterId), or null on launcher/login/character select.</summary>
     public static (ulong AccountId, ulong CharacterId)? ActiveCharacter()
     {
@@ -71,7 +95,8 @@ public static class SettingsBackupHost
     /// display (<see cref="SettingsImportResult.DisplayBefore"/>) the caller asks whether to keep it, else
     /// <see cref="RevertDisplay"/>.
     /// </summary>
-    public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId)
+    public static SettingsImportResult ImportNow(string sourcePath, ulong? targetAccountId, ulong? targetCharacterId,
+        ProfileParts profile = null)
     {
         var active = ActiveCharacter();
         IReadOnlyList<KeyBindEntry> currentKeybinds = KeyTable.Game?.ExportBindings();
@@ -83,7 +108,7 @@ public static class SettingsBackupHost
             targetAccountId,
             targetCharacterId,
             currentKeybinds)
-        { KeybindsOwner = active };
+        { KeybindsOwner = active, Profile = profile };
 
         var optionHost = CurrentOptionHost();
         var optionsBefore = GameOptions.Current;

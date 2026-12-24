@@ -18,6 +18,38 @@ public sealed class TimeCtl
         return new TimeCtl { Freq = c.Float("Frequency"), Phase = c.Float("Phase"), Start = c.Float("Start Time"), Stop = c.Float("Stop Time"), Cycle = (int)((flags >> 1) & 3), Active = (flags & 8) != 0, AppInit = (flags & 1) != 0 };
     }
 
+    /// <summary>NiTimeController's MANAGERCONTROLLED_MASK flag.</summary>
+    public const int ManagerControlled = 0x20;
+
+    /// <summary>
+    /// Whether a nif's controller updates on its own clock. This is the one place of the rule:
+    /// - A manager-controlled one never does, started or not: every controller's Update returns on GetManagerControlled()
+    ///   (NiAlphaController.cpp:44, NiSingleInterpController.cpp:86, NiTransformController.cpp:94, NiVisController.cpp:44, ...);
+    ///   a sequence sets its value (UpdateValue).
+    /// - <paramref name="started"/>, a nif played as an effect: every other one does, whatever its ACTIVE flag (0x8) in the file.
+    ///   CNifEffect::vfunc_4 @0x14154acf0 (nifeffectparam.cpp:865-885) walks the graph under the effect's root (FUN_141851f90,
+    ///   unit_141851ba0.cpp:111, to FUN_141852690, unit_141851fd0.cpp:259-300: each object's controllers, each property's, the
+    ///   children's and the dynamic effects') and gives each one SetAnimType(APP_INIT), Start(now) and SetPhase(elapsed since the
+    ///   effect's start) (FUN_141852970, unit_141851fd0.cpp:333-338). Start sets it active (NiTimeController.cpp:70-90). It
+    ///   stops when the effect is detached, or at its own end when it clamps.
+    ///   The same walk starts four other graphs: a trigger mesh's at each of its records (triggeractioncli.cpp:680-686), a pet's
+    ///   drop (dropitem.cpp:301-327, every one set to LOOP), a prop at the end of its RandomStartDelay (<see cref="World.RandomStart"/>)
+    ///   and the shared root of a switched instancing, which holds its copies' nodes without their meshes
+    ///   (MeshInstancing::RefreshRootAndSource, meshinstancing.cpp:120-131).
+    /// - Not started, a nif the client loads and attaches as it is (CNifLoadingService::Load and CloneCached, nifeffectparam.cpp:2281,
+    ///   2376-2425, start nothing): only one the file has active; DontDoUpdate (NiTimeController.inl:152-168) skips the others.
+    ///   These are the map's other objects, npcs, items' own models, cube guides, the sky, the quest beam, portals, the instrument,
+    ///   the fishing chair and a couple emotion's path (statecoupleemotion.cpp:253-319).
+    /// </summary>
+    public static bool Runs(NifStruct c, bool started)
+    {
+        long flags = c.IntOr("Flags", 0);
+        return (flags & ManagerControlled) == 0 && (started || (flags & 8) != 0);
+    }
+
+    /// <summary>The block is a time controller that runs in an effect and nowhere else.</summary>
+    public static bool StartedOnly(NifStruct c) => c.ContainsKey("Next Controller") && Runs(c, true) && !Runs(c, false);
+
     /// <summary>The animation time a controller reads at effect time t.</summary>
     public double Local(double t)
     {
@@ -26,7 +58,8 @@ public sealed class TimeCtl
         switch (Cycle)
         {
             case 0: { double m = (x - Start) % span; if (m < 0) m += span; return Start + m; }
-            case 1: { double m = (x - Start) % (2 * span); if (m < 0) m += 2 * span; return Start + (m < span ? m : 2 * span - m); }
+            // REVERSE counts its legs from time 0, not from the start key as LOOP does (ComputeScaledTime, NiTimeController.cpp:192-220)
+            case 1: { double m = x % (2 * span); if (m < 0) m += 2 * span; return Start + (m < span ? m : 2 * span - m); }
             default: return Math.Clamp(x, Start, Stop);
         }
     }
@@ -110,9 +143,9 @@ public sealed class FlipAnim
 
     /// <summary>The source index the flipbook shows at effect time t: the curve's value cut to an index and held at the
     /// first and last source (NiFlipController::UpdateValue, NiFlipController.cpp:167-210); -1 when the controller does not
-    /// update: NiFlipController::Update returns on DontDoUpdate (NiFlipController.cpp:148-150), which an inactive controller
-    /// is (NiTimeController.inl:152-168), so its map keeps the static texture. started: a clone of a master particle runs
-    /// every controller (NiTimeController::StartAnimations sets it active, NiPSMeshParticleSystem.cpp:268).</summary>
+    /// update (TimeCtl.Runs: a nif not played as an effect, NiFlipController::Update returns on DontDoUpdate,
+    /// NiFlipController.cpp:148-150), so its map keeps the static texture. started: a clone of a master particle runs
+    /// every controller, in any nif (NiTimeController::StartAnimations sets it active, NiPSMeshParticleSystem.cpp:268).</summary>
     public int Frame(double t, bool started)
     {
         if (!Ctl.Active && !started) return -1;
@@ -225,9 +258,9 @@ public sealed class EffectMesh
     /// m_fAlpha, the controller's target), else the static alpha read from the file (1 without a material: NiMaterialProperty's
     /// default). The client's opacity is this times the base map's alpha (NiStandardMaterial HandleColorAccumulation and
     /// CompositeFinalRGBAColor; ms2standardmaterial.cpp:758-791).
-    /// An inactive controller does not update: NiAlphaController::Update returns on DontDoUpdate (NiAlphaController.cpp:42-56;
-    /// NiTimeController.inl:152-168), and CNifEffect never starts animations, so the material keeps its static alpha.
-    /// started: a clone of a master particle starts its controllers (NiPSMeshParticleSystem.cpp:268), so it runs them all.</summary>
+    /// A controller that does not run (TimeCtl.Runs; NiAlphaController::Update returns on DontDoUpdate, NiAlphaController.cpp:42-56)
+    /// leaves the material its static alpha; a nif played as an effect runs them all.
+    /// started: a clone of a master particle starts its controllers in any nif (NiPSMeshParticleSystem.cpp:268).</summary>
     public double Opacity(double t, bool started) => Alpha != null && (started || AlphaCtl.Active) ? Alpha(AlphaCtl.Local(t)) : Mesh.MaterialAlpha;
 
     /// <summary>The NiVertexColorProperty lighting mode is LIGHTING_E (ModelMesh.LightingE).</summary>
@@ -310,7 +343,7 @@ public sealed class EffectMesh
         foreach (var a in Colors)
         {
             if (a.Target != 2 && a.Target != 3) continue;
-            if (!started && a.Ctl is { Active: false }) continue;   // NiMaterialColorController::Update returns on DontDoUpdate (NiMaterialColorController.cpp:71-85)
+            if (!started && a.Ctl is { Active: false }) continue;   // it does not run (TimeCtl.Runs): Update returns before it sets a colour (NiMaterialColorController.cpp:71-85)
             var v = a.Curve(a.Ctl != null ? a.Ctl.Local(t) : t);
             if (a.Target == 3) e = v; else s = v;
         }
@@ -344,7 +377,7 @@ public sealed class EffectMesh
         double[] di = null, em = null, am = null;
         foreach (var a in Colors)
         {
-            if (!started && a.Ctl is { Active: false }) continue;   // an inactive controller leaves the static colour (NiMaterialColorController.cpp:71-85)
+            if (!started && a.Ctl is { Active: false }) continue;   // it does not run (TimeCtl.Runs): the static colour stays (NiMaterialColorController.cpp:71-85)
             var v = a.Curve(a.Ctl != null ? a.Ctl.Local(t) : t);
             if (a.Target == 0) am = v; else if (a.Target == 1) di = v; else if (a.Target == 3) em = v;
         }
@@ -502,7 +535,8 @@ public sealed class EmitterDef
     public Func<double, double> On; public TimeCtl OnCtl;               // emitter active
     /// <summary>True when the NIF's <c>NiPSEmitParticlesCtlr</c> carries <c>MANAGERCONTROLLED_MASK</c> (0x20):
     /// <c>NiPSEmitParticlesCtlr::Update</c> (NiPSEmitParticlesCtlr.cpp:86) returns immediately so it only emits when an active
-    /// KF sequence feeds its evaluators through <c>UpdateValue</c> (:95-137).</summary>
+    /// KF sequence feeds its evaluators through <c>UpdateValue</c> (:95-137). An inactive one of a nif that is not started
+    /// (<see cref="TimeCtl.Runs"/>) returns there too.</summary>
     public bool ManagerControlled;
     /// <summary>The emitter-active track's keys when it has any (null otherwise): the births are then counted over each
     /// step's span of scaled time by walking these keys (<see cref="Births"/>), so an emitter that is on only between two
@@ -901,7 +935,7 @@ public sealed class ForceDef
     public Func<double, double> On; public TimeCtl OnCtl;
     /// <summary>True when the NIF's <c>NiPSForceActiveCtlr</c> carries <c>MANAGERCONTROLLED_MASK</c> (0x20):
     /// <c>NiPSForceBoolCtlr::Update</c> (NiPSForceBoolCtlr.cpp:90) returns immediately so it only changes when a KF sequence
-    /// drives <c>UpdateValue</c> (:112-120).</summary>
+    /// drives <c>UpdateValue</c> (:112-120). The same for one that does not run (<see cref="TimeCtl.Runs"/>).</summary>
     public bool ManagerControlled;
     /// <summary>A gravity force's NiPSGravityStrengthCtlr, or null: it stores its value as the strength (SetTargetFloatValue,
     /// NiPSGravityStrengthCtlr.cpp:72, NiPSGravityForce::SetStrength).</summary>
@@ -964,7 +998,7 @@ public sealed class ParticleSystemDef
     /// <summary>An NiPSResetOnLoopCtlr on the system: its time always loops (it sets the LOOP cycle at each update), and when
     /// it wraps the system is reset, every particle gone (NiPSResetOnLoopCtlr::Update, NiPSResetOnLoopCtlr.cpp;
     /// NiPSParticleSystem::ResetParticleSystem, NiPSParticleSystem.cpp:217-234; a mesh system's clones go back to their
-    /// pools, NiPSMeshParticleSystem.cpp:174-201). Null without one, or when it is inactive (DontDoUpdate).</summary>
+    /// pools, NiPSMeshParticleSystem.cpp:174-201). Null without one, or when it does not run (TimeCtl.Runs).</summary>
     public TimeCtl ResetCtl;
     public int Colliders, Spawners;
     /// <summary>The colliders of the system's NiPSSimulatorCollidersStep, in its order (ParticleColliders).</summary>
@@ -1041,7 +1075,9 @@ public sealed class EffectScene
     /// the client's node stack (Unk_NodeQueue::Next @0x14098e0d0, alphaanimation.cpp:375-388: it pops the tail and queues a
     /// node's children at the tail, so a node's last child is met first), and the test is an exact NiMesh, so a particle
     /// system (an NiMesh kind) is passed over; the masters of a mesh-particle system hang under no node, so it never meets
-    /// them. The swoosh takes this mesh's properties (swoosheffectparam.cpp:353-366).</summary>
+    /// them. The swoosh takes this mesh's properties (swoosheffectparam.cpp:353-366) from a nif it only loads: it sets its
+    /// texture controllers looping and updates them (:367-392) and starts none, so an inactive one stays still here
+    /// (<see cref="TimeCtl.Runs"/>) also when the scene plays as an effect.</summary>
     public ModelMesh WalkedMesh;
     /// <summary>A node has an "Eff_LOD=n" tag (<see cref="EffectNode.Lod"/>), read once at load.</summary>
     public bool AnyLod;
@@ -1400,11 +1436,13 @@ public sealed class EffectScene
     /// the model's graph stays in <see cref="Nodes"/> so particle systems, emitters and forces resolve their transforms (and
     /// KFM actors can bind mapped nodes to their animated skeleton). A system with no emitter, or under a node culled in the
     /// file, is left out. Null when no emitting particle system remains.
+    /// <paramref name="started"/> as in <see cref="Load"/>: true for an effect's nif hung on an item, false for a map object's or
+    /// an npc's own model.
     /// </summary>
-    public static EffectScene LoadParticlesOnly(NifFile nif)
+    public static EffectScene LoadParticlesOnly(NifFile nif, bool started)
     {
         if (!nif.Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem")) return null;
-        var sc = Load(nif);
+        var sc = Load(nif, started);
         // the master meshes stay, renumbered in each system's MasterMeshes
         var at = new int[sc.Meshes.Count];
         int kept = 0;
@@ -1419,7 +1457,12 @@ public sealed class EffectScene
         return sc.Systems.Count > 0 ? sc : null;
     }
 
-    public static EffectScene Load(NifFile n)
+    /// <summary>
+    /// An effect nif's meshes, systems and controllers. <paramref name="started"/>: the nif plays as an effect (CNifEffect), which
+    /// starts every controller; false for a nif the client attaches as it is, whose inactive controllers stay still
+    /// (<see cref="TimeCtl.Runs"/>).
+    /// </summary>
+    public static EffectScene Load(NifFile n, bool started = true)
     {
         var B = n.Blocks;
         var sc = new EffectScene();
@@ -1445,7 +1488,7 @@ public sealed class EffectScene
         }
         foreach (var nd in sc.Nodes) nd.Parent = parent.TryGetValue(nd.Block, out var p) && sc.NodeOfBlock.TryGetValue(p, out var pn) ? pn : -1;
 
-        var model = ModelData.Load(n, keepCulledSubtrees: true, keepMasterParticles: true);   // the nodes carry their own culling (EffectNode.Culled); ReadMasters marks the masters
+        var model = ModelData.Load(n, keepCulledSubtrees: true, keepMasterParticles: true, started: started);   // the nodes carry their own culling (EffectNode.Culled); ReadMasters marks the masters
         var meshOf = new Dictionary<int, EffectMesh>();
         foreach (var m in model.Meshes)
         {
@@ -1468,7 +1511,9 @@ public sealed class EffectScene
                 if (b < 0 || b >= B.Count || !seen.Add(b)) continue;
                 if (B[(int)b].Type == "NiMesh")
                 {
-                    sc.WalkedMesh = meshOf.TryGetValue((int)b, out var wm) ? wm.Mesh : ModelData.Load(n, onlyBlock: (int)b).Meshes.FirstOrDefault()?.UseNifAlpha();
+                    // read again, not started, where a controller of the nif runs only as an effect's
+                    bool drawn = meshOf.TryGetValue((int)b, out var wm) && !(started && B.Any(TimeCtl.StartedOnly));
+                    sc.WalkedMesh = drawn ? wm.Mesh : ModelData.Load(n, onlyBlock: (int)b).Meshes.FirstOrDefault()?.UseNifAlpha();
                     break;
                 }
                 // only an NiNode kind has Children (NiDynamicCast(NiNode) in Next)
@@ -1492,7 +1537,7 @@ public sealed class EffectScene
             while (ci >= 0 && guard++ < 64)
             {
                 var c = B[(int)ci];
-                sc.ReadController(n, c, i, meshOf, systems, MeshesWithProperty);
+                sc.ReadController(n, c, i, meshOf, systems, MeshesWithProperty, started);
                 ci = c.IntOr("Next Controller", -1);
             }
         }
@@ -1510,7 +1555,7 @@ public sealed class EffectScene
     }
 
     /// <summary>NiTimeController's MANAGERCONTROLLED_MASK flag.</summary>
-    public const int ManagerControlled = 0x20;
+    public const int ManagerControlled = TimeCtl.ManagerControlled;
 
     static readonly HashSet<string> KnownPs = new()
     {
@@ -1562,16 +1607,18 @@ public sealed class EffectScene
         return key != null && mesh.Maps.ContainsKey(key) ? key : null;
     }
 
-    void ReadController(NifFile n, NifStruct c, int ownerBlock, Dictionary<int, EffectMesh> meshOf, Dictionary<int, ParticleSystemDef> systems, Func<int, IEnumerable<EffectMesh>> meshesWithProperty)
+    void ReadController(NifFile n, NifStruct c, int ownerBlock, Dictionary<int, EffectMesh> meshOf, Dictionary<int, ParticleSystemDef> systems, Func<int, IEnumerable<EffectMesh>> meshesWithProperty, bool started)
     {
         var B = n.Blocks;
         long target = c.IntOr("Target", ownerBlock), interp = c.IntOr("Interpolator", -1);
         var ctl = TimeCtl.Of(c);
+        ctl.Active = TimeCtl.Runs(c, started);
+        if (started) ctl.Phase = 0;   // SetPhase(elapsed) replaces the file's phase; the elapsed time is in the effect's own time
         Duration = Math.Max(Duration, ctl.Stop);
         switch (c.Type)
         {
             case "NiTransformController":
-                if (NodeOfBlock.TryGetValue((int)target, out int node) && interp >= 0)
+                if (NodeOfBlock.TryGetValue((int)target, out int node) && interp >= 0 && ctl.Active)
                 {
                     var ch = KfAnimation.ChannelOf(n, B[(int)interp]);
                     if (ch != null) { Nodes[node].Anim = ch; Nodes[node].AnimCtl = ctl; }
@@ -1627,9 +1674,8 @@ public sealed class EffectScene
                 break;
             }
             case "NiVisController":
-                // a manager-controlled one takes its value from a sequence (UpdateValue) and does nothing on its own; an
-                // inactive one does not update (DontDoUpdate; a bool interpolator is not AlwaysUpdate)
-                if (NodeOfBlock.TryGetValue((int)target, out int vn) && (c.IntOr("Flags", 0) & ManagerControlled) == 0 && ctl.Active && BoolTrack.Of(n, interp) is { } vis)
+                // one that does not run leaves the node as it is (a bool interpolator is not AlwaysUpdate)
+                if (NodeOfBlock.TryGetValue((int)target, out int vn) && ctl.Active && BoolTrack.Of(n, interp) is { } vis)
                 { Nodes[vn].Vis = vis; Nodes[vn].VisCtl = ctl; }
                 break;
             case "NiPSResetOnLoopCtlr":
@@ -1644,9 +1690,9 @@ public sealed class EffectScene
                     string en = n.Str(c.IntOr("Emitter Name", -1));
                     if (ps.Emitters.Find(x => x.Name == en) is { } emitted)
                     {
-                        bool mgr = (c.IntOr("Flags", 0) & ManagerControlled) != 0;
+                        // NiPSEmitParticlesCtlr::Update (NiPSEmitParticlesCtlr.cpp:86) returns before it emits when it does not run
+                        bool mgr = !ctl.Active;
                         emitted.ManagerControlled = mgr;
-                        // NiPSEmitParticlesCtlr::Update (NiPSEmitParticlesCtlr.cpp:86): returns immediately when manager-controlled
                         if (!mgr)
                         {
                             emitted.Rate = Curve(n, interp); emitted.RateCtl = ctl;
@@ -1664,15 +1710,15 @@ public sealed class EffectScene
                     string fn = n.Str(c.IntOr("Force Name", -1));
                     if (ps2.Forces.Find(x => x.Name == fn) is { } toggled)
                     {
-                        bool mgr = (c.IntOr("Flags", 0) & ManagerControlled) != 0;
+                        bool mgr = !ctl.Active;
                         toggled.ManagerControlled = mgr;
                         if (!mgr) { toggled.On = Curve(n, interp); toggled.OnCtl = ctl; }
                     }
                 }
                 break;
             case "NiPSGravityStrengthCtlr":
-                // NiPSForceCtlr finds its force by name (GetForceByName); an inactive controller does not update
-                // (NiTimeController::DontDoUpdate, NiTimeController.inl:152), so the force keeps its stored strength
+                // NiPSForceCtlr finds its force by name (GetForceByName); without a running controller the force keeps its
+                // stored strength
                 if (systems.TryGetValue((int)target, out var ps3) && ctl.Active && ValueCurve(n, interp) is { } gs)
                 {
                     // the first force with the name, taken only when it is a gravity force
@@ -1685,7 +1731,7 @@ public sealed class EffectScene
                 if (EmitterFloatCtlrs.TryGetValue(c.Type, out var field))
                 {
                     // NiPSEmitterCtlr binds the first emitter with its name (NiPSEmitterCtlr.cpp:119-125, GetEmitterByName,
-                    // NiPSParticleSystem.cpp:285-299); an inactive controller does not update (NiPSEmitterFloatCtlr::Update,
+                    // NiPSParticleSystem.cpp:285-299); one that does not run leaves the stored value (NiPSEmitterFloatCtlr::Update,
                     // NiPSEmitterFloatCtlr.cpp:87-109)
                     if (systems.TryGetValue((int)target, out var ps4) && ctl.Active && ValueCurve(n, interp) is { } ef)
                     {

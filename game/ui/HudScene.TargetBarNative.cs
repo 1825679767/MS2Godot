@@ -80,6 +80,7 @@ public partial class HudScene
         ShowMainBar();      // first: the own buffs' icons are in it
         ShowBuffs();
         ShowTargetBar();
+        ShowChat();
         ShowMinimap();
         ShowExpBars();
     }

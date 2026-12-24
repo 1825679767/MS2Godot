@@ -7,7 +7,7 @@ using NUnit.Framework;
 namespace Ms2.Net.Tests;
 
 /// <summary>GMS2 Job requests (outbound 0x25): the modes do not shift against KMS2 (close 8, apply 9), unlike Trigger (9 -> 8).
-/// The recordings hold both; our packets write the same bytes under both profiles, so they need no profile variant.</summary>
+/// The recordings hold both; those packets write the same bytes under both profiles. The reset names a rank, whose numbers differ.</summary>
 public class Gms2JobRequestTests {
     static List<(string File, byte[] Data)> Recorded() {
         string root = Environment.GetEnvironmentVariable("MS2_SNIFFS");
@@ -46,6 +46,26 @@ public class Gms2JobRequestTests {
         Assert.That(Bytes(new JobResetRequest(3)), Is.EqualTo(new byte[] { 10, 3, 0, 0, 0 }));
         Assert.That(Bytes(new JobSkillsRequest(9, new[] { (1, 2, true) })), Is.EqualTo(new byte[] { 9, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 1 }));
         Assert.That(ProtocolProfile.Gms2.Has(Outbound.Job), Is.True);
+    }
+
+    [Test]
+    public void TheSkillWindowNumbersTheRanksAsTheClientOfTheProfile() {
+        // rank here: 0 both, 1 the first, 2 the second; the global client: 2, 0, 1
+        static byte[] Wire(IProfileOutPacket p, ProtocolProfile profile) {
+            var w = new ByteWriter();
+            p.Write(w, profile);
+            return w.ToArray();
+        }
+        foreach (var (rank, global) in new[] { (0, 2), (1, 0), (2, 1) }) {
+            foreach (var (profile, n) in new[] { (ProtocolProfile.Kms2525, rank), (ProtocolProfile.Gms2, global) }) {
+                Assert.That(Wire(new JobResetRequest(rank), profile), Is.EqualTo(new byte[] { 10, (byte) n, 0, 0, 0 }), $"{profile} reset {rank}");
+                var save = Wire(new SkillBookTreeSave(5, 6, rank, new[] { new SkillTreeTab(5, "", new[] { (7, 2) }) }), profile);
+                Assert.That(save[17], Is.EqualTo(n), $"{profile} save {rank}");
+                var w = new ByteWriter();
+                w.WriteByte(1); w.WriteLong(5); w.WriteLong(6); w.WriteInt(n);
+                Assert.That(SkillBookTreePacket.Read(new ByteReader(w.ToArray()), profile).Rank, Is.EqualTo(rank), $"{profile} saved {rank}");
+            }
+        }
     }
 
     [Test]

@@ -25,7 +25,7 @@ public sealed partial class NativeMinimap
         On(Root, "rollOver", _ => MouseHere());
         On(Root, "mouseMove", _ => MouseHere());
         On(Root, "rollOut", _ => { mouseInside = false; SetHovered(null); });
-        On(Root, "mouseDown", _ => Down());
+        On(Root, "mouseDown", e => Down(e?.shiftKey == true));
         On(Root, "mouseWheel", e => { if (e != null && e.delta != 0) Wheel(Math.Sign(e.delta), e.shiftKey); });
         On(Root, "rightClick", _ => { if (Hit() is { } hit) PressRight(hit); });
         var stage = Host.Player.Stage;
@@ -173,11 +173,19 @@ public sealed partial class NativeMinimap
 
     // ---- presses
 
-    void Down()
+    /// <summary>The last press was for the player's pins, so its click is no ping: on a pin, or with shift held on the map.</summary>
+    internal bool PinPress { get; private set; }
+    /// <summary>Where on the picture the click under way sets a pin.</summary>
+    (double X, double Y)? pinAt;
+
+    void Down(bool shift)
     {
         Send("OnTopMostLayer");
         var (x, y) = Mouse();
         object hit = pressed = At(x, y);
+        bool onPin = hit is MinimapMarker { Icon: MinimapController.PinIcon }, sets = shift && !onPin && (hit == (object)Map || hit is MinimapMarker) && owner.TakesPins;
+        PinPress = onPin || sets;
+        pinAt = sets ? ((x - FieldX) / Scale, (y - PanelTop - FieldY) / Scale) : null;
         UiSound.Play(SoundOf(hit));
         if (Open is { } open && hit is not MinimapRow && !ReferenceEquals(hit, open)) CloseList();
         if (hit is Part p)
@@ -256,7 +264,8 @@ public sealed partial class NativeMinimap
     /// <summary>A click belongs to what the press began on.</summary>
     protected override void Clicked(object hit)
     {
-        if (ReferenceEquals(hit, clickOn)) Press(hit);
+        if (!ReferenceEquals(hit, clickOn)) return;
+        if (pinAt is { } at) owner.AskPin(at.X, at.Y); else Press(hit);
     }
 
     object clickOn;
@@ -275,7 +284,7 @@ public sealed partial class NativeMinimap
         else if (hit == Search) Toggle(Search);
         else if (hit == Report) Send("OnReport");
         else if (hit == World) Send("OnWorldMap");
-        else if (hit == MinMax) { if (!Large) SetMinimized(!Minimized); }
+        else if (hit == MinMax) { if (View != null) closeAsked = true; else if (!Large) SetMinimized(!Minimized); }
         else if (hit == MorePlayers) Send("OnMorePlayers");
         else if (hit == ZoomIn) StepZoom(1);
         else if (hit == ZoomOut) StepZoom(-1);

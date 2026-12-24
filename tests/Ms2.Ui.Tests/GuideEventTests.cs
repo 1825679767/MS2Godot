@@ -399,6 +399,14 @@ public class GuideEventTests
         Place(c, 10012052, 100 - 68 + 0x44 + 0x20 + 57 - 4, 200 + 103, "the grid place of slot 5 plus the row's offset");
         Assert.That(Rt.ToBoolean(h.Get(Panel().Children.Single(), "visible")), Is.True, "the movie draws it");
 
+        // ours: with the touch controls up the arrow is at the slot's round button, and back at the bar without them
+        c.TouchSlotPos = slot => slot == 5 ? (700, 500) : null;
+        c.Process();
+        Place(c, 10012052, 700 - 4, 500, "the touch button of slot 5 plus the row's offset");
+        c.TouchSlotPos = _ => null;
+        c.Process();
+        Place(c, 10012052, 100 - 68 + 0x44 + 0x20 + 57 - 4, 200 + 103, "the touch controls down: the bar's slot again");
+
         // a skill no quick slot holds hides it (FindQuickSlotBySkillAndItemUid's -1)
         c.ReleaseArrow(10012052);
         c.AddArrow(new GuideDialogArrow(1, new(0, 0, 0), 2, 2, 10012053, 0, "MainPlayerInfo", -1,
@@ -1068,6 +1076,9 @@ public class GuideEventTests
             new[] { "m_menus", "inven", "m_button" }, Array.Empty<string>(), "", 0));
         c.Process();
         Assert.That(c.ArrowPosition(170), Is.Null, "getChildObjectPos not an object: hidden (:920-921)");
+        c.FoldedMenuPos = () => (900, 650);
+        Assert.That(c.ArrowPosition(170), Is.EqualTo((900.0 - 80, 650.0 + 23)), "folded into one icon: the arrow points at that");
+        c.FoldedMenuPos = null;
         c.GameMenuChildPos = (element, clip) => GameMenuController.MenuChildPos(menu.Table, element, clip);
         c.ReleaseArrow(170);
 

@@ -9,6 +9,9 @@ public static class TouchOptions
     /// <summary>Auto: on for a touch device; On: also at a desktop, where the mouse is one finger; Off: never.</summary>
     public enum Mode { Auto, On, Off }
 
+    /// <summary>The corner of the game menu's icons: the stick's, or the skill buttons' (where the original has them, right-handed).</summary>
+    public enum MenuSide { Stick, Skills }
+
     public const int SizeMin = 90, SizeMax = 150, SizeDefault = 100, SizeStep = 10;
     public const int OpacityMin = 30, OpacityMax = 100, OpacityDefault = 80, OpacityStep = 10;
     /// <summary>The quick slots a small button or the chain button can hold.</summary>
@@ -21,7 +24,8 @@ public static class TouchOptions
 
     /// <summary>The settings section, and the option keys in it.</summary>
     public const string Section = "touch", ModeKey = "touch_mode", WindowsKey = "touch_windows", SizeKey = "touch_size", OpacityKey = "touch_opacity",
-        LeftHandedKey = "touch_left_handed", KeepPageKey = "touch_keep_page", CameraDragKey = "touch_camera_drag",
+        LeftHandedKey = "touch_left_handed", MenuSideKey = "touch_menu_side", KeepPageKey = "touch_keep_page",
+        CompactControlsKey = "touch_compact_controls", CompactChatKey = "touch_compact_chat", FadeKey = "touch_fade", PageReturnKey = "touch_page_return", CameraDragKey = "touch_camera_drag",
         Item1Key = "touch_item1", Item2Key = "touch_item2", ChainPlaceKey = "touch_chain_place", Chain1Key = "touch_chain1",
         Chain2Key = "touch_chain2", Chain3Key = "touch_chain3", Chain4Key = "touch_chain4";
 
@@ -29,6 +33,10 @@ public static class TouchOptions
 
     public static readonly string[] ModeLabels = { "Auto", "On", "Off" };
     public static readonly int[] ModeValues = { (int)Mode.Auto, (int)Mode.On, (int)Mode.Off };
+    public static readonly string[] MenuSideLabels = { "Beside the stick", "Below the skills" };
+    public static readonly int[] MenuSideValues = { (int)MenuSide.Stick, (int)MenuSide.Skills };
+    public static readonly string[] CompactControlsLabels = { "On phones", "Always", "Never" };
+    public static readonly int[] CompactControlsValues = ModeValues;
     public static readonly string[] ItemLabels = SlotLabels("Off", "Next item");
     public static readonly int[] ItemValues = Numbers(ItemOff, Slots);
     public static readonly string[] ChainLabels = SlotLabels("None");
@@ -79,4 +87,8 @@ public static class TouchOptions
     /// <param name="original">The player asked for the original windows ("Original windows"): those open, on a phone too.</param>
     public static bool PhoneWindows(Mode m, bool touchDevice, double shortSidePx, double dpi, bool original = false) =>
         !original && (m == Mode.On || m == Mode.Auto && touchDevice && dpi > 0 && shortSidePx * 25.4 / dpi < PhoneShortSideMm);
+
+    /// <summary>Whether the chat is the phone's: only with the touch controls, and for Auto on a phone.</summary>
+    public static bool CompactChat(Mode m, bool touchControls, double shortSideMm) =>
+        touchControls && Wanted(m, shortSideMm < PhoneShortSideMm);
 }

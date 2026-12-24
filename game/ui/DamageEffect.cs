@@ -102,6 +102,9 @@ public sealed partial class DamageEffect : CanvasLayer
         node.Position = stage * 0.5f * u;
     }
 
+    /// <inheritdoc cref="Ms2.Ui.Hud.DamageEffectState.Low"/>
+    public bool Low => state.Low;
+
     /// <summary>The local player's HP changed (vfunc_oa0_3).</summary>
     public void Hp(long cur, long max, bool dead = false)
     {

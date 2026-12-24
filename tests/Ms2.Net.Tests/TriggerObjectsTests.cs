@@ -119,6 +119,18 @@ public class TriggerObjectsTests
         Assert.That(Read(w => w.WriteByte(6)).Sub, Is.EqualTo(6), "a sub without a case reads nothing more");
     }
 
+    /// <summary>The GMS2 duel block (@0x140427840) ends with the second side.</summary>
+    [Test]
+    public void TheGms2DuelHasNoCentreTeam()
+    {
+        var w = new ByteWriter();
+        w.WriteByte(5); w.WriteInt(100); w.WriteInt(60000); w.WriteByte(1);
+        for (int i = 1; i <= 2; i++) { w.WriteLong(i); w.WriteInt(5); w.WriteInt(9); w.WriteByte(2); w.WriteInt(40 + i); }
+        var r = R(w);
+        var c = TriggerObjects.ReadDialog(r, ProtocolProfile.Gms2);
+        Assert.That((c.Match.First.CharacterId, c.Match.Second.CharacterId, c.Match.Second.Rating, c.Match.CenterTeam, r.Available), Is.EqualTo((1L, 2L, 42, 0, 0)));
+    }
+
     /// <summary>The Dialog kinds (triggerservice.cpp:527-629) and the PvP match blocks (pvpinfo.cpp:193, :222).</summary>
     [Test]
     public void TheDialogKindsReadTheTimerAndTheirBlock()

@@ -38,6 +38,7 @@ game/ui/PadRadialView.cs	name	-	game data
 game/ui/create/CharacterCreateController.cs	s.Name ?? ""	-	game data
 game/ui/native/NGameMenu.cs	name	-	game data
 game/ui/native/NMenuButton.cs	(Big ? "export_common_menu_big_" : "export_common_menu_") + name	-	game data
+game/ui/native/PhoneChatCanvas.cs	target	1	not drawn: the layer the chosen target's label is drawn on
 src/Ms2.Ui/Accessibility/UiReader.cs	Get(it.Target, LabelName)	-	game data
 src/Ms2.Ui/AchieveNotices.cs	name	-	game data
 src/Ms2.Ui/AchieveTexts.cs	(int)(target / 60)	-	game data
@@ -101,6 +102,7 @@ src/Ms2.Ui/Hud/CardReverseGameDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/CashAttendDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/CharacterAbilityController.cs	cat.Name ?? ""	-	game data
 src/Ms2.Ui/Hud/ChatHtml.cs	name	-	game data
+src/Ms2.Ui/Hud/ChatWindow.cs	name	3	not drawn: the name of a callback, and of the tab that was dragged
 src/Ms2.Ui/Hud/ClosetDialogController.cs	t.Name	-	game data
 src/Ms2.Ui/Hud/ClosetDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/ClubDialogController.cs	MemberRow(leader, true)	1	not drawn: the member row, which puts the label on it
@@ -134,11 +136,13 @@ src/Ms2.Ui/Hud/GameOptionController.cs	row.Name	-	game data
 src/Ms2.Ui/Hud/GameOptionController.cs	row.SecondaryName	-	game data
 src/Ms2.Ui/Hud/GamePadMenuController.cs	Table.Find(id)?.Name ?? ""	-	game data
 src/Ms2.Ui/Hud/GamePadMenuController.cs	name	-	game data
+src/Ms2.Ui/Hud/GroupChatBar.cs	[windows[from.Index].Name]	2	masked where it is drawn: the value is the shown name, the controller finds the real one
+src/Ms2.Ui/Hud/GroupChatWindow.cs	members[from.Index].Name	1	masked where it is drawn: the value is the shown name, the controller finds the real one
+src/Ms2.Ui/Hud/GroupChatWindow.cs	name	1	not drawn: the name of a callback of the window
 src/Ms2.Ui/Hud/GroupMessengerBrowserController.cs	name	7	masked where it is drawn: the message line puts ShownName on it
 src/Ms2.Ui/Hud/GroupMessengerController.cs	ChatStickerRequest.SendInGroup(id, Name)	1	not drawn: the chat's own name in the request and the lookup
 src/Ms2.Ui/Hud/GroupMessengerController.cs	Name ?? ""	1	not drawn: the chat's own name in the request and the lookup
 src/Ms2.Ui/Hud/GroupMessengerController.cs	log.Name	2	masked where it is drawn: the message line puts ShownName on it
-src/Ms2.Ui/Hud/GroupMessengerController.cs	memberName	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/GroupMessengerController.cs	name	6	masked where it is drawn: the message line puts ShownName on it
 src/Ms2.Ui/Hud/GuideEventController.cs	KeyOfTag(name, value, summary, gamepad)	-	game data
 src/Ms2.Ui/Hud/GuideEventController.cs	KeyOfTag(name, value, summary: false, gamepad: false)	-	game data
@@ -226,7 +230,7 @@ src/Ms2.Ui/Hud/MessageBoxData.cs	CharName	1	not drawn: no caller makes this card
 src/Ms2.Ui/Hud/MessageBoxData.cs	e.Name	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
-src/Ms2.Ui/Hud/MessengerBrowser.cs	name	5	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	name	6	masked where it is drawn: the line puts the sender's label on it, and the alert for the player's own name hides its detail
 src/Ms2.Ui/Hud/MessengerBrowser.cs	name ?? ""	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	target	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerController.cs	Ms2.Net.Packets.ChatStickerRequest.Send(id, Name, SelectedType())	1	stays real: the request, the menu and the reply target need the real name
@@ -242,6 +246,10 @@ src/Ms2.Ui/Hud/MicrogameManager.cs	target	2	not drawn: the partner's id
 src/Ms2.Ui/Hud/MinimapController.Npc.cs	name	-	game data
 src/Ms2.Ui/Hud/MinimapController.cs	Model.Field.Name	-	game data
 src/Ms2.Ui/Hud/MinimapController.cs	f.Name	-	game data
+src/Ms2.Ui/Hud/MovieGroupChatView.cs	header.Name	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/MovieGroupChatView.cs	line.Name	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/MovieGroupChatView.cs	m.Name	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/MovieGroupChatView.cs	name	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/MyInfoController.cs	guildName	1	masked where it is drawn: the value is the shown guild name
 src/Ms2.Ui/Hud/MyInfoController.cs	name	-	game data
 src/Ms2.Ui/Hud/MyInfoController.cs	stat.Name	-	game data
@@ -278,6 +286,9 @@ src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	Worn.Name	2	the own name as the charact
 src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	data.TryGetValue("tooltip", out object name) ? name : null	-	game data
 src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	p.Name	-	game data
 src/Ms2.Ui/Hud/PhoneBagWindow.cs	name	-	game data
+src/Ms2.Ui/Hud/PhoneChat.cs	[g.Header.Name]	2	masked where it is drawn: the value is the shown name, the controller finds the real one
+src/Ms2.Ui/Hud/PhoneChat.cs	group.Member(index).Name	1	masked where it is drawn: the value is the shown name, the controller finds the real one
+src/Ms2.Ui/Hud/PhoneChatPage.cs	name	1	not drawn: the name of a callback of the window
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
@@ -399,6 +410,8 @@ src/Ms2.Ui/OwnStateExit.cs	name	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data
+src/Ms2.Ui/Phone/PinsView.cs	p.Name	1	the name the user typed: the map pin's
+src/Ms2.Ui/Phone/ProfilesView.cs	p.Name	1	the name the user typed: the settings profile's
 src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data
 src/Ms2.Ui/QuestUserFindAction.cs	targetName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/ServerListDialogController.cs	s.Name	-	game data

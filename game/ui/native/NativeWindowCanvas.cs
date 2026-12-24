@@ -33,7 +33,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly IDrawn drawn;
     readonly string movie;
     readonly NativeWindowArt art;
-    readonly TextPainter text;
+    protected readonly TextPainter text;
     readonly List<DrawLayer> layers = new();
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
@@ -516,7 +516,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var size = t.Rect.Size / t.Scale;
         float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, s.Input,
             t.Name, movie, 1);
-        return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
+        return grown[t.Style] = k > 1.001f ? s.Sized(s.Grown * k) : s;
     }
 
     protected static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);

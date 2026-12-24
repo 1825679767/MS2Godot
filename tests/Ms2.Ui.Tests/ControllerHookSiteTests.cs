@@ -83,6 +83,8 @@ public class ControllerHookSiteTests
         ("Its own way when unset: the hook replaces the class's answer, the game uses the class's.",
             "BreakableObjects.Pick MicrogameManager.WithinDistance SmartPushField.Interaction WorldMapQuests.QuestName"),
         ("The answer is the same without it: the item lock is tested beside it.", "ItemBreakManager.TransferLocked"),
+        ("Set by the messenger's controller through the interface of its views, after another view was made in the same method.",
+            "ChatWindow.LogRightClicked PhoneTalkPage.LogRightClicked"),
         (InWorkPhone, "PhoneWindow.CloseAsked PhonePart.Hold"),
         ("Read only while the character list is open, where the session gives no name.", "MentoringBook.CharacterName"),
         ("Not reached in play: the client has no caller for it either, or the class is never made.",

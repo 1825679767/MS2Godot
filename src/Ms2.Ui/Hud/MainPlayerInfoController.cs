@@ -594,6 +594,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public const string SlotBag = "SlotInfo.skill.0";
     public const int SlotCount = 0x19;
     static readonly string[] SlotBindingNames = BuildSlotBindingNames();
+    /// <summary>A quick slot's name, by which a drag names it.</summary>
+    public static string SlotNameOf(int slot) => SlotBindingNames[slot];
     static string[] BuildSlotBindingNames()
     {
         var names = new string[SlotCount];

@@ -37,7 +37,7 @@ public partial class HudScene
     {
         var at = new Vector2(touchLayout.X(b), touchLayout.Y(b));
         var away = at - new Vector2(touchLayout.PivotPxX, touchLayout.PivotPxY);
-        return (at, b == TouchButton.Slot1 ? new Vector2(touchLayout.Mirrored ? 1f : -1f, -1f).Normalized() : away.Normalized());
+        return (at, b == touchLayout.Pivot ? new Vector2(touchLayout.Mirrored ? 1f : -1f, -1f).Normalized() : away.Normalized());
     }
 
     internal int TouchTargetScripted => touchTarget;

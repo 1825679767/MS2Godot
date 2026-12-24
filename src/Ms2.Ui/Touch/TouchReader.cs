@@ -21,6 +21,10 @@ public enum TouchAct : byte
     ButtonUp,
     /// <summary>A button that acts as the finger lifts from it (items, next target).</summary>
     ButtonTap,
+    /// <summary>The item button was held: the second item.</summary>
+    ButtonLong,
+    /// <summary>The slot's skill or item was dragged off its button and let go beside the buttons: the slot is emptied.</summary>
+    SlotOff,
 }
 
 /// <summary>What the reader made of the fingers. X and Y: pixels for a field tap, else a unit direction (x right, y up the screen).</summary>
@@ -33,13 +37,17 @@ public readonly record struct TouchEvent(TouchAct Act, TouchButton Button, int S
 /// <para>A slot press stays undecided for a moment: a lift is a tap, a still finger holds the key, a fast drag that lifts is a
 /// flick (outward the same place on the second page, inward on the third, along the arc a page turn), and a drag that stays
 /// down aims. A lift short of <see cref="FlickMm"/> is always a tap.</para>
+/// <para>The compact layout has four pages, so there an outward flick uses the same place on the next page and an inward one on the
+/// previous; a flick on the attack button is the next target, and the item button held is the second item. While a window with things
+/// for the slots is open (<see cref="Arranging"/>) a held or dragged skill is taken out of its slot in place of a hold and an aim.</para>
 /// </summary>
 public sealed class TouchReader
 {
     public const int MaxFingers = 10;
     /// <summary>A still finger holds the slot's key after this long, on a slot that aims after <see cref="AimHoldMs"/> (time to
     /// start the drag); a drag still down after <see cref="FlickMs"/> aims.</summary>
-    public const double HoldMs = 150, AimHoldMs = 250, FlickMs = 220, FieldTapMs = 300, PageMs = 3000;
+    public const double HoldMs = 150, AimHoldMs = 250, FlickMs = 220, FieldTapMs = 300, PageMs = 3000, CompactPageMs = 5000,
+        LongMs = 350;
     /// <summary>None of these times is over before the finger has been down for this many frames: when the game runs slowly or stalls,
     /// a finger's whole flick arrives within a few frames, and the clock alone would read it as a hold.</summary>
     public const int DecideFrames = 4;
@@ -47,9 +55,12 @@ public sealed class TouchReader
     public const float SlipMm = 2.5f, FlickMm = 5f, AimMm = 4f;
     /// <summary>The part of the stick's radius that reads as centred.</summary>
     public const float StickDead = 0.15f;
+    /// <summary>A slot is emptied only by a finger let go this far from where it landed: not by one that slips off the rim or by a
+    /// flick that took too long.</summary>
+    public const float TakeOffMm = 12f;
 
     enum Role : byte { Free, Dead, Stick, Look, Arc, Slot, Button }
-    enum Phase : byte { Wait, Drag, Hold, Aim }
+    enum Phase : byte { Wait, Drag, Hold, Aim, Take }
 
     struct Finger
     {
@@ -58,7 +69,7 @@ public sealed class TouchReader
         public Phase Phase;
         public TouchButton Button;
         public int Slot;
-        public bool Moved, KeyDown;
+        public bool Moved, KeyDown, Long, Arrange;
         public float X0, Y0, X, Y;
         public double Down;
         public int Frames;
@@ -77,7 +88,17 @@ public sealed class TouchReader
     public int ChainPlace = -1;
     /// <summary>Keep the page shown instead of going back to the first after a cast or <see cref="PageMs"/>.</summary>
     public bool KeepPage;
+    /// <summary>The compact layout: the page goes back to the first <see cref="CompactPageMs"/> after the last skill. Else it stays.</summary>
+    public bool PageReturns;
+    /// <summary>The compact layout: the page stays for now, whatever the option says.</summary>
+    public bool HoldPage;
     public bool CameraDrag = true;
+    /// <summary>The compact layout, while the skill window or the bag is open: a slot's finger that lands now casts by a tap or a flick
+    /// only. Held or dragged on, it has the slot's content under it (<see cref="TakenSlot"/>).</summary>
+    public bool Arranging;
+    float keepLeft, keepTop, keepRight, keepBottom;
+    /// <summary>The original bar of slots where it shows beside the buttons: a skill let go on it stays in its slot.</summary>
+    public void KeepOn(float left, float top, float width, float height) => (keepLeft, keepTop, keepRight, keepBottom) = (left, top, left + width, top + height);
 
     public int Page { get; private set; }
     /// <summary>The stick: a unit direction (x right, y up the screen) with its lean in 0..1; all 0 while centred.</summary>
@@ -95,6 +116,11 @@ public sealed class TouchReader
     /// <summary>The aim is still undecided (a lift casts), so the cancel mark shows; and the finger is on that mark.</summary>
     public bool CanCancel { get; private set; }
     public bool OnCancel { get; private set; }
+    /// <summary>The slot whose content a finger carries (-1 for none), where the finger is, and whether a lift there empties the slot.</summary>
+    public int TakenSlot { get; private set; } = -1;
+    public float TakenX { get; private set; }
+    public float TakenY { get; private set; }
+    public bool TakenOff { get; private set; }
     /// <summary>Changes with everything a picture of the buttons shows; <see cref="StickVersion"/> with the stick alone.</summary>
     public int Version { get; private set; }
     public int StickVersion { get; private set; }
@@ -102,13 +128,6 @@ public sealed class TouchReader
     float lookX, lookY, pinch, pinchLast;
 
     public TouchReader(TouchLayout layout) => Layout = layout;
-
-    /// <summary>The quick slot a place shows on a page, -1 past the last.</summary>
-    public static int SlotOf(int place, int page)
-    {
-        int s = page * TouchLayout.Places + place;
-        return place >= 0 && s < TouchLayout.Slots ? s : -1;
-    }
 
     /// <summary>A finger that began on a control or the free field is down.</summary>
     public bool AnyFinger
@@ -130,6 +149,27 @@ public sealed class TouchReader
         head = (head + 1) % queue.Length;
         count--;
         return true;
+    }
+
+    /// <summary>The button a quick slot is behind now: its place on the page shown, else the page button (the first step to it);
+    /// None for no slot, and for another page's in the compact layout, which has a dot for each page instead (<see cref="TouchLayout.Dot"/>).</summary>
+    public TouchButton ButtonOf(int slot)
+    {
+        if (slot < 0 || slot >= TouchLayout.Slots) return TouchButton.None;
+        for (int place = 0; place < Layout.PagePlaces; place++)
+            if (Layout.SlotOf(place, Page) == slot) return (TouchButton)place;
+        return Layout.IsCompact ? TouchButton.None : TouchButton.Page;
+    }
+
+    /// <summary>The upper edge's middle of what stands for a quick slot now, in pixels: its round button, else the page button or, in
+    /// the compact layout, its page's dot. Null when none shows.</summary>
+    public (float X, float Y)? TopOf(int slot)
+    {
+        var b = ButtonOf(slot);
+        if (Layout.Shown(b)) return (Layout.X(b), Layout.Y(b) - Layout.Radius(b));
+        if (b != TouchButton.None || !Layout.IsCompact || slot < 0 || slot >= TouchLayout.Slots) return null;
+        var (x, y, r) = Layout.Dot(slot / Layout.PagePlaces);
+        return (x, y - r);
     }
 
     void Send(TouchAct act, TouchButton b, int slot = -1, float x = 0f, float y = 0f)
@@ -167,7 +207,8 @@ public sealed class TouchReader
         if (f.Button is >= TouchButton.Slot1 and <= TouchButton.Slot8)
         {
             f.Role = Role.Slot;
-            f.Slot = SlotOf((int)f.Button, Page);
+            f.Slot = Layout.SlotOf((int)f.Button, Page);
+            f.Arrange = Arranging && Layout.IsCompact && UseOf(f.Slot, f.Button) is not (TouchUse.Empty or TouchUse.Once);
             if (Page != 0) pageSince = now;
         }
         else if (f.Button != TouchButton.None)
@@ -253,7 +294,14 @@ public sealed class TouchReader
 
     void LiftButton(in Finger f, double now)
     {
-        if (!ActsOnLift(f.Button)) { Send(TouchAct.ButtonUp, f.Button); return; }
+        if (!ActsOnLift(f.Button))
+        {
+            Send(TouchAct.ButtonUp, f.Button);
+            if (Layout.IsCompact && f.Button == TouchButton.Attack && !Over(f, now, FlickMs) && Travel(f) >= FlickMm * Layout.PxPerMm)
+                Send(TouchAct.ButtonTap, TouchButton.NextTarget);
+            return;
+        }
+        if (f.Long) return;
         if (!Layout.Over(f.Button, f.X, f.Y, 1.3f)) return;
         if (f.Button == TouchButton.Page) TurnPage(1, now);
         else Send(TouchAct.ButtonTap, f.Button);
@@ -266,6 +314,21 @@ public sealed class TouchReader
         if (f.Phase == Phase.Wait && f.Moved) f.Phase = Phase.Drag;
         Decide(ref f, now);
         if (f.Phase is Phase.Hold or Phase.Aim) SetAim(f);
+        else if (f.Phase == Phase.Take) Carry(f);
+    }
+
+    void Carry(in Finger f)
+    {
+        (TakenSlot, TakenX, TakenY) = (f.Slot, f.X, f.Y);
+        bool kept = f.X >= keepLeft && f.X < keepRight && f.Y >= keepTop && f.Y < keepBottom;
+        TakenOff = Arranging && !kept && Travel(f) >= TakeOffMm * Layout.PxPerMm && Layout.Hit(f.X, f.Y) == TouchButton.None && !Layout.InArc(f.X, f.Y);
+        StickVersion++;     // drawn with what follows the fingers
+    }
+
+    void EndCarry()
+    {
+        (TakenSlot, TakenOff) = (-1, false);
+        StickVersion++;
     }
 
     static bool Over(in Finger f, double now, double ms) => f.Frames >= DecideFrames && now - f.Down >= ms;
@@ -273,6 +336,15 @@ public sealed class TouchReader
     /// <summary>Ends the undecided moment of a slot press when its time is over.</summary>
     void Decide(ref Finger f, double now)
     {
+        if (f.Arrange)
+        {
+            if (f.Long || !(f.Phase == Phase.Wait && Over(f, now, AimHoldMs) || f.Phase == Phase.Drag && Over(f, now, FlickMs))) return;
+            f.Long = true;
+            if (TakenSlot >= 0) return;     // another finger carries one: this one does nothing more, after the other's lift too
+            f.Phase = Phase.Take;
+            Carry(f);
+            return;
+        }
         if (f.Phase == Phase.Wait && Over(f, now, UseOf(f.Slot, f.Button) == TouchUse.Aim ? AimHoldMs : HoldMs)) StartHold(ref f);
         else if (f.Phase == Phase.Drag && Over(f, now, FlickMs))
         {
@@ -326,47 +398,58 @@ public sealed class TouchReader
 
     void LiftSlot(ref Finger f, double now)
     {
+        if (f.Phase == Phase.Take)
+        {
+            if (TakenOff) Send(TouchAct.SlotOff, f.Button, f.Slot);
+            EndCarry();
+            return;
+        }
+        if (f.Arrange && Over(f, now, AimHoldMs)) return;       // another finger carries a slot already
         var use = UseOf(f.Slot, f.Button);
         switch (f.Phase)
         {
             case Phase.Drag when Travel(f) >= FlickMm * Layout.PxPerMm:
                 int flick = FlickOf(f);
                 if (flick is 2 or -2) { TurnPage(flick / 2, now); break; }
-                int slot = SlotOf((int)f.Button, flick > 0 ? 1 : 2);
-                if (UseOf(slot, f.Button) != TouchUse.Empty) Use(f.Button, slot, 0f, 0f);
+                int slot = Layout.SlotOf((int)f.Button, Layout.IsCompact ? NextPage(flick) : flick > 0 ? 1 : 2);
+                if (UseOf(slot, f.Button) != TouchUse.Empty) Use(f.Button, slot, 0f, 0f, now);
                 break;
             case Phase.Wait or Phase.Drag:
-                if (use != TouchUse.Empty) Use(f.Button, f.Slot, 0f, 0f);
+                if (use != TouchUse.Empty) Use(f.Button, f.Slot, 0f, 0f, now);
                 break;
             case Phase.Hold:
                 if (f.KeyDown) Send(TouchAct.SlotUp, f.Button, f.Slot);
-                if (use != TouchUse.Empty) Used();
+                if (use != TouchUse.Empty) Used(now);
                 break;
             case Phase.Aim:
                 SetAim(f);      // another slot's finger may have moved last
                 if (use == TouchUse.Empty || OnCancel) break;
                 // a slot without a direction is used only by a finger back on its button
                 if (use == TouchUse.Press && !Layout.Over(f.Button, f.X, f.Y, 1.3f)) break;
-                Use(f.Button, f.Slot, AimX, AimY);
+                Use(f.Button, f.Slot, AimX, AimY, now);
                 break;
         }
         EndAim(ref f);
     }
 
-    void Use(TouchButton b, int slot, float x, float y)
+    void Use(TouchButton b, int slot, float x, float y, double now)
     {
         Send(TouchAct.SlotUse, b, slot, x, y);
-        Used();
+        Used(now);
     }
 
-    void Used() { if (!KeepPage) SetPage(0); }
+    void Used(double now)
+    {
+        if (Layout.IsCompact) pageSince = now;
+        else if (!KeepPage) SetPage(0);
+    }
 
     /// <summary>Which way a drag went from its button: 1 outward and -1 inward (from the arc's pivot; for the pivot's own button
     /// from the screen's corner), 2 and -2 along the arc (up over the thumb is the next page).</summary>
     int FlickOf(in Finger f)
     {
         float ox = f.X0 - Layout.PivotPxX, oy = f.Y0 - Layout.PivotPxY;
-        if (f.Button == TouchButton.Slot1 || ox * ox + oy * oy < 1f) { ox = Layout.Mirrored ? 1f : -1f; oy = -1f; }
+        if (f.Button == Layout.Pivot || ox * ox + oy * oy < 1f) { ox = Layout.Mirrored ? 1f : -1f; oy = -1f; }
         float o = MathF.Sqrt(ox * ox + oy * oy);
         ox /= o;
         oy /= o;
@@ -381,8 +464,24 @@ public sealed class TouchReader
     /// <summary>Turns to the next (1) or the previous (-1) page, round the ends.</summary>
     public void TurnPage(int step, double now)
     {
-        SetPage((Page + step + TouchLayout.Pages) % TouchLayout.Pages);
+        SetPage(NextPage(step));
         pageSince = now;
+    }
+
+    int NextPage(int step) => (Page + step + Layout.PageCount) % Layout.PageCount;
+
+    /// <summary>Back to the first page: another layout has other pages.</summary>
+    public void FirstPage() => SetPage(0);
+
+    /// <summary>A finger is on a skill, the dodge or the item button, or turns the pages.</summary>
+    public bool OnSkills
+    {
+        get
+        {
+            for (int i = 0; i < MaxFingers; i++)
+                if (fingers[i].Role is Role.Slot or Role.Arc || fingers[i].Role == Role.Button && fingers[i].Button is TouchButton.Dash or TouchButton.Item1 or TouchButton.Item2) return true;
+            return false;
+        }
     }
 
     void SetPage(int page)
@@ -403,9 +502,14 @@ public sealed class TouchReader
             if (f.Role != Role.Free && f.Frames < DecideFrames) f.Frames++;
             if (f.Role is Role.Slot or Role.Arc) onArc = true;
             if (f.Role == Role.Slot) Decide(ref f, now);
+            if (f.Role == Role.Button && !f.Long && f.Button == TouchButton.Item1 && Layout.IsCompact && Over(f, now, LongMs) && Layout.Over(f.Button, f.X, f.Y, 1.3f))
+            {
+                f.Long = true;
+                Send(TouchAct.ButtonLong, f.Button);
+            }
         }
-        if (onArc) pageSince = now;
-        else if (Page != 0 && !KeepPage && now - pageSince >= PageMs) SetPage(0);
+        if (onArc || HoldPage && Layout.IsCompact) pageSince = now;
+        else if (Page != 0 && (Layout.IsCompact ? PageReturns && now - pageSince >= CompactPageMs : !KeepPage && now - pageSince >= PageMs)) SetPage(0);
     }
 
     // ---- the stick, the camera ----
@@ -468,6 +572,7 @@ public sealed class TouchReader
             case Role.Button: if (!ActsOnLift(f.Button)) Send(TouchAct.ButtonUp, f.Button); break;
             case Role.Slot:
                 if (f.KeyDown) Send(TouchAct.SlotUp, f.Button, f.Slot);
+                if (f.Phase == Phase.Take) EndCarry();
                 EndAim(ref f);
                 break;
         }
@@ -489,6 +594,6 @@ public sealed class TouchReader
             fingers[i] = new Finger { Id = id, Role = Role.Dead, Slot = -1, Button = TouchButton.None };
         }
         lookX = lookY = pinch = 0f;
-        SetPage(0);
+        if (!Layout.IsCompact) SetPage(0);
     }
 }

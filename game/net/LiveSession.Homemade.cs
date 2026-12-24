@@ -55,7 +55,11 @@ public partial class LiveSession
     /// Zero allocations (CurrentFieldData caches per FieldId).</summary>
     public bool GatheringMyHome => HomeOptionRows.GatheringMyHome(CurrentFieldData()?.MapType == 3, CubeMap?.Owner ?? 0, OwnAccountId);
 
-    int HomemadeLimitState(int recipeId) => MasteryRecipesNow.LimitState(recipeId, Mastery.Gathering, myHome: GatheringMyHome);
+    int HomemadeLimitState(int recipeId)
+    {
+        bool myHome = GatheringMyHome;
+        return MasteryRecipesNow.LimitState(recipeId, Mastery.GatheringFor(MasteryRecipesNow.Type(recipeId), myHome), myHome);
+    }
 
     bool CanPlayHomemadeLoopSound(FunctionCubes.Cube c) =>
         FunctionCubes.CanPlayHomemadeLoopSound(c, selfObject >= 0 && player != null && IsInstanceValid(player),
@@ -283,7 +287,7 @@ public partial class LiveSession
         if (!success) return;
         if (c.RecipeId != 0)
         {
-            Mastery.AddGathering(c.RecipeId, count);
+            Mastery.AddGathering(c.RecipeId, count, GatheringMyHome);
             if (MasteryRecipesNow.Find(c.RecipeId) is { } r)
                 HomemadeMasteryPending?.Invoke(r.Type);
         }

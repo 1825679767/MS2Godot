@@ -3,11 +3,19 @@ using Ms2.Net.Wire;
 
 namespace Ms2.Net.Packets;
 
+/// <summary>The number of a skill rank in the skill window's packets: 0 both ranks, 1 the first, 2 the second. The global client
+/// (UISkillBookTreeDialog::OnResetConfirm @0x1407fc6a0) has 0 the first, 1 the second, 2 both.</summary>
+static class SkillRankNumber {
+    public static int ToWire(int rank, ProtocolProfile profile) => !profile.IsGms2 ? rank : rank == 0 ? 2 : rank - 1;
+    public static int FromWire(int rank, ProtocolProfile profile) => !profile.IsGms2 ? rank : rank == 2 ? 0 : rank + 1;
+}
+
 /// <summary>
 /// Inbound 0x44 (SkillPoint), CSceneStateGame::OnSkillPoint @0x14172f210 (scenestategame.cpp:4241): i32 (DAT_143ab2954), i32
 /// source count of { i32 source, i32 count of { i16 rank (read unsigned), i32 points } }, then i32 (MyPC SetScore, m_n179c).
 /// GMS2 (all 1862 recorded packets; upstream SkillPoint.WriteTo): the same, without the trailing i32, which is 0 in all 614 KMS recordings
-/// (build 2520 and up); Extra stays 0. STILL-OPEN: the GMS2 client's OnSkillPoint was not read.
+/// (build 2520 and up); Extra stays 0. Its reader (@0x140c20e70) counts the ranks from 0; they are kept from 1 here
+/// (<see cref="SkillRankNumber"/>).
 /// </summary>
 public sealed class SkillPointPacket {
     public int First { get; init; }
@@ -29,7 +37,7 @@ public sealed class SkillPointPacket {
             var e = new List<(int, int)>();
             for (uint j = 0; j < n; j++) {
                 int rank = (ushort)r.ReadShort();
-                e.Add((rank, r.ReadInt()));
+                e.Add((profile.IsGms2 ? rank + 1 : rank, r.ReadInt()));
             }
             list.Add((source, e));
         }
@@ -85,7 +93,9 @@ public sealed class SkillBookTreePacket {
     public int Result { get; init; }
     public IReadOnlyList<SkillTreeTab> Tabs { get; init; } = Array.Empty<SkillTreeTab>();
 
-    public static SkillBookTreePacket Read(ByteReader r) {
+    public static SkillBookTreePacket Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
+
+    public static SkillBookTreePacket Read(ByteReader r, ProtocolProfile profile) {
         int mode = r.ReadByte();
         switch (mode) {
             case 0: {
@@ -97,7 +107,7 @@ public sealed class SkillBookTreePacket {
                 return new SkillBookTreePacket { Mode = 0, MaxTabs = max, TabId = tab, Tabs = tabs };
             }
             case 4: return new SkillBookTreePacket { Mode = 4, MaxTabs = r.ReadInt() };
-            case 1: return new SkillBookTreePacket { Mode = 1, TabId = r.ReadLong(), SavedTabId = r.ReadLong(), Rank = r.ReadInt() };
+            case 1: return new SkillBookTreePacket { Mode = 1, TabId = r.ReadLong(), SavedTabId = r.ReadLong(), Rank = SkillRankNumber.FromWire(r.ReadInt(), profile) };
             case 2: return new SkillBookTreePacket { Mode = 2, TabId = r.ReadLong(), Name = r.ReadUnicodeString(), Result = r.ReadByte() };
             default: return new SkillBookTreePacket { Mode = mode };
         }
@@ -123,11 +133,12 @@ public sealed record SkillBookTreeRequest : IOutPacket {
 /// <summary>Outbound 0xA2 (SendOp::RequestSkillBookTree) mode 1: UISkillBookTreeDialog::RequestTree @0x140eca8c0
 /// (uiskillbookautodistributedialog.cpp:1122) saves the tabs: u8 1, i64 the tab in use (m_nTabId), i64 the tab applied, i32 rank,
 /// i32 count of tabs, each CSkillBookTreeTabConfig::Write.</summary>
-public sealed record SkillBookTreeSave(long CurrentTab, long Tab, int Rank, IReadOnlyList<SkillTreeTab> Tabs) : IOutPacket {
+public sealed record SkillBookTreeSave(long CurrentTab, long Tab, int Rank, IReadOnlyList<SkillTreeTab> Tabs) : IProfileOutPacket {
     public Outbound Op => Outbound.RequestSkillBookTree;
-    public void Write(ByteWriter w) {
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) {
         w.WriteByte(1);
-        w.WriteLong(CurrentTab); w.WriteLong(Tab); w.WriteInt(Rank); w.WriteInt(Tabs.Count);
+        w.WriteLong(CurrentTab); w.WriteLong(Tab); w.WriteInt(SkillRankNumber.ToWire(Rank, profile)); w.WriteInt(Tabs.Count);
         foreach (var t in Tabs) t.Write(w);
     }
 }
@@ -158,9 +169,10 @@ public sealed record JobSkillsRequest(int Mode, IReadOnlyList<(int SkillId, int 
 
 /// <summary>Outbound 0x25 (SendOp::Job) mode 10 (reset): UISkillBookTreeDialog::OnResetConfirm @0x140eca480
 /// (uiskillbookautodistributedialog.cpp:950): u8 10, i32 rank. STILL-OPEN: the GMS2 number of SendOp::Job is not mapped.</summary>
-public sealed record JobResetRequest(int Rank) : IOutPacket {
+public sealed record JobResetRequest(int Rank) : IProfileOutPacket {
     public Outbound Op => Outbound.Job;
-    public void Write(ByteWriter w) { w.WriteByte(10); w.WriteInt(Rank); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) { w.WriteByte(10); w.WriteInt(SkillRankNumber.ToWire(Rank, profile)); }
 }
 
 /// <summary>Outbound 0x25 (SendOp::Job) mode 8: JobSystemCli::RequestReset @0x140a6e0e0 (jobsystemcli.cpp:155), the skill window's

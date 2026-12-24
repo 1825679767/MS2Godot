@@ -66,11 +66,12 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "music_short_pause", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono", TouchOptions.LeftHandedKey, TouchOptions.KeepPageKey };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "music_short_pause", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono", TouchOptions.LeftHandedKey, TouchOptions.KeepPageKey, TouchOptions.PageReturnKey };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
         ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
+        (IdleFrameCap.Key, 10, 0),
         ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
         ("combat_volume", 40, SoundMix.DefaultCombatVolume),
         ("other_volume", 40, SoundMix.DefaultOtherPlayersVolume),
@@ -82,6 +83,8 @@ public partial class ExperimentalOptionsDriver : Node
         ("camera_pad_sensitivity", 50, CameraSensitivity.DefaultPercent),
         (TouchOptions.SizeKey, 120, TouchOptions.SizeDefault),
         (TouchOptions.OpacityKey, 60, TouchOptions.OpacityDefault),
+        (TouchOptions.MenuSideKey, (int)TouchOptions.MenuSide.Skills, (int)TouchOptions.MenuSide.Stick),
+        (TouchOptions.CompactControlsKey, (int)TouchOptions.Mode.Off, (int)TouchOptions.Mode.Auto),
         ("pad_dead_zone", 30, PadOptions.DeadZoneDefaultPercent),
         ("pad_rumble_strength", 40, PadOptions.RumbleDefaultPercent),
         ("fsr_sharpness", 7, RenderFilterOptions.DefaultFsrSharpnessSteps),
@@ -89,6 +92,7 @@ public partial class ExperimentalOptionsDriver : Node
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
         ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
         ("tooltip_delay", Ms2.Ui.TooltipDelay.Smooth, Ms2.Ui.TooltipDelay.Classic),
+        ("chat_name_mark", Ms2.Ui.Hud.ChatNameMark.Line, Ms2.Ui.Hud.ChatNameMark.Name),
         ("cursor_size", 200, CursorSizeOptions.DefaultPercent),
     };
     string shotDir;
@@ -161,6 +165,8 @@ public partial class ExperimentalOptionsDriver : Node
         "camera_pad_invert_y" => Settings.CameraPadInvertY,
         TouchOptions.LeftHandedKey => Settings.TouchLeftHanded,
         TouchOptions.KeepPageKey => Settings.TouchKeepPage,
+        TouchOptions.FadeKey => Settings.TouchFade,
+        TouchOptions.PageReturnKey => Settings.TouchPageReturn,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
@@ -180,6 +186,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        IdleFrameCap.Key => Settings.IdleFrameCap,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
         "other_volume" => Settings.OtherVolume,
@@ -191,6 +198,8 @@ public partial class ExperimentalOptionsDriver : Node
         "camera_pad_sensitivity" => Settings.CameraPadSensitivity,
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
+        TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
+        TouchOptions.CompactControlsKey => (int)Settings.TouchCompactControls,
         "pad_dead_zone" => Settings.PadDeadZone,
         "pad_rumble_strength" => Settings.PadRumbleStrength,
         "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
@@ -198,6 +207,7 @@ public partial class ExperimentalOptionsDriver : Node
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay == Ms2.Ui.TooltipDelay.Mode ? Settings.TooltipDelay : -1,
+        "chat_name_mark" => Settings.ChatNameMark,
         "cursor_size" => MouseCursorLayer.Cursor is not { } mc || mc.Scale == CursorSizeOptions.Factor(Settings.CursorSize) ? Settings.CursorSize : -1,
         _ => 0,
     };
@@ -733,6 +743,7 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, "frame_limit");   // Graphics / Performance
         c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
         c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
+        c.SetSelectedIndex(Control(IdleFrameCap.Key), 2);
         c.SetSelectedIndex(Control("fsr"), 3);   // Performance
         c.SetValue(Control("fsr_sharpness"), 7f);
         c.SetSelectedIndex(Control("anisotropic"), 4);
@@ -753,12 +764,16 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, TouchOptions.SizeKey);   // Controls / Touch
         c.SetValue(Control(TouchOptions.SizeKey), 120f);
         c.SetValue(Control(TouchOptions.OpacityKey), 60f);
+        c.SetSelectedIndex(Control(TouchOptions.MenuSideKey), 1);
+        c.SetSelectedIndex(Control(TouchOptions.CompactControlsKey), 2);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
         c.SetSelectedIndex(Control("cursor_size"), 2);
         await To(o, "tooltip_delay");   // Game / Windows
         c.SetSelectedIndex(Control("tooltip_delay"), 2);
+        await To(o, "chat_name_mark");   // Game / Chat
+        c.SetSelectedIndex(Control("chat_name_mark"), Ms2.Ui.Hud.ChatNameMark.Line);
     }
 
     async System.Threading.Tasks.Task CheckShownIntsAcrossTabs(string where, FrontEndOptions o, bool changed)
@@ -768,6 +783,7 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, "frame_limit");   // Graphics / Performance
         Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
         Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
+        Eq(IdleFrameCap.Key, c.GetSelectedIndex(Control(IdleFrameCap.Key)), changed ? 2 : 0);
         Eq("fsr", c.GetSelectedIndex(Control("fsr")), changed ? 3 : 0);
         Eq("fsr_sharpness", (int?)System.MathF.Round(c.GetValue(Control("fsr_sharpness")) ?? -1f), changed ? 7 : RenderFilterOptions.DefaultFsrSharpnessSteps);
         Eq("anisotropic", c.GetSelectedIndex(Control("anisotropic")), changed ? 4 : 2);
@@ -788,12 +804,16 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, TouchOptions.SizeKey);   // Controls / Touch
         Eq(TouchOptions.SizeKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.SizeKey)) ?? -1f), changed ? 120 : TouchOptions.SizeDefault);
         Eq(TouchOptions.OpacityKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.OpacityKey)) ?? -1f), changed ? 60 : TouchOptions.OpacityDefault);
+        Eq(TouchOptions.MenuSideKey, c.GetSelectedIndex(Control(TouchOptions.MenuSideKey)), changed ? 1 : 0);
+        Eq(TouchOptions.CompactControlsKey, c.GetSelectedIndex(Control(TouchOptions.CompactControlsKey)), changed ? 2 : 0);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
         Eq("cursor_size", c.GetSelectedIndex(Control("cursor_size")), changed ? 2 : 0);
         await To(o, "tooltip_delay");   // Game / Windows
         Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
+        await To(o, "chat_name_mark");   // Game / Chat
+        Eq("chat_name_mark", c.GetSelectedIndex(Control("chat_name_mark")), changed ? Ms2.Ui.Hud.ChatNameMark.Line : Ms2.Ui.Hud.ChatNameMark.Name);
     }
 
     async System.Threading.Tasks.Task CheckShownAcrossTabs(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)

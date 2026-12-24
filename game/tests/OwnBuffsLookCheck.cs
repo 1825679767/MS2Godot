@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 /// stopped time in both modes, at several times, window, interface and text sizes and with the readable font. <c>-- --out DIR</c> gets
 /// a picture per case (the movie's, ours, the difference). Quits with 1 when more than <c>--allow N</c> pixels (40) of a case differ
 /// clearly (<c>--only a,b</c>: those cases), when a tooltip does not open over an icon, or when the still strip keeps running.
-/// <c>--touch WxH</c> adds a phone of that size with the touch buttons on: the same pictures and a finger held on an icon.
+/// <c>--touch WxH</c> adds a phone of that size with the touch buttons on: where the icons are and a finger held on one.
 /// </summary>
 public partial class OwnBuffsLookCheck : Node
 {
@@ -414,8 +414,8 @@ public partial class OwnBuffsLookDriver : Node
         public void TextChanged() { }
     }
 
-    /// <summary>With the touch controls on (<c>--touch WxH</c>, the window's size): the icons look as the movie's, none of them is under a
-    /// shown button, and a finger held on one opens its tooltip as in the movie.</summary>
+    /// <summary>With the touch controls on (<c>--touch WxH</c>, the window's size) the native icons stand elsewhere than the movie's: in
+    /// both modes none is under a button, a finger on one is the interface's, and one held opens its tooltip.</summary>
     async Task Touch()
     {
         if (Touched is not { X: > 0 } size) return;
@@ -425,71 +425,68 @@ public partial class OwnBuffsLookDriver : Node
         Settings.TouchMode = Ms2.Formats.Options.TouchOptions.Mode.On;
         await Frames(20);
         string name = $"touch{size.X}";
-        await Case(name, null, 100, 3000);
         var layout = (Ms2.Ui.Touch.TouchLayout)Get(hud, "touchLayout");
         if (Get(hud, "touchView") is not CanvasItem { Visible: true }) Fail("the touch controls are not shown");
-        var open = new int[2];
-        var owners = new List<Ms2.Ui.Touch.TouchOwner>[] { new(), new() };
         var ownerAt = hud.GetType().GetMethod("TouchOwnerAt", Private);
-        // places on the stage: the strip is there with our icons only
-        await Fresh(false);
-        await At(3000);
-        var strip = info.BuffStrip;
-        var places = new List<Vector2>();
-        for (int y = -100; y < 60; y += 5)
-            for (int x = -420; x < 420; x += 5) places.Add(OnStage(x + 0.7, y + 0.7));     // no place on an icon's very edge, where rounding decides
-        // the first debuff, measured at this window size
-        int shown = Enumerable.Range(0, strip.Debuffs.Count).First(i => strip.Debuffs[i] is { Visible: true });
-        var held = OnStage(strip.Debuffs.X + strip.Debuffs[shown].X + 20, strip.Debuffs.Y + strip.Debuffs[shown].Y + 20);
-        Vector2 OnStage(double x, double y)
-        {
-            var (gx, gy) = strip.Root.LocalToGlobal(x, y);
-            return new((float)gx, (float)gy);
-        }
         foreach (bool classic in new[] { true, false })
         {
             await Fresh(classic);
             await At(3000);
+            await ToSignal(GetTree().CreateTimer(1.8), SceneTreeTimer.SignalName.Timeout);      // the places follow a change inside a part every 1.5 s
             GetChild<CanvasLayer>(0).Visible = false;       // the field, the buttons and the icons as a player sees them
             await Frames(5);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using (var all = GetViewport().GetTexture().GetImage())
                 if (Arg("--out") is { } dir) all.SavePng($"{dir}/{name}-{(classic ? "original" : "native")}.png");
             GetChild<CanvasLayer>(0).Visible = true;
-            // who answers a finger anywhere on the icons and beside them
             var xf = movie.View.GetGlobalTransformWithCanvas();
-            foreach (var p in places) owners[classic ? 0 : 1].Add((Ms2.Ui.Touch.TouchOwner)ownerAt.Invoke(hud, new object[] { GetViewport(), xf * p }));
-            var place = GetViewport().GetFinalTransform() * (xf * held);
+            int covered = 0, other = 0;
+            var middles = Middles(classic).Select(c => xf * c).ToList();
+            foreach (var c in middles)
+            {
+                if ((Ms2.Ui.Touch.TouchOwner)ownerAt.Invoke(hud, new object[] { GetViewport(), c }) == Ms2.Ui.Touch.TouchOwner.Controls) other++;
+                foreach (var b in Enum.GetValues<Ms2.Ui.Touch.TouchButton>())
+                    if (layout.Shown(b) && c.DistanceTo(new Vector2(layout.X(b), layout.Y(b))) < layout.Radius(b)) { covered++; GD.Print($"own buffs look: {name}: the icon at {c} is under {b}"); }
+            }
+            var place = GetViewport().GetFinalTransform() * middles[^1];
             void Finger(bool down) => Input.ParseInputEvent(new InputEventScreenTouch { Index = 0, Position = place, Pressed = down });
             Finger(true);
             await Frames(90);
-            open[classic ? 0 : 1] = Tooltips;
+            int open = Tooltips;
             Finger(false);
             await Frames(10);
             Move(new Vector2(3, 3));
             await Frames(10);
+            GD.Print($"own buffs look: {name} (original {classic}): {middles.Count} icons, {covered} under a button, {other} not the interface's, {open} tooltips under a finger");
+            if (middles.Count < 5 || covered > 0 || other > 0 || open != 1) Fail($"{name} (original {classic}): icons, buttons or the tooltip are not right");
             if (Tooltips != 0) Fail($"a tooltip stays after the finger left (original {classic})");
         }
-        GD.Print($"own buffs look: {name}: tooltips under a finger: {open[0]} in the movie, {open[1]} here");
-        if (open[0] != open[1] || open[1] == 0) Fail($"{name}: a finger on an icon is not answered as in the movie, or not at all");
-        int other = owners[0].Zip(owners[1]).Count(p => p.First != p.Second);
-        GD.Print($"own buffs look: {name}: {owners[0].Count} places, a finger's owner differs at {other}: " + string.Join(", ", owners[1].GroupBy(o => o).Select(g => $"{g.Key} {g.Count()}")));
-        if (other != 0) Fail($"{name}: a finger beside or on the icons goes elsewhere than in the movie");
-        strip = info.BuffStrip;
-        var at2 = movie.View.GetGlobalTransformWithCanvas();
-        int covered = 0;
-        foreach (var icons in new[] { strip.Buffs, strip.Debuffs })
-            for (int i = 0; i < icons.Count; i++)
-            {
-                if (icons[i] is not { Visible: true }) continue;
-                var c = at2 * OnStage(icons.X + icons[i].X + 20, icons.Y + icons[i].Y + 20);
-                foreach (var b in Enum.GetValues<Ms2.Ui.Touch.TouchButton>())
-                    if (layout.Shown(b) && c.DistanceTo(new Vector2(layout.X(b), layout.Y(b))) < layout.Radius(b)) { covered++; GD.Print($"own buffs look: {name}: icon {i} at {c} is under {b}"); }
-            }
-        GD.Print($"own buffs look: {name}: {strip.Buffs.Count} + {strip.Debuffs.Count} icons, {covered} under a button");
         Settings.TouchMode = mode;
         GetWindow().Size = before;
         await Frames(20);
+    }
+
+    /// <summary>The middles of the shown icons on the stage, the debuffs last.</summary>
+    List<Vector2> Middles(bool classic)
+    {
+        var all = new List<Vector2>();
+        void Middle(AsDisplayObject of, double x, double y)
+        {
+            var (gx, gy) = of.LocalToGlobal(x, y);
+            all.Add(new((float)gx, (float)gy));
+        }
+        if (classic)
+        {
+            foreach (var row in new[] { info.Effects.ContainerA, info.Effects.ContainerB })
+                foreach (var k in ((AsContainer)row).Children)
+                    if (k is { IsVisible: true }) Middle(k, 20, 20);
+            return all;
+        }
+        var strip = info.BuffStrip;
+        foreach (var row in new[] { strip.Buffs, strip.Debuffs })
+            for (int i = 0; i < row.Count; i++)
+                if (row[i] is { Visible: true } icon && strip.PlaceOf(icon) is var r) Middle(strip.Root, r.X + r.W / 2, r.Y + r.H / 2);
+        return all;
     }
 
     internal static Vector2I Touched => Arg("--touch")?.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h) ? new(w, h) : default;

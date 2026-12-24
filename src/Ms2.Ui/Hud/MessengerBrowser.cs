@@ -219,6 +219,17 @@ public sealed class MessengerBrowser
         WebLinks = on;
         RefreshStreamerMode();
     }
+    /// <summary>How the player's own name is marked in other players' chat lines (<see cref="ChatNameMark"/>); set through
+    /// <see cref="SetNameMark"/> so the kept lines follow.</summary>
+    public int NameMark { get; private set; } = ChatNameMark.Name;
+
+    /// <summary>Sets <see cref="NameMark"/> and draws the kept player lines again with it.</summary>
+    public void SetNameMark(int mode)
+    {
+        if (NameMark == mode) return;
+        NameMark = mode;
+        RefreshStreamerMode();
+    }
     /// <summary>The confirm box of the last clicked web address, shown, queued or answered: all chat windows ask one at a
     /// time (<see cref="MessageBoxQueue.Contains"/>).</summary>
     internal MessageBoxData WebLinkBox;
@@ -261,13 +272,12 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>Formats one logged line for display at <paramref name="fontSize"/>, prepending the local timestamp when enabled.</summary>
-    public string FormatDisplayLine(TalkLog log, uint fontSize)
-    {
-        string html = ReplaceFontSize(fontSize, log.Msg);
-        if (TimestampMode != ChatTimestampMode.Off && html.Length > 0)
-            html = ChatHtml.WithTimestamp(html, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
-        return html;
-    }
+    public string FormatDisplayLine(TalkLog log, uint fontSize) => ReplaceFontSize(fontSize, StampedLine(log, fontSize));
+
+    /// <summary>A logged line as it is kept, with the local timestamp before it when enabled.</summary>
+    public string StampedLine(in TalkLog log, uint fontSize) =>
+        TimestampMode == ChatTimestampMode.Off || log.Msg.Length == 0 ? log.Msg
+            : ChatHtml.WithTimestamp(log.Msg, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
 
     readonly LinkedList<TalkLog> logs = new();                // m_logs
     readonly LinkedList<Func<bool, string>> lineRenderers = new();
@@ -398,7 +408,13 @@ public sealed class MessengerBrowser
             logs.RemoveFirst();
             lineRenderers.RemoveFirst();
         }
+        LineAdded?.Invoke(html, kind);
     }
+
+    /// <summary>A line joined the log: its html and its kind.</summary>
+    public event Action<string, int> LineAdded;
+    /// <summary>The lines of the log were written again (<see cref="RefreshStreamerMode"/>).</summary>
+    public event Action LinesRewritten;
 
     /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> and <see cref="WebLinks"/> state and
     /// redraws open chat windows.</summary>
@@ -415,6 +431,7 @@ public sealed class MessengerBrowser
             renderNode = renderNode.Next;
         }
         RedrawAll();
+        LinesRewritten?.Invoke();
     }
 
     GameTables Tables => Model?.Tables ?? GameTables.Empty;
@@ -1230,6 +1247,9 @@ public sealed class MessengerBrowser
     /// <summary>Deliberate addition for accessibility text-to-speech: raised after a non-blocked user chat line is added
     /// to the log in <see cref="OnUserChat"/> (uimessenger.cpp:2829), with (chat type, sender name, filtered text).</summary>
     public event Action<int, string, string> UserChatReceived;
+    /// <summary>Another player wrote the local player's name (chat type, sender name); whatever <see cref="NameMark"/> is.
+    /// A whisper does not raise it: it has an alert of its own.</summary>
+    public event Action<int, string> NameCalled;
     /// <summary>CFeatureManager::IsFeatureEnabled; the model's when null.</summary>
     public Func<int, bool> FeatureEnabled;
     /// <summary>CClubClientManager::GetClubName for type 0x14 lines (see <see cref="ChatHtml.Context.ClubName"/>).</summary>
@@ -1339,12 +1359,13 @@ public sealed class MessengerBrowser
             // (no reader: no block to read, an empty line as before)
             wed = readWedding?.Invoke();
         }
-        string RenderLine(bool streamer)
+        string RenderLine(bool streamer) => RenderMarked(streamer, NameMark);
+        string RenderMarked(bool streamer, int nameMark)
         {
             var c = new ChatHtml.Context
             {
                 Tables = t, LocalName = localName, FeatureEnabled = Feature, ClubName = ClubName, DateText = DateText, StreamerMode = streamer,
-                WebLinks = WebLinks,
+                WebLinks = WebLinks, NameMark = nameMark,
             };
             uint fontSize = (uint)GlobalScreen.FontSize;      // now: a line drawn again after SetFontSize keeps the new size
             if (type == 0x19) return wed != null ? ChatHtml.WeddingLine(c, m, wed, text, fontSize) : "";
@@ -1353,11 +1374,14 @@ public sealed class MessengerBrowser
         string html = RenderLine(sm);
         int kind = ChatHtml.Kind(type);
         AddLog(html, kind, RenderLine);
-        ReportLine(name, sm ? RenderLine(false) : html, kind);      // a report carries what was said, whatever the screen shows
+        bool called = !m.Common && ChatNameMark.Applies(type) && ChatNameMark.Names(text, localName);
+        // a report carries what was said, whatever the screen shows
+        ReportLine(name, sm || (called && NameMark != ChatNameMark.Off) ? RenderMarked(false, ChatNameMark.Off) : html, kind);
         // Do not echo the local player's own chat lines (e.g. echoed party chat) back to accessibility TTS listeners
         bool isOwn = (charId != 0 && LocalCharacterId() == charId)
             || (!string.IsNullOrEmpty(localName) && string.Equals(name, localName, StringComparison.Ordinal));
         if (!isOwn) UserChatReceived?.Invoke(type, name, text);
+        if (!isOwn && called && type != 3) NameCalled?.Invoke(type, name);
     }
 
     /// <summary>FUN_140d2c650 (unit_140d2a7e0_chatlinkhelpers.cpp:468): the P, BR, TEXTFORMAT and FONT tags removed.</summary>

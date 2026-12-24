@@ -34,6 +34,7 @@ public partial class HudScene
     readonly TouchOwner[] touchOwner = new TouchOwner[TouchFingers];
     readonly Vector2[] touchFrom = new Vector2[TouchFingers];
     readonly int[] touchChain = new int[TouchOptions.ChainSteps];
+    int touchChainPlace = -1;               // -1 for no chain
     readonly List<HitCandidate> touchEnemies = new();
     TouchReader touchReader;
     TouchView touchView;
@@ -50,10 +51,12 @@ public partial class HudScene
     uint touchDown;                         // the fingers on the screen
     int touchUiFinger = -1;                 // the finger that is the mouse now
     Vector2 touchClickAt;
+    bool touchRests;                        // the mouse rests on an icon with no finger on it
+    bool touchListTap;                      // the finger that is the mouse went down on an icon with a list: a tap, no press
     bool touchClickDown;                    // a tap's click goes up at the next tick
     float touchDpi, touchPinch;
     Vector2 touchSize;
-    float touchMenuRow;
+    TouchFloor touchFloor;
     Vector4 touchInsets;
     double touchSlotWait, touchAreaWait;
     int touchReasons = -1, touchActionCode = -1, touchWindows;
@@ -85,7 +88,9 @@ public partial class HudScene
     /// them, a finger shows them again.</summary>
     bool TouchInputEvent(InputEvent e, Viewport vp)
     {
-        if (touchSynth || (!touchOn && touchDown == 0)) return false;
+        if (touchSynth) return false;
+        if (As3View.FingerMouse != null && e is InputEventMouse && e.Device != InputEvent.DeviceIdEmulation) As3View.FingerMouse = null;
+        if (!touchOn && touchDown == 0) return false;
         switch (e)
         {
             case InputEventScreenTouch t:
@@ -100,7 +105,7 @@ public partial class HudScene
             case InputEventMouseMotion mm when touchMouseMode && mm.Device != InputEvent.DeviceIdEmulation:
                 return (touchDown & 1u << TouchMouse) != 0 && TouchMove(TouchMouse, mm.Position, vp);
             case InputEventKey { Pressed: true, Echo: false } k when touchUp && k.Keycode is not (Key.None or Key.Back or Key.Volumedown
-                or Key.Volumeup or Key.Volumemute) && !UiFocus.IsTyping:
+                or Key.Volumeup or Key.Volumemute) && !TouchTyping:
             case InputEventJoypadButton { Pressed: true } when touchUp:
                 touchHidden = true;
                 break;
@@ -110,6 +115,9 @@ public partial class HudScene
         }
         return false;
     }
+
+    /// <summary>A field that takes text has the keys: a phone's own keyboard sends its delete and enter as real ones.</summary>
+    static bool TouchTyping => InputBlock.TextFieldFocused() || As3View.FocusedInputField(out _) != null;
 
     bool TouchBegin(int f, Vector2 at, Viewport vp)
     {
@@ -127,6 +135,7 @@ public partial class HudScene
         switch (touchOwner[f])
         {
             case TouchOwner.Controls:
+                TouchMouseAway(vp);
                 touchReader.Down(f, at.X, at.Y, Time.GetTicksMsec());
                 break;
             case TouchOwner.Ui:
@@ -135,9 +144,16 @@ public partial class HudScene
                 {
                     EndTouchClick(vp);
                     touchUiFinger = f;
+                    touchListTap = touchUp && TouchListIcon(vp, at) >= 0;
+                    if (touchListTap) break;
+                    if (!TouchListAt(at)) TouchMouseAway(vp);
+                    at = TouchClickSpot(vp, at);
                     SendTouchMouse(vp, at, MouseButtonMask.Left);
                     SendTouchButton(vp, at, true);
                 }
+                break;
+            case TouchOwner.Own:
+                touchSpots[f] = TouchSpotAt(at);
                 break;
             case TouchOwner.Action:
                 if (touchActionFinger < 0) { touchActionFinger = f; HoldFishing(true); }
@@ -157,9 +173,12 @@ public partial class HudScene
         {
             case TouchOwner.None:
                 return false;
-            case TouchOwner.Either:
+            case TouchOwner.Own when touchSpots[f] == CompactSpot.Map && touchOpen == TouchOpen.Map:
+                break;      // no stick on the large map
+            case TouchOwner.Either or TouchOwner.Own:
                 if (!TouchSlipped(f, at)) break;
                 touchOwner[f] = TouchOwner.Controls;
+                TouchMouseAway(vp);
                 double now = Time.GetTicksMsec();
                 if (touchUp) touchReader.Down(f, touchFrom[f].X, touchFrom[f].Y, now);
                 touchReader.Move(f, at.X, at.Y, now);
@@ -169,7 +188,7 @@ public partial class HudScene
                 break;
             case TouchOwner.Ui:
                 if (f == TouchMouse) return false;
-                if (f == touchUiFinger) SendTouchMouse(vp, at, MouseButtonMask.Left);
+                if (f == touchUiFinger && !touchListTap) SendTouchMouse(vp, at, MouseButtonMask.Left);
                 break;
             case TouchOwner.Scroll:
                 if (f != touchScrollFinger) break;
@@ -192,12 +211,26 @@ public partial class HudScene
             case TouchOwner.Either:
                 if (!lost && touchUp) TouchClick(vp, at);
                 break;
+            case TouchOwner.Own:
+                if (!lost && touchUp && !TouchSlipped(f, at)) TapTouchSpot(touchSpots[f]);
+                break;
             case TouchOwner.Controls:
                 touchReader.Up(f, at.X, at.Y, Time.GetTicksMsec(), lost);
                 break;
             case TouchOwner.Ui:
                 if (f == TouchMouse) return false;
-                if (f == touchUiFinger) { touchUiFinger = -1; SendTouchButton(vp, lost ? touchFrom[f] : at, false, lost); }
+                if (f != touchUiFinger) break;
+                touchUiFinger = -1;
+                if (touchListTap)
+                {
+                    if (!lost && touchUp && !TouchSlipped(f, at)) TouchClick(vp, touchFrom[f]);
+                    touchListTap = false;
+                    break;
+                }
+                SendTouchButton(vp, TouchClickSpot(vp, lost ? touchFrom[f] : at), false, lost);
+                if (!TouchBuffAt(touchFrom[f])) break;
+                touchRests = true;      // a buff's tooltip goes with the finger
+                TouchMouseAway(vp);
                 break;
             case TouchOwner.Action:
                 if (f == touchActionFinger) { touchActionFinger = -1; HoldFishing(false); }
@@ -220,8 +253,20 @@ public partial class HudScene
     }
 
     TouchOwner TouchOwnerAt(Viewport vp, Vector2 at) =>
-        TouchRoute.Of(As3View.TopLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None,
-            touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at), FishingFloatShown);
+        TouchRoute.Of(TouchLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None,
+            touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at), FishingFloatShown,
+            TouchSpotAt(at) != CompactSpot.None);
+
+    /// <summary>The topmost movie's layer under a finger; the whole cell of a menu icon counts as the icon.</summary>
+    int TouchLayerAt(Viewport vp, Vector2 at)
+    {
+        int top = As3View.TopLayerAt(vp, at);
+        return top < 0 && TouchMenuCell(at) >= 0 ? CommonDepth.HeadUpDisplay : top;
+    }
+
+    /// <summary>Where a finger's click goes: beside a menu icon but in its cell, to the icon's middle.</summary>
+    Vector2 TouchClickSpot(Viewport vp, Vector2 at) =>
+        TouchMenuCell(at) is >= 0 and var i && As3View.TopLayerAt(vp, at) < 0 ? touchNudges[i].Middle : at;
 
     /// <summary>The test mouse's owner, decided once per press: the click move may see the press before this scene does.</summary>
     TouchOwner MouseOwner(Viewport vp, Vector2 at)
@@ -236,13 +281,14 @@ public partial class HudScene
     {
         if (!touchUp || !touchMouseMode || e.Device == InputEvent.DeviceIdEmulation) return false;
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb)
-            return MouseOwner(GetViewport(), mb.Position) is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Scroll or TouchOwner.Action;
+            return MouseOwner(GetViewport(), mb.Position) is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Own or TouchOwner.Scroll or TouchOwner.Action;
         return e is InputEventMouseButton { ButtonIndex: MouseButton.Left } or InputEventMouseMotion { ButtonMask: MouseButtonMask.Left }
-            && touchOwner[TouchMouse] is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Scroll or TouchOwner.Action;
+            && touchOwner[TouchMouse] is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Own or TouchOwner.Scroll or TouchOwner.Action;
     }
 
     static void SendTouchMouse(Viewport vp, Vector2 at, MouseButtonMask mask)
     {
+        As3View.FingerMouse = at;
         var p = vp.GetFinalTransform() * at;
         using var m = new InputEventMouseMotion { Device = (int)InputEvent.DeviceIdEmulation, Position = p, GlobalPosition = p, ButtonMask = mask };
         Input.ParseInputEvent(m);
@@ -262,6 +308,9 @@ public partial class HudScene
     {
         if (touchUiFinger >= 0) return;     // the mouse is held by another finger
         EndTouchClick(vp);
+        if (TouchListIcon(vp, at) is >= 0 and var icon) { TapTouchList(vp, icon); return; }
+        if (!TouchListAt(at)) TouchMouseAway(vp);
+        at = TouchClickSpot(vp, at);
         touchClickAt = at;
         touchClickDown = true;
         SendTouchMouse(vp, at, 0);
@@ -277,14 +326,15 @@ public partial class HudScene
 
     // ---- the frame ----
 
-    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     /// <summary>The player plays with the touch controls: they are wanted and no key or pad has hidden them since.</summary>
     public bool TouchPlays => touchOn && !touchHidden;
 
+    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     void TickTouch(double delta)
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
         if (touchPlaced && (!touchOn || touchHidden)) HomeTouchPlaces();
+        if (!touchUp && touchHidBar != null && !BarStaysAway) HideBarForTouch(false);
         if (!touchOn && !touchUp && !touchMouseOff && touchView == null) return;
         var vp = GetViewport();
         EndTouchClick(vp);
@@ -293,18 +343,23 @@ public partial class HudScene
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {
-            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old
+            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; As3View.FingerMouse = null; Input.EmulateMouseFromTouch = true; }
             if (!touchOn && touchDown == 0) FreeTouch();
             if (!allowed || touchDown != 0 || Input.IsMouseButtonPressed(MouseButton.Left)) return;
             StartTouch();
         }
+        int windows = As3View.WindowsIn(vp);
+        // with the last buff gone nothing is open any more: the next tap is the world's
+        if (windows > touchWindows || touchOpen == TouchOpen.Buffs && !TouchHasBuffs) SetTouchOpen(TouchOpen.None);
         RefreshTouchLayout(vp, delta);
+        SyncTouchCompact();
         RefreshTouchPlaces(delta);
         RefreshTouchSlots(delta);
-        int windows = As3View.WindowsIn(vp);
         if ((TouchContextChanged(delta) || windows > touchWindows) && touchReader.AnyFinger) touchReader.ReleaseAll();
         touchWindows = windows;
 
+        touchReader.HoldPage = touchAssigning;     // a skill or an item may be on its way to a slot of the page that shows
         touchReader.Tick(Time.GetTicksMsec());
         while (touchReader.Next(out var e)) DoTouch(e, vp);
         touchKeys.Frame();
@@ -317,7 +372,8 @@ public partial class HudScene
         int notches = (int)(touchPinch / TouchPinchMm);
         if (notches != 0) { touchPinch -= notches * TouchPinchMm; Field.Active?.Wheel(notches); }
         TickTouchTarget();
-        HideBarForTouch(skillBookMovie == null && !InventoryOpen);
+        HideBarForTouch(!TouchBarWanted(delta));
+        TickTouchCompact(delta);
         SyncTouchView();
     }
 
@@ -337,7 +393,8 @@ public partial class HudScene
         touchReader.CameraDrag = Settings.TouchCameraDrag;
         bool any = false;
         for (int i = 0; i < touchChain.Length; i++) any |= (touchChain[i] = Settings.TouchChain(i) - 1) >= 0;
-        touchReader.ChainPlace = any ? Settings.TouchChainPlace - 1 : -1;
+        touchChainPlace = any ? Settings.TouchChainPlace - 1 : -1;
+        touchReader.PageReturns = Settings.TouchPageReturn;
         touchSize = Vector2.Zero;       // resolves the layout again
         touchSlotWait = 0;
         if (touchView != null) touchView.Modulate = new Color(1f, 1f, 1f, Settings.TouchOpacity / 100f);
@@ -365,8 +422,10 @@ public partial class HudScene
             AddChild(touchLayer);
             touchView = new TouchView(touchLayout, touchReader, touchSlots, assets) { Modulate = new Color(1f, 1f, 1f, Settings.TouchOpacity / 100f) };
             touchLayer.AddChild(touchView);
+            touchLayer.AddChild(touchCorner = new TouchCorner(assets));
         }
-        touchView.Visible = true;
+        touchView.Visible = touchCorner.Visible = true;
+        UiStage.OutsideSlot = TouchDropSlot;
         touchUp = true;
         touchMouseSeen = false;
         if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; touchMouseOff = true; }
@@ -384,6 +443,8 @@ public partial class HudScene
     void StopTouch()
     {
         touchUp = false;
+        TouchMouseAway(GetViewport());
+        As3View.FingerMouse = null;
         touchReader.ReleaseAll();
         while (touchReader.Next(out _)) { }
         for (int i = 0; i < TouchKeys.Sources; i++)
@@ -391,8 +452,12 @@ public partial class HudScene
         TouchInput.Reset();
         touchAimRecord = null;
         touchTarget = 0;
-        HideBarForTouch(false);
-        if (touchView != null) touchView.Visible = false;
+        HideBarForTouch(BarStaysAway);
+        if (touchView != null) touchView.Visible = touchCorner.Visible = false;
+        UiStage.OutsideSlot = null;
+        // what is open closes; the places stay for a moment's pause
+        SetTouchOpen(TouchOpen.None);
+        SyncTouchCompact();
     }
 
     void FreeTouch()
@@ -400,6 +465,7 @@ public partial class HudScene
         if (touchLayer != null && IsInstanceValid(touchLayer)) touchLayer.QueueFree();
         touchLayer = null;
         touchView = null;
+        touchCorner = null;
     }
 
     void ExitTouch()
@@ -411,6 +477,7 @@ public partial class HudScene
         if (touchClickDown) SendTouchButton(vp, touchClickAt, false, true);
         touchClickDown = false;
         ForgetTouchFingers(vp);
+        As3View.FingerMouse = null;
         if (touchMouseOff) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
     }
 
@@ -418,8 +485,8 @@ public partial class HudScene
     void ForgetTouchFingers(Viewport vp)
     {
         if (touchDown == 0) return;
-        if (touchUiFinger >= 0) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
-        touchUiFinger = -1;
+        if (touchUiFinger >= 0 && !touchListTap) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
+        (touchUiFinger, touchListTap) = (-1, false);
         touchScrollFinger = -1;
         if (touchActionFinger >= 0) HoldFishing(false);
         touchActionFinger = -1;
@@ -450,11 +517,23 @@ public partial class HudScene
         float dpi = TouchScreen.Dpi / scale;
         Vector4 insets = TouchScreen.Insets / scale;
         // a place of its own and not the measured one: the buttons must not move when an icon comes or goes
-        float menuRow = gameMenuMovie is { Released: false, View: { } menu } ? MenuRowTop * Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
-        if (size == touchSize && dpi == touchDpi && insets == touchInsets && menuRow == touchMenuRow) return;
-        (touchSize, touchDpi, touchInsets, touchMenuRow) = (size, dpi, insets, menuRow);
+        float unit = gameMenuMovie is { Released: false, View: { } menu } ? Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
+        bool compact = TouchCompactWanted(size, dpi);
+        var floor = new TouchFloor(unit, Settings.TouchMenuSide == TouchOptions.MenuSide.Stick, UiScale.SafeHudWindow(size).OffsetX);
+        if (compact && minimapSide?.Native != null) floor = floor with { MapWidth = TouchMapW, MapBottom = TouchMapH + TouchMapBar };
+        if (size == touchSize && dpi == touchDpi && insets == touchInsets && floor == touchFloor) return;
+        (touchSize, touchDpi, touchInsets, touchFloor) = (size, dpi, insets, floor);
         if (touchReader.AnyFinger) touchReader.ReleaseAll();
-        touchLayout.Resolve(size.X, size.Y, dpi, Settings.TouchSize, Settings.TouchLeftHanded, insets.X, insets.Y, insets.Z, insets.W, menuRow);
+        if (compact != touchLayout.IsCompact)
+        {
+            HomeTouchPlaces();
+            touchReader.FirstPage();
+        }
+        SetTouchOpen(TouchOpen.None);
+        touchLayout.Resolve(size.X, size.Y, dpi, Settings.TouchSize, Settings.TouchLeftHanded, insets.X, insets.Y, insets.Z, insets.W, floor, compact);
+        touchSettle = TouchSettleSeconds;       // the map and the bars take their new size a moment later
+        touchReader.ChainPlace = Math.Min(touchChainPlace, touchLayout.PagePlaces - 1);
+        touchSlotWait = 0;
         for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++) touchLayout.Show(b, true);
         touchLayout.Show(TouchButton.NextTarget, true);
         touchLayout.Show(TouchButton.Page, true);
@@ -523,9 +602,10 @@ public partial class HudScene
     bool RefreshTouchButtons()
     {
         int dash = -1;
-        for (int i = TouchLayout.Places; i < TouchLayout.Slots && dash < 0; i++)
+        for (int i = touchLayout.PagePlaces; i < TouchLayout.Slots && dash < 0; i++)
             if (!touchSlots[i].Empty && !touchSlots[i].IsItem && touchSlots[i].Skill.Aim == TouchAim.Move) dash = i;
         int item1 = TouchItemSlot(0, -1), item2 = TouchItemSlot(1, item1), chain = touchReader.ChainPlace >= 0 ? TouchChainSlot() : -1;
+        if (touchLayout.IsCompact && item1 < 0) (item1, item2) = (item2, -1);     // one button for both: never none while there is an item
         bool changed = dash != touchView.DashSlot || item1 != touchView.ItemSlot[0] || item2 != touchView.ItemSlot[1] || chain != touchView.ChainSlot;
         (touchView.DashSlot, touchView.ItemSlot[0], touchView.ItemSlot[1], touchView.ChainSlot) = (dash, item1, item2, chain);
 
@@ -611,6 +691,13 @@ public partial class HudScene
         return best;
     }
 
+    /// <summary>The skill window and the bag drag onto the original bar's slots.</summary>
+    bool BarTakesDrags => skillBookMovie != null || InventoryOpen;
+
+    /// <summary>A phone's controls pause while a text is typed: the original bar does not come up in their place, nor in the moment
+    /// between the text and the controls.</summary>
+    bool BarStaysAway => TouchPlays && touchLayout.IsCompact && (InputBlock.TextFieldFocused() || TouchAllowed()) && !BarTakesDrags;
+
     /// <summary>The original bar (slots, page arrows and number, minimise buttons) goes while the round slots show, and comes back
     /// with the skill window or the bag, which drag onto its slots. The movie shows the other bar itself when the pad's option
     /// changes, so only the bar in use comes back.</summary>
@@ -638,10 +725,12 @@ public partial class HudScene
     {
         switch (e.Act)
         {
+            case TouchAct.FieldTap when touchOpen != TouchOpen.None: SetTouchOpen(TouchOpen.None); break;
             case TouchAct.FieldTap: TouchFieldTap(vp, new Vector2(e.X, e.Y)); break;
             case TouchAct.SlotUse: PressTouchSlot(e.Slot == touchReader.ChainPlace ? TouchChainSlot() : e.Slot, e.Slot, new Vector2(e.X, e.Y), true); break;
             case TouchAct.SlotDown: PressTouchSlot(e.Slot, e.Slot, new Vector2(e.X, e.Y), false); break;
             case TouchAct.SlotUp: LetGoTouchKey(e.Slot); break;
+            case TouchAct.SlotOff: playerInfo?.RemoveSlot(e.Slot); break;
             case TouchAct.ButtonDown:
                 if (e.Button == TouchButton.Dash)
                 {
@@ -658,6 +747,10 @@ public partial class HudScene
                 if (e.Button == TouchButton.NextTarget) NextTouchTarget();
                 else if (e.Button is TouchButton.Item1 or TouchButton.Item2 && touchView.ItemSlot[e.Button - TouchButton.Item1] is >= 0 and int s)
                     PressTouchSlot(s, TouchKeys.SourceOf(e.Button), Vector2.Zero, true);
+                break;
+            case TouchAct.ButtonLong:       // the second item; without one the first
+                if ((touchView.ItemSlot[1] >= 0 ? touchView.ItemSlot[1] : touchView.ItemSlot[0]) is >= 0 and int held)
+                    PressTouchSlot(held, TouchKeys.SourceOf(TouchButton.Item2), Vector2.Zero, true);
                 break;
         }
     }

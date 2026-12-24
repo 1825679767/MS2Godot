@@ -10,7 +10,7 @@ namespace Ms2.Net.Packets;
 /// packetpayloadserializers.cpp:825-829) writes: unicode id, u8 (the record's count, 1).
 /// <para>GMS2: the use is mode 4 (the GMS2 server's numbers are one lower from the use on, as in
 /// <see cref="FunctionCubeReply.KindOf"/>) with no count: unicode id, u8, as the upstream Maple2 server's FunctionCubeHandler
-/// reads it. STILL-OPEN: no GMS2 recording of the request.</para>
+/// reads it; all 595 recorded GMS2 requests have that shape.</para>
 /// </summary>
 public sealed record FunctionCubeUseRequest(string CubeId) : IProfileOutPacket
 {
@@ -60,7 +60,8 @@ public sealed record FunctionCubeStoreCloseRequest(string Key) : IProfileOutPack
 /// usable (FUN_141229000(0)).
 /// <para>GMS2 StateHomemade::vfunc_4 (0x1406b89e0-0x1406b8cc3) sends zero packets on enter; StateHomemade::vfunc_3
 /// (0x1406b8e00-0x1406b915e, 0x1406b9061-0x1406b90ab) sends one single-cube mode 4 packet per cube at cast completion:
-/// u8 4 and one record (0x1401fcb70: unicode id, u8 1), no count (<see cref="SendBegin"/> / <see cref="SendEnd"/>).</para>
+/// u8 4 and one record (0x1401fcb70: unicode id, u8 1), no count (<see cref="SendBegin"/> / <see cref="SendEnd"/>).
+/// StateNurturing (0x14059af10, 0x14059b490) does the same for the nests.</para>
 /// </summary>
 public sealed record FunctionCubeHomemadeRequest(byte Mode, IReadOnlyList<string> CubeIds) : IOutPacket
 {
