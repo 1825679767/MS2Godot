@@ -170,9 +170,13 @@ public partial class LiveSession
         var d = homemadeCubeAction.DecideUse(cubes, id, CubeMap?.PlotMode == 1,
             MasteryExpOf(c.MasteryType), recipe?.RequireMastery ?? 0u,
             recipe != null, recipe?.RequireMeso ?? 0L, Me.Meso,
-            player.Mount != null, OwnCurStateIdNow);
+            player.Mount != null, OwnCurStateIdNow, ContentShutdown.HomemadeCubeShutdown,
+            CubeMap != null && HomeOptionRows.CanChange(CurrentFieldData()?.MapType == 3, CubeMap.PlotMode == 1, CubeMap.Owner, OwnAccountId));
         switch (d.Outcome)
         {
+            case HomemadeCubeActionState.UseOutcome.Shutdown:
+                SystemNoticeSink?.Invoke(MessageBoxData.Common(ContentShutdownState.ShutdownNotice));
+                return false;
             case HomemadeCubeActionState.UseOutcome.LackMeso:
                 if (MessageBoxData.CommonByKey(HomemadeCubeActionState.LackMesoNoticeKey) is { Length: > 0 } msg)
                     SystemNoticeSink?.Invoke(msg);

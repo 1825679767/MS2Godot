@@ -281,6 +281,26 @@ public class HousingPointDialogTests
         Assert.That(c.OnCallback("OnOpenLeisureGroup", []), Is.True);
     }
 
+    /// <summary>The place tab's shrink button is off while making the home smaller is shut down (uiugchousingpointdialog.cpp:350).</summary>
+    [Test]
+    [GameData]
+    public void ShrinkingIsOffWhileItsContentIsShutDown()
+    {
+        var (packs, src) = Data();
+        var c = new HousingPointDialogController { FeatureEnabled = id => id == HomeResizeDialogController.ShrinkFeature };
+        bool shut = false;
+        var model = new UiModel(new GameTables(packs, "en")) { HasLocalPlayer = true, ContentShutdown = id => shut && id == 99 };
+        var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var host = new UiHost(p, c, model);
+        Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+        Assert.That(c.ShrinkEnabled, Is.True);
+        shut = true;
+        c.Refresh();
+        Assert.That(c.ShrinkEnabled, Is.False);
+    }
+
     // ---- the mastery dialog's housing tab (main tab 2) ----------------------------------------------------------------------
 
     [Test]

@@ -4838,7 +4838,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RecallUser)) OnRecallUser(RecallUserPacket.Read(p.Reader()));   // OnRecallUser (scenestategame.cpp:4733): no ExpectEnd, the client reads no further
             else if (game.Is(p, Inbound.Rank)) OnRank(Ms2.Net.Packets.RankLists.Read(p.Reader()));   // CRankViewer::OnPacket (rankugcmarketbuy.cpp:258)
-            else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader()));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
+            else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader(), game.Profile));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
             else if (game.Is(p, Inbound.FieldWar)) OnFieldWar(Ms2.Net.Packets.FieldWarMessage.Read(p.Reader()));   // CSceneStateGame::OnFieldWar (scenestategame.cpp:9102)
             else if (game.Is(p, Inbound.WorldChampion)) OnWorldChampion(Ms2.Net.Packets.WorldChampionMessage.Read(p.Reader()));   // UIWorldChampionRewardDialog::OnPacket (uiworldchampionrewarddialog.cpp:243)
             else if (game.Is(p, Inbound.QuizEvent)) OnQuizEvent(Ms2.Net.Packets.QuizEventMessage.Read(p.Reader()));   // CSceneStateGame::OnQuizEvent (scenestategame.cpp:4379)
@@ -5194,7 +5194,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.SetPcBang))
                 OnSetPcBang(Ms2.Net.Packets.SetPcBang.Read(p.Reader()));   // OnSetPcbang (scenestategame.cpp:7952)
             else if (game.Is(p, Inbound.PcBangBonus))
-                OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader()));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
+                OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader(), game.Profile));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
             else if (game.Is(p, Inbound.Cash))
                 OnCash(Ms2.Net.Packets.CashPacket.Read(p.Reader()));   // CCashMarketMan::OnCash (cashinventorybag.cpp:304)
             else if (game.Is(p, Inbound.SmartRecommendBilling))

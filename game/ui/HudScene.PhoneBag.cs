@@ -39,14 +39,14 @@ public partial class HudScene
 
     /// <summary>The bag that covers the screen gives way to the desktop's beside a window that takes its items, and comes back
     /// after it, at the same tab.</summary>
-    void WatchPhoneBag(double delta)
+    void WatchPhoneBag()
     {
         if (phoneBag == null && !phoneBagAside) return;
         if (inventory is not { IsClosed: false }) { phoneBagAside = false; return; }
         bool taker = BagTakerOpen();
         if (phoneBag != null)
         {
-            if (!taker) { WatchOpenPhoneBag(delta); return; }
+            if (!taker) { phoneBag.Watch(inventory.Pc); return; }
             phoneBagAside = true;
         }
         else if (taker) return;
@@ -138,13 +138,17 @@ public partial class HudScene
     double phoneScreenWait;
     const double PhoneScreenSeconds = 0.5;
 
-    void WatchOpenPhoneBag(double delta)
+    /// <summary>The open phone windows are laid out again when the screen they were made for is another one.</summary>
+    void WatchPhoneScreen(double delta)
     {
-        phoneBag.Watch(inventory.Pc);
         // the edges can change while the size stays: a device turned from one side to the other, a bar that comes or goes
         if ((phoneScreenWait -= delta) > 0) return;
         phoneScreenWait = PhoneScreenSeconds;
-        if (PhoneUi.ScreenOf(GetWindow()).Layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
+        var quests = PhoneQuests;
+        if (phoneBag == null && quests == null) return;
+        var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
+        if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
+        if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>

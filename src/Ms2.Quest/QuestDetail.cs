@@ -244,10 +244,8 @@ public static class QuestDetail
         if (ctx.BindRewardIcon != null)
         {
             int index = 0;
-            foreach (var rItem in d.Complete.ChoiceRewards)
+            foreach (var rItem in d.Complete.Given(id => ctx.ItemMatchesJob == null || ctx.ItemMatchesJob(id, ctx.JobGroup)))
             {
-                if (rItem.ItemId == 0) continue;
-                if (ctx.ItemMatchesJob != null && !ctx.ItemMatchesJob(rItem.ItemId, ctx.JobGroup)) continue;
                 items.Add(ctx.BindRewardIcon(rItem.ItemId, rItem.Rank, rItem.Count, $"reward{index++}") ?? "");
             }
             int coin = rewards.GuildCoin(d, c);

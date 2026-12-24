@@ -25,7 +25,7 @@ public sealed class QuestWindowHost : NativeWindowHost
         Window.Report = (name, args) => Send(name, args);
         // a callback nothing answers (the tracker is not there) is a no, as for the movie
         Window.CanTrack = () => Send("CanAdd") is { } can && Ms2.Avm2.Rt.ToBoolean(can);
-        Window.LinkAsked = Follow;
+        Window.LinkAsked = address => Follow(controller, address);
         Window.SlotMembers = controller.SlotMembers;
         Window.Hovered = OnHover;
         Window.Translate = Localize;
@@ -71,7 +71,7 @@ public sealed class QuestWindowHost : NativeWindowHost
     }
 
     /// <summary>A link's address is "event:" and the client's link method with its arguments, split by commas.</summary>
-    void Follow(string address)
+    internal static void Follow(QuestDialogController controller, string address)
     {
         if (!address.StartsWith(LinkScheme, StringComparison.OrdinalIgnoreCase)) return;
         string[] parts = address[LinkScheme.Length..].Split(',');

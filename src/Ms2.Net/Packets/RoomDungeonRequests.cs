@@ -6,6 +6,12 @@ namespace Ms2.Net.Packets;
 // The outbound packets of UIDungeonRoomInfo (uidungeonroomdialog.cpp): SendOp::RoomDungeon (0x2B on GMS2) with the modes the room
 // panel sends, and the two party search modes of its search button. FUN_140710590 sends each one.
 
+/// <summary>The mode byte of RoomDungeon in the client's data set. The global client has one mode of its own, 9 (the expense reward,
+/// GMS2 @0x140846d70), so every KMS mode from 9 on is one higher there; 1 to 8 are the same.</summary>
+public static class RoomDungeonModes {
+    public static byte ToWire(byte mode, ProtocolProfile profile) => profile != null && profile.IsGms2 && mode >= 9 ? (byte) (mode + 1) : mode;
+}
+
 /// <summary>UIDungeonRoomInfo::RequestEntry @0x1412b6250 (uidungeonroomdialog.cpp:1702): RoomDungeon u8 2, u32 room id, bool party,
 /// u32 portal id (m_pOwner->GetPortalId), bool use ticket.</summary>
 public sealed record RoomDungeonEntryRequest(uint RoomId, bool Party, uint PortalId, bool UseTicket) : IOutPacket {
@@ -23,21 +29,24 @@ public sealed record RoomDungeonUseExtraRewardRequest(uint RoomId, long CouponUi
 }
 
 /// <summary>UIDungeonRoomInfo::RequestFindHelper @0x1412b5610 (:1556): RoomDungeon u8 0xf, u32 room id.</summary>
-public sealed record RoomDungeonFindHelperRequest(uint RoomId) : IOutPacket {
+public sealed record RoomDungeonFindHelperRequest(uint RoomId) : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
-    public void Write(ByteWriter w) { w.WriteByte(0xf); w.WriteInt((int) RoomId); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) { w.WriteByte(RoomDungeonModes.ToWire(0xf, profile)); w.WriteInt((int) RoomId); }
 }
 
 /// <summary>UIDungeonRoomInfo::RequestFindMember @0x1412b5680 (:1566): RoomDungeon u8 0x10, u32 room id.</summary>
-public sealed record RoomDungeonFindMemberRequest(uint RoomId) : IOutPacket {
+public sealed record RoomDungeonFindMemberRequest(uint RoomId) : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
-    public void Write(ByteWriter w) { w.WriteByte(0x10); w.WriteInt((int) RoomId); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) { w.WriteByte(RoomDungeonModes.ToWire(0x10, profile)); w.WriteInt((int) RoomId); }
 }
 
 /// <summary>UIDungeonRoomInfo::RequestChangeExpert @0x1412b56f0 (:1576): RoomDungeon u8 0x11, u32 room id.</summary>
-public sealed record RoomDungeonChangeExpertRequest(uint RoomId) : IOutPacket {
+public sealed record RoomDungeonChangeExpertRequest(uint RoomId) : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
-    public void Write(ByteWriter w) { w.WriteByte(0x11); w.WriteInt((int) RoomId); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) { w.WriteByte(RoomDungeonModes.ToWire(0x11, profile)); w.WriteInt((int) RoomId); }
 }
 
 /// <summary>UIDungeonRoomInfo::RequestLeaveDungeon @0x1412b5760 (:1586): RoomDungeon u8 1.</summary>
@@ -47,9 +56,10 @@ public sealed record RoomDungeonLeaveRequest : IOutPacket {
 }
 
 /// <summary>UIDungeonRoomInfo::OnFavoriteMark @0x1412b5320 (:1482): RoomDungeon u8 0x18, u32 room id, bool selected.</summary>
-public sealed record RoomDungeonFavoriteRequest(uint RoomId, bool Selected) : IOutPacket {
+public sealed record RoomDungeonFavoriteRequest(uint RoomId, bool Selected) : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
-    public void Write(ByteWriter w) { w.WriteByte(0x18); w.WriteInt((int) RoomId); w.WriteBool(Selected); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) { w.WriteByte(RoomDungeonModes.ToWire(0x18, profile)); w.WriteInt((int) RoomId); w.WriteBool(Selected); }
 }
 
 /// <summary>UIDungeonRoomInfo::OnPartySearch @0x1412b4330 (:1320), the search button not selected: Party u8 0x21, u32 room id.</summary>
@@ -89,9 +99,10 @@ public sealed record PartyDungeonMatchCancelRequest : IOutPacket {
 
 /// <summary>UIDungeonControlCenter::SendRoomDungeon @0x140c0ce20 (uidungeoncategory.cpp:668), a lobby's enter button: RoomDungeon u8 lobby
 /// (DungeonControlCenterController.LobbyOfGroup in Ms2.Ui).</summary>
-public sealed record RoomDungeonLobbyRequest(byte Lobby) : IOutPacket {
+public sealed record RoomDungeonLobbyRequest(byte Lobby) : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
-    public void Write(ByteWriter w) => w.WriteByte(Lobby);
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(RoomDungeonModes.ToWire(Lobby, profile));
 }
 
 /// <summary>CQuestManager::FUN_1416cf980(quest, 0) @0x1416cf980 (questmanager_2.cpp:1500), the quest window's party find: Party u8 0x20,
@@ -106,7 +117,8 @@ public sealed record PartyDungeonQuestFindRequest(byte ClubBuffType, int RoomId)
 
 /// <summary>UIDungeonSearchUnitedReward's reset confirm, the yes of the box (FUN_140e14400, uidungeonhelper.cpp:291 @0x140e144b0, feature 0xb9
 /// only): RoomDungeon u8 0x15. The server answers with RoomDungeon 0x17 (reset done).</summary>
-public sealed record RoomDungeonUnitedRewardResetRequest : IOutPacket {
+public sealed record RoomDungeonUnitedRewardResetRequest : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
-    public void Write(ByteWriter w) => w.WriteByte(0x15);
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(RoomDungeonModes.ToWire(0x15, profile));
 }

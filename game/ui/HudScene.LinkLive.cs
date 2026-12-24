@@ -76,6 +76,13 @@ public partial class HudScene
             }
             return row < 0 ? null : QuestWindowState.Checked(win.Row(row));
         }
+        if (questLogSide.Native is QuestWindowState journal)
+        {
+            int row = journal.RowOf(questId);
+            if (row >= 0 && QuestWindowState.Checked(journal.Row(row)) != on) journal.PickCheck(row);
+            row = journal.RowOf(questId);
+            return row < 0 ? null : QuestWindowState.Checked(journal.Row(row));
+        }
         var host = questLog.Host;
         AsContainer found = null;
         void Walk(AsContainer node)
@@ -138,7 +145,8 @@ public partial class HudScene
     System.Collections.Generic.List<(string Text, Godot.Vector2 At)> NativeStoryLinks(string prefix)
     {
         const string scheme = "event:";
-        return ((Native.QuestCanvas)questLog.View.Native).StoryLinks().Where(l => l.Url.StartsWith(scheme + prefix, StringComparison.OrdinalIgnoreCase)).Select(l => (l.Url[scheme.Length..], l.At)).ToList();
+        var links = questLog.View.Native is Native.PhoneQuestCanvas phone ? PhoneQuestWindow.Links(phone.Window.Quests.Story).Select(l => (Url: l.Address, At: Godot.Vector2.Zero)) : ((Native.QuestCanvas)questLog.View.Native).StoryLinks().Select(l => (l.Url, l.At));
+        return links.Where(l => l.Url.StartsWith(scheme + prefix, StringComparison.OrdinalIgnoreCase)).Select(l => (l.Url[scheme.Length..], l.At)).ToList();
     }
 
     static AsTextField StoryField(AsDisplayObject o)
@@ -198,6 +206,12 @@ public partial class HudScene
             if (link == null) return null;
             if (at.Y < win.Content.First || at.Y > win.Content.First + win.View) win.Content.MoveTo((int)(at.Y - win.View / 2));
             NativeQuestClick(QuestWindow.ContentX + at.X, QuestWindow.ContentY + at.Y - win.Content.First);
+            return link;
+        }
+        if (questLogSide.Native is QuestWindowState journal)
+        {
+            var (link, _) = NativeStoryLinks(prefix).ElementAtOrDefault(which);
+            if (link != null) journal.LinkAsked?.Invoke("event:" + link);
             return link;
         }
         var field = StoryField(questLog.Player.Root);
