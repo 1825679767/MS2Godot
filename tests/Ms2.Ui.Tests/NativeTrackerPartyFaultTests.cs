@@ -107,4 +107,23 @@ public partial class HudTests
         row = t.C.Part.Rows[0];
         Assert.That((row.Title, row.GoalText.SingleOrDefault(), row.ShowsPeriod), Is.EqualTo((title, goal, true)));
     }
+
+    /// <summary>The strip shows another quest's news: a tap on it opens the list where that quest is.</summary>
+    [Test, GameData]
+    public void CompactTracker_ATapOnTheNewsOpensTheListAtThatQuest()
+    {
+        var (t, p) = CompactTracker();
+        t.Build(Enumerable.Range(1, 9).Select(i => t.Quest((uint)i, i, goals: 2)).ToArray());
+        t.Frames(300);
+        t.Update(t.Quest(8, 8, goals: 3));
+        t.Frames(10);
+        Assert.That(t.C.Part.Strip.Quest.Id, Is.EqualTo(8u));
+        Tap(t, "strip");
+        Assert.That(Shown(t).Split(' '), Does.Contain("8"));
+        Tap(t, "list fold");
+        t.Frames(300);
+        Assert.That(t.C.Part.Strip.Quest.Id, Is.EqualTo(9u));
+        Tap(t, "strip");
+        Assert.That(Shown(t), Does.StartWith("9"), "without news at the first");
+    }
 }
