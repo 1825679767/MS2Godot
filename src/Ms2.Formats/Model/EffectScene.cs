@@ -54,7 +54,8 @@ public sealed class TimeCtl
         switch (Cycle)
         {
             case 0: { double m = (x - Start) % span; if (m < 0) m += span; return Start + m; }
-            case 1: { double m = (x - Start) % (2 * span); if (m < 0) m += 2 * span; return Start + (m < span ? m : 2 * span - m); }
+            // REVERSE counts its legs from time 0, not from the start key as LOOP does (ComputeScaledTime, NiTimeController.cpp:192-220)
+            case 1: { double m = x % (2 * span); if (m < 0) m += 2 * span; return Start + (m < span ? m : 2 * span - m); }
             default: return Math.Clamp(x, Start, Stop);
         }
     }

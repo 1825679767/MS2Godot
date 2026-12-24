@@ -30,6 +30,19 @@ public class EffectStartSweepTests
         Assert.That(TimeCtl.StartedOnly(Ctl(8)) || TimeCtl.StartedOnly(Ctl(0x20)), Is.False);
     }
 
+    /// <summary>ComputeScaledTime (NiTimeController.cpp:192-220): a REVERSE controller begins at its start key, whatever that is, and
+    /// turns back at its stop key; a LOOP one is as far in its span as the time from the start key says.</summary>
+    [Test]
+    public void AReverseControllerBeginsAtItsStart()
+    {
+        var c = new TimeCtl { Cycle = 1, Start = 0.5, Stop = 1.833 };
+        Assert.That(c.Local(0), Is.EqualTo(0.5).Within(1e-9));
+        Assert.That(c.Local(1), Is.EqualTo(1.5).Within(1e-9));
+        Assert.That(c.Local(1.333), Is.EqualTo(1.833).Within(1e-9));
+        Assert.That(c.Local(2.666), Is.EqualTo(0.5).Within(1e-9), "back at the start after both legs");
+        Assert.That(new TimeCtl { Cycle = 0, Start = 0.5, Stop = 2.5 }.Local(0), Is.EqualTo(2).Within(1e-9));
+    }
+
     [GameData]
     [DataCase("MS2_DATA", 1264, 54)]
     [DataCase("MS2_GMS2_DATA", 1544, 67)]
