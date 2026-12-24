@@ -6,6 +6,7 @@
     "Xml.m2d": "8da7798293104d90",
     "pack_index": "6c33e3e410fd473c"
   },
+  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "added": {
     "field.install.jit_methods": 4,
     "field.session.jit_methods": 4,
@@ -30,9 +31,10 @@
     "buffs.": 1,
     "gpu.buffs.": 1,
     "target.": 1,
-    "gpu.target.": 1
+    "gpu.target.": 1,
+    "field.install.window_arts": 1,
+    "field.session.window_arts": 1
   },
-  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "metrics": {
     "buffs.install.finalized_godot_per_frame": {
       "min": 0,
@@ -624,6 +626,11 @@
       "max": 1503468480,
       "limit": 1538351850
     },
+    "field.install.window_arts": {
+      "min": 0,
+      "max": 0,
+      "limit": 0
+    },
     "field.session.gc0": {
       "min": 26,
       "max": 27,
@@ -673,6 +680,11 @@
       "min": 1498862440,
       "max": 1501367968,
       "limit": 1533900856
+    },
+    "field.session.window_arts": {
+      "min": 0,
+      "max": 0,
+      "limit": 0
     },
     "gpu.buffs.buffer_mem_mb": {
       "min": 63.1,
