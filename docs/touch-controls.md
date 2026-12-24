@@ -183,7 +183,8 @@ together, like the bag and a shop, stand side by side at the size that fits both
 beauty shop, dyeing or the house palettes, grows at its own edge of the screen, with nothing dimmed, and can be moved by its
 bar; so does an event's notice, which comes by itself during a fight. The bars and marks that are always there, such as the
 menu icons, are no windows and keep their size. On a tablet a window keeps its place and grows until an item slot is at least 7 mm wide, as far as it fits.
-The talk with an NPC has a layout of its own on a phone, with nothing dimmed. On a tablet it is the desktop's, over the whole
+The talk with an NPC has a layout of its own on a phone, with nothing dimmed. A window the talk opens, such as enchanting,
+stands before it over the whole screen; the cross of the dark talk behind it, or the back key, leaves it. On a tablet it is the desktop's, over the whole
 screen with its text and buttons clear of the rounded corners.
 
 | finger | what it does |

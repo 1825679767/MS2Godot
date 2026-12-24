@@ -151,6 +151,16 @@ public partial class PhoneWindows
         else Put(d, null);
     }
 
+    /// <summary>The window a talk opened, before the talk: the enchant window passes the Escape key, which would end the talk behind it
+    /// and leave the window.</summary>
+    bool CloseOverTalk()
+    {
+        if (talkBehind == null || Gone(talkBehind) || front == null || Gone(front) || front == talkBehind || !MessageBoxQueue.IsIdle) return false;
+        var c = front.Host.Controller;
+        if (!c.EscapeKey()) c.Close();
+        return true;
+    }
+
     // ---- the back key ----
 
     /// <summary>The phone's back key or gesture is the client's Escape: it closes the open list or the top window, and with none open
@@ -167,6 +177,7 @@ public partial class PhoneWindows
             // one step for each press: with the keyboard up that is the keyboard
             if (!window || TouchDisplay.Keyboard(GetViewport()) > 0f) return;
         }
+        if (CloseOverTalk()) return;
         SendKey(true);
         SendKey(false);
     }

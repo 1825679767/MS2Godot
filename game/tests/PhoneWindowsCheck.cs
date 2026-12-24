@@ -686,6 +686,34 @@ public partial class PhoneWindowsDriver : Node
                 Check(words > 0, "the phone's talk shows no text");
                 Shot("phone-talk");
                 yield return 1;
+                // a window the talk opens stands before it, over the dark talk, and takes the fingers; closed, the talk is back
+                CanvasLayer At(MovieDialog d) { Node n = d; while (n != null && n is not CanvasLayer) n = n.GetParent(); return n as CanvasLayer; }
+                Call("OpenItemEnchantShot");
+                yield return Settle;
+                var enchant = Of<ItemEnchantDialogController>();
+                Check(enchant != null && Talk() != null, "no enchant window with the talk");
+                if (enchant != null && Talk() is { } behind)
+                {
+                    InArea(enchant, "the enchant window of a talk", false);
+                    Check(At(enchant).Layer > At(behind).Layer && enchant.Dimmed, $"the talk (canvas {At(behind).Layer}) lies over the window it opened ({At(enchant).Layer})");
+                    var foot = Box(enchant);
+                    var point = new Vector2(foot.GetCenter().X, foot.End.Y - 6 * mm);
+                    Check(As3View.TopAt(GetViewport(), point, null) == enchant.View, $"a finger at the lower part of the enchant window reaches {As3View.TopAt(GetViewport(), point, null)?.GetParent()}");
+                    Shot("talk-enchant");
+                    yield return 1;
+                    // the window has no cross: the one that shows of the talk behind it leaves it, the dark beside does not
+                    var cross = PartPx(own.Bar, own.Bar.Find("close")).GetCenter();
+                    foreach (var at in new[] { cross - new Vector2(0, 14 * mm), cross })
+                    {
+                        Check(Of<ItemEnchantDialogController>() == enchant, "a tap on the dark closed the enchant window");
+                        Finger(0, at, true);
+                        yield return 2;
+                        Finger(0, at, false);
+                        yield return Settle;
+                    }
+                    Check(Of<ItemEnchantDialogController>() == null, "the cross of the talk behind it does not close the enchant window");
+                    Check(Talk() == behind && At(behind).Layer == UiCanvasOrder.Talk && !behind.Dimmed, "the talk is not back after its window closed");
+                }
                 for (int i = 0; i < 30 && OwnTalk() is { } w; i++)
                 {
                     if (Forward(w) is { } go)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using Ms2.Formats.Options;
 using Ms2.Ui;
@@ -325,6 +326,7 @@ public partial class PhoneWindows : Node
         var before = front;
         front = under = null;
         var open = MovieDialog.Open;
+        LayTalk(open);
         for (int n = 0; n < open.Count; n++)
         {
             var d = open[n];
@@ -346,6 +348,24 @@ public partial class PhoneWindows : Node
         var dark = under is { Phone: { Full: false, Own: false } } ? under : null;      // a full screen covers what it wants covered itself
         for (int n = 0; n < open.Count; n++) if (open[n] == dark || open[n].Dimmed) open[n].SetDim(open[n] == dark);
         if (front != before) FrontChanged();
+    }
+
+    /// <summary>The client draws a talk over the window it opened (the enchant window for one), which stands in the free upper part of
+    /// the screen there. A phone's window needs the whole screen: the talk lies behind it, dark, until the window closes.</summary>
+    void LayTalk(IReadOnlyList<MovieDialog> open)
+    {
+        MovieDialog talk = talkBehind = null;
+        ulong last = 0;
+        for (int n = 0; n < open.Count; n++)
+        {
+            if (open[n].Phone is not { Shown: true } i) continue;
+            if (open[n].Host?.Controller is TalkCinematicController) talk = open[n];
+            else if (i is { Form: WindowForm.Phone, Own: false, Whole: false }) last = Math.Max(last, i.Since);
+        }
+        if (talk?.Phone is not { Canvas: { } canvas } t || !IsInstanceValid(canvas)) return;
+        if (last > t.Since) talkBehind = talk;
+        int layer = talkBehind != null ? UiCanvasOrder.TalkBehind : UiCanvasOrder.Talk;
+        if (canvas.Layer != layer) canvas.Layer = layer;
     }
 
     void PlaceOne(MovieDialog d, Info i)

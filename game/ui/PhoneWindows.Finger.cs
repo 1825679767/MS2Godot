@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Touch;
 using Ms2Godot.Movement;
 
@@ -21,6 +22,7 @@ public partial class PhoneWindows
     MovieDialog under, front;       // the lowest of the lit windows, and the front one
     bool fingersOn;                 // the touches come here
     bool mouseOff;                  // the engine's mouse from touch was turned off here
+    bool crossDown;                 // it was on the cross of the talk behind the window
     bool outsideDown;               // a press beside the windows was taken: its release is too
     bool onControl;                 // the finger landed on one of the engine's own controls
     MouseButtonMask held;
@@ -91,7 +93,18 @@ public partial class PhoneWindows
     {
         menu?.Close();
         if (finger is { Busy: true }) { finger.ReleaseAll(); if (IsInsideTree()) Send(); }
-        outsideDown = false;
+        outsideDown = crossDown = false;
+    }
+
+    /// <summary>On the cross of the talk behind the window it opened. Such a window (the enchant window) has no cross of its own, for
+    /// the original's player leaves it with a key: here that cross is the back key.</summary>
+    bool OnTalkCross(Vector2 at)
+    {
+        if (talkBehind == null || Gone(talkBehind) || talkBehind.Host.Controller is not TalkCinematicController { Native: Ms2.Ui.Phone.TalkPhoneWindow talk }) return false;
+        talk.Settle();
+        if (talk.Bar.Find("close") is not { } cross) return false;
+        var p = at * ((float)ScreenMode.PixelSize(GetWindow()).X / GetViewport().GetVisibleRect().Size.X);
+        return p.X >= cross.Box.X && p.X < cross.Box.Right && p.Y >= cross.Box.Y && p.Y < cross.Box.Bottom;
     }
 
     public override void _Notification(int what)
@@ -192,6 +205,7 @@ public partial class PhoneWindows
                 if (!onControl && Beside(at))
                 {
                     outsideDown = true;
+                    crossDown = OnTalkCross(at);
                     As3View.PressBeside(vp, at, Floor);
                     break;
                 }
@@ -199,7 +213,13 @@ public partial class PhoneWindows
                 SendButton(vp, at, MouseButton.Left, true, false);
                 break;
             case FingerAct.Release or FingerAct.Cancel:
-                if (outsideDown) { outsideDown = false; break; }
+                if (outsideDown)
+                {
+                    bool leaves = crossDown && e.Act == FingerAct.Release && OnTalkCross(at);
+                    outsideDown = crossDown = false;
+                    if (leaves) GoBack();
+                    break;
+                }
                 SendButton(vp, at, MouseButton.Left, false, e.Act == FingerAct.Cancel);
                 break;
             case FingerAct.RightPress:
