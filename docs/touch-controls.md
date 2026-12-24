@@ -141,7 +141,9 @@ same line takes a desktop keyboard, a desktop input method and the phone's keybo
   with a finger) the copy is old, so the keyboard is shown again with the new text (`PadVirtualKeyboard.Follow`).
 - **No false selection.** Any selection end given to Android counts as a selection, also an empty one; it then sends one
   delete for a whole replaced word. Without a selection the end is -1.
-- **The room it takes.** The window ends above the keyboard, whose height only the phone knows.
+- **The room it takes.** The window ends above the keyboard, whose height only the phone knows. An open message box is laid
+  out again in the room that is left, so its line of text stays in sight; a box for a quantity opens the keyboard only when
+  its number is tapped, not when it opens.
 
 On a desktop the syllable being composed is in the line, underlined; a button that uses the text finishes it first, and the
 characters the system then sends for it are not typed twice.

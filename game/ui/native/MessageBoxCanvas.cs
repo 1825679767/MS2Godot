@@ -23,6 +23,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     static readonly HashSet<string> TextNames = new()
     {
         "m_msg", "m_title", "m_name", "m_name2", "m_msg2", "m_buffDesc", "m_extraBuffDesc", "m_lockConfirm", "m_warn", "m_price", "m_charName", "m_charDetail", "m_msgTitle", "m_msgMain", "m_checkbox0Msg",
+        "m_errorMsg", "m_subText1", "m_subText2", "m_totalCount",
     };
     /// <summary>The buttons' symbols and the size each is painted in.</summary>
     static readonly Dictionary<string, Vector2> Natural = new()
@@ -47,6 +48,12 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     readonly Part[] checks = new Part[2], buttons = new Part[3], steps = new Part[MessageBoxContent.Steps], pages = new Part[2];
     readonly string[] captions = new string[3];
     readonly List<Part> radios = new(), rows = new();
+    // the lines of text entry: the picture of each, and what is typed over it
+    Part[] entries = [];
+    DrawLayer[] lights = [], fronts = [];
+    DrawLayer[] typed = [];
+    NativeFieldView[] fields = [];
+    int asking;
     Part retract, drop, up, down, thumb;
     MessageBoxContent shown;
 
@@ -58,6 +65,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         box = im => TextNode.BoxOf(assets, Movie, Movie, im);
         for (int i = 0; i < Slots; i++) looks[i] = new BagSlotLook();
         win.Measure = MeasureText;
+        win.LabelWidth = LabelWidth;
+        win.FinishTyping = As3View.FinishComposition;
     }
 
     static Vector2 At(double x, double y) => new((float)x, (float)y);
@@ -78,8 +87,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         foreach (string s in new[] { Painted, Portrait, MessageBoxLayout.Of(0x18).Symbol }) OwnOf(p, s);
         foreach (string s in Natural.Keys) Frames(p, s);
         foreach (string s in CheckSymbols) Frames(p, s);
-        foreach (string s in new[] { RadioButton, DropDown, ListRow, Up, Down, Thumb, SlotOver }) Frames(p, s);
-        foreach (string s in new[] { Sheet, DarkField, ListGround, Number, Payment }) p.Get(s);
+        foreach (string s in new[] { RadioButton, DropDown, ListRow, Up, Down, Thumb, SlotOver, Number, MessageBoxLayout.TextInput, MessageBoxLayout.MoneyInput, MessageBoxLayout.RoomLabel }) Frames(p, s);
+        foreach (string s in new[] { Sheet, DarkField, ListGround, Payment }) p.Get(s);
         SlotGroundOf(p, 1);
         foreach (string s in BagSlotLook.Symbols) p.Get(s);
     }
@@ -100,6 +109,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     {
         BoxItem.Check when e.Symbol == MessageBoxLayout.AgreementCheck => Named(TextsOf(pics, win.Layout.Symbol), "m_checkbox0Msg"),
         BoxItem.Check or BoxItem.Radio => Named(pics.Get(e.Symbol ?? RadioButton, frame), Text) with { Name = LabelName },
+        BoxItem.Text when e.Symbol != null => Named(pics.Get(e.Symbol), Text) with { Name = LabelName },
         _ => Named(TextsOf(pics, win.Layout.Symbol), e.Name),
     };
 
@@ -121,13 +131,17 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     {
         if (string.IsNullOrEmpty(html)) return (0, 0);
         var t = FieldOf(e);
+        if (t.Style == null) return (0, 0);     // the pictures have no such field: the box goes back to the movie
         var laid = Laid(t with { Rect = new Rect2(0, 0, (float)width, t.Rect.Size.Y) }, html, box);
         return (laid.Height, laid.LineHeight);
     }
 
+    double LabelWidth(BoxElement e) => TextWidth(Named(pics.Get(e.Symbol), Text), win.Box.Labels[e.Index]);
+
     public override void TextChanged()
     {
         base.TextChanged();
+        foreach (var f in fields) f.Again();
         win.Remeasure();
     }
 
@@ -141,6 +155,18 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         view = NewLayer();
         content = NewLayer(inside: view);
         texts = NewLayer();
+        int lines = win.Fields.Count;
+        (entries, typed, fields) = (new Part[lines], new DrawLayer[lines], new NativeFieldView[lines]);
+        (lights, fronts) = (new DrawLayer[lines], new DrawLayer[lines]);
+        for (int i = 0; i < lines; i++)
+        {
+            entries[i] = NewPart(Number, i, DrawEntry);
+            lights[i] = NewLayer();
+            fronts[i] = NewLayer();
+            typed[i] = NewLayer();
+            RenderingServer.CanvasItemSetVisible(typed[i].Id, false);
+            fields[i] = NewField(typed[i], win.Fields[i]);
+        }
         choices = NewLayer();
         for (int i = 0; i < 2; i++) checks[i] = NewPart(CheckSymbols[0], i, DrawCheck);
         for (int i = 0; i < steps.Length; i++) steps[i] = NewPart(StepButton, i, DrawStep);
@@ -158,12 +184,12 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     protected override void Fill()
     {
         var d = win.TakeDirty();
-        if (win.Box == null || win.Layout == null) return;
+        if (win.Box == null || win.Layout == null) { ShowEntries(0, false); return; }
         if (d == BoxDirty.All) { win.Remeasure(); d |= win.TakeDirty(); }     // the texts at the size they are drawn with now
         if (win.Laid == null) return;
         bool all = (d & BoxDirty.Box) != 0;
         if (shown != win.Box) { shown = win.Box; HideParts(); all = true; }
-        if (all) { DrawGround(); DrawTexts(); DrawMessage(); }
+        if (all) { DrawGround(); DrawTexts(); DrawMessage(); PlaceEntries(); }
         if (all || (d & BoxDirty.Hover) != 0) { ShowParts(all); LightUp(); }
         if (all || (d & (BoxDirty.Scroll | BoxDirty.Hover)) != 0) DrawScroll(all);
     }
@@ -176,6 +202,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         foreach (var p in buttons) Hide(p);
         foreach (var p in radios) Hide(p);
         foreach (var p in rows) Hide(p);
+        for (int i = 0; i < entries.Length; i++) HideEntry(i);
         Hide(retract); Hide(drop); Hide(up); Hide(down); Hide(thumb);
     }
 
@@ -205,7 +232,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
                 case BoxItem.Icon: TakePicture(Icon, shown.Icon, p.X, p.Y, p.Width, ref taken); break;
                 case BoxItem.Slot: TakeItem(p.Of.Index, shown.Slot(p.Of.Index), p, ref taken); break;
                 case BoxItem.Needed: TakeItem(Needed + p.Of.Index, shown.Required[p.Of.Index], p, ref taken); break;
-                case BoxItem.Payment: DrawPicture(ground, pics.Get(Payment, PaymentFrame()), at); break;
+                // the first frame is the coin: a craft is paid in mesos
+                case BoxItem.Payment: DrawPicture(ground, pics.Get(Payment, 0), at); break;
             }
         }
         for (int i = 0; i < Slots; i++)
@@ -214,9 +242,6 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
             DrawSlot(i);
         }
     }
-
-    /// <summary>The coin beside a price of mesos.</summary>
-    static int PaymentFrame() => 0;
 
     void TakePicture(int slot, string path, double x, double y, double size, ref int taken)
     {
@@ -231,6 +256,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     {
         DrawPicture(ground, SlotGroundOf(pics, p.Width / 60), At(p.X, p.Y));
         host.ReadItem(binding, looks[slot]);
+        // what a craft makes is counted in the line below
+        if (slot == 0 && shown.Type == MessageBoxContent.Craft) looks[0].Over.RemoveAll(static l => l.Symbol == "export_slot_itemcount");
         TalkScenery.Place(slots[slot], p.X, p.Y, 1, p.Width / 60);
         taken |= 1 << slot;
     }
@@ -263,6 +290,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         {
             if (p.Of.Item is BoxItem.Amount)
             {
+                if (fields.Length > 0) continue;        // a line of text entry
                 var pic = pics.Get(Number, 0);
                 DrawPicture(texts, pics.Get(Number, 0, Scaled(p.Width / 90, p.Height / 30)), At(p.X, p.Y));
                 DrawText(texts, Named(pic, Text) with { Rect = new Rect2(5, 5, (float)p.Width - 10, 20) }, Localized(shown.Amount), At(p.X, p.Y));
@@ -281,6 +309,89 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         }
     }
 
+    // ---- what is typed
+
+    /// <summary>A box waits for typing: its caret blinks.</summary>
+    protected override bool Moves => asking > 0;
+    protected override void Move(double delta)
+    {
+        for (int i = 0; i < asking; i++) fields[i].Frame(delta);
+        if (lit < 0) return;
+        int f = (int)((lightTime += delta) * Fps) % LightFrames;
+        if (f == lightFrame) return;
+        lightFrame = f;
+        TalkScenery.Fade(lights[lit], LightAt(f));
+    }
+
+    // the light around the line that has the focus swells and fades for as long as it has it
+    const int LightFrames = 80, LightFull = 19, LightFalls = 39, LightLow = 60;
+    const double LightLeast = 0.301;
+    int lit = -1, lightFrame;
+    double lightTime;
+    static double LightAt(int f) => f < LightFull ? LightLeast + (1 - LightLeast) * f / LightFull
+        : f <= LightFalls ? 1 : f < LightLow ? 1 - (1 - LightLeast) * (f - LightFalls) / (LightLow - LightFalls) : LightLeast;
+
+    /// <summary>Shows the first <paramref name="count"/> lines of text entry and hides the others.</summary>
+    void ShowEntries(int count, bool all)
+    {
+        for (int i = 0; i < entries.Length; i++)
+        {
+            if (i < count)
+            {
+                // the pictures have no state of their own for a press
+                string state = win.Fields[i].Focused ? "focused" : win.Hover == new BoxHit(BoxSpot.Input, i) ? "over" : "default";
+                if (state == "focused" && lit != i) { (lit, lightTime, lightFrame) = (i, 0, 0); TalkScenery.Fade(lights[i], LightAt(0)); }
+                else if (state != "focused" && lit == i) lit = -1;
+                if (all || entries[i].State != state) Show(entries[i], state);
+            }
+            else if (entries[i].State != null) HideEntry(i);
+            if (i < count != i < asking) RenderingServer.CanvasItemSetVisible(typed[i].Id, i < count);
+        }
+        asking = count;
+    }
+
+    int Asked()
+    {
+        int n = 0;
+        while (n < entries.Length && win.EntryPlace(n) != null) n++;
+        return n;
+    }
+
+    void PlaceEntries()
+    {
+        for (int i = Asked() - 1; i >= 0; i--)
+        {
+            var p = win.EntryPlace(i);
+            string symbol = p.Of.Symbol ?? Number;
+            if (entries[i].Symbol != symbol) { HideEntry(i); entries[i].Symbol = symbol; }
+            var style = StyleOf(Named(pics.Get(symbol), Text));
+            fields[i].Place(style, new Rect2(At(p.X + MessageBoxWindow.FieldX, p.Y + MessageBoxWindow.FieldY), At(MessageBoxWindow.FieldWidth(p), MessageBoxWindow.FieldHeight)),
+                assets.LineRatios(style.FontClass).Height * style.Size);
+        }
+    }
+
+    void DrawEntry(Part p)
+    {
+        if (win.EntryPlace(p.Index) is not { } place) return;
+        var (at, size) = (At(place.X, place.Y), Scaled(place.Width / 90, place.Height / 30));
+        bool focused = p.State == "focused";
+        var (light, front) = (lights[p.Index], fronts[p.Index]);
+        light.Clear(); front.Clear();
+        DrawPicture(p.Layer, pics.Part(p.Symbol, "ground", static (_, _) => true, focused ? 0 : p.Frame, size, to: LightDepth), at);
+        // the light at its full strength is what the pointer brings
+        if (focused) DrawPicture(light, pics.Part(p.Symbol, "light", static (_, _) => true, pics.State(p.Symbol, "over").End, size, from: LightDepth, to: LightDepth), at);
+        DrawPicture(front, pics.Part(p.Symbol, "front", static (_, _) => true, 0, size, from: LightDepth + 1), at);
+    }
+
+    /// <summary>Where the pictures of a line of text entry have their light: over their ground, under their coin.</summary>
+    const int LightDepth = 2;
+
+    void HideEntry(int i)
+    {
+        Hide(entries[i]); lights[i].Clear(); fronts[i].Clear();
+        if (lit == i) lit = -1;
+    }
+
     static string Localized(int amount) => amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     void DrawMessage()
@@ -296,7 +407,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         {
             "left" or "justify" => HorizontalAlignment.Left, "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => null,
         };
-        DrawBlock(content, FieldOf(p.Of), html, 0, 0, p.Width, cut ? Math.Max(p.Height, p.Content + 4) : p.Height, p.Of.Middle && !cut, align);
+        DrawBlock(content, FieldOf(p.Of), html, 0, 0, p.Width, cut ? Math.Max(p.Height, p.Content + 4) : p.Height, p.Of.Middle, align);
     }
 
     // ---- the message's bar
@@ -312,9 +423,9 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         }
         if (all)
         {
-            double height = Math.Max(1, bar.Height - 2 * MessageBoxLayout.ScrollArrow);
-            DrawPicture(track, pics.Fitted(Bar, "track", 0, At(bar.Width, height)), At(bar.X, bar.Y + MessageBoxLayout.ScrollArrow));
-            if (win.Layout.Symbol is BarLine or "msgbox_maintenance") DrawPicture(track, pics.Fitted(BarLine, "m_scrollLine", 0, At(2, bar.Height + 3)), At(bar.X - 3, bar.Y - 1));
+            double by = win.Layout.BarBy, arrow = MessageBoxLayout.ScrollArrow * by, height = Math.Max(1, bar.Height - 2 * arrow);
+            DrawPicture(track, pics.Fitted(Bar, "track", 0, At(bar.Width, height)), At(bar.X, bar.Y + arrow));
+            if (win.Layout.Symbol is BarLine or "msgbox_maintenance") DrawPicture(track, pics.Fitted(BarLine, "m_scrollLine", 0, At(2, bar.Height + 3)), At(bar.X - (by > 1 ? 9 : 3), bar.Y - 1));
         }
         ShowPart(up, new BoxHit(BoxSpot.ScrollUp), false, all);
         ShowPart(down, new BoxHit(BoxSpot.ScrollDown), false, all);
@@ -325,8 +436,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     void DrawBar(Part p)
     {
         if (win.Laid.Scroll is not { } bar) return;
-        double y = p == up ? bar.Y : p == down ? bar.Y + bar.Height - MessageBoxLayout.ScrollArrow : win.Scroll.ThumbY;
-        DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame, p == thumb ? Scaled(1, win.Scroll.ThumbHeight / 25) : Transform2D.Identity), At(bar.X, y));
+        double by = win.Layout.BarBy, y = p == up ? bar.Y : p == down ? bar.Y + bar.Height - MessageBoxLayout.ScrollArrow * by : win.Scroll.ThumbY;
+        DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame, Scaled(by, p == thumb ? win.Scroll.ThumbHeight / 25 : by)), At(bar.X, y));
     }
 
     // ---- what can be pressed
@@ -355,6 +466,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     void ShowParts(bool all)
     {
         if (all) for (int i = 0; i < 3; i++) captions[i] = CaptionOf(i);
+        ShowEntries(Asked(), all);
         for (int i = 0; i < 2; i++) ShowAt(checks[i], BoxItem.Check, new BoxHit(BoxSpot.Check, i), shown.Checks[i]?.On == true, all);
         for (int i = 0; i < steps.Length; i++) ShowAt(steps[i], BoxItem.Step, new BoxHit(BoxSpot.Step, i), false, all);
         for (int i = 0; i < 2; i++) ShowAt(pages[i], BoxItem.Page, new BoxHit(BoxSpot.Page, i), false, all);
@@ -389,7 +501,6 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         var size = Natural[p.Symbol];
         var by = Scaled(place.Width / size.X, place.Height / size.Y);
         DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame, by), At(place.X, place.Y));
-        if (p.Symbol == Maintenance) return Named(pics.Get(p.Symbol, p.Frame, by), Text);      // the movie makes this one larger with its letters
         var t = Named(pics.Get(p.Symbol, p.Frame), Text);
         var more = At(place.Width - size.X, place.Height - size.Y);
         return t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, more.Y / 2), t.Rect.Size + new Vector2(more.X, 0)) };
@@ -409,7 +520,6 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         if (hint.Length == 0) return label;
         var t = Named(pics.Get(place.Of.Symbol), Text);
         double room = t.Rect.Size.X + place.Width - Natural[place.Of.Symbol].X - 4;
-        if (place.Of.Symbol == Maintenance) room = t.Rect.Size.X - 4;
         if (TextWidth(t, label + hint) <= room) return label + hint;
         const string enter = " [Enter]";
         return hint.Length > enter.Length && hint.StartsWith(enter, StringComparison.Ordinal) && TextWidth(t, label + enter) <= room ? label + enter : label;

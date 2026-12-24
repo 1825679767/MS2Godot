@@ -37,6 +37,7 @@ public sealed class NativeFieldView
         line = new DrawLayer(parent, index);
         marks = new DrawLayer(parent, index + 1);
         caret = new DrawLayer(parent, index + 2);
+        RenderingServer.CanvasItemSetVisible(caret.Id, false);
         field.Pens = s => text.Pens(style, s);
     }
 

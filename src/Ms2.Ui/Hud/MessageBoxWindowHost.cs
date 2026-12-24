@@ -88,6 +88,8 @@ public sealed class MessageBoxWindowHost : NativeWindowHost
         Sheet = Box(root, "m_blackBg", 1, 1);
         root.setChildIndex(Sheet, 0);
         Sheet.visible = entity.visible = false;
+        Window.Give(new NativeTextField(Player, entity, "m_textInput", 15), new NativeTextField(Player, entity, "m_textInput2", 15));
+        Window.ShiftDown = () => Player.ShiftKeyDown;
     }
 
     // ---- where the box stands

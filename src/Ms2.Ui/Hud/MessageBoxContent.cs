@@ -9,7 +9,7 @@ namespace Ms2.Ui.Hud;
 /// answer each of its parts gives. It knows no layout; the PC window and the phone's draw the same content. The answers are those the
 /// original box was seen to give (OnClick with the button, the box's number and its tag with what was typed or checked).
 /// </summary>
-public sealed class MessageBoxContent
+public sealed partial class MessageBoxContent
 {
     public MessageBoxData Data { get; }
     readonly Dictionary<string, object> fields;
@@ -33,8 +33,10 @@ public sealed class MessageBoxContent
         if (fields.TryGetValue("dropdownList", out var list) && list is IEnumerable rows)
             foreach (var row in rows) if (row is IDictionary<string, object> r) Rows.Add(new(L(r.TryGetValue("label", out var label) ? label as string : ""), r));
         if (Type == Packages) for (int i = 0; i < (int)Number("packageCount"); i++) Rows.Add(new(PackageText("$s_autoaction_package", i), NoValues));
+        if (Type == InputReset && fields.TryGetValue("inputList", out var kinds) && kinds is System.Collections.IEnumerable names)
+            foreach (var n in names) Rows.Add(new(L(n as string), NoValues));
         // the club's box opens on the buff the club has (the original's on the first, so that OK alone changed it), other lists on their first row
-        Chosen = Type == ClubBuff && Rows.FindIndex(IsOwnBuff) is >= 0 and var own ? own : Type == Packages ? Rows.Count - 1 : Rows.Count > 0 ? 0 : -1;
+        Chosen = Type == ClubBuff && Rows.FindIndex(IsOwnBuff) is >= 0 and var own ? own : Type == Packages ? Rows.Count - 1 : Rows.Count == 0 ? -1 : Type == InputReset ? Math.Clamp((int)Number("index"), 0, Rows.Count - 1) : 0;
         if (fields.TryGetValue("requireItems", out var need) && need is IEnumerable items)
             foreach (var item in items) if (item is IDictionary<string, object> r && r.TryGetValue("binding", out var bind) && bind is string slot) Required.Add(slot);
         if (Counts)
@@ -43,6 +45,7 @@ public sealed class MessageBoxContent
             priceField = newField?.Invoke();
             SetAmount((int)Number("itemCount"));
         }
+        OpenEntries();
         Seconds = fields.TryGetValue("time", out var time) ? Convert.ToInt32(time, CultureInfo.InvariantCulture) : -1;
     }
 
@@ -72,13 +75,17 @@ public sealed class MessageBoxContent
         {
             ItemLockConfirm => Field("itemLockConfirmDesc"), ItemLockNotify when Message.Length == 0 => L("$s_itemlock_msgbox_lock_notice_desc"),
             // without a text of its own the box asks about the chosen package
-            Packages when Message.Length == 0 && Chosen >= 0 => PackageText("$s_autoaction_desc", Chosen), OpenMany => "", _ => Message,
+            Packages when Message.Length == 0 && Chosen >= 0 => PackageText("$s_autoaction_desc", Chosen), OpenMany => Filled("$s_ItemBox_MultiOpen_count", Said(Pieces), Said((long)Most)), _ => Counted(Message),
         },
         "m_title" or "m_msgTitle" => Field("title"), "m_msg2" => Field("msg2"), "m_name" => Field("itemName"), "m_name2" => Field("itemName2"),
         "m_charName" => Field("charName"), "m_charDetail" => Field("charDetail"), "m_buffDesc" => Field("buffDesc"), "m_extraBuffDesc" => Field("extraBuffDesc"),
         "m_lockConfirm" when Type == ItemLockConfirm => L("$s_itemlock_msgbox_lock_confirm"),
         "m_lockConfirm" => Field("confirmMsg") is { Length: > 0 } other ? other : L("$s_itemlock_msgbox_lock_notice"),
         "m_warn" => L("$s_ItemBox_MultiOpen_warn"),
+        "m_totalCount" => Counts ? Filled("$s_msgbox_total", Whole(Pieces)) : "",
+        "m_errorMsg" => Error,
+        "m_subText1" => L("$s_msgbox_apartment_subtext1"),
+        "m_subText2" => L("$s_msgbox_apartment_subtext2"),
         _ => "",
     };
 
@@ -205,6 +212,8 @@ public sealed class MessageBoxContent
     public bool Counts => CountsIn(Type) && fields.ContainsKey("itemCount");
     public static bool CountsIn(int type) => type is ShopTrade or Craft or OpenMany;
     public int Amount { get; private set; }
+    /// <summary>The items the chosen count comes to: a pack holds several.</summary>
+    long Pieces => Amount * Math.Max(1L, (long)Number("itemUnitCount"));
     /// <summary>The most that can be asked for.</summary>
     public int Most { get; private set; }
 
@@ -215,6 +224,7 @@ public sealed class MessageBoxContent
     {
         if (!Open || !Counts) return;
         SetAmount(at switch { 0 => 1, 1 => Amount + 1, 2 => Amount + 10, 3 => Amount + 100, _ => Most });
+        EntrySet?.Invoke(0);
     }
 
     void SetAmount(int amount)
@@ -222,6 +232,7 @@ public sealed class MessageBoxContent
         amount = Math.Clamp(amount, 1, Most);
         if (amount == Amount) return;
         Amount = amount;
+        Put(0, Said((long)amount));
         Price = PriceNow();
         Changed?.Invoke();
     }
@@ -239,7 +250,8 @@ public sealed class MessageBoxContent
             write(new[] { fields.GetValueOrDefault("shopSerialID"), priceField, (object)(double)all });
             return priceField.GetDynamic("htmlText") as string ?? "";
         }
-        return Whole(all);
+        // without a function of the shop the price is one of mesos: a trade shows the coin in the text, a craft beside it
+        return Type == ShopTrade ? Filled(MessageBoxData.CommonByKey("s_common_payment"), Whole(all), "export_common_icon_meso_h21", "-6") : Whole(all);
     }
 
     // ---- answers
@@ -253,7 +265,7 @@ public sealed class MessageBoxContent
     public bool Ready(int button)
     {
         if (button != 0) return true;
-        if (Agrees) return Checks[0]?.On ?? true;
+        if (Agrees || Type == InputChecked) return Checks[0]?.On ?? true;
         return !Flag("mustCheck", false) || Array.TrueForAll(Checks, c => c == null) || Array.Exists(Checks, c => c is { On: true });
     }
 
@@ -276,8 +288,9 @@ public sealed class MessageBoxContent
                     for (int i = 0; i < Checks.Length; i++) if (Checks[i] is { } c) own += $",checkbox{i}:{Said(c.On)}";
                     return own;
                 case Packages: return $"{Said(Checks[0]?.On == true)},{(Chosen + 1).ToString(CultureInfo.InvariantCulture)}";
+                case InputReset: return Said((long)Chosen);
                 case ClubBuff: return (Chosen + 1).ToString(CultureInfo.InvariantCulture);
-                default: return Counts ? $"{own},{Amount.ToString(CultureInfo.InvariantCulture)}" : own;
+                default: return Entries.Count > 0 ? $"{own},{EntriesSaid}" : own;
             }
         }
     }
@@ -300,8 +313,8 @@ public sealed class MessageBoxContent
     /// <summary>What the Escape key, the end of the box's time and the closing of every box answer: the last of the buttons.</summary>
     public int EscapeResult => Type switch
     {
-        // the last four say no even when they have one button only
-        ExitPicture or UgcTerms or ItemLockConfirm or Craft or Monologue or OpenMany or TwoSlots => 1, ItemLockNotify => 0, Vertical or ClubBuff => -1,
+        // all but the item lock's notice say no even when they have one button only
+        ExitPicture or InputChecked or UgcTerms or ItemLockConfirm or Craft or Monologue or OpenMany or TwoSlots => 1, ItemLockNotify => 0, Vertical or ClubBuff => -1,
         _ => !HasButton(1) ? 0 : !HasButton(2) ? 1 : 2,
     };
     public void Escape() => Answer(EscapeResult);

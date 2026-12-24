@@ -415,6 +415,7 @@ public partial class MessageBoxLayer : CanvasLayer
     public void Type(string text)
     {
         if (movie == null || !Shown) return;
+        if (controller.DrawnNative) { window.SetInputText(window.Box, text); return; }
         var h = movie.Host;
         var input = h.Get(controller.MovieBox(), "m_textInput");
         if (!Ms2.Avm2.Rt.IsNullish(input)) h.Set(input, "text", text);

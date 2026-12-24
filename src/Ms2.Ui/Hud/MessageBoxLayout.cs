@@ -15,6 +15,8 @@ public enum BoxItem
     Needed,
     /// <summary>One of several choices, of which one is taken.</summary>
     Radio,
+    /// <summary>A line of text entry.</summary>
+    Input,
 }
 
 /// <summary>A part of a box: its field or part <paramref name="Name"/> in the original's picture, and where it stands in the box.</summary>
@@ -22,6 +24,8 @@ public sealed record BoxElement(BoxItem Item, string Name, double X, double Y, d
 {
     /// <summary>Its text stands in the middle of its height, not at the top.</summary>
     public bool Middle { get; init; }
+    /// <summary>Where it stands as seen from what is above it: more than Y for a part whose field begins beside the part it is under.</summary>
+    public double Under { get; init; } = Y;
 }
 
 /// <summary>A part of an open box, moved and grown by what stands above it.</summary>
@@ -56,8 +60,16 @@ public sealed class MessageBoxLayout
     public const double ButtonWidth = 106, ButtonHeight = 42;
     /// <summary>The scroll bar, and what a message leaves free for it.</summary>
     public const double ScrollWidth = 24, ScrollArrow = 25, ScrollGap = 6;
+    /// <summary>How much larger than elsewhere this type's scroll bar is.</summary>
+    public double BarBy { get; private init; } = 1;
+    /// <summary>What the scroll bar keeps free to the right, and how far it reaches past the message above and below.</summary>
+    double BarRight { get; init; } = 3;
+    double BarAbove { get; init; }
+    double BarBelow { get; init; }
     /// <summary>A text keeps this much more than its lines, a message that grows a little more.</summary>
     const double TextRoom = 4, MessageRoom = 10;
+    /// <summary>A line of our font is this much higher than the one the fields were drawn for; it still fits, its letters are lower.</summary>
+    const double Slack = 2;
     /// <summary>What starts this little above a text's end still counts as under it.</summary>
     const double Overlap = 6;
     /// <summary>A box higher than the screen keeps this much free above and below.</summary>
@@ -71,6 +83,9 @@ public sealed class MessageBoxLayout
     static BoxElement Text(string name, double x, double y, double width, double height) =>
         new(BoxItem.Text, name, x, y, width, height) { Middle = name is "m_buffDesc" or "m_lockConfirm" or "m_msg2" };
 
+    /// <summary>The picture that holds the text behind each number of an address.</summary>
+    public const string RoomLabel = "msgbox_label";
+
     const double RadioRow = 30;
     /// <summary>The box of the packages: a row for each of them (never less than three rows high), and under a line the check box with
     /// its explanation when the box has them.</summary>
@@ -78,6 +93,8 @@ public sealed class MessageBoxLayout
     {
         double more = (Math.Max(rows, 3) - 3) * RadioRow;
         var parts = new List<BoxElement> { Dark(7, (check ? 466 : 265) + more), Icon(25), Text("m_buffDesc", 19, 92, 320, 48), Message(19, (check ? 250 : 219) + more, 320, 52) };
+        // without the check box its field begins beside the last package's row
+        if (!check) parts[^1] = parts[^1] with { Under = 150 + 3 * RadioRow + more };
         for (int i = 0; i < rows; i++) parts.Add(new(BoxItem.Radio, "m_radio" + i, 19, 150 + i * RadioRow, 320, 27, i, "export_radio_white"));
         if (check) parts.AddRange([Line(7, 310 + more, 344), Check(0, 18, 324 + more, 300) with { Name = "m_checkbox" }, Text("m_extraBuffDesc", 19, 351 + more, 320, 118)]);
         double y = (check ? 478 : 277) + more;
@@ -88,6 +105,10 @@ public sealed class MessageBoxLayout
     static BoxElement Icon(double y) => new(BoxItem.Icon, "m_buffIcon", 149, y, 60, 60);
     static BoxElement Check(int index, double x, double y, double width, string symbol = "export_checkbox_white") => new(BoxItem.Check, "m_checkbox" + index, x, y, width, 31, index, symbol);
     static BoxElement List(double y) => new(BoxItem.DropDown, "m_dropdown", 77, y, 204, 30);
+    /// <summary>The pictures of a line of text entry, and of one for money.</summary>
+    public const string TextInput = "export_input_text_common", MoneyInput = "export_input_meso";
+    static BoxElement Input(double y, string symbol = TextInput) => new(BoxItem.Input, "m_textInput", 77, y, 204, 30, 0, symbol);
+    static BoxElement RoomInput(int at, double x) => new(BoxItem.Input, "m_textInput" + (at + 1), x, 72, 90, 30, at, TextInput);
 
     static BoxElement[] Buttons(double y, double width, string symbol = "export_btn_type_a", double w = ButtonWidth, double h = ButtonHeight)
     {
@@ -112,10 +133,14 @@ public sealed class MessageBoxLayout
             parts[i + 1] = new(BoxItem.Step, i == 0 ? "m_min" : i == 4 ? "m_max" : "m_addsome" + i, x + i * pitch, steps, width, 28, i, "msgbox_btn_qnt");
         return parts;
     }
+    const double NeededStep = 64;
+    /// <summary>The line under the number that says how much is asked for.</summary>
+    static BoxElement Total() => Text("m_totalCount", 74, 206, 204, 24);
+
     static BoxElement[] Needed(double y)
     {
         var row = new BoxElement[5];
-        for (int i = 0; i < 5; i++) row[i] = new(BoxItem.Needed, "m_requireSlot" + i, 23 + i * 64, y, 60, 60, i);
+        for (int i = 0; i < 5; i++) row[i] = new(BoxItem.Needed, "m_requireSlot" + i, 21 + i * NeededStep, y, 60, 60, i);
         return row;
     }
 
@@ -125,6 +150,12 @@ public sealed class MessageBoxLayout
     static readonly Dictionary<int, MessageBoxLayout> Types = new()
     {
         [0] = Plain, [1] = Plain, [3] = Plain, [2] = Titled, [4] = Titled,
+        [5] = Box("msgbox_input", 358, 159, Buttons(109, 358), Dark(7, 96), Message(24, 10, 310, 45), Input(58)),
+        [6] = Box("msgbox_input_reset", 358, 159, Buttons(109, 358), Dark(7, 96), Message(24, 19, 310, 34), List(58)),
+        [7] = Box("msgbox_input_meso", 358, 159, Buttons(109, 358), Dark(7, 96), Message(24, 10, 310, 45), Input(58, MoneyInput)),
+        [0xa] = Box("msgbox_input_showerror", 358, 199, Buttons(149, 358), Dark(7, 136), Message(24, 13, 310, 45), Input(64), Text("m_errorMsg", 24, 92, 310, 48)),
+        [0xc] = Box("msgbox_input_apartment", 358, 199, Buttons(149, 358), Dark(7, 136), Message(24, 13, 310, 45), RoomInput(0, 45), Text("m_subText1", 139, 76.8, 41, 30) with { Symbol = RoomLabel }, RoomInput(1, 179), Text("m_subText2", 271, 76.8, 41, 30) with { Symbol = RoomLabel }),
+        [0xe] = Box("msgbox_input_checkbox", 358, 209, Buttons(159, 358), Dark(8.3, 146), Message(24, 10, 310, 48), Check(0, 29.7, 61, 306, "export_checkbox"), Input(92)),
         [0x10] = new()
         {
             Symbol = "msgbox_scrollText", Width = 448, Height = 313, Scrolls = true, Sized = true,
@@ -132,8 +163,8 @@ public sealed class MessageBoxLayout
         },
         [0x11] = Box("msgbox_itemNotify", 358, 216, Buttons(166, 358), Dark(8, 152), Slot(149, 26), Text("m_name", 11, 88, 337, 26), Message(11, 114, 337, 44)),
         [0x12] = Box("msgbox_shopTrade", 358, 358, Buttons(307, 358), [Dark(35, 266), Title(8, 8, 341, 24), Slot(149, 53.2), Text("m_name", 11, 118, 337, 28), Message(24, 144, 310, 28),
-            .. Quantity(174, 258, 52, 50.2, 51.45), new BoxElement(BoxItem.Price, "m_price", 74, 230, 204, 28)]),
-        [0x13] = Paper("msgbox_maintenance", 896, 626, Buttons(568, 896, "msgbox_maintenance_btn", 127.2, 50.4), Title(8, 14, 862, 44), Dark(62, 500, 868, 14), Message(23, 72, 800, 476)),
+            .. Quantity(174, 258, 52, 50.2, 51.45), Total(), new BoxElement(BoxItem.Price, "m_price", 74, 230, 204, 28)]),
+        [0x13] = Paper("msgbox_maintenance", 896, 626, Buttons(568, 896, "msgbox_maintenance_btn", 127.2, 50.4), Title(8, 14, 862, 44), Dark(62, 500, 868, 14), Message(23, 72, 800, 476)).WithBar(1.5, 8, 4.2, 10),
         [0x14] = Box("msgbox_profile_ok", 358, 189, Buttons(139, 358), Dark(7, 126), new BoxElement(BoxItem.Portrait, "m_profileImage", 91, 22.5, 44, 44),
             Text("m_charName", 139, 23.5, 203, 26), Text("m_charDetail", 139, 46.5, 202, 23), Message(7, 68, 344, 64)),
         [0x16] = Box("msgbox_groupList", 358, 179, Buttons(129, 358), Dark(7, 116), Message(24, 19, 310, 54), List(78)),
@@ -148,7 +179,7 @@ public sealed class MessageBoxLayout
         [0x1d] = Box("msgbox_market_retract", 358, 304, Buttons(253, 358), Dark(8, 240), Slot(141, 26, 0, 84), Text("m_name", 12, 114, 334, 30), Message(12, 153, 334, 48),
             new BoxElement(BoxItem.Retract, "m_retraction", 244, 210, 100, 31, 0, "export_btn_type_d")),
         [0x1e] = Paper("msgbox_ugcterms", 708, 364, new[] { Fixed(0, 198, 313, 156, "export_btn_type_b_156"), Fixed(1, 354, 313, 156, "export_btn_type_a_156") },
-            Dark(7, 300, 694), Title(32, 32, 646, 46, "m_msgTitle"), Message(36, 74, 630, 170, "m_msgMain"),
+            Dark(7, 300, 694), Title(32, 32, 646, 46, "m_msgTitle"), Message(36, 74, 630, 170, "m_msgMain") with { Middle = false },
             new BoxElement(BoxItem.Page, "m_button2", 32, 251, 170, 31, 0, "btn_ch_home"), new BoxElement(BoxItem.Page, "m_button3", 206, 251, 170, 31, 1, "btn_ch_home")),
         [0x1f] = Box("msgbox_simple_terms", 448, 197, Buttons(145, 448), Dark(8, 92, 434), Message(16, 14, 415, 80), Check(0, 13, 104, 420, "export_checkboxt_black"), Line(3, 138, 442)),
         [0x20] = Box("msgbox_buffNotify", 358, 238, Buttons(188, 358), Dark(7, 176), Icon(25), Text("m_buffDesc", 19, 92, 320, 24), Message(19, 122, 320, 50)),
@@ -163,9 +194,9 @@ public sealed class MessageBoxLayout
         [0x27] = Paper("msgbox_ugcevent", 448, 250, Buttons(198, 448), Dark(8, 115, 434), Message(16, 12, 392, 108), Text("m_title", 16, 140, 410, 48), Line(3, 191, 442)),
         // its picture is a painted one that keeps its size; a longer message scrolls in it
         [0x28] = Paper("msgbox_monologue", 588, 401, [Fixed(0, 194, 255, 100, "export_btn_type_d_b") with { Height = 31 }, Fixed(1, 294, 255, 100, "export_btn_type_d_a") with { Height = 31 }],
-            Title(138, 126.5, 292.5, 26), Message(138, 151, 314, 93)).AsPainted(),
+            Title(139, 126.5, 292.5, 26), Message(138, 151, 314, 93)).AsPainted(),
         [0x29] = Box("msgbox_multiOpenBox", 358, 358, Buttons(307, 358), [Dark(35, 266), Title(8, 8, 341, 24), Slot(149, 53.2), Text("m_name", 11, 118, 337, 28), Message(24, 144, 310, 28),
-            .. Quantity(174, 230, 52, 50.2, 51.45), Text("m_warn", 12, 263.5, 334, 28)]),
+            .. Quantity(174, 230, 52, 50.2, 51.45), Total(), Text("m_warn", 12, 263.5, 334, 28)]),
         [0x2a] = Box("msgbox_two_slot", 358, 334, Buttons(284, 358), Dark(7, 272), Message(8, 19, 342, 42), Slot(154.5, 62.5), Text("m_name", 8, 127.5, 342, 26), Slot(154.5, 148.5, 1),
             Text("m_name2", 8, 213.5, 342, 26), Text("m_title", 8, 238, 342, 40)),
     };
@@ -176,6 +207,10 @@ public sealed class MessageBoxLayout
     /// <summary>The layout of a box: that of its type, or the one for the parts it has.</summary>
     public static MessageBoxLayout For(MessageBoxContent box) => box.Type == MessageBoxContent.Packages ? Packages(box.Checks[0] != null, box.Rows.Count) : Of(box.Type);
 
+    MessageBoxLayout WithBar(double by, double right, double above, double below) => new()
+    {
+        Symbol = Symbol, Width = Width, Height = Height, Scrolls = Scrolls, Painted = Painted, Sized = Sized, Elements = Elements, BarBy = by, BarRight = right, BarAbove = above, BarBelow = below,
+    };
     MessageBoxLayout AsPainted() => new() { Symbol = Symbol, Width = Width, Height = Height, Scrolls = Scrolls, Painted = true, Elements = Elements };
 
     // ---- a box
@@ -205,9 +240,9 @@ public sealed class MessageBoxLayout
     /// <summary>From the first item to the second one under it.</summary>
     const double SecondRow = 86;
     /// <summary>The label in the row of a choice.</summary>
-    public const double RadioLabelX = 22, RadioLabelY = 1;
+    public const double RadioLabelX = 25, RadioLabelY = 1;
     /// <summary>The check box's square and its label in a row.</summary>
-    public const double CheckX = 8, CheckY = 4, CheckSize = 22, CheckLabelX = 27, CheckLabelY = 5;
+    public const double CheckX = 8, CheckY = 4, CheckSize = 22, CheckLabelX = 29, CheckLabelY = 5;
 
     /// <summary>Where the label of a check box or a choice begins in its place.</summary>
     public static (double X, double Y) LabelOf(BoxElement e) => e.Item switch
@@ -227,19 +262,19 @@ public sealed class MessageBoxLayout
     {
         BoxItem.Button => box.HasButton(e.Index), BoxItem.Check => box.Checks[e.Index] != null, BoxItem.Slot => box.Slot(e.Index) != null,
         BoxItem.Amount or BoxItem.Step => box.Counts, BoxItem.Price or BoxItem.Payment => box.Price.Length > 0, BoxItem.Needed => e.Index < box.Required.Count,
-        BoxItem.Page => box.HasPage(e.Index), BoxItem.DropDown => box.Rows.Count > 0, BoxItem.Icon => !string.IsNullOrEmpty(box.Icon), BoxItem.Portrait => !string.IsNullOrEmpty(box.Profile),
+        BoxItem.Page => box.HasPage(e.Index), BoxItem.DropDown => box.Rows.Count > 0, BoxItem.Input => e.Index < box.Entries.Count, BoxItem.Icon => !string.IsNullOrEmpty(box.Icon), BoxItem.Portrait => !string.IsNullOrEmpty(box.Profile),
         _ => true,
     };
 
     /// <summary>Lays a box out: every text gets the room it needs, and a box that would be higher than <paramref name="room"/> becomes
     /// wider, up to <paramref name="widest"/>, and then scrolls its message. Rows that are pressed are at least a
-    /// <paramref name="finger"/> apart.</summary>
-    public Laid Lay(MessageBoxContent box, Measure measure, double room, double widest = 0, double finger = 0)
+    /// <paramref name="finger"/> apart. The buttons take the width of the longest label, which <paramref name="label"/> gives.</summary>
+    public Laid Lay(MessageBoxContent box, Measure measure, double room, double widest = 0, double finger = 0, Func<BoxElement, double> label = null)
     {
         double wider = Sized ? Math.Max(0, box.Width - Width) : 0;
         while (true)
         {
-            var laid = Lay(box, measure, room, wider, finger, out bool fits);
+            var laid = Lay(box, measure, room, wider, finger, label, out bool fits);
             if (fits || Painted || Width + wider + WiderStep > widest) return laid;
             wider += WiderStep;
         }
@@ -247,7 +282,7 @@ public sealed class MessageBoxLayout
 
     const double WiderStep = 60;
 
-    Laid Lay(MessageBoxContent box, Measure measure, double room, double wider, double finger, out bool fits)
+    Laid Lay(MessageBoxContent box, Measure measure, double room, double wider, double finger, Func<BoxElement, double> wide, out bool fits)
     {
         fits = true;
         double higher = Sized ? Math.Max(0, box.Height - Height) : 0;
@@ -257,8 +292,8 @@ public sealed class MessageBoxLayout
         {
             if (!Shown(e, box)) continue;
             // a part as wide as the box grows with it, another keeps its place in the middle
-            bool wide = e.Width > Width * 0.7;
-            var place = new BoxPlace { Of = e, X = e.X + (wide ? 0 : wider / 2), Y = e.Y, Width = e.Width + (wide ? wider : 0), Height = e.Height };
+            bool across = e.Width > Width * 0.7;
+            var place = new BoxPlace { Of = e, X = e.X + (across ? 0 : wider / 2), Y = e.Y, Width = e.Width + (across ? wider : 0), Height = e.Height };
             laid.Places.Add(place);
             if (e.Item == BoxItem.Message) laid.Message = place;
             if (TextOf(e, box) is { Length: > 0 } text) texts.Add((place, text));
@@ -276,7 +311,13 @@ public sealed class MessageBoxLayout
             texts.RemoveAll(t => t.Place.Of.Name == "m_name2");
             Grow(laid, new BoxPlace { Of = Array.Find(Elements, e => e.Item == BoxItem.Slot && e.Index == 1) with { Height = 85 } }, -SecondRow, true);
         }
-        PlaceButtons(laid, box);
+        // the items a craft takes stand in the middle, however many they are
+        if (laid.Find(BoxItem.Needed) != null)
+        {
+            double free = (5 - Math.Min(5, box.Required.Count)) * NeededStep / 2;
+            foreach (var p in laid.Places) if (p.Of.Item == BoxItem.Needed) p.X += free;
+        }
+        PlaceButtons(laid, box, wide);
 
         texts.Sort((a, b) => a.Place.Of.Y.CompareTo(b.Place.Of.Y));
         foreach (var (place, text) in texts)
@@ -288,9 +329,11 @@ public sealed class MessageBoxLayout
             if (message) laid.Line = line;
             if (message && Scrolls) continue;
             double needed = height + TextRoom + label.Y;
-            if (needed > place.Height) Grow(laid, place, (message ? height + MessageRoom : needed) - place.Height);
+            if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message ? height + MessageRoom : needed) - place.Height);
         }
         if (finger > 0) Spread(laid, finger);
+        if (finger > 0 && laid.Height > room - 2 * Edge) Tighten(laid, laid.Height - (room - 2 * Edge), box, measure);
+        if (finger > 0) MessageUnderChoices(laid);
         if (laid.Message != null && higher > 0) Grow(laid, laid.Message, Height + higher - laid.Height);
 
         if (laid.Message is not { } m) return laid;
@@ -298,7 +341,7 @@ public sealed class MessageBoxLayout
         double over = Painted ? 0 : laid.Height - (room - 2 * Edge);
         // more width helps where there is more of the message than its field can show
         fits = m.Content + (Scrolls ? 0 : TextRoom) <= m.Height - Math.Max(0, over);
-        if (over > 0) Grow(laid, m, -Math.Min(over, m.Height - Math.Min(m.Height, 3 * laid.Line)), true);
+        if (over > 0) Grow(laid, m, -Math.Min(over, m.Height - Math.Min(m.Height, Math.Min(3 * laid.Line, m.Content + TextRoom))), true);
         if (!Scrolls && over <= 0) return laid;
         var dark = laid.Find(BoxItem.Dark);
         // only a paper shows a bar that has nothing to scroll, and a picture without a dark field has no place for one
@@ -306,13 +349,13 @@ public sealed class MessageBoxLayout
 
         // the bar stands inside the dark field's right edge; the message is narrower beside it
         double right = dark != null ? dark.X + dark.Width : m.X + m.Width;
-        double x = right - ScrollWidth - 3, width = Math.Min(m.Width, x - ScrollGap - m.X);
+        double x = right - ScrollWidth * BarBy - BarRight, width = Math.Min(m.Width, x - ScrollGap - m.X);
         if (width != m.Width)
         {
             m.Width = width;
             m.Content = measure(m.Of, box.Text(m.Of.Name), width).Height;
         }
-        laid.Scroll = new BoxPlace { Of = m.Of, X = x, Y = m.Y, Width = ScrollWidth, Height = m.Height };
+        laid.Scroll = new BoxPlace { Of = m.Of, X = x, Y = m.Y - BarAbove, Width = ScrollWidth * BarBy, Height = m.Height + BarAbove + BarBelow };
         return laid;
     }
 
@@ -327,10 +370,60 @@ public sealed class MessageBoxLayout
             Grow(laid, p, lacks);
             (p.Y, p.Height) = (p.Y + lacks / 2, p.Height - lacks);
         }
+        // a line of text entry keeps clear of what is pressed over and under it
+        foreach (var p in laid.Places.FindAll(p => p.Of.Item == BoxItem.Amount || p.Of.Item == BoxItem.Input && p.Of.Index == 0))
+            foreach (var q in laid.Places.FindAll(q => q.Of.Item is BoxItem.Check or BoxItem.Step or BoxItem.Button))
+            {
+                var (upper, lower) = q.Y < p.Y ? (q, p) : (p, q);
+                double lacks = Math.Max(0, finger - p.Height) / 2 + Math.Max(0, finger - q.Height) / 2 - (lower.Y - upper.Y - upper.Height);
+                if (lacks <= 0) continue;
+                Grow(laid, upper, lacks);
+                upper.Height -= lacks;
+            }
         var steps = laid.Places.FindAll(p => p.Of.Item == BoxItem.Step);
         if (steps.Count < 2 || steps[1].X - steps[0].X >= finger) return;
         double x = (laid.Width - finger * steps.Count) / 2;
         foreach (var p in steps) { p.X = x + (finger - p.Width) / 2; x += finger; }
+    }
+
+    /// <summary>A box higher than the screen gives up what it does not need, before its message has to: the empty lines of the texts that
+    /// have a row of their own, and then the choices stand beside each other where each label has room for its line.</summary>
+    static void Tighten(Laid laid, double over, MessageBoxContent box, Measure measure)
+    {
+        bool Alone(BoxPlace p) => !laid.Places.Exists(q => q != p && q.Of.Item != BoxItem.Dark
+            && Math.Min(q.Of.Y + q.Of.Height, p.Of.Y + p.Of.Height) - Math.Max(q.Of.Y, p.Of.Y) > Overlap);
+        foreach (var p in laid.Places.FindAll(p => p.Of.Item == BoxItem.Text && Alone(p)))
+        {
+            double empty = Math.Min(over, p.Height - p.Content - TextRoom);
+            if (empty <= 0) continue;
+            Grow(laid, p, -empty, true);
+            over -= empty;
+        }
+        var choices = laid.Places.FindAll(p => p.Of.Item == BoxItem.Radio);
+        if (over <= 0 || choices.Count < 2) return;
+        for (int columns = choices.Count; columns > 1; columns--)
+        {
+            double each = choices[0].Width / columns;
+            if (!choices.TrueForAll(c => measure(c.Of, TextOf(c.Of, box), each - RadioLabelX) is var (height, line) && height < 1.5 * line)) continue;
+            double pitch = choices[1].Y - choices[0].Y, left = choices[0].X, top = choices[0].Y, high = choices[0].Height;
+            int rows = (choices.Count + columns - 1) / columns;
+            Grow(laid, choices[^1], (rows - choices.Count) * pitch, true);
+            for (int i = 0; i < choices.Count; i++)
+                (choices[i].X, choices[i].Y, choices[i].Width, choices[i].Height) = (left + i % columns * each, top + i / columns * pitch, each, high);
+            return;
+        }
+    }
+
+    /// <summary>The message's field may begin beside the last choice, where a finger's row now is: it begins under that row.</summary>
+    static void MessageUnderChoices(Laid laid)
+    {
+        if (laid.Message is not { } m) return;
+        double end = m.Y;
+        foreach (var p in laid.Places) if (p.Of.Item == BoxItem.Radio && p.Of.Y < m.Of.Y) end = Math.Max(end, p.Y + p.Height);
+        double covered = end - m.Y;
+        if (covered <= 0) return;
+        (m.Y, m.Height) = (end, m.Height - covered);
+        Grow(laid, m, m.Content + TextRoom - m.Height);
     }
 
     /// <summary>A part gets <paramref name="more"/> height: what is under it moves, the dark field around it and the box grow.</summary>
@@ -342,14 +435,17 @@ public sealed class MessageBoxLayout
         {
             if (p == part) continue;
             if (p.Of.Item == BoxItem.Dark && p.Of.Y <= top && p.Of.Y + p.Of.Height >= end - Overlap) p.Height += more;
-            else if (p.Of.Y >= end - Overlap) p.Y += more;
+            else if (p.Of.Under >= end - Overlap) p.Y += more;
         }
         part.Height += more;
         laid.Height += more;
     }
 
+    /// <summary>What the row of buttons keeps free on each side of the box, and a button more than the width of its label.</summary>
+    const double ButtonSide = 7, LabelRoom = 20;
+
     /// <summary>The buttons with a label stand in the middle of the box, one beside the other; those of the list one under the other.</summary>
-    void PlaceButtons(Laid laid, MessageBoxContent box)
+    void PlaceButtons(Laid laid, MessageBoxContent box, Func<BoxElement, double> label)
     {
         var row = laid.Places.FindAll(p => p.Of.Item == BoxItem.Button);
         if (row.Count == 0) return;
@@ -358,6 +454,12 @@ public sealed class MessageBoxLayout
             for (int i = 0; i < row.Count; i++) row[i].Y += i * row[i].Height;
             laid.Height += (row.Count - 3) * row[0].Height;
             return;
+        }
+        if (label != null && !Painted)
+        {
+            // as wide as the longest label asks for, all of them alike, and never past the dark field above them
+            double most = (laid.Width - 2 * ButtonSide) / row.Count, needed = Math.Min(most, row.Max(p => label(p.Of)) + LabelRoom);
+            foreach (var p in row) p.Width = Math.Max(p.Width, needed);
         }
         double all = row.Sum(p => p.Width), x = (laid.Width - all) / 2;
         foreach (var p in row) { p.X = x; x += p.Width; }

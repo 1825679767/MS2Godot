@@ -637,11 +637,14 @@ public sealed class MessageBoxController : UiController
     public void DropNative(bool openAgain = true)
     {
         bool waits = DrawnNative && form.Current != null && data != null;
+        string typed = waits ? form.InputText(form.Current) : null;
+        if (waits) form.Close(data.Id, 1);      // without an answer; its line gives the keys back
         if (DrawnNative) TakeForm(movie);
         Native = null;
         if (!waits || !openAgain || !HasRoot) return;
         form.Open(data, FieldsOf(data), KeyHints);
         form.SetVisible(true);
+        if (typed is { Length: > 0 }) form.SetInputText(form.Current, typed);
     }
 
     Dictionary<string, object> FieldsOf(MessageBoxData box) =>

@@ -4,7 +4,7 @@ using Ms2.Ui.Phone;
 namespace Ms2.Ui.Hud;
 
 /// <summary>The parts of a message box the mouse can be on. A button, a check box, a slot, a page and a row of the list carry their index.</summary>
-public enum BoxSpot { None, Panel, Button, Check, Slot, Page, Retract, Step, Needed, Radio, List, Row, ScrollUp, ScrollDown, ScrollThumb, ScrollTrack }
+public enum BoxSpot { None, Panel, Button, Check, Slot, Page, Retract, Step, Needed, Radio, List, Row, ScrollUp, ScrollDown, ScrollThumb, ScrollTrack, Input }
 
 /// <summary>A place on a message box.</summary>
 public readonly record struct BoxHit(BoxSpot Part, int Index = 0);
@@ -29,6 +29,8 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public Func<(double Width, double Height)> Stage;
     /// <summary>The room a text needs, as the canvas lays it out.</summary>
     public MessageBoxLayout.Measure Measure;
+    /// <summary>The width of a button's label; without it the buttons keep the width of their type.</summary>
+    public Func<BoxElement, double> LabelWidth;
     /// <summary>The box opened, or its size changed: its clip follows.</summary>
     public Action Opened, Resized;
     /// <summary>The box starts to move out.</summary>
@@ -60,11 +62,13 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
 
     // ---- the form
 
-    /// <summary>A box this window knows every part of. One with something to type in, or with a link, is the movie's.</summary>
+    /// <summary>A box this window knows every part of. One with a link, or with a kind of text entry it does not know, is the movie's.</summary>
     protected virtual bool Knows(MessageBoxData box) =>
-        MessageBoxLayout.Of(box.Type) != null && (box.Flags & (2 | 0x40)) == 0 && (TakesQuantities || !MessageBoxContent.CountsIn(box.Type));
-    /// <summary>A quantity is typed on the PC, which this window cannot do yet; on a phone its buttons are enough.</summary>
-    protected virtual bool TakesQuantities => Phone != null;
+        MessageBoxLayout.Of(box.Type) != null && (box.Flags & 0x40) == 0 && (TakesQuantities || !MessageBoxContent.CountsIn(box.Type))
+        && (MessageBoxContent.Asks(box.Type) ? TakesTexts : (box.Flags & 2) == 0);
+    /// <summary>A quantity is typed, or chosen with its buttons, which are enough on a phone.</summary>
+    protected virtual bool TakesQuantities => Phone != null || TakesTexts;
+    protected virtual bool TakesTexts => typing.Length > 0;
 
     /// <summary>How the boxes are drawn on a phone: the same pictures, larger and with more room for a finger.</summary>
     /// <param name="Fit">How large a box is drawn on the stage.</param>
@@ -106,10 +110,15 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         Layout = MessageBoxLayout.For(box);
         box.Report = (name, args) => { if (Box == box) Report?.Invoke(name, args); };
         box.Changed = () => { if (Box == box) Remeasure(); };
+        box.EntrySet = at => { if (Box == box) ShowEntry(at); };
         ListOpen = false;
+        deaf = 0;
+        StartTyping();
         Remeasure(true);
         scroll.MoveTo(0);
         Opened?.Invoke();
+        // on a phone the keyboard would hide the buttons that give a quantity
+        if (box.Entries.Count > 0 && !(box.Counts && Phone != null)) FocusEntry(0);
         MouseChanged();
         Mark(BoxDirty.All);
     }
@@ -120,6 +129,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         (closed, closedAt) = (box, PlaceOf(box));
         box.Close();
         ListOpen = false;
+        EndTyping();
         MouseGone();
         if (result == 0) Leaving?.Invoke();
         else Drop();
@@ -145,6 +155,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
 
     void Drop()
     {
+        EndTyping();
         Box = null;
         Laid = null;
         MouseGone();
@@ -154,7 +165,12 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
 
     public void SetVisible(bool visible) => Shown?.Invoke(visible);
     public void SetMessage(string text) { if (!Closing) Box?.SetMessage(text); }
-    public void SetError(string text) { }
+    public void SetError(string text)
+    {
+        if (Box is not { Open: true } box) return;
+        box.SetError(text);
+        if (box.Error.Length > 0) FocusEntry(0);
+    }
 
     public void Key(string method)
     {
@@ -170,10 +186,19 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         }
         switch (method)
         {
+            // without the keys in its line the first Enter only gives them back, as in the movie, where only the box with a check to set answers at once
+            case "onEnterKey" when box.Type != MessageBoxContent.InputChecked && box.Entries.Count > 0 && typing.Length > 0 && !typing[0].Focused && !(typing.Length > 1 && typing[1].Focused):
+                typing[0].Focus(true);
+                break;
             case "onEnterKey": box.Enter(); break;
             case "onEscapeKey": box.Escape(); break;
             case "onUpKey": scroll.MoveTo(scroll.First - 1); break;
             case "onDownKey": scroll.MoveTo(scroll.First + 1); break;
+            case "onTabKey" when box.Entries.Count > 1 && typing.Length > 1:
+                var next = typing[typing[0].Focused ? 1 : 0];
+                next.Focus(true);
+                next.Select(next.Text.Length, next.Text.Length);
+                break;
         }
     }
 
@@ -186,10 +211,114 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public (double X, double Y) PlaceOf(object box) =>
         box != null && box == closed ? closedAt : box == Box && box != null && Standing?.Invoke() is { } at ? (at.X, at.Y) : (0, 0);
     public double AlphaOf(object box) => box != null && box == Box ? Standing?.Invoke().Alpha ?? 1 : 0;
-    public string InputText(object box) => null;
-    public void SetInputText(object box, string text) { }
+    public string InputText(object box) => box is MessageBoxContent { Entries: { Count: 1 } entries } ? entries[0].Text : null;
+    public void SetInputText(object box, string text)
+    {
+        if (box != Box || Box is not { Open: true, Entries.Count: 1 } shown) return;
+        shown.Put(0, shown.Typed(0, text ?? "").Text);
+        ShowEntry(0);
+    }
     public bool? Checked(object box, int n) => (box as MessageBoxContent)?.Checks[n]?.On;
     public string Choice(object box, string list) => list != "m_dropdown" || box is not MessageBoxContent { Rows.Count: > 0 } b ? null : b.Rows[b.Chosen].Label;
+
+    // ---- what is typed
+
+    NativeTextField[] typing = [];
+    /// <summary>The field that had the keys last: a press takes them from it before this window hears of it.</summary>
+    NativeTextField last;
+    /// <summary>The fields the boxes type into, the first entry's first.</summary>
+    public IReadOnlyList<NativeTextField> Fields => typing;
+    /// <summary>What is being composed in a field becomes text.</summary>
+    public Action<NativeTextField> FinishTyping;
+    public Func<bool> ShiftDown;
+    public Func<uint> Now = static () => (uint)Environment.TickCount;
+    /// <summary>The field in the picture of a text entry, and how far in it its text starts.</summary>
+    public const double FieldX = 5, FieldY = 4, FieldHeight = 22, TextInset = 2;
+    /// <summary>The coin at the end of a line for mesos, which its number leaves free.</summary>
+    const double Coin = 22;
+    public static double FieldWidth(BoxPlace p) => p.Width - 2 * FieldX - (p.Of.Symbol == MessageBoxLayout.MoneyInput ? Coin : 0);
+
+    public void Give(params NativeTextField[] fields)
+    {
+        typing = fields;
+        for (int i = 0; i < fields.Length; i++)
+        {
+            int at = i;
+            var f = fields[i];
+            f.Changed += () => Typed(at);
+            f.FocusChanged += on => { if (on) last = f; Mark(BoxDirty.Hover); };
+        }
+    }
+
+    void StartTyping()
+    {
+        last = null;
+        for (int i = 0; i < Math.Min(typing.Length, Box.Entries.Count); i++)
+        {
+            var (f, e) = (typing[i], Box.Entries[i]);
+            (f.Field.maxChars, f.Field.restrict, f.Align) = (e.MaxChars, e.Restrict, e.Align);
+            f.SetText(e.Text);
+        }
+    }
+
+    void EndTyping()
+    {
+        foreach (var f in typing) { f.Release(); f.Focus(false); }
+        last = null;
+    }
+
+    /// <summary>Gives a line the keys, all of it selected.</summary>
+    void FocusEntry(int at)
+    {
+        if (at >= typing.Length) return;
+        typing[at].Focus(true);
+        typing[at].Select(0, typing[at].Text.Length);
+    }
+
+    void ShowEntry(int at)
+    {
+        if (at < typing.Length) typing[at].SetText(Box.Entries[at].Text);
+    }
+
+    void Typed(int at)
+    {
+        if (Box is not { Open: true } box || at >= box.Entries.Count) return;
+        var f = typing[at];
+        string typed = f.Text;
+        int behind = 0;
+        for (int i = f.Field.caretIndex; i < typed.Length; i++) if (typed[i] != ',') behind++;
+        var (text, all) = box.Typed(at, typed);
+        if (text != typed)
+        {
+            f.SetText(text);
+            // the caret keeps the digits that were behind it; the commas between them move
+            int caret = text.Length;
+            for (; behind > 0 && caret > 0; caret--) if (text[caret - 1] != ',') behind--;
+            f.Select(caret, caret);
+        }
+        if (all) f.Select(0, text.Length);
+    }
+
+    /// <summary>The place of a line of text entry.</summary>
+    public BoxPlace EntryPlace(int at) => Laid?.Find(BoxItem.Input, at) ?? (at == 0 ? Laid?.Find(BoxItem.Amount) : null);
+
+    void PlaceFields()
+    {
+        for (int i = 0; i < typing.Length; i++)
+            if (EntryPlace(i) is { } p)
+                (typing[i].Field.x, typing[i].Field.y, typing[i].Field.width, typing[i].Field.height) = (p.X + FieldX, p.Y + FieldY, FieldWidth(p), FieldHeight);
+    }
+
+    bool PressField(double x)
+    {
+        if (Hover.Part != BoxSpot.Input || Hover.Index >= typing.Length || EntryPlace(Hover.Index) is not { } p) return false;
+        var f = typing[Hover.Index];
+        // a finger does not aim at a digit: the first tap on a quantity selects it, so that the next digit begins a new one
+        bool whole = Phone != null && Box.Counts && !(Math.Min(f.Field.SelBegin, f.Field.SelEnd) == 0 && Math.Max(f.Field.SelBegin, f.Field.SelEnd) == f.Text.Length);
+        f.Press(x - p.X - FieldX - TextInset, ShiftDown?.Invoke() == true, Now());
+        if (whole) { f.Release(); f.Select(0, f.Text.Length); }
+        return true;
+    }
 
     // ---- places
 
@@ -219,9 +348,10 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         var (width, height, scale) = Laid is { } old ? (old.Width, old.Height, Scale) : (0, 0, 0);
         var (roomX, roomY) = Room;
         double fit = Fit;
-        Laid = Layout.Lay(box, Measure ?? Unmeasured, roomY / fit, Math.Min(Widest, roomX / fit), Phone?.Finger ?? 0);
+        Laid = Layout.Lay(box, Measure ?? Unmeasured, roomY / fit, Math.Min(Widest, roomX / fit), Phone?.Finger ?? 0, LabelWidth);
         Scale = Math.Min(fit, Math.Min(roomX / Laid.Width, roomY / Laid.Height));
         PlaceScroll();
+        PlaceFields();
         Mark(BoxDirty.All);
         if (first) return;
         if (Laid.Width != width || Laid.Height != height || Scale != scale) Resized?.Invoke();
@@ -240,7 +370,8 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     void PlaceScroll()
     {
         if (Laid.Scroll is not { } bar) { scroll.SetRows(0, 1); return; }
-        scroll.Place(bar.X, bar.Y, bar.Width, MessageBoxLayout.ScrollArrow, Math.Max(0, bar.Height - 2 * MessageBoxLayout.ScrollArrow));
+        double arrow = MessageBoxLayout.ScrollArrow * Layout.BarBy;
+        scroll.Place(bar.X, bar.Y, bar.Width, arrow, Math.Max(0, bar.Height - 2 * arrow));
         double line = Math.Max(1, Laid.Line), over = Math.Max(0, Laid.Message.Content - Laid.Message.Height);
         int shown = Math.Max(1, (int)(Laid.Message.Height / line));
         scroll.SetRows(shown + (int)Math.Ceiling(over / line), shown);
@@ -282,14 +413,20 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
 
     // ---- the mouse
 
-    public bool Counting => scroll.Repeating || Box is { Counting: true };
+    public bool Counting => scroll.Repeating || deaf > 0 || Box is { Counting: true };
     public bool Pressing => Pressed.Part != BoxSpot.None;
 
     public void Advance(double dt)
     {
         if (scroll.Repeating) scroll.Advance(dt, Hover == Pressed);
+        if (deaf > 0) deaf -= dt;
         Box?.Advance(dt);
     }
+
+    /// <summary>After a click that answers, a box that stays open takes no other for this long (as the original does): a double click answers once.</summary>
+    public const double AnswerPause = 0.5;
+    double deaf;
+    static bool Answers(BoxSpot part) => part is BoxSpot.Button or BoxSpot.Page or BoxSpot.Retract;
 
     public BoxHit Hover { get; private set; }
     public BoxHit Pressed { get; private set; }
@@ -309,16 +446,18 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         foreach (var p in laid.Places)
             if (SpotOf(p.Of.Item) is var spot and not BoxSpot.None && p.Holds(x, y)) return new(spot, p.Of.Index);
         if (!(x >= 0 && x < laid.Width && y >= 0 && y < laid.Height)) return default;
-        return Phone is { Finger: > 0 and var finger } ? Nearest(x, y, finger) : new(BoxSpot.Panel);
+        return Phone is { Finger: > 0 } phone ? Nearest(x, y, phone.Finger * phone.Fit / Scale) : new(BoxSpot.Panel);
     }
 
-    static BoxSpot SpotOf(BoxItem item) => item switch
+    BoxSpot SpotOf(BoxItem item) => item switch
     {
         BoxItem.Button => BoxSpot.Button, BoxItem.Check => BoxSpot.Check, BoxItem.Slot => BoxSpot.Slot, BoxItem.Page => BoxSpot.Page, BoxItem.Retract => BoxSpot.Retract,
-        BoxItem.Step => BoxSpot.Step, BoxItem.Needed => BoxSpot.Needed, BoxItem.Radio => BoxSpot.Radio, BoxItem.DropDown => BoxSpot.List, _ => BoxSpot.None,
+        BoxItem.Step => BoxSpot.Step, BoxItem.Needed => BoxSpot.Needed, BoxItem.Radio => BoxSpot.Radio, BoxItem.DropDown => BoxSpot.List,
+        BoxItem.Input or BoxItem.Amount when typing.Length > 0 => BoxSpot.Input, _ => BoxSpot.None,
     };
 
-    /// <summary>A part smaller than a finger is also taken beside it, as far as it lacks; between two the nearer one.</summary>
+    /// <summary>A part smaller than a finger, at the size the box is drawn, is also taken beside it, as far as it lacks; between two the
+    /// nearer one.</summary>
     BoxHit Nearest(double x, double y, double finger)
     {
         var hit = new BoxHit(BoxSpot.Panel);
@@ -357,6 +496,8 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public void MouseMove(double x, double y)
     {
         (mouseX, mouseY) = (x, y);
+        for (int i = 0; i < typing.Length; i++)
+            if (typing[i].Dragging && EntryPlace(i) is { } p) { typing[i].Drag(x - p.X - FieldX - TextInset); return; }
         if (scroll.Dragging) { scroll.Drag(y); return; }
         if (pulled is { } from) { scroll.MoveTo(from.Row + (int)Math.Round((from.Y - y) / Math.Max(1, Laid?.Line ?? 1))); return; }
         SetHover(HitTest(x, y));
@@ -368,6 +509,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     void LetGo()
     {
         pulled = null;
+        foreach (var f in typing) f.Release();
         if (!taken) return;
         taken = false;
         WindowDrop?.Invoke();
@@ -390,7 +532,8 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     }
 
     static readonly PressSounds PartSounds = PressSounds.Of(
-        (BoxSpot.None, "no part"), (BoxSpot.Panel, "the box's picture and its texts"), (BoxSpot.Slot, "an item, which only explains itself"), (BoxSpot.Needed, "an item, which only explains itself"), (BoxSpot.ScrollTrack, "the bar's track"));
+        (BoxSpot.None, "no part"), (BoxSpot.Panel, "the box's picture and its texts"), (BoxSpot.Slot, "an item, which only explains itself"), (BoxSpot.Needed, "an item, which only explains itself"), (BoxSpot.ScrollTrack, "the bar's track"),
+        (BoxSpot.Input, "a line of text entry"));
     public PressSounds Sounds => PartSounds;
     public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
 
@@ -405,6 +548,14 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     {
         MouseMove(x, y);
         Press(Hover);
+        if (PressField(x)) return;
+        // what was being composed belongs to the answer
+        if (last is { Composing: true } composing)
+        {
+            composing.Focus(true);
+            FinishTyping?.Invoke(composing);
+            composing.Focus(false);
+        }
         // beside an open list a press only closes it
         if (ListOpen && Hover.Part is not (BoxSpot.Row or BoxSpot.List)) { Press(default); SetList(false); return; }
         if (PartOf(Hover.Part) is var part and not ScrollPart.None) scroll.Press(part, y);
@@ -430,6 +581,11 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         Press(default);
         MouseMove(x, y);
         if (Hover != pressed || Box is not { Open: true } box) return;
+        if (Answers(pressed.Part) && Enabled(pressed))
+        {
+            if (deaf > 0) return;
+            deaf = AnswerPause;
+        }
         switch (pressed.Part)
         {
             case BoxSpot.Button: box.Press(pressed.Index); break;

@@ -261,13 +261,34 @@ public partial class MessageBoxTests
         s.Window.Refused = told.Add;
         for (int i = 0; i < 2; i++)
         {
-            Ask(5, "Name?", b => b.SetInput(0, "abc", 10, 0, 0));
+            Ask(0xb, "Notice?", b => b.SetInput(0, "abc", 300, 1, 0x14));
             Assert.That(s.Boxes.DrawnNative, Is.False);
             MessageBoxQueue.Clear(0);
         }
-        Assert.That(told, Is.EqualTo(new[] { 5 }));
+        Assert.That(told, Is.EqualTo(new[] { 0xb }));
         Ask();
         Assert.That(s.Boxes.DrawnNative, Is.True);
+    }
+
+    [Test]
+    [GameData]
+    public void ABoxThatStaysOpenTakesADoubleClickAsOne()
+    {
+        var s = Drawn();
+        var l = new Listener();   // answers, and leaves the box open
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "Sure?", l, "tag"));
+        s.Run(0.6);
+        for (int i = 0; i < 4; i++) { s.Click(BoxItem.Button); s.Run(0.1); }
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag") }));
+        s.Run(0.2);
+        s.Click(BoxItem.Button, 1);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag"), (1, "tag") }));
+        // the next box has a pause of its own
+        MessageBoxQueue.Next();
+        var next = Ask();
+        s.Run(0.1);
+        s.Click(BoxItem.Button);
+        Assert.That(next.Answers, Is.EqualTo(new[] { (0, "tag") }));
     }
 
     [Test]
@@ -398,6 +419,49 @@ public partial class MessageBoxTests
 
     [Test]
     [GameData]
+    public void OnAPhoneThePackagesFitTheScreenAndStandAFingerApart([Values] bool check)
+    {
+        var s = Drawn(Pixel);
+        var size = MessageBoxWindow.PhoneSize.For(Pixel, PixelUnit);
+        var b = Sample(0x24, "Do you want to do this?");
+        if (!check) b.SetCheckbox0("", false);
+        MessageBoxQueue.Show(b);
+        s.Run(0.6);
+        Assert.That(s.Window.Scale, Is.EqualTo(size.Fit).Within(1e-9), "as large as every other box");
+        var rows = Enumerable.Range(0, 3).Select(i => s.Window.Laid.Find(BoxItem.Radio, i)).ToArray();
+        foreach (var (p, q) in rows.Zip(rows.Skip(1)))
+            Assert.That(Math.Max(Math.Abs(q.X - p.X), Math.Abs(q.Y - p.Y)), Is.GreaterThanOrEqualTo(size.Finger - 0.01));
+        foreach (var p in rows) Assert.That(s.Window.HitTest(p.X + p.Width / 2, p.Y + p.Height / 2), Is.EqualTo(new BoxHit(BoxSpot.Radio, p.Of.Index)));
+        Assert.That(s.Window.Laid.Message.Y, Is.GreaterThanOrEqualTo(rows.Max(p => p.Y + p.Height) - 0.01), "the message is under the choices");
+        if (s.Window.Laid.Find(BoxItem.Check) is { } c) Assert.That(c.Y, Is.GreaterThanOrEqualTo(s.Window.Laid.Message.Y + s.Window.Laid.Message.Height - 6));
+    }
+
+    [Test]
+    [GameData]
+    public void TheButtonsAreAsWideAsTheLongestLabelAsksFor()
+    {
+        var s = Drawn();
+        double wide = 0;
+        s.Window.LabelWidth = _ => wide;
+        double WidthOf(double label)
+        {
+            wide = label;
+            MessageBoxQueue.Clear(0);
+            Ask(1, "Sure?");
+            var row = s.Window.Laid.Places.FindAll(p => p.Of.Item == BoxItem.Button);
+            Assert.That(row, Has.Count.EqualTo(2));
+            Assert.That(row[1].X, Is.EqualTo(row[0].X + row[0].Width).Within(1e-9));
+            Assert.That(row[0].X + row[1].X + row[1].Width, Is.EqualTo(s.Window.Laid.Width).Within(1e-9), "in the middle");
+            Assert.That(row[0].Width, Is.EqualTo(row[1].Width));
+            return row[0].Width;
+        }
+        Assert.That(WidthOf(60), Is.EqualTo(MessageBoxLayout.ButtonWidth));
+        Assert.That(WidthOf(120), Is.EqualTo(140));
+        Assert.That(WidthOf(500), Is.EqualTo((358 - 14) / 2.0), "never past the dark field");
+    }
+
+    [Test]
+    [GameData]
     public void OnAPhoneATapBesideTheBoxAnswersNothingAndTheButtonAnswersAtItsPlace()
     {
         var s = Drawn(Pixel);
@@ -446,6 +510,34 @@ public partial class MessageBoxTests
         }
         s.Click(BoxItem.Button);
         Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag,11") }));
+    }
+
+    [Test]
+    [GameData]
+    public void TheItemsACraftTakesStandInTheMiddle([Values(1, 2, 3, 5)] int count)
+    {
+        var s = Drawn();
+        s.Window.Measure = (_, _, _) => (21, 21);       // one line of the game's font
+        Ask(0x23, "Make it?", b =>
+        {
+            b.SetItem(Potion());
+            b.SetRequiredItems(Enumerable.Range(0, count).Select(i => (20000028, 1, i + 1)).ToArray());
+        });
+        s.Run(0.6);
+        var row = s.Window.Laid.Places.FindAll(p => p.Of.Item == BoxItem.Needed);
+        Assert.That(row, Has.Count.EqualTo(count));
+        Assert.That((row[0].X + row[^1].X + row[^1].Width) / 2, Is.EqualTo(s.Window.Laid.Width / 2).Within(0.5));
+        Assert.That(s.Window.Laid.Height, Is.EqualTo(s.Window.Layout.Height), "a question of one line needs no more room");
+    }
+
+    [Test]
+    [GameData]
+    public void ATradeWithoutTheShopsFunctionShowsItsPriceWithTheCoin()
+    {
+        var s = Drawn();
+        Ask(0x12, "Buy it?", b => b.SetItem(Potion()));
+        s.Run(0.6);
+        Assert.That(s.Window.Box.Price, Does.StartWith("3,600 <").And.Contain("export_common_icon_meso_h21"));
     }
 
     [Test]
@@ -507,6 +599,9 @@ public partial class MessageBoxTests
         {
             if (!s.Window.Box.HasPage(page)) continue;
             s.Click(BoxItem.Page, page);
+            Assert.That(s.Window.Counting, Is.True, "a second press is not taken yet");
+            s.Run(0.6);
+            Assert.That(s.Window.Counting, Is.False);
             pages++;
             Assert.That(l.Answers[^1], Is.EqualTo((2 + page, "tag")));
             Assert.That((s.Window.Box.Open, l.Answers.Count), Is.EqualTo((true, pages)));
@@ -561,5 +656,61 @@ public partial class MessageBoxTests
         s.Boxes.UpdateMessage(string.Join("\n", Enumerable.Repeat("One more line", 90)));
         Assert.That((s.Window.HasScroll, s.Window.Laid.Height * s.Window.Scale <= 720), Is.EqualTo((true, true)));
         Assert.That(s.Entity.y, Is.GreaterThanOrEqualTo(0));
+    }
+
+    /// <summary>The list of the key reset box: the kinds in it, the one it opens on and what OK answers, beside the movie's.</summary>
+    [Test]
+    [GameData]
+    public void TheInputResetBoxOpensAndAnswersAsTheMoviesDoes([Values("0", "1")] string index)
+    {
+        var s = Drawn();
+        s.Movie.Model.FeatureEnabledByName = _ => true;
+        s.Boxes.PadKind = () => 1;
+        (string Shown, string Answers) Run(bool drawn)
+        {
+            s.Boxes.Native = drawn ? s.Window : null;
+            var l = Ask(6, "Sure?", b => { b.Args.Add(index); b.SetButtonPreset(2); });
+            Assert.That(s.Boxes.DrawnNative, Is.EqualTo(drawn));
+            s.Run(0.8);
+            string shown;
+            if (drawn)
+            {
+                shown = s.Window.Box.Rows[s.Window.Box.Chosen].Label;
+                Assert.That(s.Window.Box.Rows, Has.Count.EqualTo(2));
+                s.Click(BoxItem.Button);
+            }
+            else
+            {
+                shown = (s.Movie.Child("textField", (AsDisplayObject)s.Movie.Get(Box(s.Movie), "m_dropdown")) as AsTextField)?.text;
+                Click(s.Movie, "m_button0");
+            }
+            s.Run(0.8);
+            return (shown, string.Join(" ", l.Answers));
+        }
+        var theirs = Run(false);
+        TestContext.WriteLine(theirs);
+        Assert.That(Run(true), Is.EqualTo(theirs));
+    }
+
+    [Test]
+    [GameData]
+    public void TheTextPagesBarScrollsByItsArrowsAndTheWheel()
+    {
+        var s = Drawn();
+        Ask(0x13, string.Join("\n", Enumerable.Range(1, 60).Select(i => "Line " + i)));
+        s.Run(0.6);
+        Assert.That((s.Window.HasScroll, s.Window.Offset), Is.EqualTo((true, 0.0)));
+        var bar = s.Window.Laid.Scroll;
+        double arrow = MessageBoxLayout.ScrollArrow * s.Window.Layout.BarBy / 2;
+        var down = s.At(bar.X + bar.Width / 2, bar.Y + bar.Height - arrow);
+        s.Click(down.X, down.Y);
+        double one = s.Window.Offset;
+        Assert.That(one, Is.GreaterThan(0), "the lower arrow");
+        var up = s.At(bar.X + bar.Width / 2, bar.Y + arrow);
+        s.Click(up.X, up.Y);
+        Assert.That(s.Window.Offset, Is.EqualTo(0), "the upper arrow");
+        var (x, y) = s.Window.Laid.Message is var m ? (m.X + m.Width / 2, m.Y + m.Height / 2) : default;
+        Assert.That(s.Window.Wheel(x, y, -400), Is.True);
+        Assert.That(s.Window.Offset, Is.EqualTo(s.Window.Laid.Message.Content - s.Window.Laid.Message.Height).Within(s.Window.Laid.Line), "the last line shows");
     }
 }

@@ -13,12 +13,13 @@ public partial class MessageBoxTests
     {
         public double Wide;
         protected override bool TakesQuantities => true;
+        protected override bool TakesTexts => true;
         protected override double Widest => Wide;
     }
 
     static MessageBoxItem Potion()
     {
-        var e = new MessageBoxItem { Item = Ms2.Ui.Items.Item.Create(tables.Items, 20000001, 1), Count = 3, Max = 1234, Price = 1200, UnitCount = 1 };
+        var e = new MessageBoxItem { Item = Ms2.Ui.Items.Item.Create(tables.Items, 20000028, 1), Count = 3, Max = 1234, Price = 1200, UnitCount = 1 };
         e.SetName("Red Potion", false, 1, null);
         return e;
     }
@@ -33,9 +34,14 @@ public partial class MessageBoxTests
         if (type is 0x2a) b.SetSecondItem(Potion());
         if (type is 0x19 or 0x1a or 0x1b or 0x1c or 0x1f) { b.SetCheckbox0("First check", false); b.SetCheckbox1("Second check", true); }
         if (type is 0x20 or 0x24 or 0x25) b.SetBuff(90000001, 1, "Buff desc", "Buff extra");
+        if (type is 5 or 0xa) b.SetInput(0, "abc", 20, 0, 0);
+        if (type == 6) b.Args.Add("0");
+        if (type == 7) b.SetInput(1, "1200", 9, 0, 0);
+        if (type == 0xc) b.SetInput(1, "", 3, 0, 0);
+        if (type == 0xe) { b.SetInput(2, "Solo", 0, 0, 0); b.SetCheckbox0("First check", false); }
         if (type == 0x14) b.SetCharacterInfo("Name", "Lv. 50 Knight", "");
         if (type == 0x16) b.SetChoices("Bob", new[] { "New chat", "Chat 1" });
-        if (type == 0x23) b.SetRequiredItems(new[] { (20000001, 1, 2), (20000002, 1, 5) });
+        if (type == 0x23) b.SetRequiredItems(new[] { (20000028, 1, 2), (20000028, 1, 5) });
         if (type == 0x24)
         {
             b.SetButtonPreset(1);
@@ -146,6 +152,8 @@ public partial class MessageBoxTests
                     var theirs = Run(false, movie);
                     // when every box is closed the movie tells the end of a movement as well, of a box the controller has let go
                     if (what == "all0") theirs.Remove("OnEndClose");
+                    // a press on a button that waits goes through to the movie's box and picks it up; that is no answer
+                    theirs.RemoveAll(call => call is "OnStartDrag" or "OnStopDrag");
                     // the movie's list box answers a click twice
                     if (type == 0x25 && theirs.Count == 2 && theirs[0] == theirs[1]) theirs.RemoveAt(1);
                     Assert.That(Run(true, native), Is.EqualTo(theirs), $"{type:x} {what}");
@@ -206,7 +214,8 @@ public partial class MessageBoxTests
                 if (lines > 1 && p.Of.Item == BoxItem.DropDown) continue;
                 // a check box here is the whole row a click counts in
                 if (!theirs.TryGetValue(p.Of.Item == BoxItem.Check && theirs.ContainsKey(p.Of.Name + "Hitarea") ? p.Of.Name + "Hitarea" : p.Of.Name ?? "", out var t)) continue;
-                Compare(p.Of.Name + " x", p.X, t.X, 1.2);
+                // the movie counts a gap after the last thing a craft takes, so its row stands two to the left of the middle
+                Compare(p.Of.Name + " x", p.X, t.X, p.Of.Item == BoxItem.Needed ? 2.1 : 1.2);
                 Compare(p.Of.Name + " y", p.Y, t.Y);
                 if (p.Of.Item is BoxItem.Dark) { Compare(p.Of.Name + " width", p.Width, t.W); Compare(p.Of.Name + " height", p.Height, t.H); }
             }

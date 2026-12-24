@@ -142,6 +142,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (drawn != null && drawn.Changed == Wake) drawn.Changed = null;
         if (!closed) art?.Closed();
         closed = true;
+        foreach (var f in fields) f.Free();
+        fields.Clear();
         foreach (var l in layers) l.Free();
         layers.Clear();
         running.Clear();
@@ -206,6 +208,15 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var l = new DrawLayer(under.Id, layers.Count);
         layers.Add(l);
         return l;
+    }
+
+    readonly List<NativeFieldView> fields = new();
+    /// <summary>A line of text entry that shows, moves and is cut with <paramref name="inside"/>, a layer of its own.</summary>
+    protected NativeFieldView NewField(DrawLayer inside, NativeTextField field)
+    {
+        var f = new NativeFieldView(this, inside.Id, 0, text, field);
+        fields.Add(f);
+        return f;
     }
 
     protected Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
