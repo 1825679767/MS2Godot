@@ -266,16 +266,16 @@ public sealed class ServerBrowser
         if (!e.AnyFiles && e.Kind != ServerKind.Unknown && game != ServerKind.Unknown && e.Kind != game) { Open(ServerAsk.Files); return; }
         if (there)
         {
-            Mark(at);
+            Mark(e);
             Connecting?.Invoke(e.Host, e.Port);
             return;
         }
         switch (Restart(e, e.Files))
         {
             case RestartAnswer.Goes:
-                Mark(at);
+                Note = Filled(LaunchText.Restarting, NameOf(Chosen));       // before the rows can change
+                Mark(e);
                 Leaving = true;
-                Note = Filled(LaunchText.Restarting, NameOf(Chosen));
                 break;
             case RestartAnswer.Cannot: Open(ServerAsk.Close); return;
             default: Say(LaunchText.NotStarted); break;
@@ -283,10 +283,17 @@ public sealed class ServerBrowser
         Tell();
     }
 
-    void Mark(int at)
+    /// <summary>The server is the last played one from now on. The page goes, so its rows stay where they are, unless another client
+    /// changed the list: they are the numbers of other servers then, or of none.</summary>
+    void Mark(ServerEntry e)
     {
-        list.Use(at, Now());
-        list.Save(path, out _);         // only the mark of the last one is lost when this fails; the page goes now
+        var shown = rows.Select(r => list.Entries[r]).ToList();
+        if (list.IndexOf(e.Id) is >= 0 and var at) list.Use(at, Now());
+        list.Save(path, out _);         // only the mark of the last one is lost when this fails
+        bool same = list.Count == shown.Count;
+        for (int i = 0; same && i < shown.Count; i++) same = (At(i).Id, At(i).Address) == (shown[i].Id, shown[i].Address);
+        if (same) return;
+        foreach (var fresh in Follow(e.Id)) Ask(fresh);
     }
 
     public void PlaySingle() { if (!Leaving) SinglePlayer?.Invoke(); }
@@ -372,7 +379,7 @@ public sealed class ServerBrowser
         var read = await ReadFiles(dir);
         if (turn != filesTurn || life.IsCancellationRequested) return;
         filesGame = read.Kind;
-        if (read.Problem != null) Error = Text(read.Problem);
+        if (read.Problem != null && Error == "") Error = Text(read.Problem);
         Tell();
     }
 
@@ -404,7 +411,12 @@ public sealed class ServerBrowser
         var read = await ReadFiles(dir);
         if (turn != filesTurn || life.IsCancellationRequested) return;
         checking = false;
-        if (read.Problem != null) { Wrong(read.Problem); return; }
+        if (read.Problem != null)
+        {
+            Wrong(read.Problem);
+            if (Files != null && filesGame == ServerKind.Unknown) ReadGame(Files);      // this choice ended the reading of the one it has
+            return;
+        }
         // the folder of all servers is no own one
         bool common = CommonFiles() is { } c && GameFolder.Same(c, dir);
         (Files, filesGame, Hint) = common ? (null, ServerKind.Unknown, "") : (dir, read.Kind, Text(LaunchText.FilesHint));
@@ -469,8 +481,9 @@ public sealed class ServerBrowser
             case ServerAsk.Close:
                 var e = At(Chosen);
                 No();
-                Mark(rows[Chosen]);
-                if (EndFor(e, e.Files)) Leaving = true; else Say(LaunchText.NotStarted);
+                if (!EndFor(e, e.Files)) { Say(LaunchText.NotStarted); break; }
+                Mark(e);
+                Leaving = true;
                 break;
             case ServerAsk.Quit:
                 No();

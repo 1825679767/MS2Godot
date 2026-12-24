@@ -198,6 +198,39 @@ public class GameFilesTests
         Assert.That((p.B.Note, p.B.Question, p.B.Leaving), Is.EqualTo((LaunchText.NotStarted, ServerAsk.None, false)));
     }
 
+    /// <summary>The save that marks the server brings in what another client changed: the rows are others after it.</summary>
+    [Test]
+    public void AnotherClientsChangesDoNotMoveTheServerThatIsStarted()
+    {
+        foreach (var answer in Enum.GetValues<RestartAnswer>())
+        {
+            var p = Open();
+            p.Restart = answer;
+            p.B.Refresh();
+            var other = ServerList.Load(StorePath);
+            other.RemoveAt(0);
+            other.RemoveAt(0);
+            other.Add("New", "192.0.2.60:6553", out _);
+            Assert.That(other.Save(StorePath, out _), Is.True);
+            Go(p, "S2");
+            if (answer == RestartAnswer.Goes) Assert.That(p.B.Note, Is.EqualTo(LaunchText.Restarting + " S2"));
+            if (answer == RestartAnswer.Cannot) p.B.Yes();
+            Assert.That((p.B.Count, p.B.NameOf(p.B.Chosen), p.B.Leaving), Is.EqualTo(answer == RestartAnswer.Failed ? (3, "S2", false) : (2, "S2", true)), answer.ToString());
+            for (int i = 0; i < p.B.Count; i++) Assert.That(p.B.StateOf(i), Is.EqualTo(ServerState.Up));
+        }
+    }
+
+    [Test]
+    public void AnEndThatCannotBeKeptLeavesTheListAsItWas()
+    {
+        var p = Open();
+        (p.Restart, p.Ends) = (RestartAnswer.Cannot, false);
+        Go(p, "S2");
+        p.B.Yes();
+        Assert.That((p.B.Note, p.B.Leaving), Is.EqualTo((LaunchText.NotStarted, false)));
+        Assert.That(ServerList.Load(StorePath).LastUsed, Is.EqualTo(-1), "it was not played");
+    }
+
     // ---- files of the other version
 
     [Test]
@@ -268,6 +301,22 @@ public class GameFilesTests
         p.B.AskAdd();
         p.Waiting[Global].SetResult(new(null, ServerKind.Global));
         Assert.That((p.B.Files, p.B.FilesText), Is.EqualTo(((string)null, LaunchText.FilesDefault)));
+    }
+
+    [Test]
+    public void AWrongChoiceDoesNotEndTheReadingOfTheFolderItHas()
+    {
+        var p = Open();
+        p.Waiting = new();
+        Go(p, "S1");
+        p.B.Choose(2);
+        p.B.AskEdit();
+        p.B.ChoseFiles("/nowhere");
+        p.Waiting[Global].SetResult(new(null, ServerKind.Global));
+        p.Waiting["/nowhere"].SetResult(new(LaunchText.FilesGone, ServerKind.Unknown));
+        p.Waiting[Global].SetResult(new(null, ServerKind.Global));
+        Assert.That((p.B.Files, p.B.Error), Is.EqualTo((Global, LaunchText.FilesGone)));
+        Assert.That(p.B.FilesText, Does.StartWith(LaunchText.Global));
     }
 
     [Test]
