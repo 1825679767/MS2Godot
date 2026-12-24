@@ -18,6 +18,11 @@ public sealed class SkillTooltipPlayer
     public Func<int, int> EquipSubtype = _ => 0;
     /// <summary>CKeyTable::FindQuickSlotBySkillAndItemUid(id, 0) @0x14142e090: the slot, -1 when the skill is on none.</summary>
     public Func<uint, int> QuickSlotOf = _ => -1;
+    /// <summary>PC::GetJobGroupId (1, 10, 20 ... 110).</summary>
+    public int JobGroup;
+    /// <summary>The line of a trophy grade the player still needs: GetRequireAchieveText, "" when the grade is reached or the
+    /// trophy has no data. Grade 0 is the trophy's highest one.</summary>
+    public Func<int, int, string> MissingAchieveText = (_, _) => "";
     /// <summary>The skill book window's simulator (FUN_1409eb120(0x4f2d)->GetSimulator()); null when it is closed.</summary>
     public SkillPointSimulator DialogSimulator;
 }
@@ -175,13 +180,17 @@ public static class SkillTooltip
     /// FUN_1409dc700 (:3984): Active / Passive (0x5c1 / 0x5c2); range (close 0x597, long 0x598) and attack type (physical 0x5c3,
     /// magic 0x596) joined by " / "; the weapons the skill needs (FUN_1409e6d00 :5543, slot names of table 8 in
     /// "Weapon Required: {0}", 0x584), gray when the right or left hand holds one of them, else red.
+    /// The global client (@gms 0x1405418a0) names the kind by the &lt;kinds type&gt; (a free skill has none) and adds the jobs
+    /// of the level's condition and, in red, the trophies the player still needs.
     /// </summary>
     static void SetExtra(AsTooltip o, GameTables tables, SkillTooltipPlayer player, uint id, int level)
     {
         var s = tables.Skills.GetSkillData(id);
         if (s?.GetLevelData(level) == null) return;
         var rows = new List<object>();
-        string kind = Common(tables, s.IsPassive ? "s_word_skill_passive" : "s_word_skill_active");
+        string kindKey = !s.IsGms2Row ? s.IsPassive ? "s_word_skill_passive" : "s_word_skill_active"
+            : s.Gms2Type switch { 0 => "s_word_skill_active", 1 => "s_word_skill_passive", 2 => "s_word_skill_move", _ => null };
+        string kind = kindKey != null ? Common(tables, kindKey) : "";
         if (kind.Length > 0) rows.Add(Row(kind, Gray));
         string[] range = { null, "s_word_nearrange", "s_word_longrange" }, attack = { null, "s_word_element_physics", "s_word_magic" };
         string line = "";
@@ -193,7 +202,31 @@ public static class SkillTooltip
         int right = player?.EquipSubtype(5) ?? 0, left = player?.EquipSubtype(4) ?? 0;
         var (allowed, weapons) = Weapons(tables, right, left, s.Weapons);
         if (weapons.Length > 0) rows.Add(Row(weapons, allowed ? Gray : Red));
+        if (s.IsGms2Row)
+        {
+            var need = s.ConditionAt((ushort)level);
+            var (jobAllowed, jobs) = Jobs(tables, player?.JobGroup ?? 0, need.Jobs);
+            if (jobs.Length > 0) rows.Add(Row(jobs, jobAllowed ? Gray : Red));
+            string trophies = player == null ? "" : string.Join("\n", need.Achieves
+                .Select(a => player.MissingAchieveText(a.Id, a.Grade)).Where(t => !string.IsNullOrEmpty(t)));
+            if (trophies.Length > 0) rows.Add(Row(trophies, Red));
+        }
         o["extraDescription"] = rows;
+    }
+
+    /// <summary>FUN_1409e68a0 (the global client's half): the job groups by name (string table 0x4d) as s_word_enable_jobs;
+    /// allowed when the player's group or group 1 is listed. A number that is no job group is left out.</summary>
+    public static (bool Allowed, string Text) Jobs(GameTables tables, int jobGroup, IEnumerable<int> jobs)
+    {
+        bool allowed = false;
+        string text = "";
+        foreach (int id in jobs)
+        {
+            if (id != 1 && (id % 10 != 0 || id is < 10 or > 110)) continue;
+            if (id == 1 || id == jobGroup) allowed = true;
+            text += (text.Length > 0 ? ", " : "") + tables.JobGroupName(id);
+        }
+        return (allowed, text.Length > 0 ? Fmt(tables, "s_word_enable_jobs", text) : "");
     }
 
     /// <summary>FUN_1409e6d00 @0x1409e6d00 (astooltip.cpp:5543): allowed when a weapon's right hand kind is the right hand's or its

@@ -7787,6 +7787,13 @@ public partial class HudScene : Node, IUiStageHost
         {
             Jobs = jobs,
             Level = hudModel.Player.Level,
+            JobGroup = hudModel.Player.JobGroup,
+            MissingAchieveText = (id, grade) =>
+            {
+                if (live?.Achieves is not { } book || book.DataOf(id) is not { } trophy) return "";
+                int need = grade != 0 ? grade : trophy.MaxGrade;
+                return book.IsGradeCleared(id, need) ? "" : hudModel.RequireAchieveText(id, need);
+            },
             IsQuestRewarded = id => live?.Quests.Get((int)id)?.State == 2,
             QuestName = id => questTable?.QuestName((int)id) ?? "",
             QuickSlotOf = id => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid((int)id, 0) ?? -1,
