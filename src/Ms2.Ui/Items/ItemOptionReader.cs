@@ -90,12 +90,15 @@ public static class ItemOptionReader
     public static void CopyGroup(ItemOptions from, ItemOptions to, int group)
     {
         if (from == null || to == null || group >= from.Stat.Length || group >= to.Stat.Length) return;
-        foreach (var (stat, special, v) in Group(from, group))
-        {
-            int id = stat != -1 ? stat : special;
-            (stat != -1 ? to.Stat : to.Special)[group][id] = IsGlobal(to) || !v.HasRate ? v.Value : v.Units;
-            if (IsGlobal(to)) (stat != -1 ? to.StatRate : to.SpecialRate)[group][id] = v.Rate;
-        }
+        foreach (var (stat, special, v) in Group(from, group)) Put(to, group, stat, special, v);
+    }
+
+    /// <summary>Sets an option with its value and its rate; a record without rates gets the <see cref="OptionValue.Units"/>.</summary>
+    public static void Put(ItemOptions o, int group, int stat, int special, OptionValue v)
+    {
+        int id = stat != -1 ? stat : special;
+        (stat != -1 ? o.Stat : o.Special)[group][id] = IsGlobal(o) ? v.Value : v.Units;
+        if (IsGlobal(o)) (stat != -1 ? o.StatRate : o.SpecialRate)[group][id] = v.Rate;
     }
 
     /// <summary>A new empty record of the same shape.</summary>

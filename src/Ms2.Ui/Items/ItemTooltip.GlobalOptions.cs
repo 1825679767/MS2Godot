@@ -181,9 +181,12 @@ public sealed partial class ItemTooltip
             }
             for (int s = 0; s < 0x23; s++) sum.Add(s, 0, one.Stat[s], one.StatRate[s]);
             for (int s = 1; s < 0xcf; s++) sum.Add(-1, s, one.Special[s], one.SpecialRate[s]);
-            var (gemStat, gemSpecial) = GemStats(rec.Socket);
-            foreach (var (s, n) in gemStat) { var (value, rate) = Split(s, 0, new(n, 0, false)); sum.Add(s, 0, value, rate); }
-            foreach (var (s, n) in gemSpecial) { var (value, rate) = Split(-1, s, new(n, 0, false)); sum.Add(-1, s, value, rate); }
+            foreach (var gem in SocketGems(rec.Socket))
+                foreach (var (stat, special, v) in Tables.ItemOptions.ConstantOptionValues(gem, gem.Rank))
+                {
+                    var (value, rate) = Split(stat, special, v);
+                    sum.Add(stat, special, value, rate);
+                }
         }
         return sum;
     }

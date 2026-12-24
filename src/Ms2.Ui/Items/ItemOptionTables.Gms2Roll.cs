@@ -18,12 +18,17 @@ public sealed partial class ItemOptionTables
     /// Two kinds of option have no row in the slots' tables: sgi (only sgi_BossRate exists; every sgi_rate_base has an sgi_target 4 beside it),
     /// and str, dex, int, luk and hp_rgp of a pet.
     /// </summary>
-    public (float Min, float Max) Gms2RollRange(ItemData d, int rank, int stat, int special)
+    public (float Min, float Max) Gms2RollRange(ItemData d, int rank, int stat, int special) => Gms2RollRange(d, rank, stat, special, out _);
+
+    /// <inheritdoc cref="Gms2RollRange(ItemData, int, int, int)"/>
+    /// <param name="rate">The range is one of rates (its row says so, not the option's usual kind).</param>
+    (float Min, float Max) Gms2RollRange(ItemData d, int rank, int stat, int special, out bool rate)
     {
+        rate = false;
         if (!TryGetRandom(d, rank, out var r) || r.Grades == null || !r.Grades.TryGetValue(rank, out var grade)) return (0, 0);
         if (d.RandomMakeType == 1)
         {
-            if (Gms2Row(d, stat, special, out bool rate) is not { } row) return (0, 0);
+            if (Gms2Row(d, stat, special, out rate) is not { } row) return (0, 0);
             float low = (float)grade.Factor * (float)row[LowColumn(d)], high = (float)grade.Factor * (float)row[HighColumn(d, rank)];
             return rate ? (Percent(low), Percent(high)) : (low, high);
         }
@@ -31,7 +36,7 @@ public sealed partial class ItemOptionTables
         foreach (var v in grade.Values)
         {
             if (stat != -1 ? v.Stat != stat : v.Special != special) continue;
-            bool rate = stat != -1 ? IsStatRate(stat) : IsSpecialRate(special);
+            rate = (stat != -1 ? IsStatRate(stat) : IsSpecialRate(special)) != v.OtherKind;
             int spread = v.HasRange ? v.Max - v.Min : Gms2Spread(stat != -1 ? StatOptionName(stat) : SpecialOption(special), v.Min, rate);
             return rate ? (v.Min * 0.1f, (v.Min + spread) * 0.1f) : (v.Min, v.Min + spread);
         }
@@ -54,10 +59,10 @@ public sealed partial class ItemOptionTables
             return rate ? Thousandths(amount) >= Thousandths(top) : amount >= top;
         }
         if (d.RandomMakeType == 2) return false;
-        var range = Gms2RollRange(d, rank, stat, special);
+        var range = Gms2RollRange(d, rank, stat, special, out bool isRate);
         if (range.Max == 0) return false;
-        bool isRate = stat != -1 ? IsStatRate(stat) : IsSpecialRate(special);
-        return isRate ? Thousandths(amount) >= Thousandths(range.Max * 0.01f) : amount >= range.Max;
+        float most = isRate ? range.Max * 0.01f : range.Max;
+        return isRate ? Thousandths(amount) >= Thousandths(most) : amount >= most;
     }
 
     static int Thousandths(float rate) => (int)(rate * 1000.0f + 0.5f);

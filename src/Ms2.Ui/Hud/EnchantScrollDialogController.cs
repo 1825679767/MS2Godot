@@ -241,14 +241,14 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
     string StatName(int key) => Model.Tables.ItemOptions.StatValueText(key).Replace("{0}", "");
 
     /// <summary>CItemStatus::GetStatValue(key, 0, 0): option group 0's value.</summary>
-    static long BaseStat(EquipItem item, int key) => item.Options.Stat[0].TryGetValue(key, out var v) ? v : 0;
+    static long BaseStat(EquipItem item, int key) => ItemOptionReader.Stat(item.Options, ItemOptionReader.Constant, key)?.Value ?? 0;
 
     /// <summary>CItemStatus::GetEnchantRatio: a ratio stat's enchant option as a rate (value / 1000), else 0.</summary>
     public static float EnchantRatio(EquipItem item, int key)
     {
         if (!ItemTooltip.IsRatioStat(key)) return 0;
-        float rate = item.Enchant.OptionRates.TryGetValue(key, out var f) ? f : 0;
-        return item.Enchant.Options.TryGetValue(key, out var v) ? rate + v / 1000.0f : rate;
+        var enchant = ItemOptionReader.Enchant(item, key);
+        return enchant.Rate + enchant.Value / 1000.0f;
     }
 
     // ---- the texts --------------------------------------------------------------------------------------------------

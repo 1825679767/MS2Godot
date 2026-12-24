@@ -73,8 +73,7 @@ public class Gms2ItemFileTests
     /// <summary>
     /// On the GMS2 data, whole list: every item file without a rank whose constant option code has one grade gets that
     /// grade as its rank, and the gemstones (type 13) get their constant options at that rank (the socket stats; a gem whose
-    /// only values are rates of flat stats, wapmin/wapmax_rate_base, keeps none, as ItemOptionTables.Gms2Values drops
-    /// those). Before, every GMS2 item was rank 0, which no constant row reaches.
+    /// only values are rates of flat stats, wapmin/wapmax_rate_base, has them in ConstantOptionValues only). Before, every GMS2 item was rank 0, which no constant row reaches.
     /// </summary>
     [Test]
     [GameData("gms2")]
@@ -231,7 +230,7 @@ public class Gms2ItemFileTests
             items++;
             foreach (var (grade, o) in opts)
             {
-                foreach (var (stat, special, value) in t.ItemOptions.Gms2Values(o))
+                foreach (var (stat, special, value, _) in t.ItemOptions.Gms2Values(o))
                 {
                     values++;
                     var range = t.ItemOptions.RandomOptionRange(d, grade, stat, special);

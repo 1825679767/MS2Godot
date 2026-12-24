@@ -214,6 +214,44 @@ public class Gms2ItemOptionTests
         Assert.That(((IEnumerable<object>)tip.Data["itemCompare"]).Count(), Is.EqualTo(6), "an active title counts");
     }
 
+    /// <summary>The rows of a comparison with one worn weapon: "name rate|value text up|down".</summary>
+    static List<string> CompareRows(UiModel m, EquipItem worn, EquipItem bag)
+    {
+        worn.Slot = EquipSlot.RH;
+        var tip = new ItemTooltip(m, 0x80) { OwnerEquipment = WornEquipment.Of(new PcInfo { Equips = new[] { worn } }, m.Tables.Items) };
+        tip.Fill(ItemOf(m, bag));
+        var rows = tip.Data.TryGetValue("itemCompare", out var list) ? ((IEnumerable<object>)list).Cast<Dictionary<string, object>>().Select(r =>
+            r["statName"] + (r.TryGetValue("statRate", out var x) ? " rate " + x : " value " + r["statValue"]) + ((bool)r["up"] ? " up" : " down")).ToList() : new();
+        TestContext.Out.WriteLine(string.Join(" | ", rows));
+        return rows;
+    }
+
+    /// <summary>A row may give a rate to an option that is a value elsewhere: the attack gems' 0.5 to 7.5 %.
+    /// They are in a made gem's tooltip, in a socket's text and in the comparison.</summary>
+    [Test, GameData("gms2")]
+    public void ARateOfAValueOptionIsKept()
+    {
+        const int AttackGem = 40200203;
+        var m = NewModel();
+        var o = m.Tables.ItemOptions;
+        var gem = m.Tables.Items.Get(AttackGem);
+        Assert.That(gem.Rank, Is.EqualTo(4));
+        Assert.That(o.ConstantOptionValues(gem, 4), Is.EquivalentTo(new[] { (0x1b, 0, new OptionValue(0, 0.015f, true)), (0x1c, 0, new OptionValue(0, 0.015f, true)) }));
+        var none = o.ConstantOptions(gem, 4).Value;
+        Assert.That(none.Stat.Count + none.Special.Count, Is.Zero, "15 thousandths are not 15 points of attack");
+        var tip = new ItemTooltip(m, 0);
+        Assert.That(tip.GemOptionText(gem), Does.Contain("1.5%"));
+        tip.Fill(Item.Create(gem, 4));
+        var main = (Dictionary<string, object>)tip.Data["statDescription"];
+        TestContext.Out.WriteLine($"{tip.GemOptionText(gem)}; {main["title"]} {main["min"]}");
+        Assert.That(main["min"], Is.EqualTo("1.5%"));
+
+        var bag = Record(Staff, 2, 11);
+        bag.Socket.MaxSlot = 1;
+        bag.Socket.Gems.Add(new SocketGem { GemId = AttackGem });
+        Assert.That(CompareRows(m, Record(Staff, 2, 10), bag), Has.Some.EqualTo(m.Tables.StatName(0x1c) + " rate 1.5% up"));
+    }
+
     /// <summary>The worn items' special abilities, in thousandths, have the rates.</summary>
     [Test, GameData("gms2")]
     public void TheWornAbilitiesCountTheRates()

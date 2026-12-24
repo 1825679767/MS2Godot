@@ -86,10 +86,9 @@ public static class ItemBrowserModel
         {
             for (int kind = 0; kind <= 1; kind++) ItemOptionReader.CopyGroup(server.Options, rec.Options, kind);
         }
-        else if (model.Tables.ItemOptions.ConstantOptions(data, item.Rarity) is { } constant)
+        else
         {
-            foreach (var (id, v) in constant.Stat) Set(0, id, 0, v);
-            foreach (var (id, v) in constant.Special) Set(0, -1, id, v);
+            foreach (var (stat, special, v) in model.Tables.ItemOptions.ConstantOptionValues(data, item.Rarity)) ItemOptionReader.Put(rec.Options, 0, stat, special, v);
         }
         foreach (var b in s.BonusLines)
             Set(2, b.Special ? -1 : b.Id, b.Special ? b.Id : 0, b.Value);

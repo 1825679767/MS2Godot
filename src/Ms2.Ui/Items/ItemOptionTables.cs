@@ -21,8 +21,8 @@ public sealed partial class ItemOptionTables
     /// <summary>ItemOptionValueRandom (itemoptiondata_2.cpp:1378): the stat (-1 when none) or special (0 when none), its
     /// "statID" (the KMS variation row), its "weight" (default 1), and on a GMS2 manual "min,max" row
     /// (<see cref="Gms2Randoms"/>) the row's explicit <paramref name="Min"/>..<paramref name="Max"/> roll range
-    /// (<paramref name="HasRange"/> true); on a GMS2 single-value row both are that value.</summary>
-    sealed record RandomValue(int Stat, int Special, int StatId, int Weight = 1, bool HasRange = false, int Min = 0, int Max = 0);
+    /// (<paramref name="HasRange"/> true); on a GMS2 single-value row both are that value. <paramref name="OtherKind"/> as in <see cref="ConstantValue"/>.</summary>
+    sealed record RandomValue(int Stat, int Special, int StatId, int Weight = 1, bool HasRange = false, int Min = 0, int Max = 0, bool OtherKind = false);
 
     /// <summary>ItemOptionRandom (itemoptiondata_2.cpp:1737): "pickCount", "isRarePickOne", "statGroup" and the values.
     /// A GMS2 option (<see cref="Gms2Randoms"/>) gives its pick count per grade in <paramref name="PickByGrade"/> instead.</summary>
@@ -35,8 +35,9 @@ public sealed partial class ItemOptionTables
     /// <summary>ItemOptionVariationData (itemoptiondata_2.cpp:1633): "highStat" and the &lt;v stat weight&gt; entries in file order.</summary>
     sealed record Variation(int HighStat, List<int> Stats, List<(uint CumWeight, int Stat)> Weighted, uint TotalWeight);
 
-    /// <summary>A constant option row: either a fixed value (ItemOptionValue) or a formula-computed stat (ItemOptionValueRef, createType 3).</summary>
-    sealed record ConstantValue(int Stat, int Special, int Value, uint LuaIndex = 0, bool IsRef = false);
+    /// <summary>A constant option row: either a fixed value (ItemOptionValue) or a formula-computed stat (ItemOptionValueRef, createType 3).
+    /// <paramref name="OtherKind"/>: a GMS2 row with a rate (in thousandths) of an option whose valueType is a value, or the other way round.</summary>
+    sealed record ConstantValue(int Stat, int Special, int Value, uint LuaIndex = 0, bool IsRef = false, bool OtherKind = false);
 
     /// <summary>ItemOptionConstant (itemoptiondata_2.cpp:1493): its "grade" and the &lt;v&gt; values (a stat, or -1 and a
     /// special).</summary>
@@ -321,8 +322,9 @@ public sealed partial class ItemOptionTables
     /// the additional effects do (GameTables.SpecialAbilityTypes), with the value texts GameTables files from the pack's
     /// common strings (<see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.LegacyValueTexts"/>). INFERRED: the GMS2 data names
     /// the kind of 153 of the 206 rows in its own files (item options &lt;name&gt;_rate_base / _value_base, additional effects
-    /// &lt;name&gt;rate / &lt;name&gt;value) and every one is the row's valueType (pen has one penvalue among 6,139 rate
-    /// uses; that attribute is dropped as having no KMS ability); STILL-OPEN: the other 53 rows are not used in the GMS2 data
+    /// &lt;name&gt;rate / &lt;name&gt;value) and every one is the row's valueType but the rates of
+    /// pvpdamageincrease and pvpdamagereduce in 6 option rows (<see cref="Gms2Values"/>) and one penvalue among 6,139 rate uses, which is
+    /// dropped as having no KMS ability; STILL-OPEN: the other 53 rows are not used in the GMS2 data
     /// and keep the KMS valueType unchecked.
     /// </summary>
     Def[] Specials() => specials.Value;
@@ -488,17 +490,16 @@ public sealed partial class ItemOptionTables
     }
 
     /// <summary>
-    /// The values of a GMS2 option row, in attribute order: &lt;name&gt;_value_base for a stat or special whose valueType is not
-    /// 2, and &lt;name&gt;_rate_base for one whose valueType is 2, the rate read in the KMS rows' unit (thousandths: GMS2's
-    /// parpen_rate_base 0.054 is the KMS rows' parpen 54), rounded. A name that is neither a stat nor a special ability (the
-    /// GMS2-only calibration factors and hidden adds), or whose kind is the other one (78 wapmin/wapmax_rate_base and 6
-    /// pvpdamage*_rate_base rows), and a value of 0 are dropped. INFERRED from the data (the GMS2 client's reader is not in
+    /// The values of a GMS2 option row, in attribute order: &lt;name&gt;_value_base, and &lt;name&gt;_rate_base read in the KMS rows' unit
+    /// (thousandths: GMS2's parpen_rate_base 0.054 is the KMS rows' parpen 54), rounded. OtherKind says that the attribute is not of the
+    /// option's valueType (78 wapmin/wapmax_rate_base and 6 pvpdamage*_rate_base rows): a GMS2 option has a value and a rate. A name that is
+    /// neither a stat nor a special ability (the GMS2-only calibration factors and hidden adds) and a value of 0 are dropped. INFERRED from the data (the GMS2 client's reader is not in
     /// the restored source). GMS2 has no specialabilitystringtable.xml, so a special is found in the stand-in rows
     /// (<see cref="Specials"/>).
     /// </summary>
-    internal List<(int Stat, int Special, int Value)> Gms2Values(XElement e)
+    internal List<(int Stat, int Special, int Value, bool OtherKind)> Gms2Values(XElement e)
     {
-        var values = new List<(int, int, int)>();
+        var values = new List<(int, int, int, bool)>();
         foreach (var a in e.Attributes())
         {
             string n = a.Name.LocalName;
@@ -506,7 +507,7 @@ public sealed partial class ItemOptionTables
             if (!rate && !n.EndsWith("_value_base", StringComparison.Ordinal)) continue;
             string name = n[..^(rate ? "_rate_base".Length : "_value_base".Length)];
             if (!TryScaleGms2Value(a.Value, rate, out int value) || value == 0) continue;
-            if (ResolveGms2Option(name, rate, out int stat, out int special)) values.Add((stat, special, value));
+            if (ResolveGms2Option(name, rate, out int stat, out int special, out bool other)) values.Add((stat, special, value, other));
         }
         return values;
     }
@@ -534,13 +535,13 @@ public sealed partial class ItemOptionTables
                 if (parts.Length != 2 || !TryScaleGms2Value(parts[0], rate, out int lo) || !TryScaleGms2Value(parts[1], rate, out int hi)) continue;
                 if (lo == 0 && hi == 0) continue;
                 if (lo > hi) (lo, hi) = (hi, lo);
-                if (ResolveGms2Option(name, rate, out int stat, out int special))
-                    values.Add(new RandomValue(stat, special, 0, HasRange: true, Min: lo, Max: hi));
+                if (ResolveGms2Option(name, rate, out int stat, out int special, out bool other))
+                    values.Add(new RandomValue(stat, special, 0, HasRange: true, Min: lo, Max: hi, OtherKind: other));
                 continue;
             }
             if (!TryScaleGms2Value(a.Value, rate, out int value) || value == 0) continue;
-            if (ResolveGms2Option(name, rate, out int s, out int sp))
-                values.Add(new RandomValue(s, sp, 0, Min: value, Max: value));
+            if (ResolveGms2Option(name, rate, out int s, out int sp, out bool otherKind))
+                values.Add(new RandomValue(s, sp, 0, Min: value, Max: value, OtherKind: otherKind));
         }
         return values;
     }
@@ -555,12 +556,12 @@ public sealed partial class ItemOptionTables
         return true;
     }
 
-    bool ResolveGms2Option(string name, bool rate, out int stat, out int special)
+    bool ResolveGms2Option(string name, bool rate, out int stat, out int special, out bool otherKind)
     {
         stat = FindStatByName(name);
-        if (stat != -1) { special = 0; return IsStatRate(stat) == rate; }
-        special = FindSpecialByName(name);
-        return special != 0 && IsSpecialRate(special) == rate;
+        special = stat != -1 ? 0 : FindSpecialByName(name);
+        otherKind = (stat != -1 ? IsStatRate(stat) : IsSpecialRate(special)) != rate;
+        return stat != -1 || special != 0;
     }
 
     /// <summary>IsElementFeatureEnabled (commonutil.cpp:1035): the "feature" attribute is empty or on.</summary>
@@ -843,8 +844,8 @@ public sealed partial class ItemOptionTables
         if (!TryGetRandom(d, rank, out var r)) return (0, 0);
         if (r.Grades != null)
         {
-            var (min, max) = Gms2RollRange(d, rank, stat, special);
-            float units = (stat != -1 ? IsStatRate(stat) : IsSpecialRate(special)) ? 10 : 1;
+            var (min, max) = Gms2RollRange(d, rank, stat, special, out bool rate);
+            float units = rate ? 10 : 1;
             return ((int)MathF.Round(min * units), (int)MathF.Round(max * units));
         }
         return VariationRange(StatId(r, stat, special));
@@ -1074,7 +1075,7 @@ public sealed partial class ItemOptionTables
             {
                 if (!FeatureOn(e)) continue;
                 int code = Int(e, "code");
-                if (code != 0) Add(code, new Constant(Int(e, "grade"), Gms2Values(e).Select(v => new ConstantValue(v.Stat, v.Special, v.Value)).ToList()));
+                if (code != 0) Add(code, new Constant(Int(e, "grade"), Gms2Values(e).Select(v => new ConstantValue(v.Stat, v.Special, v.Value, OtherKind: v.OtherKind)).ToList()));
             }
             return constants;
         }
@@ -1145,26 +1146,56 @@ public sealed partial class ItemOptionTables
     /// ApplyConstantOptions (itemoptiondata_3.cpp:413) on a fresh option: the values FindConstantOption (:485) picks for
     /// the item's constantId at <paramref name="rank"/>, the last rank of the code whose grade is not above it, as
     /// FUN_1405d2e70 (itemoptiondata_2.cpp:1536) sets them in option group 0: a value above 0, the last of a stat or
-    /// special winning (SetAt). Empty without a rank.
+    /// special winning (SetAt). Empty without a rank. One number per option, so without a GMS2 row's options of the other kind
+    /// (<see cref="ConstantOptionValues"/> has them).
     /// </summary>
     public (Dictionary<int, int> Stat, Dictionary<int, int> Special)? ConstantOptions(ItemData d, int rank)
     {
         var stat = new Dictionary<int, int>();
         var special = new Dictionary<int, int>();
-        if (d == null) return (stat, special);
-        if (!Constants().TryGetValue(d.ConstantId, out var list) && !(d.OptionId != 0 && d.ConstantMakeType == 2 && picks.Value.TryGetValue(d.OptionId, out list))) return (stat, special);
+        foreach (var (cv, v) in PickedConstants(d, rank))
+        {
+            if (cv.OtherKind) continue;
+            if (cv.Stat != -1) stat[cv.Stat] = v; else special[cv.Special] = v;
+        }
+        return (stat, special);
+    }
+
+    /// <summary>
+    /// The options of <see cref="ConstantOptions"/> as an item record has them, in the client's map order, the stats first: of a GMS2 item
+    /// each with its value and its rate, whatever the option's usual kind (39 gems have wapmin/wapmax_rate_base), of a KMS item the number.
+    /// </summary>
+    public List<(int Stat, int Special, OptionValue Value)> ConstantOptionValues(ItemData d, int rank)
+    {
+        var all = new Dictionary<(int Stat, int Special), OptionValue>();
+        foreach (var (cv, v) in PickedConstants(d, rank))
+        {
+            var key = (cv.Stat, cv.Stat != -1 ? 0 : cv.Special);
+            var now = all.GetValueOrDefault(key, new(0, 0, d.IsGms2File));
+            bool rate = d.IsGms2File && (cv.Stat != -1 ? IsStatRate(cv.Stat) : IsSpecialRate(cv.Special)) != cv.OtherKind;
+            all[key] = rate ? now with { Rate = v / 1000.0f } : now with { Value = v };
+        }
+        var list = new List<(int, int, OptionValue)>(all.Count);
+        foreach (int s in ItemTooltip.AtlMapOrder(all.Keys.Where(k => k.Stat != -1).Select(k => k.Stat))) list.Add((s, 0, all[(s, 0)]));
+        foreach (int s in ItemTooltip.AtlMapOrder(all.Keys.Where(k => k.Stat == -1).Select(k => k.Special))) list.Add((-1, s, all[(-1, s)]));
+        return list;
+    }
+
+    /// <summary>The values above 0 of the constant row an item gets at a rank (<see cref="ConstantOptions"/>), in file order.</summary>
+    IEnumerable<(ConstantValue Row, int Value)> PickedConstants(ItemData d, int rank)
+    {
+        if (d == null) yield break;
+        if (!Constants().TryGetValue(d.ConstantId, out var list) && !(d.OptionId != 0 && d.ConstantMakeType == 2 && picks.Value.TryGetValue(d.OptionId, out list))) yield break;
         Constant pick = null;
         int best = 0;
         foreach (var c in list)
             if (rank >= c.Grade && rank >= best) { pick = c; best = c.Grade; }
-        if (pick == null) return (stat, special);
+        if (pick == null) yield break;
         foreach (var cv in pick.Values)
         {
             int v = cv.IsRef ? ItemOptionConstantFormula.ResolveValue(d, cv.Stat, cv.LuaIndex, cv.Value, rank) : cv.Value;
-            if (v <= 0) continue;                           // vfunc_1: FUN_1405d2e70 skips values <= 0
-            if (cv.Stat != -1) stat[cv.Stat] = v; else special[cv.Special] = v;
+            if (v > 0) yield return (cv, v);                // vfunc_1: FUN_1405d2e70 skips values <= 0
         }
-        return (stat, special);
     }
 
     static readonly int[] Rates20 = { 0, 10000, 10000, 10000, 5000, 5000, 5000, 2500, 2500, 2500, 2000, 2000, 1000, 500, 200, 100 };

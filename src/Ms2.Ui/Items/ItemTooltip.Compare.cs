@@ -159,18 +159,11 @@ public sealed partial class ItemTooltip
         if (sub == 5) { foreach (var g in rec.Options.Stat) if (g.TryGetValue(s, out var x)) v += x; }
         else if (rec.Options.Stat[sub].TryGetValue(s, out var x)) v += x;
         int b = rec.Options.Stat[0].TryGetValue(s, out var b0) ? b0 : 0;
-        if (rec.Options.Stat.Length > 5)
+        if (ItemOptionReader.IsGlobal(rec.Options))
         {
-            int gb = b + (rec.Options.Stat[1].TryGetValue(s, out var b1) ? b1 : 0);
-            if (rec.Enchant.OptionRates.TryGetValue(s, out float er) && MathF.Abs(er) >= 1e-6f)
-                v += (int)((float)gb * er);
-            else if (rec.Enchant.Options.TryGetValue(s, out var ge))
-                v += ge;
-            if (rec.LimitBreak.StatRate.TryGetValue(s, out float lr) && MathF.Abs(lr) >= 1e-6f)
-                v += (int)((float)gb * lr);
-            else if (rec.LimitBreak.Stat.TryGetValue(s, out var gu))
-                v += gu;
-            return v;
+            int gb = b + (ItemOptionReader.Stat(rec.Options, ItemOptionReader.Static, s)?.Value ?? 0);
+            int Added(OptionValue o) => o.HasRate ? (int)((float)gb * o.Rate) : o.Value;
+            return v + Added(ItemOptionReader.Enchant(rec, s)) + Added(ItemOptionReader.LimitBreak(rec, s));
         }
         if (rec.Enchant.Options.TryGetValue(s, out var e))
             v += IsRatioStat(s) ? (int)ScaleValue(b, e / 1000.0f) : e;
@@ -224,17 +217,21 @@ public sealed partial class ItemTooltip
     {
         var stat = new Dictionary<int, int>();
         var special = new Dictionary<int, int>();
-        if (socket == null || socket.MaxSlot == 0 || socket.Gems.Count == 0) return (stat, special);
-        foreach (var gem in socket.Gems)
+        foreach (var gd in SocketGems(socket))
         {
-            if (gem == null || gem.GemId == 0) continue;
-            var gd = Tables.Items.Get(gem.GemId);
-            if (gd == null) continue;                                       // ApplyConstantOptions: no item data
             if (Tables.ItemOptions.ConstantOptions(gd, gd.Rank) is not { } c) continue;
             var (s, sp) = c;
             foreach (var (k, v) in s) stat[k] = stat.GetValueOrDefault(k) + v;
             foreach (var (k, v) in sp) special[k] = special.GetValueOrDefault(k) + v;
         }
         return (stat, special);
+    }
+
+    /// <summary>The item data of each gem in a socket; none without a max slot or an open slot.</summary>
+    IEnumerable<ItemData> SocketGems(Ms2.Net.Packets.ItemSocket socket)
+    {
+        if (socket == null || socket.MaxSlot == 0) yield break;
+        foreach (var gem in socket.Gems)
+            if (gem != null && gem.GemId != 0 && Tables.Items.Get(gem.GemId) is { } d) yield return d;   // ApplyConstantOptions: no item data
     }
 }
