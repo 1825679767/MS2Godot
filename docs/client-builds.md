@@ -15,6 +15,14 @@ its `Data` folder and saves it in `settings.cfg` in the game's user folder
 `nif.xml` is bundled in the `nifxml/` folder beside the executable. The environment variables `MS2_DATA` and
 `MS2_NIFXML` override them.
 
+A saved server can have its own game files, for servers of another game version: choose the folder in the server's **Game Files**
+row (Add or Edit in the server list). Connecting to it starts the client again with that folder, for this run only, and goes on to the
+login of that server; `settings.cfg` keeps the common folder. The first run with a folder prepares it like a first start, later ones do
+not. `user://uigen` keeps what was made for the folder of every saved server, also while its disk is away; what was made for a folder
+no server uses any more goes 14 days after its last use. Player options, keys and window places are the same for all folders, the
+language is kept for each game version. The folder is stored in `servers.json` (`files`); an older client keeps the value and uses the
+common folder. A Flatpak cannot start itself again: it offers to close, and the next start within ten minutes goes on to the server.
+
 After that, setup prepares the graphics once (12-17 s, about 33 s with path tracing on) behind a black screen that
 shows the time so far: it draws the start field so the GPU's pipelines are in the engine's cache before play. It runs
 again only for a new GPU or driver, a build with another engine or with changed shaders, or a multisampling or path
