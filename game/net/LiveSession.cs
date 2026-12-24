@@ -3639,9 +3639,9 @@ public partial class LiveSession : Node
         TriggerEditor.Reset();  // the editor's dialog goes with the field's UI; the server's field leave releases the cube
     }
 
-    /// <summary>Raised when an in-game RequestFieldEnter starts a field move (the field scene is about to change).</summary>
     /// <summary>A FieldRemoveUser took the own player out of the field it is in (WorldService::FUN_141bbb7f0; not a field's teardown).</summary>
     public event Action OwnPcRemoved;
+    /// <summary>Raised when an in-game RequestFieldEnter starts a field move (the field scene is about to change).</summary>
     public event Action<RequestFieldEnter> FieldMoveStarted;
     /// <summary>Raised when the entry's answer went out: the field is loaded (the time since the move's RequestFieldEnter, ms; 0 at login).</summary>
     public event Action<int, long> FieldEntered;
@@ -4132,11 +4132,11 @@ public partial class LiveSession : Node
                 var removed = FieldRemoveUser.Read(p.Reader());
                 WaterGunInfos.Remove(removed.ObjectId);
                 Cinematic.RemoveGameObject(removed.ObjectId);
+                if (removed.ObjectId == selfObject && selfObject > 0) OwnPcRemoved?.Invoke();
                 Mentoring.OnFieldRemoveUser(removed);   // CSceneStateGame::OnFieldRemoveUser (scenestategame.cpp:2387-2398): the PC and its role go together
             }
             else if (game.Is(p, Inbound.FieldAddItem))
             {
-                if (removed.ObjectId == selfObject && selfObject > 0) OwnPcRemoved?.Invoke();
                 var item = FieldAddItem.Read(p.Reader(), game.Profile);
                 drops?.Add(item);
                 bool made = drops?.Describe(item.ObjectId).Known == true;
