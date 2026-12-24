@@ -323,9 +323,9 @@ public sealed partial class CreateLook
 
     public EquipColor ColorOf(EquipSlot slot)
     {
-        if (!Items.TryGetValue(slot, out int id)) return default;
+        if (!Items.TryGetValue(slot, out int id)) return EquipColor.None;
         var (pal, _) = Palette(id);
-        return pal == 0 ? default : palettes.Equip(pal, RowOf(slot)) ?? default;
+        return pal == 0 ? EquipColor.None : palettes.Equip(pal, RowOf(slot)) ?? EquipColor.None;
     }
 
     /// <summary>The skin colour pair (ch0 lit, ch2 shade) of the avatar colour item's palette row.</summary>

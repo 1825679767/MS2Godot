@@ -29,6 +29,26 @@ public class CreateLookTests
         return look;
     }
 
+    /// <summary>EquipColorInfo::EquipColorInfo (@0x140598b80): the request of an item without a palette (no makeup is one) names no
+    /// palette row; index 0 would be a palette's first, which a server refuses for it.</summary>
+    [Test, GameData]
+    public void AnItemWithoutAPaletteIsSentWithoutAColour()
+    {
+        int plain = 0;
+        foreach (int gender in new[] { 0, 1 })
+        {
+            var look = Made(gender, out _);
+            foreach (int makeup in look.SlotRows(EquipSlot.FD).Select(r => r.Id).Distinct())
+            {
+                look.Items[EquipSlot.FD] = makeup;
+                foreach (var e in CreateCharacter.DecodeItems(look.PacketItems()))
+                    if (e.Color.PaletteId == 0) { plain++; Assert.That(e.Color, Is.EqualTo(new EquipColor(default, default, default, -1, 0)), $"{e.Slot} {e.Id}"); }
+                    else Assert.That(e.Color.Index, Is.GreaterThanOrEqualTo(0), $"{e.Slot} {e.Id}");
+            }
+        }
+        Assert.That(plain, Is.GreaterThan(0));
+    }
+
     [Test, GameData]
     public void ThePreviewItemsCarryTheRequestsAppearanceFloats()
     {
