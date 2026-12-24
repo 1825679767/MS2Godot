@@ -16,7 +16,7 @@ public static class BagPartners
         typeof(ItemAutoUseOptionController), typeof(ItemMergeRevertDialogController), typeof(ItemExtractionScrollDialogController),
         typeof(ItemExchangeScrollDialogController), typeof(ItemPetTrainingDialogController), typeof(ItemRemakeScrollDialogController),
         typeof(ItemRepackingScrollDialogController), typeof(ItemSocketScrollDialogController), typeof(EnchantScrollDialogController),
-        typeof(PetExtractionScrollDialogController),
+        typeof(PetExtractionScrollDialogController), typeof(MapleSurvivalPassDialogController),
     };
 
     public static bool Has(Type controller) => controller != null && Kinds.Contains(controller);
