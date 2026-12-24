@@ -219,7 +219,7 @@ public sealed record ResponseCubeAwayCubes(IReadOnlyList<(int Key, int RespawnTi
 /// (+0x1c), i32 (+0x20), i32 (+0x24), the unicode string (+0x28), i64 (+0x30) when the home runs out (0 = no home), i64 (+0x38) when
 /// the home's password runs out (the home password dialog compares the server time with it, uihomepassworddialog.cpp:88-115), u8 the result
 /// (the client's nResult, which the taxi refresh reads) and u8 the open type (+0x40: 0 public, 1 password, 2 private).
-/// GMS2 (every recorded 0x14) has one more i32 after +0x24 (0 in all of them), so the expiry is at +0x40 there, and one byte after it, which this reads as
+/// GMS2 (every recorded 0x14) has one more i32 after +0x24 (<see cref="House"/>, 0 in all of them), so the expiry is at +0x40 there, and one byte after it, which this reads as
 /// the result (1 as in the KMS2 recordings); it has no open type byte, so OpenType stays 0.
 /// STILL-OPEN: what +0x20, +0x24 and +0x28 mean is not recovered, so they keep the client's offsets as names.
 /// </summary>
@@ -228,6 +228,9 @@ public sealed record ResponseCubeHomeInfo(int OwnerObjectId, int PlotId, int Fie
 {
     public const byte Mode = 0x14;
 
+    /// <summary>The global client's i32 after +0x24 (its +0x28): the house number, building and room of an apartment. 0 on KMS2.</summary>
+    public int House { get; init; }
+
     /// <summary>The body after the mode byte.</summary>
     public static ResponseCubeHomeInfo Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 
@@ -235,9 +238,9 @@ public sealed record ResponseCubeHomeInfo(int OwnerObjectId, int PlotId, int Fie
     public static ResponseCubeHomeInfo Read(ByteReader r, ProtocolProfile profile)
     {
         int owner = r.ReadInt(), plot = r.ReadInt(), f20 = r.ReadInt(), f24 = r.ReadInt();
-        if (profile.IsGms2) r.ReadInt();
+        int house = profile.IsGms2 ? r.ReadInt() : 0;
         var m = new ResponseCubeHomeInfo(owner, plot, f20, f24, r.ReadUnicodeString(), r.ReadLong(), r.ReadLong(), r.ReadByte(),
-                                         profile.IsGms2 ? (byte)0 : r.ReadByte());
+                                         profile.IsGms2 ? (byte)0 : r.ReadByte()) { House = house };
         r.ExpectEnd("ResponseCube 0x14");
         return m;
     }

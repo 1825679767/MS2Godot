@@ -33,6 +33,8 @@
     "open.quest.": 1,
     "target.": 1,
     "gpu.target.": 1,
+    "field.install.window_arts": 1,
+    "field.session.window_arts": 1,
     "open.shop.": 1,
     "gpu.open.shop.": 1,
     "killcast.": 1,
@@ -629,6 +631,11 @@
       "max": 1503468480,
       "limit": 1538351850
     },
+    "field.install.window_arts": {
+      "min": 0,
+      "max": 0,
+      "limit": 0
+    },
     "field.session.gc0": {
       "min": 26,
       "max": 27,
@@ -678,6 +685,11 @@
       "min": 1498862440,
       "max": 1501367968,
       "limit": 1533900856
+    },
+    "field.session.window_arts": {
+      "min": 0,
+      "max": 0,
+      "limit": 0
     },
     "gpu.buffs.buffer_mem_mb": {
       "min": 63.1,
@@ -1635,9 +1647,9 @@
       "limit": 67
     },
     "gpu.target.draw_calls": {
-      "min": 1074,
-      "max": 1074,
-      "limit": 1085
+      "min": 1118,
+      "max": 1118,
+      "limit": 1130
     },
     "gpu.target.gpu_avg_ms": {
       "median": 3.882,
@@ -1650,9 +1662,9 @@
       "worst": 11.97
     },
     "gpu.target.objects_drawn": {
-      "min": 3433,
-      "max": 3433,
-      "limit": 3468
+      "min": 3538,
+      "max": 3538,
+      "limit": 3574
     },
     "gpu.target.primitives": {
       "min": 1216778,

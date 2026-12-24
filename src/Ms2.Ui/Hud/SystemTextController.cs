@@ -602,12 +602,14 @@ public sealed class SystemTextController : UiController
     /// uiservice.cpp:1484-1492): on field entry, when no cinematic sub-scene is active and the field's &lt;ui fieldName&gt;
     /// (<paramref name="fieldNameId"/>) is non-zero, feeds <see cref="FieldName"/> (7) with
     /// CubeMapInformationService::FUN_1410c3330 (cubemapinformationservice_3.cpp:1602: the house name if non-empty, else
-    /// the map name). Returns true when ShowMessage was called.
+    /// the map name). Returns true when ShowMessage was called. Our addition: a house's name is often its owner's name, so streamer mode
+    /// shows the map name in its place.
     /// </summary>
     public bool ShowFieldNameOnEntry(int fieldNameId, int subSceneId, string houseName, string mapName)
     {
         if (fieldNameId == 0 || SuppressesFieldNameSubScene(subSceneId)) return false;
-        string text = !string.IsNullOrEmpty(houseName) ? houseName : (mapName ?? "");
+        string house = ShownAddress(houseName);
+        string text = house.Length != 0 ? house : (mapName ?? "");
         ShowMessage(text, FieldName, 0);
         return true;
     }

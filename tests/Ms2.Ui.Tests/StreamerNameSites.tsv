@@ -46,6 +46,7 @@ src/Ms2.Ui/AchieveTexts.cs	(int)target	-	game data
 src/Ms2.Ui/ActionCaption.cs	name	-	game data
 src/Ms2.Ui/AddressTable.cs	homeName	1	masked where it is drawn: the address goes through the address mask
 src/Ms2.Ui/AddressTable.cs	name	-	game data
+src/Ms2.Ui/AddressTable.cs	name ?? ""	1	free text a player wrote: the home's name
 src/Ms2.Ui/BlindList.cs	target	-	game data
 src/Ms2.Ui/BuddyBook.cs	F(0x5ff, m.Name)	1	masked where it is drawn: F puts ShownName on it
 src/Ms2.Ui/BuddyBook.cs	F(0x600, m.Name)	1	masked where it is drawn: F puts ShownName on it
@@ -203,6 +204,7 @@ src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	ColoredName(target)	-	game 
 src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	TargetName	-	game data
 src/Ms2.Ui/Hud/ItemSocketSystemSocketUnlockPage.cs	SelectedName	-	game data
 src/Ms2.Ui/Hud/ItemTreasureMapDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/KeySettingSelectController.cs	name	-	game data
 src/Ms2.Ui/Hud/KeySettingSelectController.cs	target	-	game data
 src/Ms2.Ui/Hud/LapenshardSystemController.cs	tabs[i].Name	-	game data
 src/Ms2.Ui/Hud/LapenshardUpgradePanels.cs	name	-	game data

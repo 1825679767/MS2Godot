@@ -101,6 +101,9 @@ public static class LobbyFeatures
         public readonly Dictionary<string, int> Names = new();
         /// <summary>Every feature name in table/feature.xml, including the ones its level leaves off (LoadFeature skips those).</summary>
         public readonly HashSet<string> All = new(StringComparer.Ordinal);
+        /// <summary>The hash of <see cref="LobbyFeatures.Stamp"/>, made at its first use: the levels do not change once read, and
+        /// every cached table asks for it.</summary>
+        public string Stamp;
     }
 
     static readonly PackCache<Levels> sets = new();
@@ -183,6 +186,11 @@ public static class LobbyFeatures
     public static string Stamp(PackSet packs)
     {
         var l = Load(packs);
+        return l.Stamp ??= StampOf(l);
+    }
+
+    static string StampOf(Levels l)
+    {
         var text = l.Server + ";" + string.Join(";", l.Names.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value));
         return Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
     }

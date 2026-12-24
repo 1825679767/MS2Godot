@@ -255,6 +255,7 @@ static (double Rel, double Abs) CountTolerance(string name) =>
     // the other players' spawn: the wrappers it left registered, a one-shot count as its objects are (15,799 in every run)
     : name.EndsWith(".objects") || name.EndsWith(".nodes") || name.EndsWith(".wrappers") ? (0.03, 16)
     : name.EndsWith("jit_methods") ? (0.02, 8)
+    : name.EndsWith(".window_arts") ? (0, 0)   // native windows whose pictures were started in the field load: one more must fail
     // the gpu session's render counts (gpu.*): a frame's draw calls, primitives and objects drawn, the video memory
     : name.EndsWith(".draw_calls") || name.EndsWith(".objects_drawn") ? (0.01, 8)   // exact in the 10 baseline runs
     : name.EndsWith(".primitives") ? (0.01, 4096)

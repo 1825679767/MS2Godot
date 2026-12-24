@@ -16,8 +16,8 @@ public partial class HudScene
     void PrepareKillCastArt()
     {
         if (Settings.OriginalInventory || assets == null) return;
-        if (!killCountArtBroken && killCountArt == null) killCountArtStarted ??= Native.NativeWindowArt.Start(assets, Native.KillCountCanvas.Movie, Native.KillCountCanvas.Ask);
-        if (!castBarArtBroken && castBarArt == null) castBarArtStarted ??= Native.NativeWindowArt.Start(assets, Native.CastBarCanvas.Movie, Native.CastBarCanvas.Ask);
+        if (!killCountArtBroken && killCountArt == null) killCountArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.KillCountCanvas.Movie, Native.KillCountCanvas.Ask);
+        if (!castBarArtBroken && castBarArt == null) castBarArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.CastBarCanvas.Movie, Native.CastBarCanvas.Ask);
     }
 
     /// <summary>A part's pictures, null when the movie is shown.</summary>

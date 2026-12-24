@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Godot;
+using Ms2.Swf;
 
 namespace Ms2Godot.Ui.Native;
 
@@ -100,15 +101,14 @@ public sealed class NativeArt
         var (scope, id) = head.Value;
         for (int i = 1; i < parts.Length; i++)
         {
-            var tl = scope.Symbol(id)?["timeline"] as JsonObject;
-            var inside = scope;
             int least = parts[i] == Running ? 2 : parts[i] == Unnamed ? 1 : 0;
-            var child = (tl?["children"] as JsonArray)?.FirstOrDefault(c => least > 0
-                ? c["name"] == null && c["id"] is { } own && (int?)inside.Symbol((int)own)?["timeline"]?["frames"] >= least
-                : (string)c["name"] == parts[i]);
+            LayoutSymbol.Child child = null;
+            foreach (var c in scope.Read(id)?.Children ?? [])
+                if ((child == null || c.Order < child.Order)
+                    && (least > 0 ? c.Name == null && c.Id >= 0 && scope.Read(c.Id) is { Kind: LayoutSymbol.Kinds.Sprite } clip && clip.Frames >= least : c.Name == parts[i])) child = c;
             if (child == null) return null;
-            if (child["id"] is { } cid) id = (int)cid;
-            else if (FindClass(movie, (string)child["class"]) is { } r) (scope, id) = r;
+            if (child.Id >= 0) id = child.Id;
+            else if (FindClass(movie, child.Class) is { } r) (scope, id) = r;
             else return null;
         }
         return (scope, id);
@@ -125,17 +125,19 @@ public sealed class NativeArt
         if (cls == null) return null;
         foreach (var m in new[] { movie }.Concat(SharedMovies))
             foreach (var sc in ScopesOf(m))
-                if (sc.Symbols.OfClass(cls, out var id) != null) return (sc, id);
+                if (sc.Symbols.IdOf(cls) is >= 0 and var id) return (sc, id);
         // a movie's library holds only the classes its own frames place; an insignia mark is chosen by name
         if (cls.StartsWith("nametag_", StringComparison.Ordinal))
             foreach (var sc in ScopesOf("commonNameTag"))
-                if (sc.Symbols.OfClass(cls, out var id) != null) return (sc, id);
+                if (sc.Symbols.IdOf(cls) is >= 0 and var id) return (sc, id);
         // so are the clips of the kill counter's grades
         if (cls.StartsWith("killcount_", StringComparison.Ordinal))
             foreach (var sc in ScopesOf("commonimage"))
-                if (sc.Symbols.OfClass(cls, out var id) != null) return (sc, id);
+                if (sc.Symbols.IdOf(cls) is >= 0 and var id) return (sc, id);
         return null;
     }
+
+    LayoutSymbol Read(string movie, string symbol) => Find(movie, symbol) is { } f ? f.Scope.Read(f.Id) : null;
 
     public JsonObject Symbol(string movie, string symbol) => Find(movie, symbol) is { } f ? f.Scope.Symbol(f.Id) : null;
 
@@ -152,10 +154,9 @@ public sealed class NativeArt
     public (Dictionary<string, int> Labels, int Frames) Timeline(string movie, string symbol)
     {
         var labels = new Dictionary<string, int>();
-        var tl = Symbol(movie, symbol)?["timeline"] as JsonObject;
-        if (tl == null) return (labels, 1);
-        foreach (var l in tl["labels"] as JsonArray ?? new JsonArray()) labels.TryAdd((string)l["name"], (int)l["frame"]);
-        return (labels, (int?)tl["frames"] ?? 1);
+        if (Read(movie, symbol) is not { } sym) return (labels, 1);
+        foreach (var (name, frame) in sym.Labels) labels.TryAdd(name, frame);
+        return (labels, sym.Frames);
     }
 
     /// <summary>
@@ -261,6 +262,13 @@ public sealed class NativeArt
         JsonValue v when v.TryGetValue(out int i) => i,
         _ => float.Parse(n.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture),
     };
+
+    internal static Transform2D Matrix(in LayoutSymbol.Matrix m) => new(new Vector2(m.A, m.B), new Vector2(m.C, m.D), new Vector2(m.X, m.Y));
+
+    /// <summary>A layout's box, an empty rectangle for none (as <see cref="UiBuilder.Rc"/>).</summary>
+    internal static Rect2 Box(LayoutSymbol.Box? b) => b is { } r ? new Rect2(r.X, r.Y, r.W, r.H) : default;
+
+    internal static Color Mul(in LayoutSymbol.Tint c) => new(c.MulR, c.MulG, c.MulB, c.MulA);
 
     internal static Transform2D Matrix(JsonNode m)
     {

@@ -325,10 +325,10 @@ public class PoolThreadEngineCallTests
         new("scripts/UpdateCheckHost.cs", "Task.Run(() => RunCheckOffThread(", null,
             "daily GitHub release update check: plain HTTPS GET and JSON/cache read/write in Ms2.Formats outside the gate, then stores result in a volatile holder and runs CallDeferred back to CheckCompleted under EngineCalls.Gate while EngineCalls.Closed is unset"),
         new("ui/native/NativeWindowArt.cs", "Task.Run(() => new NativeWindowArt(assets, movie, ask))", null,
-            "a native window's pictures laid out before its first open: reads the movie's layout (UiAssets.LoadLayout: the layout " +
-            "cache's Lazy entries and the pack set's lock; the copy is the worker's own, its symbols decode by Volatile/Interlocked) " +
+            "a native window's pictures laid out before its first open: reads the movie's layout (UiAssets.ReadLayout under its lock: " +
+            "one copy for all of them, read only, its symbols kept in a concurrent map) " +
             "and fills lists of rectangles, atlas file names and maths structs; textures, atlases and fonts are taken on the main " +
-            "thread after it waited for the task (Finish), no engine call"),
+            "thread after it took the task (Finish), no engine call; a main thread that needs them first runs it itself (AheadTask)"),
         new("ui/native/PhoneArt.cs", "Task.Run(() => new PhoneArt(assets, m, names)", null,
             "the phone windows' frames and icons made larger before the first open: reads the layouts as NativeWindowArt does and the atlas " +
             "pages from the pack set, scales them in its own byte arrays; each Image it makes for that is built, used and disposed under " +
