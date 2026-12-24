@@ -631,6 +631,36 @@ public partial class InventoryTests
         Assert.That(next.W.ChosenWorn, Is.EqualTo(p.W.ChosenWorn).And.Not.Null);
     }
 
+    /// <summary>A bag that opens on a category far down its list shows that category, as one that was chosen there does.</summary>
+    [Test, GameData]
+    public void ThePhonesBagOpensWithItsCategoryInView([Values] bool first)
+    {
+        Packs();
+        var p = LoadPhone();
+        int last = p.W.Tabs.Count - 1;
+        if (first)
+        {
+            // the bag's first open: the category is chosen before anything was laid out
+            var fresh = new PhoneBagWindow(new PhoneKit(new PhoneMetrics(PhonePartsTests.Phone, PhoneBagWindow.LayoutWidth, 1), new PhonePartsTests.Letters()), p.C, new PhoneWorn());
+            ((IBagWindow)fresh).SetTabs(p.W.Tabs);
+            ((IBagWindow)fresh).Start(last, false);
+            Shows(fresh);
+        }
+        else
+        {
+            ((IBagWindow)p.W).SelectTab(last);
+            Shows(p.W);
+        }
+
+        void Shows(PhoneBagWindow w)
+        {
+            w.Settle();
+            var (l, cell) = (w.Kinds.List, w.Kinds.List.Parts[last]);
+            Assert.That(cell.Box.Bottom, Is.GreaterThan(l.View.H), "the last category lies below the first page");
+            Assert.That((cell.Box.Y >= l.Scroll.Offset, cell.Box.Bottom <= l.Scroll.Offset + l.View.H), Is.EqualTo((true, true)));
+        }
+    }
+
     /// <summary>The field covers its place in the title bar at any scale of the stage; the window's text size has the player's one in it.</summary>
     [TestCase(0.75), TestCase(1.0), TestCase(1.5), GameData]
     public void ThePhoneBagsSearchFieldFillsItsPlace(double scale)

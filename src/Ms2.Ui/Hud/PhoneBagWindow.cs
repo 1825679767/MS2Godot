@@ -210,6 +210,11 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
             cells.Add(new PhoneKit.Cell("category " + i, Tr(tabs[i].Label), () => Open(n), Icon: icon != null && Kit.Font.Shape(icon) > 0 ? icon : null));
         }
         Kit.Column(a, "categories", a.Box.Less(M.CellGap), M.S(204), cells, tab);
+        if (showKind && (uint)tab < (uint)a.List.Parts.Count)
+        {
+            showKind = false;
+            a.List.Show(a.List.Parts[tab]);
+        }
         for (int i = 0; i < a.List.Parts.Count && i < tabNew.Length; i++)
         {
             a.List.Parts[i].Dot = tabNew[i];
@@ -500,6 +505,9 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     public IReadOnlyList<BagTab> Tabs => tabs;
     public int Tab => tab;
 
+    /// <summary>The list of the categories moves to the open one when it is laid out next: at the window's first open it has no cells yet.</summary>
+    bool showKind;
+
     void Open(int i)
     {
         if (i == tab || (uint)i >= (uint)tabs.Length) return;
@@ -510,7 +518,7 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         Mark(Grid);
         ChosenChanged();
         Grid.List.Scroll.Jump(0);
-        if ((uint)i < (uint)Kinds.List.Parts.Count) Kinds.List.Show(Kinds.List.Parts[i]);
+        showKind = true;
         TabSelected?.Invoke(i);
     }
 
