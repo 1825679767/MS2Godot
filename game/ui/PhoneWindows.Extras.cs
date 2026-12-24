@@ -153,6 +153,7 @@ public partial class PhoneWindows
     /// the game menu comes. It never ends the program, so it does nothing in the launcher outside its own box.</summary>
     void GoBack()
     {
+        if (OwnWindow.GoBack(GetTree().Root)) return;
         if (CloseMenu()) return;
         if (GetTree().CurrentScene is LauncherScene { DialogOpen: false }) return;
         if (As3View.FocusedInputField(out var view) != null)
