@@ -224,6 +224,7 @@ public partial class As3View : Node2D
         if (ReferenceEquals(measureAssets, assets)) return;
         measureAssets = assets;
         TextMeasure.HeightRatio = font => assets.LineRatios(font).Height;
+        Ms2.Ui.Accessibility.DrawnText.Percent = () => Settings.TextSize;
         TextMeasure.AscentRatio = font => assets.AscentRatio(font);
         TextMeasure.Width = (font, size, s) =>
         {

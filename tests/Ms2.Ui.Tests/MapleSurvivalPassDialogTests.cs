@@ -18,6 +18,7 @@ namespace Ms2.Ui.Tests;
 /// controls, the season's reward pages, the claim and the pass buy sends byte for byte, and the squad register.
 /// </summary>
 [DataFixture]
+[NonParallelizable]   // sets DrawnText.Percent, which every controller reads
 public class MapleSurvivalPassDialogTests
 {
     static readonly PerDataSet<(PackSet, MovieSource)> dataBySet = new();
@@ -334,6 +335,27 @@ public class MapleSurvivalPassDialogTests
         Record(r, gold: true, level: 1, exp: 0, silver: 0, goldClaimed: 0);
         r.C.OnBuyPaidPass(); r.C.ConfirmBuy();
         Assert.That(r.Sent, Is.Empty);
+    }
+
+    /// <summary>A larger UI text size draws the label wider than its textWidth: the info icon goes behind the drawn text.</summary>
+    [Test]
+    [GameData]
+    public void TheInfoIconsStandClearOfTheirLabelsAtALargeTextSize()
+    {
+        var was = Accessibility.DrawnText.Percent;
+        try
+        {
+            Accessibility.DrawnText.Percent = () => 150;
+            var r = Open();
+            var info = r.Find("m_skinInfo");
+            if (r.Find("m_skinInfoTitle", info) is not { } title || r.Find("m_skinInfoButton", info) is not { } icon) { Assert.Ignore("no skin info in this movie"); return; }
+            double textWidth = Rt.ToNumber(r.Host.Get(title, "textWidth")), drawn = Accessibility.DrawnText.Width(r.Host, title);
+            Assert.That(drawn, Is.GreaterThan(textWidth));
+            Assert.That(Rt.ToNumber(r.Host.Get(icon, "x")), Is.EqualTo((double)(int)((int)Rt.ToNumber(r.Host.Get(title, "x")) + drawn + 5)));
+            Accessibility.DrawnText.Percent = () => 100;
+            Assert.That(Accessibility.DrawnText.Width(r.Host, title), Is.EqualTo(textWidth), "100 %: the script's own width");
+        }
+        finally { Accessibility.DrawnText.Percent = was; }
     }
 
     [Test]

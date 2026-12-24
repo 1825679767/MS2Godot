@@ -17,6 +17,7 @@ namespace Ms2.Ui.Tests;
 /// (0x11), its watch button sends SpectateMushtopia u8 0 + the killer, its exit leaves the field.
 /// </summary>
 [DataFixture]
+[NonParallelizable]   // sets DrawnText.Percent, which every controller reads
 public class SurvivalGameDialogTests
 {
     static readonly PerDataSet<(PackSet, MovieSource)> dataBySet = new();
@@ -208,6 +209,30 @@ public class SurvivalGameDialogTests
         r.Host = Load(r.C, model, src);
         r.C.Show();
         return r;
+    }
+
+    /// <summary>A larger UI text size draws the level wider than its textWidth: the level up arrow the movie puts behind it moves on.</summary>
+    [Test]
+    [GameData]
+    public void TheLevelUpArrowStandsClearOfTheLevelAtALargeTextSize()
+    {
+        var was = Accessibility.DrawnText.Percent;
+        try
+        {
+            Accessibility.DrawnText.Percent = () => 150;
+            var r = OpenResult();
+            var bottom = r.Host.Child("m_bottom");
+            if (bottom == null || r.Host.Child("m_svlLevelBuffUpIcon", bottom) is not { } icon) { Assert.Ignore("no level up arrow in this movie"); return; }
+            var field = r.Host.Get(r.Host.Child("m_txtMapleSurvivalLevel", bottom), "textField");
+            r.Host.Set(field, "text", "Royale Level 25");
+            r.Host.Set(icon, "x", 100.0);
+            r.Host.Set(icon, "visible", true);
+            double more = Accessibility.DrawnText.Width(r.Host, field) - Rt.ToNumber(r.Host.Get(field, "textWidth"));
+            Assert.That(more, Is.GreaterThan(0));
+            r.C.Tick(); r.C.Tick();
+            Assert.That(Rt.ToNumber(r.Host.Get(icon, "x")), Is.EqualTo(100 + more).Within(0.06), "moved once");
+        }
+        finally { Accessibility.DrawnText.Percent = was; }
     }
 
     [Test]
@@ -728,7 +753,7 @@ public class SurvivalGameDialogTests
         r.C.AddKill(new SurvivalKill(0, Killer, Me, 1, 12));
         Assert.That(kills.Skip(4).Select(k => k.Item3), Is.EqualTo(new[] { true, true }));
         Assert.That(r.Lines.Select(l => l.Item2), Is.EqualTo(new[] { 0xe, 0xe }), "the global chat kind");
-        Assert.That(r.Lines[0].Item1, Does.Contain(Other + " (skill12)"));
+        Assert.That(r.Lines[0].Item1, Does.Contain(Other).And.Not.Contain("skill12"), "the chat line names the victim alone");
         Assert.That(r.Lines[1].Item1, Does.Contain(Killer));
         Assert.That(r.C.KillerName, Is.EqualTo(Killer));
 

@@ -178,6 +178,7 @@ public sealed class SurvivalGameResultDialogController : UiController
     {
         base.OnLoadComplete();
         leaveAt = 0;
+        levelIconPlaced = false;
         var bottom = Host.Child("m_bottom");
         var items = bottom != null ? Host.Child("m_RewardItems", bottom) : Host.Child("m_RewardItems");
         for (int i = 0; i < SlotCount; i++)
@@ -228,6 +229,20 @@ public sealed class SurvivalGameResultDialogController : UiController
         }
     }
 
+    bool levelIconPlaced;
+    /// <summary>The movie shows the level up icon 8 right of the level text's textWidth once its opening is over; a larger UI text size
+    /// draws the text wider than that, so the icon moves on by the rest, once.</summary>
+    void PlaceLevelIcon()
+    {
+        if (levelIconPlaced || Host.Child("m_bottom") is not { } bottom) return;
+        if (Host.Child("m_svlLevelBuffUpIcon", bottom) is not { } icon || !Rt.ToBoolean(Host.Get(icon, "visible"))) return;
+        levelIconPlaced = true;
+        if (Host.Child("m_txtMapleSurvivalLevel", bottom) is not { } level) return;
+        object field = Host.Get(level, "textField") ?? level;
+        double more = Accessibility.DrawnText.Width(Host, field) - Rt.ToNumber(Host.Get(field, "textWidth"));
+        if (more > 0) Host.Set(icon, "x", Rt.ToNumber(Host.Get(icon, "x")) + more);
+    }
+
     /// <summary>Global vfunc_72 (each frame): the window shows when the death effect's time is over, the due squad timer closes it (and
     /// leaves the field), and on the squad field a fallen player whose party has nobody left alive gets that timer, with the watch
     /// button off.</summary>
@@ -236,6 +251,7 @@ public sealed class SurvivalGameResultDialogController : UiController
         if (!Loaded || CloseAsked) return;
         long now = NowMs();
         if (showAt != 0 && now > showAt) ShowNow();
+        PlaceLevelIcon();
         if (!Gms2()) return;
         if (leaveAt != 0)
         {

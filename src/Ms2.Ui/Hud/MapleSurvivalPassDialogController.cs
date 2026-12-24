@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Formats.World;
 using Ms2.Quest;
+using Ms2.Ui.Accessibility;
 using Ms2.Ui.Items;
 using Ms2.Ui.Skills;
 
@@ -191,7 +192,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
         var t = Child(text, panel);
         var i = Child(icon, panel);
         if (t == null || i == null) return;
-        Host.Set(i, "x", (double)((int)Num(t, "textWidth") / 2 + (int)Num(t, "width") / 2 + 5));
+        Host.Set(i, "x", (double)((int)DrawnText.Width(Host, t) / 2 + (int)Num(t, "width") / 2 + 5));
     }
 
     /// <summary>The icon right of a left-aligned title: x = title.x + textWidth + 5.</summary>
@@ -200,7 +201,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
         var i = Child(icon, panel);
         var t = Child(text, panel);
         if (t == null || i == null) return;
-        Host.Set(i, "x", (double)(int)((int)Num(t, "x") + Num(t, "textWidth") + 5.0));
+        Host.Set(i, "x", (double)(int)((int)Num(t, "x") + DrawnText.Width(Host, t) + 5.0));
     }
 
     // ---- mode and queue (GMS 0x79f8e0 - 0x7a0070) ----
