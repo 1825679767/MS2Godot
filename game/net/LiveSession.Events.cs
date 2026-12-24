@@ -167,6 +167,7 @@ public partial class LiveSession
         Values = UserValues,
         ItemCount = (id, rarity) => ItemCount(id, rarity),   // GetItemCountByFilter (uicollectitemgroupeventdialog.cpp:297): the items the character can use
         Worn = id => Me?.Equips?.Any(e => e.Id == id) == true || Me?.Gems?.Any(e => e.Id == id) == true,
+        BagOnly = GameProfile?.IsGms2 == true,
         Send = SendEventBox,
         Throttle = Ms2.Ui.PacketThrottle.Global,
     };

@@ -401,7 +401,7 @@ public class ShopAvatarTests
         {
             if (d == null || !ItemPackagePreview.IsPackageItem(d)) continue;
             packagesSeen++;
-            var resolved = ItemPackagePreview.Resolve(model.Tables, d, 1, 10);
+            var resolved = ItemPackagePreview.Resolve(model.Tables, d, 1, 10, default);
             p.ShowMyEquip();
             if (!p.TryOnItem(Item.Create(model.Tables.Items, d.Id, 1), out var shown)) { failed.Add($"{d.Id}: refused"); continue; }
             if (resolved == null) { empty++; continue; }

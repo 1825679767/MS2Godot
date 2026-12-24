@@ -23,6 +23,9 @@ public sealed class CollectItemGroupBoard
     public Func<int, int, int> ItemCount = (_, _) => 0;
     /// <summary>CEquipment::FUN_1411e0c30 / PCGemEquip::HasItemId: the item id is worn.</summary>
     public Func<int, bool> Worn = _ => false;
+    /// <summary>The session is with a global server: the global client's HasItem (GMS2 @0x140644ae0) and its event window
+    /// (GMS2 @0x140645380) count the bag alone.</summary>
+    public bool BagOnly;
     public Action<IOutPacket> Send = _ => { };
     public Func<long> NowMsec = () => Environment.TickCount64;
     /// <summary>SendPacketThrottled's table (the HUD gives <see cref="PacketThrottle.Global"/>).</summary>
@@ -34,12 +37,12 @@ public sealed class CollectItemGroupBoard
 
     /// <summary>
     /// HasItem (@0x140be86c0): the bag holds the count; short of it, a count of exactly 1 is also satisfied by the item being worn
-    /// (equipment or gem).
+    /// (equipment or gem), but not in the global client (<see cref="BagOnly"/>).
     /// </summary>
     public bool HasItem(int itemId, int rarity, int count)
     {
         if (ItemCount(itemId, rarity) >= count) return true;
-        return count == 1 && Worn(itemId);
+        return !BagOnly && count == 1 && Worn(itemId);
     }
 
     /// <summary>IsComplete (@0x140be8790): every condition of the event's map (item id and rarity to the amount) is held.</summary>

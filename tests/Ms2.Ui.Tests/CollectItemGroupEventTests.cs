@@ -55,6 +55,20 @@ public class CollectItemGroupEventTests
             Values.Apply(new GameEventUserValueMessage(1, 0, new[] { new GameEventVariable(CollectItemGroupBoard.ReceivedType, eventId, v, Begin + 1000 * Day) }));
     }
 
+    /// <summary>The global client asks the bag alone (GMS2 @0x140644ae0): a worn item is not held, and the reward is not asked for.</summary>
+    [Test]
+    public void AWornItemDoesNotCountForTheGlobalClient()
+    {
+        var e = Event(Item(B, 1, 1));
+        var r = new Rig(e);
+        r.Worn.Add(B);
+        Assert.That((r.Board.HasItem(B, 1, 1), r.Board.IsComplete(e)), Is.EqualTo((true, true)), "the Korean rule");
+        r.Board.BagOnly = true;
+        Assert.That((r.Board.HasItem(B, 1, 1), r.Board.IsComplete(e)), Is.EqualTo((false, false)));
+        r.Bag[(B, 1)] = 1;
+        Assert.That((r.Board.HasItem(B, 1, 1), r.Board.IsComplete(e)), Is.EqualTo((true, true)), "in the bag");
+    }
+
     [Test]
     public void AConditionIsHeldByTheBagCountOrAWornSingleItem()
     {

@@ -59,6 +59,9 @@ public sealed class ShopAvatarPreview
     public Func<int> Gender = () => 1;
     /// <summary>The player's job group (ResolvePackage's matched items).</summary>
     public Func<int> Job = () => 0;
+    /// <summary>The filter ResolvePackage makes of the player for each package (WeaponType's constructor): the global client's looks at
+    /// what a beginner holds at that moment.</summary>
+    public Func<MeratWeaponFilter> WeaponFilter = () => default;
     /// <summary>The server time (CItem::IsExpired in FUN_141b48950).</summary>
     public Func<long> Now = () => 0;
 
@@ -98,7 +101,7 @@ public sealed class ShopAvatarPreview
 
     /// <summary>ResolvePackage for a package item (null for any other or one that drops nothing: ClearPackageData).</summary>
     Hud.ItemPackagePreview Resolve(ItemData d) =>
-        Hud.ItemPackagePreview.IsPackageItem(d) ? Hud.ItemPackagePreview.Resolve(tables, d, Gender(), Job()) : null;
+        Hud.ItemPackagePreview.IsPackageItem(d) ? Hud.ItemPackagePreview.Resolve(tables, d, Gender(), Job(), WeaponFilter()) : null;
 
     /// <summary>The list item <paramref name="shown"/> keeps its package's resolution (by its uid).</summary>
     void KeepPackage(Item shown, Hud.ItemPackagePreview package)

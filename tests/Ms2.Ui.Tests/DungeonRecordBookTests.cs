@@ -244,8 +244,9 @@ public class DungeonRecordBookTests
         int need = (int) room.DungeonHelperRequireClearCount;
         var b = Book(x => x.Rooms = t.DungeonRooms);
         Assert.That(b.CanClaimHelperReward(room.Id), Is.False, "no record");
+        Assert.That(b.CanClaimHelperReward(uint.MaxValue - 5), Is.False, "no room row");
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need, flags: 0)); }));
-        Assert.That(b.CanClaimHelperReward(room.Id), Is.False, "no flag");
+        Assert.That(b.CanClaimHelperReward(room.Id), Is.EqualTo(room.IsGlobal), "no flag: only the Korean client asks for it");
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need - 1, flags: 1)); }));
         Assert.That(b.CanClaimHelperReward(room.Id), Is.False, "too few clears");
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need, flags: 1)); }));
@@ -268,8 +269,26 @@ public class DungeonRecordBookTests
         b.Rooms = t.DungeonRooms;
         Assert.That(b.HelperRewardFlag(room.Id), Is.EqualTo(1));
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need, flags: 0)); }));
-        Assert.That(b.HelperRewardFlag(room.Id), Is.EqualTo(0), "the claim flag is off");
+        Assert.That(b.HelperRewardFlag(room.Id), Is.EqualTo(room.IsGlobal ? 1 : 0), "the claim flag is off");
         Assert.That(b.HelperRewardFlag(uint.MaxValue - 5), Is.EqualTo(0), "no room row");
+    }
+
+    /// <summary>The global rule answers some rooms without a record: a room that asks for no clears, and an easy match room from the
+    /// constant's level on. The quest rule then need not wait for the record list.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AGlobalRoomThatNeedsNoRecordIsAnsweredBeforeTheListArrives()
+    {
+        var rooms = Tables().DungeonRooms;
+        var none = rooms.RoomList.First(r => r.DungeonHelperRequireClearCount == 0);
+        var easy = rooms.RoomList.FirstOrDefault(r => r.GroupType == 1 && r.LimitPlayerLevel < 50 && r.DungeonHelperRequireClearCount > 0);
+        int level = 49;
+        var b = Book(x => { x.Rooms = rooms; x.PlayerLevel = () => level; });
+        Assert.That(b.HelperRewardFlag(none.Id), Is.EqualTo(1));
+        if (easy == null) return;
+        Assert.That(b.HelperRewardFlag(easy.Id), Is.Null, "the record would decide");
+        level = 50;
+        Assert.That(b.HelperRewardFlag(easy.Id), Is.EqualTo(1));
     }
 
     /// <summary>The quest rules' unrequireDungeon and dungeonBeginner pass on a 0, so a 0 is only given once the record list came.</summary>

@@ -29,6 +29,9 @@ public sealed class DungeonRecordBook
     /// <summary>DAT_143ab2828, the entered character's id, which the boost's owner is compared with.</summary>
     public Func<long> CharacterId = () => 0;
 
+    /// <summary>The local player's level, which the global client's helper rule asks (<see cref="DungeonRoomData.CanClaimHelperReward"/>).</summary>
+    public Func<int> PlayerLevel = () => 0;
+
     /// <summary>The boost state of OnBoostState (@0x140b220a0): m_90 (the end time) and m_98 (the owner).</summary>
     public long BoostA { get; private set; }
     public long BoostB { get; private set; }
@@ -204,24 +207,23 @@ public sealed class DungeonRecordBook
         return BonusRewardCountNow(r) > 0 || ExtraCountNow(r) > 0;
     }
 
-    /// <summary>CanClaimHelperReward (@0x140b223d0), without the local player check (the caller has one): the room row, its helper clear
-    /// count, the record's total clears (Get5c) at least that and flag bit 0.</summary>
+    /// <summary>CanClaimHelperReward (@0x140b223d0), without the local player check (the caller has one): the room row and its rule
+    /// (<see cref="DungeonRoomData.CanClaimHelperReward"/>) over the record.</summary>
     public bool CanClaimHelperReward(uint roomId)
     {
-        var room = RoomOf(roomId);
-        if (room == null || room.DungeonHelperRequireClearCount == 0) return false;
         var r = GetRecord(roomId);
-        return r.TotalClears >= room.DungeonHelperRequireClearCount && TestFlag(r, 0);
+        return RoomOf(roomId)?.CanClaimHelperReward(r.TotalClears, r.Flags, PlayerLevel()) ?? false;
     }
 
     /// <summary>CQuestManager::vfunc_o10_17 (questmanager_2.cpp:532-535): <see cref="CanClaimHelperReward"/> as 1 or 0, which the quest
     /// rule's dungeonBeginner test reads (a dungeon at 0 lets the quest start, questdata.cpp:594-606). Null while the book has no room
-    /// table (no HUD gave it one) or the room's record may still come (<see cref="RecordsKnown"/>): the answer is not known then, and the
-    /// rule treats the dungeon as unknown.</summary>
+    /// table (no HUD gave it one) or the room's record may still come (<see cref="RecordsKnown"/>) and would decide it: the answer is not
+    /// known then, and the rule treats the dungeon as unknown.</summary>
     public int? HelperRewardFlag(uint roomId)
     {
         if (Rooms == null) return null;
-        if (!RecordsKnown && !records.ContainsKey(roomId) && RoomOf(roomId) is { DungeonHelperRequireClearCount: not 0 }) return null;
+        if (!RecordsKnown && !records.ContainsKey(roomId) && RoomOf(roomId) is { } room
+            && room.CanClaimHelperReward(0, 0, PlayerLevel()) != room.CanClaimHelperReward(int.MaxValue, 1, PlayerLevel())) return null;
         return CanClaimHelperReward(roomId) ? 1 : 0;
     }
 
