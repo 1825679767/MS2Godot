@@ -99,6 +99,8 @@ public class CrashMarkerTests
         var real = CrashMarker.ProgramOf;
         try
         {
+            // a process just started can still show its parent's program for a moment (2 of 3000 starts)
+            Assert.That(() => real(other.Id), Is.Not.EqualTo(real(Environment.ProcessId)).After(10000, 1), "sleep runs");
             long moved = DateTime.UtcNow.Ticks - TimeSpan.TicksPerHour;
             Assert.That(CrashMarker.ProcessAlive(other.Id, moved), Is.False, "another program has the id");
             CrashMarker.ProgramOf = _ => "/opt/game";

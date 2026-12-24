@@ -436,6 +436,7 @@ public partial class TalkPhoneCheck : Node
             GuildCoin = t.GuildCoin(d, ctx),
         };
         foreach (var x in d.Complete.ChoiceRewards) r.ChoiceRewards.Add((x.ItemId, x.Rank, x.Count));
+        r.ForEveryone = d.Complete.ForEveryone ?? 0;
         return r;
     }
 }

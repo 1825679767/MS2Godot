@@ -213,6 +213,9 @@ public class PoolThreadEngineCallTests
             "KfAnimation: no engine) with the companion xml keys, an Interlocked count, and a new list of strings it returns"),
         new("scripts/movement/ActionAnims.cs", ".ContinueWith(_ => ReadKeys(), TaskScheduler.Default)", null,
             "ActTextKeys run after the body's queued prefetch (the same ReadKeys as the Task.Run(ReadKeys) row)"),
+        new("scripts/movement/ActionAnims.cs", "try { ReadBody(packs, bodyDir); }", null,
+            "WarmBody, the creation page's body read ahead of its first pose change: PackSet reads and Exists, KfmFile.LoadEntry and " +
+            "KfCompanionKeys (Ms2.Formats, no engine), under the lock of its PackSet's data as every other ReadBody"),
         new("net/EffectPreload.cs", "Task.Run(() => f.Parts = table.Get(f.Xml))", null,
             "an effect file's parts ahead of its preload steps: EffectTable.Get (Ms2.Formats under its own lock, no engine)"),
         new("net/EffectPreload.cs", "Task.Run(() => ParseScenes(f))", null,

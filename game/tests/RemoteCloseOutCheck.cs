@@ -281,6 +281,8 @@ public partial class RemoteCloseOutCheck : Node3D
         AddChild(tags);
         string title = "first";
         tags.MaidTitle = (uid, function) => uid == 7 ? title : function;
+        string own = "";
+        tags.MaidName = (uid, name) => uid == 7 && own.Length > 0 ? own : name;
         var row = new Ms2.Formats.World.NpcRow { Id = 1, Name = "Maid", Nametag = true, Function = "Fn" };
         Node3D Npc(string name, long uid)
         {
@@ -292,10 +294,13 @@ public partial class RemoteCloseOutCheck : Node3D
         }
         var a = Npc("MaidA", 7);
         var plain = Npc("Plain", 0);
-        title = "second";   // the maid's record changed before the tag was ever drawn
+        Check(tags.ShownName(a) == "Maid", $"the tag of a maid without an own name says '{tags.ShownName(a)}', want the npc's");
+        title = "second"; own = "Mia";   // the maid's record changed before the tag was ever drawn
         Check(tags.ShownGuild(a) == "first", $"the tag built with '{tags.ShownGuild(a)}', want the title the maid had when it was added");
         tags.TitleOnShow(a);
         Check(tags.ShownGuild(a) == "second", $"the first drawn frame shows '{tags.ShownGuild(a)}', want the maid's title then");
+        Check(tags.ShownName(a) == "Mia", $"the first drawn frame names '{tags.ShownName(a)}', want the maid's own name (CNpc::GetName)");
+        Check(tags.ShownName(plain) == "Maid", $"an npc with no maid is named '{tags.ShownName(plain)}'");
         title = "third";   // the maid's record changed after the first drawn frame, no dirty mark yet
         int reads = tags.TitleReads;
         for (int f = 0; f < 3; f++) tags.OnDrawn(a, true);

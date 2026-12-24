@@ -64,6 +64,13 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
+| `$s_ms2godot_quest_track` | The button beside a quest in the quest journal for touch: track the quest |
+| `$s_ms2godot_quest_tracked` | The same button of a quest that is tracked |
+| `$s_ms2godot_quest_always_tracked` | Why that button cannot be pressed for a quest of a kind the tracker always shows |
+| `$s_ms2godot_quest_tracked_quests` | Before the number of tracked quests in the title bar of the quest journal for touch |
+| `$s_ms2godot_quest_of` | A number of how many: tracked quests (`3 of 40`), a goal's count |
+| `$s_ms2godot_quest_chapter` | How many of a chapter's quests are done |
+| `$s_ms2godot_quest_ready` | Under a quest whose goals are all met |
 | `$s_ms2godot_settings_not_ours` | Import settings: the picked file or folder was not made with Export settings |
 | `$s_ms2godot_bag_trade` | Bag on a phone: "Trade", the main button of a chosen item |
 | `$s_ms2godot_bag_sell` | Bag on a phone: "Sell", the main button of a chosen item |

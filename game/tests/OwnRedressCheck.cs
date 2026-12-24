@@ -93,6 +93,16 @@ public partial class OwnRedressCheck : Node3D
         pc.SetBattleStance(true);
         if (!pc.WeaponsHeld) fails.Add($"the starter look holds no weapon in the battle stance (items {string.Join(" ", start.Select(i => i.Id))})");
 
+        // PC::FUN_141659000 (pc.cpp:2494): the cube mode puts the weapons away in the battle stance, also on a rebuilt look
+        pc.Craft = new Player.CraftStance { InCubeMode = true };
+        pc.SetBattleStance(true);
+        if (pc.WeaponsHeld) fails.Add("cube mode: the weapons stay in the hands in the battle stance");
+        pc.SetWeapons(pc.Weapons);
+        if (pc.WeaponsHeld) fails.Add("cube mode: a rebuilt look takes the weapons into the hands");
+        pc.Craft = default;
+        pc.SetBattleStance(true);
+        if (!pc.WeaponsHeld) fails.Add("cube mode over: the weapons are not in the hands again");
+
         var cap = new EquipItem { Id = capId, Uid = 9001, Slot = EquipSlot.CP };
         var worn = start.Append(cap).ToList();
         var rigBefore = pc.Weapons;

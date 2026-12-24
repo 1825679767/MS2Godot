@@ -209,6 +209,13 @@ public sealed class MinimapIcons
     /// s_strLayerMyHome "myhome", no frame, shown, no text.</summary>
     public static readonly Entity MyHome = new("my_home", "", "myhome", null, true, false);
 
+    /// <summary>The global client's mark of an apartment building's sale post (its 0x140deebf0; not in the KMS client): a
+    /// UIMinimapEntity(5) on the layer "apartment", icon "apartment", or "apartment_merat" for a contract paid in merets; no
+    /// frame, shown, no text drawn beside it.</summary>
+    public static Entity Apartment(bool merets) => merets ? meretApartment : mesoApartment;
+    static readonly Entity mesoApartment = new("apartment", "", "apartment", null, true, false);
+    static readonly Entity meretApartment = new("apartment_merat", "", "apartment", null, true, false);
+
     /// <summary>BuildTelescope's entity (@0x141a3df40, uiminimapentity.cpp:2791): UIMinimapEntity(3), icon and layer "telescope", state
     /// "enabled" for one whose object id is in the used list, else "disabled"; shown, no text drawn beside it.</summary>
     public static Entity Telescope(bool used) => used ? usedTelescope : freshTelescope;

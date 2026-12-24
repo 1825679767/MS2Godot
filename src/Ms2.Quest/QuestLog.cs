@@ -172,12 +172,36 @@ public sealed class QuestLog
     public QuestLogNode Build()
     {
         if (SubTab == 0) return RefreshCompleted();
-        return Tab switch
+        try
         {
-            0 => RefreshEpisodes(),
-            1 or 2 or 3 => RefreshList(),
-            _ => null,
-        };
+            return Tab switch
+            {
+                0 => RefreshEpisodes(),
+                1 or 2 or 3 => RefreshList(),
+                _ => null,
+            };
+        }
+        finally { byChapter = null; }
+    }
+
+    /// <summary>The character's records by chapter while a list is built: a state makes its record list anew each time it is
+    /// asked, and every chapter asks for its own.</summary>
+    Dictionary<int, List<QuestRecord>> byChapter;
+
+    /// <summary>The records of a chapter's quests, in id order; one without quest data has no chapter.</summary>
+    IReadOnlyList<QuestRecord> RecordsOf(int chapter)
+    {
+        if (byChapter == null)
+        {
+            byChapter = new();
+            foreach (var q in State.Records)
+            {
+                if (table.Quest(q.Id) is not { } d) continue;
+                if (!byChapter.TryGetValue(d.Chapter, out var of)) byChapter[d.Chapter] = of = new();
+                of.Add(q);
+            }
+        }
+        return byChapter.TryGetValue(chapter, out var list) ? list : Array.Empty<QuestRecord>();
     }
 
     static QuestLogNode Root(List<QuestLogNode> nodes) => new() { Type = 1, Nodes = nodes };
@@ -376,15 +400,16 @@ public sealed class QuestLog
     }
 
     /// <summary>
-    /// CollectQuests: the records (id order) of the chapter in the sub-tab's state (in progress on the in-progress
+    /// CollectQuests (GetQuestsFiltered): the records (id order) of the chapter in the sub-tab's state (in progress on the in-progress
     /// sub-tab, rewarded on the others) that belong to the current tab and are not expired.
     /// </summary>
     List<QuestRecord> CollectQuests(int chapter)
     {
         int state = IsSubTabOne ? 4 : 2;
         var list = new List<QuestRecord>();
-        foreach (var q in QuestsFiltered(state, 11, chapter))
+        foreach (var q in RecordsOf(chapter))
         {
+            if (state != 4 && state != q.State) continue;
             if (!IsInCurrentTab(q.Id)) continue;
             if (q.Expired) continue;
             list.Add(q);
@@ -575,21 +600,8 @@ public sealed class QuestLog
         return false;
     }
 
-    /// <summary>GetQuestsFiltered: the records (id order) in a state (4 any), of a type (11 any), of a chapter (-1 any).</summary>
-    IEnumerable<QuestRecord> QuestsFiltered(int state, int type, int chapter)
-    {
-        foreach (var q in State.Records)
-        {
-            if (state != 4 && state != q.State) continue;
-            var d = table.Quest(q.Id);
-            if (type != 11 && d?.Type != type) continue;
-            if (chapter != -1 && d?.Chapter != chapter) continue;
-            yield return q;
-        }
-    }
-
     /// <summary>HasQuestInGroup: the character has a record of a quest of the chapter.</summary>
-    bool HasQuestInGroup(int chapter) => QuestsFiltered(4, 11, chapter).Any();
+    bool HasQuestInGroup(int chapter) => RecordsOf(chapter).Count > 0;
 
     /// <summary>AreGroupQuestsComplete: every quest of the chapter but those excepted from the chapter clear is rewarded.</summary>
     bool AreGroupQuestsComplete(int chapter)
@@ -604,14 +616,15 @@ public sealed class QuestLog
         return true;
     }
 
-    int TrackingState(QuestRecord q) =>
+    /// <summary>1 for a quest the tracker shows, by a tick or by its kind, else 0.</summary>
+    public int TrackingState(QuestRecord q) =>
         QuestCommon.TrackingState(table, q, CurrentField(), f => Meta != null && Meta.ParentFields.TryGetValue(f, out int p) ? p : null);
 
     /// <summary>
     /// QuestStateName: "fail" when expired; when complete "satisfied_epic" (epic), "satisfied_event" (event),
     /// "satisfied_repeat" (a repeatable world or type 6 quest) or "satisfied"; "complete" when rewarded; else "progress".
     /// </summary>
-    string QuestStateName(QuestRecord q)
+    public string QuestStateName(QuestRecord q)
     {
         if (q.Expired) return "fail";
         if (q.Complete)

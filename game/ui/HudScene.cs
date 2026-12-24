@@ -693,6 +693,7 @@ public partial class HudScene : Node, IUiStageHost
         var before = new (double W, double H)[resizing.Count];
         for (int i = 0; i < resizing.Count; i++) before[i] = resizing[i].ResizeViewport(window);   // ResizeMovies
         RelayoutPhoneBag();
+        RelayoutPhoneQuests();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -2300,6 +2301,7 @@ public partial class HudScene : Node, IUiStageHost
             InHomeField = false,
             Viewport = info,
             CharacterId = selfId,
+            Gms2 = LobbyFeatures.RegionOf(assets.Packs) == 2,
             QuestDisplay = static () => GameOptions.Etc,
             // FUN_141028be0(id, picture, 1): the downloaded picture, else (none, or not downloaded yet) the default image
             PlayerImage = Ms2Godot.Net.ProfileImageService.Images.Path(selfId, live?.Me?.User?.Picture ?? "", true),
@@ -2538,6 +2540,9 @@ public partial class HudScene : Node, IUiStageHost
                                     Net.LiveSession.Instance?.HasHomeTaxiPrivilege() == true), taxi.Position, taxi: true, bestTaxi: best, groupType: 2);
         }
         MinimapTelescopes(fc, marks);
+        if (c.Gms2 && Net.LiveSession.Instance?.UgcMaps() is { } ugcMaps)
+            marks.AddRange(Ms2.Ui.Hud.MinimapController.ApartmentMarks(fc.Map?.Entities ?? Enumerable.Empty<FieldEntity>(),
+                g => ugcMaps.GroupOf(fc.FieldId, g), hudModel.Tables.MapName(fc.FieldId)));
         // BuildTriggers (before BuildMapObjects): the trigger meshes and actors with an icon, shown and hidden by their events
         // (an actor's IsVisible as its events left it, read at the build)
         var fieldTriggers = FindField(this)?.Triggers;
@@ -3815,7 +3820,7 @@ public partial class HudScene : Node, IUiStageHost
     void OpenQuestLog(int focus = 0)
     {
         if (GuideRefusesOpen("QuestDialog")) return;
-        if (questLog != null) { questLogSide?.ClearOpened(); questLog.Host.Unload(); questLog.QueueFree(); questLog = null; }
+        DropQuestLog();
         PrepareQuestArt();      // on a worker, while the lists are made here
         if (questLogSide == null)
         {
@@ -3869,6 +3874,20 @@ public partial class HudScene : Node, IUiStageHost
             questLogSide.Detail.FieldId = xblockFieldId;
             questLogSide.Detail.GuildNpcLevel = Ms2Godot.Net.LiveSession.Instance?.Guilds.NpcLevel(6) ?? 0;
         }
+        ShowQuestLog();
+    }
+
+    void DropQuestLog()
+    {
+        if (questLog == null) return;
+        questLogSide?.ClearOpened();
+        questLog.Host.Unload();
+        questLog.QueueFree();
+        questLog = null;
+    }
+
+    void ShowQuestLog()
+    {
         var t = System.Diagnostics.Stopwatch.StartNew();
         questLog = OpenQuestMovie(questLogSide);
         GD.Print($"quest log: load={questLog.Loaded} in {t.ElapsedMilliseconds} ms, compiled bodies {Ms2.Avm2.GeneratedCode.Count}");
@@ -3887,6 +3906,11 @@ public partial class HudScene : Node, IUiStageHost
             var (px, py) = QuestPoint(questLog, QuestWindow.ListX + QuestWindow.RowWidth / 2, QuestWindow.ListY + (row - win.List.First + 0.5) * QuestWindow.RowHeight);
             questLog.Player.Click(px, py);
             questLog.Step(10);
+            return;
+        }
+        if (questLogSide?.Native is QuestWindowState journal)
+        {
+            if (journal.RowOf(id) is >= 0 and var row) journal.PickRow(row); else GD.PushWarning($"quest {id} is not in the list");
             return;
         }
         var h = questLog.Host;
@@ -4395,8 +4419,7 @@ public partial class HudScene : Node, IUiStageHost
                 var qi = QuestInputs();
                 bool canLeave = qi.Flag1439f4a7c && qi.ServiceType == 0 && qi.LocalPlayerAlive && qi.HasFieldData;   // FUN_1409312f0
                 bool hasMission = qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
-                // STILL-OPEN: CContentShutdown flag 0x53 is not kept on LiveSession (passed as false)
-                WorldMapController.TrySendMissionAttack((int)fid, live.FieldId ?? 0, false, reqDone, reqName,
+                WorldMapController.TrySendMissionAttack((int)fid, live.FieldId ?? 0, live.ContentShutdown.IsShutdown(0x53), reqDone, reqName,
                     canLeave, hasMission, live.Quests.RefreshCount, attackConstants.Int("FameContentsMissionAttackCount", 5),
                     hudModel.Tables.Common, hudModel.Tables.Common,
                     text => { if (!string.IsNullOrEmpty(text)) SystemNoticeText(text); },
@@ -8125,7 +8148,8 @@ public partial class HudScene : Node, IUiStageHost
         TickClosingPhoto();                                                  // UIDungeonClosingPhotoDialog::vfunc_72 (runs while closed)
         if (guildWatched) Ms2Godot.Net.LiveSession.Instance?.Guilds.Update();   // CGuildManager::FUN_1413b5e80: the guild day change
         if (inventory != null && !inventory.IsClosed) inventory.Process();     // UIInventoryDialog::vfunc_15
-        if (phoneBag != null) WatchPhoneBag(delta);
+        if (phoneBag != null) phoneBag.Watch(inventory.Pc);
+        WatchPhoneScreen(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15
         (notice?.Host.Controller as NoticeDialogController)?.Update((uint)Time.GetTicksMsec());     // UINoticeDialog::vfunc_72

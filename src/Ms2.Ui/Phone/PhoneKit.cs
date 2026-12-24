@@ -67,17 +67,19 @@ public sealed class PhoneKit
         return best;
     }
 
-    public string Cut(string s, int size, double width)
+    /// <summary>A text as much of which is left as the room allows.</summary>
+    /// <param name="tail">What stands behind the text and is never cut.</param>
+    public string Cut(string s, int size, double width, string tail = "")
     {
-        if (Width(s, size) <= width) return s;
+        if (Width(s + tail, size) <= width) return s + tail;
         int low = 0, high = s.Length;
         while (low < high)
         {
             int mid = (low + high + 1) / 2;
-            if (Width(s[..mid].TrimEnd() + "\u2026", size) <= width) low = mid; else high = mid - 1;
+            if (Width(s[..mid].TrimEnd() + "\u2026" + tail, size) <= width) low = mid; else high = mid - 1;
         }
         if (low > 0 && char.IsHighSurrogate(s[low - 1])) low--;
-        return s[..low].TrimEnd() + "\u2026";
+        return s[..low].TrimEnd() + "\u2026" + tail;
     }
 
     public static int LinePitch(int size) => Round(size * 1.18);
@@ -148,14 +150,33 @@ public sealed class PhoneKit
     {
         if (why != null) look = PhoneLook.Off;
         var p = new PhonePart { Name = name, Kind = kind, Look = look, Box = box, Tap = tap ?? Nothing, Why = why, Row = row };
-        return Face(p, label, size > 0 ? size : M.Small, InkOn(look), icon, iconHeight, column, InkOn(look));
+        return Face(p, label, size > 0 ? size : M.Small, InkOn(look), icon, iconHeight, column, look == PhoneLook.Off || IsShape(icon) ? InkOn(look) : White);
     }
+
+    /// <summary>A picture of which only the shape is wanted has its label's colour; any other one keeps its own, unless its button is off.</summary>
+    static bool IsShape(string icon) => icon != null && (icon.IndexOf('#') is var movie && movie < 0 || icon.IndexOf(':', movie) >= 0 && !icon.EndsWith(":all", StringComparison.Ordinal));
 
     static readonly Action Nothing = () => { };
 
     /// <summary>What a button of a row is made of.</summary>
     public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey,
-        string Key = null, bool Again = false);
+        bool Lined = false, string Key = null, bool Again = false, Action Hold = null);
+
+    /// <summary>The contents of buttons one over the other begin at the same place, the widest one in the middle of its button: their
+    /// boxes to tick stand in a column.</summary>
+    public static void LineUp(IReadOnlyList<PhonePart> buttons)
+    {
+        int left = int.MaxValue;
+        foreach (var p in buttons) if (p.Icons.Count > 0) left = Math.Min(left, p.Icons[0].Box.X - p.Box.X);
+        foreach (var p in buttons)
+        {
+            if (p.Icons.Count == 0) continue;
+            int by = left - (p.Icons[0].Box.X - p.Box.X);
+            for (int i = 0; i < p.Icons.Count; i++) p.Icons[i] = p.Icons[i] with { Box = p.Icons[i].Box.Moved(by, 0) };
+            for (int i = 0; i < p.Texts.Count; i++) p.Texts[i] = p.Texts[i] with { X = p.Texts[i].X + by };
+            p.Lined = true;
+        }
+    }
 
     /// <summary>Buttons side by side over a width, with gaps between them; the first and the last touch the ends.</summary>
     public void ButtonRow(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int size, int iconHeight = 0, bool column = false) =>
@@ -178,7 +199,7 @@ public sealed class PhoneKit
                 var c = cells[i];
                 var look = kind == PhoneKind.Tab ? i == active ? PhoneLook.CellOn : PhoneLook.Cell : c.Look;
                 var p = Button(c.Name, new PhoneRect(box.X + a, box.Y, b - a, box.H), c.Label, c.Tap, look, c.Why, least, c.Icon, iconHeight, column, row, kind);
-                (p.Key, p.Again) = (c.Key, c.Again);
+                (p.Key, p.Again, p.Hold) = (c.Key, c.Again, c.Hold);
                 into.Add(p);
                 if (p.LabelSize > 0) seen = Math.Min(seen, p.LabelSize);
             }
@@ -324,6 +345,32 @@ public sealed class PhoneKit
     public static int SignHeight(int size) => size;
     public int SignWidth(string icon, int size) => (int)Math.Round(SignHeight(size) * Shape(icon));
     public static int SignGap(int size) => size / 5;
+
+    /// <summary>One wrapped line of a text, its first letter at <paramref name="x"/>, in a row of <paramref name="pitch"/> from <paramref name="y"/>.</summary>
+    public PhonePart Line(string name, PhoneRun[] runs, int size, int x, int y, int pitch)
+    {
+        var p = new PhonePart { Name = name, Kind = PhoneKind.Text, Look = PhoneLook.None, LabelSize = size };
+        double at = x, first = 0;       // where the pen is, and how far the line's first letter is from it
+        foreach (var run in runs)
+        {
+            if (run.Icon != null)
+            {
+                int high = SignHeight(size), wide = SignWidth(run.Icon, size);
+                p.Icons.Add(new PhoneIcon(run.Icon, new PhoneRect((int)Math.Round(at), y + (pitch - high) / 2, wide, high)));
+                at += wide + SignGap(size);
+                continue;
+            }
+            if (run.Text.Length == 0) continue;
+            double ink = Font.Ink(run.Text, size).Left;
+            if (p.Label == null && p.Icons.Count == 0) first = ink;
+            p.Texts.Add(new PhoneText(run.Text, size, run.Color, (int)Math.Round(at + ink - first), y + pitch / 2));
+            p.Label += run.Text;
+            at += Advance(run.Text, size);
+        }
+        int cap = (int)Math.Ceiling(Font.Cap(size));
+        p.Box = new PhoneRect(x, y + (pitch - cap) / 2, Math.Max(1, (int)Math.Ceiling(at) - x), cap);
+        return p;
+    }
 
     static void TrimEnd(List<PhoneRun> line)
     {

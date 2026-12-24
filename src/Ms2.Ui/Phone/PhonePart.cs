@@ -4,6 +4,8 @@ namespace Ms2.Ui.Phone;
 public enum PhoneLook
 {
     None, Window, Panel, Grey, Yellow, Off, Cell, CellOn, Field, Slot, Dim, Divider, Thumb, Clear,
+    /// <summary>A row of a list: one to choose, the head of a group, the chosen one.</summary>
+    Card, CardHead, CardOn,
 }
 
 public enum PhoneAlign { Left, Middle, Right }
@@ -49,6 +51,8 @@ public sealed class PhonePart
     public readonly List<PhoneIcon> Icons = new();
     /// <summary>What a tap does; null = the part takes none.</summary>
     public Action Tap;
+    /// <summary>A field that clicks as a button does.</summary>
+    public bool Clicks;
     /// <summary>What the tap acts on, where the name alone does not say it (the button of an item): when it changes under the finger,
     /// the release does nothing.</summary>
     public string Key;
@@ -67,6 +71,8 @@ public sealed class PhonePart
     /// <summary>The frame of the chosen slot; <see cref="Marked"/>: the white one of its counterpart; <see cref="Lit"/>: a place
     /// that can take what is being placed.</summary>
     public bool Chosen, Marked, Lit;
+    /// <summary>Its content begins where that of the others in its column does (<see cref="PhoneKit.LineUp"/>).</summary>
+    public bool Lined;
     /// <summary>A dot at the top right corner: something new is in there.</summary>
     public bool Dot;
     /// <summary>The label as it was asked for, with its text size (0 = no label).</summary>

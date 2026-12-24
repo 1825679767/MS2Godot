@@ -84,11 +84,9 @@ public class QuestDialogItemSlotsTests
                 choiceRewardTotal++;
                 if (jobRewardQuest == null)
                 {
-                    int for10 = q.Complete.ChoiceRewards.Count(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d && d.IsJobRecommended(10));
-                    int for30 = q.Complete.ChoiceRewards.Count(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d && d.IsJobRecommended(30));
-                    bool differs = q.Complete.ChoiceRewards.Any(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d
-                        && d.IsJobRecommended(10) != d.IsJobRecommended(30));
-                    if (for10 > 0 && for30 > 0 && differs) jobRewardQuest = q;
+                    var for10 = q.Complete.Given(id => tables.Items.Get(id) is { } d && d.IsJobRecommended(10)).ToList();
+                    var for30 = q.Complete.Given(id => tables.Items.Get(id) is { } d && d.IsJobRecommended(30)).ToList();
+                    if (for10.Count > 0 && for30.Count > 0 && !for10.SequenceEqual(for30)) jobRewardQuest = q;
                 }
             }
 
@@ -131,9 +129,7 @@ public class QuestDialogItemSlotsTests
         c.SelectQuest(jobRewardQuest.Id);
         foreach (var old in prevSlots)
             Assert.That(model.ItemSlots.ContainsKey(old), Is.False, $"ClearOpened should remove previous slot {old}");
-        var expected10 = jobRewardQuest.Complete.ChoiceRewards
-            .Where(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d && d.IsJobRecommended(10))
-            .ToList();
+        var expected10 = jobRewardQuest.Complete.Given(id => tables.Items.Get(id) is { } d && d.IsJobRecommended(10)).ToList();
         for (int i = 0; i < expected10.Count; i++)
         {
             string bind = $"QuestDialog_reward{i}";
@@ -147,9 +143,7 @@ public class QuestDialogItemSlotsTests
         // Switch player job to 30 (Wizard) and re-select: bound items change to job 30's recommended set
         model.Player.JobGroup = 30;
         c.SelectQuest(jobRewardQuest.Id);
-        var expected30 = jobRewardQuest.Complete.ChoiceRewards
-            .Where(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d && d.IsJobRecommended(30))
-            .ToList();
+        var expected30 = jobRewardQuest.Complete.Given(id => tables.Items.Get(id) is { } d && d.IsJobRecommended(30)).ToList();
         var job30Ids = new List<int>();
         for (int i = 0; i < expected30.Count; i++)
         {
@@ -161,8 +155,7 @@ public class QuestDialogItemSlotsTests
 
         // 3. Guild coin quest: coin item 0x1c9c6dd hosted after any choice rewards with guild coin count
         c.SelectQuest(guildCoinQuest.Id);
-        int coinIndex = guildCoinQuest.Complete.ChoiceRewards
-            .Count(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d && d.IsJobRecommended(30));
+        int coinIndex = guildCoinQuest.Complete.Given(id => tables.Items.Get(id) is { } d && d.IsJobRecommended(30)).Count();
         string coinBind = $"QuestDialog_reward{coinIndex}";
         Assert.That(model.ItemSlots.TryGetValue(coinBind, out var coinSlot), Is.True, $"missing guild coin slot {coinBind} for quest {guildCoinQuest.Id}");
         Assert.That(coinSlot.Item.ItemId, Is.EqualTo(QuestDetail.GuildCoinItemId));
@@ -265,6 +258,25 @@ public class QuestDialogItemSlotsTests
     /// bound to that name, and each name holds one setter per such clip; the lists kept the thrown-away clips before (about
     /// 24 more per switch), and every unregister called them all again.
     /// </summary>
+    /// <summary>A sword for beginners that the quest gives to every job: the journal shows it to a wizard too (GMS2 @0x140e1d720 lists the
+    /// first reward list without a job test).</summary>
+    [Test]
+    [GameData("gms2")]
+    public void ARewardForEverybodyIsShownToAJobItIsNotRecommendedFor()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var quests = QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
+        const int Quest = 10001700, Sword = 13000013;
+        Assert.That(tables.Items.Get(Sword).IsJobRecommended(30), Is.False);
+        var state = new State();
+        state.ById[Quest] = new QuestRecord(Quest, 1, 0, 0, 0, false, false);
+        var (_, c, model) = OpenDialog(quests, state, jobGroup: 30);
+        c.SelectQuest(Quest);
+        Assert.That(model.ItemSlots["QuestDialog_reward0"].Item.ItemId, Is.EqualTo(Sword));
+        Assert.That(model.ItemSlots.Keys.Count(k => k.StartsWith("QuestDialog_reward", StringComparison.Ordinal)), Is.EqualTo(4));
+    }
+
     [Test]
     [GameData]
     public void QuestSwitchesKeepOneSetterPerAttachedSlotClip()
@@ -272,7 +284,7 @@ public class QuestDialogItemSlotsTests
         var packs = TestData.Packs(DataSets.Dir());
         var tables = GameTables.Shared(packs, "en");
         var quests = QuestTable.Load(packs, new[] { "en", "kr" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
-        int Rewards(QuestData q) => q.Complete.ChoiceRewards.Count(r => r.ItemId != 0 && tables.Items.Get(r.ItemId) is { } d && d.IsJobRecommended(10));
+        int Rewards(QuestData q) => q.Complete.Given(id => tables.Items.Get(id) is { } d && d.IsJobRecommended(10)).Count();
         var picks = new List<QuestData>();
         picks.AddRange(quests.Quests.Where(q => Rewards(q) > 0).OrderByDescending(Rewards).Take(1));
         picks.AddRange(quests.Quests.Where(q => Rewards(q) == 1).Take(1));
