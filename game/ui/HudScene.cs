@@ -8061,7 +8061,6 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
-        PreparePhoneUi();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }

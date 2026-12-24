@@ -15,7 +15,6 @@ public partial class HudScene
     bool phoneBagBroken;                 // the player's UI packs lack a picture that it draws
     PhoneWorn phoneWorn;                 // for the character controller being opened as the bag's other half
     Func<Texture2D> phoneFigure;         // the figure of that controller, as large as the bag shows it
-    int phoneRevision = -1;              // of Settings.TouchRevision, when the pictures were asked for
 
     /// <summary>The character's half has nothing of its own on the screen.</summary>
     sealed class NothingShown : INativeContent
@@ -28,14 +27,6 @@ public partial class HudScene
     /// <summary>What the phone bag is made of when it is the one to open now, else null.</summary>
     PhoneSet PhoneBagSet() => !phoneBagBroken && assets != null && PhoneUi.Chosen(GetWindow())
         ? PhoneUi.For(assets, GetWindow(), PhoneBagWindow.LayoutWidth) : null;
-
-    /// <summary>The bag's button and each field entry find the pictures ready; asked again when a touch option or the window changed.</summary>
-    void PreparePhoneUi()
-    {
-        if (phoneRevision == Settings.TouchRevision) return;
-        phoneRevision = Settings.TouchRevision;
-        PhoneUi.Prepare(assets, GetWindow());
-    }
 
     void ShowPhoneBag(InventoryController c, PhoneSet set)
     {
@@ -160,7 +151,6 @@ public partial class HudScene
     /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one.</summary>
     void RelayoutPhoneBag()
     {
-        phoneRevision = -1;
         if (phoneBag != null && inventory is { IsClosed: false }) ShowInventory();
     }
 }
