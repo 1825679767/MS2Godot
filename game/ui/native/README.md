@@ -42,6 +42,7 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
   a window: what opens by a key, a click or a message (a message box, a cast bar, a counter that comes with a kill) starts from
   `PrepareWindowArts`. `window_arts` cannot see a `StartPart`, so each one stands with its reason in `NativeArtSiteTests`; the test
   fails for a part that is not there, for pictures flattened outside `NativeWindowArt`, and for an `Ask` without the two rows below.
+- Work that nobody has begun when it is needed is done on the spot (`AheadTask`): a wait would sit behind the whole queue.
 - The canvas's `Ask` names every picture the window can need, so no open makes one on the main thread.
 - The atlases themselves are loaded at the first open.
 

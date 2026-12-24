@@ -1,13 +1,15 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Godot;
+using Ms2.Ui;
 
 namespace Ms2Godot.Ui.Native;
 
 /// <summary>
 /// What a native window draws with, kept over its opens: the movie's pictures and the text's glyph runs.
 /// The pictures are flattened on a worker once the first field has loaded (<see cref="Start"/>); the window's first open makes
-/// their textures and draws. An open before that waits for the whole work.
+/// their textures and draws. An open before that waits for the work, or does it when no worker has begun
+/// (<see cref="AheadTask"/>).
 /// The atlas pages are let go when the last window that draws with them is freed (<see cref="Closed"/>), as the original window's
 /// go with its movie; the next open reads the ones the last open drew first ahead again.
 /// </summary>
@@ -45,7 +47,7 @@ public sealed class NativeWindowArt
     /// <summary>The same for a part of the HUD: it is on the screen with the first frame, so its art belongs to the field load.
     /// The parts are listed in NativeArtSiteTests.</summary>
     public static Task<NativeWindowArt> StartPart(UiAssets assets, string movie, Action<NativePictures> ask) =>
-        Task.Run(() => new NativeWindowArt(assets, movie, ask));
+        AheadTask.Run(() => new NativeWindowArt(assets, movie, ask));
 
     static int windowsStarted;
 
@@ -60,11 +62,11 @@ public sealed class NativeWindowArt
     /// <summary>What each finished art took on its worker.</summary>
     public static (string Movie, int Pictures, long Bytes, double Ms)[] Work => work.ToArray();
 
-    /// <summary>The art for the window that opens now: the worker's (waited for, or run here when none took it yet). What kept it
-    /// from being made is thrown; what it lacks is <see cref="NativePictures.Broken"/>.</summary>
+    /// <summary>The art for the window that opens now: the worker's (waited for, or made here when none has begun it). What kept
+    /// it from being made is thrown; what it lacks is <see cref="NativePictures.Broken"/>.</summary>
     public static NativeWindowArt Finish(Task<NativeWindowArt> started, UiAssets assets, string movie, Action<NativePictures> ask)
     {
-        var art = (started ?? Start(assets, movie, ask)).GetAwaiter().GetResult();
+        var art = AheadTask.Take(started ?? Start(assets, movie, ask));
         foreach (var f in art.files)
             if (assets.Packs.FindByFileName("Resource/Gfx", f) == null) art.Pictures.Fail("no atlas " + f);
         art.reads = assets.ReadAtlases(art.files, movie);
