@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ms2.Ui.Touch;
 
@@ -13,6 +15,7 @@ public partial class FingerMenu : CanvasLayer
 
     readonly Node2D face = new();
     readonly int[] rows = new int[2];
+    readonly string[] words = new string[2];
     int count, lit = -1, finger = -1;
     float mm = 1f;
     Rect2 box;
@@ -35,11 +38,19 @@ public partial class FingerMenu : CanvasLayer
         AddChild(face);
     }
 
+    /// <summary>What a row says. It names no button of a mouse, and no second tap: two taps are never a double click here.</summary>
+    static string Words(int row) =>
+        UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)).Str(row == DoubleClick ? "$s_ms2godot_touch_main" : "$s_ms2godot_touch_other");
+
+    /// <summary>The words of the rows, from the top.</summary>
+    public IEnumerable<string> Shown => words.Take(count);
+
     public void Open(Vector2 at, bool twice, bool right, float pxPerMm, FitBox area)
     {
         (At, mm, lit, finger, count) = (at, pxPerMm, -1, -1, 0);
         if (twice) rows[count++] = DoubleClick;
         if (right) rows[count++] = RightClick;
+        for (int i = 0; i < count; i++) words[i] = Words(rows[i]);
         var size = new Vector2(WideMm, RowMm * count) * mm;
         var most = new Vector2(area.Right, area.Bottom) - size;
         // under the finger, or over it where the screen ends
@@ -87,7 +98,7 @@ public partial class FingerMenu : CanvasLayer
             var row = new Rect2(box.Position + new Vector2(0f, high * i), new Vector2(box.Size.X, high));
             if (i == lit) face.DrawRect(row, Lit);
             if (i > 0) face.DrawLine(row.Position, row.Position + new Vector2(row.Size.X, 0f), Line);
-            face.DrawString(font, row.Position + new Vector2(0f, down), rows[i] == DoubleClick ? "Double click" : "Right click",
+            face.DrawString(font, row.Position + new Vector2(0f, down), words[i],
                 HorizontalAlignment.Center, row.Size.X, px);
         }
         face.DrawRect(box, Line, false);

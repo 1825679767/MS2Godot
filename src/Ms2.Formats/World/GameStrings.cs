@@ -551,6 +551,8 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
         // the quest journal for touch
         ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
+        ["$s_ms2godot_touch_main"] = "Main action",
+        ["$s_ms2godot_touch_other"] = "Other action",
         ["$s_ms2godot_quest_track"] = "Track",
         ["$s_ms2godot_quest_tracked"] = "Tracked",
         ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",

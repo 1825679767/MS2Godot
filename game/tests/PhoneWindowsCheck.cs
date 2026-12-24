@@ -386,6 +386,8 @@ public partial class PhoneWindowsDriver : Node
             bool menu = windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible);
             Note($"a long press on a ware: {(menu ? "a menu" : "no menu")}");
             Check(menu, "a long press on a ware opens no menu");
+            string said = string.Join(", ", windows.GetChildren().OfType<FingerMenu>().SelectMany(m => m.Shown));
+            Check(said.Length > 0 && !said.Contains("click", StringComparison.OrdinalIgnoreCase) && !said.Contains('$'), $"the long press's menu says \"{said}\"");
             Shot("menu");
             yield return 1;
             Check(!((WindowFinger)typeof(PhoneWindows).GetField("finger", Private)!.GetValue(windows)).AnyFinger, "a finger that was lifted with the menu open still counts as down");
