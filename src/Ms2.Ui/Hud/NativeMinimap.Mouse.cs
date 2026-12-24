@@ -275,7 +275,7 @@ public sealed partial class NativeMinimap
         else if (hit == Search) Toggle(Search);
         else if (hit == Report) Send("OnReport");
         else if (hit == World) Send("OnWorldMap");
-        else if (hit == MinMax) { if (!Large) SetMinimized(!Minimized); }
+        else if (hit == MinMax) { if (View != null) closeAsked = true; else if (!Large) SetMinimized(!Minimized); }
         else if (hit == MorePlayers) Send("OnMorePlayers");
         else if (hit == ZoomIn) StepZoom(1);
         else if (hit == ZoomOut) StepZoom(-1);

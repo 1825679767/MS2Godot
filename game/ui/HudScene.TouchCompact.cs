@@ -160,12 +160,7 @@ public partial class HudScene
             if (map.View != null && (map.View == touchMapSmall || map.View == touchMapTitled || map.View == touchMapLarge)) map.Show(null);
             return;
         }
-        if (map.Minimized && !map.Forced)
-        {
-            // the large map's own button closes it
-            if (touchOpen == TouchOpen.Map) SetTouchOpen(TouchOpen.None);
-            map.SetMinimized(false);
-        }
+        if (map.TakeClose()) SetTouchOpen(TouchOpen.None);      // the button in its bar, which shows with the large map and the menu
         double stage = minimapSide.Host.Player.StageW;
         if (stage != touchMapStage || touchMapSmall == null)
         {
