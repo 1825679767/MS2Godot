@@ -19,7 +19,7 @@ public interface IProfilesHost
     void EndDisplay(bool keep);
 }
 
-/// <summary>The window of the player's named sets of settings: choose one to load or remove it, or save the settings of now under a
+/// <summary>The window of the player's named sets of settings: choose one to load or remove it, or save the current settings under a
 /// name. Writing over one and removing one ask first; a changed display asks whether to keep it, as the options do.</summary>
 public sealed class ProfilesView : SmallWindow
 {
@@ -83,7 +83,7 @@ public sealed class ProfilesView : SmallWindow
     /// <summary>What the last line says while nothing has happened.</summary>
     string Hint => Asking ? "" : profiles.Count == 0 ? HintFirst : Chosen == null ? HintChoose : HintLoad;
     public const string HintFirst = "A profile holds all your options.", HintChoose = "Choose a profile to load or remove it.",
-        HintLoad = "Loading replaces your settings of now.";
+        HintLoad = "Loading replaces your current settings.";
 
     /// <summary>A name that is still free: a pad has no letters.</summary>
     string FreeName()
