@@ -293,4 +293,32 @@ public class PhoneChatHostTests
         Assert.That(browser.Names.IsShownInAnyWindow(TalkKind.SystemNotice), Is.True);
         return (part, h);
     }
+
+    /// <summary>A name is shown as it is written in the lines that tell who came, left or was invited.</summary>
+    [TestCase("online")]
+    [TestCase("offline")]
+    [TestCase("left")]
+    [TestCase("refused")]
+    [TestCase("invited")]
+    [TestCase("invites me")]
+    public void AMembersNameIsNoMarkupInASystemLine(string what)
+    {
+        const string name = "<a href='event:externalWeb,x'>nm</a>";
+        string notice = "";
+        browser.ShowSystemNotice = (text, _, _) => notice = text;
+        switch (what)
+        {
+            case "online": browser.OnGroupMemberOnline(1, name); break;
+            case "offline": browser.OnGroupMemberOffline(1, name); break;
+            case "left": browser.OnMemberRemoved(1, name, 0); break;
+            case "refused": browser.OnMemberRemoved(1, name, 1); break;
+            case "invited": browser.OnMemberInvited(1, name, "Bea"); break;
+            default:
+                browser.Book.AddChat(new GroupChat { Oid = 3 }.With(PartyFixture.SelfCharacterId));
+                browser.OnInvited(3, name, "Me");
+                Assert.That(notice, Does.Contain("&lt;a href").And.Not.Contain("<a"));
+                break;
+        }
+        Assert.That(Page(what == "invites me" ? 3 : 1).LastLine, Does.Contain("&lt;a href").And.Not.Contain("<a"));
+    }
 }

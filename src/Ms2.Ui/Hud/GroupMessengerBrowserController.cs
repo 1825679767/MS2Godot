@@ -237,9 +237,9 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         logs[oid] = new TalkLogList();
         OpenChatWindow(oid, true, true);
         PlaySound?.Invoke("system_GroupChat");
-        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), ShownName(inviter, false)), 3, true);
+        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), PlayerText.Escape(ShownName(inviter, false))), 3, true);
         if (FindWindowByGroupId(oid) is not { } w) return;
-        w.AddSystemMessage(inviter, ClientFormat.Format(Common(0x80e), inviter, second));
+        w.AddSystemMessage(inviter, ClientFormat.Format(Common(0x80e), PlayerText.Escape(inviter), PlayerText.Escape(second)));
         if (w.Minimized) RefreshWindowList();
     }
 
