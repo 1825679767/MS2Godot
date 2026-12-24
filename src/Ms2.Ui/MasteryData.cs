@@ -22,6 +22,11 @@ public sealed class MasteryData
     public readonly Dictionary<int, int> GatheringOther = new();
     /// <summary>The global protocol: other players' homes count in <see cref="GatheringOther"/>.</summary>
     public bool SeparateOtherHomes;
+    /// <summary>This session's server has sent a second list with counts. The upstream Maple2 server rolls every gather from one count and
+    /// always sends the second list empty: until a server fills it, there is one list, as that server has it.</summary>
+    bool secondListSent;
+    /// <summary>Other players' homes have their own counts.</summary>
+    public bool TwoLists => SeparateOtherHomes && secondListSent;
     long lastGatherDayTime;
 
     /// <summary>The own user block's mastery list.</summary>
@@ -41,6 +46,7 @@ public sealed class MasteryData
         Received.Clear();
         Gathering.Clear();
         GatheringOther.Clear();
+        secondListSent = false;
         lastGatherDayTime = 0;
     }
 
@@ -72,6 +78,7 @@ public sealed class MasteryData
                 foreach (var (k, v) in g.Counts) Gathering[k] = v;
                 GatheringOther.Clear();
                 foreach (var (k, v) in g.Second) GatheringOther[k] = v;
+                secondListSent |= g.Second.Count > 0;
                 return true;
             case UserEnvMessage.MasteryRewards r:
                 Received.Clear();
@@ -89,7 +96,7 @@ public sealed class MasteryData
     public void AddGathering(int recipeId, int count, bool myHome = true)
     {
         if (recipeId == 0 || count <= 0) return;
-        var list = SeparateOtherHomes && !myHome ? GatheringOther : Gathering;
+        var list = TwoLists && !myHome ? GatheringOther : Gathering;
         list.TryGetValue(recipeId, out int have);
         list[recipeId] = have + count;
     }
@@ -97,7 +104,7 @@ public sealed class MasteryData
     /// <summary>The counts a recipe's success chance is read from: the global LimitState (0x1403ce820) takes the second list
     /// for breeding and farming (types 5 and 6) in another player's home, else the first.</summary>
     public Dictionary<int, int> GatheringFor(int type, bool myHome) =>
-        SeparateOtherHomes && !myHome && type is 5 or 6 ? GatheringOther : Gathering;
+        TwoLists && !myHome && type is 5 or 6 ? GatheringOther : Gathering;
 
     /// <summary>OnMastery mode 0 (scenestategame.cpp:3930-3934): stores the new exp; returns the gain, the old grade and
     /// whether the grade changed. <paramref name="grade"/> is CMasteryTable::Grade.</summary>

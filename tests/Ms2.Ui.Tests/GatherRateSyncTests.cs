@@ -916,6 +916,28 @@ public class GatherRateSyncTests
         Assert.That(new MasteryRecipeTable(doc).LimitState(70000001, counts, myHome: false), Is.EqualTo(1), "the Korean rule stays");
     }
 
+    /// <summary>The upstream server's list: every home in the first one, the second always empty. Its chance at another home comes from that count.</summary>
+    [Test]
+    public void AGlobalServerWithAnEmptySecondListHasOneCount()
+    {
+        const int rice = 60000011;
+        var data = new MasteryData { SeparateOtherHomes = true };
+        data.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int> { [rice] = 7 }));
+        data.AddGathering(rice, 1, myHome: false);
+        Assert.That((data.Gathering[rice], data.GatheringOther.Count), Is.EqualTo((8, 0)));
+        Assert.That(data.GatheringFor(6, myHome: false), Is.SameAs(data.Gathering));
+
+        var two = new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()) { Second = new Dictionary<int, int> { [rice] = 2 } };
+        data.Apply(two);
+        data.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));   // the new day of a server with two lists
+        data.AddGathering(rice, 1, myHome: false);
+        Assert.That((data.Gathering.Count, data.GatheringOther[rice]), Is.EqualTo((0, 1)));
+
+        data.Clear();
+        data.AddGathering(rice, 1, myHome: false);
+        Assert.That(data.Gathering[rice], Is.EqualTo(1), "another session starts with one list");
+    }
+
     [Test]
     [GameData]
     public void GlobalServersCountOtherHomesInASecondList()
