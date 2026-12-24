@@ -152,6 +152,7 @@ public partial class TriggerMeshAnimationCheck : Node
         Is(animated.All(a => triggers.MeshStopped(a.Id) == true), $"{name}: the channel change started a mesh before its record");
         triggers.MeshFlags.From(ExtensionSet.Empty);
         Send(all, (_, e) => (true, e.Bool("MinimapInVisible") ? (byte)1 : (byte)0), 0);
+        Step(0.016f); Step(0.016f);   // the change hid the ones loaded hidden again
         State($"{name}: map values after the flag", false);
         fb.World.QueueFree();
         props = null;
