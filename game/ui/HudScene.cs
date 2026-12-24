@@ -8174,6 +8174,7 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     ulong slotRefreshTick;
+    long barStepped;                // when the main bar's time was last let pass
     readonly Ms2.Ui.InputHoldWatch inputHolds = new() { Log = m => GD.PushWarning(m) };
 
     public override void _Process(double delta)
@@ -8281,7 +8282,9 @@ public partial class HudScene : Node, IUiStageHost
         TickBannerDialog();                                                // UIUGCBannerDialog::vfunc_72
         if (guild is { IsClosed: false }) guild.Tick();     // UIGuildDialog::vfunc_72 (@0x1419614e0): UpdateSkillInfo, PurgeExpiredRequests
         alignWidgets?.ProcessPendingLayout();      // the end of UISwfEntityManager::UpdateEntities
-        playerInfo?.Native?.Step(Ms2Godot.GameClock.Real(delta) * 1000);
+        double barPassed = barStepped == 0 ? 0 : System.Diagnostics.Stopwatch.GetElapsedTime(barStepped).TotalMilliseconds;
+        barStepped = System.Diagnostics.Stopwatch.GetTimestamp();
+        playerInfo?.Native?.Step(Ms2Godot.GameClock.Real(delta) * 1000, barPassed);
         playerInfo?.UpdateEffects();      // UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:625): m_effectManager->Update()
         // Deliberate improvement over UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:639), which polled on a 200 ms
         // timer: flush queued slot refreshes on the very next frame whenever dirty (0 work when nothing changed).

@@ -67,8 +67,6 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     MovieMainBar movieBar;
     /// <summary>The bar the engine draws (ours), null while the movie draws it or before the load.</summary>
     public NativeMainBar Native { get; private set; }
-    /// <summary>A load made the bar the engine draws.</summary>
-    public Action<NativeMainBar> NativeMade;
     /// <summary>The bar when its part with the values is there (m_playerInfo), else null.</summary>
     IMainBarView Info => Bar is { HasInfo: true } b ? b : null;
 
@@ -79,7 +77,6 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         {
             Native = own.Make(this, SlotExpand);
             SetSlotViews(Native.Slots.Row.Views, own.Slots);
-            NativeMade?.Invoke(Native);
         }
         InitEffects();
         // uimainplayerinfo.cpp:499 forces SetInfinity in OnLoadInit, before m_playerInfo is fetched (:512), so there it changes

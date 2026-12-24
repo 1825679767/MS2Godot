@@ -244,14 +244,17 @@ public sealed class NativeSlot : IQuickSlotView
     /// <summary>Something of the slot moves by itself.</summary>
     public bool Moves => Remain > 0 || overMs >= 0 || ReadyMs >= 0 || FlashMs >= 0 || tween >= 0;
 
-    /// <summary>Lets <paramref name="ms"/> pass: the clock is drawn again only when its disc or its text moves a step.</summary>
-    public void Step(double ms)
+    public void Step(double ms) => Step(ms, ms);
+
+    /// <summary>Lets <paramref name="ms"/> pass, and <paramref name="passed"/> for the cooldown: the clock is drawn again only when its disc or
+    /// its text moves a step.</summary>
+    public void Step(double ms, double passed)
     {
-        if (overMs >= 0 && (overMs += ms) >= ClockMs) overMs = -1;
+        if (overMs >= 0 && (overMs += passed) >= ClockMs) overMs = -1;
         if (Remain > 0)
         {
             float before = Remain;
-            Remain = Math.Max(0, before - (float)(ms / 1000));
+            Remain = Math.Max(0, before - (float)(passed / 1000));
             if (Remain <= 0 || BagWindow.CooldownStep(Remain, Total) != BagWindow.CooldownStep(before, Total)
                 || BagWindow.TextStep(Remain) != BagWindow.TextStep(before)) MarkClock();
             if (Remain <= 0) overMs = 0;
@@ -326,13 +329,15 @@ public sealed class NativeSlotRow : IDrawn
     /// <summary>The canvas has taken every slot's marks.</summary>
     public void Drawn() => Dirty = false;
 
-    /// <summary>Lets <paramref name="ms"/> pass for the slots something moves in; nothing is looked at while none does.</summary>
-    public void Step(double ms)
+    public void Step(double ms) => Step(ms, ms);
+
+    /// <summary>Lets <paramref name="ms"/> pass, <paramref name="passed"/> for the cooldowns, for the slots something moves in; nothing is looked at while none does.</summary>
+    public void Step(double ms, double passed)
     {
         if (!moves) return;
         bool more = false;
         foreach (var s in slots)
-            if (s.Moves) { s.Step(ms); more |= s.Moves; }
+            if (s.Moves) { s.Step(ms, passed); more |= s.Moves; }
         moves = more;                                                           // a slot's own marks wake the row, this settles it
     }
 }

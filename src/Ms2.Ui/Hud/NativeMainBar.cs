@@ -52,11 +52,14 @@ public sealed class NativeMainBar : IMainBarView
     void IMainBarView.UnloadMountPicture() => Info.ShowPicture(false);
     void IMainBarView.ShowTag(bool shown) => Info.ShowTag(shown);
 
-    /// <summary>Lets <paramref name="ms"/> pass, also while the bar is hidden.</summary>
-    public void Step(double ms)
+    public void Step(double ms) => Step(ms, ms);
+
+    /// <summary>Lets <paramref name="ms"/> pass, also while the bar is hidden. The cooldowns take what really <paramref name="passed"/>: the
+    /// engine gives a frame after a long one less time than went by, and the movie's slots go by the clock.</summary>
+    public void Step(double ms, double passed)
     {
         Info.Step(ms);
-        Slots.Step(ms);
+        Slots.Step(ms, passed);
         Pad.Step(ms);
     }
 }

@@ -122,12 +122,14 @@ public sealed class NativeBarSlots
         Place();
     }
 
-    /// <summary>Lets <paramref name="ms"/> pass for the lists and the slots in them.</summary>
-    public void Step(double ms)
+    public void Step(double ms) => Step(ms, ms);
+
+    /// <summary>Lets <paramref name="ms"/> pass for the lists and the slots in them, and <paramref name="passed"/> for the cooldowns.</summary>
+    public void Step(double ms, double passed)
     {
         if (!reel.Moving && next is { } n) Run(n, null);
         else if (reel.Step(ms)) Place();
-        Row.Step(ms);
+        Row.Step(ms, passed);
     }
 
     void Place()

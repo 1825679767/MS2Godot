@@ -72,6 +72,22 @@ public class NativeSlotTests
         Assert.That((s.Remain, s.Total), Is.EqualTo((4f, 5f)));
     }
 
+    /// <summary>After a frame that took long the engine gives less time than went by.</summary>
+    [Test]
+    public void ACooldownTakesTheRealTime()
+    {
+        var row = new NativeSlotRow(2);
+        row.Views[0].StartCooldown(10, 10);
+        row.Views[1].TweenIcon();
+        row.Step(NativeSlot.TweenMs, 4000);
+        Assert.That(row.Slots[0].Remain, Is.EqualTo(6).Within(1e-4));
+        Assert.That(row.Slots[1].IconScale, Is.EqualTo(NativeSlot.TweenLeast).Within(1e-9), "the movements go by the frames");
+        row.Step(16, 7000);
+        Assert.That((row.Slots[0].Remain, row.Slots[0].ReadyMs), Is.EqualTo((0f, -1.0)));
+        row.Views[0].EndCooldown();
+        Assert.That(row.Slots[0].ReadyMs, Is.EqualTo(0));
+    }
+
     [Test]
     public void TheIconOfAClickedSlotShrinksAndGrowsBack()
     {
