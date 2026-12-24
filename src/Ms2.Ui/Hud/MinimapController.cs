@@ -33,7 +33,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     /// <summary>The field's minimap image (field minimap table m_strImageName, e.g. map/minimap/02000001.dds); null = none.</summary>
     public string ImageName;
-    /// <summary>The global data set's client: a dead monster keeps its mark (<see cref="UpdateNpc"/>).</summary>
+    /// <summary>The global data set's client: a dead monster keeps its mark and a boss never takes the quest target's (<see cref="UpdateNpc"/>).</summary>
     public bool Gms2;
     /// <summary>The field's minimap camera and image rectangles (CMinimap, read by MinimapViewport::InitFromFieldMinimap).</summary>
     public MinimapInfo Viewport;

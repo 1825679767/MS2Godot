@@ -190,6 +190,28 @@ public sealed class MinimapMarkSourcesTests
         Assert.That(host.RT.Errors, Is.Empty);
     }
 
+    /// <summary>A living boss that a quest targets: the Korean client gives it the quest target's mark, the global one (its
+    /// 0x140df46c0) leaves it the boss mark.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void OnlyTheKoreanClientMarksALivingBossAsQuestTarget(bool global)
+    {
+        var rows = new NpcTable(Data().Packs, "en").Rows;
+        var boss = rows.First(r => MinimapIcons.Npc(r) is { Visible: true, Icon: "boss" });
+        var other = rows.First(r => MinimapIcons.Npc(r) is { Visible: true, Icon: not ("boss" or "elite_boss" or "event_boss") });
+        var c = New();
+        c.Gms2 = global;
+        c.QuestTargetNpc = _ => true;
+        var (host, _) = Open(c);
+        c.AddNpc(new MinimapController.Npc { ObjectId = 5, Row = boss, Position = () => default, Dead = () => false });
+        c.AddNpc(new MinimapController.Npc { ObjectId = 6, Row = other, Position = () => default, Dead = () => false });
+        ulong now = 1000;
+        for (int i = 0; i < 120; i++) { c.Process(now); host.Player.Tick(); now += 60; }
+        Assert.That(c.Npcs.Select(n => n.Icon), Is.EqualTo(new[] { global ? "boss" : "quest_target_monster", "quest_target_monster" }));
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
+
     /// <summary>The Korean client hides the mark of a dead monster that is no boss; the global one (its 0x140df46c0) leaves it
     /// until the monster is gone.</summary>
     [TestCase(false)]
