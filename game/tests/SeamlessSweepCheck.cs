@@ -297,6 +297,20 @@ public partial class SeamlessSweepDriver : Node
             session.DtRewards.Apply(starts);
             Call(hud, "SeamlessChannelEntered");
             if (Cards() is var kept && kept != loaded) Fail($"the reward list after the kept change: {kept}, after a load {loaded}");
+            // the next load closes the windows with the other dialogs, and each field entry opens them again
+            Call(hud, "WatchSnowman");
+            session.Snowmen.Apply(starts with { EventContexts = new object[] { new Ms2.Net.Packets.SnowmanEvent(13, 1, "") } });
+            bool Snowman() => Get(hud, "snowman") is SnowmanEventDialogController { IsClosed: false };
+            if (!Snowman()) Fail("the snowman window did not open at the event's start");
+            for (int load = 1; load <= 2; load++)
+            {
+                Call(hud, "CloseClosableDialogs");
+                if (Cards() != "closed" || Snowman()) Fail($"load {load}: the field unload left the event windows open");
+                Call(hud, "WorldLoadComplete");
+                if (Cards() != loaded) Fail($"the reward list after load {load}: {Cards()}, before it {loaded}");
+                if (!Snowman()) Fail($"the snowman window stays closed after load {load}");
+            }
+            ((Action)Get(hud, "unwatchSnowman"))();
             ((Action)Get(hud, "unwatchDtEvent"))();
         }
         finally
