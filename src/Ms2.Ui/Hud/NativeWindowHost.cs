@@ -10,6 +10,8 @@ public interface INativeWindow
 {
     /// <summary>A mouse button is held on a part of the window.</summary>
     bool Pressing { get; }
+    /// <summary>No tooltip may come now: a button is held, and the mouse did not come back to the part it is held on.</summary>
+    bool TooltipWaits => Pressing;
     /// <summary>Something in the window runs by itself.</summary>
     bool Counting { get; }
     void Advance(double dt);
@@ -68,6 +70,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     public UiStage Stage { get; private set; }
 
     readonly INativeWindow window;
+    AsSprite panel, bar;
     readonly Runtime rt;
     protected UiHost Host { get; private set; }
 
@@ -88,6 +91,9 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected abstract (double Width, double Height, double BarWidth, double BarHeight) Sizes { get; }
     /// <summary>Where the window and its title bar begin: a panel may reach above or left of the point the window is placed by.</summary>
     protected virtual (double X, double Y, double BarX, double BarY) Places => default;
+    /// <summary>The size the window gives when it is put beside another one or kept on the stage, for a window that counts more than
+    /// its panel; null: the panel's.</summary>
+    protected virtual (double Width, double Height)? OuterSize => null;
     /// <summary>Puts further objects on the window's clip (a text field).</summary>
     protected virtual void Built(AsMovieClip entity) { }
     /// <summary>The binding of the slot at a place of the window, null where there is none.</summary>
@@ -141,11 +147,16 @@ public abstract class NativeWindowHost : INativeWindowHost
         var e = Entity = Make<AsMovieClip>("flash.display.MovieClip");
         ((AsContainer)Player.Root).addChild(e);
         var (width, height, barWidth, barHeight) = Sizes;
-        var panel = Box(e, "m_panel", width, height);
-        var bar = Box(e, DragBarName, barWidth, barHeight);
+        panel = Box(e, "m_panel", width, height);
+        bar = Box(e, DragBarName, barWidth, barHeight);
         bar.mouseEnabled = false;
         (panel.x, panel.y, bar.x, bar.y) = Places;
-        e.SetDynamic("m_panel", panel);
+        if (OuterSize == null) e.SetDynamic("m_panel", panel);
+        else
+        {
+            Answer(e, "getWindowWidth", () => OuterSize?.Width);
+            Answer(e, "getWindowHeight", () => OuterSize?.Height);
+        }
         e.SetDynamic(DragBarName, bar);
         Function(e, "setDragBar", _ => { });
         Function(e, "startOpen", _ => StartMotion(true));
@@ -184,13 +195,16 @@ public abstract class NativeWindowHost : INativeWindowHost
         if (Entity == null) return;
         var (width, height, barWidth, barHeight) = Sizes;
         var (x, y, barX, barY) = Places;
-        void Set(string name, double x, double y, double w, double h) { if (Entity.GetDynamic(name) is AsSprite s) { s.x = x; s.y = y; s.width = w; s.height = h; } }
-        Set("m_panel", x, y, width, height);
-        Set(DragBarName, barX, barY, barWidth, barHeight);
+        static void Set(AsSprite s, double x, double y, double w, double h) => (s.x, s.y, s.width, s.height) = (x, y, w, h);
+        Set(panel, x, y, width, height);
+        Set(bar, barX, barY, barWidth, barHeight);
     }
 
     protected void Function(AsObject on, string name, Action<object[]> f) =>
         on.SetDynamic(name, new AsPlainFunction(rt, new NativeMethod(name, (_, a) => { f(a); return Rt.Undef; })));
+
+    void Answer(AsObject on, string name, Func<object> f) =>
+        on.SetDynamic(name, new AsPlainFunction(rt, new NativeMethod(name, (_, _) => f())));
 
     protected void Listen(AsObject on, string type, Action<AsMouseEvent> f) =>
         Player.Call(on, "addEventListener", new object[]
@@ -211,9 +225,12 @@ public abstract class NativeWindowHost : INativeWindowHost
         return false;
     }
 
+    /// <summary>The window's parts light up under the mouse while one of its own items is dragged over them.</summary>
+    protected virtual bool HoversInDrag => false;
+
     void Move(AsMouseEvent ev)
     {
-        if (DragBinding != null) return;
+        if (DragBinding != null && !HoversInDrag) return;
         if (!Over(ev) && !window.Pressing) { window.MouseGone(); return; }
         var (x, y) = At();
         window.MouseMove(x, y);
@@ -244,12 +261,20 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         Stage = stage;
         stage.SetNativeSlots(Player, SlotBindingAt);
+        if (TakesDrops) stage.SetNativeDrops(Player, binding => { if (motion != Motion.Close) Dropped(binding); });
     }
 
-    /// <summary>The binding of the slot at a point of the player's stage, null where there is none.</summary>
+    /// <summary>Whether the window takes what another window drops anywhere on it (<see cref="Dropped"/>); a window that is
+    /// closing takes none.</summary>
+    protected virtual bool TakesDrops => false;
+
+    /// <summary>A slot of another window, by its binding, was dropped on this one.</summary>
+    protected virtual void Dropped(string binding) { }
+
+    /// <summary>The binding of the slot at a point of the player's stage, null where there is none; a window that is closing has none.</summary>
     public string SlotBindingAt(double x, double y)
     {
-        if (Entity == null) return null;
+        if (Entity == null || motion == Motion.Close) return null;
         var (lx, ly) = Entity.GlobalToLocal(x, y);
         return SlotAt(lx, ly);
     }
@@ -263,7 +288,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         var (x, y) = At();
         var s = Make<AsSprite>("flash.display.Sprite");
         Entity.addChild(s);
-        s.x = x; s.y = y;   // the picture hangs from the mouse by its corner
+        s.x = x; s.y = y;   // the middle of the picture is under the mouse, whatever point of the slot was pressed
         s.mouseEnabled = false;
         DragSprite = s;
         DragBinding = binding;
@@ -274,15 +299,26 @@ public abstract class NativeWindowHost : INativeWindowHost
         window.MouseGone();
     }
 
+    /// <summary>For a window whose slots were filled again: when the picked up item left its slot the drag goes on without a
+    /// picture, no slot looks as if it gave its item, and letting go moves nothing.</summary>
+    protected void CheckDragged()
+    {
+        if (DragSprite == null || ItemIn(DragBinding) == dragUid) return;
+        dragUid = -1;
+        DragSprite.visible = false;
+        Dragged(null);
+    }
+
     void EndSlotDrag()
     {
         var s = DragSprite;
         bool same = ItemIn(DragBinding) == dragUid;
         ClearDrag();
         // the callbacks name the slot: one that holds another item by now (the bag was sorted, its tab changed, the stack was
-        // used up) must not drop that one
-        if (same) Stage?.EndNativeDrag(Player, s); else Stage?.CancelNativeDrag(Player);
+        // used up) must not drop that one; and a window that is closing gives nothing away
+        if (same && motion != Motion.Close) Stage?.EndNativeDrag(Player, s); else Stage?.CancelNativeDrag(Player);
         var (x, y) = At();
+        if (HoversInDrag) window.MouseGone();   // the part under the mouse is lit already: its tooltip comes with the move onto it
         if (Player.MouseTarget(Player.MouseX, Player.MouseY) != null) window.MouseMove(x, y);
     }
 
@@ -313,7 +349,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         HideTooltip();
         if (samePart && uid != 0 && hoverUid != 0 && uid != hoverUid) return false;
         hoverUid = uid;
-        return Host != null && DragBinding == null && !window.Pressing;
+        return Host != null && DragBinding == null && !window.TooltipWaits;
     }
 
     /// <param name="offDelay">How long it stays in ms; null: as long as the tooltip layer keeps one by itself.</param>

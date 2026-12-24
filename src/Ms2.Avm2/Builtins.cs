@@ -299,6 +299,23 @@ static class Builtins
         }
     }
 
+    readonly struct ByComparison<T> : ISortLess
+    {
+        readonly Comparison<T> f;
+        public ByComparison(Comparison<T> f) => this.f = f;
+        public bool Less(in SortEntry a, in SortEntry b) => f((T)a.V, (T)b.V) < 0;
+        public bool Equal(in SortEntry a, in SortEntry b) => f((T)a.V, (T)b.V) == 0;
+    }
+
+    internal static void Sort<T>(List<T> l, Comparison<T> by)
+    {
+        var e = new SortEntry[l.Count];
+        for (int i = 0; i < e.Length; i++) e[i].V = l[i];
+        var less = new ByComparison<T>(by);
+        QuickSortSlicedSafe(e, 0, e.Length, ref less);
+        for (int i = 0; i < e.Length; i++) l[i] = (T)e[i].V;
+    }
+
     static void Swap(SortEntry[] arr, int a, int b) => (arr[a], arr[b]) = (arr[b], arr[a]);
 
     /// <summary>CompareValuePtr::Compare (@0x142406e70, sfr_as3_03.cpp:1923-1927): passes undefined as this and converts the script

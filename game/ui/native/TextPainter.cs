@@ -22,6 +22,9 @@ public sealed class PaintStyle
     /// <summary>The extra space between lines the field's format sets, null for the font's own; and whether long lines break.</summary>
     public readonly float? Leading;
     public readonly bool Multiline, Wrap;
+    /// <summary>A field the player types in; the text size option has a rule of its own for these.</summary>
+    public bool Input { get; private init; }
+    PaintStyle input, wrapped;
 
     public PaintStyle(JsonNode def, JsonNode filters)
     {
@@ -53,17 +56,19 @@ public sealed class PaintStyle
         Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
-        (Leading, Multiline, Wrap) = (from.Leading, from.Multiline, wrap || from.Wrap);
+        (Leading, Multiline, Wrap, Input) = (from.Leading, from.Multiline, wrap || from.Wrap, from.Input);
         Color = color;
     }
 
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
     public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);
+    /// <summary>The style of a field the window lets the player type in, whatever the layout calls it.</summary>
+    public PaintStyle AsInput() => Input ? this : input ??= new(this, Color, Grown) { Input = true };
     /// <summary>The style with another size of its own: a text the movie sets to a size its field does not have.</summary>
     public PaintStyle OfSize(float size) => new(this, Color, 1, Wrap, size);
     /// <summary>The style with long lines broken at the field's width.</summary>
-    public PaintStyle Wrapped() => new(this, Color, Grown, true);
+    public PaintStyle Wrapped() => Wrap ? this : wrapped ??= new(this, Color, Grown, true);
 }
 
 /// <summary>
@@ -193,7 +198,7 @@ public sealed partial class TextPainter
     }
 
     /// <summary>The factor a text of <paramref name="width"/> is drawn smaller by, see <see cref="PaintStyle.Grown"/>.</summary>
-    static float Shrink(PaintStyle style, float width, Rect2 field, Vector2 scale)
+    internal static float Shrink(PaintStyle style, float width, Rect2 field, Vector2 scale)
     {
         float inner = field.Size.X - 2 * Gutter * scale.X;
         return style.Grown <= 1 || width <= inner ? 1 : Math.Max(inner / width, 1 / style.Grown);

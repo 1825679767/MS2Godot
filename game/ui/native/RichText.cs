@@ -27,6 +27,7 @@ public sealed class RichText
     {
         public Glyph[] Glyphs;
         public float Width, Baseline;      // the baseline under the first line's top
+        public float Bottom;               // where it ends under the first line's top, without its leading
         public float Drop;                 // how much lower a field that draws its lines itself puts the baseline
         public float Shown;                // the width a centred or right-aligned line is placed by: no spaces at its end
     }
@@ -60,6 +61,15 @@ public sealed class RichText
     public float LineHeight { get; internal set; }
     /// <summary>From one line to the next, with the gap between them; of a single line its height.</summary>
     public float Pitch => Lines.Length > 1 ? Lines[1].Baseline - Lines[0].Baseline : LineHeight;
+
+    /// <summary>Where its last line with room in <paramref name="height"/> ends. A text field draws a line only whole, half a
+    /// gutter over its room at most; its first line always shows.</summary>
+    internal float WholeLines(float height)
+    {
+        int n = 1;
+        while (n < Lines.Length && Lines[n].Bottom <= height + 1) n++;
+        return Lines[n - 1].Bottom;
+    }
 
     /// <summary>The address of the link at a place of a left-aligned field, from the field's corner; null for none.</summary>
     public string LinkAt(double x, double y)
@@ -332,7 +342,7 @@ public sealed partial class TextPainter
                 }
                 float drop = Drop(line, from, to);
                 ts.FreeRid(line);
-                lines.Add(new RichText.Line { Glyphs = TakeGlyphs(), Width = pen, Shown = shown, Drop = drop, Baseline = top + asc / 20 - fieldAscent });
+                lines.Add(new RichText.Line { Glyphs = TakeGlyphs(), Width = pen, Shown = shown, Drop = drop, Baseline = top + asc / 20 - fieldAscent, Bottom = top + height / 20 });
                 widest = Math.Max(widest, pen);
                 bottom = top + height / 20;
                 if (firstHeight == 0) firstHeight = height / 20;
@@ -352,10 +362,11 @@ public sealed partial class TextPainter
 
     /// <summary>Draws a block into its field. <paramref name="start"/> is the field's corner in its own units, <paramref name="align"/>
     /// the field's own alignment when not given. <paramref name="shrink"/> makes the laid out lines smaller towards the corner of
-    /// the text's room, <paramref name="lower"/> moves them down. <paramref name="top"/> is where the item's own top is on the screen, in its
-    /// pixels, when that is not a whole one: an underline is one row of the screen.</summary>
+    /// the text's room, <paramref name="lower"/> moves them down; <paramref name="stretch"/> is the field's own scale, which
+    /// stretches the block as a whole. <paramref name="top"/> is where the item's own top is on the screen, in its pixels, when that is
+    /// not a whole one: an underline is one row of the screen.</summary>
     public void Draw(Rid ci, PaintStyle style, RichText block, Rect2 field, Vector2 start, Color color, List<Texture2D> pages,
-        HorizontalAlignment? align = null, float shrink = 1, float lower = 0, float top = 0)
+        HorizontalAlignment? align = null, float shrink = 1, float lower = 0, Vector2? stretch = null, float top = 0)
     {
         if (block.Lines.Length == 0) return;
         int ramp = (int)TextNode.CachedSize(style.Size * Scale, false);
@@ -370,8 +381,9 @@ public sealed partial class TextPainter
         var to = align ?? style.Align;
         bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
         bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left);
-        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, byLine, top, pages);
-        float inner = (field.Size.X - 2 * Gutter) / shrink;
+        var own = stretch ?? Vector2.One;
+        var at = new Placed(ci, field.Position + (room + (label - room) * shrink + new Vector2(0, lower)) * own, shrink * own, engine, byLine, top, pages);
+        float inner = (field.Size.X / own.X - 2 * Gutter) / shrink;
         var ts = TextServerManager.GetPrimaryInterface();
         if (shadow)
         {
@@ -399,8 +411,8 @@ public sealed partial class TextPainter
         return new Vector3(x + from, x + to, field.Position.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size + l.Baseline + lower);
     }
 
-    /// <summary>Where a block is drawn: its label's corner, how much smaller, and the first line's baseline under the corner.</summary>
-    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, bool ByLine, float Top, List<Texture2D> Pages);
+    /// <summary>Where a block is drawn: its label's corner, how large along each side, and the first line's baseline under the corner.</summary>
+    readonly record struct Placed(Rid Item, Vector2 At, Vector2 Size, float Baseline, bool ByLine, float Top, List<Texture2D> Pages);
 
     /// <summary>A line's x: to the twip as the client places it (TextNode.ClientLineX), or in whole raster pixels
     /// (<paramref name="k"/>) as a label places the lines of a text with a shadow.</summary>
@@ -427,14 +439,14 @@ public sealed partial class TextPainter
     {
         var ci = to.Item;
         float set = 0, y = to.Baseline + line.Baseline + (to.ByLine ? line.Drop : 0);                      // set: the scale the item's transform holds now
-        var corner = to.At;
-        void Units(float units) => RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(new Vector2(units, 0), new Vector2(0, units), corner));
+        Vector2 corner = to.At, size = to.Size;
+        void Units(float units) => RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(new Vector2(units * size.X, 0), new Vector2(0, units * size.Y), corner));
         foreach (ref readonly var g in line.Glyphs.AsSpan())
         {
             if (g.Image is { } image)
             {
                 if (shadow || image.Tex == null) continue;
-                Units(to.Shrink);
+                Units(1);
                 set = 0;
                 Image(to, image, x + g.X, y, color);
                 continue;
@@ -442,14 +454,14 @@ public sealed partial class TextPainter
             var ink = shadow ? color : g.Color ?? color;
             if (g.Underline && !shadow)
             {
-                Units(to.Shrink);
+                Units(1);
                 set = 0;
-                float descent = (assets.LineRatios(style.FontClass).Height - assets.AscentRatio(style.FontClass)) * g.Size, one = 1 / (Scale * to.Shrink);
-                float under = (MathF.Floor(to.Top + (corner.Y + (y + descent / 2) * to.Shrink) * Scale) - to.Top) / Scale;
-                RenderingServer.CanvasItemAddRect(ci, new Rect2(x + g.X, (under - corner.Y) / to.Shrink, g.Advance, one), ink);
+                float descent = (assets.LineRatios(style.FontClass).Height - assets.AscentRatio(style.FontClass)) * g.Size, one = 1 / (Scale * size.Y);
+                float under = (MathF.Floor(to.Top + (corner.Y + (y + descent / 2) * size.Y) * Scale) - to.Top) / Scale;
+                RenderingServer.CanvasItemAddRect(ci, new Rect2(x + g.X, (under - corner.Y) / size.Y, g.Advance, one), ink);
             }
             if (g.Index == 0) continue;
-            if (set != g.K) Units((set = g.K) * to.Shrink);
+            if (set != g.K) Units(set = g.K);
             // the row too: a sum that is a hair under one counts as that one
             var at = new Vector2(OnGrid((x + g.X + g.OffsetX) / g.K), OnGrid((y + g.OffsetY) / g.K));
             if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink, Oversampling); continue; }
@@ -467,8 +479,8 @@ public sealed partial class TextPainter
     /// <summary>An IMG char's image: its left edge on a whole screen pixel, its ascent above the baseline (LineFace).</summary>
     void Image(in Placed to, TextNode.ImageBox image, float x, float y, Color text)
     {
-        float left = MathF.Floor((to.At.X + x * to.Shrink) * Scale + 0.5f) / Scale;
-        var rect = new Rect2((left - to.At.X) / to.Shrink, y - image.Ascent, image.W, image.H);
+        float left = MathF.Floor((to.At.X + x * to.Size.X) * Scale + 0.5f) / Scale;
+        var rect = new Rect2((left - to.At.X) / to.Size.X, y - image.Ascent, image.W, image.H);
         to.Pages.Add(image.Tex);
         bool tinted = image.Pad && PadPrompts.GlyphFollowsText(text.R, text.G, text.B);
         RenderingServer.CanvasItemAddTextureRectRegion(to.Item, rect, image.Tex.GetRid(), image.Region, tinted ? text : Colors.White);

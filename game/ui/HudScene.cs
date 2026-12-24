@@ -2962,6 +2962,8 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeInfoOnEntry();
         OpenHomeResizeOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
+        OpenDtEventOnEntry();       // the open list's 0x4f01 at every field entry (uiservice.cpp:755)
+        OpenSnowman();              // the open list's 0x4f5d while the event is held (uiservice.cpp:775)
         OpenEventWidgets();         // UIEventWidgetDialog::FUN_140c59350 at every field entry (uiservice.cpp:777)
         AdPushOnFieldEntry();       // UIAdPushDialog (0x4f34) opens and asks for the offers at every field entry (uiservice.cpp:776)
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
@@ -6982,7 +6984,10 @@ public partial class HudScene : Node, IUiStageHost
             m.View.ShowNative(new Native.BagCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseBagArt(what);
-                if (inventoryMovie == m && IsInsideTree()) ShowInventory();
+                if (inventoryMovie != m || !IsInsideTree()) return;
+                var place = c.RestPosition();
+                ShowInventory();
+                inventory.TakePlace(place);
             }));
         }
         c.Unloaded += () =>
@@ -8160,6 +8165,8 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (shopArt == null && shopArtStarted == null) PrepareShopArt();
+        PrepareStoreArt();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         World.NpcTalk.PrepareArt(assets);
