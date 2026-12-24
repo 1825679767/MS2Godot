@@ -511,7 +511,8 @@ public partial class MessageBoxWindowCheck : Node
     IEnumerable<string> Cut(MessageBoxWindow w, double unit)
     {
         double k = unit * w.Scale;
-        if (w.Laid.Height * k > size.Y + 1 || w.Laid.Width * k > size.X - 2 * side + 1) yield return $"{w.Laid.Width * k:0}x{w.Laid.Height * k:0} px is larger than the screen";
+        // a scene has no frame: its free edge may reach a pixel over the screen above and below
+        if (w.Laid.Height * k > size.Y + (w.Layout.Staged ? 2 : 1) || w.Laid.Width * k > size.X - 2 * side + 1) yield return $"{w.Laid.Width * k:0}x{w.Laid.Height * k:0} px is larger than the screen";
         foreach (var p in w.Laid.Places)
         {
             if (p.Of.Item == BoxItem.Message && w.HasScroll) continue;
