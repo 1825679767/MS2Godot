@@ -238,16 +238,41 @@ public sealed partial class NativePictures
     }
 
     /// <summary>How a frame of the symbol (from 0) places a child, null when that frame has none of that name.</summary>
-    public Transform2D? TransformAt(string symbol, string child, int frame)
+    public Transform2D? TransformAt(string symbol, string child, int frame) => PlaceAt(symbol, child, frame)?.At;
+
+    /// <summary>How a frame of the symbol (from 0) places a child and how much of it shows (0 to 1), null when that frame has none of
+    /// that name.</summary>
+    public (Transform2D At, float Alpha)? PlaceAt(string symbol, string child, int frame)
     {
         if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
         foreach (var k in Kids(sym))
         {
             if (k.Name != child || k.First > frame || k.Last < frame) continue;
-            var xf = k.Xf;
+            var (xf, alpha, visible) = (k.Xf, k.Color.Mul.A, k.Visible);
             foreach (var mv in k.Moves ?? [])
-                if (mv.Frame <= frame && mv.Xf is { } to) xf = to;
-            return xf;
+            {
+                if (mv.Frame > frame) break;
+                if (mv.Xf is { } to) xf = to;
+                if (mv.Color is { } color) alpha = color.Mul.A;
+                if (mv.Visible is { } shown) visible = shown;
+            }
+            return (xf, visible ? alpha : 0);
+        }
+        return null;
+    }
+
+    /// <summary>The outline of the first shape that masks other children of the symbol, in the symbol's coordinates; null without one.
+    /// A mask that is a sprite (a fill's sliding box) does not count.</summary>
+    public Vector2[] MaskOf(string symbol)
+    {
+        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
+        foreach (var k in Kids(sym))
+        {
+            if (k.Clip < 0 || k.Id < 0 || f.Scope.Symbol(k.Id) is not { } mask || (string)mask["kind"] != "shape") continue;
+            if ((mask["paths"] as JsonArray)?.FirstOrDefault()?["pts"] is not JsonArray a) continue;
+            var pts = new Vector2[a.Count / 2];
+            for (int i = 0; i < pts.Length; i++) pts[i] = k.Xf * new Vector2(NativeArt.Num(a[2 * i], 0), NativeArt.Num(a[2 * i + 1], 0));
+            return pts;
         }
         return null;
     }
