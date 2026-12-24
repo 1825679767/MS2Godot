@@ -38,7 +38,7 @@ public class TriggerMeshAnimationCensusTests
     }
 
     // the ids a field's scripts show with set_mesh, and the ids they animate with set_mesh_animation
-    static (HashSet<int> Shown, HashSet<int> Animated) Scripts(PackSet packs, List<string> files)
+    internal static (HashSet<int> Shown, HashSet<int> Animated) Scripts(PackSet packs, List<string> files)
     {
         var shown = new HashSet<int>();
         var animated = new HashSet<int>();

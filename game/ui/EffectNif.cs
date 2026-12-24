@@ -107,7 +107,7 @@ public static class EffectNif
     {
         ModelsRead++;
         var md = ModelBuilder.Read(nif, EffectArchive + "/" + entry, started: true);
-        var kf = KfAnimation.FromControllers(nif);
+        var kf = KfAnimation.FromControllers(nif, started: true);
         var tags = ModelData.MeshEffLod(nif, md);
         return new Parts
         {
@@ -139,7 +139,7 @@ public static class EffectNif
         lock (model.PeriodClips)
         {
             if (!model.PeriodClips.TryGetValue(period, out var clip))
-                model.PeriodClips[period] = clip = ClipCache.Build(KfAnimation.FromControllers(nif(), period: period), model.Md);
+                model.PeriodClips[period] = clip = ClipCache.Build(KfAnimation.FromControllers(nif(), period: period, started: true), model.Md);
             return clip;
         }
     }
