@@ -8,9 +8,9 @@ namespace Ms2.Ui.Hud;
 /// those below it then take their new places; the movie's own frames say how a row moves (<see cref="Row.Frame"/>). HP only cuts a
 /// bar that is drawn already.
 /// </summary>
-public sealed class NativeParty : NativeDockPart
+public sealed partial class NativeParty : NativeDockPart
 {
-    public const double RowStep = 38, RowWidth = 256;
+    public const double RowStep = 38, RowWidth = 256, NameX = 34, ButtonWidth = 212, ButtonHeight = 34, AnswerWidth = 148, AnswerHeight = 38;
     /// <summary>The frames of the row's clip: it comes in, comes up after another has left, goes.</summary>
     public const int ShownFrame = 14, UpFrame = 15, UpEnd = 29, HideFrame = 30, HideEnd = 37;
     const double FrameMs = 1000.0 / 60;
@@ -19,8 +19,8 @@ public sealed class NativeParty : NativeDockPart
     /// <summary>What the original keeps on the screen while it is moved, however many members there are.</summary>
     const double KeptRoom = 366;
 
-    static readonly RectD Body = new(34, 0, 212, 35), CameraBox = new(249, 5, 30, 28), ButtonBox = new(35, 0, 212, 34),
-        VoteBox = new(0, 0, 330, 170), YesBox = new(17, 124, 148, 38), NoBox = new(165, 124, 148, 38);
+    static readonly RectD Body = new(34, 0, 212, 35), CameraBox = new(249, 5, 30, 28), ButtonBox = new(35, 0, ButtonWidth, ButtonHeight),
+        VoteBox = new(0, 0, 330, 170), YesBox = new(17, 124, AnswerWidth, AnswerHeight), NoBox = new(165, 124, AnswerWidth, AnswerHeight);
 
     /// <summary>What has to be drawn again of the part as a whole; the rows keep their own.</summary>
     [Flags]
@@ -33,6 +33,7 @@ public sealed class NativeParty : NativeDockPart
     public sealed class Row
     {
         public PartyFrameMember Member { get; internal init; }
+        public double X { get; internal set; }
         public double Y { get; internal set; }
         /// <summary>The frame of the row's clip, 1 to <see cref="HideEnd"/>.</summary>
         public int Frame { get; internal set; }
@@ -40,6 +41,7 @@ public sealed class NativeParty : NativeDockPart
         public RowMarks Marked { get; internal set; } = RowMarks.All;
         /// <summary>What the mouse finds on the camera.</summary>
         public object Camera { get; } = new();
+        internal bool Low;
         internal bool Rests => !Leaving && Frame is ShownFrame or UpEnd;
 
         public RowMarks TakeMarks() { var m = Marked; Marked = RowMarks.None; return m; }
@@ -48,7 +50,9 @@ public sealed class NativeParty : NativeDockPart
     /// <summary>A button below the rows, or one of the vote's.</summary>
     public sealed record Button(PartyButtons Which, bool? Answer = null)
     {
+        public double X { get; internal set; }
         public double Y { get; internal set; }
+        public double Wide { get; internal set; }
         public bool Shown { get; internal set; }
     }
 
@@ -102,6 +106,7 @@ public sealed class NativeParty : NativeDockPart
         Shows.Removed -= Leave;
         Shows.Updated -= Update;
         Shows.BelowChanged -= Below;
+        if (compact != null) compact.Changed -= Arrange;
         base.Remove();
     }
 
@@ -122,6 +127,7 @@ public sealed class NativeParty : NativeDockPart
     void Join(PartyFrameMember m)
     {
         rows.Add(new Row { Member = m, Y = rows.Count * RowStep, Frame = 1 });
+        if (compact != null) { Arrange(); return; }
         Mark(Marks.Rows);
         Below();
     }
@@ -140,22 +146,25 @@ public sealed class NativeParty : NativeDockPart
     {
         if (RowOf(m.Id) is not { } row) return;
         bool body = (what & PartyFrames.Marks.Body) != 0;
-        Mark(row, body ? RowMarks.All : RowMarks.Hp);
+        bool low = m.HpShare < LowHp;
+        Mark(row, body || Bars && low != row.Low ? RowMarks.All : RowMarks.Hp);
+        row.Low = low;
         if (body) HitsChanged();
     }
 
     void Below()
     {
-        double y = rows.Count * RowStep + BelowGap;
-        foreach (var b in Buttons)
-        {
-            bool on = (Shows.Buttons & b.Which) != 0;
-            if (!on && b.Shown) Forget(b);
-            (b.Shown, b.Y) = (on, y);
-            if (on) y += ButtonStep;
-        }
+        double y = compact != null ? CompactBelow() : rows.Count * RowStep + BelowGap;
+        if (compact == null)
+            foreach (var b in Buttons)
+            {
+                bool on = (Shows.Buttons & b.Which) != 0;
+                if (!on && b.Shown) Forget(b);
+                (b.Shown, b.Y) = (on, y);
+                if (on) y += ButtonStep;
+            }
         NameY = y;
-        if (Shows.DungeonName != null) y += NameHigh;
+        if (Shows.DungeonName != null && BelowShown) y += NameHigh;
         VoteY = y;
         if (!Shows.VoteShown) Forget(vote);
         foreach (var b in new[] { Yes, No })
@@ -185,6 +194,7 @@ public sealed class NativeParty : NativeDockPart
     /// <summary>Time passes: the rows that move go on.</summary>
     public void Step(double ms)
     {
+        Hold(ms);
         if (!Moving) { left = 0; return; }
         left += ms;
         int frames = (int)(left / FrameMs + 1e-6);
@@ -205,10 +215,10 @@ public sealed class NativeParty : NativeDockPart
                 rows.RemoveAt(i);
                 for (int below = i; below < rows.Count; below++)
                 {
-                    rows[below].Y = below * RowStep;
+                    Put(rows[below], below);
                     if (!rows[below].Leaving) rows[below].Frame = UpFrame;
-                    rows[below].Marked |= RowMarks.Place;
                 }
+                if (compact != null) { Arrange(); return; }
                 Below();
                 Mark(Marks.Rows);
                 return;
@@ -221,6 +231,7 @@ public sealed class NativeParty : NativeDockPart
 
     protected override void AddHits(AsGraphics g)
     {
+        if (compact != null) { AddCompactHits(g); return; }
         if (rows.Count > 0) g.drawRect(0, 0, RowWidth, rows.Count * RowStep);
         foreach (var r in rows)
             if (HasCamera(r)) g.drawRect(RowWidth, r.Y + CameraBox.Y, CameraBox.X + CameraBox.W - RowWidth, CameraBox.H);
@@ -236,6 +247,7 @@ public sealed class NativeParty : NativeDockPart
 
     public override object At(double x, double y)
     {
+        if (compact != null) return CompactAt(x, y);
         foreach (var r in rows)
         {
             if (r.Leaving) continue;
@@ -253,14 +265,23 @@ public sealed class NativeParty : NativeDockPart
     {
         switch (hit)
         {
+            case Row r when Bars: return new RectD(r.X, r.Y, BarLeft + BarWide, BarHeight);
             case Row r: return Body with { Y = r.Y };
+            case Button { Answer: null } b: return ButtonPlace(b);
             case Button b:
-                var box = b.Answer switch { true => YesBox, false => NoBox, _ => ButtonBox };
+                var box = b.Answer == true ? YesBox : NoBox;
                 return box with { Y = b.Y + box.Y };
         }
         if (ReferenceEquals(hit, vote)) return VoteBox with { Y = VoteY };
-        return CameraOf(hit) is { } row ? CameraBox with { Y = row.Y + CameraBox.Y } : new RectD(0, 0, RowWidth, rows.Count * RowStep);
+        return CameraOf(hit) is { } row ? CameraPlaceOf(row) : new RectD(0, 0, RowWidth, rows.Count * RowStep);
     }
+
+    /// <summary>A member's tooltip stands beside the whole row, the camera's place counted.</summary>
+    protected override RectD TipPlaceOf(object hit) =>
+        TipOwnerOf(hit) is Row r && !Bars ? new RectD(0, r.Y, 284.3, RowStep) : PlaceOf(hit);
+
+    /// <summary>The camera has its member's tooltip.</summary>
+    protected override object TipOwnerOf(object hit) => CameraOf(hit) ?? hit;
 
     Row CameraOf(object hit)
     {
@@ -268,7 +289,7 @@ public sealed class NativeParty : NativeDockPart
         return null;
     }
 
-    protected override bool Drags(object hit) => hit is Row || ReferenceEquals(hit, bar) || ReferenceEquals(hit, vote);
+    protected override bool Drags(object hit) => compact == null && (hit is Row || ReferenceEquals(hit, bar) || ReferenceEquals(hit, vote));
 
     protected override bool DragFirst(object hit) => ReferenceEquals(hit, bar);
 
@@ -285,6 +306,7 @@ public sealed class NativeParty : NativeDockPart
             case Button { Answer: { } yes }: party.AnswerVote(yes); return;
             case Button { Which: PartyButtons.Recall }: Tell("onPartyRecall"); return;
             case Button b: party.PressButton(b.Which); return;
+            case Row when compact != null: RightClick(hit); return;   // a finger has no other button
         }
         if (CameraOf(hit) is { } row) Tell("onCameraClick", row.Member.Id);
     }
@@ -295,13 +317,13 @@ public sealed class NativeParty : NativeDockPart
     }
 
     public override AsTooltip TooltipOf(object hit) =>
-        hit is Row r ? party.GetUserData("getTooltip", new object[] { r.Member.Id }) as AsTooltip : null;
+        TipOwnerOf(hit) is Row r && (compact == null || named) ? party.GetUserData("getTooltip", new object[] { r.Member.Id }) as AsTooltip : null;
 
     // ---- what others ask the movie
 
     /// <summary>The place of a member's camera button in the clip (getCameraButtonPos), null without one.</summary>
     public (double X, double Y)? CameraPlace(string id) =>
-        RowOf(id) is { } r && HasCamera(r) ? (CameraBox.X, r.Y + CameraBox.Y) : null;
+        RowOf(id) is { } r && HasCamera(r) && CameraPlaceOf(r) is var at ? (at.X, at.Y) : null;
 
     /// <summary>A member can be watched (isCanObserveMode).</summary>
     public bool CanObserve

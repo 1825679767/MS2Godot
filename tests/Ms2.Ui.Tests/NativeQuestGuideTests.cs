@@ -11,25 +11,34 @@ public partial class HudTests
     /// <summary>The tracker in one of its two forms, with the same quests and the same mouse.</summary>
     sealed class TrackerRig
     {
-        public readonly bool Native;
+        public bool Native { get; private set; }
         public readonly QuestGuideController C;
-        public readonly UiHost H;
+        public UiHost H { get; private set; }
         long now = 1000;
 
         public TrackerRig(bool native)
         {
             Native = native;
             C = new QuestGuideController { Table = new Ms2.Quest.QuestTable("KR", _ => true), State = new ChangingQuests(), Clock = () => now };
-            if (native)
-            {
-                H = new UiHost(NativeQuestGuide.NewHost(C).Player, C, Model());
-                Assert.That(H.Load(), Is.True);
-            }
-            else H = Load(C, Model(), 0);
+            Open();
             Frames(30);
             Most(4, 40);
             H.Calls.Clear();
         }
+
+        /// <summary>A tracker of the player's own quests, which its controller lists.</summary>
+        public TrackerRig(bool native, Ms2.Quest.QuestTable table, ChangingQuests quests)
+        {
+            Native = native;
+            C = new QuestGuideController { Table = table, State = quests, Clock = () => now };
+            Open();
+            Frames(30);
+        }
+
+        void Open() => H = Native ? InForm(C, NativeQuestGuide.NewHost(C), Model()) : Load(C, Model(), 0);
+
+        /// <summary>The tracker of the other form takes the place of this one.</summary>
+        public void Switch() { LeaveForm(C, H); Native = !Native; Open(); Frames(30); }
 
         public void Frames(int n)
         {
@@ -119,7 +128,17 @@ public partial class HudTests
 
         public double[] Tops => Parts().OrderBy(r => r.Id).Select(r => r.Top).ToArray();
 
-        public string Bar => $"bar {(Native ? C.Part.BarY : In(H.Entity, "m_pageBar").GetBounds(Clip).Y + 2):0.#}";
+        public string Bar => $"bar {(Native ? C.Part.BarY : In(H.Entity, "m_pageBar").GetBounds(Clip).Y + 2):0.#}{(BarShows ? "" : " hidden")}";
+        bool BarShows
+        {
+            get
+            {
+                if (Native) return C.Part.BarShown;
+                for (var o = In(H.Entity, "m_pageBar"); o != null && o != Clip; o = o.Parent)
+                    if (!Rt.ToBoolean(H.Get(o, "visible")) || Number(o, "alpha") <= 0) return false;
+                return true;
+            }
+        }
         public string Page => Native ? $"{C.Frames.Page + 1}" : string.Concat(Clips("TextField").OfType<AsTextField>().Where(t => t.InstanceName == "page").Select(t => t.Text).Take(1));
 
         /// <summary>Where the texts and the buttons of each row stand below its top.</summary>
@@ -247,7 +266,9 @@ public partial class HudTests
         ("it is there", t => t.Frames(40), All),
         ("two go", t => { t.Remove(1); t.Remove(3); t.Frames(60); }, All),
         ("all go", t => { foreach (uint i in new uint[] { 8, 4, 6 }) t.Remove(i); t.Frames(80); }, All),
-        ("one again", t => { t.Add(t.Quest(1, 1)); t.Frames(40); }, All));
+        ("one again", t => { t.Add(t.Quest(1, 1)); t.Frames(40); }, All),
+        ("traced alone", t => { t.Trace(1, true); t.Frames(40); }, All),
+        ("it goes", t => { t.Remove(1); t.Frames(80); }, All));
 
     [Test, GameData]
     public void NativeTracker_TracesAsTheMovie() => BothTrackers(

@@ -13,9 +13,10 @@ public partial class HudTests
     /// <summary>The party window in one of its two forms, with the same party and the same mouse.</summary>
     sealed class PartyRig
     {
-        public readonly bool Native;
+        public bool Native { get; private set; }
         public readonly PartyController C;
-        public readonly UiHost H;
+        public UiHost H { get; private set; }
+        readonly UiModel m;
         public readonly PartyBook Book;
         public readonly List<string> Asked = new();
         long now = 1000;
@@ -23,23 +24,23 @@ public partial class HudTests
         public PartyRig(bool native, int others = 3)
         {
             Native = native;
-            var m = Model();
+            m = Model();
             Book = PartyFixture.Book(2000062, m.Player);
             C = new PartyController { Party = Book, SelfCharacterId = PartyFixture.SelfCharacterId, NowMs = () => now };
             C.MemberMenu += (x, y, id) => Asked.Add($"menu {x},{y},{id}");
             C.ObserveMember += id => Asked.Add($"watch {id}");
             C.Recall += () => Asked.Add("recall");
             C.Send = p => Asked.Add(p.GetType().Name);
-            if (native)
-            {
-                H = new UiHost(NativeParty.NewHost(C).Player, C, m);
-                Assert.That(H.Load(), Is.True);
-            }
-            else H = Load(C, m, 0);
+            Open();
             Frames(30);
             for (int i = 3; i < others; i++) C.AddMember(Other(i + 3));
             Frames(30);
         }
+
+        void Open() => H = Native ? InForm(C, NativeParty.NewHost(C), m) : Load(C, m, 0);
+
+        /// <summary>The frames of the other form take the place of these.</summary>
+        public void Switch() { LeaveForm(C, H); Native = !Native; Open(); Frames(30); }
 
         public static PartyMember Other(long id) => new() { User = new PartyUser { CharacterId = id, AccountId = id + 100, Name = "Member" + id, Level = 50, Job = 100, Hp = 50, MaxHp = 100, MapId = 2000062, Channel = 1 } };
 

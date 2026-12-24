@@ -105,12 +105,37 @@ public abstract class NativeHudPart : IDrawn
     {
         var at = UnderMouse();
         if (ReferenceEquals(at, tipOf)) return;
+        if (tipOf != null && at != null && ReferenceEquals(TipOwnerOf(at), TipOwnerOf(tipOf)))
+        {
+            tipOf = at;
+            HoverChanged(at);
+            return;
+        }
         HideTip();
         HoverChanged(at);
         if (at == null) return;
+        ShowTip(at);
+    }
+
+    /// <summary>The tooltip of what the mouse is over may be another one now.</summary>
+    protected void TipAgain()
+    {
+        if (tipOf is not { } at) return;
+        HideTip();
+        ShowTip(at);
+    }
+
+    /// <summary>Whose tooltip it is: it stays while the mouse goes from one hit to another of the same owner.</summary>
+    protected virtual object TipOwnerOf(object hit) => hit;
+
+    /// <summary>The box a tooltip stands beside.</summary>
+    protected virtual RectD TipPlaceOf(object hit) => PlaceOf(hit);
+
+    void ShowTip(object at)
+    {
         tipOf = at;
         if (TooltipOf(at) is not { } tip) return;
-        var of = PlaceOf(at);
+        var of = TipPlaceOf(at);
         var (gx, gy) = Root.LocalToGlobal(of.X, of.Y);
         Host.Player.External?.Invoke("Tooltip", new[] { "createTooltip", Rt.Box(TooltipId), Host.ToAs(tip),
             Host.Obj(("x", gx), ("y", gy), ("width", of.W), ("height", of.H)) });
@@ -119,7 +144,7 @@ public abstract class NativeHudPart : IDrawn
     /// <summary>The tooltip goes when it is that of <paramref name="of"/> (which leaves).</summary>
     protected void HideTip(object of)
     {
-        if (ReferenceEquals(of, tipOf)) HideTip();
+        if (tipOf != null && ReferenceEquals(of, TipOwnerOf(tipOf))) HideTip();
     }
 
     void HideTip()
