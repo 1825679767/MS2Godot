@@ -882,7 +882,7 @@ public static class SkillCast
             if (req.Key != 0 && !c.KeyItemPresent(req.Key)) return 1;
             if (RecoveryFull(w, level) is int full) return full;
         }
-        return CastGate.Why(w, level, c.CastAllowed, req.ItemUid);
+        return CastGate.Why(w, level, c.CastAllowed, req.ItemUid, c.ShowError);
     }
 
     /// <summary>
@@ -1017,7 +1017,8 @@ public static class SkillCast
     /// cast id and its tick as recorded (no fresh tick, unlike the mode 0 cast), the action kind as the state, the client's
     /// elapsed time and the record's item uid. Null (no send) where the client ends without one: kind 0x26 (MyPC's class takes
     /// the UseRideeItem / pet summon branch, :2009-2021, routed by <see cref="RideItemUse.StateSkillItemKind"/> in the live
-    /// session's cast send) and kind 0x1e without an item uid (the glide item lookup fails, :2024-2026).
+    /// session's cast send) and kind 0x1e without an item uid (the glide item lookup fails, :2024-2026). The GMS2 client's glide
+    /// takes no item (@gms 0x140c7f820): it is sent with uid 0 too.
     /// MyPC::FUN_141527650(state) comes first (<see cref="StateSkillAllowed"/>, no send when it fails); the swim dash's
     /// StateSkillData entry (vfunc_59(0x1c)) and the glide's StateGlideData entry (vfunc_59(0x1e)) are the caller's
     /// (Player.StartSwimDash, Player.StartGlide), as are kind 0x1e's glide-off toggle (same skill and glide item while gliding:
@@ -1030,7 +1031,7 @@ public static class SkillCast
     public static StateSkillRequest UseState(CastRecord r, int elapsed) => r.Skill.ActionKind switch
     {
         0x26 => null,
-        0x1e when r.ItemUid == 0 => null,
+        0x1e when r.ItemUid == 0 && !r.Skill.IsGms2Row => null,
         _ => new(r.CastId, r.Tick, (int)r.Skill.Id, (short)r.Level.Level, r.Skill.ActionKind, elapsed, r.ItemUid),
     };
 

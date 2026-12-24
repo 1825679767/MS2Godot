@@ -1401,13 +1401,20 @@ public partial class HudScene
         {
             // stateskill.cpp:2023-2052: the item's glide id (no item: nothing, no send); the same glide again ends it (no send),
             // else vfunc_59(0x1e, StateGlideData, 0, 1) and the send
+            // The GMS2 client (@gms 0x140c7f820) needs no item: the same skill again ends the glide, and the row is the skill level's
             var gw = OwnHoldWorld();
-            int glideId = CastGate.GlideItemId(gw, r.ItemUid);
+            bool gms2 = r.Skill.IsGms2Row;
+            int glideId = gms2 ? (int)r.Skill.Id : CastGate.GlideItemId(gw, r.ItemUid);
             if (glideId == 0 || me.GlideToggles((int)r.Skill.Id, glideId)) glideHeld = true;
             else
             {
                 WireOwnGlide(me);
-                me.StartGlide((int)r.Skill.Id, (short)r.Level.Level, gw.Glides.Find(glideId));   // no row: vfunc_38 fails, StateIdle
+                if (gms2)
+                {
+                    me.OwnSkillUse = ownSkillUse ??= id => MoveSkillCheck.OwnUse(OwnHoldWorld(), (uint)id);   // the GMS2 StateGlide::vfunc_3's use check
+                    ownHoldWorld = null;
+                }
+                me.StartGlide((int)r.Skill.Id, (short)r.Level.Level, gw.Glides.Find(glideId, (int)r.Skill.Id, r.Level.Level), r.Level.Ep, gms2);   // no row: vfunc_38 fails, StateIdle
             }
         }
         else if (kind == SkillCast.ClimbState)

@@ -1725,7 +1725,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         // StateGlide (stateglide.cpp): the skill level and glide rows of vfunc_38, the row's effect kept on the PC with no
         // object kind (query.m_nObject 0, SetActor, bFlag31: stateglide.cpp:142-148, :236-258), the ground probe and the
         // no-fly buff of vfunc_3 (:165-183)
-        pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide(id => Glides.Find(id),
+        pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide((id, skill, level) => Glides.Find(id, skill, level),
             (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ(),
             () => LiveSession.PerMilleAbility(GlideVerticalAbility) ? RiderAbilityRate(r, GlideVerticalAbility) : 0f);   // pc.cpp:2179-2184
         // StateMoveSkill::vfunc_38 (statemanager.cpp:745-754) of StateSwimDash: the record's skill level row

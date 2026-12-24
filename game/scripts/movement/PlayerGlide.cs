@@ -25,6 +25,10 @@ public partial class Player
     int glideSkill;          // StateMoveSkill m_spData->m_nSkill
     short glideLevel;        // m_spData->m_nLevel
     GlideData glideRow;      // StateGlide m_spRow
+    long glideEp;            // the skill level's EP, for the GMS2 use check
+    bool glideUseCheck;      // the GMS2 client's StateGlide runs FUN_1417df6a0, the KMS one does not
+    Func<bool> ownGlideUsableFn;
+    bool OwnGlideUsable() => OwnSkillUse(glideSkill);
     readonly GlideMotion glide = new();
     int glideAnim = 99;      // m_nAnim: 99 idle, 100 run
     int glideWant = 99;      // m_n10
@@ -83,8 +87,10 @@ public partial class Player
     /// vfunc_59(0x1e, StateGlideData, 0, 1) (bForce: a glide entered from a glide runs its exit, then the enter again), then
     /// StateGlide::vfunc_4 (stateglide.cpp:109-155). <paramref name="row"/> null is vfunc_38's failure (no row): StateIdle.
     /// The own body that overlaps where it stands goes to StateIdle before the held item goes. True when the glide runs.
+    /// <paramref name="useCheck"/> is the GMS2 client's: its StateGlide::vfunc_3 asks StateMoveSkill's use check each frame
+    /// (@gms 0x140c67490), with the skill level's EP <paramref name="ep"/>.
     /// </summary>
-    public bool StartGlide(int skill, short level, GlideData row)
+    public bool StartGlide(int skill, short level, GlideData row, long ep = 0, bool useCheck = false)
     {
         if (DeadFlag) return false;   // PC::vfunc_124 (pc.cpp:1199)
         bool fromGlide = State == MoveState.Glide;
@@ -96,6 +102,8 @@ public partial class Player
         glideSkill = skill;
         glideLevel = level;
         glideRow = row;
+        glideEp = ep;
+        glideUseCheck = useCheck;
         // StateMoveSkill::vfunc_4's m_tick.Init (statemanager.cpp:670-676) and the glide's reset (:117-129)
         moveCheck.Init();
         var p = GlobalPosition;
@@ -108,7 +116,7 @@ public partial class Player
         glideAnim = glideWant = 99;
         glideMove = Vector3.Zero;
         glideEffect = GlideEffectStart?.Invoke(row.EffectIdle) ?? 0;
-        NameTagOffset = row.NameTagOffset; HpBarOffset = row.NameTagOffset;   // FUN_141670330 / FUN_141670360
+        NameTagOffset = row.NameTagOffset; HpBarOffset = row.HpBarOffset;   // FUN_141670330 / FUN_141670360
         PlayGlideSequence(row.AniIdle);
         return true;
     }
@@ -121,6 +129,14 @@ public partial class Player
     /// </summary>
     Vector3 GlideUpdate(Vector3 lastMoveDir, bool hasInput, float dt)
     {
+        // the GMS2 client's use check (@gms 0x140c67490): too little EP on the second's tick or a skill that cannot be used
+        // enters the fallback before the hit report is cleared, with no notice (only the swim dash shows one)
+        if (glideUseCheck && glideRow != null
+            && moveCheck.Update(dt, glideEp, CurrentEpOrHud, OwnSkillUse == null ? null : ownGlideUsableFn ??= OwnGlideUsable) != MoveSkillCheck.Result.Continue)
+        {
+            GlideFallback();
+            return Vector3.Zero;
+        }
         ClearHitReport();   // vfunc_3 clears the hit report before the row test and the move (stateglide.cpp:161-162)
         if (glideRow == null) return Vector3.Zero;
         // CalcMoveDirectionNoYaw(FUN_14123c360()) as the jump's steer (statejump.cpp:175-207)

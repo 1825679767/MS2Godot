@@ -4958,7 +4958,7 @@ public sealed class RemotePcStates
         pc.StopJump();
         glideEffect = GlideEffect?.Invoke(Glide.EffectIdle) ?? 0;
         glideEffectScope = glideEffect != 0 ? StateEffectScope?.Invoke() : null;
-        Emotion?.Offsets(Glide.NameTagOffset, Glide.NameTagOffset);   // FUN_141670330 / FUN_141670360
+        Emotion?.Offsets(Glide.NameTagOffset, Glide.HpBarOffset);   // FUN_141670330 / FUN_141670360
         pc.PlaySequence(Glide.AniIdle, pc.AnimSpeed);
     }
 
