@@ -244,4 +244,42 @@ public partial class MessageBoxTests
         Assert.That(compared, Is.GreaterThan(lines > 3 ? 20 : 150));
         Assert.That(off, Is.Empty);
     }
+
+    /// <summary>The places the movie's field took under labels of these heights, read from the running movie. The game's own letters are lower
+    /// than this host's, so the comparison above sees one height only.</summary>
+    [TestCase(0, 1, 74)]
+    [TestCase(10, 1, 84)]
+    [TestCase(13.75, 1, 87)]
+    [TestCase(18, 1, 92)]
+    [TestCase(25, 1, 99)]
+    [TestCase(38, 2, 108)]
+    [GameData]
+    public void TheFieldUnderACheckStandsByItsLabelsHeight(double height, int lines, double y)
+    {
+        var (h, c) = Load();
+        var (window, _, _) = Native(c, h);
+        window.Measure = (e, _, _) => e.Item == BoxItem.Check ? (height, height / lines) : (18, 22);
+        MessageBoxQueue.Show(Sample(0xe, "Sure?"));
+        var field = window.Laid.Places.Find(p => p.Of.Item == BoxItem.Input);
+        Assert.That(field.Y, Is.EqualTo(y));
+        Assert.That(field.Height, Is.EqualTo(30));
+        Assert.That(window.Laid.Height, Is.EqualTo(209), "the box has room for all of these");
+    }
+
+    [Test]
+    [GameData]
+    public void AHighLabelOverTheFieldMakesTheBoxGrow()
+    {
+        var (h, c) = Load();
+        var (window, _, _) = Native(c, h);
+        window.Measure = (e, _, _) => e.Item == BoxItem.Check ? (80, 20) : (18, 22);
+        MessageBoxQueue.Show(Sample(0xe, "Sure?"));
+        BoxPlace Of(BoxItem item) => window.Laid.Places.Find(p => p.Of.Item == item);
+        var (check, field, button, dark) = (Of(BoxItem.Check), Of(BoxItem.Input), Of(BoxItem.Button), Of(BoxItem.Dark));
+        Assert.That(field.Y, Is.GreaterThanOrEqualTo(check.Y + 80));
+        Assert.That(field.Height, Is.EqualTo(30));
+        Assert.That(dark.Y + dark.Height, Is.GreaterThan(field.Y + field.Height));
+        Assert.That(button.Y, Is.GreaterThan(field.Y + field.Height));
+        Assert.That(window.Laid.Height, Is.GreaterThan(209));
+    }
 }

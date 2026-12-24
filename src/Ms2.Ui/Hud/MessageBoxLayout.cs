@@ -336,6 +336,11 @@ public sealed class MessageBoxLayout
             if (message) laid.Line = line;
             if (message && Scrolls) continue;
             double needed = height + TextRoom + label.Y;
+            if (box.Type == MessageBoxContent.InputChecked && place.Of.Item == BoxItem.Check)
+            {
+                FieldUnderCheck(laid, place, height, height > 1.5 * line, needed);
+                continue;
+            }
             if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message || place.Of is { Name: "m_name", Middle: true } ? height + MessageRoom : needed) - place.Height);
         }
         if (finger > 0) Spread(laid, finger);
@@ -366,6 +371,21 @@ public sealed class MessageBoxLayout
         // whole lines are seen, never a part of the next one
         if (m.Content + TextTop > m.Height) m.Height = Math.Min(m.Height, TextTop + LinesIn(m.Height, laid.Line) * laid.Line);
         return laid;
+    }
+
+    const double UnderCheck = 13, UnderCheckLines = 9, UnderField = 8;
+
+    /// <summary>The field of the box with a check stands under the check's label, as near as that is high; the box grows only when the
+    /// dark field has no more room for both. Measured on the original's box with labels of 0 to 48 in height.</summary>
+    static void FieldUnderCheck(Laid laid, BoxPlace check, double height, bool lines, double needed)
+    {
+        check.Height = Math.Max(check.Height, needed);
+        if (laid.Find(BoxItem.Input) is not { } field || laid.Find(BoxItem.Dark) is not { } dark) return;
+        field.Y = Math.Floor(check.Y + height + (lines ? UnderCheckLines : UnderCheck));
+        double lacks = field.Y + field.Height + UnderField - dark.Y - dark.Height;
+        if (lacks <= 0) return;
+        Grow(laid, field, lacks);
+        field.Height -= lacks;
     }
 
     /// <summary>Gives the rows that are pressed, and the quantity's buttons, the pitch a finger needs. Their pictures keep their size.</summary>
