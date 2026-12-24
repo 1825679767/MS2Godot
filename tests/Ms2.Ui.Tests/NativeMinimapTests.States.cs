@@ -117,6 +117,46 @@ public partial class HudTests
         Assert.That((n.RowShown, n.PanelBottom), Is.EqualTo((true, 300.0)), "the row again");
     }
 
+    /// <summary>Sixty marks and players that all move (sideways: the test's camera looks along x): no bytes, and no part is drawn anew.</summary>
+    [Test, GameData]
+    public void SixtyMovingMarksAllocateNothing()
+    {
+        double step = 0;
+        var r = new MapRig(true, (c, _) =>
+        {
+            for (int i = 0; i < 30; i++)
+            {
+                int k = i;
+                c.Marks.Add(new() { Entity = new MinimapIcons.Entity("portal", "", "portal", "Field " + k, true, false), Position = () => new Vec3(0, (float)(k * 25 - 300 + step), k * 20 - 300), HasPortal = true, PortalId = 100 + k });
+                c.AddOtherPlayer(new() { ObjectId = 300 + k, CharacterId = 300 + k, Name = "Other " + k, Position = () => new Vec3(0, (float)(k * 20 - 200 - step), 300 - k * 20) });
+            }
+        });
+        var n = r.C.Native;
+        var moved = NativeMinimap.Marks.None;
+        int changed = 0;
+        void Go(int frames)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                step = r.Now / 40 % 100 * 2;
+                r.Now += 40;
+                r.C.Process(r.Now);
+                moved |= n.TakeMarks();
+                changed += n.ChangedMarks.Count;
+                foreach (var m in n.ChangedMarks) m.TakeChanges();
+                n.ChangesTaken();
+            }
+        }
+        Go(200);
+        (moved, changed) = (default, 0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Go(50);
+        long used = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(changed, Is.GreaterThan(25 * 30), "every player at each refresh, the marks in their turn");
+        Assert.That(moved & ~(NativeMinimap.Marks.Field | NativeMinimap.Marks.Single), Is.EqualTo(NativeMinimap.Marks.None), "no frame, button, text or picture");
+        Assert.That(used, Is.Zero);
+    }
+
     /// <summary>The stage shrinks under a view from outside: the minimap that comes back fits it.</summary>
     [Test, GameData]
     public void AMinimapBehindAViewFitsAStageThatShrank()
