@@ -688,6 +688,19 @@ public partial class PhoneWindowsDriver : Node
         options?.Host.Controller.Close();
         yield return Settle;
         Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");
+        // a second message box in the movie of a large one: that movie stays for the whole session, so it would never be small again
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        yield return Settle;
+        MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (_, _) => true);
+        yield return Settle;
+        Check(Asked() is { Fitted: not null, Dimmed: true }, "the message box is not large before the option goes off");
+        Settings.TouchWindows = TouchOptions.Mode.Off;
+        yield return Settle;
+        MessageBoxQueue.ShowWithCallback("Phone windows too?", 1, (_, _) => true);
+        yield return Settle;
+        Check(Asked() is { Fitted: null, Dimmed: false }, "turned off, a second message box still has the place of the large one");
+        MessageBoxQueue.Clear(0);
+        yield return Settle;
         GetTree().Root.Size = new Vector2I(1280, 720);
         yield return Settle;
         Call("OpenGameOption", 0);

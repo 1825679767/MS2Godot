@@ -200,7 +200,14 @@ public partial class PhoneWindows : Node
         };
         (i.Age, i.Still, i.Box, i.Moved, i.Full, i.Marks, i.Over) = (0, false, default, null, false, -1, default);
         i.Canvas = CanvasOf(d);
-        if (i.Form == WindowForm.Pc) { d.SetStageScale(0f); d.SetClientPart(default); return; }
+        if (i.Form == WindowForm.Pc)
+        {
+            // another box in a movie that was large until the option went off
+            LetGo(d, i);
+            d.SetStageScale(0f);
+            d.SetClientPart(default);
+            return;
+        }
         // the client draws some windows under the HUD: the chat and the minimap would lie over the buttons of one this large
         if (kind == WindowKind.Window && d.DepthLayer < CommonDepth.Dialog) d.Raise(CommonDepth.Dialog);
         if (Partner(i.Left) == null && Partner(i.Right) == null) BesideAgain(d, c.GetType());
@@ -213,12 +220,17 @@ public partial class PhoneWindows : Node
         Unlink(d, i);
         (i.LeftKind, i.RightKind) = (null, null);
         if (dragged == d) dragged = null;
-        if (i.Form == WindowForm.Pc) return;
-        if (d.Host?.Controller is { } c && c.DragTaken == i.DragTaken) c.DragTaken = null;
+        // a full screen keeps its stage for the next open, so that one is not laid out twice
+        if (i.Form != WindowForm.Pc) LetGo(d, i);
+    }
+
+    /// <summary>The window has the client's place, layer and drag again.</summary>
+    static void LetGo(MovieDialog d, Info i)
+    {
+        if (i.DragTaken != null && d.Host?.Controller is { } c && c.DragTaken == i.DragTaken) c.DragTaken = null;
         d.FitTo(null);
         d.SetDim(false);
         d.Raise(-1);
-        // a full screen keeps its stage for the next open, so that one is not laid out twice
     }
 
     /// <summary>
