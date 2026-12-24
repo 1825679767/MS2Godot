@@ -8,6 +8,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui;
 
@@ -20,6 +21,7 @@ namespace Ms2Godot.Tests;
 /// one's size in mm with its name. The screen is the window's size at MS2_TOUCH_DPI with the insets of MS2_TOUCH_SAFE.
 /// A window that does not open without its data is measured last from its movie alone (<see cref="BareWindow"/>): every part the movie
 /// was drawn with shows, so its size is the most it can take; its form ends in "-bare".
+/// A phone's own window is measured in its pixels, its frame included, and has the form "Phone-page".
 /// MS2_DIALOG_TOUCH_NAMES: a file for the names of all those buttons, one row each with whether a finger beside it leaves it alone.
 /// </summary>
 public partial class DialogCloseAllDriver
@@ -150,8 +152,25 @@ public partial class DialogCloseAllDriver
     {
         InventoryController { Native: BagWindow w } => (x, y) => w.HitTest(x, y) is { Part: not BagPart.None } h ? (h.Part == BagPart.Button ? w.Buttons[h.Index].Name : h.Part.ToString(), h.Index) : default,
         SkillBookTreeController { Native: SkillWindow w } => (x, y) => w.HitTest(x, y) is { Part: not SkillPart.None } h ? (h.Part.ToString(), h.Index) : default,
+        MyInfoController { Native: CharacterWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (CharacterSpot.None or CharacterSpot.Body or CharacterSpot.DragBar) } h ? (h.Part.ToString(), h.Index) : default,
         _ => null,
     };
+
+    /// <summary>A phone's own window: the parts a tap acts on, in the pixels of the screen. One scrolled out of its list is none.</summary>
+    static IEnumerable<(string Name, PhoneRect Box)> PartsOf(PhoneWindow w)
+    {
+        w.Settle();
+        foreach (var a in w.Areas)
+        {
+            if (a.Hidden) continue;
+            var parts = a.Parts.Where(p => p.Tap != null || p.Slide != null).Select(p => (Part: p, p.Box));
+            if (a.List is { } list)
+                parts = parts.Concat(list.Parts.Where(p => p.Tap != null || p.Slide != null)
+                    .Select(p => (Part: p, Box: new PhoneRect(p.Box.X + list.View.X, p.Box.Y + list.View.Y - list.Scroll.Offset, p.Box.W, p.Box.H))));
+            foreach (var (p, box) in parts)
+                if (a.At(box.X + box.W / 2.0, box.Y + box.H / 2.0) == p) yield return ($"{a.Name}.{p.Name}", box);
+        }
+    }
 
     static string Clicks(MovieDialog md, RectD b)
     {
@@ -161,10 +180,13 @@ public partial class DialogCloseAllDriver
 
     void TouchRow(UiController dc, MovieDialog md)
     {
+        // the character's half of the phone bag shows nothing itself: the bag's row has its parts
+        if (dc is MyInfoController { Native: PhoneWorn }) return;
         if (touchOut == null || (dc.ShownPart ?? md.Host?.Entity as AsDisplayObject) is not { } e) return;
         var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Mat.Identity);
         var partAt = PartsOf(dc);
-        if (md.IsNative && partAt == null) Fail($"{dc.GetType().Name}: the census does not know the parts of this window");
+        var page = (dc as InventoryController)?.Native as PhoneWindow;
+        if (md.IsNative && partAt == null && page == null) Fail($"{dc.GetType().Name}: the census does not know the parts of this window");
         if (b.IsEmpty)
         {
             var d = dc.ShownBounds();
@@ -175,11 +197,18 @@ public partial class DialogCloseAllDriver
         var area = screen.Area;
         var xf = md.View.GetGlobalTransformWithCanvas();
         Rect2 Px(RectD r) { var a = xf * new Vector2((float)r.X, (float)r.Y); return new Rect2(a, xf * new Vector2((float)(r.X + r.W), (float)(r.Y + r.H)) - a); }
+        RectD Stage(PhoneRect r) { var back = xf.AffineInverse(); var a = back * new Vector2(r.X, r.Y); var z = back * new Vector2(r.Right, r.Bottom); return new RectD(a.X, a.Y, z.X - a.X, z.Y - a.Y); }
+        if (page != null) b = Stage(page.Window);
         var w = Px(b);
         string edges = (w.Position.X < area.X - 1 ? "L" : "") + (w.Position.Y < area.Y - 1 ? "T" : "")
             + (w.End.X > area.X + area.W + 1 ? "R" : "") + (w.End.Y > area.Y + area.H + 1 ? "B" : "");
         var targets = new List<(string Path, string Name, RectD B)>();
-        if (partAt != null) Parts(md, e, partAt, b, targets);
+        if (page != null)
+        {
+            foreach (var (name, box) in PartsOf(page)) targets.Add((name, name, Stage(box)));
+            if (targets.Count == 0) Fail($"{dc.GetType().Name}: the phone's window has nothing to tap");
+        }
+        else if (partAt != null) Parts(md, e, partAt, b, targets);
         else Targets(md.Player, e, e, b, targets);
         var k = cases[ci];
         if (k.Bare != null && !k.Counts && targets.Count == 0) return;      // a mark, a bar or a notice: nothing to press
@@ -202,7 +231,7 @@ public partial class DialogCloseAllDriver
         if (touchNames != null)
             System.IO.File.AppendAllLines(touchNames, targets.Select(t => $"{dc.Movie}\t{t.Path}\t{(WindowTargets.IsRiskyName(t.Name) ? "risky" : "-")}\t{Clicks(md, t.B)}").Distinct());
         string F(double v, string f = "F0") => v.ToString(f, CultureInfo.InvariantCulture);
-        var form = md.Phone is { Shown: true } i ? i.Form.ToString() + (i.Full ? "-full" : "") : "Pc";
+        var form = page != null ? "Phone-page" : md.Phone is { Shown: true } i ? i.Form.ToString() + (i.Full ? "-full" : "") : "Pc";
         System.IO.File.AppendAllText(touchOut, string.Join('\t', k.Bare != null ? k.Name : dc.GetType().Name, dc.Movie, form + (k.Bare != null ? "-bare" : ""), F(w.Position.X), F(w.Position.Y), F(w.Size.X), F(w.Size.Y),
             F(w.Size.X / mm, "F1"), F(w.Size.Y / mm, "F1"), edges.Length == 0 ? "in" : edges, F(xf.Scale.X, "F2"), targets.Count, outside,
             targets.Count == 0 ? "-" : F(least, "F1"), who, small, beyond) + "\n");

@@ -265,6 +265,16 @@ public partial class DialogCloseAllDriver : Node
         book.MouseUp(X, Y);
     }
 
+    void ClickNativeX(CharacterWindow window)
+    {
+        xName = "the native character window's X";
+        var b = window.Box(CharacterSpot.Close);
+        double x = b.X + b.Width / 2, y = b.Y + b.Height / 2;
+        window.MouseMove(x, y);
+        window.MouseDown(x, y);
+        window.MouseUp(x, y, shift: false);
+    }
+
     void BuildList()
     {
         only = System.Environment.GetEnvironmentVariable("MS2_DIALOG_CLOSE_ONLY");
@@ -473,6 +483,7 @@ public partial class DialogCloseAllDriver : Node
             case Close.X:
                 if (c is InventoryController { Native: BagWindow bag }) { ClickNativeX(bag); return true; }
                 if (c is SkillBookTreeController { Native: SkillWindow book }) { ClickNativeX(book); return true; }
+                if (c is MyInfoController { Native: CharacterWindow own }) { ClickNativeX(own); return true; }
                 var x = FindX(m);
                 if (x == null && OnCloseX.TryGetValue(c.GetType().Name, out var cite))
                 {
