@@ -44,6 +44,7 @@ public sealed partial class OwnWindow : CanvasLayer
     internal Rect2 PanelBox => new(panel.Position, panel.Size);
     internal LineEdit Field => this.field;
     internal bool Shown => shown;
+    internal bool IsOpen => !leaving;
 
     OwnWindow(string name, SmallWindow view)
     {

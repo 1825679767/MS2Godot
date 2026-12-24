@@ -324,11 +324,30 @@ public class PoolThreadEngineCallTests
             "the stall recorder's sampler (off unless MS2_STALL is set): reads /proc and writes its TSV, no engine call; the recorder stops and joins it when it leaves the tree"),
         new("scripts/UpdateCheckHost.cs", "Task.Run(() => RunCheckOffThread(", null,
             "daily GitHub release update check: plain HTTPS GET and JSON/cache read/write in Ms2.Formats outside the gate, then stores result in a volatile holder and runs CallDeferred back to CheckCompleted under EngineCalls.Gate while EngineCalls.Closed is unset"),
+        new("ui/UiAssets.cs", "f.GetHeight(16)", "EngineCalls.Gate",
+            "ReadTextFonts, the system font every text falls back to: made and measured once under EngineCalls.Gate while EngineCalls.Closed " +
+            "is unset, for its file is found and opened by that; the main thread has the font only through the task's result (Fallback), " +
+            "and makes its own when the quit came first"),
+        new("ui/UiAssets.cs", "Task.Run(() => { foreach (var f in FontCache.TextFonts)", null,
+            "ReadTextFonts, the bytes of the text fonts: the install's TTF file or its build from the font library (FontCache, TtfWriter, " +
+            "SwfMovie; no engine), published through Lazy entries; the engine's fonts are made of them on the main thread"),
+        new("ui/LauncherScene.cs", "new UiMovie(assets, movie)", null,
+            "the backdrop of the page before the login: the movie's layout (UiAssets.LoadLayout, a copy of its own; JSON, no engine) and the " +
+            "names of its atlases, given to the readers' queue (ReadAtlases: pack lookups under its locks; AtlasCache.ReadsCache was asked on " +
+            "the main thread first); the nodes and textures are made on the main thread from the task's result"),
+        new("ui/LauncherScene.cs", "Task.Run(CompileBackdrop)", null,
+            "code compiled ahead of its first run (CodeAhead: RuntimeHelpers.PrepareMethod only, which calls none of it and runs no " +
+            "static initialiser)"),
+        new("ui/LauncherScene.cs", "Task.Run(phone ? CompilePhone : CompileDesktop)", null,
+            "code compiled ahead of its first run, as CompileBackdrop"),
         new("ui/native/NativeWindowArt.cs", "Task.Run(() => new NativeWindowArt(assets, movie, ask))", null,
             "a native window's pictures laid out before its first open: reads the movie's layout (UiAssets.ReadLayout under its lock: " +
             "one copy for all of them, read only, its symbols kept in a concurrent map) " +
             "and fills lists of rectangles, atlas file names and maths structs; textures, atlases and fonts are taken on the main " +
             "thread after it took the task (Finish), no engine call; a main thread that needs them first runs it itself (AheadTask)"),
+        new("ui/native/NativeWindowArt.cs", "var art = new NativeWindowArt(assets, movie, ask)", null,
+            "the same for a window that opens at once, which gives the names of its atlases to the readers' queue as well " +
+            "(ReadAtlases: pack lookups under its locks)"),
         new("ui/native/PhoneArt.cs", "Task.Run(() => new PhoneArt(assets, m, names)", null,
             "the phone windows' frames and icons made larger before the first open: reads the layouts as NativeWindowArt does and the atlas " +
             "pages from the pack set, scales them in its own byte arrays; each Image it makes for that is built, used and disposed under " +

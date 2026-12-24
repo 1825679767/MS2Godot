@@ -192,6 +192,10 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         VolumesApplied();
     }
 
+    /// <summary>A fade in just started (<see cref="Ms2.Formats.Options.SoundFades.StartFadeIn"/> wrote its first frame, volume 0):
+    /// the buses and the playing music take it in the same call, so the category is not heard at its full volume first.</summary>
+    public static void FadeStarted() => VolumesApplied();
+
     static void VolumesApplied()
     {
         SoundBuses.Sync();

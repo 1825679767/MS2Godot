@@ -69,7 +69,7 @@ If the game says it finds no data although the push went through, make the files
 Start it from the app list. The first start prepares the game once and takes long (18 minutes on the emulator): keep the
 phone on power and the screen on. Later starts take under a minute.
 
-Servers are added in the launcher (Add server). For a server on the PC the phone is connected to, run
+Servers are added on the first page (Add). For a server on the PC the phone is connected to, run
 `adb reverse tcp:<port> tcp:<port>` for the login port and each game port, and use 127.0.0.1.
 
 For a pad, turn on the game pad in the game's options.

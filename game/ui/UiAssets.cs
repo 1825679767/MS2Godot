@@ -100,6 +100,8 @@ public sealed class UiAssets
         /// <summary>Per class: the FontFile that holds the TTF, never drawn with (null: not in gfxfontlib).</summary>
         public readonly Dictionary<string, FontFile> Bases = new();
         public SystemFont Fallback;
+        /// <summary>The same, being made on a worker (<see cref="ReadTextFonts"/>).</summary>
+        public Task<SystemFont> FallbackSoon;
         public FontFile ReadableBase;
         public bool ReadableLoaded;
     }
@@ -108,7 +110,38 @@ public sealed class UiAssets
     FontSet Fonts => fontSet ??= fontSets.GetOrCreateValue(Packs);
 
     /// <summary>System font used where the game font has no glyph (and when gfxfontlib is missing).</summary>
-    public SystemFont Fallback => Fonts.Fallback ??= new SystemFont { FontNames = new[] { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" }, Antialiasing = TextServer.FontAntialiasing.Gray };
+    public SystemFont Fallback
+    {
+        get
+        {
+            var set = Fonts;
+            if (set.FallbackSoon is { } soon) { set.FallbackSoon = null; set.Fallback ??= soon.GetAwaiter().GetResult(); }
+            return set.Fallback ??= MakeFallback();
+        }
+    }
+
+    static SystemFont MakeFallback() => new() { FontNames = new[] { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" }, Antialiasing = TextServer.FontAntialiasing.Gray };
+
+    /// <summary>
+    /// Reads the text fonts on a worker for a screen that shows soon. The system font's file is found and opened when its first line
+    /// is measured (about 50 ms): the worker measures one, under the gate that keeps it out of the engine's end, and nothing else has
+    /// that font before it is done. Main thread.
+    /// </summary>
+    internal void ReadTextFonts()
+    {
+        var set = Fonts;
+        if (set.Fallback == null) set.FallbackSoon ??= Task.Run(() =>
+        {
+            lock (EngineCalls.Gate)
+            {
+                if (EngineCalls.Closed) return null;
+                var f = MakeFallback();
+                f.GetHeight(16);
+                return f;
+            }
+        });
+        Task.Run(() => { foreach (var f in FontCache.TextFonts) PrefetchFont(f); });
+    }
 
     /// <summary>The game's UI font for a flash font class such as "$Font_SD_Neo_3", built from the glyph outlines in gfxfontlib. Falls back to a system font.</summary>
     public Font FontFor(string fontClass) => FontFor(fontClass, false);
