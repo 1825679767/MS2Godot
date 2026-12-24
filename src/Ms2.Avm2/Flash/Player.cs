@@ -2671,9 +2671,19 @@ namespace Ms2.Avm2.Flash
                 ok = tf.Dispatch(e);
             });
             if (ok) tf.TypeText(s);
+            else tf.KeyRefused();
         }
 
         public void TypeText(string s) { if (Focus is AsTextField tf) TypeInto(tf, s); }
+
+        /// <summary>Return's character, 13: the client's window sends it after the key itself, whatever took the key. A field with several
+        /// lines breaks the line there, or puts the break in the selection's place (EditorKit::OnChar @0x142618120).</summary>
+        public void TypeReturn()
+        {
+            if (Focus is not AsTextField { type: "input", multiline: true, OnStage: true } tf) return;
+            tf.ShiftPressed = false;
+            TypeInto(tf, "\r");
+        }
 
         /// <summary>IsFocusEnabled(GFx_FocusMovedByMouse): any text field (AvmTextField, as3_avm.h:651: only the keyboard
         /// tests read-only) and any SimpleButton (AvmButton, as3_avm.h:595) always; a sprite in button mode or tabable

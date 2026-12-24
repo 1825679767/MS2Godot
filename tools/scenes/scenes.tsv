@@ -93,13 +93,16 @@ interact_log	-	MS2_LIVE_CHECK_LOG=1	--log @TMP@/godot-1.log
 screen_reader	-	MS2_TTS_LOG=@TMP@/tts.log	
 touch_controls	-		--options-file @OPTS@
 phone_windows	-		--options-file @OPTS@
+text_entry_touch	-		--options-file @OPTS@ --part login ;; --options-file @OPTS@ --part server ;; --options-file @OPTS@ --part field ;; --options-file @OPTS@ --part off
 tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log	
 move_camera_relative	-		--field 2000393 --no-npcs
 actor_pick	-			1800
 avatar_instrument	-			1800
+minimap_look	-	MS2_TOUCH_DPI=400 MS2_TOUCH_SAFE=0,0,0,0	--only quest-signs,tip-quest,tip-quest-text150 --out @TMP@	600
 dialog_close_all	headless			1500	--fixed-fps 60
 phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
+phone_menu	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 talk_phone	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@ ;; --size 3120x1440 --sweep		--fixed-fps 60
 minimap_align	-		--options-file @OPTS@	2400

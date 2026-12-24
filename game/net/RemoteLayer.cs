@@ -346,6 +346,10 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     /// cref="Ms2.Ui.Skills.AdditionalBuffs.IsHidden"/>); false when it is not here.</summary>
     public bool UserBuffHidden(int objectId) => users.TryGetValue(objectId, out var u) && (u.Buffs?.IsHidden ?? false);
 
+    /// <summary>Another player whose figure is not on the screen: in stealth, hidden by a bush, a sight zone or a trigger, or left out by the
+    /// option that hides other players. Not a rider whose mount hides it: the mount is there.</summary>
+    public bool UserUnseen(int objectId) => users.TryGetValue(objectId, out var u) && (u.Pc is { BarCulled: true } or { OptimalModelHidden: true } || (u.Buffs?.IsHidden ?? false));
+
     /// <summary>The first other player's tomb that stands in the field (in the tree, with its state), the one the tomb
     /// pass would test (<see cref="RunTombTags"/>); null without one. For the scripted live runs.</summary>
     public PlayerTombstone StandingTomb()
@@ -1227,7 +1231,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
 
     /// <summary>
     /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-989) on another PC: a dot with no super armor, a state that takes hits and the
-    /// PC's own buff of the packet's key with a hitImmuneBreak above 0 enters StateHit with no data; every dot flashes.
+    /// PC's own buff of the packet's key with a hitImmuneBreak above 0 enters StateHit with no data; every dot flashes,
+    /// here by its share of the max hp (<see cref="Ms2.Ui.Skills.PcHitFeedback.DotFlashStrength"/>).
     /// </summary>
     void ReactToDot(SkillDamage d, HitTarget t, Remote r)
     {
@@ -1235,7 +1240,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         uint armor = SuperArmorOf(r, HitMapType() == 9);
         int hib = Ms2.Ui.Skills.HitReaction.DotHitImmuneBreak(r.Buffs.Find(d.BuffId));
         if (Ms2.Ui.Skills.HitReaction.DotEntersHit(total, armor, r.Pc.StateTakesHits, hib)) r.Pc.EnterHit(null, false);
-        r.Pc.HitFlash();
+        r.Pc.HitFlash(Ms2.Ui.Skills.PcHitFeedback.DotFlashStrength(total, r.HpMax));
     }
 
     /// <summary>

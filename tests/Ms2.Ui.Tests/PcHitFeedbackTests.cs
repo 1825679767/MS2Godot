@@ -57,6 +57,35 @@ public class PcHitFeedbackTests
         Assert.That(seen.OrderBy(x => x), Is.EqualTo(new[] { 0, 1, 2 }));
     }
 
+    /// <summary>A damage over time flashes by its share of the max hp: nothing under one percent, the full flash from a tenth
+    /// on, between them in proportion. A heal never flashes; without a max hp the flash stays the client's.</summary>
+    [TestCase(-9, 1000, 0f)]
+    [TestCase(-10, 1000, 0.1f)]
+    [TestCase(-50, 1000, 0.5f)]
+    [TestCase(-99, 1000, 0.99f)]
+    [TestCase(-100, 1000, 1f)]
+    [TestCase(-5000, 1000, 1f)]
+    [TestCase(0, 1000, 0f)]
+    [TestCase(500, 1000, 0f)]
+    [TestCase(-1, 0, 1f)]
+    [TestCase(0, 0, 0f)]
+    [TestCase(long.MinValue, long.MaxValue, 1f)]
+    public void ADotFlashesByItsShareOfTheMaxHp(long total, long maxHp, float strength) =>
+        Assert.That(PcHitFeedback.DotFlashStrength(total, maxHp), Is.EqualTo(strength).Within(1e-5f));
+
+    [Test]
+    public void ABiggerDotNeverFlashesLess()
+    {
+        float last = 0f;
+        for (int damage = 0; damage <= 2000; damage++)
+        {
+            float s = PcHitFeedback.DotFlashStrength(-damage, 10000);
+            Assert.That(s, Is.InRange(last, 1f), $"damage {damage}");
+            last = s;
+        }
+        Assert.That(last, Is.EqualTo(1f));
+    }
+
     /// <summary>Every name of every HIT list (pcactiondata.xml, all groups) is drawn by some number, and the pc bodies
     /// have the sequence of each name of group 0 (a PC's group), so a draw never lands on a sequence the body lacks.</summary>
     [Test, GameData]

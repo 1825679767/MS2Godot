@@ -32,6 +32,10 @@ public interface ISkillWindow
     Ms2.Avm2.AsObject Open(UiHost host);
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
+    /// <summary>It covers the whole stage: nothing places or drags it.</summary>
+    bool CoversStage => false;
+    /// <summary>The back key's step inside the window; false when only the window itself is left to close.</summary>
+    bool StepBack() => false;
 
     /// <summary>The preset tabs and which of them is shown.</summary>
     void SetTabs(long[] ids, string[] names, int selected);

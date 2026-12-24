@@ -65,6 +65,25 @@ public class OskPlatformTests
         Assert.That(OskPlatform.DigitsOnly("-"), Is.False);
     }
 
+    [TestCase("0-9 \\,^ ", true)]
+    [TestCase("0-9", true)]
+    [TestCase("0-9,", true)]
+    [TestCase(null, false)]
+    [TestCase("", false)]
+    [TestCase("^0-9", false)]
+    [TestCase("^ ", false)]
+    [TestCase(", ", false)]
+    [TestCase("A-Za-z0-9", false)]
+    public void Money_fields_take_the_number_keyboard_of_the_device(string restrict, bool amount) =>
+        Assert.That(OskPlatform.AmountOnly(restrict), Is.EqualTo(amount));
+
+    [Test]
+    public void Steams_keyboard_for_a_money_field_stays_the_text_one()
+    {
+        var target = PadVirtualKeyboard.ForTextField(Field(Movie(), "1,000", restrict: "0-9 \\,^ "));
+        Assert.That((target.Amount, target.Numeric, OskPlatform.SteamMode(target)), Is.EqualTo((true, false, 0)));
+    }
+
     static Player Movie()
     {
         var layout = new JsonObject

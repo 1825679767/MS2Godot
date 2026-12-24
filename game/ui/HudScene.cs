@@ -367,6 +367,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.PadPromptStyleChanged -= OnPadPromptStyleChanged;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
+        WatchPhoneMenuBoxes(false);
         if (SettingsBackupHost.OptionHost == ImportOptionHost) SettingsBackupHost.OptionHost = null;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
@@ -706,6 +707,8 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) before[i] = resizing[i].ResizeViewport(window);   // ResizeMovies
         RelayoutPhoneBag();
         RelayoutPhoneQuests();
+        DropPhoneMenuLayout();
+        RelayoutPhoneSkills();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -728,6 +731,7 @@ public partial class HudScene : Node, IUiStageHost
     public static void AddRootLayers(List<MovieDialog> into)
     {
         AddRootLayer(into, MessageBoxLayer.LayerMovie);
+        AddRootLayer(into, MessageBoxLayer.NativeLayer);
         AddRootLayer(into, MessageBoxLayer.BannerMovie);
         AddRootLayer(into, TooltipLayer.LayerMovie);
         AddRootLayer(into, MouseCursorLayer.LayerMovie);
@@ -3534,6 +3538,7 @@ public partial class HudScene : Node, IUiStageHost
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
             return;
         }
+        ReturnCharacter(e);
         CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
@@ -3559,6 +3564,15 @@ public partial class HudScene : Node, IUiStageHost
         bool cast = CastKeys(e);
         if (HoldAttackPress(e, holdId, holdNode)) cast = true;
         if (cast && IsInstanceValid(vp)) vp.SetInputAsHandled();   // the attack and quick slot keys (HudScene.Cast)
+    }
+
+    /// <summary>Return reaches the field with the focus as a character of its own (the window's WM_CHAR), once the windows had the key: some
+    /// take it, and a letter's text needs its line breaks. With Ctrl or Alt it is no such character.</summary>
+    static void ReturnCharacter(InputEvent e)
+    {
+        if (e is InputEventKey { Pressed: true, Keycode: Key.Enter or Key.KpEnter, CtrlPressed: false, AltPressed: false } && !UiFocus.IsTyping
+            && As3View.FocusedInputField(out _) is { multiline: true })
+            Callable.From(static () => { if (As3View.FocusedInputField(out var view) != null) view.Player.TypeReturn(); }).CallDeferred();
     }
 
     /// <summary>
@@ -7017,6 +7031,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         World.NpcTalk.PrepareArt(assets);
+        MessageBoxLayer.Instance?.PrepareArt();
         if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
     }
@@ -7874,7 +7889,8 @@ public partial class HudScene : Node, IUiStageHost
         // vfunc_73 (uiskillbookautodistributedialog.cpp:543-556): with SurvivalContents01 the window does not open on a survival field
         if (hudModel.IsFeatureEnabled(158) && OnGlobalSurvivalField()) return;
         if (GuideRefusesOpen(hudModel.IsFeatureEnabled(0xca) ? "SkillBookTreeDialog_jobchange01" : "SkillBookTreeDialog")) return;
-        if (skillBookMovie != null) { skillBookMovie.Host.Unload(); skillBookMovie.QueueFree(); skillBookMovie = null; }
+        if (skillBookMovie != null) skillBook.CloseAtOnce();      // its close tween may still run
+        if (skillBookMovie != null) { skillBookMovie.Host.Unload(); skillBookMovie.QueueFree(); skillBookMovie = null; }      // it never loaded
         var live = Ms2Godot.Net.LiveSession.Instance;
         var tables = hudModel.Tables.Skills;
         var book = live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10);
@@ -7943,9 +7959,13 @@ public partial class HudScene : Node, IUiStageHost
         {
             hudModel.Changed -= onStatus;
             if (live != null) { live.SkillBookTree -= onTree; live.SkillBookChanged -= onJob; live.SkillPointsChanged -= onPoints; }
-            m.Host.Unload();
-            m.QueueFree();
-            if (skillBookMovie == m) skillBookMovie = null;
+            // the dialog it has now: a changed screen gives it another one (ReplaceSkillBookView)
+            if (skillBook == c && skillBookMovie is { } shown)
+            {
+                skillBookMovie = null;
+                shown.Host.Unload();
+                shown.QueueFree();
+            }
             gameMenu?.OnDialogClosed(0x4f2d);
         };
         skillBook = c; skillBookMovie = m;
@@ -8234,6 +8254,7 @@ public partial class HudScene : Node, IUiStageHost
         if (guildWatched) Ms2Godot.Net.LiveSession.Instance?.Guilds.Update();   // CGuildManager::FUN_1413b5e80: the guild day change
         if (inventory != null && !inventory.IsClosed) inventory.Process();     // UIInventoryDialog::vfunc_15
         WatchPhoneBag();
+        PhoneSkills?.Watch();
         WatchPhoneScreen(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15

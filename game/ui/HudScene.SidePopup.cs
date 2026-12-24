@@ -214,6 +214,7 @@ public partial class HudScene
         uiRoot.AddChild(sidePopupMovie);
         sidePopupMovie.AddChild(sidePopupVideo = MovieVideo.ForSidePopup(sidePopupMovie, assets.Packs));
         FoldTouchMovies();
+        MeasureTouchPlacesAgain();
     }
 
     /// <summary>UIHeadUpDisplay::vfunc_3 (@0x140e878f0, uisidepopuptalk_1.cpp:189): unload the movie on field leave (uiservice.cpp:890).</summary>
