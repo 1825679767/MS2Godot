@@ -66,8 +66,15 @@ public struct CubeGuidePose
         var oldLook = Look;
         var oldCell = Cell;
         var change = Follow(craft);
-        if (!ReferenceEquals(craft, pulseCraft)) { pulseCraft = craft; pulses = 0; pulsing = false; swell = 0f; }
-        if (Look == CubeGuideAsset.None) { sliding = pulsing = false; swell = 0f; pulses = craft?.Pulses ?? 0; return change; }
+        if (!ReferenceEquals(craft, pulseCraft))
+        {
+            if (swell != 0f) change |= Change.Pulse;   // the last craft's swell ends here: the drawn guide's scale goes back
+            pulseCraft = craft;
+            pulses = 0;
+            pulsing = false;
+            swell = 0f;
+        }
+        if (Look == CubeGuideAsset.None) { if (swell != 0f) change |= Change.Pulse; sliding = pulsing = false; swell = 0f; pulses = craft?.Pulses ?? 0; return change; }
         if (oldLook == CubeGuideAsset.None) { At = Cell; sliding = false; }
         else if (Cell != oldCell) { slideFrom = At; slideStart = nowMs; sliding = true; }
         if (sliding)

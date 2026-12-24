@@ -151,8 +151,6 @@ public partial class ReactorLayerCheck : Node3D
 
             all.Remove(11);
             layer.Remove(r);
-            all.Remove(11);
-            layer.Remove(r);
             Check(layer.RootOf(11) == null && root != null && root.IsQueuedForDeletion(), "the removed reactor's model stayed");
         }
 

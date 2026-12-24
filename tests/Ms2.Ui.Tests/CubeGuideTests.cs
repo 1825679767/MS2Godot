@@ -225,6 +225,27 @@ public class CubeGuideTests
         Assert.That(pose.Scale, Is.EqualTo(1f), "a new craft has no pulse running");
     }
 
+    /// <summary>A new craft on the same cell, facing and look while the last one's guide is swollen: nothing else moves the drawn
+    /// guide, so the end of the swell is a change of its own (the client's new guide object starts at scale 1).</summary>
+    [Test]
+    public void ANewCraftOnTheSameCellPutsTheSwollenGuideBack()
+    {
+        var o = new Owner { Point = new Vector3(10f, 10f, 160f), RotZ = 90f, TargetYaw = 95f };
+        var a = Carry(o);
+        a.Update();
+        var b = Carry(o);
+        b.Update();
+        var pose = new CubeGuidePose();
+        pose.Follow(a.Current, 1000);
+        a.OnPlaceAnswer(new ResponseCubePlace(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: false);
+        pose.Follow(a.Current, 2000);
+        pose.Follow(a.Current, 2100);
+        Assert.That(pose.Scale, Is.EqualTo(1.2f).Within(1e-5f));
+        Assert.That(pose.Follow(b.Current, 2116), Is.EqualTo(CubeGuidePose.Change.Pulse), "only the scale changed");
+        Assert.That(pose.Scale, Is.EqualTo(1f));
+        Assert.That(pose.Follow(b.Current, 2132), Is.EqualTo(CubeGuidePose.Change.None));
+    }
+
     /// <summary>FUN_1410aa6f0 (cubecraft_2.cpp:892-894, :917-919): the guide a placement hid is not shown again on the next cell or
     /// by a rebuild while the player hides the UI; leaving state 0x10 and a remove answer show it whatever the UI does.</summary>
     [Test]
