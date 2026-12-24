@@ -535,6 +535,19 @@ public partial class HudScene
         return false;
     }
 
+    /// <summary>The open list's box in stage units, for the guide's arrows.</summary>
+    (double X, double Y, double W, double H)? TouchOpenListBox()
+    {
+        if (!touchUp || !touchPlaced || !MovieDialog.IsViewShown(gameMenuMovie)) return null;
+        foreach (ref readonly var n in CollectionsMarshal.AsSpan(touchNudges))
+            if (TouchList(n) is { } list)
+            {
+                var r = TouchRect(gameMenuMovie, list);
+                return (r.Position.X / u, r.Position.Y / u, r.Size.X / u, r.Size.Y / u);
+            }
+        return null;
+    }
+
     /// <summary>The list a menu icon has open.</summary>
     AsContainer TouchList(in TouchNudge n) => n.List == null ? null : gameMenuMovie.Host.GetSlot(n.Button, "_dropdownRef") as AsContainer;
 

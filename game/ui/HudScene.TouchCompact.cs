@@ -311,6 +311,15 @@ public partial class HudScene
     {
         if (!TouchHudFolds() || string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return false;
         if (arrow.ChildPath is { Count: > 0 } path && path[path.Count - 1] == "m_keyboardGuideButton") return true;
+    /// <summary>What the arrow at the folded menu says to a finger. The client has it in no language: its text is about a mouse. Ours
+    /// stands in where it is translated, and in English.</summary>
+    string TouchMenuWords()
+    {
+        const string Key = "$s_ms2godot_guide_tap_menu";
+        string own = guideEvent?.Host?.Player?.Translate?.Invoke(Key) ?? "", english = Ms2.Formats.World.GameStrings.OwnFlashText[Key];
+        return own != Key && (own != english || assets.Language == "en") ? own : "";
+    }
+
         if (touchFolded.Count == 0 || Ms2.Ui.Hud.DialogGates.FindOpen(MovieDialog.Live, arrow.DialogName) is not { } dialog) return false;
         foreach (var m in touchFolded)
             if (IsInstanceValid(m) && m.Folded && m.Host?.Controller == dialog) return true;

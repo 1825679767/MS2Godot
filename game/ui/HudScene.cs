@@ -1729,6 +1729,8 @@ public partial class HudScene : Node, IUiStageHost
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
             FoldedMenuPos = TouchFoldedMenuPos,
+            FoldedMenuWords = TouchMenuWords,
+            OpenMenuList = TouchOpenListBox,
             OneMenuArrow = TouchHudFolds,
             TargetAway = TouchGuideTargetAway,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
