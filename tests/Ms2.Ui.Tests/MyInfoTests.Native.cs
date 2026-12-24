@@ -92,7 +92,7 @@ public partial class MyInfoTests
             Assert.Multiple(() =>
             {
                 Assert.That(seen.Keys.Select(h => h.Part), Does.Contain(CharacterSpot.Close).And.Contain(CharacterSpot.Detail));
-                Assert.That(seen[new(CharacterSpot.StatPlus, 0)].Hit, Is.EqualTo(FingerHit.Risky), "a point can be added");
+                Assert.That(seen[new(CharacterSpot.StatPlus, 0)], Is.EqualTo(new WindowLook(FingerHit.Risky, FingerSpot.Handle)), "a point can be added, again and again while held");
                 Assert.That(seen[new(CharacterSpot.StatPlus, 1)].Hit, Is.EqualTo(FingerHit.None), "none can");
                 Assert.That(seen[new(CharacterSpot.Tab, 0)].Hit, Is.EqualTo(FingerHit.Target));
                 Assert.That(seen[new(CharacterSpot.Title)].Hit, Is.EqualTo(FingerHit.Target));

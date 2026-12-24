@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -53,6 +54,20 @@ public class WindowTargetsTests
         h.Set(scroll, "enabled", true);
         h.Player.Tick();
         Assert.That(At(h, scroll).Spot, Is.EqualTo(FingerSpot.Handle));
+    }
+
+    /// <summary>The plus of the stat points repeats while the mouse holds it, so a finger presses it while it lies there. The other buttons wait for the end of the tap.</summary>
+    [Test, GameData]
+    public void ThePlusOfTheStatPointsIsHeld()
+    {
+        var me = UiFixture.Character();
+        me.StatPoints.Apply(new AttributePointMessage.Stats(9, new[] { ((byte)0, 0) }));
+        var h = Open(new MyInfoController { Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints });
+        var rows = Enumerable.Range(1, 6).Select(i => (AsDisplayObject)h.Child("m_plus", h.Child("m_statPoint" + i))).ToList();
+        foreach (var plus in rows) { h.Set(plus, "enabled", true); Assert.That(At(h, plus), Is.EqualTo(new WindowLook(At(h, plus).Hit, FingerSpot.Handle, At(h, plus).Row)), plus.Parent.name); }
+        Assert.That(rows.Select(o => At(h, o).Hit), Has.None.EqualTo(FingerHit.None));
+        var others = All((AsDisplayObject)h.Entity).Where(o => UiScrollPolicy.HasClass(o, "Button") && !rows.Contains(o) && o.Parent is not null && !UiScrollPolicy.IsScrollBar(o.Parent) && At(h, o).Hit != FingerHit.None).ToList();
+        Assert.That(others.Select(o => At(h, o).Spot), Has.Some.EqualTo(FingerSpot.Plain));
     }
 
     /// <summary>A panel says how far one wheel step moves it, and a finger that drags it goes by that: 32 in the fame board's log.</summary>

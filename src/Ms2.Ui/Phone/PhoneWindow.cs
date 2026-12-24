@@ -16,6 +16,8 @@ public readonly record struct PhoneMoney(string Name, string Icon, string Amount
 public abstract partial class PhoneWindow : IDrawnWindow
 {
     const double HoldTime = 0.45, PressShown = 0.08, NoteTime = 3, AgainTime = 0.35;
+    // the times of the original's plus button at the stat points (MyInfoDialog.REPEAT_DELAY, m_repeatAddStatTimer)
+    const double RepeatDelay = 0.7, RepeatEvery = 0.05;
 
     public PhoneKit Kit { get; }
     public PhoneMetrics M => Kit.M;
@@ -315,6 +317,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
     PhoneRect pressedBox;
     double downX, downY, downAt, tapAt = double.NegativeInfinity;
     bool down, swiped, stopped, acted, shown;
+    bool repeating;         // the part under the finger has repeated: its tap is spent
+    double repeatAt;
+    Action repeatEnd;
 
     /// <summary>The part under the finger that a tap would act on, for the canvas to show; null for none.</summary>
     public (PhoneArea Area, PhonePart Part) Pressed => shown && pressedArea != null && pressedArea.Find(pressedName) is { } p ? (pressedArea, p) : default;
@@ -340,6 +345,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (down) Lose();
         (down, swiped, stopped, acted, shown) = (true, false, false, false, false);
         (downX, downY, downAt) = (x, y, Clock());
+        repeatAt = downAt + RepeatDelay;
         pressedArea = AreaAt(x, y);
         (pressedName, pressedPopup) = (null, popups);
         if (pressedArea == null) { acted = Second(x, y, downAt); return; }
@@ -372,6 +378,11 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (!down || pressedArea == null) return;
         if (pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
+        if (repeating)
+        {
+            if (!Near(x, y, downX, downY, M.Swipe)) StopRepeat();
+            return;
+        }
         var list = pressedArea.List;
         if (!swiped)
         {
@@ -392,6 +403,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (!down) return;
         down = false;
+        StopRepeat();
+        repeating = false;
         var area = pressedArea;
         string name = pressedName;
         bool tap = !swiped && !stopped && !acted && Near(x, y, downX, downY, M.Swipe);
@@ -424,6 +437,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (!down) return;
         down = false;
+        StopRepeat();
+        repeating = false;
         Show(false);
         if (pressedArea?.List is { } list) { list.Scroll.Cancel(); if (list.Scroll.Running) Wake(); }
         (pressedArea, pressedName) = (null, null);
@@ -464,6 +479,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         for (int i = 0; i < areas.Count; i++)
             if (areas[i].List is { } l && l.Scroll.Advance(dt)) ListMoved?.Invoke(areas[i]);
+        if (down && !swiped && !stopped && (!acted || repeatEnd != null) && pressedName != null) Repeat();
         if (down && !swiped && !stopped && !acted && pressedName != null)
         {
             double held = Clock() - downAt;
@@ -471,6 +487,29 @@ public abstract partial class PhoneWindow : IDrawnWindow
             if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { acted = true; Show(false); hold(); }
         }
         if (noteLeft > 0 && (noteLeft -= dt) <= 0) { Note.Hidden = true; Mark(Note); }
+    }
+
+    void Repeat()
+    {
+        double now = Clock();
+        if (now < repeatAt) return;
+        var p = pressedPopup == popups && placing == null ? pressedArea.Find(pressedName) : null;
+        if (p?.Repeat == null || p.Off || p.Key != pressedKey) { StopRepeat(); return; }
+        if (!repeating) Click?.Invoke();
+        repeating = acted = true;
+        repeatEnd = p.RepeatEnd ?? Nothing;
+        repeatAt = now + RepeatEvery;      // one a frame at most: a standstill of the game adds none
+        p.Repeat();
+    }
+
+    static readonly Action Nothing = () => { };
+
+    void StopRepeat()
+    {
+        var end = repeatEnd;
+        repeatEnd = null;
+        end?.Invoke();
+        if (end != null) Show(false);
     }
 
     // ---- a place for what was chosen

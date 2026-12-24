@@ -168,6 +168,7 @@ public abstract partial class PhoneWindow
         {
             var p = Kit.Button(name, new PhoneRect(x, y, step, b), name, () => SetNumber(n.Value + by), size: M.Big, row: "steps");
             p.Again = true;
+            p.Repeat = p.Tap;
             return p;
         }
         Popup.Parts.Add(Step("-10", -10, inside.X));

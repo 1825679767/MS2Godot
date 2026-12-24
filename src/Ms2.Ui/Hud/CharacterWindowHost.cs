@@ -54,7 +54,7 @@ public sealed class CharacterWindowHost : NativeWindowHost
         Window.HitTest(x, y) is { Part: CharacterSpot.Slot or CharacterSpot.Config } h ? Window.Binding(h.Index) : null;
 
     /// <summary>A double click on a slot does nothing here; a right click takes the item off, one's own only. A stat point is spent by
-    /// its plus, so that button wants to be hit itself.</summary>
+    /// its plus, so that button wants to be hit itself; it is pressed while the finger lies on it and repeats as under the mouse.</summary>
     protected override WindowLook? Finds(double x, double y)
     {
         var h = Window.HitTest(x, y);
@@ -73,7 +73,7 @@ public sealed class CharacterWindowHost : NativeWindowHost
             case CharacterSpot.Tab or CharacterSpot.Config:
                 return new(FingerHit.Target, FingerSpot.Plain);
             case CharacterSpot.StatPlus:
-                return new(Window.Point(h.Index).CanAdd ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain, Off: !Window.Point(h.Index).CanAdd);
+                return new(Window.Point(h.Index).CanAdd ? FingerHit.Risky : FingerHit.None, Window.Point(h.Index).CanAdd ? FingerSpot.Handle : FingerSpot.Plain, Off: !Window.Point(h.Index).CanAdd);
             case CharacterSpot.TitleUp or CharacterSpot.TitleDown or CharacterSpot.TitleThumb or CharacterSpot.TitleTrack or CharacterSpot.StatThumb or CharacterSpot.StatTrack:
                 return new(FingerHit.Target, FingerSpot.Handle);
             case CharacterSpot.Avatar when Window.AvatarShown:

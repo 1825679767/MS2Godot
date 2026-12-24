@@ -191,6 +191,7 @@ screen with its text and buttons clear of the rounded corners.
 | drag on a figure (character, shop, previews) | turns it; two fingers zoom it. In the design window a long press first moves it |
 | two fingers | scroll, also where one finger would drag something |
 | hold | shows the tooltip; let go for the menu with what the double click and the right button do |
+| hold on a plus or minus | goes on adding or taking away until the finger leaves it |
 | hold, then drag | carries an item |
 | back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
 

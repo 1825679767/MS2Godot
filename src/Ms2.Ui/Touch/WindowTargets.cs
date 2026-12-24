@@ -113,6 +113,9 @@ public static class WindowTargets
     static bool HasOwnDouble(AsDisplayObject o) =>
         o.hasEventListener("doubleClick") && !UiScrollPolicy.HasClass(o, "Button") && !UiScrollPolicy.HasClass(o, "ListItemRendererExtend");
 
+    // the one button of all movies, beside those of the scroll bars and steppers, that repeats while the mouse holds it (MyInfoDialog.m_repeatAddStatTimer)
+    const string StatPlus = "myinfo_button_statpoint_plus";
+
     public static WindowLook At(Player p, AsDisplayObject window, string movie, double x, double y)
     {
         var hit = p.MouseTarget(x, y);
@@ -127,7 +130,7 @@ public static class WindowTargets
         int up = 0;
         for (AsDisplayObject o = hit; o != null && up < 64; o = o.Parent, up++)
         {
-            if (UiScrollPolicy.IsScrollBar(o) || UiScrollPolicy.HasClass(o, "Slider") || UiScrollPolicy.HasClass(o, "NumericStepper")) handle = true;
+            if (UiScrollPolicy.IsScrollBar(o) || UiScrollPolicy.HasClass(o, "Slider") || UiScrollPolicy.HasClass(o, "NumericStepper") || UiScrollPolicy.HasClass(o, StatPlus)) handle = true;
             if (slotType != null && p.RT.IsType(o, slotType)) slot = true;
             if (o != window && target != null)
             {

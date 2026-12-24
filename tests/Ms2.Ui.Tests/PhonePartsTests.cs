@@ -24,6 +24,8 @@ public class PhonePartsTests
         public readonly PhoneArea Grid, Side;
         public int Taps, Holds, Slots = 60, Chosen = -1;
         public string Why, Key;
+        public bool Repeats;
+        public int Repeated, Ends;
         public double Now;
         public readonly PhoneSheet Sheet = new();
 
@@ -46,6 +48,7 @@ public class PhonePartsTests
             foreach (var p in a.List.Parts) p.Hold = () => Holds++;
             var sort = Kit.Button("sort", FootOf(a), "Sort", () => Taps++, why: Why);
             sort.Key = Key;
+            if (Repeats) (sort.Repeat, sort.RepeatEnd) = (() => Repeated++, () => Ends++);
             a.Parts.Add(sort);
         }
 
@@ -121,6 +124,52 @@ public class PhonePartsTests
             Assert.That(m.K * PhoneMetrics.ReferenceHeight, Is.LessThanOrEqualTo(height + 0.01));
             Assert.That(m.SafeLeft, Is.EqualTo(width - m.SafeRight));
         });
+    }
+
+    [Test]
+    public void AHeldPartRepeatsUntilTheFingerLeavesIt()
+    {
+        var w = new Window(Kit(Phone)) { Repeats = true };
+        w.Mark(w.Grid);
+        w.Settle();
+        var b = w.Grid.Find("sort").Box;
+        double x = b.X + b.W / 2.0, y = b.Y + b.H / 2.0;
+        void Down() { w.Now += 1; w.MouseDown(x, y); }
+        Down(); w.Run(0.6); w.MouseUp(x, y, false);
+        Assert.That((w.Taps, w.Repeated, w.Ends), Is.EqualTo((1, 0, 0)), "let go before it repeats: one tap");
+        Down(); w.Run(1.7); w.MouseUp(x, y, false);
+        Assert.That(w.Repeated, Is.InRange(17, 21), "0.7 s, then twenty a second");
+        Assert.That((w.Taps, w.Ends), Is.EqualTo((1, 1)), "no tap on top");
+        int n = w.Repeated;
+        Down(); w.Run(0.8); w.MouseMove(x, y - w.M.Swipe * 2);
+        int left = w.Repeated;
+        Assert.That((left > n, w.Ends), Is.EqualTo((true, 2)), "the finger slid off");
+        w.Run(1); w.MouseMove(x, y); w.Run(1); w.MouseUp(x, y, false);
+        Assert.That((w.Repeated, w.Taps, w.Ends), Is.EqualTo((left, 1, 2)), "it does not begin again");
+        Down(); w.Run(0.8); w.Lose();
+        Assert.That(w.Ends, Is.EqualTo(3), "the finger was taken away");
+        n = w.Repeated;
+        Down(); w.Run(0.8); w.Why = "none left"; w.Mark(w.Grid); w.Settle();
+        left = w.Repeated;
+        w.Run(1); w.MouseUp(x, y, false);
+        Assert.That((w.Repeated, w.Taps, w.Ends), Is.EqualTo((left, 1, 4)), "it was disabled under the finger");
+        Down(); w.Run(2); w.MouseUp(x, y, false);
+        Assert.That((w.Repeated, w.Ends), Is.EqualTo((left, 4)), "a disabled one never repeats");
+    }
+
+    [Test]
+    public void AHeldStepOfTheNumberBoxGoesOn()
+    {
+        var w = Open();
+        long got = -1;
+        w.Number(new PhoneNumberAsk("How many", 1, 999, 1, "Yes", "No", v => got = v));
+        w.Settle();
+        var b = w.Popup.Find("+1").Box;
+        double x = b.X + b.W / 2.0, y = b.Y + b.H / 2.0;
+        w.Now += 1; w.MouseDown(x, y); w.Run(1.7); w.MouseUp(x, y, false);
+        w.Settle();
+        w.Tap(w.Popup.Find("yes"));
+        Assert.That(got, Is.InRange(18, 22));
     }
 
     [Test]

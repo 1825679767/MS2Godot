@@ -125,6 +125,33 @@ public partial class InventoryTests
         Assert.That(p.Moves, Is.EqualTo(new[] { (1L, (short)9) }));
     }
 
+    /// <summary>The held plus counts points as the original's does and sends them together when the finger leaves; a tap adds one.</summary>
+    [Test, GameData]
+    public void AHeldPlusOfThePhonesCharacterPageAddsPoints()
+    {
+        Packs();
+        var p = LoadPhone();
+        var sent = new List<object>();
+        p.Info.Send = m => { sent.Add(m); return true; };
+        p.Info.FieldKnown = () => true;
+        p.Info.StatPoints.Apply(new AttributePointMessage.Stats(9, new[] { ((byte)0, 0) }));
+        p.Info.Process(1000);
+        p.Tap(p.W.Middle, "character");
+        Assert.That(p.W.ShowsCharacter, Is.True);
+        p.Tap(p.W.Details, "add 0");
+        Assert.That(sent, Is.EqualTo(new[] { new AttributePointAddRequest(0, 1) }), "a tap");
+        var (x, y) = p.Middle(p.W.Details, "add 0");
+        string before = p.Part(p.W.Details, "point 0").Texts[0].Text;
+        p.Now += 1;
+        p.W.MouseDown(x, y);
+        for (int i = 0; i < 83; i++) { p.Now += 0.01; p.W.Advance(0.01); }
+        Assert.That(sent, Has.Count.EqualTo(1), "nothing goes out while it is held");
+        Assert.That(p.Part(p.W.Details, "point 0").Texts[0].Text, Is.Not.EqualTo(before), "the row counts them");
+        p.W.MouseUp(x, y, false);
+        Assert.That(sent, Has.Count.EqualTo(2), "one message for all");
+        Assert.That(sent[1], Is.AnyOf(new AttributePointAddRequest(0, 2), new AttributePointAddRequest(0, 3), new AttributePointAddRequest(0, 4)));
+    }
+
     [Test, GameData]
     public void ThePhonesBagSaysWhyAButtonDoesNothing()
     {
