@@ -109,24 +109,26 @@ public class SystemSoundSweepTests
             if (kept == null) { Assert.That(lib.ResolveEvent(path), Is.Null, path); continue; }
             events++;
             if (kept.Length > 1) multi++;
-            for (int i = 0; i < kept.Length; i++)
+            clips += kept.Count(k => k != null);
+            // the same picks give the same wave, volume and rate, from a clip made for the play and from a kept one
+            var def = lib.Fev.Defs[lib.FindEvent(path).Defs[0]];
+            if (def.Order != null || (def.Properties.PlayMode & SoundProperties.OrderMask) == SoundProperties.OrderShuffled) continue;   // its place moves on with each play
+            Random made = new(5), picks = new(5);
+            for (int i = 0; i < 4 * kept.Length; i++)
             {
-                var one = lib.ResolveEvent(path, new Pick(i));
-                if (one == null) { Assert.That(kept[i], Is.Null, $"{path} wave {i}"); continue; }
-                clips++;
-                Assert.That(kept[i], Is.Not.Null, $"{path} wave {i}");
-                Assert.That((kept[i].Name, kept[i].Volume, kept[i].Loops, kept[i].Category, kept[i].Event),
-                    Is.EqualTo((one.Name, one.Volume, one.Loops, one.Category, one.Event)), $"{path} wave {i}");
+                def.LastPick = -1;
+                var one = lib.ResolveEvent(path, made);
+                def.LastPick = -1;
+                var pick = lib.Pick(path, picks);
+                if (one == null) { Assert.That(!pick.Plays || kept[pick.Wave] == null, Is.True, $"{path} play {i}"); continue; }
+                var k = kept[pick.Wave];
+                Assert.That(k, Is.Not.Null, $"{path} play {i}");
+                Assert.That((k.Name, k.Volume * pick.Volume, k.Rate * pick.Rate, k.Loops, k.Category, k.Event),
+                    Is.EqualTo((one.Name, one.Volume, one.Rate, one.Loops, one.Category, one.Event)), $"{path} play {i}");
             }
         }
         TestContext.Progress.WriteLine($"{variable}: {paths.Count} row events, {events} resolved, {multi} with more than one wave, {clips} clips");
         Assert.That(events, Is.GreaterThan(0));
-    }
-
-    /// <summary>A random source whose every pick is <see cref="i"/>.</summary>
-    sealed class Pick(int i) : Random
-    {
-        public override int Next(int maxValue) => i;
     }
 
     [DataCase("MS2_DATA", 0)]
@@ -149,7 +151,7 @@ public class SystemSoundSweepTests
         Assert.That(table.Resolve(key, 1, 40, jobSoundDisabled: true), Is.EqualTo("MS2Sound/Sound/Voice/ko/Normal/Female/91000044"));
         foreach (var path in new[] { table.Resolve(key, 0, 40), table.Resolve(key, 1, 1), table.Resolve(key, 0, 100) })
         {
-            var clip = lib.ResolveEvent(path);
+            var clip = AudioData.AnyClip(lib, path);
             Assert.That(clip, Is.Not.Null, path);
             TestContext.Progress.WriteLine($"{variable}: {path} -> {clip.Name} ({lib.LanguageName})");
         }

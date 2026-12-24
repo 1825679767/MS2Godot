@@ -640,7 +640,7 @@ public sealed class ItemTooltipLayout
         sections.Add(new Section(259.98, turn, at =>
         {
             Add(new TipPiece(TipKind.Part, 0, at) { Symbol = Film });
-            // a blueprint names a picture instead of a film
+            // a blueprint, a badge and a box name a picture instead of a film
             bool picture = !film.EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
             Add(new TipPiece(picture ? TipKind.Image : TipKind.Movie, 9, at + 9.98) { Text = film, W = 384, H = 240, OwnSize = picture });
         }));
@@ -718,7 +718,7 @@ public sealed class ItemTooltipLayout
         return text.ToString();
     }
 
-    static string Text(object o) => o switch
+    internal static string Text(object o) => o switch
     {
         null => "",
         string s => s,
@@ -729,7 +729,7 @@ public sealed class ItemTooltipLayout
 
     internal static string Str(IReadOnlyDictionary<string, object> d, string key) => d.TryGetValue(key, out object o) ? Text(o) : "";
 
-    static double Num(IReadOnlyDictionary<string, object> d, string key) => !d.TryGetValue(key, out object o) ? 0 : o switch
+    internal static double Num(IReadOnlyDictionary<string, object> d, string key) => !d.TryGetValue(key, out object o) ? 0 : o switch
     {
         null => 0,
         bool b => b ? 1 : 0,
@@ -738,7 +738,7 @@ public sealed class ItemTooltipLayout
         _ => 0,
     };
 
-    static bool Yes(IReadOnlyDictionary<string, object> d, string key) => d.TryGetValue(key, out object o) && o switch
+    internal static bool Yes(IReadOnlyDictionary<string, object> d, string key) => d.TryGetValue(key, out object o) && o switch
     {
         null => false,
         bool b => b,
@@ -747,9 +747,9 @@ public sealed class ItemTooltipLayout
         _ => true,
     };
 
-    static IReadOnlyDictionary<string, object> Map(IReadOnlyDictionary<string, object> d, string key)
+    internal static IReadOnlyDictionary<string, object> Map(IReadOnlyDictionary<string, object> d, string key)
         => d.TryGetValue(key, out object o) ? o as IReadOnlyDictionary<string, object> : null;
 
-    static IReadOnlyList<object> List(IReadOnlyDictionary<string, object> d, string key)
+    internal static IReadOnlyList<object> List(IReadOnlyDictionary<string, object> d, string key)
         => d.TryGetValue(key, out object o) ? o as IReadOnlyList<object> : null;
 }

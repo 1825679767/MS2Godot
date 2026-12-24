@@ -23,6 +23,9 @@ public static class WebBrowser
         NavigateOutside(url);
     }
 
+    /// <summary>Whether <see cref="Navigate"/> has a page to open for the address.</summary>
+    public static bool CanOpen(string url) => WebPage.Target(Service.ExpandUrlPrefix(url)) != null;
+
     /// <summary>UIWebBrowserBase::Navigate for a page window this client has no in-page view of (the browser popup 0x4f40):
     /// the expanded address opens in the system browser.</summary>
     public static void NavigateOutside(string url)

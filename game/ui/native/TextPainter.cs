@@ -47,9 +47,9 @@ public sealed class PaintStyle
         ShadowOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * UiBuilder.F(shadow["distance"], 0);
     }
 
-    PaintStyle(PaintStyle from, Color color, float grown, bool wrap = false)
+    PaintStyle(PaintStyle from, Color color, float grown, bool wrap = false, float? own = null)
     {
-        float size = from.Size / from.Grown * grown;
+        float size = own ?? from.Size / from.Grown * grown;
         Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
@@ -74,6 +74,8 @@ public sealed class PaintStyle
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
     public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);
+    /// <summary>The style with another size of its own: a text the movie sets to a size its field does not have.</summary>
+    public PaintStyle OfSize(float size) => new(this, Color, 1, Wrap, size);
     /// <summary>The style with long lines broken at the field's width.</summary>
     public PaintStyle Wrapped() => new(this, Color, Grown, true);
 }
@@ -93,6 +95,7 @@ public sealed partial class TextPainter
     {
         public ShapedGlyphs.Glyph[] Glyphs;
         public float Width, Baseline;     // the baseline under the top of the engine's line
+        public float Lower;               // how much lower the line stands for the glyphs it has from another face of the chain
         public bool Shadowed;     // its shadow glyphs were put in the font atlas together
     }
 
@@ -149,7 +152,11 @@ public sealed partial class TextPainter
         using (var line = new TextLine())
         {
             line.AddString(text, font, ramp);
-            run.Glyphs = ShapedGlyphs.Read(TextServerManager.GetPrimaryInterface(), line.GetRid()).ToArray();
+            var ts = TextServerManager.GetPrimaryInterface();
+            run.Glyphs = ShapedGlyphs.Read(ts, line.GetRid()).ToArray();
+            // the engine's label stands on the ascent of the line it has shaped: glyphs of another face of the chain lower it
+            float asc = (float)ts.ShapedTextGetAscent(line.GetRid()), desc = (float)ts.ShapedTextGetDescent(line.GetRid());
+            run.Lower = asc + MathF.Floor(Math.Max(0, font.GetHeight(ramp) - asc - desc) / 2) - run.Baseline;
         }
         foreach (var g in run.Glyphs) run.Width += g.Advance * g.Repeat;
         kept++;
@@ -184,7 +191,7 @@ public sealed partial class TextPainter
         x += Math.Max(0, MathF.Round(slack / scale.X * 20) / 20 * scale.X);
         float baseline = run.Baseline * k / shrink;
         float top = start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - baseline / scale.Y;
-        float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline;
+        float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline + run.Lower * k / shrink;
         // a text made smaller again shrinks towards the corner its field's text starts at
         y = field.Position.Y + Gutter * scale.Y + (y - Gutter * scale.Y) * shrink;
         var ts = TextServerManager.GetPrimaryInterface();

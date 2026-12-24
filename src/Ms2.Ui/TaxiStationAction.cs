@@ -26,8 +26,7 @@ namespace Ms2.Ui;
 /// guide trigger 0x11.</para>
 /// STILL-OPEN: FUN_141683ef0 (unit_141682f80.cpp:495) is not ported. Its owner kind, input key handler flag, additional
 /// effect, PC and camera checks are left to the host's <c>canMove</c>.
-/// STILL-OPEN: the home privilege (FUN_14050da30) has no port. An unknown privilege is taken as not held, as for
-/// <c>TaxiStations.IsOpen</c>.
+/// The home privilege (FUN_14050da30, homeprivilege.cpp:113-128) is the session's; the host passes it in.
 /// CAutoFindTaxiStation adds to the same list (autofindtaxistation.cpp:298, :378) through <see cref="AddRequested"/>.
 /// </summary>
 public sealed class TaxiStationAction

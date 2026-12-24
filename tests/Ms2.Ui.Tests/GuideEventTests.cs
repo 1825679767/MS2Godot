@@ -1068,6 +1068,9 @@ public class GuideEventTests
             new[] { "m_menus", "inven", "m_button" }, Array.Empty<string>(), "", 0));
         c.Process();
         Assert.That(c.ArrowPosition(170), Is.Null, "getChildObjectPos not an object: hidden (:920-921)");
+        c.FoldedMenuPos = () => (900, 650);
+        Assert.That(c.ArrowPosition(170), Is.EqualTo((900.0 - 80, 650.0 + 23)), "folded into one icon: the arrow points at that");
+        c.FoldedMenuPos = null;
         c.GameMenuChildPos = (element, clip) => GameMenuController.MenuChildPos(menu.Table, element, clip);
         c.ReleaseArrow(170);
 

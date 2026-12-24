@@ -413,7 +413,8 @@ public sealed partial class FieldCubes : Node
         }
         p.Shown = cells.DrawsPlacedAt(key);
 
-        var tag = new ShapeTag(e.Get("MapAttribute") ?? "", p.Group, Cell: FieldBuilder.CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e));
+        var tag = new ShapeTag(e.Get("MapAttribute") ?? "", p.Group, Cell: FieldBuilder.CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e),
+            Cube: d.InstallCubeProp != 0);
         var bodies = fb.Bodies;
         if (generate)
         {
@@ -584,7 +585,7 @@ public sealed partial class FieldCubes : Node
             var colour = new MultiMeshInstance3D { Multimesh = mm, CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
             if (canCast) colour.SetMeta(CubeCanCastMeta, true);
             node.AddChild(colour);
-            fadeDraws?.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = mesh, Parent = node });
+            fadeDraws?.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = mesh, Parent = node, Caster = canCast ? colour : null });
             // a skinned mesh is drawn as its posed copy (FieldBuilder's model asset): the same name under the same node
             if (lookTarget == null && lookMesh != null && (ReferenceEquals(mesh, lookMesh) || (mesh.Name == lookMesh.Name && mesh.ParentBone == lookMesh.ParentBone)))
                 lookTarget = colour;
@@ -681,7 +682,7 @@ public sealed partial class FieldCubes : Node
         var at = new Transform3D(new Basis(Vector3.Back, Mathf.DegToRad((float)rotZ)), new Vector3((float)centre.X, (float)centre.Y, (float)centre.Z));
         var body = fb.Bodies.Create(GroupLayer(BoxGroup), 0, BoxGroup);
         fb.Bodies.Add(body, fb.BoxOf(new Vector3((float)dim.X, (float)dim.Y, (float)dim.Z)), at,
-            new ShapeTag(e.Get("MapAttribute") ?? "", BoxGroup, Cell: FieldBuilder.CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e)));
+            new ShapeTag(e.Get("MapAttribute") ?? "", BoxGroup, Cell: FieldBuilder.CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e), Cube: true));
         rebuilt[key] = body;
     }
 

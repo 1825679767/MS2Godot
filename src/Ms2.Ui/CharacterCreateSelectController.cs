@@ -13,8 +13,9 @@ namespace Ms2.Ui;
 /// </summary>
 public sealed class CharacterCreateSelectController : UiController
 {
-    /// <summary>TJobData: one tab (FUN_140f2ee10 fills name, desc, movie, jobCode; the tab row adds enabled and event).</summary>
-    public sealed record Job(int JobCode, string Name, string Desc, string Movie, bool Enabled = true, bool Event = false);
+    /// <summary>TJobData: one tab (FUN_140f2ee10 fills name, desc, movie, jobCode; the tab row adds enabled and event), with the
+    /// job table's characterBGM and characterVoice of the job.</summary>
+    public sealed record Job(int JobCode, string Name, string Desc, string Movie, bool Enabled = true, bool Event = false, int Bgm = 0, string Voice = "");
 
     public override string Movie => "uicharactercreateselectdialog";
     protected override string EntityMethod => "changeTab";
@@ -39,11 +40,16 @@ public sealed class CharacterCreateSelectController : UiController
     /// <summary>m_nPopupJob, m_nPopupMsg, m_nBgm (constructor and vfunc_67 values).</summary>
     int popupJob = 1, popupMsg;
     bool bgm;
+    /// <summary>The movie pops down (<see cref="Popdown"/>) and has not said OnEndPopdown yet.</summary>
+    bool leaving;
     const int MsgSelectCreateJob = 0x620001c;
 
-    /// <summary>FUN_140f2ffb0: the job is shown (JobTable characterBGM through PlayMusic, characterVoice, chroma colour mode).</summary>
-    public event Action<int> JobShown;
-    /// <summary>FUN_140f30110: the job music started by <see cref="JobShown"/> stops (WorldService FUN_141bc7b80(0)).</summary>
+    /// <summary>FUN_140f2ffb0, a job is shown: CSoundEventMgr::PlayMusic(the job's characterBGM, 0, 0x80, 0), when it has one.</summary>
+    public event Action<int> PlayMusic;
+    /// <summary>FUN_140f2ffb0, a job is shown: CEffectService::PlayVoiceAt(the job's characterVoice, Point3::ZERO), when it has one.</summary>
+    public event Action<string> PlayVoice;
+    /// <summary>FUN_140f30110: the page is left for the character list after a <see cref="PlayMusic"/>: the field's own music again
+    /// (WorldService FUN_141bc7b80(0)).</summary>
     public event Action StopMusic;
     /// <summary>OnEndPopdown after onClickCreate: CSceneStateMulti::SelectCreateJob(job).</summary>
     public event Action<int> SelectCreateJob;
@@ -69,7 +75,7 @@ public sealed class CharacterCreateSelectController : UiController
             {
                 selectedTab = i;
                 selected = JobData(j);
-                Shown(j.JobCode);
+                Shown(j);
             }
             tabs.Add(Host.Obj(("name", j.Name ?? ""), ("jobCode", j.JobCode), ("enabled", j.Enabled), ("event", j.Event)));
         }
@@ -82,11 +88,31 @@ public sealed class CharacterCreateSelectController : UiController
     /// <summary>TJobData::FUN_140f2ee10.</summary>
     object JobData(Job j) => Host.Obj(("name", j.Name ?? ""), ("desc", j.Desc ?? ""), ("movie", j.Movie ?? ""), ("jobCode", j.JobCode));
 
-    void Shown(int jobCode)
+    /// <summary>FUN_140f2ffb0.</summary>
+    void Shown(Job j)
     {
-        ShownJob = jobCode;
-        bgm = true;
-        JobShown?.Invoke(jobCode);
+        ShownJob = j.JobCode;
+        if (j.Bgm != 0)
+        {
+            bgm = true;
+            PlayMusic?.Invoke(j.Bgm);
+        }
+        if (!string.IsNullOrEmpty(j.Voice)) PlayVoice?.Invoke(j.Voice);
+    }
+
+    /// <summary>The Esc key asks vfunc_69 (UIDialog::vfunc_13), which this page always has.</summary>
+    public override bool EscapeKey()
+    {
+        EscapeClose();
+        return true;
+    }
+
+    /// <summary>vfunc_69 @0x140f2ed80: as the back button. Not again while the page already pops down.</summary>
+    public override void EscapeClose()
+    {
+        if (leaving) return;
+        Popdown();
+        StopJobMusic();
     }
 
     /// <summary>vfunc_28 @0x140f2eac0.</summary>
@@ -123,7 +149,7 @@ public sealed class CharacterCreateSelectController : UiController
         var j = Jobs[index];
         if (j.JobCode != jobCode) return;
         Host.Invoke(Host.Entity, "changeTab", JobData(j));
-        Shown(j.JobCode);
+        Shown(j);
     }
 
     /// <summary>FUN_140f2fa00: the terms box in region 1, else FUN_140f2f9c0.</summary>
@@ -142,7 +168,11 @@ public sealed class CharacterCreateSelectController : UiController
     }
 
     /// <summary>Popdown @0x140f2fd50.</summary>
-    public void Popdown() => Host.Invoke(Host.Entity, "popdown");
+    public void Popdown()
+    {
+        leaving = true;
+        Host.Invoke(Host.Entity, "popdown");
+    }
 
     /// <summary>FUN_140f30110.</summary>
     void StopJobMusic()
@@ -159,6 +189,7 @@ public sealed class CharacterCreateSelectController : UiController
         popupMsg = 0;
         popupJob = 1;
         bgm = false;
+        leaving = false;
         if (msg == MsgSelectCreateJob) SelectCreateJob?.Invoke(job);
         else Closed?.Invoke();
     }
@@ -216,7 +247,8 @@ public sealed class CharacterCreateSelectController : UiController
             string name = names.GetValueOrDefault(jobTable.GetSubJob1(code).ToString(CultureInfo.InvariantCulture)) ?? "";
             string desc = descKey != 0 ? descs.GetValueOrDefault(descKey.ToString(CultureInfo.InvariantCulture)) ?? "" : "";
             desc = genderWords.ReplaceGenderForms(desc);    // no character yet: the male form, not the bare word
-            jobs[code] = new Job(code, name, desc, (string)row.Attribute("movie") ?? "");
+            var sound = jobTable.GetJobData(code);
+            jobs[code] = new Job(code, name, desc, (string)row.Attribute("movie") ?? "", Bgm: sound?.CharacterBgm ?? 0, Voice: sound?.CharacterVoice ?? "");
         }
         if (selected == null) return;
         var disable = Ints((string)selected.Attribute("disableJobCode"));

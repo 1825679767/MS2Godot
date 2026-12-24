@@ -375,6 +375,18 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         else RemoveCustomBuffEffect(RevivalPenaltyBuffId);
     }
 
+    /// <summary>The custom buff id of the dungeon entry's timer (0x5f5e117, notifydebugstate.cpp:176).</summary>
+    public const int DungeonExpireBuffId = 100000023;
+
+    /// <summary>The player info's part of CMyCharacter::SetExpireAndUpdateTimer @0x140d9f310 (notifydebugstate.cpp:166-183): with the server
+    /// time (seconds) before <paramref name="expire"/> the timer's custom buff is added, ending that many seconds after the server tick;
+    /// else it is removed.</summary>
+    public void DungeonExpireBuff(long expire, long serverTime, int serverTick)
+    {
+        if (serverTime < expire) AddCustomBuffEffect(DungeonExpireBuffId, unchecked(serverTick + (int)((expire - serverTime) * 1000)));
+        else RemoveCustomBuffEffect(DungeonExpireBuffId);
+    }
+
     /// <summary>m_bInfinity: the infinity mark is hidden (SetInfinity's first argument), null before the first call.</summary>
     bool? infinityHidden;
 
@@ -555,6 +567,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public const string SlotBag = "SlotInfo.skill.0";
     public const int SlotCount = 0x19;
     static readonly string[] SlotBindingNames = BuildSlotBindingNames();
+    /// <summary>A quick slot's name, by which a drag names it.</summary>
+    public static string SlotNameOf(int slot) => SlotBindingNames[slot];
     static string[] BuildSlotBindingNames()
     {
         var names = new string[SlotCount];

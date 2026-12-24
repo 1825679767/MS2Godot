@@ -84,6 +84,32 @@ public class CharacterWindowTests
         Assert.That((w.W.SymbolMark, w.W.SymbolOff), Is.EqualTo(("nametag_small_mark_disabled", true)));
     }
 
+    /// <summary>onDragStart: the slots of the dragged item's kind, both hands for "OH", none for a badge; onDragEnd: none.</summary>
+    [Test]
+    public void TheSlotsADraggedBagItemGoesIntoAreLit()
+    {
+        var w = new Win();
+        string[] kinds = { "CP", "EA", "PD", "BE", "CL", "GL", "PA", "RI", "MT", "SH", "RH", "LH" };
+        w.I.SetSlots(kinds.Select((k, i) => ("E." + i, k)).ToArray());
+        w.Drawn();
+        int[] Lit() => Enumerable.Range(0, 12).Where(w.W.Lit).ToArray();
+        foreach (var (kind, slots) in new[] { ("CL", new[] { 4 }), ("OH", new[] { 10, 11 }), ("gem", new int[0]), ("", new int[0]), ("ER", new int[0]) })
+        {
+            w.I.SetDragKind(kind);
+            Assert.That(Lit(), Is.EqualTo(slots), kind);
+            Assert.That(w.Drawn().Parts, Is.EqualTo(CharacterDirty.Lit), kind);
+        }
+        w.I.SetDragKind("RH");
+        var (x, y) = w.Mid(10);
+        w.W.MouseMove(x, y);
+        Assert.That(Lit(), Is.Empty, "the slot under the mouse has its own light");
+        w.W.MouseMove(0, 0);
+        Assert.That(Lit(), Is.EqualTo(new[] { 10 }));
+        w.I.SetDragKind(null);
+        Assert.That(Lit(), Is.Empty);
+        Assert.That((CharacterWindow.LitSize(0), CharacterWindow.LitSize(16).Slot), Is.EqualTo(((1.0, 1.0), 1.0)));
+    }
+
     [Test]
     public void EveryPartIsFoundAtItsPlace()
     {

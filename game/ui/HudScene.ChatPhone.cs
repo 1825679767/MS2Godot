@@ -29,11 +29,10 @@ public partial class HudScene
     bool WantsPhoneChat()
     {
         if (Settings.OriginalInventory || phoneArtBroken) return false;
-        bool touch = TouchOptions.Wanted(Settings.TouchMode, OS.HasFeature("mobile") && DisplayServer.IsTouchscreenAvailable());
+        bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
         if (!touch) return false;
         var size = DisplayServer.WindowGetSize();
-        float dpi = TouchTestDpi > 0f ? TouchTestDpi : Mathf.Max(96f, DisplayServer.ScreenGetDpi());
-        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, Mathf.Min(size.X, size.Y) / dpi * 25.4f);
+        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, Mathf.Min(size.X, size.Y) / TouchScreen.Dpi * 25.4f);
     }
 
     /// <summary>The phone's pictures are flattened on a worker while the rest of the display is made.</summary>

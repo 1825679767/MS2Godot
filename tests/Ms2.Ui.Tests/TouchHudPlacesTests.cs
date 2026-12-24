@@ -10,9 +10,13 @@ namespace Ms2.Ui.Tests;
 /// at home on the screens of docs/touch-controls.md.</summary>
 public class TouchHudPlacesTests
 {
-    /// <summary>A screen: its size in pixels, its density, the interface's scale and the insets left and right.</summary>
-    public sealed record Screen(string Name, float W, float H, float Dpi, float Unit, float L = 0, float R = 0, int Size = 100)
+    /// <summary>A screen: its size in pixels, its density, the interface's scale, the insets left and right, and what the
+    /// interface leaves free at either side.</summary>
+    public sealed record Screen(string Name, float W, float H, float Dpi, float Unit, float L = 0, float R = 0, int Size = 100, float Side = 0)
     {
+        /// <summary>Where the interface ends at the left and the right.</summary>
+        public float Left => MathF.Max(L, Side);
+        public float Right => W - MathF.Max(R, Side);
         public override string ToString() => Name;
     }
 
@@ -21,49 +25,84 @@ public class TouchHudPlacesTests
         new("3120x1440 at 150 %, inset left", 3120, 1440, 512, 1.5f, L: 145),
         new("3120x1440 at 150 %, inset right", 3120, 1440, 512, 1.5f, R: 145),
         new("3120x1440 at 150 %, a lower density", 3120, 1440, 420, 1.5f, L: 145),
+        new("3120x1440 at 100 %, inset left", 3120, 1440, 512, 1f, L: 145),
+        new("3120x1440 at 125 %, inset right", 3120, 1440, 512, 1.25f, R: 145),
+        new("3120x1440 at 150 %, no inset", 3120, 1440, 512, 1.5f),
+        new("2400x1080, inset right", 2400, 1080, 405, 1f, R: 100),
         new("2400x1080", 2400, 1080, 405, 1f),
         new("1920x1080", 1920, 1080, 339, 1f),
+        new("3120x1440 at 100 %, the interface 16:9, inset left", 3120, 1440, 512, 1f, L: 145, Side: 280),
         new("1280x720", 1280, 720, 226, .697f),
         new("2560x1600, 10 inch", 2560, 1600, 302, 1f),
     };
+
+    /// <summary>With the largest interface too: the client's own chat, tracker and party have no room side by side then.</summary>
+    static readonly Screen[] AlsoLarge = Screens.Prepend(new("3120x1440 at 200 %, inset left", 3120, 1440, 512, 2f, L: 145)).ToArray();
+
+    static readonly Screen Wide = Screens.First(s => s.Name == "1920x1080");
 
     static readonly P[] Moves = Enumerable.Range((int)TouchHudPlaces.FirstPlaced, TouchHudPlaces.Parts - (int)TouchHudPlaces.FirstPlaced)
         .Select(i => (P)i).ToArray();
 
     const float Bars = 226f, Row = 105f;   // the tracker's mission panel with its bar, and one quest
 
-    static (TouchLayout, TouchHudPlaces) Place(Screen s, bool left, bool party = true, float mission = Bars)
+    static TouchLayout Layout(Screen s, bool left, bool byStick)
     {
         var layout = new TouchLayout();
-        layout.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, 106f * s.Unit);
+        layout.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(s.Unit, byStick, s.Side));
+        return layout;
+    }
+
+    static (TouchLayout, TouchHudPlaces) Place(Screen s, bool left, bool party = true, float mission = Bars, bool byStick = false, bool boss = true, float partyH = 224f, bool free = false)
+    {
+        var layout = Layout(s, left, byStick);
         var p = new TouchHudPlaces();
-        Round(p, layout, s, party, mission);
+        Round(p, layout, s, party, mission, boss, partyH, free: free);
         return (layout, p);
     }
 
     /// <summary>One placing round: every part is measured and placed again.</summary>
-    static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f)
+    static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false)
     {
-        float u = s.Unit;
+        float u = s.Unit, from = s.Side, to = s.W - s.Side;
         void Set(P part, float x, float y, float w, float h, float min = 0) => p.Set(part, x, y, w * u, h * u, min * u);
         p.Clear();
         if (boss) Set(P.BossBar, s.W / 2 - 372 * u, 40 * u, 744, 100);
         Set(P.StatBar, s.W / 2 - 69 * u, s.H - 230 * u, 140, 200);
-        Set(P.Buffs, s.W / 2 - 395 * u, s.H - 242 * u, 292, 40);
-        Set(P.Debuffs, s.W / 2 + 72 * u, s.H - 242 * u, 292, 40);
-        if (party) Set(P.Party, 3 * u, 69 * u, 256, partyH);
-        if (mapH > 0f) Set(P.Minimap, s.W - 297 * u, 0, 298, mapH);
-        Set(P.Navigator, s.W - 375 * u, 0, 89, 120);
-        Set(P.Chat, 0, s.H - 306 * u, 408, 270);
+        if (free)
+        {
+            // icons of 4.6 mm at least, as the display asks for
+            float icon = MathF.Round(MathF.Max(40f * u, 4.6f * layout.PxPerMm));
+            p.SetGrid(P.Buffs, icon, icon * 1.05f, 10, 7, 3);
+            p.SetGrid(P.Debuffs, icon, icon * 1.05f, 6, 7, 3);
+        }
+        else
+        {
+            Set(P.Buffs, s.W / 2 - 395 * u, s.H - 242 * u, 292, 40);
+            Set(P.Debuffs, s.W / 2 + 72 * u, s.H - 242 * u, 292, 40);
+        }
+        if (compact)
+        {
+            float mm = layout.PxPerMm;
+            p.SetNew(P.QuestStrip, 28f * mm, 30f * mm, 8f * mm);
+            p.SetNew(P.ChatLine, TouchLayout.ChatLineW * mm, TouchLayout.ChatLineH * mm);
+            p.SetNew(P.ChatText, 26f * mm, 10.5f * mm);
+        }
+        if (party && !compact) Set(P.Party, from + 3 * u, 69 * u, 256, partyH);
+        if (mapH > 0f) Set(P.Minimap, to - 297 * u, 0, 298, mapH);
+        Set(P.Navigator, to - 375 * u, 0, 89, 120);
+        if (!compact) Set(P.Chat, from, s.H - 306 * u, 408, 270);
         float tracker = mission + 3 * Row;
-        Set(P.Quests, s.W - 299 * u, 329 * u, 298, tracker, mission + Row);
-        Set(P.GroupChat, 0, s.H - 393 * u, 131, 94);
-        Set(P.Notice, 0, s.H / 2 - 50 * u, 40, 100);
-        Set(P.MenuRow, s.W - 345 * u, s.H - 106 * u, 341, 66);
-        Set(P.MenuIcons, s.W - 226 * u, s.H - 180 * u, 224, 120);
-        Set(P.Portrait, s.W - 466 * u, s.H - 162 * u, 111, 121);
+        if (!compact) Set(P.Quests, to - 299 * u, 329 * u, 298, tracker, mission + Row);
+        if (!compact) Set(P.GroupChat, from, s.H - 393 * u, 131, 94);
+        Set(P.Notice, from, s.H / 2 - 50 * u, 40, 100);
+        float cell = TouchMenu.Cell(u, layout.PxPerMm), row = 66f * TouchMenu.Scale(u, layout.PxPerMm) * u, above = row * 60f / 66f;
+        p.Set(P.MenuRow, to - 6 * u - 6 * cell, s.H - 40 * u - row, 6 * cell, row);
+        p.Set(P.MenuIcons, to - 6 * u - 6 * cell, s.H - 40 * u - above, 6 * cell, above);
+        Set(P.Portrait, to - 466 * u, s.H - (quest ? 213 : 162) * u, 111, quest ? 172 : 121);    // the quest button stands over it
         Set(P.CastBar, s.W / 2 - 195 * u, s.H - 331 * u, 390, 44);
-        Set(P.KillCount, s.W - 681 * u, s.H * .525f, 384, 114);
+        Set(P.SidePopup, from, 699 * u, 66, 103);
+        Set(P.KillCount, to - 681 * u, s.H * .525f, 384, 114);
         p.Resolve(layout, u);
     }
 
@@ -80,36 +119,120 @@ public class TouchHudPlacesTests
         && p.Y(a) < p.Y(b) + p.Height(b) && p.Y(a) + p.Height(a) > p.Y(b);
 
     [Test]
-    public void No_part_lies_under_a_button_or_on_another_part([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool party)
+    public void No_part_lies_under_a_button_or_on_another_part([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick,
+        [Values(0, 60, 224, 420)] int partyH, [Values] bool boss, [Values] bool free)
     {
-        var (l, p) = Place(s, left, party);
+        // the client's own tracker with a mission has no room beside a raid's party, its chat and the large interface there
+        if (s is { Unit: 1.5f, W: 3120 } && left && !byStick && partyH == 420) return;
+        var (l, p) = Place(s, left, partyH > 0, byStick: byStick, boss: boss, partyH: partyH, free: free);
         foreach (var part in Moves)
         {
-            if (left && part == P.MenuIcons) continue;   // the menu's corner has the stick then, which starts there on a drag
             for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
                 Assert.That(Meets(p, part, l, b), Is.False, $"{part} at {p.X(part):0},{p.Y(part):0} meets {b}");
             for (var o = P.BossBar; (int)o < TouchHudPlaces.Parts; o++)
-                if (o != part && !(left && o == P.MenuIcons) && !(part is P.Minimap or P.Navigator && o is P.Minimap or P.Navigator))
+                if (o != part && !(part is P.Minimap or P.Navigator && o is P.Minimap or P.Navigator))
                     Assert.That(Overlap(p, part, o), Is.False, $"{part} at {p.X(part):0},{p.Y(part):0} lies on {o} at {p.X(o):0},{p.Y(o):0}");
         }
     }
 
+    /// <summary>The menu's row is on the side the option names, the icons above it always on the stick's, at the same distance from the
+    /// edge and the bottom on either side and with cells of at least 7 mm. The stick rests over them.</summary>
     [Test]
-    public void The_moved_parts_are_in_the_safe_area([ValueSource(nameof(Screens))] Screen s, [Values] bool left)
+    public void The_menu_has_the_corner_the_option_names([ValueSource(nameof(AlsoLarge))] Screen s, [Values] bool left, [Values] bool byStick)
     {
-        var (_, p) = Place(s, left);
-        foreach (var part in new[] { P.Party, P.Minimap, P.Navigator, P.Chat, P.Quests, P.GroupChat, P.MenuIcons })
+        var (l, p) = Place(s, left, byStick: byStick);
+        Assert.That((p.MenuOnLeft(P.MenuRow), p.MenuOnLeft(P.MenuIcons)), Is.EqualTo((left != byStick, !left)));
+        foreach (var part in new[] { P.MenuRow, P.MenuIcons })
         {
-            if (part == P.MenuIcons && left) continue;
-            Assert.That(p.X(part), Is.GreaterThanOrEqualTo(s.L - 1f), $"{part}");
-            Assert.That(p.X(part) + p.Width(part), Is.LessThanOrEqualTo(s.W - s.R + s.Unit + .01f), $"{part}");   // the minimap's frame ends a unit outside in the client too
+            Assert.That(p.MenuOnLeft(part) ? p.X(part) : s.W - p.X(part) - p.Width(part), Is.EqualTo(s.Side + 6f * s.Unit).Within(.01f), $"{part} from the side");
+            Assert.That(MathF.Min(p.Width(part) / 6f, p.Height(part)) / l.PxPerMm, Is.GreaterThanOrEqualTo(6.99f), $"{part}: a cell");
+        }
+        Assert.That(p.Y(P.MenuRow) + p.Height(P.MenuRow), Is.EqualTo(s.H - 40f * s.Unit).Within(.01f), "from the bottom");
+        Assert.That(p.Y(P.MenuIcons) + p.Height(P.MenuIcons), Is.EqualTo(byStick ? p.Y(P.MenuRow) : s.H - 40f * s.Unit).Within(.01f), "on the row or in its place");
+        if (s.Unit < 2f) Assert.That(l.StickY + l.StickRadius, Is.LessThanOrEqualTo(p.Y(P.MenuIcons) + 1f), "the stick over the icons");
+        Assert.That(l.InStickZone(l.StickX) && l.StickY - l.StickRadius > 0f, Is.True);
+    }
+
+    /// <summary>The compact parts of a phone: each has its place in the safe area, with nothing on another part or under a button; the
+    /// strip can open downward, the line of chat is under the minimap where the menu is beside the stick.</summary>
+    [Test]
+    public void The_compact_parts_have_their_places([ValueSource(nameof(AlsoLarge))] Screen s, [Values] bool left, [Values] bool byStick, [Values] bool boss)
+    {
+        var layout = Layout(s, left, byStick);
+        if (!TouchHudPlaces.IsPhone(layout)) return;
+        var p = new TouchHudPlaces();
+        Round(p, layout, s, boss: boss, free: true, compact: true);
+        foreach (var part in Compact)
+        {
+            TestContext.Out.WriteLine($"{part} {p.X(part):0},{p.Y(part):0} {p.Width(part):0}x{p.Height(part):0} room {p.Room(part):0}");
+            Assert.That(p.Width(part), Is.GreaterThan(0f), $"{part} has no place");
+            Assert.That(p.X(part) >= s.Left && p.X(part) + p.Width(part) <= s.Right && p.Y(part) + p.Height(part) <= s.H, Is.True, $"{part} is not in the safe area");
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, part, layout, b), Is.False, $"{part} meets {b}");
+            for (var o = P.BossBar; (int)o < TouchHudPlaces.Parts; o++) if (o != part) Assert.That(Overlap(p, part, o), Is.False, $"{part} lies on {o}");
+        }
+        Assert.That(p.Height(P.QuestStrip), Is.GreaterThanOrEqualTo(8f * layout.PxPerMm));
+        if (s.Unit < 2f && (byStick || left)) Assert.That(p.Y(P.ChatLine), Is.EqualTo(314f * s.Unit).Within(.01f), "under the minimap");
+        if (byStick && s.Unit < 2f) Assert.That(p.Y(P.ChatText) + p.Height(P.ChatText), Is.LessThan(p.Y(P.MenuIcons)), "over the menu's icons");
+    }
+
+    [Test]
+    public void The_open_chat_has_the_sticks_side_and_leaves_the_character([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        var l = Layout(s, left, byStick);
+        var (x, y, w, h) = TouchHudPlaces.OpenChat(l, s.Unit);
+        Assert.That(x, Is.GreaterThanOrEqualTo(s.Left));
+        Assert.That(x + w, Is.LessThanOrEqualTo(s.Right));
+        Assert.That(left ? x - s.W * .5f : s.W * .5f - x - w, Is.EqualTo(100f * s.Unit).Within(.1f), "beside the character");
+        Assert.That(w, Is.GreaterThan(35f * l.PxPerMm));
+        Assert.That(y >= 0f && y + h <= s.H - TouchLayout.BarsTop * s.Unit + .1f);
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(l.X(b) + l.Radius(b) < x || l.X(b) - l.Radius(b) > x + w, $"{b}");
+    }
+
+    /// <summary>The menu's quest button stands over the portrait and goes with it: the taller portrait finds a place too.</summary>
+    [Test]
+    public void The_portrait_with_its_quest_button_has_a_place([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick, [Values] bool compact)
+    {
+        var l = Layout(s, left, byStick);
+        var p = new TouchHudPlaces();
+        Round(p, l, s, free: true, compact: compact, quest: true);
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.Portrait, l, b), Is.False, $"{p.X(P.Portrait):0},{p.Y(P.Portrait):0} meets {b}");
+        foreach (var other in Moves.Concat(Compact).Append(P.MenuRow).Where(o => o != P.Portrait).Distinct())
+            Assert.That(Overlap(p, P.Portrait, other), Is.False, $"{p.X(P.Portrait):0},{p.Y(P.Portrait):0} lies on {other}");
+    }
+
+    static readonly P[] Compact = { P.QuestStrip, P.ChatLine, P.ChatText };
+
+    /// <summary>With the menu in the stick's corner the two hands are mirrored, but for what the client has at one side only.</summary>
+    [Test]
+    public void The_two_hands_mirror_each_other([ValueSource(nameof(Screens))] Screen s)
+    {
+        if (s.L != s.R) return;
+        var (rl, r) = Place(s, false, byStick: true, free: true);
+        var (ll, l) = Place(s, true, byStick: true, free: true);
+        foreach (var part in new[] { P.MenuRow, P.MenuIcons, P.Portrait, P.Chat })
+            Assert.That((l.X(part) + l.Width(part), l.Y(part)), Is.EqualTo((s.W - r.X(part), r.Y(part))).Using<(float, float)>(Near), $"{part}");
+        for (var b = TouchButton.Slot1; b <= TouchButton.Cancel; b++) Assert.That((ll.X(b), ll.Y(b)), Is.EqualTo((s.W - rl.X(b), rl.Y(b))), $"{b}");
+        Assert.That((ll.StickX, ll.StickY), Is.EqualTo((s.W - rl.StickX, rl.StickY)));
+    }
+
+    static bool Near((float, float) a, (float, float) b) => MathF.Abs(a.Item1 - b.Item1) < .02f && MathF.Abs(a.Item2 - b.Item2) < .02f;
+
+    [Test]
+    public void The_moved_parts_are_in_the_safe_area([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        var (_, p) = Place(s, left, byStick: byStick);
+        foreach (var part in new[] { P.Party, P.Minimap, P.Navigator, P.Chat, P.Quests, P.GroupChat, P.MenuIcons, P.Portrait })
+        {
+            if (part == P.MenuIcons) continue;    // at the window's edge, as the bottom row
+            Assert.That(p.X(part), Is.GreaterThanOrEqualTo(s.Left - 1f), $"{part}");
+            Assert.That(p.X(part) + p.Width(part), Is.LessThanOrEqualTo(s.Right + s.Unit + .01f), $"{part}");   // the minimap's frame ends a unit outside in the client too
         }
     }
 
     [Test]
-    public void A_phone_moves_the_quest_tracker_and_leaves_room_for_a_quest([ValueSource(nameof(Screens))] Screen s, [Values] bool left)
+    public void A_phone_moves_the_quest_tracker_and_leaves_room_for_a_quest([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick)
     {
-        var (l, p) = Place(s, left);
+        var (l, p) = Place(s, left, byStick: byStick);
         if (!TouchHudPlaces.IsPhone(l)) return;
         Assert.That(p.Moved(P.Quests), Is.True);
         Assert.That(p.Room(P.Quests), Is.GreaterThanOrEqualTo((Bars + Row) * s.Unit));
@@ -133,8 +256,8 @@ public class TouchHudPlacesTests
         float beside = p.X(P.Party) + p.Width(P.Party) + 3f * s.Unit;
         bool boss = beside + 298f * s.Unit > p.X(P.BossBar);     // a narrow screen has the boss bar there: beside the chat then
         Assert.That(p.X(P.Quests), Is.EqualTo(boss ? p.X(P.Chat) + p.Width(P.Chat) + 4f * s.Unit : beside).Within(.01f));
-        Assert.That(p.Y(P.Quests), Is.EqualTo((boss ? 145f : mission && s.Name == "2400x1080" ? 48f : 69f) * s.Unit).Within(.01f),
-            "level with the party or under the boss bar; higher where the panel and one quest do not fit above the chat");
+        Assert.That(p.Y(P.Quests), Is.EqualTo((boss ? 145f : 69f) * s.Unit).Within(.01f),
+            "level with the party or under the boss bar");
     }
 
     /// <summary>What stands in one column has one edge, in the safe area as without insets.</summary>
@@ -142,40 +265,50 @@ public class TouchHudPlacesTests
     public void The_columns_have_one_edge([ValueSource(nameof(Screens))] Screen s)
     {
         var (_, p) = Place(s, false);
-        Assert.That(p.X(P.Party), Is.EqualTo(s.L + 3f * s.Unit).Within(.01f));
-        Assert.That(p.X(P.Chat), Is.EqualTo(p.X(P.Party)).Within(.01f), "chat and party");
-        Assert.That(p.X(P.Minimap) + p.Width(P.Minimap), Is.EqualTo(s.W - s.R + s.Unit).Within(.01f));
-        Assert.That(p.X(P.MenuIcons) + p.Width(P.MenuIcons), Is.EqualTo(s.W - s.R).Within(.01f), "the icons under the minimap");
+        Assert.That(p.X(P.Party), Is.EqualTo(s.Left + 3f * s.Unit).Within(.01f));
+        Assert.That(p.X(P.Minimap) + p.Width(P.Minimap), Is.EqualTo(s.Right + s.Unit).Within(.01f));
         Assert.That(p.X(P.Minimap) - p.X(P.Navigator), Is.EqualTo(78f * s.Unit).Within(.01f), "the icon at the minimap's side goes with it");
         if (s is { L: 0, R: 0 }) Assert.That((p.Moved(P.Party), p.Moved(P.Minimap), p.Moved(P.Navigator)), Is.EqualTo((false, false, false)));
     }
 
     /// <summary>A part the table moves is a gap away from the stick, the buttons and every other part.</summary>
     [Test]
-    public void The_moved_parts_keep_a_gap([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool party)
+    public void The_moved_parts_keep_a_gap([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool party, [Values] bool byStick)
     {
-        var (l, p) = Place(s, left, party);
+        var (l, p) = Place(s, left, party, byStick: byStick);
         float gap = TouchHudPlaces.Gap * s.Unit - .1f;
         foreach (var part in Moves)
         {
-            if (!p.Moved(part) || part is P.Party or P.Minimap or P.Navigator || (left && part == P.MenuIcons)) continue;
+            if (!p.Moved(part) || part is P.Party or P.Minimap or P.Navigator or P.MenuRow or P.MenuIcons) continue;
             float x0 = p.X(part) - gap, y0 = p.Y(part) - gap, x1 = p.X(part) + p.Width(part) + gap, y1 = p.Y(part) + p.Height(part) + gap;
             for (var o = P.BossBar; (int)o < TouchHudPlaces.Parts; o++)
-                if (o != part && p.Width(o) > 0 && !(left && o == P.MenuIcons))
+                if (o != part && p.Width(o) > 0)
                     Assert.That(x0 < p.X(o) + p.Width(o) && x1 > p.X(o) && y0 < p.Y(o) + p.Height(o) && y1 > p.Y(o), Is.False, $"{part} and {o}");
-            float sx = l.Width - l.PivotPxX, dx = sx - Math.Clamp(sx, x0, x1), dy = l.PivotPxY - Math.Clamp(l.PivotPxY, y0, y1);
+            float dx = l.StickX - Math.Clamp(l.StickX, x0, x1), dy = l.StickY - Math.Clamp(l.StickY, y0, y1);
             Assert.That(dx * dx + dy * dy, Is.GreaterThanOrEqualTo(l.StickRadius * l.StickRadius - 1f), $"{part} and the stick");
         }
+    }
+
+    /// <summary>The button an npc's side popup folds into keeps the left edge, on the menu's icons where those have its corner.</summary>
+    [Test]
+    public void The_side_popups_button_keeps_the_edge([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick, [Values(0, 224, 420)] int partyH)
+    {
+        var (l, p) = Place(s, left, partyH > 0, partyH: partyH, byStick: byStick, free: true);
+        // the tracker without a party over it and the buttons under it leave nothing at the edge there: it is beside the tracker
+        if (s.Side > 0f && left && !byStick && partyH == 0) Assert.That(p.X(P.SidePopup), Is.EqualTo(p.X(P.Quests) + p.Width(P.Quests) + 4f * s.Unit).Within(.01f));
+        else Assert.That((p.X(P.SidePopup), p.Width(P.SidePopup)), Is.EqualTo((s.Side, 66f * s.Unit)));
+        Assert.That(p.Y(P.SidePopup), Is.GreaterThan(0f));
+        if (left) Assert.That(p.Y(P.SidePopup) + p.Height(P.SidePopup), Is.LessThan(s.H - 40f * s.Unit));
+        else Assert.That(p.Y(P.SidePopup) + p.Height(P.SidePopup), Is.LessThan(p.Y(P.MenuIcons) - 3f * s.Unit + .01f));
     }
 
     /// <summary>The party leaves, the boss bar comes and goes: nothing that is still free jumps, and what had to give way does not
     /// jump back. A new field starts from the table again.</summary>
     [Test]
-    public void The_parts_do_not_jump_when_others_come_and_go([ValueSource(nameof(Screens))] Screen s, [Values] bool left)
+    public void The_parts_do_not_jump_when_others_come_and_go([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick)
     {
         (float, float)[] At(TouchHudPlaces p) => Moves.Where(m => m != P.Party).Select(m => (p.X(m), p.Y(m))).ToArray();
-        var layout = new TouchLayout();
-        layout.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, 106f * s.Unit);
+        var layout = Layout(s, left, byStick);
         var p = new TouchHudPlaces();
         Round(p, layout, s);
         var with = At(p);
@@ -197,9 +330,9 @@ public class TouchHudPlacesTests
 
     /// <summary>The kill combo has the client's place on the skill buttons: a phone shows it under the boss bar's place.</summary>
     [Test]
-    public void The_kill_combo_is_off_the_buttons([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool party)
+    public void The_kill_combo_is_off_the_buttons([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool party, [Values] bool byStick)
     {
-        var (l, p) = Place(s, left, party);
+        var (l, p) = Place(s, left, party, byStick: byStick);
         for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.KillCount, l, b), Is.False, $"{b}");
         Assert.That(p.Y(P.KillCount) + p.Height(P.KillCount), Is.LessThan(s.H * .75f));
     }
@@ -208,24 +341,24 @@ public class TouchHudPlacesTests
     [Test]
     public void A_button_that_hides_is_no_new_layout()
     {
-        var (l, p) = Place(Screens[4], false);
+        var (l, p) = Place(Wide, false);
         float x = p.X(P.Quests);
         l.Show(TouchButton.Interact, !l.Shown(TouchButton.Interact));
-        Round(p, l, Screens[4], party: false);
+        Round(p, l, Wide, party: false);
         Assert.That(p.X(P.Quests), Is.EqualTo(x));
-        l.Resolve(1920, 1080, 339, 100, false, 0, 0, 0, 0, 106f);
-        Round(p, l, Screens[4], party: false);
+        l.Resolve(1920, 1080, 339, 100, false, 0, 0, 0, 0, new TouchFloor(1f));
+        Round(p, l, Wide, party: false);
         Assert.That(p.X(P.Quests), Is.EqualTo(3f));
     }
 
-    /// <summary>A raid's party reaches down to the stick: the chat goes beside it, not under the thumb.</summary>
+    /// <summary>A raid's party reaches down to the stick: the chat is beside it and the stick, not under the thumb.</summary>
     [Test]
     public void The_chat_is_beside_a_tall_party()
     {
-        var s = Screens[4];
+        var s = Wide;
         var (l, p) = Place(s, false);
         Round(p, l, s, partyH: 560f);
-        Assert.That((p.X(P.Chat), p.Moved(P.Chat)), Is.EqualTo((3f + 256f + 4f, true)));
+        Assert.That((p.X(P.Chat), p.Moved(P.Chat)), Is.EqualTo((l.StickX + l.StickRadius + 4f, true)));
     }
 
     /// <summary>A party frame that was left where the buttons or the stick are now is at the client's own place meanwhile.</summary>
@@ -246,11 +379,139 @@ public class TouchHudPlacesTests
         Assert.That(p.Moved(P.Party), Is.False, "the player's own place is free");
     }
 
+    /// <summary>Buffs drawn in a shape of our own: beside the health globe on one line, as far from it on both sides, the buffs on
+    /// the stick's side; they hold what a fight brings, and stay while other parts come and go.</summary>
+    [Test]
+    public void The_free_buffs_stand_beside_the_globe([ValueSource(nameof(AlsoLarge))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        var (l, p) = Place(s, left, byStick: byStick, free: true);
+        TestContext.Out.WriteLine($"buffs {p.Columns(P.Buffs)}x{p.Rows(P.Buffs)}, debuffs {p.Columns(P.Debuffs)}x{p.Rows(P.Debuffs)}, icon {p.IconSize(P.Buffs)}, portrait {p.X(P.Portrait):0},{p.Y(P.Portrait):0}");
+        Assert.That(p.Columns(P.Buffs) * p.Rows(P.Buffs), Is.GreaterThanOrEqualTo(s.W < 2000 ? 4 : s.Side > 0f ? 6 : s.Unit > 1.5f ? 8 : 10));
+        Assert.That(p.Columns(P.Debuffs) * p.Rows(P.Debuffs), Is.GreaterThanOrEqualTo(3));
+        Assert.That(p.Y(P.Buffs) + p.Height(P.Buffs), Is.EqualTo(p.Y(P.Debuffs) + p.Height(P.Debuffs)).Within(.01f), "one line");
+        Assert.That(p.Y(P.Buffs) + p.Height(P.Buffs), Is.EqualTo(s.H - 40f * s.Unit).Within(.01f), "the menu row's line");
+        float Away(P part) => p.Leftward(part) ? p.X(P.StatBar) - p.X(part) - p.Width(part) : p.X(part) - p.X(P.StatBar) - p.Width(P.StatBar);
+        Assert.That((Away(P.Buffs), Away(P.Debuffs)), Is.EqualTo((4f * s.Unit, 4f * s.Unit)).Using<(float, float)>(Near));
+        Assert.That(p.X(P.Buffs) < s.W / 2, Is.EqualTo(!left), "the buffs are on the stick's side");
+        var at = (p.X(P.Buffs), p.Y(P.Buffs), p.Width(P.Buffs), p.X(P.Debuffs), p.Width(P.Debuffs));
+        Round(p, l, s, party: false, boss: false, free: true);
+        Assert.That((p.X(P.Buffs), p.Y(P.Buffs), p.Width(P.Buffs), p.X(P.Debuffs), p.Width(P.Debuffs)), Is.EqualTo(at));
+    }
+
+    /// <summary>A phone's compact controls: five buffs beside the globe's middle, or all of them on the menu row's line; the parts lie
+    /// under no button and on no other part.</summary>
+    [Test]
+    public void The_compact_controls_have_one_shape_of_buffs([ValueSource(nameof(AlsoLarge))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        if (!TouchHudPlaces.IsPhone(s.W, s.H, s.Dpi)) return;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(s.Unit, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        foreach (bool all in new[] { false, true })
+        {
+            p.AllBuffs = all;
+            float icon = MathF.Round(MathF.Max(40f * s.Unit, 4.6f * l.PxPerMm));
+            p.Clear();
+            p.Set(P.StatBar, s.W / 2 - 69 * s.Unit, s.H - 230 * s.Unit, 140 * s.Unit, 200 * s.Unit);
+            p.Set(P.Minimap, s.W - s.Side - 268 * s.Unit, 0, 268 * s.Unit, 180 * s.Unit);
+            // the portrait and the notices come with the menu: the first gives way to the buffs
+            float cell = TouchMenu.Cell(s.Unit, l.PxPerMm), row = 66f * TouchMenu.Scale(s.Unit, l.PxPerMm) * s.Unit;
+            if (!all)
+            {
+                p.Set(P.MenuRow, s.W - s.Side - 6 * s.Unit - 6 * cell, s.H - 40 * s.Unit - row, 6 * cell, row);
+                p.Set(P.Portrait, s.W - s.Side - 466 * s.Unit, s.H - 162 * s.Unit, 111 * s.Unit, 121 * s.Unit);
+                p.Set(P.Notice, s.Side, s.H / 2 - 50 * s.Unit, 40 * s.Unit, 100 * s.Unit);
+            }
+            if (all) p.SetGrid(P.Buffs, icon, icon * 1.05f, 60, 12, 5);
+            else p.SetGrid(P.Buffs, icon, icon * 1.05f, 6, 3, 2);
+            p.Resolve(l, s.Unit);
+            Assert.That(p.X(P.Buffs) < s.W / 2, Is.EqualTo(!left), "on the stick's side");
+            float bottom = p.Y(P.Buffs) + p.Height(P.Buffs), globe = s.H - 130f * s.Unit;
+            if (all) Assert.That(bottom, Is.EqualTo(s.H - 40f * s.Unit).Within(.01f));
+            else
+            {
+                Assert.That((p.Columns(P.Buffs), p.Rows(P.Buffs)), Is.EqualTo((3, 2)));
+                Assert.That((p.Y(P.Buffs) + bottom) / 2, Is.EqualTo(globe).Within(1f), "level with the globe's middle");
+                Assert.That(Overlap(p, P.Buffs, P.Portrait), Is.False, "the portrait lies on the buffs");
+                if (s.L > 0 && s.Side == 0) Assert.That(p.Y(P.Notice) + p.Height(P.Notice) <= (s.H - s.L) / 2f || p.Y(P.Notice) >= (s.H + s.L) / 2f, "the notices' handle lies on the camera");
+            }
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) if (l.Radius(b) > 0f) Assert.That(Meets(p, P.Buffs, l, b), Is.False, $"under {b}");
+            Assert.That(Overlap(p, P.Buffs, P.StatBar), Is.False);
+        }
+    }
+
+    /// <summary>The compact controls with the largest interface each screen takes: the party is in the safe area and under no button with
+    /// the menu closed and open, and so is the portrait, which comes with the menu.</summary>
+    [Test]
+    public void A_large_interface_keeps_the_party_and_the_portrait_off_the_buttons([ValueSource(nameof(Tight))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        foreach (bool menu in new[] { false, true, false })
+        {
+            p.Clear();
+            if (!menu) p.Set(P.BossBar, s.W / 2 - 372 * u, 40 * u, 744 * u, 100 * u);
+            p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+            p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+            p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+            float icon = MathF.Round(MathF.Max(40f * u, 4.6f * l.PxPerMm)), cell = TouchMenu.Cell(u, l.PxPerMm), row = 66f * TouchMenu.Scale(u, l.PxPerMm) * u, above = row * 60f / 66f;
+            p.SetGrid(P.Buffs, icon, icon * 1.05f, 6, 3, 2);
+            p.Set(P.CastBar, s.W / 2 - 194 * u, s.H - 331 * u, 388 * u, 44 * u);
+            if (menu)
+            {
+                p.Set(P.Navigator, s.W - 375 * u, 0, 89 * u, 120 * u);
+                p.Set(P.MenuRow, s.W - 6 * u - 6 * cell, s.H - 40 * u - row, 6 * cell, row);
+                p.Set(P.MenuIcons, s.W - 6 * u - 6 * cell, s.H - 40 * u - above, 6 * cell, above);
+                p.Set(P.Portrait, s.W - 466 * u, s.H - 162 * u, 116 * u, 121 * u);
+            }
+            p.Resolve(l, u);
+            foreach (var part in menu ? new[] { P.Party, P.Portrait } : new[] { P.Party })
+            {
+                string at = $"{part}, menu {menu}: {p.X(part)}, {p.Y(part)}, {p.Width(part)} x {p.Height(part)}";
+                Assert.That(p.HasPlace(part), at);
+                Assert.That(p.X(part) >= s.L && p.X(part) + p.Width(part) <= s.W - s.R, $"{at} is outside the safe area");
+                for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) if (l.Radius(b) > 0f) Assert.That(Meets(p, part, l, b), Is.False, $"{at} is under {b}");
+                foreach (var other in new[] { P.StatBar, P.Minimap, P.Buffs, P.MenuRow, P.MenuIcons, P.Navigator, P.CastBar }) Assert.That(Overlap(p, part, other), Is.False, $"{at} is on {other}");
+            }
+            if (!menu) continue;
+            Assert.That(Overlap(p, P.Party, P.Portrait), Is.False);
+            // the icon whose place the menu's button has stands alone over the outermost one
+            float outer = left ? p.X(P.MenuIcons) + p.Width(P.MenuIcons) - cell : p.X(P.MenuIcons), top = p.Y(P.MenuIcons) - above;
+            Assert.That(!byStick || p.X(P.Portrait) >= outer + cell || p.X(P.Portrait) + p.Width(P.Portrait) <= outer || p.Y(P.Portrait) >= top + above || p.Y(P.Portrait) + p.Height(P.Portrait) <= top,
+                $"the portrait at {p.X(P.Portrait)}, {p.Y(P.Portrait)} is on the seventh icon at {outer}, {top}");
+        }
+    }
+    static readonly Screen[] Tight =
+    {
+        new("3120x1440 at 200 %, inset left", 3120, 1440, 512, 2f, L: 145),
+        new("3120x1440 at 200 %, inset right", 3120, 1440, 512, 2f, R: 145),
+        new("3120x1440 at 150 %, inset left", 3120, 1440, 512, 1.5f, L: 145),
+        new("2400x1080 at 150 %, inset left", 2400, 1080, 405, 1.5f, L: 100),
+        new("2400x1080 at 150 %, inset right", 2400, 1080, 405, 1.5f, R: 100),
+        new("1920x1080 at 150 %", 1920, 1080, 339, 1.5f),
+        new("1920x1080", 1920, 1080, 339, 1f),
+    };
+
+    /// <summary>A part whose rows are all taken says so: at home it would be under the buttons.</summary>
+    [Test]
+    public void A_part_without_a_free_row_has_no_place()
+    {
+        var (l, p) = Place(Wide, false);
+        Assert.That(p.HasPlace(P.Quests));
+        p.Clear();
+        p.Set(P.BossBar, 0, 0, 1920, 1080);
+        p.Set(P.Quests, 1500, 329, 298, 400);
+        p.Resolve(l, 1f);
+        Assert.That(p.HasPlace(P.Quests), Is.False);
+    }
+
     /// <summary>The strip under the buttons goes above the other one, which stays.</summary>
     [Test]
     public void The_buffs_and_debuffs_share_the_free_side([Values] bool left)
     {
-        var (_, p) = Place(Screens[4], left);
+        var (_, p) = Place(Wide, left);
         var (under, free) = left ? (P.Buffs, P.Debuffs) : (P.Debuffs, P.Buffs);
         Assert.That((p.Moved(under), p.Moved(free)), Is.EqualTo((true, false)));
         Assert.That(p.X(under), Is.EqualTo(p.X(free)));
@@ -260,8 +521,8 @@ public class TouchHudPlacesTests
     [Test]
     public void The_left_handed_chat_is_the_mirror_of_the_right_handed_one()
     {
-        var (_, right) = Place(Screens[4], false);
-        var (_, left) = Place(Screens[4], true);
+        var (_, right) = Place(Wide, false);
+        var (_, left) = Place(Wide, true);
         Assert.That(left.X(P.Chat) + left.Width(P.Chat), Is.EqualTo(1920f - right.X(P.Chat)).Within(.01f));
         Assert.That(left.Y(P.Chat), Is.EqualTo(right.Y(P.Chat)).Within(.01f));
     }
@@ -324,9 +585,9 @@ public class TouchHudPlacesTests
     }
 
     [Test]
-    public void Resolving_allocates_nothing()
+    public void Resolving_allocates_nothing([Values] bool free)
     {
-        var (l, p) = Place(Screens[0], false);
+        var (l, p) = Place(Screens[0], false, byStick: true, free: free);
         p.Resolve(l, 1.5f);
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++) p.Resolve(l, 1.5f);

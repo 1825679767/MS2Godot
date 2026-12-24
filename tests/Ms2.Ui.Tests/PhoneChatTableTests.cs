@@ -9,7 +9,7 @@ public class PhoneChatTableTests
     static TouchLayout Screen(float width, float height, float dpi, bool leftHanded, float insetLeft, float insetRight)
     {
         var l = new TouchLayout();
-        l.Resolve(width, height, dpi, 100, leftHanded, insetLeft, 0, insetRight, 0, 0);
+        l.Resolve(width, height, dpi, 100, leftHanded, insetLeft, 0, insetRight, 0);
         return l;
     }
 

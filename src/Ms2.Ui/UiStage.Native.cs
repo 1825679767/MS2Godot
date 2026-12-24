@@ -33,6 +33,9 @@ public sealed partial class UiStage
     /// of its stage, null where it has none.</summary>
     public void SetNativeSlots(Player player, Func<double, double, string> slotAt) => nativeSlots.AddOrUpdate(player, slotAt);
 
+    /// <summary>The slot under the mouse where no window is: something drawn outside the stage that shows one, null for none.</summary>
+    public Func<string> OutsideSlot;
+
     /// <summary>What a drag out of a movie gets for a slot of a window without one: a drag slot of its own runtime with the
     /// slot's binding.</summary>
     static AsDisplayObject NativeSlotProxy(Player source, string binding)
@@ -100,6 +103,6 @@ public sealed partial class UiStage
             if (string.IsNullOrEmpty(binding) && slot.Parent != null) binding = AsString(Get(rt, slot.Parent, "binding"));
             return (m.Player, slot, binding);
         }
-        return default;
+        return (null, null, OutsideSlot?.Invoke());
     }
 }

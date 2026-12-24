@@ -41,6 +41,9 @@ public static class PetActor
     /// </summary>
     public static bool Shown(bool optionHidden, bool ownerIsMine, bool showOnlyMyPet) => !optionHidden && (ownerIsMine || !showOnlyMyPet);
 
+    /// <summary>DAT_143ae7990 "02100200" (scenestategame.cpp:1201) in the system sound group: OnFieldRemovePet's sound.</summary>
+    public const string RemoveSound = "ms2sound/sound/system/02100200";
+
     /// <summary>DAT_143ae7998 "02100201" (scenestategame.cpp:1200) in the system sound group: OnTombstone's pet sound.</summary>
     public const string TombSound = "ms2sound/sound/system/02100201";
 

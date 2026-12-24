@@ -145,14 +145,21 @@ public static class Gms2SpecialAbilities
     /// stem, and the _r ones format a one-decimal float (136 of 154 "{0:0.1f}%", the rest "{0}" or none), what the tooltip passes
     /// a rate (the value / 10), while the _v ones format an int ("{0:d}" or "{0}"), the flat value; the KMS value texts
     /// use the same "{0:0.1f}%" for their rate rows and "{0:d}" for the flat ones.
+    /// Both texts are also filed under the id with _r and _v: a GMS2 item option shows the one of what it holds, a rate or a
+    /// value (GMS2_64's FUN_140631830), whatever the ability's kind (ItemOptionTables.SpecialRateText and SpecialFlatText).
     /// </summary>
     public static void LegacyValueTexts(IReadOnlyDictionary<string, string> common, Dictionary<string, string> valueNames)
     {
         foreach (var (id, stem) in LegacyNameKeys)
         {
             if ((uint)(id - 1) >= (uint)DefaultRows.Length) continue;
-            string key = "s_item_opt_sa_" + stem + (DefaultRows[id - 1].ValueType == 2 ? "_r" : "_v");
-            if (common.TryGetValue(key, out var v) && !string.IsNullOrEmpty(v)) valueNames.TryAdd((1000 + id).ToString(CultureInfo.InvariantCulture), v);
+            string row = (1000 + id).ToString(CultureInfo.InvariantCulture);
+            foreach (string kind in new[] { "_r", "_v" })
+            {
+                if (!common.TryGetValue("s_item_opt_sa_" + stem + kind, out var v) || string.IsNullOrEmpty(v)) continue;
+                valueNames.TryAdd(row + kind, v);
+                if (kind == (DefaultRows[id - 1].ValueType == 2 ? "_r" : "_v")) valueNames.TryAdd(row, v);
+            }
         }
     }
 

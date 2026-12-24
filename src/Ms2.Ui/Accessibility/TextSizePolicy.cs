@@ -28,6 +28,7 @@ public static class TextSizePolicy
     /// overlap if enlarged.</summary>
     static readonly HashSet<string> ExcludedFields = new(StringComparer.OrdinalIgnoreCase)
     {
+        "m_salePrice", "m_originalPrice",   // on a buy button
         "m_count", "m_stackCount", "m_quantity", "m_num", "m_itemCount",
         "m_key", "m_hotKey", "m_hotkey", "m_keyText", "m_shortcut",
         "m_cooltime", "m_coolTime", "m_cooldown", "m_time", "m_remainTime",
@@ -36,6 +37,8 @@ public static class TextSizePolicy
         "m_hp", "m_sp", "m_ep", "m_exp", "m_hpText", "m_spText", "m_epText", "m_expText",
         "m_bagCount", "m_invenCount", "m_slotCount", "m_tabCount",
         "m_meso", "m_merat", "m_price", "m_amount",
+        // the bills' sums: auto-sized lines whose box and window are measured at 1x, so a larger text loses its last line, the total
+        "m_totalFee", "m_totalFeeText", "m_totalPayback", "m_totalPaybackText",
         "m_title", "title", "m_titleText", "m_windowTitle",
     };
 
@@ -57,6 +60,10 @@ public static class TextSizePolicy
         "uiquestguidedialog",
         "commontooltip",
     };
+
+    /// <summary>Wrapped fields (movie, field) that hold one line on a banner: a wrapped second line would fall outside it. The meret
+    /// market's row text is the sales period on the home page's banners, and a tall text of several lines on the special tab.</summary>
+    static readonly HashSet<(string Movie, string Field)> OneLineFields = new() { ("uimeratmarketdialog", "m_desc") };
 
     /// <summary>Parses a stored text-size percentage string (e.g. "125" or "125%"), snapped to the nearest supported step
     /// in 100..150 (100 when invalid).</summary>
@@ -134,6 +141,9 @@ public static class TextSizePolicy
         if (multiline && !autoSize && boxW > 0f && boxW <= 260f && boxH > 0f && boxH <= 110f)
             return 1f;
 
+        if (multiline && wordWrap && boxH > 0f && boxH < baseLineH * want * 2f && OneLineFields.Contains((movieName, fieldName)))
+            return 1f;
+
         // Wide wrapped multiline body fields (talk dialog, chat, quest log, notices):
         // always scale to the requested size (AS3 often shrinks a 1-line body box tightly to its unscaled textHeight,
         // e.g. uitalkcinematic typingText at 980x35). Non-multiline single-row wrapped titles still respect vertical box room.
@@ -146,6 +156,19 @@ public static class TextSizePolicy
         }
         return want;
     }
+
+    /// <summary>
+    /// <paramref name="html"/> with the requested size in its own markup, for a field whose movie places what follows by the text it
+    /// measures: the whole in <paramref name="baseSize"/> enlarged, and the sizes it names itself enlarged alike.
+    /// </summary>
+    public static string Enlarge(string html, int percent, double baseSize)
+    {
+        if (string.IsNullOrEmpty(html) || percent <= DefaultPercent || baseSize <= 0) return html;
+        string Grown(double size) => Math.Round(size * Math.Min(percent, MaxPercent) / 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"<font size='{Grown(baseSize)}'>" + SizeNamed.Replace(html, m => m.Groups[1].Value + Grown(int.Parse(m.Groups[2].ValueSpan, System.Globalization.CultureInfo.InvariantCulture))) + "</font>";
+    }
+    static readonly System.Text.RegularExpressions.Regex SizeNamed = new("""(<font\b[^>]*\bsize\s*=\s*["']?\s*)([0-9]{1,4})""",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>When a single-line fixed-box field is enlarged, shrink horizontally if the enlarged text exceeds the box width
     /// so button and header labels never clip past their edges.</summary>

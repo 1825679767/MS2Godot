@@ -26,21 +26,14 @@ public sealed partial class ItemTooltip
             }
             int remaining = wanted.Count;
             var o = Tables.ItemOptions;
-            var rows = new List<(int Kind, int Id, int Value)>();
-            var stats = options.Stat[2];
-            foreach (int stat in AtlMapOrder(stats.Keys))
-                if (o.RandomOptionRange(item.Data, item.Rarity, stat, 0).Last == stats[stat]) rows.Add((0, stat, stats[stat]));
-            var specials = options.Special[2];
-            foreach (int special in AtlMapOrder(specials.Keys))
-                if (o.RandomOptionRange(item.Data, item.Rarity, -1, special).Last == specials[special]) rows.Add((1, special, specials[special]));
-            foreach (var row in rows)
+            foreach (var (stat, special, v) in ItemOptionReader.Group(options, ItemOptionReader.Random))
             {
                 if (remaining <= 0) break;
-                if (!wanted.Contains((row.Kind, row.Id))) continue;
+                if (!(v.Global ? AtRangeTop(item, stat, special, v) : o.RandomOptionRange(item.Data, item.Rarity, stat, special).Last == v.Value)) continue;
+                if (!wanted.Contains(stat != -1 ? (0, stat) : (1, special))) continue;
                 remaining--;
                 if (lines.Length > 0) lines.Append(", ");
-                if (row.Kind == 0) lines.Append(ClientFormat.Format(label, StatValue(row.Id, row.Value)));
-                else lines.Append(ClientFormat.Format(label, SpecialValue(row.Id, row.Value, null)));       // FUN_140631830(id, value, 0): no item limit on the jobs
+                lines.Append(ClientFormat.Format(label, OptionText(stat, special, v, null)));               // FUN_140631830(id, value, 0): no item limit on the jobs
             }
         }
         return CommonF("s_word_stat_max_color", lines.ToString());
@@ -48,26 +41,12 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// CItemMergeOptionTable::GetMergeOptionDescription(item, 0) (itemmergeoptiontable.cpp:608, FUN_140d2bff0): flag 0 returns the
-    /// first group 4 option's line (its value text, with the max mark and colour) as soon as it is made, without the random
+    /// first merge option's line (its value text, with the max mark and colour) as soon as it is made, without the random
     /// option rows; "" for an item without group 4 options. <see cref="MergeOptionDescription"/> is the flag 1 text.
     /// </summary>
     public string MergeOptionFirstLine(Item item)
     {
-        var opt = item?.Record?.Options;
-        if (opt == null) return "";
-        var slot = Tables.MergeOptions.Find(item.Data, Tables.Items.Get(opt.MergeId));
-        var stats = opt.Stat[4];
-        foreach (int stat in AtlMapOrder(stats.Keys))
-        {
-            int v = stats[stat];
-            return MergeMark(slot, o => o.Stat == stat, v, StatValue(stat, v));
-        }
-        var specials = opt.Special[4];
-        foreach (int special in AtlMapOrder(specials.Keys))
-        {
-            int v = specials[special];
-            return MergeMark(slot, o => o.Special == special, v, SpecialValue(special, v, item.Data));
-        }
+        foreach (var (_, _, _, _, line) in MergeLines(item)) return line;
         return "";
     }
 

@@ -164,11 +164,14 @@ public class SkillCooltimesTests
     {
         var c = new SkillCooltimes(Table().GetSkillData);
         int ended = 0;
+        // an ended and a dropped cooldown first: the lists they are put in grow once, which is not a window's (Alloc.Least takes one
+        // window with bytes beside empty ones for a compile, and a growth in one with a compile in another failed the test at times)
+        c.SetDuration(0, 101, 0.001f);
+        c.Update(1); c.Update(2); c.Update(20000);
         c.Ended += _ => ended++;
-        c.SetDuration(0, 103, 1f);
-        c.SetDuration(0, 100, 1000f);
-        c.Update(1); c.Update(2);
-        uint now = 10;                                         // the clock runs on across the windows (Alloc.Least)
+        c.SetDuration(20000, 103, 1f);
+        c.SetDuration(20000, 100, 1000f);
+        uint now = 20010;                                      // the clock runs on across the windows
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 100000; i++) c.Update(now++); }), Is.LessThan(512), "100000 updates");
         Assert.That(ended, Is.EqualTo(1), "103 ended inside the loop");
     }
@@ -525,5 +528,86 @@ public class SkillCooltimesTests
         Assert.That(flags, Is.EqualTo(new[] { 5, 5, 5 }));
         c.Refund(new Ms2.Net.Packets.RechargeRefund(999999, 1, 0));
         Assert.That(flags, Has.Count.EqualTo(3), "a skill the table does not know is left alone");
+    }
+
+    static Ms2.Net.Packets.RechargeRefund Back(int skill, int count, int floor = 0) => new(skill, count, floor);
+
+    /// <summary>CSceneStateGame::FUN_14173fc40 (scenestategame.cpp:8959-8980) while the cooldown runs: a charge back keeps it running until none is used.</summary>
+    [Test]
+    public void AChargeGivenBackWhileTheCooldownRunsKeepsItUntilNoneIsUsed()
+    {
+        var (c, log) = Make();
+        var row = Table().GetSkillData(110);
+        c.SetDuration(1000, 110, 3f);
+        c.SetRechargeUses(110, 2);
+        log.Clear();
+        c.GiveBack(Back(110, 1));
+        Assert.That((c.RechargeUses(row), c.RechargeRemain(row), log.Count), Is.EqualTo((1, 1, 0)));
+        Assert.That(c.Remain(110, false, 2000), Is.EqualTo(2f).Within(1e-5f), "the running cooldown stays");
+        c.GiveBack(Back(110, 5, floor: 1));
+        Assert.That(c.RechargeUses(row), Is.EqualTo(1), "not below the floor");
+        c.GiveBack(Back(110, 1));
+        Assert.That((c.RechargeUses(row), log.Count), Is.EqualTo((0, 1)), "none used: the cooldown is announced over");
+        Assert.That(c.Remain(110, false, 2000), Is.EqualTo(0f));
+        c.Update(2000); c.Update(9000);
+        Assert.That(c.RechargeUses(row), Is.EqualTo(0), "the ended cooldown gives no second charge back");
+    }
+
+    [Test]
+    public void ASkillWithNoChargeLeftCastsAgainOnceOneIsGivenBack()
+    {
+        var (c, _) = Make();
+        var row = Table().GetSkillData(110);
+        c.LevelCooldown = _ => 3f;
+        c.OnRechargeSkillUsed(row, 1000);
+        c.OnRechargeSkillUsed(row, 2000);
+        Assert.That((c.RechargeRemain(row), c.CanUseRechargeSkill(row, 3000)), Is.EqualTo((0, false)));
+        c.GiveBack(Back(110, 1));
+        Assert.That((c.RechargeRemain(row), c.CanUseRechargeSkill(row, 3000)), Is.EqualTo((1, true)));
+        Assert.That(c.CanUseRechargeSkill(row, 2400), Is.False, "defaultRechargingCooldownTime since the last use still holds");
+    }
+
+    /// <summary>The use is counted at the cast's end (MyPC::vfunc_102, mypc.cpp:1233): charges that come back before it leave that use standing.</summary>
+    [Test]
+    public void ACastInFlightStillCountsItsUseAfterAChargeCameBack()
+    {
+        var (c, _) = Make();
+        var row = Table().GetSkillData(110);
+        c.LevelCooldown = _ => 3f;
+        c.GiveBack(Back(110, 2));
+        Assert.That(c.RechargeUses(row), Is.EqualTo(0), "none used, none owed");
+        c.OnRechargeSkillUsed(row, 1000);
+        c.Update(1000);
+        Assert.That(c.RechargeRemain(row), Is.EqualTo(1));
+        Assert.That(c.Remain(110, false, 1000), Is.EqualTo(3f).Within(1e-4f), "the use runs its cooldown");
+    }
+
+    /// <summary>A skill that shares its origin's charges: count and cooldown are the recharge id's (:8970-8980).</summary>
+    [Test]
+    public void ASharedChargeComesBackUnderTheOrigin()
+    {
+        var (c, _) = Make();
+        var t = Table();
+        c.SetDuration(1000, 100, 3f);
+        c.SetRechargeUses(100, 2);
+        c.GiveBack(Back(102, 2));
+        Assert.That(c.RechargeUses(t.GetSkillData(100)), Is.EqualTo(0));
+        Assert.That(c.Get((7UL << 32) | 100).End, Is.EqualTo(0u), "the origin's cooldown ended, not one under the skill's own id");
+        c.GiveBack(Back(999999, 1));
+        Assert.That(c.RechargeUses(t.GetSkillData(100)), Is.EqualTo(0), "a skill without a row is left alone");
+    }
+
+    /// <summary>On a mount the slots show the mount's skills: the charges are kept by skill, so one given back to a skill that is not in the slots is there after the ride.</summary>
+    [Test]
+    public void TheChargesOfASkillOutsideTheSlotsComeBackToo()
+    {
+        var (c, _) = Make();
+        var t = Table();
+        c.SetRechargeUses(110, 2);          // the rider's skill
+        c.SetRechargeUses(100, 1);          // the mount's
+        c.GiveBack(Back(110, 1));
+        Assert.That((c.RechargeUses(t.GetSkillData(110)), c.RechargeUses(t.GetSkillData(100))), Is.EqualTo((1, 1)));
+        c.GiveBack(Back(100, 1));
+        Assert.That((c.RechargeUses(t.GetSkillData(110)), c.RechargeUses(t.GetSkillData(100))), Is.EqualTo((1, 0)));
     }
 }

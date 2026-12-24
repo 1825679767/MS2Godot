@@ -67,7 +67,11 @@ public class Gms2SpecialAbilityNameTests
         Assume.That(Gms2SpecialAbilities.DefaultRows[4 - 1], Is.EqualTo(("dashDistance", 1)));
         var texts = new Dictionary<string, string> { ["1004"] = "kept" };
         Gms2SpecialAbilities.LegacyValueTexts(common, texts);
-        Assert.That(texts, Is.EqualTo(new Dictionary<string, string> { ["1026"] = "rate {0:0.1f}%", ["1004"] = "kept" }));
+        Assert.That(texts, Is.EqualTo(new Dictionary<string, string>
+        {
+            ["1026"] = "rate {0:0.1f}%", ["1026_r"] = "rate {0:0.1f}%", ["1026_v"] = "flat {0:d}",
+            ["1004"] = "kept", ["1004_r"] = "rate {0:0.1f}%", ["1004_v"] = "flat {0:d}",
+        }), "the kind's own text, and both for an option that holds the other");
         texts.Remove("1004");
         Gms2SpecialAbilities.LegacyValueTexts(common, texts);
         Assert.That(texts["1004"], Is.EqualTo("flat {0:d}"));

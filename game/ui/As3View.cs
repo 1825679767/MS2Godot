@@ -1185,6 +1185,14 @@ public partial class As3View : Node2D
         return assets.ImageFile(Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p));
     }
 
+    /// <summary>The Resource/Image entry of an image url or path; null for a downloaded or player made file ("./Custom/...").</summary>
+    internal static string PackImage(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        var p = Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ImageUrlPath(url);
+        return p.StartsWith("custom/", StringComparison.OrdinalIgnoreCase) ? null : Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p);
+    }
+
     // ---- input ---------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -1225,11 +1233,14 @@ public partial class As3View : Node2D
         foreach (var v in inTree)
         {
             if (!v.TakesMouse || !Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode) || v.GetViewport() != vp) continue;
-            int layer = v.GetParent() is MovieDialog d ? d.TouchLayer : int.MaxValue;
+            int layer = DialogOf(v) is { } d ? d.TouchLayer : int.MaxValue;
             if (layer > top && v.HitsShapesAt(at)) top = layer;
         }
         return top;
     }
+
+    /// <summary>The dialog a movie belongs to: its parent, or above the control that cuts the movie off (<see cref="ClipRect"/>).</summary>
+    static MovieDialog DialogOf(As3View v) => (v.ClipRect == null ? v.GetParent() : v.GetParent()?.GetParent()) as MovieDialog;
 
     /// <summary>How many windows are up in <paramref name="vp"/> (<see cref="Ms2.Ui.Touch.TouchRoute.IsWindow"/>): the touch
     /// controls let go of every finger when one opens. 0 B.</summary>
@@ -1237,9 +1248,13 @@ public partial class As3View : Node2D
     {
         int n = 0;
         foreach (var v in inTree)
-            if (v.TakesMouse && v.GetParent() is MovieDialog d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
+            if (v.TakesMouse && DialogOf(v) is { } d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
         return n;
     }
+
+    /// <summary>Where the last finger left the mouse, in the viewport's points; null while the pointer itself is the mouse. A
+    /// monitor's pointer does not follow a finger, and the movies ask again what lies under the mouse.</summary>
+    internal static Vector2? FingerMouse;
 
     static ulong mouseFrame = ulong.MaxValue;
     static Viewport mouseViewport;
@@ -1250,6 +1265,7 @@ public partial class As3View : Node2D
     /// every view's 50 ms sample made again in the same frame.</summary>
     static Vector2 MousePosition(Viewport vp)
     {
+        if (FingerMouse is { } finger) return finger;
         ulong frame = Engine.GetProcessFrames();
         if (frame != mouseFrame || vp != mouseViewport) { mousePosition = vp.GetMousePosition(); mouseFrame = frame; mouseViewport = vp; }
         return mousePosition;
@@ -1737,7 +1753,7 @@ public partial class As3View : Node2D
     public (double X, double Y) StageMouse()
     {
         if (!IsInsideTree() || GetViewport() is not { } vp) return (double.NaN, double.NaN);
-        var p = StagePoint(vp.GetMousePosition());
+        var p = StagePoint(FingerMouse ?? vp.GetMousePosition());
         return (p.X, p.Y);
     }
 
@@ -2507,7 +2523,7 @@ public partial class FieldNode : Node2D
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
         int textPct = Settings.TextSize;
-        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent
+        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize
             ? Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, (float)tf.FontSize,
                 (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
                 tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count)
@@ -2653,7 +2669,7 @@ public partial class FieldText : Node2D
         int textPct = Settings.TextSize;
         float baseSize = 0f, textScale = 1f;
         string fontClass = null;
-        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize)
         {
             baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
             fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];

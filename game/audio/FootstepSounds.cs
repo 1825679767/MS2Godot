@@ -90,6 +90,7 @@ public partial class FootstepSounds : Node
             if (curve != null && fa is { HasListener: true } && !clip.StartsAt(d)) continue;   // outside its place on "(distance)": FMOD starts nothing
             var v = voices[nextVoice++ % voices.Length];
             v.Stream = wav;
+            v.PitchScale = clip.Rate;
             v.VolumeDb = Mathf.LinearToDb(clip.Volume);
             if (curve != null && fa is { HasListener: true })
             {

@@ -133,8 +133,12 @@ public sealed class BuffIconRow
     internal BuffIconRow(BuffStrip strip, bool debuffs) { this.strip = strip; Debuffs = debuffs; }
 
     public bool Debuffs { get; }
-    public int X { get; private set; }
-    public int Y { get; private set; }
+    public double X { get; private set; }
+    public double Y { get; private set; }
+    /// <summary>How large the icons and the steps between them are drawn (1: as in the movie), and the least size of their texts
+    /// in stage units (0: the movie's).</summary>
+    public double Scale { get; private set; } = 1;
+    public float LeastText { get; private set; }
     /// <summary>The row's own place changed.</summary>
     public bool Moved { get; private set; } = true;
     /// <summary>How many slots there are, free ones too.</summary>
@@ -142,11 +146,12 @@ public sealed class BuffIconRow
     /// <summary>The icon of a slot, null for a free one.</summary>
     public BuffIcon this[int slot] => slots[slot];
 
-    internal void MoveTo(int x, int y)
+    internal void MoveTo(double x, double y, double scale = 1, float leastText = 0)
     {
-        if (X == x && Y == y) return;
-        X = x;
-        Y = y;
+        if (X == x && Y == y && Scale == scale && LeastText == leastText) return;
+        if (Scale != scale || LeastText != leastText)
+            for (int i = 0; i < marks.Count; i++) marks[i] |= BuffIconMark.Texts;     // drawn at their own size, not stretched
+        (X, Y, Scale, LeastText) = (x, y, scale, leastText);
         Moved = true;
         strip.Place();
     }
@@ -210,8 +215,8 @@ public sealed class BuffIconRow
     /// <summary>The shown icon at a point of the strip, the one drawn last when two are.</summary>
     internal BuffIcon At(double x, double y)
     {
-        x -= X;
-        y -= Y;
+        x = (x - X) / Scale;
+        y = (y - Y) / Scale;
         BuffIcon best = null;
         for (int i = 0; i < slots.Count; i++)
             if (slots[i] is { Visible: true } c && x >= c.X && y >= c.Y && x < c.X + BuffIcon.Size && y < c.Y + BuffIcon.Size
@@ -244,8 +249,12 @@ public sealed class BuffStrip : NativeHudPart
     /// <summary>A new icon, over those there are.</summary>
     public BuffIcon Add(bool debuff, Func<AsTooltip> tooltip) => (debuff ? Debuffs : Buffs).Add(tooltip);
 
-    public void MoveBuffs(int x, int y) { Buffs.MoveTo(x, y); Settle(); }
-    public void MoveDebuffs(int x, int y) { Debuffs.MoveTo(x, y); Settle(); }
+    /// <summary>The place of a row, how large it is drawn and the least size of its texts (<see cref="BuffIconRow.Scale"/>).</summary>
+    public void MoveRow(bool debuffs, double x, double y, double scale = 1, float leastText = 0)
+    {
+        (debuffs ? Debuffs : Buffs).MoveTo(x, y, scale, leastText);
+        Settle();
+    }
 
     internal void Place() { placed = true; Mark(); }
 
@@ -281,7 +290,7 @@ public sealed class BuffStrip : NativeHudPart
     static void AddHits(AsGraphics g, BuffIconRow row)
     {
         for (int i = 0; i < row.Count; i++)
-            if (row[i] is { Visible: true } c) g.drawRect(row.X + c.X, row.Y + c.Y, BuffIcon.Size, BuffIcon.Size);
+            if (row[i] is { Visible: true } c) g.drawRect(row.X + c.X * row.Scale, row.Y + c.Y * row.Scale, BuffIcon.Size * row.Scale, BuffIcon.Size * row.Scale);
     }
 
     public override object At(double x, double y) => Debuffs.At(x, y) ?? Buffs.At(x, y);
@@ -292,6 +301,6 @@ public sealed class BuffStrip : NativeHudPart
     {
         var c = (BuffIcon)hit;
         var row = c.Debuff ? Debuffs : Buffs;
-        return new RectD(row.X + c.X, row.Y + c.Y, BuffIcon.Size, BuffIcon.Size);
+        return new RectD(row.X + c.X * row.Scale, row.Y + c.Y * row.Scale, BuffIcon.Size * row.Scale, BuffIcon.Size * row.Scale);
     }
 }

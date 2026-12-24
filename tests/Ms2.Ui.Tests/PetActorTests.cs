@@ -91,6 +91,7 @@ public class PetActorTests
     public void ThePetTombSoundNeedsTheFlagThePetItsShowingAndTheOwner()
     {
         Assert.That(PetActor.TombSound, Is.EqualTo("ms2sound/sound/system/02100201"));
+        Assert.That(PetActor.RemoveSound, Is.EqualTo("ms2sound/sound/system/02100200"));
         Assert.That(PetActor.TombSoundPlays(true, 100, true, true), Is.True);
         Assert.That(PetActor.TombSoundPlays(false, 100, true, true), Is.False);
         Assert.That(PetActor.TombSoundPlays(true, 0, true, true), Is.False);

@@ -166,6 +166,14 @@ public static class NodeFade
         return copy;
     }
 
+    /// <summary>The copy <paramref name="shared"/> holds of <paramref name="own"/> in the mesh's blended form (made by the first
+    /// mesh; one material has one form, the mesh build gives both).</summary>
+    static ShaderMaterial SharedCopy(MeshInstance3D mi, ShaderMaterial own, Dictionary<ShaderMaterial, ShaderMaterial> shared)
+    {
+        if (!shared.TryGetValue(own, out var copy)) shared[own] = copy = MakeCopy(mi, own);
+        return copy;
+    }
+
     /// <summary>The material surface 0 of <paramref name="mi"/> draws changed under a running fade (a dye, a makeup or UGC
     /// decal, a face frame, a texture override put on or taken off): the fade's blended copy takes every parameter of the
     /// new <see cref="Source"/> but its color_boost, in place, so it shows at once (SetNodeAlpha only scales the alpha) and
@@ -224,11 +232,14 @@ public static class NodeFade
 
     /// <summary>SetNodeAlpha(root, <paramref name="alpha"/>, true) on the meshes <see cref="Collect"/> took from the tree; a
     /// freed mesh is skipped.</summary>
-    public static void Set(List<MeshInstance3D> meshes, float alpha)
+    /// <param name="shared">Fades of many copies of one model (<see cref="World.ActorFades"/>): the blended copy per material
+    /// faded, which an opaque mesh that draws the model's own material takes instead of one of its own. The alpha is the
+    /// mesh's and not the copy's, so the fades stay apart. Not for an actor something writes a material value of.</param>
+    public static void Set(List<MeshInstance3D> meshes, float alpha, Dictionary<ShaderMaterial, ShaderMaterial> shared = null)
     {
         bool restore = alpha >= 1f;
         for (int i = 0; i < meshes.Count; i++)
-            if (GodotObject.IsInstanceValid(meshes[i])) Apply(meshes[i], alpha, restore);
+            if (GodotObject.IsInstanceValid(meshes[i])) Apply(meshes[i], alpha, restore, shared);
     }
 
     /// <summary><see cref="Set(Node, float, bool)"/> with force for a fade whose value changes on most frames (the sight band's edge):
@@ -271,7 +282,7 @@ public static class NodeFade
         for (int i = 0; i < count; i++) Walk(n.GetChild(i), alpha, force, restore);
     }
 
-    static void Apply(MeshInstance3D mi, float alpha, bool restore)
+    static void Apply(MeshInstance3D mi, float alpha, bool restore, Dictionary<ShaderMaterial, ShaderMaterial> shared = null)
     {
         if (!mi.HasMeta(Meta)) { CastOnly(mi, restore); return; }
         if (TwinOf(mi) is { } twin) ApplyGlow(twin, alpha, restore);
@@ -294,7 +305,7 @@ public static class NodeFade
         }
         if (mi.HasMeta(Swap) && !mi.HasMeta(Override) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial own)
         {
-            mi.MaterialOverride = MakeCopy(mi, own);
+            mi.MaterialOverride = shared == null || Source(mi, own) != own ? MakeCopy(mi, own) : SharedCopy(mi, own, shared);
             mi.SetMeta(Override, true);
             CharacterAlphaSort.Join(mi);
             BoostMaterials.Swapped(mi);   // a colour boost writes the fade's copy now

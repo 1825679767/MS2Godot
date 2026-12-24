@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Ms2.Formats.World;
 using Ms2.Ui.Hud;
+using Ms2Godot.Tests;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -99,6 +100,35 @@ public class UgcBannerUploadFlowTests
             Mgr.Current.File = f;
             return Mgr.Current;
         }
+    }
+
+    /// <summary>CUgcViewerBanner::vfunc_1 (@0x1418a02f0, ugcviewerequip.cpp:540-559): the open window closes when the player is more
+    /// than RegistUgcDistanceClose (300) from its banner; a banner that is not in the field, or no player, leaves it.</summary>
+    [Test]
+    public void TheUploadWindowClosesWhenThePlayerWalksAway()
+    {
+        var x = new Harness();
+        var ctrl = x.Open();
+        var closed = new List<int>();
+        x.Mgr.DialogOpen = id => id == ctrl.Dialog && closed.Count == 0;
+        x.Mgr.CloseDialog = closed.Add;
+        var banner = new System.Numerics.Vector3(1000, 200, 50);
+        System.Numerics.Vector3? own = banner + new System.Numerics.Vector3(900, 0, 0);
+        x.Mgr.Update();
+        Assert.That(closed, Is.Empty, "nothing known of the banner");
+        x.Mgr.BannerPosition = id => id == AdBanner ? banner : null;
+        x.Mgr.Update();
+        Assert.That(closed, Is.Empty, "no local player");
+        x.Mgr.OwnPosition = () => own;
+        own = banner + new System.Numerics.Vector3(0, 299, 0);
+        x.Mgr.Update();
+        Assert.That(closed, Is.Empty, "near it");
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) x.Mgr.Update(); }), Is.Zero, "a frame of the open window");
+        own = banner + new System.Numerics.Vector3(0, 280, 120);
+        x.Mgr.Update();
+        Assert.That(closed, Is.EqualTo(new[] { UgcManager.BannerDialogId }), "the height counts too");
+        x.Mgr.Update();
+        Assert.That(closed, Has.Count.EqualTo(1));
     }
 
     [Test]
