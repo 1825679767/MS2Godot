@@ -177,6 +177,12 @@ public partial class HudScene
         uiRoot.AddChild(mapleSurvivalMovie);
     }
 
+    /// <summary>The global pass window's OnFadeInComplete (<see cref="MapleSurvivalManager.OpensPassAt"/>).</summary>
+    public void SurvivalPassOnFadeIn()
+    {
+        if (Survival.OpensPassAt(Net.LiveSession.Instance?.FieldId)) OpenMapleSurvivalPass();
+    }
+
     void ToggleMapleSurvivalPass()
     {
         if (MapleSurvivalPass is { } open) { open.Close(); return; }

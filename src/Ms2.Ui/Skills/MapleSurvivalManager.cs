@@ -112,6 +112,11 @@ public sealed class MapleSurvivalManager
     /// season message (a server without the mode) nothing is refused, as before.
     /// </summary>
     public bool IsOpen => !seasonSeen || seasonActive || TableOpen();
+    /// <summary>The mode's lobby field (global IsInLobbyField).</summary>
+    public const int LobbyField = 2000499;
+    /// <summary>OnFadeInComplete (global @0x140697e90): in the lobby field, while the table has a period running, the pass window opens.
+    /// The table alone decides, as there: the season choice of <see cref="IsOpen"/> only keeps requests from being refused.</summary>
+    public bool OpensPassAt(int? fieldId) => Gms2() && fieldId == LobbyField && TableOpen();
     /// <summary>The menu's line while the mode is not open: its next open time, the start's and the end's date and time, or that none
     /// is known.</summary>
     public static string ClosedText(MapleSurvivalTable.OpenTime? next, Func<string, string> common) =>

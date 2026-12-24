@@ -651,6 +651,7 @@ public partial class FieldContents : Node3D
             TalkPopup = () => talk?.OnFadeInComplete(),
             FameNotify = () => hud?.FameNotify?.OnFadeInComplete(),
             SidePopup = () => hud?.SidePopupOnFadeIn(),
+            SurvivalPass = () => hud?.SurvivalPassOnFadeIn(),
             PkZone = () => hud?.PkZoneOnFadeIn(),
         }.Complete();
         if (!ran) GD.Print($"field fade-in: sub scene 0x{MovieLayerHost.Layers.CurrentSubScene:x} is up, no notify");
