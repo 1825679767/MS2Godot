@@ -56,11 +56,14 @@ public partial class WorldMapWindowDriver
     async Task CheckCost()
     {
         double Ms(long from) => Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+        double byWindow = 0, byMovie = 0;
         foreach (bool original in new[] { false, true, false, true })
         {
             Settings.OriginalInventory = original;
             var opens = new List<double>();
             long bytes = 0;
+            await Away();
+            double closed = await DrawCalls(), open;
             for (int i = 0; i < Opens; i++)
             {
                 long a = GC.GetAllocatedBytesForCurrentThread(), t = Stopwatch.GetTimestamp();
@@ -72,8 +75,21 @@ public partial class WorldMapWindowDriver
             }
             var later = opens.Skip(3).Order().ToList();
             GD.Print($"world map window cost {(original ? "original" : "native")}: open call first {opens[0]:F1} ms, later {later[0]:F1} at least, {later[later.Count / 2]:F1} half of them, {bytes / 1048576.0:F2} MB");
+            await Away();
+            open = await DrawCalls();
+            GD.Print($"world map window cost {(original ? "original" : "native")}: {closed} draw calls closed, {open} open");
+            if (original) byMovie = open - closed; else byWindow = open - closed;
             await CloseWindow();
         }
+        Check(byWindow <= byMovie, $"the native map takes {byWindow} draw calls, the movie {byMovie}");
         Settings.OriginalInventory = false;
+    }
+
+    /// <summary>The draw calls of an idle frame, the least of some.</summary>
+    async Task<double> DrawCalls()
+    {
+        double least = double.MaxValue;
+        for (int i = 0; i < 10; i++) { await Frames(2); least = Math.Min(least, Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)); }
+        return least;
     }
 }
