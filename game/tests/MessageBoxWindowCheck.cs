@@ -7,6 +7,7 @@ using Godot;
 using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
+using Ms2.Quest;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -87,7 +88,7 @@ public partial class MessageBoxWindowCheck : Node
         if (type is 0x11 or 0x12 or 0x1a or 0x1d or 0x23 or 0x29 or 0x2a) b.SetItem(Potion());
         if (type is 0x2a) b.SetSecondItem(Potion());
         if (type is 0x19 or 0x1a or 0x1b or 0x1c or 0x1f) { b.SetCheckbox0("Do not ask again", false); b.SetCheckbox1("Tell the others", true); }
-        if (type is 0x20 or 0x24 or 0x25) b.SetBuff(90000001, 1, "What the effect does", "What it does besides");
+        if (type is 0x20 or 0x24 or 0x25 && tables.ClubBuffs.Rows.FirstOrDefault() is { } buff) b.SetBuff(buff.EffectId, buff.EffectLevel, "What the effect does", "What it does besides");
         if (type is 5 or 0xa) b.SetInput(0, "abc", 20, 0, 0);
         if (type == 6) b.Args.Add("1");
         if (type == 7) b.SetInput(1, "1200", 9, 0, 0);
@@ -126,6 +127,16 @@ public partial class MessageBoxWindowCheck : Node
         yield return ("10-much", () => Box(0x10, Much));
         yield return ("19-one", () => { var b = Box(0x19, Ask); b.SetCheckbox1("", false); return b; });
         yield return ("2a-one", () => { var b = Box(0x2a, Ask); b.SecondItem = null; b.Flags &= ~0x20; return b; });
+        // as the shop of the home's furniture asks: the old price in grey before the one to pay
+        MessageBoxData Sale(string id, string before = "")
+        {
+            var b = Box(0x1a, before + ClientFormat.Format(tables.Common(id), "3,600", "1,200"));
+            b.Strike = "3,600";
+            return b;
+        }
+        yield return ("1a-strike", () => Sale("s_home_buycube_sale_and_install"));
+        yield return ("1a-strike-words", () => Sale("s_home_buycube_sale_and_install_confirm", Words + "\n"));
+        yield return ("04-left", () => { var b = Box(4, Ask); b.Align = 0; return b; });
         yield return ("24-plain", () => { var b = Box(0x24, Ask); b.SetCheckbox0("", false); return b; });
         yield return ("01-long-captions", () => { var b = Box(1, Ask); b.SetButtonLabels("Accept all of it", "Leave it to them", ""); return b; });
     }
@@ -169,8 +180,10 @@ public partial class MessageBoxWindowCheck : Node
             for (int j = i + 1; j < solid.Count; j++)
             {
                 // the letters of a text begin 2 units inside its field, and the original's fields reach that far over what is beside them
-                double may = solid[i].Item == BoxItem.Text || solid[j].Item == BoxItem.Text ? 2 * k + 1 : 1;
-                if (solid[i].At.Intersection(solid[j].At) is var over && over.Size.X > 1 && over.Size.Y > may && (Pressed(solid[i].Item) || Pressed(solid[j].Item)))
+                // (3 over the row of a check box, which is higher than what is drawn of it)
+                bool text = solid[i].Item == BoxItem.Text || solid[j].Item == BoxItem.Text;
+                double may = !text ? 1 : (solid[i].Item == BoxItem.Check || solid[j].Item == BoxItem.Check ? 3 : 2) * k + 1.1;
+                if (solid[i].At.Intersection(solid[j].At) is var over && over.Size.X > (text ? 2 * k + 1 : 1) && over.Size.Y > may && (Pressed(solid[i].Item) || Pressed(solid[j].Item)))
                     yield return $"{solid[i].Name} {solid[i].At} lies over {solid[j].Name} {solid[j].At}";
             }
         foreach (var of in new[] { BoxItem.Button, BoxItem.Step })
@@ -215,17 +228,19 @@ public partial class MessageBoxWindowCheck : Node
         return new Rect2(l, t, r - l + 1, b - t + 1);
     }
 
-    /// <summary>The middle of the height of a button's drawn face: its darkest rows, near its left end, are the upper and the lower edge.</summary>
-    static double FaceMiddle(Image image, Rect2 at, double k, double wider)
+    /// <summary>The middle of a button's drawn face: the darkest rows near its left end and the darkest columns near its upper end
+    /// are its edges. Its picture has a shadow, which is no part of the face.</summary>
+    static Vector2 FaceMiddle(Image image, Rect2 at, double k, double wider)
     {
-        int x = (int)(at.Position.X + 8 * k * wider), quarter = (int)(at.Size.Y / 4);
-        int Darkest(int from)
+        int x = (int)(at.Position.X + 8 * k * wider), y = (int)(at.Position.Y + 9 * k), high = (int)(at.Size.Y / 4), wide = (int)(6 * k * wider);
+        float Light(bool row, int i) => row ? image.GetPixel(x, i).Luminance : image.GetPixel(i, y).Luminance;
+        int Darkest(bool row, double from, int count)
         {
-            int best = from;
-            for (int y = from; y < from + quarter; y++) if (image.GetPixel(x, y).Luminance < image.GetPixel(x, best).Luminance) best = y;
+            int first = (int)from, best = first;
+            for (int i = first; i < first + count; i++) if (Light(row, i) < Light(row, best)) best = i;
             return best;
         }
-        return (Darkest((int)at.Position.Y) + Darkest((int)at.End.Y - quarter) + 1) / 2.0;
+        return new Vector2(Darkest(false, at.Position.X, wide) + Darkest(false, at.End.X - wide, wide) + 1, Darkest(true, at.Position.Y, high) + Darkest(true, at.End.Y - high, high) + 1) / 2;
     }
 
     /// <summary>What is wrong with the captions: not drawn, at the edge of the button, or not in its middle.</summary>
@@ -234,13 +249,34 @@ public partial class MessageBoxWindowCheck : Node
         foreach (var p in parts.Where(p => p.Item is BoxItem.Button && !string.IsNullOrEmpty(p.Text)))
         {
             if (Letters(image, p.At, k, p.Wider) is not { } seen) { yield return $"{p.Name} has no caption"; continue; }
-            var off = seen.GetCenter() - new Vector2(p.At.GetCenter().X, (float)FaceMiddle(image, p.At, k, p.Wider));
+            var off = seen.GetCenter() - FaceMiddle(image, p.At, k, p.Wider);
             tell?.Invoke($"{p.Name} '{p.Text}' {off.X:0.0} {off.Y:0.0}, letters {seen.Size.X}x{seen.Size.Y} of {p.At.Size.X:0}x{p.At.Size.Y:0}");
             double free = Math.Min(seen.Position.X - p.At.Position.X, p.At.End.X - seen.End.X);
             if (free < 7 * k) yield return $"the caption of {p.Name} has only {free:0} px beside it";
             if (Math.Abs(off.X) > Allowed(k)) yield return $"the caption of {p.Name} is {off.X:0.0} px beside the middle";
             if (!wide && Math.Abs(off.Y) > Allowed(k)) yield return $"the caption of {p.Name} is {off.Y:0.0} px off the middle of its height";
         }
+    }
+
+    /// <summary>What is wrong with a message that has a look of its own: not at the left where the box asks for that, or without the
+    /// bar over its old price, a flat one of one colour and 2 units thick.</summary>
+    static IEnumerable<string> Look(Image image, MessageBoxContent box, Rect2 at, double k)
+    {
+        if (box.Align == "left" && !(Letters(image, at, k, 0) is { } seen && seen.Position.X - at.Position.X < 6 * k)) yield return "the message does not begin at the left";
+        if (box.Strike.Length == 0) yield break;
+        int wide = 0, rows = 0;
+        for (int y = (int)at.Position.Y; y < (int)at.End.Y; y++)
+        {
+            int run = 0, best = 0;
+            for (int x = (int)at.Position.X; x < (int)at.End.X; x++)
+            {
+                var c = image.GetPixel(x, y);
+                run = Math.Abs(c.R8 - 0x70) + Math.Abs(c.G8 - 0x70) + Math.Abs(c.B8 - 0x70) < 9 ? run + 1 : 0;
+                best = Math.Max(best, run);
+            }
+            if (best >= 20 * k) (rows, wide) = (rows + 1, Math.Max(wide, best));
+        }
+        if (rows < Math.Floor(2 * k) - 1 || rows > 2 * k + 1.1) yield return $"the old price is crossed out by {rows} rows, {wide} px wide";
     }
     static double Allowed(double k) => Math.Max(1.5, k + 0.5);      // letters stand on whole pixels, a box does not
 
@@ -312,6 +348,8 @@ public partial class MessageBoxWindowCheck : Node
                 var parts = Parts(w, unit);
                 GD.Print($"message box window {name}: {w.Laid.Width:0}x{w.Laid.Height:0}, {k:0.00} px a unit{(w.HasScroll ? $", scrolls {w.Laid.Message.Content:0} in {w.Laid.Message.Height:0}" : "")}");
                 foreach (string f in Places(parts, k).Concat(Captions(image, parts, k, t => GD.Print("    " + t)))) Check(false, $"{name}: {f}");
+                if (parts.FirstOrDefault(p => p.Item == BoxItem.Message) is { } message)
+                    foreach (string f in Look(image, w.Box, message.At, k)) Check(false, $"{name}: {f}");
                 if (phone) foreach (string f in Reach(w, finger / k)) Check(false, $"{name}: {f}");
                 foreach (var p in w.Laid.Places.Where(p => p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && !(p.Of.Item == BoxItem.Message && w.HasScroll)))
                     if (MessageBoxLayout.TextOf(p.Of, w.Box) is { Length: > 0 } words && w.Measure(p.Of, words, p.Width).Height is var high && high > p.Height + 0.5)

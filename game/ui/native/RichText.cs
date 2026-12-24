@@ -11,6 +11,7 @@ public sealed class RichText
     {
         public Rid Font;
         public long Index;
+        public int At;                     // the char it stands for
         public int Raster;                 // the size it is rasterized at
         public float Size, K;              // its text size, and field units per raster pixel
         public float X, OffsetX, OffsetY;  // from the line's start and baseline
@@ -30,6 +31,7 @@ public sealed class RichText
     }
 
     internal Line[] Lines;
+    internal string Text = "";                // what is read of the markup, a line break one char
     internal TextPainter.BlockKey For;         // what it was laid out for, and the next block of the same text
     internal RichText Next;
     internal bool Shadowed;
@@ -51,6 +53,8 @@ public sealed class RichText
     public float Height { get; internal set; }
     /// <summary>The height of its first line.</summary>
     public float LineHeight { get; internal set; }
+    /// <summary>From one line to the next, with the gap between them; of a single line its height.</summary>
+    public float Pitch => Lines.Length > 1 ? Lines[1].Baseline - Lines[0].Baseline : LineHeight;
 }
 
 public sealed partial class TextPainter
@@ -274,7 +278,7 @@ public sealed partial class TextPainter
                     var f = at < formats.Length ? formats[at] : default;
                     if (g.Index == 0 && g.Count > 0 && ImageAt(at) is { } box)
                     {
-                        Put(new RichText.Glyph { X = pen, Image = box, Advance = box.Advance });
+                        Put(new RichText.Glyph { At = at, X = pen, Image = box, Advance = box.Advance });
                         shown = pen + box.W;
                         pen += box.Advance;
                         continue;
@@ -286,7 +290,7 @@ public sealed partial class TextPainter
                         if (g.Index != 0 || f.Underline)
                             Put(new RichText.Glyph
                             {
-                                Font = face, Index = g.Index, Raster = raster, Size = size, K = size / raster, X = pen, OffsetX = g.Offset.X * shaped,
+                                Font = face, Index = g.Index, At = at, Raster = raster, Size = size, K = size / raster, X = pen, OffsetX = g.Offset.X * shaped,
                                 OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline,
                                 Color = f.Color is uint c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : null,
                             });
@@ -307,7 +311,7 @@ public sealed partial class TextPainter
         float spacing = LabelLines.Spacing(fieldAdvance, k, fontHeight);
         return new RichText
         {
-            Lines = lines.ToArray(), Width = widest, Height = bottom, LineHeight = firstHeight,
+            Lines = lines.ToArray(), Text = text, Width = widest, Height = bottom, LineHeight = firstHeight,
             Formatted = formatted, Sized = sized, Uneven = spacing != MathF.Truncate(spacing),
         };
     }
@@ -343,6 +347,21 @@ public sealed partial class TextPainter
         foreach (var line in block.Lines)
             Pass(ts, at, block, line, style, Slack(line, to, inner, exact ? 0 : k), color, false);
         RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
+    }
+
+    /// <summary>
+    /// Where the chars from <paramref name="first"/> up to <paramref name="end"/> stand in a line of a block drawn into
+    /// <paramref name="field"/>: from X to Y on the baseline Z; null when the line has none of them.
+    /// </summary>
+    public Vector3? SpanOf(PaintStyle style, RichText block, int line, int first, int end, Rect2 field, HorizontalAlignment? align = null, float lower = 0)
+    {
+        var l = block.Lines[line];
+        float from = float.MaxValue, to = 0;
+        foreach (ref readonly var g in l.Glyphs.AsSpan())
+            if (g.At >= first && g.At < end) { from = Math.Min(from, g.X); to = Math.Max(to, g.X + g.Advance); }
+        if (to <= from) return null;
+        float x = field.Position.X + Gutter + Slack(l, align ?? style.Align, field.Size.X - 2 * Gutter, 0);
+        return new Vector3(x + from, x + to, field.Position.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size + l.Baseline + lower);
     }
 
     /// <summary>Where a block is drawn: its label's corner, how much smaller, and the first line's baseline under the corner.</summary>

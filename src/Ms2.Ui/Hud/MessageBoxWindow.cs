@@ -79,7 +79,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public sealed record PhoneSize(double Fit, double Side, double Edge, double Widest, double Finger)
     {
         /// <summary>The width a long text may take before its box grows higher.</summary>
-        public const double LongText = 640;
+        public const double LongText = 760;
 
         /// <summary>A button is as high as a finger needs, and no box is smaller than on the PC.</summary>
         /// <param name="unit">The screen's pixels in a unit of the stage.</param>
@@ -364,17 +364,19 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     readonly ListScroll scroll = new() { MinThumb = 25 };
     public ListScroll Scroll => scroll;
     public bool HasScroll => Laid?.Scroll != null;
-    /// <summary>How far the message is scrolled: by lines, and at the end to its last pixel.</summary>
-    public double Offset => HasScroll ? Math.Min(scroll.First * Laid.Line, Math.Max(0, Laid.Message.Content - Laid.Message.Height)) : 0;
+    /// <summary>How far the message is scrolled: by whole lines, and at the end until the last one is seen whole (a text may have lines
+    /// of another height).</summary>
+    public double Offset => !HasScroll ? 0 : Math.Max(scroll.First * Laid.Line, scroll.First > 0 && scroll.First == scroll.Last ? Laid.Message.Content + MessageBoxLayout.TextTop - Laid.Message.Height : 0);
 
     void PlaceScroll()
     {
         if (Laid.Scroll is not { } bar) { scroll.SetRows(0, 1); return; }
         double arrow = MessageBoxLayout.ScrollArrow * Layout.BarBy;
         scroll.Place(bar.X, bar.Y, bar.Width, arrow, Math.Max(0, bar.Height - 2 * arrow));
-        double line = Math.Max(1, Laid.Line), over = Math.Max(0, Laid.Message.Content - Laid.Message.Height);
-        int shown = Math.Max(1, (int)(Laid.Message.Height / line));
-        scroll.SetRows(shown + (int)Math.Ceiling(over / line), shown);
+        double line = Math.Max(1, Laid.Line);
+        int shown = MessageBoxLayout.LinesIn(Laid.Message.Height, line);
+        // a part of a line's height is the gap between lines, which the last one does not have
+        scroll.SetRows(Math.Max(shown, (int)Math.Ceiling(Laid.Message.Content / line - 0.05)), shown);
     }
 
     // ---- the list

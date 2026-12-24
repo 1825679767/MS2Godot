@@ -375,8 +375,12 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var style = StyleOf(t);
         var room = TextPainter.TextRect(t.Rect, Vector2.One).Size;
         float size = shrink && block.Width > 0 ? Math.Min(1, Math.Min(room.X / block.Width, room.Y / block.Height)) : 1;
-        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, null, size);
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, align, size);
     }
+
+    /// <summary>Where some chars of a laid out text stand in one of its lines (<see cref="TextPainter.SpanOf"/>).</summary>
+    protected Vector3? SpanOf(PictureText t, RichText block, int line, int first, int end, HorizontalAlignment? align = null, float lower = 0)
+        => text.SpanOf(StyleOf(t), block, line, first, end, t.Rect, align, lower);
 
     /// <summary>The width the movie's field says its text has, for what the movie places behind a text. It is measured finer than
     /// the drawn glyphs' pixels (<see cref="TextWidth"/>), up to half a pixel apart from them.</summary>

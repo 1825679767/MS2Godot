@@ -187,8 +187,8 @@ public sealed class MessageBoxLayout
             Text("m_lockConfirm", 21, 302, 316, 64)),
         [0x22] = Box("msgbox_itemlock_notify", 358, 298, Buttons(247, 358, "export_btn_type_a_106"), Dark(7, 234), Message(21, 22, 316, 140), Line(7, 170, 344, "m_line"),
             Text("m_lockConfirm", 21, 174, 316, 64)),
-        [0x23] = Box("msgbox_itemCrafting", 358, 403, Buttons(352, 358), [Dark(35, 311), Title(8, 9, 341, 22), Slot(149, 53.2), Text("m_name", 11, 116, 337, 32) with { Middle = true }, Message(24, 148, 310, 24),
-            .. Needed(176), .. Quantity(241, 301, 80, 39, 40), new BoxElement(BoxItem.Price, "m_price", 85, 273, 170, 26), new BoxElement(BoxItem.Payment, "m_paymentIcon", 257, 275, 20, 21, 0, "export_icon_payment")]),
+        [0x23] = Box("msgbox_itemCrafting", 358, 395, Buttons(344, 358), [Dark(35, 303), Title(8, 9, 341, 22), Slot(149, 53.2), Text("m_name", 11, 116, 337, 24) with { Middle = true }, Message(24, 142, 310, 24),
+            .. Needed(168), .. Quantity(233, 293, 80, 39, 40), new BoxElement(BoxItem.Price, "m_price", 85, 265, 170, 26), new BoxElement(BoxItem.Payment, "m_paymentIcon", 257, 267, 20, 21, 0, "export_icon_payment")]),
         [0x24] = Packages(false, 3),
         [0x25] = Box("msgbox_clubbuff", 358, 269, Buttons(219, 358), Dark(7, 206), Message(17, 22, 324, 70), Icon(93), List(161)),
         [0x27] = Paper("msgbox_ugcevent", 448, 250, Buttons(198, 448), Dark(8, 115, 434), Message(16, 12, 392, 108), Text("m_title", 16, 140, 410, 48), Line(3, 191, 442)),
@@ -282,6 +282,11 @@ public sealed class MessageBoxLayout
 
     const double WiderStep = 60;
 
+    /// <summary>How far under its field's upper edge a text begins.</summary>
+    public const double TextTop = 2;
+    /// <summary>How many whole lines a field of this height shows.</summary>
+    public static int LinesIn(double height, double line) => Math.Max(1, (int)Math.Floor((height - TextTop + 0.01) / line));
+
     Laid Lay(MessageBoxContent box, Measure measure, double room, double wider, double finger, Func<BoxElement, double> wide, out bool fits)
     {
         fits = true;
@@ -329,7 +334,7 @@ public sealed class MessageBoxLayout
             if (message) laid.Line = line;
             if (message && Scrolls) continue;
             double needed = height + TextRoom + label.Y;
-            if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message ? height + MessageRoom : needed) - place.Height);
+            if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message || place.Of is { Name: "m_name", Middle: true } ? height + MessageRoom : needed) - place.Height);
         }
         if (finger > 0) Spread(laid, finger);
         if (finger > 0 && laid.Height > room - 2 * Edge) Tighten(laid, laid.Height - (room - 2 * Edge), box, measure);
@@ -341,11 +346,11 @@ public sealed class MessageBoxLayout
         double over = Painted ? 0 : laid.Height - (room - 2 * Edge);
         // more width helps where there is more of the message than its field can show
         fits = m.Content + (Scrolls ? 0 : TextRoom) <= m.Height - Math.Max(0, over);
-        if (over > 0) Grow(laid, m, -Math.Min(over, m.Height - Math.Min(m.Height, Math.Min(3 * laid.Line, m.Content + TextRoom))), true);
+        if (over > 0) Grow(laid, m, -Math.Min(over, m.Height - Math.Min(m.Height, Math.Min(TextTop + 3 * laid.Line, m.Content + TextRoom))), true);
         if (!Scrolls && over <= 0) return laid;
         var dark = laid.Find(BoxItem.Dark);
         // only a paper shows a bar that has nothing to scroll, and a picture without a dark field has no place for one
-        if ((dark == null || !Scrolls) && m.Content <= m.Height) return laid;
+        if ((dark == null || !Scrolls) && m.Content + TextTop <= m.Height) return laid;
 
         // the bar stands inside the dark field's right edge; the message is narrower beside it
         double right = dark != null ? dark.X + dark.Width : m.X + m.Width;
@@ -356,6 +361,8 @@ public sealed class MessageBoxLayout
             m.Content = measure(m.Of, box.Text(m.Of.Name), width).Height;
         }
         laid.Scroll = new BoxPlace { Of = m.Of, X = x, Y = m.Y - BarAbove, Width = ScrollWidth * BarBy, Height = m.Height + BarAbove + BarBelow };
+        // whole lines are seen, never a part of the next one
+        if (m.Content + TextTop > m.Height) m.Height = Math.Min(m.Height, TextTop + LinesIn(m.Height, laid.Line) * laid.Line);
         return laid;
     }
 

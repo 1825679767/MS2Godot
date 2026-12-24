@@ -133,7 +133,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         var t = FieldOf(e);
         if (t.Style == null) return (0, 0);     // the pictures have no such field: the box goes back to the movie
         var laid = Laid(t with { Rect = new Rect2(0, 0, (float)width, t.Rect.Size.Y) }, html, box);
-        return (laid.Height, laid.LineHeight);
+        return (laid.Height, laid.Pitch);
     }
 
     double LabelWidth(BoxElement e) => TextWidth(Named(pics.Get(e.Symbol), Text), win.Box.Labels[e.Index]);
@@ -274,13 +274,18 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
 
     // ---- the texts
 
+    /// <summary>How much lower a text stands in a field that has its lines in the middle.</summary>
+    static double Lower(RichText laid, double height, bool middle)
+        => middle ? Math.Max(0, (height - 4 - Math.Floor(laid.Height * 20 + 1e-4) / 20) / 2) : 0;
+
     /// <summary>A text in its place, its lines in the middle of it where the box has them so.</summary>
-    void DrawBlock(DrawLayer l, PictureText t, string html, double x, double y, double width, double height, bool middle, HorizontalAlignment? align = null)
+    RichText DrawBlock(DrawLayer l, PictureText t, string html, double x, double y, double width, double height, bool middle, HorizontalAlignment? align = null)
     {
         t = t with { Rect = new Rect2(0, 0, (float)width, (float)height) };
         var laid = Laid(t, html, box);
-        double lower = middle ? Math.Max(0, (height - 4 - Math.Floor(laid.Height * 20 + 1e-4) / 20) / 2) : 0;
+        double lower = Lower(laid, height, middle);
         DrawLaid(l, t, laid, At(x, y + lower), false, align);
+        return laid;
     }
 
     void DrawTexts()
@@ -407,7 +412,27 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         {
             "left" or "justify" => HorizontalAlignment.Left, "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => null,
         };
-        DrawBlock(content, FieldOf(p.Of), html, 0, 0, p.Width, cut ? Math.Max(p.Height, p.Content + 4) : p.Height, p.Of.Middle, align);
+        double height = cut ? Math.Max(p.Height, p.Content + 4) : p.Height;
+        var t = FieldOf(p.Of);
+        var laid = DrawBlock(content, t, html, 0, 0, p.Width, height, p.Of.Middle, align);
+        CrossOut(t with { Rect = new Rect2(0, 0, (float)p.Width, (float)height) }, laid, p.Of.Middle, align);
+    }
+
+    // the bar the original lays over an old price in the text (UIMessageBox_movie_strike): flat, over the middle of the figures
+    static readonly Color StrikeColor = Color.Color8(0x70, 0x70, 0x70);
+    const float StrikeThick = 2, StrikeUp = 0.36f;
+
+    /// <summary>Crosses out the first place in the message that reads as the box's old price, on every line it stands on.</summary>
+    void CrossOut(PictureText t, RichText laid, bool middle, HorizontalAlignment? align)
+    {
+        if (string.IsNullOrEmpty(shown.Strike)) return;
+        int first = laid.Text.IndexOf(shown.Strike, StringComparison.Ordinal);
+        if (first < 0) return;
+        float lower = (float)Lower(laid, t.Rect.Size.Y, middle);
+        var style = StyleOf(t);
+        for (int i = 0; i < laid.Count; i++)
+            if (SpanOf(t, laid, i, first, first + shown.Strike.Length, align, lower) is { } s)
+                RenderingServer.CanvasItemAddRect(content.Id, new Rect2(s.X, s.Z - style.Size * StrikeUp - StrikeThick / 2, s.Y - s.X, StrikeThick), StrikeColor);
     }
 
     // ---- the message's bar

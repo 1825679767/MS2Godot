@@ -713,4 +713,43 @@ public partial class MessageBoxTests
         Assert.That(s.Window.Wheel(x, y, -400), Is.True);
         Assert.That(s.Window.Offset, Is.EqualTo(s.Window.Laid.Message.Content - s.Window.Laid.Message.Height).Within(s.Window.Laid.Line), "the last line shows");
     }
+
+    /// <summary>The lines of a text stand further apart than one of them is high; what scrolls shows whole ones only, at every step.</summary>
+    [Test]
+    [GameData]
+    public void AScrolledMessageShowsWholeLinesOnly([Values(1, 0x10, 0x13, 0x24)] int type, [Values(17.0, 20.5)] double pitch)
+    {
+        const double gap = 3;
+        const int lines = 40;
+        var s = Drawn(Pixel);
+        s.Window.Measure = (e, text, width) => e.Item == BoxItem.Message ? (lines * pitch - gap, pitch) : (14, 14);
+        Ask(type, "a long text");
+        s.Run(0.6);
+        var m = s.Window.Laid.Message;
+        Assert.That(s.Window.HasScroll, Is.True);
+        double seen = (m.Height - MessageBoxLayout.TextTop) / pitch;
+        Assert.That(seen, Is.EqualTo(Math.Round(seen)).Within(0.001).And.GreaterThanOrEqualTo(2), "whole lines");
+        int steps = 0;
+        for (int last = -1; s.Window.Scroll.First != last; steps++)
+        {
+            last = s.Window.Scroll.First;
+            Assert.That(s.Window.Offset / pitch, Is.EqualTo(Math.Round(s.Window.Offset / pitch)).Within(0.001), $"step {steps}");
+            s.Window.Scroll.MoveTo(last + 1);
+        }
+        Assert.That(s.Window.Offset + seen * pitch, Is.EqualTo(lines * pitch).Within(0.001), "the last line shows, and nothing under it");
+    }
+
+    /// <summary>A last line that is higher than the others is seen whole at the end too.</summary>
+    [Test]
+    [GameData]
+    public void TheEndOfAScrolledMessageIsSeenWhole()
+    {
+        var s = Drawn();
+        s.Window.Measure = (e, text, width) => e.Item == BoxItem.Message ? (30 * 17 + 40, 17) : (14, 14);
+        Ask(0x10, "a long text");
+        s.Run(0.6);
+        s.Window.Scroll.MoveTo(1000);
+        var m = s.Window.Laid.Message;
+        Assert.That(s.Window.Offset + m.Height, Is.GreaterThanOrEqualTo(MessageBoxLayout.TextTop + m.Content));
+    }
 }

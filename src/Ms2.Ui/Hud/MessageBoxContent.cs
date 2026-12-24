@@ -91,6 +91,8 @@ public sealed partial class MessageBoxContent
 
     /// <summary>The message's alignment when the box names one, null for that of the picture.</summary>
     public string Align => fields.TryGetValue("textAlign", out var a) ? a as string : null;
+    /// <summary>The old price the message crosses out.</summary>
+    public string Strike => Data.Strike;
     /// <summary>The size the box asks for, 0 for its own.</summary>
     public double Width => Number("width");
     public double Height => Number("height");
