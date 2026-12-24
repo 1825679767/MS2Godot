@@ -235,6 +235,92 @@ public partial class MessageBoxTests
         Assert.That(l.Answers, Is.Empty);
     }
 
+    static string PushedAsideByAnError(int inputType, bool digits, bool native)
+    {
+        var s = Drawn();
+        if (!native) s.Boxes.Native = null;
+        var (boxes, movie) = (s.Boxes, s.Movie);
+        IMessageBoxForm form = native ? s.Window : new MessageBoxMovieForm(() => movie);
+        var box = MessageBoxQueue.Create(10, "Which?", null, "");
+        box.SetInput(inputType, "", 6, 0, 0);
+        box.InputDigits = digits;
+        string read = null;
+        box.Callback = (_, b) =>
+        {
+            read = boxes.InputText(b);
+            MessageBoxQueue.Show(MessageBoxQueue.Create(0, "Not that.", null, "error"));
+            return false;
+        };
+        MessageBoxQueue.Show(box);
+        s.Run(0.8);
+        form.SetInputText(form.Current, "123");
+        s.Boxes.OnClick(0, box.Id, box.Extra, form.Current);
+        Assert.That((read, s.Boxes.CurrentBox?.Extra), Is.EqualTo(("123", "error")));
+        s.Run(0.5);
+        MessageBoxQueue.Withdraw(s.Boxes.CurrentBox);
+        s.Run(0.5);
+        Assert.That(s.Boxes.CurrentBox, Is.SameAs(box));
+        return form.InputText(form.Current);
+    }
+
+    /// <summary>A password that was answered is not in its box any more when an error box has stood over it; a name is, to be put right.</summary>
+    [TestCase(2, true, "")]
+    [TestCase(5, false, "")]
+    [TestCase(2, false, "123")]
+    [GameData]
+    public void AnAnsweredPasswordDoesNotComeBack(int inputType, bool digits, string back)
+    {
+        foreach (bool native in new[] { true, false }) Assert.That(PushedAsideByAnError(inputType, digits, native), Is.EqualTo(back), native ? "drawn" : "movie");
+    }
+
+    /// <summary>The fields stay for the next box: nothing of the last one is left in them.</summary>
+    [Test]
+    [GameData]
+    public void AClosedBoxLeavesNothingInItsFields([Values(5, 0xc)] int type)
+    {
+        var s = Drawn();
+        Ask(type, "Which?", b => b.SetInput(0, "", 12, 0, 0));
+        s.Run(0.8);
+        foreach (var f in s.Window.Fields.Take(s.Window.Box.Entries.Count)) { f.Focus(true); s.Shell.Player.TypeText("12"); }
+        Assert.That(s.Window.Fields[0].Text, Is.EqualTo("12"));
+        s.Boxes.ProcessKey("escape");
+        s.Run(0.8);
+        Assert.That(s.Window.Fields.Select(f => f.Text), Is.All.Empty);
+    }
+
+    /// <summary>The second of two quick taps comes when the box is there already: it does nothing in it, and leaves its line the keys.</summary>
+    [Test]
+    [GameData]
+    public void ASecondTapLeavesTheNewBoxItsKeys([Values(BoxItem.Input, BoxItem.Button)] BoxItem on)
+    {
+        var s = Drawn(Pixel);
+        var l = Ask(5, "Which?", b => b.SetInput(0, "Name", 12, 0, 0));
+        s.Run(0.1);
+        s.Click(on);
+        Assert.That((s.Window.Fields[0].Focused, l.Answers.Count), Is.EqualTo((true, 0)));
+        s.Shell.Player.TypeText("a");
+        Assert.That(s.Window.Fields[0].Text, Is.EqualTo("a"), "what stood in it is selected as before");
+    }
+
+    /// <summary>A phone shows its digits for the house's password, and its letters again for the next box; every box for one text opens the keyboard.</summary>
+    [Test]
+    [GameData]
+    public void OnlyABoxForDigitsHasTheDigitsKeyboard([Values] bool native)
+    {
+        var s = Drawn(Pixel);
+        if (!native) s.Boxes.Native = null;
+        foreach (bool digits in new[] { true, false })
+        {
+            Ask(10, "Which?", b => { b.SetInput(2, "", 6, 0, 0); b.InputDigits = digits; });
+            s.Run(0.8);
+            var field = (native ? s.Shell.Player : s.Movie.Player).Focus as AsTextField;
+            Assert.That(field?.KeyboardDigits, Is.EqualTo(digits));
+            s.Boxes.ProcessKey("escape");
+            s.Run(0.8);
+        }
+        Assert.That((native ? s.Host : s.Movie).Controller.OpensKeyboard, Is.True);
+    }
+
     [Test]
     [GameData]
     public void TheSecondsGoOnWhenABoxChangesItsDrawing([Values] bool toMovie, [Values(0, 1)] int shown)

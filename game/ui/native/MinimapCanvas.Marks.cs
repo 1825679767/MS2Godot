@@ -369,8 +369,8 @@ public sealed partial class MinimapCanvas
         int guide = (int)m.Guide;
         DrawPicture(look.GuideArrow, pics.Get(GuideArrows, pics.FrameOf(GuideArrows, ArrowFrames[guide])), Vector2.Zero);
         if (TextIn(pics.Get(GuideWords, pics.FrameOf(GuideWords, WordFrames[guide])), "textField") is not { } t) return;
-        // a quest's guide is a picture: an IMG tag (s_minimap_icon_quest_*)
-        var words = m.GuideText.Contains('<') ? LayOut(t, m.GuideText) : null;
+        // createGuideArrow gives the words to the label as html: a quest's are its sign (s_minimap_icon_quest_*), a picture
+        var words = m.GuideText.AsSpan().IndexOfAny('<', '&') >= 0 ? LayOut(t, m.GuideText) : null;
         look.GuideWidth = words?.Width ?? MovieWidth(t, m.GuideText);
         var field = new Rect2(0, 0, (float)NativeMinimap.GuideTextWidth(look.GuideWidth), (float)NativeMinimap.GuideTextHeight);
         if (words != null) DrawText(look.GuideText, t, words, field);

@@ -251,6 +251,28 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_news` | Bag on a phone: "News", the menu behind Character |
 | `$s_ms2godot_bag_wedding` | Bag on a phone: "Wedding", the menu behind Character |
 | `$s_ms2godot_bag_guide` | Bag on a phone: "Guide", the menu behind Character |
+| `$s_ms2godot_skill_put` | Skills on a phone: "Put in a slot", button of a chosen skill: the next tap says which quick slot |
+| `$s_ms2godot_skill_move` | Skills on a phone: "Move to another slot", button of a chosen skill that is in a quick slot already |
+| `$s_ms2godot_skill_take_out` | Skills on a phone: "Remove from slot", button of a tapped quick slot |
+| `$s_ms2godot_skill_tap_place` | Skills on a phone: "Tap a slot", said while a skill waits for its quick slot |
+| `$s_ms2godot_skill_swap` | Skills on a phone: "Tap another slot to swap", said while a skill of a quick slot waits for another one |
+| `$s_ms2godot_skill_page` | Skills on a phone: "Page {0}", tab over the quick slots; {0} is the page's number |
+| `$s_ms2godot_skill_same_places` | Skills on a phone: "Sizes and arrangement as in play.", under the quick slots, which look as the touch controls have them |
+| `$s_ms2godot_skill_empty_place` | Skills on a phone: "This slot is empty. Choose a skill, then 'Put in a slot'.", said at a tap on an empty quick slot |
+| `$s_ms2godot_skill_fixed_place` | Skills on a phone: "This slot cannot be changed now.", said on a button that cannot be used now |
+| `$s_ms2godot_skill_passive` | Skills on a phone: "A passive skill always works. It needs no slot.", said on 'Put in a slot' of a passive skill |
+| `$s_ms2godot_skill_learn_first` | Skills on a phone: "Learn this skill first.", said on 'Put in a slot' of a skill without a level |
+| `$s_ms2godot_skill_save_first` | Skills on a phone: "Save the skills first.", said on 'Put in a slot' of a skill whose first level is not saved |
+| `$s_ms2godot_skill_not_now` | Skills on a phone: "Not possible now.", said on a button that cannot be used now |
+| `$s_ms2godot_skill_not_learnt` | Skills on a phone: "Not learned yet", under the name of a skill without a level |
+| `$s_ms2godot_skill_level` | Skills on a phone: "Skill level", over the buttons that take a level off a skill or add one |
+| `$s_ms2godot_skill_no_lower` | Skills on a phone: "This level cannot be taken back.", said on '-1' |
+| `$s_ms2godot_skill_no_raise` | Skills on a phone: "This is the highest level.", said on '+1' |
+| `$s_ms2godot_skill_no_points` | Skills on a phone: "No skill points left.", said on '+1' and on the presets' button |
+| `$s_ms2godot_skill_no_reset` | Skills on a phone: "No skill points to take back.", said on the reset button |
+| `$s_ms2godot_skill_no_save` | Skills on a phone: "Nothing to save.", said on the save button |
+| `$s_ms2godot_skill_add_build` | Skills on a phone: "Add a build", button that adds one more tab of skills |
+| `$s_ms2godot_skill_choose` | Skills on a phone: "Choose a skill", in the empty details |
 | `$s_ms2godot_server_connect` | The big button of the server page before the login: connect to the chosen server |
 | `$s_ms2godot_server_single` | Its button to play alone, without a server |
 | `$s_ms2godot_server_add` | Button: add a server to the list; also the button of the dialog that adds it |

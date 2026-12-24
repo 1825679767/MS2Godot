@@ -52,6 +52,9 @@ public abstract class UiController
 
     /// <summary>UIDialog subclasses open with the movie's tween (UIDialog::OnLoadComplete invokes startOpen, uidialog.cpp:704).</summary>
     protected virtual bool IsDialog => true;
+    /// <summary>The window is there to type one text: a phone's keyboard opens with its field's focus (<see cref="KeyboardAsk"/>). In every
+    /// other window it waits for a tap on the field.</summary>
+    public virtual bool OpensKeyboard => false;
     /// <summary>Whether the movie is no dialog but a piece of the HUD (UIHeadUpDisplay): see <see cref="Touch.TouchRoute.LayerOf"/>.</summary>
     public bool IsHudPiece => !IsDialog;
 
@@ -537,6 +540,8 @@ public abstract class UiController
 
     /// <summary>vfunc_55 (uidialog.cpp:487): closed (m_68) with the close finished (m_c0 2), not while the close tween runs.</summary>
     public bool IsClosed => closed && closeState == 2;
+    /// <summary>The close has begun and its tween still runs.</summary>
+    public bool CloseRuns => closed && closeState == 1;
 
     /// <summary>
     /// Closed by a swap the port does without unloading the movie: FUN_140ef4330 (uiugccubepalettedialog.cpp:2510) closes

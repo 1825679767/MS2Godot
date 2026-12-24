@@ -159,11 +159,13 @@ public abstract partial class PhoneWindow
     {
         var n = number;
         if (n == null) return;
-        int g = M.Gap, b = M.Button, head = M.S(80), pitch = b + g;
+        int g = M.Gap, head = M.S(80), high = Inside.Bottom - TitleBar.Y;
+        // its seven rows are more than a low screen has room for with the buttons of a finger's size
+        int b = Math.Min(M.Button, (high - 9 * g - head - M.Foot) / 6), pitch = b + g;
         int w = M.S(1240), h = 2 * g + head + g + 6 * pitch + M.Foot;
-        var inside = PopupPanel((M.Screen.Width - w) / 2, TitleBar.Y + (Inside.Bottom - TitleBar.Y - h) / 2, w, h);
+        var inside = PopupPanel((M.Screen.Width - w) / 2, TitleBar.Y + (high - h) / 2, w, h);
         Popup.Parts.Add(Kit.Text("title", n.Ask.Title, M.Big, PhoneKit.White, inside.X + inside.W / 2, inside.Y + head / 2, PhoneAlign.Middle, inside.W - 2 * g));
-        int y = inside.Y + head + g, step = M.S(176);
+        int y = inside.Y + head + g, step = M.Hit(176);
         PhonePart Step(string name, long by, int x)
         {
             var p = Kit.Button(name, new PhoneRect(x, y, step, b), name, () => SetNumber(n.Value + by), size: M.Big, row: "steps");
@@ -178,8 +180,8 @@ public abstract partial class PhoneWindow
         Popup.Parts.Add(Step("+10", 10, inside.Right - step));
         y += pitch;
         // the slider: its knob stands inside the track at both ends
-        int knob = M.S(80), high = M.S(40);
-        var track = new PhoneRect(inside.X, y + (b - high) / 2, inside.W, high);
+        int knob = M.S(80), thick = M.S(40);
+        var track = new PhoneRect(inside.X, y + (b - thick) / 2, inside.W, thick);
         double at = n.Ask.Most > n.Ask.Least ? (double)(Math.Max(n.Value, n.Ask.Least) - n.Ask.Least) / (n.Ask.Most - n.Ask.Least) : 1;
         Popup.Parts.Add(new PhonePart { Name = "track", Kind = PhoneKind.Line, Look = PhoneLook.Field, Box = track });
         Popup.Parts.Add(new PhonePart { Name = "knob", Kind = PhoneKind.Line, Look = PhoneLook.Yellow, Box = new PhoneRect(track.X + (int)Math.Round((track.W - knob) * at), y + M.S(20), knob, b - 2 * M.S(20)) });

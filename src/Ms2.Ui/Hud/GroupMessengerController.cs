@@ -25,6 +25,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// <summary>FUN_141ad9e50 reopens it after a field move (the windows are the group messenger browser's (0x4e93), not the registry's).</summary>
     public override bool ReopenedAtFieldEnter => true;
     public override string Movie => "uigroupmessenger";
+    public override bool OpensKeyboard => true;
     /// <summary>UIGroupMessenger ctor: SetTweenEnabled(1) (uigroupmessenger.cpp:288). As a page of the phone's chat it has no
     /// window to move: with the tween on, its close would wait for a movie's OnEndClose.</summary>
     protected override bool TweenEnabled => PartHost == null;

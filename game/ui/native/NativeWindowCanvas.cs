@@ -395,8 +395,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
 
-    /// <summary>An html text laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its lines are not
-    /// broken), with the pictures it names.</summary>
+    /// <summary>An html text with its pictures laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its
+    /// lines are not broken).</summary>
     protected RichText LayOut(PictureText t, string html, float? width = null) => text.Rich(StyleOf(t), html, width ?? OneLine, Inline);
 
     /// <summary>Draws a laid out text (<see cref="LayOut"/>) in <paramref name="field"/>.</summary>
@@ -418,8 +418,6 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text with markup laid out in a field as wide as the picture's, for its height and its links; it is drawn with
     /// <see cref="DrawBlock"/>.</summary>
     protected internal RichText BlockOf(PictureText t, string html) => text.Rich(StyleOf(t), html, t.Rect.Size.X, Inline);
-
-    /// <summary>The picture an IMG tag names: one of the window's movies, else one of the image loader.</summary>
     Func<HtmlImage, TextNode.ImageBox> Inline => inline ??= im => TextNode.BoxOf(assets, pics.MovieOf(im.Src), movie, im);
     Func<HtmlImage, TextNode.ImageBox> inline;
 

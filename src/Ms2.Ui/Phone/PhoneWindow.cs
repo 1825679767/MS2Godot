@@ -40,6 +40,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
     /// <summary>The screen behind the window is darkened and takes no taps.</summary>
     public bool Dims { get; }
 
+    /// <summary>Off: there is no frame and no title bar, only the popup while it is open.</summary>
+    protected virtual bool Framed => true;
+
     /// <param name="top">The window's top edge in pixels, for one that leaves the upper part of the screen free; below the safe edge
     /// without one.</param>
     /// <param name="dims">Off: the screen beside the window stays as it is, and a tap there is the game's.</param>
@@ -68,7 +71,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public PhoneRect Window { get; }
     /// <summary>The part of the screen whose taps are the window's: all of it while the screen is dimmed or a popup is open (a tap
     /// beside the popup closes it).</summary>
-    public PhoneRect Touched => Dims || !Popup.Hidden ? new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height) : Window;
+    public PhoneRect Touched => Dims || !Popup.Hidden ? new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height) : Framed ? Window : default;
     /// <summary><see cref="Touched"/> changed.</summary>
     public Action TouchedChanged { get; set; }
     public PhoneRect TitleBar { get; }
@@ -154,8 +157,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
             a.Stale = false;
             a.Dirty = true;
             a.Parts.Clear();
-            if (a == Frame) BuildFrame();
-            else if (a == Bar) BuildBar();
+            if (a == Frame) { if (Framed) BuildFrame(); }
+            else if (a == Bar) { if (Framed) BuildBar(); }
             else if (a == Popup) BuildPopup();
             else if (a == Note) BuildNote();
             else Build(a);
@@ -362,6 +365,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (!inList) Show(true);
     }
 
+    /// <summary>The window opened by a tap on something else: a quick second one there is not for the window.</summary>
+    protected void OpenedBy(double x, double y) => (LastTap, tapAt) = ((x, y), Clock());
+
     /// <summary>A press so soon after a tap at the same place belongs to that tap.</summary>
     bool Second(double x, double y, double now) => now - tapAt < AgainTime && Near(x, y, LastTap.X, LastTap.Y, M.Button / 2.0);
 
@@ -423,7 +429,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         }
         var p = name == null ? null : area.At(downX, downY);
         if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
-        if (placing != null && !area.Popup) { Placed(area, p); return; }
+        if (placing != null && !area.Popup && p is not { Keeps: true, Off: false }) { Placed(area, p); return; }
         if (p == null) { Tapped(area, x, y); return; }
         if (p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
@@ -516,8 +522,12 @@ public abstract partial class PhoneWindow : IDrawnWindow
         placing = new Placing(can, put);
         Settle();
         foreach (var a in areas) Light(a);
+        PlacingChanged();
         if (!string.IsNullOrEmpty(say)) Say(say);
     }
+
+    /// <summary>The wait for a place began or ended.</summary>
+    protected virtual void PlacingChanged() { }
 
     protected void StopPlacing()
     {
@@ -525,6 +535,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         placing = null;
         Hush();
         foreach (var a in areas) Light(a);
+        PlacingChanged();
     }
 
     void Light(PhoneArea a)

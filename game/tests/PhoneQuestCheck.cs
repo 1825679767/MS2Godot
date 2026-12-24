@@ -91,7 +91,7 @@ public partial class PhoneQuestDriver : Node
 
     async Task Look(string name)
     {
-        await Move(new Vector2(2, 2));       // the pointer is not in the picture
+        await Move(GetWindow().GetFinalTransform().AffineInverse() * new Vector2(Wanted.X / 2f, Wanted.Y - 1));       // the hand is drawn below the screen, not in the picture
         await Seconds(0.15);
         for (int i = 0; i < 300 && Win.Counting && Win.Note.Hidden; i++) await Frames(1);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -316,6 +316,7 @@ public partial class PhoneQuestDriver : Node
         await Tap(Win.Bar, "clear search");
         Check(!Win.SearchOpen && Quests.RowCount == all, "the cross brings the list and the bar back");
         await Look("search-shut");
+        await Seconds(0.4);      // a second tap in the same place within 0.35 s is not taken
         await Tap(Win.Bar, "open search");
         Type("zzzz"); await Frames(3);
         Check(Quests.NothingFound, "nothing is found");

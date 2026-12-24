@@ -17,6 +17,7 @@ public sealed class HomeSummonDialogController : UiController, IMessageBoxListen
     public const int UiId = 0x4ede;
 
     public override string Movie => "uihomesummondialog";
+    public override bool OpensKeyboard => true;
     protected override bool TweenEnabled => true;   // UIHomeSummonDialog ctor: SetTweenEnabled(1) (unit_141299650_uihomesummondialog.cpp:44)
     /// <summary>Unused: the movie class adds no public method (only the component setup), see FindEntity.</summary>
     protected override string EntityMethod => "";

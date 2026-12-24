@@ -57,6 +57,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public override string TypeName => "PopUpMenu";                // GetTypeName (:1809)
     protected override bool IsDialog => false;                     // a UISwfEntity, loaded once (vfunc_2, :1815)
     public override int LoadLayer => CommonDepth.PopupMenu;   // m_2c = 0x1d (uipartydialog.cpp:1804)
+    /// <summary>What stands in for the movie: a menu drawn by the game, which takes the same "open" and sends the same "MenuItemClick".
+    /// Null with the movie.</summary>
+    public Func<UiHost, Avm2.AsObject> Opening;
+    public override Avm2.AsObject FindEntity() => Opening != null ? Opening(Host) : base.FindEntity();
     /// <summary>m_58 = 0 in the UIPopUpMenu ctor (uipartydialog.cpp:1803): hidden at load (vfunc_8(m_58)).</summary>
     public override bool VisibleOnLoad => false;
 
@@ -75,6 +79,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public const int HomeSmite = 600, HomeRevive = 0x259, HomeKick = 0x25a;
     /// <summary>UIPopUpMenu::AddProposeMenu (uipartydialog.cpp:2447,3090): 0x321 Propose.</summary>
     public const int Propose = 0x321;
+    /// <summary>The items that end or take away something. A menu for fingers keeps them from under the finger that opened it.</summary>
+    public static bool IsDanger(int id) => id is LeaveParty or KickFromParty or MakePartyLeader or VoteToKick or Unfriend or Block or HomeBlockAdd or HomeSmite or HomeKick;
     /// <summary>The pet items: 0x1f9 the pet window (SendRequestPet), 0x1fa the unsummon (FUN_141a86b80).</summary>
     public const int ViewPet = 0x1f9, UnsummonPet = 0x1fa;
 
@@ -287,6 +293,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
 
     bool closed = true;                         // m_100
     readonly List<int> items = new();           // m_118
+    (int Flags, int Kind) built;                // what the open menu's items were made with
     object list;                                // m_f0: the movie's PopupMenu, as "open" returned it
     PopupMenuTarget target;
 
@@ -686,9 +693,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         entityKey = 0;
         AccountId = accountId;                                          // m_a0 (FUN_141a7f090)
         var t = new PopupMenuTarget { X = x, Y = y, Name = name, CharacterId = characterId, Alive = true, Online = true, ByName = true };
-        items.Clear();
-        BuildItems(flags, kind, t);
-        if (!string.IsNullOrEmpty(copyLineText)) items.Add(CopyMessage);
+        ListItems(flags, kind, t);
         if (items.Count == 0) return false;
         var menu = new List<object>();
         foreach (int id in items)
@@ -854,14 +859,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     {
         if (Host?.Entity == null) return false;
         if (Field != null && !Field.PopupMenu) return false;
-        items.Clear();
-        BuildItems(flags, kind, t);
-        if (info == PartySlotInfo)
-        {
-            var more = PartyButtonsInMenu();
-            if ((more & PartyButtons.Recall) != 0) Add(SummonParty);
-            if ((more & PartyButtons.CreateClub) != 0) Add(CreateClub);
-        }
+        ListItems(flags, kind, t);
         if (items.Count == 0) return false;
         float dirX = 1.0f, x = t.X, y = t.Y, offset = 0;
         int dirY = 1;
@@ -896,6 +894,45 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         list = result;
         Host.SetVisible(Host.Entity, true);                             // vfunc_8(1)
         return true;
+    }
+
+    void ListItems(int flags, int kind, PopupMenuTarget t)
+    {
+        built = (flags, kind);
+        items.Clear();
+        BuildItems(flags, kind, t);
+        if (info == PartySlotInfo)
+        {
+            var more = PartyButtonsInMenu();
+            if ((more & PartyButtons.Recall) != 0) Add(SummonParty);
+            if ((more & PartyButtons.CreateClub) != 0) Add(CreateClub);
+        }
+        if (t.ByName && !string.IsNullOrEmpty(copyLineText)) items.Add(CopyMessage);
+    }
+
+    /// <summary>
+    /// Whether a line of the open menu would still be in it: the party, the friends, the guild, the club or the field may have changed since it
+    /// was opened. The original does not ask (its menu closes on a disband, on getting the lead and with the player's proxy) and
+    /// sends the line; the menu for fingers does (<see cref="PhoneMenuHost"/>).
+    /// </summary>
+    public bool StillOffers(int id)
+    {
+        if (closed || !items.Contains(id)) return false;
+        if (target == null) return true;                                // the copy line's own menu
+        bool? online = MenuKind switch
+        {
+            PartyMenuKind => Party.Find(target.CharacterId) is { } m ? !m.Offline : null,
+            GuildMenuKind => Guild?.FindMemberByName(target.Name) is { } g ? g.Offline == 0 : null,
+            CommunityMenuKind when BuddyId != 0 => Buddies?.FindById(BuddyId) is { } b ? b.Online : null,
+            _ => null,
+        };
+        if (online is { } now) target.Online = now;
+        var shown = items.ToArray();
+        ListItems(built.Flags, built.Kind, target);
+        bool still = items.Contains(id);
+        items.Clear();
+        items.AddRange(shown);
+        return still;
     }
 
     string Localized(string key) => Host.Player.Translate?.Invoke(key) ?? key;

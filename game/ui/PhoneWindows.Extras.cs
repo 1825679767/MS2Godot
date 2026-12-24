@@ -19,6 +19,12 @@ public partial class PhoneWindows
     /// <summary>Where the last press was: the finger's point (the engine's own mouse place does not follow it) or the mouse.</summary>
     Vector2 Pointer => byFinger ? fingerAt : GetViewport().GetMousePosition();
 
+    /// <summary>The same for what opens at it; null while no window is made larger.</summary>
+    public static Vector2? LastPress => Active && instance is { } i && i.IsInsideTree() ? i.Pointer : null;
+
+    /// <summary>A tap the touch controls took: no window saw that finger.</summary>
+    public static void Pressed(Vector2 at) { if (Active && instance is { } i) (i.fingerAt, i.byFinger) = (at, true); }
+
     // ---- the popup menu ----
 
     MovieDialog menuDialog;
@@ -44,7 +50,7 @@ public partial class PhoneWindows
             if (i is not { Shown: true }) return;
             i.Shown = false;
             menuList = null;
-            d.FitTo(null);
+            if (!d.PlacesItself) d.FitTo(null);
             return;
         }
         i ??= d.Phone = new Info();
@@ -53,6 +59,7 @@ public partial class PhoneWindows
             (menuDialog, menuList, menuAt) = (d, list, Pointer);
             (i.Shown, i.Form, i.Age) = (true, form, 0);
         }
+        if (d.PlacesItself) return;
         i.Age += GetProcessDeltaTime();
         if (i.Age > SettleSeconds && !look) return;
         var b = list.GetBounds(null);
@@ -90,13 +97,9 @@ public partial class PhoneWindows
 
     // ---- the text field and the phone's keyboard ----
 
-    /// <summary>The time the keyboard is down before its field loses the focus: it goes and comes when the field changes.</summary>
-    const double KeyboardGoneSeconds = 0.3;
-
     MovieDialog lifted;
     float lift;
-    bool keyboardUp;
-    double keyboardGone;
+    readonly KeyboardEnd keyboardEnd = new();
 
     /// <summary>The movie with the text field goes up while the keyboard would cover the field. A keyboard the player closed takes
     /// the field's focus with it, so the next tap on the field opens it again.</summary>
@@ -105,21 +108,15 @@ public partial class PhoneWindows
         float height = TouchDisplay.Keyboard(GetViewport());
         MovieDialog d = null;
         float by = 0f;
-        if (height > 0f)
+        var field = As3View.FocusedInputField(out var view);
+        if (keyboardEnd.Tick(field, field == null ? 0 : FrontEndPadLayer.KeyboardVersion(field), height > 0f, delta) && !SystemKeyboard.HardwareKeyboard) view.Player.SetFocus(null, "mouse");
+        else if (height > 0f && field != null && Lifts(view))
         {
-            (keyboardUp, keyboardGone) = (true, 0);
-            if (As3View.FocusedInputField(out var view) is { } field && view.GetParent() is MovieDialog { Released: false, TakesScreen: false } owner)
-            {
-                var r = view.FieldScreenRect(field);
-                float now = Raise(owner);
-                by = WindowFit.Lift(r.Position.Y + now, r.End.Y + now + WindowFit.MarginMm * screen.PxPerMm, area.Y, screen.Size.Y - height);
-                if (by > 0f) d = owner;
-            }
-        }
-        else if (keyboardUp && (keyboardGone += delta) >= KeyboardGoneSeconds)
-        {
-            keyboardUp = false;
-            if (As3View.FocusedInputField(out var view) != null) view.Player.SetFocus(null, "mouse");
+            var owner = (MovieDialog)view.GetParent();
+            var r = view.FieldScreenRect(field);
+            float now = Raise(owner);
+            by = WindowFit.Lift(r.Position.Y + now, r.End.Y + now + WindowFit.MarginMm * screen.PxPerMm, area.Y, screen.Size.Y - height);
+            if (by > 0f) d = owner;
         }
         if (d == lifted && by == lift) return;
         var old = lifted;
@@ -127,6 +124,12 @@ public partial class PhoneWindows
         PutBack(old);
         if (d != old) PutBack(d);
     }
+
+    /// <summary>The movie with the field goes up here; for any other field the whole picture does (<see cref="FrontEndPadLayer"/>).</summary>
+    internal static bool Lifts(As3View view) => Active && view?.GetParent() is MovieDialog { Released: false, TakesScreen: false };
+
+    /// <summary>How far the window with the field is up now.</summary>
+    internal static float LiftNow => instance?.lift ?? 0f;
 
     /// <summary>The pixels the movie is up: the one with the field, and the window beside it.</summary>
     float Raise(MovieDialog d) =>

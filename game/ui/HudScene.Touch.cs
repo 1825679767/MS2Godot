@@ -325,6 +325,7 @@ public partial class HudScene
         EndTouchClick(vp);
         if (TouchListIcon(vp, at) is >= 0 and var icon) { TapTouchList(vp, icon); return; }
         if (!TouchListAt(at)) TouchMouseAway(vp);
+        PhoneWindows.Pressed(at);
         at = TouchClickSpot(vp, at);
         touchClickAt = at;
         touchClickDown = true;
@@ -890,13 +891,13 @@ public partial class HudScene
 
     // ---- the marked monster ----
 
-    /// <summary>A tap on the field: the monster there is marked; a tap on anything else takes the mark away and is the mouse's
-    /// click there.</summary>
+    /// <summary>A tap on the field: the monster there is marked; a tap on anything else takes the mark away. On a phone another player
+    /// there opens the menu, which the mouse has on its other button; else the tap is the mouse's click.</summary>
     void TouchFieldTap(Viewport vp, Vector2 at)
     {
         int beside = TouchEnemyAt(at, out bool under);
         touchTarget = TouchRoute.Marked(under ? beside : 0, beside, beside != 0 && !under && Field.Active?.MousePicksAt(at) == true);
-        if (touchTarget == 0) TouchClick(vp, at);
+        if (touchTarget == 0 && !TouchPlayerTap(at)) TouchClick(vp, at);
     }
 
     ReadOnlySpan<HitCandidate> TouchEnemies()
