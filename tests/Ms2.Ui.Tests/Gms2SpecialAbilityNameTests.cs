@@ -32,7 +32,7 @@ public class Gms2SpecialAbilityNameTests
         var ids = Gms2SpecialAbilities.LegacyNameKeys.Select(k => k.Id).ToList();
         Assert.That(ids, Is.Unique);
         Assert.That(Gms2SpecialAbilities.LegacyNameKeys.Select(k => k.Stem), Is.Unique);
-        Assert.That(ids, Has.All.InRange(1, Gms2SpecialAbilities.DefaultRows.Length));
+        Assert.That(ids, Has.All.InRange(1, Gms2SpecialAbilities.LastId));
     }
 
     /// <summary>On the GMS2 data: the character window's rate rows (the piercing, range and element damage ones) and every
@@ -48,8 +48,27 @@ public class Gms2SpecialAbilityNameTests
         var stems = Gms2SpecialAbilities.LegacyNameKeys.ToDictionary(k => k.Id, k => k.Stem);
         foreach (int id in new[] { 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x20, 0x21, 0x25, 0x26 })
             Assert.That(t.SpecialAbilityName(id), Is.Not.Empty.And.EqualTo(t.Common("s_item_opt_sa_" + stems[id])), $"ability {id:x}");
-        Assert.That(Gms2SpecialAbilities.LegacyNameKeys.Where(k => t.SpecialAbilityName(k.Id).Length == 0).Select(k => k.Stem), Is.Empty);
+        Assert.That(Gms2SpecialAbilities.LegacyNameKeys.Where(k => t.SpecialAbilityName(k.Id).Length == 0).Select(k => k.Id),
+            Is.EqualTo(new[] { 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 179 }), "the keys the data leaves empty");
         Assert.That(t.SpecialAbilityName(0xcd), Is.Empty, "an ability without a key stays without a name");
+    }
+
+    /// <summary>LoadSpecialAbilities @gms 0x140470190: the numbers the global client moved. Before, the rows were the Korean
+    /// client's, so a number of a packet or an item showed another ability there.</summary>
+    [Test]
+    public void TheRowsHaveTheGlobalNumbers()
+    {
+        string Name(int id) => Gms2SpecialAbilities.DefaultRows[id - 1].Option;
+        foreach (var (id, name) in new[] { (6, ""), (40, ""), (41, ""), (42, ""),
+            (43, ""), (44, ""), (45, ""), (46, ""), (47, ""),
+            (111, "improve_darkstream_evp"), (171, "improve_socket_unlock_probability"), (175, "improve_survival_kill_exp"),
+            (176, "improve_survival_time_exp"), (179, "reduce_gameitem_socket_unlock_fee") })
+            Assert.That(Name(id), Is.EqualTo(name), $"ability {id}");
+        var names = Gms2SpecialAbilities.DefaultRows.Select(r => r.Option).Where(n => n.Length != 0).ToList();
+        Assert.That(names.Select(n => n.ToLowerInvariant()), Is.Unique);
+        Assert.That(Gms2SpecialAbilities.DefaultRows.Skip(Gms2SpecialAbilities.LastId).Select(r => r.Option), Has.None.Empty);
+        foreach (string moved in new[] { "wapRate", "mspRate", "spInvRate", "atpRate", "marRate", "defensive_damageV" })
+            Assert.That(Array.FindIndex(Gms2SpecialAbilities.DefaultRows, r => r.Option == moved) + 1, Is.GreaterThan(Gms2SpecialAbilities.LastId), moved);
     }
 
     [Test]
@@ -91,8 +110,15 @@ public class Gms2SpecialAbilityNameTests
         var o = t.ItemOptions;
         Assert.That(o.IsSpecialRate(7), Is.True, "finalAdditionalDamage, the gem's total damage");
         Assert.That(o.FindSpecialByName("finalAdditionalDamage"), Is.EqualTo(7));
+        Assert.That(o.FindSpecialByName(""), Is.EqualTo(0), "a number without a name is not found by one");
         for (int i = 0; i < Gms2SpecialAbilities.DefaultRows.Length; i++)
         {
+            if (i >= Gms2SpecialAbilities.LastId)
+            {
+                Assert.That((o.SpecialOption(i + 1) ?? "", o.FindSpecialByName(Gms2SpecialAbilities.DefaultRows[i].Option)), Is.EqualTo(("", 0)),
+                    $"{i + 1} is no number of the client");
+                continue;
+            }
             var (option, type) = Gms2SpecialAbilities.DefaultRows[i];
             Assert.That((o.SpecialOption(i + 1), o.IsSpecialRate(i + 1)), Is.EqualTo((option, type == 2)), $"ability {i + 1}");
         }
