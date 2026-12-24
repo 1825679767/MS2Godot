@@ -487,6 +487,15 @@ public partial class ShopTests
     }
 
     [Test, GameData]
+    public void TheSearchOfThePhonesShopGoesOnWhereItWasOnAChangedScreen()
+    {
+        var s = new Stall();
+        s.W.Shop.SearchChanged("boots");
+        s.Turn(new PhoneScreen(1280, 720, 267));
+        Assert.That((s.W.Shop.SearchText, s.Shell.Search.text, s.Shell.Search.caretIndex), Is.EqualTo(("boots", "boots", 5)));
+    }
+
+    [Test, GameData]
     public void AReleasedPhoneShopLeavesNoWindowInItsControllers()
     {
         var s = new Stall();

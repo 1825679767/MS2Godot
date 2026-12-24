@@ -22,7 +22,7 @@ public sealed class PhoneShopHost : PhoneWindowHost
         shop.Opening = (host, form) => Build(host);
         shop.Report = (name, args) => Send(name, Array.ConvertAll(args, Shape));
         shop.SearchFocus = Focus;
-        shop.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
+        shop.SearchTextSet = text => { if (Search != null && Search.text != text) { Search.text = text; Search.setSelection(text.Length, text.Length); } };
         shop.CloseAsked = window.CloseAsked = () => Send("onCloseDialog");
         shop.GuideAsked = controller.OpenGuide;
         window.Translate = Localize;
