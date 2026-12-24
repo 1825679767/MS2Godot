@@ -407,6 +407,52 @@ public class TouchCompactTests
         Assert.That(reader.Page, Is.EqualTo(2));
     }
 
+    /// <summary>What is not meant to empty a slot does not: a held finger that slips off its button, a flick that takes too long, a drag
+    /// that began before the window was open, a second finger after the first has let go, and a drop on the original bar.</summary>
+    [Test]
+    public void NothingButADragOffTheButtonsEmptiesASlot([Values] bool mirrored, [Range(0, 5)] int place, [Values(600.0, 260.0)] double ms)
+    {
+        layout.Resolve(3120, 1440, 512, 100, mirrored, compact: true);
+        for (int i = 0; i < TouchLayout.Buttons; i++) layout.Show((TouchButton)i, Shown.Contains((TouchButton)i));
+        reader.Arranging = true;
+        var b = (TouchButton)place;
+        var (x, y) = (layout.X(b), layout.Y(b));
+        double at = 0;
+        for (int angle = 0; angle < 360; angle += 15)
+            foreach (float mm in new[] { 2f, 5f, 8f, 11f })
+            {
+                float a = angle * MathF.PI / 180f;
+                Assert.That(Swipe(b, MathF.Cos(a) * mm, MathF.Sin(a) * mm, ms, at += 1000).Select(e => e.Act), Has.None.EqualTo(TouchAct.SlotOff), $"{mm} mm to {angle}");
+                Assert.That(reader.TakenSlot, Is.EqualTo(-1));
+            }
+
+        float far = mirrored ? 60f : -60f;
+        reader.Arranging = false;
+        reader.Down(1, x, y, at += 1000);
+        reader.Tick(at + 50);
+        reader.Arranging = true;
+        for (int i = 1; i <= 5; i++) { reader.Move(1, x + Mm(far) * i / 5, y, at + 100 * i); reader.Tick(at + 100 * i); }
+        reader.Up(1, x + Mm(far), y, at + 600);
+        Assert.That(Events().Select(e => e.Act), Has.None.EqualTo(TouchAct.SlotOff), "began before the window");
+
+        var other = (TouchButton)((place + 1) % 6);
+        reader.Down(1, x, y, at += 1000);
+        for (int i = 1; i <= 5; i++) reader.Tick(at + 100 * i);
+        reader.Down(2, layout.X(other), layout.Y(other), at + 600);
+        reader.Move(2, layout.X(other) + Mm(far), layout.Y(other), at + 700);
+        for (int i = 1; i <= 5; i++) reader.Tick(at + 700 + 100 * i);
+        reader.Up(1, x, y, at + 1300);
+        for (int i = 1; i <= 5; i++) reader.Tick(at + 1300 + 100 * i);
+        reader.Up(2, layout.X(other) + Mm(far), layout.Y(other), at + 1900);
+        Assert.That(Events(), Is.Empty, "a second finger");
+
+        reader.KeepOn(x + Mm(far) - 50, y - 50, 100, 100);
+        at += 3000;
+        Assert.That(Swipe(b, far, 0, 600, at).Select(e => e.Act), Has.None.EqualTo(TouchAct.SlotOff), "on the original bar");
+        reader.KeepOn(0, 0, 0, 0);
+        Assert.That(Swipe(b, far, 0, 600, at + 1000).Select(e => e.Act), Is.EqualTo(new[] { TouchAct.SlotOff }), "beside the buttons");
+    }
+
     [Test]
     public void OnlyAFilledSlotIsTakenOutAndByOneFingerAtATime()
     {

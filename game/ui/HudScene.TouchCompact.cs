@@ -297,12 +297,15 @@ public partial class HudScene
     {
         bool open = skillBookMovie != null || InventoryOpen, now = open && !touchAssigning;
         touchAssigning = touchReader.Arranging = open;
+        if (!open) touchReader.KeepOn(0f, 0f, 0f, 0f);
         if (!open || !touchLayout.IsCompact) return open;
         if (now || (touchBarLook -= delta) <= 0)
         {
             touchBarLook = .25;     // it may be folded out, or the window may change its size
             var r = playerInfo?.SkillBar is AsDisplayObject bar && playerInfoMovie != null ? TouchRect(playerInfoMovie, bar) : default;
             touchBarReaches = r.Size != Vector2.Zero && touchLayout.ReachesSlots(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
+            if (touchBarReaches) r = default;
+            touchReader.KeepOn(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
         }
         return !touchBarReaches;
     }

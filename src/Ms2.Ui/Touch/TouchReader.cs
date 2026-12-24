@@ -55,6 +55,9 @@ public sealed class TouchReader
     public const float SlipMm = 2.5f, FlickMm = 5f, AimMm = 4f;
     /// <summary>The part of the stick's radius that reads as centred.</summary>
     public const float StickDead = 0.15f;
+    /// <summary>A slot is emptied only by a finger let go this far from where it landed: not by one that slips off the rim or by a
+    /// flick that took too long.</summary>
+    public const float TakeOffMm = 12f;
 
     enum Role : byte { Free, Dead, Stick, Look, Arc, Slot, Button }
     enum Phase : byte { Wait, Drag, Hold, Aim, Take }
@@ -93,6 +96,9 @@ public sealed class TouchReader
     /// <summary>The compact layout, while the skill window or the bag is open: a slot's finger that lands now casts by a tap or a flick
     /// only. Held or dragged on, it has the slot's content under it (<see cref="TakenSlot"/>).</summary>
     public bool Arranging;
+    float keepLeft, keepTop, keepRight, keepBottom;
+    /// <summary>The original bar of slots where it shows beside the buttons: a skill let go on it stays in its slot.</summary>
+    public void KeepOn(float left, float top, float width, float height) => (keepLeft, keepTop, keepRight, keepBottom) = (left, top, left + width, top + height);
 
     public int Page { get; private set; }
     /// <summary>The stick: a unit direction (x right, y up the screen) with its lean in 0..1; all 0 while centred.</summary>
@@ -314,7 +320,8 @@ public sealed class TouchReader
     void Carry(in Finger f)
     {
         (TakenSlot, TakenX, TakenY) = (f.Slot, f.X, f.Y);
-        TakenOff = Arranging && Layout.Hit(f.X, f.Y) == TouchButton.None && !Layout.InArc(f.X, f.Y);
+        bool kept = f.X >= keepLeft && f.X < keepRight && f.Y >= keepTop && f.Y < keepBottom;
+        TakenOff = Arranging && !kept && Travel(f) >= TakeOffMm * Layout.PxPerMm && Layout.Hit(f.X, f.Y) == TouchButton.None && !Layout.InArc(f.X, f.Y);
         StickVersion++;     // drawn with what follows the fingers
     }
 
@@ -331,7 +338,9 @@ public sealed class TouchReader
     {
         if (f.Arrange)
         {
-            if (TakenSlot >= 0 || !(f.Phase == Phase.Wait && Over(f, now, AimHoldMs) || f.Phase == Phase.Drag && Over(f, now, FlickMs))) return;
+            if (f.Long || !(f.Phase == Phase.Wait && Over(f, now, AimHoldMs) || f.Phase == Phase.Drag && Over(f, now, FlickMs))) return;
+            f.Long = true;
+            if (TakenSlot >= 0) return;     // another finger carries one: this one does nothing more, after the other's lift too
             f.Phase = Phase.Take;
             Carry(f);
             return;
