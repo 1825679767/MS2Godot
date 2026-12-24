@@ -61,7 +61,7 @@ public class QuestPacketTests {
         book.Apply(Read(w => { w.WriteByte(2); w.WriteInt(5); w.WriteLong(1); w.WriteBool(false); w.WriteInt(0); }));
         book.Apply(Read(w => { w.WriteByte(5); w.WriteInt(5); w.WriteInt(1); })); Assert.That(book.Get(5), Is.Not.Null);
         book.Apply(Read(w => { w.WriteByte(5); w.WriteInt(5); w.WriteInt(0); })); Assert.That(book.Get(5), Is.Null);
-        Assert.That(Read(w => w.WriteByte(0x19)), Is.EqualTo(new QuestMessage.Other(0x19)));
+        Assert.That(Read(w => w.WriteByte(0x50)), Is.EqualTo(new QuestMessage.Other(0x50)));
     }
 
     [Test] public void SummonPortalReadsItsThreeInts() {
