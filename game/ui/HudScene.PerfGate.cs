@@ -309,8 +309,10 @@ public partial class HudScene
         if (gateBuffsAt == null && gateCharAt is { } charAt && t >= charAt && GateCharacterStep(t - charAt)) gateBuffsAt = t + GateQuiet;
         // the own buffs of a fight (HudScene.PerfGateBuffs.cs)
         if (gateTargetAt == null && gateBuffsAt is { } buffsAt && t >= buffsAt && GateBuffStep(t - buffsAt)) gateTargetAt = t + GateQuiet;
-        // the target bar of a fight (HudScene.PerfGateTarget.cs), the last window: those before it keep their numbers
-        if (gateTargetAt is { } targetAt && t >= targetAt && GateTargetStep(t - targetAt))
+        // the target bar of a fight (HudScene.PerfGateTarget.cs)
+        if (gateKillCastAt == null && gateTargetAt is { } targetAt && t >= targetAt && GateTargetStep(t - targetAt)) gateKillCastAt = t + GateQuiet;
+        // the kill counter and the cast bar of a fight (HudScene.PerfGateKillCast.cs), the last window: those before it keep their numbers
+        if (gateKillCastAt is { } killCastAt && t >= killCastAt && GateKillCastStep(t - killCastAt))
         {
             GateDumpFinish();
             gateOut["opens"] = gateOpens;
