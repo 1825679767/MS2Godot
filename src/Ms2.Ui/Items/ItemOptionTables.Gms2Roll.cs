@@ -46,7 +46,8 @@ public sealed partial class ItemOptionTables
     /// <summary>
     /// CItemVariationTable::GetStatRollGrade / GetSpecialRollGrade (GMS2_64 @0x1403b1f80, @0x1403b25b0): the option counts among the best
     /// rolls of a level 50 item: from the middle column of its table on (make type 1), else from the top of its range.
-    /// <paramref name="amount"/> is the option's rate (a fraction) or value.
+    /// <paramref name="amount"/> is the option's rate (a fraction) or value. Two numbers are compared as they are or both in rounded
+    /// thousandths (IsRoundedAtLeast): a table's value of a stat and a row's value of a special ability as they are, all others rounded.
     /// </summary>
     public bool Gms2HighRoll(ItemData d, int rank, int stat, int special, float amount)
     {
@@ -56,13 +57,13 @@ public sealed partial class ItemOptionTables
         {
             if (Gms2Row(d, stat, special, out bool rate) is not { } row) return false;
             float top = (float)grade.Factor * (float)row[!IsPetTable(d) && (ushort)d.LevelLimit >= 70 ? 14 : 6];
-            return rate ? Thousandths(amount) >= Thousandths(top) : amount >= top;
+            return rate || stat == -1 ? Thousandths(amount) >= Thousandths(top) : amount >= top;
         }
         if (d.RandomMakeType == 2) return false;
         var range = Gms2RollRange(d, rank, stat, special, out bool isRate);
         if (range.Max == 0) return false;
         float most = isRate ? range.Max * 0.01f : range.Max;
-        return isRate ? Thousandths(amount) >= Thousandths(most) : amount >= most;
+        return isRate || stat != -1 ? Thousandths(amount) >= Thousandths(most) : amount >= most;
     }
 
     static int Thousandths(float rate) => (int)(rate * 1000.0f + 0.5f);

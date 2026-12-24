@@ -226,6 +226,35 @@ public class Gms2ItemOptionTests
         return rows;
     }
 
+    /// <summary>A high roll: a table's value of a special ability is compared in rounded thousandths, its value of a stat as it is.</summary>
+    [Test, GameData("gms2")]
+    public void AHighRollOfAnAbilityIsRounded()
+    {
+        var m = NewModel();
+        var o = m.Tables.ItemOptions;
+        int specials = 0, stats = 0;
+        var seen = new HashSet<(int, string, int)>();
+        foreach (var (id, _) in ItemDataTable.PerItemIndex(Packs().List("Xml")))
+        {
+            if (specials > 20 && stats > 20) break;
+            var d = m.Tables.Items.Get(id);
+            if (d == null || d.RandomMakeType != 1 || d.LevelLimit < 50 || !seen.Add((d.RandomId, d.VariationTable, d.LevelLimit))) continue;
+            for (int i = 1; i < 0xb4 + 0x23; i++)
+            {
+                int stat = i < 0xb4 ? -1 : i - 0xb4, special = i < 0xb4 ? i : 0;
+                if (stat != -1 ? o.IsStatRate(stat) : o.IsSpecialRate(special)) continue;
+                float most = o.Gms2RollRange(d, 4, stat, special).Max;
+                if (most == 0 || most > 5000) continue;
+                int first = Enumerable.Range(1, (int)most).FirstOrDefault(n => o.Gms2HighRoll(d, 4, stat, special, n));
+                if (first == 0 || o.Gms2HighRoll(d, 4, stat, special, first - 0.01f)) continue;     // the bound is not a whole number
+                if (stat != -1) stats++; else specials++;
+                Assert.That(o.Gms2HighRoll(d, 4, stat, special, first - 0.0002f), Is.EqualTo(stat == -1), $"{id} stat {stat} special {special} from {first}");
+            }
+        }
+        TestContext.Out.WriteLine($"{specials} abilities, {stats} stats");
+        Assert.That((specials, stats), Is.Not.EqualTo((0, stats)).And.Not.EqualTo((specials, 0)));
+    }
+
     /// <summary>A row may give a rate to an option that is a value elsewhere: the attack gems' 0.5 to 7.5 %.
     /// They are in a made gem's tooltip, in a socket's text and in the comparison.</summary>
     [Test, GameData("gms2")]
