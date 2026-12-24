@@ -852,8 +852,15 @@ public sealed partial class EquipApplier
     /// <summary>A mesh's vertices in the skeleton's space as drawn (a skinned one through its skeleton's pose and binds).</summary>
     static Vector3[] SkeletonPositions(MeshInstance3D mi, ModelMesh m, Skeleton3D skel)
     {
+        var o = new Vector3[m.Positions.Length / 3];
+        SkeletonPositions(mi, m, skel, o);
+        return o;
+    }
+
+    /// <summary>The same into an array of the caller's, which may be longer than the mesh.</summary>
+    static void SkeletonPositions(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, Vector3[] o)
+    {
         int nv = m.Positions.Length / 3;
-        var o = new Vector3[nv];
         if (SkinOf(mi, m) is { } s)
         {
             var skin = mi.Skin;
@@ -874,11 +881,10 @@ public sealed partial class EquipApplier
                 }
                 o[v] = acc;
             }
-            return o;
+            return;
         }
         var t = InSkeleton(mi, skel);
         for (int v = 0; v < nv; v++) o[v] = t * new Vector3(m.Positions[v * 3], m.Positions[v * 3 + 1], m.Positions[v * 3 + 2]);
-        return o;
     }
 
     /// <summary>NiCollisionUtils::IntersectTriangle (NiCollisionUtils.inl:73) with culling: a front face (det at least the

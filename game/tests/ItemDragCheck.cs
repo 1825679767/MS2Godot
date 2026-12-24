@@ -184,6 +184,7 @@ public partial class ItemDragCheck : Node3D
                     if (cu.IsDragging) at = (x, y);
                 }
             if (at is not { } q) { fails.Add($"{id}: the dragged hat is nowhere under the cursor"); continue; }
+            Cost(fails, id.ToString(), cu, host, EquipSlot.CP, model.CapAttach ? CapDrag.AttachParts : null, q.X, q.Y);
             float z = own.Items.First(i => i.Slot == EquipSlot.CP).Appearance[11];
             host.Input.Button(false, true, q.X, q.Y);
             cu.UpdateEditItems();
@@ -264,6 +265,7 @@ public partial class ItemDragCheck : Node3D
             if (host.Held) fails.Add($"{id}: the avatar stands still after the drag");
             GD.Print($"item drag {id}: {parts} parts, placed {placed} times, control {least:0.##}..{most:0.##}, limit {model.Ponies[0].Placeable / 255f:0.##}, floats [{string.Join(", ", App().Select(f => f.ToString("0.##")))}]");
             if (placed == 0) fails.Add($"{id}: the part went nowhere (control {least}..{most})");
+            if (own.Equip.RootOrigin(own.Visual, EquipSlot.HR, 1 + grabbed.Pony, out var lies)) Cost(fails, id.ToString(), cu, host, EquipSlot.HR, PonyDrag.Parts, lies.X * 10, -lies.Z * 10);
             // the wheel's size and the draw of another body
             cu.ReshapeEditItem(a => model.SetSize(a, 0, 0.8f));
             await Settle();
@@ -320,8 +322,35 @@ public partial class ItemDragCheck : Node3D
         if (rest != new Vector4(app[0], app[1], app[3], app[2])) fails.Add($"makeup: drawn {rest}");
         if (!(small.W < app[2] * 0.9f)) fails.Add($"makeup: no bounce ({small.W})");
         if (Drawn(twin) != rest) fails.Add($"makeup: another body draws {Drawn(twin)}");
+        Cost(fails, "makeup", cu, host, EquipSlot.FD, null, p.X, p.Y);
         twin.Visual.Free(); own.Visual.Free();
     }
+
+    /// <summary>What a frame costs with the cursor still, and with a part that is dragged; a pick makes no vertex array.</summary>
+    static void Cost(List<string> fails, string what, BeautyCustomize cu, Host host, EquipSlot slot, IReadOnlyList<string> names, float x, float y)
+    {
+        const int n = 40;
+        (double Us, long Bytes) Of(Action<int> frame)
+        {
+            for (int i = 0; i < 3; i++) frame(i);
+            long b = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int i = 0; i < n; i++) frame(i);
+            return (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMicroseconds / n, (GC.GetAllocatedBytesForCurrentThread() - b) / n);
+        }
+        host.Input.Move(x, y); cu.UpdateEditItems();
+        var idle = Of(_ => cu.UpdateEditItems());
+        var pick = Of(_ => { if (slot == EquipSlot.FD) host.PickSurface(MakeupDrag.FaceMesh, x, y, out ItemDragHit _); else host.PickPart(slot, names, x, y, out ItemDragHit _); });
+        host.Input.Button(true, true, x, y); cu.UpdateEditItems();
+        bool moving = cu.Drag.Moving;
+        var move = Of(i => { host.Input.Move(x + (i & 1) * 2, y); cu.UpdateEditItems(); });
+        host.Input.Button(true, false, x, y); cu.UpdateEditItems();
+        GD.Print($"item drag cost {what}: idle {idle.Us:0.0} us {idle.Bytes} B, pick {pick.Us:0} us {pick.Bytes} B, {(moving ? "dragged" : "beside it")} {move.Us:0} us {move.Bytes} B");
+        if (idle.Bytes != 0) fails.Add($"{what}: a still frame allocates {idle.Bytes} bytes");
+        if (pick.Bytes > PickBytes) fails.Add($"{what}: a pick allocates {pick.Bytes} bytes");
+    }
+
+    /// <summary>The most a pick may allocate: the skins' bind matrices, no vertices.</summary>
+    const int PickBytes = 4096;
 
     /// <summary>The drag moved the drawn hat, and another character with the same item draws it at the same place.</summary>
     static void Compare(List<string> fails, string what, List<Vector3> before, Body own, Body other)

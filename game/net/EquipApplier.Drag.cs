@@ -251,6 +251,9 @@ public sealed partial class EquipApplier
         return false;
     }
 
+    /// <summary>The picked mesh's vertices as drawn: a drag picks several meshes each frame, on the main thread.</summary>
+    static Vector3[] pickPositions = System.Array.Empty<Vector3>();
+
     /// <summary>The nearest triangle of one mesh under the ray, without the faces <paramref name="cull"/> names, with the
     /// point's normal and texture place blended from the triangle's corners; false when none is nearer than <paramref name="best"/>.</summary>
     static bool PickMesh(Part part, MeshInstance3D mi, ModelMesh file, Skeleton3D skel, Vector3 origin, Vector3 dir, FaceCull cull,
@@ -258,7 +261,9 @@ public sealed partial class EquipApplier
     {
         var m = part?.Morphed != null && part.Morphed.TryGetValue(mi, out var morphed) ? morphed : file;
         if (m.Positions == null || m.Indices == null) return false;
-        var p = SkeletonPositions(mi, m, skel);
+        if (pickPositions.Length < m.Positions.Length / 3) pickPositions = new Vector3[m.Positions.Length / 3];
+        var p = pickPositions;
+        SkeletonPositions(mi, m, skel, p);
         int at = -1;
         float bu = 0, bv = 0;
         Vec3 from = ToFile(origin), way = ToFile(dir);
