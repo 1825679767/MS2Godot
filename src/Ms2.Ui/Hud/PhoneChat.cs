@@ -845,6 +845,11 @@ public sealed class PhoneChat : IDrawnWindow
         }
     }
 
+    /// <summary>The strength of the ground behind the lines, 0 to 1: the option of the chat's tab. A group chat's tab follows the
+    /// chat's too. A group chat keeps a value of its own, 100 until the player moves it (uigroupmessenger.cpp:283), which the
+    /// original's window never shows; taken here it made the ground solid.</summary>
+    public double GroundAlpha => Talk()?.Alpha ?? 0.5;
+
     // the emotions belong to the chat's window, a group chat has none
     PhoneTalkPage Talk()
     {

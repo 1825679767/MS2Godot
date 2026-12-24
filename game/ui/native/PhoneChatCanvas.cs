@@ -361,10 +361,10 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
     void DrawPanel()
     {
         panel.Clear();
-        if (!chat.IsOpen || chat.Shown is not { } page) return;
+        if (!chat.IsOpen || chat.Shown == null) return;
         var r = chat.PanelRect;
         DrawPicture(panel, pics.Stretch(Panel, (float)r.W / k, (float)r.H / k), new Vector2((float)r.X, (float)r.Y) / k);
-        RenderingServer.CanvasItemSetModulate(panel.Id, new Color(1, 1, 1, PanelLeast + PanelMore * (float)page.Alpha));
+        RenderingServer.CanvasItemSetModulate(panel.Id, new Color(1, 1, 1, PanelLeast + PanelMore * (float)chat.GroundAlpha));
     }
 
     void DrawTabs()

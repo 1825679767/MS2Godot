@@ -142,6 +142,21 @@ public partial class PhoneChatDriver : Node
 
     async Task Look(string name) => (await Shot(name)).Dispose();
 
+    /// <summary>How bright the open window's ground is beside its lines, where no text stands: the field shows through it.</summary>
+    float Ground(Image all)
+    {
+        Rect2 panel = OnScreen(Chat.PanelRect), lines = OnScreen(Chat.LogRect);
+        float edge = (lines.Position.X - panel.Position.X) / 2;
+        double sum = 0;
+        int n = 0;
+        for (int y = (int)lines.Position.Y; y < (int)lines.End.Y; y++)
+            for (int x = (int)(panel.Position.X + edge); x < (int)lines.Position.X - 1; x++, n++) { var c = all.GetPixel(x, y); sum += (c.R + c.G + c.B) / 3; }
+        all.Dispose();
+        Check(n > 0, "the window has no ground beside its lines");
+        GD.Print($"phone chat: ground {sum / Math.Max(n, 1):0.000} of {n} pixels");
+        return (float)(sum / Math.Max(n, 1));
+    }
+
     /// <summary>The box of what differs between two pictures inside a part of the screen.</summary>
     static Rect2I Differs(Image a, Image b, Rect2 within)
     {
@@ -254,7 +269,7 @@ public partial class PhoneChatDriver : Node
         await Tap(chat.BubbleRect);
         Check(chat.IsOpen, "a tap on the button did not open the chat");
         if (!chat.IsOpen) return;
-        await Look("open");
+        float ground = Ground(await Shot("open"));
         var window = OnScreen(chat.WindowRect);
         var screen = new Rect2(Vector2.Zero, GetWindow().Size);
         Check(screen.Encloses(window), $"the window {window} leaves the screen {screen.Size}");
@@ -293,7 +308,8 @@ public partial class PhoneChatDriver : Node
         {
             await Tap(chat.TabRect(group));
             Check(chat.SelectedTab == group, "a tap on the group's tab did not show it");
-            await Look("group");
+            float behind = Ground(await Shot("group"));
+            Check(Math.Abs(behind - ground) < 0.03f, $"the ground behind the group's lines is {behind:0.000} bright, behind the chat's {ground:0.000}");
             await Tap(chat.TabRect(group), 0.7);
             Check(chat.List == PhoneChatList.GroupMenu, $"holding the group's tab opened {chat.List} ({chat.PressState})");
             var menu = OnScreen(chat.ListRect);

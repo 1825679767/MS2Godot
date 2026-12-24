@@ -87,6 +87,22 @@ public class PhoneChatTests
         Assert.That(chat.TakeDirty() & PhoneChatDirty.Log, Is.EqualTo(PhoneChatDirty.Log));
     }
 
+    /// <summary>A group chat's own value (100 from the start, which the original's window never shows) does not make its tab solid:
+    /// the ground is the chat's, also when its option changes while the group is in sight.</summary>
+    [Test]
+    public void AGroupsTabIsAsSeeThroughAsTheChat()
+    {
+        talk.SetBackgroundAlpha(30);
+        group.ShowHeader(new GroupChatHeader(100, false, false, "Friends", "2/20"));
+        OpenGroup();
+        Assert.That(chat.Shown, Is.SameAs(group));
+        Assert.That(chat.GroundAlpha, Is.EqualTo(0.3));
+        chat.TakeDirty();
+        talk.SetBackgroundAlpha(70);
+        Assert.That(chat.GroundAlpha, Is.EqualTo(0.7));
+        Assert.That(chat.TakeDirty() & PhoneChatDirty.Frame, Is.EqualTo(PhoneChatDirty.Frame));
+    }
+
     // ---- closed and open
 
     /// <summary>The line may stand beside the map, its button then in the middle of the left hand's room.</summary>

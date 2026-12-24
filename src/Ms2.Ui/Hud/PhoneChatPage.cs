@@ -110,8 +110,6 @@ public abstract class PhoneChatPage : ITalkView
     public abstract bool Marked(int tab);
     public abstract int ChosenTab { get; }
     public abstract void Choose(int tab);
-    /// <summary>The ground's strength as the player set it, 0 to 1.</summary>
-    public double Alpha { get; protected set; } = 0.5;
 }
 
 /// <summary>A chat window's tabs in the phone chat (<see cref="MessengerController"/>).</summary>
@@ -196,6 +194,8 @@ public sealed class PhoneTalkPage(PhoneChat chat) : PhoneChatPage(chat), IChatVi
     // ---- the log
 
     public bool HasLog => true;
+    /// <summary>The ground's strength as the player set it for the chosen tab, 0 to 1.</summary>
+    public double Alpha { get; private set; } = 0.5;
     public void SetBackgroundAlpha(uint alpha) { Alpha = Math.Min(alpha, 100) / 100.0; Chat.Mark(PhoneChatDirty.Frame); }
     /// <summary>The lines come at the text size of a phone, not at the one of the options, which is meant for a monitor.</summary>
     public void ShowLines(IReadOnlyList<ChatViewLine> lines, uint size, bool clear) => Log.Set(lines, Chat.TextSize, clear);
@@ -269,7 +269,6 @@ public sealed class PhoneGroupPage(PhoneChat chat) : PhoneChatPage(chat), IGroup
     public void ShowHeader(in GroupChatHeader header)
     {
         (Header, HasHeader) = (header, true);
-        Alpha = Math.Clamp(header.Alpha, 0, 100) / 100.0;
         Chat.TabsMoved();
         Chat.Mark(PhoneChatDirty.Input | PhoneChatDirty.Frame);
         Chat.HeaderCame(this);
