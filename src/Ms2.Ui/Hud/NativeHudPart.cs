@@ -95,6 +95,12 @@ public abstract class NativeHudPart : IDrawn
         if (inside) Over();
     }
 
+    /// <summary>What is shown moved under the mouse, the hit area stays: the tooltip follows a mouse that stands still.</summary>
+    protected void TipFollows()
+    {
+        if (inside) Host.RT.Guard("tooltip of", GetType().Name, this, static p => p.Over());
+    }
+
     object UnderMouse()
     {
         var (x, y) = Root.GlobalToLocal(Host.Player.MouseX, Host.Player.MouseY);

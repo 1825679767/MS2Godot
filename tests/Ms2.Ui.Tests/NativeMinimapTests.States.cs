@@ -57,6 +57,35 @@ public partial class HudTests
         Same("the list built again");
     }
 
+    /// <summary>A boss's tooltip is the shared one: it goes when the mark walks from under a mouse that stands still, or is hidden,
+    /// and comes when it walks under it.</summary>
+    [Test, GameData]
+    public void ABossTooltipFollowsTheMarkUnderAStillMouse()
+    {
+        var at = new Vec3(100, 100, 0);
+        var r = new MapRig(true, (c, _) => c.Marks.Add(new() { Entity = new MinimapIcons.Entity("portal", "", "portal", "", true, false), Position = () => at, Moves = true }));
+        r.Move(100, 200);
+        r.Run(40);
+        var m = MarkOf(r, 2);
+        m.UserFunction = new AsPlainFunction(r.H.RT, new NativeMethod("boss", (_, _) => r.H.Obj(("npcID", 1))));
+        var (x, y) = OnStage(r, m);
+        r.Asked.Clear();
+        r.H.Player.MouseMove(x, y);
+        r.Run(2);
+        Assert.That(r.C.Native.Hovered, Is.SameAs(m));
+        (int, string) Tips() => (r.Asked.Count(a => a == "Tooltip createTooltip"), r.Asked.Last(a => a.StartsWith("Tooltip ")));
+        Assert.That(Tips(), Is.EqualTo((1, "Tooltip createTooltip")), "the mouse on the boss");
+        at = new Vec3(50, 150, 0);
+        r.Run(20);
+        Assert.That(Tips(), Is.EqualTo((1, "Tooltip destroyTooltip")), "the boss walked away");
+        at = new Vec3(100, 100, 0);
+        r.Run(20);
+        Assert.That(Tips(), Is.EqualTo((2, "Tooltip createTooltip")), "the boss came back");
+        m.Visible = false;
+        r.C.Native.Advance(r.Now += 16);
+        Assert.That(Tips(), Is.EqualTo((2, "Tooltip destroyTooltip")), "the boss is hidden");
+    }
+
     /// <summary>The words of the icon list are measured when it is built, not with every move over it.</summary>
     [Test, GameData]
     public void TheIconListIsMeasuredOnce()
