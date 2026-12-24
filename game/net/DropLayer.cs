@@ -401,6 +401,7 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
     }
 
     static readonly StringName ControllersClip = "controllers";
+    static readonly NodePath PlayerPath = "Model/AnimationPlayer";
 
     /// <summary>
     /// A pet's drop runs its model's own animations, looping: InitDrop sets only that entity dynamic, starts every controller of
@@ -411,7 +412,7 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
     internal static void PlayControllers(Node3D visual, ModelData md)
     {
         if (ModelBuilder.ControllersOf(md) is not { } kf) return;
-        var player = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+        var player = visual.GetNode<AnimationPlayer>(PlayerPath);
         player.GetAnimationLibrary("").AddAnimation(ControllersClip, ClipCache.Build(kf, md));
         player.Play(ControllersClip);
     }
