@@ -76,6 +76,8 @@ public sealed class CharacterWindowHost : NativeWindowHost
                 return new(Window.Point(h.Index).CanAdd ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain);
             case CharacterSpot.TitleUp or CharacterSpot.TitleDown or CharacterSpot.TitleThumb or CharacterSpot.TitleTrack or CharacterSpot.StatThumb or CharacterSpot.StatTrack:
                 return new(FingerHit.Target, FingerSpot.Handle);
+            case CharacterSpot.Avatar when Window.AvatarShown:
+                return new(FingerHit.None, FingerSpot.Turn);
             default:
                 return new(FingerHit.None, FingerSpot.Plain, row);
         }

@@ -157,6 +157,7 @@ screen with its text and buttons clear of the rounded corners.
 | tap | presses the nearest button, slot or row within 3 mm |
 | tap on something that buys, sells, deletes or confirms | only when the finger is on it |
 | drag on a list | scrolls it, a flick runs on, a tap stops it |
+| drag on a figure (character, shop, previews) | turns it; two fingers zoom it. In the design window a long press first moves it |
 | two fingers | scroll, also where one finger would drag something |
 | hold | shows the tooltip; let go for the menu with what the double click and the right button do |
 | hold, then drag | carries an item |

@@ -96,8 +96,8 @@ public partial class MyInfoTests
                 Assert.That(seen[new(CharacterSpot.StatPlus, 1)].Hit, Is.EqualTo(FingerHit.None), "none can");
                 Assert.That(seen[new(CharacterSpot.Tab, 0)].Hit, Is.EqualTo(FingerHit.Target));
                 Assert.That(seen[new(CharacterSpot.Title)].Hit, Is.EqualTo(FingerHit.Target));
-                foreach (var part in new[] { CharacterSpot.DragBar, CharacterSpot.Avatar })
-                    Assert.That(seen[new(part)], Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Plain)), part.ToString());
+                Assert.That(seen[new(CharacterSpot.DragBar)], Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Plain)));
+                Assert.That(seen[new(CharacterSpot.Avatar)], Is.EqualTo(new WindowLook(FingerHit.None, w.AvatarShown ? FingerSpot.Turn : FingerSpot.Plain)), "a drag turns the character");
                 Assert.That(seen[new(CharacterSpot.StatLine, 0)], Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Plain, CharacterWindow.StatRow)));
                 Assert.That(seen[new(CharacterSpot.StatThumb)], Is.EqualTo(new WindowLook(FingerHit.Target, FingerSpot.Handle)));
                 Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));

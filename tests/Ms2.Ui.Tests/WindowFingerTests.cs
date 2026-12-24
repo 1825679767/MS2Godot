@@ -184,6 +184,36 @@ public class WindowFingerTests
         Assert.That(two.Up(200, 100, 1).Up(100, 100).Acts, Has.No.Member(FingerAct.Press));
     }
 
+    /// <summary>A figure turns with the right button. A tap there stays a click, and a second finger zooms, also one that comes late.</summary>
+    [Test]
+    public void AFigureIsTurnedAndTwoFingersZoomIt()
+    {
+        var figure = new FingerPlace(FingerHit.None, FingerSpot.Turn);
+        var b = new Bench((x, y) => figure).Down(50, 60).Move(100, 60);
+        Assert.That((b.One(FingerAct.RightPress).X, b.Log.Last(e => e.Act == FingerAct.Move).X, b.Finger.Pressed), Is.EqualTo((50f, 100f, true)));
+        Assert.That(b.Up(120, 60).Acts, Is.EqualTo(new[] { FingerAct.Away, FingerAct.Move, FingerAct.RightPress, FingerAct.Move, FingerAct.Move, FingerAct.RightRelease, FingerAct.Away }));
+        Assert.That(new Bench((x, y) => figure).Down(50, 60).Frames(40).Move(100, 60).Count(FingerAct.RightPress), Is.EqualTo(1), "after a rest too");
+        Assert.That(new Bench((x, y) => figure).Tap(50, 60).Acts, Has.One.EqualTo(FingerAct.Press).And.No.Member(FingerAct.RightPress));
+        var late = new Bench((x, y) => figure).Down(100, 100).Move(130, 100).Down(200, 100, 1).Move(330, 100, 1);
+        Assert.That((late.Count(FingerAct.RightCancel), late.Wheel), Is.EqualTo((1, 2)));
+        Assert.That(late.Up(330, 100, 1).Up(130, 100).Acts, Has.No.Member(FingerAct.RightRelease));
+        foreach (bool all in new[] { false, true })
+        {
+            var lost = new Bench((x, y) => figure).Down(50, 60).Move(100, 60);
+            if (all) lost.Finger.ReleaseAll(); else lost.Finger.Up(0, 100, 60, lost.Now, lost: true);
+            lost.Frames(4);
+            Assert.That((lost.Count(FingerAct.RightCancel), lost.Count(FingerAct.RightRelease), lost.Finger.Busy), Is.EqualTo((1, 0, false)));
+        }
+    }
+
+    [Test]
+    public void AFigureThatTheLeftButtonMovesIsMovedAfterALongPress()
+    {
+        var figure = new FingerPlace(FingerHit.None, FingerSpot.TurnMove);
+        Assert.That(new Bench((x, y) => figure).Down(50, 60).Move(100, 60).Acts, Has.Member(FingerAct.RightPress).And.No.Member(FingerAct.Press));
+        Assert.That(new Bench((x, y) => figure).Down(50, 60).Frames(40).Move(100, 60).Acts, Has.Member(FingerAct.Press).And.No.Member(FingerAct.RightPress));
+    }
+
     [Test]
     public void TwoFingersScrollWhatOneWouldDrag()
     {

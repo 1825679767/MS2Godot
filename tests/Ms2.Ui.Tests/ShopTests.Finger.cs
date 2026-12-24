@@ -24,12 +24,11 @@ public partial class ShopTests
     }
 
     /// <summary>Where the native shop answers in its own way: a tab does nothing on the right button, the categories do not scroll the
-    /// products, the character is turned at once, and the coins only have a tooltip.</summary>
+    /// products, and the coins only have a tooltip.</summary>
     static bool Own(string what, WindowLook movie, WindowLook native) => what.Split(' ')[0] switch
     {
         "Tab" => movie with { Right = false } == native,
         "Category" => movie with { Row = 0 } == native,
-        "Figure" => movie with { Spot = FingerSpot.Handle, Right = false } == native,
         "Coins" => movie with { Hit = FingerHit.None } == native,
         _ => false,
     };

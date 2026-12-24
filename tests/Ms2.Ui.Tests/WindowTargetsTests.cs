@@ -71,6 +71,32 @@ public class WindowTargetsTests
         Assert.That(rows, Does.Contain(Math.Round(m.Apply(0, step).Item2 - m.Apply(0, 0).Item2, 3)), string.Join(", ", rows));
     }
 
+    /// <summary>The picture of a figure is turned; the buttons on it stay buttons.</summary>
+    [Test, GameData]
+    public void AFigureIsTurned()
+    {
+        var me = UiFixture.Character();
+        foreach (var c in new UiController[] { new MyInfoController { Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints }, new ItemPreviewController(), new UgcItemEditDialogController(null) { Gender = () => 0 } })
+        {
+            var h = Open(c);
+            var area = All((AsDisplayObject)h.Entity).First(o => o.name == "m_mouseArea" && UiScrollPolicy.HasClass(o.Parent, "AvatarController"));
+            var b = area.GetBounds(null);
+            var seen = new Dictionary<FingerSpot, int>();
+            int buttons = 0;
+            for (double y = b.Y + 4; y < b.Y + b.H; y += 8)
+                for (double x = b.X + 4; x < b.X + b.W; x += 8)
+                {
+                    var look = WindowTargets.At(h.Player, (AsDisplayObject)h.Entity, c.Movie, x, y);
+                    seen[look.Spot] = seen.GetValueOrDefault(look.Spot) + 1;
+                    if (look.Hit != FingerHit.None) buttons++;
+                    if (look.Spot is FingerSpot.Turn or FingerSpot.TurnMove) Assert.That((look.Hit, look.Row), Is.EqualTo((FingerHit.None, 0d)), c.Movie);
+                }
+            var want = c is UgcItemEditDialogController ? FingerSpot.TurnMove : FingerSpot.Turn;
+            TestContext.WriteLine($"{c.Movie}: {string.Join(", ", seen)}, on a button {buttons}");
+            Assert.That(seen.GetValueOrDefault(want), Is.GreaterThan(seen.Values.Sum() / 2), c.Movie);
+        }
+    }
+
     /// <summary>A button of the bag is found in its middle; with its mouse off, as a disabled one has it, nothing is pressed there.</summary>
     [Test, GameData]
     public void ADisabledButtonIsNothing()
