@@ -294,6 +294,21 @@ public class PhoneChatHostTests
         return (part, h);
     }
 
+    /// <summary>What a blocked buddy says in a group chat is in no place: not in its tab, not in the closed line, not in the number.</summary>
+    [Test]
+    public void ABlockedBuddyIsNotHeardInAGroupChat()
+    {
+        browser.Names.IsBlockedBuddy = (name, id) => name == "Bea" && id == 101;
+        int before = Page(1).LineCount;
+        browser.QueueTalkLog(1, "Bea", "hidden");
+        Pass();
+        Assert.That((Page(1).LineCount, chat.Unread, chat.Latest), Is.EqualTo((before, 0, "")));
+        browser.Names.IsBlockedBuddy = (_, _) => false;
+        browser.QueueTalkLog(1, "Bea", "heard");
+        Pass();
+        Assert.That((Page(1).LineCount, chat.Unread), Is.EqualTo((before + 1, 1)));
+    }
+
     /// <summary>A name is shown as it is written in the lines that tell who came, left or was invited.</summary>
     [TestCase("online")]
     [TestCase("offline")]
