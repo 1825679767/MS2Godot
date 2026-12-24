@@ -20,6 +20,7 @@ namespace Ms2Godot.Tests;
 /// 4. The buttons' cool time is refreshed by the cube mode switch only (FUN_140ef4330, uiugccubepalettedialog.cpp:2496, :2507),
 ///    on entering and on leaving, not each frame and not once the buttons are closed; leaving the field (CloseClosableDialogs,
 ///    UnwatchQuiz) closes the buttons and clears the event and host flags.
+/// 5. Entering the cube mode closes the open bag (CUIService::FUN_141adc190) and leaves the quiz buttons open.
 /// Quits with 0 when all checks pass, else 1.
 /// </summary>
 public partial class OxQuizEntryCheck : Node
@@ -46,6 +47,7 @@ public partial class OxQuizEntryDriver : Node
     static bool Near(float a, float b) => Math.Abs(a - b) < 0.01f;
 
     bool CubePaletteOpen => (bool)typeof(HudScene).GetProperty("CubePaletteOpen", Private)!.GetValue(hud)!;
+    bool BagOpen => typeof(HudScene).GetField("inventory", Private)!.GetValue(hud) is Ms2.Ui.Hud.InventoryController { IsClosed: false };
     readonly List<string> fails = new();
     readonly ulong startMs = Time.GetTicksMsec();
 
@@ -160,8 +162,15 @@ public partial class OxQuizEntryDriver : Node
             }
             if (stage == 2)
             {
-                if (++wait < 10) return;
+                // the open bag closes with the switch (CUIService::FUN_141adc190, uiservice.cpp:1521-1541), the quiz buttons stay
+                if (wait == 0)
+                {
+                    typeof(LiveSession).GetProperty("Inventory")!.SetValue(session, new Ms2.Net.Packets.InventoryView(session.Items));
+                    Check(hud.OpenInventoryScripted(), "precondition: the bag opens");
+                }
+                if (++wait < 10 || (!BagOpen && wait < 600)) return;
                 Check(Near(oxc.LastCooltime.Remain, baseRemain), $"the quiz buttons' cool time was refreshed with no cube mode switch ({oxc.LastCooltime.Remain} s left, {baseRemain} before)");
+                Check(BagOpen, "precondition: the bag is open before the cube mode");
                 session.CubeCraft.Set(1, 0, null, false);
                 Check(session.CubeCraft.InCubeMode, "precondition: the cube mode is on");
                 stage = 3; wait = 0;
@@ -171,6 +180,8 @@ public partial class OxQuizEntryDriver : Node
             {
                 if (!CubePaletteOpen && ++wait < 120) return;
                 Check(CubePaletteOpen, "precondition: the cube palette opened in the cube mode");
+                if (BagOpen && ++wait < 240) return;     // its close animation
+                Check(!BagOpen, "the bag stays open in the cube mode");
                 Check(Near(oxc.LastCooltime.Remain, baseRemain - 3), $"entering the cube mode did not refresh the quiz buttons' cool time ({oxc.LastCooltime.Remain} s left, {baseRemain} before)");
                 fakeTick = 6000;
                 session.CubeCraft.Set(0, 0, null, false);
