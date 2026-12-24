@@ -49,7 +49,11 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>vfunc_43 (uimainplayerinfo.cpp:535): bottom centre, above the bottom bars: FUN_1418dd0c0 = height - 2, and
     /// FUN_1418dd110 = the adventure bar's height - 2 with feature 0xbd, else 0 (uibuiltindialog.cpp:45, :65).</summary>
     public override void Layout(double stageW, double stageH)
-        => Host.Align(Host.Entity, 2, 0, -(BottomBarHeight - 2 + (Model.IsFeatureEnabled(AdventureLevelFeature) ? AdventureBarHeight - 2 : 0)));
+    {
+        int up = -(BottomBarHeight - 2 + (Model.IsFeatureEnabled(AdventureLevelFeature) ? AdventureBarHeight - 2 : 0));
+        if (PartHost != null) Host.Align(Host.Entity, 2, 0, up, NativeMainBarHost.Width, NativeMainBarHost.Height);
+        else Host.Align(Host.Entity, 2, 0, up);
+    }
 
     /// <summary>AppendMessage (@0x1419f0ef0): the movie's appendMessage(message, type) once it is loaded (m_30), the
     /// trophy progress lines' type "achieve" (FUN_1419f0bb0).</summary>
@@ -59,15 +63,24 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     }
 
     /// <summary>The bar as it is drawn now: the engine's while it draws the bar, else the movie's. There is none without a host.</summary>
-    IMainBarView Bar => drawnBar ?? (Host is not { } h ? null : movieBar?.Host == h ? movieBar : movieBar = new MovieMainBar(h));
+    IMainBarView Bar => Native != null ? Native : Host is not { } h ? null : movieBar?.Host == h ? movieBar : movieBar = new MovieMainBar(h);
     MovieMainBar movieBar;
-    IMainBarView drawnBar;
+    /// <summary>The bar the engine draws (ours), null while the movie draws it or before the load.</summary>
+    public NativeMainBar Native { get; private set; }
+    /// <summary>A load made the bar the engine draws.</summary>
+    public Action<NativeMainBar> NativeMade;
     /// <summary>The bar when its part with the values is there (m_playerInfo), else null.</summary>
     IMainBarView Info => Bar is { HasInfo: true } b ? b : null;
 
     /// <summary>OnLoadComplete (uimainplayerinfo.cpp:506).</summary>
     public override void OnLoadComplete()
     {
+        if (PartHost is NativeMainBarHost own)
+        {
+            Native = own.Make(this, SlotExpand);
+            SetSlotViews(Native.Slots.Row.Views, own.Slots);
+            NativeMade?.Invoke(Native);
+        }
         InitEffects();
         // uimainplayerinfo.cpp:499 forces SetInfinity in OnLoadInit, before m_playerInfo is fetched (:512), so there it changes
         // nothing and a buff held at load shows no mark until it changes. Here PlayerInfo already exists: the forced call shows the
@@ -78,7 +91,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         ChangeSkillSlot(SlotExpand ? 1 : 0);
         InitPlayerInfo();
         RefreshQuickSlots();
+        bool seek = hideAndSeek;
         OnRiding(Pc.Riding);                            // vfunc_oa0_20(IsRiding) (:515)
+        if (seek) SetHideAndSeekSlotMode(true);         // ours: the bar changed its form during the game
         Bar.EnableRowToggles(true);
         Bar.FoldRows(SkillMinimize, CommonMinimize);
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;   // SetShortkeyPageNumber(m_nQuickSlotPage + 1)
@@ -186,11 +201,16 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         if (Info is not { } info) return;
         int mode = hideAndSeek ? 1 : 0;
+        if (!hideAndSeek) this.hideAndSeek = false;
         if (slotMode == mode) return;
         slotMode = mode;
+        this.hideAndSeek = hideAndSeek;
         SyncSlotMode();
         info.SetHideAndSeek(hideAndSeek);
     }
+
+    /// <summary>The slot mode is the hide-and-seek game's, not a mount's: a bar that is loaded again goes back to it.</summary>
+    bool hideAndSeek;
 
     /// <summary>SetHideReason @0x1419f1d10 (uimainplayerinfo.cpp:1107-1118): the reason's bit is set when hidden and
     /// cleared when shown; the dialog shows (UIDialog::vfunc_8(1)) only with no reason left.</summary>
@@ -215,6 +235,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>The own buff strip manager (for checks), null before load.</summary>
     public BuffEffectManager Effects => effects;
 
+    /// <summary>The font of the own buffs' texts where there is no icon of the movie's.</summary>
+    public string IconFont;
+
     /// <summary>Enables or disables the optional expiring icon pulse live.</summary>
     public void SetExpiringPulse(bool on)
     {
@@ -227,7 +250,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     void InitEffects()
     {
         if (!Model.HasLocalPlayer || Host.Child("m_effectManager") is not { } clip) return;
-        effects = new BuffEffectManager(Host, Model, clip) { TooltipAlign = 5, Max = 0x15, Columns = 7, Up = true, TickMs = () => TickMs(), IsUpperTargetId = id => IsUpperTargetId(id) };
+        effects = new BuffEffectManager(Host, Model, clip) { TooltipAlign = 5, Max = 0x15, Columns = 7, Up = true, TickMs = () => TickMs(), IsUpperTargetId = id => IsUpperTargetId(id), IconFont = IconFont };
         effects.SetExpiringPulse(ExpiringPulse);
         UpdateEffectPositions();
         ApplyNativeBuffs();
@@ -236,13 +259,18 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     }
 
     /// <summary>vfunc_26 @0x1419ef330 (uimainplayerinfo.cpp:527-532): the effect manager goes with the movie, whose clips it holds
-    /// (the strip of the native icons too); so do the slots' objects.</summary>
+    /// (the strip of the native icons too); so do the slots' objects. Ours: the running buffs wait for the next load, as those do that
+    /// come before the first one, since the bar is loaded again when it changes between the movie's form and ours. The touch buttons are
+    /// not the bar's and stay.</summary>
     protected internal override void OnUnload()
     {
+        if (effects != null) foreach (var b in effects.Held) pendingBuffs[b.Key] = b;
         effects = null;
         Array.Clear(slotObjects);
-        slotViews = touchViews = null;
+        slotViews = null;
         slotBar = null;
+        Native = null;
+        infinityHidden = null;
     }
 
     bool nativeBuffs;
@@ -493,6 +521,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (mode == 1) SetAvatarRidee(ridee);           // new UIAvatarRidee(holder->GetData()), vfunc_1(0)
         if (slotMode == mode) return;
         slotMode = mode;
+        hideAndSeek = false;
         SyncSlotMode();
         info.Ride(new(riding, Pc.HpCur, Pc.HpMax, (uint)Pc.SpCur, (uint)Pc.SpMax,
             mode == 1 ? Model.Tables.StringTableText(0x31, ridee.Id) ?? "" : null, mode == 1 && ridee.EnableRideOffUI));
@@ -639,6 +668,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             BuildSlot(i, slotMembers);
             slotViews[i].Show(slotMembers);
             touchViews?[i].Show(slotMembers);
+            Native?.Controls.SlotTold(i);
         }
         else Host.Push(SlotBindingNames[i]);                                    // the touch button's slot hears of it in GetBinding
     }
@@ -813,7 +843,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     const int SlotTooltipFlags = 0x40;
 
-    AsTooltip SlotTooltip(int i)
+    internal AsTooltip SlotTooltip(int i)
     {
         var e = Shown(i);
         var w = World();
@@ -1338,7 +1368,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// is EnablePageButton(!mode) (:1238, m_30.enablePageButton), and <see cref="SkillSetModeChanged"/> for the others
     /// (UIUpperHudDialog::OnSkillSetMode, uiupperhuddialog.cpp:602).
     /// </summary>
-    void OnSkillSetMode(bool mode)
+    internal void OnSkillSetMode(bool mode)
     {
         if (Host?.Entity != null) Bar.EnablePages(!mode);
         SkillSetModeChanged?.Invoke(mode);

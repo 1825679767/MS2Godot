@@ -12,6 +12,8 @@ sealed class MoviePlaces(UiHost h) : IPartPlaces
     AsMovieClip Clip(string symbol)
     {
         if (clips.TryGetValue(symbol, out var c)) return c;
+        if (symbol.LastIndexOf('/') is > 0 and var cut)
+            return clips[symbol] = Clip(symbol[..cut]) is { } outer ? h.Child(symbol[(cut + 1)..], outer) as AsMovieClip : null;
         try { c = h.RT.Construct(h.RT.GetClass(symbol), Array.Empty<object>()) as AsMovieClip; }
         catch (Exception) { c = null; }   // the movie has no such class
         return clips[symbol] = c;

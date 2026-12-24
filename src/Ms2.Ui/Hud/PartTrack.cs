@@ -31,6 +31,9 @@ public sealed class PartTrack
     /// <summary>The same places seen from what <paramref name="clip"/> stands in.</summary>
     public PartTrack In(PartPlace clip) => new(Array.ConvertAll(at, p => clip.Then(p)));
 
+    /// <summary>The places of <paramref name="inner"/>, which stands in this part.</summary>
+    public PartTrack With(PartPlace inner) => new(Array.ConvertAll(at, p => p.Then(inner)));
+
     /// <summary>Null when the clip or the part is not in the file. A frame without the part shows nothing of it, where it stood last.</summary>
     public static PartTrack Of(IPartPlaces places, string symbol, string part)
     {

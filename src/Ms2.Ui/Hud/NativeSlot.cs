@@ -286,6 +286,9 @@ public sealed class NativeSlotRow : IDrawn
     }
 
     public IReadOnlyList<NativeSlot> Slots => slots;
+
+    public int IndexOf(NativeSlot slot) => Array.IndexOf(slots, slot);
+
     /// <summary>The slots as the controller tells them what they hold.</summary>
     public IQuickSlotView[] Views => slots;
 

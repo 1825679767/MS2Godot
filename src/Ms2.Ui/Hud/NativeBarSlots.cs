@@ -11,8 +11,10 @@ public sealed class NativeBarSlots
     /// <summary>The quick slots: four rows of four, six in the skills' extra rows and three in the common one.</summary>
     public const int Count = 25, Main = 16, Common = 22;
 
-    const string Body = "playerinfo_dialog_slot", KeyList = "playerinfo_list_attack", PadList = "playerinfo_list_attack_gamepad",
-        KeyExtra = "playerinfo_skill_list_expansion", PadExtra = "playerinfo_skill_list_expansion_2", CommonExtra = "playerinfo_common_list_expansion";
+    /// <summary>The clip the bar's lists are in, and each list's name in it and clip.</summary>
+    public const string Body = "playerinfo_dialog_slot", KeyPart = "m_skillCommon", PadPart = "m_gamePadSkillCommon",
+        KeyList = "playerinfo_list_attack", PadList = "playerinfo_list_attack_gamepad";
+    const string KeyExtra = "playerinfo_skill_list_expansion", PadExtra = "playerinfo_skill_list_expansion_2", CommonExtra = "playerinfo_common_list_expansion";
 
     /// <summary>The frames of a list's stretches: the whole list comes and goes, or only the rows a mount leaves in use.</summary>
     readonly record struct Stretches((int From, int To) Show, (int From, int To) Hide, (int From, int To) ShowMount, (int From, int To) HideMount);
@@ -55,8 +57,8 @@ public sealed class NativeBarSlots
     public static NativeBarSlots Of(IPartPlaces places, NativeSlotRow row)
     {
         if (row.Slots.Count != Count) throw new ArgumentException("the main bar has " + Count + " slots", nameof(row));
-        var keys = Read(places, "m_skillCommon", KeyList, KeyExtra, KeyClips, KeyFrames);
-        var pad = Read(places, "m_gamePadSkillCommon", PadList, PadExtra, PadClips, PadFrames);
+        var keys = Read(places, KeyPart, KeyList, KeyExtra, KeyClips, KeyFrames);
+        var pad = Read(places, PadPart, PadList, PadExtra, PadClips, PadFrames);
         return keys == null || pad == null ? null : new NativeBarSlots(row, keys, pad);
     }
 
@@ -81,6 +83,9 @@ public sealed class NativeBarSlots
 
     static string Clip(int id) => "__id" + id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_";
 
+    /// <summary>The slots stand elsewhere, or other ones are shown.</summary>
+    internal Action Placed;
+
     /// <summary>The bar comes in with the keyboard's or the pad's arrangement.</summary>
     public void Begin(bool asPad)
     {
@@ -88,12 +93,10 @@ public sealed class NativeBarSlots
         Run(now.Frames.Show, null);
     }
 
-    /// <summary>The other arrangement takes the place of the one shown at once, goes out and comes in.</summary>
+    /// <summary>The arrangement takes the place of the one shown at once, goes out and comes in, also when it is the same one.</summary>
     public void Show(bool asPad)
     {
-        var to = asPad ? pad : keys;
-        if (to == now) return;
-        now = to;
+        now = asPad ? pad : keys;
         Run(now.Frames.Hide, ForMount ? now.Frames.ShowMount : now.Frames.Show);
     }
 
@@ -135,5 +138,6 @@ public sealed class NativeBarSlots
             bool folded = i >= Common ? CommonFolded : i >= Main && SkillsFolded;
             Row.Slots[i].PlaceAt(p.X, p.Y, p.ScaleX, !folded, p.Alpha);
         }
+        Placed?.Invoke();
     }
 }
