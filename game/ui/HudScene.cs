@@ -2013,9 +2013,10 @@ public partial class HudScene : Node, IUiStageHost
             live.UserChatItemLink += onLinks;
             Action<Ms2.Net.Packets.MessengerBrowserStamp> onStamp = ChatLog.OnStamp;
             live.MessengerBrowserStamped += onStamp;
+            live.OwnPcRemoved += ChatLog.OwnPcRemoved;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.Wedding = null; ChatLog.WeddingFacts = null; ChatLog.EnterWeddingHall = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; live.OwnPcRemoved -= ChatLog.OwnPcRemoved; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.Wedding = null; ChatLog.WeddingFacts = null; ChatLog.EnterWeddingHall = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;

@@ -27,6 +27,7 @@ public partial class HudScene
     /// <summary>The game scene's open list (uiservice.cpp:751-754): the meter on and in a party, with opt-in saved state.</summary>
     void ChaosDpsOnEntry()
     {
+        AllowDamageMeters();
         if (partyBook?.IsInParty != true) return;
         if (Settings.RememberUtilityPanels
             && UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog") is bool savedOpen)

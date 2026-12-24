@@ -293,6 +293,14 @@ public sealed class MessengerBrowser
         foreach (var w in Windows) w?.RestoreSubject();
     }
 
+    /// <summary>The global client's rule when the server takes the own player out of a Mushking Royale squad field it is still in
+    /// (@gms 0x140dde1b0): the windows go to the party's chat (SelectSubject: the current window). Other fields change nothing.</summary>
+    public void OwnPcRemoved()
+    {
+        if (SurvivalField() != Skills.SurvivalFieldRules.Squad) return;
+        foreach (var w in Windows) w?.SelectSubject(MessengerController.Party);
+    }
+
     /// <summary>FUN_141a23a70 (@0x141a23a70, uimessenger.cpp:3076): each window's SelectDefaultSubject (a super chat item changed).</summary>
     public void SelectDefaultSubjects()
     {
