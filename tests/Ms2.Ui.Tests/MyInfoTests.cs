@@ -1041,10 +1041,10 @@ public partial class MyInfoTests
         }
         else
         {
-            // the GMS2 client: the full layout has the static group too, and the growth is the enchant's float rate
+            // the GMS2 client: the full layout has the static group too, and the growth is the enchant's float rate, cut to a whole number
             dagger.Enchant.OptionRates[0x1c] = 0.5f;
-            Assert.That(Desc(dagger), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:43,max:8"));
-            Assert.That(Desc(dagger, 0x800), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:3,max:8"));
+            Assert.That(Desc(dagger), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:43,max:7"));
+            Assert.That(Desc(dagger, 0x800), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:3,max:7"));
         }
 
         // a suit (equip subtype 0x16): defense, min and max the same; no value, no member
