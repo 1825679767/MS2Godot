@@ -74,20 +74,20 @@ public abstract class PhoneWindowHost : NativeWindowHost
     /// <summary>The empty edge of a text field around its text.</summary>
     protected const double FieldMargin = 2;
 
-    /// <summary>Where a field stands so that its first line is drawn as the page draws a text in the middle of a line
-    /// <paramref name="high"/> pixels high.</summary>
+    /// <summary>Where a field stands so that its first letter's room begins at <paramref name="x"/> and its first line is as high as the page
+    /// draws a text in the middle of a line <paramref name="high"/> pixels high.</summary>
     protected (double X, double Y) TextAt(AsTextField f, double x, double y, double high, int size)
     {
         var ink = Shown.Kit.Font;
         double ascent = TextMeasure.AscentRatio?.Invoke(f.FontClass) is { } a and > 0 ? a : 0.9;
-        return (x - ink.Ink("H", size).Left - FieldMargin, y + (high + ink.Cap(size)) / 2 - ascent * size - FieldMargin);
+        return (x - FieldMargin, y + (high + ink.Cap(size)) / 2 - ink.Drop(size) - ascent * size - FieldMargin);
     }
 
     /// <summary>Puts a text field where the window writes the same text, its capitals halfway down the box, with the text's size in the
     /// window's pixels whatever the stage's scale is.</summary>
     protected void PlaceField(AsTextField f, PhoneRect box, int size)
     {
-        var (x, y) = TextAt(f, box.X, box.Y, box.H, size);
+        var (x, y) = TextAt(f, box.X - Shown.Kit.Font.Ink("H", size).Left, box.Y, box.H, size);
         f.scaleX = f.scaleY = 1 / finger.Scale;
         (f.x, f.y) = ((x - finger.X) / finger.Scale, (y - finger.Y) / finger.Scale);
         // a field's width and height are those of the box inside it, which its scale makes smaller

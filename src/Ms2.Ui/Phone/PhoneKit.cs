@@ -272,6 +272,10 @@ public sealed class PhoneKit
         return p;
     }
 
+    /// <summary>How far to move a text whose field takes its place while it is written, so that its letters stay where they are: a page
+    /// sets the first letter's ink at its place, a field the letter's own room.</summary>
+    public int Written(string text, int size) => string.IsNullOrEmpty(text) ? 0 : (int)Math.Round(Font.Ink(text, size).Left);
+
     public PhonePart Divider(int x, int y, int width) => new() { Name = "line", Kind = PhoneKind.Line, Look = PhoneLook.Divider, Box = new PhoneRect(x, y, width, M.S(3)) };
 
     public PhonePart SlotAt(string name, int slot, PhoneRect box, Action tap, string row = null) =>

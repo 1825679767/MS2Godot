@@ -160,7 +160,7 @@ public sealed class PhoneMailSendWindow : PhoneWindow
                 if (line.Count == 0) { y += LinePitch; continue; }
                 foreach (var runs in Kit.Wrap(line, LetterSize, l.View.W))
                 {
-                    l.Parts.Add(Kit.Line("line " + n++, runs, LetterSize, 0, y, LinePitch));
+                    l.Parts.Add(Kit.Line("line " + n++, runs, LetterSize, Kit.Written(runs[0].Text, LetterSize), y, LinePitch));
                     y += LinePitch;
                 }
             }
@@ -181,7 +181,7 @@ public sealed class PhoneMailSendWindow : PhoneWindow
             var t = TextBoxOf(f);
             p.Label = Kit.Cut(text, LineSize, t.W);
             p.LabelSize = LineSize;
-            p.Texts.Add(new PhoneText(p.Label, LineSize, PhoneKit.White, t.X, box.Y + box.H / 2));
+            p.Texts.Add(new PhoneText(p.Label, LineSize, PhoneKit.White, t.X + Kit.Written(p.Label, LineSize) - Kit.Written("H", LineSize), box.Y + box.H / 2));
         }
         page.Parts.Add(p);
     }

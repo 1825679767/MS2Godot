@@ -10,6 +10,7 @@ public class PhonePartsTests
     public sealed class Letters : IPhoneInk
     {
         public double Cap(int size) => size * 0.7;
+        public double Drop(int size) => 0;
         public (double Left, double Right) Ink(string text, int size) => text.Length == 0 ? (0, 0) : ((text.Length - text.TrimStart().Length) * size * 0.6 + size * 0.05, text.Length * size * 0.6 - size * 0.05);
         public double Shape(string icon) => icon == "none" ? 0 : 1;
     }
@@ -837,6 +838,7 @@ public class PhonePartsTests
     sealed class WholePixels : IPhoneInk
     {
         public double Cap(int size) => size * 0.7;
+        public double Drop(int size) => 0;
         public (double Left, double Right) Ink(string text, int size) => (0, Math.Floor(text.Length * size * 0.519));
         public double Shape(string icon) => 1;
     }

@@ -385,7 +385,8 @@ public partial class TextEntryTouchDriver : Node
         var mail = (MovieDialog)typeof(HudScene).GetField("mailSendMovie", Private)!.GetValue(hud);
         await Seconds(1.5);
         Check(!KeyboardUp, "the letter's window opened the keyboard by itself");
-        var letter = Inputs((AsDisplayObject)mail.Host.Entity).FirstOrDefault(f => f.multiline);
+        // the phone's page shows the field once it is tapped
+        var letter = Inputs((AsDisplayObject)mail.Host.Entity, true).FirstOrDefault(f => f.multiline);
         if (letter == null) { Check(false, "the letter has no text field"); return; }
         await Field("letter", Place(letter), () => letter.text, Kind.Multiline, 1000, "abc", null);
         int before = letter.text.Length;
@@ -477,10 +478,10 @@ public partial class TextEntryTouchDriver : Node
         Check(KeyboardUp, $"{name}: a tap opened no keyboard once the real one was gone");
     }
 
-    static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o)
+    static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o, bool hidden = false)
     {
-        if (!o.IsVisible) yield break;
+        if (!o.IsVisible && !hidden) yield break;
         if (o is AsTextField { type: "input" } tf) yield return tf;
-        if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var f in Inputs(k)) yield return f;
+        if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var f in Inputs(k, hidden)) yield return f;
     }
 }

@@ -88,7 +88,7 @@ public partial class PhoneMailDriver : Node
         var v = Page.TextBoxOf(MailField.Content);
         int left = int.MaxValue, top = int.MaxValue;
         for (int y = v.Y; y < v.Y + Page.LinePitch; y++)
-            for (int x = v.X; x < v.X + v.W / 2; x++)
+            for (int x = v.X - Page.M.Gap; x < v.X + v.W / 2; x++)
                 if (image.GetPixel(x, y).Luminance > 0.35f) (left, top) = (Math.Min(left, x), Math.Min(top, y));
         return new(left, top);
     }
