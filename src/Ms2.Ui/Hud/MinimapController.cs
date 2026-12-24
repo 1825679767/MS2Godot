@@ -1345,7 +1345,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             saveDirty = false;
             if (RememberState) SaveTransform();
         }
-        if (!fieldLoaded || Minimize) return;
+        if (!fieldLoaded || Minimize && native is not { View: not null }) return;     // a view from outside shows a minimized map too
         if (lastRefresh != 0 && nowMs - lastRefresh < 60) return;
         lastRefresh = nowMs;
         if (guideTimer == null) WatchGuideTimer();
