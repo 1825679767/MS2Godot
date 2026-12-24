@@ -126,11 +126,13 @@ public partial class HudScene
         FingerBesideCompactList(f, at, vp);
         if (!touchUp)
         {
-            // not up: the finger is the mouse, as without the controls; it also brings them back once it is lifted
+            // not up: the finger is the mouse, as without the controls; it also brings them back once it is lifted. After a key the
+            // player taps for them and cannot see what of the HUD will be there: only a window takes that tap.
+            bool wakes = TouchWaits && !FingerOnWindow(vp, at);
             touchHidden = false;
             touchOwner[f] = TouchOwner.None;
             if (f == TouchMouse || !touchMouseOff) return false;
-            touchOwner[f] = TouchOwner.Ui;
+            touchOwner[f] = wakes ? TouchOwner.Wakes : TouchOwner.Ui;
         }
         else touchOwner[f] = f == TouchMouse ? MouseOwner(vp, at) : TouchOwnerAt(vp, at);
         if (touchOwner[f] == TouchOwner.Ui && f != TouchMouse && PhoneWindows.Active)
@@ -264,6 +266,11 @@ public partial class HudScene
             touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at), FishingFloatShown,
             TouchSpotAt(at) != CompactSpot.None);
 
+    /// <summary>A key or a pad put the controls away while the field is played: the next finger brings them back.</summary>
+    bool TouchWaits => touchOn && touchHidden && TouchAllowed();
+
+    static bool FingerOnWindow(Viewport vp, Vector2 at) => PhoneWindows.TakesFingers || MouseMove.ControlTakesMouse(vp, at) || TouchRoute.IsWindow(As3View.TopLayerAt(vp, at));
+
     /// <summary>The topmost movie's layer under a finger; the whole cell of a menu icon counts as the icon.</summary>
     int TouchLayerAt(Viewport vp, Vector2 at)
     {
@@ -351,8 +358,15 @@ public partial class HudScene
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {
-            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old
-            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; As3View.FingerMouse = null; Input.EmulateMouseFromTouch = true; }
+            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old. While the
+            // controls only wait for a finger it stays theirs, else that finger would be a click as well
+            bool waits = TouchWaits;
+            if (waits && Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; touchMouseOff = true; }
+            if (touchMouseOff && touchDown == 0)
+            {
+                if (!PhoneWindows.Active) As3View.FingerMouse = null;       // the windows' own fingers keep it
+                if (!waits) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+            }
             if (!touchOn && touchDown == 0) FreeTouch();
             if (!allowed || touchDown != 0 || Input.IsMouseButtonPressed(MouseButton.Left)) return;
             StartTouch();

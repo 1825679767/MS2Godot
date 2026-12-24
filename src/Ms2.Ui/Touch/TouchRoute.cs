@@ -17,6 +17,8 @@ public enum TouchOwner : byte
     /// <summary>On a piece the compact controls draw or fold themselves (the menu's icon, the small map, the health globe): a tap
     /// is its own, a drag is the controls'.</summary>
     Own,
+    /// <summary>Nobody's: it only brings the controls back that a key had put away.</summary>
+    Wakes,
 }
 
 /// <summary>What of the pieces that never give a finger to the stick lies under it: something to tap (the chat window, the quests of the

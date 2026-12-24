@@ -108,6 +108,7 @@ public partial class TouchHudDriver
         Check(OpenLists() == 0, "a list stays open after the taps");
 
         for (var each = Leaves(); each.MoveNext();) yield return each.Current;
+        for (var each = FirstTap(); each.MoveNext();) yield return each.Current;
 
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle();
@@ -160,7 +161,7 @@ public partial class TouchHudDriver
             Check(As3View.FingerMouse == null, $"{what}: the mouse stays at {As3View.FingerMouse}, where the lifted finger was");
             yield return Settle();
             Say($"{what}: {OpenLists()} lists, finger mouse {As3View.FingerMouse}, the engine's mouse from touch {Input.EmulateMouseFromTouch}");
-            Check(Input.EmulateMouseFromTouch, $"{what}: a finger is no mouse while the controls are away");
+            Check(Input.EmulateMouseFromTouch == (what != "a key"), $"{what}: while the controls are away a finger is {(Input.EmulateMouseFromTouch ? "the engine's mouse" : "no mouse")}");
             back();
             yield return Settle();
             Check((bool)Get("touchUp") && (uint)Get("touchDown") == 0, $"{what}: the controls are not up again");
@@ -170,6 +171,42 @@ public partial class TouchHudDriver
             for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
             Check(OpenLists() == 0, $"{what}: a second tap afterwards leaves {OpenLists()} lists");
         }
+    }
+
+    /// <summary>A key puts the controls away: the first tap brings them back and presses nothing of the HUD that stood there, a tap on
+    /// a window is the window's, and the second tap is an icon's.</summary>
+    IEnumerator<int> FirstTap()
+    {
+        var icon = MenuMiddle(ListEntry().Button);
+        foreach (bool again in new[] { false, true })
+        {
+            foreach (bool down in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Keycode = Key.F13, PhysicalKeycode = Key.F13, Pressed = down });
+            yield return Settle(300);
+            Check(!(bool)Get("touchUp"), "a key leaves the controls up");
+            // where the icon is now, without the controls: the finger goes for what the player sees
+            var at = again ? icon : MenuMiddle(ListEntry().Button);
+            for (var each = TapIcon(at); each.MoveNext();) yield return each.Current;
+            Check((bool)Get("touchUp"), "the first tap does not bring the controls back");
+            Check(OpenLists() == 0, $"the first tap after a key presses the menu's icon at {at}: {OpenLists()} lists");
+            Check((uint)Get("touchDown") == 0 && As3View.FingerMouse == null, "the first tap leaves a finger");
+        }
+        for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+        Check(OpenLists() == 1, $"the second tap opens {OpenLists()} lists");
+        for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+        Call("ToggleSkillBook");
+        yield return Settle(1500);
+        if (Get("skillBookMovie") is not MovieDialog { Released: false } book) { Check(false, "no skill window"); yield break; }
+        Set("touchHidden", true);
+        yield return Settle(300);
+        var close = GetViewport().GetVisibleRect().GetCenter();
+        Finger(0, close, true);
+        yield return 3;
+        Check((TouchOwner)((TouchOwner[])Get("touchOwner"))[0] == TouchOwner.Ui, $"the first tap on a window is {((TouchOwner[])Get("touchOwner"))[0]}");
+        Finger(0, close, false);
+        yield return Settle(300);
+        Check((bool)Get("touchUp"), "a tap on a window does not bring the controls back");
+        if (Get("skillBookMovie") is MovieDialog { Released: false }) Call("ToggleSkillBook");
+        yield return Settle(500);
     }
 
     /// <summary>The option "HUD aspect limit" cuts the HUD's movies off beside their part of a wide window. They stay in the HUD's layer:
