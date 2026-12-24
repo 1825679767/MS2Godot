@@ -126,6 +126,9 @@ public sealed partial class PlayerNameTag : CanvasLayer
         if (node != null) node.Visible = false;
     }
 
+    /// <summary>On a global session's Mushking Royale field whether the own player has a squad there; null elsewhere.</summary>
+    public Func<bool?> SurvivalSquad;
+
     bool arcadeHidden;
 
     /// <summary>CSceneStateGame::OnPlayArcade mode 0 (scenestategame.cpp:8235-8242): pPC->vfunc_82() hidden (FUN_140f48dc0(0), vfunc_3).</summary>
@@ -150,7 +153,7 @@ public sealed partial class PlayerNameTag : CanvasLayer
             NpcPresence.SetLabel(nameClip, displayName, null, color);
             Shown = displayName;
             TextWidthCeil = NameTextWidth(nameClip);
-            if (skinId.Length > 0) skin.Set(node, movie, u, skinId);
+            if (skinId.Length > 0) SetSkinLine();
         }
     }
 
@@ -162,7 +165,35 @@ public sealed partial class PlayerNameTag : CanvasLayer
     public void SetSkin(string gemId)
     {
         skinId = gemId ?? "";
+        SetSkinLine();
+    }
+
+    /// <summary>setSkin (uinametag.gfx): the skin built, then m_bgSkin.visible = visibleName.</summary>
+    void SetSkinLine()
+    {
         skin.Set(node, movie, u, skinId);
+        if (!nameOn) node?.SetNamedVisible("m_bgSkin", false);
+    }
+
+    bool nameOn = true;
+
+    /// <summary>
+    /// UINameTag::Entity::FUN_141a60920 for the MyPC (uinametag.cpp:554-579): the name, guild and skin lines follow DisplayMyName
+    /// (<see cref="Ms2.Ui.Hud.PcNameTagRules.NameShown"/>; setData's visibleName, set on a change alone) and the tag stays while the
+    /// name or DisplayPlayerSymbol is on. A global session's Mushking Royale field reads neither (@gms 0x140dfd520).
+    /// </summary>
+    bool ShownByOptions(bool survival)
+    {
+        var status = survival ? null : GameOptions.Current?.StatusOption;
+        bool on = status == null || Ms2.Ui.Hud.PcNameTagRules.NameShown(self: true, hostile: false, status);
+        if (nameOn != on)
+        {
+            nameOn = on;
+            node.SetNamedVisible("m_name", on);
+            node.SetNamedVisible("m_guild", on);
+            node.SetNamedVisible("m_bgSkin", on && skinId.Length > 0);
+        }
+        return status == null || Ms2.Ui.Hud.PcNameTagRules.TagShown(self: true, hostile: false, status);
     }
 
     /// <summary>The skin id the tag shows (the test's view).</summary>
@@ -249,10 +280,15 @@ public sealed partial class PlayerNameTag : CanvasLayer
         var anchor = DummyAnchor.Point(dummies, "Eff_UI", model, player.RootName) ?? player.GlobalPosition;
         Anchor = anchor;
         var ride = Ride;
-        bool on = !arcadeHidden && !camera.IsPositionBehind(anchor) && ride is not { NameTagHide: true }   // vfunc_8 (uinametag.cpp:327-333)
-            && !player.HidesNameTag;                                                                           // :320-334, uihudentity.cpp:195-213
+        var survivalSquad = SurvivalSquad?.Invoke();
+        bool on = !arcadeHidden && !camera.IsPositionBehind(anchor) && (survivalSquad is { } squad
+            ? Ms2.Ui.Hud.PcNameTagRules.SurvivalShown(player.ClientStateId, ride is { NameTagHide: true }, squad,
+                player.HasHideReason(Ms2.Ui.FieldSightBand.HideReason), hostile: false)
+            : ride is not { NameTagHide: true }   // vfunc_8 (uinametag.cpp:327-333)
+                && !player.HidesNameTag);         // :320-334, uihudentity.cpp:195-213
+        on &= ShownByOptions(survivalSquad != null);
         node.Visible = on;
-        if (!on) return;
+        if (!on) return;   // the EP gauge takes the plain anchor then (uiepprogress.cpp:82-107)
         var p = camera.UnprojectPosition(anchor);
         // vfunc_6 works in stage units: screen point / u, then the shifts; m_f170 is the emotion states' offsetNameTag, and
         // vfunc_9 = PCBase::vfunc_89 adds the mount's default rider nameTagOffsetY (Ridee::vfunc_89, pcbase.cpp:2339-2346)
@@ -263,6 +299,12 @@ public sealed partial class PlayerNameTag : CanvasLayer
 
     /// <summary>The own mount's row while the player rides (PCBase::GetRidee()->GetData()), else null.</summary>
     public Movement.RideData Ride => player != null && IsInstanceValid(player) ? player.Mount?.Data : null;
+
+    /// <summary>The own mount while the player rides, else null.</summary>
+    public global::Ms2Godot.Mount Mount => player != null && IsInstanceValid(player) ? player.Mount : null;
+
+    /// <summary>PCBase::IsHidden of the own PC: any hide reason.</summary>
+    public bool AnyHidden => player != null && IsInstanceValid(player) && player.IsHidden;
 
     /// <summary>PCBase::vfunc_89 of the own PC: OffsetPcNametag (m_f16c) + m_f170 + the mount's default rider nameTagOffsetY,
     /// the offset a popup entity of the PC (vfunc_59) adds below its anchor.</summary>

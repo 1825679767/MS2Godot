@@ -182,6 +182,7 @@ public partial class HudScene : Node, IUiStageHost
         DataCache.BuildTablesOnce(assets.Packs);   // before the first table is read; nothing after a setup step or a start through the login
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareKillCastArt();
         PrepareChatArt();
         PrepareGroupChatArt();
         PreparePhoneChatArt();
@@ -1582,7 +1583,7 @@ public partial class HudScene : Node, IUiStageHost
             },
         };
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.KillCount = KillCount;
-        killCount = new MovieDialog(assets, KillCount, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        killCount = NewKillCount();
         ui.AddChild(killCount);
     }
 
@@ -1684,7 +1685,7 @@ public partial class HudScene : Node, IUiStageHost
     void CastingGauge(Control ui)
     {
         CastingBar = new Ms2.Ui.Hud.CastingBarController { UnloadMovie = UnloadCastingBar };
-        castingBar = new MovieDialog(assets, CastingBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        castingBar = NewCastBar();
         ui.AddChild(castingBar);
     }
 
@@ -2031,9 +2032,10 @@ public partial class HudScene : Node, IUiStageHost
             live.UserChatItemLink += onLinks;
             Action<Ms2.Net.Packets.MessengerBrowserStamp> onStamp = ChatLog.OnStamp;
             live.MessengerBrowserStamped += onStamp;
+            live.OwnPcRemoved += ChatLog.OwnPcRemoved;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.Wedding = null; ChatLog.WeddingFacts = null; ChatLog.EnterWeddingHall = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; live.OwnPcRemoved -= ChatLog.OwnPcRemoved; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.Wedding = null; ChatLog.WeddingFacts = null; ChatLog.EnterWeddingHall = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;
@@ -2676,6 +2678,7 @@ public partial class HudScene : Node, IUiStageHost
                 HasPlayer = () => true,
                 IsRiding = () => player?.Mount != null,                                  // MyPC::IsRiding
                 RideeType = () => player?.Mount?.Data.Type ?? 0,
+                SurvivalField = () => (Ms2Godot.Net.LiveSession.Instance?.GlobalSurvivalKind ?? 0) != 0,
                 EventBuff = t => ownBuffs?.HasEnabledWithEventBuffType(t) == true,       // additionalcli_2.cpp:407
                 AdventureReached = () => AdventureLevelTable().IsReached((uint)hudModel.Player.AdventureLevel),   // vfunc_141 = m_n1208, the prestige level
                 FishingAllowed = () => Ms2Godot.Net.LiveSession.Instance?.Fishing.Fishing == true,                // CFishingManager::FUN_140954150
@@ -2991,6 +2994,7 @@ public partial class HudScene : Node, IUiStageHost
         OpenSnowman();              // the open list's 0x4f5d while the event is held (uiservice.cpp:775)
         OpenEventWidgets();         // UIEventWidgetDialog::FUN_140c59350 at every field entry (uiservice.cpp:777)
         AdPushOnFieldEntry();       // UIAdPushDialog (0x4f34) opens and asks for the offers at every field entry (uiservice.cpp:776)
+        IndividualDpsOnEntry();     // the open list's 0x4edf at every field entry (uiservice.cpp:749): a squad field closed the meter
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
         PartyDpsOnEntry();          // opt-in remember utility panel state
         UpdateDiscordPresence();
@@ -5346,7 +5350,7 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
         SettingsBackupHost.ConsumePendingKeybinds(hudModel.Keys);
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
-        if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
+        if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) (hudModel.SkillSets, hudModel.SurvivalSkins) = (setOwner.OwnSkillSets, setOwner.OwnSkins);
         var p = hudModel.Player;
         p.Name = data.Player.Name; p.Level = data.Player.Level;
         SeedWallet(p);
@@ -5500,7 +5504,14 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (objectId == live.SelfObjectId) playerBar?.Stance(emotion != 0);
         }
-        if (playerBar != null) playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+        if (playerBar != null)
+        {
+            playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+            playerBar.SurvivalKind = () => live.GlobalSurvivalKind;
+        }
+        if (playerNameTag != null)
+            playerNameTag.SurvivalSquad = () => live.GlobalSurvivalKind is var kind and not 0
+                ? Ms2.Ui.Skills.SurvivalFieldRules.SquadMate(kind, live.Party is { PartyId: not 0 }) : null;
         if (live.SelfObjectId >= 0) OnOwnPcSpawn();
         live.OwnPcCreated += OnOwnPcSpawn;
         live.OwnStatReceived += OnOwnStat;
@@ -5510,7 +5521,8 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnPcCreated -= OnOwnPcSpawn;
             live.OwnStatReceived -= OnOwnStat;
             live.BattleStanceChanged -= OnOwnBattleStance;
-            if (playerBar != null) playerBar.HasPvpPoint = null;
+            if (playerBar != null) { playerBar.HasPvpPoint = null; playerBar.SurvivalKind = null; }
+            if (playerNameTag != null) playerNameTag.SurvivalSquad = null;
         };
     }
 
@@ -7152,7 +7164,7 @@ public partial class HudScene : Node, IUiStageHost
         c.RevertOpen = OpenItemRevert;
         c.BlackMarketRegisterPageSelected = () => BlackMarketOpen && blackMarket.IsRegisterPageSelected;
         c.BlackMarketRegister = (item, slot) => { if (BlackMarketOpen) blackMarket.RegisterFromBag(item, slot); };
-        c.UseItemSkill = CastItemSkill;
+        c.UseItemSkill = item => CastItemSkill(item);
         // invenslot.cpp:859-866: an item with a shop id asks the server for its system shop (the answer opens it, HudScene.Shop.cs)
         if (live != null)
         {

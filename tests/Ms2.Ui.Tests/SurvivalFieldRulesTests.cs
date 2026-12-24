@@ -81,4 +81,15 @@ public class SurvivalFieldRulesTests
         Assert.That(asked, Is.EqualTo(new[] { 20000001 }));
         Assert.That((Use(0), Use(8)), Is.EqualTo((SkillUseCheck.Result.Ok, SkillUseCheck.Result.Ok)), "no item, or one not in the bag");
     }
+
+    [Test]
+    public void OnlyTheOwnSquadOnASquadFieldIsNotHostile()
+    {
+        Assert.That(SurvivalFieldRules.Hostile(SurvivalFieldRules.None, false), Is.False, "another field: the PvP rules decide");
+        Assert.That(SurvivalFieldRules.Hostile(SurvivalFieldRules.Solo, sameParty: true), Is.True, "a party does not count alone");
+        Assert.That(SurvivalFieldRules.Hostile(SurvivalFieldRules.Squad, sameParty: false), Is.True);
+        Assert.That(SurvivalFieldRules.Hostile(SurvivalFieldRules.Squad, sameParty: true), Is.False);
+        Assert.That(SurvivalFieldRules.SquadMate(SurvivalFieldRules.Squad, true), Is.True);
+        Assert.That(SurvivalFieldRules.SquadMate(SurvivalFieldRules.Solo, true), Is.False);
+    }
 }

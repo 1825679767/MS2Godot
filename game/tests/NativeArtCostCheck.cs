@@ -28,6 +28,8 @@ public partial class NativeArtCostCheck : Node
     {
         ("buffs", BuffStripCanvas.Movie, BuffStripCanvas.Ask, 60),
         ("target bar", TargetBarCanvas.Movie, TargetBarCanvas.Ask, 380),
+        ("kill counter", KillCountCanvas.Movie, KillCountCanvas.Ask, 760),
+        ("cast bar", CastBarCanvas.Movie, CastBarCanvas.Ask, 260),
         ("bag", "uiinventorydialog", BagCanvas.Ask, 1050),
         ("character", CharacterCanvas.Movie, CharacterCanvas.Ask, 2650),
         ("skill", SkillCanvas.Movie, SkillCanvas.Ask, 4400),

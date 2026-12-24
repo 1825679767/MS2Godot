@@ -31,6 +31,9 @@ public sealed class NpcHpBar
     /// <summary>The viewport scale after a resize (<see cref="Ms2Godot.Ui.IMovieLayer"/>).</summary>
     public void Rescale(float u) => clip.Rescale(u);
 
+    /// <summary><see cref="HpBarClip.Stretch"/>.</summary>
+    public Vector2 Stretch { get => clip.Stretch; set => clip.Stretch = value; }
+
     public NpcHpBar(FieldNpcs.Placed npc, UiMovie movie, float u, Node parent, long? spawnCur = null, long? spawnMax = null,
         System.Collections.Generic.Stack<MovieClipNode> pool = null)
     {

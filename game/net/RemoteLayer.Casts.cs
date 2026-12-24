@@ -162,7 +162,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
                 // user's own CalcPcAsiR of its current attack speed (the ridee's, which takes the rider's stats), not the
                 // packet's speed
                 float play = Ms2.Net.Replay.AttackSpeedRate.Motion(r.Pc.Stat(2, Ms2.Net.Replay.AttackSpeedRate.AttackSpeedStat),
-                    motion.SequenceSpeed, motion.MoveType);
+                    motion.SequenceSpeed, motion.MoveType, Ms2.Net.Replay.AttackSpeedRate.PcCap(r.Pc.Gms2Data, HitMapType()));
                 body.PlaySkill(seqKey, play, skillId, skillMotions.ChargingSkill(skillId, level), pos, rotZ, holdId, holdNode,
                     motionIndex, skillMotions.MotionCount(skillId, level), motion.LoopCount, motion.AttackPoints, move, motion.TagEffects,
                     skillMotions.NotKeepEffect(skillId), EffectsOf(motion), motion.WeaponSequenceName, motion,

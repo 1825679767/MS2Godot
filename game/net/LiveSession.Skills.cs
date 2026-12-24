@@ -266,7 +266,7 @@ public partial class LiveSession
     public System.Func<uint, SkillData> SkillRows;
     SkillCooltimes cooltimes;
     /// <summary>The own player's CSkillSystem cooldowns and charge uses, fed by the cooldown packets.</summary>
-    public SkillCooltimes Cooltimes => cooltimes ??= new SkillCooltimes(id => SkillRows?.Invoke(id)) { AttackSpeed = () => OwnAttackSpeed };
+    public SkillCooltimes Cooltimes => cooltimes ??= new SkillCooltimes(id => SkillRows?.Invoke(id)) { AttackSpeed = () => OwnAttackSpeed, MapType = HitMapType };
     /// <summary>The own PC's current attack speed (stat 0xd of row 2, FUN_141670a00), which PCBase::vfunc_98 hands to
     /// CLua::CalcPcAsiR for the skill state's motion speed (<see cref="SkillCast.MotionSpeedScale"/>).</summary>
     public long OwnAttackSpeed => Me.Stats2[Ms2.Net.Replay.AttackSpeedRate.AttackSpeedStat];

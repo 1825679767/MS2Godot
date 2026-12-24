@@ -26,6 +26,8 @@ public sealed class CombatLayer
     /// <summary>This layer's scenes by nif entry (null: the file is missing or failed), each taken once from the process's
     /// <see cref="NifCache"/> and held by <see cref="Lease"/>.</summary>
     readonly Dictionary<string, EffectScene> scenes = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The scene and its <see cref="SceneKey"/> by the path as the part writes it, so a hit makes no string.</summary>
+    readonly Dictionary<string, (EffectScene Scene, string Key)> played = new();
     /// <summary>The field's hold on the effect scenes this layer plays (its NifCache lease); null holds nothing, so an unused
     /// scene goes after its class's lifetime.</summary>
     public NifCache.Lease Lease;
@@ -36,6 +38,9 @@ public sealed class CombatLayer
     /// its last use once no field holds it.</summary>
     const NifCache.CacheClass playClass = NifCache.CacheClass.DependTime;
     bool playOwnLight;   // the effect being played makes its own light part (no glow light: EffectInstance.Glow)
+    /// <summary>The finished effects of this layer, to be played again; made with the first play.</summary>
+    internal EffectPool Pool => pool;
+    EffectPool pool;
     public bool Particles = true;
     public int SceneEffects, ParticleSystemsRun, SceneFallbacks;
     public readonly HashSet<string> Unsupported = new();
@@ -378,15 +383,22 @@ void fragment() {
     /// </summary>
     EffectScene Scene(string nifPath)
     {
-        string entry = nifPath.Replace('\\', '/').ToLowerInvariant();
+        if (played.TryGetValue(nifPath, out var known))
+        {
+            if (known.Scene != null) NifCache.Touch(packs, known.Key, playClass);
+            return known.Scene;
+        }
+        string entry = nifPath.Replace('\\', '/').ToLowerInvariant(), key = SceneKey(entry);
         if (scenes.TryGetValue(entry, out var sc))
         {
-            if (sc != null) NifCache.Touch(packs, SceneKey(entry), playClass);
+            if (sc != null) NifCache.Touch(packs, key, playClass);
+            played[nifPath] = (sc, key);
             return sc;
         }
         sc = SharedScene(packs, mb, entry, playClass, Lease, "effect scene");
         if (sc != null) foreach (var u in sc.Unsupported) Unsupported.Add(u);
         else if (packs.Exists(EffectArchive, entry)) SceneFallbacks++;
+        played[nifPath] = (sc, key);
         return scenes[entry] = sc;
     }
 
@@ -449,7 +461,8 @@ void fragment() {
         var sc = Scene(part.FilePath);
         if (sc == null) return false;
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
-        var inst = EffectInstance.For(part, casterKind, sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), danger, opacityGroup);
+        if (pool == null) parent.AddChild(pool = new EffectPool(), false, Node.InternalMode.Back);
+        var inst = pool.For(part, casterKind, sc, mb, dur, danger, opacityGroup);
         inst.Transform = place; inst.Delay = part.StartDelay;
         float s = part.Scale <= 0 ? 1 : part.Scale;
         var q = new Godot.Quaternion(Godot.Vector3.Back, Mathf.DegToRad(part.Rotation[2])) * new Godot.Quaternion(Godot.Vector3.Up, Mathf.DegToRad(part.Rotation[1])) * new Godot.Quaternion(Godot.Vector3.Right, Mathf.DegToRad(part.Rotation[0]));

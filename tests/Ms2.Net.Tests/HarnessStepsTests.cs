@@ -30,6 +30,8 @@ public class HarnessStepsTests
     [TestCase("dismantle:20000680")]
     [TestCase("guidesummary:gone")]
     [TestCase("breakrun:break:3")]
+    [TestCase("feel:rope:on")]
+    [TestCase("feel:void:off")]
     public void ObjectStepsRunAmongMoves(string step) => Assert.That(HarnessSteps.RunsAmongMoves(step), Is.True);
 
     [TestCase("warp:2000062")]
@@ -40,6 +42,7 @@ public class HarnessStepsTests
     [TestCase("mark:a")]
     [TestCase("equip:15400293")]
     [TestCase("equip:15400293:5")]
+    [TestCase("feel:-2250:0:2850:-2250:0:2:300:-")]      // the moves' own feel step: a run with a jump
     public void FieldMovesAreNotCombatSteps(string step) => Assert.That(HarnessSteps.RunsAmongMoves(step), Is.False);
 
     [Test]
