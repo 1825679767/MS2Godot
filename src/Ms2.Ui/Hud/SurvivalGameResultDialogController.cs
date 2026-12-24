@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Formats.World;
+using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Items;
 using Ms2.Ui.Skills;

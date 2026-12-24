@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -278,8 +277,13 @@ public partial class HudScene
     }
 
     /// <summary>Global GetWinnerNames (@0x1405824a0).</summary>
-    static string SurvivalWinnerNames(MapleSurvivalManager m) =>
-        string.Join(", ", m.FinishList.Select(SurvivalNameOfCharacter).Where(n => n.Length != 0));
+    static string SurvivalWinnerNames(MapleSurvivalManager m)
+    {
+        string names = "";
+        for (int i = 0; i < m.FinishList.Count; i++)
+            if (SurvivalNameOfCharacter(m.FinishList[i]) is { Length: > 0 } name) names = names.Length == 0 ? name : names + ", " + name;
+        return names;
+    }
 
     /// <summary>A client constant of the survival content, or the client's own default.</summary>
     int SurvivalConstant(string key, int def) => (slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs)).Int(key, def);

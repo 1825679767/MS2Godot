@@ -1,3 +1,4 @@
+using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Skills;
 
