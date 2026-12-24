@@ -358,4 +358,72 @@ public class TouchCompactTests
         Assert.That(layout.ReachesSlots(0, 0, 100, 100), Is.False);
         Assert.That(layout.ReachesSlots(layout.X(TouchButton.Dash) - 1, layout.Y(TouchButton.Dash) - 1, 2, 2), Is.False, "the dodge takes no skill");
     }
+
+    /// <summary>With the skill window open a skill dragged off its button is out of its slot; brought back, or let go in the ring of the
+    /// buttons, it stays. Nothing is cast by it, and a tap and a flick are what they always are.</summary>
+    [Test]
+    public void ASkillDraggedOffItsButtonIsTakenOutWhileItsWindowIsOpen([Values] bool mirrored, [Values(TouchUse.Aim, TouchUse.Press, TouchUse.Held)] TouchUse use)
+    {
+        layout.Resolve(3120, 1440, 512, 100, mirrored, compact: true);
+        for (int i = 0; i < TouchLayout.Buttons; i++) layout.Show((TouchButton)i, Shown.Contains((TouchButton)i));
+        Array.Fill(reader.Uses, use);
+        reader.Arranging = true;
+        float far = mirrored ? 60f : -60f;
+        reader.TurnPage(1, 0);
+        int slot = layout.SlotOf((int)TouchButton.Slot3, 1);
+
+        Assert.That(Swipe(TouchButton.Slot3, far, 5, 600, 1000), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotOff, TouchButton.Slot3, slot, 0f, 0f) }));
+        Assert.That((reader.TakenSlot, reader.AimSlot, reader.AnyFinger), Is.EqualTo((-1, -1, false)));
+
+        // out and back
+        var (x, y) = (layout.X(TouchButton.Slot3), layout.Y(TouchButton.Slot3));
+        reader.Down(1, x, y, 2000);
+        for (int i = 1; i <= 5; i++) { reader.Move(1, x + Mm(far) * i / 5, y, 2000 + 100 * i); reader.Tick(2000 + 100 * i); }
+        Assert.That((reader.TakenSlot, reader.TakenOff, reader.CanCancel), Is.EqualTo((slot, true, false)));
+        reader.Move(1, x, y, 2700);
+        Assert.That(reader.TakenOff, Is.False);
+        reader.Up(1, x, y, 2800);
+        Assert.That(Events(), Is.Empty);
+
+        // held, then the window closes under it
+        reader.Down(1, x, y, 3000);
+        for (int i = 1; i <= 5; i++) reader.Tick(3000 + 100 * i);
+        Assert.That((reader.TakenSlot, reader.TakenOff), Is.EqualTo((slot, false)));
+        reader.Arranging = false;
+        reader.Up(1, x + Mm(far), y, 3600);
+        Assert.That(Events(), Is.Empty);
+        Assert.That(reader.TakenSlot, Is.EqualTo(-1));
+
+        // something else takes over while it is carried
+        reader.Arranging = true;
+        reader.Down(1, x, y, 4000);
+        for (int i = 1; i <= 5; i++) reader.Tick(4000 + 100 * i);
+        reader.ReleaseAll();
+        reader.Up(1, x + Mm(far), y, 4600);
+        Assert.That((Events().Count, reader.TakenSlot), Is.EqualTo((0, -1)));
+
+        Assert.That(Swipe(TouchButton.Slot3, 0, 0, 80, 5000).Select(e => (e.Act, e.Slot)), Is.EqualTo(new[] { (TouchAct.SlotUse, slot) }));
+        Assert.That(Along(TouchButton.Slot3, 1, 6000), Is.Empty);
+        Assert.That(reader.Page, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void OnlyAFilledSlotIsTakenOutAndByOneFingerAtATime()
+    {
+        reader.Arranging = true;
+        reader.Uses[layout.SlotOf((int)TouchButton.Slot3, 0)] = TouchUse.Empty;
+        Assert.That(Swipe(TouchButton.Slot3, -60, 5, 600, 0), Is.Empty);
+        reader.ChainPlace = layout.SlotOf((int)TouchButton.Slot2, 0);
+        Assert.That(Swipe(TouchButton.Slot2, -60, 5, 600, 1000).Any(e => e.Act == TouchAct.SlotOff), Is.False, "the chain's place shows another skill than its slot's");
+        reader.ChainPlace = -1;
+        reader.Down(1, layout.X(TouchButton.Slot4), layout.Y(TouchButton.Slot4), 3000);
+        reader.Down(2, layout.X(TouchButton.Slot5), layout.Y(TouchButton.Slot5), 3000);
+        for (int i = 1; i <= 5; i++) reader.Tick(3000 + 100 * i);
+        reader.Up(2, layout.X(TouchButton.Slot5) - Mm(60), layout.Y(TouchButton.Slot5), 3600);
+        Assert.That(Events(), Is.Empty);
+        reader.Up(1, layout.X(TouchButton.Slot4) - Mm(60), layout.Y(TouchButton.Slot4), 3700);
+        Assert.That(Events().Select(e => (e.Act, e.Slot)), Is.EqualTo(new[] { (TouchAct.SlotOff, layout.SlotOf((int)TouchButton.Slot4, 0)) }));
+        reader.Arranging = false;
+        Assert.That(Swipe(TouchButton.Slot4, -60, 5, 600, 5000).Select(e => e.Act), Is.EqualTo(new[] { TouchAct.SlotUse }), "without the window it aims");
+    }
 }

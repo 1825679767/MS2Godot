@@ -24,7 +24,7 @@ namespace Ms2Godot.Tests;
 /// <item>the system lines' and the top layer announce's slots draw over every dialog of the HUD's stage, their movies loaded or
 /// not (their own canvas layer over the HUD's);</item>
 /// <item>the three dialogs, the chat, the event widget and the whisper notify come after every HUD movie of a lower layer (the exp
-/// bar, the upper HUD, the upper HP bar, the smart push among them).</item>
+/// bar, the upper HUD, the upper HP bar, the smart push among them, and the party list, opened after them).</item>
 /// </list>
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -210,6 +210,12 @@ public partial class DialogLayerOrderDriver : Node
                 Call(hud, "ToggleInventory");
                 Call(hud, "OpenItemEnchantShot");
                 Call(hud, "OpenMailSend", new object[] { null });
+                // the party list comes when a party does, with windows open: under them (Party 0x11, uipartydialog.cpp)
+                if (Get(hud, "partyMovie") == null)
+                {
+                    typeof(HudScene).GetField("partyFixture", Private)!.SetValue(hud, true);
+                    Call(hud, "WatchParty");
+                }
                 inv = (MovieDialog)Get(hud, "inventoryMovie");
                 enchant = (MovieDialog)Get(hud, "itemEnchantMovie");
                 mail = (MovieDialog)Get(hud, "mailSendMovie");
@@ -225,7 +231,7 @@ public partial class DialogLayerOrderDriver : Node
                 Sorted("opened", inv.GetParent());
                 SlotsAfterLowerDialogs("opened", inv.GetParent());
                 NavigationUnderWindows("opened", inv.GetParent(), inv, mail, enchant);
-                OverLowerHudMovies("opened", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush");
+                OverLowerHudMovies("opened", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush", "uipartydialog");
                 OverLowerHudMovies("opened", inv.GetParent(), ById(inv.GetParent(), "uimessengerdialog", "uieventwidgetdialog", "uiwhispernotifydialog"), "uimessengerdialog");
                 if (inv.Host.Controller is Ms2.Ui.Hud.InventoryController { Native: not null })
                 {
@@ -255,7 +261,7 @@ public partial class DialogLayerOrderDriver : Node
                 Sorted("at the end", inv.GetParent());
                 SlotsAfterLowerDialogs("at the end", inv.GetParent());
                 NavigationUnderWindows("at the end", inv.GetParent(), inv, mail, enchant);
-                OverLowerHudMovies("at the end", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush");
+                OverLowerHudMovies("at the end", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush", "uipartydialog");
                 Finish("inventory, mail send and enchant kept in their layers");
                 return;
             }

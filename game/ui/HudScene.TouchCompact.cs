@@ -27,7 +27,7 @@ public partial class HudScene
     const float TouchMapW = 268f, TouchMapH = 180f, TouchMapBar = (float)NativeMinimap.PanelY;
     /// <summary>The compact buffs: how many show, their shape with the "+N", and the shape that shows all.</summary>
     const int CompactBuffs = 5, CompactBuffColumns = 3, CompactBuffRows = 2, AllBuffColumns = 12, AllBuffRows = 5;
-    /// <summary>Stage units: the help stands under the boss bar's place.</summary>
+    /// <summary>Stage units: the help stands under the boss bar's place, or in it.</summary>
     const float TouchHelpTop = 145f;
 
     static readonly string[] TouchHelpLines =
@@ -209,8 +209,9 @@ public partial class HudScene
         if (touchCorner == null) return;
         // an open window is drawn over the help and gets its taps
         touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
-            ? touchCorner.ShowHelp(new Vector2(touchLayout.Width * .5f, touchLayout.InsetTop + TouchHelpTop * touchFloor.Unit), touchLayout.PxPerMm, TouchHelpLines) : default;
+            ? TouchHelpPlace(touchCorner.HelpSize(touchLayout.PxPerMm, TouchHelpLines)) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
+        else touchCorner.ShowHelp(touchHelpBox.Position);
         if (!compact || !touchPlaced || touchPlaces.Width(TouchHudPart.MenuRow) <= 0f || gameMenuMovie == null)
         {
             touchMenuBox = default;
@@ -224,6 +225,47 @@ public partial class HudScene
         bool open = touchOpen == TouchOpen.Menu;
         touchCorner.ShowMenu(origin, scale, touchMenuAt, touchMenuLayer, open ? touchCloseWords ??= assets.Str("$s_common_close") : touchMenuWords,
             !open && gameMenu is { WantsLook: true });
+    }
+
+    int touchHelpAt;        // the place it has
+
+    /// <summary>The help's box in the middle of the window: under the boss bar's place, in that (the help is away in a fight), or above
+    /// the cast bar's. It takes the first that is clear of the other parts and keeps it while it is.</summary>
+    Rect2 TouchHelpPlace(Vector2 size)
+    {
+        if (size.X <= 0f) return default;
+        for (int i = -1; i < 3; i++)
+        {
+            var r = At(i < 0 ? touchHelpAt : i);
+            if (!TouchHelpFree(r)) continue;
+            if (i >= 0) touchHelpAt = i;
+            return r;
+        }
+        return At(touchHelpAt = 0);
+
+        Rect2 At(int place)
+        {
+            float unit = touchFloor.Unit, gap = TouchHudPlaces.Gap * unit;
+            float y = place switch
+            {
+                0 => touchLayout.InsetTop + TouchHelpTop * unit,
+                1 => touchLayout.InsetTop + gap,
+                _ => (touchPlaces.Width(TouchHudPart.CastBar) > 0f ? touchPlaces.Y(TouchHudPart.CastBar) : touchLayout.Height * .75f) - gap - size.Y,
+            };
+            return new Rect2(new Vector2((touchLayout.Width - size.X) * .5f, y).Round(), size);
+        }
+    }
+
+    bool TouchHelpFree(Rect2 r)
+    {
+        for (var part = TouchHudPart.StatBar; (int)part < TouchParts; part++)
+        {
+            // a cast is short, and the kill combo is a fight's: their places are kept while they show nothing
+            if (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && TouchPlaceBox(part).Intersects(r) && MovieDialog.IsViewShown(TouchPartMovie(part))) return false;
+        }
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+            if (touchLayout.Radius(b) is > 0f and var radius && r.Grow(radius).HasPoint(new Vector2(touchLayout.X(b), touchLayout.Y(b)))) return false;
+        return true;
     }
 
     /// <summary>The outermost icon of the bottom row has the compact menu's button in its place: it is the last of the icons above,
@@ -250,11 +292,11 @@ public partial class HudScene
 
     /// <summary>The original bar of slots comes with the skill window and the bag. On a phone it stays away where it reaches a round
     /// button of a skill (a large interface, or the buttons moved in by a camera): those are the slots then. The dodge and the use button
-    /// take no skill, and the bar may lie on them while the window is open: it is the way to take a skill out of a slot.</summary>
+    /// take no skill, and the bar may lie on them while the window is open. Without it a drag off the round button empties a slot (<see cref="TouchAct.SlotOff"/>).</summary>
     bool TouchBarWanted(double delta)
     {
         bool open = skillBookMovie != null || InventoryOpen, now = open && !touchAssigning;
-        touchAssigning = open;
+        touchAssigning = touchReader.Arranging = open;
         if (!open || !touchLayout.IsCompact) return open;
         if (now || (touchBarLook -= delta) <= 0)
         {

@@ -41,7 +41,8 @@ version. The option "Compact controls" switches between the two at any time.
 
 A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
 and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface); a skill or an item can also be dropped on
-a round button and goes to that button's slot on the page that shows.
+a round button and goes to that button's slot on the page that shows. While one of the two windows is open, a skill or an item dragged
+off its round button (or held for a moment first) and let go beside the buttons is taken out of its slot; a tap and a flick use it as always.
 
 Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`), and a guide's
 arrow to a menu entry points at the menu's icon until the menu is open.
