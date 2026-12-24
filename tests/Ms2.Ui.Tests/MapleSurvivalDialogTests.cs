@@ -132,15 +132,31 @@ public class MapleSurvivalDialogTests
         Assert.That(r.C.GetTooltip(new object[] { "m_gradeTooltip" }), Is.Null);
     }
 
-    /// <summary>The global level reward button is off until the next reward level is reached.</summary>
+    /// <summary>The global level reward button is off until the next reward level is reached, the Korean one is left alone; the reward's
+    /// effect shows once the level is reached. The data sets hold no level rewards, so the table is made here.</summary>
     [Test]
     [GameData]
     public void TheGlobalLevelRewardButtonWaitsForItsLevel([Values] bool gms2)
     {
-        var r = Open(r => { r.M.Gms2 = () => gms2; r.C.CurrentSeason = GlobalSeason; });
-        if (r.Host.Child("m_levelRewardButton", r.Child("m_rewardMovie")) is not { } button) { Assert.Ignore("no level reward button in this movie"); return; }
-        if (!r.Model.Tables.MapleSurvival.LevelRewards.ContainsKey(r.M.RewardLevel + 1)) { Assert.Ignore("no level rewards in this data"); return; }
-        Assert.That(Rt.ToBoolean(r.Host.Get(button, "enabled")), Is.EqualTo(!gms2));
+        var table = new MapleSurvivalTable(null, System.Xml.Linq.XDocument.Parse(
+            "<ms2><survivalLevelReward level='6' rewardItemID1='20000443' rewardItemRank1='1' rewardItemCount1='2'/></ms2>"), null, null);
+        var r = Open(r => { r.M.Gms2 = () => gms2; r.C.CurrentSeason = GlobalSeason; r.C.Table = () => table; });
+        var reward = r.Child("m_rewardMovie");
+        if (r.Host.Child("m_levelRewardButton", reward) is not { } button) { Assert.Ignore("no level reward button in this movie"); return; }
+        bool On(string name) => Rt.ToBoolean(r.Host.Get(r.Host.Child(name, reward), "visible"));
+        void Progress(int level, int rewarded) => r.M.Apply(new SurvivalPacket(SurvivalPacket.ProgressMode) { Level = level, RewardLevel = rewarded });
+
+        Progress(5, 5);
+        Assert.That((r.Visible("m_rewardMovie"), r.Visible("m_rewardMaxMovie")), Is.EqualTo((true, false)));
+        Assert.That((On("m_slot1"), On("m_slot2"), On("m_eff1")), Is.EqualTo((true, false, false)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(button, "enabled")), Is.EqualTo(!gms2), "level 6 not reached");
+
+        Progress(6, 5);
+        Assert.That((On("m_slot1"), On("m_slot2"), On("m_eff1")), Is.EqualTo((true, false, true)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(button, "enabled")), Is.True, "level 6 reached");
+
+        Progress(6, 6);
+        Assert.That((r.Visible("m_rewardMovie"), r.Visible("m_rewardMaxMovie")), Is.EqualTo((false, true)), "no reward left");
     }
 
     [Test]
