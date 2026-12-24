@@ -242,6 +242,7 @@ public partial class HudScene
             CurrentItemData = (id, mode, flags) => cRef.Customize is BeautyCustomize bc
                 ? ItemColoringPayload.BuildBeautyItem(bc, id, mode, flags, tables, hudModel.IsFeatureEnabled, achieveLock)
                 : null,
+            SkinColorItem = () => WornEquipment.SkinColorItem(assets.Packs, live.Me.User?.Gender ?? 0),
             SkinColorData = id => cRef.Customize is BeautyCustomize bc
                 ? ItemColoringPayload.BuildBeautySkinColor(bc, id, tables, hudModel.IsFeatureEnabled, achieveLock, cRef.ShopPalette)
                 : null,
@@ -318,7 +319,7 @@ public partial class HudScene
             IsTopBottom = i => slots.IsTopBottom(tables.Items.Get(i.Id)),
             IsTwoHanded = i => slots.IsTwoHanded(tables.Items.Get(i.Id)),
             SlotOfId = slots.SlotOfId,
-            IsAvatarColorId = id => id == WornEquipment.AvatarColorItemId,
+            IsAvatarColorId = id => id == WornEquipment.SkinColorItem(assets.Packs, live.Me.User?.Gender ?? 0),
             NewItem = slots.NewItem,
             HasItemData = i => tables.Items.Get(i) != null,
             IsHairId = id => tables.ItemModels.ForItem(tables.Items.Get(id))?.FirstSlotType == (int)EquipSlot.HR,

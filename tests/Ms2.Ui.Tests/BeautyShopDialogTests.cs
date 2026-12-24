@@ -1795,6 +1795,53 @@ public class BeautyShopDialogTests
         Assert.That(ItemColoringPayload.BuildBeautySkinColor(cust, WornEquipment.AvatarColorItemId, tables), Is.Null);
     }
 
+    /// <summary>The global skin shop takes its colours from the gender's base skin item (defaultitems slot SK), not from the
+    /// avatar colour item, which its older data lacks.</summary>
+    [GameData("gms2")]
+    [TestCase(0, 1)]
+    [TestCase(1, 2)]
+    public void TheGlobalSkinColoursAreTheGendersSkinItems(int gender, int item)
+    {
+        var r = new Rig();
+        var tables = r.Model.Tables;
+        Packs();
+        int skin = WornEquipment.SkinColorItem(packs, gender);
+        Assert.That(skin, Is.EqualTo(item));
+        var me = new MyCharacter
+        {
+            User = new UserBlock { Level = 10, Gender = (byte)gender },
+            Equips = new List<EquipItem> { new() { Uid = 10, Id = FindColorableHairIds(tables, 1)[0], Slot = EquipSlot.HR } },
+            Outfit2 = new List<EquipItem>(),
+        };
+        var cust = new BeautyCustomize(new BeautyOwnAvatar(me, _ => 0)) { IsAvatarColorId = id => id == skin };
+        r.C.Customize = cust;
+        r.C.IsItemShown = _ => false;
+        r.C.SelectId = cust.SelectId;
+        r.C.SkinColorItem = () => skin;
+        r.C.SkinColorData = id => ItemColoringPayload.BuildBeautySkinColor(cust, id, tables);
+        r.C.OnPacket(new BeautyShopPacket(0)
+        {
+            Kind = BeautyShopDialogController.PageColors,
+            Shop = new BeautyShopData(7, 4, 0, false, 0, 0, false, Pay, Recolor),
+        });
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        Assert.That(r.Host.Player.RT.Errors, Is.Empty);
+        var colours = r.Host.Get(r.Host.Get(r.Host.Child("m_customColor"), "m_colorList"), "dataProvider");
+        Assert.That(Rt.ToInt32(r.Host.Get(colours, "length")), Is.GreaterThan(0));
+        Assert.That(cust.EditItemId, Is.EqualTo(item));
+    }
+
+    /// <summary>The Korean client always uses the avatar colour item.</summary>
+    [GameData("kms")]
+    [Test]
+    public void TheKoreanSkinColoursAreTheAvatarColourItems()
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has the global rule");
+        Packs();
+        Assert.That(WornEquipment.SkinColorItem(packs, 0), Is.EqualTo(WornEquipment.AvatarColorItemId));
+        Assert.That(WornEquipment.SkinColorItem(packs, 1), Is.EqualTo(WornEquipment.AvatarColorItemId));
+    }
+
     [Test, GameData]
     public void PreviewStyleAndColorRevertOnDefaultAndLeaveWithoutBuying()
     {
