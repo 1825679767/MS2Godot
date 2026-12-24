@@ -189,8 +189,9 @@ public partial class SurvivalHeadsCheck : Node3D
         status.DisplayMonsterHpGauge = true;
         var body = Part(Enemy, "Body");
         var set = (body?.GetType().GetField("Tails", Any)?.GetValue(body) as PcTails)?.Set;
-        Check((set?.Own?.LinkCount ?? 0) == (mode ? 4 : 0), $"the enemy's tail has {set?.Own?.LinkCount ?? 0} parts");
-        if (mode) Check(set?.Own?.Data.Id == Tail, $"the enemy's tail is {set?.Own?.Data.Id}");
+        // the packet's count alone makes the tail, on any field; only the global FieldAddUser has one
+        Check((set?.Own?.LinkCount ?? 0) == 4, $"the enemy's tail has {set?.Own?.LinkCount ?? 0} parts");
+        Check(set?.Own?.Data.Id == Tail, $"the enemy's tail is {set?.Own?.Data.Id}");
 
         Enter(ProtocolProfile.Gms2, SoloMap);
         Check(session.GlobalSurvivalKind == (mode ? SurvivalFieldRules.Solo : SurvivalFieldRules.None), $"the solo field's kind is {session.GlobalSurvivalKind}");
