@@ -145,8 +145,12 @@ public sealed partial class TextPainter
             line.AddString(text, font, ramp);
             var ts = TextServerManager.GetPrimaryInterface();
             run.Glyphs = ShapedGlyphs.Read(ts, line.GetRid()).ToArray();
-            // the engine's label stands on the ascent of the line it has shaped: glyphs of another face of the chain lower it
-            float asc = (float)ts.ShapedTextGetAscent(line.GetRid()), desc = (float)ts.ShapedTextGetDescent(line.GetRid());
+            // the engine's label stands on the ascent of the part of its shaped text that is on the line, which counts only the faces its
+            // glyphs are from: those of another face of the chain lower it
+            var range = ts.ShapedTextGetRange(line.GetRid());
+            var part = ts.ShapedTextSubstr(line.GetRid(), range.X, range.Y - range.X);
+            float asc = (float)ts.ShapedTextGetAscent(part), desc = (float)ts.ShapedTextGetDescent(part);
+            ts.FreeRid(part);
             run.Lower = asc + MathF.Floor(Math.Max(0, font.GetHeight(ramp) - asc - desc) / 2) - run.Baseline;
         }
         foreach (var g in run.Glyphs) run.Width += g.Advance * g.Repeat;
