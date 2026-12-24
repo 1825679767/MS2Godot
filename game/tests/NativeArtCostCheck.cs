@@ -38,6 +38,11 @@ public partial class NativeArtCostCheck : Node
         ("shop", ShopCanvas.Movie, ShopCanvas.Ask, 4900),
         ("quest journal", QuestCanvas.Movie, QuestCanvas.Ask, 1350),
         ("minimap", MinimapCanvas.Movie, MinimapCanvas.Ask, 3800),
+        ("chat", ChatCanvas.Movie, ChatCanvas.Ask, 1200),
+        ("group chat", GroupChatCanvas.Movie, GroupChatCanvas.Ask, 600),
+        ("group chat bar", GroupChatBarCanvas.Movie, GroupChatBarCanvas.Ask, 100),
+        ("phone chat", ChatCanvas.Movie, PhoneChatCanvas.Ask, 800),
+        ("phone chat button", PhoneChatCanvas.ButtonMovie, PhoneChatCanvas.AskButton, 20),
     };
 
     public override void _Ready()
