@@ -85,6 +85,7 @@ public sealed class JobSystem
             NormalAttackSkill = () => model.NormalAttackSkill,
         };
         jobs.Read(book);
+        jobs.FollowLevel(model.Player.Level);
         return jobs;
     }
 
@@ -161,6 +162,14 @@ public sealed class JobSystem
             SyncSubSkills(s);
         }
         RecalcPoints();
+    }
+
+    /// <summary>The global client has one job system, which <see cref="UpdateLearnable"/> brings to each new level; a window here
+    /// reads the server's book into its own, which can be older than the last level. A Korean book is left as it came: its rule
+    /// reads the rank, which only a new book changes.</summary>
+    public void FollowLevel(int level)
+    {
+        if (Job is { IsGms2: true } && level > 0) UpdateLearnable(level);
     }
 
     /// <summary>SyncSubSkills @0x14063a330 (:489): the job row's sub skills take the skill's learnt state and its level,

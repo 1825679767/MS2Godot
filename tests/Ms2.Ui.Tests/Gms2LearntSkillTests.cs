@@ -62,6 +62,23 @@ public class Gms2LearntSkillTests
             SkillCast.StateSkillLearnt(SkillCast.GlideState, book)), Is.EqualTo((true, false, true)));
     }
 
+    /// <summary>The beginner's basic skills are learnt from level 2 on (table/job.xml). The client's one job system learns them at the
+    /// level up (CJobClass::UpdateLearnable); a skill window that opens after it, over a book from before it, shows them learnt too.</summary>
+    [Test, GameData("gms2")]
+    public void AWindowThatOpensAfterTheLevelUpShowsTheSkillsOfTheLevel()
+    {
+        var model = new UiModel(GameTables.Shared(TestData.Packs(DataSets.Dir()), "en")) { HasLocalPlayer = true };
+        var book = new SkillBook { Rank = 0, JobGroup = 1, Skills = [new BookSkill((int)Climb, 1, false, true, false), new BookSkill(10000001, 1, false, false, false)] };
+        bool Learnt(int level) { model.Player.Level = level; return JobSystem.ForPlayer(model, book).FindSkill(10000001).Learned; }
+        Assert.That((Learnt(0), Learnt(1), Learnt(2)), Is.EqualTo((false, false, true)));
+        // and the window that is open during the level up
+        model.Player.Level = 1;
+        var open = JobSystem.ForPlayer(model, book);
+        var window = new SkillBookTreeController { Jobs = open };
+        window.OnLevelChanged(2);
+        Assert.That((open.FindSkill(10000001).Learned, open.FindSkill(Climb).Learned), Is.EqualTo((true, true)));
+    }
+
     /// <summary>SkillSlot::IsDisabled (skillslot.cpp:1448-1459): a skill with a motion and no key is grey, on the KMS client only
     /// while no skill set is held.</summary>
     [Test]
