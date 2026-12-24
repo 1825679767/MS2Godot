@@ -15,6 +15,11 @@ public sealed record ServerEntry(string Name, string Host, int Port)
     public DateTime? LastUsed { get; init; }
     /// <summary>What the file says of it that this version does not know: written back as it was. Null = nothing.</summary>
     internal Dictionary<string, JsonElement> Unknown { get; init; }
+    /// <summary>What the file says of the game and the last connection when this version cannot read that; written back as well.</summary>
+    internal string GameText { get; init; }
+    internal string LastUsedText { get; init; }
+    /// <summary>The entry's number in this run: it stays the same when the entry is changed or stands elsewhere in the list.</summary>
+    internal int Id { get; init; }
 
     /// <summary>The address as the list shows it and the store saves it.</summary>
     public string Address => Host + ":" + Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -75,19 +80,23 @@ public static class ServerAddress
         return true;
     }
 
-    /// <summary>A name for the list: not empty, trimmed.</summary>
+    /// <summary>A name for the list: one line, not empty, trimmed.</summary>
     public static bool TryName(string text, out string name, out string problem)
     {
-        name = (text ?? "").Trim();
+        name = string.Concat((text ?? "").Select(c => Breaks(c) ? ' ' : c)).Trim();
         problem = name.Length == 0 ? LaunchText.NoName : null;
         return problem == null;
     }
+
+    /// <summary>Line ends and other control characters, and the marks that turn the writing direction of what follows.</summary>
+    static bool Breaks(char c) => char.IsControl(c) || c is '\u2028' or '\u2029' or (>= '\u202a' and <= '\u202e') or (>= '\u2066' and <= '\u2069');
 }
 
 /// <summary>
 /// The launcher's saved server list: user://servers.json (the caller gives the path, so tests use their own). A missing
-/// file is an empty list; a file that does not parse is an empty list too, never an exception. Entries whose address no
-/// longer parses are dropped on load. The file holds no account and no password.
+/// file is an empty list; a file that does not parse is an empty list too, never an exception. A row this version cannot use (an
+/// address of another form, a newer client's) is not shown and stays in the file as it is. Another client may write the file while
+/// this one runs: <see cref="Save"/> takes over what that one changed. The file holds no account and no password.
 /// </summary>
 public sealed class ServerList
 {
@@ -96,7 +105,7 @@ public sealed class ServerList
     /// <summary>What the file holds, in the order the list shows.</summary>
     public sealed class FileFormat
     {
-        [JsonPropertyName("servers")] public List<FileEntry> Servers { get; set; } = new();
+        [JsonPropertyName("servers")] public List<JsonElement> Servers { get; set; }
         [JsonExtensionData] public Dictionary<string, JsonElement> Unknown { get; set; }
     }
 
@@ -117,8 +126,15 @@ public sealed class ServerList
 
     /// <summary>What the file holds beside the servers that this version does not know: a newer one's, written back.</summary>
     Dictionary<string, JsonElement> unknown;
+    /// <summary>The rows this version cannot use, written back behind the others.</summary>
+    List<JsonElement> unread = new();
 
-    /// <summary>The file the list came from did not read whole: <see cref="Save"/> keeps a copy of it.</summary>
+    /// <summary>The file as this list last read or wrote it, null = there was none, and the entries it held.</summary>
+    string knownText;
+    List<ServerEntry> known = new();
+    int ids;
+
+    /// <summary>The file the list came from did not read at all: <see cref="Save"/> keeps a copy of it.</summary>
     string damagedPath;
     /// <summary>The file is there and could not be read: <see cref="Save"/> does not write over it.</summary>
     string unreadPath;
@@ -133,32 +149,42 @@ public sealed class ServerList
         try
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return list;
-            var file = JsonSerializer.Deserialize<FileFormat>(File.ReadAllText(path));
-            if (file?.Servers == null) { list.damagedPath = path; return list; }
-            list.unknown = file.Unknown;
-            foreach (var row in file.Servers)
-            {
-                string name = (row?.Name ?? "").Trim();
-                if (row == null || name.Length == 0 || !ServerAddress.TryParse(row.Address, out var host, out int port, out _))
-                {
-                    list.damagedPath = path;   // the row is not shown, and the next save writes only the rows that are
-                    continue;
-                }
-                list.entries.Add(new ServerEntry(name, host, port) { Kind = KindOf(row.Game), LastUsed = TimeOf(row.LastUsed), Unknown = row.Unknown });
-            }
+            list.knownText = File.ReadAllText(path);
+            if (!list.Read(list.knownText)) list.damagedPath = path;
+            list.known = new(list.entries);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { list.unreadPath = path; }
-        catch (Exception)
-        {
-            // a truncated or hand-edited file starts the list empty, as a missing one does
-            list.entries.Clear();
-            list.damagedPath = path;
-        }
         return list;
     }
 
-    /// <summary>Writes the list, whole or not at all; a file that did not read whole is copied beside it first. False with the
-    /// key of a text when the file cannot be written, or was there and could not be read (the caller shows it).</summary>
+    /// <summary>Takes the entries of a file's text. False, with nothing taken, when it is not a server list (truncated, edited by hand).</summary>
+    bool Read(string text)
+    {
+        FileFormat file = null;
+        try { file = JsonSerializer.Deserialize<FileFormat>(text); }
+        catch (Exception e) when (e is JsonException or NotSupportedException) { }
+        if (file?.Servers == null) return false;
+        unknown = file.Unknown;
+        foreach (var given in file.Servers)
+        {
+            FileEntry row = null;
+            try { row = given.Deserialize<FileEntry>(); }
+            catch (Exception e) when (e is JsonException or NotSupportedException) { }
+            if (row == null || !ServerAddress.TryName(row.Name, out string name, out _) || !ServerAddress.TryParse(row.Address, out var host, out int port, out _))
+            {
+                unread.Add(given);
+                continue;
+            }
+            entries.Add(new ServerEntry(name, host, port)
+            {
+                Kind = KindOf(row.Game), GameText = row.Game, LastUsed = TimeOf(row.LastUsed), LastUsedText = row.LastUsed, Unknown = row.Unknown, Id = ids++,
+            });
+        }
+        return true;
+    }
+
+    /// <summary>Writes the list, whole or not at all, with what another client wrote since it was read; a file that did not read is copied
+    /// beside it first. False with the key of a text when the file cannot be written, or was there and could not be read (the caller shows it).</summary>
     public bool Save(string path, out string problem)
     {
         problem = null;
@@ -169,18 +195,18 @@ public sealed class ServerList
                 problem = LaunchText.NotRead;
                 return false;
             }
-            var file = new FileFormat
+            string now = File.Exists(path) ? File.ReadAllText(path) : null;
+            if (now != null && now != knownText)
             {
-                Unknown = unknown,
-                Servers = entries.Select(e => new FileEntry
-                {
-                    Name = e.Name, Address = e.Address, Game = GameOf(e.Kind), Unknown = e.Unknown,
-                    LastUsed = e.LastUsed?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
-                }).ToList(),
-            };
-            if (path == damagedPath && File.Exists(path)) Ms2.Formats.Options.AtomicFile.KeepDamaged(path);
-            Ms2.Formats.Options.AtomicFile.Write(path, JsonSerializer.Serialize(file, WriteOptions));
+                var other = new ServerList();
+                if (other.Read(now)) { Join(other); damagedPath = null; } else damagedPath = path;
+            }
+            var file = new FileFormat { Unknown = unknown, Servers = entries.Select(e => JsonSerializer.SerializeToElement(RowOf(e))).Concat(unread).ToList() };
+            if (path == damagedPath && now != null) Ms2.Formats.Options.AtomicFile.KeepDamaged(path);
+            string text = JsonSerializer.Serialize(file, WriteOptions);
+            Ms2.Formats.Options.AtomicFile.Write(path, text);
             damagedPath = null;
+            (knownText, known) = (text, new(entries));
             return true;
         }
         catch (Exception e)
@@ -191,10 +217,58 @@ public sealed class ServerList
         }
     }
 
+    static FileEntry RowOf(ServerEntry e) => new()
+    {
+        Name = e.Name, Address = e.Address, Game = GameOf(e.Kind) ?? e.GameText, Unknown = e.Unknown,
+        LastUsed = e.LastUsed?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture) ?? e.LastUsedText,
+    };
+
+    /// <summary>
+    /// The file holds another list than this one read or wrote: another client changed it. What was changed here stays, everything else is
+    /// as the other one left it. A row it removed goes here too, unless this one changed or used that server since.
+    /// </summary>
+    void Join(ServerList other)
+    {
+        var theirs = new List<ServerEntry>(other.entries);
+        var same = new Dictionary<int, ServerEntry>();
+        // the file has no numbers for its rows: the same row is the one with the same name and address, else the same address, else the same name
+        foreach (var alike in new Func<ServerEntry, ServerEntry, bool>[] { (a, b) => SameServer(a, b) && a.Name == b.Name, SameServer, (a, b) => a.Name == b.Name })
+            foreach (var was in known)
+            {
+                if (same.ContainsKey(was.Id) || theirs.FindIndex(t => alike(was, t)) is not (>= 0 and var at)) continue;
+                same[was.Id] = theirs[at];
+                theirs.RemoveAt(at);
+            }
+        foreach (var was in known)
+        {
+            int at = entries.FindIndex(e => e.Id == was.Id);
+            if (at < 0) continue;       // removed here
+            var mine = entries[at];
+            bool changed = mine.Name != was.Name || !SameServer(mine, was);
+            if (!same.TryGetValue(was.Id, out var their))
+            {
+                if (!changed && mine.LastUsed == was.LastUsed) entries.RemoveAt(at);
+                continue;
+            }
+            var joined = changed ? mine with { Unknown = their.Unknown } : their with { Id = mine.Id };
+            // what was learned belongs to the address
+            if (!changed && SameServer(mine, their) && mine.Kind != was.Kind) joined = joined with { Kind = mine.Kind };
+            if (SameServer(mine, their) && Later(mine.LastUsed, their.LastUsed) is { } used) joined = joined with { LastUsed = used };
+            entries[at] = joined;
+        }
+        foreach (var added in theirs) entries.Add(added with { Id = ids++ });
+        (unknown, unread) = (other.unknown, other.unread);
+    }
+
+    static bool SameServer(ServerEntry a, ServerEntry b) => a.Port == b.Port && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase);
+    static DateTime? Later(DateTime? a, DateTime? b) => a == null || b > a ? b : a;
+
     static string GameOf(ServerKind kind) => kind switch { ServerKind.Korean => "korean", ServerKind.Global => "global", _ => null };
     static ServerKind KindOf(string game) => game switch { "korean" => ServerKind.Korean, "global" => ServerKind.Global, _ => ServerKind.Unknown };
     static DateTime? TimeOf(string text) => DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
         System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+
+    internal int IndexOf(int id) => entries.FindIndex(e => e.Id == id);
 
     /// <summary>The entry the player connected to last, -1 when there is none.</summary>
     public int LastUsed
@@ -222,7 +296,7 @@ public sealed class ServerList
     public bool Add(string name, string address, out string problem)
     {
         if (!TryEntry(name, address, out var entry, out problem)) return false;
-        entries.Add(entry);
+        entries.Add(entry with { Id = ids++ });
         return true;
     }
 
@@ -234,7 +308,7 @@ public sealed class ServerList
         if (!TryEntry(name, address, out var entry, out problem)) return false;
         // another address is another server: what was learned of the old one goes
         var old = entries[index];
-        entries[index] = old.Host == entry.Host && old.Port == entry.Port ? old with { Name = entry.Name } : entry with { Unknown = old.Unknown };
+        entries[index] = old.Host == entry.Host && old.Port == entry.Port ? old with { Name = entry.Name } : entry with { Unknown = old.Unknown, Id = old.Id };
         return true;
     }
 
