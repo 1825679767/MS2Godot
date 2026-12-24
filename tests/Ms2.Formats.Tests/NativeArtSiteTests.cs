@@ -32,7 +32,7 @@ public class NativeArtSiteTests
     static readonly string[] Makers = { "ui/native/NativeWindowArt.cs", "ui/native/PhoneArt.cs" };
 
     /// <summary>An Ask that is no window's or part's own: it is called by another one, or a check scene's only.</summary>
-    static readonly string[] Shared = { "RewardPainter.Ask", "TalkScenery.Ask" };
+    static readonly string[] Shared = { "RewardPainter.Ask", "TalkScenery.Ask", "MapPainter.Ask" };
 
     [Test]
     public void EveryPartOfTheHudIsListed()
