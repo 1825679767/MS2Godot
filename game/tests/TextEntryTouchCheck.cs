@@ -130,7 +130,8 @@ public partial class TextEntryTouchDriver : Node
         }
         await Seconds(0.2);
         var r = rect();
-        Check(r.End.Y - Lifted <= KeyboardTop && r.Position.Y - Lifted >= 0, $"{name}: at {r.Position.Y}..{r.End.Y}, up by {Lifted}, the keyboard begins at {KeyboardTop}");
+        // of a letter, taller than the room above the keyboard, the first lines are there
+        Check((r.End.Y - Lifted <= KeyboardTop || r.Size.Y > KeyboardTop && r.Position.Y - Lifted <= KeyboardTop / 4) && r.Position.Y - Lifted >= 0, $"{name}: at {r.Position.Y}..{r.End.Y}, up by {Lifted}, the keyboard begins at {KeyboardTop}");
         n = calls.Count;
         int length = text().Length;
         await TypeText(typed);
@@ -153,7 +154,7 @@ public partial class TextEntryTouchDriver : Node
         {
             await Seconds(0.2);
             await Tap(at + new Vector2(0, Lifted));
-            Check(!KeyboardUp && Lifted == 0, $"{name}: a tap beside it left the keyboard {(KeyboardUp ? "up" : "down")}, the picture up by {Lifted}");
+            Check(!KeyboardUp && Lifted == 0, $"{name}: a tap beside it left the keyboard {(KeyboardUp ? "up" : "down")}, the picture up by {Lifted}; the movies' focus is on {As3View.FocusedInputField(out _)?.InstanceName ?? "nothing"}");
         }
         GD.Print($"text entry touch: {name}: {(failures == failed ? "ok" : "FAIL")}");
     }
@@ -387,6 +388,20 @@ public partial class TextEntryTouchDriver : Node
         own.Close();
         await Seconds(0.5);
         Check(!KeyboardUp, "the closed small window left the keyboard up");
+
+        // a letter: Enter is a line break of its text, though the window has the key first
+        typeof(HudScene).GetMethod("OpenMailSend", Private)!.Invoke(hud, new object[] { null });
+        var mail = (MovieDialog)typeof(HudScene).GetField("mailSendMovie", Private)!.GetValue(hud);
+        await Seconds(1.5);
+        Check(!KeyboardUp, "the letter's window opened the keyboard by itself");
+        var letter = Inputs((AsDisplayObject)mail.Host.Entity).FirstOrDefault(f => f.multiline);
+        if (letter == null) { Check(false, "the letter has no text field"); return; }
+        await Field("letter", Place(letter), () => letter.text, Kind.Multiline, 1000, "abc", null);
+        int before = letter.text.Length;
+        Press(Key.Enter, '\0');
+        await Seconds(0.5);
+        Check(letter.text.Length == before + 1 && letter.text[^1] == '\r', $"Enter in the letter made {letter.text.Length - before} characters");
+        Check(KeyboardUp, "Enter in the letter closed the keyboard");
     }
 
     static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o)
