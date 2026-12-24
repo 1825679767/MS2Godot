@@ -117,7 +117,7 @@ public class Gms2Stage2Tests {
         w.WriteByte(1); w.WriteInt(0); w.WriteInt(0); w.WriteInt(250); w.WriteInt(300);   // cost: type, item, tag, price, sale
         w.WriteByte(2); w.WriteInt(500); w.WriteInt(10); w.WriteInt(3); w.WriteInt(0); w.WriteString("a,b");
         w.WriteInt(0); w.WriteInt(0); w.WriteByte(0); w.WriteShort(0); w.WriteByte(0); w.WriteShort(0); w.WriteBool(false);
-        w.WriteShort(5); w.WriteByte(0); w.WriteByte(1); w.WriteString("tag"); w.WriteShort(0); w.WriteInt(0);
+        w.WriteShort(5); w.WriteByte(3); w.WriteByte(1); w.WriteString("tag"); w.WriteShort(0); w.WriteInt(0);
         w.WriteBool(true); w.WriteBool(true);                                              // wear for preview, restricted
         w.WriteBool(true); w.WriteLong(100); w.WriteLong(200); w.WriteShort(1); w.WriteInt(10); w.WriteInt(20); w.WriteByte(1); w.WriteByte(3);
         Gms2CharacterListLayoutTests.WriteBody(w);
@@ -125,7 +125,8 @@ public class Gms2Stage2Tests {
         var p = ShopPacket.Read(r, Gms);
         Assert.That(p.Products, Has.Count.EqualTo(1));
         var e = p.Products[0];
-        Assert.That((e.Serial, e.ItemId, e.Price, e.Limit, e.Bought, e.Bundle, e.Label, e.IconTag, e.Categories), Is.EqualTo((11, 20000001, 250L, 10, 3, 5, 1, "tag", "a,b")));
+        Assert.That((e.Serial, e.ItemId, e.Price, e.Limit, e.Bought, e.Bundle, e.IconTag, e.Categories), Is.EqualTo((11, 20000001, 250L, 10, 3, 5, "tag", "a,b")));
+        Assert.That((e.Label, e.SaleTag), Is.EqualTo((3, 1)), "the label, then the sale tag (CNpcShopProductBase::ReadPacket, GMS2 @0x140741ea0)");
         Assert.That(e.Period.Start, Is.EqualTo(100));
         Assert.That(e.Period.Days, Is.EqualTo(new[] { 3 }));
         Assert.That(r.Available, Is.EqualTo(0));
