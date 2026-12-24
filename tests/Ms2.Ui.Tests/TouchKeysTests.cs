@@ -131,6 +131,15 @@ public class TouchKeysTests
     static bool OnPhone(TouchOptions.Mode m, bool device, double shortPx, double dpi, bool original = false) =>
         WindowFit.OwnLayout(m, device, (float)(shortPx * 25.4 / dpi), original);
 
+    [Test]
+    public void TheScreenIsMeasuredOnlyWhereItsSizeDecides()
+    {
+        foreach (var m in Enum.GetValues<TouchOptions.Mode>())
+            foreach (bool device in new[] { false, true })
+                Assert.That(WindowFit.FormOf(m, device, 60) != WindowFit.FormOf(m, device, 300), Is.EqualTo(WindowFit.BySize(m, device)), $"{m}, touch {device}");
+        Assert.That(WindowFit.BySize(TouchOptions.Mode.Auto, false), Is.False, "a PC, whose display server answers a frame later");
+    }
+
     /// <summary>The fishing float fills the screen in the popups' layer and is played with the action key alone.</summary>
     [Test]
     public void AFingerAnywhereIsTheActionKeyOfAGameThatNeedsOnlyThat()
