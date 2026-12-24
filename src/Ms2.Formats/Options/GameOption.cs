@@ -329,14 +329,15 @@ public sealed class GameOption
         /// <paramref name="experimentalPercent"/>/100 while keeping the resulting stage at least
         /// <see cref="MinStageWidth"/> x <see cref="MinStageHeight"/> so dialogs stay reachable on any window.
         /// </summary>
-        public static float ScaledViewportFactor(float width, float height, float option, int experimentalPercent)
+        /// <param name="minStageHeight">A taller stage to keep, <see cref="DesignHeight"/> for the lobby.</param>
+        public static float ScaledViewportFactor(float width, float height, float option, int experimentalPercent, float minStageHeight = MinStageHeight)
         {
             float baseFactor = ViewportFactor(width, option);
             int pct = ClampExperimentalScale(experimentalPercent);
             if (pct <= DefaultExperimentalScale) return baseFactor;
             float scaled = baseFactor / (pct / 100f);
             float floorW = MinStageWidth / Math.Max(width, 1f);
-            float floorH = height > 0f ? MinStageHeight / height : 0f;
+            float floorH = height > 0f ? minStageHeight / height : 0f;
             float floor = MathF.Max(floorW, floorH);
             return MathF.Min(baseFactor, MathF.Max(scaled, floor));
         }

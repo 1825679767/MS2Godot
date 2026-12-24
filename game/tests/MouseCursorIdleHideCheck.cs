@@ -151,6 +151,15 @@ public partial class MouseCursorIdleHideCheck : Node
                 Move(PA); step = 19; return;
             case 19:
                 Expect(!Layer.IdleHidden && Shown, "a motion after the hide-UI key did not show the cursor");
+                Input.ParseInputEvent(new InputEventScreenTouch { Index = 0, Pressed = true, Position = PB });
+                step = 30; return;
+            case 30:  // a finger: no cursor where it was, and a mouse's motion brings it back
+                Expect(!Shown && Input.MouseMode == Input.MouseModeEnum.Hidden, "a finger on the screen leaves the drawn cursor");
+                Input.ParseInputEvent(new InputEventScreenTouch { Index = 0, Pressed = false, Position = PB });
+                Move(PB); step = 31; return;
+            case 31:
+                Expect(Shown, "the mouse after a finger does not show the cursor");
+                Move(PA);
                 Settings.SystemCursor = true;
                 Layer.ApplySystemCursor(); step = 20; return;
             case 20:  // the system cursor option on: its shape shows, the idle hide takes it away and a motion gives it back

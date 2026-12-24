@@ -837,6 +837,7 @@ public partial class HudScene : Node, IUiStageHost
         bool changed = UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
         changed |= UiScale.SetExtraScale(Settings.UiScale);
         changed |= UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        changed |= UiScale.SetLobby(false);
         if (!changed) return;
         var root = new List<MovieDialog>();
         AddRootLayers(root);
@@ -1739,6 +1740,8 @@ public partial class HudScene : Node, IUiStageHost
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
             FoldedMenuPos = TouchFoldedMenuPos,
+            FoldedMenuWords = TouchMenuWords,
+            OpenMenuList = TouchOpenListBox,
             OneMenuArrow = TouchHudFolds,
             TargetAway = TouchGuideTargetAway,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
@@ -1836,7 +1839,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     bool GuidePopupOrBoxOpen() =>
         Ms2.Ui.Hud.DialogGates.AnyDialogShown(MovieDialog.Live)
-        || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true;
+        || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true || PhoneWindows.HasScreen;
 
     /// <summary>
     /// CUIService::FindObject(id) as the guide's arrows use it (Unk_BreakDialog&lt;UIInventoryDialog&gt;(0x4e2d),
@@ -1913,7 +1916,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>UIGuideEventArrowDialog::vfunc_2's gates (uiguideeventarrow.cpp:569-575): the cinematic sub scene or a
     /// shown message box.</summary>
     bool GuideCinematicOrBox() =>
-        Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId == 0x6200041 || MessageBoxLayer.Instance?.Shown == true;
+        Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId == 0x6200041 || MessageBoxLayer.Instance?.Shown == true || PhoneWindows.HasScreen;
 
     /// <summary>
     /// UIGuideEventArrow::vfunc_2's projection (@0x14195dee0): the camera's place of the point (FUN_140af0700) at the
@@ -5987,6 +5990,7 @@ public partial class HudScene : Node, IUiStageHost
     void ToggleMyInfo()
     {
         if (myInfo == null || myInfo.IsClosed) OpenMyInfo();
+        else if (phoneBag is { ShowsCharacter: false }) phoneBag.ShowCharacter();       // the phone's window for both is up, at an item
         else myInfo.Close();
     }
 
@@ -6000,8 +6004,9 @@ public partial class HudScene : Node, IUiStageHost
     void OpenMyInfo()
     {
         if (GuideRefusesOpen("MyInfoDialog")) return;
-        if (PhoneBagSet() != null) ShowInventory();      // the phone's one window for both
-        else ShowMyInfo();
+        if (PhoneBagSet() == null) { ShowMyInfo(); return; }
+        ShowInventory();                                // the phone's one window for both
+        if (myInfo is { IsClosed: false }) phoneBag?.ShowCharacter();
     }
 
     void DropMyInfo()
@@ -7146,7 +7151,7 @@ public partial class HudScene : Node, IUiStageHost
             SurvivalRefused = SurvivalItemRefused,
             MergeShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x39) == true,   // uiinventorydialog.cpp:922
             OpenBoxShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(Ms2.Ui.Hud.InventoryController.OpenBoxShutdownContent) == true,   // itemfunctiondispatch.cpp:694
-            LinkItem = ChatLog.LinkItem,                  // InvenSlot::vfunc_15: Shift+click links the item into the chat input
+            LinkItem = LinkFromBag,                       // InvenSlot::vfunc_15: Shift+click links the item into the chat input
             // the GMS2 client's tab list puts survival first on a mapType 15/16 field (@0x140d87010); the KMS2 client has no such tab
             Gms2SurvivalField = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA" ? () => CurrentFieldMapType() is 15 or 16 : null,
             // the GMS2 client's tab list numbers its tabs as the GMS2 wire (@0x140d87010); the guide's inventoryTab values use them

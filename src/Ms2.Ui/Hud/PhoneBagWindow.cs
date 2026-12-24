@@ -210,6 +210,11 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
             cells.Add(new PhoneKit.Cell("category " + i, Tr(tabs[i].Label), () => Open(n), Icon: icon != null && Kit.Font.Shape(icon) > 0 ? icon : null));
         }
         Kit.Column(a, "categories", a.Box.Less(M.CellGap), M.S(204), cells, tab);
+        if (showKind && (uint)tab < (uint)a.List.Parts.Count)
+        {
+            showKind = false;
+            a.List.Show(a.List.Parts[tab]);
+        }
         for (int i = 0; i < a.List.Parts.Count && i < tabNew.Length; i++)
         {
             a.List.Parts[i].Dot = tabNew[i];
@@ -408,11 +413,12 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         ShowSearch(searchText, SearchFocused);
     }
 
+    /// <summary>The names found stay open: a press on one of them takes the focus from the field before the window hears of it. A tap
+    /// beside them closes them, like any list of the window.</summary>
     public void SearchFocusChanged(bool on)
     {
         if (on) StopPlacing();
         ShowSearch(searchText, on);
-        if (!on && !Pressing) Found(Array.Empty<string>());
     }
 
     protected override void SearchTapped() => SearchFocus?.Invoke(true);
@@ -420,6 +426,32 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     {
         SearchTextSet?.Invoke("");
         SearchChanged("");
+    }
+
+    /// <summary>What the player had before them, for the same window laid out again: the tab, the chosen item, how far down the list
+    /// is (of its length), the search and whether somebody types.</summary>
+    public readonly record struct Place(int Tab, int Slot, string Worn, bool Character, double Down, string Search, bool Typing);
+
+    public Place State
+    {
+        get => new(tab, slot, binding, page, Grid.List.Scroll.Max > 0 ? Grid.List.Scroll.Offset / (double)Grid.List.Scroll.Max : 0, searchText, SearchFocused);
+        set
+        {
+            Open(value.Tab);
+            Settle();
+            if (value.Slot >= 0) ChooseSlot(value.Slot);
+            else if (value.Worn != null) ChooseWorn(value.Worn);
+            else if (value.Character) ShowPage();
+            Grid.List.Scroll.Jump((int)Math.Round(value.Down * Grid.List.Scroll.Max));
+            Mark(Grid);
+            ListMoved?.Invoke(Grid);
+            if (value.Search.Length > 0)
+            {
+                SearchTextSet?.Invoke(value.Search);
+                SearchChanged(value.Search);
+            }
+            if (value.Typing) SearchFocus?.Invoke(true);
+        }
     }
 
     void Found(IReadOnlyList<string> names)
@@ -473,6 +505,9 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     public IReadOnlyList<BagTab> Tabs => tabs;
     public int Tab => tab;
 
+    /// <summary>The list of the categories moves to the open one when it is laid out next: at the window's first open it has no cells yet.</summary>
+    bool showKind;
+
     void Open(int i)
     {
         if (i == tab || (uint)i >= (uint)tabs.Length) return;
@@ -483,7 +518,7 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         Mark(Grid);
         ChosenChanged();
         Grid.List.Scroll.Jump(0);
-        if ((uint)i < (uint)Kinds.List.Parts.Count) Kinds.List.Show(Kinds.List.Parts[i]);
+        showKind = true;
         TabSelected?.Invoke(i);
     }
 
