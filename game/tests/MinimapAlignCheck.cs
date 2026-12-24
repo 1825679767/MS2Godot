@@ -290,6 +290,11 @@ public partial class MinimapAlignDriver : Node
         await Mouse(100, 200);
         if (Arg("--out") is { } dir) { using var all = await Shot(); all.SavePng($"{dir}/{at.Replace(' ', '-').Replace("%", "")}.png"); }
 
+        if (at.EndsWith("lean"))
+        {
+            Lean(at, boxes, screen);
+            return;
+        }
         foreach (string must in new[] { "title", "players", "back", "frame", "portraits", "sliderBars", "mapThumb", "backThumb", "zoomIn", "zoomOut", "resize", "buttons0", "buttons3", "buttons4", "name", "channel" })
             Check(boxes.TryGetValue(must, out var b) && b.Size.X > 0, $"{at}: no {must}");
         if (boxes.Count < 14) return;
@@ -318,6 +323,24 @@ public partial class MinimapAlignDriver : Node
         worst = 0;
 
         void Mean(string what, float off) { worst = Math.Max(worst, Math.Abs(off)); Check(Math.Abs(off) <= 1, $"{what}: off by {F(off)}"); }
+    }
+
+    /// <summary>The lean controls' small map: a frame and the map inside it, no title, buttons or list; in the screen's top right
+    /// corner, inside the screen's insets.</summary>
+    void Lean(string at, Dictionary<string, Rect2> boxes, Rect2 screen)
+    {
+        foreach (string must in new[] { "frame", "back" })
+            Check(boxes.TryGetValue(must, out var b) && b.Size.X > 0, $"{at}: no {must}");
+        foreach (string gone in new[] { "title", "players", "buttons0", "zoomIn", "mapThumb", "resize" })
+            Check(!boxes.TryGetValue(gone, out var b) || b.Size.X <= 0, $"{at}: {gone} {(boxes.TryGetValue(gone, out var g) ? F(g) : "")} is drawn on the lean map");
+        if (!boxes.TryGetValue("frame", out var frame) || !boxes.TryGetValue("back", out var back) || frame.Size.X <= 0 || back.Size.X <= 0) return;
+        Check(screen.Encloses(frame), $"{at}: the frame {F(frame)} leaves the screen");
+        Check(frame.Grow(1).Encloses(back), $"{at}: the map {F(back)} leaves its frame {F(frame)}");
+        var safe = (MinimapAlignDriver.Arg("--safe") ?? "0,0,0,0").Split(',').Select(float.Parse).ToArray();
+        Check(Math.Abs(frame.End.X - (screen.End.X - safe[2])) <= 1.5f && Math.Abs(frame.Position.Y - safe[1]) <= 1.5f,
+            $"{at}: the frame {F(frame)} is not in the screen's top right corner {F(screen)} (insets {string.Join(",", safe)})");
+        Check(frame.Size.X < screen.Size.X * 0.4f && frame.Size.Y < screen.Size.Y * 0.4f, $"{at}: the small map {F(frame)} is not small on {F(screen)}");
+        GD.Print($"minimap align: {at}: lean map frame {F(frame)}, map {F(back)}");
     }
 
     /// <summary>The words of every language in the title, in the list and beside a mark: inside their place, none cut off.</summary>
@@ -379,15 +402,19 @@ public partial class MinimapAlignDriver : Node
             {
                 Scale(percent);
                 await Pass(300);
-                foreach (var (how, on, left) in new[] { ("", false, false), (" touch", true, false), (" touch left-handed", true, true) })
+                // the touch rows measure the whole window: a phone's lean controls draw a small map without a title, buttons or
+                // list instead (the "lean" row), which has parts of its own
+                foreach (var (how, on, left, lean) in new[] { ("", false, false, false), (" touch", true, false, false), (" touch left-handed", true, true, false), (" lean", true, false, true) })
                 {
                     Settings.TouchLeftHanded = left;
                     Settings.TouchMode = on ? TouchOptions.Mode.On : TouchOptions.Mode.Off;
+                    Settings.TouchCompactControls = lean ? TouchOptions.Mode.On : TouchOptions.Mode.Off;
                     await Pass(1900);       // the places follow every 1.5 s
                     Place("Tria");
                     await Parts($"{size.X}x{size.Y} {percent}%{how}");
                 }
                 Settings.TouchMode = TouchOptions.Mode.Off;
+                Settings.TouchCompactControls = TouchOptions.Mode.Auto;
                 await Pass(400);
                 if (percent == 125) continue;
                 foreach (int text in new[] { 100, 150 })

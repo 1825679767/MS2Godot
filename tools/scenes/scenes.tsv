@@ -100,3 +100,12 @@ phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 -
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 talk_phone	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@ ;; --size 3120x1440 --sweep		--fixed-fps 60
+minimap_align	-		--options-file @OPTS@	2400
+skill_window	-		--window-ui=native ;; --window-ui=classic
+phone_chat	-		--options-file @OPTS@
+touch_hud	-		--options-file @OPTS@
+chat_web_link_check	-	MS2_SHELL_OPEN_LOG=@TMP@/shell-open.log	--options-file @OPTS@ --window-ui=classic
+experimental_options	-	XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
+settings_backup_check	-	XDG_DATA_HOME=@TMP@/xdg	
+wild_pet_tag	-		--options-file @OPTS@
+minimap_and_scale	-	XDG_DATA_HOME=@TMP@/xdg	--window-ui=classic ;; --window-ui=native

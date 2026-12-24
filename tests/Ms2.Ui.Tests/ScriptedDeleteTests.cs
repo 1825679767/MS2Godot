@@ -22,4 +22,12 @@ public class ScriptedDeleteTests
     [TestCase(null)]
     [TestCase("First")]
     public void AnEmptyListDeletesNobody(string wanted) => Assert.That(ScriptedDelete.Row(System.Array.Empty<string>(), wanted), Is.EqualTo(-1));
+
+    [TestCase(0, 8, 60, 8)]
+    [TestCase(7, 8, 60, 8)]
+    [TestCase(8, 8, 60, 60)]
+    [TestCase(57, 8, 60, 60)]
+    [TestCase(5, 8, 3, 8)]
+    public void FarRowsNeedRowsForEveryCharacter(int row, int shown, int characters, int expected) =>
+        Assert.That(ScriptedDelete.RowsToShow(row, shown, characters), Is.EqualTo(expected));
 }
