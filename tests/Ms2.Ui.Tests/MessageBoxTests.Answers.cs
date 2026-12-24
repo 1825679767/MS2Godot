@@ -274,4 +274,54 @@ public partial class MessageBoxTests
             Assert.That(s.Boxes.IsIdle, Is.True);
         }
     }
+
+    /// <summary>A link: the place and the words are the movie's, a press opens the page and leaves the box as it is.</summary>
+    [Test]
+    [GameData]
+    public void TheTermsDrawTheirLinkAndItIsNoAnswer([Values] bool phone)
+    {
+        var s = Drawn(phone ? Pixel : null);
+        var pages = new List<string>();
+        s.Movie.Model.OpenExternalWeb = pages.Add;
+        Listener Terms(string title = "") => Ask(0x1b, "Terms", b =>
+        {
+            b.Title = title;
+            b.SetCheckbox0("I agree", false);
+            b.Flags |= 0x40;
+            (b.LinkTitle, b.LinkUrl) = ("More about it", "https://example.org/terms");
+        });
+        s.Boxes.Native = null;
+        Terms();
+        s.Run(0.6);
+        // one data set's movie has no such line: its terms name the page nowhere
+        var link = s.Movie.Child("m_hyperLink", Box(s.Movie)) as AsDisplayObject;
+        var box = (AsDisplayObject)Box(s.Movie);
+        var place = link?.GetBounds(null);
+        if (link is not null) Assert.That(link.visible, Is.True);
+        MessageBoxQueue.Clear(1);
+
+        s.Boxes.Native = s.Window;
+        var l = Terms();
+        Assert.That(s.Boxes.DrawnNative, Is.True);
+        s.Run(0.8);
+        var ours = s.Window.Laid.Find(BoxItem.Link);
+        Assert.That(MessageBoxLayout.TextOf(ours.Of, s.Window.Box), Does.Contain("More about it").And.Contains("#0000FF"));
+        if (place is { } there) Assert.That((ours.Of.X, ours.Of.Y), Is.EqualTo((there.X - box.x, there.Y - box.y)).Within(1.1));
+        s.Click(BoxItem.Link);
+        Assert.That(pages, Is.EqualTo(new[] { "https://example.org/terms" }));
+        Assert.That(l.Answers, Is.Empty);
+        s.Click(BoxItem.Check);
+        s.Run(0.1);
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag,checkbox0:true") }));
+
+        // with a title too, both are read
+        Terms("Title");
+        var title = s.Window.Laid.Places.Single(p => p.Of.Name == "m_title");
+        Assert.That(s.Window.Laid.Find(BoxItem.Link).Y, Is.GreaterThanOrEqualTo(title.Y + title.Height));
+        // no other kind has a place for a link: it opens all the same, as the movie's does
+        MessageBoxQueue.Clear(1);
+        Ask(1, "Sure?", b => { b.Flags |= 0x40; b.LinkTitle = "More"; });
+        Assert.That((s.Boxes.DrawnNative, s.Window.Laid.Find(BoxItem.Link)), Is.EqualTo((true, (BoxPlace)null)));
+    }
 }

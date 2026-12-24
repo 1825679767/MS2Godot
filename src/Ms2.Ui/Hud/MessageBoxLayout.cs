@@ -17,6 +17,8 @@ public enum BoxItem
     Radio,
     /// <summary>A line of text entry.</summary>
     Input,
+    /// <summary>A text that opens a page.</summary>
+    Link,
 }
 
 /// <summary>A part of a box: its field or part <paramref name="Name"/> in the original's picture, and where it stands in the box.</summary>
@@ -185,9 +187,10 @@ public sealed class MessageBoxLayout
         [0x19] = Box("msgbox_checkBox", 358, 188, Buttons(138, 358), Dark(7, 126), Message(8, 23, 342, 42), Check(0, 18.4, 65, 320), Check(1, 18.4, 97, 320)),
         [0x1a] = Box("msgbox_checkbox_slot", 358, 248, Buttons(198, 358), Dark(7, 186), Message(8, 19, 342, 42), Slot(154.5, 62.5), Text("m_name", 8, 127.5, 342, 26),
             Text("m_title", 8, 152, 342, 38), Check(0, 21, 155, 320)),
-        [0x1b] = Paper("msgbox_terms", 448, 290, Buttons(238, 448), Dark(8, 115, 434), Message(16, 10, 392, 112), Check(0, 11, 127, 421, "export_checkbox"), Text("m_title", 16, 180, 410, 48),
+        [0x1b] = Paper("msgbox_terms", 448, 290, Buttons(238, 448), Dark(8, 115, 434), Message(16, 10, 392, 112), Check(0, 11, 127, 421, "export_checkbox"), Text("m_title", 16, 180, 416, 48),      // the movie's are 6 narrower, so a centred text stood beside the middle
+            new BoxElement(BoxItem.Link, "m_hyperLink", 16, 180, 416, 23),
             Line(3, 231, 442)).WithBar(1, 3, -1, -1),
-        [0x1c] = Paper("msgbox_terms_coupon", 448, 340, Buttons(288, 448), Dark(8, 115, 434), Message(16, 10, 392, 112), Check(0, 9, 127, 421, "export_checkbox"), Text("m_title", 16, 180, 414, 48),
+        [0x1c] = Paper("msgbox_terms_coupon", 448, 340, Buttons(288, 448), Dark(8, 115, 434), Message(16, 10, 392, 112), Check(0, 9, 127, 421, "export_checkbox"), Text("m_title", 16, 180, 416, 48),
             Line(3, 231, 442), Check(1, 13, 239.9, 420, "export_checkboxt_black"), Line(3, 272.4, 442, "m_split2")).WithBar(1, 3, -1, -1),
         [0x1d] = Box("msgbox_market_retract", 358, 304, Buttons(253, 358), Dark(8, 240), Slot(141, 26, 0, 84), Text("m_name", 12, 114, 334, 30), Message(12, 153, 334, 48),
             new BoxElement(BoxItem.Retract, "m_retraction", 244, 210, 100, 31, 0, "export_btn_type_d")),
@@ -270,10 +273,13 @@ public sealed class MessageBoxLayout
     /// <summary>The check box that is only a square; the box writes its label itself.</summary>
     public const string AgreementCheck = "export_checkbox";
 
+    /// <summary>The blue the movie writes its link in.</summary>
+    const string LinkInk = "#0000FF";
+
     /// <summary>What a text of the box says, as html.</summary>
     public static string TextOf(BoxElement e, MessageBoxContent box) => e.Item switch
     {
-        BoxItem.Radio => box.Rows[e.Index].Label, BoxItem.Check => box.Checks[e.Index]?.Label ?? "", BoxItem.Title or BoxItem.Message or BoxItem.Text => box.Text(e.Name), BoxItem.Price => box.Price, _ => null,
+        BoxItem.Radio => box.Rows[e.Index].Label, BoxItem.Check => box.Checks[e.Index]?.Label ?? "", BoxItem.Title or BoxItem.Message or BoxItem.Text => box.Text(e.Name), BoxItem.Price => box.Price, BoxItem.Link => box.Link.Length > 0 ? $"<font color=\"{LinkInk}\">{box.Link}</font>" : "", _ => null,
     };
 
     static bool Shown(BoxElement e, MessageBoxContent box) => e.Item switch
@@ -281,6 +287,7 @@ public sealed class MessageBoxLayout
         BoxItem.Button => box.HasButton(e.Index), BoxItem.Check => box.Checks[e.Index] != null, BoxItem.Slot => box.Slot(e.Index) != null,
         BoxItem.Amount or BoxItem.Step => box.Counts, BoxItem.Price or BoxItem.Payment => box.Price.Length > 0, BoxItem.Needed => e.Index < box.Required.Count,
         BoxItem.Page => box.HasPage(e.Index), BoxItem.DropDown => box.Rows.Count > 0, BoxItem.Input => e.Index < box.Entries.Count, BoxItem.Icon => !string.IsNullOrEmpty(box.Icon), BoxItem.Portrait => !string.IsNullOrEmpty(box.Profile),
+        BoxItem.Link => box.Link.Length > 0,
         _ => true,
     };
 
@@ -339,6 +346,12 @@ public sealed class MessageBoxLayout
             laid.Places.Add(place);
             if (e.Item == BoxItem.Message) laid.Message = place;
             if (TextOf(e, box) is { Length: > 0 } text) texts.Add((place, text));
+        }
+        // a link stands in the place of the title, under it when the box has both
+        if (laid.Find(BoxItem.Link) is { } link && laid.Places.Find(p => p.Of.Name == "m_title") is { } title && box.Text("m_title").Length > 0)
+        {
+            title.Height -= link.Height;
+            link.Y = title.Y + title.Height;
         }
         // the second page's button stands in the place of a first one that is not there
         if (box.Type == MessageBoxContent.UgcTerms && !box.HasPage(0) && laid.Find(BoxItem.Page, 1) is { } second)

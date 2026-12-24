@@ -77,7 +77,7 @@ public sealed partial class MessageBoxContent
             // without a text of its own the box asks about the chosen package
             Packages when Message.Length == 0 && Chosen >= 0 => PackageText("$s_autoaction_desc", Chosen), OpenMany => Filled("$s_ItemBox_MultiOpen_count", Said(Pieces), Said((long)Most)), _ => Counted(Message),
         },
-        "m_title" or "m_msgTitle" => Field("title"), "m_msg2" => Field("msg2"), "m_name" => Field("itemName"), "m_name2" => Field("itemName2"),
+        "m_title" or "m_msgTitle" => Field("title"), "m_hyperLink" => Link, "m_msg2" => Field("msg2"), "m_name" => Field("itemName"), "m_name2" => Field("itemName2"),
         "m_charName" => Field("charName"), "m_charDetail" => Field("charDetail"), "m_buffDesc" => Field("buffDesc"), "m_extraBuffDesc" => Field("extraBuffDesc"),
         "m_lockConfirm" when Type == ItemLockConfirm => L("$s_itemlock_msgbox_lock_confirm"),
         "m_lockConfirm" => Field("confirmMsg") is { Length: > 0 } other ? other : L("$s_itemlock_msgbox_lock_notice"),
@@ -331,6 +331,11 @@ public sealed partial class MessageBoxContent
     public bool HasPage(int page) => Type == UgcTerms && Number(page == 0 ? "ugcAttention" : "ugcInfringementCenter") != 0;
     /// <summary>One of those buttons: an answer behind those of the box's own buttons, which keeps the box open.</summary>
     public void OpenPage(int page) { if (HasPage(page)) Answer(2 + page); }
+
+    /// <summary>The text of the link to a page about the box, "" for a box without one. Only the terms have a place for it.</summary>
+    public string Link => Type == Terms ? Field("hyperLinkTitle") : "";
+    /// <summary>The link is no answer: the page opens and the box stays.</summary>
+    public void OpenLink() { if (Open && Link.Length > 0) Report?.Invoke("onHyperLinkClick", Array.Empty<object>()); }
 
     /// <summary>The button that gives an item back instead of taking it.</summary>
     public bool CanRetract => Type == MarketRetract && Number("retraction") != 0;

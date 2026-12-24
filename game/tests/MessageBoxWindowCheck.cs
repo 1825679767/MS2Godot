@@ -142,6 +142,17 @@ public partial class MessageBoxWindowCheck : Node
         yield return ("1a-strike-words", () => Sale("s_home_buycube_sale_and_install_confirm", Words + "\n"));
         yield return ("04-left", () => { var b = Box(4, Ask); b.Align = 0; return b; });
         yield return ("24-plain", () => { var b = Box(0x24, Ask); b.SetCheckbox0("", false); return b; });
+        // the page about what is agreed to, under the title or in its place
+        MessageBoxData Link(string title)
+        {
+            var b = Box(0x1b, Ask);
+            b.Title = title;
+            b.Flags |= 0x40;
+            (b.LinkTitle, b.LinkUrl) = ("Read more about it", "https://example.org/");
+            return b;
+        }
+        yield return ("1b-link", () => Link(""));
+        yield return ("1b-link-title", () => Link("Title"));
         yield return ("01-long-captions", () => { var b = Box(1, Ask); b.SetButtonLabels("Accept all of it", "Leave it to them", ""); return b; });
     }
 
@@ -169,7 +180,7 @@ public partial class MessageBoxWindowCheck : Node
             string text = p.Of.Item == BoxItem.Button ? w.Box.Labels[p.Of.Index] : MessageBoxLayout.TextOf(p.Of, w.Box);
             var (y, height) = (p.Y, p.Height);
             // a text is where its lines are, not its field: fields of the original reach over what is beside them
-            if (p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && p.Content > 0 && p.Content < p.Height) (y, height) = (p.Y + (p.Of.Middle ? (p.Height - p.Content) / 2 : 0), p.Content);
+            if (p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Link or BoxItem.Message && p.Content > 0 && p.Content < p.Height) (y, height) = (p.Y + (p.Of.Middle ? (p.Height - p.Content) / 2 : 0), p.Content);
             list.Add(new($"{p.Of.Item} {p.Of.Index}", p.Of.Item, new Rect2((float)(left * unit + p.X * k), (float)(top * unit + y * k), (float)(p.Width * k), (float)(height * k)), text, p.Of.Width > 0 ? Math.Max(1, p.Width / p.Of.Width) : 1)
             {
                 Middle = p.Of.Middle,
@@ -564,7 +575,7 @@ public partial class MessageBoxWindowCheck : Node
         foreach (var p in w.Laid.Places)
         {
             if (p.Of.Item == BoxItem.Message && w.HasScroll) continue;
-            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Message or BoxItem.Check)) continue;
+            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Link or BoxItem.Message or BoxItem.Check)) continue;
             string text = MessageBoxLayout.TextOf(p.Of, w.Box);
             double width = p.Of.Item == BoxItem.Check ? p.Width - MessageBoxLayout.CheckLabelX : p.Width, room = p.Of.Item == BoxItem.Check ? p.Height - MessageBoxLayout.CheckLabelY : p.Height;
             if (!string.IsNullOrEmpty(text) && w.Measure(p.Of, text, width).Height is var high && high > room + 0.5) yield return $"{p.Of.Item} {p.Of.Name} is {high:0.0} high in a field of {room:0.0}";
@@ -581,7 +592,7 @@ public partial class MessageBoxWindowCheck : Node
     {
         foreach (var p in w.Laid.Places)
         {
-            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Message or BoxItem.Check or BoxItem.Radio)) continue;
+            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Link or BoxItem.Message or BoxItem.Check or BoxItem.Radio)) continue;
             string text = System.Text.RegularExpressions.Regex.Replace(MessageBoxLayout.TextOf(p.Of, w.Box) ?? "", "<[^>]*>", " ");
             double width = p.Width - MessageBoxLayout.LabelOf(p.Of).X;
             foreach (string word in text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))

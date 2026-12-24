@@ -4,7 +4,7 @@ using Ms2.Ui.Phone;
 namespace Ms2.Ui.Hud;
 
 /// <summary>The parts of a message box the mouse can be on. A button, a check box, a slot, a page and a row of the list carry their index.</summary>
-public enum BoxSpot { None, Panel, Button, Check, Slot, Page, Retract, Step, Needed, Radio, List, Row, ScrollUp, ScrollDown, ScrollThumb, ScrollTrack, Input }
+public enum BoxSpot { None, Panel, Button, Check, Slot, Page, Retract, Step, Needed, Radio, List, Row, ScrollUp, ScrollDown, ScrollThumb, ScrollTrack, Input, Link }
 
 /// <summary>A place on a message box.</summary>
 public readonly record struct BoxHit(BoxSpot Part, int Index = 0);
@@ -62,9 +62,9 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
 
     // ---- the form
 
-    /// <summary>A box this window knows every part of. One with a link, or with a kind of text entry it does not know, is the movie's.</summary>
+    /// <summary>A box this window knows every part of. One with a kind of text entry it does not know is the movie's.</summary>
     protected virtual bool Knows(MessageBoxData box) =>
-        MessageBoxLayout.Of(box.Type) != null && (box.Flags & 0x40) == 0 && (TakesQuantities || !MessageBoxContent.CountsIn(box.Type))
+        MessageBoxLayout.Of(box.Type) != null && (TakesQuantities || !MessageBoxContent.CountsIn(box.Type))
         && (MessageBoxContent.Asks(box.Type) ? TakesTexts : (box.Flags & 2) == 0);
     /// <summary>A quantity is typed, or chosen with its buttons, which are enough on a phone.</summary>
     protected virtual bool TakesQuantities => Phone != null || TakesTexts;
@@ -227,11 +227,6 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public bool? Checked(object box, int n) => (box as MessageBoxContent)?.Checks[n]?.On;
     public string Choice(object box, string list) => list != "m_dropdown" || box is not MessageBoxContent { Rows.Count: > 0 } b ? null : b.Rows[b.Chosen].Label;
 
-    // ---- what is typed
-
-    NativeTextField[] typing = [];
-    /// <summary>The field that had the keys last: a press takes them from it before this window hears of it.</summary>
-    NativeTextField last;
     public BoxState StateOf(object box) => box is MessageBoxContent b
         ? new(b.Entries.ConvertAll(static e => e.Text).ToArray(), Array.ConvertAll(b.Checks, static c => c?.On), b.Chosen, b.Error)
         : new([], new bool?[2], -1, "");
@@ -244,6 +239,11 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         if (state.Error.Length > 0) SetError(state.Error);
     }
 
+    // ---- what is typed
+
+    NativeTextField[] typing = [];
+    /// <summary>The field that had the keys last: a press takes them from it before this window hears of it.</summary>
+    NativeTextField last;
     /// <summary>The fields the boxes type into, the first entry's first.</summary>
     public IReadOnlyList<NativeTextField> Fields => typing;
     /// <summary>What is being composed in a field becomes text.</summary>
@@ -491,6 +491,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     {
         BoxItem.Button => BoxSpot.Button, BoxItem.Check => BoxSpot.Check, BoxItem.Slot => BoxSpot.Slot, BoxItem.Page => BoxSpot.Page, BoxItem.Retract => BoxSpot.Retract,
         BoxItem.Step => BoxSpot.Step, BoxItem.Needed => BoxSpot.Needed, BoxItem.Radio => BoxSpot.Radio, BoxItem.DropDown => BoxSpot.List,
+        BoxItem.Link => BoxSpot.Link,
         BoxItem.Input or BoxItem.Amount when typing.Length > 0 => BoxSpot.Input, _ => BoxSpot.None,
     };
 
@@ -634,6 +635,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
             case BoxSpot.Step: box.Step(pressed.Index); break;
             case BoxSpot.Radio: box.Choose(pressed.Index); break;
             case BoxSpot.List: SetList(!ListOpen); break;
+            case BoxSpot.Link: box.OpenLink(); break;
             case BoxSpot.Row: SetList(false); box.Choose(pressed.Index); break;
         }
     }

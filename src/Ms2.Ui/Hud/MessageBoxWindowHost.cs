@@ -112,9 +112,12 @@ public sealed class MessageBoxWindowHost : NativeWindowHost
             BoxSpot.ScrollUp or BoxSpot.ScrollDown or BoxSpot.ScrollThumb or BoxSpot.ScrollTrack => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Handle),
             BoxSpot.None or BoxSpot.Panel => new(FingerHit.None, FingerSpot.Plain, row),
             BoxSpot.Slot or BoxSpot.Needed => new(FingerHit.None, FingerSpot.Slot),   // it only has a tooltip
+            BoxSpot.Link => new(FingerHit.Target, FingerSpot.Plain),
             _ => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain),
         };
     }
+
+    protected override bool LinkAt(double x, double y) => Window.HitTest(x, y).Part == BoxSpot.Link;
 
     protected override void Built(AsMovieClip entity)
     {

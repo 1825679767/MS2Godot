@@ -76,6 +76,9 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     // ---- the pictures
 
     static NativePicture TextsOf(NativePictures p, string symbol) => symbol == StageSymbol ? StageTexts(p) : p.Part(symbol, "texts", static (n, _) => n != null && TextNames.Contains(n), 0, Transform2D.Identity);
+    const string Link = "m_hyperLink";
+    /// <summary>The field of a link, which lies in a clip.</summary>
+    static NativePicture LinkOf(NativePictures p, string symbol) => p.Part(symbol, "link", static (n, _) => n == Link, 0, Transform2D.Identity);
     /// <summary>What a box paints itself, without a name.</summary>
     static NativePicture OwnOf(NativePictures p, string symbol) => p.Part(symbol, "ground", static (n, c) => n == null && c == null, 0, Transform2D.Identity);
     static NativePicture SlotGroundOf(NativePictures p, double scale) => p.Part(Slot, SlotGround, static (n, _) => n == SlotGround, 0, Scaled(scale, scale));
@@ -85,6 +88,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     {
         foreach (int type in MessageBoxLayout.Drawn) TextsOf(p, MessageBoxLayout.Of(type).Symbol);
         TextsOf(p, MessageBoxLayout.Of(0x24).Symbol);
+        LinkOf(p, MessageBoxLayout.Of(MessageBoxContent.Terms).Symbol);
         AskStage(p);
         foreach (string s in new[] { Painted, Portrait, MessageBoxLayout.Of(0x18).Symbol }) OwnOf(p, s);
         foreach (string s in Natural.Keys) Frames(p, s);
@@ -106,11 +110,18 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     }
 
     const string LabelName = "label";
+    /// <summary>The line of the link. One data set's movie has none: there it is written as the title in whose place it stands.</summary>
+    PictureText LinkField(NativePicture link)
+    {
+        foreach (var t in link.Texts) if (t.Name == Text) return t;
+        return Named(TextsOf(pics, win.Layout.Symbol), "m_title");
+    }
     /// <summary>The field a text of the box is written in.</summary>
     PictureText FieldOf(BoxElement e, int frame = 0) => e.Item switch
     {
         BoxItem.Check when e.Symbol == MessageBoxLayout.AgreementCheck => Named(TextsOf(pics, win.Layout.Symbol), "m_checkbox0Msg"),
         BoxItem.Check or BoxItem.Radio => Named(pics.Get(e.Symbol ?? RadioButton, frame), Text) with { Name = LabelName },
+        BoxItem.Link => LinkField(LinkOf(pics, win.Layout.Symbol)) with { Name = LabelName },
         BoxItem.Text when e.Symbol != null => Named(pics.Get(e.Symbol), Text) with { Name = LabelName },
         // the one message whose field has the name of a caption's
         BoxItem.Message when e.Name == Text => Named(TextsOf(pics, win.Layout.Symbol), Text) with { Name = LabelName },
@@ -309,7 +320,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
                 DrawText(texts, Named(pic, Text) with { Rect = new Rect2(5, 5, (float)p.Width - 10, 20) }, Localized(shown.Amount), At(p.X, p.Y));
                 continue;
             }
-            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Price)) continue;
+            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Price or BoxItem.Link)) continue;
             string html = MessageBoxLayout.TextOf(p.Of, shown);
             if (string.IsNullOrEmpty(html)) continue;
             var t = FieldOf(p.Of);
