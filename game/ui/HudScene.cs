@@ -1121,7 +1121,9 @@ public partial class HudScene : Node, IUiStageHost
         var c = new SystemMenuController
         {
             MapType = menuMapType,
-            LeaveText = menuMapType is int t ? SystemMenuController.LeaveButtonText(t, commonStrings, dungeonName: MenuDungeonName()) : null,
+            Global = LobbyFeatures.RegionOf(assets.Packs) == 2,
+            LeaveText = menuMapType is int t ? SystemMenuController.LeaveButtonText(t, commonStrings, dungeonName: MenuDungeonName(),
+                global: LobbyFeatures.RegionOf(assets.Packs) == 2) : null,
             ChannelWord = commonStrings("s_word_ch") ?? "",
             ChannelGroupName = menuGroup,
             CurrentChannel = LiveChannel(),
