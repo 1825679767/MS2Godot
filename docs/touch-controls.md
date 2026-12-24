@@ -69,7 +69,8 @@ Parts keep a gap to each other, and the ones in a column share an edge. A part t
 come and go; places are chosen again when the window, the safe area, the interface size, the hand or the field changes. Nothing
 moves while a finger is on the interface.
 When a key or a game pad hides the controls, or the option goes off, every part is back at its own place at once. Typing, a
-message box or a loading screen hides the controls too, but the parts wait where they are.
+message box or a loading screen hides the controls too, but the parts wait where they are, and with the compact controls the
+bar of skill slots stays away as well.
 
 With the left-handed layout the buttons and the parts beside them are mirrored.
 
@@ -94,7 +95,9 @@ minimap (over the stick where the skill buttons reach up to it), and a few fadin
 
 With "Compact chat" the chat is one line under the minimap: the newest message in its channel's colour, cut where the line
 ends, and a speech bubble at the outer end. The bubble counts the unread whispers and group messages. A tap on the line or the
-bubble opens the chat window; a tap outside, or on the bubble, closes it. While it is open the quest guide is put away.
+bubble opens the chat window; a tap outside, or on the bubble, closes it. While it is open the quest guide, the
+talking guide at the screen's side and the entrance of a field event are put away; an announcement with an entry button that
+comes meanwhile shows when the chat closes.
 The window takes the finger also where it lies over the small map. Typing keeps it open, and it ends above the phone's keyboard.
 Experience, mesos and loot do not take the line: they fade past as up to four lines of plain text over the menu's icons, and
 stay in the chat window's history.
@@ -194,8 +197,8 @@ with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn bu
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
-`res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, and
-the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
+`res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
+announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 `res://tests/phone_bag.tscn` opens the phone's bag in every state and measures each picture: contents in the middle, rows

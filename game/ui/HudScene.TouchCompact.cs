@@ -115,11 +115,14 @@ public partial class HudScene
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
-        FoldTouchMovie(sidePopupMovie, map || compact && touchOpen == TouchOpen.Menu);
+        bool popupAway = map || phoneChatOpen || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
+        FoldTouchMovie(sidePopupMovie, popupAway);
+        if (sidePopup != null) sidePopup.Away = popupAway;
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
         FoldTouchMovie(killCount, map);
         FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
         FoldTouchMovie(questGuide, map || phoneChatOpen || TouchAway(TouchHudPart.Quests));
+        FoldTouchMovie(globalPortalMovie, phoneChatOpen);       // the event's entrance stands over a left-handed chat's line
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }
