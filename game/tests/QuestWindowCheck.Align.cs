@@ -75,7 +75,7 @@ public partial class QuestWindowDriver
         }
         // more ground than box, and not as far as the paper's edge on the right or the scroll bar under it
         yield return new("filter box", Unit(QuestWindow.FilterX - 4, QuestWindow.FilterY - 5, QuestWindow.FilterSize + 9, QuestWindow.FilterSize + 11), Middle: QuestWindow.ListBarX + QuestWindow.ListBarWidth / 2, MiddleY: QuestWindow.FilterY + QuestWindow.FilterSize / 2, Step: 90, Text: false);
-        yield return new("filter text", Unit(QuestWindow.ListX + 15, QuestWindow.FilterY + 1, 362, 20), MiddleY: QuestWindow.FilterY + QuestWindow.FilterSize / 2);
+        yield return new("filter text", Unit(QuestWindow.FilterTextX, QuestWindow.FilterY + 1, QuestWindow.FilterTextEnd - QuestWindow.FilterTextX, 20), MiddleY: QuestWindow.FilterY + QuestWindow.FilterSize / 2);
         yield return new("title", Unit(650, 112, 294, 36), Middle: QuestWindow.ActionMiddle, Step: 80);
         yield return new("proper level", Unit(770, 151, 56, 18), Middle: QuestWindow.ActionMiddle, Step: 80);
         for (int i = 0; i < Win.Actions.Count; i++)
