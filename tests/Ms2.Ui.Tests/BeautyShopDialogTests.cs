@@ -204,7 +204,7 @@ public class BeautyShopDialogTests
         Assert.That(r.NoticeLogs, Is.EqualTo(new[] { true, true, true }), "modes 0x10, 0x11, 0xc log to chat (bLog = 1)");
     }
 
-    /// <summary>The global client (0x1406171f0) has no result 7: its colour, silent, slot and unavailable results are one lower, and the
+    /// <summary>The global client (0x140d03560) has no result 7: its colour, silent, slot and unavailable results are one lower, and the
     /// Korean numbers it does not know show the error box with the number.</summary>
     [GameData("gms2")]
     [Test]

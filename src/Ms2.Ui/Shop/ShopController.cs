@@ -591,7 +591,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     }
 
     /// <summary>ReadShopError (@0x141afa640, uishopdialog.cpp:1858): re-enables shop and shows the client's error notice or
-    /// message box for the server refusal code. The global client (0x140ad97b0) has no code 7: its codes from 7 on are ours less
+    /// message box for the server refusal code. The global client (0x140e576b0) has no code 7: its codes from 7 on are ours less
     /// one, and the default text shows the code as it was sent.</summary>
     public void ReadShopError(ShopError e)
     {

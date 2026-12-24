@@ -1724,7 +1724,7 @@ public class ShopTests
         Assert.That(sent, Is.Empty);
     }
 
-    /// <summary>The global client (0x140ad97b0) has no error 7: its 14 is the full bag, 17 the lacking item; an unknown code is
+    /// <summary>The global client (0x140e576b0) has no error 7: its 14 is the full bag, 17 the lacking item; an unknown code is
     /// shown as it was sent.</summary>
     [Test]
     [GameData]
