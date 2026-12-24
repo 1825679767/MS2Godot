@@ -171,7 +171,7 @@ public sealed partial class ItemTooltip
             {
                 if ((uint)stat >= 0x23) continue;
                 OptionValue enchant = ItemOptionReader.Enchant(rec, stat), limit = ItemOptionReader.LimitBreak(rec, stat);
-                if (IsRatioStat(stat)) one.Stat[stat] = (long)(one.Stat[stat] * (double)(limit.Rate + enchant.Rate + 1.0f));
+                if (IsRatioStat(stat)) one.Stat[stat] = (long)((float)one.Stat[stat] * (limit.Rate + enchant.Rate + 1.0f));
                 else one.Add(stat, 0, enchant.Value + limit.Value, enchant.Rate + limit.Rate);
             }
             foreach (int special in rec.LimitBreak.Special.Keys)

@@ -248,6 +248,17 @@ public class Gms2ItemOptionTests
         Assert.That(rows[0], Does.StartWith(m.Tables.StatName(0x1c) + " rate ").And.EndWith("% up"));
     }
 
+    /// <summary>100 grown by 15 % is 115: the client multiplies in single precision, where a double gives 114.99999.</summary>
+    [Test, GameData("gms2")]
+    public void AGrownAttackLosesNoPoint()
+    {
+        var m = NewModel();
+        EquipItem Weapon(long uid) { var r = Record(Staff, 2, uid); Stat(r, 0, 0x1b, 100); Stat(r, 0, 0x1c, 100); return r; }
+        var bag = Weapon(11);
+        foreach (int s in new[] { 0x1b, 0x1c }) { bag.LimitBreak.Stat[s] = 0; bag.LimitBreak.StatRate[s] = 0.15f; }
+        Assert.That(CompareRows(m, Weapon(10), bag), Is.EqualTo(new[] { m.Tables.StatName(0x1c) + " value 15 up" }));
+    }
+
     /// <summary>A high roll: a table's value of a special ability is compared in rounded thousandths, its value of a stat as it is.</summary>
     [Test, GameData("gms2")]
     public void AHighRollOfAnAbilityIsRounded()
