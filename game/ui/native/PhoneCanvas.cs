@@ -45,30 +45,20 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
     readonly List<DrawLayer> own = new();
     float oversampling = 1;
 
-    static StyleBoxFlat Box(Color fill, float radius, float line = 0, Color? edge = null)
-    {
-        var b = new StyleBoxFlat { BgColor = fill, DrawCenter = fill.A > 0, AntiAliasing = true, CornerDetail = 8 };
-        b.SetCornerRadiusAll((int)radius);
-        b.SetBorderWidthAll((int)line);
-        if (edge is { } e) b.BorderColor = e;
-        return b;
-    }
-
-    readonly StyleBoxFlat ground, dark, chosen, marked, lit, press, thumb, sign, dot;
+    readonly PhonePainter painter;
+    readonly StyleBoxFlat chosen, marked, lit, press, sign, dot;
 
     protected PhoneCanvas(string movie, PhoneWindowHost host, UiAssets assets, PhoneArt art, PhoneInk ink, Func<string, Texture2D> image, Action<string> missing)
         : base(movie, host, host.Shown, assets, art.Slots, image, missing)
     {
         (this.host, window, this.art, Ink, m) = (host, host.Shown, art, ink, host.Shown.M);
-        ground = Box(PhoneArt.Rgb(0x1d232c), m.S(14));
-        dark = Box(new Color(0, 0, 0, 0.8f), m.S(16));
-        chosen = Box(default, m.S(14), m.S(9), PhoneArt.Rgb(0xffd21f));
-        marked = Box(default, m.S(12), m.S(5), Colors.White);
-        lit = Box(new Color(0.49f, 0.88f, 0.29f, 0.12f), m.S(12), m.S(5), PhoneArt.Rgb(0x7be04a));
-        press = Box(new Color(1, 1, 1, 0.22f), m.S(10));
-        thumb = Box(PhoneArt.Rgb(0xd8b566), m.S(3));
-        sign = Box(new Color(0, 0, 0, 0.73f), m.S(8));
-        dot = Box(PhoneArt.Rgb(0xff3b30), m.S(15), m.S(4), Colors.White);
+        painter = new PhonePainter(art, m);
+        chosen = PhonePainter.Box(default, m.S(14), m.S(9), PhoneArt.Rgb(0xffd21f));
+        marked = PhonePainter.Box(default, m.S(12), m.S(5), Colors.White);
+        lit = PhonePainter.Box(new Color(0.49f, 0.88f, 0.29f, 0.12f), m.S(12), m.S(5), PhoneArt.Rgb(0x7be04a));
+        press = PhonePainter.Box(new Color(1, 1, 1, 0.22f), m.S(10));
+        sign = PhonePainter.Box(new Color(0, 0, 0, 0.73f), m.S(8));
+        dot = PhonePainter.Box(PhoneArt.Rgb(0xff3b30), m.S(15), m.S(4), Colors.White);
     }
 
     /// <summary>What the slot of a part shows; null or an empty look = nothing.</summary>
@@ -126,7 +116,8 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         if (own == null) return;
         foreach (var l in own) l.Free();
         own.Clear();
-        foreach (var b in new[] { ground, dark, chosen, marked, lit, press, thumb, sign, dot }) b?.Dispose();
+        painter?.Dispose();
+        foreach (var b in new[] { chosen, marked, lit, press, sign, dot }) b?.Dispose();
     }
 
     /// <summary>Lays the canvas so that one unit is one pixel of the screen when the window's opening motion is over.</summary>
@@ -174,7 +165,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         if (a.Popup && !a.Box.Empty)
         {
             RenderingServer.CanvasItemAddRect(v.Behind.Id, R(a.Box), PhoneArt.Rgb(0x262d37), false);
-            DrawLook(v.Behind, a.Look, a.Box);
+            painter.Look(v.Behind, a.Look, a.Box);
         }
         v.Picture.Clear();
         DrawPicture(a, v.Picture);
@@ -194,7 +185,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
             {
                 RenderingServer.CanvasItemAddRect(v.Track.Id, R(bar), new Color(1, 1, 1, 0.13f), false);
                 var (_, size) = list.Scroll.Thumb(bar.H, m.S(80));
-                thumb.Draw(v.Thumb.Id, new Rect2(bar.X, bar.Y, bar.W, (float)size));
+                painter.Thumb(v.Thumb, new Rect2(bar.X, bar.Y, bar.W, (float)size));
             }
             Moved(a);
         }
@@ -222,7 +213,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         s.Used = 0;
         foreach (var p in parts)
         {
-            DrawLook(s.Parts, p.Look, p.Box);
+            painter.Look(s.Parts, p.Look, p.Box);
             if (p.Kind != PhoneKind.Slot)
             {
                 DrawInside(s.Parts, p, Vector2.Zero);
@@ -295,45 +286,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
 
     // ---- pictures
 
-    static Rect2 R(in PhoneRect r) => new(r.X, r.Y, r.W, r.H);
-
-    void DrawLook(DrawLayer l, PhoneLook look, PhoneRect box)
-    {
-        if (box.Empty) return;
-        var r = R(box);
-        switch (look)
-        {
-            case PhoneLook.None: return;
-            // drawn past the screen's edges: the opening motion moves it
-            case PhoneLook.Dim: RenderingServer.CanvasItemAddRect(l.Id, r.Grow(m.S(200)), new Color(0, 0, 0, 0.5f), false); return;
-            case PhoneLook.Divider: RenderingServer.CanvasItemAddRect(l.Id, r, PhoneArt.Rgb(0x8a6a3c), false); return;
-            case PhoneLook.Thumb: thumb.Draw(l.Id, r); return;
-            case PhoneLook.Clear: dark.Draw(l.Id, r); return;
-            case PhoneLook.Window:
-                ground.Draw(l.Id, r);
-                RenderingServer.CanvasItemAddRect(l.Id, new Rect2(r.Position.X + m.S(8), r.Position.Y + m.S(195), r.Size.X - 2 * m.S(8), r.Size.Y - m.S(195) - m.S(8)), PhoneArt.Rgb(0x262d37), false);
-                break;
-        }
-        if (art.Of(look) is not { } f) return;
-        if (f.Line > 0)
-        {
-            RenderingServer.CanvasItemAddRect(l.Id, r, f.LineColor, false);
-            r = r.Grow(-f.Line);
-            if (f.Texture is not { } inside) { RenderingServer.CanvasItemAddRect(l.Id, r, f.Ground, false); return; }
-            l.Pages.Add(inside);
-            RenderingServer.CanvasItemAddTextureRect(l.Id, r, inside.GetRid(), false);
-            return;
-        }
-        if (f.Shadowed) Nine(l, f, new Rect2(r.Position + new Vector2(0, m.S(5)), r.Size), new Color(0, 0, 0, 0.6f));
-        Nine(l, f, r, Colors.White);
-    }
-
-    static void Nine(DrawLayer l, PhoneArt.Stretched f, Rect2 r, Color color)
-    {
-        var t = f.Texture;
-        l.Pages.Add(t);
-        RenderingServer.CanvasItemAddNinePatch(l.Id, r, new Rect2(Vector2.Zero, t.GetSize()), t.GetRid(), f.TopLeft, f.BottomRight, modulate: color);
-    }
+    static Rect2 R(in PhoneRect r) => PhonePainter.R(r);
 
     void DrawInside(DrawLayer l, PhonePart p, Vector2 at)
     {
@@ -341,12 +294,8 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         foreach (var t in p.Texts) Ink.Draw(l.Id, t, at, oversampling);
     }
 
-    void DrawIcon(DrawLayer l, string name, in PhoneRect box, uint color, Vector2 at)
-    {
-        if ((PhoneArt.Owns(name) ? art.Icon(name, box.W, box.H) : image(name)) is not { } t) return;
-        l.Pages.Add(t);
-        RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(box.X + at.X, box.Y + at.Y, box.W, box.H), t.GetRid(), false, PhoneArt.Rgb(color));
-    }
+    void DrawIcon(DrawLayer l, string name, in PhoneRect box, uint color, Vector2 at) =>
+        PhonePainter.Icon(l, PhoneArt.Owns(name) ? art.Icon(name, box.W, box.H) : image(name), box, color, at);
 
     /// <summary>The part of the slot its item's icon takes.</summary>
     const double IconShare = 0.78;

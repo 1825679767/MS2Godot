@@ -614,7 +614,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (PingAllowed && Host.Entity != null && !ReferenceEquals(pingListenersOn, Host.Entity))
         {
             pingListenersOn = Host.Entity;
-            Host.Invoke(Host.Entity, "addEventListener", "click", redPing ??= _ => { RedPing(); return null; }, false, 0, false);
+            Host.Invoke(Host.Entity, "addEventListener", "click", redPing ??= _ => { if (native is not { PinPress: true }) RedPing(); return null; }, false, 0, false);
             Host.Invoke(Host.Entity, "addEventListener", "rightClick", bluePing ??= _ => { BluePing(); return null; }, false, 0, false);
         }
     }
@@ -1136,6 +1136,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         // RemoveAllEntities: removeEntity for each entity the dialog made
         if (playerClip != null) Host.Invoke("removeEntity", playerClip);
         foreach (var m in Marks) if (m.Clip != null) { Host.Invoke("removeEntity", m.Clip); m.Clip = null; }
+        RemovePins();
         ClearBuddyHomes();
         RemoveReturn();
         // RemoveProxyEntities: FUN_141a3f730 with the proxy, so a pc's clip goes with its character id
@@ -1170,6 +1171,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         }
         BuildReturn();      // after the taxi (BuildTaxi, BuildTelescope, BuildReturn); its own layer, so the order is not drawn
         BuildNamed();
+        BuildPins();        // ours
         Host.Invoke("buildPlayers");
         CarryPings();
     }

@@ -116,17 +116,19 @@ public static class FrameLimiter
     /// <summary>
     /// The Engine.MaxFps value in force now. A perf benchmark cap (<paramref name="perfOverride"/>) always wins so perf runs
     /// stay reproducible. While unfocused or minimized with background limiting on, returns the background cap (never higher
-    /// than a set foreground cap). Otherwise returns the foreground cap (0 = unlimited).
+    /// than a set foreground cap). Otherwise returns the foreground cap (0 = unlimited). While nobody plays
+    /// (<paramref name="idle"/>, <see cref="IdleFrameCap"/>) neither is higher than the idle cap.
     /// </summary>
-    public static int EffectiveMaxFps(int foregroundFps, bool bgCapEnabled, int bgFps, bool focused, bool minimized, int? perfOverride = null)
+    public static int EffectiveMaxFps(int foregroundFps, bool bgCapEnabled, int bgFps, bool focused, bool minimized, int? perfOverride = null, bool idle = false)
     {
         if (perfOverride is int perf) return Math.Max(0, perf);
         int fg = ClampForeground(foregroundFps);
         if ((!focused || minimized) && bgCapEnabled)
         {
             int bg = ClampBackground(bgFps);
-            return fg > 0 ? Math.Min(fg, bg) : bg;
+            fg = fg > 0 ? Math.Min(fg, bg) : bg;
         }
+        if (idle) return fg > 0 ? Math.Min(fg, IdleFrameCap.Fps) : IdleFrameCap.Fps;
         return fg;
     }
 }

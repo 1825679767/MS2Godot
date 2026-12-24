@@ -141,6 +141,32 @@ public sealed class SettingsArchiveTests
         Assert.That(PadPromptOptions.Parse("playstation", out _), Is.EqualTo(PadPromptStyle.PlayStation));
     }
 
+    /// <summary>The update notes the player has read stay read after an older backup comes back; a newer one's mark counts.</summary>
+    [TestCase("2026-12-10", "2026-12-24", "2026-12-24")]
+    [TestCase("", "2026-12-24", "2026-12-24")]
+    [TestCase("2026-12-24.2", "2026-12-24", "2026-12-24.2")]
+    [TestCase("2026-12-10", "", "2026-12-10")]
+    public void AnOlderBackupDoesNotShowReadNewsAgain(string backup, string own, string expected)
+    {
+        string userRoot = Path.Combine(workDir, "user");
+        string configRoot = Path.Combine(userRoot, "Config");
+        string cfgPath = Path.Combine(userRoot, "settings.cfg");
+        string gameOptPath = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+        static string Cfg(string seen, string mode) => (seen.Length == 0 ? "" : $"[client]\n\nnews_seen=\"{seen}\"\n") + $"[privacy]\n\nstreamer_mode={mode}\n";
+
+        File.WriteAllText(cfgPath, Cfg(backup, "true"));
+        string target = Path.Combine(workDir, "export", "news.zip");
+        SettingsArchive.Export(target, new SettingsExportOptions(cfgPath, gameOptPath, configRoot, AccountId: 1001, CharacterId: 2002, Keybinds: SampleKeybinds()));
+        File.WriteAllText(cfgPath, Cfg(own, "false"));
+        SettingsArchive.Import(target, new SettingsImportOptions(
+            cfgPath, gameOptPath, configRoot, Path.Combine(userRoot, "backups"), TargetAccountId: 1001, TargetCharacterId: 2002, CurrentKeybinds: null));
+
+        var back = File.ReadAllLines(cfgPath);
+        Assert.That(back.Where(l => l.StartsWith("news_seen")), Is.EqualTo(new[] { $"news_seen=\"{expected}\"" }));
+        Assert.That(back, Does.Contain("streamer_mode=true"));
+    }
+
     [Test]
     public void ImportOntoDifferentCharacterRemapsPerCharacterAndAccountFiles()
     {

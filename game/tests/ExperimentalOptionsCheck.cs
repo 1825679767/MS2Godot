@@ -71,6 +71,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         ("frame_limit", 60, 0),
         ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
+        (IdleFrameCap.Key, 10, 0),
         ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
         ("combat_volume", 40, SoundMix.DefaultCombatVolume),
         ("other_volume", 40, SoundMix.DefaultOtherPlayersVolume),
@@ -91,6 +92,7 @@ public partial class ExperimentalOptionsDriver : Node
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
         ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
         ("tooltip_delay", Ms2.Ui.TooltipDelay.Smooth, Ms2.Ui.TooltipDelay.Classic),
+        ("chat_name_mark", Ms2.Ui.Hud.ChatNameMark.Line, Ms2.Ui.Hud.ChatNameMark.Name),
         ("cursor_size", 200, CursorSizeOptions.DefaultPercent),
     };
     string shotDir;
@@ -184,6 +186,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        IdleFrameCap.Key => Settings.IdleFrameCap,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
         "other_volume" => Settings.OtherVolume,
@@ -204,6 +207,7 @@ public partial class ExperimentalOptionsDriver : Node
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay == Ms2.Ui.TooltipDelay.Mode ? Settings.TooltipDelay : -1,
+        "chat_name_mark" => Settings.ChatNameMark,
         "cursor_size" => MouseCursorLayer.Cursor is not { } mc || mc.Scale == CursorSizeOptions.Factor(Settings.CursorSize) ? Settings.CursorSize : -1,
         _ => 0,
     };
@@ -739,6 +743,7 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, "frame_limit");   // Graphics / Performance
         c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
         c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
+        c.SetSelectedIndex(Control(IdleFrameCap.Key), 2);
         c.SetSelectedIndex(Control("fsr"), 3);   // Performance
         c.SetValue(Control("fsr_sharpness"), 7f);
         c.SetSelectedIndex(Control("anisotropic"), 4);
@@ -767,6 +772,8 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelectedIndex(Control("cursor_size"), 2);
         await To(o, "tooltip_delay");   // Game / Windows
         c.SetSelectedIndex(Control("tooltip_delay"), 2);
+        await To(o, "chat_name_mark");   // Game / Chat
+        c.SetSelectedIndex(Control("chat_name_mark"), Ms2.Ui.Hud.ChatNameMark.Line);
     }
 
     async System.Threading.Tasks.Task CheckShownIntsAcrossTabs(string where, FrontEndOptions o, bool changed)
@@ -776,6 +783,7 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, "frame_limit");   // Graphics / Performance
         Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
         Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
+        Eq(IdleFrameCap.Key, c.GetSelectedIndex(Control(IdleFrameCap.Key)), changed ? 2 : 0);
         Eq("fsr", c.GetSelectedIndex(Control("fsr")), changed ? 3 : 0);
         Eq("fsr_sharpness", (int?)System.MathF.Round(c.GetValue(Control("fsr_sharpness")) ?? -1f), changed ? 7 : RenderFilterOptions.DefaultFsrSharpnessSteps);
         Eq("anisotropic", c.GetSelectedIndex(Control("anisotropic")), changed ? 4 : 2);
@@ -804,6 +812,8 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("cursor_size", c.GetSelectedIndex(Control("cursor_size")), changed ? 2 : 0);
         await To(o, "tooltip_delay");   // Game / Windows
         Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
+        await To(o, "chat_name_mark");   // Game / Chat
+        Eq("chat_name_mark", c.GetSelectedIndex(Control("chat_name_mark")), changed ? Ms2.Ui.Hud.ChatNameMark.Line : Ms2.Ui.Hud.ChatNameMark.Name);
     }
 
     async System.Threading.Tasks.Task CheckShownAcrossTabs(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)
