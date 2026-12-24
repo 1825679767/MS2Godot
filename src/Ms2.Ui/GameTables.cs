@@ -2248,6 +2248,25 @@ public sealed partial class GameTables
         try { ItemOptions.Prefetch(); } catch { }
     });
     int itemTooltipPrefetched;
+    /// <summary>
+    /// Reads the tables the shop, market, character and skill windows read on their first open; the caller is a worker (the
+    /// field's loading step). Each read here took part of that open's frame before. Another language has its own
+    /// <see cref="GameTables"/>, so its texts are read by the next field load.
+    /// </summary>
+    public void ReadWindowTables(Action<string, Action> read)
+    {
+        read("shop categories", () => Shop.ShopCategoryTable.Of(packs));
+        read("shop titles", () => ShopTitle(0));
+        read("category names", () => CategoryName(0));
+        read("item grades", () => { Items.TextColor(0); Items.TagItemId(""); });
+        read("black market", () => _ = BlackMarket);
+        read("black market items", () => _ = BlackMarketSearchable);
+        read("colour palettes", () => _ = ColorPalettes);
+        read("npc titles", () => NpcTitle(0));
+        read("name tag symbols", () => NametagSymbolTitle(0));
+        read("skill presets", () => Ms2.Ui.Skills.AutoDistributeTable.Load(packs));
+        read("number format", () => NumberLanguageFor(0));   // 0 (KR) groups by 4 digits: the case that reads the English table
+    }
     /// <summary>CNametagSymbolTable (Table/nametagSymbol.xml), read on first use.</summary>
     public NametagSymbols NametagSymbols => nametagSymbols ??= packs == null ? NametagSymbols.Empty : new NametagSymbols(packs)
     {
@@ -2262,17 +2281,17 @@ public sealed partial class GameTables
         : new(Xml("table/shop_beautycoupon.xml"), e => FeatureElements.IsAvailable(packs, e), id => Items.Get((int) id) != null);
     BlackMarketTable blackMarket;
     /// <summary>CBlackMarketTable (Table/blackMarketTable.xml), read on first use.</summary>
-    public BlackMarketTable BlackMarket => blackMarket ??= packs == null || !packs.Exists("Xml", "table/blackmarkettable.xml")
+    public BlackMarketTable BlackMarket => Once(ref blackMarket, () => packs == null || !packs.Exists("Xml", "table/blackmarkettable.xml")
         ? BlackMarketTable.Empty
         : new BlackMarketTable(GameStrings.Parse(packs.Read("Xml", "table/blackmarkettable.xml")),
             f => LobbyFeatures.IsEnabledByName(packs, f), CategoryName, ItemOptions.FindStatByName, ItemOptions.FindSpecialByName,
-            StatName, SpecialAbilityName);
+            StatName, SpecialAbilityName));
     BlackMarketSearchable blackMarketSearchable;
     /// <summary>CItemDataTable::GetBlackMarketSearchable (Table/blackMarketSearchableItemID.xml, named by string table 1), read on first use.</summary>
-    public BlackMarketSearchable BlackMarketSearchable => blackMarketSearchable ??=
+    public BlackMarketSearchable BlackMarketSearchable => Once(ref blackMarketSearchable, () =>
         (packs == null ? null : TablePath.Resolve(packs, "blackMarketSearchableItemID.xml")) is { } entry
             ? new BlackMarketSearchable(GameStrings.Parse(packs.Read("Xml", entry)), ItemName)
-            : BlackMarketSearchable.Empty;
+            : BlackMarketSearchable.Empty);
 
     /// <summary>
     /// CStringTable::FUN_141811980(table, id) for the tables of table/string.xml the trophy dialog reads: 3 mapName, 38 GuildEventDesc, 1 itemName, 4 skillName,

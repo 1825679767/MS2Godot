@@ -15,6 +15,11 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
     Button openButton;
     UpdateNotice? shown;
 
+    static UpdateNoticeBanner instance;
+
+    /// <summary>Where the banner ends below the window's top; 0 while it is not up.</summary>
+    public static float Bottom => instance?.panel is { Visible: true } p ? p.GetGlobalRect().End.Y : 0;
+
     /// <summary>Exposes the current shown notice for automated checks.</summary>
     public UpdateNotice? ShownNotice => panel is { Visible: true } ? shown : null;
 
@@ -23,6 +28,7 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
 
     public override void _Ready()
     {
+        instance = this;
         Layer = 110;
         var root = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -86,6 +92,7 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
     public override void _ExitTree()
     {
         UpdateCheckHost.CheckCompleted -= OnCheckCompleted;
+        if (instance == this) instance = null;
     }
 
     void OnCheckCompleted()
