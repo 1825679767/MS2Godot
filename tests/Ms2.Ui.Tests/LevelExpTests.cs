@@ -177,6 +177,36 @@ public class LevelExpTests
         Assert.That(rank1.Select(s => (s.Learned, s.Changed)), Has.All.EqualTo((true, false)));
     }
 
+    /// <summary>Every &lt;learn&gt; skill of every job and rank of the GMS2 table (CJobClass::UpdateLearnable @gms 0x1403b6230): learnt from
+    /// its row's level on, when the sub job reaches its subJobCode. A KMS row has neither, and keeps the rank rule.</summary>
+    [Test]
+    [GameData]
+    public void EveryLearnRowWaitsForItsLevelAndSubJob()
+    {
+        var t = Tables().Skills;
+        int rows = 0, waiting = 0;
+        foreach (var job in t.Jobs.AllJobs)
+            for (int rank = 1; rank <= 2; rank++)
+            {
+                if (job.GetSubJob(rank) is not (> 0 and int subJob)) continue;
+                var jobs = new JobSystem(t);
+                jobs.Read(rank, job.JobGroupId, job.Skills.Select(r => new BookSkill((int)r.SkillId, 1, false, false, false)));
+                foreach (int level in job.Skills.Where(r => r.IsLearn).SelectMany(r => new[] { r.LearnLevel - 1, r.LearnLevel }).Distinct().Order())
+                {
+                    jobs.UpdateLearnable(level);
+                    foreach (var s in jobs.GetSkills(false, true).Where(s => s.IsLearn))
+                    {
+                        bool learnt = job.IsGms2 ? level >= s.Data.LearnLevel && subJob >= s.Data.SubJobCode : rank >= s.JobLevel;
+                        Assert.That(s.Learned, Is.EqualTo(learnt), $"job {job.JobGroupId} rank {rank} level {level} skill {s.Id}");
+                        rows++;
+                        if (!learnt && rank >= s.JobLevel) waiting++;
+                    }
+                }
+            }
+        Assert.That(rows, Is.GreaterThan(0));
+        Assert.That(waiting, t.Skills.IsGms2 ? Is.GreaterThan(0) : Is.EqualTo(0), "only a GMS2 row waits for a level");
+    }
+
     [Test]
     [GameData]
     public void LearntSkillToastsOnePerChangedMainSkillAndOneSound()

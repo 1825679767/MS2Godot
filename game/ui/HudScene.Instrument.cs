@@ -116,7 +116,11 @@ public partial class HudScene
             MusicDuck = on =>
             {
                 if (on) FieldAudio.Fades.StartFadeOut(2, 300);
-                else FieldAudio.Fades.StartFadeIn(2, 5000);
+                else
+                {
+                    FieldAudio.Fades.StartFadeIn(2, 5000);
+                    FieldAudio.FadeStarted();   // the reapply before it put the full volume on the bus: the fade's first frame is 0
+                }
             },
             BaseInstrumentVolume = () => InstrumentManager.MidiVolumeFromOptions(
                 GameOptions.Current.SoundOption.MuteAll,

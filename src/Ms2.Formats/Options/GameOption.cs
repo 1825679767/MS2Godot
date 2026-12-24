@@ -847,19 +847,23 @@ public sealed class GameOption
         /// Categories: 0 and 9 effect, 1 environment, 2 bgm, 3 ui, 4 and 10 npc, 5 and 8 system, 6 boss, 7 character.</summary>
         public float CategoryVolume(int category) => category switch
         {
-            0 or 9 => EffectSoundStep * MainSoundStep / 100f,
-            1 => EnviromentSoundStep * MainSoundStep / 100f,
-            2 => BgmSoundStep * MainSoundStep / 100f,
-            3 => UiSoundStep * MainSoundStep / 100f,
-            4 or 10 => NpcSoundStep * MainSoundStep / 100f,
-            7 => CharSoundStep * MainSoundStep / 100f,
-            5 or 8 => SystemSoundStep * MainSoundStep / 100f,
-            6 => BossSoundStep * MainSoundStep / 100f,
+            0 or 9 => Level(EffectSoundStep),
+            1 => Level(EnviromentSoundStep),
+            2 => Level(BgmSoundStep),
+            3 => Level(UiSoundStep),
+            4 or 10 => Level(NpcSoundStep),
+            7 => Level(CharSoundStep),
+            5 or 8 => Level(SystemSoundStep),
+            6 => Level(BossSoundStep),
             _ => 0f,
         };
 
+        /// <summary>A step times the main step over 100 (the client's line, gameoptionstruct.cpp:2757-2783), put through the volume
+        /// curve (<see cref="SoundCurve"/>, the straight line unless the player chose softer low steps).</summary>
+        float Level(int step) => SoundCurve.Gain(step * MainSoundStep / 100f);
+
         /// <summary>Unk_SoundState::GetMovieVolume (gameoptionstruct.cpp:2786-2789).</summary>
-        public float MovieVolume => MovieSoundStep * MainSoundStep / 100f;
+        public float MovieVolume => Level(MovieSoundStep);
 
         /// <summary>What the client hands every movie player: <c>m_b00 ? 0.0f : GetMovieVolume()</c> (the usm's SetVolume,
         /// uicutscenemovie.cpp:397; the swf's GFxManager::SetMasterVolume, :413; the side popup's "volume",

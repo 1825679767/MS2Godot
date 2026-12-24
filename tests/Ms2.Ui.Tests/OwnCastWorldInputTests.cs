@@ -112,12 +112,11 @@ public class OwnCastWorldInputTests
         var packs = TestData.Packs(DataSets.Dir());
         var tables = GameTables.Shared(packs, "en");
         int skills = 0, wrong = 0;
-        var field = new SlotField { Id = 1, CheckFly = true, ShadowContinent = 1 };
         foreach (var s in tables.Skills.Skills.Values)
         {
             if (s.Condition.RequireEffect.Count == 0 || s.ActionKind == 0x1e) continue;
             skills++;
-            var w = new SlotWorld { Field = field, Hp = 100, Sp = 100 };
+            var w = WorldFor(s, 100);
             AdditionalBuffList buffs = Hold();
             w.TakeBuffs(() => buffs);
             if (SkillCastGate(w, s) != 0x14) wrong++;
@@ -128,6 +127,13 @@ public class OwnCastWorldInputTests
         Assert.That(wrong, Is.EqualTo(0));
         Assert.That(skills, Is.GreaterThan(0), "the data has requireEffect skills");
     }
+
+    /// <summary>A world that meets what the global client asks before the effects and the sp: the level, the gender and the map.</summary>
+    static SlotWorld WorldFor(SkillData s, int sp) => new()
+    {
+        Field = new SlotField { Id = s.Condition.RequireMapCodes.Count != 0 ? (int)s.Condition.RequireMapCodes[0] : 1, CheckFly = true, ShadowContinent = 1 },
+        Level = s.Condition.Level, Gender = s.Condition.Gender == 2 ? 0 : s.Condition.Gender, Hp = 100, Sp = sp,
+    };
 
     static int SkillCastGate(SlotWorld w, SkillData s) => CastGate.Condition(w, s, s.Id, 0);
 
@@ -156,7 +162,8 @@ public class OwnCastWorldInputTests
         Assert.That(SkillData.Load(kms, Rows).Condition.Sp, Is.EqualTo(7));
     }
 
-    /// <summary>Whole list: every skill whose condition holds an SP refuses with 0xb one point short and passes at it.</summary>
+    /// <summary>Whole list: every skill whose condition holds an SP refuses one point short and passes at it: 0xb (s_err_stat) in the
+    /// Korean client, 6 (s_err_lack_sp) in the global one (skillsystem_gms2.cpp:499).</summary>
     [Test]
     [GameData]
     public void EveryConditionSpRefusesOnePointShort()
@@ -168,14 +175,14 @@ public class OwnCastWorldInputTests
         {
             if (s.Condition.Sp <= 0 || s.ActionKind == 0x1e) continue;
             skills++;
-            var field = new SlotField { Id = 1, CheckFly = true, ShadowContinent = 1 };
-            var w = new SlotWorld { Field = field, Hp = 100, Sp = s.Condition.Sp - 1 };
+            int lack = s.IsGms2Row ? 6 : 0xb;
+            var w = WorldFor(s, s.Condition.Sp - 1);
             var buffs = Hold(s.Condition.RequireEffect.Select(id => (id, new AdditionalLevelData { Level = 1 })).ToArray());
             w.TakeBuffs(() => buffs);
             int a = SkillCastGate(w, s);
             w.Sp = s.Condition.Sp;
             int b = SkillCastGate(w, s);
-            if (a != 0xb || b == 0xb) { wrong++; TestContext.Progress.WriteLine($"skill {s.Id}: sp {s.Condition.Sp}: short {a}, at {b}"); }
+            if (a != lack || b == lack) { wrong++; TestContext.Progress.WriteLine($"skill {s.Id}: sp {s.Condition.Sp}: short {a}, at {b}"); }
         }
         TestContext.Progress.WriteLine($"{DataSets.Var}: {skills} condition sp skills; wrong {wrong}");
         Assert.That(wrong, Is.EqualTo(0));

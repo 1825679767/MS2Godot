@@ -57,6 +57,8 @@ public sealed partial class PhoneBagWindow
         if (place == null) bag.SetCursor?.Invoke(InventoryController.HandCursor);
         if (data != null && ItemTooltipLayout.Text(data.TryGetValue("tooltip", out object name) ? name : null) == Compare)
             data = ItemTooltipLayout.Map(data, "rhsTooltip");
+        else if (data != null && ItemTooltipLayout.Text(data.TryGetValue("tooltip", out name) ? name : null) == ItemTooltip.CompareSkill)
+            data = ItemTooltipLayout.Map(data, "lhsTooltip");      // a skill book: the sheet is the item's
         head ??= new ItemTooltip(bag.Model, 0x200);
         if (data is { Count: > 0 }) ItemSheet.Fill(s, data, head.HeadLine(item), Own("only_equipped"));
         if (s.Name.Length == 0) s.Name = head.Name(item) ?? "";
