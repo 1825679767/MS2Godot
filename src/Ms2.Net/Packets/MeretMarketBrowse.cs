@@ -220,7 +220,14 @@ public sealed record MeratBookMark(long Value18, long Id, string Name, string Ur
 /// <summary>CMeratMarketPacket::ErrorPacket::Read (meratmarketbasketinfo.cpp:2817, mode 0x00): u8 the request mode that failed, i32 the
 /// error, the product key, i64 a value, u8 m_n30 (OnErrorReply opens the blueprint dialog's message when it is set).</summary>
 public sealed record MeratMarketError(byte Kind, int Code, MeratKey Key, long Value, byte BlueprintDialog) {
-    public static MeratMarketError Read(ByteReader r) => new(r.ReadByte(), r.ReadInt(), MeratKey.Read(r), r.ReadLong(), r.ReadByte());
+    public static MeratMarketError Read(ByteReader r, ProtocolProfile profile) =>
+        new(r.ReadByte(), CodeFromWire(r.ReadInt(), profile), MeratKey.Read(r), r.ReadLong(), r.ReadByte());
+
+    /// <summary>The KMS2 number of a market error, of this answer and of a refused purchase. The GMS2 client (@0x14072ae70, @0x1407272e0)
+    /// has no 0x8c (forbidden word in the tags), 0xa1 (changeable product sold out), 0xa2 and 0xa3 (random payback, random coupon), so its
+    /// 0x8c to 0x9f are one lower and everything from its 0xa0 on is four lower.</summary>
+    public static int CodeFromWire(int code, ProtocolProfile profile) =>
+        profile?.IsGms2 != true || code < 0x8c ? code : code < 0xa0 ? code + 1 : code + 4;
 }
 
 /// <summary>OnRandomCouponPick (meratmarketman.cpp:2581, mode 0x72): i32 product id, i32 sale (m_n1ac), i32 rate (m_n1b0), u8 count
@@ -344,7 +351,7 @@ public sealed class MeretMarketBrowse {
                 m.ItemFound = true; m.Item = ItemReader.ReadBodyCopy(r, held, profile);
                 break;
             }
-            case 0x00: m.Error = MeratMarketError.Read(r); break;                        // OnErrorReply (:2804)
+            case 0x00: m.Error = MeratMarketError.Read(r, profile); break;                        // OnErrorReply (:2804)
             default: m.Known = false; return m;
         }
         r.ExpectEnd($"MeretMarket mode 0x{m.Mode:x2}");

@@ -215,7 +215,7 @@ public sealed class MeretMarketPacket {
     internal static MeretMarketPacket ReadBody(byte mode, ByteReader r, ProtocolProfile profile) {
         var p = new MeretMarketPacket { Mode = mode, Buy = MeretMarketBuy.Read(r, profile) };
         if (mode == 0x1e) { p.BuyCount = r.ReadInt(); p.SoldCount = r.ReadInt(); p.Ugc3c = r.ReadInt(); p.Ugc40 = r.ReadInt(); }
-        else p.Error = r.ReadInt();
+        else p.Error = MeratMarketError.CodeFromWire(r.ReadInt(), profile);
         return p;
     }
 
