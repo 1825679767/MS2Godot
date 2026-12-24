@@ -14,6 +14,9 @@ public enum TouchOwner : byte
     Scroll,
     /// <summary>The action key's of a game that is played with that key alone: held while the finger is down, wherever it is.</summary>
     Action,
+    /// <summary>On a piece the compact controls draw or fold themselves (the menu's icon, the small map, the health globe): a tap
+    /// is its own, a drag is the controls'.</summary>
+    Own,
 }
 
 /// <summary>What of the pieces that never give a finger to the stick lies under it: something to tap (the chat window, the quests of the
@@ -40,11 +43,13 @@ public static class TouchRoute
     /// <param name="button">A shown button of the controls lies under it.</param>
     /// <param name="stick">The stick can start there and no finger is on it.</param>
     /// <param name="piece">Something to tap or the chat's lines under it.</param>
-    /// <param name="action">A game in the windows' layer waits for the action key alone.</param>
-    public static TouchOwner Of(int topLayer, bool control, bool button, bool stick, TouchPiece piece = TouchPiece.None, bool action = false)
+    /// <param name="action">A game in the popups' layer waits for the action key alone.</param>
+    /// <param name="own">A piece of the compact controls' own lies there.</param>
+    public static TouchOwner Of(int topLayer, bool control, bool button, bool stick, TouchPiece piece = TouchPiece.None, bool action = false, bool own = false)
     {
-        if (action && !control && (topLayer <= CommonDepth.Dialog || !IsWindow(topLayer))) return TouchOwner.Action;
+        if (action && !control && (topLayer <= CommonDepth.PopupDialog || !IsWindow(topLayer))) return TouchOwner.Action;
         if (control || IsWindow(topLayer)) return TouchOwner.Ui;
+        if (own && !button) return TouchOwner.Own;
         if (topLayer < 0 || button) return TouchOwner.Controls;
         if (piece != TouchPiece.None) return piece == TouchPiece.Lines ? TouchOwner.Scroll : TouchOwner.Ui;
         return stick ? TouchOwner.Either : TouchOwner.Ui;

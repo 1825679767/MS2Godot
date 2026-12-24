@@ -8,7 +8,7 @@ namespace Ms2.Ui;
 /// sfr_render_03b.cpp:1918 @0x14260e120, :1955): a char that is no space and crosses the text rect takes the line back to its
 /// last break opportunity, or ends the line before itself when there is none. The engine's line breaker has other
 /// opportunities (after a slash, between two Hangul syllables) and a whole-pixel width (Godot-free so it can be tested;
-/// the native text feeds it the shaped paragraph's advances).
+/// the native text and the movie text's layout feed it the shaped paragraph's advances).
 /// </summary>
 public static class LineWrap
 {

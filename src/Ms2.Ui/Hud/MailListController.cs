@@ -203,6 +203,11 @@ public sealed class MailListController : UiController
         Host.Invoke("setMailInfo", Host.Obj(MailInfoMembers(id).ToArray()));
     }
 
+    /// <summary>The GMS2 movie's mail page takes the three amounts as uint and groups the digits itself, and the GMS2 client's
+    /// SetMailInfo (0x140db2370) always hands over the plain numbers; the KMS movie takes finished text. A grouped text given to
+    /// the GMS2 page is no number, so a mail with 1,000 or more showed no amount. The loaded movie's own declaration decides.</summary>
+    bool AmountsAsNumbers => Host?.ClassParamType("scaleform.ms2.controls.dialog.Mail.MailPageAttached", "setMoney", 2) == "uint";
+
     /// <summary>The members SetMailInfo hands the movie, in the client's order (none when the mail is not found).</summary>
     public List<(string, object)> MailInfoMembers(long id)
     {
@@ -235,9 +240,18 @@ public sealed class MailListController : UiController
             info.Add(("binding", BindAttachmentTooltips(m)));
             info.Add(("date", MailTexts.DateString(m.SentTime, Language())));
             long meso = MesoAmount(m), merat = MeratAmount(m), red = MeratRedAmount(m);
-            if (meso > 0) info.Add(("meso", Thousands(meso)));          // FUN_1409404f0
-            if (merat > 0) info.Add(("merat", Thousands(merat)));
-            if (red > 0) info.Add(("meratRed", Thousands(red)));
+            if (AmountsAsNumbers)
+            {
+                info.Add(("meso", (double)meso));
+                info.Add(("merat", (double)merat));
+                info.Add(("meratRed", (double)red));
+            }
+            else
+            {
+                if (meso > 0) info.Add(("meso", Thousands(meso)));          // FUN_1409404f0
+                if (merat > 0) info.Add(("merat", Thousands(merat)));
+                if (red > 0) info.Add(("meratRed", Thousands(red)));
+            }
             AddTokens(m, info);
             switch (m.Kind)
             {

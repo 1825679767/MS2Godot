@@ -546,4 +546,23 @@ public partial class HudTests
         Assert.That(r.Saved(), Is.EqualTo(saved));
         foreach (var ((what, a), (_, b)) in before.Zip(r.Parts())) Assert.That((b.X, b.Y, b.W), Is.EqualTo((a.X, a.Y, a.W)).Within(.01), what);
     }
+
+    /// <summary>The bar without the row of players, and the whole picture as the held key shows it.</summary>
+    [Test, GameData]
+    public void AViewWithoutNamesHasNoRowOfPlayersAndAWholeOneIsLarge()
+    {
+        var r = new MapRig(true);
+        var n = r.C.Native;
+        n.Show(new MinimapView(100, 50, 268, 210, Names: false));
+        r.Run(5);
+        Assert.That((n.HasTitle, n.RowShown, n.PanelTop), Is.EqualTo((true, false, NativeMinimap.PanelY)));
+        n.Show(new MinimapView(10, 10, 700, 500, Whole: true));
+        r.Run(5);
+        Assert.That((r.E.x, r.E.y, n.Width), Is.EqualTo((10, 10, 700)));
+        Assert.That(n.Height, Is.InRange(300, 500), "no higher than the picture needs");
+        Assert.That(n.Large, Is.True);
+        n.Show(null);
+        r.Run(5);
+        Assert.That(n.Large, Is.False);
+    }
 }

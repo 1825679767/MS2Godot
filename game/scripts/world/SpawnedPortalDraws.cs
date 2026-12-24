@@ -84,7 +84,7 @@ public sealed class SpawnedPortalDraws
         try
         {
             if (!scenes.TryGetValue((archive, entry), out var scene))
-                scenes[(archive, entry)] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry));
+                scenes[(archive, entry)] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry), started: false);
             var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "SpawnedPortal_" + p.Id };
             // CPortal::FUN_14169c280 @0x14169c280 -> ApplyMinimapTexture @0x14169ba90 (portal.cpp:198-240, 301-319;
             // GMS2 @0x140bc6140 -> @0x140bc5b60): swap Theme_Image_Plane's base map to the target field's minimap texture.

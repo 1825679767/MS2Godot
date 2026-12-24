@@ -72,6 +72,127 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_quest_chapter` | How many of a chapter's quests are done |
 | `$s_ms2godot_quest_ready` | Under a quest whose goals are all met |
 | `$s_ms2godot_settings_not_ours` | Import settings: the picked file or folder was not made with Export settings |
+| `$s_wedding_affinity_title` | Affection |
+| `$s_wedding_affinity_info_tab` | Raising affection |
+| `$s_wedding_affinity_info_title` | Ways to raise affection |
+| `$s_wedding_affinity_info_history` | Affection record |
+| `$s_wedding_affinity_info_desc1` | Affection grows a little each day. These things add to it: |
+| `$s_wedding_affinity_info_desc2` | Days together Each day of your marriage adds some.  Both online Adds some when the two of you log in.  Couple message Adds some when one of you writes a new message. |
+| `$s_wedding_affinity_info_desc3` | * A day on which one of you does not log in lowers affection. |
+| `$s_wedding_billboard_title` | Wedding Board |
+| `$s_wedding_billboard_sub_desc` | See which weddings are open to guests and join one. |
+| `$s_wedding_billboard_couple` | The couple |
+| `$s_wedding_billboard_date` | When |
+| `$s_wedding_billboard_hall` | Where |
+| `$s_wedding_billboard_attend` | Join |
+| `$s_wedding_billboard_refresh` | Reload |
+| `$s_wedding_billboard_empty` | No wedding is open to guests right now. |
+| `$s_wedding_dialog_title` | Marriage |
+| `$s_wedding_dialog_info_tooltip` | Click to see where your affection came from. |
+| `$s_wedding_dialog_my_message` | From me |
+| `$s_wedding_dialog_partner_message` | From my partner |
+| `$s_wedding_dialog_default_message` | Write something here |
+| `$s_wedding_dialog_message_save` | Save |
+| `$s_wedding_dialog_message_cancel` | Cancel |
+| `$s_wedding_dialog_picture_change` | New picture |
+| `$s_wedding_dialog_skill_receive` | Get |
+| `$s_wedding_dialog_divorce` | Divorce |
+| `$s_wedding_dialog_divorce_request_` | A divorce has been requested. |
+| `$s_wedding_guest_title` | Add guests |
+| `$s_wedding_guest_add` | Add |
+| `$s_wedding_guest_tab_select_all` | Select all |
+| `$s_wedding_guest_tab_stranger` | Type the name of a character to invite. |
+| `$s_wedding_guest_tab_stranger_find` | Search |
+| `$s_wedding_invitation_title` | Wedding Invitations |
+| `$s_wedding_invitation_date` | When |
+| `$s_wedding_invitation_hall` | Where |
+| `$s_wedding_invitation_add` | Add |
+| `$s_wedding_invitation_send` | Send |
+| `$s_wedding_hall_list_title` | Weddings |
+| `$s_wedding_hall_list_desc` | Pick the wedding you want to go to. |
+| `$s_wedding_hall_list_open` | Starting soon |
+| `$s_wedding_hall_list_progress` | Under way |
+| `$s_wedding_hall_list_enter` | Enter |
+| `$s_weddinghall_enter_message_type1` | Your wedding is about to begin. Step into the hall. |
+| `$s_weddinghall_enter_button_type1` | Go in |
+| `$s_weddinghall_enter_message_type2` | A wedding you can go to is about to begin. Open the list to pick one. |
+| `$s_weddinghall_enter_button_type2` | Show the list |
+| `$s_weddinghall_reservation_title` | Book a Wedding Hall |
+| `$s_weddinghall_grade_1` | Cozy |
+| `$s_weddinghall_grade_2` | Festive |
+| `$s_weddinghall_grade_3` | Grand |
+| `$s_weddinghall_reservation_item` | Included gifts |
+| `$s_weddinghall_reservation_price` | Cost |
+| `$s_weddinghall_reservation_publicable` | Who can come |
+| `$s_weddinghall_reservation_public` | Anyone: the wedding is shown on the Wedding Board |
+| `$s_weddinghall_reservation_private` | Only guests you invite |
+| `$s_weddinghall_reservation_schedule_am` | AM |
+| `$s_weddinghall_reservation_schedule_pm` | PM |
+| `$s_weddinghall_reservation_schedule_tooltip` | A hall can be booked only for the first days after the engagement. |
+| `$s_weddinghall_reservation_confirm_hall` | Hall |
+| `$s_weddinghall_reservation_confirm_date` | Date and time |
+| `$s_weddinghall_reservation_confirm_price` | Cost |
+| `$s_weddinghall_reservation_confirm_publicable` | Who can come |
+| `$s_weddinghall_reservation_confirm_public` | Anyone: the wedding is shown on the Wedding Board |
+| `$s_weddinghall_reservation_confirm_private` | Only guests you invite |
+| `$s_weddinghall_reservation_confirm_tooltip` | * Only the one who booked the hall can change or cancel the booking, and not in the last hours before the wedding. * Your partner has to agree before a booking is cancelled. |
+| `$s_weddinghall_time_0` | 12:00 |
+| `$s_weddinghall_time_1` | 1:00 |
+| `$s_weddinghall_time_2` | 2:00 |
+| `$s_weddinghall_time_3` | 3:00 |
+| `$s_weddinghall_time_4` | 4:00 |
+| `$s_weddinghall_time_5` | 5:00 |
+| `$s_weddinghall_time_6` | 6:00 |
+| `$s_weddinghall_time_7` | 7:00 |
+| `$s_weddinghall_time_8` | 8:00 |
+| `$s_weddinghall_time_9` | 9:00 |
+| `$s_weddinghall_time_10` | 10:00 |
+| `$s_weddinghall_time_11` | 11:00 |
+| `$s_ugc_image_title_wedding_profile` | Couple Picture |
+| `$s_tooltip_ugcupload_wedding_profile_apply` | Couple picture upload: tooltip of the button that uses the picture |
+| `$s_mentoring_title` | Mentoring |
+| `$s_mentoring_shop` | Shop |
+| `$s_mentoring_online` | Online |
+| `$s_mentoring_offline` | Offline |
+| `$s_mentoring_party_request` | Ask to party |
+| `$s_mentoring_find_mentee_notify` | Look for a mentee! |
+| `$s_mentoring_mentee_mymentor` | Your mentor |
+| `$s_mentoring_mentee_search_mentor` | Choose a mentor |
+| `$s_mentoring_mentee_recommend_mentor` | Team up with a mentor and see Maple World together! |
+| `$s_mentoring_mentee_coin_desc` | Mentee points today |
+| `$s_mentoring_mentee_party_reward` | * Log in each day to earn mentee points. * Clear dungeons and raids for more. Harder ones give more points. |
+| `$s_mentoring_mentor_mymentor` | Your mentees |
+| `$s_mentoring_mentor_search_mentor` | Look for a mentee |
+| `$s_mentoring_mentor_coin_desc` | Mentor points today |
+| `$s_mentoring_mentor_party_reward` | * Clear dungeons and raids together with your mentee to earn mentor points. * Other returning players in your party give a small part of that. |
+| `$s_mentoring_register_button` | Sign up |
+| `$s_mentoring_register_mentee_user` | Each account can sign up one returning character. Sign up this one? |
+| `$s_mentoring_register_mentor_user` | Each account can sign up one mentor. Sign up this character? |
+| `$s_mentoring_buff_name` | Welcome Back |
+| `$s_mentoring_buff_desc` | Good to have you back! The buff works while a returning character is in your party, on your channel and on your map. |
+| `$s_mentoring_reward_title` | Rewards |
+| `$s_mentoring_reward_coin` | Points |
+| `$s_mentoring_reward_button` | Collect |
+| `$s_mentoring_mission_reset` | For seven days, a new mentee mission opens at midnight. |
+| `$s_mentoring_mission_day1` | Day 1 |
+| `$s_mentoring_mission_day2` | Day 2 |
+| `$s_mentoring_mission_day3` | Day 3 |
+| `$s_mentoring_mission_day4` | Day 4 |
+| `$s_mentoring_mission_day5` | Day 5 |
+| `$s_mentoring_mission_day6` | Day 6 |
+| `$s_mentoring_mission_day7` | Day 7 |
+| `$s_mentoring_invite_mentee_page_title` | Invitations |
+| `$s_mentoring_invite_mentee_desc` | Mentors who would like you as their mentee are listed here. |
+| `$s_mentoring_invite_mentee_candidate_mento` | Mentors who invited you |
+| `$s_mentoring_invite_mentee_renderer_accept` | Accept |
+| `$s_mentoring_invite_mentee_renderer_reject` | Refuse |
+| `$s_mentoring_invite_mentor_page_title` | Look for a Mentee |
+| `$s_mentoring_invite_mentor_recommend_mentee` | Suggested mentees |
+| `$s_mentoring_invite_mentor_invite_custom` | Invite someone by name |
+| `$s_mentoring_invite_mentor_invite_button` | Invite |
+| `$s_mentoring_invite_mentor_renderer_invite` | Invite |
+| `$s_mentoring_invite_renderer_whisper` | Whisper |
+| `$s_collect_item_group_event_dialog_guide` | Cores drop from monsters and also turn up while you fish or play music. Spend them on your badge to raise its bonus stats. |
 | `$s_ms2godot_bag_trade` | Bag on a phone: "Trade", the main button of a chosen item |
 | `$s_ms2godot_bag_sell` | Bag on a phone: "Sell", the main button of a chosen item |
 | `$s_ms2godot_bag_equip` | Bag on a phone: "Equip", the main button of a chosen item |
@@ -124,7 +245,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_wedding` | Bag on a phone: "Wedding", the menu behind Character |
 | `$s_ms2godot_bag_guide` | Bag on a phone: "Guide", the menu behind Character |
 
-The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`). A test checks that every
+The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`) and `OwnDialogText.cs` beside it. A test checks that every
 key there is listed in this table.
 
 ## Shipping a translation in a patch package
