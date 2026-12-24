@@ -103,7 +103,9 @@ public sealed partial class MinimapCanvas : NativeWindowCanvas
         shapeShader ??= new Shader { Code = "shader_type canvas_item;" + ShapeCode };
         lightShader ??= new Shader { Code = "shader_type canvas_item;\nrender_mode blend_add;" + ShapeCode };
         greyShader ??= new Shader { Code = "shader_type canvas_item;\n#define GREY" + ShapeCode };
+        greyLightShader ??= new Shader { Code = "shader_type canvas_item;\nrender_mode blend_add;\n#define GREY" + ShapeCode };
         (shape, shapeOfLight, shapeOfGrey) = (new ShaderMaterial { Shader = shapeShader }, new ShaderMaterial { Shader = lightShader }, new ShaderMaterial { Shader = greyShader });
+        shapeOfGreyLight = new ShaderMaterial { Shader = greyLightShader };
         RenderingServer.CanvasItemSetMaterial(cut.Id, shape.GetRid());
         (field, group) = (InShape(NewLayer(cut)), InShape(NewLayer(cut)));
         for (int i = 0; i < rows.Length; i++) rows[i] = InShape(NewLayer(group));
@@ -178,8 +180,8 @@ public sealed partial class MinimapCanvas : NativeWindowCanvas
         }
         """;
     static readonly StringName ShapePlace = "place", ShapeSize = "size";
-    static Shader shapeShader, lightShader, greyShader;
-    ShaderMaterial shape, shapeOfLight, shapeOfGrey;
+    static Shader shapeShader, lightShader, greyShader, greyLightShader;
+    ShaderMaterial shape, shapeOfLight, shapeOfGrey, shapeOfGreyLight;
     Vector4 shapePlace;
 
     /// <summary>A layer drawn within the map's shape like the one it stands on.</summary>
@@ -193,7 +195,7 @@ public sealed partial class MinimapCanvas : NativeWindowCanvas
     {
         base._Notification(what);
         if (what == NotificationTransformChanged || what == NotificationDraw) PlaceShape();
-        else if (what == NotificationPredelete) { shape?.Dispose(); shapeOfLight?.Dispose(); shapeOfGrey?.Dispose(); }
+        else if (what == NotificationPredelete) { shape?.Dispose(); shapeOfLight?.Dispose(); shapeOfGrey?.Dispose(); shapeOfGreyLight?.Dispose(); }
     }
 
     void SetShape(StringName what, Variant value)
@@ -201,6 +203,7 @@ public sealed partial class MinimapCanvas : NativeWindowCanvas
         RenderingServer.MaterialSetParam(shape.GetRid(), what, value);
         RenderingServer.MaterialSetParam(shapeOfLight.GetRid(), what, value);
         RenderingServer.MaterialSetParam(shapeOfGrey.GetRid(), what, value);
+        RenderingServer.MaterialSetParam(shapeOfGreyLight.GetRid(), what, value);
     }
 
     void PlaceShape()

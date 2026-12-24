@@ -26,7 +26,7 @@ public sealed partial class MinimapCanvas
         public MinimapMarker Mark;
         public int Stamp, Layer = -1, Order = -1;
         public double GuideWidth;
-        public bool HasGuide, Grey;
+        public bool HasGuide, GreyUnder, GreyLight, GreyOver;
     }
 
     /// <summary>What a mark's picture is at one frame of its state: pictures one after the other, each with the frames it stands for.</summary>
@@ -105,7 +105,8 @@ public sealed partial class MinimapCanvas
             int span = state.End - state.First + 1;
             (first, turns) = span >= LongState ? (state.First, span) : (state.End, 1);
         }
-        var inner = pics.Timeline(symbol + "/" + NativeArt.Running);
+        // the player's light runs inside the picture its mark holds, also while dead
+        var inner = pics.Timeline((icon == Player ? PlayerPicture : symbol) + "/" + NativeArt.Running);
         int loop = inner.Labels.Count == 0 ? inner.Frames : 1;
         p.Frames = Math.Max(turns, loop);
         for (int f = 0; f < p.Frames; f++) Add(p, FrameOf(pics, symbol, first + f % turns, loop > 1 ? f : 0), f);
@@ -302,7 +303,7 @@ public sealed partial class MinimapCanvas
         look.Over.Clear();
         look.Arrow.Clear();
         var p = PictureOf(m.Icon, m.Frame);
-        bool grey = false;
+        bool greyUnder = false, greyLight = false, greyOver = false;
         double fps = pics.Fps(Entity + m.Icon), length = p.Frames / fps;
         foreach (var (picture, first, end) in p.Runs)
         {
@@ -310,24 +311,31 @@ public sealed partial class MinimapCanvas
             foreach (var q in picture.Quads)
             {
                 if (q.Tex == null) continue;
-                grey |= q.Grey;
                 var layer = q.Add ? look.Light : light ? look.Over : look.Under;
-                ref bool sliced = ref under;
-                if (q.Add) sliced = ref light; else if (light) sliced = ref over;
+                ref bool sliced = ref under, grey = ref greyUnder;
+                if (q.Add) { sliced = ref light; grey = ref greyLight; }
+                else if (light) { sliced = ref over; grey = ref greyOver; }
+                grey |= q.Grey;
                 if (!sliced && runs) RenderingServer.CanvasItemAddAnimationSlice(layer.Id, length, first / fps, end / fps);
                 sliced = true;
                 DrawQuad(layer, q);
             }
             if (picture.Texts.Count > 0 && m.Rank != null) DrawText(look.Over, picture.Texts[0], m.Rank, Vector2.Zero, whole: true);
         }
-        if (grey != look.Grey)
-        {
-            look.Grey = grey;
-            RenderingServer.CanvasItemSetUseParentMaterial(look.Under.Id, !grey);
-            RenderingServer.CanvasItemSetMaterial(look.Under.Id, grey ? shapeOfGrey.GetRid() : default);
-        }
+        TakeColour(look.Under, ref look.GreyUnder, greyUnder, shapeOfGrey);
+        TakeColour(look.Over, ref look.GreyOver, greyOver, shapeOfGrey);
+        TakeColour(look.Light, ref look.GreyLight, greyLight, shapeOfGreyLight, shapeOfLight);
         if (m.Icon == Boss && m.Frame != "die") DrawPicture(look.Over, pics.Get(BossIcon, 0), pics.PlaceOf(Entity + Boss, "icon") ?? Vector2.Zero);
         if (m.Icon == Player && m.Frame != "die") DrawPicture(look.Arrow, pics.Get(PlayerArrow, 0), Vector2.Zero);
+    }
+
+    /// <summary>Gives a layer of a mark the material without colours, or its own again: <paramref name="plain"/>, or its parent's.</summary>
+    static void TakeColour(DrawLayer l, ref bool was, bool grey, ShaderMaterial without, ShaderMaterial plain = null)
+    {
+        if (grey == was) return;
+        was = grey;
+        RenderingServer.CanvasItemSetUseParentMaterial(l.Id, !grey && plain == null);
+        RenderingServer.CanvasItemSetMaterial(l.Id, grey ? without.GetRid() : plain?.GetRid() ?? default);
     }
 
     static void DrawQuad(DrawLayer l, in PictureQuad q)
