@@ -334,6 +334,7 @@ public partial class HudScene
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
         if (touchPlaced && (!touchOn || touchHidden)) HomeTouchPlaces();
+        if (!touchUp && touchHidBar != null && !BarStaysAway) HideBarForTouch(false);
         if (!touchOn && !touchUp && !touchMouseOff && touchView == null) return;
         var vp = GetViewport();
         EndTouchClick(vp);
@@ -369,7 +370,7 @@ public partial class HudScene
         int notches = (int)(touchPinch / TouchPinchMm);
         if (notches != 0) { touchPinch -= notches * TouchPinchMm; Field.Active?.Wheel(notches); }
         TickTouchTarget();
-        HideBarForTouch(skillBookMovie == null && !InventoryOpen);
+        HideBarForTouch(!BarTakesDrags);
         TickTouchCompact(delta);
         SyncTouchView();
     }
@@ -449,7 +450,7 @@ public partial class HudScene
         TouchInput.Reset();
         touchAimRecord = null;
         touchTarget = 0;
-        HideBarForTouch(false);
+        HideBarForTouch(BarStaysAway);
         if (touchView != null) touchView.Visible = touchCorner.Visible = false;
         UiStage.OutsideSlot = null;
         // what is open closes; the places stay for a moment's pause
@@ -686,6 +687,13 @@ public partial class HudScene
         }
         return best;
     }
+
+    /// <summary>The skill window and the bag drag onto the original bar's slots.</summary>
+    bool BarTakesDrags => skillBookMovie != null || InventoryOpen;
+
+    /// <summary>A phone's controls pause while a text is typed: the original bar does not come up in their place, nor in the moment
+    /// between the text and the controls.</summary>
+    bool BarStaysAway => TouchPlays && touchLayout.IsCompact && (InputBlock.TextFieldFocused() || TouchAllowed()) && !BarTakesDrags;
 
     /// <summary>The original bar (slots, page arrows and number, minimise buttons) goes while the round slots show, and comes back
     /// with the skill window or the bag, which drag onto its slots. The movie shows the other bar itself when the pad's option

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Godot;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 using Ms2.Formats.Options;
 using Ms2Godot.Ui;
 using Ms2Godot.World;
@@ -246,6 +247,96 @@ public partial class PhoneChatDriver : Node
         log.AddSystemLine("You got a Wooden Sword.", TalkKind.Item);
     }
 
+    /// <summary>The announcement with a guide and an entry button (the field war's) waits while the chat is open and shows once it
+    /// closes; opening the chat puts it away.</summary>
+    async Task Talked()
+    {
+        var side = Get<SidePopupTalkController>("sidePopup");
+        side.ShowPopup(new SidePopupTalkParam(0, "", SidePopupTalkController.FieldWarIcon, 30000, "", "", "A guide's word."));
+        await Seconds(0.5);
+        var movie = Get<MovieDialog>("sidePopupMovie");
+        Check(movie is { Loaded: true }, "the side popup did not load");
+        if (movie == null) return;
+        side.ShowPopup(new SidePopupTalkParam(SidePopupTalkController.FieldWarKind, "", SidePopupTalkController.FieldWarIcon, 30000, "", "", "Help is needed at once.")
+            { MapName = "Purkau", Expire = "9999999999" });
+        await Seconds(1);
+        Check(!MovieDialog.IsViewShown(movie), "the side popup stands over the open chat");
+        Check(side.LastPopup["type"] is 0, "the announcement with an entry button plays unseen");
+        await Look("popup-open");
+        await Tap(Chat.BubbleRect);
+        await Seconds(1);
+        Check(!Chat.IsOpen && MovieDialog.IsViewShown(movie) && side.LastPopup["type"] is SidePopupTalkController.FieldWarKind,
+            "the announcement is not there with the chat closed");
+        await Look("popup-closed");
+        await Tap(Chat.BubbleRect);
+        await Frames(3);
+        Check(Chat.IsOpen && !MovieDialog.IsViewShown(movie), "the announcement stays over the chat that opens");
+        side.Unload();
+        await Frames(3);
+    }
+
+    /// <summary>A field event's entrance waits while the chat is open, whether it came before or with it, and is there once it closes.</summary>
+    async Task Announced()
+    {
+        var portal = (GlobalPortalController)typeof(HudScene).GetMethod("GlobalPortal", Private)!.Invoke(hud, null);
+        portal.RetryDelay = () => 0;
+        portal.OnPacket(new Ms2.Net.Packets.GlobalPortalPacket.Notice(++events, 1, "s_massive_event_message", "", "s_massive_event_portal_name", "", ""));
+        await Seconds(0.5);
+        var movie = Get<MovieDialog>("globalPortalMovie");
+        Check(movie != null, "the event's entrance did not load");
+        if (movie == null) return;
+        Check(!MovieDialog.IsViewShown(movie), "the event's entrance stands over the open chat");
+        await Look("event-open");
+        await Tap(Chat.BubbleRect);
+        await Frames(3);
+        Check(!Chat.IsOpen && MovieDialog.IsViewShown(movie), "the event's entrance is not there with the chat closed");
+        await Look("event-closed");
+        await Tap(Chat.BubbleRect);
+        await Frames(3);
+        Check(Chat.IsOpen && !MovieDialog.IsViewShown(movie), "the event's entrance comes over the chat that opens");
+        portal.OnPacket(new Ms2.Net.Packets.GlobalPortalPacket.End());
+        await Frames(3);
+        Check(Get<MovieDialog>("globalPortalMovie") == null, "the event's end leaves its entrance");
+    }
+
+    int events;
+
+    void BarAway(string when) => Check(Get<MainPlayerInfoController>("playerInfo").SkillBar is Ms2.Avm2.Flash.AsDisplayObject { EffectivelyVisible: false }
+        || !Get<TouchLayout>("touchLayout").IsCompact, $"{when}: the bar of slots stands under the round buttons' place");
+
+    async Task Touch(Vector2 at)
+    {
+        at = GetViewport().GetFinalTransform() * at;
+        Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = true });
+        await Frames(3);
+        Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = false });
+        await Frames(3);
+    }
+
+    /// <summary>With fingers, not the mouse: the invite dialog takes the focus for its name, the controls pause, and its close
+    /// button still takes a finger; then the controls are up again.</summary>
+    async Task Invited(int group)
+    {
+        await Tap(Chat.TabRect(group), 0.7);
+        await TapRow("$s_invitegroup_title");
+        await Seconds(0.8);
+        var side = Get<InviteGroupDialogController>("groupInvite");
+        var movie = Get<MovieDialog>("groupInviteMovie");
+        Check(movie != null && !side.IsClosed, "the row did not open the invite dialog");
+        if (movie == null || side.IsClosed) return;
+        GD.Print($"phone chat: {hand}invite dialog, {side.CollectEntries().Count} to invite, typing {UiFocus.IsTyping}, controls up {Get<bool>("touchUp")}, the mouse from touch {Input.EmulateMouseFromTouch}");
+        BarAway("the invite dialog is open");
+        await Look("invite");
+        var close = (Ms2.Avm2.Flash.AsDisplayObject)side.Host.Child("m_close");
+        var (x, y) = close.LocalToGlobal(close.width / 2, close.height / 2);
+        await Touch(movie.View.GetGlobalTransformWithCanvas() * new Vector2((float)x, (float)y));
+        await Seconds(0.8);
+        Check(side.IsClosed, "a finger on the invite dialog's close button does not close it");
+        Check(Get<bool>("touchUp"), "the controls are not up again after the invite dialog");
+        BarAway("the invite dialog is closed");
+        Check(Chat.IsOpen, "the chat closed with the invite dialog");
+    }
+
     async Task Hand(bool left)
     {
         hand = left ? "left: " : "right: ";
@@ -273,6 +364,8 @@ public partial class PhoneChatDriver : Node
         var window = OnScreen(chat.WindowRect);
         var screen = new Rect2(Vector2.Zero, GetWindow().Size);
         Check(screen.Encloses(window), $"the window {window} leaves the screen {screen.Size}");
+        await Talked();
+        await Announced();
         Finger("the plus", chat.PlusRect);
         Finger("the target button", chat.TargetRect);
         Finger("the emoticon button", chat.EmoticonRect);
@@ -296,6 +389,7 @@ public partial class PhoneChatDriver : Node
         }
         await Frames(3);
         Check(chat.Shown.Field.Text == "hello all", $"the typed line is \"{chat.Shown.Field.Text}\"");
+        BarAway("a line is typed");
         await Look("typed");
         float keys = System.Environment.GetEnvironmentVariable("MS2_TOUCH_KEYBOARD").ToFloat();
         var above = OnScreen(chat.WindowRect);
@@ -319,6 +413,7 @@ public partial class PhoneChatDriver : Node
             Check(chat.List == PhoneChatList.Members, $"the members' row opened {chat.List}");
             await Look("members");
             chat.CloseList();
+            await Invited(group);
             await Tap(chat.TabRect(talk));
         }
         string before = $"tab {chat.SelectedTab} of {chat.TabCount}, list {chat.List}";
