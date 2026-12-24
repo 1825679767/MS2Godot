@@ -1713,6 +1713,7 @@ public partial class HudScene : Node, IUiStageHost
             GameMenuChildPos = GameMenuChildPos,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
+            TouchSlotPos = GuideTouchSlotPos,
             // the inventory's own state the kind 2-6 arrows ask
             InventoryOf = GuideInventoryOf,
             InventoryTabOf = GuideInventoryTabOf,
