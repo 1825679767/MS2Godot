@@ -142,6 +142,27 @@ public partial class DialogHudTooltipDriver : Node
         return null;
     }
 
+    /// <summary>The first button of the drawn minimap that opens a tooltip when hovered; its parts are no objects of a movie.</summary>
+    async Task<(string Name, Vector2 Point)?> FindMinimapTarget(MovieDialog movie, NativeMinimap map)
+    {
+        var xf = movie.View.GetGlobalTransformWithCanvas();
+        for (int i = 0; i < NativeMinimap.Buttons.Length; i++)
+        {
+            var box = map.PlaceOf(NativeMinimap.Buttons[i]);
+            double x = box.X + box.W / 2, y = box.Y + box.H / 2;
+            if (box.W <= 0 || map.At(x, y) != (object)NativeMinimap.Buttons[i]) continue;
+            var (sx, sy) = map.Root.LocalToGlobal(x, y);
+            var point = xf * new Vector2((float)sx, (float)sy);
+            await ClearHover();
+            SendMove(point);
+            for (int f = 0; f < 25 && OpenTooltipCount() == 0; f++) await Frames(1);
+            bool opened = OpenTooltipCount() > 0;
+            await ClearHover();
+            if (opened) return ("button " + i, point);
+        }
+        return null;
+    }
+
     /// <summary>Adds a real buff icon with an icon/tooltip to MainPlayerInfo so the buff strip can be probed.</summary>
     void EnsureTestBuff(MainPlayerInfoController info, UiModel model)
     {
@@ -228,7 +249,8 @@ public partial class DialogHudTooltipDriver : Node
         if (expHit is { } ex) probes.Add(new HudProbe("exp_bar", expBarMovie, ex.Name, ex.Point));
         else Fail("baseline: could not find an exp bar element that opens a tooltip");
 
-        var miniHit = await FindTooltipTarget(minimap, minimap.Host?.Entity as AsDisplayObject);
+        var miniHit = Get(hud, "minimapSide") is MinimapController { Native: { } drawn } ? await FindMinimapTarget(minimap, drawn)
+            : await FindTooltipTarget(minimap, minimap.Host?.Entity as AsDisplayObject);
         if (miniHit is { } mm) probes.Add(new HudProbe("minimap_btn", minimap, mm.Name, mm.Point));
         else Fail("baseline: could not find a minimap button that opens a tooltip");
 
@@ -348,9 +370,15 @@ public partial class DialogHudTooltipDriver : Node
         // 4. Loading (FieldMoveCover.Raise() + LoadingMovie on CanvasLayer 100)
         {
             await ClearHover();
-            FieldMoveCover.Raise();
-            await Frames(5);
-            await SweepWindow("loading");
+            // no field loads here, and the HUD gives a loading lock back that nobody is due to end (InputHoldWatch): it is new for each probe
+            await SweepWindow("loading", async () =>
+            {
+                await ClearHover();
+                FieldMoveCover.Lower();
+                await Frames(2);
+                FieldMoveCover.Raise();
+                await Frames(5);
+            });
             FieldMoveCover.Lower();
             await Frames(5);
 
