@@ -47,6 +47,8 @@ public static class UiCanvasOrder
     public const int Tooltip = 21;
     /// <summary>The top layer notice (TopLayerNotify, 38): over the tooltip, under the cursor.</summary>
     public const int TopLayerNotify = 22;
+    /// <summary>The small menu of a long press (our own, <see cref="Ms2Godot.Ui.FingerMenu"/>): over the tooltip the press brought up.</summary>
+    public const int FingerMenu = 23;
     /// <summary>The loading cover: over everything above.</summary>
     public const int LoadingCover = 100;
     /// <summary>The reconnect notice while the loading cover is up: its Cancel must be seen and reached there too.</summary>

@@ -26,7 +26,7 @@ public sealed class ListScroll
     /// The thumb goes in these steps too, and to the very end.</summary>
     public int Unit = 1;
 
-    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): rows a wheel notch, and how fast a held arrow repeats.</summary>
+    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): how fast a held arrow repeats.</summary>
     public Func<int> ScrollSpeed;
     /// <summary>The first shown row changed.</summary>
     public Action Moved;
@@ -118,7 +118,8 @@ public sealed class ListScroll
         MoveTo(to >= Last ? Last : (int)Math.Round(to / Unit) * Unit);
     }
 
-    public void Wheel(int notches) => MoveTo(First - notches * Speed * Unit);
+    /// <summary>One row for each step: a notch already comes as so many steps as the scroll speed option says.</summary>
+    public void Wheel(int steps) => MoveTo(First - steps * Unit);
 
     void Step() => MoveTo(First + (held == ScrollPart.Up ? -Unit : Unit));
 

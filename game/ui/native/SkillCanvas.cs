@@ -181,6 +181,8 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
 
     static NativePicture Back(NativePictures pics) =>
         pics.Part(Dialog, "back", static (n, c) => c != Efc && (n == null || !n.StartsWith("m_", StringComparison.Ordinal)), 0, Transform2D.Identity);
+    /// <summary>What the window's frame and its emblem take, from the window's place on.</summary>
+    internal static Rect2 FrameOf(NativePictures pics) => Back(pics).Bounds;
     static NativePicture LevelFields(NativePictures pics) =>
         pics.Part(Dialog, "levels", static (n, _) => n != null && n.StartsWith("m_levelText", StringComparison.Ordinal), 0, Transform2D.Identity);
     static NativePicture Base(NativePictures pics, int frame, bool passive) => passive

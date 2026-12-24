@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Shop;
 
@@ -63,6 +64,33 @@ public sealed class ShopWindowHost : NativeWindowHost
     protected override (double Width, double Height)? OuterSize => (Window.Layout.Centred.Width, Window.Layout.OuterHeight ?? Window.PanelHeight);
 
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == ShopPart.DragBar;
+
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        var l = Window.Layout;
+        double row = Window.Enabled && Window.Scroll.Last > 0 && l.List.Has(x, y) ? l.RowStep : 0;
+        // the right button buys, or in the capsule shop tries on, anywhere on a product
+        bool right = Window.RowAt(h) is { } product && !ShopWindow.ShowsOnly(product);
+        switch (h.Part)
+        {
+            case ShopPart.Cell or ShopPart.Preview:
+                return new(FingerHit.Target, FingerSpot.Plain, row, Right: right);
+            case ShopPart.Buy:
+                return new(FingerHit.Risky, FingerSpot.Plain, row, Right: right);
+            case ShopPart.Reset:   // new products cost something
+                return new(FingerHit.Risky, FingerSpot.Plain);
+            case ShopPart.Close or ShopPart.Guide or ShopPart.Tab or ShopPart.Category or ShopPart.Usable or ShopPart.Search or ShopPart.SearchGo
+                or ShopPart.Pose or ShopPart.UnequipAll or ShopPart.MyEquip or ShopPart.MainItems or ShopPart.WornDelete:
+                return new(FingerHit.Target, FingerSpot.Plain);
+            case ShopPart.ScrollUp or ShopPart.ScrollDown or ShopPart.Thumb or ShopPart.Track:
+                return new(Window.Answers(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+            case ShopPart.Figure:
+                return new(FingerHit.None, FingerSpot.Turn);
+            default:
+                return new(FingerHit.None, FingerSpot.Plain, row);
+        }
+    }
 
     /// <summary>An item let go anywhere on the shop is sold.</summary>
     protected override bool TakesDrops => true;

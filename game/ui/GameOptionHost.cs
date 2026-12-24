@@ -419,7 +419,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// touch device resets to the keyboard's file.</summary>
     public Action KeySettingSelectAsked;
     public bool PicksKeyLayout => KeySettingSelectAsked != null && Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2
-        && Ms2.Ui.Hud.KeySettingSelectController.AsksByItself(IsFeatureEnabled(0xaf), TouchScreen.Device);
+        && Ms2.Ui.Hud.KeySettingSelectController.AsksByItself(IsFeatureEnabled(0xaf), TouchDisplay.Device);
     public void OpenKeySettingSelect() => KeySettingSelectAsked?.Invoke();
 
     public void ResetMessageBox(string padArg, Func<int, string, bool> callback)
