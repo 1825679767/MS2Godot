@@ -52,7 +52,11 @@ public partial class SeamlessSweepDriver : Node
         ["HudScene.slotRefreshWorld"] = "made again on the next slot refresh",
         ["HudScene.playArcadeHudHost"] = "a helper without state, made when it is first asked for",
         ["Field.PullInResets"] = "counts the resets",
-        ["Field.CameraAtPlacedView"] = "the camera still eases in after a load; here it has come to rest",
+        ["Field.looseNow"] = "the ease's looseness begins small with the change, as with a load, and stays there while nothing moves",
+        ["Field.camBlendTime"] = "the time of the last ease",
+        ["RegionSkills.nextHandle"] = "a counter: the handles of the service that stays go on",
+        ["RegionSkills.Spawned"] = "a counter for the checks",
+        ["RegionSkills.playParts"] = "the list of the parts of the last play, filled anew by each",
         ["Minimap.npcs"] = "the server sends the new channel's; this field without a server had its map's own",
         ["DamageText.entryPool"] = "the used clips wait there for the next number",
     };
@@ -194,6 +198,14 @@ public partial class SeamlessSweepDriver : Node
         }
         // by the clock too: the minimap takes its marks in turns of 60 ms (Minimap.Process), a frame here is shorter
         if (++wait < (stage == 0 ? 60 : 20) || Time.GetTicksMsec() - stageMs < 600) return;
+        // the camera eases in for up to 3 s after a load, and its values with it: both reads wait until it is at rest
+        if (stage is 0 or 5 && !(field.CameraAtPlacedView && Get(field, "camBlending") is false))
+        {
+            if (restMs == 0) restMs = Time.GetTicksMsec();
+            if (Time.GetTicksMsec() - restMs < 20_000) return;
+            Fail($"stage {stage}: the camera does not come to rest");
+        }
+        restMs = 0;
         wait = 0;
         stageMs = Time.GetTicksMsec();
         switch (stage++)
@@ -248,7 +260,7 @@ public partial class SeamlessSweepDriver : Node
     }
 
     int tries;
-    ulong stageMs;
+    ulong stageMs, restMs;
 
     void Finish()
     {
