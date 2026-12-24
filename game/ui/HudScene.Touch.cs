@@ -601,6 +601,7 @@ public partial class HudScene
         for (int i = touchLayout.PagePlaces; i < TouchLayout.Slots && dash < 0; i++)
             if (!touchSlots[i].Empty && !touchSlots[i].IsItem && touchSlots[i].Skill.Aim == TouchAim.Move) dash = i;
         int item1 = TouchItemSlot(0, -1), item2 = TouchItemSlot(1, item1), chain = touchReader.ChainPlace >= 0 ? TouchChainSlot() : -1;
+        if (touchLayout.IsCompact && item1 < 0) (item1, item2) = (item2, -1);     // one button for both: never none while there is an item
         bool changed = dash != touchView.DashSlot || item1 != touchView.ItemSlot[0] || item2 != touchView.ItemSlot[1] || chain != touchView.ChainSlot;
         (touchView.DashSlot, touchView.ItemSlot[0], touchView.ItemSlot[1], touchView.ChainSlot) = (dash, item1, item2, chain);
 
