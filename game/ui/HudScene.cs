@@ -5028,6 +5028,7 @@ public partial class HudScene : Node, IUiStageHost
         live.BossKillNoticed += onBossKill; live.BossAssistNoticed += onBossAssist;
         currencyFeed = MakeCurrencyFeed();
         Action<Ms2.Net.Packets.MeretUpdate> onMeret = m => { currencyFeed.OnMeret(m); MirrorMerat(false, m.Delta); };
+        Action<long, long> onCashBalance = (balance, delta) => { currencyFeed.OnCashBalance(balance, delta); MirrorMerat(false); };
         Action<Ms2.Net.Packets.MeretUseUpdate> onMeretUse = m => { currencyFeed.OnMeretUse(m); MirrorMerat(true); };
         Action<Ms2.Net.Packets.CurrencyTokenUpdate> onToken = m => { currencyFeed.OnCurrencyToken(m); MirrorTokens(m.Delta); };
         Action<Ms2.Net.Packets.SystemSound> onSound = m => { if (m.Key.Length > 0) FieldAudio.Instance?.PlayUi(m.Key); };
@@ -5035,7 +5036,7 @@ public partial class HudScene : Node, IUiStageHost
         // NotifyLearnEmotion (scenestategame.cpp:2561) reaches UIRewardNotify::OnNotifyLearnEmotion
         Action<int> onEmotion = id => EnsureRewardNotify().OnLearnEmotion(id);
         live.Emotions.Learned += onEmotion;
-        live.MeretReceived += onMeret; live.MeretUseReceived += onMeretUse; live.CurrencyTokenReceived += onToken;
+        live.MeretReceived += onMeret; live.CashBalanceReceived += onCashBalance; live.MeretUseReceived += onMeretUse; live.CurrencyTokenReceived += onToken;
         live.SystemSoundReceived += onSound; live.SmartPushReceived += onPush;
         var news = MakeNewsRouterFor();
         Action<Ms2.Net.Packets.NewsNotification> onNews = news.Handle;
@@ -5048,7 +5049,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchMeso = () =>
         {
             live.MesoChanged -= onMeso; live.ItemDropNoticed -= onDrop; live.BossKillNoticed -= onBossKill; live.BossAssistNoticed -= onBossAssist; live.Emotions.Learned -= onEmotion;
-            live.MeretReceived -= onMeret; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
+            live.MeretReceived -= onMeret; live.CashBalanceReceived -= onCashBalance; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
             live.SystemSoundReceived -= onSound; live.SmartPushReceived -= onPush;
             live.NewsNotificationReceived -= onNews; live.NoticeDialogReceived -= onNotice;
             live.WebOpenReceived -= onWebOpen;

@@ -996,6 +996,8 @@ public partial class LiveSession : Node
     public event Action<long, int> MesoChanged;
     /// <summary>The Meret packet (0x3A, OnMeret :7025) after <see cref="Me"/>'s balances were left to the HUD: the wallet and delta.</summary>
     public event Action<MeretUpdate> MeretReceived;
+    /// <summary>The global client's merat balance and its change (<see cref="NexonCashMessage"/> kind 0).</summary>
+    public event Action<long, long> CashBalanceReceived;
     /// <summary>The MeretUse packet (0x117, OnMeretUse :7053): the red balance and its delta.</summary>
     public event Action<MeretUseUpdate> MeretUseReceived;
     /// <summary>The CurrencyToken packet (0x3B, OnCurrencyToken :7094).</summary>
@@ -5201,7 +5203,11 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.SmartRecommendBilling))
                 OnSmartRecommendBilling(Ms2.Net.Packets.SmartRecommendBillingReply.Read(p.Reader()));   // UISmartRecommendBillingDialog::vfunc_79 (uismartrecommendbillingdialog.cpp:145)
             else if (game.Is(p, Inbound.SteamCashShop))
-                OnSteamCashShop(Ms2.Net.Packets.SteamCashShop.Read(p.Reader()));   // SteamCashShop (networkservice.cpp:703)
+            {
+                // SteamCashShop (networkservice.cpp:703): the platform's own layout
+                if (game.Profile.IsGms2) OnNexonCash(Ms2.Net.Packets.NexonCashMessage.Read(p.Reader()));
+                else OnSteamCashShop(Ms2.Net.Packets.SteamCashShop.Read(p.Reader()));
+            }
             else if (game.Is(p, Inbound.ResponsePet))
                 OnResponsePet(p);   // CPetManager::OnResponsePet (petmanager.cpp:722): the summon modes; the pet window's modes are read and left
             else if (game.Is(p, Inbound.FunctionCube))
