@@ -100,7 +100,8 @@ public class Gms2QuestTests
         Assert.That(q.Id, Is.EqualTo(10001172));
         Assert.That(q.Complete.ChoiceRewards, Is.Not.Empty);
         Assert.That(q.Complete.ChoiceRewards.All(r => r.ItemId != 0), Is.True, "no empty slot");
-        Assert.That(t.Quest(71000009), Is.Not.Null, "a quest whose locale holds its feature name");
+        // LoadQuestFile (@0x14042c5b0) drops a file no environment of which has the client's locale; these write a content name there
+        foreach (int id in new[] { 71000009, 71000194 }) Assert.That(t.Quest(id), Is.Null, $"quest {id}: its locale is no region");
         Assert.That(t.Quest(90000060)?.Account ?? false, Is.True);
         // this quest has two global items and an all zero global job row: only those two with the feature on, its own lists with it off
         Assert.That(t.Quest(50001641).Complete.ChoiceRewards.Select(r => r.ItemId), Is.EqualTo(new[] { 20000024, 20000030 }));

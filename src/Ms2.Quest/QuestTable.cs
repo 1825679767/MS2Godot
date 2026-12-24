@@ -394,7 +394,9 @@ public sealed partial class QuestTable
     /// <summary>
     /// GMS2 keeps a file per quest: quest/&lt;id&gt;.xml holds &lt;environment&gt; blocks whose &lt;quest&gt; has the children of the KMS
     /// &lt;quest id&gt; row. The rows of <see cref="PerFileTable.Rows"/> (the environment the client picks) become &lt;quest id&gt; rows of
-    /// that shape. A data-shape adapter; the GMS2 client's own reader is not in the restored source (STILL-OPEN).
+    /// that shape. The global client's LoadQuestFile (@0x14042c5b0) returns without a quest when no environment passes its
+    /// locale and feature test (@0x140246a70): 55 files (71000009 to 71000194) write a content name such as "Fishing" as the
+    /// locale, and no client has that locale, so those quests are not in the game.
     /// </summary>
     static XDocument PerFileQuests(XDocument rows)
     {
