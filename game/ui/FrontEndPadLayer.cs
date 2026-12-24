@@ -32,10 +32,9 @@ public partial class FrontEndPadLayer : Node
 
     int controlVersion;         // a Godot text control's KeyboardVersion
     readonly KeyboardAsk ask = new();
-    const int PressFrames = 12;     // a movie takes a press at its own frame rate, a large window a frame after the finger
     Vector2 pressAt;
     float pressLift;            // how far a large window stood up for the keyboard then: it comes down as its field loses the focus
-    ulong pressFrame;
+    ulong pressFrame, pressMs;
     bool watchesFocus;
     Control leftControl;        // the text control a finger was put down beside: loses the focus on the next frame
     readonly KeyboardLift lift = new();
@@ -160,17 +159,19 @@ public partial class FrontEndPadLayer : Node
     void NotePress(Vector2 at)
     {
         if (MessageBoxLayer.Instance?.Shown == true) return;    // for the box, not for the field behind it
-        (pressAt, pressLift, pressFrame) = (at, PhoneWindows.LiftNow, Engine.GetProcessFrames());
+        (pressAt, pressLift, pressFrame, pressMs) = (at, PhoneWindows.LiftNow, Engine.GetProcessFrames(), Time.GetTicksMsec());
     }
 
     FieldPress PressOn(object field)
     {
         ulong now = Engine.GetProcessFrames();
-        if (askFrame != 0 && now - askFrame <= PressFrames) return FieldPress.On;
-        if (pressFrame == 0 || now - pressFrame > PressFrames) return FieldPress.None;
+        if (askFrame != 0 && now - askFrame <= KeyboardAsk.PressFrames) return FieldPress.On;
+        if (pressFrame == 0) return FieldPress.None;
+        ulong ms = Time.GetTicksMsec() - pressMs;
+        if (ask.Press(field, FieldPress.Beside, now - pressFrame, ms) == FieldPress.None) return FieldPress.None;     // long over
         var r = FieldRect(field);
         r = r.Grow(r.Size.Y / 2);       // a movie's field has a frame that takes the press too
-        return r.HasPoint(pressAt) || r.HasPoint(pressAt + new Vector2(0, pressLift)) ? FieldPress.On : FieldPress.Beside;
+        return ask.Press(field, r.HasPoint(pressAt) || r.HasPoint(pressAt + new Vector2(0, pressLift)) ? FieldPress.On : FieldPress.Beside, now - pressFrame, ms);
     }
 
     public override void _Input(InputEvent e)

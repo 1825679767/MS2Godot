@@ -333,6 +333,8 @@ same line takes a desktop keyboard, a desktop input method and the phone's keybo
   login page for one. It opens without a tap where the window is there to type one text (`UiController.OpensKeyboard`: a message
   box, the chats, the name of a player to call home), with a pad in use, and for the next field when Tab or Enter leaves
   one that has it. Enter in a line that stays puts it away.
+  A tap on a field that has the focus already counts 80 ms later: a movie reads the mouse every 50 ms, and the keyboard moves the picture
+  away from under the press.
 - **One place asks for all of them**, `FrontEndPadLayer`, through `SystemKeyboard`: a movie's field, a native window's line and a
   Godot text control, with the text, the length limit and the kind (password, number, several lines). A new window needs nothing of
   its own. Godot's `LineEdit` and `TextEdit` would open the keyboard themselves at each focus and give it their text again after each key;

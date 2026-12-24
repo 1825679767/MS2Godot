@@ -106,6 +106,28 @@ public class KeyboardAskTests
         Assert.That(Wait(id, 100), Is.Null);
     }
 
+    /// <summary>The field had the focus already: the keyboard moves the picture, so it waits until the movie has read the press.</summary>
+    [TestCase(1ul, 8ul, FieldPress.None)]
+    [TestCase(1ul, 100ul, FieldPress.None)]
+    [TestCase(20ul, 60ul, FieldPress.None)]
+    [TestCase(5ul, 80ul, FieldPress.On)]
+    [TestCase(40ul, 200ul, FieldPress.On)]
+    [TestCase(8ul, 900ul, FieldPress.On)]
+    [TestCase(40ul, 300ul, FieldPress.None)]
+    public void ATapOnTheFieldWithTheFocusCountsWhenTheWindowHasIt(ulong frames, ulong ms, FieldPress counts)
+    {
+        Wait(id, 5);
+        Assert.That(ask.Press(id, FieldPress.On, frames, ms), Is.EqualTo(counts));
+    }
+
+    [Test]
+    public void ATapThatGaveTheFieldTheFocusCountsAtOnce()
+    {
+        Wait(id, 5);
+        Assert.That(ask.Press(password, FieldPress.On, 1, 8), Is.EqualTo(FieldPress.On));
+        Assert.That(ask.Press(password, FieldPress.Beside, 1, 8), Is.EqualTo(FieldPress.Beside));
+    }
+
     [Test]
     public void AFrameAllocatesNothing()
     {

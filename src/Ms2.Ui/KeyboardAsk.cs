@@ -16,12 +16,24 @@ public sealed class KeyboardAsk
     /// <summary>Frames after Enter in which the window can close, move the focus or empty the field.</summary>
     public const int EnterFrames = 10;
 
+    /// <summary>A press counts for these frames, and for this time where the frames are short.</summary>
+    public const int PressFrames = 12, PressMs = 250;
+    /// <summary>A movie reads the mouse every 50 ms, and a large window has a finger's press a frame after the finger. The keyboard moves the
+    /// picture, so before that the press would land beside the field, which then loses the focus.</summary>
+    public const int TakenFrames = 3, TakenMs = 80;
+
     object field;
     bool asked;
     int away, entered;
 
     /// <summary>Whether <paramref name="focused"/> has just got the focus: <see cref="Tick"/> reads its "opens" for such a field only.</summary>
     public bool IsNew(object focused) => focused != null && !ReferenceEquals(focused, field);
+
+    /// <summary>What a press of this age says about <paramref name="focused"/>, <paramref name="where"/> as its place says. For a field
+    /// that had the focus before it, a press counts when the window has taken it; one that got the focus has it from the press.</summary>
+    public FieldPress Press(object focused, FieldPress where, ulong frames, ulong ms) =>
+        frames > PressFrames && ms > PressMs ? FieldPress.None
+        : where == FieldPress.On && !IsNew(focused) && (frames < TakenFrames || ms < TakenMs) ? FieldPress.None : where;
 
     /// <summary>Once a frame: the field that has the keyboard now, or null. <paramref name="opens"/>: this one needs no tap.</summary>
     public object Tick(object focused, FieldPress press, bool opens)
