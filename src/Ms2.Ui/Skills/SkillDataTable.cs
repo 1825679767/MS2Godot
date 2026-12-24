@@ -991,8 +991,12 @@ public sealed class SkillData
     public bool IsEmotion => MainType is 14 or 15;
     /// <summary>FUN_1407e9d70 (:1035): main types 3, 5, 7, 10, 17, 18, 19 (the item / ride / pet / glide kinds).</summary>
     public bool IsItemKind => MainType is 3 or 5 or 7 or 10 or 17 or 18 or 19;
-    /// <summary>IsUnrideOnUse @0x1407e9e20 (:1060): main types 1, 4, 7, 11-15, 17-19, else unrideOnUse.</summary>
-    public bool IsUnrideOnUse => MainType is 1 or 4 or 7 or 11 or 12 or 13 or 14 or 15 or 17 or 18 or 19 || UnrideOnUseRaw;
+    /// <summary>The skills whose ride off names the item they come from (mypc.cpp, FUN_141525580): every item skill on Korean data; on
+    /// global data (@0x140b4f600) only a glider, type 3 with sub type 7.</summary>
+    public bool RidesOffWithItem => IsGms2Row ? Gms2Type == 3 && Gms2SubType == 7 : IsItemKind;
+    /// <summary>IsUnrideOnUse @0x1407e9e20 (:1060): main types 1, 4, 7, 11-15, 17-19, else unrideOnUse. The global client asks
+    /// unrideOnUse alone (@0x140b4f600).</summary>
+    public bool IsUnrideOnUse => IsGms2Row ? UnrideOnUseRaw : MainType is 1 or 4 or 7 or 11 or 12 or 13 or 14 or 15 or 17 or 18 or 19 || UnrideOnUseRaw;
     /// <summary>FUN_1407e9ef0 (:1097): main types 17, 18, 19.</summary>
     public bool IsShutdownKind => MainType is 17 or 18 or 19;
     /// <summary>FUN_1407e9ea0 (:1082): main types 3, 5, 17, 18.</summary>
