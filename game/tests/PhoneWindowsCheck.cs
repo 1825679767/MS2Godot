@@ -439,22 +439,22 @@ public partial class PhoneWindowsDriver : Node
         // a window the client draws under the HUD: over all of it while it is large, and in its own layer at a desktop
         Settings.TouchWindows = TouchOptions.Mode.Off;
         yield return Settle;
-        var low = OpenMap();
+        var card = OpenMap();
         yield return Settle;
-        Check(low.Fitted == null && Over(low) != null, "off, the treasure map is not in its own layer under the HUD");
-        low.Host.Unload();
-        low.QueueFree();
+        Check(card.Fitted == null && Over(card) != null, "off, the treasure map is not in its own layer under the HUD");
+        card.Host.Unload();
+        card.QueueFree();
         Settings.TouchWindows = TouchOptions.Mode.On;
         yield return Settle;
-        low = OpenMap();
+        card = OpenMap();
         yield return Settle;
-        Check(low is { Fitted: not null, Dimmed: true } && low.IsVisibleInTree(), "the treasure map is not drawn for a finger");
-        Check(Over(low) == null, $"{Over(low)} lies over the treasure map");
-        InArea(low, "the treasure map", true);
+        Check(card is { Fitted: not null, Dimmed: true } && card.IsVisibleInTree(), "the treasure map is not drawn for a finger");
+        Check(Over(card) == null, $"{Over(card)} lies over the treasure map");
+        InArea(card, "the treasure map", true);
         Shot("low-layer");
         yield return 1;
-        low.Host.Unload();
-        low.QueueFree();
+        card.Host.Unload();
+        card.QueueFree();
         yield return Settle;
         Check(!PhoneWindows.Covers, "the screen stays dark after the treasure map");
 
