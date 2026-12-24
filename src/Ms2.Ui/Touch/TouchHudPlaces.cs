@@ -281,11 +281,12 @@ public sealed class TouchHudPlaces
     /// <summary>Icons of one size with a step between them, and which shapes they may have.</summary>
     readonly record struct Grid(float Icon, float Step, int Want, int Columns, int Rows);
 
-    /// <summary>The row a part took last, counted from 1, its box then, and whether it had to go without the gap.</summary>
+    /// <summary>The row a part took last, counted from 1, its box then, whether it had to go without the gap, and how much smaller
+    /// it was made (<see cref="Scale"/>; 0: not placed that way).</summary>
     struct Kept
     {
         public int Row;
-        public float X, Y, W, H;
+        public float X, Y, W, H, Scale;
         public bool Close;
     }
 
@@ -470,10 +471,11 @@ public sealed class TouchHudPlaces
         b.Shown = false;   // not in its own way
         int had = kept[(int)part].Row - 1;
         bool close = kept[(int)part].Close;
-        if (had < 0 || !(Take(part, had, true, close) || Take(part, had, false, close)))
+        float scale = kept[(int)part].Scale;
+        if (had < 0 || !(Take(part, had, true, close, scale) || Take(part, had, false, close, scale)))
         {
             kept[(int)part].Row = 0;
-            if (!TakeFirst(part, phone, false) && !TakeFirst(part, phone, true) && p.Homeless)   // side by side is better than under a thumb
+            if (!TakeClear(part, phone) && !TakeFirst(part, phone, false) && !TakeFirst(part, phone, true) && p.Homeless)   // side by side is better than under a thumb
             {
                 b = default;
                 return;
@@ -483,7 +485,22 @@ public sealed class TouchHudPlaces
         if (part == TouchHudPart.Navigator) WithMinimap(ref p, ref b);
     }
 
-    bool TakeFirst(TouchHudPart part, bool phone, bool close)
+    /// <summary>The original's chat window beside the compact controls is wide enough to reach under a field's timer and the gauge of
+    /// a stance when the interface is large: it takes the first place clear of both, and is made smaller where that needs it.</summary>
+    bool TakeClear(TouchHudPart part, bool phone)
+    {
+        if (part != TouchHudPart.Chat || !layout.IsCompact) return false;
+        for (int percent = 100; percent >= ChatLeast; percent -= 5)
+            if (TakeFirst(part, phone, false, percent * .01f)) return true;
+        return false;
+    }
+    /// <summary>The smallest the chat is made, in percent. It is for a large interface: its text is then about the usual size.</summary>
+    const int ChatLeast = 75;
+
+    /// <summary>How large the part is drawn in its place, of its own size: below 1 for a chat window that had to be made smaller.</summary>
+    public float Scale(TouchHudPart part) => kept[(int)part] is { Row: > 0, Scale: > 0f } k ? k.Scale : 1f;
+
+    bool TakeFirst(TouchHudPart part, bool phone, bool close, float scale = 0f)
     {
         var not = Not;
         for (int i = 0; i < Default.Length; i++)
@@ -491,36 +508,40 @@ public sealed class TouchHudPlaces
             ref readonly var row = ref Default[i];
             if (row.Part != part || (row.Screen == TouchScreen.Phone && !phone) || (row.Screen == TouchScreen.Tablet && phone)) continue;
             if ((row.When & not) != 0) continue;
-            if (Take(part, i, false, close)) return true;
+            if (Take(part, i, false, close, scale)) return true;
         }
         return false;
     }
 
     /// <summary>The part goes to a row's place if that is free; with <paramref name="stay"/> to where it was when it took the row,
-    /// wherever that row's anchors are now; with <paramref name="close"/> it may touch another part.</summary>
-    bool Take(TouchHudPart part, int index, bool stay, bool close)
+    /// wherever that row's anchors are now; with <paramref name="close"/> it may touch another part; with a <paramref name="scale"/>
+    /// it has that much of its size and keeps clear of the timer and the gauge.</summary>
+    bool Take(TouchHudPart part, int index, bool stay, bool close, float scale)
     {
         ref readonly var row = ref Default[index];
         ref var p = ref placed[(int)part];
         ref var was = ref kept[(int)part];
+        var home = p.Home;
+        if (scale > 0f) (home.W, home.H) = (home.W * scale, home.H * scale);
         bool mirror = row.Side == TouchSide.Follows && layout.Mirrored;
-        float need = p.MinH > 0f ? p.MinH : p.Home.H, ownX = mirror ? 1f - row.X.Own : row.X.Own;
-        if (!Along(row.X, mirror, p.Home, p.Home.W, true, out float x) && !stay) return false;
-        if (!Along(row.Y, false, p.Home, need, false, out float y) && !stay) return false;
+        float need = p.MinH > 0f ? p.MinH : home.H, ownX = mirror ? 1f - row.X.Own : row.X.Own;
+        if (!Along(row.X, mirror, home, home.W, true, out float x) && !stay) return false;
+        if (!Along(row.Y, false, home, need, false, out float y) && !stay) return false;
         bool ownPlaceX = AtHome(row.X), ownPlaceY = AtHome(row.Y);
-        if (stay && !ownPlaceX) x = was.X + ownX * (was.W - p.Home.W);     // the same size: the same place to the bit
+        if (stay && !ownPlaceX) x = was.X + ownX * (was.W - home.W);     // the same size: the same place to the bit
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
-        var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
+        var at = new Box { X = x, Y = y, W = home.W, H = need };
         if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close, OverStick(part, close)))) return false;
         if (layout.IsCompact && MayGoAway(part) && (Overlap(at, Player) || part == TouchHudPart.GroupChat && Overlap(at, Gauge))) return false;
+        if (scale > 0f && (Overlap(at, Gauge) || Overlap(at, Timer))) return false;
         if (part == TouchHudPart.Portrait && layout.IsCompact && (row.When & TouchWhen.Held) == 0 && OnName(at)) return false;
-        was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };
+        was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close, Scale = scale };
         if (p.MinH > 0f)
         {
             p.Room = RoomBelow(at);
-            at.H = MathF.Min(p.Home.H, p.Room);
+            at.H = MathF.Min(home.H, p.Room);
         }
-        p.Moved = at.X != p.Home.X || at.Y != p.Home.Y;
+        p.Moved = at.X != home.X || at.Y != home.Y;
         box[(int)part] = at;
         return true;
     }
@@ -609,6 +630,8 @@ public sealed class TouchHudPlaces
     Box Player => new() { X = layout.Width * .5f - layout.Height * .035f, Y = layout.Height * .42f, W = layout.Height * .07f, H = layout.Height * .15f, Shown = layout.IsCompact };
     /// <summary>The gauge of a stance or a held skill, at its height over the window's bottom.</summary>
     Box Gauge => new() { X = layout.Width * .5f - 110f * unit, Y = layout.Height - 394f * unit, W = 240f * unit, H = 72f * unit };
+    /// <summary>The timer of a field, in the middle under the boss bar.</summary>
+    Box Timer => new() { X = layout.Width * .5f - 136f * unit, Y = 183f * unit, W = 266f * unit, H = 80f * unit };
     static bool Overlap(in Box a, in Box b) => a.X < b.Right && a.Right > b.X && a.Y < b.Bottom && a.Bottom > b.Y;
 
     /// <summary>The line of the level and the name under the health globe is wider than the globe.</summary>

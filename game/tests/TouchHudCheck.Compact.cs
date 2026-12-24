@@ -437,8 +437,8 @@ public partial class TouchHudDriver
                 string on = string.Join(", ", own.Where(o => o.Box.Intersects(r)).Select(o => o.Name)
                     .Concat(Enumerable.Range((int)TouchButton.Slot1, TouchButton.Cancel - TouchButton.Slot1).Select(b => (TouchButton)b)
                         .Where(b => layout.Radius(b) > 0f && Meets(r, new Vector2(layout.X(b), layout.Y(b)), layout.Radius(b))).Select(b => b.ToString())));
-                // the score lies on the minimap in the original too, and the original's chat window is as wide as a small phone's half
-                Check(on is "" or "Chat" || (name, on) is ("DarkStreamScoreDialog", "Minimap"), $"guest {name} {(left ? "left" : "right")} lies on {on}");
+                // the score lies on the minimap in the original too, and the couple dance is a game of its own beside the character
+                Check(on == "" || (name, on) is ("DarkStreamScoreDialog", "Minimap") or ("MicroGameCoupleDance", "Chat"), $"guest {name} {(left ? "left" : "right")} lies on {on}");
                 Say($"guest {name} {(left ? "left" : "right")} {r.Position.X:0} {r.Position.Y:0} {r.Size.X:0} {r.Size.Y:0}: {(on == "" ? "clear" : on)}");
             }
             Shot("guests-" + (left ? "left" : "right") + (survival ? "-survival" : ""));

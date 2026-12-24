@@ -620,6 +620,40 @@ public class TouchHudPlacesTests
         }
     }
 
+    static readonly Screen[] Large = Tight.Append(new("2400x1080 at 150 %", 2400, 1080, 405, 1.5f)).Append(new("2400x1080", 2400, 1080, 405, 1f)).ToArray();
+
+    /// <summary>The original's chat window beside the compact controls is clear of a field's timer and of a stance's gauge, on both
+    /// hands. A large interface makes it smaller for that, one of the usual size does not; a second round changes nothing.</summary>
+    [Test]
+    public void The_chat_window_keeps_clear_of_the_timer_and_the_gauge([ValueSource(nameof(Large))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        (float, float, float, float) first = default;
+        for (int round = 0; round < 3; round++)
+        {
+            p.Clear();
+            p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+            p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+            p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+            p.Set(P.CastBar, s.W / 2 - 194 * u, s.H - 331 * u, 388 * u, 44 * u);
+            p.Set(P.Chat, 3 * u, s.H - 300 * u, 408 * u, 270 * u);
+            p.Resolve(l, u);
+            // a very large interface has no room for it at all with some hands: it is put away
+            Assert.That(p.HasPlace(P.Chat) || u > 1f && !(s.W == 2400 && byStick));
+            if (!p.HasPlace(P.Chat)) return;
+            Assert.That(p.Scale(P.Chat), u > 1f ? Is.InRange(.75f, 1f) : Is.EqualTo(1f));
+            Assert.That(p.Width(P.Chat), Is.EqualTo(408 * u * p.Scale(P.Chat)).Within(.1f));
+            float x0 = p.X(P.Chat), y0 = p.Y(P.Chat), x1 = x0 + p.Width(P.Chat), y1 = y0 + p.Height(P.Chat);
+            Assert.That(x0 >= s.W / 2 + 129 * u || x1 <= s.W / 2 - 136 * u || y0 >= 262 * u || y1 <= 183 * u, "on the timer");
+            Assert.That(x0 >= s.W / 2 + 130 * u || x1 <= s.W / 2 - 110 * u || y0 >= s.H - 322 * u || y1 <= s.H - 394 * u, "on the gauge");
+            if (round == 0) first = (x0, y0, x1, y1);
+            Assert.That((x0, y0, x1, y1), Is.EqualTo(first));
+        }
+    }
+
     /// <summary>The icon that stands alone over the compact menu's upper row is under nothing: the notices' handle was on it.</summary>
     [Test]
     public void Nothing_lies_on_the_menus_seventh_icon([ValueSource(nameof(Tight))] Screen s, [Values] bool left, [Values] bool byStick)

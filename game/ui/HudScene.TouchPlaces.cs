@@ -198,7 +198,13 @@ public partial class HudScene
             if (m == null || TouchInside(part)) continue;
             var at = touchHomes[(int)part];
             float dx = Mathf.Round(touchPlaces.X(part) - at.X), dy = Mathf.Round(touchPlaces.Y(part) - at.Y);
-            MoveTouchMovie(part, m, touchPlaces.Moved(part) ? dx / touchUnits[(int)part] : 0.0, touchPlaces.Moved(part) ? dy / touchUnits[(int)part] : 0.0);
+            double scale = touchPlaces.Scale(part);
+            if (scale < 1.0)        // made smaller about the view's corner, which its home is measured from
+            {
+                var rest = (at - m.View.GetGlobalTransformWithCanvas().Origin) * (float)(1.0 - scale);
+                (dx, dy) = (dx + rest.X, dy + rest.Y);
+            }
+            MoveTouchMovie(part, m, touchPlaces.Moved(part) ? dx / touchUnits[(int)part] : 0.0, touchPlaces.Moved(part) ? dy / touchUnits[(int)part] : 0.0, scale);
         }
         PlaceTouchNudges();
         PlaceTouchBuffs(false);
@@ -249,6 +255,11 @@ public partial class HudScene
         if (r.Size == Vector2.Zero && part != TouchHudPart.BossBar && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;
         r.Position -= shift;
+        if (loader.Matrix.A is > 0.0 and < 1.0 and var made)      // a chat that was made smaller, at its own size
+        {
+            var corner = m.View.GetGlobalTransformWithCanvas().Origin;
+            r = new Rect2(corner + (r.Position - corner) / (float)made, r.Size / (float)made);
+        }
         float minH = 0f;
         if (part == TouchHudPart.Quests && questGuideSide != null)
         {
@@ -296,13 +307,13 @@ public partial class HudScene
         return new Rect2(p, t * new Vector2((float)x1, (float)y1) - p).Abs();
     }
 
-    void MoveTouchMovie(TouchHudPart part, MovieDialog m, double x, double y)
+    void MoveTouchMovie(TouchHudPart part, MovieDialog m, double x, double y, double scale = 1.0)
     {
         int i = (int)part;
         if (touchMoved[i] is { } old && old != m) HomeTouchMovie(old);
         if (m?.Player?.HostLoader is not { } loader) { touchMoved[i] = null; return; }
         bool moves = loader.Matrix.Tx != x || loader.Matrix.Ty != y;
-        ShiftTouchLoader(loader, x, y);
+        ShiftTouchLoader(loader, x, y, scale);
         if (part == TouchHudPart.Navigator)
             foreach (var other in eventWidgets) if (other != m && IsInstanceValid(other) && !other.Released && other.Player?.HostLoader is { } same) ShiftTouchLoader(same, x, y);
         if (part == TouchHudPart.Minimap && moves) EventFieldMinimapLoaded();      // the event field's notices stand by its left edge
@@ -322,11 +333,11 @@ public partial class HudScene
         if (IsInstanceValid(m) && !m.Released && m.Player?.HostLoader is { } loader) ShiftTouchLoader(loader, 0.0, 0.0);
     }
 
-    static void ShiftTouchLoader(AsDisplayObject loader, double x, double y)
+    static void ShiftTouchLoader(AsDisplayObject loader, double x, double y, double scale = 1.0)
     {
         var t = loader.Matrix;
-        if (t.Tx == x && t.Ty == y) return;
-        (t.Tx, t.Ty) = (x, y);
+        if (t.Tx == x && t.Ty == y && t.A == scale && t.D == scale) return;
+        (t.A, t.D, t.Tx, t.Ty) = (scale, scale, x, y);
         loader.Matrix = t;
         loader.ScriptMoved();
     }

@@ -57,7 +57,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 
 | part | place |
 |---|---|
-| chat | beside the stick, or beside the compact quests and party where they reach down to it; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
+| chat | beside the stick, or beside the compact quests and party where they reach down to it; a finger scrolls its lines, and a drag that starts on it does not turn the camera; the original's window is made up to a quarter smaller where a large interface would put it under the timer or a stance's gauge |
 | quest tracker | at the top beside the party, or beside the chat where the boss bar or the mission panel leaves no room; it shows as many quests as fit, the others are on its next page |
 | buffs, debuffs | beside the health globe, the buffs on the stick's side; with "Original windows" the strip on the buttons' side goes above the other one |
 | menu icons | two rows of six in the corner below the stick, each icon at least 7 mm for a finger; with the option "Below the skills" the bottom row stays there and the upper icons take its place below the stick |
@@ -268,7 +268,7 @@ opened window (`--compact 1`: with the compact controls). `MS2_TOUCH_DPI` sets t
 without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayout.ShortSideMm`).
 `res://tests/touch_hud.tscn` fills the HUD (quests, party, boss bar, buffs, cast bar, chat) and checks that nothing lies under a
 button or on another part, that the menu icons take a tap and leave a drag to the stick, and that everything goes back. It brings its
-own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
+own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part compact-guests` shows the timers and gauges a field brings, `--chat off` with the original's chat window. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `--part quests` runs the panel of the quests and the party alone.
