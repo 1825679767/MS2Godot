@@ -37,7 +37,7 @@ version. The option "Compact controls" switches between the two at any time.
 | next target | a flick on the attack button, or a tap on the monster |
 | items | one button. A tap uses the first item, holding it the second one |
 | use | shows only when there is something to use |
-| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
+| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. A hit on the player and little health bring them back too, and with little health they stay. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
 
 A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
 and the bag bring the original's quick bar back while they are open, for moving and removing; a skill or an item can also be dropped on

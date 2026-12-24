@@ -200,7 +200,8 @@ public partial class HudScene
     {
         bool compact = touchLayout.IsCompact;
         bool fight = touchPlayer.InBattle || TargetBar is { BossBarShown: true };
-        if (touchFade.Tick(delta, compact && Settings.TouchFade, fight || touchReader.OnSkills || touchHidBar == null)) touchView.Strength = touchFade.Alpha;
+        bool danger = touchFade.Hit(hudModel.Player.HpCur) | damageEffect is { Low: true };
+        touchView.Strength = touchFade.Tick(delta, compact && Settings.TouchFade, fight || danger || touchReader.OnSkills || touchHidBar == null);
         if (touchCorner == null) return;
         // an open window is drawn over the help and gets its taps
         touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead

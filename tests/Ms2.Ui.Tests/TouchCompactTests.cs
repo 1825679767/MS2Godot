@@ -228,17 +228,15 @@ public class TouchCompactTests
     public void TheSkillsFadeInHalfASecondThreeSecondsAfterTheFight()
     {
         var f = new TouchFade();
-        Assert.That(f.Tick(10, wanted: true, busy: true), Is.False);
-        Assert.That(f.Alpha, Is.EqualTo(1f));
+        Assert.That(f.Tick(10, wanted: true, busy: true), Is.EqualTo(1f));
         f.Tick(3, true, false);
         Assert.That(f.Alpha, Is.EqualTo(1f), "3 s after the fight");
-        Assert.That(f.Tick(.25, true, false), Is.True);
-        Assert.That(f.Alpha, Is.EqualTo((1f + TouchFade.Least) / 2).Within(.001f), "half way");
+        Assert.That(f.Tick(.25, true, false), Is.EqualTo((1f + TouchFade.Least) / 2).Within(.001f), "half way");
         f.Tick(.25, true, false);
-        Assert.That(f.Alpha, Is.EqualTo(TouchFade.Least).Within(.001f));
-        Assert.That(f.Tick(.1, true, false), Is.False, "nothing to draw anew");
-        Assert.That(f.Tick(.016, true, true), Is.True);
-        Assert.That(f.Alpha, Is.EqualTo(1f), "whole at once with a fight or a finger");
+        float faint = f.Alpha;
+        Assert.That(faint, Is.EqualTo(TouchFade.Least).Within(.001f));
+        Assert.That(f.Tick(.1, true, false), Is.EqualTo(faint), "nothing to draw anew");
+        Assert.That(f.Tick(.016, true, true), Is.EqualTo(1f), "whole at once with a fight or a finger");
         f.Tick(9, true, false);
         f.Tick(.016, false, false);
         Assert.That(f.Alpha, Is.EqualTo(1f), "always shown with the option off");
@@ -264,6 +262,13 @@ public class TouchCompactTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         Round(200);
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
+    [Test]
+    public void AHitIsAFallOfTheHealthAndNotItsReturn()
+    {
+        var f = new TouchFade();
+        Assert.That(new long[] { 900, 900, 880, 880, 900, 1200, 1199 }.Select(f.Hit), Is.EqualTo(new[] { false, false, true, false, false, false, true }));
     }
 
     [Test]
