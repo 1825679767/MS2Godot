@@ -175,7 +175,8 @@ public partial class TouchHudDriver
         var boxes = new List<(string Name, Rect2 Box, bool Touch, bool Corner)>();
         void Add(string name, Rect2 r, bool touch = false, bool corner = false) { if (r.Size.X > 0f && r.Size.Y > 0f) boxes.Add((name, r, touch, corner)); }
         foreach (var p in Parts)
-            if (p is not (TouchHudPart.MenuIcons or TouchHudPart.Minimap or TouchHudPart.Buffs or TouchHudPart.Debuffs) && ViewShown(PartMovie(p))
+            if (p is not (TouchHudPart.MenuIcons or TouchHudPart.Minimap or TouchHudPart.Buffs or TouchHudPart.Debuffs)
+                && (p != TouchHudPart.BossBar || hud.TargetBar is { BossBarShown: true }) && ViewShown(PartMovie(p))
                 && PartMovie(p).Host.Entity is AsDisplayObject { EffectivelyVisible: true }) Add(p.ToString(), PlaceBox(p));
         Add("Buffs", PlaceBox(TouchHudPart.Buffs), Open != "Buffs");
         if (Open == "Map") Add("Map", OnScreen((MovieDialog)Get("minimap"), (AsDisplayObject)((MovieDialog)Get("minimap")).Host.Entity), true);
