@@ -98,11 +98,16 @@ public partial class TouchHudDriver
     Rect2? Shows(string movie) => Get(movie) is MovieDialog m && IsInstanceValid(m) && !m.Released && ViewShown(m)
         && m.Host?.Entity is AsDisplayObject { EffectivelyVisible: true } e && OnScreen(m, e) is { Size: { X: > 1f, Y: > 1f } } r ? r : null;
 
-    /// <summary>The box round the shapes a movie draws in the window, and what they lie on with the most points seen.</summary>
+    /// <summary>What of the open side talk is to be seen, in the movie's units from the window's left edge: the picture and the
+    /// bubble. Its shapes reach further, to 735, but only with the clear edge of the picture's light.</summary>
+    const float SideTalkSeen = 600f;
+
+    /// <summary>The box round the shapes a movie draws in the window, and what the part to be seen lies on with the most points.</summary>
     Rect2 Drawn(MovieDialog m, SortedDictionary<string, int> on)
     {
         Rect2 box = default;
         var now = new Dictionary<string, int>();
+        float seen = SideTalkSeen * Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
         for (float y = 4f; y < layout.Height; y += 8f)
             for (float x = 4f; x < layout.Width; x += 8f)
             {
@@ -110,7 +115,7 @@ public partial class TouchHudDriver
                 if (!m.View.HitsShapesAt(at)) continue;
                 var cell = new Rect2(at - new Vector2(4f, 4f), new Vector2(8f, 8f));
                 box = box.HasArea() ? box.Merge(cell) : cell;
-                if (On(new Rect2(at, new Vector2(1.5f, 1.5f)), buttonsOnly: false) is { Length: > 0 } name) now[name] = now.GetValueOrDefault(name) + 1;
+                if (x < seen && On(new Rect2(at, new Vector2(1.5f, 1.5f)), buttonsOnly: false) is { Length: > 0 } name) now[name] = now.GetValueOrDefault(name) + 1;
             }
         foreach (var (name, n) in now) on[name] = Math.Max(n, on.GetValueOrDefault(name));
         return box;
