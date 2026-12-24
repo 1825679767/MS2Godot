@@ -54,7 +54,7 @@ public partial class MessageBoxTests
         s.Shell = new MessageBoxWindowHost(c, s.Window);
         s.Host = new UiHost(s.Shell.Player, s.Shell.Controller, h.Model);
         Assert.That(s.Host.Load(), Is.True);
-        if (phone is { } p) s.Resize(p.Width / PixelUnit, p.Height / PixelUnit);
+        if (phone is { } p) s.Resize((p.Width + 2) / PixelUnit, (p.Height + 2) / PixelUnit);   // a movie's stage is a pixel larger on every side
         s.Shell.Advance(1 / 60.0);
         c.Native = s.Window;
         return s;
@@ -383,7 +383,7 @@ public partial class MessageBoxTests
         var size = MessageBoxWindow.PhoneSize.For(Pixel, PixelUnit);
         Assert.That(size.Fit * PixelUnit * MessageBoxLayout.ButtonHeight, Is.EqualTo(142).Within(1.01));
         Assert.That(size.Finger, Is.EqualTo(MessageBoxLayout.ButtonHeight).Within(0.01));
-        Assert.That(size.Side * PixelUnit, Is.EqualTo(145).Within(0.01));
+        Assert.That(size.Side * PixelUnit, Is.EqualTo(146).Within(0.01), "the cut-out and the stage's pixel outside the window");
     }
 
     [Test]
@@ -404,7 +404,8 @@ public partial class MessageBoxTests
             s.Run(1);
             seen++;
             double w = s.Window.Laid.Width * s.Window.Scale, h = s.Window.Laid.Height * s.Window.Scale;
-            if (s.Entity.x < 72 || s.Entity.x + w > 1560 - 72 || s.Entity.y < 0 || s.Entity.y + h > 720) off.Add($"{name}: {s.Entity.x:0},{s.Entity.y:0} {w:0}x{h:0}");
+            double left = s.Entity.x * PixelUnit - 1, top = s.Entity.y * PixelUnit - 1;   // on the screen
+            if (left < 145 || left + w * PixelUnit > Pixel.Width - 145 + 0.01 || top < 0 || top + h * PixelUnit > Pixel.Height + 0.01) off.Add($"{name}: {s.Entity.x:0},{s.Entity.y:0} {w:0}x{h:0}");
             foreach (var p in s.Window.Laid.Places)
             {
                 if (p.X < -0.5 || p.Y < -0.5 || p.X + p.Width > s.Window.Laid.Width + 0.5 || p.Y + p.Height > s.Window.Laid.Height + 0.5) off.Add($"{name}: {p.Of.Name} leaves the box");

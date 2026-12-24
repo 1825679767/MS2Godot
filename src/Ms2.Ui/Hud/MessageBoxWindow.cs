@@ -87,7 +87,8 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         {
             var phone = new PhoneMetrics(screen, 1);
             double fit = Math.Max(1, phone.Tap / MessageBoxLayout.ButtonHeight / unit);
-            return new(fit, phone.SafeLeft / unit, Math.Max(screen.Top, screen.Bottom) / unit, LongText, phone.Tap / unit / fit);
+            // a movie's stage begins a pixel outside the window on every side (gfxmovie.cpp:146), and a box takes its room from the stage
+            return new(fit, (phone.SafeLeft + 1) / unit, (Math.Max(screen.Top, screen.Bottom) + 1) / unit, LongText, phone.Tap / unit / fit);
         }
     }
     /// <summary>The sizes on a phone as its screen is now, null on the PC. Asked for when a box opens and when it is laid out anew.</summary>
