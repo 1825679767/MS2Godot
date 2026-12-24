@@ -315,7 +315,7 @@ public partial class HudScene
         bool moves = loader.Matrix.Tx != x || loader.Matrix.Ty != y;
         ShiftTouchLoader(loader, x, y, scale);
         if (part == TouchHudPart.Navigator)
-            foreach (var other in eventWidgets) if (other != m && IsInstanceValid(other) && !other.Released && other.Player?.HostLoader is { } same) ShiftTouchLoader(same, x, y);
+            foreach (var other in eventWidgets) if (other != m && IsInstanceValid(other) && !other.Released && other.Player?.HostLoader is { } same) ShiftTouchLoader(same, x, y, 1.0);
         if (part == TouchHudPart.Minimap && moves) EventFieldMinimapLoaded();      // the event field's notices stand by its left edge
         (touchMovedX[i], touchMovedY[i]) = (x, y);
         touchMoved[i] = x != 0.0 || y != 0.0 ? m : null;
@@ -330,10 +330,10 @@ public partial class HudScene
 
     static void HomeTouchMovie(MovieDialog m)
     {
-        if (IsInstanceValid(m) && !m.Released && m.Player?.HostLoader is { } loader) ShiftTouchLoader(loader, 0.0, 0.0);
+        if (IsInstanceValid(m) && !m.Released && m.Player?.HostLoader is { } loader) ShiftTouchLoader(loader, 0.0, 0.0, 1.0);
     }
 
-    static void ShiftTouchLoader(AsDisplayObject loader, double x, double y, double scale = 1.0)
+    static void ShiftTouchLoader(AsDisplayObject loader, double x, double y, double scale)
     {
         var t = loader.Matrix;
         if (t.Tx == x && t.Ty == y && t.A == scale && t.D == scale) return;
@@ -688,10 +688,20 @@ public partial class HudScene
         host.Set(n.List, "bottom", n.ListBottom + h - h / scale);
     }
 
+    /// <summary>A place alone: the object keeps the size it has.</summary>
+    static void ShiftTouchObject(AsDisplayObject o, double x, double y)
+    {
+        var t = o.Matrix;
+        if (t.Tx == x && t.Ty == y) return;
+        (t.Tx, t.Ty) = (x, y);
+        o.Matrix = t;
+        o.ScriptMoved();
+    }
+
     static void MoveTouchNudge(ref TouchNudge n, double x, double y, double scale = 1.0)
     {
         ScaleTouchNudge(n, scale);
-        ShiftTouchLoader(n.Object, x, y);
+        ShiftTouchObject(n.Object, x, y);
         (n.AtX, n.AtY) = (x, y);
     }
 
@@ -709,7 +719,7 @@ public partial class HudScene
         if (n.Object.Parent != n.In) return;
         ScaleTouchNudge(n, 1.0);
         // what the script moved since is at its own place already
-        ShiftTouchLoader(n.Object, n.Object.Matrix.Tx == n.AtX ? n.HomeX : n.Object.Matrix.Tx, n.Object.Matrix.Ty == n.AtY ? n.HomeY : n.Object.Matrix.Ty);
+        ShiftTouchObject(n.Object, n.Object.Matrix.Tx == n.AtX ? n.HomeX : n.Object.Matrix.Tx, n.Object.Matrix.Ty == n.AtY ? n.HomeY : n.Object.Matrix.Ty);
     }
 
     /// <summary>Every part back to where the client has it.</summary>
