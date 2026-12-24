@@ -4482,7 +4482,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.LimitBreak))
             {
                 var lr = p.Reader();
-                var lp = LimitBreakPacket.Read(lr);   // CSceneStateGame::OnLimitBreak (@0x14173f1a0, scenestategame.cpp:6859)
+                var lp = LimitBreakPacket.Read(lr, game.Profile);   // CSceneStateGame::OnLimitBreak (@0x14173f1a0, scenestategame.cpp:6859)
                 GD.Print($"live: limit break mode {lp.Mode}");
                 LimitBreakReceived?.Invoke(lp, lr);
             }
