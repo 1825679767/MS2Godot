@@ -597,9 +597,11 @@ public sealed class PhoneChat : IDrawnWindow
             PhoneChatList.GroupMenu => [Command.Members, Command.Invite, Command.Settings, Command.Leave],
             _ => [],
         };
+        bool log = LogShown;
         (List, listTab, listAt, rowsStale) = (list, tab, 0, true);
         PlaceList();
         Mark(PhoneChatDirty.List | PhoneChatDirty.Input);
+        if (LogShown != log) Mark(PhoneChatDirty.Log);
         if (list == PhoneChatList.Members)
         {
             Shown.Send("OnShowUserList");
@@ -615,12 +617,16 @@ public sealed class PhoneChat : IDrawnWindow
         return false;
     }
 
+    /// <summary>Whether the lines are drawn: the list of a group's members lies over all of them, and its
+    /// ground lets them through.</summary>
+    public bool LogShown => IsOpen && List != PhoneChatList.Members;
+
     public void CloseList()
     {
         if (List == PhoneChatList.None) return;
         bool members = List == PhoneChatList.Members;
         (List, listAt, rowsStale, ListRect) = (PhoneChatList.None, 0, true, default);
-        Mark(PhoneChatDirty.List | PhoneChatDirty.Input);
+        Mark(PhoneChatDirty.List | PhoneChatDirty.Input | (members ? PhoneChatDirty.Log : PhoneChatDirty.None));
         if (members) Shown?.Send("OnHideUserList");
     }
 

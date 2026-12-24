@@ -70,6 +70,23 @@ public class PhoneChatTests
         Assert.That(chat.ListRect.Y, Is.GreaterThanOrEqualTo(72));
     }
 
+    /// <summary>The list of a group's members lies over the lines and lets them through: they are not drawn while it is open, and
+    /// drawn again when it closes. A menu covers a part of them only.</summary>
+    [Test]
+    public void TheLinesAreNotDrawnUnderTheMembers()
+    {
+        OpenGroupMenu();
+        Assert.That(chat.LogShown);
+        chat.TakeDirty();
+        TapRow("$s_groupmessenger_show_userlist");
+        Assert.That(chat.List, Is.EqualTo(PhoneChatList.Members));
+        Assert.That(chat.LogShown, Is.False);
+        Assert.That(chat.TakeDirty() & PhoneChatDirty.Log, Is.EqualTo(PhoneChatDirty.Log));
+        chat.CloseList();
+        Assert.That(chat.LogShown);
+        Assert.That(chat.TakeDirty() & PhoneChatDirty.Log, Is.EqualTo(PhoneChatDirty.Log));
+    }
+
     // ---- closed and open
 
     /// <summary>The line may stand beside the map, its button then in the middle of the left hand's room.</summary>

@@ -407,7 +407,7 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
     {
         log.Clear();
         thumb.Clear();
-        if (!chat.IsOpen || chat.Shown is not { } page) return;
+        if (!chat.LogShown || chat.Shown is not { } page) return;
         var list = page.Log;
         var r = chat.LogRect;
         if (list.Count > 0)
