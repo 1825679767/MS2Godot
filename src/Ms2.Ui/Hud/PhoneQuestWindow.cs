@@ -52,7 +52,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         protected override int ListPlace { get => w.list.List.Scroll.Offset; set { w.Resize(); w.list.List.Scroll.Jump(value); w.Mark(w.list); } }
         protected override void DetailChanged() { w.detail.List.Scroll.Jump(0); w.Mark(w.detail); w.LeaveItem(); }
         void IQuestWindow.Progressed(int quest) => w.Progressed(quest);
-        public override bool LeaveSearch() => w.LeaveSearch();
+        public override bool LeaveSearch() => w.StepBack();
         public override bool EndSearch()
         {
             if (!base.EndSearch()) return false;

@@ -294,11 +294,15 @@ public abstract partial class PhoneWindow : IDrawnWindow
     protected virtual void AskClose() => CloseAsked?.Invoke();
 
     /// <summary>The back gesture: first what lies over the window goes, then an open search, then the window.</summary>
-    public void Back()
+    public void Back() { if (!StepBack()) AskClose(); }
+
+    /// <summary>One step back inside the window; false when only the window itself is left to close.</summary>
+    protected bool StepBack()
     {
         if (placing != null) StopPlacing();
         else if (!Popup.Hidden) ClosePopup();
-        else if (!LeaveSearch()) AskClose();
+        else return LeaveSearch();
+        return true;
     }
 
     // ---- the finger

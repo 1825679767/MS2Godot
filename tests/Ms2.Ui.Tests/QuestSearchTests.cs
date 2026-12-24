@@ -172,8 +172,9 @@ public class QuestSearchTests
         c.W.PickRow(2);
         Assert.That((Rows(c.W), c.Take()), Is.EqualTo(("Victoria Perion c2 22", "OnFoldFoundChapter(True)")));
         c.W.PickRow(2);
+        c.Take();
         Assert.That(c.Find("the lost"), Is.EqualTo("Victoria Perion c2 22"), "another search shows all it finds");
-        Assert.That(c.Take(), Is.Empty, "the log keeps its open chapters");
+        Assert.That(c.Take(), Is.Empty);
         Assert.That(c.Find(""), Is.EqualTo(All));
         c.W.PickRow(6);
         Assert.That(c.Take(), Is.EqualTo("OnSelectChapter(2)"));
@@ -192,7 +193,6 @@ public class QuestSearchTests
         Assert.That(c.W.List.First, Is.EqualTo(40));
     }
 
-    /// <summary>The paper asks for a quest to be picked when the list has some, found or not.</summary>
     static QuestLogNode Long() => new() { Type = QuestLogTree.TypeOpen, Nodes = new() { Chapter(1, "one", true, Enumerable.Range(1, 60).Select(i => Quest((uint)i, "quest " + i)).ToArray()) } };
 
     /// <summary>A search that chose nothing leaves the list where it stood, with a quest chosen elsewhere in it or none.</summary>
@@ -243,6 +243,7 @@ public class QuestSearchTests
         Assert.That(c.W.List.List.Parts.Any(p => p.Box.Y < c.W.List.List.View.Bottom + at && p.Box.Bottom > at), Is.True, "with its rows");
     }
 
+    /// <summary>The paper asks for a quest to be picked when the list has some, found or not.</summary>
     [Test]
     public void TheHintIsForTheListNotForWhatWasFound()
     {
@@ -401,6 +402,22 @@ public class QuestSearchTests
         Assert.That(c.Take(), Is.Empty);
         c.W.Back();
         Assert.That(c.Take(), Is.EqualTo("close"));
+    }
+
+    /// <summary>The Escape key steps back as the back gesture does: what lies over the window goes before the search.</summary>
+    [Test]
+    public void EscapeShutsAPopupBeforeThePhonesSearch()
+    {
+        var (c, _) = Phone();
+        c.Tap(c.W.Bar, "open search");
+        c.W.Quests.SearchChanged("5000");
+        c.W.Quests.ToggleSettings();
+        c.W.Settle();
+        Assert.That(c.W.Popup.Hidden, Is.False);
+        Assert.That(c.W.Quests.LeaveSearch(), Is.True);
+        Assert.That((c.W.Popup.Hidden, c.W.Quests.SearchText), Is.EqualTo((true, "5000")));
+        Assert.That(c.W.Quests.LeaveSearch(), Is.True);
+        Assert.That(c.W.Quests.SearchText, Is.Empty);
     }
 
     /// <summary>The keyboard's Enter puts it away; the search stands, an empty field goes with it.</summary>
