@@ -83,8 +83,8 @@ public partial class ServerListCheck : Node
         var list = ServerList.Load(ListPath);
         for (int i = 0; i < count; i++)
         {
-            list.Add(name ?? (Long ? LongNames[i % LongNames.Length] : Names[i]), $"192.0.2.{10 + i}:6553", out _);
-            if (Answers[i].Game is { } g) list.Learn(i, g == "korean" ? ServerKind.Korean : ServerKind.Global);
+            list.Add(name ?? (Long ? LongNames[i % LongNames.Length]  : i < Names.Length ? Names[i] : "Server " + (i + 1)), $"192.0.2.{10 + i}:6553", out _);
+            if (Answers[i % Answers.Length].Game is { } g) list.Learn(i, g == "korean" ? ServerKind.Korean : ServerKind.Global);
         }
         if (count > 1) list.Use(1, new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc));
         list.Save(ListPath, out _);
@@ -93,8 +93,8 @@ public partial class ServerListCheck : Node
     static Task<ServerAnswer> Answer(string host, int port, System.Threading.CancellationToken ct)
     {
         int i = int.Parse(host.Split('.')[3]) - 10;
-        if (i < 0 || i >= Answers.Length) return Task.FromResult(new ServerAnswer(false, 0, ServerKind.Unknown));
-        var a = Answers[i];
+        if (i < 0) return Task.FromResult(new ServerAnswer(false, 0, ServerKind.Unknown));
+        var a = Answers[i % Answers.Length];
         return Task.FromResult(new ServerAnswer(a.Up, a.Ms, a.Game switch { "korean" => ServerKind.Korean, "global" => ServerKind.Global, _ => ServerKind.Unknown }));
     }
 
@@ -159,6 +159,10 @@ public partial class ServerListCheck : Node
         page.Servers.No();
         await Open(12);
         await Picture("twelve");
+        await Open(200);
+        page.Servers.Choose(199);
+        await Picture("two-hundred");
+        Check(page.Servers.Count == 200 && Row(199) == (Long ? LongNames[199 % LongNames.Length] : "Server 200") + " 192.0.2.209:6553", "200 servers, the last one chosen: " + Row(199));
         if (Long) return;
         if (page.Page is ServerDesktopPage) await Measure(); else await MeasurePhone();
         await Use();
@@ -336,8 +340,7 @@ public partial class ServerListCheck : Node
         s.OpenOptions();
         await Frames(10);
         Check(page.Options is null or { IsViewShown: true }, "options that cannot be drawn are not open");
-        await Hit(Key.Escape);
-        await Frames(10);
+        if (page.Options != null) { await Hit(Key.Escape); await Gone(); }
         await Hit(Key.Escape);
         Check(s.Question == ServerAsk.Quit, "the page has its keys: " + s.Question);
         await Picture("quit-plain");
