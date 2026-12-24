@@ -50,6 +50,11 @@ public static class LaunchRoute
     public static string LiveAddress(Ms2.Net.LauncherArgs args, string liveAccount) =>
         args is { Problem: null, HasAddress: true } && (args.Ticket != null || !string.IsNullOrEmpty(liveAccount)) ? $"{args.Host}:{args.Port}" : null;
 
+    /// <summary>The folder of the server the command line goes to, when that server stands in the list with its own files; null = the
+    /// common one, also for an address that starts nothing (<see cref="LiveAddress"/>): the launcher page comes up with the common files.</summary>
+    public static string LiveFiles(Ms2.Net.LauncherArgs args, string liveAccount, Func<ServerList> list) =>
+        LiveAddress(args, liveAccount) == null ? null : list().FilesOf(args.Host, args.Port);
+
     /// <summary>
     /// How the login scene starts. A launcher ticket with its address is the Nexon platform's passport start: the platform
     /// takes its passport from the command line (vfunc_17 -> ParseLaunchArguments @0x1414b1980, unit_1414b1230.cpp:241-272;
