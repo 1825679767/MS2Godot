@@ -51,6 +51,25 @@ public static class ItemTradeRules
         0 => 4, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0,
     };
 
+    /// <summary>The rule bits a new item of a rarity has (CItemTransfer::RefreshRule): the KMS client's go by the transfer type alone,
+    /// the GMS2 client's (@0x1403afb20) also by the trade count and the rarity (<see cref="Gms2ItemRules.ComputeRule"/>).</summary>
+    public static int RuleOf(ItemData d, int rarity) => d.Gms2?.ComputeRule(d.TransferType, rarity) ?? ComputeRule(d.TransferType);
+
+    /// <summary>The trades a new item has (CItemTransfer::InitFromItem): in the KMS client 1 for the counted types 3 and 5
+    /// (FUN_14053d800), in the GMS2 client the file's tradableCount (itemsocketsystemutil.cpp:3454).</summary>
+    public static int NewTradeCount(ItemData d) => d.Gms2?.TradableCount ?? (d.TransferType is 3 or 5 ? 1 : 0);
+
+    /// <summary>The item is traded a counted number of times, so it can be repacked: the KMS client asks for type 3 or 5
+    /// (FUN_14053d800), the GMS2 client for a tradableCount that is not 0 (itemrepackingscrolldata.cpp:199, astooltip.cpp:4136).</summary>
+    public static bool IsTradeCounted(ItemData d) => NewTradeCount(d) != 0;
+
+    /// <summary>The transfer type binds (FUN_14053d7c0): 2, 3 and 4, in the GMS2 client 5 and 7 too (ItemLimit::FUN_140350850,
+    /// itemdatastruct.cpp:2949).</summary>
+    public static bool Binds(ItemData d) => d.TransferType is 2 or 3 or 4 || (d.Gms2 != null && d.TransferType is 5 or 7);
+
+    /// <summary>IsGemTradeable's rule test (itemsocket.cpp:715): bit 4 of the gem's rule at its default rank, 1 without one.</summary>
+    public static bool GemRuleTrades(ItemData gem) => (RuleOf(gem, gem.Rank != 0 ? gem.Rank : 1) & 4) != 0;
+
     /// <summary>
     /// CItemSocket::AllGemsPass (itemsocket.cpp:669): no slot, true; each gem that is set (an empty slot or a gem id with
     /// no item data is skipped) must pass.
@@ -71,7 +90,7 @@ public static class ItemTradeRules
     /// <summary>CItemSocket::FUN_140622790 (itemsocket.cpp:801), IsGemTradeable (:706) on each gem: not bound or locked, and
     /// its transfer type's rule has bit 4.</summary>
     public static bool GemsTradeable(ItemSocket s, Func<int, ItemData> data, long now) =>
-        AllGemsPass(s, data, (g, d) => !GemBound(g) && !GemLocked(g, now) && (ComputeRule(d.TransferType) & 4) != 0);
+        AllGemsPass(s, data, (g, d) => !GemBound(g) && !GemLocked(g, now) && GemRuleTrades(d));
 
     /// <summary>CItemSocket::FUN_140622750 (itemsocket.cpp:789) -> FUN_1406220f0 (:698): a set gem (TSocketGemStoneInfo not
     /// IsEmpty) fails, so only a socket with no gem passes.</summary>
@@ -79,7 +98,8 @@ public static class ItemTradeRules
 
     /// <summary>
     /// CanDestroyItem @0x140633700 (itemsocketsystemutil.cpp:2305), the drop on the ground: the transfer's CanDestroy (:2918: not
-    /// bound, FUN_140634cc0 always 1, not locked (FUN_140635870), and the rule bit 4), no set gem, and the enchant's IsEnabled.
+    /// bound, FUN_140634cc0 always 1, not locked (FUN_140635870), and the rule bit 4, in the GMS2 client bit 2), no set gem, and the
+    /// enchant's IsEnabled.
     /// An item without a record has none of the three parts, which pass.
     /// </summary>
     public static bool CanDrop(Item item, Func<int, ItemData> data, long now)
@@ -87,7 +107,7 @@ public static class ItemTradeRules
         if (item == null) return false;
         var r = item.Record;
         if (r == null) return true;
-        if (r.Transfer is { } t && (t.HasBinding || IsLocked(item, now) || (t.Rule & 4) == 0)) return false;
+        if (r.Transfer is { } t && (t.HasBinding || IsLocked(item, now) || (t.Rule & (item.Data?.Gms2 != null ? 2 : 4)) == 0)) return false;
         if (!NoSetGem(r.Socket, data)) return false;
         if (r.Enchant != null && !r.Enchant.HistoryEnabled) return false;
         return true;
@@ -98,7 +118,8 @@ public static class ItemTradeRules
 
     /// <summary>
     /// FUN_140633e40 (itemsocketsystemutil.cpp:2422), CanTradeItem: the transfer's trade rule (reason 1), the gems
-    /// (reason 2), the enchant's IsEnabled (reason 1). False without a record.
+    /// (reason 2), the enchant's IsEnabled (reason 1). False without a record. The GMS2 client (@0x1403ae220) first refuses a worn item that
+    /// loses a trade by it; the bag's items asked here are not worn, the tooltip's are (<see cref="ItemTooltip.SetNotExchange"/>).
     /// </summary>
     public static bool CanTrade(Item item, Func<int, ItemData> data, long now, out int reason)
     {

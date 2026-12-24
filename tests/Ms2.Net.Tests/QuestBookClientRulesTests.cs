@@ -53,6 +53,45 @@ public class QuestBookClientRulesTests
     }
 
     [Test]
+    public void TheDailyMissionResetDropsTheDailyPicksAndThePointQuestsOfAnEndedWeek()
+    {
+        var rows = new Dictionary<int, QuestBook.QuestInfoRow>
+        {
+            [1] = new(3, 0, 0, 3), [2] = new(3, 0, 0, 4), [3] = new(3, 0, 0, 5), [4] = new(3, 0, 0, 5),
+            [5] = new(3, 0, 0, 1), [6] = new(3, 0, 0, 0), [7] = new(0, 0, 0, 3),
+        };
+        var book = new QuestBook
+        {
+            QuestInfo = id => rows.TryGetValue(id, out var r) ? r : null,
+            NextWeekdayStart = (weekday, t) => { Assert.That(weekday, Is.EqualTo(6)); return t + 100; },
+        };
+        // 1 and 2 any state; 3 started a week ago, 4 in the running week; 8 has no data
+        foreach (var (id, start) in new[] { (1, 1000L), (2, 1000L), (3, 900L), (4, 901L), (5, 900L), (6, 900L), (7, 900L), (8, 900L) })
+            book.Apply(new QuestMessage.Start(id, start, true, Array.Empty<long>()));
+        book.Apply(new QuestMessage.Complete(2, 1, 1000));
+        var dropped = new List<int>(); var order = new List<string>();
+        book.Dropped += dropped.Add;
+        book.Changed += id => order.Add("changed " + id);
+        book.DailyMissionsReset += () => order.Add("reset");
+        book.Reloaded += () => order.Add("reloaded");
+
+        var w = new ByteWriter(); w.WriteByte(0x19); w.WriteLong(1000);
+        var m = QuestMessage.Read(new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray()));
+        Assert.That(m, Is.EqualTo(new QuestMessage.ResetDailyMissions(1000)));
+        book.Apply(m);
+
+        Assert.That(dropped, Is.EquivalentTo(new[] { 1, 2, 3 }), "the week that ends at the server's time is over");
+        Assert.That(new[] { 4, 5, 6, 7, 8 }.All(id => book.Get(id) != null), Is.True);
+        Assert.That(order, Is.EqualTo(new[] { "changed 0", "reset" }), "no rebuild of the quest tracker");
+    }
+
+    [Test]
+    public void ADailyMissionResetWithoutItsTimeChangesNothing()
+    {
+        Assert.That(() => Mode(0x19), Throws.Exception, "the packet is dropped as a fault, the book keeps its quests");
+    }
+
+    [Test]
     public void ModeX26DropsTheType10Quests()
     {
         var book = new QuestBook { QuestInfo = id => new QuestBook.QuestInfoRow(id == 91001 ? 10 : 0, 0, 0) };

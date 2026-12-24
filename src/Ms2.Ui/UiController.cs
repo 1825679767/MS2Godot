@@ -509,6 +509,17 @@ public abstract class UiController
 
     internal void ResetUnload() => unloadRan = false;
 
+    /// <summary>The input this controller holds while it is up (<see cref="KeyLayerHold"/>), null for none.</summary>
+    protected virtual KeyLayerHold KeyHold => null;
+
+    /// <summary>
+    /// Every hold on the player's input goes back: the host calls it whenever its movie goes (<see cref="UiHost.Unload"/>,
+    /// <see cref="UiHost.Release"/>), closed or not. A client dialog gives its keys back in its own hide (vfunc_47, vfunc_67), and
+    /// its layer counts are never cleared (uicommon.cpp:1540-1682), so a window that goes without its close would keep the pc still
+    /// at every later dialog. A second call gives nothing back twice.
+    /// </summary>
+    protected internal virtual void GiveKeys() => KeyHold?.Give();
+
     /// <summary>The dialog finished closing (OnEndClose, uidialog.cpp:893: Unload): the host drops the movie.</summary>
     public event Action Unloaded;
 

@@ -1189,6 +1189,14 @@ public partial class As3View : Node2D
         return assets.ImageFile(Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p));
     }
 
+    /// <summary>The Resource/Image entry of an image url or path; null for a downloaded or player made file ("./Custom/...").</summary>
+    internal static string PackImage(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        var p = Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ImageUrlPath(url);
+        return p.StartsWith("custom/", StringComparison.OrdinalIgnoreCase) ? null : Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p);
+    }
+
     // ---- input ---------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -2481,7 +2489,7 @@ public partial class FieldNode : Node2D
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
         int textPct = Settings.TextSize;
-        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent
+        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize
             ? Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, (float)tf.FontSize,
                 (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
                 tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count)
@@ -2627,7 +2635,7 @@ public partial class FieldText : Node2D
         int textPct = Settings.TextSize;
         float baseSize = 0f, textScale = 1f;
         string fontClass = null;
-        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize)
         {
             baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
             fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];

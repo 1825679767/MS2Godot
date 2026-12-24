@@ -162,11 +162,11 @@ public class SessionLeaveSiteTests
         Assert.That(Block(flow, "async void CaptureLoadingScreenshot("), Does.Contain("CaptureField(this)"));
         // a screenshot cover over a field captures offscreen without hiding live UI layers, and shows nothing if gone
         var over = Block(field, "async void ShowLoadingOverField(");
-        int gone = over.IndexOf("if (gone) return;");
+        int gone = over.IndexOf("if (gone) { waiting = false; return; }");
         Assert.That(over, Does.Contain("CharacterListScene.CaptureField(this)").And.Not.Contain("c.Visible = false"),
             "ShowLoadingOverField must capture offscreen without hiding live UI layers");
         Assert.That(over, Does.Contain("!IsInstanceValid(this) || !IsInsideTree() || (moveAbandoned != null && moveAbandoned())"));
-        Assert.That(gone, Is.GreaterThan(0).And.LessThan(over.IndexOf("ShowLoading(null, tip, shot);")));
+        Assert.That(gone, Is.GreaterThan(0).And.LessThan(over.IndexOf("ShowLoading(coverImage, coverTip, shot);")));
         // the cover a field move carried to the tree root goes with the return to the login scene
         Assert.That(Block(quit, "public void ReturnToLoginScene()"), Does.Contain("World.FieldContents.DropCarriedCover();"));
         Assert.That(Block(field, "public static void DropCarriedCover()"), Does.Contain("carried.Overlay.QueueFree();")

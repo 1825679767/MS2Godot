@@ -35,7 +35,12 @@ public sealed class CashMarketState
     /// <summary>A failed buy result (mode 2) or a common error (mode 8): the buy that was sent is over.</summary>
     public event Action BuyFailed;
     public event Action<int> ErrorBoxId;
-    public event Action<int> ErrorNoticeId;
+    /// <summary>An error's system notice (FUN_141275260 without numbers, Unk_CashMessage(id, 1, 1, ...) with them): the string id and
+    /// the numbers its text names, the answer's code, for 0xa68 the packet's protocol byte before it (cashinventorybag.cpp:521).</summary>
+    public event Action<int, int[]> ErrorNotice;
+    /// <summary>The type and the tag of an error's or a result's box (FUN_140d73bc0(id, type, 0, tag)): the cash lock's 0xa85 asks
+    /// Yes / No with the tag "unlockcash" (cashinventorybag.cpp:702, :784), every other one has the OK alone.</summary>
+    public static (int Type, string Tag) BoxShape(int id) => id == 0xa85 ? (1, Hud.MessageBoxController.UnlockCashTag) : (0, "");
     /// <summary>Raised after a 0xC9 history or a 0xCA row changed the buy limit counts.</summary>
     public event Action BuyLimitsChanged;
     /// <summary>A successful gift (mode 3 code 1, FUN_140b07cb0, cashinventorybag.cpp:740-746) to the named character: box
@@ -141,8 +146,9 @@ public sealed class CashMarketState
         return 0;
     }
 
-    /// <summary>FUN_140b06980 (cashinventorybag.cpp:466) for a code found on the client side before sending.</summary>
-    public void ShowCommonError(int code) => DispatchCommonError(code);
+    /// <summary>FUN_140b06980 (cashinventorybag.cpp:466) for a code found on the client side before sending.
+    /// <paramref name="protocol"/> is what the caller gives as the packet's protocol byte: 2 a purchase, 3 a gift.</summary>
+    public void ShowCommonError(int protocol, int code) => DispatchCommonError(protocol, code);
 
     /// <summary>CCashMarketMan::OnCash (@0x140b06020, cashinventorybag.cpp:304).</summary>
     public void Apply(CashPacket m)
@@ -204,7 +210,13 @@ public sealed class CashMarketState
                 break;
 
             case CashPacketKind.BuyResult:
-                if (m.ResultCode == 1) BuySucceeded?.Invoke(m.BoughtProductIds);
+                if (m.ResultCode == 1)
+                {
+                    // FUN_140b07490 (cashinventorybag.cpp:654-679): the KR region's cash shop shows its box and takes the answer,
+                    // then the sound. (The box of 0x9e0 before it is built and dropped again: FUN_140d73e40 only creates one.)
+                    BuySucceeded?.Invoke(m.BoughtProductIds);
+                    if (Region() == 0) PlaySound?.Invoke(CashBuySound);
+                }
                 else
                 {
                     DispatchBuyError(m.ResultCode);
@@ -225,11 +237,11 @@ public sealed class CashMarketState
                 }
                 else if (m.ResultCode == 0xff)
                 {
-                    ErrorNoticeId?.Invoke(0xa8d);
+                    ErrorNotice?.Invoke(0xa8d, Array.Empty<int>());
                 }
                 else
                 {
-                    ErrorNoticeId?.Invoke(0xa8c);
+                    ErrorNotice?.Invoke(0xa8c, new[] { m.ResultCode });
                 }
                 break;
 
@@ -245,7 +257,7 @@ public sealed class CashMarketState
                 {
                     int box = m.ResultCode switch { 2 => 0xa93, 4 => 0xa94, 7 => 0xa95, 8 => 0xa96, _ => 0 };
                     if (box != 0) ErrorBoxId?.Invoke(box);
-                    else ErrorNoticeId?.Invoke(0xa92);
+                    else ErrorNotice?.Invoke(0xa92, new[] { m.ResultCode });
                 }
                 break;
 
@@ -277,8 +289,8 @@ public sealed class CashMarketState
                 {
                     int box = m.ResultCode switch { 2 => 0xa8f, 3 => 0xa90, _ => 0 };
                     if (box != 0) ErrorBoxId?.Invoke(box);
-                    else if (m.ResultCode == 0xff) ErrorNoticeId?.Invoke(0xa91);
-                    else ErrorNoticeId?.Invoke(0xa8e);
+                    else if (m.ResultCode == 0xff) ErrorNotice?.Invoke(0xa91, Array.Empty<int>());
+                    else ErrorNotice?.Invoke(0xa8e, new[] { m.ResultCode });
                 }
                 break;
 
@@ -287,7 +299,7 @@ public sealed class CashMarketState
                 break;
 
             case CashPacketKind.Error:
-                DispatchCommonError(m.ResultCode);
+                DispatchCommonError(m.ErrorSub, m.ResultCode);
                 BuyFailed?.Invoke();
                 break;
         }
@@ -299,8 +311,8 @@ public sealed class CashMarketState
         {
             case 0x2ee1: ErrorBoxId?.Invoke(0xa79); break;
             case 0x2ee2: ErrorBoxId?.Invoke(0xa7b); break;
-            case 0xff: ErrorNoticeId?.Invoke(0xa7a); break;
-            default: ErrorNoticeId?.Invoke(0xa78); break;
+            case 0xff: ErrorNotice?.Invoke(0xa7a, Array.Empty<int>()); break;
+            default: ErrorNotice?.Invoke(0xa78, new[] { code }); break;
         }
     }
 
@@ -313,8 +325,8 @@ public sealed class CashMarketState
             0x2f0c => 0xa89, 0x1d4eb => 0xa8a, 0x1d4fe => 0xa8b, _ => 0,
         };
         if (box != 0) ErrorBoxId?.Invoke(box);
-        else if (code == 0xff) ErrorNoticeId?.Invoke(0xa83);
-        else ErrorNoticeId?.Invoke(0xa7c);
+        else if (code == 0xff) ErrorNotice?.Invoke(0xa83, Array.Empty<int>());
+        else ErrorNotice?.Invoke(0xa7c, new[] { code });
     }
 
     /// <summary>FUN_140b07cb0 (cashinventorybag.cpp:749-810): the gift's error boxes, 0xff the notice 0xa83, else 0xa9b.</summary>
@@ -327,11 +339,11 @@ public sealed class CashMarketState
             0x2ee2 => 0xa87, 0x2f08 => 0xa88, 0x2f0c => 0xa89, 0x1d4fe => 0xa8b, _ => 0,
         };
         if (box != 0) ErrorBoxId?.Invoke(box);
-        else if (code == 0xff) ErrorNoticeId?.Invoke(0xa83);
-        else ErrorNoticeId?.Invoke(0xa9b);
+        else if (code == 0xff) ErrorNotice?.Invoke(0xa83, Array.Empty<int>());
+        else ErrorNotice?.Invoke(0xa9b, new[] { code });
     }
 
-    void DispatchCommonError(int code)
+    void DispatchCommonError(int protocol, int code)
     {
         int id = code switch
         {
@@ -340,8 +352,8 @@ public sealed class CashMarketState
             0x6f => 0xa76, 0x70 => 0xa7d, 0x73 or 0x74 => 0xa48, 0x75 => 0xd56, 0x76 => 0xa70,
             _ => 0,
         };
-        if (id == 0xa6b) ErrorNoticeId?.Invoke(id);
+        if (id == 0xa6b) ErrorNotice?.Invoke(id, Array.Empty<int>());
         else if (id != 0) ErrorBoxId?.Invoke(id);
-        else ErrorNoticeId?.Invoke(0xa68);
+        else ErrorNotice?.Invoke(0xa68, new[] { protocol, code });
     }
 }

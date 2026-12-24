@@ -97,7 +97,7 @@ public class SoundCategorySweepTests
             foreach (var ev in g.Take(200))
             {
                 SoundClip clip;
-                try { clip = lib.ResolveEvent(ev.FullPath, new Random(1)); } catch (FileNotFoundException) { continue; }
+                try { clip = AudioData.AnyClip(lib, ev.FullPath); } catch (FileNotFoundException) { continue; }
                 if (clip == null) continue;
                 SoundCategories.TryResolve(lib.Fev, ev.Category, out int slot, out _);
                 Assert.That(clip.Category, Is.EqualTo(slot), ev.FullPath);
@@ -122,7 +122,7 @@ public class SoundCategorySweepTests
             foreach (var ev in lib.Fev.AllEvents.Where(e => e.Defs.Length > 0 && TopGroup(e.Group) == top).Take(200))
             {
                 SoundClip clip;
-                try { clip = lib.ResolveEvent(ev.FullPath, new Random(1)); } catch (FileNotFoundException) { continue; }
+                try { clip = AudioData.AnyClip(lib, ev.FullPath); } catch (FileNotFoundException) { continue; }
                 if (clip == null) continue;
                 Assert.That((clip.Category, clip.Combat), Is.EqualTo((SoundCategories.Effect, combat)), ev.FullPath);
                 seen.Add(top);

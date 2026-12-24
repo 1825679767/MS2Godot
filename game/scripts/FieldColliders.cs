@@ -14,8 +14,10 @@ namespace Ms2Godot;
 /// <see cref="CoupleBlocked"/> whether the entity refuses couple emotion placement (statecoupleemotion.cpp:1298-1309).
 /// <see cref="Unseen"/>: the shape has nothing drawn where it stands, a GeneratePhysX box of an entity with no NifAsset (a
 /// trigger mesh's invisible wall) or a PhysXWhitebox; a climb takes no hold on it (Movement.ClimbProbe.WallInFront).
+/// <see cref="Cube"/>: the entity is a cube GetCubeByEntity finds with its field70 set (an MS2CubeProp of the map, a placed cube whose
+/// item is one), so <see cref="Ms2.Ui.CubeCellMap.PositionOf"/> of <see cref="Cell"/> is its position.
 /// </summary>
-public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell, bool CoupleBlocked = false, bool Unseen = false)
+public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell, bool CoupleBlocked = false, bool Unseen = false, bool Cube = false)
 {
     public const int NoKind = int.MinValue;
     /// <summary>PCBase m_unk_af4's first value (pcbase.cpp:789), never a key FUN_1408a13d0 makes (it packs three bytes).</summary>

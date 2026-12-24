@@ -363,7 +363,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public long NowMs => System.Environment.TickCount64;
 
     /// <summary>FUN_141901390(release, 0x4ef3): the player's move keys are held back while a key cell waits for its key.</summary>
-    public void BlockKeys(bool release) => Ms2.Ui.KeyInput.Move(release, 0x4ef3);
+    public void BlockKeys(bool release) => Ms2.Ui.KeyInput.Move(release, GameOptionController.KeyEditLayer);
 
     /// <summary>MS2InputService::GetPadKind through DetectGamePad's rules (<see cref="Ms2.Ui.PadKinds.Detect"/>). STILL-OPEN: Godot
     /// does not tell XInput from DirectInput pads; a pad whose name says Xbox, XInput or Steam counts as the XInput one

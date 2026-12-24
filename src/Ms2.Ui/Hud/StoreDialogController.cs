@@ -37,6 +37,9 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
 
     public override int ListedType => UiId;
+
+    /// <summary>IsDialogOpen(0x4e47) for the one window the host keeps: the bank is open; the object store window (0x4e78) is another dialog.</summary>
+    public static bool IsBankOpen(StoreDialogController open) => open is { IsClosed: false, ListedType: UiId };
     public const string Bag = "StoreDialog";
     /// <summary>The flags StoreSlot::vfunc_8 (@0x14180ab10) builds its ASSlot(2) with.</summary>
     public const int SlotFlags = 0x1c01f;
@@ -108,6 +111,24 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     protected static string Group(long n) => NumberText.Group(n.ToString(CultureInfo.InvariantCulture));
 
+    /// <summary>The own pc's keys the window holds while it is up. The bank: UIObject::vfunc_47 (@0x14131edb0), move and skill
+    /// (which holds the mouse wheel), taken in OnLoadInit (@0x141b0f430, uistatuseventlistener.cpp:598) and given back in the
+    /// close (vfunc_67 @0x141b0f0c0, :549).</summary>
+    readonly KeyLayerHold keys;
+    protected override KeyLayerHold KeyHold => keys;
+
+    /// <summary>The window holds its keys.</summary>
+    public bool KeysHeld => keys.Held;
+
+    public StoreDialogController() : this(new KeyLayerHold(KeyLayerHold.MoveAndSkill, UiId)) { }
+
+    /// <summary>A window of the same kind with its own hold.</summary>
+    protected StoreDialogController(KeyLayerHold keys)
+    {
+        this.keys = keys;
+        Unloaded += keys.Give;
+    }
+
     // ---- load / events -----------------------------------------------------------------------------------------------
 
     /// <summary>The bank's initData(m_188, the bank's meso).</summary>
@@ -124,6 +145,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        keys.Take();
         if (Book == null) return;
         pending = PendingText | PendingBag;
         SeedShown();
@@ -264,6 +286,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (closing) return;
         closing = true;
+        keys.Give();
         Unsubscribe();
         OnClosing();
         base.Close();

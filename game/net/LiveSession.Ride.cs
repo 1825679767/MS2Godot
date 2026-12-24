@@ -68,11 +68,10 @@ public partial class LiveSession
         // rider's kind (Ridee::vfunc_58, :539-545), so a hideRider row's hidden body does not hide them
         p.PlayRideEffect = path =>
         {
-            if (remote == null || player == null || !IsInstanceValid(player)) return 0;
-            PlayOwnEffect(path, player.Mount?.Visual);
-            return remote.EffectLength(path);
+            if (player != null && IsInstanceValid(player)) PlayOwnEffect(path, player.Mount?.Visual);
         };
-        // Ridee::vfunc_12's loop effect at the own mount (ridee.cpp:527-534), the actor's kind the own pc's
+        p.RideEffectLive = id => remote?.IsKeptEffectLive(id) == true;
+        // Ridee::vfunc_12's loop effect (ridee.cpp:527-534) and the repeating sprint effects at the own mount, the actor's kind the own pc's
         p.KeepRideEffect = (path, actor) => SpawnKeptEffect(path, actor, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         p.StopRideEffect = StopKeptEffect;
         // the body's effect keys on the own PC, object kind 1 (PCBase::TextKeyEvent, pcbase.cpp:1009-1031)

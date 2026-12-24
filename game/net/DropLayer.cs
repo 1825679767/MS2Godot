@@ -11,7 +11,7 @@ namespace Ms2Godot.Net;
 /// The dropped items and meso of a live field (the client's CDropItem objects): FieldAddItem makes one drop (its model, its icon, its throw),
 /// FieldRemoveItem frees it. A drop is built once; each frame moves the nodes through <see cref="DropMotion"/> without allocating.
 /// </summary>
-public sealed partial class DropLayer : Node3D
+public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
 {
     static readonly string[] ModelArchives = { "Resource/Model/Item", "Resource/Model/Effect", "Resource/Model/Map" };
     const string IconArchive = "Resource/Image";
@@ -48,7 +48,7 @@ public sealed partial class DropLayer : Node3D
     readonly DropConstants constants;
     readonly long ownCharacterId;
     readonly Func<int, bool> known, isPet;
-    readonly Func<int, string> iconPath;
+    readonly Func<FieldAddItem, string> iconPath;
     readonly Dictionary<int, Drop> drops = new();
     readonly Dictionary<string, ModelData> models = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Texture2D> icons = new();
@@ -143,7 +143,7 @@ public sealed partial class DropLayer : Node3D
     /// <summary>FieldAddItems the client would not make a drop of (not the owner, no item data, no style, no model).</summary>
     public int Skipped, NoModel;
 
-    public DropLayer(Field field, ModelBuilder builder, long ownCharacterId, Func<int, bool> known, Func<int, bool> isPet, Func<int, string> iconPath)
+    public DropLayer(Field field, ModelBuilder builder, long ownCharacterId, Func<int, bool> known, Func<int, bool> isPet, Func<FieldAddItem, string> iconPath)
     {
         Name = "DropLayer";
         packs = field.Packs;
@@ -200,7 +200,7 @@ public sealed partial class DropLayer : Node3D
         var visual = builder.Build(md, "DropItemNIF");
         float scale = look.Style.Scale;
         visual.Scale = new Vector3(scale, scale, scale);
-        if (!d.IsMeso) ApplyIcon(visual, iconPath(d.ItemId));
+        if (!d.IsMeso) ApplyIcon(visual, iconPath(d));
         var root = new Node3D { Name = $"Drop{d.ObjectId}" };
         root.AddChild(visual);
         AddChild(root);
@@ -368,6 +368,12 @@ public sealed partial class DropLayer : Node3D
         Free(drop);
     }
 
+    /// <summary>The grade effect and the beEffect of every drop that lies (<see cref="IKeepsFieldEffects"/>).</summary>
+    public void EndFieldEffects()
+    {
+        foreach (var drop in drops.Values) drop.Effects.Stop();
+    }
+
     static void Free(Drop drop)
     {
         drop.Effects.Stop();   // the dtor
@@ -434,6 +440,8 @@ public sealed partial class DropLayer : Node3D
 
     Texture2D Icon(string path)
     {
+        // a design's icon is the downloaded file (CNifLoadingService::GetTexture opens any path), cached by its service
+        if (Ms2.Ui.UgcProductIcons.FileOfPath(path, out int kind) is { } file) return ProfileImageService.ProductIconTexture(kind, file);
         string entry = path.ToLowerInvariant();
         int at = entry.IndexOf("resource/image/", StringComparison.Ordinal);
         if (at >= 0) entry = entry[(at + "resource/image/".Length)..];

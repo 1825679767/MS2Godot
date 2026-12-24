@@ -122,10 +122,8 @@ public class LoadingProgressTests
         // MED 2: LoadingMovie.Stop(false) overrides an in-flight Stop(true) and clears MaxAdvanceDelta.
         var movie = File.ReadAllText(Path.Combine(game, "ui", "LoadingMovie.cs"));
         var stop = Block(movie, "public void Stop(bool fade)");
-        Assert.That(stop, Does.Contain("if (!Active || (Stopping && fade)) return;"),
-            "LoadingMovie.Stop(false) must still run while Stopping");
-        Assert.That(stop, Does.Contain("int gen = ++stopGen;"),
-            "LoadingMovie.Stop must bump stopGen before branching on fade");
+        Assert.That(stop, Does.Contain("case LoadingScreenState.StopStep.Now:"),
+            "LoadingMovie.Stop(false) must still run while Stopping (LoadingScreenStateTests)");
         Assert.That(stop, Does.Contain("view.MaxAdvanceDelta = 0;"),
             "LoadingMovie.Stop(false) must clear MaxAdvanceDelta");
 

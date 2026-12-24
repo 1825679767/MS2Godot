@@ -11,10 +11,11 @@ public partial class HudScene
     System.Threading.Tasks.Task<Native.NativeWindowArt> questArtStarted;
     bool questArtBroken;                 // the player's UI packs lack a part of the native window
 
-    /// <summary>Lays the pictures out on a worker once the first field is up, not at the key press.</summary>
+    /// <summary>Starts to lay the pictures out on a worker, at the session's first open: not at the field load, whose memory they would
+    /// add to for players who never open the journal or have the original one.</summary>
     void PrepareQuestArt()
     {
-        if (!Settings.OriginalInventory && !questArtBroken && assets != null)
+        if (questArt == null && questArtStarted == null && !Settings.OriginalInventory && !questArtBroken && assets != null)
             questArtStarted = Native.NativeWindowArt.Start(assets, Native.QuestCanvas.Movie, Native.QuestCanvas.Ask);
     }
 

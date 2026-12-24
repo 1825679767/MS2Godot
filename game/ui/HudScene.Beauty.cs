@@ -47,6 +47,13 @@ public partial class HudScene
         RefreshHomeMenuOnBeautyScene();
     }
 
+    /// <summary>The field goes under a cube's beauty scene (<see cref="EnterBeautySceneAlone"/>): the scene leaves as its exit button
+    /// would, or its hold on the move keys (0x3eb) stays for the next field.</summary>
+    void LeaveCubeBeautyScene()
+    {
+        if (beautySceneMovie != null) beautyScene.LeaveToField?.Invoke();
+    }
+
     /// <summary>Subscribes once per scene and unsubscribes with it (the LiveSession outlives a field reload's HUD).</summary>
     void WatchBeauty()
     {
@@ -64,6 +71,7 @@ public partial class HudScene
         }
         void LeaveBeautyScene()   // vfunc_49 @0x141ac8130; FUN_141ada610 closes 0x4ef2 (:1155-1156)
         {
+            ReleaseItemDrag();
             live.Me.ClearHiddenSlots();
             MessageBoxQueue.Layer?.DrawOverPopupModal(beautyScene, false);
             MovieLayerHost.Layers.LeaveSubScene(Ms2.Ui.SubSceneId.BeautyShop);
@@ -136,7 +144,7 @@ public partial class HudScene
             if ((int)item.Slot is 1 or 2 or 3)
             {
                 (beautyStyleFlow.Current?.Customize as BeautyCustomize)?.SyncEquipment();
-                if (beautyFlow.Current is { } shop) shop.OnItemEvent(item.Id, ownEquip: true);
+                if (beautyFlow.Current is { } shop) shop.OnItemPutOn(item);
             }
         }
         void OnOwnSkinColor()   // hub slot 0 -> Customize::vfunc_25 then UIBeautyShopDialog::vfunc_25
@@ -195,6 +203,7 @@ public partial class HudScene
             MessageBoxQueue.Layer?.DrawOverPopupModal(beautyScene, false);
             MovieLayerHost.Layers.LeaveSubScene(Ms2.Ui.SubSceneId.BeautyShop);
             SetCameraEdit(false);
+            ReleaseItemDrag();
             OwnPlayer()?.LeaveWaitingSelect();
             beautyTalk = null;
             unwatchBeauty = null;
@@ -230,8 +239,8 @@ public partial class HudScene
             // the first item the player can use (PC::CanUseItem). Inferred, not recovered: the second outfit before the gear is the higher layer
             // winning, and the last item of each list as the top one. STILL-OPEN: the CanUseItem filter. An empty slot is 0 here as the port's
             // choice (the client dereferences the null item at uibeautyshopdialog.cpp:1848); no local player = null, as the `if (pPc)` guard at :1845.
-            WornItemId = slot => live.Me.User == null ? null
-                : (live.Me.Outfit2?.LastOrDefault(e => (int)e.Slot == slot) ?? live.Me.Equips?.LastOrDefault(e => (int)e.Slot == slot))?.Id ?? 0,
+            WornItem = slot => live.Me.User == null ? null
+                : live.Me.Outfit2?.LastOrDefault(e => (int)e.Slot == slot) ?? live.Me.Equips?.LastOrDefault(e => (int)e.Slot == slot) ?? new Ms2.Net.Packets.EquipItem(),
             ItemName = id => tables.ItemName(id) ?? "",   // CStringTable::FUN_141811980(1, id) (uibeautyshopdialog.cpp:1944,2070)
             HasItemWithTag = BagHasUsableTag,             // g_143ab2a90.HasItemWithTag (IsCouponSaleActive @0x1418cbc00)
             ItemInfo = BuildBeautyItemInfo,
@@ -241,10 +250,15 @@ public partial class HudScene
                 ? ItemColoringPayload.BuildBeautyItem(bc, id, mode, flags, tables, hudModel.IsFeatureEnabled, achieveLock)
                 : null,
             SkinColorData = id => cRef.Customize is BeautyCustomize bc
-                ? ItemColoringPayload.BuildBeautySkinColor(bc, id, tables, hudModel.IsFeatureEnabled, achieveLock)
+                ? ItemColoringPayload.BuildBeautySkinColor(bc, id, tables, hudModel.IsFeatureEnabled, achieveLock, cRef.ShopPalette)
                 : null,
-            // FUN_1418c7fe0 (uibeautyshopdialog.cpp): Customize::EquipItem @0x140cd1c90 (customize.cpp:1668) checks the gender, then equips.
-            // STILL-OPEN: the client equips the kept CItem with its colours; the port holds ids only, so the preview has the default colours.
+            // FUN_1418c7fe0 (uibeautyshopdialog.cpp): Customize::EquipItem @0x140cd1c90 (customize.cpp:1668) checks the gender, then equips
+            // the kept item with its own colours and lengths
+            EquipKept = item =>
+            {
+                if (item.Id == 0 || hudModel.Tables.Items.Get(item.Id) is not { } d || live.Me.User == null || !d.IsGenderAllowed(live.Me.User.Gender)) return;
+                (cRef.Customize as BeautyCustomize)?.Equip(item, cRef.SlotOfKind(cRef.ShopKind));
+            },
             EquipPreview = id =>
             {
                 var d = hudModel.Tables.Items.Get(id);
@@ -317,6 +331,9 @@ public partial class HudScene
             IsHairId = id => tables.ItemModels.ForItem(tables.Items.Get(id))?.FirstSlotType == (int)EquipSlot.HR,
             IsCapAttachId = id => tables.ItemModels.ForItem(tables.Items.Get(id))?.CapAttach == true,
             NextUid = () => --beautyPreviewUid,   // GenerateUniqueId is not recovered: a preview uid never meets a real one
+            DragHost = CreateItemDragHost(live),
+            DragModelOf = id => tables.ItemModels.CustomizeFor(tables.Items.Get(id)),
+            DragSpeeds = ItemDragConstants(),
         };
     }
 
@@ -329,7 +346,7 @@ public partial class HudScene
         {
             var d = tables.Items.Get(id);
             return d != null && d.ItemPreset != 0 && tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType == 2;   // FUN_14053d020
-        });
+        }) { OwnerPalette = c.ShopPalette };
     }
 
     /// <summary>
@@ -397,6 +414,7 @@ public partial class HudScene
             Sales = live.BeautySales,
             PlayerLevel = () => live.Me.User?.Level ?? 0,
             ItemName = id => hudModel.Tables.ItemName(id),
+            Language = () => GameOptions.Language,   // GetLanguage
             ItemInfo = BuildBeautyItemInfo,
             CloneWorn = uid => (live.Me.Outfit2?.FirstOrDefault(e => e.Uid == uid) ?? live.Me.Equips?.FirstOrDefault(e => e.Uid == uid))?.Clone(),
             CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)

@@ -115,6 +115,7 @@ public sealed partial class MinimapController
 
     void SyncWheelZoomListeners()
     {
+        if (native != null) { native.WheelZoomChanged(); return; }
         if (Host?.Entity == null || maxPanel is not AsEventDispatcher panel) return;
         if (!ReferenceEquals(wheelZoomEntity, Host.Entity))
         {

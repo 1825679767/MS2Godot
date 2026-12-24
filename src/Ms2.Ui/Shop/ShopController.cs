@@ -1385,11 +1385,11 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var preview = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);
         var row = new MarketBillRow
         {
-            ItemId = prem.ItemId, Name = MeratName(prem), Price = price, PrevPrice = price, PayType = currency,
-            StarPointText = StarPointText(prem), SerialId = prem.Id, Premium = prem,
+            ItemId = prem.ItemId, Name = MeratName(prem), PayType = currency, SerialId = prem.Id, Premium = prem,
             // FUN_1409ac6f0 (asbilldata.cpp:401-425): SetEnableGift(IsGiftable(0))
             EnableGift = MeratProductRules.IsPremiumGiftable(prem, Model.IsFeatureEnabled, Model.IsContentShutdown),
         };
+        MeratPacks.Fill(row, MeratPacks.Of(prem, Model.Tables, SaleEvents), 0, Model);
         var icon = new List<(string, object)>();
         if (preview != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources);
         row.Icon = icon;
@@ -1441,6 +1441,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (r.Premium != null) rows.Add(r);
         }
         if (rows.Count == 0) return;
+        foreach (var r in rows)                                                    // a price that changed under the open bill
+        {
+            var now = FindMeratItem(r.Premium.Id)?.Product ?? r.Premium;
+            if (MeratPacks.Stands(MeratPacks.Of(now, Model.Tables, SaleEvents), MeratPacks.Of(r.Premium, Model.Tables, SaleEvents), r.Option, r.Price)) { r.Premium = now; continue; }
+            ShowSimpleBox(Model.Tables.Common("s_meratmarket_error_result_buy_change_price") ?? "");
+            return;
+        }
         var pay = new Dictionary<int, long>();
         foreach (var r in rows) pay[r.PayType] = pay.GetValueOrDefault(r.PayType) + r.Price;
         foreach (var kv in pay)
@@ -1460,7 +1467,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                 Price = r.Price, StarPoint = r.StarPointText.Length > 0, PayType = r.PayType,
                 Gift = gift ? 1 : 0, Receiver = gift ? name : "", Message = gift ? message : "",
             };
-            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
+            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = MeratPacks.NoticeName(r, Model.Tables), PayType = r.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
         }
         Purchases.Start(pa.SourceKind);
     }
@@ -1506,14 +1513,6 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             HasAchieve, TaggedAchieveTitle,
             (k, a) => Common(k, a), (id, a) => Common(id, a),
             msg => SystemNotice?.Invoke(msg));
-    }
-
-    /// <summary>GetStarPointText (uimeratmarketcommon.cpp:1047): with the star point event and a point price, the product's
-    /// s_meratmarket_text_add_star_point.</summary>
-    string StarPointText(PremiumProduct p)
-    {
-        if (!Pc.StarPointEvent || !p.PointPrice || p.Point <= 0) return "";
-        return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", (long)p.Point);
     }
 
     /// <summary>
@@ -1562,7 +1561,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
         slot.Add(("level", (uint)data.LevelLimit));
-        string star = StarPointText(prem);
+        string star = MeratProductRules.StarPointText(Model, prem.PointPrice, prem.Point);
         if (star.Length > 0) slot.Add(("starPoint", star));
         if (prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
             slot.Add(("requireAchieve", TaggedAchieveTitle(prem.AchieveId, prem.AchieveGrade, Common(0x308))));
@@ -2110,48 +2109,30 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         return true;
     }
 
-    /// <summary>CNpcShopProductCli::CheckBuyPeriod (npcshopproductbase.cpp:295-415): checks period window and life expiry.</summary>
+    /// <summary>CNpcShopProductCli::CheckBuyPeriod (@0x140db70a0, npcshopproductbase.cpp:307-415): the sale period
+    /// (<see cref="ShopPeriodText"/> names it when closed), then the item's life: NpcShopItemLife::IsNotExpired
+    /// (commonstruct_wa.cpp:529-549) keeps a type 2 item up to and with its last second.</summary>
     public bool CheckBuyPeriod(Product p, out string error)
     {
         error = "";
         if (p == null) return false;
         long now = ServerTime();
-        if (p.Record.Period is { } per && now > 0)
+        if (now <= 0) return true;   // not synchronised yet: the server decides
+        if (p.Record.Period is { } period && !ShopPeriodText.Allows(period, now))
         {
-            if (per.HasTime && ((per.Start > 0 && now < per.Start) || (per.End > 0 && now > per.End)))
-            {
-                error = Common("s_err_invalid_item_cannot_buy_by_period");
-                return false;
-            }
-            if (per.HasPart)
-            {
-                var local = Ms2.Net.MsTime.LocalTm(now);   // CMsTime: the server's zone (npcshopdata.cpp:531-595)
-                if (per.Days.Count > 0 && !per.Days.Contains((int)local.DayOfWeek))
-                {
-                    error = Common("s_err_invalid_item_cannot_buy_by_period");
-                    return false;
-                }
-                if (per.PartTimes.Count > 0)
-                {
-                    int sec = local.Hour * 3600 + local.Minute * 60 + local.Second;
-                    bool inPart = false;
-                    foreach (var (s, e) in per.PartTimes)
-                        if (sec >= s && sec <= e) { inPart = true; break; }
-                    if (!inPart)
-                    {
-                        error = Common("s_err_invalid_item_cannot_buy_by_period");
-                        return false;
-                    }
-                }
-            }
+            error = ShopPeriodText.Refusal(period, now, Common, DayOfWeekName, Model.Tables.LanguageId);
+            return false;
         }
-        if (p.Record.Life is { Type: 2, Time: > 0 } life && now > 0 && now >= life.Time)
+        if (p.Record.Life is { Type: 2, Time: > 0 } life && now > life.Time)
         {
             error = Common("s_blackmarket_error_buy_expired");
             return false;
         }
         return true;
     }
+
+    /// <summary>GetDayOfWeekName (@0x140b8f230, clientdatetimehelpers.cpp:169): common strings 0x55c..0x562 for days 1 (Sunday) .. 7, else "".</summary>
+    string DayOfWeekName(int day) => day is >= 1 and <= 7 ? Model.Tables.Common(0x55c + day - 1) ?? "" : "";
 
     /// <summary>CNpcShopProductCli::FUN_140db8210 (npcshopproductbase.cpp:438): max purchases allowed in one bill.</summary>
     public int MaxBuyCount(Product p)

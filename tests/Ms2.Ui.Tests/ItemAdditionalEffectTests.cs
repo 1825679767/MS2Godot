@@ -179,11 +179,11 @@ public class ItemAdditionalEffectTests
             rows += shown.Count;
             hiddenRows += hidden.Count;
 
-            // the compact block counts them with the random option picks
+            // the compact block counts them with the random (on GMS2 also the static) option picks
             var tip = Tip(m, r, 0x800);
             if (tip.Data.TryGetValue("itemStatus", out var c))
             {
-                int total = (t.ItemOptions.PickCount(d, r.Rarity) ?? 0) + shown.Count;
+                int total = (t.ItemOptions.PickCount(d, r.Rarity) ?? 0) + t.ItemOptions.StaticPickCount(d, r.Rarity) + shown.Count;
                 if (total > 0)
                 {
                     // the whole white run, so a count of 1 cannot match 12

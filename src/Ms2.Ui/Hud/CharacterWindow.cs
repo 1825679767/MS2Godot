@@ -25,7 +25,7 @@ public readonly record struct CharacterHit(CharacterSpot Part, int Index = 0)
 public enum CharacterDirty
 {
     None = 0, Back = 1, Buttons = 2, Tabs = 4, Profile = 8, Title = 16, TitleList = 32, Scores = 64, Points = 128, Stats = 256, StatBar = 512,
-    Avatar = 1024, Period = 2048, Motion = 4096, Clocks = 8192, Picture = 16384, All = 32767,
+    Avatar = 1024, Period = 2048, Motion = 4096, Clocks = 8192, Picture = 16384, Lit = 32768, All = 65535,
 }
 
 /// <summary>A text whose drawn width places something beside it.</summary>
@@ -106,6 +106,8 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     public Func<string, long> ItemAt = static _ => 0;
     /// <summary>The tooltip of a stat point's row (-1: of the points left), null for none.</summary>
     public Func<int, string> PointTooltip = static _ => null;
+    /// <summary>The wedding mark's tooltip, null or empty for none.</summary>
+    public Func<string> WeddingTooltip = static () => null;
     /// <summary>Makes the window's objects on its host's stage and gives the dialog's entity.</summary>
     public Func<UiHost, AsObject> Opening;
     /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>).</summary>
@@ -395,6 +397,34 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         MarkSlot(DraggedSlot);
         dragged = binding;
         MarkSlot(DraggedSlot);
+    }
+
+    string dragKind;
+    void ICharacterWindow.SetDragKind(string kind)
+    {
+        if (kind == dragKind) return;
+        dragKind = kind;
+        Mark(CharacterDirty.Lit);
+    }
+
+    /// <summary>The dragged bag item goes into this slot (onDragStart of the movie): the slots of its kind, and for a two-handed
+    /// one both hands. A badge lights none, as in the original. The slot under the mouse shows its own light instead.</summary>
+    public bool Lit(int slot)
+    {
+        if (string.IsNullOrEmpty(dragKind) || dragKind == "gem" || (uint)slot >= (uint)slots.Length) return false;
+        string kind = slots[slot].Kind;
+        return (kind == dragKind || dragKind == "OH" && (kind is "RH" or "LH")) && hover != new CharacterHit(CharacterSpot.Slot, slot);
+    }
+
+    /// <summary>The frames a lit slot grows and shrinks in, over and over (the slot symbol's "active" part).</summary>
+    public const int LitFrames = 33;
+    /// <summary>A lit slot's size in a frame, about its middle: up to 1.061 in 10 frames, down to 0.939 in 12 and back in 10. The
+    /// slot and its picture change evenly, the light over them eases.</summary>
+    public static (double Slot, double Light) LitSize(int frame)
+    {
+        const double by = 0.061;
+        double t = frame <= 10 ? frame / 10.0 : frame <= 22 ? (frame - 10) / 12.0 : (frame - 22) / 10.0, soft = 1 - (1 - t) * (1 - t);
+        return frame <= 10 ? (1 + by * t, 1 + by * soft) : frame <= 22 ? (1 + by - 2 * by * t, 1 + by - 2 * by * t * t) : (1 - by + by * t, 1 - by + by * soft);
     }
 
     /// <summary>The cooldown a slot shows, (0, 0) when none runs.</summary>
@@ -1000,6 +1030,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         CharacterSpot.Defense => defense.Tooltip,
         CharacterSpot.StatPoint or CharacterSpot.StatPlus => PointTooltip(h.Index),
         CharacterSpot.PointsLeft => PointTooltip(-1),
+        CharacterSpot.Wedding => WeddingTooltip(),
         _ => null,
     };
 

@@ -264,6 +264,9 @@ public sealed class UiModel
     /// </summary>
     public bool IsFeatureEnabled(int id) => FeatureEnabledByName == null ? Features.Contains(id)
         : id == 1 || (id > 1 && id <= FeatureTable.Names.Length && FeatureEnabledByName(FeatureTable.Names[id - 1]));
+    /// <summary>The global client's feature 0x128, "MeratMarketClosing": merets are no longer sold. The Korean client has no such id (its table
+    /// ends at 0x117, <see cref="FeatureTable"/>), so it is asked by name; its data leaves the name off.</summary>
+    public bool MeratMarketClosing => FeatureEnabledByName?.Invoke("MeratMarketClosing") == true;
     /// <summary>Feature 0xc4, "MainMenuText" (featuremanager.cpp:522): the game menu's top entries carry their caption
     /// (uigamemenudialog.cpp:1636-1664). Level 1 in KMS data, 99 in GMS2 data (icons only there).</summary>
     public const int MainMenuTextFeature = 0xc4;

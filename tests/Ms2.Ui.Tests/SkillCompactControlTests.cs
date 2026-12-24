@@ -69,6 +69,15 @@ public class SkillCompactControlTests
         return w;
     }
 
+    [Test, GameData]
+    public void AMovieThatGoesInAKeyCaptureTakesTheFlagOffTheOwnPc()
+    {
+        var w = Load();
+        w.Capture.Clear();
+        w.H.Unload();        // no close: the capture's state flag 0x80 would stay on the pc
+        Assert.That(w.Capture.LastOrDefault(true), Is.False);
+    }
+
     static SkillMacroPacket Tabs(params SkillMacroTab[] tabs) => SkillMacroPacket.Read(new ByteReader(SkillMacroPacket.Write(0, tabs)));
 
     static List<AsObject> Rows(UiHost h)

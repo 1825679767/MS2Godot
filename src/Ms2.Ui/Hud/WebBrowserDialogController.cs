@@ -262,4 +262,7 @@ public class WebBrowserDialogController : UiController
         Show(false);
         Service.CloseBrowser(Browser);
     }
+
+    /// <summary>The window goes without its close: the own pc's browsing flag comes off.</summary>
+    protected internal override void GiveKeys() { if (BrowserVisible) Show(false); }
 }

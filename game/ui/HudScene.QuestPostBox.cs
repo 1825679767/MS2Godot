@@ -93,7 +93,7 @@ public partial class HudScene
     /// started postbox quest closes it) and the menu's slot 5 (vfunc_o178_5, a quest removed: UpdateQuestMenu).
     /// UIQuestEventDispatcher::vfunc_1 (@0x141aa88e0) sends a started quest of type 3, 4, 5, 7 or 10 to slots 8 to 12.
     /// With them the menu's item event slots 21 and 22 (the own pc's put-off and a moved worn item: a postbox quest's equipment
-    /// require), its 0x10b daily reset handler and the "QuestTag" game event.</summary>
+    /// require), its 0x10b daily reset handler and its game event handler (the entries an event shows, the "QuestTag" event).</summary>
     void WatchQuestPostBox()
     {
         if (unwatchQuestPostBox != null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
@@ -106,7 +106,7 @@ public partial class HudScene
         Action<Ms2.Net.Packets.EquipItem> onPutOff = _ => gameMenu?.OnItemPutOff();
         Action<Ms2.Net.Packets.EquipItem> onMoved = _ => gameMenu?.OnWornItemMoved();
         Action onReset = () => gameMenu?.OnDailyReset();                       // the menu's 0x10b handler, FUN_14193b2f0
-        Action<int, string, int> onGameEvent = (_, name, _) => gameMenu?.OnGameEventChanged(name);
+        Action<int, string, int> onGameEvent = (id, name, _) => gameMenu?.OnGameEventChanged(id, name);
         var me = live.Me;
         live.Quests.Started += onStarted;
         live.Quests.Removed += onRemoved;

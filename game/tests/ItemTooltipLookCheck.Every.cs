@@ -27,21 +27,8 @@ public partial class ItemTooltipLookCheck
             counts[kind] = counts.GetValueOrDefault(kind) + 1;
             to?.WriteLine($"{kind}\t{what.Replace("\n", "\\n").Replace("\t", " ")}");
         }
-        // the runtime measures a movie's text in whole pixels at eight times its size, a line can come out a part of a pixel
-        // short of the client's: here both sides take the client's advances (each rounded to a twip)
-        var fonts = UiAssets.Shared(PackSet.Shared(Settings.DataDir));
-        var advances = new Dictionary<(string, char), float>();
-        double Exact(string font, double size, string s)
-        {
-            double w = 0;
-            foreach (char c in s ?? "")
-            {
-                if (!advances.TryGetValue((font, c), out float a))
-                    advances[(font, c)] = a = fonts.FontFor(font).GetStringSize(c.ToString(), HorizontalAlignment.Left, -1, 2048).X;
-                w += Math.Floor(a * size * 20 / 2048 + 0.5) / 20;
-            }
-            return w;
-        }
+        // both sides take the client's advances
+        Func<string, double, string, double> Exact = new ClientWidths(UiAssets.Shared(PackSet.Shared(Settings.DataDir))).Of;
         async Task Picture(string file)
         {
             await Frames(3);

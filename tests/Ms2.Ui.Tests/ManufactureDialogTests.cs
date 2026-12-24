@@ -94,9 +94,9 @@ public class ManufactureDialogTests
     {
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         var d = new Dlg(Maid(MaidId()));
-        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((true, true)));
+        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((true, true, true)));
         d.C.Close();
-        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
+        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false, false)));
     }
 
     /// <summary>OnLoadComplete fills m_scrollList with one row per recipe of the maid's group and selects the last one the

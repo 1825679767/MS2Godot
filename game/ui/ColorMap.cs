@@ -24,6 +24,15 @@ public readonly struct ColorMap : System.IEquatable<ColorMap>
 
     internal ColorMap(Vector4 r, Vector4 g, Vector4 b, Vector4 a, Vector4 o) { R = r; G = g; B = b; A = a; O = o; }
 
+    /// <summary>The map that keeps a share of the colour, 1 all of it and 0 none: the weights of the movies' own gray scale.</summary>
+    internal static ColorMap Saturation(float share)
+    {
+        const float r = 0.3086f, g = 0.6094f, b = 0.0820f;
+        float rest = 1 - share;
+        return new(new Vector4(r * rest + share, g * rest, b * rest, 0), new Vector4(r * rest, g * rest + share, b * rest, 0),
+            new Vector4(r * rest, g * rest, b * rest + share, 0), new Vector4(0, 0, 0, 1), Vector4.Zero);
+    }
+
     static ColorMap Of(in Cx cx) => new(new Vector4((float)cx.Rm, 0, 0, 0), new Vector4(0, (float)cx.Gm, 0, 0), new Vector4(0, 0, (float)cx.Bm, 0),
         new Vector4(0, 0, 0, (float)cx.Am), new Vector4((float)(cx.Ra / 255), (float)(cx.Ga / 255), (float)(cx.Ba / 255), (float)(cx.Aa / 255)));
 

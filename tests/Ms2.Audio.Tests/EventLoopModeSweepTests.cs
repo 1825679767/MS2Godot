@@ -63,7 +63,7 @@ public class EventLoopModeSweepTests
     {
         var lib = Library(DataSets.Var, out var packs);
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        bool Loops(string key) => lib.ResolveEvent(table.Resolve(key, 0, 1)) is { } clip ? clip.Loops : throw new AssertionException($"{key} plays nothing");
+        bool Loops(string key) => AudioData.AnyClip(lib, table.Resolve(key, 0, 1)) is { } clip ? clip.Loops : throw new AssertionException($"{key} plays nothing");
         Assert.That(Loops("System_Gotcha_Rolling_01"), Is.True);
         foreach (var key in new[] { "System_Gotcha_Click_01", "System_Gotcha_Normal_01", "System_Gotcha_Special_01" })
             Assert.That(Loops(key), Is.False, key);

@@ -55,7 +55,7 @@ public partial class NGameMenu : Control
         ["PssbShop"] = ("pssbshop", "$s_gamemenu_btn_pssbshop"), ["CollectItemGroupEvent"] = ("collectitemgroupevent", "$s_gamemenu_btn_collectitemgroupevent"),
         ["BingoEvent"] = ("bingoevent", "$s_gamemenu_btn_bingoevent"), ["Payback"] = ("payback", "$s_gamemenu_btn_payback"),
         ["Wedding"] = ("wedding", "$s_gamemenu_btn_wedding"), ["LongTermAttendGift"] = ("longtermattendgift", "$s_gamemenu_popup_longtermattendgift"),
-        ["FishingBook"] = ("fishingbook", "$s_fishingbook_title"),
+        ["FieldRewards"] = ("fieldrewards", "$s_gamemenu_btn_fieldrewards"), ["FishingBook"] = ("fishingbook", "$s_fishingbook_title"),
         ["MarketGroup"] = ("marketgroup", "$s_gamemenu_btn_market_group"), ["CharacterGroup"] = ("charactergroup", "$s_gamemenu_btn_character_group"),
         ["ContentsGroup"] = ("contentsgroup", "$s_gamemenu_btn_contents_group"), ["GameGroup"] = ("gamegroup", "$s_gamemenu_btn_game_group"),
         ["CommunityGroup"] = ("communitygroup", "$s_gamemenu_btn_community_group"),
@@ -63,8 +63,13 @@ public partial class NGameMenu : Control
 
     public sealed record Entry(string Id, string Name, string Caption, int Col, int Row, List<(string Name, string Caption)> Children);
 
+    /// <summary>Whether the field rewards entry is there (<see cref="HudScene.FieldRewardsOffered"/> with the data's movie).</summary>
+    public System.Func<bool> FieldRewards = () => HudScene.FieldRewardsOffered()
+        && Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir).Exists("Resource/Gfx", Ms2.Ui.Hud.RewardDashboardDialogController.MovieName + ".gfx");
+
     bool Allowed(XElement e)
     {
+        if ((string)e.Attribute("id") == "FieldRewards" && !FieldRewards()) return false;
         var loc = (string)e.Attribute("locale");
         if (loc != null && !string.Equals(loc, Locale, StringComparison.OrdinalIgnoreCase)) return false;
         var feature = (string)e.Attribute("feature");

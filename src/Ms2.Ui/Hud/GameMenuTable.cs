@@ -88,6 +88,9 @@ public static class GameMenuActions
     public const string OpenLongTermAttendGift = "OpenLongTermAttendGiftDialog";
     /// <summary>The characterSelect entry's handler, SendRequestQuit (@0x14193d3d0, uigamemenudialog.cpp:2158).</summary>
     public const string SelectCharacter = "FUN_14193d3d0";
+    /// <summary>The fieldrewards entry's handler: the field rewards window toggled (<see cref="RewardDashboardDialogController"/>; it has
+    /// no dialog id of its own here).</summary>
+    public const string ToggleFieldRewards = "ToggleFieldRewards";
     /// <summary>The end entry's handler: the game exit box 0x288 (@0x14193d400, uigamemenudialog.cpp:2164).</summary>
     public const string GameEnd = "FUN_14193d400";
 }
@@ -99,6 +102,8 @@ public sealed class GameMenuItem
     /// <summary>m_eFilterType (ParseGameMenuFilter @0x140cf7a60): "", eventID, eventType, attendGift, cashAttend, season.</summary>
     public string FilterType = "";
     public string FilterValue = "";
+    /// <summary>m_nFilterEventId: the filter value of an eventID item as a number (Load @0x140cf0970), 0 for an empty one.</summary>
+    public int FilterEventId;
     public readonly List<GameMenuItem> Children = new();
 
     /// <summary>HasId @0x140cf0b50.</summary>
@@ -108,6 +113,31 @@ public sealed class GameMenuItem
         foreach (var c in Children) if (c.HasId(id)) return true;   // a loop: the guide arrow asks this every frame
         return false;
     }
+
+    /// <summary>IsAffectedBy @0x140cf0e90: whether the change of game event <paramref name="eventId"/> of type
+    /// <paramref name="eventName"/> can show or hide this item. An item with an event filter answers for itself, any other one
+    /// asks its children.</summary>
+    public bool IsAffectedBy(int eventId, string eventName)
+    {
+        switch (FilterType)
+        {
+            case "eventID": return FilterEventId == eventId;
+            case "eventType": return FilterValue == eventName;
+            case "attendGift": return eventName == "AttendGift";
+            case "cashAttend": return eventName == "CashAttend";
+        }
+        foreach (var c in Children) if (c.IsAffectedBy(eventId, eventName)) return true;
+        return false;
+    }
+
+    /// <summary>The two event filters of IsVisible (@0x140cf0bf0, gameeventmanagercli.cpp:335-342): eventID while the event of
+    /// that id is held (GameEventManagerCli::Find), eventType while any event of that type is (IsEnabled).</summary>
+    public bool EventFilterPasses(Ms2.Ui.GameEventStates events) => events != null && FilterType switch
+    {
+        "eventID" => events.Has(FilterEventId),
+        "eventType" => events.IsEnabled(FilterValue),
+        _ => false,
+    };
 }
 
 /// <summary>
@@ -189,6 +219,7 @@ public sealed class GameMenuTable
         new(62, "payback", "$s_gamemenu_btn_payback", "s_tooltip_gamemenu_payback", "", 0, 0x4f93, 0, Action: GameMenuActions.TogglePayback, EnabledBy: "UIPaybackDialog::IsPaybackAvailable"),
         new(63, "wedding", "$s_gamemenu_btn_wedding", "s_tooltip_gamemenu_wedding", "", 0, 0x4f8c, 0),
         new(64, "longtermattendgift", "$s_gamemenu_popup_longtermattendgift", "s_tooltip_gamemenu_longtermattendgift", "", 0, 0x4f98, 0, Action: "OpenLongTermAttendGiftDialog"),
+        new(FieldRewardsId, "fieldrewards", "$s_gamemenu_btn_fieldrewards", "s_tooltip_gamemenu_fieldrewards", "", 0, 0, 0, Action: GameMenuActions.ToggleFieldRewards, EnabledBy: RewardDashboardDialogController.OfferedName),
         new(FishingBookId, "fishingbook", "$s_fishingbook_title", "s_tooltip_gamemenu_fishingbook", "", 0, 0x4ee6, 0),
         new(1000, "marketgroup", "$s_gamemenu_btn_market_group", "", "", 0, 0, 0),
         new(1001, "charactergroup", "$s_gamemenu_btn_character_group", "", "", 0, 0, 0),
@@ -204,17 +235,17 @@ public sealed class GameMenuTable
     };
 
     /// <summary>
-    /// The fishing book as an entry, which no stock client has: an extended server's data names it in its table/gamemenu.xml (FishingBook) and
-    /// brings its icon and strings. It is registered only when the table names it, so stock data keeps the stock list.
+    /// The entries no stock client has: an extended server's data names them in its table/gamemenu.xml (FieldRewards, FishingBook) and brings
+    /// their icons and strings. They are registered only when the table names them, so stock data keeps the stock list.
     /// </summary>
-    public const int FishingBookId = 901;
+    public const int FieldRewardsId = 900, FishingBookId = 901;
 
     /// <summary>The names of available elements that are no entry here (a feature of the data's own server, say): they are left out.</summary>
     public IReadOnlyList<string> UnknownNames => unknown;
     readonly List<string> unknown = new();
 
-    /// <summary>Parse_14021b830 (commonenum.cpp, the table at 0x143aac760): a menu id by its XML name, 0 for an unknown one; and the fishing
-    /// book's name of an extended server's data.</summary>
+    /// <summary>Parse_14021b830 (commonenum.cpp, the table at 0x143aac760): a menu id by its XML name, 0 for an unknown one; and the two
+    /// names of an extended server's data.</summary>
     static readonly Dictionary<string, int> Ids = new(StringComparer.Ordinal)
     {
         ["WorldMap"] = 1, ["Mail"] = 2, ["Commuty"] = 3, ["Guild"] = 4, ["LevelUp"] = 5, ["Arcade"] = 6, ["Option"] = 7,
@@ -228,7 +259,8 @@ public sealed class GameMenuTable
         ["CharacterSelect"] = 48, ["GameExit"] = 49, ["SurvivalMap"] = 50, ["AdventureLevel"] = 51, ["WorldChampion"] = 52,
         ["CashAttend"] = 53, ["ChangeJob"] = 54, ["Lapenshard"] = 55, ["MushkingRoyal"] = 56, ["CoupleDanceEvent"] = 57,
         ["MeratCharge"] = 58, ["PssbShop"] = 59, ["CollectItemGroupEvent"] = 60, ["BingoEvent"] = 61, ["Payback"] = 62,
-        ["Wedding"] = 63, ["LongTermAttendGift"] = 64, ["FishingBook"] = FishingBookId, ["MarketGroup"] = 1000, ["CharacterGroup"] = 1001, ["ContentsGroup"] =
+        ["Wedding"] = 63, ["LongTermAttendGift"] = 64, ["FieldRewards"] = FieldRewardsId,
+        ["FishingBook"] = FishingBookId, ["MarketGroup"] = 1000, ["CharacterGroup"] = 1001, ["ContentsGroup"] =
         1002, ["GameGroup"] = 1003, ["CommunityGroup"] = 1004, ["GamePad_SystemGroup"] = 2000, ["GamePad_CharacterGroup"] =
         2001, ["GamePad_ContentsGroup"] = 2002, ["GamePad_GameGroup"] = 2003, ["GamePad_CommunityGroup"] = 2004,
         ["GamePad_MarketGroup"] = 2005,
@@ -242,12 +274,14 @@ public sealed class GameMenuTable
     readonly List<GameMenuItem>[] sets = { new(), new(), new(), new() };
 
     /// <summary>Init @0x140cf10d0: RegisterDefs, then LoadXml. <paramref name="featureOn"/> is CFeatureManager by id,
-    /// <paramref name="available"/> IsElementAvailable (the element's locale and feature).</summary>
-    public GameMenuTable(XDocument xml, Func<int, bool> featureOn, Func<XElement, bool> available)
+    /// <paramref name="available"/> IsElementAvailable (the element's locale and feature), <paramref name="movieExists"/> whether the data
+    /// has a movie (null: every one).</summary>
+    public GameMenuTable(XDocument xml, Func<int, bool> featureOn, Func<XElement, bool> available, Func<string, bool> movieExists = null)
     {
         foreach (var d in AllDefs)
         {
-            if (d.Id == FishingBookId && !Names(xml, d.Id)) continue;
+            if (d.Id is FieldRewardsId or FishingBookId && !Names(xml, d.Id)) continue;
+            if (d.Id == FieldRewardsId && movieExists?.Invoke(RewardDashboardDialogController.MovieName) == false) continue;
             if (d.Feature != 0 && !featureOn(d.Feature)) continue;
             var def = d.Id == 51 && !featureOn(251) ? d with { UiId = 0x4f87 }
                 : d.Id == 50 && featureOn(SurvivalPassFeature) ? d with { UiId = 0x4fc1 } : d;
@@ -304,7 +338,8 @@ public sealed class GameMenuTable
     {
         var xml = packs.Exists("Xml", "table/gamemenu.xml") ? GameStrings.Parse(packs.Read("Xml", "table/gamemenu.xml")) : null;
         return new GameMenuTable(xml, featureOn, e => LobbyFeatures.IsLocaleInList(packs, (string)e.Attribute("locale") ?? "")
-            && LobbyFeatures.IsEnabledByName(packs, (string)e.Attribute("feature")));
+            && LobbyFeatures.IsEnabledByName(packs, (string)e.Attribute("feature")),
+            movie => packs.Exists("Resource/Gfx", movie + ".gfx"));
     }
 
     static int SetOf(string type) =>
@@ -320,6 +355,7 @@ public sealed class GameMenuTable
             Id = Ids.TryGetValue((string)e.Attribute("id") ?? "", out int id) ? id : 0,
             FilterType = (string)e.Attribute("filterType") ?? "",
             FilterValue = (string)e.Attribute("filterValue") ?? "",
+            FilterEventId = Int((string)e.Attribute("filterValue")),
             Row = Int((string)e.Attribute("row")),
             Col = Int((string)e.Attribute("col")),
         };
@@ -333,7 +369,7 @@ public sealed class GameMenuTable
     bool Known(XElement e)
     {
         string name = (string)e.Attribute("id") ?? "";
-        if (Ids.ContainsKey(name)) return true;
+        if (Ids.TryGetValue(name, out int id) && (id != FieldRewardsId || defs.ContainsKey(id))) return true;   // field rewards without its movie: no entry
         if (!unknown.Contains(name)) unknown.Add(name);
         return false;
     }
@@ -342,6 +378,13 @@ public sealed class GameMenuTable
 
     /// <summary>GetTopItems @0x140cf7710.</summary>
     public IReadOnlyList<GameMenuItem> TopItems(int set = SetGame) => sets[set];
+
+    /// <summary>IsAffectedBy @0x140cf7250: whether a game event's change can show or hide an item of the set.</summary>
+    public bool IsAffectedBy(int eventId, string eventName, int set = SetGame)
+    {
+        foreach (var i in sets[set]) if (i.IsAffectedBy(eventId, eventName)) return true;
+        return false;
+    }
 
     /// <summary>Find @0x140cf7690.</summary>
     public GameMenuDef Find(int id) => defs.TryGetValue(id, out var d) ? d : null;

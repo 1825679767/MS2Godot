@@ -282,8 +282,7 @@ public sealed partial class WornEquipment
             if (slotDisabled != null && slotDisabled(ItemSlot(it.Data, e.Slot, models))) continue;
             if ((e.Slot == EquipSlot.PA && it.Data.EquipSubtype == 0x16) || (e.Slot == EquipSlot.LH && IsTwoHanded(it.Data, models)))
                 continue;
-            foreach (var g in e.Options.Special) foreach (var (k, v) in g) Add(k, v);
-            if (!pvpField) foreach (var (k, v) in e.LimitBreak.Special) Add(k, v);
+            AddSpecials(e, !pvpField, Add);
         }
         // CSetItemManager::Refresh (@0x1407b0750, setiteminfo_2.cpp:225-270) + GetSpecialAbility (@0x1407b0cb0, :313)
         if (setCounts != null && setCounts.Count > 0)
@@ -326,13 +325,26 @@ public sealed partial class WornEquipment
     {
         var item = pet.Item;
         if (item == null) return;
-        foreach (var g in item.Options.Special) foreach (var (k, v) in g) add(k, v);
-        foreach (var (k, v) in item.LimitBreak.Special) add(k, v);
+        AddSpecials(item, true, add);
         int levels = (ushort)item.PetLevel - 1;
-        var first = item.Options.Special.Length > 0 ? item.Options.Special[0] : null;
-        if (first == null) return;
-        foreach (var (k, v) in first)
-            if (v != 0) add(k, (int)(v * (double)pet.Factor + 1e-06) * levels);
+        if (item.Options.Special.Length == 0) return;
+        foreach (int k in item.Options.Special[0].Keys)
+        {
+            var v = ItemOptionReader.Special(item.Options, 0, k).Value;
+            // a GMS2 rate grows by a whole step of the fraction, which is 0 (ItemTooltip.PetConstantRow)
+            if (v.IsSet) add(k, (int)(v.Amount * (double)pet.Factor + 1e-06) * levels * (v.HasRate ? 1000 : 1));
+        }
+    }
+
+    /// <summary>CItemOption::SumSpecialValue of an item's counting groups and, when asked, its limit break's special options; a GMS2 record's
+    /// rate in thousandths, as the sum's other terms are.</summary>
+    static void AddSpecials(EquipItem item, bool limitBreak, Action<int, int> add)
+    {
+        for (int group = 0; group < item.Options.Special.Length; group++)
+            if (ItemOptionReader.Counts(item.Options, group))
+                foreach (int k in item.Options.Special[group].Keys) add(k, ItemOptionReader.Special(item.Options, group, k).Value.Units);
+        if (limitBreak)
+            foreach (int k in item.LimitBreak.Special.Keys) add(k, ItemOptionReader.LimitBreakSpecial(item, k).Units);
     }
 
     /// <summary>CSetItemManager::GetSpecialAbility (@0x1407b0cb0, setiteminfo_2.cpp:313): computes only the active

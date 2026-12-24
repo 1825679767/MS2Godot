@@ -35,6 +35,11 @@ public sealed class TooltipController : UiController, ITooltipMovie
     /// <summary>The ids of the tooltips shown, oldest first.</summary>
     public IReadOnlyList<object> Open => open;
 
+    /// <summary>The movie's root, under which its tooltips are, the newest last; null before the movie gave it.</summary>
+    public AsContainer Root => root as AsContainer;
+    /// <summary>A tooltip came into the movie or left it (not one the client draws itself).</summary>
+    public event Action MovieTooltipsChanged;
+
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>vfunc_4 @0x1422f0d00: "initializeClass"(root) keeps the root (after RegisterFormatFunction and
@@ -102,6 +107,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
             Place(tip, rect);
             if (wait is { } ms) Delay(tip, ms);
         }
+        MovieTooltipsChanged?.Invoke();
     }
 
     /// <summary>The same for an item tooltip the client draws: the movie's own one of this id goes, and a native one is made anew.</summary>
@@ -111,7 +117,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
         int mode = TooltipDelay.Mode;
         double wait = mode == TooltipDelay.Classic ? 0 : TooltipDelay.Wait(mode, AnotherShown(id) ? 0 : rt.TimerMs - lastCloseMs) ?? 0;
         if (Find(id) < 0) open.Add(id);
-        else if (!DropNative(id)) { Closed(id); Host.Invoke(root, "destroyTooltip", id); }
+        else if (!DropNative(id)) { Closed(id); Host.Invoke(root, "destroyTooltip", id); MovieTooltipsChanged?.Invoke(); }
         var r = rect as IReadOnlyDictionary<string, object>;
         var tip = Native.Add(id, data, (Side("x"), Side("y"), Side("width"), Side("height")), Host.Player.StageW, Host.Player.StageH, wait <= 0);
         if (wait > 0)
@@ -265,6 +271,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
         if (root == null || DropNative(id)) return;
         Closed(id);
         Host.Invoke(root, "destroyTooltip", id);
+        MovieTooltipsChanged?.Invoke();
     }
 
     /// <summary>DestroyTooltips @0x1422f1020: every shown tooltip is destroyed (false when none was: the Esc goes on). Every
@@ -278,6 +285,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
         StopHeld();
         Native?.Clear();
         lastCloseMs = double.NegativeInfinity;
+        if (any) MovieTooltipsChanged?.Invoke();
         return any;
     }
 

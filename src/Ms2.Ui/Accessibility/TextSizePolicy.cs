@@ -37,6 +37,8 @@ public static class TextSizePolicy
         "m_hp", "m_sp", "m_ep", "m_exp", "m_hpText", "m_spText", "m_epText", "m_expText",
         "m_bagCount", "m_invenCount", "m_slotCount", "m_tabCount",
         "m_meso", "m_merat", "m_price", "m_amount",
+        // the bills' sums: auto-sized lines whose box and window are measured at 1x, so a larger text loses its last line, the total
+        "m_totalFee", "m_totalFeeText", "m_totalPayback", "m_totalPaybackText",
         "m_title", "title", "m_titleText", "m_windowTitle",
     };
 
@@ -154,6 +156,19 @@ public static class TextSizePolicy
         }
         return want;
     }
+
+    /// <summary>
+    /// <paramref name="html"/> with the requested size in its own markup, for a field whose movie places what follows by the text it
+    /// measures: the whole in <paramref name="baseSize"/> enlarged, and the sizes it names itself enlarged alike.
+    /// </summary>
+    public static string Enlarge(string html, int percent, double baseSize)
+    {
+        if (string.IsNullOrEmpty(html) || percent <= DefaultPercent || baseSize <= 0) return html;
+        string Grown(double size) => Math.Round(size * Math.Min(percent, MaxPercent) / 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"<font size='{Grown(baseSize)}'>" + SizeNamed.Replace(html, m => m.Groups[1].Value + Grown(int.Parse(m.Groups[2].ValueSpan, System.Globalization.CultureInfo.InvariantCulture))) + "</font>";
+    }
+    static readonly System.Text.RegularExpressions.Regex SizeNamed = new("""(<font\b[^>]*\bsize\s*=\s*["']?\s*)([0-9]{1,4})""",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>When a single-line fixed-box field is enlarged, shrink horizontally if the enlarged text exceeds the box width
     /// so button and header labels never clip past their edges.</summary>

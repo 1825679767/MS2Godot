@@ -91,6 +91,7 @@ public class TypingGameDialogTests
         var run = new Run();
         run.C.SetCountAndLimit(4, 60000);
         var (h, _) = Load(run.C);
+        run.C.Opened();
         Assert.That(run.C.OnCallback("OnShowNumberComplete", System.Array.Empty<object>()), Is.True);
         Assert.That(run.Calls, Is.EqualTo(new[] { "countdown 60000" }));
         Assert.That(run.C.Playing, Is.True);
@@ -109,7 +110,7 @@ public class TypingGameDialogTests
         Assert.That(run.C.OnCallback("SuccessGameProgress", System.Array.Empty<object>()), Is.True);
         Assert.That(run.Results, Is.EqualTo(new[] { true }));
         Assert.That(run.C.IsClosed, Is.True);
-        Assert.That(run.Modifier, Is.EqualTo(new[] { false }));
+        Assert.That(run.Modifier, Is.EqualTo(new[] { true, false }));
     }
 
     /// <summary>A wrong key fails at once (fail sound, countdown closed, failGame); the movie's FailGameProgress sends the result 0.</summary>
@@ -157,6 +158,38 @@ public class TypingGameDialogTests
         run.C.Opened();
         run.C.Close();
         Assert.That(run.Modifier, Is.EqualTo(new[] { true, false }));
+    }
+
+    /// <summary>A game replaced by the next one, or one whose field goes, never gets its close: the unload lets the keyboard go.</summary>
+    [Test, GameData]
+    public void AGameWhoseMovieGoesWithoutACloseLetsTheKeyboardGo()
+    {
+        Setup();
+        var run = new Run();
+        var (h, _) = Load(run.C);
+        run.C.Opened();
+        h.Unload();
+        h.Release();
+        Assert.That(run.Modifier, Is.EqualTo(new[] { true, false }));
+    }
+
+    /// <summary>Ours has a dialog per game: the late end of the first one leaves the keyboard to the second.</summary>
+    [Test, GameData]
+    public void TheLateEndOfTheLastGameLeavesTheNextOnesHold()
+    {
+        bool held = false;
+        var first = new TypingGameDialogController { KeyModifier = on => held = on };
+        var second = new TypingGameDialogController { KeyModifier = on => held = on };
+        Load(first);
+        Load(second);
+        first.Opened();
+        first.GiveKeys();
+        Assert.That(held, Is.False);
+        second.Opened();
+        first.Close();
+        Assert.That(held, Is.True);
+        second.GiveKeys();
+        Assert.That(held, Is.False);
     }
 
     static byte[] UiBody(byte type, params int[] ints)
