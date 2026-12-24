@@ -828,6 +828,7 @@ public partial class HudScene : Node, IUiStageHost
         bool changed = UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
         changed |= UiScale.SetExtraScale(Settings.UiScale);
         changed |= UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        changed |= UiScale.SetLobby(false);
         if (!changed) return;
         var root = new List<MovieDialog>();
         AddRootLayers(root);
