@@ -313,6 +313,23 @@ public class PhoneQuestWindowTests
         Assert.That(c.Drawn(), Is.EqualTo("title bar list"), "the row's frame");
     }
 
+    /// <summary>The server's answer turns "track" into "tracked" while a finger is down on it: letting go does not take it back.</summary>
+    [Test]
+    public void AFingerOnTrackMeansWhatTheButtonSaid()
+    {
+        var c = new Win(3);
+        c.W.Settle();
+        var b = c.W.List.Find("track 2").Box.Moved(c.W.List.List.View.X, c.W.List.List.View.Y);
+        double x = b.X + b.W / 2.0, y = b.Y + b.H / 2.0;
+        c.W.MouseDown(x, y);
+        c.W.Quests.SetList(new QuestLogNode { Type = QuestLogTree.TypeOpen, Nodes = new() { Chapter(1, true, Quest(1), Quest(2, regist: 1), Quest(3)) } });
+        c.W.MouseUp(x, y, false);
+        Assert.That(c.Take(), Is.Empty);
+        c.Now++;
+        c.Tap(c.W.List, "track 2");
+        Assert.That(c.Take(), Does.StartWith("onRegister(2,False)"));
+    }
+
     /// <summary>A shut chapter hides the chosen quest's row; the sign over its story stays.</summary>
     [Test]
     public void TheChosenQuestKeepsItsSignWithoutItsRow()
@@ -334,6 +351,90 @@ public class PhoneQuestWindowTests
         Assert.That(Sign(), Is.EqualTo(sign));
         c.W.Quests.SetDetail(Detail(8));
         Assert.That(Sign(), Is.Not.EqualTo(sign), "another quest does not take it over");
+    }
+
+    /// <summary>An item's details lie over the list as long as their quest is shown.</summary>
+    [Test]
+    public void AnItemsDetailsGoWithTheirQuest()
+    {
+        var c = new Win();
+        c.W.ItemTooltip = _ => new Dictionary<string, object> { ["name"] = "an item" };
+        c.W.Quests.SetDetail(Detail(7));
+        c.Tap(c.W.Detail, "reward 0");
+        c.W.Settle();
+        Assert.That(c.W.PopupName, Is.EqualTo("item"));
+        c.W.Quests.SetDetail(Detail(7));
+        c.W.Settle();
+        Assert.That(c.W.Popup.Hidden, Is.False, "the same quest again");
+        c.W.Quests.SetDetail(Detail(8));
+        c.W.Settle();
+        Assert.That(c.W.Popup.Hidden, Is.True, "another quest");
+    }
+
+    /// <summary>A finger that stays on a quest's button or on an option is told what the mouse's tooltip says, and does nothing else.</summary>
+    [Test]
+    public void AHeldButtonExplainsItself()
+    {
+        var c = new Win();
+        void Hold(PhoneArea area, string name)
+        {
+            c.W.Settle();
+            var b = area.Find(name).Box;
+            double x = b.X + b.W / 2.0, y = b.Y + b.H / 2.0;
+            c.W.MouseDown(x, y);
+            for (int i = 0; i < 40; i++) { c.Now += 0.016; c.W.Advance(0.016); }
+            c.W.Settle();
+            Assert.That(c.W.Note.Hidden, Is.False, name);
+            c.W.MouseUp(x, y, false);
+            c.Now++;
+            Assert.That(c.Take(), Is.Empty, name);
+        }
+        c.W.Quests.SetDetail(Detail(7, buttons: new[] { "gotoDungeon", "giveup" }));
+        var told = c.W.Quests.Actions.First(a => a.Tooltip != null);
+        Hold(c.W.Detail, told.Name);
+        for (int i = 0; i < 400; i++) { c.Now += 0.016; c.W.Advance(0.016); }
+        Assert.That(c.W.Note.Hidden, Is.True, "the note goes by itself");
+        c.Tap(c.W.Bar, "options");
+        c.Take();
+        bool was = c.W.Quests.Setting(1);
+        Hold(c.W.Popup, "option 1");
+        Assert.That(c.W.Quests.Setting(1), Is.EqualTo(was));
+    }
+
+    /// <summary>Whatever closes the options closes them for the journal too: the next tap opens them.</summary>
+    [Test]
+    public void TheOptionsAreShutWithTheirMenu()
+    {
+        var c = new Win();
+        c.Tap(c.W.Bar, "options");
+        c.W.Settle();
+        Assert.That(c.W.Quests.SettingsOpen, Is.True);
+        c.W.MouseDown(5, 5); c.W.MouseUp(5, 5, false);
+        c.W.Settle();
+        Assert.That((c.W.Popup.Hidden, c.W.Quests.SettingsOpen), Is.EqualTo((true, false)));
+        c.Now++;
+        c.Tap(c.W.Bar, "options");
+        Assert.That((c.W.Popup.Hidden, c.W.Quests.SettingsOpen), Is.EqualTo((false, true)));
+        c.W.Back();
+        c.W.Settle();
+        Assert.That(c.W.Quests.SettingsOpen, Is.False);
+    }
+
+    /// <summary>A quest chosen while the list still glides is not left behind.</summary>
+    [Test]
+    public void AGlidingListStopsAtTheChosenQuest()
+    {
+        var c = new Win(quests: 300);
+        var scroll = c.W.List.List.Scroll;
+        scroll.MoveTo(scroll.Max);
+        c.W.Advance(0.016);
+        c.W.Settle();
+        Assert.That(scroll.Running, Is.True);
+        var row = c.W.List.List.Parts.First(p => p.Name.StartsWith("quest ") && p.Box.Y > scroll.Offset + c.W.List.List.View.H / 2);
+        c.W.Quests.SelectRow(int.Parse(row.Name[6..]));
+        for (int i = 0; i < 200; i++) c.W.Advance(0.016);
+        int at = row.Box.Y - scroll.Offset;
+        Assert.That(at >= 0 && at + row.Box.H <= c.W.List.List.View.H, $"the row is at {at}");
     }
 
     /// <summary>Every part lies in its area, whatever the screen is; the rows of a chapter's quests are as wide as the chapter.</summary>

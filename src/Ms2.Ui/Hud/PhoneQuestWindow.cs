@@ -49,7 +49,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         protected override void RowsChanged() { w.Resize(); w.Refresh(); w.Mark(w.detail); }     // its sign is the row's
         protected override void RowChanged(int row) => w.Refresh();
         protected override void ScrollTo(int row) => w.ToRow(row);
-        protected override void DetailChanged() { w.detail.List.Scroll.Jump(0); w.Mark(w.detail); }
+        protected override void DetailChanged() { w.detail.List.Scroll.Jump(0); w.Mark(w.detail); w.LeaveItem(); }
         void IQuestWindow.Progressed(int quest) => w.Progressed(quest);
     }
 
@@ -106,6 +106,12 @@ public sealed class PhoneQuestWindow : PhoneWindow
         if (quest == (int)Quests.Id) Mark(detail);
     }
 
+    protected override void BeforeSettle()
+    {
+        // whatever closed the menu, a tap beside it or another popup, closed the options
+        if (Quests.SettingsOpen && PopupName != Options) Quests.ToggleSettings();
+    }
+
     protected override void Build(PhoneArea area)
     {
         if (area == detail) BuildDetail();
@@ -151,6 +157,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         Resize();
         int y = row * pitch, at = list.List.Scroll.Offset;
         if (y < at || y + M.Foot > at + list.List.View.H) list.List.Scroll.Jump(y);
+        else if (list.List.Scroll.Running) list.List.Scroll.Jump(at);     // it would glide away from the row
         Mark(list);
     }
 
@@ -251,8 +258,10 @@ public sealed class PhoneQuestWindow : PhoneWindow
                 if (!track) return;
                 // one that is always tracked cannot be let go
                 bool on = QuestWindowState.Checked(n);
-                into.Add(Kit.Button("track " + n.Id, new PhoneRect(w + M.Gap, y, button, M.Foot), Own(on ? "tracked" : "track"), () => Quests.PickCheck(row),
-                    on ? PhoneLook.CellOn : PhoneLook.Cell, QuestWindowState.CanCheck(n) ? null : Own("always_tracked")));
+                var check = Kit.Button("track " + n.Id, new PhoneRect(w + M.Gap, y, button, M.Foot), Own(on ? "tracked" : "track"), () => Quests.PickCheck(row),
+                    on ? PhoneLook.CellOn : PhoneLook.Cell, QuestWindowState.CanCheck(n) ? null : Own("always_tracked"));
+                check.Key = on ? "tracked" : "track";      // a finger held on it means what it said then
+                into.Add(check);
                 return;
             }
         }
@@ -333,7 +342,8 @@ public sealed class PhoneQuestWindow : PhoneWindow
         {
             // what brings the quest on stands first and is the yellow one; giving it up is last
             var cells = Quests.Actions.Select((a, i) => (Index: i, Action: a)).OrderBy(a => a.Action.Name == "giveup")
-                .Select((a, i) => new PhoneKit.Cell(a.Action.Name, T(a.Action.Label), () => Quests.PickAction(a.Index), Look: i == 0 && a.Action.Name != "giveup" ? PhoneLook.Yellow : PhoneLook.Grey)).ToList();
+                .Select((a, i) => new PhoneKit.Cell(a.Action.Name, T(a.Action.Label), () => Quests.PickAction(a.Index),
+                    Look: i == 0 && a.Action.Name != "giveup" ? PhoneLook.Yellow : PhoneLook.Grey, Hold: Tells(a.Action.Tooltip))).ToList();
             Kit.ButtonRow(detail.Parts, "quest foot", FootOf(detail), cells, M.Big);
         }
         l.View = new PhoneRect(content.X, top, content.W, bottom - top);
@@ -379,6 +389,9 @@ public sealed class PhoneQuestWindow : PhoneWindow
             return lastShown.Id == Quests.Id ? lastShown : None;
         }
     }
+
+    /// <summary>What a held finger is told: the tooltip the mouse gets.</summary>
+    Action Tells(string key) => string.IsNullOrEmpty(key) ? null : () => Say(PhoneMarkup.Text(T(key)));
 
     /// <summary>The story with its links as buttons, the goals, the rewards; all of it swipes when it is more than fits.</summary>
     void BuildText(PhoneList l)
@@ -470,6 +483,9 @@ public sealed class PhoneQuestWindow : PhoneWindow
     }
 
     readonly PhoneSheet item = new();
+    uint itemQuest;
+    /// <summary>The details of an item go with the quest they were opened from.</summary>
+    void LeaveItem() { if (PopupName == ItemPopup && Quests.Id != itemQuest) ClosePopup(); }
     /// <summary>A tap on a goal's or a reward's item: its details, over the list.</summary>
     void ShowItem(string binding)
     {
@@ -478,9 +494,10 @@ public sealed class PhoneQuestWindow : PhoneWindow
         ItemSheet.Fill(item, tip, "", "");
         (item.Slot, item.Binding) = (0, binding);
         item.Main = new PhoneKit.Cell("item ok", T(OkLabel), ClosePopup, Look: PhoneLook.Yellow);
-        OpenPopup("item", list.Box, () => { PopupPanel(list.Box.X, list.Box.Y, list.Box.W, list.Box.H); BuildSheet(Popup, item); });
+        itemQuest = Quests.Id;
+        OpenPopup(ItemPopup, list.Box, () => { PopupPanel(list.Box.X, list.Box.Y, list.Box.W, list.Box.H); BuildSheet(Popup, item); });
     }
-    const string OkLabel = "$s_worldmap_setting_ok";
+    const string OkLabel = "$s_worldmap_setting_ok", ItemPopup = "item";
 
     static void Drop(PhonePart p, int down)
     {
@@ -543,8 +560,8 @@ public sealed class PhoneQuestWindow : PhoneWindow
 
     // ---- the indicator options
 
-    /// <summary>The three options as boxes in a menu that stays open until they are saved; a tap beside it leaves them as they are
-    /// in the window, unsaved.</summary>
+    /// <summary>The three options as boxes in a menu that stays open until they are saved; a tap beside it closes
+    /// it, and they stay as they are in the window, unsaved.</summary>
     void ShowOptions()
     {
         if (!Quests.SettingsOpen) { if (PopupName == Options) ClosePopup(); return; }
@@ -552,19 +569,14 @@ public sealed class PhoneQuestWindow : PhoneWindow
         for (int i = 0; i < QuestWindowState.Settings; i++)
         {
             int box = i;
-            cells.Add(new("option " + i, PhoneMarkup.Text(T(QuestWindowState.SettingLabel(i))), () => Quests.PickSetting(box), Icon: Box(Quests.Setting(i)), Lined: true));
+            cells.Add(new("option " + i, PhoneMarkup.Text(T(QuestWindowState.SettingLabel(i))), () => Quests.PickSetting(box), Icon: Box(Quests.Setting(i)), Lined: true,
+                Hold: Tells(QuestWindowState.SettingTooltip(i))));
         }
         if (Quests.Guide) cells.Add(new("guide", T("$s_common_web_guide"), () => { Quests.GuideAsked?.Invoke(); ShowOptions(); }));
         cells.Add(new("save options", T(OkLabel), Quests.SaveSettings, Look: PhoneLook.Yellow));
         ShowMenu(Options, list, cells, list.Box.W / 2);
     }
     const string Options = "options";
-
-    void OptionsTapped()
-    {
-        // a tap beside the menu closed it, not the options
-        if (Quests.SettingsOpen && PopupName != Options) ShowOptions(); else Quests.ToggleSettings();
-    }
 
     // ---- the title bar
 
@@ -583,6 +595,6 @@ public sealed class PhoneQuestWindow : PhoneWindow
             field.Texts.Add(new PhoneText(lines[0], s, Gold, (int)Math.Round(x), middle));
             field.Texts.Add(new PhoneText(number, M.Big, PhoneKit.White, (int)Math.Round(x + wide + 2 * M.Gap), middle));
         }
-        Bar.Parts.Add(Kit.Button("options", new PhoneRect(box.Right - half, box.Y, half, box.H), T("$s_quest_setting"), OptionsTapped, size: M.Big, row: "title bar"));
+        Bar.Parts.Add(Kit.Button("options", new PhoneRect(box.Right - half, box.Y, half, box.H), T("$s_quest_setting"), Quests.ToggleSettings, size: M.Big, row: "title bar"));
     }
 }
