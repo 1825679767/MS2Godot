@@ -185,13 +185,13 @@ public sealed partial class PlayerNameTag : CanvasLayer
     bool ShownByOptions(bool survival)
     {
         var status = survival ? null : GameOptions.Current?.StatusOption;
-        bool name = status == null || Ms2.Ui.Hud.PcNameTagRules.NameShown(self: true, hostile: false, status);
-        if (nameOn != name)
+        bool on = status == null || Ms2.Ui.Hud.PcNameTagRules.NameShown(self: true, hostile: false, status);
+        if (nameOn != on)
         {
-            nameOn = name;
-            node.SetNamedVisible("m_name", name);
-            node.SetNamedVisible("m_guild", name);
-            node.SetNamedVisible("m_bgSkin", name && skinId.Length > 0);
+            nameOn = on;
+            node.SetNamedVisible("m_name", on);
+            node.SetNamedVisible("m_guild", on);
+            node.SetNamedVisible("m_bgSkin", on && skinId.Length > 0);
         }
         return status == null || Ms2.Ui.Hud.PcNameTagRules.TagShown(self: true, hostile: false, status);
     }
