@@ -332,10 +332,14 @@ public sealed partial class NativeQuestGuide
         (newsOf, newsGoal, newsLeft) = (q, goal, NewsMs);
     }
 
+    /// <summary>One frame takes no more than this off what shows for a while. A loading is such a frame; the frames of a slow
+    /// phone are shorter and count in full, so its player waits no longer than others.</summary>
+    const double StallMs = 1000;
+
     void StepCompact(double ms)
     {
         Hold(ms);
-        ms = Math.Min(ms, LongStepMs);      // nothing was to be seen in a long frame
+        ms = Math.Min(ms, StallMs);
         compact.Step(ms);
         if (newsLeft <= 0 || compact.Hidden || (newsLeft -= ms) > 0) return;
         newsOf = null;
