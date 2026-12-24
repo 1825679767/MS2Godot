@@ -56,6 +56,7 @@ public partial class TrackerPartyLookDriver : Node
     public override void _Process(double delta)
     {
         if (Time.GetTicksMsec() - startMs > 380_000) { Fail("timed out"); GetTree().Quit(1); SetProcess(false); return; }
+        if (started && guide?.PartHost == null) WatchCovers();
         if (started || GetTree().CurrentScene is not HudScene h || !Field.LoadComplete || ++wait < 30) return;
         hud = h;
         started = true;
@@ -169,11 +170,11 @@ public partial class TrackerPartyLookDriver : Node
         goals.Select(g => (object)new Dictionary<string, object> { ["text"] = g.Text, ["satisfied"] = g.Met ? 1 : 0 }).ToList();
 
     object Quest(uint id, string icon, string title, object goals, string chapter = "[Epic] Chapter 1", string index = "", string alliance = null, string period = null,
-        bool satisfied = false, bool navi = false, bool traced = false, params string[] go)
+        bool satisfied = false, bool navi = false, bool traced = false, int type = 1, params string[] go)
     {
         var o = new List<(string, object)>
         {
-            ("id", id), ("type", 1), ("repeat", 0), ("satisfied", satisfied ? 1 : 0), ("progress", 1), ("icon", icon), ("title", title), ("chapterName", chapter),
+            ("id", id), ("type", type), ("repeat", 0), ("satisfied", satisfied ? 1 : 0), ("progress", 1), ("icon", icon), ("title", title), ("chapterName", chapter),
             ("questIndex", index), ("acceptedDate", (double)id), ("forceRegistGuide", false), ("conditions", goals), ("navi", navi ? 1 : 0), ("tracing", traced ? 1 : 0),
         };
         if (alliance != null) o.Add(("alliance", alliance));
@@ -190,7 +191,12 @@ public partial class TrackerPartyLookDriver : Node
         guide.Host.Invoke("buildAll", quests.ToList());
     }
 
-    async Task Quests(string name, Action show, Vector2? mouse = null, bool press = false, int more = 0, Func<bool> rests = null)
+    /// <summary>What happens to one quest while the tracker shows, told to the movie or to the frames.</summary>
+    void Add(object quest) { if (guide.Part != null) guide.Frames.Add(quest); else guide.Host.Invoke("addEntity", quest); }
+    void Update(object quest) { if (guide.Part != null) guide.Frames.Update(quest); else guide.Host.Invoke("updateEntity", quest); }
+    void Remove(uint id) { if (guide.Part != null) guide.Frames.Remove(id); else guide.Host.Invoke("removeEntity", id); }
+
+    async Task Quests(string name, Action show, Vector2? mouse = null, bool press = false, int more = 0, Func<bool> rests = null, Action then = null)
     {
         if (!Asked(name)) return;
         foreach (bool classic in new[] { true, false })
@@ -201,6 +207,7 @@ public partial class TrackerPartyLookDriver : Node
             Mouse(Tracker, null);
             show();
             await Pass(Settled);
+            if (then != null) { then(); await Pass(Settled); }
             if (mouse != null)
             {
                 Mouse(Tracker, mouse);
@@ -218,6 +225,54 @@ public partial class TrackerPartyLookDriver : Node
             seen.Dispose();
             movies[name].Dispose();
         }
+    }
+
+    static readonly string[] Covers = { "m_bgBlur", "m_chapterBlur" };
+    readonly SortedDictionary<string, float> covers = new(StringComparer.Ordinal);
+    int coversSeen;
+
+    /// <summary>A row of the movie has two white boxes over its ground and its bar in every frame of its own art. How much of them shows, each frame
+    /// the movie draws the tracker.</summary>
+    void WatchCovers()
+    {
+        void Look(AsDisplayObject o, double alpha)
+        {
+            alpha = o.IsVisible ? alpha * o.alpha : 0;
+            if (Array.IndexOf(Covers, o.name) >= 0)
+            {
+                coversSeen++;
+                covers[o.name] = Math.Max(covers.GetValueOrDefault(o.name), (float)alpha);
+            }
+            else if (o is AsContainer box) foreach (var c in box.Children) if (c != null) Look(c, alpha);
+        }
+        if (Tracker is { } movie && movie.Host.Entity is AsDisplayObject top) Look(top, 1);
+    }
+
+    /// <summary>Everything that happens to a row in the movie: it comes, is done, is traced, is let go and goes. The native tracker draws no white boxes over a
+    /// row, and the picture census leaves them out, because none of this shows them.</summary>
+    async Task RowsWithoutCovers()
+    {
+        if (!Asked("covers")) return;
+        Mode(true);
+        object one = Goals(("Defeat Snails (3/10)", false)), all = Goals(("Defeat Snails (10/10)", true));
+        guide.Host.Invoke("clearAll");
+        await Pass(300);
+        guide.Host.Invoke("addEntity", Quest(1, "progress", "A quest", one));
+        guide.Host.Invoke("addEntity", Quest(2, "epic", "Another", one));
+        await Pass(1500);
+        guide.Host.Invoke("updateEntity", Quest(1, "progress", "A quest", all));
+        await Pass(1500);
+        guide.Host.Invoke("updateEntity", Quest(1, "satisfied", "A quest", all, satisfied: true));
+        await Pass(3000);
+        guide.Host.Invoke("setTracingEntity", 2u, true);
+        await Pass(1500);
+        guide.Host.Invoke("setTracingEntity", 2u, false);
+        await Pass(1500);
+        guide.Host.Invoke("removeEntity", 1u);
+        await Pass(1500);
+        GD.Print($"tracker and party look: covers: seen {coversSeen} times, most of them shown " + string.Join(", ", covers.Select(c => $"{c.Key} {c.Value:0.##}")));
+        if (covers.Count != Covers.Length) Fail("covers: the movie's rows have not both boxes");
+        foreach (var (name, most) in covers) if (most > 0) Fail($"covers: the movie shows {name}, {most:0.##} of it");
     }
 
     /// <summary>The cases that hold every kind of text and picture, once more under another setting.</summary>
@@ -268,6 +323,15 @@ public partial class TrackerPartyLookDriver : Node
         await Quests("quests-page", () => Build(null, false, Enumerable.Range(1, 9).Select(i => Quest((uint)i, "progress", "Quest " + i, one)).ToArray()), new Vector2(246, 16));
         foreach (string alliance in new[] { "darkwind", "mapleunion", "lumiknight", "triaroyalguard", "greenhood", "georg" })
             await Quests("alliance-" + alliance, () => Build(null, false, Quest(1, "progress", "A quest", more, alliance: alliance)));
+        // what stands after a change is what stands when it comes so
+        object[] Nine() => Enumerable.Range(1, 9).Select(i => Quest((uint)i, "progress", "Quest " + i, one)).ToArray();
+        void Two() => Build(null, false, Quest(1, "progress", "A quest", one), Quest(2, "epic", "Another", one));
+        await Quests("then-grows", Two, then: () => Update(Quest(1, "progress", "A quest", more)));
+        await Quests("then-shrinks", () => Build(null, false, Quest(1, "progress", "A quest", more), Quest(2, "epic", "Another", one)), then: () => Update(Quest(1, "progress", "A quest", one)));
+        await Quests("then-comes", Two, then: () => Add(Quest(3, "event", "A third", more)));
+        await Quests("then-goes", () => Build(null, false, Nine()), then: () => Remove(2));
+        await Quests("types", () => Build(null, false, Enumerable.Range(0, 4).Select(i => Quest((uint)(9 - i), "progress", "Type " + i, one, type: i)).ToArray()));
+        await Quests("recommended", Two, then: () => Add(Quest(3, "epic", "Recommended", one, type: 0)));
         void Navi() => Build(null, false, Quest(1, "progress", "A quest", one, navi: true), Quest(2, "epic", "A quest with a much longer title than one line can hold", more, navi: true, traced: true, go: "gotoNpc"));
         await Quests("navi", Navi);
         await Quests("navi-trace", Navi, new Vector2(60, 110));
@@ -359,6 +423,7 @@ public partial class TrackerPartyLookDriver : Node
         if (int.TryParse(Arg("--scale"), out int asked)) { Scale(asked); await Frames(10); }
         if (int.TryParse(Arg("--height"), out int high)) { GetWindow().Size = new Vector2I(high * 16 / 9, high); await Frames(10); }
         if (Arg("--part") != "party") await Trackers();
+        if (Arg("--part") != "party") await RowsWithoutCovers();
         if (Arg("--part") != "tracker") await Parties();
         await Switches();
         (int text, bool font) = (Settings.TextSize, Settings.ReadableFont);

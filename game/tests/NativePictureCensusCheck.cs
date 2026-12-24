@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs; every
 /// part asked of a symbol is one it has;</item>
 /// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. The one thing a
-/// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves.</item>
+/// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves; and two boxes of
+/// the quest tracker's rows that never show are left out.</item>
 /// </list>
 /// Data sets: MS2_DATA, or the folders of MS2_CENSUS_DATA (separated by ':'). Quits with 0 when all hold, else 1.
 /// </summary>
@@ -53,6 +54,10 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, QuestGuideCanvas.Movie, QuestGuideCanvas.Ask, typeof(QuestGuideCanvas));
         Walk(set, assets, "CommonTooltip", ItemTooltipCanvas.Ask, typeof(ItemTooltipCanvas), typeof(ItemTooltipLayout));
     }
+
+    /// <summary>The two white boxes over a row of the quest tracker: the movie keeps them hidden through everything that happens to a row
+    /// (tracker_party_look, its case "covers"), and the native tracker does not ask for them.</summary>
+    static bool NeverShown(string movie, string what) => movie == QuestGuideCanvas.Movie && what is "colour offset on m_bgBlur" or "colour offset on m_chapterBlur";
 
     /// <summary>Whether the symbol is a slot's cooldown clock, or has one somewhere inside.</summary>
     static bool HoldsClock(NativeArt layouts, string movie, string symbol)
@@ -95,7 +100,7 @@ public partial class NativePictureCensusCheck : Node
                 {
                     var pic = p.Get(symbol, f, Transform2D.Identity, f);
                     frames++; quads += pic.Quads.Count;
-                    foreach (string what in pic.Left) if (what != "mask" || !HoldsClock(layouts, movie, symbol)) left_.TryAdd($"{symbol}: {what}", $"frame {f}");
+                    foreach (string what in pic.Left) if (!NeverShown(movie, what) && (what != "mask" || !HoldsClock(layouts, movie, symbol))) left_.TryAdd($"{symbol}: {what}", $"frame {f}");
                 }
                 if (found.Scope.Symbol(found.Id)?["timeline"]?["children"] is JsonArray children)
                     foreach (var c in children)

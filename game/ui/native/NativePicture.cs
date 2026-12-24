@@ -533,7 +533,7 @@ public sealed partial class NativePictures
                     continue;
                 }
                 if (!visible || col.Mul.A <= 0) continue;
-                if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add("colour offset");
+                if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add(c.Name is { Length: > 0 } ? $"colour offset on {c.Name}" : $"colour offset at depth {c.Depth}");
                 var cut = clip;
                 if (masks != null)
                     foreach (var (until, rect) in masks)

@@ -149,7 +149,7 @@ button or on another part, that the menu icons take a tap and leave a drag to th
 own quests and party. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
-`--part compact` runs the panel of the quests and the party alone.
+`--part quests` runs the panel of the quests and the party alone.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 

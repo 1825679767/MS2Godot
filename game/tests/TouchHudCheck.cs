@@ -27,7 +27,7 @@ namespace Ms2Godot.Tests;
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
 /// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side,
-/// <c>--part compact</c> only checks the quests and the party as one panel in the corner (on a phone's screen). Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// <c>--part quests</c> only checks the quests and the party as one panel in the corner (on a phone's screen). Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -494,9 +494,9 @@ public partial class TouchHudDriver : Node, ICastingEventListener
             for (var each = FourLayouts(picturesOnly: true); each.MoveNext();) yield return each.Current;
             yield break;
         }
-        if (Part is "compact" or "compact-left" or "compact-right")
+        if (Part is "quests" or "quests-left" or "quests-right")
         {
-            for (var each = Compact(home); each.MoveNext();) yield return each.Current;
+            for (var each = QuestPanel(home); each.MoveNext();) yield return each.Current;
             yield break;
         }
         if (Part is "layouts" or "left" or "right")
@@ -532,11 +532,16 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         }
 
         // the tracker's rows and the chat's lines under a finger
+        // (a phone's own panel stands in for the tracker's rows and has its own check: the window itself is measured here)
+        Settings.TouchCompact = TouchOptions.Mode.Off;
+        yield return Settle();
         var rows = Rows();
         Check(rows.Count > 0, "the tracker shows no quest");
         foreach (var at in rows) Check(OwnerAt(at) == TouchOwner.Ui, $"a finger on the quest at {at.X:0},{at.Y:0} is the {OwnerAt(at)}'s");
         Say($"tracker: {rows.Count} quests take a finger");
         CheckTrackerEdge(rows);
+        Settings.TouchCompact = TouchOptions.Mode.Auto;
+        yield return Settle();
         var chat = PartMovie(TouchHudPart.Chat);
         var log = chat?.Host.Get(chat.Host.Child("m_textOutput"), "textField") as AsTextField;
         Check(log != null, "no chat");

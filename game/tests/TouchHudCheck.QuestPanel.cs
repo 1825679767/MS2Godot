@@ -13,7 +13,7 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// <c>--part compact</c> (<c>compact-right</c>, <c>compact-left</c>: one hand's): the quests and the party as one panel in a phone's corner. For both hands, parties of none to ten, the
+/// <c>--part quests</c> (<c>quests-right</c>, <c>quests-left</c>: one hand's): the quests and the party as one panel in a phone's corner. For both hands, parties of none to ten, the
 /// strip, the open list, a mission and a vote: the panel stays in its room, off the controls and the other parts, every area for a
 /// finger is at least 7 mm and does what it is for; the choice is kept; and with the option off, or a key pressed, both parts are
 /// exactly at home. Prints the measured places in window pixels and millimetres.
@@ -210,7 +210,7 @@ public partial class TouchHudDriver
         }
     }
 
-    IEnumerator<int> Compact(string home)
+    IEnumerator<int> QuestPanel(string home)
     {
         Check((bool)Get("compactOn"), "the panel is not up on a phone");
         Check(Side?.Part != null && Guide?.Part != null, "a part is not drawn natively");
@@ -229,11 +229,11 @@ public partial class TouchHudDriver
         Panel.Restore(false, false);    // not what an earlier run left in the options file
         foreach (bool left in new[] { false, true })
         {
-            if (Part == (left ? "compact-right" : "compact-left")) continue;
+            if (Part == (left ? "quests-right" : "quests-left")) continue;
             foreach (var side in new[] { TouchOptions.MenuSide.Stick, TouchOptions.MenuSide.Skills })
             {
                 (Settings.TouchLeftHanded, Settings.TouchMenuSide) = (left, side);
-                string hand = $"compact-{(left ? "left" : "right")}-{(side == TouchOptions.MenuSide.Stick ? "stick" : "skills")}";
+                string hand = $"quests-{(left ? "left" : "right")}-{(side == TouchOptions.MenuSide.Stick ? "stick" : "skills")}";
                 foreach (int members in new[] { 0, 4, 8, 10 })
                 {
                     string when = $"{hand}-{members}";
@@ -301,7 +301,7 @@ public partial class TouchHudDriver
         // what a member who does not lead sees in the menu
         GiveMembers(4, leader: 1);
         yield return Settle();
-        for (var each = MemberMenu("compact-member", leader: false); each.MoveNext();) yield return each.Current;
+        for (var each = MemberMenu("quests-member", leader: false); each.MoveNext();) yield return each.Current;
 
         long idle = Measure(2000);
         Check(idle == 0, $"the panel at rest, 2000 ticks allocate {idle} B");
@@ -315,7 +315,7 @@ public partial class TouchHudDriver
         yield return Settle();
         Check(!(bool)Get("compactOn") && Side.Part.Compact == null && Guide.Part.Compact == null, "the option off leaves the panel");
         Check(PartMovie(TouchHudPart.Party).Player.HostLoader.Matrix.A == 1.0 && PartMovie(TouchHudPart.Quests).Player.HostLoader.Matrix.A == 1.0, "a part keeps the panel's size");
-        Shot("compact-off");
+        Shot("quests-off");
         yield return 1;
         Settings.TouchCompact = TouchOptions.Mode.Auto;
         yield return Settle();
