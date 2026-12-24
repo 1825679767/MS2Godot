@@ -346,7 +346,7 @@ public partial class MyInfoTests
             new WeddingPartner(2, 2, "Partner", true), 0, "", "", "", "", Array.Empty<WeddingLogEntry>()));
         Assert.That((record.Wedding, record.WeddingName1, record.WeddingName2, record.WeddingPromiseTime, record.WeddingMarriageTime),
             Is.EqualTo((2, "Me", "Partner", 30L, 40L)));
-        Assert.That(HudSource.Body("HudScene.cs", "void OpenMyInfo()"), Does.Contain("WeddingManagerState.FillRecord(me.ToPcInfo(now()), live?.Wedding?.Proxy)"));
+        Assert.That(HudSource.Body("HudScene.cs", "void ShowMyInfo()"), Does.Contain("WeddingManagerState.FillRecord(me.ToPcInfo(now()), live?.Wedding?.Proxy)"));
     }
 
     /// <summary>The open own window shows the new wedding state when its packet comes, not only with the next change of the character.</summary>
@@ -374,7 +374,7 @@ public partial class MyInfoTests
         Assert.That(ShownAfter(0, 2), Is.True, "married");
         unwatch();
         Assert.That(ShownAfter(0, 0), Is.True, "unwatched: the closed window's listener is gone");
-        Assert.That(HudSource.Body("HudScene.cs", "void OpenMyInfo()"), Does.Contain("c.WatchWedding(live.Wedding").And.Contain("unwatchMark?.Invoke()"));
+        Assert.That(HudSource.Body("HudScene.cs", "void ShowMyInfo()"), Does.Contain("c.WatchWedding(live.Wedding").And.Contain("unwatchMark?.Invoke()"));
     }
 
     /// <summary>UIMyInfoDialog::vfunc_30 / vfunc_31 (@0x141a59fa0 / @0x141a5a090, uimyinfodialog.cpp:562-579) set m_20c: a gem the

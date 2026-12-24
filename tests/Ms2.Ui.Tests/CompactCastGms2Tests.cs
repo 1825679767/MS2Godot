@@ -102,8 +102,17 @@ public class CompactCastGms2Tests
     public void ASurvivalFieldCastsNothing(int mapType, uint picked)
     {
         var c = Cast(true, 20);
-        w.Field.MapType = mapType;
+        w.Field.GlobalSurvival = SurvivalFieldRules.Kind(true, mapType) != 0;
         Assert.That(Pick(c), Is.EqualTo(picked));
+    }
+
+    [Test]
+    public void AKoreanSessionOnGlobalDataCastsOnASurvivalField()
+    {
+        var c = Cast(true, 20);
+        w.Field.MapType = 15;
+        w.Field.GlobalSurvival = SurvivalFieldRules.Kind(false, 15) != 0;
+        Assert.That(Pick(c), Is.EqualTo(20u), "the rule belongs to the session, not to the data");
     }
 
     [Test]

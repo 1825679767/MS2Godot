@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Formats.Pack;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Caster = Ms2.Audio.SoundMusicEffectState;
 
 namespace Ms2Godot.Ui;
 
@@ -20,8 +21,9 @@ namespace Ms2Godot.Ui;
 /// (<see cref="AvatarZoom"/>) between the window's min and max distance at UgcshopRideeCameraZoomVelocity; the frustum
 /// <see cref="RideeAvatar.Frustum"/> at near 10, far 100000.</item>
 /// </list>
-/// Nothing runs per frame but a running zoom. STILL-OPEN: AvatarPet::FUN_1409f8e10 keeps the npc's keepEffect on the model;
-/// the view has no effect layer (as <see cref="RideeAvatarView"/>).
+/// The npc's keepEffect stays on the model as on the field pet's (AvatarPet::FUN_1409f8e10, avatarpc.cpp:1225-1245), in an
+/// effect layer of the view's own world that only an npc with one gets. Nothing runs per frame but a running zoom and that
+/// effect's own parts.
 /// </summary>
 public sealed partial class PetAvatarView : Node
 {
@@ -37,6 +39,13 @@ public sealed partial class PetAvatarView : Node
     int zoomSteps;
     PackSet packs;
     string nifXml;
+    int keepEffect;
+
+    /// <summary>The view's effect layer, null until an npc with a keepEffect is shown (for the checks).</summary>
+    public WindowEffects Effects { get; private set; }
+
+    /// <summary>The keepEffect's handle in <see cref="Effects"/>, 0 without one (for the checks).</summary>
+    public int KeepEffect => keepEffect;
 
     /// <summary>The avatar the view draws.</summary>
     public PetPreviewAvatar Avatar { get; private set; }
@@ -98,6 +107,7 @@ public sealed partial class PetAvatarView : Node
     /// <summary>The npc model of the avatar's row under the turn root, or none when the row's npc has no kfm in the packs.</summary>
     void Build()
     {
+        StopKeepEffect();
         if (mount != null) { mount.Visual.QueueFree(); mount = null; }
         ModelNpc = 0;
         var row = Avatar.Row;
@@ -110,7 +120,6 @@ public sealed partial class PetAvatarView : Node
             turn.AddChild(mount.Visual);
             PortraitView.OwnLights(mount.Visual, PortraitView.ModelViewLightDir);
             ModelNpc = (int)row.Id;
-            if (IsInsideTree()) mount.PlaySequence("Idle_A");
         }
         catch (Exception ex)
         {
@@ -119,8 +128,34 @@ public sealed partial class PetAvatarView : Node
         }
     }
 
-    /// <summary>AvatarPet::vfunc_12: Idle_A looping, once the model is in the tree.</summary>
-    public override void _Ready() => mount?.PlaySequence("Idle_A");
+    /// <summary>AvatarPet::vfunc_12 (@0x1409f8c00, avatarpc.cpp:1203-1213), once the model is in the tree: Idle_A looping and the
+    /// npc's keepEffect.</summary>
+    public override void _Ready() => Shown();
+
+    void Shown()
+    {
+        if (mount == null || !IsInsideTree()) return;
+        mount.PlaySequence("Idle_A");
+        StartKeepEffect();
+    }
+
+    /// <summary>AvatarPet::FUN_1409f8e10 (@0x1409f8e10, avatarpc.cpp:1225-1245): the npc's keepEffect on the pet's model with the npc's
+    /// object kind, a boss's 6, else 5; kept until the model goes.</summary>
+    void StartKeepEffect()
+    {
+        StopKeepEffect();
+        var npc = World.FieldContents.Npcs(packs).Find(ModelNpc);
+        if (npc == null || string.IsNullOrEmpty(npc.KeepEffect)) return;
+        if (Effects == null) view.AddChild(Effects = new WindowEffects(packs, ModelBuilder.Ui(packs, nifXml).Spec));
+        keepEffect = Effects.SpawnOn(npc.KeepEffect, mount.Visual, npc.IsBoss ? Caster.CasterBoss : Caster.CasterNpc, sound: true);
+    }
+
+    /// <summary>AvatarPet::FUN_1409f9010 (avatarpc.cpp:1248): the kept effect stopped at once.</summary>
+    void StopKeepEffect()
+    {
+        if (keepEffect != 0) Effects.FadeOut(keepEffect, 0);
+        keepEffect = 0;
+    }
 
     /// <summary>SetItemData with a new row: the model again (the control has already turned back to the start angle).</summary>
     void Rebuild()
@@ -128,6 +163,7 @@ public sealed partial class PetAvatarView : Node
         if (!IsInstanceValid(this)) return;
         Build();
         TurnModel();
+        Shown();
     }
 
     /// <summary>vfunc_20: the root's rotation FromEulerAnglesXYZ of the control's angles.</summary>

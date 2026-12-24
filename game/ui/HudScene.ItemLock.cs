@@ -22,6 +22,7 @@ public partial class HudScene
     /// <summary>CUIService::ToggleDialog(0x4f08).</summary>
     void ToggleItemLock()
     {
+        if (GivesItem(itemLock, uid => itemLock.Pick(uid))) return;
         if (ItemLockOpen) { itemLock.Close(); return; }
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) { GD.Print("item lock: needs the live session"); return; }
         if (itemLockMovie != null) { itemLockMovie.Host.Unload(); itemLockMovie.QueueFree(); itemLockMovie = null; }
@@ -31,6 +32,7 @@ public partial class HudScene
         book.CanBeLocked = rec => ItemLockDialogController.CanBeItemLocked(rec, hudModel.Tables.Items.Get(rec.Id));
         var c = new ItemLockDialogController
         {
+            FirstItem = ChangeItem,
             Book = book,
             Now = () => live.GameSession?.ServerTime ?? 0,
             FindItem = uid => live.Items.Get(uid) is { } e ? InventoryController.ToItem(e, hudModel.Tables.Items) : null,

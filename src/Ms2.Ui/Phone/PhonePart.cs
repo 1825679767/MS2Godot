@@ -12,7 +12,7 @@ public enum PhoneAlign { Left, Middle, Right }
 public enum PhoneKind { Button, Tab, Slot, Field, Text, Panel, Line, Picture }
 
 /// <summary>A piece of a line in one colour (0xRRGGBB).</summary>
-public readonly record struct PhoneRun(string Text, uint Color);
+public readonly record struct PhoneRun(string Text, uint Color, string Icon = null);
 
 /// <summary>A text at its place: the middle of its capitals, and the left, middle or right of its ink.</summary>
 public readonly record struct PhoneText(string Text, int Size, uint Color, int X, int Y, PhoneAlign Align = PhoneAlign.Left, int Outline = 0);
@@ -49,6 +49,11 @@ public sealed class PhonePart
     public readonly List<PhoneIcon> Icons = new();
     /// <summary>What a tap does; null = the part takes none.</summary>
     public Action Tap;
+    /// <summary>What the tap acts on, where the name alone does not say it (the button of an item): when it changes under the finger,
+    /// the release does nothing.</summary>
+    public string Key;
+    /// <summary>Quick taps on it all count (a digit, a step). Of any other part only the first of two quick taps does.</summary>
+    public bool Again;
     /// <summary>Why the part cannot be used now: it looks switched off, and a tap says this.</summary>
     public string Why;
     /// <summary>A long press.</summary>

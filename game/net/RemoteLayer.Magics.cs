@@ -594,6 +594,12 @@ public sealed partial class RemoteLayer
         return HeldOfCharacter(characterId) != null;
     }
 
+    /// <summary>A leaving PC's magic guide goes with it and ends its magics (PC::vfunc_14, <see cref="SkillMagicGuides.OwnerLeft"/>).</summary>
+    void DropMagicGuide(Remote gone)
+    {
+        if (MagicGuides.OwnerLeft(gone.CharacterId) is { } g) RemoveMagicCaster(g.TagId);
+    }
+
     /// <summary>The skill guide remove's RemoveCasterModels(tag, 1, 1) on the other players' magics.</summary>
     public int RemoveMagicCaster(long tagId) => remoteMagics.RemoveCaster(tagId);
 
@@ -890,7 +896,7 @@ public sealed partial class RemoteLayer
         float above = OwnGroundDistance();
         var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = magicPlayer.HitBody(pos),
             Ground = above == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, above), Kind = HitKind.Pc, Team = ownTeam, PvPPoint = own.HasPoint,
-            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
+            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName, Survival = live?.GlobalSurvivalKind ?? 0,
             Lift = magicPlayer.SequenceLift, Riding = magicPlayer.Riding, RideeHeight = magicPlayer.Mount?.Data?.Height ?? 0f };
         var stat = Ms2Godot.Ui.StubHudData.Instance.Player;   // the own Stat's hp pair (LiveSession.ApplyStat)
         SkillHit.OwnPcStats(ref me, stat.HpCurrent, stat.HpMax, live?.OwnBuffList, live?.OwnCurStateIdNow ?? 0, live?.Me.Dead ?? false);

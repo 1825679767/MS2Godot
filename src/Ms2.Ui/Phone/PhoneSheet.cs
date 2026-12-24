@@ -111,19 +111,26 @@ public abstract partial class PhoneWindow
     {
         int g = M.Gap, quarter = (content.W - 3 * g) / 4, small = sheet.Small.Count * (quarter + g), x = content.X;
         string row = a.Name + " foot";
+        void Add(in PhoneKit.Cell c, PhonePart p)
+        {
+            (p.Key, p.Again) = (c.Key, c.Again);
+            a.Parts.Add(p);
+        }
         if (sheet.Main is { } m)
         {
-            a.Parts.Add(Kit.Button(m.Name, new PhoneRect(x, FootTop, content.W - small, M.Foot), m.Label, m.Tap, PhoneLook.Yellow, m.Why, M.Big, m.Icon, M.S(56), row: row));
+            Add(m, Kit.Button(m.Name, new PhoneRect(x, FootTop, content.W - small, M.Foot), m.Label, m.Tap, PhoneLook.Yellow, m.Why, M.Big, m.Icon, M.S(56), row: row));
             x = content.Right - small + g;
         }
+        else if (sheet.Small.Count > 0) quarter = (content.W - (sheet.Small.Count - 1) * g) / sheet.Small.Count;
         foreach (var c in sheet.Small)
         {
-            a.Parts.Add(Kit.Button(c.Name, new PhoneRect(x, FootTop, quarter, M.Foot), c.Label, c.Tap, c.Look, c.Why, M.Small, c.Icon, M.S(44), row: row));
+            Add(c, Kit.Button(c.Name, new PhoneRect(x, FootTop, quarter, M.Foot), c.Label, c.Tap, c.Look, c.Why, M.Small, c.Icon, M.S(44), row: row));
             x += quarter + g;
         }
     }
 
     /// <summary>The list of the lines, in <paramref name="room"/>. For a window that places the lines itself.</summary>
+    /// <param name="limit">The limit the head had no room for; the list begins with it.</param>
     protected void SheetLines(PhoneArea a, PhoneSheet sheet, PhoneRect room)
     {
         int g = M.Gap, pitch = Math.Max(M.S(60), M.Text(60)), head = M.Text(42), main = M.Text(40), small = M.Text(36), socket = M.S(52);
@@ -137,7 +144,7 @@ public abstract partial class PhoneWindow
         foreach (var line in lines)
         {
             int size = line.Kind switch { PhoneLineKind.Head => head, PhoneLineKind.Small => small, _ => main };
-            int x = line.Kind is PhoneLineKind.Head or PhoneLineKind.Small ? 0 : g, right = room.W - g;
+            int x = g, right = room.W - g;
             if ((line.Kind == PhoneLineKind.Head || line.Parted) && y > 0) list.Parts.Add(Kit.Divider(0, y, room.W));
             if (line.Icon != null)
             {
@@ -162,11 +169,20 @@ public abstract partial class PhoneWindow
             foreach (var runs in Kit.Wrap(line.Runs, size, right - x))
             {
                 var p = new PhonePart { Name = a.Name + " line " + n++, Kind = PhoneKind.Text, Look = PhoneLook.None, LabelSize = size };
-                double at = x;
+                double at = x, first = 0;       // where the pen is, and how far the line's first letter is from it
                 foreach (var run in runs)
                 {
+                    if (run.Icon != null)
+                    {
+                        int high = PhoneKit.SignHeight(size), wide = Kit.SignWidth(run.Icon, size);
+                        p.Icons.Add(new PhoneIcon(run.Icon, new PhoneRect((int)Math.Round(at), y + (pitch - high) / 2, wide, high)));
+                        at += wide + PhoneKit.SignGap(size);
+                        continue;
+                    }
                     if (run.Text.Length == 0) continue;
-                    p.Texts.Add(new PhoneText(run.Text, size, run.Color, (int)Math.Round(at), y + pitch / 2));
+                    double ink = Kit.Font.Ink(run.Text, size).Left;
+                    if (p.Label == null && p.Icons.Count == 0) first = ink;
+                    p.Texts.Add(new PhoneText(run.Text, size, run.Color, (int)Math.Round(at + ink - first), y + pitch / 2));
                     p.Label += run.Text;
                     at += Kit.Advance(run.Text, size);
                 }

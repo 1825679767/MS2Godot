@@ -15,9 +15,9 @@ namespace Ms2Godot.World;
 /// hides it while the craft's m_bVisible is false (vfunc_6, :461). FUN_1410aa6f0 (:921-927) turns it by the guide yaw and
 /// UpdateGuidePositions (:567-580) puts it on the craft's cell; a cell change slides it there in 200 ms with the ease-out
 /// (Update, :1574-1618, <see cref="CubeGuidePose.Follow(CubeCraftState.Craft, long)"/>). <see cref="CubeGuidePose"/> says what changed, so a frame
-/// where the guide stays allocates nothing and sets nothing; the three models are loaded once a field and swapped.
-/// STILL-OPEN: the cube scale motions FUN_1410aa6f0 starts on the cube under the guide (:873-913), and the shift-key
-/// hide (FUN_1410af770).
+/// where the guide stays allocates nothing and sets nothing; the three models are loaded once a field and swapped. A refused
+/// placement swells it for 200 ms (vfunc_9, :1624-1640).
+/// STILL-OPEN: the cube scale motions FUN_1410aa6f0 starts on the cube under the guide (:873-913; region CN only).
 /// </summary>
 public partial class CubeGuideMark : Node3D
 {
@@ -44,10 +44,10 @@ public partial class CubeGuideMark : Node3D
             for (int i = 0; i < looks.Length; i++) if (looks[i] != null) looks[i].Visible = false;
             if (Load(pose.Look) is { } shown) shown.Visible = true;
         }
-        if ((change & (CubeGuidePose.Change.Place | CubeGuidePose.Change.Slide)) != 0)
-            Transform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(pose.Yaw)), FieldBuilder.ToGodotPoint(new Vec3(pose.At.X, pose.At.Y, pose.At.Z)));
+        if ((change & (CubeGuidePose.Change.Place | CubeGuidePose.Change.Slide | CubeGuidePose.Change.Pulse)) != 0)
+            Transform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(pose.Yaw)).Scaled(Vector3.One * pose.Scale), FieldBuilder.ToGodotPoint(new Vec3(pose.At.X, pose.At.Y, pose.At.Z)));
         if ((change & CubeGuidePose.Change.Shown) != 0) Visible = pose.Shown;
-        if (change == CubeGuidePose.Change.Slide) return;   // a slide frame only: no log line per frame
+        if ((change & ~(CubeGuidePose.Change.Slide | CubeGuidePose.Change.Pulse)) == 0) return;   // a slide or pulse frame only: no log line per frame
         if (LiveSession.LiveCheck) GD.Print($"live: cube guide {pose.Look} at {pose.Cell} yaw {pose.Yaw} {(pose.Shown ? "shown" : "hidden")}{(looks[(int)pose.Look] == null && pose.Look != CubeGuideAsset.None ? " (no model)" : "")}");
     }
 

@@ -15,8 +15,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 {
     protected const string Up = "export_scroll/upArrow", Down = "export_scroll/downArrow", Thumb = "export_scroll/thumb";
     protected const string SlotOver = "export_slot_over", Efc = "export_dialog_efc", Clock = "export_slot/m_cooldown";
-    /// <summary>The frames of a state's animation run at the movies' speed.</summary>
-    protected const double Fps = NativeWindowHost.Fps;
+    /// <summary>The frames of a state's animation run at the speed of the window's own movie, also those of the shared symbols in it.</summary>
+    protected double Fps { get; }
 
     /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
     protected sealed class Part
@@ -37,8 +37,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly List<DrawLayer> layers = new();
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
+    readonly Func<HtmlImage, TextNode.ImageBox> box;                // a picture inside a text with markup
     protected readonly UiAssets assets;
-    protected readonly NativePictures pics;
+    protected internal readonly NativePictures pics;
     protected readonly Func<string, Texture2D> image;
     CanvasItemMaterial add;
     int textPercent;
@@ -55,6 +56,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
         (pics, text) = (art.Pictures, art.Text);
+        Fps = pics.Rate;
+        box = im => TextNode.BoxOf(assets, movie, movie, im);
         art.Script ??= GetScript().AsGodotObject();
         art.Opened();
     }
@@ -201,9 +204,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under)
+    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
-        var l = new DrawLayer(under.Id, layers.Count);
+        var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
@@ -256,31 +259,38 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     // ---- pictures and texts
 
     /// <summary><paramref name="add"/>: the pieces that are added to what is under them, for a layer that adds; else the others.</summary>
-    protected static void DrawPicture(DrawLayer l, NativePicture p, Vector2 at, bool add = false) => p.Draw(l.Id, at, Colors.White, add);
+    protected internal static void DrawPicture(DrawLayer l, NativePicture p, Vector2 at, bool add = false) => p.Draw(l.Id, at, Colors.White, add);
 
     /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies.
-    /// A caption the movie loses words of, too wide for its field in some languages, is drawn smaller; what still has no room is
-    /// cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it. <paramref name="full"/>: a line the
-    /// movie lets run out of its field, which is only cut.</summary>
-    protected void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false, bool full = false)
+    /// A caption too wide for its field in some languages, of which the movie loses words, is drawn smaller; typed text and what
+    /// still has no room is cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.
+    /// <paramref name="middle"/>: halfway down its field. <paramref name="full"/>: a line the movie lets run out of its field, which is
+    /// only cut. Gives the width the line takes, 0 for a text of more lines.</summary>
+    protected internal float DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false, bool middle = false, bool full = false)
     {
-        if (string.IsNullOrEmpty(s)) return;
+        if (string.IsNullOrEmpty(s)) return 0;
         var style = StyleOf(t);
-        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
-        if (!whole && t.Scale == Vector2.One && s.Contains('\n')) { DrawLines(l, t, style, s, field, color ?? style.Color); return; }
-        if (!whole && !full && !text.Fits(style, s, field, t.Scale) && text.Width(t.Style, s, t.Scale.Y) is var width
-            && TextPainter.TextRect(field, t.Scale).Size.X is var room && width > room)
+        if (!whole && !style.Input)
         {
-            // the letters of a small size are not in proportion to those of a large one: the second step is what is still missing
-            float part = room / width;
-            style = t.Style.Sized(Math.Max(part, LeastCaption));
-            if (text.Width(style, s, t.Scale.Y) is var small && small > room) style = t.Style.Sized(Math.Max(part * room / small, LeastCaption));
-            // the smaller line stays in the middle of the one it would have been
-            field.Position += new Vector2(0, (1 - style.Grown) / 2 * assets.LineRatios(style.FontClass).Height * t.Style.Size * t.Scale.Y);
+            if (s.Contains('\n')) { DrawRich(l, t, Plain(s), at, color, middle, shrinks: true); return 0; }
+            if (!full && DrawnWidth(t, s) > TextPainter.TextRect(t.Rect, t.Scale).Size.X + 0.01f)
+            {
+                var (block, size) = LaidOut(style, Plain(s), t.Rect.Size.X / t.Scale.X, t.Rect.Size / t.Scale - new Vector2(4, 4), true);
+                // one smaller line stays in the middle of the one it would have been
+                DrawBlock(l, t, style, block, size, at, color, middle || block.Count > 1 ? null : (1 - size) / 2 * block.Height);
+                return block.Count > 1 ? 0 : block.Width * size * t.Scale.X;
+            }
         }
+        if (middle) t = Middle(t);
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
         var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
         text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
+        float drawn = DrawnWidth(t, s);
+        return whole ? drawn : Math.Min(drawn, TextPainter.TextRect(field, t.Scale).Size.X);
     }
+
+    /// <summary>A text without markup, for the calls that read markup.</summary>
+    static string Plain(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
 
     /// <summary><see cref="DrawText"/> for a field that breaks long lines: the words that find no room go to the next line, and only
     /// the lines the field has the height for show.</summary>
@@ -288,11 +298,11 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         var style = StyleOf(t);
         if (!style.Wrap || t.Scale != Vector2.One || TextWidth(t, s) <= t.Rect.Size.X - 4) { DrawText(l, t, s, at); return; }
-        var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), t.Rect.Size.X, static _ => default);
+        var block = text.Rich(style, Plain(s), t.Rect.Size.X, static _ => default);
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
         var room = TextPainter.TextRect(field, t.Scale);
         room.Size = new Vector2(room.Size.X, Math.Max(1, MathF.Floor(room.Size.Y / block.LineHeight)) * block.LineHeight);
-        text.Draw(l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
+        text.Draw(block.Height < room.Size.Y + block.LineHeight / 2 ? l.Id : l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
     }
 
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>, but not smaller
@@ -307,7 +317,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (t.Scale == Vector2.One)
         {
             // the line is laid out at its own size and made smaller as a whole, as the movie's text is
-            var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), OneLine, static _ => default);
+            var block = text.Rich(style, Plain(s), OneLine, static _ => default);
             float lower = middle ? Math.Max(0, (t.Rect.Size.Y - 4 - MathF.Floor(block.Height * size * 20 + 1e-4f) / 20) / 2) : 0;
             text.Draw(item, style, block, field, t.Start, color ?? style.Color, l.Pages, null, size, lower);
             return;
@@ -346,12 +356,37 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
 
-    /// <summary>A text with markup in a picture's field.</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null)
+    /// <summary>An html text laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its lines are not
+    /// broken).</summary>
+    protected RichText LayOut(PictureText t, string html, float? width = null) => text.Rich(StyleOf(t), html, width ?? OneLine, static _ => default);
+
+    /// <summary>Draws a laid out text (<see cref="LayOut"/>) in <paramref name="field"/>.</summary>
+    protected void DrawText(DrawLayer l, PictureText t, RichText block, Rect2 field)
     {
-        if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
-        text.Draw(l.Id, style, text.Rich(style, html, t.Rect.Size.X, static _ => default), new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages);
+        text.Draw(l.Id, style, block, field, t.Start, style.Color, l.Pages);
+    }
+
+    /// <summary>The field moved so that its one line stands halfway down the height from <paramref name="top"/> on, that of what it
+    /// labels, at any text size.</summary>
+    protected PictureText Beside(PictureText t, double top, double height)
+    {
+        var style = StyleOf(t);
+        float line = assets.LineRatios(style.FontClass).Height * style.Size * t.Scale.Y, rim = TextPainter.TextRect(t.Rect, t.Scale).Position.Y - t.Rect.Position.Y;
+        return t with { Rect = new Rect2(new Vector2(t.Rect.Position.X, (float)(top + height / 2) - line / 2 - rim), t.Rect.Size) };
+    }
+
+    /// <summary>A text with markup laid out in a field as wide as the picture's, for its height and its links; it is drawn with
+    /// <see cref="DrawBlock"/>.</summary>
+    protected internal RichText BlockOf(PictureText t, string html) => text.Rich(StyleOf(t), html, t.Rect.Size.X, inline ??= im => TextNode.BoxOf(assets, pics.MovieOf(im.Src), movie, im));
+    Func<HtmlImage, TextNode.ImageBox> inline;
+
+    /// <param name="top">Where the layer's top is on the screen, for the rows its underlines take.</param>
+    /// <param name="size">How much of its size the text is drawn at, in the middle of the height it would have.</param>
+    protected internal void DrawBlock(DrawLayer l, PictureText t, RichText block, Vector2 at, float top = 0, float size = 1)
+    {
+        var style = StyleOf(t);
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, null, size, (1 - size) / 2 * block.Height, top: top);
     }
 
     /// <summary>A text with markup as a picture's field lays it out at the text size of now. <paramref name="image"/> gives an IMG tag's picture.</summary>
@@ -374,8 +409,13 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return TextMeasure.Width(style.FontClass, style.Size * t.Scale.Y, s);
     }
 
-    /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
-    protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+    /// <summary>The width a movie reads of a text in such a field, which it sizes boxes by. It is measured apart from how the
+    /// letters are drawn at the size of now (<see cref="TextWidth"/>), so it is a little more or less.</summary>
+    protected double MovieWidth(PictureText t, string s)
+    {
+        var style = StyleOf(t);
+        return Ms2.Avm2.Flash.TextMeasure.Width(style.FontClass, style.Size * t.Scale.Y, s);
+    }
 
     /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
     /// brightness; measured against the original window.</summary>
@@ -388,25 +428,93 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The text size option asks for larger texts than the movie's.</summary>
     protected bool LargeText => textPercent > TextSizePolicy.DefaultPercent;
 
-    /// <summary>The least part of the movie's size a caption is drawn at so that none of it is lost.</summary>
-    const float LeastCaption = 0.6f;
-
-    // a caption with line breaks of its own
-    void DrawLines(DrawLayer l, PictureText t, PaintStyle style, string s, Rect2 field, Color color)
+    /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
+    /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
+    /// down the field. <paramref name="shrinks"/>: the movie's field makes any text smaller until it fits
+    /// (TextFieldEx.setTextAutoSize "shrink").</summary>
+    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false)
     {
-        var room = TextPainter.TextRect(field, Vector2.One);
-        var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), field.Size.X, null);
-        float fits = Math.Min(1, Math.Min(room.Size.X / block.Width, room.Size.Y / block.Height)), size = Math.Max(fits, LeastCaption / style.Grown);
-        text.Draw(size <= fits ? l.Id : l.Cut(room), style, block, field, t.Start, color, l.Pages, null, size);
+        if (string.IsNullOrEmpty(html)) return;
+        var style = StyleOf(t);
+        // the block is laid out in the field's own units
+        var own = t.Rect.Size / t.Scale;
+        var (block, size) = LaidOut(style, html, own.X, own - new Vector2(4, 4), shrinks);
+        DrawBlock(l, t, style, block, size, at, color, middle ? null : 0);
     }
 
-    PaintStyle StyleOf(PictureText t)
+    /// <summary>A text whose long lines go on in the next one, whatever the layout calls the field. At a larger text size it grows
+    /// only as far as the field has the height for all its lines.</summary>
+    protected void DrawAllLines(DrawLayer l, PictureText t, string s, Vector2 at)
+    {
+        if (string.IsNullOrEmpty(s)) return;
+        var style = StyleOf(t with { Style = t.Style.Wrapped() });
+        string html = Plain(s);
+        var own = t.Rect.Size / t.Scale;
+        var block = text.Rich(style, html, own.X, static _ => default);
+        while (block.Height > own.Y - 3 && style.Grown > 1)
+            block = text.Rich(style = style.Sized(MathF.Max(1, style.Grown - 0.05f)), html, own.X, static _ => default);
+        DrawBlock(l, t, style, block, 1, at, null, 0);
+    }
+
+    /// <summary>A laid out text in its field, cut there when it has no room: the lines without room don't show. <paramref name="lower"/>: how far under the field's top
+    /// it starts; null is halfway down.</summary>
+    void DrawBlock(DrawLayer l, PictureText t, PaintStyle style, RichText block, float size, Vector2 at, Color? color, float? lower)
+    {
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var own = field.Size / t.Scale;
+        bool over = block.Height * size > own.Y - 3 || !style.Wrap && block.Width * size > own.X - 3;
+        var room = TextPainter.TextRect(field, t.Scale);
+        if (block.Height * size > own.Y - 3)
+            room.Size = new Vector2(room.Size.X, Math.Min(room.Size.Y, block.WholeLines((own.Y - 4) / size) * size * t.Scale.Y));
+        text.Draw(over ? l.Cut(room) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, size,
+            lower ?? Math.Max(0, (own.Y - 4 - block.Height * size) / 2), t.Scale);
+    }
+
+    /// <summary>A text laid out for a field <paramref name="width"/> wide, and how large it is drawn there. In a field with the
+    /// height of one line, a label that breaks into more would become tiny: it stays on one line when that is larger.</summary>
+    (RichText Block, float Size) LaidOut(PaintStyle style, string html, float width, Vector2 room, bool shrinks)
+    {
+        var block = text.Rich(style, html, width, box);
+        float size = SizeOf(style, block, room, shrinks);
+        if (!shrinks || size >= 1 || block.Count < 2 || room.Y >= 2 * block.LineHeight) return (block, size);
+        var line = text.Rich(style, html, OneLine, box);
+        float whole = SizeOf(style, line, room, true);
+        return whole > size ? (line, whole) : (block, size);
+    }
+
+    /// <summary>How large a laid out text is drawn in its field, 1 being its own size.</summary>
+    static float SizeOf(PaintStyle style, RichText block, Vector2 room, bool shrinks)
+    {
+        bool grown = TextSizePolicy.ShouldAutoShrink(style.Grown, style.Multiline, style.Wrap, false, false, block.Count);
+        if (!shrinks && !grown) return 1;
+        float fits = (float)AsTextField.TextAutoSizeScale("shrink", block.Width, block.Height, room.X, room.Y, block.LineHeight);
+        return shrinks ? fits : Math.Clamp(fits, 1 / style.Grown, 1);
+    }
+
+    /// <summary>The width a text takes in a picture's field at the text size of now, before the field makes it smaller.</summary>
+    protected internal float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+
+    /// <summary>The width <see cref="DrawText"/> gives a text: one the text size option made too wide for its field is smaller again.</summary>
+    protected float DrawnWidth(PictureText t, string s)
+    {
+        float width = TextWidth(t, s);
+        return width * TextPainter.Shrink(StyleOf(t), width, t.Rect, t.Scale);
+    }
+
+    static readonly Vector4 Grays = new(0.3086f, 0.6094f, 0.082f, 0);
+    static readonly ColorMap GrayMap = new(Grays, Grays, Grays, new Vector4(0, 0, 0, 1), Vector4.Zero);
+
+    /// <summary>Whether a layer shows its pictures without their colours.</summary>
+    protected static void SetGray(DrawLayer l, bool gray) =>
+        RenderingServer.CanvasItemSetMaterial(l.Id, gray && ColorMap.Shared(GrayMap, 0) is { } m ? m.GetRid() : default);
+
+    protected PaintStyle StyleOf(PictureText t)
     {
         if (!LargeText) return t.Style;
         if (grown.TryGetValue(t.Style, out var s)) return s;
         s = t.Style;
         var size = t.Rect.Size / t.Scale;
-        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, false,
+        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, s.Input,
             t.Name, movie, 1);
         return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
     }
@@ -431,6 +539,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected static void AskTitleLight(NativePictures pics, float y = TitleLightY)
     {
         for (int f = pics.Timeline(Efc).Frames - 1; f >= 0; f--) pics.Get(Efc, f, EfcPlace(y));
+        pics.Mask(Efc, EfcPlace(y).Origin);
     }
 
     /// <summary>The light that runs along the title bar. It is the rendering server's own flip book, so it costs no frame here.</summary>
@@ -438,15 +547,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         int frames = pics.Timeline(Efc).Frames;
         Rect2? cut = null;
+        // the light shines on the bar's tiles only
+        var tiles = pics.Mask(Efc, EfcPlace(y).Origin);
+        if (tiles != null) RenderingServer.CanvasItemSetMaterial(sweep.Id, tiles.Light().GetRid());
         DrawPicture(still, pics.Get(Efc, 0, EfcPlace(y)), Vector2.Zero);
         for (int f = 0; f < frames; f++)
         {
             RenderingServer.CanvasItemAddAnimationSlice(sweep.Id, frames / Fps, f / Fps, (f + 1) / Fps);
             var pic = pics.Get(Efc, f, EfcPlace(y));
+            if (tiles != null) { NativeMask.Draw(sweep, pic); continue; }
             pic.Draw(sweep.Id, Vector2.Zero, Colors.White, true);
             if (pic.Cut is { } c) cut = c;
         }
-        // the light is a turned strip under a mask, which only the canvas item itself can cut
+        // a turned strip under a plain box, which only the canvas item itself can cut
         RenderingServer.CanvasItemSetCustomRect(sweep.Id, cut != null, cut ?? default);
         RenderingServer.CanvasItemSetClip(sweep.Id, cut != null);
     }
@@ -559,7 +672,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     double glowTime;
     Vector2 glowAt;
 
-    protected void MakeGlow() { glow = NewLayer(); glowAdd = NewLayer(true); }
+    protected void MakeGlow(DrawLayer under = null) { glow = NewLayer(false, under); glowAdd = NewLayer(true, under); }
 
     /// <summary>The slot under the mouse (-1 none) and its place: its light starts when it is another one.</summary>
     protected void GlowOn(int slot, Vector2 at)
@@ -589,7 +702,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (shell == null) return null;
         if (ReferenceEquals(o, shell.Entity)) return this;
         if (ReferenceEquals(o, shell.DragSprite) && DraggedLook is { Icon: { } path } look && image(path) is { } icon)
-            return new Sprite2D { Texture = icon, Centered = false, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
+            return new Sprite2D { Texture = icon, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
         return OwnContentOf(o);
     }
 

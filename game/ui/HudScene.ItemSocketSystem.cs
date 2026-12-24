@@ -24,6 +24,7 @@ public partial class HudScene
     /// <summary>CUIService::ToggleDialog(0x4f0a).</summary>
     void ToggleItemSocketSystem()
     {
+        if (GivesItem(itemSocketSystem, uid => itemSocketSystem.Pick(uid))) return;
         if (ItemSocketSystemOpen) { itemSocketSystem.Close(); return; }
         OpenItemSocketSystem();
     }
@@ -64,6 +65,7 @@ public partial class HudScene
         };
         c.SelectTab(itemSocketSystemTab);
         itemSocketSystemTab = 0;
+        if (ChangeItem is not 0 and var uid) c.Pick(uid);
         c.NoticeText += SystemNoticeText;
         c.PlaySound += key => FieldAudio.Instance?.PlayUi(key);
         // NotifyGameEventChanged while the window is open (the gem page's vfunc_7 registers, its reset unregisters)

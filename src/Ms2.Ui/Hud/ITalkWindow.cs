@@ -63,6 +63,8 @@ public sealed class TalkPage
     /// <summary>The page knows no end: only its next button puts it away (a quest that goes on). A window with a cross takes it for
     /// that button.</summary>
     public bool OnlyNext;
+    /// <summary>The next button only turns the page: it accepts, starts and ends nothing. Quick taps may go through such pages.</summary>
+    public bool Turns;
 }
 
 /// <summary>

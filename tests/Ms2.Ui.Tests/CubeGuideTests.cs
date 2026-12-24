@@ -166,6 +166,7 @@ public class CubeGuideTests
     {
         var o = new Owner { Point = new Vector3(10f, 10f, 160f), RotZ = 90f, TargetYaw = 95f };
         var c = Carry(o);
+        c.UiHidden = static () => false;
         var pose = new CubeGuidePose();
         long now = 0;
         void Run()
@@ -174,11 +175,108 @@ public class CubeGuideTests
             {
                 o.Point = new Vector3(10f + (i / 20) * 150f, 10f, 160f);
                 c.Update();
+                if (i % 30 == 0) c.Current.StartPulse();
                 pose.Follow(c.Current, now += 16);
             }
         }
         Run();
         Assert.That(Alloc.Least(Run), Is.Zero);
+    }
+
+    /// <summary>Update (cubecraft_2.cpp:1624-1640): 1 to 1.2 with the ease-out in 100 ms, back to 1 with 1 - sqrt(1 - t^2) in 100 ms.</summary>
+    [TestCase(0f, 1f)]
+    [TestCase(50f, 1.1732051f)]
+    [TestCase(100f, 1.2f)]
+    [TestCase(150f, 1.1732051f)]
+    [TestCase(200f, 1f)]
+    [TestCase(900f, 1f)]
+    public void ThePulseSwellsTheGuideAFifthAndBack(float ms, float scale)
+    {
+        Assert.That(CubeGuide.Pulse(ms), Is.EqualTo(scale).Within(1e-5f));
+    }
+
+    [Test]
+    public void ARefusedPlacementPulsesTheDrawnGuideFor200Ms()
+    {
+        var o = new Owner { Point = new Vector3(10f, 10f, 160f), RotZ = 90f, TargetYaw = 95f };
+        var c = Carry(o);
+        c.Update();
+        var pose = new CubeGuidePose();
+        pose.Follow(c.Current, 1000);
+        Assert.That(pose.Scale, Is.EqualTo(1f));
+        c.OnPlaceAnswer(new ResponseCubePlace(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: false);
+        Assert.That(pose.Follow(c.Current, 2000), Is.EqualTo(CubeGuidePose.Change.Pulse));
+        Assert.That(pose.Scale, Is.EqualTo(1f));
+        pose.Follow(c.Current, 2100);
+        Assert.That(pose.Scale, Is.EqualTo(1.2f).Within(1e-5f), "the widest half way");
+        c.OnPlaceAnswer(new ResponseCubePlace(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: false);
+        pose.Follow(c.Current, 2150);
+        Assert.That(pose.Scale, Is.EqualTo(1f), "m_tPulse.Start again begins it anew");
+        Assert.That(pose.Follow(c.Current, 2350), Is.EqualTo(CubeGuidePose.Change.Pulse), "the last frame puts the scale back");
+        Assert.That(pose.Scale, Is.EqualTo(1f));
+        Assert.That(pose.Follow(c.Current, 2366), Is.EqualTo(CubeGuidePose.Change.None), "then nothing changes");
+
+        c.OnPlaceAnswer(new ResponseCubePlace(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: false);
+        pose.Follow(c.Current, 3000);
+        pose.Follow(c.Current, 3100);
+        c.Set(0, 0, null, dead: false);
+        c.Set(2, 2, new CubeItemInfo { ItemId = 50100001 }, dead: false);
+        pose.Follow(c.Current, 3116);
+        Assert.That(pose.Scale, Is.EqualTo(1f), "a new craft has no pulse running");
+    }
+
+    /// <summary>A new craft on the same cell, facing and look while the last one's guide is swollen: nothing else moves the drawn
+    /// guide, so the end of the swell is a change of its own (the client's new guide object starts at scale 1).</summary>
+    [Test]
+    public void ANewCraftOnTheSameCellPutsTheSwollenGuideBack()
+    {
+        var o = new Owner { Point = new Vector3(10f, 10f, 160f), RotZ = 90f, TargetYaw = 95f };
+        var a = Carry(o);
+        a.Update();
+        var b = Carry(o);
+        b.Update();
+        var pose = new CubeGuidePose();
+        pose.Follow(a.Current, 1000);
+        a.OnPlaceAnswer(new ResponseCubePlace(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: false);
+        pose.Follow(a.Current, 2000);
+        pose.Follow(a.Current, 2100);
+        Assert.That(pose.Scale, Is.EqualTo(1.2f).Within(1e-5f));
+        Assert.That(pose.Follow(b.Current, 2116), Is.EqualTo(CubeGuidePose.Change.Pulse), "only the scale changed");
+        Assert.That(pose.Scale, Is.EqualTo(1f));
+        Assert.That(pose.Follow(b.Current, 2132), Is.EqualTo(CubeGuidePose.Change.None));
+    }
+
+    /// <summary>FUN_1410aa6f0 (cubecraft_2.cpp:892-894, :917-919): the guide a placement hid is not shown again on the next cell or
+    /// by a rebuild while the player hides the UI; leaving state 0x10 and a remove answer show it whatever the UI does.</summary>
+    [Test]
+    public void AGuideAPlacementHidStaysHiddenWhileTheUiIsHidden()
+    {
+        var o = new Owner { Point = new Vector3(10f, 10f, 160f), RotZ = 90f, TargetYaw = 95f };
+        var c = Carry(o);
+        bool hidden = true;
+        c.UiHidden = () => hidden;
+        c.Update();
+        Assert.That(Drawn(c.Current), Is.True, "hiding the UI does not hide the guide itself");
+        c.Current.SetGuideVisible(false);
+        o.Point = new Vector3(400f, 10f, 160f);
+        c.Update();
+        Assert.That(c.Current.Cell, Is.EqualTo(new Vector3(600f, 0f, 0f)));
+        Assert.That(Drawn(c.Current), Is.False, "the next cell");
+        c.SetCraftMode(2);
+        Assert.That(Drawn(c.Current), Is.False, "a rebuilt guide");
+        hidden = false;
+        o.Point = new Vector3(10f, 10f, 160f);
+        c.Update();
+        Assert.That(Drawn(c.Current), Is.True, "the UI is back: the next cell shows it");
+        hidden = true;
+        o.StateId = 0x10;
+        c.Update();
+        o.StateId = 1;
+        c.Update();
+        Assert.That(Drawn(c.Current), Is.True, "leaving state 0x10 (:1547-1551)");
+        c.Current.SetGuideVisible(false);
+        c.OnRemoveAnswer(new ResponseCubeRemove(0, 9, 1), 9, dead: false);
+        Assert.That(Drawn(c.Current), Is.True, "a remove answer");
     }
 
     [TestCase(-1f, 0f)]
