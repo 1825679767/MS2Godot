@@ -2307,6 +2307,7 @@ public partial class HudScene : Node, IUiStageHost
         catch (Exception e) { GD.PushWarning("minimap: " + e.Message); }
         var model = NewModel(hudModel);       // BuildNpcRewardPreview's boss tooltip reads the local player
         model.Field.Name = MapName();
+        model.Field.HouseName = Ms2.Ui.AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts);
         bool pingAllowed = fd?.MinimapPing ?? false, invisible = fd?.MinimapInvisible ?? false;
         model.Field.MapLevel = fd?.MapLevel;
         if (fd != null) model.Field.MapId = fd.Id;
@@ -3068,15 +3069,14 @@ public partial class HudScene : Node, IUiStageHost
         int subScene = MovieLayerHost.Layers.CurrentSubScene;
         if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
             subScene = gs;
-        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, Ms2.Ui.AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
     }
 
     /// <summary>The common strings by key for the global client's apartment addresses; null on Korean data, which has none.</summary>
     Func<string, string> ApartmentTexts => LobbyFeatures.RegionOf(assets.Packs) == 2 ? hudModel.Tables.Common : null;
 
     /// <summary>
-    /// The minimap's field name (UIMinimapDialog::BuildUIData "fieldname", CubeMapInformationService::FUN_1410c3330): a house's
-    /// name, else WorldService m_290, which the field load sets to the mapname string of the map id
+    /// The map's name, which the minimap shows where the field has no house name: WorldService m_290, which the field load sets to the mapname string of the map id
     /// (CStringTable::FUN_141811980(3, mapId), worldservice_1.cpp:3317). A map id the table lacks, or a table that cannot be
     /// read, gives an empty string (stringtable.cpp FUN_141811980: the failed Lookup leaves the text empty).
     /// </summary>
