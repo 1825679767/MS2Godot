@@ -318,7 +318,14 @@ public sealed partial class EffectInstance : Node3D
     /// </summary>
     internal void CatchUp(double missed)
     {
-        if (Finished || Delay > 0 || !(missed > 0)) return;
+        if (Finished || !(missed > 0)) return;
+        if (waitLeft > 0)
+        {
+            // the wait for its start runs on too
+            double wait = waitLeft;
+            waitLeft = (float)Math.Max(0, wait - missed);
+            if ((missed -= wait) <= 0) return;
+        }
         float run = 0;
         foreach (var ps in systems)
             foreach (var e in ps.Def.Emitters) run = Math.Max(run, (float)(e.Lifespan + e.LifespanVar / 2));

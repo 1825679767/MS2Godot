@@ -32,10 +32,14 @@ public sealed class TimeCtl
     ///   children's and the dynamic effects') and gives each one SetAnimType(APP_INIT), Start(now) and SetPhase(elapsed since the
     ///   effect's start) (FUN_141852970, unit_141851fd0.cpp:333-338). Start sets it active (NiTimeController.cpp:70-90). It
     ///   stops when the effect is detached, or at its own end when it clamps.
+    ///   The same walk starts four other graphs: a trigger mesh's at each of its records (triggeractioncli.cpp:680-686), a pet's
+    ///   drop (dropitem.cpp:301-327, every one set to LOOP), a prop at the end of its RandomStartDelay (<see cref="World.RandomStart"/>)
+    ///   and the shared root of a switched instancing, which holds its copies' nodes without their meshes
+    ///   (MeshInstancing::RefreshRootAndSource, meshinstancing.cpp:120-131).
     /// - Not started, a nif the client loads and attaches as it is (CNifLoadingService::Load and CloneCached, nifeffectparam.cpp:2281,
     ///   2376-2425, start nothing): only one the file has active; DontDoUpdate (NiTimeController.inl:152-168) skips the others.
-    ///   These are the map's objects, npcs, items' own models, cube guides, the sky, the quest beam, portals, the instrument and
-    ///   the fishing chair.
+    ///   These are the map's other objects, npcs, items' own models, cube guides, the sky, the quest beam, portals, the instrument,
+    ///   the fishing chair and a couple emotion's path (statecoupleemotion.cpp:253-319).
     /// </summary>
     public static bool Runs(NifStruct c, bool started)
     {

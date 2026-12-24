@@ -19,7 +19,9 @@ namespace Ms2Godot.Tests;
 /// <item>the effects with a ClippingDistance (WorldService::UpdateEntityVisibility) show and hide where the rule says on a slow
 /// walk away and back, once each, compose with what else hides them, take the time they missed, and come back with their
 /// particles in the air; the animated props under the rule too;</item>
-/// <item>the cats of 63000078_cs (SupportBipedLoop) keep moving past their clips' end.</item>
+/// <item>the cats of 63000078_cs (SupportBipedLoop) keep moving past their clips' end;</item>
+/// <item>the sparks with a RandomStartDelay (character_newyear2019) are not seen until their late start, begin there at 0, and
+/// wait on while they are out of range.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -43,6 +45,7 @@ public partial class FieldObjectSettingsCheck : Node
         Try(() => Paused("50000006_dl", 6));
         foreach (var map in new[] { "02020068_bf", "02000174_bf", "02020120_bf" }) Try(() => Range(map));
         Try(() => Loops("63000078_cs"));
+        Try(() => Late("character_newyear2019"));
     }
 
     void Try(Action a) { try { a(); } catch (Exception e) { fails.Add(e.ToString()); } }
@@ -258,6 +261,36 @@ public partial class FieldObjectSettingsCheck : Node
         }
         GD.Print($"field object settings: {name} {n} models keep moving past their clips' end");
         if (n == 0) fails.Add($"{name}: no looping model checked");
+        fb.World.Free();
+    }
+
+    void Late(string name)
+    {
+        var map = FieldMap.Load(packs, flats, name);
+        var fb = new FieldBuilder(packs, AssetIndex.For(packs), builder);
+        foreach (var _ in fb.BuildSteps(map)) { }
+        var late = fb.EffectEntities.Where(x => x.entity.Number("RandomStartDelay") > 0).ToList();
+        if (late.Count == 0 || late.Count != map.Entities.Count(e => e.Number("RandomStartDelay") > 0)) fails.Add($"{name}: {late.Count} of the late props are effects");
+        var roll = FieldEffects.Roll;
+        Node3D root;
+        try { FieldEffects.Roll = r => r - 1; root = FieldEffects.Build(packs, builder, late); }
+        finally { FieldEffects.Roll = roll; }
+        AddChild(root);
+        root.ProcessMode = ProcessModeEnum.Disabled;   // run by hand below
+        const double dt = 1.0 / 60;
+        for (int i = 0; i < late.Count; i++)
+        {
+            var fx = (EffectInstance)root.GetChild(i);
+            double range = late[i].entity.Number("RandomStartDelay"), wait = fx.Delay, ran = 0;
+            if (wait < range - 2 || wait > range - 1) fails.Add($"{name} {fx.Name}: waits {wait:0.##} s with the highest roll of {range}");
+            FieldEffects.Clip(fx, true, 0);
+            FieldEffects.Clip(fx, false, 0.5);
+            if (Math.Abs(wait - 0.5 - fx.Delay) > 1e-3) fails.Add($"{name} {fx.Name}: waits {fx.Delay:0.##} s after half a second out of its range, not {wait - 0.5:0.##}");
+            for (ran = 0.5; ran < wait - 2 * dt; ran += dt) { fx._Process(dt); if (fx.Drawn || fx.Clock > 0) { fails.Add($"{name} {fx.Name}: drawn {ran:0.##} s in, its start is at {wait:0.##}"); break; } }
+            for (int k = 0; k < 6; k++) fx._Process(dt);
+            if (!fx.Drawn || fx.Clock <= 0 || fx.Clock > 0.1) fails.Add($"{name} {fx.Name}: past its start drawn {fx.Drawn}, clock {fx.Clock:0.###}");
+        }
+        GD.Print($"field object settings: {name} {late.Count} props start late");
         fb.World.Free();
     }
 }
