@@ -152,6 +152,8 @@ public partial class MessageBoxWindowCheck : Node
     {
         /// <summary>How far inside its place the face of a button begins, beside and above.</summary>
         public (int X, int Y) Edge { get; init; } = (6, 5);
+        /// <summary>The lines stand in the middle of their field.</summary>
+        public bool Middle { get; init; }
     }
 
     static bool Pressed(BoxItem i) => i is BoxItem.Button or BoxItem.Check or BoxItem.Page or BoxItem.Retract or BoxItem.Step or BoxItem.Radio or BoxItem.DropDown or BoxItem.Input or BoxItem.Amount;
@@ -170,6 +172,7 @@ public partial class MessageBoxWindowCheck : Node
             if (p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && p.Content > 0 && p.Content < p.Height) (y, height) = (p.Y + (p.Of.Middle ? (p.Height - p.Content) / 2 : 0), p.Content);
             list.Add(new($"{p.Of.Item} {p.Of.Index}", p.Of.Item, new Rect2((float)(left * unit + p.X * k), (float)(top * unit + y * k), (float)(p.Width * k), (float)(height * k)), text, p.Of.Width > 0 ? Math.Max(1, p.Width / p.Of.Width) : 1)
             {
+                Middle = p.Of.Middle,
                 Edge = p.Of.Symbol == "btn_imageYesNo" ? (11, 10) : (6, 5),      // the quit question's buttons have thick dark edges
             });
         }
@@ -209,13 +212,18 @@ public partial class MessageBoxWindowCheck : Node
     }
 
     /// <summary>The last text over the lower edge of the dark field, when it stands too near to that edge: a text keeps as much free
-    /// under its lines as on its left, a message in the middle of its field about half of that.</summary>
+    /// under its lines as on its left, one in the middle of its field as much as over them, a message about half of that.</summary>
     static IEnumerable<string> Under(List<Part> parts, double k)
     {
         if (parts.Skip(1).FirstOrDefault(p => p.Item == BoxItem.Dark) is not { } dark) yield break;
         var last = parts.Skip(1).Where(p => !Behind(p.Item) && p.At.Size.Y > 0 && p.At.Position.Y < dark.At.End.Y - k && (!string.IsNullOrEmpty(p.Text) || p.Item is not (BoxItem.Text or BoxItem.Message))).MaxBy(p => p.At.End.Y);
         if (last is not { Item: BoxItem.Text or BoxItem.Message }) yield break;
         double free = dark.At.End.Y - last.At.End.Y, least = last.Item == BoxItem.Text ? MessageBoxLayout.TextTop + MessageBoxLayout.UnderLast : 6;
+        if (last is { Item: BoxItem.Text, Middle: true })
+        {
+            double over = last.At.Position.Y - parts.Skip(1).Where(p => p != last && p.Item != BoxItem.Dark && p.At.End.Y <= last.At.Position.Y + k).Select(p => p.At.End.Y).DefaultIfEmpty(dark.At.Position.Y).Max();
+            least = Math.Clamp(over / k - 2, 6, least);
+        }
         if (free < least * k - 1) yield return $"{last.Name} ends {free / k:0.0} over the lower edge of the dark field, at least {least:0.0} is right";
     }
 
