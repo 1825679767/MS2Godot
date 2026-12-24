@@ -486,6 +486,21 @@ public partial class MessageBoxTests
         if (s.Window.Laid.Find(BoxItem.Check) is { } c) Assert.That(c.Y, Is.GreaterThanOrEqualTo(s.Window.Laid.Message.Y + s.Window.Laid.Message.Height - 6));
     }
 
+    /// <summary>A box a little higher than the screen becomes wider for a text that needs fewer lines then, not for a single line.</summary>
+    [Test]
+    [GameData]
+    public void OnlyATextThatNeedsTheWidthMakesABoxWider([Values] bool words)
+    {
+        var s = Drawn(Pixel);
+        s.Window.Measure = (e, _, width) => e.Item == BoxItem.Message && words ? (Math.Ceiling(1000 / width) * 27, 27) : (27, 27);
+        MessageBoxQueue.Show(Sample(0x26, "Do you want to do this?"));
+        s.Run(0.6);
+        var laid = s.Window.Laid;
+        Assert.That((laid.Height + 2 * MessageBoxLayout.Edge) * s.Window.Scale * PixelUnit, Is.EqualTo(Pixel.Height).Within(5), "as high as the screen lets it be");
+        Assert.That(laid.Width, words ? Is.GreaterThan(500) : Is.EqualTo(358).Within(1));
+        Assert.That(laid.Message.Height, Is.GreaterThanOrEqualTo(laid.Message.Content), "nothing of it is hidden");
+    }
+
     /// <summary>The text under the message keeps as much free over the dark field's lower edge as on its left, on a phone and where it grows.</summary>
     [Test]
     [GameData]

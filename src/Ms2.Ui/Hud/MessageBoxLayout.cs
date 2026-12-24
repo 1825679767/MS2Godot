@@ -290,16 +290,23 @@ public sealed class MessageBoxLayout
     public Laid Lay(MessageBoxContent box, Measure measure, double room, double widest = 0, double finger = 0, Func<BoxElement, double> label = null)
     {
         double wider = Sized ? Math.Max(0, box.Width - Width) : 0;
+        Laid best = null;
         while (true)
         {
             var laid = Lay(box, measure, room, wider, finger, label, out bool fits);
             if (Staged && finger > 0) Lower(laid);
-            if (fits || Painted || Staged || Width + wider + WiderStep > widest) return laid;
+            if (fits || Painted || Staged) return laid;
+            // more width that shows no more of the message is not taken
+            if (best == null || Hidden(laid) < Hidden(best) - 0.5) best = laid;
+            if (Width + wider + WiderStep > widest) return best;
             wider += WiderStep;
         }
     }
 
     const double WiderStep = 60;
+
+    /// <summary>How much higher the message is than its field, with what the box is higher than the screen.</summary>
+    static double Hidden(Laid laid) => laid.Height + (laid.Message is { } m ? Math.Max(0, m.Content + TextTop - m.Height) : 0);
 
     /// <summary>How far the scene's figure reaches over the box. Under its buttons the scene has about twice as much free.</summary>
     public const double FigureOver = 58;
