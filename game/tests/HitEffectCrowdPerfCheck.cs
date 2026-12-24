@@ -6,6 +6,7 @@ using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
@@ -18,17 +19,23 @@ namespace Ms2Godot.Tests;
 /// Bench (res://tests/hit_effect_crowd_perf.tscn, run with --fixed-fps 60): what a crowd's hit effects on one target cost with
 /// the hit effect throttle (<see cref="HitEffectThrottle"/>, the Korean client) and without it (the global client,
 /// <see cref="DamageHitEffects.WithoutThrottle"/>). Ten players, one of them the own one, hit the same target; each plays
-/// the effectHit of a skill of its job from the game data. Phases of 600 frames (10 s) after 180 to settle: no hits, then 4 and
-/// 10 hits per second and player, throttled and not. Each prints the plays per second, the live effects, the median, p95 and
-/// p99 frame ms, the effects' own _Process ms and the main thread's bytes per frame. Quits with 0, or 1 without effects.
+/// the effectHit of a skill of its job from the game data, through the layer a damage packet's hit effects take
+/// (<see cref="CombatLayer.PlayEffect(string, Vector3, float, int, bool, Ms2.Formats.Options.EffectOpacityGroup)"/>). Phases of
+/// 600 frames (10 s) after 180 to settle: no hits, then 4 and 10 hits per second and player, throttled and not, the latter
+/// with a new effect for each play and with the finished ones played again (<see cref="EffectPool"/>), and the heaviest
+/// again with the effects' sounds. Each prints the plays per second, the live effects, the median, p95 and p99 frame
+/// ms, the plays' own ms, the effects' own _Process ms and the main thread's bytes per frame. Quits with 0, or 1 without effects.
 /// </summary>
 public partial class HitEffectCrowdPerfCheck : Node3D
 {
     const int Players = 10, Settle = 180, Window = 600;
-    static readonly (string Name, float PerSecond, bool Throttled)[] Phases =
+    static readonly (string Name, float PerSecond, bool Throttled, bool Pool, bool Sound)[] Phases =
     {
-        ("no hits", 0, true), ("4 hits/s each, throttled", 4, true), ("4 hits/s each, all", 4, false),
-        ("10 hits/s each, throttled", 10, true), ("10 hits/s each, all", 10, false),
+        ("no hits", 0, true, true, false), ("4 hits/s each, throttled", 4, true, true, false),
+        ("4 hits/s each, all, no pool", 4, false, false, false), ("4 hits/s each, all", 4, false, true, false),
+        ("10 hits/s each, throttled", 10, true, true, false),
+        ("10 hits/s each, all, no pool", 10, false, false, false), ("10 hits/s each, all", 10, false, true, false),
+        ("10 hits/s each, all, no pool, with sound", 10, false, false, true), ("10 hits/s each, all, with sound", 10, false, true, true),
     };
 
     readonly List<string> effects = new();
@@ -36,15 +43,17 @@ public partial class HitEffectCrowdPerfCheck : Node3D
     readonly List<double> frameMs = new(Window);
     readonly Stopwatch sw = new();
     readonly HitEffectThrottle throttle = new();
-    RegionSkills skills;
+    CombatLayer combat;
+    FieldAudio audio;
+    PackSet packs;
     int phase, frame, plays;
-    long bytes0, live;
+    long bytes0, live, playTicks;
     uint now = 1000;
 
     public override void _Ready()
     {
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-        var packs = PackSet.Shared(Settings.DataDir);
+        packs = PackSet.Shared(Settings.DataDir);
         var tables = GameTables.Shared(packs, "en");
         // one effectHit per job (skill ids 10100001 to 11199999), then a second one for the last two players
         var perJob = new SortedDictionary<uint, List<string>>();
@@ -61,8 +70,7 @@ public partial class HitEffectCrowdPerfCheck : Node3D
         for (int k = 0; effects.Count < Players && k < 8; k++)
             foreach (var l in perJob.Values) if (k < l.Count && effects.Count < Players) effects.Add(l[k]);
         if (effects.Count < Players) { GD.PrintErr("hit effect crowd perf: FAIL no effects"); GetTree().Quit(1); return; }
-        skills = new RegionSkills(packs, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs));
-        AddChild(skills);
+        combat = new CombatLayer(packs, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs), EffectTable.For(packs), this) { ViewerOf = () => null };
         var cam = new Camera3D { Far = 100000, Fov = 50 };
         AddChild(cam);
         cam.LookAtFromPosition(new Vector3(0, 900, 1100), new Vector3(0, 100, 0));
@@ -73,17 +81,26 @@ public partial class HitEffectCrowdPerfCheck : Node3D
 
     public override void _Process(double delta)
     {
-        if (skills == null) return;
+        if (combat == null) return;
         now += 1000 / 60;
         var p = Phases[phase];
+        combat.Process((float)delta);   // the effects' lights
+        EffectPool.Paused = !p.Pool;
         if (p.PerSecond == 0) return;
+        if (p.Sound && audio == null)
+        {
+            AddChild(audio = new FieldAudio());
+            if (!audio.Open(Settings.DataDir, packs)) { GD.PrintErr("hit effect crowd perf: FAIL no sound bank"); GetTree().Quit(1); combat = null; return; }
+        }
         for (int i = 0; i < Players; i++)
         {
             due[i] += p.PerSecond / 60f;
             if (due[i] < 1) continue;
             due[i] -= 1;
             if (p.Throttled && !throttle.TryPlay(1, effects[i], now, i == 0)) continue;
-            skills.Insert(effects[i], new Xform(new Vec3(0, 0, 100), Xform.Identity.R, 1), true, i, i == 0 ? 1 : 3);
+            long s0 = Stopwatch.GetTimestamp();
+            combat.PlayEffect(effects[i], new Vector3(0, 100, 0), 0f, i == 0 ? 1 : 3);
+            playTicks += Stopwatch.GetTimestamp() - s0;
             plays++;
         }
     }
@@ -103,7 +120,7 @@ public partial class HitEffectCrowdPerfCheck : Node3D
         if (frame == Settle)
         {
             GC.Collect(); GC.WaitForPendingFinalizers();
-            plays = 0; live = 0; frameMs.Clear();
+            plays = 0; live = 0; playTicks = 0; frameMs.Clear();
             EffectInstance.CountTicks = EffectInstance.CountBytes = EffectInstance.CountInstances = 0; EffectInstance.Count = true;
             bytes0 = GC.GetAllocatedBytesForCurrentThread();
             sw.Restart();
@@ -118,8 +135,10 @@ public partial class HitEffectCrowdPerfCheck : Node3D
         EffectInstance.Count = false;
         frameMs.Sort();
         GD.Print($"hit effect crowd perf: {Phases[phase].Name}: {plays * 60f / Window:0.0} plays/s, {live} live effects, frame median {At(0.5):0.000} "
-            + $"p95 {At(0.95):0.000} p99 {At(0.99):0.000} ms (mean {frameMs.Average():0.000}), effects _Process "
-            + $"{EffectInstance.CountTicks * 1000.0 / Stopwatch.Frequency / Window:0.000} ms/frame, main thread {bytes / Window} B/frame");
+            + $"p95 {At(0.95):0.000} p99 {At(0.99):0.000} ms (mean {frameMs.Average():0.000}), plays {playTicks * 1000.0 / Stopwatch.Frequency / Window:0.000} ms/frame, effects _Process "
+            + $"{EffectInstance.CountTicks * 1000.0 / Stopwatch.Frequency / Window:0.000} ms/frame, main thread {bytes / Window} B/frame, {EffectInstance.CountBytes / Window} of them the effects' _Process"
+            + $", {combat.Pool?.Built ?? 0} built, {combat.Pool?.Reused ?? 0} played again and {combat.Pool?.Dropped ?? 0} dropped so far"
+            + (audio == null ? "" : $", {audio.EffectSoundsPlayed} sounds so far"));
         frame = 0;
         if (++phase < Phases.Length) return;
         phase = 0;
