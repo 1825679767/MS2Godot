@@ -204,6 +204,8 @@ public partial class HudScene
             return;
         }
         var r = TouchRect(m, e);
+        // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes
+        if (r.Size == Vector2.Zero && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;
         r.Position -= shift;
         float minH = 0f;
@@ -219,11 +221,11 @@ public partial class HudScene
             minH = (top + (rows == 0 ? 0f : QuestBar + questGuideSide.ListHeight(1))) * unit;
         }
         else if (part == TouchHudPart.Notice)       // its list lies outside the screen
-            r = new Rect2(Mathf.Max(0f, r.Position.X), r.GetCenter().Y - NoticeHandleH * .5f * unit, NoticeHandleW * unit, NoticeHandleH * unit);
+            r = new Rect2(Mathf.Max(touchLayout.HudSide, r.Position.X), r.GetCenter().Y - NoticeHandleH * .5f * unit, NoticeHandleW * unit, NoticeHandleH * unit);
         else if (part == TouchHudPart.SidePopup)    // the open popup slides out of its button and back into it
         {
             if (r.Size.X < SidePopupFolded * unit) touchPopupY = r.Position.Y / unit;
-            r = new Rect2(0f, touchPopupY * unit, 66f * unit, 103f * unit);    // the glow above and below it takes a finger too
+            r = new Rect2(touchLayout.HudSide, touchPopupY * unit, 66f * unit, 103f * unit);    // the glow above and below it takes a finger too
         }
         else if (part == TouchHudPart.StatBar && TouchChild(e, "m_playerInfo") is { } info && TouchRect(m, info) is { Size: var size } g && size != Vector2.Zero)
         {
@@ -240,7 +242,12 @@ public partial class HudScene
     static Rect2 TouchRect(MovieDialog m, AsDisplayObject o)
     {
         var b = o is AsContainer c ? c.VisibleBounds() : o.GetBounds(o);
-        if (b.IsEmpty) return default;
+        return b.IsEmpty ? default : TouchRect(m, o, b);
+    }
+
+    /// <summary>A box in an object's own space, in window pixels.</summary>
+    static Rect2 TouchRect(MovieDialog m, AsDisplayObject o, RectD b)
+    {
         var (x0, y0) = o.LocalToGlobal(b.X, b.Y);
         var (x1, y1) = o.LocalToGlobal(b.X + b.W, b.Y + b.H);
         var t = m.View.GetGlobalTransformWithCanvas();
@@ -388,7 +395,7 @@ public partial class HudScene
         touchUnits[(int)TouchHudPart.MenuRow] = unit;
         KeepTouchGround(TouchChild(entity, "m_deco"), low);
         if (low == 0) return;
-        float cell = TouchMenu.Cell(unit, touchLayout.PxPerMm), scale = TouchMenu.Scale(unit, touchLayout.PxPerMm) * unit, right = touchLayout.Width - TouchMenu.Edge * unit;
+        float cell = TouchMenu.Cell(unit, touchLayout.PxPerMm), scale = TouchMenu.Scale(unit, touchLayout.PxPerMm) * unit, right = touchLayout.Width - touchLayout.HudSide - TouchMenu.Edge * unit;
         float h = TouchMenu.RowHeight * scale;
         touchPlaces.Set(TouchHudPart.MenuRow, right - low * cell, end - h, low * cell, h);
         if (above == 0) return;

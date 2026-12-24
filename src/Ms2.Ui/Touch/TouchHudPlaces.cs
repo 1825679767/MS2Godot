@@ -214,6 +214,7 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 1f, -4f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 0f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
 
         // the kill combo: over the player's head, under the boss bar's place
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
@@ -503,7 +504,8 @@ public sealed class TouchHudPlaces
     {
         if (a.Part == TouchHudPart.Safe)
         {
-            at = wide ? OutOfInsets(home.X, home.W, layout.InsetLeft, layout.InsetRight, layout.Width)
+            float side = layout.HudSide;
+            at = wide ? side + OutOfInsets(home.X - side, home.W, layout.InsetLeft - side, layout.InsetRight - side, layout.Width - 2f * side)
                 : OutOfInsets(home.Y, home.H, layout.InsetTop, layout.InsetBottom, layout.Height);
             return true;
         }

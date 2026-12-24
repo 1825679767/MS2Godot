@@ -501,7 +501,7 @@ public partial class HudScene
         }
         // a place of its own and not the measured one: the buttons must not move when an icon comes or goes
         float unit = gameMenuMovie is { Released: false, View: { } menu } ? Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
-        var floor = new TouchFloor(unit, Settings.TouchMenuSide == TouchOptions.MenuSide.Stick);
+        var floor = new TouchFloor(unit, Settings.TouchMenuSide == TouchOptions.MenuSide.Stick, UiScale.SafeHudWindow(size).OffsetX);
         if (size == touchSize && dpi == touchDpi && insets == touchInsets && floor == touchFloor) return;
         (touchSize, touchDpi, touchInsets, touchFloor) = (size, dpi, insets, floor);
         if (touchReader.AnyFinger) touchReader.ReleaseAll();

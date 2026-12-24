@@ -17,7 +17,9 @@ public readonly record struct TouchPlace(TouchButton Button, float X, float Y, f
 /// <summary>What of the interface lies in the corners: it grows with the interface and not with the screen.</summary>
 /// <param name="Unit">Window pixels per stage unit, 0 with no interface.</param>
 /// <param name="ByStick">The menu's icons stand in the stick's corner; else its bottom row is under the large button.</param>
-public readonly record struct TouchFloor(float Unit, bool ByStick = false);
+/// <param name="Side">What the interface leaves free at either side (the option "HUD aspect limit"): the layout is
+/// that of a screen without these sides.</param>
+public readonly record struct TouchFloor(float Unit, bool ByStick = false, float Side = 0f);
 
 /// <summary>
 /// Port extension, not in the client: where the touch controls sit. The places are data in millimetres (<see cref="Default"/>),
@@ -101,11 +103,13 @@ public sealed class TouchLayout
     /// <summary>The menu's icons stand in the stick's corner.</summary>
     public bool MenuByStick { get; private set; }
     public bool Mirrored { get; private set; }
-    /// <summary>The safe area's insets as given; the buttons and the stick count the wider side on both.</summary>
+    /// <summary>The safe area's insets; the buttons and the stick count the wider side on both.</summary>
     public float InsetLeft { get; private set; }
     public float InsetTop { get; private set; }
     public float InsetRight { get; private set; }
     public float InsetBottom { get; private set; }
+    /// <summary>What the interface leaves free at either side (<see cref="TouchFloor.Side"/>); the side insets are never less.</summary>
+    public float HudSide { get; private set; }
     /// <summary>The arc's pivot (the large button's centre) and the radius the arc's own area reaches to.</summary>
     public float PivotPxX { get; private set; }
     public float PivotPxY { get; private set; }
@@ -140,10 +144,10 @@ public sealed class TouchLayout
     public void Resolve(float width, float height, float dpi, int sizePercent, bool mirrored,
         float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, TouchFloor floor = default, TouchPlace[] places = null)
     {
-        MenuByStick = floor.ByStick;
+        (MenuByStick, HudSide) = (floor.ByStick, floor.Side);
         PxPerMm = Density(width, height, dpi);
         (Width, Height, Mirrored) = (width, height, mirrored);
-        (InsetLeft, InsetTop, InsetRight, InsetBottom) = (insetLeft, insetTop, insetRight, insetBottom);
+        (InsetLeft, InsetTop, InsetRight, InsetBottom) = (MathF.Max(insetLeft, HudSide), insetTop, MathF.Max(insetRight, HudSide), insetBottom);
         int percent = Math.Clamp(sizePercent, SizeMin, SizeMax);
         float unit = floor.Unit, gap = TouchHudPlaces.Gap * unit;
         float map = unit > 0f ? insetTop + MapBottom * unit + gap : 0f, line = map + ChatLineH * PxPerMm + gap;

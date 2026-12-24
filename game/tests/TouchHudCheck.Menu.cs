@@ -54,7 +54,7 @@ public partial class TouchHudDriver
             // the framed icons are drawn a little higher than the bare ones, as at home
             float larger = (float)MenuEntries().First().Entry.scaleX;
             var line = order.Take(6).Select(n => bottom ? (menuHome[n].Y - menuHome[order[0]].Y) * larger : 0f).ToArray();
-            float From(Vector2 p) => left ? p.X : layout.Width - p.X;
+            float From(Vector2 p) => (left ? p.X : layout.Width - p.X) - layout.HudSide;
             float edge = From(at[0]) - cell * .5f;
             Check(Mathf.Abs(edge - 6f * unit) <= 1.5f, $"{when}: the menu's {what} begins {edge:0.0} px from the edge");
             for (int i = 1; i < at.Length; i++)
@@ -67,11 +67,17 @@ public partial class TouchHudDriver
             if (!bottom && byStick)
             {
                 Check(foot - at[0].Y >= 7f * layout.PxPerMm - 1f, $"{when}: the menu's rows are {foot - at[0].Y:0.0} px apart");
-                Check(Mathf.Abs(From(at[0]) - (left ? now.Values.Min(p => p.X) : layout.Width - now.Values.Max(p => p.X))) <= .6f, $"{when}: the two rows do not begin at one edge");
+                Check(Mathf.Abs(From(at[0]) - now.Values.Min(From)) <= .6f, $"{when}: the two rows do not begin at one edge");
             }
             foot = at[0].Y;
         }
         CheckShadows(when, onLeft);
+        // a movie draws nothing outside its own part of the window (the option "HUD aspect limit")
+        if (PartMovie(TouchHudPart.MenuIcons).View.ClipRect is { } drawn)
+        {
+            foreach (var (name, p) in now)
+                Check(p.X - cell * .5f >= drawn.Position.X - .5f && p.X + cell * .5f <= drawn.End.X + .5f, $"{when}: {name} at {p.X:0} is cut off, the menu is drawn from {drawn.Position.X:0} to {drawn.End.X:0}");
+        }
         // each cell is its icon's alone, and beside the cells is nothing of the menu
         int cells = 0;
         foreach (var (name, _, button) in MenuEntries())

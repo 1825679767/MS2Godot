@@ -485,6 +485,10 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return Settle();
         Check((bool)Get("touchUp"), "the option on brings nothing up");
+        // the other parts keep clear of its room only if it was measured, with a movie or without one
+        var boss = PartMovie(TouchHudPart.BossBar);
+        Check(boss != null && Places.Width(TouchHudPart.BossBar) > 200f, $"the boss bar takes no room: {PlaceBox(TouchHudPart.BossBar)}");
+        Say($"the boss bar has {PlaceBox(TouchHudPart.BossBar)}, {(boss?.Host.Controller.PartHost == null ? "the original" : "drawn without a movie")}");
         if (Without != null)
         {
             for (var each = FourLayouts(picturesOnly: true); each.MoveNext();) yield return each.Current;

@@ -69,7 +69,8 @@ minimap (over the stick where the skill buttons reach up to it), and a few fadin
 These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
 notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
 
-The menu's bottom row of icons is at the edge of the window, as in the original, not at the edge of the safe area. It grows
+The menu's bottom row of icons is at the edge of the window, as in the original, not at the edge of the safe area. With the
+option "HUD aspect limit" that is the edge of the HUD's narrower part, and the buttons and the stick move in with it. The row grows
 with the interface size, so with the icons below the skill buttons those go up as far as the large one needs to stay above it.
 
 The buffs and debuffs end on the line of the menu's icons and grow outward, a second row above the first. Their icons are at
