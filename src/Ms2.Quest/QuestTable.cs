@@ -557,7 +557,7 @@ public sealed partial class QuestTable
                 if ((string)v.Attribute("feature") is { Length: > 0 } f && !featureOn(f)) continue;
                 c.ChoiceRewards.Add(RewardItem(v));
             }
-            c.ChoiceRewards.AddRange(Gms2Rewards(reward, global: true));
+            c.ChoiceRewards.AddRange(Gms2Rewards(reward, global: featureOn("GlobalQuestRewardItem")));
         }
         // <acceptReward>'s <v> rows into m_rewards (questdata.cpp:1432), loaded as the complete reward's are
         if (q.Element("acceptReward") is { } accept)
@@ -582,22 +582,30 @@ public sealed partial class QuestTable
     }
 
     /// <summary>
-    /// The reward rows of GMS2's quest files: &lt;essentialItem&gt; and &lt;essentialJobItem&gt; (code, rank, count) in place of the KMS
-    /// &lt;v&gt; rows, and in a complete reward &lt;globalEssentialItem&gt; and &lt;globalEssentialJobItem&gt; as well. A row with code 0 is an
-    /// empty slot and is skipped. INFERRED from the data (the GMS2 reader is not in the restored source): where a complete reward
-    /// has global rows with a code, they replace the essential rows (a quest that has both lists them twice, e.g. the same twelve
-    /// job weapons in both), otherwise the essential rows are the reward. STILL-OPEN: which of the two the GMS2 client reads.
+    /// The reward rows of GMS2's quest files (the global client's 0x14042c5b0): &lt;essentialItem&gt; and &lt;essentialJobItem&gt; (code,
+    /// rank, count) in place of the KMS &lt;v&gt; rows. In a complete reward with the feature GlobalQuestRewardItem on, a list with
+    /// rows in &lt;globalEssentialItem&gt; (&lt;globalEssentialJobItem&gt;) holds those in place of its own, each list by itself; a
+    /// global row of all zeros leaves the list empty. A row with code 0 is an empty slot and is skipped.
     /// </summary>
     static IEnumerable<QuestRewardItem> Gms2Rewards(XElement reward, bool global)
     {
-        static List<QuestRewardItem> Rows(XElement e, string a, string b) => e.Elements().Where(x => x.Name.LocalName == a || x.Name.LocalName == b)
-            .Select(x => RewardItem(x)).Where(r => r.ItemId != 0).ToList();
-        if (global)
+        static List<QuestRewardItem> Rows(XElement e, string name) => e.Elements(name).Select(Gms2RewardItem).ToList();
+        IEnumerable<QuestRewardItem> List(string plain, string own)
         {
-            var g = Rows(reward, "globalEssentialItem", "globalEssentialJobItem");
-            if (g.Count > 0) return g;
+            var g = global ? Rows(reward, own) : [];
+            if (g.Count == 0) return Rows(reward, plain);
+            return g.Contains(new QuestRewardItem(0, 0, 0)) ? [] : g;
         }
-        return Rows(reward, "essentialItem", "essentialJobItem");
+        return List("essentialItem", "globalEssentialItem").Concat(List("essentialJobItem", "globalEssentialJobItem")).Where(r => r.ItemId != 0);
+    }
+
+    static QuestRewardItem Gms2RewardItem(XElement v)
+    {
+        int code = 0, itemRank = 1, count = 0;
+        QueryInt(v, "code", ref code);
+        QueryInt(v, "rank", ref itemRank);
+        QueryInt(v, "count", ref count);
+        return new QuestRewardItem(code, itemRank, count);
     }
 
     /// <summary>

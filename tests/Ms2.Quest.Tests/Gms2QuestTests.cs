@@ -10,9 +10,9 @@ namespace Ms2.Quest.Tests;
 [DataFixture]
 public class Gms2QuestTests
 {
-    static QuestData One(string basic, string body)
+    static QuestData One(string basic, string body, bool globalRewards = true)
     {
-        var t = new QuestTable("NA", _ => true);
+        var t = new QuestTable("NA", f => globalRewards || f != "GlobalQuestRewardItem");
         t.AddQuests(XDocument.Parse($@"<ms2><quest id=""7""><basic {basic} />{body}</quest></ms2>"));
         return t.Quest(7);
     }
@@ -42,7 +42,20 @@ public class Gms2QuestTests
             <globalEssentialJobItem code=""0"" rank=""0"" count=""0""/></completeReward>");
         Assert.That(q.Complete.ChoiceRewards, Is.EqualTo(new[] { new QuestRewardItem(20000002, 1, 3) }));
         var onlyEmpty = One("", @"<completeReward><essentialItem code=""20000002"" rank=""1"" count=""5""/><globalEssentialItem code=""0"" rank=""0"" count=""0""/></completeReward>");
-        Assert.That(onlyEmpty.Complete.ChoiceRewards, Is.EqualTo(new[] { new QuestRewardItem(20000002, 1, 5) }));
+        Assert.That(onlyEmpty.Complete.ChoiceRewards, Is.Empty, "a global row of zeros empties the list");
+    }
+
+    [Test]
+    public void EachRewardListTakesItsOwnGlobalRows()
+    {
+        const string body = @"<completeReward><essentialItem code=""20000002"" rank=""1"" count=""5""/><essentialJobItem code=""10000003"" rank=""3"" count=""1""/>
+            <globalEssentialItem code=""20000004"" count=""2""/></completeReward>";
+        Assert.That(One("", body).Complete.ChoiceRewards, Is.EqualTo(new[] { new QuestRewardItem(20000004, 1, 2), new QuestRewardItem(10000003, 3, 1) }),
+            "the job list has no global rows and keeps its own; a missing rank is 1");
+        Assert.That(One("", body, globalRewards: false).Complete.ChoiceRewards, Is.EqualTo(new[] { new QuestRewardItem(20000002, 1, 5), new QuestRewardItem(10000003, 3, 1) }),
+            "the feature off: the plain rows");
+        var accept = One("", body.Replace("completeReward", "acceptReward"));
+        Assert.That(accept.AcceptRewards, Is.EqualTo(new[] { new QuestRewardItem(20000002, 1, 5), new QuestRewardItem(10000003, 3, 1) }), "the accept reward has no global rows");
     }
 
     [Test]
@@ -65,6 +78,11 @@ public class Gms2QuestTests
         Assert.That(q.Complete.ChoiceRewards.All(r => r.ItemId != 0), Is.True, "no empty slot");
         Assert.That(t.Quest(71000009), Is.Not.Null, "a quest whose locale holds its feature name");
         Assert.That(t.Quest(90000060)?.Account ?? false, Is.True);
+        // this quest has two global items and an all zero global job row: only those two with the feature on, its own lists with it off
+        Assert.That(t.Quest(50001641).Complete.ChoiceRewards.Select(r => r.ItemId), Is.EqualTo(new[] { 20000024, 20000030 }));
+        var off = QuestTable.Load(new PackSet(data), new[] { "en" }, "NA", f => f != "GlobalQuestRewardItem");
+        Assert.That(off.Quest(50001641).Complete.ChoiceRewards.Take(3).Select(r => r.ItemId), Is.EqualTo(new[] { 20000025, 20000031, 13100248 }));
+        Assert.That(off.Quest(50001641).Complete.ChoiceRewards, Has.Count.EqualTo(15));
     }
 
     [Test]
