@@ -106,7 +106,7 @@ public partial class ServerListCheck : Node
         page.Probe = Answer;
         await Frames(1);        // the root takes no child while the scenes start
         GetTree().Root.AddChild(page);
-        GetTree().CurrentScene = page;
+        GetTree().CurrentScene = page;      // the back button goes to the scene
         if (text == null && Long) { var tables = page.Servers.Text; text = key => key.StartsWith("$s_ms2godot", StringComparison.Ordinal) ? Longer(key) : tables(key); }
         if (text != null) { page.Servers.Text = text; page.Page.Relayout(); page.Servers.StreamingChanged(); }
         for (int i = 0; i < 600 && !page.BackdropDone; i++) await Frames(1);
@@ -144,6 +144,7 @@ public partial class ServerListCheck : Node
         GD.Print($"server list: window {ScreenMode.PixelSize(GetWindow())}, {page.Page.GetType().Name}");
         await Picture("empty");
         await Open(3);
+        if (page.Page is ServerPlainPage) { await Damaged(); return; }
         await Picture("three");
         page.Servers.Choose(2);
         await Picture("three-down-chosen");
@@ -161,6 +162,7 @@ public partial class ServerListCheck : Node
         if (Long) return;
         if (page.Page is ServerDesktopPage) await Measure(); else await MeasurePhone();
         await Use();
+        await Language();
         await Plain();
     }
 
@@ -261,13 +263,27 @@ public partial class ServerListCheck : Node
 
             // the back button of a device: one step
             await Press(ServerSpot.Add, "add");
-            GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest);
+            await BackKey();
             Check(s.Question == ServerAsk.None, "back closes the dialog");
-            GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest);
+            await BackKey();
             Check(s.Question == ServerAsk.Quit, "back on the page asks whether to quit");
             await Picture("quit");
             await Hit(Key.Escape);
             Check(s.Question == ServerAsk.None, "Esc is a no");
+
+            if (page.Page is ServerPhonePage touched)
+            {
+                await Open(3);
+                (s, touched) = (page.Servers, (ServerPhonePage)page.Page);
+                done.Clear();
+                var list = touched.Window.Areas.First(a => a.List != null).List;
+                for (int i = 0; i < 2; i++)
+                {
+                    var row = list.Parts.First(x => x.Name == "server 1").Box.Moved(list.View.X, list.View.Y - list.Scroll.Offset);
+                    await Finger(new Vector2(row.X + row.W / 2f, row.Y + row.H / 2f));
+                    Check(s.Chosen == 1 && done.Count == i, $"finger {i + 1} on a row: row {s.Chosen}, {string.Join(", ", done)}");
+                }
+            }
 
             // the keys a pad gives
             await Open(3);
@@ -280,20 +296,24 @@ public partial class ServerListCheck : Node
             await Hit(Key.Enter);
             Check(done.SequenceEqual(new[] { "192.0.2.10:6553" }), "Enter connects: " + string.Join(", ", done));
 
-            await Press(ServerSpot.Options, "options");
-            await Frames(10);
-            Check(page.Options is { IsOpen: true }, "the options open");
+            await OpenOptions();
             await Picture("options");
             await Hit(Key.Escape);
-            await Frames(10);
-            Check(s.Question == ServerAsk.None, "Esc in the options is not the page's");
-            if (page.Options is { IsOpen: true }) Check(false, "Esc closes the options");
+            await Gone();
+            Check(page.Options is { IsOpen: false } && s.Question == ServerAsk.None, "Esc closes the options and nothing else");
+            await OpenOptions();
+            await BackKey();
+            await Gone();
+            Check(page.Options is { IsOpen: false } && s.Question == ServerAsk.None, "back closes the options and nothing else");
+
+            await OtherSizes();
+            s = page.Servers;
 
             Settings.StreamerMode = true;
             await Picture("streamer");
             Check(!Enumerable.Range(0, 3).Any(i => Row(i).Contains("192.") || Names.Any(n => Row(i).Contains(n))), "streamer mode hides names and addresses: " + Row(0));
             await Press(ServerSpot.Add, "add");
-            Check(Fields[1].Secret, "the address is not readable while it is typed");
+            Check(Fields[0].Secret && Fields[1].Secret, "neither the name nor the address is readable while it is typed");
             await Type("x");
             await Hit(Key.Tab);
             await Type("192.0.2.9");
@@ -306,6 +326,94 @@ public partial class ServerListCheck : Node
             LauncherScene.Connect -= Joined;
             LauncherScene.SinglePlayer -= Single;
         }
+    }
+
+    /// <summary>A data folder whose art cannot be read (a damaged pack): the plain page stays usable, whatever its options do.</summary>
+    async Task Damaged()
+    {
+        var s = page.Servers;
+        await Picture("three-plain");
+        s.OpenOptions();
+        await Frames(10);
+        Check(page.Options is null or { IsViewShown: true }, "options that cannot be drawn are not open");
+        await Hit(Key.Escape);
+        await Frames(10);
+        await Hit(Key.Escape);
+        Check(s.Question == ServerAsk.Quit, "the page has its keys: " + s.Question);
+        await Picture("quit-plain");
+    }
+
+    // the options come and go with the movie's own steps, whatever the frame rate
+    async Task OpenOptions()
+    {
+        // a display without a mode of this window's size: the movie would show another row, which counts as a change, and closing asks
+        var modes = ScreenMode.Modes;
+        if (!modes.IsAvailable(size.X, size.Y) && modes.Modes.FirstOrDefault(ScreenModes.Usable) is { Width: > 0 } mode) modes.PickRow(GameOptions.Current.GraphicOption, mode.Width, mode.Height);
+        await Press(ServerSpot.Options, "options");
+        await LiveWait.Until(GetTree(), () => page.Options is { IsViewShown: true }, 600);
+        await LiveWait.Frames(GetTree(), 30);
+        Check(page.Options is { IsViewShown: true }, "the options open");
+    }
+
+    Task Gone() => LiveWait.Until(GetTree(), () => !page.Options.IsOpen, 600);
+
+    /// <summary>The device's back button, as the engine tells it.</summary>
+    async Task BackKey() { GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest); await Frames(2); }
+
+    /// <summary>The window's size and the interface's size change while the dialog is open: what was typed stays, and it can be finished.</summary>
+    async Task OtherSizes()
+    {
+        var s = page.Servers;
+        int count = s.Count;
+        await Press(ServerSpot.Add, "add");
+        await Type("Turned");
+        foreach (var to in new[] { new Vector2I(size.X * 3 / 4, size.Y * 3 / 4), size })
+        {
+            ScreenMode.ApplyRequest(new WindowRequest(false, false, to.X, to.Y));
+            await Frames(20);
+            Check(s.Question == ServerAsk.Add && Fields[0].Visible && Fields[0].Text == "Turned", $"at {to} the dialog has what was typed: {s.Question} {Fields[0].Text}");
+            InsideTheWindow($"at {to}");
+        }
+        UiScale.SetExtraScale(Arg("--scale", "100") == "100" ? 125 : 100);
+        await Frames(5);
+        Check(s.Question == ServerAsk.Add && Fields[0].Text == "Turned", "with another interface size too: " + Fields[0].Text);
+        UiScale.SetExtraScale(int.Parse(Arg("--scale", "100")));
+        await Frames(5);
+        Check(page.LanguageReloadHeld, "a new language waits for the dialog");
+        if (!Fields[0].HasFocus()) Fields[0].GrabFocus();
+        await Hit(Key.Enter);
+        await Type("192.0.2.202:6553");
+        await Hit(Key.Enter);
+        Check(s.Question == ServerAsk.None && s.Count == count + 1 && Row(count) == "Turned 192.0.2.202:6553", $"and is finished there: {s.Question} {s.Error} {Row(s.Count - 1)}");
+        s.AskRemove();
+        s.Yes();
+    }
+
+    void InsideTheWindow(string when)
+    {
+        var all = new Rect2(Vector2.Zero, ScreenMode.PixelSize(GetWindow()));
+        foreach (var f in Fields) Check(all.Encloses(f.GetGlobalRect()), $"{when} the {f.Name} field is at {f.GetGlobalRect()}");
+    }
+
+    /// <summary>A finger on the glass, as the display tells it.</summary>
+    async Task Finger(Vector2 at)
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventScreenTouch { Index = 0, Position = at, Pressed = down, WindowId = GetWindow().GetWindowId() });
+            await Frames(2);
+        }
+    }
+
+    /// <summary>Another language is chosen in the options: the page starts again with it.</summary>
+    async Task Language()
+    {
+        await Open(0);      // no server: the new page asks by itself
+        var old = page;
+        page.ReloadForLanguage();
+        await Frames(30);
+        page = GetTree().CurrentScene as LauncherScene;
+        Check(page != null && page != old && page.Page is not ServerPlainPage, "a new language brings the page again");
     }
 
     IReadOnlyList<LineEdit> Fields => page.Page is ServerDesktopPage d ? d.Fields.Edits : ((ServerPhonePage)page.Page).Fields.Edits;
