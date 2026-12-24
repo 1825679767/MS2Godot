@@ -113,6 +113,32 @@ public class DungeonRoomRewardTests
         Assert.That(rooms, Is.GreaterThan(0));
     }
 
+    /// <summary>The global preview sorts nothing: the event boxes' items, then the preview row's in the table's order.</summary>
+    [Test]
+    [GameData]
+    public void TheUnsortedPreviewKeepsTheEventItemsThenTheTablesOrder()
+    {
+        var t = Tables();
+        var drops = new List<ItemDropEntry>();
+        var box = t.IndividualDrops.BoxIds.Where(b => !IndividualDropTable.IsGlobalBox(b)).First(b =>
+        {
+            drops.Clear();
+            return t.IndividualDrops.GetUniqueBoxItems(t.Items, b, 0, 2, drops) && drops.Count > 0;
+        });
+        int moved = 0, rooms = 0;
+        foreach (var room in t.DungeonRooms.RoomList)
+        {
+            if (RawPreviewItems(packs, (int) room.Id) is not { Count: > 0 } raw) continue;
+            var row = raw.Select(RewardPreviewItem.Load).Where(x => x.IsValid(0, 60)).Select(x => x.ItemId).ToList();
+            var got = DungeonRoomInfoPanel.PreviewItems(t, room, 0, 60, new[] { (uint) box }, sorted: false).Select(x => x.ItemId).ToList();
+            Assert.That(got, Is.EqualTo(drops.Select(d => d.ItemId).Concat(row)), $"room {room.Id}");
+            rooms++;
+            if (!got.SequenceEqual(DungeonRoomInfoPanel.PreviewItems(t, room, 0, 60, new[] { (uint) box }).Select(x => x.ItemId))) moved++;
+        }
+        Assert.That(rooms, Is.GreaterThan(0));
+        Assert.That(moved, Is.GreaterThan(0), "the sort moves items in some room");
+    }
+
     static bool RawEventTag(DungeonRoomData room) => RawPreviewItems(packs, (int) room.Id)?.Any(e => RewardPreviewItem.Load(e).Tag == RewardPreviewItemTag.Event) == true;
 
     [Test]

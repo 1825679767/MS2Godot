@@ -442,4 +442,35 @@ public class QuestRewardNoticeTests
         Assert.That(r.Log.Count, Is.EqualTo(1));
         Assert.That(r.Log[0], Does.StartWith("line "));
     }
+
+    /// <summary>The global client adds the hot time of the quest exp (0x31) and of the quest meso (0x32), a rate and a flat value, from the
+    /// ignore level up (@0x140be1670); the Korean one shows no bonus beside the meso.</summary>
+    [DataCase("MS2_DATA", "KR")]
+    [DataCase("MS2_GMS2_DATA", "NA")]
+    [GameData]
+    public void TheGlobalHotTimeIsAddedToTheExpAndTheMeso(string variable, string region)
+    {
+        var table = Table(region);
+        int low = 0, high = 0;
+        foreach (var d in table.Quests)
+        {
+            if (table.Rewards.Meso(d, new QuestRewards.Context(50, 0)) == 0 || table.Rewards.Exp(d, new QuestRewards.Context(50, 0)) == 0) continue;
+            (long Value, long Extra) Toast(string kind, Func<int, (float, float)?> added)
+            {
+                var r = new Rig(table);
+                if (added != null) r.Notices.HotTimeAdded = added;
+                r.Start(d); r.Log.Clear(); r.Complete(d.Id);
+                var p = r.Log.First(l => l.StartsWith(kind + " ")).Split(' ');
+                return (long.Parse(p[1]), long.Parse(p[2]));
+            }
+            (float, float)? Both(int type) => type == 0x31 ? (0.25f, 5f) : (0.5f, 7.9f);
+            var (money, exp) = (Toast("money", Both), Toast("exp", Both));
+            bool on = d.Level >= 10;
+            if (on) high++; else low++;
+            Assert.That(money.Extra, Is.EqualTo(on ? (long)((float)money.Value * 1.5f + 7f - (float)money.Value) : 0), $"quest {d.Id}");
+            Assert.That(exp.Extra, Is.EqualTo(on ? (long)((float)exp.Value * 1.25f + 5f - (float)exp.Value) : 0), $"quest {d.Id}");
+            Assert.That(Toast("money", null).Extra, Is.EqualTo(0), $"quest {d.Id}");
+        }
+        Assert.That((low > 0, high > 0), Is.EqualTo((true, true)));
+    }
 }

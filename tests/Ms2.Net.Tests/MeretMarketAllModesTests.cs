@@ -271,7 +271,7 @@ public class MeretMarketAllModesTests {
         var buy = new MeretMarketBuy { Kind = 4, PremiumId = 140500130, Price = 360, PayType = 0x11 };
         var w = new ByteWriter(); w.WriteByte(0x1f); buy.Write(w, gms ? Gms : Kms); w.WriteInt(0x9d);
         var m = Read(w.ToArray(), gms ? Gms : Kms);
-        Assert.That((m.Buy.Mode, m.Buy.Buy.PremiumId, m.Buy.Buy.Price, m.Buy.Error), Is.EqualTo(((byte) 0x1f, 140500130, 360L, 0x9d)));
+        Assert.That((m.Buy.Mode, m.Buy.Buy.PremiumId, m.Buy.Buy.Price, m.Buy.Error), Is.EqualTo(((byte) 0x1f, 140500130, 360L, gms ? 0x9e : 0x9d)), "the global number is one lower");
     }
 
     [Test]
@@ -396,5 +396,16 @@ public class MeretMarketAllModesTests {
         // SendRandomSaleRequest (uimeratmarketdialog.cpp:2801) sends 0x73 only for types 7 and 8; 0x6f / 0x76 for the rest
         var p = Read(P(0x0d, w => Product(w, false, true, 140500131, type)), Kms).Products[0].Premium;
         Assert.That(() => MeretMarketRandomCouponRequest.From(mode, p), Throws.InstanceOf<ArgumentException>());
+    }
+
+    /// <summary>The global client has no sale of random items: its five requests stay unsent there.</summary>
+    [Test]
+    public void TheRandomSaleRequestsAreNotSentToAGlobalServer() {
+        IProfileOutPacket[] all = {
+            new MeretMarketRandomSaleRequest(0x6f, 1, 2, 3, 4, 5, 6), new MeretMarketRandomSaleRequest(0x70, 1, 2, 3, 4, 5, 6),
+            new MeretMarketRandomCouponPickRequest(1, 7), new MeretMarketRandomCouponRequest(0x73, 1, 2, 0xd67), new MeretMarketRandomCouponRequest(0x74, 1, 2, 0xd68),
+        };
+        Assert.That(all.Select(p => p.SentOn(ProtocolProfile.Gms2)), Has.None.True);
+        Assert.That(all.Select(p => p.SentOn(ProtocolProfile.Kms2525)), Has.None.False);
     }
 }

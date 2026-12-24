@@ -10,7 +10,12 @@ public sealed record ShutdownInteractObjectEvent(int Id, IReadOnlyList<(uint Fie
 /// is the PC bang one (its m_e8 = 1), and vfunc_4's first two strings (:705-706), the "," lists of special ability ids
 /// (m_68) and values (m_70) vfunc_2 parses, and the fourth string (m_80, :707): the text the scrolling notice and the hot time tooltip
 /// show (the ticker takes it as it is, the tooltip's m_e0 with the literal "\n" turned into a line break, :687-688).</summary>
-public sealed record SpecialAbilityHotTimeEvent(int Id, bool PcBang, string Ids, string Values, string Text = "");
+public sealed record SpecialAbilityHotTimeEvent(int Id, bool PcBang, string Ids, string Values, string Text = "")
+{
+    /// <summary>GMS2 only (else null): the event's third list, the flat values. The GMS2 event has the rates and the flat
+    /// values in two lists (@0x1402bb170), where the KMS one has a single list for both kinds.</summary>
+    public string Flats { get; init; }
+}
 
 /// <summary>One GameEventStringBoard (commonfiles/gameeventstringboard.cpp:70, GameEventStringBoardCli in gameeventcli.cpp:900-921): the
 /// event id, the StringBoardText table id (m_d0; 0 = none) and the text (m_d8) sent with it. OnStart gives the scrolling notice
@@ -863,9 +868,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             {
                 int id = r.ReadInt();
                 string ids = r.ReadUnicodeString(), values = r.ReadUnicodeString();
-                W(r);   // m_78
+                string third = r.ReadUnicodeString();   // m_78; GMS2: the flat values
                 string text = r.ReadUnicodeString();   // m_80
-                hotTimes?.Add(new SpecialAbilityHotTimeEvent(id, name == "PCBangSAHotTime", ids, values, text));
+                hotTimes?.Add(new SpecialAbilityHotTimeEvent(id, name == "PCBangSAHotTime", ids, values, text) { Flats = gms2 ? third : null });
                 return true;
             }
 
@@ -1721,12 +1726,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
             // SurvivalBox and SurvivalMonster (GMS2 -> @0x1402e0b20): id, 4 int lists (@0x1402d71e0: i32 n, n x i32);
-            // SurvivalHotField, SurvivalHotTime and SurvivalDoubleHotField (-> @0x1402e0990): the same, then an i32
+            // SurvivalHotField, SurvivalHotTime and SurvivalDoubleHotField (-> @0x1402e0990): id, 3 int lists, then an i32
             case "SurvivalBox": case "SurvivalMonster": case "SurvivalHotField": case "SurvivalHotTime": case "SurvivalDoubleHotField":
+            {
+                bool four = name is "SurvivalBox" or "SurvivalMonster";
                 r.ReadInt();
-                for (int i = 0; i < 4; i++) Ints(r);
-                if (name is not ("SurvivalBox" or "SurvivalMonster")) r.ReadInt();
+                for (int i = four ? 4 : 3; i > 0; i--) Ints(r);
+                if (!four) r.ReadInt();
                 return true;
+            }
             default:
                 return false;
         }

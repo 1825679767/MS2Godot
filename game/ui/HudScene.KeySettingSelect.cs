@@ -21,6 +21,14 @@ public partial class HudScene
         else OpenKeySettingSelect();
     }
 
+    /// <summary>The global client's key table mode 9: with feature 0xaf "MouseContoller" (its number there is 0xc2) the window opens. A packet
+    /// that came before the HUD is taken when the HUD is up. STILL-OPEN: its other question, for a pad (feature 0xc9 there).</summary>
+    void OpenAskedKeySettingSelect()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance?.KeyTable.TakeSelectAsked() != true) return;
+        if (hudModel.IsFeatureEnabled(0xaf) && !KeySettingSelectOpen) OpenKeySettingSelect();
+    }
+
     void OpenKeySettingSelect()
     {
         if (GuideRefusesOpen("KeySettingSelectDialog")) return;

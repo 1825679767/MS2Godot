@@ -126,6 +126,33 @@ public sealed class NurturingState : ICastingEventListener
         return true;
     }
 
+    /// <summary>The reach of the GMS2 cast end (@0x14059b490, constants +0x9e00): NurturingInteractionDistance (Define default 150), not
+    /// the MasteryObjectInteractionDistance of the key and of the cast's start.</summary>
+    public static float Gms2CastEndDistance(Ms2.Formats.World.ClientConstants constants) =>
+        constants?.Float("NurturingInteractionDistance", 150f) ?? 150f;
+
+    /// <summary>
+    /// GMS2 StateNurturing::vfunc_3 (@0x14059b490): at cast completion every nest of the field is collected again; those that
+    /// pass <paramref name="canUse"/>, stand within <paramref name="interactionDistance"/> and on the player's layer
+    /// (0x1404b70f0) are sent, one packet each.
+    /// </summary>
+    public bool TryCompleteGms2(Vector3 playerPos, float interactionDistance, FunctionCubes cubes,
+        Func<FunctionCubes.Cube, bool> canUse, out IReadOnlyList<string> ids)
+    {
+        ids = null;
+        if (!Active || !CastFinished) return false;
+        sendIds.Clear();
+        if (cubes != null)
+            foreach (var c in cubes.All)
+            {
+                if (c.Kind != 0xd || c.Nurture == null || canUse != null && !canUse(c)) continue;
+                if (Vector3.Distance(playerPos, c.Position) > interactionDistance || !FunctionCubes.SameCubeLayer(playerPos, c.Position)) continue;
+                sendIds.Add(c.Id);
+            }
+        ids = sendIds;
+        return true;
+    }
+
     /// <summary>StateNurturing::vfunc_5 (@0x140ac0f80, statenurturing.cpp:245-263): returns the target cube (whose pet
     /// returns to StateIdleSpawnObject sub 0xa2) and clears the state.</summary>
     public FunctionCubes.Cube Exit()

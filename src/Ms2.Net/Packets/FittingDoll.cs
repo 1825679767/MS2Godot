@@ -16,10 +16,10 @@ namespace Ms2.Net.Packets;
 /// 8 (the pose answer): i64 the doll's uid, i32 result (0x17 and 0x18 show the notices 0x86c and 0x86d and pose; 0x19 does
 ///   not pose; another result is an assertion and poses); read only while client feature 0xd4 is on;
 /// 0xb (a refusal): i32 notice id (FUN_14121b840).
+/// GMS2 (@0x140c1e760): the slot is its name, a unicode string ("HR"), in all three places.
 /// Modes 4 and 5 and any other return with nothing read, so they are null here. The handler never tests for the packet's end.
 /// <para>STILL-OPEN: the client returns from modes 0 and 6 without registering the doll or item when the item id has no data
-/// (FUN_140523c40 false); a message here is always built. The GMS2 body of the item is read as the GMS2 item body; no GMS2
-/// sample of this packet exists (the GMS2 server only names the opcodes).</para>
+/// (FUN_140523c40 false); a message here is always built.</para>
 /// </summary>
 public abstract record FittingDollMessage
 {
@@ -64,7 +64,7 @@ public abstract record FittingDollMessage
             case 7:
             {
                 long doll = r.ReadLong();
-                return new Unequip(doll, r.ReadByte());
+                return new Unequip(doll, ReadSlot(r, profile));
             }
             case 8:
             {
@@ -77,12 +77,15 @@ public abstract record FittingDollMessage
         return null;
     }
 
+    static byte ReadSlot(ByteReader r, ProtocolProfile profile) =>
+        profile.IsGms2 ? (byte)ItemReader.ParseSlotName(r.ReadUnicodeString()) : r.ReadByte();
+
     // item id, uid, slot, rarity, body (mode 0's loop, scenestategame.cpp:12148-12161; mode 6 reads the uid and body after its own id)
     static DollItem ReadDollItem(ByteReader r, ProtocolProfile profile)
     {
         int id = r.ReadInt();
         long uid = r.ReadLong();
-        byte slot = r.ReadByte();
+        byte slot = ReadSlot(r, profile);
         int rarity = r.ReadInt();
         var item = ItemReader.ReadItem(r, id, rarity, profile);
         item.Uid = uid;
@@ -94,11 +97,18 @@ public abstract record FittingDollMessage
 /// Outbound FittingDoll mode 2 (InvenSlot::FUN_141405a60 @0x141405a60, invenslot.cpp:696-704), an inventory item put on the doll
 /// being fitted: u8 2, i64 the doll's id, i64 the item's uid, u8 the slot type (the dropped slot, or the item's own when none;
 /// 5 or 8 for the item kinds FUN_14053d460 / FUN_14053d2b0 name). The caller checks the item and the doll first.
+/// GMS2 (@0x140ab78a0): the slot goes as its name, a unicode string.
 /// </summary>
-public sealed record FittingDollEquipRequest(long DollId, long ItemUid, byte SlotType) : IOutPacket
+public sealed record FittingDollEquipRequest(long DollId, long ItemUid, byte SlotType) : IProfileOutPacket
 {
     public Outbound Op => Outbound.FittingDoll;
-    public void Write(ByteWriter w) { w.WriteByte(2); w.WriteLong(DollId); w.WriteLong(ItemUid); w.WriteByte(SlotType); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile)
+    {
+        w.WriteByte(2); w.WriteLong(DollId); w.WriteLong(ItemUid);
+        if (profile.IsGms2) w.WriteUnicodeString(((EquipSlot)SlotType).ToString());
+        else w.WriteByte(SlotType);
+    }
 }
 
 /// <summary>

@@ -71,6 +71,9 @@ public sealed class ContentShutdownState
     public const int ShutdownNotice = 0x2f7;
     /// <summary>The blueprint content and the blueprint shop content.</summary>
     public const int Blueprint = 0x65, BlueprintShop = 0x66;
+    /// <summary>Playing an instrument (itemfunctiondispatch.cpp:1877), the time run board (uigamemenudialog.cpp:2035) and boarding another
+    /// player's mount (mypc.cpp:3606). The global client asks for 5, 0x3e and 0x59.</summary>
+    public const int Instrument = 5, TimeRun = 0x3c, RideBoard = 0x57;
 
     /// <summary>CContentShutdown::Clear (@0x1402c4dc0, contentshutdown.cpp:52).</summary>
     public void Clear()
