@@ -39,6 +39,11 @@ namespace Ms2Godot.Tests;
 /// rest, not once a cast breaks it (entityvibrator.cpp:168-171), and again after its return (:262-264);</item>
 /// <item>a prop target with a mesh out of the tree when it is taken builds its outer sphere once, not on every test, and
 /// again once the mesh is back.</item>
+/// <item>each object fades to its own TransparencyFadeOutAlpha: on 02000355_bf the ones at 0 and on 52000138_qd the ones at
+/// 0.0001 are not drawn at the floor, their shadow copies still are, and they come back; on 82000006_survival the ones at 0.7
+/// stay drawn at 0.7;</item>
+/// <item>two hundred fades, overlapping and turned back, leave no node, no material and no changed batch;</item>
+/// <item>a trigger that hides a prop the camera fade holds takes the held shadow with it;</item>
 /// <item>the triangles the fade tests are made from the model meshes (ModelBuilder.Faces), not read back from the renderer
 /// (Mesh.GetFaces waits on the render thread): on 02000110_bf, 52000094_qd and 02000161_bf every fade draw's mesh and every
 /// prop target's mesh gives GetFaces' triangles, value for value, with no mesh read back.</item>
@@ -47,7 +52,6 @@ namespace Ms2Godot.Tests;
 /// </summary>
 public partial class FieldFadeCheck : Node
 {
-    const float Floor = 0.3f;
     const double Past = 400;   // a frame longer than the 300 ms timer (the clock moves 250 ms of it)
 
     ModelBuilder builder;
@@ -112,13 +116,13 @@ public partial class FieldFadeCheck : Node
 
     static float Alpha(ShaderMaterial m) => m.GetShaderParameter(ShaderParam.FadeAlpha).AsSingle();
 
-    /// <summary>Every part of the entity's fade at the floor (its material alpha times 0.3).</summary>
+    /// <summary>Every part of the entity's fade at the floor (its material alpha times the entity's own TransparencyFadeOutAlpha).</summary>
     void AtFloor(Built b, FieldEntity e, string what)
     {
         foreach (var (mat, mesh) in b.Fade.FadeMaterials(e))
-            if (Math.Abs(Alpha(mat) - mesh.MaterialAlpha * Floor) > 1e-4f)
+            if (Math.Abs(Alpha(mat) - mesh.MaterialAlpha * e.FadeOutAlpha) > 1e-4f)
             {
-                fails.Add($"{what}: a faded part is at {Alpha(mat):0.###}, not the floor {mesh.MaterialAlpha * Floor:0.###}");
+                fails.Add($"{what}: a faded part is at {Alpha(mat):0.###}, not the floor {mesh.MaterialAlpha * e.FadeOutAlpha:0.###}");
                 return;
             }
     }
@@ -259,8 +263,8 @@ public partial class FieldFadeCheck : Node
             else fails.Add($"fade-in: {two[0].Name} is not held from the next fade's Apply");
             cam.Transform = Transform3D.Identity;
         }
-        // a fade stepped 100 ms, then a 400 ms frame: its timer runs out in that frame, which it skips, so it keeps the
-        // 1 - 1/3 of the frame before (UpdateFadeOut, Timer::IsRunning)
+        // a fade stepped 100 ms, then a 400 ms frame: its timer runs out in that frame, which ends it at its floor (the
+        // original skips that frame and keeps the 1 - 1/3 of the one before, UpdateFadeOut, Timer::IsRunning)
         var late = b.Fb.FadeDraws.Where(kv => kv.Value.Any(d => ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial)) && !b.Fade.Holds(kv.Key)).Select(kv => kv.Key).FirstOrDefault();
         if (late != null)
         {
@@ -271,7 +275,7 @@ public partial class FieldFadeCheck : Node
             if (mats.Count == 0) fails.Add($"late: {late.Name} was not faded");
             foreach (var (mat, mesh) in mats)
             {
-                float want = mesh.MaterialAlpha * Math.Max(1f - 1f / 3f, Floor);
+                float want = mesh.MaterialAlpha * late.FadeOutAlpha;
                 if (Math.Abs(Alpha(mat) - want) > 1e-4f) { fails.Add($"late: {late.Name} at {Alpha(mat):0.####} after 100 ms and a 400 ms frame, not {want:0.####}"); break; }
             }
         }
@@ -322,6 +326,142 @@ public partial class FieldFadeCheck : Node
         int split = groups.Values.GroupBy(x => x.Mesh).Count(m => m.Count() > 1 && m.Sum(x => x.Tris * x.Copies) >= FieldBuilder.DrawSplit);
         GD.Print($"field fade check: cells {split} meshes split over more than one MultiMesh");
         if (targets == 0 || split < 2) fails.Add($"cells: {xblock}: too few split meshes to tell");
+    }
+
+    /// <summary>The objects of one strength on a field: at the floor, drawn or not, and back.</summary>
+    void Strength(string xblock, float strength)
+    {
+        var b = BuildField(xblock);
+        b.Fade.ApplyNone();
+        int n = 0, parts = 0;
+        // every MultiMesh that casts: a fade leaves its rows alone
+        var casters = new List<MultiMesh>();
+        void Walk(Node at)
+        {
+            for (int i = 0; i < at.GetChildCount(); i++)
+            {
+                var c = at.GetChild(i);
+                if (c is MultiMeshInstance3D { Multimesh: { } mm } m && m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off) casters.Add(mm);
+                Walk(c);
+            }
+        }
+        Walk(b.Fb.World);
+        int Folded() => casters.Sum(mm => Enumerable.Range(0, mm.InstanceCount).Count(i => InstanceRows.Transform(mm, i).Basis.Determinant() == 0));
+        int foldedBefore = Folded();
+        foreach (var (e, draws) in b.Fb.FadeDraws)
+        {
+            if (e.FadeOutAlpha != strength || !draws.Any(d => ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial))) continue;
+            b.Fade.FadeOutNow(e);
+            b.Fade.StepFrame(150);
+            if (b.Fade.DrawnParts(e) == 0) fails.Add($"strength: {xblock} {e.Name}: not drawn half way");
+            // the timer runs out between two frames: the last running one is above the floor
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(16);
+            AtFloor(b, e, $"strength: {xblock} {e.Name}");
+            int drawn = b.Fade.DrawnParts(e), all = b.Fade.FadeMaterials(e).Count;
+            if (drawn != (strength < 0.001f ? 0 : all)) fails.Add($"strength: {xblock} {e.Name} at {strength}: {drawn} of its {all} parts drawn");
+            parts += all;
+            if (n == 0 && Folded() != foldedBefore) fails.Add($"strength: {xblock} {e.Name}: its fade took {Folded() - foldedBefore} shadow copies away");
+            b.Fade.ApplyNone();   // back in
+            b.Fade.StepFrame(150);
+            if (b.Fade.Holds(e) && b.Fade.DrawnParts(e) == 0) fails.Add($"strength: {xblock} {e.Name}: not drawn half way back");
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(Past);
+            if (b.Fade.Holds(e)) fails.Add($"strength: {xblock} {e.Name}: still held after the fade back in");
+            if (++n == 40) break;
+        }
+        GD.Print($"field fade check: strength {strength}: {n} objects of {xblock}, {parts} parts, {casters.Count} shadow batches");
+        if (n == 0) fails.Add($"strength: no object at {strength} on {xblock}");
+        Drop(b);
+    }
+
+    /// <summary>Two hundred fades of a street's objects: two that overlap, turned back in the middle, with short and long
+    /// frames, the original's timing and the quick one's. The nodes, the materials and the batches are as before, at once
+    /// (nothing left to the collector), and a field left in the middle of a fade takes its copies with it.</summary>
+    void NothingLeft(string xblock)
+    {
+        var b = BuildField(xblock);
+        b.Fade.ApplyNone();
+        var some = b.Fb.FadeDraws.Where(k => k.Value.Any(d => ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial))).Select(k => k.Key).Take(12).ToList();
+        some.AddRange(b.Fb.DrawnElsewhere.Where(b.Fade.IsTarget).Take(4));
+        if (some.Count < 2) { fails.Add($"left: {xblock}: {some.Count} objects to fade"); Drop(b); return; }
+        var mms = some.SelectMany(e => b.Fb.FadeDraws.TryGetValue(e, out var l) ? l : new List<FieldBuilder.FadeDraw>()).Select(d => d.Mm).Distinct().ToList();
+        List<Transform3D> Rows() => mms.SelectMany(mm => Enumerable.Range(0, mm.InstanceCount).Select(i => InstanceRows.Transform(mm, i))).ToList();
+        void Flush() { foreach (var n in b.Root.FindChildren("*", "", true, false).ToList()) if (GodotObject.IsInstanceValid(n) && n.IsQueuedForDeletion()) n.Free(); }
+        void Run(int i)
+        {
+            b.Fade.QuickOn = i % 2 == 0 ? null : static () => true;
+            var (one, two) = (some[i % some.Count], some[(i + 1) % some.Count]);
+            b.Fade.FadeOutNow(one);
+            b.Fade.StepFrame(i % 5 == 0 ? 400 : 16);
+            b.Fade.FadeOutNow(two);   // the first one turns back in the middle of its fade
+            b.Fade.StepFrame(100);
+            if (i % 3 == 0) { b.Fade.FadeOutNow(one); b.Fade.StepFrame(33); }
+            b.Fade.ApplyNone();
+            for (int k = 0; k < 4; k++) b.Fade.StepFrame(200);
+            if (b.Fade.Faded > 0 || b.Fade.Holds(one) || b.Fade.Holds(two)) fails.Add($"left: {xblock}: fade {i} still held");
+        }
+        for (int i = 0; i < some.Count; i++) Run(i);   // what the first use of each makes and keeps
+        Flush();
+        for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        static (int Nodes, int Resources) Counts() =>
+            ((int)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount), (int)Performance.GetMonitor(Performance.Monitor.ObjectResourceCount));
+        // its materials go as the fade ends, not at some later collection
+        foreach (var e in new[] { some[0], some[^1] })
+        {
+            b.Fade.QuickOn = null;
+            b.Fade.FadeOutNow(e);
+            b.Fade.StepFrame(100);
+            var mats = b.Fade.FadeMaterials(e).Select(m => m.Material.GetInstanceId()).ToList();
+            b.Fade.ApplyNone();
+            for (int k = 0; k < 4; k++) b.Fade.StepFrame(200);
+            Flush();
+            int alive = mats.Count(GodotObject.IsInstanceIdValid);
+            if (mats.Count == 0 || alive > 0) fails.Add($"left: {xblock} {e.Name}: {alive} of {mats.Count} fade materials alive after its fade");
+        }
+        var rows = Rows();
+        var before = Counts();
+        for (int i = 0; i < 200; i++) Run(i);
+        Flush();
+        var after = Counts();
+        GD.Print($"field fade check: left: {xblock}: {some.Count} objects, {before} before 200 fades, {after} after");
+        if (after.Nodes != before.Nodes || after.Resources > before.Resources) fails.Add($"left: {xblock}: {before} before 200 fades, {after} after");
+        if (!Rows().SequenceEqual(rows)) fails.Add($"left: {xblock}: a batch is not as before the fades");
+        foreach (var e in b.Fb.DrawnElsewhere)
+            foreach (var pm in b.Props.MeshesOf(e)) if (pm.Node.MaterialOverride != null) { fails.Add($"left: {xblock} {e.Name}: a fade material left on"); break; }
+        // the field left in the middle of a fade
+        b.Fade.FadeOutNow(some[0]);
+        b.Fade.StepFrame(100);
+        Drop(b);
+    }
+
+    /// <summary>A trigger hides a prop the camera fade holds: its shadow goes as the trigger's fade starts, and comes back with
+    /// the prop.</summary>
+    void HeldShadowOfAHidden(string xblock)
+    {
+        var b = BuildField(xblock);
+        b.Fade.ApplyNone();
+        b.Props.ApplyShadowLevel(true);   // the shadows of map objects on, whatever the machine's setting
+        var e = b.Fb.DrawnElsewhere.FirstOrDefault(x => b.Fade.IsTarget(x)
+            && b.Props.MeshesOf(x).Any(m => m.Node.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off && ModelData.IsStandardMaterial(m.Mesh.ActiveMaterial)));
+        if (e == null) { fails.Add($"held shadow: {xblock}: no casting prop target"); Drop(b); return; }
+        b.Fade.FadeOutNow(e);
+        b.Fade.StepFrame(150);
+        int held = b.Fade.HeldShadows(e).Count;
+        if (held == 0) fails.Add($"held shadow: {xblock} {e.Name}: its fade holds no shadow");
+        var fader = new TriggerFade();
+        b.Root.AddChild(fader);
+        var target = new TriggerFade.Target { Props = b.Props, PropEntity = e };
+        fader.FadeEntity(1, target, false, 1f);
+        fader._Process(0.5);
+        int during = b.Fade.HeldShadows(e).Count;
+        if (during > 0) fails.Add($"held shadow: {xblock} {e.Name}: {during} shadows of a prop a trigger hides");
+        fader._Process(0.6);
+        fader.FadeEntity(1, target, true, 1f);
+        fader._Process(1.1);
+        if (b.Fade.HeldShadows(e).Count != held) fails.Add($"held shadow: {xblock} {e.Name}: {b.Fade.HeldShadows(e).Count} shadows once it is back, {held} before");
+        GD.Print($"field fade check: held shadow: {xblock} {e.Name}: {held} before, {during} while a trigger hides it, {b.Fade.HeldShadows(e).Count} once back");
+        Drop(b);
     }
 
     void Gate()
@@ -813,7 +953,8 @@ public partial class FieldFadeCheck : Node
         if (done) return;
         done = true;
         if (fails.Count == 0)
-            foreach (var step in new Action[] { Settle, Gate, VibrateLive,
+            foreach (var step in new Action[] { () => Strength("02000355_bf", 0f), () => Strength("52000138_qd", 0.0001f), () => Strength("82000006_survival", 0.7f),
+                () => NothingLeft("02000161_bf"), () => HeldShadowOfAHidden("52000094_qd"), Settle, Gate, VibrateLive,
                 () => Props("52000094_qd", "he_fi_nature_reed_a02", "skinned"),
                 () => Props("02000161_bf", "clockwork", "rigid"), OutOfTree,
                 () => FacesFromModel("02000110_bf"), () => FacesFromModel("52000094_qd"), () => FacesFromModel("02000161_bf") })

@@ -127,6 +127,22 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
         Book.Load();
         BindEnchantable();
+        PickFirst();
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid) { FirstItem = uid; PickFirst(); }
+
+    void PickFirst()
+    {
+        if (FirstItem == 0 || Book == null || Host?.Entity == null || closing) return;
+        long uid = FirstItem;
+        FirstItem = 0;
+        Step(Book.Select(uid));
     }
 
     public override void Close()
@@ -417,9 +433,9 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     int BaseStat(Item item, int stat)
     {
         if (item?.Record == null) return 0;
-        int v = item.Record.Options.Stat[0].TryGetValue(stat, out var v0) ? v0 : 0;
+        int v = ItemOptionReader.Stat(item.Record.Options, ItemOptionReader.Constant, stat)?.Value ?? 0;
         // GMS2 UIItemEnchantDialog::WriteEnchantOptions (GMS2_64 @0x140d9d6e2..0x140d9d717): sums group 0 (Constant) and group 1 (Static).
-        if (IsGms2 && item.Record.Options.Stat.Length > 1 && item.Record.Options.Stat[1].TryGetValue(stat, out var v1)) v += v1;
+        if (IsGms2) v += ItemOptionReader.Stat(item.Record.Options, ItemOptionReader.Static, stat)?.Value ?? 0;
         return v;
     }
 
@@ -436,8 +452,8 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     float EnchantRatio(Item item, int stat)
     {
         if (item?.Record == null) return 0f;
-        if (IsGms2) return item.Record.Enchant.OptionRates.TryGetValue(stat, out var gr) ? gr : 0f;
-        return ItemTooltip.IsRatioStat(stat) && item.Record.Enchant.Options.TryGetValue(stat, out var e) ? e / 1000f : 0f;
+        var enchant = ItemOptionReader.Enchant(item.Record, stat);
+        return IsGms2 ? enchant.Rate : ItemTooltip.IsRatioStat(stat) ? enchant.Value / 1000f : 0f;
     }
 
     /// <summary>The setEnchantInfo object (UpdateEnchantInfo @0x1419c81a0).</summary>

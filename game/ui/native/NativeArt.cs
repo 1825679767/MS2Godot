@@ -87,6 +87,8 @@ public sealed class NativeArt
 
     /// <summary>In a symbol's path: the first part without a name that is a clip with frames of its own.</summary>
     public const string Running = "*";
+    /// <summary>In a symbol's path: the first part without a name that is a clip.</summary>
+    public const string Unnamed = "~";
 
     /// <summary>Finds a symbol: by class in the movie (and its libraries), then in the shared movies.</summary>
     public (UiScope Scope, int Id)? Find(string movie, string symbol)
@@ -100,8 +102,9 @@ public sealed class NativeArt
         {
             var tl = scope.Symbol(id)?["timeline"] as JsonObject;
             var inside = scope;
-            var child = (tl?["children"] as JsonArray)?.FirstOrDefault(c => parts[i] == Running
-                ? c["name"] == null && c["id"] is { } own && (int?)inside.Symbol((int)own)?["timeline"]?["frames"] > 1
+            int least = parts[i] == Running ? 2 : parts[i] == Unnamed ? 1 : 0;
+            var child = (tl?["children"] as JsonArray)?.FirstOrDefault(c => least > 0
+                ? c["name"] == null && c["id"] is { } own && (int?)inside.Symbol((int)own)?["timeline"]?["frames"] >= least
                 : (string)c["name"] == parts[i]);
             if (child == null) return null;
             if (child["id"] is { } cid) id = (int)cid;
@@ -141,6 +144,9 @@ public sealed class NativeArt
     /// that is a root itself (the tooltip) that is the movie's own header, not the header of the movie the symbol comes from.</summary>
     public double Fps(string movie, string symbol) =>
         Ms2.Ui.UiController.MovieFrameRate(movie, ScopesOf(movie) is { Count: > 0 } own ? (double?)own[0].Layout["fps"] ?? 30 : 30);
+
+    /// <summary>The rate of everything on the stage of a window of this movie.</summary>
+    public double Fps(string movie) => Fps(movie, null);
 
     /// <summary>Frame labels of a symbol (name -> first frame) and its frame count.</summary>
     public (Dictionary<string, int> Labels, int Frames) Timeline(string movie, string symbol)

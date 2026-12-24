@@ -929,7 +929,7 @@ public partial class HudScene
     HitCandidate OwnPcRelation(Net.LiveSession live) => new()
     {
         Id = live?.SelfObjectId ?? 0, Kind = HitKind.Pc, Team = live?.OwnPcTeam ?? 1, PvPPoint = live?.OwnPvp.HasPoint ?? false,
-        PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
+        PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName, Survival = live?.GlobalSurvivalKind ?? 0,
         PvpOnOff = ownBuffs?.IsPvpOnOff ?? false, ForceApplyTarget = ownBuffs?.ForceApplyTarget ?? 0,
     };
 
@@ -1210,6 +1210,7 @@ public partial class HudScene
             EmotionLearned = (id, lv) => Net.LiveSession.Instance is { } s && s.Emotions.IsLearned((int)id, lv, s.ServerTime),
             HasEnabledEffect = id => ownBuffs?.Has(id, 0, 0, 0) == true,
             ItemIdOfUid = uid => Net.LiveSession.Instance?.Inventory?.FindByUid(uid)?.Id ?? 0,
+            SurvivalRefused = SurvivalItemRefused,
             SkillItemShutdown = id => Net.LiveSession.Instance?.ShutdownItems.IsSkillShutdown(id) == true,
         };
         var w = ownUseCheck;

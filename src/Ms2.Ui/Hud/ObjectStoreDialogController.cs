@@ -37,25 +37,10 @@ public sealed class ObjectStoreDialogController : StoreDialogController
 
     protected override int DialogId => UiId;
 
-    /// <summary>The own pc's move key (FUN_141901390, uiobjectstoredialog.cpp:177 and :161): OnLoadInit takes it with the dialog's UI
-    /// id as the layer, the close (vfunc_67) gives it back.</summary>
-    readonly KeyLayerHold keys = new(KeyLayerHold.Move, UiId);
+    /// <summary>The own pc's move key alone, unlike the bank (FUN_141901390, uiobjectstoredialog.cpp:177 and :161): OnLoadInit
+    /// takes it with the dialog's UI id as the layer, the close (vfunc_67) gives it back.</summary>
+    public ObjectStoreDialogController() : base(new KeyLayerHold(KeyLayerHold.Move, UiId)) { }
 
-    public bool KeysHeld => keys.Held;
-
-    public ObjectStoreDialogController() { Unloaded += keys.Give; }
-
-    public override void OnLoadComplete()
-    {
-        base.OnLoadComplete();
-        keys.Take();
-    }
-
-    public override void Close()
-    {
-        keys.Give();
-        base.Close();
-    }
     protected override string BagId => Bag;
 
     protected override bool SearchesItems => false;
@@ -93,13 +78,20 @@ public sealed class ObjectStoreDialogController : StoreDialogController
     /// <summary>The bank's slot count of the item (GetBankSlotCount) and the rows initData shows (/ 6).</summary>
     public int SlotCount => Model?.Tables.BankSlotCount(ItemType) ?? 0;
 
+    protected override StoreForm NativeForm => StoreForm.Cube;
+    protected override int NativeRows => SlotCount / StoreWindow.Columns;
+
     protected override void InitData()
     {
         var t = Model.Tables;
-        Host.Invoke("initData", new object[]
+        string name = t.ItemName(ItemType) ?? "", description = t.ItemDescription(ItemType, "functionDescription") ?? "";
+        if (Native != null)
         {
-            BagId, Group(Book.Meso), t.ItemName(ItemType) ?? "", t.ItemDescription(ItemType, "functionDescription") ?? "", 1, SlotCount / 6,
-        });
+            Native.SetItem(name, description);
+            Native.SetSlots(SlotCount);
+            return;
+        }
+        Host.Invoke("initData", new object[] { BagId, MesoDigits, name, description, 1, SlotCount / 6 });
     }
 
     /// <summary>vfunc_67: FunctionCube mode 7 with the key; the key and item type cleared.</summary>
@@ -112,6 +104,14 @@ public sealed class ObjectStoreDialogController : StoreDialogController
 
     /// <summary>The object store has no vfunc_15: nothing is redrawn per frame.</summary>
     public override void Process() { }
+
+    /// <summary>The list came (also as the answer to a sort, which first empties the store): it raises no event of a slot, and
+    /// nothing is redrawn per frame here, so every slot is shown anew.</summary>
+    protected override void OnList()
+    {
+        base.OnList();
+        for (int i = 0; i < SlotCount; i++) PushSlot(SlotOf(i));
+    }
 
     /// <summary>vfunc_28: "OnSort" sends CStore::RequestClose (mode 8); the slots' callbacks are the bank's.</summary>
     public override bool OnCallback(string name, object[] args)

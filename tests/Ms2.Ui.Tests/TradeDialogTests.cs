@@ -111,9 +111,9 @@ public class TradeDialogTests
         var trade = new TradeDialogController { Book = book, OwnedMeso = () => 5000 };
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         Load(trade, NewModel());
-        Assert.That((trade.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((true, true)));
+        Assert.That((trade.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((true, true, true)));
         trade.Close();
-        Assert.That((trade.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
+        Assert.That((trade.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false, false)));
     }
 
     /// <summary>InvenSlot::vfunc_18's trade slot branch (invenslot.cpp:1202): a trade slot dropped on a bag slot plays the

@@ -52,7 +52,11 @@ public partial class SeamlessSweepDriver : Node
         ["HudScene.slotRefreshWorld"] = "made again on the next slot refresh",
         ["HudScene.playArcadeHudHost"] = "a helper without state, made when it is first asked for",
         ["Field.PullInResets"] = "counts the resets",
-        ["Field.CameraAtPlacedView"] = "the camera still eases in after a load; here it has come to rest",
+        ["Field.looseNow"] = "the ease's looseness begins small with the change, as with a load, and stays there while nothing moves",
+        ["Field.camBlendTime"] = "the time of the last ease",
+        ["RegionSkills.nextHandle"] = "a counter: the handles of the service that stays go on",
+        ["RegionSkills.Spawned"] = "a counter for the checks",
+        ["RegionSkills.playParts"] = "the list of the parts of the last play, filled anew by each",
         ["Minimap.npcs"] = "the server sends the new channel's; this field without a server had its map's own",
         ["DamageText.entryPool"] = "the used clips wait there for the next number",
     };
@@ -106,10 +110,23 @@ public partial class SeamlessSweepDriver : Node
 
     MinimapController MinimapNow => (Get(hud, "minimap") as MovieDialog)?.Host.Controller as MinimapController;
 
+    const ulong OldBoss = 70003;
+    int ownCue;
+    FieldAudio Music => Get(this.field, "Audio") as FieldAudio;   // this.: a bare "field" in a getter is its backing field
+
     /// <summary>What a channel's server and its players leave behind in the field and the HUD.</summary>
     void OldChannel()
     {
         field.ApplyWeatherProperty(3);
+        // a boss of the old channel in range, and the music it brought in
+        if (Music is { MusicState: { } music } audio)
+        {
+            ownCue = music.CurrentCueId;
+            audio.BossAdded(OldBoss);
+            audio.PlayTriggerMusic(ownCue == 23 ? 59 : 23);
+            if (music.CurrentCueId == ownCue || !audio.BossBgm.Tracks(OldBoss)) Fail("the old channel's music did not start");
+        }
+        else Fail("the field has no music");
         Net.CameraShakes.Effects.Add(new CameraVibrate(0, 1e9, 10, 5, 1, 1e9), true);
         ((DamageText)Get(hud, "damageText")).OnPlayer(100, 0);
         var m = MinimapNow;
@@ -194,6 +211,14 @@ public partial class SeamlessSweepDriver : Node
         }
         // by the clock too: the minimap takes its marks in turns of 60 ms (Minimap.Process), a frame here is shorter
         if (++wait < (stage == 0 ? 60 : 20) || Time.GetTicksMsec() - stageMs < 600) return;
+        // the camera eases in for up to 3 s after a load, and its values with it: both reads wait until it is at rest
+        if (stage is 0 or 5 && !(field.CameraAtPlacedView && Get(field, "camBlending") is false))
+        {
+            if (restMs == 0) restMs = Time.GetTicksMsec();
+            if (Time.GetTicksMsec() - restMs < 20_000) return;
+            Fail($"stage {stage}: the camera does not come to rest");
+        }
+        restMs = 0;
         wait = 0;
         stageMs = Time.GetTicksMsec();
         switch (stage++)
@@ -212,6 +237,8 @@ public partial class SeamlessSweepDriver : Node
                 field.ResetForChannel();
                 field.ApplyAreaEffect(field.MapEffectId);   // OnFieldBuilt's, with no field effect event
                 Call(hud, "SeamlessChannelEntered");
+                if (Music is { } audio && (audio.MusicState.CurrentCueId != ownCue || audio.BossBgm.Tracks(OldBoss)))
+                    Fail($"after the kept change: music cue {audio.MusicState.CurrentCueId}, the field's is {ownCue}; the old boss is tracked: {audio.BossBgm.Tracks(OldBoss)}");
                 // at once: the HUD of this field without an own character empties the list by itself on its next frame
                 if (Read()["HudScene.ownTagMagics"] is var magics && magics != fresh["HudScene.ownTagMagics"])
                     Fail($"after the kept change: the own magics in flight are {magics}: they would hit on the new server");
@@ -242,13 +269,59 @@ public partial class SeamlessSweepDriver : Node
                 break;
             case 9:
                 if (!Stands(0, "after its ground went with the old channel")) break;
+                RewardList();
                 Finish();
                 break;
         }
     }
 
+    /// <summary>The open list of the timed rewards: the new server's entry empties the session's events and sends them again, and the
+    /// list then has one card of the event, as the list a load opens.</summary>
+    void RewardList()
+    {
+        var instance = typeof(Net.LiveSession).GetProperty(nameof(Net.LiveSession.Instance));
+        var session = new Net.LiveSession();   // not in the tree
+        instance.SetValue(null, session);
+        try
+        {
+            var reward = Ms2.Net.Packets.DtRewardEvent.Build(12, "0,3600,0,20302686,1,1,0,0,0", "1,1", "1", "0");
+            var starts = new Ms2.Net.Packets.GameEventMessage(0, Array.Empty<Ms2.Net.Packets.ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+                { EventContexts = new object[] { reward } };
+            Call(hud, "WatchDtEvent");
+            session.DtRewards.Apply(starts);
+            string Cards() => Get(hud, "dtEvent") is DtEventDialogController { IsClosed: false } c ? $"{c.ActiveCount} active, {c.Binds.Count} cards" : "closed";
+            string loaded = Cards();
+            if (loaded != "1 active, 1 cards") Fail($"the reward list after a load: {loaded}");
+            Call(hud, "SeamlessChannelLeft");
+            session.DtRewards.Clear();   // TakeEntry's
+            session.DtRewards.Apply(starts);
+            Call(hud, "SeamlessChannelEntered");
+            if (Cards() is var kept && kept != loaded) Fail($"the reward list after the kept change: {kept}, after a load {loaded}");
+            // the next load closes the windows with the other dialogs, and each field entry opens them again
+            Call(hud, "WatchSnowman");
+            session.Snowmen.Apply(starts with { EventContexts = new object[] { new Ms2.Net.Packets.SnowmanEvent(13, 1, "") } });
+            bool Snowman() => Get(hud, "snowman") is SnowmanEventDialogController { IsClosed: false };
+            if (!Snowman()) Fail("the snowman window did not open at the event's start");
+            for (int load = 1; load <= 2; load++)
+            {
+                Call(hud, "CloseClosableDialogs");
+                if (Cards() != "closed" || Snowman()) Fail($"load {load}: the field unload left the event windows open");
+                Call(hud, "WorldLoadComplete");
+                if (Cards() != loaded) Fail($"the reward list after load {load}: {Cards()}, before it {loaded}");
+                if (!Snowman()) Fail($"the snowman window stays closed after load {load}");
+            }
+            ((Action)Get(hud, "unwatchSnowman"))();
+            ((Action)Get(hud, "unwatchDtEvent"))();
+        }
+        finally
+        {
+            instance.SetValue(null, null);
+            session.Free();
+        }
+    }
+
     int tries;
-    ulong stageMs;
+    ulong stageMs, restMs;
 
     void Finish()
     {

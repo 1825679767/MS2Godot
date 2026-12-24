@@ -31,6 +31,8 @@ public sealed class UseCheckWorld
     public Func<long, int> ItemIdOfUid = _ => 0;
     /// <summary>Unk_MyPCItemCools::IsItemOnCooldown (mypc.cpp:2420) of CGameEventValueManager::ShutdownSkillItem: the item id is shut down.</summary>
     public Func<int, bool> SkillItemShutdown = _ => false;
+    /// <summary>g_143ab2a90.FUN_140a661e0 (mypc.cpp:2764) of an item id, which shows its own notice.</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
 }
 
 /// <summary>MyPC::FUN_141525580 @0x141525580 (mypc.cpp:2434), the first check of MyPC::vfunc_102 (:1150).</summary>
@@ -59,7 +61,7 @@ public static class SkillUseCheck
     /// (action 0x1e) under no-fly; main type 4 without m_n1050, a held item or with the held item's skill not the record's;
     /// an emotion not learned at the level; on water a skill with disableWater; the content shutdown 0x36 with a skill of the
     /// main types 17-19 (SkillData::FUN_1407e9ef0, notice 0x2f7); a record with an item uid whose item is found and listed by
-    /// the ShutdownSkillItem events (:2499-2511, notice 0x2f7; g_143ab2a90.FUN_140a661e0 always answers 1); a required effect
+    /// the ShutdownSkillItem events (:2499-2511, notice 0x2f7; before it <see cref="UseCheckWorld.SurvivalRefused"/>); a required effect
     /// not enabled.
     /// STILL-OPEN: the motion's m_fB8 without a physics body (:2489; the own body always has one here).
     /// </summary>
@@ -84,6 +86,7 @@ public static class SkillUseCheck
         if (r.ItemUid != 0)       // FUN_1417599c0 is unsigned: nItemUid > 0 is any uid but 0 (:2500)
         {
             int itemId = w.ItemIdOfUid(r.ItemUid);
+            if (itemId != 0 && w.SurvivalRefused(itemId)) return Result.Refused;
             if (itemId != 0 && w.SkillItemShutdown(itemId)) return Result.ShutdownRefused;
         }
         foreach (var e in d.Condition.RequireEffect)

@@ -50,6 +50,11 @@ public class PoolThreadEngineCallTests
             "drained in _Process)"),
         new("audio/AmbientSounds.cs", "SafeDecode.Try(clip, () => EventLoopPcm.Open(clip.Mp3, key.Item2), out var failure)", null,
             "MpegFrameRun into a kept buffer, or a long loop's frame offsets (MpegStream), the channel correlation and power share and the fade-in (EventLoopPcm, Ms2.Audio: no engine); the warning goes through EngineCalls"),
+        new("audio/AmbientSounds.cs", "fa?.PredecodeEvent(id)", null,
+            "an ambient event that does not loop, its waves decoded ahead: the event lookup and the decode are the drop sounds' " +
+            "(SoundLibrary.ResolveEventClips under the library's gate, FieldAudio.PredecodeOne: no engine, the stream built on the " +
+            "main thread); the warning goes through EngineCalls, and the ready mark is set on the main thread (started, drained in " +
+            "_Process)"),
         new("audio/AmbientSounds.cs", "started.Enqueue(() => Start(sound, key, pcm))", null,
             "bytes only (EventLoopPcm, Ms2.Audio: no engine); the stream is built and the buffer returned on the main thread, or " +
             "returned here (EventLoopPcm.Release, no engine) when the field left while it decoded"),
@@ -74,8 +79,14 @@ public class PoolThreadEngineCallTests
         new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
+        new("scripts/DataCache.cs", "BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null, failed, wanted)", null,
+            "PrepareLanguage, a chosen language's table files: src tables; the cache folder (UiCode.RootPath) is read on the main thread " +
+            "first and the log lines go through EngineCalls"),
         new("scripts/world/FieldContents.cs", "Npcs(packs); Regions(packs);", null,
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
+        new("scripts/DataCache.cs", "BuildTablesOnce(packs, tables)", null,
+            "TablesOnce, the table files when no setup step built them: src tables, as the setup's own build; the options and the cache folder " +
+            "(UiCode.RootPath) are read on the main thread first and the log lines go through EngineCalls"),
         new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,
             "staged field load off-thread parse: UiCode.RootPath is initialized on the main thread first; AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
         new("scripts/Field.cs", "_ = DateTime.Now", null,
@@ -90,7 +101,7 @@ public class PoolThreadEngineCallTests
             "hands the marks to the page (ApplyHistoryGuildMarks)"),
         new("ui/WindowTables.cs", "WorldMap(packs, language)", null,
             "Prefetch, the window tables read ahead in the field's loading step: WorldMapTable, FieldMissionTable, the guild " +
-            "tables, SeasonDataTable, BanTextChecker, MailTexts, GameTables and QuestMapGraph (Ms2.Ui/Ms2.Quest/Ms2.Formats, " +
+            "tables, SeasonDataTable, BanTextChecker, MailTexts, GameTables (ReadWindowTables) and QuestMapGraph (Ms2.Ui/Ms2.Quest/Ms2.Formats, " +
             "PackSet reads: no engine), published through Lazy entries; the string language (an options read) is taken on the " +
             "main thread first (Field), a failed build is dropped and built again at the window's open, and the warnings go " +
             "through EngineCalls"),
@@ -315,6 +326,11 @@ public class PoolThreadEngineCallTests
             "cache's Lazy entries and the pack set's lock; the copy is the worker's own, its symbols decode by Volatile/Interlocked) " +
             "and fills lists of rectangles, atlas file names and maths structs; textures, atlases and fonts are taken on the main " +
             "thread after it waited for the task (Finish), no engine call"),
+        new("ui/native/PhoneArt.cs", "Task.Run(() => new PhoneArt(assets, m, names)", null,
+            "the phone windows' frames and icons made larger before the first open: reads the layouts as NativeWindowArt does and the atlas " +
+            "pages from the pack set, scales them in its own byte arrays; each Image it makes for that is built, used and disposed under " +
+            "EngineCalls.Gate while the quit has not closed it (Gated; the work ends there otherwise); the textures are made on the main " +
+            "thread when a frame or an icon is first drawn (Stretched.Texture, Icon)"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep((int)((LimitSeconds + 60) * 1000))", null,
             "the shader compile check scene's watchdog: sleeps past the scene's own time limit, then ends the process if the scene has not finished; no engine call"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep(20000)", null,

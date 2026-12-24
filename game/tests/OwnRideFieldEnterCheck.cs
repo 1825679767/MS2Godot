@@ -22,6 +22,7 @@ namespace Ms2Godot.Tests;
 /// - multi-seat passengers (m_mapB28) and OwnNoBoarding (PC m_b1224);
 /// - deferred Player bind and pre-bind ResponseRide mode 1 (cancel) and mode 6 (flag update);
 /// - unmounted field enter (portal to no-ride field) and repeat own FieldAddUser on the same field;
+/// - the body that stays for a channel change takes the own effects' skill set at its bind;
 /// - dead own FieldAddUser while riding (Health == 0 -> DeadFlag + EnterLoadFall + mount preserved);
 /// - the ride item that comes back: a ride off at a ladder on a battle mount shows the refusal and sends nothing, on a ride item
 ///   it sends one and keeps the item, which another mount or a summon's request drops; a mount that arrives ends a running summon;
@@ -178,7 +179,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
         };
         foreach (var c in cases)
         {
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             var body = SpawnBody();
             rideEvents.Clear();
             var action = new RideOnAction(c.Type, c.RideId, c.MountObj, c.Flag, 50600001, 12345, 70000001, 1);
@@ -201,7 +202,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
                 $"type {c.Type}: OwnSkillSets.Current={(live.OwnSkillSets.Current?.Id.ToString() ?? "null")}, expected {(c.ExpectSkillSet ? "set" : "null")}");
             Check(pendingField.GetValue(live) == null, $"type {c.Type}: pendingOwnRide not consumed");
 
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             Check(live.OwnRideAction == null && pendingField.GetValue(live) == null && !live.OwnNoBoarding && live.OwnPassengers.Count == 0 && live.OwnSkillSets.Current == null,
                 $"type {c.Type}: DropOwnPc did not clear ride state");
             RemoveChild(body);
@@ -210,7 +211,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
 
         // 2. Deferred bind + pre-bind ResponseRide mode 6 flag update
         {
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             rideEvents.Clear();
             var action = new RideOnAction(1, normalId, 5100, false, 50600001, 55, 0, 0);
             var add = MakeAdd(200, action, hp: 100);
@@ -226,14 +227,14 @@ public partial class OwnRideFieldEnterCheck : Node3D
             tryBind.Invoke(live, null);
             Check(body.Mount != null && live.OwnRidee?.Id == normalId, "deferred bind did not mount Player");
             Check(live.OwnNoBoarding, "pre-bind ResponseRide mode 6 flag lost on deferred bind");
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             RemoveChild(body);
             body.Free();
         }
 
         // 3. Deferred bind cancelled by pre-bind ResponseRide mode 1 (e.g. DisableField)
         {
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             var action = new RideOnAction(1, normalId, 5101, false, 50600001, 56, 0, 0);
             var add = MakeAdd(201, action, hp: 100, (901, 0));
             selfObjectField.SetValue(live, add.ObjectId);
@@ -246,14 +247,14 @@ public partial class OwnRideFieldEnterCheck : Node3D
             var body = SpawnBody();
             tryBind.Invoke(live, null);
             Check(body.Mount == null && live.OwnRidee == null, "pre-bind ResponseRide mode 1 still mounted on bind");
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             RemoveChild(body);
             body.Free();
         }
 
         // 4. Repeat own FieldAddUser on the same field (mounted -> different mount, then mounted -> unmounted)
         {
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             var body = SpawnBody();
             rideEvents.Clear();
             var a1 = new RideOnAction(1, normalId, 5201, true, 50600001, 61, 0, 0);
@@ -287,14 +288,38 @@ public partial class OwnRideFieldEnterCheck : Node3D
             Check(body.Mount == null && live.OwnRidee == null && live.OwnRideAction == null && live.OwnSkillSets.Current == null,
                 "repeat-add unmounted left stale mount");
             Check(rideEvents.Count == 1 && rideEvents[0] == null, "repeat-add unmounted did not notify ride off");
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
+            RemoveChild(body);
+            body.Free();
+        }
+
+        // 4b. The body that stays for a channel change that keeps the field: the own effects' skill set comes while it is not bound yet
+        {
+            drop.Invoke(live, new object[] { false });
+            var body = SpawnBody();
+            int setId = RideData.Load(packs, battleId).SkillSetId;
+            var add = MakeAdd(205, null, hp: 100);
+            selfObjectField.SetValue(live, add.ObjectId);
+            live.Me.Apply(add);
+            prep.Invoke(live, new object[] { add });
+            t.GetField("player", Any).SetValue(live, body);
+            t.GetField("channelBody", Any).SetValue(live, body);
+            bindPendingField.SetValue(live, true);
+            live.OwnBuffSkillSets.On(setId);
+            Check(live.OwnSkillSets.Current == null, "kept body: the effect's skill set does not wait for the bind");
+            tryBind.Invoke(live, null);
+            Check(!(bool)bindPendingField.GetValue(live) && t.GetField("channelBody", Any).GetValue(live) == null, "kept body: not bound");
+            Check(live.OwnSkillSets.Current?.Id == setId, $"kept body: skill set {live.OwnSkillSets.Current?.Id ?? 0} after the bind, expected {setId}");
+            live.OwnBuffSkillSets.Off(setId);
+            Check(live.OwnSkillSets.Current == null, "kept body: the skill set stays after its effect ended");
+            drop.Invoke(live, new object[] { false });
             RemoveChild(body);
             body.Free();
         }
 
         // 5. Dead own FieldAddUser while riding (Health == 0 + Ride != null)
         {
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             var body = SpawnBody();
             var action = new RideOnAction(1, normalId, 5301, false, 50600001, 71, 0, 0);
             var deadAdd = MakeAdd(203, action, hp: 0);
@@ -306,7 +331,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
             Check(body.DeadFlag && body.State == Player.MoveState.Fall, $"dead-on-entry state={body.State}, deadFlag={body.DeadFlag}");
             Check(body.Mount != null && live.OwnRidee?.Id == normalId && ReferenceEquals(live.OwnRideAction, action),
                 "dead-on-entry with ride did not mount");
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             RemoveChild(body);
             body.Free();
         }
@@ -348,7 +373,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
                         new UgcLook { Uid = 9551, Url = key, ItemName = "Portal UGC Mount" });
 
                     // First field enter: async decode from ItemDir via PrepareOwnAddUserRide -> TryBindPlayer
-                    drop.Invoke(live, null);
+                    drop.Invoke(live, new object[] { false });
                     body1 = SpawnBody();
                     var add1 = MakeAdd(205, ugcAction, hp: 100);
                     selfObjectField.SetValue(live, add1.ObjectId);
@@ -366,7 +391,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
                         "ugc field enter 1: decoded UGC look texture not applied");
 
                     // Portal / field change (DropOwnPc) + second enter: cached texture applies synchronously on same frame
-                    drop.Invoke(live, null);
+                    drop.Invoke(live, new object[] { false });
                     RemoveChild(body1);
                     body1.Free();
                     body1 = null;
@@ -382,7 +407,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
                     var target2 = body2.Mount != null ? CubeLookDraw.TargetIn(body2.Mount.Visual, body2.Mount.ModelData, ugcItem.UccMesh) : null;
                     Check(target2 != null && HasDecal(target2.GetSurfaceOverrideMaterial(0), cachedTex),
                         "ugc field enter 2: cached UGC look texture did not apply synchronously");
-                    drop.Invoke(live, null);
+                    drop.Invoke(live, new object[] { false });
                 }
                 finally
                 {
@@ -407,7 +432,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
         foreach (bool againPath in new[] { true, false })
         foreach (bool homemade in new[] { true, false })
         {
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             var body = SpawnBody();
             var add = MakeAdd(207, null, hp: 100);
             selfObjectField.SetValue(live, add.ObjectId);
@@ -454,7 +479,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
                     bindPendingField.SetValue(live, true);
                     tryBind.Invoke(live, null);
                 }
-                else drop.Invoke(live, null);
+                else drop.Invoke(live, new object[] { false });
             }
             catch (TargetInvocationException e) { sent.Add("(threw " + e.InnerException?.GetType().Name + ")"); }
             finally
@@ -484,7 +509,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
             Check(!live.RecallCast.Tick(false) && !live.SummonState.Tick(false), $"{path}: a cast finished after the new body came");
             recordsSeen += (recordsSeen.Length > 0 ? ", " : "") + $"{path} ended {8 - left.Count}/8, sent {sent.Count}";
 
-            drop.Invoke(live, null);
+            drop.Invoke(live, new object[] { false });
             RemoveChild(body);
             body.Free();
         }
@@ -498,7 +523,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
     void RideReturns(LiveSession live, int normalId, int battleId, MethodInfo prep, MethodInfo tryBind, MethodInfo drop, MethodInfo onRide)
     {
         var t = typeof(LiveSession);
-        drop.Invoke(live, null);
+        drop.Invoke(live, new object[] { false });
         var body = SpawnBody();
         var add = MakeAdd(900, null);
         t.GetField("selfObject", Any).SetValue(live, add.ObjectId);
@@ -550,7 +575,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
         On(1, normalId, 9001);
         Check(live.OwnRidee?.Id == normalId && !live.SummonState.IsCasting, $"a mount came (riding {live.OwnRidee?.Id}) and the summon still casts {live.SummonState.IsCasting}");
         live.SystemNoticeSink = sink;
-        drop.Invoke(live, null);
+        drop.Invoke(live, new object[] { false });
         RemoveChild(body);
         body.Free();
     }

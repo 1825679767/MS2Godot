@@ -27,8 +27,10 @@ public partial class HudScene
     /// window opens through the talk route; with no script nothing opens.</summary>
     void InventoryItemRemake()
     {
+        if (GivesItem(itemRemake, uid => itemRemake.Pick(uid))) return;
+        long item = ChangeItem;
         var live = Ms2Godot.Net.LiveSession.Instance;
-        if (live?.BeginScriptTalk?.Invoke(ItemRemakeNpc, ItemRemakeScriptId) == true) OnTalkDialogOpen(ItemRemakeOptionDialogController.Bag, "");
+        if (live?.BeginScriptTalk?.Invoke(ItemRemakeNpc, ItemRemakeScriptId) == true) OpenChange(ItemRemakeOptionDialogController.Bag, "", item);
         else GD.Print("inventory: onclickitemremakeoption has no talk script");
     }
 
@@ -40,6 +42,7 @@ public partial class HudScene
         var table = hudModel.Tables.Items;
         var c = new ItemRemakeOptionDialogController
         {
+            FirstItem = TakeItemToChange(),
             Send = live.SendChangeAttributes,
             Gms2 = live.GameProfile.IsGms2,
             FindItem = uid => ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, table),   // FUN_1419be700

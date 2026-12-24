@@ -46,6 +46,7 @@ public partial class HudScene
     /// native one turns out to lack a part.</summary>
     MovieDialog OpenCharacterMovie(MyInfoController c, Func<MovieDialog, string, Texture2D> picture, Action<MovieDialog> again)
     {
+        if (phoneWorn != null) return OpenPhoneWorn(c, picture);
         var art = CharacterArt();
         var native = art == null ? null : NewCharacterWindow(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);

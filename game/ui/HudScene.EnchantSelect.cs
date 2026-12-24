@@ -12,6 +12,7 @@ namespace Ms2Godot.Ui;
 public partial class HudScene
 {
     EnchantSelectDialogController enchantSelect;   // from open until the close
+    long enchantItem;                              // the item the choice is made for, 0 when it is for none
     MovieDialog enchantSelectMovie;                // the movie, from open until its close's unload (MovieDialog releases it) or the next open
 
     /// <summary>CClientConstants EnchantMasterScriptID (constantsblocks: "EnchantMasterScriptID", 31).</summary>
@@ -32,14 +33,17 @@ public partial class HudScene
     /// <summary>CUIService::ToggleDialog(0x4e91).</summary>
     void ToggleEnchantSelect()
     {
+        if (GivesItem(ItemEnchantOpen ? itemEnchant : null, uid => itemEnchant.Pick(uid))) return;
+        if (GivesItem(EnchantSelectOpen ? enchantSelect : null, uid => enchantItem = uid)) return;
         if (EnchantSelectOpen) { enchantSelect.Close(); return; }
+        enchantItem = ChangeItem;
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) { GD.Print("enchant select: needs the live session"); return; }
         if (enchantSelectMovie != null) { enchantSelectMovie.Host.Unload(); enchantSelectMovie.QueueFree(); enchantSelectMovie = null; }
         var c = new EnchantSelectDialogController
         {
             TalkRefused = () => live.SelfInBattle,                                                     // PCBase::vfunc_65
             BeginTalk = npc => live.BeginScriptTalk?.Invoke(npc, EnchantMasterScriptId) == true,
-            OpenTalkDialog = (dialog, mode) => OnTalkDialogOpen(dialog, mode),
+            OpenTalkDialog = (dialog, mode) => OpenChange(dialog, mode, enchantItem),
         };
         c.NoticeText += SystemNoticeText;
         c.Unloaded += () => { if (enchantSelectMovie?.Host.Controller == c) enchantSelectMovie = null; };   // the close released it

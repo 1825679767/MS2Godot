@@ -14,16 +14,16 @@ namespace Ms2Godot.Movement;
 /// plays what they ask for: the entity's InitialSequence first (the random regen entry), then the entity add's SetState
 /// (<see cref="Tombstone.Added"/>: regen for a PC seen dying, else idle) and each later SetState's sequence, forced
 /// (restarted) or not. The kf's own cycle type sets the loop (0 loop, 1 back and forth, 2 clamp).
-/// Each frame is PC::vfunc_142 (pc.cpp:4612): the tomb follows the player's position and runs the state timer; it is freed
+/// Each frame is PC::vfunc_142 (pc.cpp:4612): the tomb follows the player's position (<see cref="Place"/>) and runs the state timer; it is freed
 /// once finished, or while not breaking and the player left StateDead.
 /// A worn tomb gem (feature 0x67, gem type 5; <see cref="Ms2.Ui.TombGems"/>, pc.cpp:4058-4078) with a row puts the row's
 /// kfm (the dark one for the dark tomb) and rotation in place of the flat's KfmAsset and the zero rotation, and the tomb
 /// takes the gem's sequences and effects (<see cref="Tombstone.ForGem"/>). The effects the states start
 /// (<see cref="Tombstone.Effects"/>) are kept on this node (FUN_140ae0a90, breakableobject.cpp:797-809: the entity's root
 /// node, object kind 1) and stopped at once when the tomb goes (the destructor, breakableobject.cpp:146-188).
+/// The text keys of the xml beside the kfm (<see cref="KfCompanionKeys"/>) reach the tomb as the sequence passes them (vfunc_1
+/// registers it, breakableobject.cpp:248): the plain tombs' regen shakes the camera as the stone lands (<see cref="FireKeys"/>).
 /// On a window avatar (<see cref="BuildInWindow"/>) the tomb is the item preview's tomb gem: see there.
-/// STILL-OPEN: the position snap (CubeMapInformationService::FUN_1410b9150: a ray down 750 onto a cube whose field70 is set
-/// takes that cube's x,y) is not done, field70 is not known.
 /// </summary>
 public sealed partial class PlayerTombstone : Node3D
 {
@@ -32,6 +32,10 @@ public sealed partial class PlayerTombstone : Node3D
     public Tombstone State { get; private set; }
     readonly Dictionary<string, Godot.Animation> anims = new(StringComparer.OrdinalIgnoreCase);
     Node3D pc;
+    Ms2.Ui.CubeCellMap cubes;
+    /// <summary>Where the player was when the tomb was last placed: the ray runs again only once that changed.</summary>
+    Vector3 followed;
+    readonly RayQuery ray = new();
     Func<bool> inDeath;
     AnimationPlayer player;
     PackSet packs;
@@ -39,6 +43,9 @@ public sealed partial class PlayerTombstone : Node3D
     KfmFile kfm;
     ModelData md;
     string archive, folder;
+    Dictionary<string, List<(double time, string text)>> companion;   // the kfm's xml keys by kf name, none without the xml
+    List<(double time, string text)> keys;   // the playing sequence's xml keys, null once all of them fired
+    int keysFired;
     readonly List<int> effectIds = new();
     /// <summary>The gems whose missing model was warned about: once per gem, not per death.</summary>
     static readonly HashSet<int> MissingGemWarned = new();
@@ -64,9 +71,11 @@ public sealed partial class PlayerTombstone : Node3D
     /// flat or its model is missing. <paramref name="inDeath"/> tells whether the PC is in StateDead (GetCurStateId() == 0xc);
     /// <paramref name="seenDying"/> is the PC's m_nFF4, read by the entity add (PC::FUN_14165c970, pc.cpp:2666).
     /// <paramref name="gem"/> is the PC's worn tomb gem (null: none, or the feature off).
+    /// <paramref name="cubes"/> is the field's cube map (null: the tomb stands where the player is).
     /// STILL-OPEN: the client reads m_nFF4 when the world service adds the entity, a later tick; it is read here at the build.</summary>
     public static PlayerTombstone Build(Node3D parent, PackSet packs, ModelBuilder builder, Node3D pc, Func<bool> inDeath, bool revivalBlocked,
-        bool seenDying, Ms2.Ui.TombGems.Worn gem = null, Ms2Godot.Ui.WindowEffects window = null)
+        bool seenDying, Ms2.Ui.TombGems.Worn gem = null, Ms2Godot.Ui.WindowEffects window = null,
+        Ms2.Ui.CubeCellMap cubes = null)
     {
         try
         {
@@ -100,7 +109,8 @@ public sealed partial class PlayerTombstone : Node3D
             string P(string k) => flat.Props.TryGetValue(k, out var v) ? v : null;
             var t = new PlayerTombstone
             {
-                Name = "Tombstone", pc = pc, window = window, inDeath = inDeath, packs = packs, builder = builder, kfm = kfm, md = md, archive = archive, folder = folder,
+                Name = "Tombstone", pc = pc, cubes = cubes, window = window, inDeath = inDeath, packs = packs, builder = builder, kfm = kfm, md = md, archive = archive, folder = folder,
+                companion = Companion(packs, archive, entry),
                 State = gem != null
                     ? Tombstone.ForGem(P("InitialSequence"), P("reactionSequenceName"), attr)
                     : new Tombstone(P("SpawnAnimation"), P("HitAnimation"), P("InitialSequence"), P("reactionSequenceName"), reactionEffect: P("reactionEffectXml")),
@@ -118,7 +128,7 @@ public sealed partial class PlayerTombstone : Node3D
                 t.Basis = Ms2Godot.Net.ReactorLayer.Placement(System.Numerics.Vector3.Zero, row.Rotation).Basis;
             parent.AddChild(t);
             if (window != null) t.Position = Vector3.Zero;
-            else { t.GlobalPosition = pc.GlobalPosition; t.AddPickBody(); }
+            else { t.Follow(true); t.AddPickBody(); }
             t.Play(t.State.Initial, true);
             // the entity add (worldservice_1.cpp:10474 -> PC::FUN_14165c970 -> vfunc_1, breakableobject.cpp:244-266)
             t.State.Added(seenDying, (long)Time.GetTicksMsec());
@@ -169,6 +179,13 @@ public sealed partial class PlayerTombstone : Node3D
         string folder = entry[..entry.LastIndexOf('/')];
         string nif = $"{folder}/{Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant()}";
         return (kfm, folder, packs.Exists(archive, nif) ? nif : null);
+    }
+
+    /// <summary>The text keys of the xml beside the kfm by kf name; null when there is none.</summary>
+    static Dictionary<string, List<(double time, string text)>> Companion(PackSet packs, string archive, string kfmEntry)
+    {
+        string xml = KfCompanionKeys.XmlEntry(kfmEntry);
+        return packs.Exists(archive, xml) ? KfCompanionKeys.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read(archive, xml))) : null;
     }
 
     /// <summary>
@@ -256,6 +273,35 @@ public sealed partial class PlayerTombstone : Node3D
         if (!force && player.CurrentAnimation == key && player.IsPlaying()) return;
         if (force) player.Stop();
         player.Play(key);
+        keys = null;
+        keysFired = 0;
+        companion?.TryGetValue(Path.GetFileNameWithoutExtension(kfm.ByName(name).KfPath.Replace('\\', '/')), out keys);
+    }
+
+    static readonly List<EffectPart> shakes = new();
+
+    /// <summary>
+    /// The xml's text keys the playing sequence passed since the last frame (NiActorManager's text key events, on its update:
+    /// a sequence replaced before that fires none, as the initial one at the entity add). A "bgEffect_" key plays its effect
+    /// (<see cref="BackgroundEffectKey"/>), here the camera shakes only: what the effect draws has no node and lands at the
+    /// map's origin, not at the tomb. The shake reaches the players near the tomb (our own choice, see
+    /// <see cref="BackgroundEffectKey.Shakes"/>). No tomb has such a key in a looping sequence, so each fires once per play.
+    /// </summary>
+    void FireKeys()
+    {
+        if (keys == null) return;
+        double at = player.IsPlaying() ? player.CurrentAnimationPosition : double.MaxValue;
+        for (; keysFired < keys.Count; keysFired++)
+        {
+            var (time, text) = keys[keysFired];
+            if (time > at) return;
+            if (BackgroundEffectKey.File(text) is not { } file) continue;
+            var parts = EffectTable.For(packs).Get(file);
+            if (parts == null) continue;
+            foreach (var part in BackgroundEffectKey.Shakes(parts, FieldAudio.EffectSkip(packs), Ms2Godot.Net.EffectView.Client(GlobalPosition), Ms2Godot.Net.EffectView.Viewer, EffectRandom.Tick, shakes))
+                Ms2Godot.Net.CameraShakes.Play(parts, part, EffectOwner.OfKind(BackgroundEffectKey.Kind));
+        }
+        keys = null;
     }
 
     /// <summary>
@@ -305,6 +351,28 @@ public sealed partial class PlayerTombstone : Node3D
         if (window == null) GetTree().CallGroup(Ms2Godot.Ui.TombGaugeBar.Group, Ms2Godot.Ui.TombGaugeBar.MethodName.TombBuilt);
     }
 
+    void Follow(bool first)
+    {
+        var at = pc.GlobalPosition;
+        if (!first && at == followed) return;
+        followed = at;
+        GlobalPosition = Place(ray, GetWorld3D().DirectSpaceState, pc is CollisionObject3D body ? body.GetRid() : default, cubes, at);
+    }
+
+    /// <summary>
+    /// CubeMapInformationService::FUN_1410b9150 (@0x1410b9150, cubemapinformationservice_3.cpp:713-731) on the player's position: a
+    /// ray from 20 above it, 750 down, on the ground groups; where it meets a cube (<see cref="ShapeTag.Cube"/>) the tomb stands at
+    /// that cube's x and y, at the player's height, else where the player is.
+    /// </summary>
+    internal static Vector3 Place(RayQuery ray, PhysicsDirectSpaceState3D space, Rid self, Ms2.Ui.CubeCellMap cubes, Vector3 at)
+    {
+        if (cubes == null || space == null || ray.NearestDown(space, at + new Vector3(0, 20, 0), 750f, self, ClimbProbe.GroundGroups) is not { } hit) return at;
+        var tag = ColliderTags.Of(GodotObject.InstanceFromId(hit.ColliderId), hit.Shape);
+        if (!tag.Cube) return at;
+        var p = CubeGrid.Ms2(hit.Position);
+        return cubes.PositionOf(tag.Cell, new System.Numerics.Vector3(p.X, p.Y, p.Z)) is { } c ? new Vector3(c.X, at.Y, -c.Y) : at;
+    }
+
     public override void _Process(double delta)
     {
         // PC::vfunc_142 (pc.cpp:4612): the drop test, then the position, then CBreakableObject::Update; a window's tomb
@@ -313,8 +381,9 @@ public sealed partial class PlayerTombstone : Node3D
         {
             bool pcDead = pc != null && IsInstanceValid(pc) && inDeath();
             if (!State.KeepFor(pcDead) || pc == null || !IsInstanceValid(pc)) { QueueFree(); return; }
-            GlobalPosition = pc.GlobalPosition;
+            Follow(false);
         }
+        FireKeys();
         State.Update((long)Time.GetTicksMsec());
         if (State.Play != null) { Play(State.Play, State.PlayForce); State.Played(); }
         if (State.Effects.Count > 0) StartEffects();

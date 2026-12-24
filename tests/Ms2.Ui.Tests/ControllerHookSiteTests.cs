@@ -83,6 +83,7 @@ public class ControllerHookSiteTests
         ("Its own way when unset: the hook replaces the class's answer, the game uses the class's.",
             "BreakableObjects.Pick MicrogameManager.WithinDistance SmartPushField.Interaction WorldMapQuests.QuestName"),
         ("The answer is the same without it: the item lock is tested beside it.", "ItemBreakManager.TransferLocked"),
+        (InWorkPhone, "PhoneWindow.CloseAsked PhonePart.Hold"),
         ("Read only while the character list is open, where the session gives no name.", "MentoringBook.CharacterName"),
         ("Not reached in play: the client has no caller for it either, or the class is never made.",
             "PopupProfileImageMan.InParty IntroMovie.GoToScene"),
@@ -94,6 +95,7 @@ public class ControllerHookSiteTests
 
     /// <summary>In work elsewhere; may be set already: take the hook out of the list then.</summary>
     const string InWork = "In work: the character screen's job music.";
+    const string InWorkPhone = "In work: the phone windows with an owner that closes them and with parts to hold; the talk closes itself.";
 
     const string Generic = @"(?:<(?:[^<>;={}]|<(?:[^<>;={}]|<[^<>;={}]*>)*>)*>)?";
 
@@ -293,6 +295,8 @@ public class ControllerHookSiteTests
         {
             // set through the interface the owner is made for ("IDrawn drawn; drawn.Changed = Wake"): the setter need not name the owner
             if (site.Type is ['I', >= 'A' and <= 'Z', ..] through && Is(owner, through)) return true;
+            // set on a variable of a derived class: that part need not name the base ("TalkWindow Window; Window.Placed = Place")
+            if (site.Type != null && site.Type != owner && Is(site.Type, owner)) return true;
             if (!namesOfPart[part].Contains(owner)
                 && (owner.EndsWith("Controller", StringComparison.Ordinal) || !readsOfPart[part].Contains(owner))) return false;
             if (site.Member != null && members[site.Member].Any(t => Is(t, owner))) return true;
@@ -328,7 +332,7 @@ public class ControllerHookSiteTests
         Assert.That(listed, Is.Unique);
         var found = unset.Except(listed).ToList();
         Assert.That(found, Is.Empty, "nothing sets these hooks: wire them in the host, give them a default, or list them with the reason:\n" + string.Join("\n", found));
-        var stale = Unset.Where(u => u.Reason != InWork).SelectMany(u => Listed(u.Hooks)).Concat(others).Except(unset).ToList();
+        var stale = Unset.Where(u => u.Reason != InWork).SelectMany(u => Listed(u.Hooks)).Concat(Others.Where(u => u.Reason != InWorkPhone).SelectMany(u => Words(u.Hooks))).Except(unset).ToList();
         Assert.That(stale, Is.Empty, "these hooks are set or gone, take them out of the list:\n" + string.Join("\n", stale));
     }
 

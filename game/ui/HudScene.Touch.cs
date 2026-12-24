@@ -325,7 +325,7 @@ public partial class HudScene
     {
         touchRevision = Settings.TouchRevision;
         bool was = touchOn;
-        touchOn = TouchOptions.Wanted(Settings.TouchMode, OS.HasFeature("mobile") && DisplayServer.IsTouchscreenAvailable());
+        touchOn = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
         touchMouseMode = Settings.TouchMode == TouchOptions.Mode.On;
         bool turned = touchTurns;
         touchTurns = touchOn && Settings.TouchCameraDrag;
@@ -447,16 +447,8 @@ public partial class HudScene
         if (size == touchSize && touchAreaWait > 0) return;
         touchAreaWait = TouchAreaSeconds;
         float scale = Mathf.Max(0.01f, vp.GetFinalTransform().Scale.X);
-        float dpi = (TouchTestDpi > 0f ? TouchTestDpi : Mathf.Max(96f, DisplayServer.ScreenGetDpi())) / scale;
-        Vector4 insets = TouchTestSafe / scale;
-        if (OS.HasFeature("mobile"))
-        {
-            var safe = DisplayServer.GetDisplaySafeArea();
-            var win = DisplayServer.WindowGetSize();
-            if (safe.Size.X > 0 && safe.Size.Y > 0)
-                insets = new Vector4(Mathf.Max(0, safe.Position.X), Mathf.Max(0, safe.Position.Y),
-                    Mathf.Max(0, win.X - safe.End.X), Mathf.Max(0, win.Y - safe.End.Y)) / scale;
-        }
+        float dpi = TouchScreen.Dpi / scale;
+        Vector4 insets = TouchScreen.Insets / scale;
         // a place of its own and not the measured one: the buttons must not move when an icon comes or goes
         float menuRow = gameMenuMovie is { Released: false, View: { } menu } ? MenuRowTop * Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
         if (size == touchSize && dpi == touchDpi && insets == touchInsets && menuRow == touchMenuRow) return;
@@ -466,22 +458,6 @@ public partial class HudScene
         for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++) touchLayout.Show(b, true);
         touchLayout.Show(TouchButton.NextTarget, true);
         touchLayout.Show(TouchButton.Page, true);
-    }
-
-    /// <summary>A screen density for tests at a desktop (MS2_TOUCH_DPI), 0 for the screen's own.</summary>
-    static readonly float TouchTestDpi =
-        float.TryParse(TestHooks.Env(Hook.TOUCH_DPI), System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f ? d : 0f;
-
-    /// <summary>A safe area's insets for tests at a desktop (MS2_TOUCH_SAFE, "left,top,right,bottom" in window pixels).</summary>
-    static readonly Vector4 TouchTestSafe = TestSafe(TestHooks.Env(Hook.TOUCH_SAFE));
-
-    static Vector4 TestSafe(string s)
-    {
-        var at = Vector4.Zero;
-        if (s?.Split(',') is not { Length: 4 } parts) return at;
-        for (int i = 0; i < 4; i++)
-            if (float.TryParse(parts[i], System.Globalization.CultureInfo.InvariantCulture, out float v) && v > 0f) at[i] = v;
-        return at;
     }
 
     // ---- the slots and buttons ----

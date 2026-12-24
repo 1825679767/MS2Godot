@@ -224,6 +224,7 @@ public partial class As3View : Node2D
         if (ReferenceEquals(measureAssets, assets)) return;
         measureAssets = assets;
         TextMeasure.HeightRatio = font => assets.LineRatios(font).Height;
+        Ms2.Ui.Accessibility.DrawnText.Percent = () => Settings.TextSize;
         TextMeasure.AscentRatio = font => assets.AscentRatio(font);
         TextMeasure.Width = (font, size, s) =>
         {
@@ -1578,8 +1579,8 @@ public partial class As3View : Node2D
     bool ViewShown() => !retired && IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
 
     /// <summary>Whether this view sits under the current scene while a field-move loading screen (not for a view
-    /// <see cref="OverLoadingCover"/>), Photo Mode or a lost connection (<see cref="LiveWhileHeld"/> decides there when set)
-    /// suppresses scene input. No scene lookup in normal play.</summary>
+    /// <see cref="OverLoadingCover"/>), Photo Mode, a scene already left (<see cref="Ms2.Ui.InputBlock.SceneLeaving"/>) or a lost
+    /// connection (<see cref="LiveWhileHeld"/> decides there when set) suppresses scene input. No scene lookup in normal play.</summary>
     bool SceneInputSuppressed()
     {
         bool held = Ms2.Ui.InputBlock.ConnectionHeld();
@@ -1588,7 +1589,7 @@ public partial class As3View : Node2D
             if (!live()) return true;
             held = false;
         }
-        return (held || (Ms2.Ui.FieldMoveCover.Up && !OverLoadingCover) || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && UnderCurrentScene();
+        return (held || Ms2.Ui.InputBlock.SceneLeaving() || (Ms2.Ui.FieldMoveCover.Up && !OverLoadingCover) || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && UnderCurrentScene();
     }
 
     bool UnderCurrentScene() =>
@@ -2489,7 +2490,7 @@ public partial class FieldNode : Node2D
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
         int textPct = Settings.TextSize;
-        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent
+        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize
             ? Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, (float)tf.FontSize,
                 (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
                 tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count)
@@ -2635,7 +2636,7 @@ public partial class FieldText : Node2D
         int textPct = Settings.TextSize;
         float baseSize = 0f, textScale = 1f;
         string fontClass = null;
-        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize)
         {
             baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
             fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];

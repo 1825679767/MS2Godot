@@ -99,6 +99,21 @@ public class InventoryEquipPairTests
 
     [Test]
     [GameData]
+    public void AClosedSurvivalTabRefusesTheEquipRequest()
+    {
+        var r = Load();
+        var w = new Wearer(r);
+        w.Record.JobGroup = Enumerable.Range(2, 98).First(j => r.OneHander.IsJobAllowed(j));
+        int sent = 0;
+        w.Equip.View().RequestEquip = (_, _, _) => sent++;
+        w.Equip.SurvivalRefused = id => id == r.OneHander.Id;
+        Assert.That((w.Equip.RequestEquipItem(w.Bag(r.OneHander), 0, 0, true), sent), Is.EqualTo((0, 0)));
+        w.Equip.SurvivalRefused = _ => false;
+        Assert.That((w.Equip.RequestEquipItem(w.Bag(r.OneHander), 0, 0, true), sent), Is.EqualTo((1, 1)), "another field");
+    }
+
+    [Test]
+    [GameData]
     public void AGameWeaponMustFitTheWornSkins()
     {
         var r = Load();

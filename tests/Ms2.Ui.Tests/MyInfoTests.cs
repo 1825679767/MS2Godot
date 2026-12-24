@@ -62,6 +62,73 @@ public partial class MyInfoTests
         Enumerable.Range(0, (int)Rt.ToNumber(h.Get(dp, "length"))).Select(i => h.Invoke(dp, "requestItemAt", i)).ToList();
 
     [Test]
+    [GameData("gms2")]
+    public void AVeilCoversTheStatPointsOnASurvivalField()
+    {
+        Packs();
+        bool Veil(bool field)
+        {
+            var (h, _, _, errors) = Load(c => c.OnSurvivalField = () => field);
+            Assert.That(errors, Is.Empty);
+            Assert.That(h.Child("m_veilPanelOfEditStatPoint"), Is.Not.Null, "the global movie has the veil");
+            return Rt.ToBoolean(h.Get(h.Child("m_veilPanelOfEditStatPoint"), "visible"));
+        }
+        Assert.That((Veil(true), Veil(false)), Is.EqualTo((true, false)));
+    }
+
+    [Test]
+    [GameData("gms2")]
+    public void TheVeilFollowsTheFieldUnderAnOpenWindow()
+    {
+        Packs();
+        bool field = false;
+        var sent = new List<object>();
+        var (h, c, _, errors) = Load(x => { x.OnSurvivalField = () => field; x.FieldKnown = () => true; x.Send = p => { sent.Add(p); return true; }; });
+        bool Veil() => Rt.ToBoolean(h.Get(h.Child("m_veilPanelOfEditStatPoint"), "visible"));
+        c.StatPoints.Apply(new AttributePointMessage.Stats(9, new[] { ((byte)0, 2) }));
+        field = true; c.Process(1000);
+        c.OnCallback("onAddStatPoint", new object[] { 1 });
+        Assert.That((Veil(), sent.Count), Is.EqualTo((true, 0)));
+        field = false; c.Process(1016);
+        c.OnCallback("onAddStatPoint", new object[] { 1 });
+        Assert.That((Veil(), sent.Count), Is.EqualTo((false, 1)));
+        Assert.That(errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void TheNativeWindowLocksTheStatPointsOnASurvivalField()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var me = UiFixture.Character();
+        bool field = true;
+        var sent = new List<object>();
+        var c = new MyInfoController { Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints, OnSurvivalField = () => field, FieldKnown = () => true, Send = p => { sent.Add(p); return true; } };
+        me.StatPoints.Apply(new AttributePointMessage.Stats(9, new[] { ((byte)0, 2) }));
+        var n = new CharacterWindowHost(c);
+        n.Player.StageW = 1600; n.Player.StageH = 900;
+        n.Player.Translate = k => k.TrimStart('$');
+        Assert.That(new UiHost(n.Player, c, model).Load(), Is.True);
+        long now = 0;
+        (bool, bool) Buttons() { c.Process(now += 16); return (n.Window.Point(0).CanAdd, n.Window.Enabled(CharacterSpot.Reset)); }
+
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "opened on the field");
+        field = false;
+        Assert.That(Buttons(), Is.EqualTo((true, true)), "left the field with the window open");
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });      // a held button: one point waits
+        field = true;
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        c.OnCallback("onAddStatPoint", new object[] { 1 });
+        Assert.That(sent, Is.Empty, "nothing is spent on the field");
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "entered the field with the window open");
+        me.StatPoints.Apply(new AttributePointMessage.Stats(10, new[] { ((byte)0, 2) }));
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "new points do not open it");
+        Assert.That(n.Player.RT.Errors, Is.Empty);
+    }
+
+    [Test]
     [GameData]
     public void TabsAreTheClientsTabList()
     {
@@ -881,10 +948,11 @@ public partial class MyInfoTests
         var weapon = new EquipItem { Id = 15000001, Uid = 10, Rarity = 2, Amount = 1 };
         weapon.Options.Stat[0][0x1b] = 10; weapon.Options.Stat[0][0x1c] = 20; weapon.Options.Stat[0][0x17] = 5;
         // CAtlMap order: bin key % 17, the newest first in a bin: cap (0x11) and str (0) share bin 0
-        weapon.Options.Stat[2][1] = 12; weapon.Options.Stat[2][0] = 18; weapon.Options.Stat[2][0x11] = 8;
-        // the top of finalAdditionalDamage's range: 26 on KMS (row 1010008), 30 on GMS2 (finalAdditionalDamageRate idx9 0.015
+        int strMax = UiDataRows.IsKr(Packs()) ? 18 : 12;
+        weapon.Options.Stat[2][1] = 11; weapon.Options.Stat[2][0] = strMax; weapon.Options.Stat[2][0x11] = 8;
+        // the top of finalAdditionalDamage's range: 26 on KMS (row 1010008), 24 on GMS2 (finalAdditionalDamageRate idx2 0.012
         // of itemoptionvariation_weapon.xml times the grade 2 multiply_factor 2, Gms2ItemFileTests.TheGms2RangeIsTheSlotTablesBandTimesTheFactor)
-        int fadMax = UiDataRows.IsKr(Packs()) ? 26 : 30;
+        int fadMax = UiDataRows.IsKr(Packs()) ? 26 : 24;
         weapon.Options.Special[2][7] = fadMax;
         // enchant rates (value / 1000) of the kind 0 values: 0.1 of 5 rounds to 0, 1.0 of 10 is 10
         weapon.Enchant.Options[0x1b] = 1000; weapon.Enchant.Options[0x17] = 100;
@@ -892,15 +960,15 @@ public partial class MyInfoTests
         TestContext.WriteLine("full: " + full.Replace("\n", "\\n"));
         Assert.That(full, Is.EqualTo(
             "<font color='#ffffff'>Basic Attributes\n  • " + V(0x17, 5) + "\n</font>" + space +
-            // str 18 and finalAdditionalDamage fadMax are the last value of their range (KMS rows 1010153, 1010008)
-            "<font color='#91a8ff'>Bonus Attributes\n  • " + V(0x11, 8) + "\n  <font color='#d659ff'>• " + V(0, 18) + " (Max)</font>\n" +
-            "  • " + V(1, 12) + "\n  <font color='#d659ff'>• " + Sp(fadMax) + " (Max)</font>\n</font>" + space +
+            // str strMax and finalAdditionalDamage fadMax are the last value of their range (KMS rows 1010153, 1010008)
+            "<font color='#91a8ff'>Bonus Attributes\n  • " + V(0x11, 8) + "\n  <font color='#d659ff'>• " + V(0, strMax) + " (Max)</font>\n" +
+            "  • " + V(1, 11) + "\n  <font color='#d659ff'>• " + Sp(fadMax) + " (Max)</font>\n</font>" + space +
             "<font color='#ffd200'>Enchantment Effects\n  • " + Ms2.Quest.ClientFormat.Format(t.Common("s_word_stat_increase_near_zero"), S(0x17)) + "\n  • " + V(0x1b, 10) + "\n</font>"));
         // level 10 is below its enchant limit: no gauge
         Assert.That(Tip(weapon).Data.ContainsKey("itemEnchantExpString"), Is.False);
         // the compact block: 15000001 has no socketDataId, so the Lua max count (calcItemSocketMaxCount) gives a weapon 0
-        // sockets and the block is the option count alone
-        Assert.That(Status(Tip(weapon, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 2</font>"));
+        // sockets and the block is the option count alone; the GMS2 client also counts the static group's pick
+        Assert.That(Status(Tip(weapon, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: " + (UiDataRows.IsKr(Packs()) ? 2 : 3) + "</font>"));
 
         // a skin with socketDataId 1002 (max 2): 2 options less its own stat 0x14 (the GMS2 skin's file names no main stat, so both
         // count there), no random option; flag 0x4000 hides the sockets.

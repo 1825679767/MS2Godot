@@ -270,6 +270,128 @@ public partial class HudTests
         Assert.That(Rt.ToNumber(h.Get(h.Obj(("curHP", unchecked((uint)6_000_000_000L))), "curHP")), Is.Not.EqualTo(6_000_000_000d), "the old (uint) cast cut it");
     }
 
+    /// <summary>UIMainPlayerInfo::vfunc_13 (uimainplayerinfo.cpp:644-662) and FUN_1419f2b60 (:1320-1354): the keys bound to 300046
+    /// to 300049 change the page, from the keyboard and from a pad, and are listed in the key options.</summary>
+    [Test]
+    [GameData]
+    public void TheQuickSlotPageKeysChangeThePage()
+    {
+        var m = Model();
+        m.HasLocalPlayer = true;
+        var pages = Enumerable.Repeat<IReadOnlyList<(int, QuickSlotEntry)>>(Array.Empty<(int, QuickSlotEntry)>(), 3).ToArray();
+        ServerKeyTable Pages(int count)
+        {
+            var table = new ServerKeyTable();
+            table.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0, pages.Take(count).ToArray())));
+            return table;
+        }
+        var t = Pages(3);
+        m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
+
+        long[] actions = { 300046, 300047, 300048, 300049 };
+        var listed = Enumerable.Range(0, 40).SelectMany(n => m.Keys.GetSettingList(n) ?? Array.Empty<Ms2.Formats.Options.KeySetting>()).ToList();
+        foreach (long a in actions)
+        {
+            Assert.That(listed.Single(s => s.Action == a).Type, Is.EqualTo(2), $"{a} is a row of the key options");
+            Assert.That(m.Keys.KeysOfAction(a), Is.Empty, $"{a} has no default key");
+        }
+
+        bool Free(int k) => KeyTable.IsKeyRebindable(k) && m.Keys.TryGetBinding(k, out var b) && b.Code == 0;
+        int[] keyboard = Enumerable.Range(1, 0x91).Where(Free).Take(4).ToArray();
+        int[] pad = Enumerable.Range(0xf00001, 0x10810).Where(k => KeyTable.IsGamepadKey(k) && Free(k)).Take(4).ToArray();
+        Assert.That((keyboard.Length, pad.Length), Is.EqualTo((4, 4)));
+
+        var c = new MainPlayerInfoController();
+        var sent = new List<int>();
+        var notices = new List<string>();
+        c.QuickSlotPageChanged += sent.Add;
+        c.NoticeText = notices.Add;
+        Load(c, m);
+        foreach (int[] set in new[] { keyboard, pad })
+        {
+            for (int i = 0; i < 4; i++) Assert.That(m.Keys.SetBinding(set[i], 2, actions[i], 0, 0), Is.True, $"key {set[i]:x} takes {actions[i]}");
+            bool Press(int i, bool lift = false, bool build = false) => c.PageKey(m.Keys, set[i], lift, build);
+
+            sent.Clear();
+            foreach (int i in new[] { 2, 0, 1, 1, 3, 3 }) Assert.That(Press(i), Is.True);
+            Assert.That(sent, Is.EqualTo(new[] { 2, 0, 1, 1, 2, 0 }), "the page of the key, also the shown one; the last key goes round");
+            Assert.That((t.CurrentPage, c.ShortkeyPage), Is.EqualTo((0, 1)));
+
+            sent.Clear();
+            Assert.That((Press(1, lift: true), Press(1, build: true)), Is.EqualTo((false, false)), "left to the scene");
+            m.HasLocalPlayer = false;
+            Assert.That(Press(1), Is.False);
+            m.HasLocalPlayer = true;
+
+            c.HasSkillSet = () => true;
+            Assert.That((Press(1), Press(3)), Is.EqualTo((true, true)));
+            Assert.That(notices, Is.EqualTo(new[] { "s_err_cannot_change_shortkey_page", "s_err_cannot_change_shortkey_page" }));
+            c.HasSkillSet = null;
+            notices.Clear();
+            t.Locked = true;                                                    // the quiz host's item list
+            Assert.That((Press(1), Press(3)), Is.EqualTo((true, true)));
+            Assert.That(notices, Has.Count.EqualTo(2));
+            t.Locked = false;
+            notices.Clear();
+
+            m.ServerKeys = Pages(1);
+            Assert.That(Press(2), Is.True, "a page the table lacks: the key is taken");
+            m.ServerKeys = t;
+            Assert.That(sent, Is.Empty);
+            Assert.That(t.CurrentPage, Is.Zero);
+        }
+        Assert.That(tables.Common("s_err_cannot_change_shortkey_page"), Is.Not.Null.And.Not.Empty);
+        Assert.That(c.PageKey(m.Keys, Enumerable.Range(1, 0x91).First(Free), false, false), Is.False, "a free key is not the bar's");
+    }
+
+    /// <summary>UIMainPlayerInfo::vfunc_53 / vfunc_54 (uimainplayerinfo.cpp:435-448): the folded state of the two extra slot rows is kept
+    /// in the bar's file; a file without the two attributes changes nothing.</summary>
+    [Test]
+    [GameData]
+    public void TheFoldedSlotRowsAreKeptInTheBarsFile()
+    {
+        var folder = new Folder();
+        (MainPlayerInfoController, UiHost) Bar()
+        {
+            var bar = new MainPlayerInfoController();
+            var (rt, p) = src.Open(bar.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1920; p.StageH = 1080;
+            var host = new UiHost(p, bar, Model()) { Folder = folder };
+            Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 30; i++) p.Tick();
+            return (bar, host);
+        }
+        static bool Folded(UiHost host, string row) => Rt.ToBoolean(host.Get(host.Get(host.Get(host.Get(host.Get(
+            host.Entity, "m_slot"), "m_skillCommon"), row), "m_toggle"), "selected"));
+        static (double, double) Place(UiHost host) => (Rt.ToNumber(host.Get(host.Entity, "x")), Rt.ToNumber(host.Get(host.Entity, "y")));
+
+        var (c, h) = Bar();
+        var place = Place(h);
+        Assert.That((c.SkillMinimize, c.CommonMinimize), Is.EqualTo((false, false)));
+        c.OnCallback("OnToggleSkillExpansionSlot", new object[] { false });
+        Assert.That(c.SkillMinimize, Is.False, "the argument is the new state, not a request to turn it round");
+        Assert.That(folder.Files, Is.Empty);
+        c.OnCallback("OnToggleSkillExpansionSlot", new object[] { true });
+        var root = System.Xml.Linq.XDocument.Parse(folder.Files["MainPlayerInfo.xml"]).Root;
+        Assert.That(root.Name.LocalName, Is.EqualTo("MainPlayerInfo"));
+        Assert.That(root.Attributes().Select(a => a.Name.LocalName), Is.EquivalentTo(new[] { "skillMinimize", "commonMinimize" }));
+        Assert.That(root.HasElements, Is.False, "the bar saves no position");
+
+        var (c2, h2) = Bar();
+        Assert.That((c2.SkillMinimize, c2.CommonMinimize), Is.EqualTo((true, false)), "the next session");
+        Assert.That(Place(h2), Is.EqualTo(place), "the file does not move the bar");
+        Assert.That((Folded(h2, "m_skillExpansion"), Folded(h2, "m_commonExpansion")), Is.EqualTo((true, false)), "the movie shows it");
+        c2.OnCallback("OnToggleSkillExpansionSlot", new object[] { false });
+        c2.OnCallback("OnToggleCommonExpansionSlot", new object[] { true });
+        var (c3, _) = Bar();
+        Assert.That((c3.SkillMinimize, c3.CommonMinimize), Is.EqualTo((false, true)));
+
+        folder.Files["MainPlayerInfo.xml"] = """<MainPlayerInfo><transform editAlign="0" x="5" y="6" /></MainPlayerInfo>""";
+        var (c4, h4) = Bar();
+        Assert.That((c4.SkillMinimize, c4.CommonMinimize), Is.EqualTo((false, false)), "an older file");
+        Assert.That(Place(h4), Is.EqualTo(place));
+    }
+
     [Test]
     [GameData]
     public void MainPlayerInfoPageNavigationWrapsAndEmitsSetPage()
@@ -825,7 +947,9 @@ public partial class HudTests
         Assert.That((t.Locked, m.Keys.Locked), Is.EqualTo((false, false)));
         Assert.That(modes, Is.EqualTo(new[] { true, false }));
         Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new KeyTableUnlockRequest() }), "mode 7 asks for the pages");
-        Assert.That(Enumerable.Range(0, 25).Select(c.ShownEntry), Is.All.EqualTo(default(QuickSlotEntry)), "ClearQuickSlots");
+        // the player's own pages, as the mode 7 sent while locked had them, without waiting for an answer
+        Assert.That(Enumerable.Range(0, 25).Where(i => !c.ShownEntry(i).IsEmpty), Is.EqualTo(new[] { 3 }), "ClearQuickSlots, then the own page");
+        Assert.That(c.ShownEntry(3), Is.EqualTo(new QuickSlotEntry(10500001, 0, 0)));
         c.ApplySkillSet();
         Assert.That(sent, Has.Count.EqualTo(1), "not locked: a second release sends nothing");
 
@@ -837,6 +961,60 @@ public partial class HudTests
         c.RemoveSlot(3);                                                     // not fixed any more: the right click sends mode 5
         Assert.That(sent, Has.Count.EqualTo(2));
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A server that never answers the release's mode 7: the bar is the player's again when the last set goes, on the page
+    /// they were on; a whole table (mode 0) sent while a set shows changes the player's pages and leaves the set.</summary>
+    [Test]
+    [GameData]
+    public void ThePlayersOwnSlotsAreBackWithoutAnAnswerFromTheServer()
+    {
+        var m = Model();
+        var t = TwoPages();
+        m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
+        var table = Ms2.Ui.Skills.SkillSetTable.Load(System.Xml.Linq.XDocument.Parse(
+            """<ms2><skillSet id="1" skillIDs="10500010" skillLevels="1" /><skillSet id="2" skillIDs="10500011" skillLevels="1" /></ms2>"""), _ => true);
+        m.SkillSets = new Ms2.Ui.Skills.SkillSetList();
+        var c = new MainPlayerInfoController
+        {
+            SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = m.SkillSets.Current != null },
+        };
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        c.Send = sent.Add;
+        Load(c, m);
+        QuickSlotEntry[] Shown() => Enumerable.Range(0, 25).Select(c.ShownEntry).ToArray();
+        void Add(int id) { m.SkillSets.Add(id, table); c.ApplySkillSet(); }
+        void Remove(int id) { m.SkillSets.Remove(id, table); c.ApplySkillSet(); }
+
+        for (int page = 0; page < 2; page++)
+        {
+            t.SetCurrentPage(page);
+            c.OnShortkeyPageNotify(1 - page, page);
+            var own = Shown();
+            Assert.That(own.Any(e => !e.IsEmpty), Is.True, $"page {page + 1} has an entry");
+            foreach (int[] order in new[] { new[] { 1, 2 }, new[] { 2, 1 } })   // the lower set ends first, then the upper one
+            {
+                sent.Clear();
+                Add(1);
+                Add(2);
+                Assert.That(c.ShownEntry(4).SkillId, Is.EqualTo(10500011));
+                Remove(order[0]);
+                Assert.That(c.ShownEntry(4).SkillId, Is.EqualTo(order[0] == 1 ? 10500011 : 10500010), "the other set shows");
+                Assert.That(sent, Is.Empty);
+                Remove(order[1]);
+                Assert.That(Shown(), Is.EqualTo(own), $"page {page + 1}, set {order[0]} first");
+                Assert.That((t.CurrentPage, t.PageCount, c.ShortkeyPage), Is.EqualTo((page, 2, page + 1)));
+                Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new KeyTableUnlockRequest() }));
+            }
+        }
+
+        Add(1);
+        t.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0,
+            new IReadOnlyList<(int, QuickSlotEntry)>[] { new[] { (9, new QuickSlotEntry(10500012, 0, 0)) } })));
+        c.OnKeyTable();
+        Assert.That((c.ShownEntry(4).SkillId, c.ShownEntry(9).SkillId), Is.EqualTo((10500010, 0)), "the set stays on the slots");
+        Remove(1);
+        Assert.That(Enumerable.Range(0, 25).Where(i => !c.ShownEntry(i).IsEmpty), Is.EqualTo(new[] { 9 }), "the table's page");
     }
 
     [Test]
@@ -1888,6 +2066,10 @@ public partial class HudTests
         // a hit by someone else does not bring a new target up
         c.Hit(mob, 2);
         Assert.That(c.Shown, Is.EqualTo(0));
+        c.OnSurvivalField = () => true;
+        c.Hit(mob, 1);
+        Assert.That(c.Shown, Is.EqualTo(0), "no target bar on a survival field");
+        c.OnSurvivalField = () => false;
         c.Hit(mob, 1);
         Assert.That(h.RT.Errors, Is.Empty);
         Assert.That(c.Shown, Is.EqualTo(7));

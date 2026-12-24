@@ -98,6 +98,22 @@ public class PvpFieldTests
         Assert.That(SkillHit.PcHostile(red, red2, false), Is.False, "same water gun team is friendly");
     }
 
+    // the own field's kind (1 solo, 2 squad), the two party ids -> hostile
+    [TestCase(0, 0L, 0L, false)]
+    [TestCase(1, 0L, 0L, true)]
+    [TestCase(1, 7L, 7L, true)]
+    [TestCase(2, 7L, 7L, false)]
+    [TestCase(2, 7L, 8L, true)]
+    [TestCase(2, 0L, 0L, true)]
+    public void ASurvivalFieldMakesEveryoneButTheSquadHostile(int kind, long own, long others, bool hostile)
+    {
+        var self = new HitCandidate { Id = 1, Kind = HitKind.Pc, Team = 1, PartyId = own, Survival = kind, Hp = 10 };
+        var other = new HitCandidate { Id = 2, Kind = HitKind.Pc, Team = 1, PartyId = others, Survival = kind, Hp = 10 };
+        Assert.That(SkillHit.PcHostile(self, other, false), Is.EqualTo(hostile));
+        Assert.That(SkillHit.FilterTarget(self, other, 1, 0), Is.EqualTo(hostile), "a skill at enemies");
+        Assert.That(SkillHit.PcHostile(self, self, false), Is.False, "never the player itself");
+    }
+
     [Test]
     public void PvpPointsDecideHostilityOffPkFields()
     {

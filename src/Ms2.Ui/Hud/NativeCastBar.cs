@@ -53,7 +53,7 @@ public sealed class NativeCastBar : NativeHudPart
     /// <summary>The bar has run full by itself.</summary>
     public Action Completed;
 
-    protected override int TooltipId => -5;
+    protected override int TooltipId => -7;
 
     /// <summary>The bar in <paramref name="clip"/>, which it shows and hides; <paramref name="now"/>: the clock casts run on, in ms.</summary>
     public NativeCastBar(UiHost host, AsDisplayObject clip, Func<long> now) : base(host, clip) => (this.clip, this.now, stepped) = (clip, now, now());

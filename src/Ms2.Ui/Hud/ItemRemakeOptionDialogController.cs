@@ -147,9 +147,25 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         State = Gms2 ? 1 : 0;
         FillBag();
         ClosePetWindow();
-        if (Gms2) return;
+        if (Gms2) { PickFirst(); return; }
         SetInputEnabled(false);
         Send(ChangeAttributesRequest.Opened());
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid) { FirstItem = uid; PickFirst(); }
+
+    void PickFirst()
+    {
+        // before the open answer, and while a remake is out, the window takes none
+        if (FirstItem == 0 || State is 0 or 3 || Host?.Entity == null || closing) return;
+        long uid = FirstItem;
+        FirstItem = 0;
+        SendChangeAttributesMode4(uid);
     }
 
     /// <summary>vfunc_67 (@0x14129d870, :302): the message boxes close, the bag and the slot keys go, the state is reset. Only
@@ -722,8 +738,9 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// item that can not be remade: impossible; else the item is picked, the movie told its uid and the old result shown.</summary>
     void OnLastResult(ChangeAttributesPacket p, Func<EquipItem, EquipItem> readBody)
     {
-        if (p.Result == 0) { State = 1; return; }
-        if (p.Result == 2) { ShowPrevOptionItemNotExist(p.ItemId); State = 1; return; }
+        if (p.Result == 0) { State = 1; PickFirst(); return; }
+        if (p.Result == 2) { ShowPrevOptionItemNotExist(p.ItemId); State = 1; PickFirst(); return; }
+        FirstItem = 0;      // the old result is to be answered first
         var item = FindItem(p.Uid);
         if (item == null) { ShowPrevOptionItemNotExist(p.ItemId); State = 1; return; }
         if (!ItemTooltip.CanRemakeOption(item, 2))

@@ -90,17 +90,11 @@ public sealed partial class ItemTooltip
         static long Grown(long value, float rate) => (long)((rate + 1.0f) * (double)value + 0.5);
     }
 
-    /// <summary>CItemStatus::GetStatValue / GetStatRate(stat, 0, group) (itemsocketsystemutil.cpp:2247): an option's value and rate. A block
-    /// without the rates (a new item's, <see cref="MadeRecord"/>) holds a rate stat in thousandths and has no static group.</summary>
-    (long Value, float Rate) OptionOf(Ms2.Net.Packets.EquipItem rec, int group, int stat)
-    {
-        var o = rec.Options;
-        if (o == null || group >= o.Stat.Length || !o.Stat[group].TryGetValue(stat, out int v)) return default;
-        if (o.Stat.Length > 5) return (v, o.StatRate[group].TryGetValue(stat, out float r) ? r : 0);
-        return Tables.ItemOptions.IsStatRate(stat) ? (0, v / 1000.0f) : (v, 0);
-    }
+    /// <summary>CItemStatus::GetStatValue / GetStatRate(stat, 0, group) (itemsocketsystemutil.cpp:2247): an option's value and rate.</summary>
+    (long Value, float Rate) OptionOf(Ms2.Net.Packets.EquipItem rec, int group, int stat) =>
+        ItemOptionReader.Stat(rec.Options, group, stat) is { } v ? Split(stat, 0, v) : default;
 
     /// <summary>CItemStatus::GetStatRate(stat, 2, 0) + GetStatRate(stat, 1, 0): the limit break's and the enchant's rate of a stat.</summary>
     static float GrowthRate(Ms2.Net.Packets.EquipItem rec, int stat) =>
-        (rec.LimitBreak.StatRate.TryGetValue(stat, out float l) ? l : 0) + (rec.Enchant.OptionRates.TryGetValue(stat, out float e) ? e : 0);
+        ItemOptionReader.LimitBreak(rec, stat).Rate + ItemOptionReader.Enchant(rec, stat).Rate;
 }

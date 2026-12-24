@@ -20,7 +20,7 @@ namespace Ms2.Ui.Tests;
 /// over the movie uiobjectstoredialog, with the use reply the servers' FunctionCubePacket would send in the cube's second state.
 /// </summary>
 [DataFixture]
-public class ObjectStoreDialogTests
+public partial class ObjectStoreDialogTests
 {
     static byte[] Bytes(Action<ByteWriter> write)
     {
@@ -136,13 +136,15 @@ public class ObjectStoreDialogTests
         public readonly StorageBook Book = new();
         public ObjectStoreDialogController C;
         public UiHost H;
+        /// <summary>The window without its movie, null with it.</summary>
+        public StoreWindowHost Window;
         public FunctionCubes.Cube Cube;
         public GameTables Tables;
     }
 
     /// <summary>A bank cube placed with an owner, switched to its second state and used by its owner: the use reply opens the
     /// store (OpenDialog 4) and the window loads over the reset store.</summary>
-    static Rig Open(string variable, int which = 0)
+    static Rig Open(string variable, int which = 0, bool native = false)
     {
         var packs = TestData.Packs(DataSets.Dir());
         var r = new Rig { Tables = GameTables.Shared(packs, "en") };
@@ -159,13 +161,13 @@ public class ObjectStoreDialogTests
         r.C = ObjectStoreDialogController.For(use.Cube, r.Book, r.Tables);
         r.C.Sender = new StorageSender(r.Book) { Send = r.Sent.Add };
         r.C.SendClose = r.Sent.Add;
-        var src = TestData.Movies(packs);
-        var (rt, p) = src.Open(r.C.Movie, x => x.Budget = 20_000_000);
+        if (native) r.Window = new StoreWindowHost(r.C);
+        var p = r.Window?.Player ?? TestData.Movies(packs).Open(r.C.Movie, x => x.Budget = 20_000_000).Item2;
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');
         r.H = new UiHost(p, r.C, new UiModel(r.Tables) { HasLocalPlayer = true });
-        Assert.That(r.H.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
-        for (int i = 0; i < 10; i++) p.Tick();
+        Assert.That(r.H.Load(), Is.True, "load: " + string.Join("; ", p.RT.Errors));
+        for (int i = 0; i < 10; i++) { p.Tick(); r.Window?.Advance(1 / 30.0); }
         return r;
     }
 
@@ -207,6 +209,7 @@ public class ObjectStoreDialogTests
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         var r = Open(DataSets.Var);
         Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        Assert.That((KeyInput.Shared.SkillBlocked, KeyInput.WheelHeld), Is.EqualTo((false, false)), "not the bank's skill channel");
         r.C.Close();
         Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
     }
@@ -224,6 +227,49 @@ public class ObjectStoreDialogTests
         r.Sent.Clear();
         r.C.SlotDroppedOn(r.C.SlotOf(4), r.C.SlotOf(2), r.C);
         Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { new StorageMoveRequest(0, 5, 4) }), "the store's own move (mode 2)");
+    }
+
+    [Test, GameData]
+    public void TheNativeWindowShowsTheCubesStoreAsTheMovieDoes()
+    {
+        var movie = Open(DataSets.Var);
+        var r = Open(DataSets.Var, native: true);
+        var w = r.Window.Window;
+        int slots = r.Tables.BankSlotCount(r.Cube.ItemId);
+        Assert.That((w.Form, w.SlotCount, w.ShownRows), Is.EqualTo((StoreForm.Cube, slots, slots / 6)));
+        Assert.That((w.ItemName, w.ItemDescription), Is.EqualTo((Rt.ToString(movie.H.Get(movie.H.Child("m_name"), "text")), Rt.ToString(movie.H.Get(movie.H.Child("m_comment"), "text")))));
+        for (int i = 0; i < 60; i++) movie.H.Player.Tick();   // past the opening's motion
+        Assert.That(r.C.DialogBounds(), Is.EqualTo(movie.C.DialogBounds()));
+        Assert.That(r.Sent.Select(x => x.GetType()), Is.EqualTo(movie.Sent.Select(x => x.GetType())));
+        r.Book.Apply(new StorageMessage.Begin(0, 0));
+        int id = new[] { 20000001, 20000002, 30000001 }.First(i => !string.IsNullOrEmpty(r.Tables.ItemName(i)));
+        r.Book.Apply(new StorageMessage.Add(0, new EquipItem { Id = id, Uid = 5, InventorySlot = 2, Amount = 1 }));
+        Assert.That((w.LookOf(2).Empty, w.LookOf(1).Empty), Is.EqualTo((false, true)));
+        string key = r.C.Key;
+        r.Sent.Clear();
+        r.C.Close();
+        Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { new FunctionCubeStoreCloseRequest(key) }));
+        movie.C.Close();
+    }
+
+    /// <summary>The answer to the sort button is a reset store and the whole list: every slot shows what it holds now.</summary>
+    [Test, GameData]
+    public void ASortedCubeShowsItsNewOrder([Values] bool native)
+    {
+        var r = Open(DataSets.Var, native: native);
+        int id = new[] { 20000001, 20000002, 30000001 }.First(i => !string.IsNullOrEmpty(r.Tables.ItemName(i)));
+        EquipItem At(long uid, short slot) => new() { Id = id, Uid = uid, InventorySlot = slot, Amount = 1 };
+        r.Book.Apply(new StorageMessage.Begin(0, 0));
+        r.Book.Apply(new StorageMessage.Add(0, At(5, 2)));
+        r.Book.Apply(new StorageMessage.Add(0, At(6, 4)));
+        var pushed = new List<string>();
+        r.C.SlotPushed += pushed.Add;
+        r.Book.Apply(new StorageMessage.Reset());
+        r.Book.Apply(new StorageMessage.ListLoad(0, new[] { At(6, 0), At(5, 1) }));
+        r.C.Process();
+        Assert.That(pushed, Is.SupersetOf(new[] { 0, 1, 2, 4 }.Select(r.C.SlotOf)));
+        if (native) Assert.That(Enumerable.Range(0, 6).Where(i => !r.Window.Window.LookOf(i).Empty), Is.EqualTo(new[] { 0, 1 }));
+        r.C.Close();
     }
 
     /// <summary>

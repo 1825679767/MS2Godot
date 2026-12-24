@@ -30,8 +30,10 @@ public partial class HudScene
     /// window opens through the talk route; with no script nothing opens.</summary>
     void InventoryItemMerge()
     {
+        if (GivesItem(itemMerge, uid => itemMerge.Pick(uid))) return;
+        long item = ChangeItem;
         var live = Ms2Godot.Net.LiveSession.Instance;
-        if (live?.BeginScriptTalk?.Invoke(MergeSmithNpc, MergeSmithScriptId) == true) OnTalkDialogOpen(ItemMergeOptionDialogController.Name, "");
+        if (live?.BeginScriptTalk?.Invoke(MergeSmithNpc, MergeSmithScriptId) == true) OpenChange(ItemMergeOptionDialogController.Name, "", item);
         else GD.Print("inventory: onclickitemmerge has no talk script");
     }
 
@@ -46,6 +48,7 @@ public partial class HudScene
         Item ItemOf(EquipItem e) => e == null ? null : InventoryController.ToItem(e, tables.Items);
         var c = new ItemMergeOptionDialogController
         {
+            FirstItem = TakeItemToChange(),
             TalkWindow = () => Ms2Godot.World.NpcTalk.Current is { } talk ? (talk.LowerCutGlobalY, talk.IllustGlobalX) : null,
             Send = p => live.SendItemMerge(p),
             Find = uid => ItemOf(Raw(uid)),                              // FUN_1419be700: inventory or equipped
