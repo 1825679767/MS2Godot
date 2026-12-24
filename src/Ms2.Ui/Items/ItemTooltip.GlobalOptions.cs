@@ -156,9 +156,6 @@ public sealed partial class ItemTooltip
         return rate ? (0, v.Value / 1000.0f) : (v.Value, 0);
     }
 
-    /// <summary>The blocks an item is compared by. On the GMS2 client a made item (a preview, a shop row) has its options here too.</summary>
-    Ms2.Net.Packets.EquipItem StatusOf(Item item) => item.Data.IsGms2File ? RecordOf(item) : item.Record;
-
     /// <summary>
     /// The sums of the GMS2 comparison (GMS2_64 @0x140b5c420): per item the options of every counting group, values to values and rates to rates, with
     /// the enchant's and the limit break's. The attack and stat 0x14 instead grow by the enchant's and the limit break's rate, whose flat values
@@ -169,8 +166,7 @@ public sealed partial class ItemTooltip
         var sum = new GlobalSum();
         foreach (var it in items)
         {
-            var rec = StatusOf(it);
-            if (rec == null) continue;
+            var rec = RecordOf(it);
             var one = new GlobalSum();
             for (int group = 0; group < rec.Options.Stat.Length; group++)
             {

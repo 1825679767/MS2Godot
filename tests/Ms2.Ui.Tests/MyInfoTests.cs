@@ -1160,6 +1160,30 @@ public partial class MyInfoTests
         Assert.That(Rows(Tip(Rec(40200001, 12, EquipSlot.Unknown))), Is.Null);
     }
 
+    /// <summary>A made item (a preview, a shop row) is compared by the options made for it (CItem::FUN_14052b130 -> CItemStatus::GenerateOptions),
+    /// on either side, as an item with them in its record is.</summary>
+    [Test]
+    [GameData]
+    public void AMadeItemIsComparedByItsOptions()
+    {
+        var m = NewModel();
+        m.HasLocalPlayer = true;
+        var t = m.Tables;
+        List<string> Rows(Item item)
+        {
+            var tip = new ItemTooltip(m, 0x80) { OwnerEquipment = WornEquipment.Of(new PcInfo { Equips = Array.Empty<EquipItem>() }, t.Items) };
+            tip.Fill(item);
+            return ((IEnumerable<object>)tip.Data["itemCompare"]).Cast<Dictionary<string, object>>()
+                .Select(r => r["statName"] + " " + (r.TryGetValue("statRate", out var x) ? "rate " + x : "value " + r["statValue"])).ToList();
+        }
+        var made = Item.Create(t.Items, 15000001, 2);
+        var held = Item.Create(t.Items, 15000001, 2);
+        held.Record = new EquipItem { Id = held.ItemId, Uid = 10, Rarity = 2, Amount = 1, Options = new ItemTooltip(m, 0x80).MadeRecord(made).Options };
+        var want = Rows(held);
+        Assert.That(want, Has.Some.StartsWith(t.StatName(0x1c) + " value "), "the weapon's attack");
+        Assert.That(Rows(made), Is.EqualTo(want));
+    }
+
     [Test]
     [GameData]
     public void ExtraDescriptionIsTheClientsRows()

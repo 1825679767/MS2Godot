@@ -46,7 +46,7 @@ public sealed partial class ItemTooltip
         if (item.Data.Type != 1) return;
         var o = Tables.ItemOptions;
         var rows = new List<object>();
-        if (ReplacedItems(item) is { } replaced && replaced.Append(item).Any(i => GlobalRecord(StatusOf(i))))
+        if (ReplacedItems(item) is { } replaced && replaced.Append(item).Any(i => GlobalRecord(RecordOf(i))))
         {
             // the GMS2 client's rows (GlobalCompareRows), then the item level change
             GlobalCompareRows(item, replaced, rows);
@@ -191,9 +191,8 @@ public sealed partial class ItemTooltip
         foreach (var it in items)
         {
             score += ItemLevels.Of(it)?.Total ?? 0;
-            var rec = it.Record;
-            if (rec == null) continue;                                      // GetStatus() == 0
-            for (int s = 0; s < 0x23; s++) stat[s] += StatusValue(it.Record, s, 5);
+            var rec = RecordOf(it);                                         // a made item (a preview, a shop row) has its options here too
+            for (int s = 0; s < 0x23; s++) stat[s] += StatusValue(rec, s, 5);
             for (int s = 1; s < 0xcf; s++)
             {
                 int v = 0;
