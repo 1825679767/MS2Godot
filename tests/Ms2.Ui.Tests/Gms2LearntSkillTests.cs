@@ -19,7 +19,7 @@ public class Gms2LearntSkillTests
     static List<XElement> Rows(XElement x, string n, string _) => x.Elements(n).ToList();
 
     static string Row(uint id, string kinds, string mainType) =>
-        $"<skill id=\"{id}\"><basic mainType=\"{mainType}\"><kinds {kinds}/></basic><level value=\"1\"><motion><motionProperty sequenceName=\"A\"/></motion></level></skill>";
+        $"<skill id=\"{id}\"><basic mainType=\"{mainType}\"><kinds {kinds}/></basic><level value=\"1\"><motion sequenceName=\"A\"/></level></skill>";
 
     static SkillTables Tables(bool gms2) => new(JobTable.Empty, new SkillDataTable(() => [XDocument.Parse("<ms2>"
         + Row(Swim, "type=\"0\" subType=\"6\" state=\"gosSwimDash\"", "11") + Row(Climb, "type=\"0\" subType=\"6\" state=\"gosClimb\"", "11")
