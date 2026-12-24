@@ -363,6 +363,8 @@ src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(m.Name, m.FirstId, m.CharId, 
 src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(name, accountId, characterId, null, null)	1	masked where it is drawn: Row puts ShownName on it
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	bride	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	groom	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/SurvivalKillLogDialogController.cs	target	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/SurvivalKillLogDialogController.cs	weapon.Length != 0 ? target + " (" + weapon + ")" : target	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Bride)	1	not drawn: the portrait of the couple
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Groom)	1	not drawn: the portrait of the couple
 src/Ms2.Ui/Hud/WhisperNotifyController.cs	name	-	game data

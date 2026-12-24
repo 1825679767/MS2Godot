@@ -204,6 +204,7 @@ public sealed partial class PhoneBagWindow
         {
             if (!hidden.Contains(button)) cells.Add(new(button, label, () => Press(button), Why(button)));
         }
+        if (breakInMenu) Add("m_itemBreak", Tr("$s_inventory_item_break"));
         Add("m_itemOption", Tr("$s_inventory_item_option"));
         Add("m_itemLock", Tr("$s_inventory_item_lock"));
         Add("m_openBank", Tr("$s_inventory_open_bank"));

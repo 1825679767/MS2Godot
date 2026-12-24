@@ -273,7 +273,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
             // a name as long as a sentence takes the title's place, where it would be small print beside it
             var title = Plain(reward.Title);
             double beside = right - Math.Min((right - left) / 2, Kit.Advance(title, M.S(StateSize))) - 2 * g - left;
-            titled = Kit.Fit(name, M.S(NameSize), beside, nameHeight).Size >= M.S(LeastSize);
+            titled = string.Join(' ', Kit.Fit(name, M.S(NameSize), beside, nameHeight).Lines) == name;
         }
         if (titled)
         {
@@ -287,6 +287,9 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         if (name.Length > 0)
         {
             var (lines, size) = Kit.Fit(name, M.S(NameSize), nameRight - left, nameHeight);
+            // the few that two lines do not hold take three
+            if (string.Join(' ', lines) != name && Kit.Wrap(new[] { new PhoneRun(name, PhoneKit.White) }, size, nameRight - left) is { Count: 3 } three)
+                lines = three.Select(static l => string.Concat(l.Select(static r => r.Text)).Trim()).ToArray();
             int pitch = PhoneKit.LinePitch(size), at = first - (reward == null ? 0 : (lines.Length - 1) * pitch / 2);
             for (int i = 0; i < lines.Length; i++) Side.Parts.Add(Kit.Text("quest " + i, lines[i], size, PhoneKit.White, left, y = at + i * pitch));
         }

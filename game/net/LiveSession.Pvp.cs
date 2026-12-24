@@ -145,7 +145,7 @@ public partial class LiveSession
         remote?.ClientPositionOfCharacter(characterId);
 
     /// <summary>Zero-allocation snapshot of another field player for UIMinimapDialog::RefreshOtherPlayer.</summary>
-    public (bool Found, int StateId, Ms2.Ui.Skills.PvpInfo Pvp, bool BuffHidden) MinimapPcInfo(int objectId) =>
+    public (bool Found, int StateId, Ms2.Ui.Skills.PvpInfo Pvp, bool BuffHidden, bool Dead) MinimapPcInfo(int objectId) =>
         remote?.MinimapPcInfo(objectId) ?? default;
 
     /// <summary>CPVPManager::SendCancelRequest with the own PC's dead flag and the field (the arena join: the arena dialog's join

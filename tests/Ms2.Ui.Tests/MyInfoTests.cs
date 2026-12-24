@@ -62,6 +62,73 @@ public partial class MyInfoTests
         Enumerable.Range(0, (int)Rt.ToNumber(h.Get(dp, "length"))).Select(i => h.Invoke(dp, "requestItemAt", i)).ToList();
 
     [Test]
+    [GameData("gms2")]
+    public void AVeilCoversTheStatPointsOnASurvivalField()
+    {
+        Packs();
+        bool Veil(bool field)
+        {
+            var (h, _, _, errors) = Load(c => c.OnSurvivalField = () => field);
+            Assert.That(errors, Is.Empty);
+            Assert.That(h.Child("m_veilPanelOfEditStatPoint"), Is.Not.Null, "the global movie has the veil");
+            return Rt.ToBoolean(h.Get(h.Child("m_veilPanelOfEditStatPoint"), "visible"));
+        }
+        Assert.That((Veil(true), Veil(false)), Is.EqualTo((true, false)));
+    }
+
+    [Test]
+    [GameData("gms2")]
+    public void TheVeilFollowsTheFieldUnderAnOpenWindow()
+    {
+        Packs();
+        bool field = false;
+        var sent = new List<object>();
+        var (h, c, _, errors) = Load(x => { x.OnSurvivalField = () => field; x.FieldKnown = () => true; x.Send = p => { sent.Add(p); return true; }; });
+        bool Veil() => Rt.ToBoolean(h.Get(h.Child("m_veilPanelOfEditStatPoint"), "visible"));
+        c.StatPoints.Apply(new AttributePointMessage.Stats(9, new[] { ((byte)0, 2) }));
+        field = true; c.Process(1000);
+        c.OnCallback("onAddStatPoint", new object[] { 1 });
+        Assert.That((Veil(), sent.Count), Is.EqualTo((true, 0)));
+        field = false; c.Process(1016);
+        c.OnCallback("onAddStatPoint", new object[] { 1 });
+        Assert.That((Veil(), sent.Count), Is.EqualTo((false, 1)));
+        Assert.That(errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void TheNativeWindowLocksTheStatPointsOnASurvivalField()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var me = UiFixture.Character();
+        bool field = true;
+        var sent = new List<object>();
+        var c = new MyInfoController { Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints, OnSurvivalField = () => field, FieldKnown = () => true, Send = p => { sent.Add(p); return true; } };
+        me.StatPoints.Apply(new AttributePointMessage.Stats(9, new[] { ((byte)0, 2) }));
+        var n = new CharacterWindowHost(c);
+        n.Player.StageW = 1600; n.Player.StageH = 900;
+        n.Player.Translate = k => k.TrimStart('$');
+        Assert.That(new UiHost(n.Player, c, model).Load(), Is.True);
+        long now = 0;
+        (bool, bool) Buttons() { c.Process(now += 16); return (n.Window.Point(0).CanAdd, n.Window.Enabled(CharacterSpot.Reset)); }
+
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "opened on the field");
+        field = false;
+        Assert.That(Buttons(), Is.EqualTo((true, true)), "left the field with the window open");
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });      // a held button: one point waits
+        field = true;
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        c.OnCallback("onAddStatPoint", new object[] { 1 });
+        Assert.That(sent, Is.Empty, "nothing is spent on the field");
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "entered the field with the window open");
+        me.StatPoints.Apply(new AttributePointMessage.Stats(10, new[] { ((byte)0, 2) }));
+        Assert.That(Buttons(), Is.EqualTo((false, false)), "new points do not open it");
+        Assert.That(n.Player.RT.Errors, Is.Empty);
+    }
+
+    [Test]
     [GameData]
     public void TabsAreTheClientsTabList()
     {

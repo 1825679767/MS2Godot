@@ -552,6 +552,8 @@ public sealed class GameStrings
         ["$s_ms2godot_quest_ready"] = "Ready to hand in",
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
+        // login and character select, while the chosen language's tables are written (the first time only)
+        ["$s_ms2godot_language_preparing"] = "Preparing the new language. It is used as soon as it is ready.",
         ["$s_ms2godot_options_next_map"] = "Some changes take effect on the next map.",
         ["$s_ms2godot_settings_not_ours"] = "This is not a settings archive of this client. Only an archive or folder made with Export settings can be imported.",
         // the phone bag: short words for its buttons, and why one of them cannot be used

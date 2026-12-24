@@ -544,6 +544,18 @@ public class PhonePartsTests
         Assert.That(p.Texts[0].X, Is.EqualTo(230));
     }
 
+    /// <summary>A text is 1.6 mm at least. What does not fit then is cut, on two lines where there is room for them.</summary>
+    [TestCase("Gegenstandsverbesserung zur\u00fccksetzen", 144, 2), TestCase("Gegenstandsverbesserung zur\u00fccksetzen", 70, 1), TestCase("Gegenstandsverbesserungen", 144, 1)]
+    public void ALabelIsCutBeforeItIsTooSmallToRead(string label, int height, int lines)
+    {
+        var kit = Kit(Phone);
+        var p = kit.Button("b", new PhoneRect(0, 0, 200, height), label, null);
+        Assert.That(p.Texts, Has.Count.EqualTo(lines));
+        Assert.That(p.LabelSize, Is.EqualTo(kit.M.Least));
+        Assert.That(p.Texts[0].Text, Does.EndWith("\u2026"));
+        foreach (var t in p.Texts) Assert.That(kit.Width(t.Text, t.Size), Is.LessThanOrEqualTo(200 - 40));
+    }
+
     [Test]
     public void LabelsOfARowAreEquallyLarge()
     {

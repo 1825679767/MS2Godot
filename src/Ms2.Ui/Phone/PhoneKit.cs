@@ -20,20 +20,20 @@ public sealed class PhoneKit
 
     // ---- labels
 
-    /// <summary>The smallest size a label is made: below it, it is cut.</summary>
-    int Smallest => Math.Max(8, M.S(24));
-
     /// <summary>The lines a label takes in a room of this size, and the text size it needs for that.</summary>
     public (string[] Lines, int Size) Fit(string label, int size, double width, double height, int most = 2)
     {
         string[] given = label.Split('\n');
-        for (int s = size; ; s = Math.Max(Smallest, s - Math.Max(1, s / 16)))
+        int smallest = Math.Min(size, M.Least);
+        for (int s = size; ; s = Math.Max(smallest, s - Math.Max(1, s / 16)))
         {
             if (Holds(given, s, width, height)) return (given, s);
             if (given.Length == 1 && most > 1 && Halves(label, s) is { } two && Holds(two, s, width, height)) return (two, s);
-            if (s > Smallest) continue;
-            string one = Cut(label.Replace('\n', ' '), s, width);
-            return (new[] { one }, s);
+            if (s > smallest) continue;
+            string one = label.Replace('\n', ' ');
+            // two lines keep more of the words than one
+            return (most > 1 && Font.Cap(s) + LinePitch(s) <= height && Halves(one, s) is { } cut
+                ? new[] { Cut(cut[0], s, width), Cut(cut[1], s, width) } : new[] { Cut(one, s, width) }, s);
         }
     }
 
@@ -41,6 +41,14 @@ public sealed class PhoneKit
     {
         if (Font.Cap(size) + (lines.Length - 1) * LinePitch(size) > height) return false;
         foreach (var l in lines) if (Width(l, size) > width) return false;
+        return true;
+    }
+
+    /// <summary>Whether a row of this width has room for the words of all its buttons.</summary>
+    public bool RowHolds(IReadOnlyList<Cell> cells, double width)
+    {
+        double each = (width + M.Gap) / cells.Count - M.Gap - 2 * M.TextMargin;
+        foreach (var c in cells) if (!Holds(new[] { c.Label }, M.Least, each, M.Button) && !(Halves(c.Label, M.Least) is { } two && Holds(two, M.Least, each, M.Button))) return false;
         return true;
     }
 

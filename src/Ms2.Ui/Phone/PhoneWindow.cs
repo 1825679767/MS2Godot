@@ -219,6 +219,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
             Bar.Parts.Add(p);
             x += w + M.Gap;
         }
+        else x = Math.Max(x, TitleBar.X + 2 * M.Gap);
         int end = !OwnEdges.Empty ? OwnEdges.X : !MoneyEdges.Empty ? MoneyEdges.X : !SearchEdges.Empty ? SearchEdges.X : CloseEdges.Empty ? M.SafeRight - h : CloseEdges.X;
         Bar.Parts.Add(Kit.Text("title", Title, M.S(56), PhoneKit.White, x, middle, width: end - x - M.Gap));
         if (!MoneyEdges.Empty) BuildMoney(new PhoneRect(MoneyEdges.X, y, MoneyEdges.W, h), middle);

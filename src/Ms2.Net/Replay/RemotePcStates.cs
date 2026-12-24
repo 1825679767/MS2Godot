@@ -497,6 +497,10 @@ public sealed class RemotePcStates
     /// <summary>StateBanner's m_spBannerData->m_nBanner (GetBannerId @0x140b7f3b0) and m_n10.</summary>
     public int BannerId { get; private set; }
     int bannerSub;
+    long observed;
+    /// <summary>The character this player watches in the observer state, 0 in any other state.</summary>
+    public long ObservedCharacterId => Cur == StateObserver ? observed : 0;
+
     int pendingBanner;                     // the next entry's StateBannerData m_nBanner
 
     /// <summary>StateBannerData::vfunc_2 (@0x140b7ef00): m_nBanner = atoi of the record's animation string (m_str70).</summary>
@@ -1741,6 +1745,8 @@ public sealed class RemotePcStates
         if (r.State is StateEmotion or StateEmotionIdle) pendingEmotion = r.SkillId;
         // StateBannerData::vfunc_2 (@0x140b7ef00): m_nBanner = atoi(m_str70)
         if (r.State == StateBanner) pendingBanner = ParseBannerId(r.GrabNode);
+        // the observer state's data keeps the watched character's id as text in the same string
+        if (r.State == StateObserver) observed = long.TryParse(r.GrabNode, out long target) ? target : 0;
         // StateFishingData::vfunc_2 (@0x140dda390, statefishingdata.cpp:174-178): m_nRod = ParseUInt(m_str70)
         if (r.State == StateFishing) pendingFishingRod = ParseBannerId(r.GrabNode);
         // StateGlideData::vfunc_2 (@0x1417c1160, state.cpp:2089-2093): StateSkillData's skill (m_n64) and level (m_n6c),

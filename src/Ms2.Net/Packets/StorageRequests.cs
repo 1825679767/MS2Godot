@@ -65,7 +65,8 @@ public sealed record StorageSortRequest : IOutPacket {
 /// Nothing in the book or the inventory changes here; the server's StorageInventory packets do that.
 /// <see cref="CanMove"/> (CItem::FUN_14052a580, the item's binding against the character) defaults to refused so a withdraw cannot
 /// be sent unchecked; the dialog wires it to <see cref="BindingAllows"/>.
-/// Unk_Inventory::FUN_140a661e0 is a constant 1 in the client (no check). The transfer-binding boxes of StoreSlot::vfunc_26 and the
+/// Unk_Inventory::FUN_140a661e0 is a constant 1 in the Korean client, on the global one <see cref="SurvivalRefused"/>.
+/// The transfer-binding boxes of StoreSlot::vfunc_26 and the
 /// count boxes (ShowUseStoreCountInput / ShowSwapStoreCountInput) are the dialog's.
 /// </summary>
 public sealed class StorageSender {
@@ -90,6 +91,8 @@ public sealed class StorageSender {
     /// <summary>CItem::IsPetItem and CPetManager::GetSummonUid.</summary>
     public Func<int, bool> IsPetItem = _ => false;
     public Func<long> SummonUid = () => 0;
+    /// <summary>FUN_140a661e0 of an item id: a Mushking Royale field closes the item's tab (the check shows its own notice).</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
     /// <summary>The s_item_err_binditem_by_playing_score / _by_summon_pet system notices.</summary>
     public Action<bool> BindNotice;
     /// <summary>The configured limits of one meso move (the StoreDepositMax / StoreWithdrawMax constants).</summary>
@@ -105,6 +108,7 @@ public sealed class StorageSender {
         if (it == null) return false;
         if (IsScoreItem(it.Id) && PlayingScoreUid() == it.Uid) { BindNotice?.Invoke(true); return false; }
         if (IsPetItem(it.Id) && SummonUid() == uid) { BindNotice?.Invoke(false); return false; }
+        if (SurvivalRefused(it.Id)) return false;
         Send?.Invoke(new StorageDepositRequest(book.Id, uid, (short) slot, count));
         return true;
     }
@@ -116,7 +120,7 @@ public sealed class StorageSender {
     /// <summary>FUN_140de31f0 (mode 1): an item the bank holds is checked for the character binding first; an unknown uid is sent.</summary>
     public bool Withdraw(long uid, int slot, int count) {
         var it = book.Find(uid);
-        if (it != null && !CanMove(it)) return false;
+        if (it != null && (SurvivalRefused(it.Id) || !CanMove(it))) return false;
         Send?.Invoke(new StorageWithdrawRequest(book.Id, uid, (short) slot, count));
         return true;
     }

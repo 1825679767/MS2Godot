@@ -223,7 +223,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         foreach (var p in parts)
         {
             DrawLook(s.Parts, p.Look, p.Box);
-            if (p.Kind != PhoneKind.Slot) 
+            if (p.Kind != PhoneKind.Slot)
             {
                 DrawInside(s.Parts, p, Vector2.Zero);
                 if (p.Dot) dot.Draw(s.Parts.Id, new Rect2(p.Box.Right - m.S(42), p.Box.Y + m.S(12), m.S(30), m.S(30)));

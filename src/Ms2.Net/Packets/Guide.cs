@@ -67,6 +67,13 @@ public sealed record CinematicSkipTrigger : IProfileOutPacket {
     public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(profile.IsGms2 ? (byte) 7 : (byte) 8);
 }
 
+/// <summary>CKeyTable::ExecuteActionKey's row 300014, the "next trigger" key (keytable.cpp:776-782): Trigger (0x2F) with the single
+/// byte 4. Only the modes from 7 up differ between the data sets, so the byte is the same on both.</summary>
+public sealed record NextTriggerRequest : IOutPacket {
+    public Outbound Op => Outbound.Trigger;
+    public void Write(ByteWriter w) => w.WriteByte(4);
+}
+
 /// <summary>CGuideActionRequestTutorialItem::Start (@0x141386150): RequestTutorialItem (0x9C), no body.</summary>
 public sealed record RequestTutorialItem : IOutPacket {
     public Outbound Op => Outbound.RequestTutorialItem;

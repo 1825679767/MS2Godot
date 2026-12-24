@@ -50,7 +50,8 @@ public partial class InventoryTests
         }
     }
 
-    static Phone LoadPhone(ItemBook book = null, UiModel model = null, double text = 1, Action<InventoryController> setup = null, PhoneScreen? screen = null)
+    static Phone LoadPhone(ItemBook book = null, UiModel model = null, double text = 1, Action<InventoryController> setup = null, PhoneScreen? screen = null,
+        Func<string, string> words = null)
     {
         if (model == null) { model = NewModel(); model.HasLocalPlayer = true; }
         model.Player.Mesos = 1234567;
@@ -74,7 +75,7 @@ public partial class InventoryTests
         setup?.Invoke(p.C);
         p.N = new PhoneBagHost(p.C, new PhoneBagWindow(kit, p.C, worn) { Clock = () => p.Now });
         p.N.Player.StageW = 1280; p.N.Player.StageH = 720;
-        p.N.Player.Translate = k => k.TrimStart('$');
+        p.N.Player.Translate = words ?? (k => k.TrimStart('$'));
         Assert.That(new UiHost(p.N.Player, p.C, model).Load(), Is.True);
         for (int i = 0; i < 10; i++) { p.N.Player.Tick(); p.C.Process(); p.Character.Player.Tick(); p.Info.Process(i * 16); }
         p.W.Settle();
@@ -314,6 +315,7 @@ public partial class InventoryTests
         Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
         for (int i = 0; i < 10; i++) player.Tick();
         (object, object) At() => (h.Get(h.Entity, "x"), h.Get(h.Entity, "y"));
+        player.StageW = 500;       // the two do not fit beside each other, so a dialog that is placed would move
         var before = At();
         dialog.PlaceBesideOpenedInventory();
         dialog.PlaceBesideInventory();
@@ -376,6 +378,21 @@ public partial class InventoryTests
         p.W.ChooseSlot(0);
         p.Tap(p.W.Kinds, p.W.Kinds.List.Parts.Last(q => q.Tap != null).Name);
         Assert.That(p.W.ChosenSlot, Is.LessThan(0));
+    }
+
+    /// <summary>Four buttons under three columns could only be read with a magnifier: "Dismantle" goes into the menu there.</summary>
+    [TestCase(3120, 1440, 512, true), TestCase(2560, 1600, 276, false)]
+    [GameData]
+    public void TheButtonsUnderTheSlotsCanBeRead(int width, int height, int dpi, bool four)
+    {
+        Packs();
+        string Words(string key) => key.EndsWith("item_break") ? "Destroy" : key.EndsWith("range") ? "Sort" : key.EndsWith("more") ? "More" : key.TrimStart('$');
+        var p = LoadPhone(screen: new PhoneScreen(width, height, dpi), words: Words);
+        Assert.That(p.W.Grid.Parts.Where(q => q.Row == "bag foot").Select(q => q.Label), Has.Exactly(four ? 1 : 0).EqualTo("Destroy"));
+        foreach (var q in p.W.Grid.Parts.Where(q => q.Row == "bag foot")) Assert.That(q.LabelSize, Is.GreaterThanOrEqualTo(p.W.M.Least), q.Name);
+        p.Tap(p.W.Grid, "bag more");
+        p.W.Settle();
+        Assert.That(p.W.Popup.Parts.Concat(p.W.Popup.List?.Parts ?? new()).Count(q => q.Label == "Destroy"), Is.EqualTo(four ? 0 : 1));
     }
 
     [Test, GameData]

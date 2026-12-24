@@ -29,6 +29,35 @@ public static class FieldShortcuts
     /// ExecuteActionKey path, so no ride gate.</summary>
     public static bool IsHudToggleKey(KeyTable keys, int dik) => dik > 0 && keys != null && keys.IsKeyBoundToAction(dik, HudToggleAction);
 
+    /// <summary>The four actions UISceneGame::vfunc_13 (uiscenegame.cpp:1471-1489) gives to the game menu dialog itself: 300035
+    /// "My Home" (default T) and 300042 / 300043 / 300044, the hair, dye and plastic surgery shops (no default key).</summary>
+    public const long HomeAction = 0x49403, BeautyHairAction = 0x4940a, BeautyItemAction = 0x4940b, BeautySkinAction = 0x4940c;
+
+    /// <summary>The game menu entry a scene key clicks (<see cref="MenuEntryOfKey"/>).</summary>
+    public enum MenuEntry
+    {
+        None,
+        /// <summary>UIGameMenuDialog::FUN_14193b750, the home entry.</summary>
+        Home,
+        /// <summary>UIGameMenuDialog::FUN_14193bf70 (map type 1).</summary>
+        BeautyHair,
+        /// <summary>UIGameMenuDialog::FUN_14193bfd0 (map type 5).</summary>
+        BeautyItem,
+        /// <summary>UIGameMenuDialog::FUN_14193bfa0 (map type 3).</summary>
+        BeautySkin,
+    }
+
+    /// <summary>The game menu entry <paramref name="dik"/> clicks (uiscenegame.cpp:1471-1489); the key is taken. Like the hide-UI
+    /// key these rows ask IsActionKeyPressed and call the dialog directly, so ExecuteActionKey's ride gate does not apply.</summary>
+    public static MenuEntry MenuEntryOfKey(KeyTable keys, int dik)
+    {
+        if (dik <= 0 || keys == null) return MenuEntry.None;
+        if (keys.IsKeyBoundToAction(dik, HomeAction)) return MenuEntry.Home;
+        if (keys.IsKeyBoundToAction(dik, BeautyHairAction)) return MenuEntry.BeautyHair;
+        if (keys.IsKeyBoundToAction(dik, BeautyItemAction)) return MenuEntry.BeautyItem;
+        return keys.IsKeyBoundToAction(dik, BeautySkinAction) ? MenuEntry.BeautySkin : MenuEntry.None;
+    }
+
     /// <summary>
     /// The closet shortcut <paramref name="dik"/> is bound to, 0 for none: the last row of UISceneGame::vfunc_13
     /// (uiscenegame.cpp:1590-1599), with feature 0xe3 the actions 0xdbba1 to 0xdbbaa by IsActionKeyPressed. The key is taken
@@ -127,10 +156,12 @@ public static class FieldShortcuts
         OpenLearningQuest,
         /// <summary>400038 with content 0x5b shut down: FUN_141275260(0x2f7, 1, 1) instead of the lapenshard dialog (keytable.cpp:831-840).</summary>
         ShutdownNotice,
+        /// <summary>300014 (0x493ee): the Trigger packet with the single byte 4 (keytable.cpp:776-782).</summary>
+        NextTrigger,
     }
 
     public const long BeautyDevAction = 400010, BeautySceneAction = 400011, UgcDesignAction = 400028, LearningQuestAction = 400030,
-        LapenshardAction = 400038;
+        LapenshardAction = 400038, NextTriggerAction = 300014;
 
     /// <summary>UISceneGame::vfunc_13 (uiscenegame.cpp:1421-1428) runs 400010 / 400011 only from GM level 0x32 (DAT_143ab2914).</summary>
     public const int GmKeyLevel = 0x32;
@@ -146,7 +177,7 @@ public static class FieldShortcuts
     /// is not dead (WorldService::GetLocalPlayer, IsDead). <paramref name="learningQuestOpen"/>: IsDialogOpen(0x4f18).
     /// 400010 sets the scene's dialog mode 1 (keytable.cpp:753-768), which opens the developer beauty dialog 0x4e79
     /// (UIBeautyShopDevDialog, uiscenegame.cpp:684); STILL-OPEN: that dialog is not ported, so the key is only taken.
-    /// 300014 (the Trigger packet with byte 4, keytable.cpp:776-781) has no dispatch: no key walk asks action 0x493ce.
+    /// 300014 (0x493ee) sends the Trigger packet with byte 4 (keytable.cpp:776-782); the key walk asks it at uiscenegame.cpp:1408.
     /// </summary>
     public static SpecialKey SpecialOfAction(long action, Func<int, bool> featureEnabled, Func<int, bool> shutdown, int gmLevel,
         bool localAlive, bool learningQuestOpen)
@@ -155,6 +186,7 @@ public static class FieldShortcuts
         {
             case BeautyDevAction: return SpecialKey.Taken;
             case BeautySceneAction: return gmLevel >= GmKeyLevel && localAlive ? SpecialKey.BeautyScene : SpecialKey.Taken;
+            case NextTriggerAction: return SpecialKey.NextTrigger;
             case UgcDesignAction: return SpecialKey.UgcDesign;
             case LearningQuestAction: return learningQuestOpen ? SpecialKey.CloseLearningQuest : SpecialKey.OpenLearningQuest;
             case LapenshardAction:

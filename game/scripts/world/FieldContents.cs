@@ -695,6 +695,7 @@ public partial class FieldContents : Node3D
             TalkPopup = () => talk?.OnFadeInComplete(),
             FameNotify = () => hud?.FameNotify?.OnFadeInComplete(),
             SidePopup = () => hud?.SidePopupOnFadeIn(),
+            SurvivalPass = () => hud?.SurvivalPassOnFadeIn(),
             PkZone = () => hud?.PkZoneOnFadeIn(),
         }.Complete();
         if (!ran) GD.Print($"field fade-in: sub scene 0x{MovieLayerHost.Layers.CurrentSubScene:x} is up, no notify");
@@ -1167,8 +1168,10 @@ public partial class FieldContents : Node3D
                         && Ms2Godot.Net.LiveSession.Instance is { } hls && hls.PollHoldPc();
                     bool onTree = !before && !onLift && !onBoard && !onBanner && !onReactor && !onHoldPc
                         && Ms2Godot.Net.LiveSession.Instance is { } tws && tws.PollTreeWatering(playerMs2);
+                    bool onPickUp = !before && !onLift && !onBoard && !onBanner && !onReactor && !onHoldPc && !onTree
+                        && Ms2Godot.Net.LiveSession.Instance is { } pls && pls.PollPickUp();
                     var polled = Ms2.Ui.ActionKeyPoll.Pick(onInteract, onPortal, onTalk, onLift, onBoard, onReactor, onHoldPc, onTree,
-                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube, banner: onBanner);
+                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube, banner: onBanner, pickUp: onPickUp);
                     // the hold (6) is polled inside the interact part, between gathering (4) and quest user find (7)
                     if (onInteract && Ms2Godot.Net.LiveSession.Instance is { HoldPolled: true })
                         polled = Ms2.Ui.ActionKeyTarget.Hold;
@@ -1229,7 +1232,7 @@ public partial class FieldContents : Node3D
     /// (Unk_ActionKeyManager::ActivateCurrentAction) as the key does.</summary>
     public void ActivateCurrentAction()
     {
-        if (offline || player == null || moving || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
+        if (offline || player == null || moving || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.RequestsHeld) return;
         bool cubeMode = Ms2Godot.Net.LiveSession.Instance is { } cs && cs.CubeCraft.InCubeMode;
         RunCurrentAction(FieldPortals.ToMs2(player.GlobalPosition), cubeMode, fromKey: false, pressed: true);
     }

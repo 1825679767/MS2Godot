@@ -24,6 +24,26 @@ public class MinimapPvpVisibilityTests
         Assert.That(Mode(0).IsOnePunchMode, Is.False);
     }
 
+    // kind (1 solo, 2 squad), squad mate, scan effect, dead -> shown, frame
+    [TestCase(1, false, false, false, false, null)]
+    [TestCase(1, true, false, false, false, null)]
+    [TestCase(1, false, true, false, true, "redteam")]
+    [TestCase(2, true, false, false, true, "blueteam")]
+    [TestCase(2, true, true, false, true, "blueteam")]
+    [TestCase(2, false, false, false, false, null)]
+    [TestCase(2, false, true, false, true, "redteam")]
+    [TestCase(2, true, true, true, false, null)]
+    public void ASurvivalFieldShowsTheSquadAndTheScanned(int kind, bool mate, bool scan, bool dead, bool visible, string frame)
+    {
+        var none = new PvpInfo();
+        foreach (int pk in new[] { 0, 1 })
+        {
+            var r = MinimapController.EvaluateOtherPlayerVisibility(true, pk, mate, none, 0, true, 1, none, false, 0, false, kind, scan, dead);
+            Assert.That((r.Visible, r.Frame), Is.EqualTo((visible, frame)), "pk mode " + pk);
+        }
+        Assert.That(MinimapController.EvaluateOtherPlayerVisibility(true, 0, true, none, 0, true, 0x42, none, false, 0, false, kind, true).Visible, Is.False, "a watching player");
+    }
+
     [Test]
     public void PkFieldShowsOnlyPartyMembers()
     {

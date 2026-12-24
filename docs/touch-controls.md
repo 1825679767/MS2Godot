@@ -97,7 +97,7 @@ The chain button holds up to four quick slots. Each press uses the first one tha
 
 With phone windows the bag and the character window are one window over the whole screen: the chosen item on the left,
 the worn equipment round the figure, the bag's slots, and its categories at the right edge. The bag key and the
-character key both open it.
+character key both open it. With "Original windows" on, the original's own bag, character window and dialog open instead.
 
 - **Tap an item:** chooses it and shows its lines. Nothing else happens, however often it is tapped. A button acts when the
   finger leaves it, once for two quick taps, and not at all when it changed under the finger.
@@ -105,7 +105,7 @@ character key both open it.
   allow. The lock and "More" are beside it; the buttons that change an item stand above, only where the item allows them.
 - **Hold an item, then tap a place:** moves it. "Quick slot" works the same way: choose it, then tap a slot.
 - **A grey button** says why it cannot be used when it is tapped.
-- **Under the slots:** expand, sort, dismantle, and "More" for the rest.
+- **Under the slots:** expand, sort, dismantle, and "More" for the rest. On a screen with room for three columns only, dismantle is in "More".
 - **"Character"** shows attribute points, stats, title and motto in the place of the item.
 
 Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.

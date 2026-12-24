@@ -12,7 +12,7 @@ public partial class TalkWindowTests
 
     static (TalkPhoneWindow Window, PhoneKit Kit) NewPhone(PhoneScreen? screen = null, double text = 1)
     {
-        var kit = new PhoneKit(new PhoneMetrics(screen ?? Phone, 1920, text), new PhonePartsTests.Letters());
+        var kit = new PhoneKit(new PhoneMetrics(screen ?? Phone, TalkPhoneWindow.ReferenceWidth, text), new PhonePartsTests.Letters());
         return (new TalkPhoneWindow(kit), kit);
     }
 
@@ -285,6 +285,32 @@ public partial class TalkWindowTests
         now += 1;
         Quick();
         Assert.That(answered, Is.EqualTo(1), "a later tap answers");
+    }
+
+    /// <summary>A title without a picture keeps two gaps from the bar's edge on every screen, also where the sizes round down.</summary>
+    [TestCase(3120, 1440, 512), TestCase(2560, 1600, 276), TestCase(1280, 720, 210)]
+    public void TheTitleKeepsItsDistance(int width, int height, int dpi)
+    {
+        var (w, _) = NewPhone(new PhoneScreen(width, height, dpi, Left: 60));
+        w.SetPage(new() { Npc = "Harbour Master", Script = "One", Button = "Next" });
+        w.Settle();
+        var bar = w.Areas.First(a => a.Find("title") != null);
+        Assert.That(bar.Find("title").Texts[0].X - bar.Box.X, Is.GreaterThanOrEqualTo(2 * w.M.Gap));
+    }
+
+    /// <summary>A quest's name is never cut: the longest of the data stand on three lines, clear of the items under them.</summary>
+    [Test]
+    public void TheLongestQuestNamesStandOnThreeLines()
+    {
+        const string name = "Defeat monsters in Phantoma Cyborg Center or elsewhere by slamming down trucks or by picking up and throwing phone booths";
+        var (w, _) = NewPhone();
+        w.SetPage(new() { Script = "One", Button = "Accept\nSpace|Decline\nESC", Quest = new(name, TalkQuestState.Available, ""), Reward = new() { Title = "Reward", Items = { "item" } } });
+        w.Settle();
+        var lines = w.Side.Parts.Where(p => p.Name.StartsWith("quest ")).ToList();
+        Assert.That(string.Join(' ', lines.Select(p => p.Label)), Is.EqualTo(name));
+        Assert.That((lines.Count, lines[0].LabelSize), Is.EqualTo((3, w.M.Least)));
+        Assert.That(lines[0].Box.Y, Is.GreaterThan(w.Side.Box.Y));
+        Assert.That(lines[^1].Box.Bottom, Is.LessThan(w.Side.Parts.First(p => p.Row == "items").Box.Y));
     }
 
     /// <summary>Only a page that does nothing but turn takes the second of two quick taps. An accept can stand on any page of a script,

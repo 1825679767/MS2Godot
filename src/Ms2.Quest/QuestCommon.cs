@@ -15,7 +15,7 @@ public sealed class QuestButtonInputs
 {
     /// <summary>WorldService::GetFieldId (uiquestdialog.cpp:1490).</summary>
     public int FieldId;
-    /// <summary>CFieldData::FindField(field) != null (FUN_140744cd0 @0x140744cd0, questdata.cpp:328-335): the field is loaded.</summary>
+    /// <summary>CFieldData::FindField(field) != null (FUN_140744cd0 @0x140744cd0, questdata.cpp:328-335): the field is loaded; the global client also wants no Mushking Royale field.</summary>
     public Func<int, bool> FieldExists = _ => false;
     /// <summary>CFeatureManager::IsFeatureEnabled(0xdc) = DirectQuestFindParty (questmanager_1.cpp:231, featuremanager.cpp:569-570).</summary>
     public bool DirectQuestFindParty;

@@ -232,6 +232,10 @@ public partial class PhoneBagDriver : Node
         for (int i = 0; i < 1200 && Field<UiModel>("hudModel")?.ItemSlotSources == null; i++) await Frames(1);
         await Seconds(1);
         var model = Field<UiModel>("hudModel");
+        Check(!PhoneUi.Made, "the field load makes nothing of the phone windows");
+        ulong began = Time.GetTicksUsec();
+        var set = PhoneUi.For(Field<UiAssets>("assets"), GetWindow(), PhoneBagWindow.LayoutWidth);
+        GD.Print($"phone bag: the pictures of the first open {(Time.GetTicksUsec() - began) / 1000.0:F2} ms");
         var book = Fill(model);
         Set("offlineBook", book);
         Set("offlineInventory", new InventoryView(book)
@@ -242,7 +246,6 @@ public partial class PhoneBagDriver : Node
             RequestSwapEquip = (uid, slot) => asked.Add($"swap {uid} {slot}"),
             RequestSort = (tab, stack) => asked.Add($"sort {tab}"),
         });
-        var set = PhoneUi.For(Field<UiAssets>("assets"), GetWindow(), PhoneBagWindow.LayoutWidth);
         Check(set != null, "the packs have every picture of the phone bag");
         if (set == null) return;
         for (int i = 0; i < 3; i++)
@@ -320,7 +323,7 @@ public partial class PhoneBagDriver : Node
             if (Win.Details.Find("quick slot") != null) { await Tap(Win.Details, "quick slot"); await State("quick-slots", null, Win.ClosePopup); }
             else Check(false, "no item offers a quick slot");
         }
-        for (int i = 1; i < Win.Worn.Tabs.Count; i++) 
+        for (int i = 1; i < Win.Worn.Tabs.Count; i++)
         {
             await Tap(Win.Middle, "set " + i); await Seconds(0.3);
             if (hud.MessageBoxShown) { GD.Print("phone bag: set " + i + " asks"); hud.ClickMessageBox(0); await Seconds(0.3); }
@@ -387,9 +390,13 @@ public partial class PhoneBagDriver : Node
         Win.MouseDown(x, y); Win.MouseMove(x, from);
         await Frames(3);
         int before = list.Scroll.Offset;
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 1; i <= 100; i++) Win.MouseMove(x, from - i);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = long.MaxValue;     // down, up and down again: what the runtime makes once is not a move's
+        for (int round = 0; round < 3; round++)
+        {
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 1; i <= 100; i++) Win.MouseMove(x, round == 1 ? from - 100 + i : from - i);
+            bytes = Math.Min(bytes, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
         Check(list.Scroll.Offset - before == 100, $"the list moved {list.Scroll.Offset - before} under a finger that moved 100");
         Check(!Win.Dirty, "a swipe marks an area to be drawn again");
         Check(bytes == 0, $"{bytes} bytes in 100 moves");

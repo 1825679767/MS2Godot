@@ -74,8 +74,8 @@ public static class RevivalWiring
     /// <summary>MyPC::vfunc_137's dead branch (mypc.cpp:1347-1355): 0x4e38 opens only when the field has neither auto-revival type 1
     /// nor 2 (CFieldData::HasAutoRevivalType1 / 2, fielddata.cpp:827, 830). A field without data opens it (the client always has
     /// the data; ours has none only on a failed table read).</summary>
-    public static bool OpensDialog(Ms2.Formats.World.FieldData field) =>
-        field == null || !(field.HasAutoRevivalType1 || field.HasAutoRevivalType2);
+    public static bool OpensDialog(Ms2.Formats.World.FieldData field, bool globalSurvival = false) =>
+        !globalSurvival && (field == null || !(field.HasAutoRevivalType1 || field.HasAutoRevivalType2));
 
     /// <summary>MesoRevivalDailyMaxCount: Lua getMesoRevivalDailyMaxCount (MyPC::GetMesoRevivalRemainingCount, mypc.cpp:2169),
     /// whose body in Data/lua/Precompiled.m2d luapack64.o (source lines 333-335, the same chunk in both data sets) is
