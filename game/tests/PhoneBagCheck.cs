@@ -232,6 +232,10 @@ public partial class PhoneBagDriver : Node
         for (int i = 0; i < 1200 && Field<UiModel>("hudModel")?.ItemSlotSources == null; i++) await Frames(1);
         await Seconds(1);
         var model = Field<UiModel>("hudModel");
+        Check(!PhoneUi.Made, "the field load makes nothing of the phone windows");
+        ulong began = Time.GetTicksUsec();
+        var set = PhoneUi.For(Field<UiAssets>("assets"), GetWindow(), PhoneBagWindow.LayoutWidth);
+        GD.Print($"phone bag: the pictures of the first open {(Time.GetTicksUsec() - began) / 1000.0:F2} ms");
         var book = Fill(model);
         Set("offlineBook", book);
         Set("offlineInventory", new InventoryView(book)
@@ -242,10 +246,6 @@ public partial class PhoneBagDriver : Node
             RequestSwapEquip = (uid, slot) => asked.Add($"swap {uid} {slot}"),
             RequestSort = (tab, stack) => asked.Add($"sort {tab}"),
         });
-        Check(!PhoneUi.Made, "the field load makes nothing of the phone windows");
-        ulong began = Time.GetTicksUsec();
-        var set = PhoneUi.For(Field<UiAssets>("assets"), GetWindow(), PhoneBagWindow.LayoutWidth);
-        GD.Print($"phone bag: the pictures of the first open {(Time.GetTicksUsec() - began) / 1000.0:F2} ms");
         Check(set != null, "the packs have every picture of the phone bag");
         if (set == null) return;
         for (int i = 0; i < 3; i++)
