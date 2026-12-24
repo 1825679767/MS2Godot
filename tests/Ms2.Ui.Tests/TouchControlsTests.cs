@@ -634,7 +634,27 @@ public class TouchControlsTests
         Assert.That(Events(), Is.EqualTo(new[]
         {
             new TouchEvent(TouchAct.FieldTap, TouchButton.None, -1, 1302, 300), new TouchEvent(TouchAct.FieldTap, TouchButton.None, -1, 300, 700),
+            new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, 1300, 300),
         }));
+    }
+
+    [Test]
+    public void OnlyAStillFingerAloneHoldsOnTheField()
+    {
+        reader.Down(1, 1300, 300, 0);
+        reader.Move(1, 1300 + Mm(4), 300, 50);
+        Frames(900);
+        reader.Up(1, 1300 + Mm(4), 300, 950);
+        Assert.That(Events(), Is.Empty, "a finger that turns the camera");
+        reader.Down(1, 1300, 300, 1000);
+        reader.Down(2, 1100, 300, 1010);
+        Frames(1900);
+        reader.Up(2, 1100, 300, 1950);
+        reader.Up(1, 1300, 300, 2000);
+        Assert.That(Events(), Is.Empty, "two fingers");
+        reader.Down(1, 300, 700, 2100);
+        Frames(2900);
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, 300, 700) }), "once, on the stick's side too");
     }
 
     [Test]

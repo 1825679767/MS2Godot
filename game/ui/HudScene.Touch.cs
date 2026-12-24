@@ -762,6 +762,7 @@ public partial class HudScene
         {
             case TouchAct.FieldTap when touchOpen != TouchOpen.None: SetTouchOpen(TouchOpen.None); break;
             case TouchAct.FieldTap: TouchFieldTap(vp, new Vector2(e.X, e.Y)); break;
+            case TouchAct.FieldHold: OnFieldRightMouseDown(new Vector2(e.X, e.Y)); break;
             case TouchAct.SlotUse: PressTouchSlot(e.Slot == touchReader.ChainPlace ? TouchChainSlot() : e.Slot, e.Slot, new Vector2(e.X, e.Y), true); break;
             case TouchAct.SlotDown: PressTouchSlot(e.Slot, e.Slot, new Vector2(e.X, e.Y), false); break;
             case TouchAct.SlotUp: LetGoTouchKey(e.Slot); break;

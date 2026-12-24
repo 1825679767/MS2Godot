@@ -57,9 +57,37 @@ public partial class TouchHudDriver
         Say($"{what}: {left} lists left");
     }
 
+    /// <summary>A finger that stays on a character in the field opens the menu the right mouse button opens there.</summary>
+    IEnumerator<int> HoldOnACharacter()
+    {
+        if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me || GetViewport().GetCamera3D() is not { } camera) { Check(false, "no character to hold a finger on"); yield break; }
+        bool Open() => Get("popupMenu") is PopupMenuController { IsClosed: false };
+        var at = camera.UnprojectPosition(me.GlobalPosition + new Vector3(0f, 60f, 0f));
+        Check(OwnerAt(at) == TouchOwner.Controls, $"a finger on the character is the {OwnerAt(at)}'s");
+        Check(!Open(), "a menu is open before the finger");
+        Finger(0, at, true);
+        yield return 5;
+        Finger(0, at, false);
+        yield return 10;
+        Check(!Open(), "a short tap on a character opens its menu");
+        Finger(0, at, true);
+        for (int i = 0; i < 240 && !Open(); i++) yield return 1;
+        bool held = Open();
+        Finger(0, at, false);
+        yield return 10;
+        Check(held, "a finger that stays on a character opens no menu");
+        Check(Open(), "the menu closes as the finger lifts");
+        Shot("hold-menu");
+        yield return 1;
+        (Get("popupMenu") as PopupMenuController)?.ClosePopup();
+        yield return 10;
+        Say($"a finger held on the character at {at.X:0},{at.Y:0} opens its menu");
+    }
+
     IEnumerator<int> State(string home)
     {
         var layers = MovieLayerHost.Layers;
+        for (var each = HoldOnACharacter(); each.MoveNext();) yield return each.Current;
         for (var each = BuffEnds(); each.MoveNext();) yield return each.Current;
         for (var each = ManyBuffs(); each.MoveNext();) yield return each.Current;
         // the client lays the HUD out again when its aspect limit changes: home is where that puts it

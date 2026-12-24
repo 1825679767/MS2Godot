@@ -173,6 +173,9 @@ A tap on a monster marks it with a ring, and the next-target button goes to the 
 takes the mark away and is a left click of the mouse. With mouse control that talks to an NPC, uses an object or walks
 there; with keyboard control use the interact button.
 
+Hold a finger still on another player for half a second to open the menu with invite, trade, whisper and so on. The same
+works on a pet and on your own character: it is the right click of the mouse.
+
 In the fishing float game the whole screen is the action key: hold a finger anywhere, and let go.
 
 ## Windows
