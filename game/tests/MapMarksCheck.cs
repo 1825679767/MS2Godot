@@ -73,6 +73,7 @@ public partial class MapMarksDriver : Node
             else if (args[i] == "--tag") tag = args[i + 1];
             else if (args[i] == "--from") from = int.Parse(args[i + 1]);
         }
+        Settings.OriginalInventory = true;   // the marks are read from the movies of the maps
         session = new LiveSession();
         typeof(LiveSession).GetField("selfObject", Private)!.SetValue(session, 1);
         typeof(LiveSession).GetProperty("Instance")!.SetValue(null, session);

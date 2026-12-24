@@ -11,7 +11,7 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>--part search: the native map's search field with real clicks and keys, that the game's own keys stay out while somebody
-/// types. --part cost: what the open call, a frame of a drag and a zoom step cost, beside the movie's.</summary>
+/// types. --part cost: what the open call costs, beside the movie's (all frames: window_compare).</summary>
 public partial class WorldMapWindowDriver
 {
     async Task Press(Key key, char letter = '\0')
@@ -71,18 +71,7 @@ public partial class WorldMapWindowDriver
                 if (i < Opens - 1) await CloseWindow();
             }
             var later = opens.Skip(3).Order().ToList();
-            await Move(At(700, 600)); await Seconds(0.5);
-            // what a frame of a drag costs the scripts and the drawing, the lowest half
-            var frames = new List<double>();
-            Button(MouseButton.Left, true); await Frames(2);
-            for (int i = 0; i < 90; i++)
-            {
-                await Move(At(700 + 100 * Math.Sin(i / 9.0), 600 + 60 * Math.Cos(i / 9.0)));
-                frames.Add(Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000);
-            }
-            Button(MouseButton.Left, false); await Frames(2);
-            frames.Sort();
-            GD.Print($"world map window cost {(original ? "original" : "native")}: open call first {opens[0]:F1} ms, later {later[0]:F1} at least, {later[later.Count / 2]:F1} half of them, {bytes / 1048576.0:F2} MB; a frame of a drag {frames[frames.Count / 4]:F2} a quarter, {frames[frames.Count / 2]:F2} ms half");
+            GD.Print($"world map window cost {(original ? "original" : "native")}: open call first {opens[0]:F1} ms, later {later[0]:F1} at least, {later[later.Count / 2]:F1} half of them, {bytes / 1048576.0:F2} MB");
             await CloseWindow();
         }
         Settings.OriginalInventory = false;

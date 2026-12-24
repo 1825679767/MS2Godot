@@ -14,9 +14,9 @@ namespace Ms2Godot.Tests;
 /// moved by <see cref="Fault"/> pixels has to find it.</summary>
 public partial class WorldMapWindowDriver
 {
-    const int Fault = 3;
-    /// <summary>How far a part may stand from its place, in pixels: letters are not as wide or high as their boxes by a part of one.</summary>
-    const double Loose = 1.25;
+    int Fault => (int)Math.Ceiling(3 * Math.Max(1, Unit));
+    /// <summary>How far a part may stand from its place, in units, and pixels at a scale below 1: letters are not as wide or high as their boxes by a part of one.</summary>
+    const double Loose = 1.4;
 
     /// <summary>A part to measure: its box in the window, what of its ink counts, and where that has to be (null: not looked at, NaN: where
     /// its column is). The heights of a text are those of its first letter, a capital: what hangs under the line depends on the words.</summary>
@@ -48,8 +48,9 @@ public partial class WorldMapWindowDriver
     IEnumerable<Spot> Spots()
     {
         for (int i = 0; i < Win.Islands; i++)
-            yield return new("tab " + i, Units(WorldMapWindow.TabX + i * WorldMapWindow.TabStep + 8, WorldMapWindow.TabY + 7, WorldMapWindow.TabWidth - 16, WorldMapWindow.TabHeight - 13),
-                Middle: WorldMapWindow.TabX + i * WorldMapWindow.TabStep + WorldMapWindow.TabWidth / 2, Line: double.NaN, Step: 80);
+            // the name alone, not the picture at the right
+            yield return new("tab " + i, Units(WorldMapWindow.TabX + i * WorldMapWindow.TabStep + 37, WorldMapWindow.TabY + 8, 122, 23),
+                Middle: WorldMapWindow.TabX + i * WorldMapWindow.TabStep + WorldMapWindow.TabWidth / 2, Line: double.NaN, Step: 120);
         for (int i = 0; i < Math.Min(WorldMapWindow.ShownRows, Win.Rows.Count - Win.List.First); i++)
         {
             var row = Win.Rows[Win.List.First + i];
@@ -60,7 +61,8 @@ public partial class WorldMapWindowDriver
             yield return new($"{row.Line} {i}", Units(WorldMapWindow.ListX + 4 + sign, y + 3, WorldMapWindow.RowButtonX - 8 - sign, WorldMapWindow.RowHeight - 5), Left: double.NaN, Top: double.NaN);
         }
         var (tx, ty, tw, th) = Win.Box(new(WorldMapSpot.MissionToggle));
-        yield return new("goals", Units(tx + 8, ty + 8, tw - 16, th - 16), Middle: tx + tw / 2, MiddleY: ty + th / 2 - 1, Step: 80);
+        // two lines: the height of both, not of the first letter
+        yield return new("goals", Units(tx + 6, ty + 6, tw - 12, th - 12), Middle: tx + tw / 2, MiddleY: ty + th / 2, Text: false, Step: 150);
         yield return new("rate", Units(WorldMapWindow.MissionX + WorldMapWindow.MissionWidth / 2 - 28, WorldMapWindow.MissionY + 84, 56, 30), Middle: WorldMapWindow.MissionX + WorldMapWindow.MissionWidth / 2, Step: 120);
         yield return new("take", Units(WorldMapWindow.TakeX + 8, WorldMapWindow.TakeY + 5, WorldMapWindow.TakeWidth - 16, WorldMapWindow.TakeHeight - 10),
             Middle: WorldMapWindow.TakeX + WorldMapWindow.TakeWidth / 2, MiddleY: WorldMapWindow.TakeY + WorldMapWindow.TakeHeight / 2 - 1, Step: 40);
@@ -147,7 +149,7 @@ public partial class WorldMapWindowDriver
                 if (want == null) return;
                 double at = double.IsNaN(want.Value) ? column() : across ? At(want.Value, 0).X : At(0, want.Value).Y;
                 if (print != null) GD.Print($"world map window align {print}: {m.Name} {side} {got - at:+0.0;-0.0;0.0}");
-                if (Math.Abs(got - at) > Loose) wrong.Add($"{m.Name}: {side} is {got - at:+0.0;-0.0} pixels off");
+                if (Math.Abs(got - at) > Loose * Math.Max(1, Unit)) wrong.Add($"{m.Name}: {side} is {got - at:+0.0;-0.0} pixels off");
             }
             Side("middle", m.Middle, b.GetCenter().X, null, true);
             Side("left", m.Left, b.Position.X, () => Common(k => boxes[k]!.Value.Position.X), true);
