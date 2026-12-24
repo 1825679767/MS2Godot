@@ -47,7 +47,7 @@ public sealed class CouplePath
     public static CouplePath Load(NifFile nif, string ownerNode, string peerNode)
     {
         if (nif == null || nif.Blocks.Count == 0) return null;
-        var scene = EffectScene.Load(nif);
+        var scene = EffectScene.Load(nif, started: false);   // Load starts no controller, it only clears APP_INIT (:289-298)
         int o = Find(nif, scene, ownerNode), p = Find(nif, scene, peerNode);
         if (o < 0 || p < 0 || scene.Nodes[o].Parent < 0) return null;
         int c = Find(nif, scene, CoupleEmotionTable.CenterNode);

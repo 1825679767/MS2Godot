@@ -20,7 +20,7 @@ public class OwnRowPlacementTests
         (OwnOptionTab.Screenshots, "screenshot_png screenshot_details screenshot_map_name screenshot_shift_no_ui open_screenshot_folder"),
         (OwnOptionTab.Backup, "update_check export_settings import_settings bug_report_copy open_log_folder quick_setup"),
         (OwnOptionTab.Housing, "export_house_layout import_house_layout clear_house_layout"),
-        (OwnOptionTab.Touch, "touch_mode touch_windows touch_size touch_opacity touch_left_handed touch_keep_page touch_camera_drag touch_item1 touch_item2 touch_chain_place touch_chain1 touch_chain2 touch_chain3 touch_chain4"),
+        (OwnOptionTab.Touch, "touch_mode touch_windows touch_size touch_opacity touch_left_handed touch_menu_side touch_keep_page touch_camera_drag touch_item1 touch_item2 touch_chain_place touch_chain1 touch_chain2 touch_chain3 touch_chain4"),
         (OwnOptionTab.Combat, "original_hit_shake instant_hit_feedback buff_expiring_pulse aoe_telegraph_projection quickslot_unusable_cues inactive_bar_cooldowns low_hp_urgency boss_debuff_filter boss_hp_format cooldown_ready_alert party_effect_opacity other_effect_opacity party_support_zones"),
         (OwnOptionTab.Battle, "damage_number_spread meso_pickup_sum damage_number_format damage_text_scale"),
         (OwnOptionTab.Chat, "chat_timestamps chat_timestamp_seconds chat_copy chat_log_file chat_web_links"),
@@ -51,6 +51,6 @@ public class OwnRowPlacementTests
                 if (at != tab) wrong.Add($"{key}: {at}, wants {tab}");
             }
         Assert.That(wrong, Is.Empty);
-        Assert.That(n, Is.EqualTo(148));
+        Assert.That(n, Is.EqualTo(149));
     }
 }

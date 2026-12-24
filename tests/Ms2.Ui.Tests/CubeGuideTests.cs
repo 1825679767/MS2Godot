@@ -334,7 +334,7 @@ public class CubeGuideTests
         if (nx == null) Assert.Ignore("MS2_NIFXML is not set and external/nifxml is not checked out");
         var spec = new Ms2.Formats.Nif.NifSpec(nx);
         string enable = CubeGuide.EffectEntry(tables.CommonResource(CubeGuidePose.ResourceKey(CubeGuideAsset.Build)));
-        var scene = Ms2.Formats.Model.EffectScene.Load(Ms2.Formats.Nif.NifFile.Load(spec, packs.Read(CubeGuide.Archive, enable)));
+        var scene = Ms2.Formats.Model.EffectScene.Load(Ms2.Formats.Nif.NifFile.Load(spec, packs.Read(CubeGuide.Archive, enable)), started: false);
         Assert.That(scene.Meshes.Count, Is.GreaterThan(0));
     }
 

@@ -425,11 +425,12 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// own root and kept (its handle, 0 when the file is missing) until <see cref="FadeOut"/>: the instrument row's asset of
     /// StatePlayInstrument (CNifLoadingService::Load of FUN_140cc2ba0("Effect", asset), AttachChild under the owner entity's
     /// scene root and Update(0), stateplayinstrumentdata.cpp:282-298). It is no effect part: no effect xml, no lod tags; its
-    /// controllers loop while it hangs. The scene is the field's (one load per file); the instance is made once per hang.</summary>
+    /// active controllers loop while it hangs (nothing starts the others: <see cref="TimeCtl.Runs"/>). The scene is the field's
+    /// (one load per file); the instance is made once per hang.</summary>
     public int HangModel(string asset, Node3D actor)
     {
         if (string.IsNullOrEmpty(asset) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return 0;
-        var sc = Scene(asset);
+        var sc = ModelScene(EffectArchive, asset);
         if (sc == null) return 0;
         var fx = new EffectInstance(sc, builder, 1e7f, seed++);
         using (var fxName = new StringName("InstrumentModel_" + seed)) fx.Name = fxName;
@@ -449,7 +450,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public int SpawnWorldModel(string archive, string entry, Vector3 worldPos, float yawDeg, Node3D owner = null)
     {
         if (string.IsNullOrEmpty(archive) || string.IsNullOrEmpty(entry) || !IsInsideTree()) return 0;
-        var sc = string.Equals(archive, EffectArchive, StringComparison.OrdinalIgnoreCase) ? Scene(entry) : ModelScene(archive, entry);
+        var sc = ModelScene(archive, entry);
         if (sc == null) return 0;
         var fx = new EffectInstance(sc, builder, 1e7f, seed++)
         {
@@ -971,16 +972,18 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     bool SwooshOutOfView(Ms2.Formats.World.EffectPart part, Node3D actor, int casterKind, System.Numerics.Vector3? eye) =>
         eye != null && !part.OffSkip && Skip.IsOutOfView(Ms2.Formats.World.EffectSkipTable.TypeSwoosh, casterKind, Ms2Godot.Net.EffectView.Client(actor.GlobalPosition), eye);
 
+    // a nif attached as it is, not as an effect: its own cache key, as the effect of the same file starts every controller
     EffectScene ModelScene(string archive, string entry)
     {
+        entry = entry.Replace('\\', '/').ToLowerInvariant();
         string key = archive.ToLowerInvariant() + "/" + entry;
         if (scenes.TryGetValue(key, out var sc)) return sc;
         if (Array.IndexOf(builder.TextureArchives, archive) < 0)
             builder.TextureArchives = [.. builder.TextureArchives, archive];
-        return scenes[key] = NifCache.Model(packs, "scene:" + key, NifCache.CacheClass.DependTime, Lease, () =>
+        return scenes[key] = NifCache.Model(packs, "plainscene:" + key, NifCache.CacheClass.DependTime, Lease, () =>
         {
             if (!packs.Exists(archive, entry)) return null;
-            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry)); }
+            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry), started: false); }
             catch (Exception ex) { GD.PushWarning($"world model {archive}/{entry}: {ex.Message}"); return null; }
         });
     }

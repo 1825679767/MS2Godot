@@ -163,9 +163,14 @@ public sealed partial class TextPainter
         return blocks[html] = block;
     }
 
-    /// <summary>The size a paragraph is shaped at to find its line breaks: the fonts are built with 2048 units to the em (TtfWriter), so a
-    /// char's advance is whole there. The client rounds it to a twip (GlyphAdvance = GetAdvance * size / 1024, ParagraphFormatter::Format, sfr_render_03b.cpp).</summary>
-    const int Em = 2048;
+    /// <summary>The size a paragraph is shaped at to find its line breaks. The fonts are built with 2048 units to the em (TtfWriter), and the
+    /// engine measures to 1/64 pixel, so a char's advance is exact there, two of those to a unit, with a font whose advances are not rounded to
+    /// whole pixels (<see cref="MeasureFont"/>). The engine keeps a raster of every glyph it shapes: at 2048 pixels that was up to 8 MB for each.
+    /// The client rounds the advance to a twip (GlyphAdvance = GetAdvance * size / 1024, ParagraphFormatter::Format, sfr_render_03b.cpp).</summary>
+    internal const int Em = 64;
+
+    /// <summary>The font a paragraph is measured with at <see cref="Em"/>.</summary>
+    internal static Font MeasureFont(UiAssets assets, string fontClass) => assets.FontFor(fontClass, false, 0, true);
 
     static float Whole(float twips) => MathF.Floor(twips + 0.5f);
 
@@ -280,7 +285,7 @@ public sealed partial class TextPainter
                 // that may break is measured again in the font's own units, each advance rounded to a twip as the client does
                 if (Advances(rid, 0) > room - 2)
                 {
-                    using var plain = (Godot.Collections.Array)assets.FontFor(style.FontClass).GetRids();
+                    using var plain = (Godot.Collections.Array)MeasureFont(assets, style.FontClass).GetRids();
                     var big = ts.CreateShapedText();
                     ts.ShapedTextSetDirection(big, TextServer.Direction.Ltr);
                     Shape(big, start, end, new Godot.Collections.Array<Rid>(plain), Em);

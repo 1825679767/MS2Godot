@@ -75,8 +75,8 @@ public partial class HudScene
         var p = v.Player;
         string head = $"movie '{p.MovieName}', playing {p.Playing}, frame {p.HasFrame}, drawn {v.Visible}, at {p.Time:F1} s";
         if (!v.Visible || !p.HasFrame) return head;
-        var xf = v.GetGlobalTransformWithCanvas();
-        var a = xf * p.Position; var b = xf * (p.Position + p.Size);
+        var at = v.WindowBox;
+        var a = at.Position; var b = at.End;
         var img = GetViewport().GetTexture().GetImage();
         var shown = GetViewport().GetVisibleRect().Size;   // the image is the screen's while the UI is drawn there
         if (shown.X > 0 && shown.Y > 0) { var px = new Vector2(img.GetWidth() / shown.X, img.GetHeight() / shown.Y); a *= px; b *= px; }

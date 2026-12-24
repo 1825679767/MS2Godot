@@ -227,7 +227,7 @@ public partial class HudScene
         {
             var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), assets.Packs);
             builder.TextureArchives = new[] { QuestBeamArchive, ModelBuilder.TextureArchive };
-            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, assets.Packs, QuestBeamArchive, QuestBeamEntry));
+            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, assets.Packs, QuestBeamArchive, QuestBeamEntry), started: false);
             questNavigationBeam = new Net.EffectInstance(scene, builder, 1e7f, 1) { Name = "QuestNavigationBeam", FileSpace = Transform3D.Identity, Visible = false };
             field.AddChild(questNavigationBeam);
         }
