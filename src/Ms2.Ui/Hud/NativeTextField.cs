@@ -202,6 +202,15 @@ public sealed class NativeTextField
     public (double Left, double Right) Composed { get; private set; }
     public (double Left, double Right) Clause { get; private set; }
     public bool Composing => compEnd > compStart;
+    /// <summary>The parts of the text with a colour of their own (a linked item's or quest's name), in the text's order.</summary>
+    public int ColorCount => colors.Count;
+    public (double Left, double Right, uint Rgb) ColorAt(int index)
+    {
+        var (from, to, rgb) = colors[index];
+        var (left, right) = Cut(from, to);
+        return (left, right, rgb);
+    }
+    readonly List<(int From, int To, uint Rgb)> colors = new();
     /// <summary>Nothing is there: the window shows the field's hint.</summary>
     public bool Empty => Shown.Length == 0;
 
@@ -241,6 +250,7 @@ public sealed class NativeTextField
             else { shown = Field.DrawnText; compStart = compEnd = 0; }
             Shown = shown;
             pens = Pens(shown);
+            FindColors();
         }
         int at = Math.Min(Composing ? compCaret : caret, Shown.Length);
         double whole = pens[^1], pen = pens[at], last = Room - CaretWidth;
@@ -268,6 +278,20 @@ public sealed class NativeTextField
     public const double CaretWidth = 1;
 
     (int From, int To) clause;
+
+    // what is being composed stands in the text's place and has the field's colour
+    void FindColors()
+    {
+        colors.Clear();
+        int own = compEnd - compStart, taken = Composing ? Field.SelEnd - Field.SelBegin : 0;
+        for (int i = 0; i < Shown.Length; i++)
+        {
+            if (i >= compStart && i < compEnd) continue;
+            if (Field.ColorOf(i < compEnd ? i : i - own + taken) is not { } rgb) continue;
+            if (colors.Count > 0 && colors[^1] is var last && last.To == i && last.Rgb == rgb) colors[^1] = (last.From, i + 1, rgb);
+            else colors.Add((i, i + 1, rgb));
+        }
+    }
 
     (double Left, double Right) Cut(int from, int to) =>
         to <= from ? (0, 0) : (Math.Clamp(Start + pens[from], 0, Room), Math.Clamp(Start + pens[to], 0, Room));

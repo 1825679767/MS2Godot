@@ -79,5 +79,6 @@ public partial class HudScene
     {
         ShowBuffs();
         ShowTargetBar();
+        ShowChat();
     }
 }

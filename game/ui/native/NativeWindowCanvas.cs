@@ -33,7 +33,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly IDrawn drawn;
     readonly string movie;
     readonly NativeWindowArt art;
-    readonly TextPainter text;
+    protected readonly TextPainter text;
     readonly List<DrawLayer> layers = new();
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
@@ -376,7 +376,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(size <= fits ? l.Id : l.Cut(room), style, block, field, t.Start, color, l.Pages, null, size);
     }
 
-    PaintStyle StyleOf(PictureText t)
+    protected PaintStyle StyleOf(PictureText t)
     {
         if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
         if (grown.TryGetValue(t.Style, out var s)) return s;

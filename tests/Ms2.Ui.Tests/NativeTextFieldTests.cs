@@ -155,8 +155,24 @@ public class NativeTextFieldTests
         f.Pens = s => { var a = Pens(s); return a; };
         f.SetText("a\ud83d\ude00b");     // a smiling face between two letters
         f.Update(null);
-        f.Press(20, false, 1);
+        f.Press(28, false, 1);     // nearest to the edge between the halves
         Assert.That(f.Field.caretIndex, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void ALinksNameKeepsItsColour()
+    {
+        var (_, f) = Make();
+        f.Field.htmlText = "ab<font color=\"#50f225\">cde</font> ";
+        f.Update(null);
+        Assert.That((f.Shown, f.ColorCount), Is.EqualTo(("abcde ", 1)));
+        Assert.That(f.ColorAt(0), Is.EqualTo((20.0, 50.0, 0x50f225u)));
+        f.Room = 41;       // cut at the room's edge
+        f.Update(null);
+        Assert.That(f.ColorAt(0), Is.EqualTo((20.0, 41.0, 0x50f225u)));
+        f.SetText("plain");
+        f.Update(null);
+        Assert.That(f.ColorCount, Is.Zero);
     }
 
     [Test]

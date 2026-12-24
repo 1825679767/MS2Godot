@@ -180,6 +180,7 @@ public partial class HudScene : Node, IUiStageHost
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareChatArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -765,7 +766,6 @@ public partial class HudScene : Node, IUiStageHost
         if (messengers.Count > 0)
         {
             var parent = messengers[0].Movie.GetParent();
-            var window = ScreenMode.PixelSize(GetWindow());
             foreach (var (m, c) in messengers)
             {
                 ChatLog.Windows.Remove(c);
@@ -779,7 +779,7 @@ public partial class HudScene : Node, IUiStageHost
             {
                 var c = new MessengerController(doc, file, true, ChatLog);
                 WireMessengerItemPreview(c);
-                var m = new MovieDialog(assets, c, hudModel, window);
+                var m = NewChatView(c);
                 messengers.Add((m, c));
                 parent?.AddChild(m);
             }
@@ -3113,7 +3113,6 @@ public partial class HudScene : Node, IUiStageHost
 
     void Chat(Control ui)
     {
-        var window = ScreenMode.PixelSize(GetWindow());
         ChatLog.TimestampMode = Settings.ChatTimestamps;
         ChatLog.CopyEnabled = Settings.ChatCopy;
         ChatLog.SetWebLinks(Settings.ChatWebLinks);
@@ -3135,13 +3134,13 @@ public partial class HudScene : Node, IUiStageHost
             {
                 var c = new MessengerController(doc, file, true, ChatLog);
                 WireMessengerItemPreview(c);
-                messengers.Add((new MovieDialog(assets, c, hudModel, window), c));
+                messengers.Add((NewChatView(c), c));
             }
             ChatLog.WindowCreated += OnMessengerCreated;
             ChatLog.WindowClosed += OnMessengerClosed;
             WireTalkPanelSetting();
             groupBrowser = NewGroupBrowser();
-            groupMessenger = new MovieDialog(assets, groupBrowser, hudModel, window);   // its load opens the joined chats' windows
+            groupMessenger = new MovieDialog(assets, groupBrowser, hudModel, ScreenMode.PixelSize(GetWindow()));   // its load opens the joined chats' windows
             if (!welcomeShown)
             {
                 ChatLog.AddSystemLine(hudModel.Tables.Common("s_msg_chatting_welcome"), Ms2.Ui.Hud.TalkKind.SystemNotice);
@@ -3215,7 +3214,7 @@ public partial class HudScene : Node, IUiStageHost
     void OnMessengerCreated(Ms2.Ui.Hud.MessengerController c)
     {
         WireMessengerItemPreview(c);
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        var m = NewChatView(c);
         messengers.Add((m, c));
         GD.Print($"chat: window {c.Name} load={m.Loaded} with {c.Tabs.Count} tab(s)");
         if (messengers.Count > 0 && messengers[0].Movie.GetParent() is { } layer) layer.AddChild(m);

@@ -37,6 +37,7 @@ public sealed class NativeFieldView
         line = new DrawLayer(parent, index);
         marks = new DrawLayer(parent, index + 1);
         caret = new DrawLayer(parent, index + 2);
+        RenderingServer.CanvasItemSetVisible(caret.Id, false);   // until the field has the focus
         field.Pens = s => text.Pens(style, s);
     }
 
@@ -100,7 +101,25 @@ public sealed class NativeFieldView
         {
             // a box as wide as the text at its place, so that it is neither moved nor made smaller
             var box = new Rect2(place.Position + new Vector2((float)Field.Start, 0), new Vector2(text.Width(style, Field.Shown) + 6, place.Size.Y));
-            text.Draw(line.Cut(room), style, Field.Shown, box, Vector2.Zero, Vector2.One, style.Color, line.Pages);
+            // each part in its colour and nothing twice: a second drawing would thicken the letters' edges
+            double done = 0;
+            for (int i = 0; i < Field.ColorCount; i++)
+            {
+                var (left, right, rgb) = Field.ColorAt(i);
+                if (right <= left) continue;
+                Part(done, left, style.Color);
+                Part(left, right, Color.Color8((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+                done = right;
+            }
+            Part(done, room.Size.X, style.Color);
+
+            void Part(double left, double right, Color color)
+            {
+                if (right <= left) return;
+                var part = new Rect2(room.Position.X + (float)left, room.Position.Y, (float)(right - left), room.Size.Y);
+                text.Draw(line.Cut(part), style, Field.Shown, box, Vector2.Zero, Vector2.One, color, line.Pages);
+            }
+
             var (from, to) = Field.SelectedAt;
             if (to > from)
             {

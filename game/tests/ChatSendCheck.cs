@@ -71,7 +71,7 @@ public partial class ChatSendDriver : Node
                 var list = (List<(MovieDialog Movie, Ms2.Ui.Hud.MessengerController Side)>)typeof(HudScene).GetField("messengers", Private)!.GetValue(hud);
                 if (list.Count == 0 || !list[0].Movie.Loaded) { if (wait > 600) Finish(false, "no chat window"); return; }
                 (chat, side) = list[0];
-                if (chat.Host.Child("m_textInput") is not { } ti || chat.Host.Get(ti, "textField") is not AsTextField tf) { Finish(false, "no chat m_textInput"); return; }
+                if (chat.Host.Child("m_textInput") is not { } ti || (ti as AsTextField ?? chat.Host.Get(ti, "textField") as AsTextField) is not { } tf) { Finish(false, "no chat m_textInput"); return; }
                 field = tf;
                 sent.Clear();
                 if (live)

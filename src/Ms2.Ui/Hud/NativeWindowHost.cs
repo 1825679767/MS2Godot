@@ -94,6 +94,8 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual string SlotAt(double x, double y) => null;
     /// <summary>The title bar lies at a place of the window: the mouse is the move cursor there.</summary>
     protected virtual bool BarAt(double x, double y) => false;
+    /// <summary>The mouse cursor over a place of the window.</summary>
+    protected virtual uint CursorAt(double x, double y) => BarAt(x, y) ? CursorDelegate.Move : CursorDelegate.Hand;
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -134,20 +136,21 @@ public abstract class NativeWindowHost : INativeWindowHost
         if (Entity != null) return Entity;
         var e = Entity = Make<AsMovieClip>("flash.display.MovieClip");
         ((AsContainer)Player.Root).addChild(e);
+        // a window that has no size yet still gets boxes: one drawn 0 wide could never be made wider
         var (width, height, barWidth, barHeight) = Sizes;
-        var panel = Box(e, "m_panel", width, height);
-        var bar = Box(e, DragBarName, barWidth, barHeight);
+        var panel = Box(e, "m_panel", Math.Max(width, 1), Math.Max(height, 1));
+        var bar = Box(e, DragBarName, Math.Max(barWidth, 1), Math.Max(barHeight, 1));
         bar.mouseEnabled = false;
-        (panel.x, panel.y, bar.x, bar.y) = Places;
         e.SetDynamic("m_panel", panel);
         e.SetDynamic(DragBarName, bar);
+        Resize();
         Function(e, "setDragBar", _ => { });
         Function(e, "startOpen", _ => StartMotion(true));
         Function(e, "startClose", _ => StartMotion(false));
         Function(e, "stopTweens", _ => StopMotion());
         Function(e, "stopOpenTweens", _ => { if (motion == Motion.Open) StopMotion(); });
         Built(e);
-        host.Cursor?.Watch(() => motion != Motion.Close && BarAt(At().X, At().Y), () => SlotAt(At().X, At().Y) is { } slot && ItemIn(slot) != 0);
+        host.Cursor?.Watch(() => motion == Motion.Close ? CursorDelegate.Hand : CursorAt(At().X, At().Y), () => SlotAt(At().X, At().Y) is { } slot && ItemIn(slot) != 0);
 
         var stage = Player.Stage;
         Listen(stage, "mouseMove", Move);
@@ -225,10 +228,13 @@ public abstract class NativeWindowHost : INativeWindowHost
     void Up(AsMouseEvent ev)
     {
         if (DragBinding != null) { EndSlotDrag(); return; }
-        if (!Over(ev)) { window.MouseGone(); return; }   // let go beside the window, or over one that covers this part of it
         var (x, y) = At();
+        if (!Over(ev)) { LetGoBeside(x, y); return; }
         window.MouseUp(x, y, Player.ShiftKeyDown);
     }
+
+    /// <summary>The button came up beside the window, or over one that covers this part of it.</summary>
+    protected virtual void LetGoBeside(double x, double y) => window.MouseGone();
 
     // ---- an item dragged out of a slot
 
@@ -294,7 +300,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     // ---- tooltips
 
     // the host gives every tooltip its own number, so the window needs one only
-    const int TooltipId = 1;
+    const int TooltipId = 1, PinnedTooltipId = 2;
     bool tooltipShown;
     long hoverUid;   // the item the mouse came to
 
@@ -319,6 +325,10 @@ public abstract class NativeWindowHost : INativeWindowHost
         tooltipShown = true;
         Player.External?.Invoke("Tooltip", new[] { "createTooltip", TooltipId, what, Host.Obj(("x", gx), ("y", gy), ("width", width), ("height", height)) });
     }
+
+    /// <summary>A tooltip that stays until its own close button is pressed (its data asks for one), beside the hover tooltip.</summary>
+    protected void PinTooltip(object what, double x, double y) =>
+        Player.External?.Invoke("Tooltip", new[] { "createTooltip", PinnedTooltipId, what, Host.Obj(("x", x), ("y", y), ("width", 0d), ("height", 0d)) });
 
     protected void HideTooltip()
     {

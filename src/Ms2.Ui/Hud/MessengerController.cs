@@ -159,8 +159,30 @@ public sealed class MessengerController : UiController
         else (view = new MovieChatView()).Open(Host);
         view.LogRightClicked = CopyMenuAt;
         Browser.Model ??= Model;
+        if (Tabs.Count > 0) { ShowAgain(); return; }
         // vfunc_5 (:663): a document that loads no tab (vfunc_54 gives 0) runs vfunc_84, which deletes the window's file
         if (doc?.Root is { } root && root.Name.LocalName == "MessengerDialog" && LoadConfig(root) == 0) DeleteFile();
+    }
+
+    /// <summary>Ours: a second load of a window that is there already, because something else draws it now. The document is the one
+    /// it was made with, so the tabs, their settings, the size and the place are the window's own.</summary>
+    void ShowAgain()
+    {
+        if (HasTabBar)
+            foreach (var tab in Tabs) view.AddTab(tab.Name, tab.Close != 0, tab.Detach != 0);
+        UpdateAdditiveButton();
+        view.SetSize(fileWidth, fileHeight);
+    }
+
+    /// <summary>The bar's order and the window's size and place are taken while the clip is still there.</summary>
+    protected internal override void OnUnload()
+    {
+        if (view != null && Host is { Player: not null, Entity: not null })
+        {
+            if (HasTabBar && view.TabCount == Tabs.Count) SyncTabOrder();
+            TakePlace();
+        }
+        base.OnUnload();
     }
 
     /// <summary>vfunc_84 (:755): m_80 cleared (no more saves) and the window's file in the character folder deleted.</summary>
@@ -193,12 +215,7 @@ public sealed class MessengerController : UiController
     bool WriteConfig(XElement cfg)
     {
         if (Tabs.Count == 0) return false;
-        if (view.Placed)
-        {
-            UpdateAlignAndOffset();
-            fileWidth = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
-            fileHeight = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
-        }
+        TakePlace();
         cfg.SetAttributeValue("width", fileWidth.ToString(CultureInfo.InvariantCulture));
         cfg.SetAttributeValue("height", fileHeight.ToString(CultureInfo.InvariantCulture));
         cfg.SetAttributeValue("offsetX", DialogSettings.FormatG(offsetX));
@@ -213,6 +230,16 @@ public sealed class MessengerController : UiController
             if (!tab.Write(e, Browser, Model.IsFeatureEnabled)) return false;
         }
         return true;
+    }
+
+    /// <summary>The align type and offsets from the window's place (FUN_141a0f180), then its size (GetWidthCeil / GetHeightCeil).
+    /// A view without a place of its own leaves them.</summary>
+    void TakePlace()
+    {
+        if (!view.Placed) return;
+        UpdateAlignAndOffset();
+        fileWidth = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
+        fileHeight = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
     }
 
     /// <summary>FUN_141a15970 (@0x141a15970, :2073): the tabs in the order of the bar's labels (GetLabelAt each row); a label

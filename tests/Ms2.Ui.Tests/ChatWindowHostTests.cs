@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Pack;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>A chat window drawn by us and by its movie in turn, on one controller: what the player set up stays (needs MS2_DATA).</summary>
+[DataFixture]
+public class ChatWindowHostTests
+{
+    static readonly PerDataSet<(PackSet Packs, MovieSource Movies, GameTables Tables, KeyTable Keys)> sets = new();
+
+    sealed class Folder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.GetValueOrDefault(file);
+        public void Write(string file, string text) => Files[file] = text;
+        public void Delete(string file) => Files.Remove(file);
+    }
+
+    readonly Folder folder = new();
+    UiModel model;
+    MessengerBrowser browser;
+    MessengerController chat;
+    ChatWindowHost drawn;
+
+    [SetUp]
+    public void Window()
+    {
+        if (sets.Value.Packs == null)
+        {
+            var packs = TestData.Packs(DataSets.Dir());
+            sets.Value = (packs, TestData.Movies(packs), GameTables.Shared(packs, "en"), new KeyTable(packs, "en"));
+        }
+        folder.Files.Clear();
+        model = new UiModel(sets.Value.Tables) { Keys = sets.Value.Keys };
+        UiFixture.Apply(model);
+        model.HasLocalPlayer = true;
+        model.Player.Name = "Me";
+        browser = new MessengerBrowser { Model = model, ServerTime = () => 0 };
+        chat = new MessengerController(model.Tables.DefaultMessengers[0], "messengerdialog0.xml", true, browser);
+    }
+
+    UiHost Open(bool ours)
+    {
+        Player player;
+        if (ours)
+        {
+            drawn = new ChatWindowHost(chat);
+            drawn.Window.Log.Lay = html => new LaidLine(html);
+            player = drawn.Player;
+        }
+        else
+        {
+            player = sets.Value.Movies.Open(chat.Movie, r => r.Budget = 20_000_000).Item2;
+            player.StageW = 1920; player.StageH = 1080;
+        }
+        var host = new UiHost(player, chat, model) { Folder = folder };
+        Assert.That(host.Load(), Is.True);
+        for (int i = 0; i < 30; i++) player.Tick();
+        return host;
+    }
+
+    void Shut(UiHost host)
+    {
+        chat.SaveTransform();
+        host.Unload();
+        drawn?.Release();
+        drawn = null;
+    }
+
+    static string[] Labels(IChatView v) => Enumerable.Range(0, v.TabCount).Select(v.TabLabel).ToArray();
+
+    [Test]
+    [GameData]
+    public void OursTakesTheWindowsTabsTargetsAndLines()
+    {
+        browser.AddSystemLine("one", TalkKind.SystemNotice);
+        Open(true);
+        var w = drawn.Window;
+        Assert.That(w.TabCount, Is.EqualTo(chat.Tabs.Count).And.GreaterThan(1));
+        Assert.That(w.ShownTargets, Is.EqualTo(chat.SubjectRows().Count));
+        Assert.That(w.Log.Count, Is.GreaterThan(0));
+        browser.AddSystemLine("two", TalkKind.SystemNotice);
+        browser.Process();
+        chat.Process();
+        Assert.That(w.Log[w.Log.Count - 1].Text, Does.Contain("two"));
+    }
+
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [GameData]
+    public void TheNextDrawingShowsTheSameWindow(bool before, bool after)
+    {
+        browser.AddSystemLine("one", TalkKind.SystemNotice);
+        var host = Open(before);
+        IChatView View() => chat.Native ?? (IChatView)typeof(MessengerController).GetField("view", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(chat);
+        Assert.That(chat.CreateTab("Trade", 1, 1, 0), Is.True);
+        chat.SelectTabByName("Trade");
+        View().SetSize(460, 310);
+        var labels = Labels(View());
+        Shut(host);
+        string file = folder.Files["messengerdialog0.xml"];
+
+        host = Open(after);
+        Assert.That(Labels(View()), Is.EqualTo(labels));
+        Assert.That(View().TabLabel(View().SelectedTab), Is.EqualTo("Trade"));
+        Assert.That(chat.CurrentTab.Name, Is.EqualTo("Trade"));
+        double Side(string name) => Rt.ToNumber(host.Get(host.Entity, name));
+        Assert.That(Side("width"), Is.EqualTo(460).Within(after ? 0.5 : 3));
+        Assert.That(Side("height"), Is.EqualTo(310).Within(after ? 0.5 : 3));
+        if (after) Assert.That(drawn.Window.Log.Count, Is.GreaterThan(0));
+
+        // the window's file goes on being written, and says the same
+        chat.SaveTransform();
+        Assert.That(folder.Files, Does.ContainKey("messengerdialog0.xml"));
+        if (before == after) Assert.That(folder.Files["messengerdialog0.xml"], Is.EqualTo(file));
+    }
+
+    [Test]
+    [GameData]
+    public void ReleaseGivesTheControllerBackToTheMovie()
+    {
+        var host = Open(true);
+        Assert.That(chat.Native, Is.SameAs(drawn.Window));
+        Shut(host);
+        Assert.That(chat.Native, Is.Null);
+    }
+}
