@@ -476,6 +476,46 @@ public class PhoneQuestWindowTests
         Assert.That(made, Is.LessThan(2 * 60 + before));
     }
 
+    /// <summary>A name that is too long for one line of the quest's head has two, never print too small to read; a short one leaves the
+    /// kind and the state their own lines.</summary>
+    [TestCase("A short name", 1)]
+    [TestCase("[Repeatable] Party with the couple and beat them", 2)]
+    [TestCase("[Repeatable] Party with the couple and attack all of the monsters together before the sun goes down on the hill", 2)]
+    [TestCase("\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u4e00\u4e8c\u4e09\u56db\u4e94\u516d", 2)]
+    public void ALongNameHasTwoLines(string name, int lines)
+    {
+        var c = new Win();
+        var d = Detail(7);
+        d.Set("title", name);
+        c.W.Quests.SetDetail(d);
+        c.W.Settle();
+        var head = Enumerable.Range(0, 3).Select(i => c.W.Detail.Find("head " + i)).ToArray();
+        Assert.That(head, Has.None.Null);
+        string shown = string.Concat(head.Take(lines).SelectMany(p => p.Texts).Select(t => t.Text));
+        Assert.Multiple(() =>
+        {
+            if (name.Length < 60) Assert.That(shown.Replace(" ", ""), Is.EqualTo(name.Replace(" ", ""))); else Assert.That(shown, Does.EndWith("\u2026"));
+            foreach (var t in head.SelectMany(p => p.Texts)) Assert.That(t.Size, Is.GreaterThanOrEqualTo(c.W.M.Small), t.Text);
+            foreach (var p in head) Assert.That(c.W.Detail.Box.Has(p.Box), p.Name);
+            Assert.That(head[0].Box.Bottom <= head[1].Box.Y && head[1].Box.Bottom <= head[2].Box.Y);
+            Assert.That(head[2].Texts, Has.Count.EqualTo(lines), "the state has its own colour");
+        });
+    }
+
+    /// <summary>A row's name gets smaller down to the small text size, then it is cut.</summary>
+    [Test]
+    public void ALongRowNameStaysReadable()
+    {
+        var c = new Win();
+        var long1 = Quest(3);
+        long1.Label = string.Join(' ', Enumerable.Repeat("words", 40));
+        c.W.Quests.SetList(new QuestLogNode { Type = QuestLogTree.TypeOpen, Nodes = new() { Chapter(1, true, long1) } });
+        c.W.Settle();
+        var row = c.W.List.Find("quest 3");
+        Assert.That(row.Texts[0].Size, Is.EqualTo(c.W.M.Small));
+        Assert.That(row.Texts[0].Text, Does.EndWith("\u2026"));
+    }
+
     /// <summary>Every part lies in its area, whatever the screen is; the rows of a chapter's quests are as wide as the chapter.</summary>
     [TestCase(3120, 1440, 512, 145)]
     [TestCase(2560, 1600, 276, 0)]

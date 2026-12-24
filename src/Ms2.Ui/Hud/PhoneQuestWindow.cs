@@ -324,7 +324,9 @@ public sealed class PhoneQuestWindow : PhoneWindow
         if (string.IsNullOrEmpty(s)) return 0;
         if (Kit.Width(s, size) > room)
         {
-            if (cut) s = Kit.Cut(s, size, room); else { var (lines, z) = Kit.Fit(s, size, room, double.MaxValue, 1); (s, size) = (lines[0], z); }
+            int small = Math.Min(size, M.Small);
+            if (!cut) while (size > small && Kit.Width(s, size) > room) size = Math.Max(small, size - Math.Max(1, size / 16));
+            if (Kit.Width(s, size) > room) s = Kit.Cut(s, size, room);
         }
         p.Texts.Add(new PhoneText(s, size, color, p.Box.X + x, middle, align));
         return Kit.Width(s, size);
@@ -386,9 +388,35 @@ public sealed class PhoneQuestWindow : PhoneWindow
         }
         string kind = Join(T(QuestWindowState.TabLabel(Quests.Tab)), Quests.Level);
         string state = Quests.Date.Length > 0 ? Quests.Date : ready ? Own("ready") : T(Quests.SubTabLabel(Quests.InProgress ? 1 : Quests.SubTab));
+        if (LongTitle(w) is var (first, second, size))
+        {
+            // a long name has two of the three lines, kind and state share the last one
+            string last = Join(kind, state);
+            if (Kit.Width(last, M.S(36)) > w) last = Kit.Cut(kind, M.S(36), w, Dot + state);
+            int third = box.H / 3;
+            detail.Parts.Add(Kit.Text("head 0", first, size, PhoneKit.White, x, box.Y + third / 2));
+            detail.Parts.Add(Kit.Text("head 1", second, size, PhoneKit.White, x, box.Y + third + third / 2));
+            detail.Parts.Add(Kit.Line("head 2", new PhoneRun[] { new(last[..^state.Length], Soft), new(state, Good) }, M.S(36), x, box.Y + 2 * third, third));
+            return;
+        }
         (string Text, int Size, uint Color)[] lines = { (Quests.Title, M.Big, PhoneKit.White), (kind, M.S(36), Soft), (state, M.S(36), Good) };
         for (int i = 0; i < lines.Length; i++)
             detail.Parts.Add(Kit.Text("head " + i, lines[i].Text, lines[i].Size, lines[i].Color, x, box.Y + (int)Math.Round((i + 0.5) * box.H / 3), width: w));
+    }
+
+    /// <summary>The two lines of a name that is too long for one, as large as they can be; none when one line holds it.</summary>
+    (string First, string Second, int Size)? LongTitle(int width)
+    {
+        string title = Quests.Title ?? "";
+        if (Kit.Width(title, M.S(42)) <= width) return null;
+        for (int size = M.S(42); ; size = Math.Max(M.Small, size - 2))
+        {
+            var lines = Kit.Wrap(new PhoneRun[] { new(title, PhoneKit.White) }, size, width);
+            if (lines.Count > 2 && size > M.Small) continue;
+            string first = string.Concat(lines[0].Select(t => t.Text)), second = lines.Count > 1 ? title[first.Length..].Trim() : "";
+            if (second.Length == 0) return null;
+            return (first, Kit.Width(second, size) > width ? Kit.Cut(second, size, width) : second, size);
+        }
     }
 
     const string DoneLabel = "$s_quest_tab_complete";
