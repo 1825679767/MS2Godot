@@ -325,10 +325,11 @@ public partial class HudScene
     /// take no skill, and the bar may lie on them while the window is open. Without it a drag off the round button empties a slot (<see cref="TouchAct.SlotOff"/>).</summary>
     bool TouchBarWanted(double delta)
     {
-        bool open = BarTakesDrags, now = open && !touchAssigning;
+        bool open = SlotsTakeDrags, drags = BarTakesDrags, now = open && !touchAssigning;
         touchAssigning = touchReader.Arranging = open;
-        if (!open) touchReader.KeepOn(0f, 0f, 0f, 0f);
-        if (!open || !touchLayout.IsCompact) return open;
+        if (!drags) touchReader.KeepOn(0f, 0f, 0f, 0f);
+        if (!touchLayout.IsCompact) return open;
+        if (!drags) return false;
         if (now || (touchBarLook -= delta) <= 0)
         {
             touchBarLook = .25;     // it may be folded out, or the window may change its size

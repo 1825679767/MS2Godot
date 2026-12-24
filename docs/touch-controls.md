@@ -39,8 +39,10 @@ version. The option "Compact controls" switches between the two at any time.
 | use | shows only when there is something to use |
 | fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. A hit on the player and little health bring them back too, and with little health they stay. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
 
-A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
-and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface); a skill or an item can also be dropped on
+A short flick outward uses the skill in the same place on the next page, inward the one on the page before. With "Phone windows"
+off, the skill window
+and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface). A large window has the screen to itself and
+the bar stays away. In both, a skill or an item can be dropped on
 a round button and goes to that button's slot on the page that shows. While one of the two windows is open, a skill or an item dragged
 off its round button (or held for a moment first) and let go beside the buttons is taken out of its slot; a tap and a flick use it as always.
 

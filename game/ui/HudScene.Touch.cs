@@ -341,7 +341,7 @@ public partial class HudScene
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
         if ((touchPlaced || compactOn) && (!touchOn || touchHidden)) HomeTouchPlaces();
-        if (!touchUp && touchHidBar != null && !BarStaysAway) HideBarForTouch(false);
+        if (!touchUp) HideBarForTouch(BarStaysAway);
         if (!touchOn && !touchUp && !touchMouseOff && touchView == null) return;
         var vp = GetViewport();
         EndTouchClick(vp);
@@ -708,12 +708,15 @@ public partial class HudScene
         return best;
     }
 
-    /// <summary>The skill window and the bag drag onto the original bar's slots.</summary>
-    bool BarTakesDrags => skillBookMovie != null || InventoryOpen;
+    /// <summary>The skill window and the bag give things to the slots.</summary>
+    bool SlotsTakeDrags => skillBookMovie != null || InventoryOpen;
 
-    /// <summary>A phone's controls pause while a text is typed: the original bar does not come up in their place, nor in the moment
-    /// between the text and the controls.</summary>
-    bool BarStaysAway => TouchPlays && touchLayout.IsCompact && (InputBlock.TextFieldFocused() || TouchAllowed()) && !BarTakesDrags;
+    /// <summary>They are dragged onto the original bar's slots too. Not on a phone: there the window covers the screen, and has its own way to a slot.</summary>
+    bool BarTakesDrags => SlotsTakeDrags && PhoneWindows.Form != WindowForm.Phone;
+
+    /// <summary>A phone's controls pause while a text is typed, a talk runs or a message box is up: the original bar does not come up
+    /// in their place.</summary>
+    bool BarStaysAway => TouchPlays && touchLayout.IsCompact && !BarTakesDrags;
 
     /// <summary>The original bar (slots, page arrows and number, minimise buttons) goes while the round slots show, and comes back
     /// with the skill window or the bag, which drag onto its slots. The movie shows the other bar itself when the pad's option

@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Godot;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
 
@@ -39,6 +42,9 @@ public partial class TouchHudDriver
         return new Rect2(from, at * new Vector2((float)(r.X + r.W), (float)(r.Y + r.H)) - from);
     }
 
+    /// <summary>The bar itself is on, whether the scene it stands in shows now or not.</summary>
+    bool SlotBarShows() => ((MainPlayerInfoController)Get("playerInfo")).SkillBar is Ms2.Avm2.Flash.AsDisplayObject { IsVisible: true };
+
     IEnumerator<int> PanelBehindWindow()
     {
         if (Get("phoneChat") is not PhoneChat chat) { Check(false, "the chat has no phone form"); yield break; }
@@ -66,6 +72,7 @@ public partial class TouchHudDriver
                     Call(toggle);
                     yield return Settle(1500);
                     Check(PhoneWindows.Covers, $"{when}: the window does not take the screen");
+                    Check(!SlotBarShows(), $"{when}: the original bar of slots shows behind the window");
                     Check(State() == before, $"{when}: the window changes what is behind it: {State()}, before {before}");
                     Shot(when);
                     yield return 1;
@@ -121,7 +128,7 @@ public partial class TouchHudDriver
             Check(Get("popupMenu") is PopupMenuController { IsClosed: false }, "no menu over the list");
             Check(Panel.Open, "the menu closes the list");
             foreach (int f in Tap(layout.Width * new Vector2(.5f, .22f))) yield return f;
-            yield return Settle(300);
+            for (int i = 0; i < 30 && Get("popupMenu") is PopupMenuController { IsClosed: false }; i++) yield return 5;
             Check(Get("popupMenu") is not PopupMenuController { IsClosed: false }, "a tap beside the menu leaves it open");
             Check(Panel.Open, "a tap beside the menu closes the list too");
         }
@@ -130,3 +137,17 @@ public partial class TouchHudDriver
         yield return Settle(300);
     }
 }
+        // a talk and a message box: the controls pause, and nothing comes up in their place
+        var layers = MovieLayerHost.Layers;
+        foreach (var (what, into, back) in new (string, System.Action, System.Action)[] { ("a talk", layers.EnterTalk, layers.LeaveTalk),
+            ("a message box", () => MessageBoxQueue.Show(new MessageBoxData(0) { Msg = "Test" }), () => MessageBoxQueue.Clear(0)) })
+        {
+            into();
+            yield return Settle(300);
+            Check(!(bool)Get("touchUp") && !SlotBarShows(), $"{what}: the controls {((bool)Get("touchUp") ? "stay up" : "are away")}, the original bar of slots {(SlotBarShows() ? "shows" : "is away")}");
+            Shot("bar-" + what.Replace(' ', '-'));
+            yield return 1;
+            back();
+            yield return Settle(500);
+            Check((bool)Get("touchUp"), $"{what}: the controls are not up again");
+        }
