@@ -193,24 +193,25 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// The rows of the GMS2 comparison (@0x1405368bf on): a stat, then a special ability, has a row for its rate change and one for its value
-    /// change. The attack is one stat, the mean of the minimum and the maximum. The rates are compared in tenths of a percent, each side rounded.
+    /// change. The attack is one stat, the mean of the minimum and the maximum. The rates are compared in tenths of a percent, each side rounded
+    /// half up; the attack's mean keeps its half tenth.
     /// </summary>
     void GlobalCompareRows(Item item, List<Item> replaced, List<object> rows)
     {
         GlobalSum now = SumGlobal(new List<Item> { item }), old = SumGlobal(replaced);
-        static int Tenths(float a, float b) => (int)MathF.Round(a * 1000.0f) - (int)MathF.Round(b * 1000.0f);
-        void Rows(string name, int rate, long value)
+        static int Tenths(float a, float b) => (int)(a * 1000.0f + 0.5f) - (int)(b * 1000.0f + 0.5f);
+        void Rows(string name, float rate, long value)
         {
-            if (rate != 0) rows.Add(CompareRow(name, "statRate", TenthsPercent(Math.Abs(rate)), rate > 0));
+            if (rate != 0) rows.Add(CompareRow(name, "statRate", RatePercent(Math.Abs(rate) * 0.001f), rate > 0));
             if (value != 0) rows.Add(CompareRow(name, "statValue", IntText((int)Math.Abs(value)), value > 0));
         }
         foreach (int s in CompareStatOrderGms2)
         {
-            int rate = Tenths(now.StatRate[s], old.StatRate[s]);
+            float rate = Tenths(now.StatRate[s], old.StatRate[s]);
             long value = now.Stat[s] - old.Stat[s];
             if (s == 0x1c)
             {
-                rate = (int)((rate + Tenths(now.StatRate[0x1b], old.StatRate[0x1b])) * 0.5f);
+                rate = (rate + Tenths(now.StatRate[0x1b], old.StatRate[0x1b])) * 0.5f;
                 value = (long)((value + now.Stat[0x1b] - old.Stat[0x1b]) * 0.5f);
             }
             Rows(Tables.StatName(s), rate, value);

@@ -226,6 +226,28 @@ public class Gms2ItemOptionTests
         return rows;
     }
 
+    /// <summary>A rate of 10.5 thousandths counts as 11 in the comparison, as it does in its own text.</summary>
+    [Test, GameData("gms2")]
+    public void AComparedRateIsRoundedHalfUp()
+    {
+        var m = NewModel();
+        var bag = Record(Staff, 2, 11);
+        Special(bag, 1, Boss, 0, 0.0105f);
+        Assert.That(CompareRows(m, Record(Staff, 2, 10), bag), Is.EqualTo(new[] { m.Tables.SpecialAbilityName(Boss) + " rate 1.1% up" }));
+    }
+
+    /// <summary>The attack's rate is the mean of two rates; half a tenth of it is not lost, and is a row.</summary>
+    [Test, GameData("gms2")]
+    public void TheMeanAttackRateKeepsHalfATenth()
+    {
+        var m = NewModel();
+        var bag = Record(Staff, 2, 11);
+        Stat(bag, 1, 0x1c, 0, 0.001f);
+        var rows = CompareRows(m, Record(Staff, 2, 10), bag);
+        Assert.That(rows, Has.Count.EqualTo(1));
+        Assert.That(rows[0], Does.StartWith(m.Tables.StatName(0x1c) + " rate ").And.EndWith("% up"));
+    }
+
     /// <summary>A high roll: a table's value of a special ability is compared in rounded thousandths, its value of a stat as it is.</summary>
     [Test, GameData("gms2")]
     public void AHighRollOfAnAbilityIsRounded()
