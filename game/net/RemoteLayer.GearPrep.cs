@@ -75,6 +75,23 @@ public sealed partial class RemoteLayer
     /// whose add is held for its gear prep (it is in the field; its body comes when the prep is done).</summary>
     public bool HasUserOrHeld(int objectId) => users.ContainsKey(objectId) || HeldAdd(objectId) != null;
 
+    /// <summary>The held player's PCBase IsDead as its dress will find it: no current health in the add (scenestategame.cpp:11185),
+    /// then what its waiting packets change (the stat, death and revival handlers). False when none of the id is held.</summary>
+    bool HeldDead(int objectId)
+    {
+        if (heldUsers.Count == 0 || !heldUsers.TryGetValue(objectId, out var h)) return false;
+        long hp = h.Add.User.Stats[2].Health;
+        bool dead = hp == 0;
+        foreach (var ev in h.Pending)
+            switch (ev)
+            {
+                case UserStatEvent st when st.Stat.TryGet(PcStat.Health, out long _, out long cur): hp = cur; break;
+                case UserDeadEvent: dead |= hp == 0; break;
+                case UserRevivalEvent: dead = false; break;
+            }
+        return dead;
+    }
+
     /// <summary>The held add of that character id, or null (read only, the by-character twin of <see cref="HeldAdd"/>).</summary>
     FieldAddUser HeldOfCharacter(long characterId)
     {

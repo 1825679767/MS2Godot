@@ -639,7 +639,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     public int NpcSequenceId(int id, Func<string, bool> pick) => npcs.SequenceId(id, pick);
     public bool NpcDead(int objectId) => npcs.IsDead(objectId);
     /// <summary>Another PC's PCBase IsDead (its state set); false without the PC.</summary>
-    public bool PcDead(int objectId) => users.TryGetValue(objectId, out var r) && (r.Pc?.States.Dead ?? false);
+    public bool PcDead(int objectId) => users.TryGetValue(objectId, out var r) ? r.Pc?.States.Dead ?? false : HeldDead(objectId);
     /// <summary>An npc's level (the add packet's, else its row's); 0 without the npc.</summary>
     public int NpcLevel(int objectId) => npcs.KillTarget(objectId, out _, out _, out _, out int level) ? level : 0;
 

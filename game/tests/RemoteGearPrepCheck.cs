@@ -95,11 +95,13 @@ public partial class RemoteGearPrepCheck : Node3D
         return u;
     }
 
-    /// <summary>Frames until the layer's queue is empty (at most <paramref name="max"/>); the frames it took.</summary>
+    /// <summary>Frames until the layer's queue is empty (at most <paramref name="max"/>, and longer than a held add waits on the clock:
+    /// without a window 600 frames pass in less time than the workers need); the frames it took.</summary>
     async System.Threading.Tasks.Task<int> Settle(RemoteLayer l, int max = 600)
     {
         int n = 0;
-        while ((!l.Tracker.Events.IsEmpty || l.HeldUsers > 0) && n < max) { await Frame(); n++; }
+        ulong until = Time.GetTicksMsec() + 5000;
+        while ((!l.Tracker.Events.IsEmpty || l.HeldUsers > 0) && (n < max || Time.GetTicksMsec() < until)) { await Frame(); n++; }
         await Frame();
         return n;
     }
@@ -178,6 +180,17 @@ public partial class RemoteGearPrepCheck : Node3D
         Check(drained, "events behind a not-ready add did not drain");
         Check(held, $"a not-ready add was not held: held {layer.HeldUsers}, shown {layer.HasUser(80)}");
         Check(layer.InBattle(10), "player 10's battle stance behind a not-ready add was not applied");
+        // whether a held player is dead: its add's health, then what the packets behind it change
+        var well = User(91, 0, 50); well.Stats[0].Health = well.Stats[2].Health = 100;
+        layer.Tracker.AddUser(new UserAddedEvent(0, well, false));
+        var down = User(92, 0, 50); down.Stats[0].Health = 100; down.Stats[2].Health = 0;
+        layer.Tracker.AddUser(new UserAddedEvent(0, down, false));
+        await Frame();
+        Check(layer.HeldUsers == 3 && !layer.PcDead(91) && layer.PcDead(92) && layer.FindHoldTarget(1, 92, "").Dead && !layer.FindHoldTarget(1, 91, "").Dead,
+            $"held players: held {layer.HeldUsers}, the live one dead {layer.PcDead(91)}, the dead one dead {layer.PcDead(92)}");
+        layer.Tracker.Events.Enqueue(new UserRevivalEvent(0, 92, 0));
+        await Frame();
+        Check(!layer.HasUser(92) && !layer.PcDead(92), "a held player revived behind its add is still dead");
         RemoteLayer.GearPrepPaused = false;
         await Settle(layer);
         Check(layer.HasUser(80), "player 80 was not shown once its prep was ready");
