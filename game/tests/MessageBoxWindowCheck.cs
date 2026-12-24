@@ -19,7 +19,7 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Display check (res://tests/message_box_window.tscn; args after `--`: --size WxH, --phone, --dpi N, --side N (safe edge left and
 /// right), --text N (text size in percent), --only name[,name], --shot-dir DIR, --classic (the original's boxes, pictures only),
-/// --cost (only what a box costs, printed), --texts (every string of every language of the data instead of the sample boxes),
+/// --cost (only what a box costs, printed; with --ahead the window is made ahead of the first one, as in a field), --texts (every string of every language of the data instead of the sample boxes),
 /// --strings kr,jp (only these languages)): every message box the new window draws, opened through the queue as in the game. The
 /// places are checked by their numbers, the captions by their drawn pixels; a box at rest does nothing, and a press on its first button
 /// is answered once. At the end faults are put into what was measured, which must all be found. Quits with 0 when every step holds, else 1.
@@ -516,18 +516,20 @@ public partial class MessageBoxWindowCheck : Node
         static double Ms(long from) => System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds;
         async Task<(double Ms, double Bytes)> Resting()
         {
-            await Frames(120);
+            await Frames(40);
             var times = new double[Rest];
-            long bytes = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < Rest; i++)
+        const double RestMs = 5000;     // of a slow machine
+            int n = 0;
+            long bytes = GC.GetAllocatedBytesForCurrentThread(), from = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (; n < Rest && Ms(from) < RestMs; n++)
             {
                 long t = System.Diagnostics.Stopwatch.GetTimestamp();
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                times[i] = Ms(t);
+                times[n] = Ms(t);
             }
             bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
-            Array.Sort(times);
-            return (times[Rest / 2], (double)bytes / Rest);
+            Array.Sort(times, 0, n);
+            return (times[n / 2], (double)bytes / n);
         }
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         var none = await Resting();
@@ -535,6 +537,19 @@ public partial class MessageBoxWindowCheck : Node
         foreach (string name in new[] { "01", "0c", "12", "2a", "01" })
         {
             var make = Boxes().First(b => b.Name == name).Make;
+        if (OS.GetCmdlineUserArgs().Contains("--ahead"))
+        {
+            // as in a field: the pictures on a worker, then the window, before the first box
+            var (worst, frames, whole) = (0.0, 0, System.Diagnostics.Stopwatch.GetTimestamp());
+            for (; MessageBoxLayer.NativeLayer == null && Ms(whole) < 120000; frames++)
+            {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
+                MessageBoxLayer.Instance.PrepareArt();
+                worst = Math.Max(worst, Ms(t));
+                await Frames(1);
+            }
+            GD.Print($"cost: ahead of the first box {Ms(whole):0} ms and {frames} frames, the longest call {worst:0.0} ms");
+        }
             var opened = new List<string>();
             for (int i = 0; i < 6; i++)
             {

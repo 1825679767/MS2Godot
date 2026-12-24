@@ -11,7 +11,7 @@ namespace Ms2Godot.Ui;
 public partial class MessageBoxLayer
 {
     MessageBoxWindow window;
-    MovieDialog native;      // made at the first box it draws
+    MovieDialog native;      // made once the art is there, or at the first box when that comes earlier
     As3View nativeView;
     NativeWindowArt art;
     System.Threading.Tasks.Task<NativeWindowArt> artStarted;
@@ -33,11 +33,13 @@ public partial class MessageBoxLayer
         controller.Native = window;
     }
 
-    /// <summary>The boxes' pictures, on a worker once a field is drawn. A box before that makes them as it opens.</summary>
+    /// <summary>The boxes' pictures, on a worker once a field is drawn, and when they are there the window for them. A box before that
+    /// makes both as it opens. Called each frame of the field.</summary>
     public void PrepareArt()
     {
-        if (art == null && window != null && !Settings.OriginalInventory)
-            artStarted ??= NativeWindowArt.Start(layerAssets, MessageBoxCanvas.Movie, MessageBoxCanvas.Ask);
+        if (native != null || window == null || Settings.OriginalInventory) return;
+        if (art == null && artStarted == null) artStarted = NativeWindowArt.Start(layerAssets, MessageBoxCanvas.Movie, MessageBoxCanvas.Ask);
+        else if (ArtThere) NativeReady();
     }
 
     /// <summary>The window can be made without waiting for its pictures.</summary>
