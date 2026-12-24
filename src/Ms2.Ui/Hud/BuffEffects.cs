@@ -98,6 +98,9 @@ public sealed class BuffEffect
     /// <summary>IsLoaded @0x1409b3300: the value is an object (or the icon is one of a <see cref="BuffStrip"/>).</summary>
     public bool IsLoaded => Value is AsObject || Icon != null;
 
+    /// <summary>The time left in ticks, as large as can be without an end.</summary>
+    internal long TimeLeft => Buff.RemainOverride == null && Buff.StartTick == Buff.EndTick ? long.MaxValue : Buff.RemainTicks;
+
     /// <summary>IsBuffType @0x1409b37e0.</summary>
     public bool IsBuffType => Buff.LevelData.IsBuff;
 
@@ -547,8 +550,35 @@ public sealed class BuffEffectManager
         dirty = true;
     }
 
+    BuffRowPlace? together;
+    int togetherMost;
+
+    /// <summary>One place for the buffs and the debuffs of the strip (ours), null for a place each. At most <paramref name="most"/>
+    /// icons show, the debuffs first and each kind by the time it has left; the "+N" counts the rest of both. The debuffs are
+    /// the upper rows and the buffs the lower ones while the shape has room for that.</summary>
+    public void PlaceTogether(BuffRowPlace? place, int most = 0)
+    {
+        if (together == place && togetherMost == most) return;
+        (together, togetherMost) = (place, most);
+        PlaceRow(debuffs: false);
+        PlaceRow(debuffs: true);
+        dirty = true;
+    }
+
+    /// <summary>How many icons would show with room for all.</summary>
+    public int Active
+    {
+        get
+        {
+            int n = 0;
+            foreach (var e in buffs) if (e.IsTimed) n++;
+            foreach (var e in debuffs) if (e.IsTimed && ShowDebuff(e)) n++;
+            return n;
+        }
+    }
+
     /// <summary>The place in force: only the strip's icons have one of their own.</summary>
-    BuffRowPlace? PlaceOf(bool debuffs) => Strip == null ? null : debuffs ? placeB : placeA;
+    BuffRowPlace? PlaceOf(bool debuffs) => Strip == null ? null : together ?? (debuffs ? placeB : placeA);
 
     void PlaceRow(bool debuffs)
     {
@@ -607,8 +637,12 @@ public sealed class BuffEffectManager
         }
         walk.Clear();
         if (!dirty) return;
-        Layout(buffs, isDebuff: false);
-        Layout(debuffs, isDebuff: true);
+        if (Strip != null && together is { } one) LayoutTogether(one);
+        else
+        {
+            Layout(buffs, isDebuff: false);
+            Layout(debuffs, isDebuff: true);
+        }
         Strip?.Settle();
         dirty = false;
     }
@@ -703,7 +737,59 @@ public sealed class BuffEffectManager
         UpdateOverflowBadge(isDebuff, list, shown, overflow, columns, step);
     }
 
+    readonly List<BuffEffect> soonest = new();
+
+    /// <summary>Fills <see cref="soonest"/> with a row's shown effects, the one that ends first in front; one without an end is last.</summary>
+    void SortByTimeLeft(List<BuffEffect> list, bool isDebuff)
+    {
+        soonest.Clear();
+        foreach (var e in list)
+        {
+            if (!e.IsTimed || isDebuff && !ShowDebuff(e)) { e.Show(false); continue; }
+            long left = e.TimeLeft;
+            int i = soonest.Count;
+            while (i > 0 && soonest[i - 1].TimeLeft > left) i--;
+            soonest.Insert(i, e);
+        }
+    }
+
+    void LayoutTogether(in BuffRowPlace place)
+    {
+        int columns = place.Columns, step = place.Leftward ? -0x2a : 0x2a, cells = columns * place.Rows, all = Active;
+        int most = Math.Min(togetherMost, all > cells ? cells - 1 : cells), used = Math.Min(all, most) + (all > most ? 1 : 0);
+        SortByTimeLeft(debuffs, isDebuff: true);
+        int upper = Math.Min(soonest.Count, most), lower = used - upper;
+        int rows = Math.Min(place.Rows, Math.Max((upper + columns - 1) / columns + (lower + columns - 1) / columns, (used + columns - 1) / columns));
+        for (int i = 0; i < soonest.Count; i++)
+        {
+            soonest[i].Show(i < upper);
+            if (i < upper) soonest[i].MoveTo(i % columns * step, (rows - 1 - i / columns) * -0x2a);
+        }
+        SortByTimeLeft(buffs, isDebuff: false);
+        int cell = 0;       // from the lowest row up, over what the debuffs have left free
+        for (int i = 0; i < Math.Max(soonest.Count, lower); i++, cell++)
+        {
+            if (i < lower) while ((rows - 1 - cell / columns) * columns + cell % columns < upper) cell++;
+            int x = cell % columns * step, y = cell / columns * -0x2a;
+            if (i < soonest.Count) soonest[i].Show(i < most - upper);
+            if (i < most - upper && i < soonest.Count) soonest[i].MoveTo(x, y);
+            else if (i == lower - 1 && all > most) (badgeX, badgeY) = (x, y);
+        }
+        soonest.Clear();
+        PlaceOverflowBadge(isDebuff: false, buffs, all - Math.Min(all, most), badgeX, badgeY);
+        PlaceOverflowBadge(isDebuff: true, debuffs, 0, 0, 0);
+    }
+
+    int badgeX, badgeY;
+
     void UpdateOverflowBadge(bool isDebuff, List<BuffEffect> list, int shown, int overflow, int columns, int step)
+    {
+        int row = shown / columns;
+        PlaceOverflowBadge(isDebuff, list, overflow, shown % columns * step, Up ? row * -0x2a : row * 0x2a);
+    }
+
+    /// <summary>The "+N" in the cell at (<paramref name="x"/>, <paramref name="y"/>), gone with nothing left over.</summary>
+    void PlaceOverflowBadge(bool isDebuff, List<BuffEffect> list, int overflow, int x, int y)
     {
         ref var pill = ref (isDebuff ? ref pillB : ref pillA);
         ref var badge = ref (isDebuff ? ref badgeB : ref badgeA);
@@ -720,8 +806,7 @@ public sealed class BuffEffectManager
         }
         if (badge == null) (pill, badge) = CreateOverflowBadge(isDebuff ? overflowB : overflowA, list);
         if (badge == null) { last = overflow; return; }
-        int col = shown % columns, row = shown / columns;
-        double px = col * step + 2, py = (Up ? row * -0x2a : row * 0x2a) + 9;
+        double px = x + 2, py = y + 9;
         if (pill != null)
         {
             pill.x = px;

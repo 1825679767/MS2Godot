@@ -54,7 +54,7 @@ public sealed class GameMenuController : UiController
             Rt.ToNumber(node.Host.Get(o, "width")) / 2);
     }
     /// <summary>CGameMenuItem::IsVisible for an item with a filter (@0x140cf0bf0): a running game event by id or type, the
-    /// attendance dialogs' active events, the current season. None of these exist here, so a filtered item is hidden.</summary>
+    /// attendance dialogs' active events, the current season. The HUD sets it; without it a filtered item is hidden.</summary>
     public Func<GameMenuItem, bool> FilterPasses = _ => false;
 
     /// <summary>The season filter of CGameMenuItem::IsVisible (gameeventmanagercli.cpp:357-360): CSeasonDataTable::GetCurrent of the
@@ -86,6 +86,9 @@ public sealed class GameMenuController : UiController
     /// <summary>DAT_1439f8ccc / DAT_1439f8cd0: the two bottom bars' heights (as <see cref="MainPlayerInfoController"/>).</summary>
     public int BottomBarHeight = 21, AdventureBarHeight = 21;
 
+    /// <summary>CGuideManager::AddTrigger(SelectGameMenu 0x1f, entry id, 0), set by the owner (uigamemenudialog.cpp:918).</summary>
+    public Action<int> SelectTrigger;
+
     /// <summary>An entry's m_onClick (the UIGameMenuDialog method <see cref="GameMenuDef.Action"/> names).</summary>
     public event Action<GameMenuDef> MenuAction;
     /// <summary>CUIService::ToggleDialog(id): an entry's m_nUiId, OnPetInfo (0x4f38), OnQuest (0x4f56).</summary>
@@ -99,6 +102,23 @@ public sealed class GameMenuController : UiController
     /// <summary>m_order: the entry ids the last RefreshMenu listed.</summary>
     public IReadOnlyList<int> Listed => order;
     bool redCircleHome, redCircleOption;               // m_bFlag259, m_bFlag25a
+
+    /// <summary>Ours: the marks on the entries that ask for a look, as entry * 8 + <see cref="Sign"/>.</summary>
+    readonly HashSet<int> signs = new();
+    enum Sign { Count, Up, Circle, New, Quest }
+
+    /// <summary>Ours: something in the menu wants attention (unread mail, points to spend, a finished mission, a new entry, an epic
+    /// quest), for whoever has the menu folded away. New items in the bag alone do not count: every fight brings some.</summary>
+    public bool WantsLook => signs.Count > 0;
+
+    /// <summary>Ours: the player has seen the menu's entries: a new one is no longer new.</summary>
+    public void EntriesSeen() => signs.RemoveWhere(s => s % 8 == (int)Sign.New);
+
+    void Mark(int id, Sign sign, bool on)
+    {
+        if (on) signs.Add(id * 8 + (int)sign);
+        else signs.Remove(id * 8 + (int)sign);
+    }
 
     bool Feature(int id) => Model.IsFeatureEnabled(id);
 
@@ -137,6 +157,7 @@ public sealed class GameMenuController : UiController
         if (Host?.Entity == null || Table == null) return;
         Builds++;
         Host.Invoke("clearMenu");
+        signs.RemoveWhere(s => s % 8 != (int)Sign.New);
         AddEntries();
         FitTags();
         for (int i = 0; i < RefreshNotifyIdsBeforeAdv.Length; i++) UpdateNotifyCount(RefreshNotifyIdsBeforeAdv[i]);
@@ -168,6 +189,7 @@ public sealed class GameMenuController : UiController
     {
         order.Clear();
         enabled.Clear();
+        signs.Clear();
     }
 
     /// <summary>FUN_1419391c0 (@0x1419391c0, uigamemenudialog.cpp:1404-1410): 1 when today's interior reward has not been
@@ -179,8 +201,10 @@ public sealed class GameMenuController : UiController
     public void UpdateHomeNotifyCount()
     {
         if (Host?.Entity == null || Table == null) return;
-        if (MenuItem(MenuName(Table.FindTopId(0x16))) is { } b)
-            Host.Invoke(b, "setNotifyCount", MenuName(0x16), HomeNotifyCount());
+        if (MenuItem(MenuName(Table.FindTopId(0x16))) is not { } b) return;
+        int count = HomeNotifyCount();
+        Host.Invoke(b, "setNotifyCount", MenuName(0x16), count);
+        Mark(0x16, Sign.Count, count > 0);
     }
 
     /// <summary>vfunc_oa0_29 (@0x141937ca0, uigamemenudialog.cpp:1106-1116): with a local player, entry 8 (characterinfo)'s
@@ -271,7 +295,10 @@ public sealed class GameMenuController : UiController
     {
         if (!Feature(0x5c)) return;
         if (Host?.Entity == null || Table == null) return;
-        if (MenuItem(MenuName(Table.FindTopId(0x24))) is { } b) Host.Invoke(b, "setNotifyCount", MenuName(0x24), AdventureBarCount());
+        if (MenuItem(MenuName(Table.FindTopId(0x24))) is not { } b) return;
+        int count = AdventureBarCount();
+        Host.Invoke(b, "setNotifyCount", MenuName(0x24), count);
+        Mark(0x24, Sign.Count, count > 0);
     }
 
     /// <summary>FUN_14193a140: per visible top item {row, col} and its fields (FUN_14193a7b0); the visible children go into
@@ -302,7 +329,10 @@ public sealed class GameMenuController : UiController
         if (order.Count > 0)
             foreach (int id in added)
                 if (!order.Contains(id) && MenuItem(MenuName(Table.FindTopId(id))) is { } b)
+                {
                     Host.Invoke(b, "setNotifyNew", MenuName(id), 1);
+                    Mark(id, Sign.New, true);
+                }
         order = added;
     }
 
@@ -436,7 +466,9 @@ public sealed class GameMenuController : UiController
         if (Host?.Entity == null || Table == null) return;
         int count = uiId == CharacterAbilityUiId ? value : NotifyCount(uiId);
         int id = Table.FindIdByUiId(uiId);
-        if (MenuItem(MenuName(Table.FindTopId(id))) is { } b) Host.Invoke(b, "setNotifyCount", MenuName(id), count);
+        if (MenuItem(MenuName(Table.FindTopId(id))) is not { } b) return;
+        Host.Invoke(b, "setNotifyCount", MenuName(id), count);
+        if (uiId != InventoryUiId) Mark(id, Sign.Count, count > 0);
     }
 
     /// <summary>SetMenuButtonFocused @0x14193ac40 (uigamemenudialog.cpp:1685-1698): when the menu table has an entry for
@@ -494,13 +526,17 @@ public sealed class GameMenuController : UiController
     /// <summary>vfunc_o178_11 (@0x141937830, uigamemenudialog.cpp:1024-1027): type-7 mentoring quest updated.</summary>
     public void OnType7QuestChanged() => UpdateNotifyCount(0x4f4b);
 
+    const int InventoryUiId = 0x4e2d;
+
     /// <summary>The character ability dialog's UI id.</summary>
     public const int CharacterAbilityUiId = 0x4f0c;
 
     /// <summary>SetMenuNotifyUp @0x141938350: setNotifyUp(the entry's name, up) on its top entry's button.</summary>
     void SetMenuNotifyUp(int id, bool up)
     {
-        if (MenuItem(MenuName(Table.FindTopId(id))) is { } b) Host.Invoke(b, "setNotifyUp", MenuName(id), up ? 1 : 0);
+        if (MenuItem(MenuName(Table.FindTopId(id))) is not { } b) return;
+        Host.Invoke(b, "setNotifyUp", MenuName(id), up ? 1 : 0);
+        Mark(id, Sign.Up, up);
     }
 
     /// <summary>
@@ -539,7 +575,9 @@ public sealed class GameMenuController : UiController
     /// <summary>SetNotifyRedCircle16 @0x141939360 / SetNotifyRedCircle7 @0x1419394e0.</summary>
     void SetNotifyRedCircle(int id, bool on)
     {
-        if (MenuItem(MenuName(Table.FindTopId(id))) is { } b && Host.Has(b, "setNotifyRedCircle")) Host.Invoke(b, "setNotifyRedCircle", MenuName(id), on);
+        if (MenuItem(MenuName(Table.FindTopId(id))) is not { } b || !Host.Has(b, "setNotifyRedCircle")) return;
+        Host.Invoke(b, "setNotifyRedCircle", MenuName(id), on);
+        Mark(id, Sign.Circle, on);
     }
 
     bool dirty;
@@ -608,12 +646,13 @@ public sealed class GameMenuController : UiController
     /// reset): the quest button (UpdateQuestMenu).</summary>
     public void OnDailyReset() => UpdateQuestMenu();
 
-    /// <summary>OnNotifyGameEventChanged @0x14193a020 (uigamemenudialog.cpp:1566), its "QuestTag" branch: the quest button
+    /// <summary>OnNotifyGameEventChanged @0x14193a020 (uigamemenudialog.cpp:1566): an event that shows or hides an entry of the
+    /// game set (<see cref="GameMenuTable.IsAffectedBy"/>) marks the menu dirty; its "QuestTag" branch: the quest button
     /// (UpdateQuestMenu), whose postbox quests read the running quest tags, and its "SurvivalKillExp" / "SurvivalTimeExp" branch
-    /// (FUN_14193a120 @0x14193a120: <see cref="UpdateEventPopups"/>). Returns whether one ran.
-    /// STILL-OPEN: its IsAffectedBy dirty mark.</summary>
-    public bool OnGameEventChanged(string name)
+    /// (FUN_14193a120 @0x14193a120: <see cref="UpdateEventPopups"/>). Returns whether one of the two branches ran.</summary>
+    public bool OnGameEventChanged(int id, string name)
     {
+        if (Table?.IsAffectedBy(id, name) == true) MarkDirty();
         if (name == "QuestTag")
         {
             UpdateQuestMenu();
@@ -680,6 +719,7 @@ public sealed class GameMenuController : UiController
         foreach (int q in quests)
             if (QuestType(q) == 0) { epic = true; break; }
         Host.Invoke("setQuest", quests.Count != 0, epic);
+        Mark(0, Sign.Quest, epic);
     }
 
     /// <summary>The character ability state the mark reads, set after the menu was built (the HUD makes the game menu
@@ -763,7 +803,8 @@ public sealed class GameMenuController : UiController
 
     /// <summary>
     /// vfunc_28 @0x141936e30: the movie's buttons, else an entry's name (its "_event" cut off): the definition's m_onClick
-    /// or, without one, ToggleDialog(m_nUiId). (Entries below 0x41 also send guide trigger 0x1f; the guide is not here.)
+    /// or, without one, ToggleDialog(m_nUiId). An entry below 0x41 then raises the guide's
+    /// SelectGameMenu trigger with its id, also when it has neither (uigamemenudialog.cpp:905-920).
     /// </summary>
     public override bool OnCallback(string name, object[] args)
     {
@@ -781,6 +822,7 @@ public sealed class GameMenuController : UiController
         if (def == null) return false;
         if (def.Action != null) MenuAction?.Invoke(def);
         else if (def.UiId != 0) ToggleDialog?.Invoke(def.UiId);
+        if (def.Id < 0x41) SelectTrigger?.Invoke(def.Id);
         return true;
     }
 }

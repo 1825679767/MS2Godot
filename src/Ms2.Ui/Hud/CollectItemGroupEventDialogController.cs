@@ -111,13 +111,19 @@ public sealed class CollectItemGroupEventDialogController : UiController
             if (contexts.Count > i)
             {
                 var e = contexts[i];
-                string name = Model.Tables.GameEventStrings?.GetString(e.Name) ?? e.Name;
+                string name = Model.Tables.ServerText(Model.Tables.GameEventStrings, e.Name, Model.ShownSelfName) ?? e.Name;
                 Host.SetVisible(buttons[i], true);
                 Host.Set(buttons[i], "label", ClientFormat.Format(Model.Tables.Common("s_attendGift_title_name") ?? "",
                     FormatMonthDay(e.Begin), FormatMonthDay(e.End), name));
             }
             else Host.SetVisible(buttons[i], false);
         }
+    }
+
+    /// <summary>A tab's text may name the user.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity != null) RefreshEvents();
     }
 
     /// <summary>SelectEvent @0x140be85f0: an index past the events is ignored; the tab is selected, the others not, then Refresh.</summary>

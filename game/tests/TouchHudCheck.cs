@@ -26,8 +26,9 @@ namespace Ms2Godot.Tests;
 /// without the places), <c>--census on</c> only prints where the HUD movies without a place show (<c>own</c>: just those the HUD
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
-/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side,
-/// <c>--part quests</c> only checks the quests and the party as one panel in the corner (on a phone's screen). Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part quests</c> only checks the
+/// quests and the party as one panel in the corner (on a phone's screen); <c>--part compact</c> plays the compact controls
+/// (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -37,6 +38,7 @@ public partial class TouchHudCheck : Node
         var size = new Vector2I(1920, 1080);
         string shots = null, safe = null, without = null, hide = null, part = null;
         float inches = 0f;
+        int boss = 0;
         var args = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < args.Length; i++)
         {
@@ -48,6 +50,7 @@ public partial class TouchHudCheck : Node
             if (args[i] == "--pictures") without = args[i + 1];
             if (args[i] == "--hide") hide = args[i + 1];
             if (args[i] == "--part") part = args[i + 1];
+            if (args[i] == "--boss") int.TryParse(args[i + 1], out boss);
             if (args[i] == "--inches") float.TryParse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture, out inches);
             if (args[i] == "--size" && args[i + 1].Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h))
                 size = new Vector2I(w, h);
@@ -62,7 +65,7 @@ public partial class TouchHudCheck : Node
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", safe);
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", (size.Length() / inches).ToString(System.Globalization.CultureInfo.InvariantCulture));
         GetTree().Root.Size = size;
-        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Census = census, OwnOnly = own, Without = without, Hide = hide, Part = part, Name = "TouchHudDriver" });
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Census = census, OwnOnly = own, Without = without, Hide = hide, Part = part, Boss = boss, Name = "TouchHudDriver" });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }
 }
@@ -137,6 +140,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
             Set("touchPlaceLayout", layout.Resolved);
             Set("touchPlaceCheck", double.MaxValue);
         }
+        npcs?.Process((float)delta);
         if (wait-- > 0 || Time.GetTicksMsec() < until) return;
         try
         {
@@ -210,9 +214,9 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     }
 
     /// <summary>Five buffs and five debuffs on the own player.</summary>
-    void Buffs()
+    void Buffs(int good = 5, int bad = 5)
     {
-        int[] left = { 5, 5 };
+        int[] left = { good, bad };
         var info = (MainPlayerInfoController)Get("playerInfo");
         info.OwnBuffs ??= (Ms2.Ui.Skills.AdditionalBuffList)Get("ownBuffs");   // only a live session binds it
         var table = ((UiModel)Get("hudModel")).Tables.Additional;
@@ -311,15 +315,25 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     /// controls over its edge hides nothing and gets the finger first. So is the soft end of the quest button's glow.</summary>
     static bool OnlyHitArea(MovieDialog m, Vector2 at) => Under(m, at).Contains("m_hitArea") || QuestGlow(m, at);
 
-    static bool QuestGlow(MovieDialog m, Vector2 at) => m.Host.Controller is GameMenuController && Under(m, at) is var path && path.Contains("m_quest") && path.Contains("effect");
+    static bool QuestGlow(MovieDialog m, Vector2 at) => m.Host.Controller is GameMenuController && Under(m, at) is var path && path.Contains("m_quest")
+        && (path.Contains("effect") || !QuestPicture(m).HasPoint(at));
+
+    /// <summary>The quest button's own picture, without the glow round it.</summary>
+    static Rect2 QuestPicture(MovieDialog m)
+    {
+        if (m.Host.Child("m_quest") is not AsDisplayObject quest) return default;
+        var (x, y) = quest.LocalToGlobal(0, 0);
+        var place = m.View.GetGlobalTransformWithCanvas();
+        return new Rect2(place * new Vector2((float)x, (float)y), new Vector2(HudScene.QuestButtonW, HudScene.QuestButtonH) * place.Scale);
+    }
 
     /// <summary>The own player's name stands in the middle of a wide text field: beside its letters the field shows nothing.</summary>
     static bool BesideTheName(MovieDialog m, Vector2 at)
     {
-        if (!Under(m, at).EndsWith("m_tag flash.text.TextField")) return false;
-        var tag = m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") as AsTextField;
-        if (tag == null) return false;
+        if (m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") is not AsTextField tag) return false;
         var box = OnScreen(m, tag);
+        // the field's outermost pixel takes the point although its box, in whole numbers, ends before it
+        if (!Under(m, at).EndsWith("m_tag flash.text.TextField") && !(Under(m, at).IndexOf('>') < 0 && box.Grow(2f).HasPoint(at))) return false;
         float half = (float)(tag.textWidth / tag.width) * box.Size.X * .5f + 4f;
         return Mathf.Abs(at.X - box.GetCenter().X) > half;
     }
@@ -471,8 +485,15 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        TouchControlsDriver.Seed(hud);
+        bool compact = Part is "compact" or "compact-places", panel = Part is "quests" or "quests-left" or "quests-right";
+        TouchControlsDriver.Seed(hud, dash: compact || panel, compact || panel ? TouchLayout.CompactPlaces : TouchLayout.Places);
+        Settings.TouchCompactControls = compact || panel ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
         GiveParty();
+        if (compact)
+        {
+            for (var each = Part == "compact" ? Compact() : CompactPlaces(); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
         Fill();
         yield return Settle();
         Check(PartMovie(TouchHudPart.Party) != null, "the HUD has no party");
@@ -489,12 +510,16 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return Settle();
         Check((bool)Get("touchUp"), "the option on brings nothing up");
+        // the other parts keep clear of its room only if it was measured, with a movie or without one
+        var boss = PartMovie(TouchHudPart.BossBar);
+        Check(boss != null && Places.Width(TouchHudPart.BossBar) > 200f, $"the boss bar takes no room: {PlaceBox(TouchHudPart.BossBar)}");
+        Say($"the boss bar has {PlaceBox(TouchHudPart.BossBar)}, {(boss?.Host.Controller.PartHost == null ? "the original" : "drawn without a movie")}");
         if (Without != null)
         {
             for (var each = FourLayouts(picturesOnly: true); each.MoveNext();) yield return each.Current;
             yield break;
         }
-        if (Part is "quests" or "quests-left" or "quests-right")
+        if (panel)
         {
             for (var each = QuestPanel(home); each.MoveNext();) yield return each.Current;
             yield break;

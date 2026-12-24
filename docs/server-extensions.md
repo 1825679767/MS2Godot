@@ -183,6 +183,12 @@ change with three small packets added; every one of its rules and packets stays.
 
 The client keeps its field only with both words, and both name the map it has loaded.
 
+**Trigger meshes.** A server that offers this bit also fills the second byte of a trigger mesh record (Trigger, types 2 and 3) as
+the original did: 0 until the map's script runs `set_mesh_animation`, then what the script asked for, in every record of that
+mesh and in the states of a field entry. The client starts and stops the mesh's own animation by it from the first record on.
+Servers without the bit may send the map's `MinimapInVisible` there, as the community servers do; the client then lets every
+mesh run until a record differs from the map's value, which only the original's flag does.
+
 **Rules of the server:**
 
 - An open field only: field type 0, no instance, no home, no dungeon, no room.

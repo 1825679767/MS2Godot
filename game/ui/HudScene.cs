@@ -180,6 +180,7 @@ public partial class HudScene : Node, IUiStageHost
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareMinimapArt();
         PreparePartyArt();
         PrepareQuestGuideArt();
 
@@ -1713,6 +1714,7 @@ public partial class HudScene : Node, IUiStageHost
             TopDialogName = () => Ms2.Ui.Hud.DialogGates.TopEntity(MovieDialog.Live, 4)?.TypeName,
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
+            FoldedMenuPos = TouchFoldedMenuPos,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
             // the inventory's own state the kind 2-6 arrows ask
@@ -2336,7 +2338,8 @@ public partial class HudScene : Node, IUiStageHost
         // the pcs already shown get their proxies with the rest (BuildEntities); later ones come through vfunc_3 / vfunc_4
         if (live != null) foreach (var pc in live.ShownPcs) c.AddOtherPlayer(MinimapPc(pc));
         else if (minimapPcsFixture) MinimapPcsFixture(c);
-        minimap = new MovieDialog(assets, c, model, ScreenMode.PixelSize(GetWindow()));
+        minimapModel = model;
+        minimap = NewMinimap();
         minimapSlot.AddChild(minimap);
         EventFieldMinimapLoaded();          // uiminimapentity.cpp:1119-1124: LayoutAndClear on 0x4f00, 0x4f01, 0x4f5e
     }
@@ -3441,6 +3444,7 @@ public partial class HudScene : Node, IUiStageHost
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)
         TriggerEditorKey(e);  // UITriggerEditorDialog::vfunc_13: Tab folds/unfolds the trigger editor
         CameraEditInput(e);   // UICameraEditDialog's mouse slots (the beauty shop's turn); leaves the event unhandled
+        ItemDragMouse(e);     // the edit item's drag on the avatar (CItemCustomizeController reads the mouse itself)
         // Unfocused key presses do not trigger hotkeys/dialogs/casts (MS2InputService g_bAppActive == 0);
         // key releases already passed through the held-state trackers above.
         if (e is InputEventKey { Pressed: true } && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
@@ -5701,6 +5705,7 @@ public partial class HudScene : Node, IUiStageHost
         c.OwnPetInfo = () => Ms2Godot.Net.LiveSession.Instance?.OwnPetMenuInfo();   // uigamemenudialog.cpp:1513-1518
         c.TogglePetAuto = () => Ms2Godot.Net.LiveSession.Instance?.TogglePetAuto() ?? 0;   // OnPetAttack: SendRequestPet
         c.MenuAction += GameMenuAction;
+        c.SelectTrigger = id => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(Ms2.Ui.Guide.GuideTrigger.SelectGameMenu, id, 0);
         c.Button += GameMenuButton;   // OnContract (uigamemenudialog.cpp:2170-2183)
         Settings.MenuButtonLabelsChanged -= ApplyMenuButtonLabels;
         Settings.MenuButtonLabelsChanged += ApplyMenuButtonLabels;
@@ -6040,6 +6045,9 @@ public partial class HudScene : Node, IUiStageHost
         {
             Mode = () => Ms2Godot.Net.ProfileImageService.Images.Mode,
             BannerBlinded = uid => GameOptions.Blind.IsBlockedId(2, uid),               // ugcmanager_4.cpp:2319
+            // CUgcViewerBanner::vfunc_1 (ugcviewerequip.cpp:540-559)
+            BannerPosition = id => Ms2Godot.Net.LiveSession.Instance?.BannerRegistry.Find((uint)id)?.Position,
+            OwnPosition = () => Ms2Godot.Net.LiveSession.Instance?.OwnClientPosition,
             // ugcmanager_4.cpp:697 passes FUN_141275260(0x2e6, 1, 0); all other UGC CommonNotice/Notice calls pass (1, 1)
             CommonNotice = id => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.Common(id), Ms2.Ui.Hud.SystemTextController.Warning, id != 0x2e6),
             Notice = SystemNoticeText,                                                         // ShowSystemNotice(text, 1, 1)
@@ -7008,8 +7016,9 @@ public partial class HudScene : Node, IUiStageHost
         c.BankDeposit = item => store?.DepositFromInventory(item);
         c.FittingDollEquip = item => fittingDoll?.EquipFromInventory(item);
         c.FittingDollCanEquip = item => fittingDoll?.CanEquipFromInventory(item) ?? false;   // FUN_14140d350
-        c.ItemDragStarted += item => fittingDoll?.OnInventoryDragStart(item);
-        c.ItemDragEnded += () => fittingDoll?.OnInventoryDragEnd();
+        // UIDialogEventDispatcher's listeners: the fitting doll and the character window light the slots the item fits
+        c.ItemDragStarted += item => { fittingDoll?.OnInventoryDragStart(item); myInfo?.OnInventoryDragStart(item); };
+        c.ItemDragEnded += () => { fittingDoll?.OnInventoryDragEnd(); myInfo?.OnInventoryDragEnd(); };
         c.LockSelect = item => itemLock?.SelectFromInventory(item);
         c.RevertCheck = item => itemRevert?.CheckItem(item) ?? 0;
         c.RevertSelect = item => itemRevert?.UseFromInventory(item);
@@ -8061,6 +8070,8 @@ public partial class HudScene : Node, IUiStageHost
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
+        World.NpcTalk.PrepareArt(assets);
+        if (!Settings.OriginalInventory) PhoneUi.Prepare(assets, GetWindow());
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)

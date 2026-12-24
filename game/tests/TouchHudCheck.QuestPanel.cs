@@ -20,8 +20,6 @@ namespace Ms2Godot.Tests;
 /// </summary>
 public partial class TouchHudDriver
 {
-    const float LeastTouchMm = 6.9f;    // 7 mm less a pixel's rounding
-
     CompactPanel Panel => (CompactPanel)Get("compactPanel");
     QuestGuideController Guide => (QuestGuideController)Get("questGuideSide");
     PartyController Side => (PartyController)Get("party");
@@ -40,18 +38,6 @@ public partial class TouchHudDriver
     Rect2 QuestTouch(object hit) => Window(QuestMovie, Guide.Part.Root, Guide.Part.TouchOf(hit));
     Rect2 MemberRow(string id) => Window(MemberMovie, Side.Part.Root, Side.Part.PlaceOf(Side.Part.RowOf(id)));
     static string Text(Rect2 r) => $"{r.Position.X:0.0},{r.Position.Y:0.0} {r.Size.X:0.0}x{r.Size.Y:0.0}";
-
-    ulong tapMs;
-
-    IEnumerable<int> Tap(Vector2 at)
-    {
-        ulong from = Time.GetTicksMsec();
-        Finger(0, at, true);
-        yield return 3;
-        Finger(0, at, false);
-        tapMs = Time.GetTicksMsec() - from;
-        yield return 6;
-    }
 
     object OneQuest(uint id, string title, string goal, bool met = false, bool traced = false, string go = null)
     {
@@ -134,6 +120,9 @@ public partial class TouchHudDriver
             }
         }
         if (boxes.Count == 2 && now.Members != CompactMembers.None) Check(!boxes[0].Box.Grow(-1f).Intersects(boxes[1].Box.Grow(-1f)), $"{when}: the party and the quests lie on each other");
+        foreach (var (name, box) in boxes)
+            foreach (var (own, at) in new[] { ("menu's icon", MenuBox), ("help", HelpBox) })
+                if (at.Size.X > 0f) Check(!box.Grow(-1f).Intersects(at), $"{when}: the {name} and the {own} lie on each other");
         foreach (var part in Parts)
             if (part is not (TouchHudPart.Party or TouchHudPart.Quests or TouchHudPart.CastBar) && PartMovie(part) is { } m && MovieDialog.IsViewShown(m) && m != MemberMovie && m != QuestMovie
                 && m.Host?.Entity is AsDisplayObject { EffectivelyVisible: true })
@@ -143,7 +132,7 @@ public partial class TouchHudDriver
         foreach (var (name, hit) in Guide.Part.Touches())
         {
             var r = QuestTouch(hit);
-            Check(Mm(r.Size.X) >= LeastTouchMm && Mm(r.Size.Y) >= LeastTouchMm || name == "quest", $"{when}: {name} is {Mm(r.Size.X):0.0} x {Mm(r.Size.Y):0.0} mm for a finger");
+            Check(Mathf.Min(r.Size.X, r.Size.Y) >= LeastTouchMm * layout.PxPerMm - 1f || name == "quest", $"{when}: {name} is {Mm(r.Size.X):0.0} x {Mm(r.Size.Y):0.0} mm for a finger");
             Check(OwnerAt(r.GetCenter()) == TouchOwner.Ui, $"{when}: a finger on {name} at {r.GetCenter()} is the {OwnerAt(r.GetCenter())}'s");
         }
         if (now.Members != CompactMembers.None && Side?.Party.Members.Count > 0)
@@ -210,6 +199,42 @@ public partial class TouchHudDriver
         }
     }
 
+    /// <summary>The panel with what a tap on the compact controls opens: the menu and all buffs stand clear of it, the large map puts
+    /// it away until it closes, and of the list and these only one is open.</summary>
+    IEnumerator<int> OneAtATime(string hand)
+    {
+        if (!layout.IsCompact) yield break;
+        GiveMembers(4);
+        GiveList(mission: false);
+        Panel.OpenList(false);
+        yield return Settle();
+        var at = (Vector2)Get("compactAt");
+        foreach (string open in new[] { "Menu", "Buffs", "Map" })
+        {
+            string when = $"{hand}-{open.ToLowerInvariant()}";
+            Panel.OpenList(true);
+            yield return Settle(400);
+            var spot = open switch { "Menu" => MenuBox, "Map" => PlaceBox(TouchHudPart.Minimap), _ => PlaceBox(TouchHudPart.StatBar) };
+            foreach (int f in Tap(spot.GetCenter())) yield return f;
+            yield return Settle(600);
+            Check(Open == open, $"{when}: a tap at {spot.GetCenter()} with the list open opens {Open}");
+            Check(!Panel.Open, $"{when}: the list stays open");
+            if (open == "Map") Check(PanelBoxes().Count == 0, $"{when}: the panel shows on the large map");
+            else CheckPanel(when);
+            Shot(when);
+            yield return 1;
+            if (open == "Map") SetOpen("None");
+            else if (Guide.Part.Strip is { } strip) foreach (int f in Tap(QuestTouch(strip).GetCenter())) yield return f;
+            else Check(false, $"{when}: no strip to tap");
+            yield return Settle(600);
+            Check(Open == "None", $"{when}: the list opens beside it");
+            Check(Panel.Open == (open != "Map") && PanelBoxes().Count == 2, $"{when}: the panel does not come back, or its list is wrong ({Panel.Open}, {PanelBoxes().Count} parts)");
+            Panel.OpenList(false);
+            yield return Settle(300);
+            Check((Vector2)Get("compactAt") == at, $"{when}: the panel moved from {at} to {Get("compactAt")}");
+        }
+    }
+
     IEnumerator<int> QuestPanel(string home)
     {
         Check((bool)Get("compactOn"), "the panel is not up on a phone");
@@ -243,6 +268,7 @@ public partial class TouchHudDriver
                     yield return Settle();
                     // where the members leave no room for it, the strip gives way
                     Check(Panel.Now.Strip == (members == 0 || Panel.Room >= CompactPanel.HeightOf(members, CompactMembers.Bars, CompactPanel.MostColumns) + CompactPanel.Gap + CompactPanel.StripHeight), $"{when}: the strip {(Panel.Now.Strip ? "shows" : "is missing")} in a room of {Panel.Room:0}");
+                    if (members <= 4) Check(Panel.Now.Strip, $"{when}: no quest line beside {members} members, the room is {Panel.Room:0}");
                     CheckPanel(when + "-folded");
                     Shot(when + "-folded");
                     yield return 1;
@@ -278,6 +304,8 @@ public partial class TouchHudDriver
                     foreach (int f in Tap(QuestTouch(Guide.Part.ListFold).GetCenter())) yield return f;
                     Check(!Panel.Open, $"{when}: the list's button does not close it");
                 }
+
+                for (var each = OneAtATime(hand); each.MoveNext();) yield return each.Current;
 
                 // a mission: whole for a while, then its head
                 string mission = hand + "-mission";

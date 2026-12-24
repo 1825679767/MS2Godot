@@ -520,4 +520,44 @@ public partial class BuffBarGuardTests
         GC.KeepAlive(c);
         GC.KeepAlive(list);
     }
+
+    /// <summary>One shape for both rows: at most five, the debuffs above and each kind by the time it has left, the "+N" after them;
+    /// with room for all, all; and without the shape as in the movie again.</summary>
+    [Test]
+    [GameData]
+    public void BuffsAndDebuffsInOneShapeShowTheOnesThatEndFirst()
+    {
+        var p = new Pair();
+        var (buff, debuff) = (Ring(), Ring(debuff: true));
+        p.Do(b =>
+        {
+            foreach (int k in new[] { 4, 1, 6, 3, 7, 2, 5 }) b.Add(k, buff, 1000, (uint)(1000 + 20000 * k));
+            b.Add(12, debuff, 1000, 91000);
+            b.Add(11, debuff, 1000, 31000);
+            b.Run(3);
+        });
+        var e = p.Native.C.Effects;
+        (int, int)[] Places(IEnumerable<BuffIcon> row) => row.Where(i => i is { Visible: true }).Select(i => (i.X, i.Y)).OrderByDescending(i => i.Item2).ThenByDescending(i => i.Item1).ToArray();
+        IEnumerable<BuffIcon> Row(bool debuffs) => debuffs ? Enumerable.Range(0, p.Strip.Debuffs.Count).Select(i => p.Strip.Debuffs[i]) : Enumerable.Range(0, p.Strip.Buffs.Count).Select(i => p.Strip.Buffs[i]);
+        Assert.That(e.Active, Is.EqualTo(9));
+        e.PlaceTogether(new BuffRowPlace(-100, 20, 1.5, 0, 3, 2, Leftward: true), 5);
+        p.Do(b => b.Run(1));
+        Assert.That(Places(Row(true)), Is.EqualTo(new[] { (0, -42), (-42, -42) }));
+        Assert.That(Places(Row(false)), Is.EqualTo(new[] { (0, 0), (-42, 0), (-84, 0) }));
+        Assert.That(e.BuffOverflow, Is.EqualTo(4));
+        var badge = (AsDisplayObject)e.BuffOverflowBadge.Parent;
+        Assert.That((badge.x, badge.y), Is.EqualTo((-82.0, -33.0)), "after the debuffs");
+        // of the seven in the list's order 4 1 6 3 7 2 5 the ones that end first, the first one at the shape's corner
+        Assert.That(new[] { 1, 5, 3 }.Select(i => (p.Strip.Buffs[i].Visible, p.Strip.Buffs[i].X)), Is.EqualTo(new[] { (true, 0), (true, -42), (true, -84) }));
+        Assert.That(new[] { 1, 0 }.Select(i => p.Strip.Debuffs[i].X), Is.EqualTo(new[] { 0, -42 }));
+
+        e.PlaceTogether(new BuffRowPlace(-100, 20, 1.5, 0, 12, 5, Leftward: true), 60);
+        p.Do(b => b.Run(1));
+        Assert.That((Places(Row(true)).Length, Places(Row(false)).Length, e.BuffOverflow), Is.EqualTo((2, 7, 0)));
+        Assert.That(Places(Row(true)).Concat(Places(Row(false))).Distinct().Count(), Is.EqualTo(9), "none on another");
+
+        e.PlaceTogether(null);
+        p.Do(b => b.Run(1));
+        p.Same("back in the movie's place");
+    }
 }

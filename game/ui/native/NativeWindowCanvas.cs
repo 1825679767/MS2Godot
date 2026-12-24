@@ -192,9 +192,10 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     // ---- canvas items
 
-    protected DrawLayer NewLayer(bool additive = false)
+    /// <summary>A layer over the ones made before it. One <paramref name="inside"/> another moves, fades and is cut with that.</summary>
+    protected DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
     {
-        var l = new DrawLayer(GetCanvasItem(), layers.Count, additive ? add : null);
+        var l = new DrawLayer(inside?.Id ?? GetCanvasItem(), layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
@@ -345,6 +346,17 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
 
+    /// <summary>An html text laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its lines are not
+    /// broken).</summary>
+    protected RichText LayOut(PictureText t, string html, float? width = null) => text.Rich(StyleOf(t), html, width ?? OneLine, static _ => default);
+
+    /// <summary>Draws a laid out text (<see cref="LayOut"/>) in <paramref name="field"/>.</summary>
+    protected void DrawText(DrawLayer l, PictureText t, RichText block, Rect2 field)
+    {
+        var style = StyleOf(t);
+        text.Draw(l.Id, style, block, field, t.Start, style.Color, l.Pages);
+    }
+
     /// <summary>A text with markup in a picture's field.</summary>
     protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false)
     {
@@ -355,8 +367,36 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages, null, 1, lower);
     }
 
+    /// <summary>A text with markup as a picture's field lays it out at the text size of now. <paramref name="image"/> gives an IMG tag's picture.</summary>
+    protected RichText Laid(PictureText t, string html, Func<HtmlImage, TextNode.ImageBox> image) => text.Rich(StyleOf(t), html, t.Rect.Size.X, image);
+
+    /// <summary>A laid out text in its field, made smaller as a whole when it is wider or higher than that.</summary>
+    protected void DrawLaid(DrawLayer l, PictureText t, RichText block, Vector2 at, bool shrink = false)
+    {
+        var style = StyleOf(t);
+        var room = TextPainter.TextRect(t.Rect, Vector2.One).Size;
+        float size = shrink && block.Width > 0 ? Math.Min(1, Math.Min(room.X / block.Width, room.Y / block.Height)) : 1;
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, null, size);
+    }
+
+    /// <summary>The width the movie's field says its text has, for what the movie places behind a text. It is measured finer than
+    /// the drawn glyphs' pixels (<see cref="TextWidth"/>), up to half a pixel apart from them.</summary>
+    protected double FieldWidth(PictureText t, string s)
+    {
+        var style = StyleOf(t);
+        return TextMeasure.Width(style.FontClass, style.Size * t.Scale.Y, s);
+    }
+
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
     protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+
+    /// <summary>The width a movie reads of a text in such a field, which it sizes boxes by. It is measured apart from how the
+    /// letters are drawn at the size of now (<see cref="TextWidth"/>), so it is a little more or less.</summary>
+    protected double MovieWidth(PictureText t, string s)
+    {
+        var style = StyleOf(t);
+        return Ms2.Avm2.Flash.TextMeasure.Width(style.FontClass, style.Size * t.Scale.Y, s);
+    }
 
     /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
     /// brightness; measured against the original window.</summary>
@@ -365,6 +405,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>Whether a layer shows its pictures darkened.</summary>
     protected static void SetDark(DrawLayer l, bool dark) =>
         RenderingServer.CanvasItemSetModulate(l.Id, dark ? new Color(DarkLevel, DarkLevel, DarkLevel) : Colors.White);
+
+    /// <summary>The text size option asks for larger texts than the movie's.</summary>
+    protected bool LargeText => textPercent > TextSizePolicy.DefaultPercent;
 
     /// <summary>The least part of the movie's size a caption is drawn at so that none of it is lost.</summary>
     const float LeastCaption = 0.6f;
@@ -380,7 +423,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     PaintStyle StyleOf(PictureText t)
     {
-        if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
+        if (!LargeText) return t.Style;
         if (grown.TryGetValue(t.Style, out var s)) return s;
         s = t.Style;
         var size = t.Rect.Size / t.Scale;

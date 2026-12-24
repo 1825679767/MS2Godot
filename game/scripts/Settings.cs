@@ -188,8 +188,8 @@ public static class Settings
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
     /// <summary>
-    /// The options row "Original windows": the next open of the bag and the next item tooltip run the original's movie instead of
-    /// the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// The options row "Original windows": the next open of the bag, the character window and the npc talk and the next item tooltip
+    /// run the original's movie instead of the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
     /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory
@@ -2754,6 +2754,14 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
 
+    /// <summary>When windows open in their layout for a phone ([touch] touch_windows): auto (a phone), on or off (PhoneUi.Chosen).</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchWindows
+    {
+        get => touchWindows ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_windows"));
+        set { touchWindows = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchWindows;
+
     /// <summary>The buttons' size in percent ([touch] touch_size).</summary>
     public static int TouchSize
     {
@@ -2820,6 +2828,53 @@ public static class Settings
     }
     static bool? touchKeepPage;
 
+    /// <summary>The controls with less on the screen ([touch] touch_compact_controls): 0 on a phone, 1 always, 2 never.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchCompactControls
+    {
+        get => touchCompactControls ??= (Ms2.Formats.Options.TouchOptions.Mode)TouchNumber("touch_compact_controls", 0, 0, 2);
+        set { touchCompactControls = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchCompactControls;
+
+    /// <summary>The compact controls' skills go faint outside a fight ([touch] touch_fade).</summary>
+    public static bool TouchFade
+    {
+        get => touchFade ??= CfgBool("touch", "touch_fade", true);
+        set { touchFade = value; TouchRevision++; }
+    }
+    static bool? touchFade;
+
+    /// <summary>The compact controls go back to the first skill page 5 seconds after the last skill ([touch] touch_page_return).</summary>
+    public static bool TouchPageReturn
+    {
+        get => touchPageReturn ??= CfgBool("touch", "touch_page_return", false);
+        set { touchPageReturn = value; TouchRevision++; }
+    }
+    static bool? touchPageReturn;
+
+    /// <summary>The compact controls' three lines of help were read ([touch] compact_help_read in user://settings.cfg).</summary>
+    public static bool TouchHelpRead
+    {
+        get
+        {
+            if (touchHelpRead is { } read) return read;
+            var cfg = new ConfigFile();
+            touchHelpRead = SettingsFile.Read(cfg, UserConfig) && cfg.GetValue("touch", "compact_help_read", false).AsBool();
+            return touchHelpRead.Value;
+        }
+        internal set => touchHelpRead = value;      // for this run alone
+    }
+    static bool? touchHelpRead;
+
+    public static void SaveTouchHelpRead()
+    {
+        touchHelpRead = true;
+        var file = SettingsFile.Open();
+        file.Config.SetValue("touch", "compact_help_read", true);
+        var err = file.Save();
+        if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} touch help not saved ({err})");
+    }
+
     /// <summary>A drag on the free field turns the follow camera ([touch] touch_camera_drag); the original's has a fixed direction.</summary>
     public static bool TouchCameraDrag
     {
@@ -2855,6 +2910,7 @@ public static class Settings
     static void ReloadTouchOptions()
     {
         touchMode = null;
+        touchWindows = null;
         touchSize = null;
         touchOpacity = null;
         touchChainPlace = null;
@@ -2862,6 +2918,10 @@ public static class Settings
         touchMenuSide = null;
         touchCompact = null;
         touchKeepPage = null;
+        touchCompactControls = null;
+        touchFade = null;
+        touchPageReturn = null;
+        touchHelpRead = null;
         touchCameraDrag = null;
         System.Array.Clear(touchItem);
         System.Array.Clear(touchChain);

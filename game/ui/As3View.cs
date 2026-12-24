@@ -1237,11 +1237,14 @@ public partial class As3View : Node2D
         foreach (var v in inTree)
         {
             if (!v.TakesMouse || !Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode) || v.GetViewport() != vp) continue;
-            int layer = v.GetParent() is MovieDialog d ? d.TouchLayer : int.MaxValue;
+            int layer = DialogOf(v) is { } d ? d.TouchLayer : int.MaxValue;
             if (layer > top && v.HitsShapesAt(at)) top = layer;
         }
         return top;
     }
+
+    /// <summary>The dialog a movie belongs to: its parent, or above the control that cuts the movie off (<see cref="ClipRect"/>).</summary>
+    static MovieDialog DialogOf(As3View v) => (v.ClipRect == null ? v.GetParent() : v.GetParent()?.GetParent()) as MovieDialog;
 
     /// <summary>How many windows are up in <paramref name="vp"/> (<see cref="Ms2.Ui.Touch.TouchRoute.IsWindow"/>): the touch
     /// controls let go of every finger when one opens. 0 B.</summary>
@@ -1249,7 +1252,7 @@ public partial class As3View : Node2D
     {
         int n = 0;
         foreach (var v in inTree)
-            if (v.TakesMouse && v.GetParent() is MovieDialog d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
+            if (v.TakesMouse && DialogOf(v) is { } d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
         return n;
     }
 
@@ -2494,7 +2497,7 @@ public partial class FieldNode : Node2D
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
         int textPct = Settings.TextSize;
-        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent
+        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize
             ? Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, (float)tf.FontSize,
                 (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
                 tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count)
@@ -2640,7 +2643,7 @@ public partial class FieldText : Node2D
         int textPct = Settings.TextSize;
         float baseSize = 0f, textScale = 1f;
         string fontClass = null;
-        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize)
         {
             baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
             fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];

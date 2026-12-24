@@ -26,6 +26,7 @@ public sealed partial class MinimapController
             RemoveNpcAndNamedEntities();
         }
         pings.Clear();
+        carriedPings = [];
         stormMarkers.Clear();
         npcs.Clear();
         named.Clear();

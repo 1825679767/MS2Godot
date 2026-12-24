@@ -102,6 +102,8 @@ public sealed class GameMenuItem
     /// <summary>m_eFilterType (ParseGameMenuFilter @0x140cf7a60): "", eventID, eventType, attendGift, cashAttend, season.</summary>
     public string FilterType = "";
     public string FilterValue = "";
+    /// <summary>m_nFilterEventId: the filter value of an eventID item as a number (Load @0x140cf0970), 0 for an empty one.</summary>
+    public int FilterEventId;
     public readonly List<GameMenuItem> Children = new();
 
     /// <summary>HasId @0x140cf0b50.</summary>
@@ -111,6 +113,31 @@ public sealed class GameMenuItem
         foreach (var c in Children) if (c.HasId(id)) return true;   // a loop: the guide arrow asks this every frame
         return false;
     }
+
+    /// <summary>IsAffectedBy @0x140cf0e90: whether the change of game event <paramref name="eventId"/> of type
+    /// <paramref name="eventName"/> can show or hide this item. An item with an event filter answers for itself, any other one
+    /// asks its children.</summary>
+    public bool IsAffectedBy(int eventId, string eventName)
+    {
+        switch (FilterType)
+        {
+            case "eventID": return FilterEventId == eventId;
+            case "eventType": return FilterValue == eventName;
+            case "attendGift": return eventName == "AttendGift";
+            case "cashAttend": return eventName == "CashAttend";
+        }
+        foreach (var c in Children) if (c.IsAffectedBy(eventId, eventName)) return true;
+        return false;
+    }
+
+    /// <summary>The two event filters of IsVisible (@0x140cf0bf0, gameeventmanagercli.cpp:335-342): eventID while the event of
+    /// that id is held (GameEventManagerCli::Find), eventType while any event of that type is (IsEnabled).</summary>
+    public bool EventFilterPasses(Ms2.Ui.GameEventStates events) => events != null && FilterType switch
+    {
+        "eventID" => events.Has(FilterEventId),
+        "eventType" => events.IsEnabled(FilterValue),
+        _ => false,
+    };
 }
 
 /// <summary>
@@ -328,6 +355,7 @@ public sealed class GameMenuTable
             Id = Ids.TryGetValue((string)e.Attribute("id") ?? "", out int id) ? id : 0,
             FilterType = (string)e.Attribute("filterType") ?? "",
             FilterValue = (string)e.Attribute("filterValue") ?? "",
+            FilterEventId = Int((string)e.Attribute("filterValue")),
             Row = Int((string)e.Attribute("row")),
             Col = Int((string)e.Attribute("col")),
         };
@@ -350,6 +378,13 @@ public sealed class GameMenuTable
 
     /// <summary>GetTopItems @0x140cf7710.</summary>
     public IReadOnlyList<GameMenuItem> TopItems(int set = SetGame) => sets[set];
+
+    /// <summary>IsAffectedBy @0x140cf7250: whether a game event's change can show or hide an item of the set.</summary>
+    public bool IsAffectedBy(int eventId, string eventName, int set = SetGame)
+    {
+        foreach (var i in sets[set]) if (i.IsAffectedBy(eventId, eventName)) return true;
+        return false;
+    }
 
     /// <summary>Find @0x140cf7690.</summary>
     public GameMenuDef Find(int id) => defs.TryGetValue(id, out var d) ? d : null;

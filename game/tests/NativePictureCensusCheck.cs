@@ -14,15 +14,16 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, target bar, item tooltip)
+/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, target bar, item tooltip, minimap)
 /// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
 /// <list type="bullet">
 /// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs; every
 /// part asked of a symbol is one it has;</item>
-/// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. The one thing a
-/// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves; and two boxes of
-/// the quest tracker's rows that never show are left out.</item>
+/// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. A
+/// picture cannot hold the turned mask of a slot's cooldown clock (the windows draw its disc themselves) nor a polygon; the only
+/// polygons are the areas and masks of the minimap's marks and map, which nobody sees. Two boxes of the quest tracker's rows that
+/// never show are left out.</item>
 /// </list>
 /// Data sets: MS2_DATA, or the folders of MS2_CENSUS_DATA (separated by ':'). Quits with 0 when all hold, else 1.
 /// </summary>
@@ -53,6 +54,7 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, PartyCanvas.Movie, PartyCanvas.Ask, typeof(PartyCanvas));
         Walk(set, assets, QuestGuideCanvas.Movie, QuestGuideCanvas.Ask, typeof(QuestGuideCanvas));
         Walk(set, assets, "CommonTooltip", ItemTooltipCanvas.Ask, typeof(ItemTooltipCanvas), typeof(ItemTooltipLayout));
+        Walk(set, assets, MinimapCanvas.Movie, MinimapCanvas.Ask, typeof(MinimapCanvas));
     }
 
     /// <summary>The two white boxes over a row of the quest tracker: the movie keeps them hidden through everything that happens to a row
@@ -66,6 +68,13 @@ public partial class NativePictureCensusCheck : Node
         return layouts.Find(movie, symbol) is { } f && f.Scope.Symbol(f.Id)?["timeline"]?["children"] is JsonArray children
             && children.Select(c => (string)c["name"]).Where(n => !string.IsNullOrEmpty(n)).Distinct().Any(n => HoldsClock(layouts, movie, symbol + "/" + n));
     }
+
+    /// <summary>Whether the polygon of the symbol is not one the player sees: the area it is hit by, or a mask.</summary>
+    static bool OnlyAnArea(NativePictures pics, string symbol, int frame) =>
+        Array.IndexOf(Areas, symbol[(symbol.LastIndexOf('/') + 1)..]) >= 0
+        || !pics.Part(symbol, "seen", static (name, _) => Array.IndexOf(Areas, name) < 0, frame, Transform2D.Identity, nested: frame).Left.Contains("polygon");
+
+    static readonly string[] Areas = { "hitarea", "m_hitarea", "m_mask" };
 
     void Walk(string set, UiAssets assets, string movie, Action<NativePictures> ask, params Type[] naming)
     {
@@ -100,7 +109,9 @@ public partial class NativePictureCensusCheck : Node
                 {
                     var pic = p.Get(symbol, f, Transform2D.Identity, f);
                     frames++; quads += pic.Quads.Count;
-                    foreach (string what in pic.Left) if (!NeverShown(movie, what) && (what != "mask" || !HoldsClock(layouts, movie, symbol))) left_.TryAdd($"{symbol}: {what}", $"frame {f}");
+                    foreach (string what in pic.Left)
+                        if (!NeverShown(movie, what) && (what == "polygon" ? !OnlyAnArea(p, symbol, f) : what != "mask" || !HoldsClock(layouts, movie, symbol)))
+                            left_.TryAdd($"{symbol}: {what}", $"frame {f}, children {string.Join(" ", (found.Scope.Symbol(found.Id)?["timeline"]?["children"] as JsonArray)?.Select(c => (string)c["name"] ?? "-").Distinct() ?? [])}");
                 }
                 if (found.Scope.Symbol(found.Id)?["timeline"]?["children"] is JsonArray children)
                     foreach (var c in children)

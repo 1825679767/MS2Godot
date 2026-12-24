@@ -39,7 +39,7 @@ public abstract class NativeHudPart : IDrawn
     }
 
     /// <summary>A click on the part; it goes to what is under the mouse.</summary>
-    protected virtual void Click() { if (UnderMouse() is { } hit) Press(hit); }
+    protected virtual void Click() { if (UnderMouse() is { } hit) Clicked(hit); }
 
     protected void Listen(string type, Action then) =>
         Host.Invoke(Root, "addEventListener", type, new AsPlainFunction(Host.RT, new NativeMethod(type, (_, _) => { then(); return Rt.Undef; })));
@@ -73,11 +73,17 @@ public abstract class NativeHudPart : IDrawn
     /// <summary>What a click on <paramref name="hit"/> does; a view without a mouse calls it too. Nothing, unless the part says so.</summary>
     public virtual void Press(object hit) { }
 
+    /// <summary>The mouse clicked on <paramref name="hit"/>; a part whose press can begin on something else looks at that first.</summary>
+    protected virtual void Clicked(object hit) => Press(hit);
+
     /// <summary>The tooltip the mouse shows over <paramref name="hit"/>, null for none; a view without a mouse shows it its own way.</summary>
     public abstract AsTooltip TooltipOf(object hit);
 
     /// <summary>The rectangle <paramref name="hit"/> takes in the part's own space; its tooltip stands beside it.</summary>
     public abstract RectD PlaceOf(object hit);
+
+    /// <summary>The rectangle the shared tooltip stands beside; a movie counts some from a point inside the picture.</summary>
+    protected virtual RectD TooltipPlaceOf(object hit) => PlaceOf(hit);
 
     /// <summary>What is shown moved, came or went: a new hit area, and the tooltip follows a mouse that stands still. The display's
     /// own code calls this, so an exception of the part is recorded here, as one of the movie's listeners is.</summary>
@@ -90,6 +96,12 @@ public abstract class NativeHudPart : IDrawn
         AddHits(hits);
         hits.endFill();
         if (inside) Over();
+    }
+
+    /// <summary>What is shown moved under the mouse, the hit area stays: the tooltip follows a mouse that stands still.</summary>
+    protected void TipFollows()
+    {
+        if (inside) Host.RT.Guard("tooltip of", GetType().Name, this, static p => p.Over());
     }
 
     protected object UnderMouse()
@@ -128,14 +140,11 @@ public abstract class NativeHudPart : IDrawn
     /// <summary>Whose tooltip it is: it stays while the mouse goes from one hit to another of the same owner.</summary>
     protected virtual object TipOwnerOf(object hit) => hit;
 
-    /// <summary>The box a tooltip stands beside.</summary>
-    protected virtual RectD TipPlaceOf(object hit) => PlaceOf(hit);
-
     void ShowTip(object at)
     {
         tipOf = at;
         if (TooltipOf(at) is not { } tip) return;
-        var of = TipPlaceOf(at);
+        var of = TooltipPlaceOf(at);
         var (gx, gy) = Root.LocalToGlobal(of.X, of.Y);
         Host.Player.External?.Invoke("Tooltip", new[] { "createTooltip", Rt.Box(TooltipId), Host.ToAs(tip),
             Host.Obj(("x", gx), ("y", gy), ("width", of.W), ("height", of.H)) });
@@ -145,6 +154,12 @@ public abstract class NativeHudPart : IDrawn
     protected void HideTip(object of)
     {
         if (tipOf != null && ReferenceEquals(of, TipOwnerOf(tipOf))) HideTip();
+    }
+
+    /// <summary>The tooltip of <paramref name="of"/> goes, and comes back only when the mouse was elsewhere (it was pressed).</summary>
+    protected void QuietTip(object of)
+    {
+        if (of != null && ReferenceEquals(of, tipOf)) Host.Player.External?.Invoke("Tooltip", new[] { "destroyTooltip", Rt.Box(TooltipId) });
     }
 
     void HideTip()

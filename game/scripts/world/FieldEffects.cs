@@ -18,8 +18,11 @@ public static class FieldEffects
     /// at the load starts hidden and not processing.</param>
     /// <param name="timed">Only when the day and night cycle runs on the field: filled with each effect whose model shows by
     /// day or by night only (<see cref="TimeShow"/>), for the cycle to show and hide.</param>
+    /// <param name="ranged">Filled with the effect of each entity that shows up to a distance only
+    /// (<see cref="FieldEntity.ClippingDistance"/>), for world/FieldClip.</param>
     public static Node3D Build(PackSet packs, ModelBuilder builder, List<(FieldEntity entity, string archive, string entry)> list,
-        Dictionary<FieldEntity, Node3D> portals = null, List<(TimeShowKind kind, Node3D fx)> timed = null)
+        Dictionary<FieldEntity, Node3D> portals = null, List<(TimeShowKind kind, Node3D fx)> timed = null,
+        Dictionary<FieldEntity, Node3D> ranged = null)
     {
         var root = new Node3D { Name = "FieldEffects" };
         var scenes = new Dictionary<string, EffectScene>();
@@ -39,6 +42,7 @@ public static class FieldEffects
                     Show(fx, e.Bool("IsVisible", true));
                 }
                 else if (timed != null && TimeShow.Kind(e) is var kind && kind != TimeShowKind.Always) timed.Add((kind, fx));
+                if (ranged != null && e.ClippingDistance > 0) ranged.TryAdd(e, fx);
                 root.AddChild(fx);
                 n++;
             }
@@ -84,12 +88,32 @@ public static class FieldEffects
         return root;
     }
 
-    /// <summary>An effect shown or hidden: a hidden one is not drawn and not run.</summary>
+    /// <summary>An effect shown or hidden by what drives it (a portal's flag, a trigger, the night): a hidden one is not drawn
+    /// and not run. One out of its range (<see cref="Clip"/>) stays hidden until both allow it.</summary>
     public static void Show(Node3D fx, bool shown)
     {
         if (!GodotObject.IsInstanceValid(fx)) return;
+        if (fx is EffectInstance ei) { ei.OwnShown = shown; shown &= !ei.OutOfRange; }
+        Apply(fx, shown);
+    }
+
+    /// <summary>An effect out of its range from the camera (world/FieldClip), or back in it after <paramref name="missed"/>
+    /// seconds. One that something else hides too, or that a trigger stopped, takes no time: its clock stands still.</summary>
+    public static void Clip(Node3D fx, bool clipped, double missed)
+    {
+        if (!GodotObject.IsInstanceValid(fx) || fx is not EffectInstance ei) return;
+        ei.OutOfRange = clipped;
+        if (!clipped && ei.OwnShown && !ei.Stopped) ei.CatchUp(missed);
+        Apply(ei, ei.OwnShown && !clipped);
+    }
+
+    /// <summary>Whether what drives the effect shows it, in its range or not.</summary>
+    public static bool Shown(Node3D fx) => GodotObject.IsInstanceValid(fx) && (fx is EffectInstance ei ? ei.OwnShown : fx.Visible);
+
+    static void Apply(Node3D fx, bool shown)
+    {
         fx.Visible = shown;
-        fx.ProcessMode = shown ? Node.ProcessModeEnum.Inherit : Node.ProcessModeEnum.Disabled;
+        fx.ProcessMode = shown && fx is not EffectInstance { Stopped: true } ? Node.ProcessModeEnum.Inherit : Node.ProcessModeEnum.Disabled;
     }
 
     /// <summary>

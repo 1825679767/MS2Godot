@@ -45,7 +45,7 @@ public enum TouchSide : byte { Fixed, Follows }
 
 /// <summary>The layouts a place is for: every condition named must hold.</summary>
 [Flags]
-public enum TouchWhen : byte
+public enum TouchWhen : ushort
 {
     Always = 0,
     RightHanded = 1, LeftHanded = 2,
@@ -55,6 +55,10 @@ public enum TouchWhen : byte
     FreeBuffs = 16, MovieBuffs = 32,
     /// <summary>The place is the part's even where something else is: nothing is asked about it.</summary>
     Held = 64,
+    /// <summary>The compact controls: one shape holds the buffs and the debuffs.</summary>
+    Compact = 128,
+    /// <summary>That shape shows every one of them (<see cref="TouchHudPlaces.AllBuffs"/>).</summary>
+    AllBuffs = 256,
 }
 
 /// <summary>One axis of a place: the point <paramref name="At"/> along the anchor (0 left or top, 1 right or bottom), which the point
@@ -100,8 +104,10 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.MenuRow, 1f, 1f), TouchWhen.Held | TouchWhen.LeftHanded),
         new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Across, A(TouchHudPart.MenuRow, 1f, 1f), TouchWhen.Held),
 
-        // the compact quests and party: the top left corner, under the row of the clock
+        // the compact quests and party: the top left corner, under the row of the clock; under the boss bar where a large interface
+        // has that reach into the corner
         new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
         // the line of chat: under the minimap; with the menu under the skill buttons these reach up to that, so it is over the stick;
         // a large interface has room for it at the minimap's side only
         new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 1f, 1f, -3f), A(TouchHudPart.Minimap, 1f, 0f, 3f)),
@@ -121,8 +127,13 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 69f)),
         // one too long for the buttons under it (a raid's, for the left hand) goes beside the stick, under the boss bar
         new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f), TouchWhen.LeftHanded),
+        // the compact controls have no row of the clock until the menu opens (it takes the party's place then, OnClockRow)
+        new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 3f), TouchWhen.LeftHanded | TouchWhen.Compact),
         new(TouchHudPart.Minimap, TouchScreen.Any, TouchSide.Fixed, Safe, Safe),
 
+        // the compact controls have both in one shape, level with the health globe's middle
+        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 0f, 1f, -6f), A(TouchHudPart.Screen, 1f, 1f, -FootLine), TouchWhen.FreeBuffs | TouchWhen.Compact | TouchWhen.AllBuffs),
+        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 0f, 1f, -6f), A(TouchHudPart.StatBar, .5f, .5f), TouchWhen.FreeBuffs | TouchWhen.Compact),
         // the buffs and debuffs: beside the health globe, on the menu row's line and growing outward, the buffs on the stick's side,
         // which has more room; on a screen too narrow for that over the globe, or over the other one
         new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -FootLine), TouchWhen.FreeBuffs),
@@ -190,6 +201,8 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.BigButton, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.MenuBySkills),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Slot2, 0f, 1f, -4f), Stay, TouchWhen.MenuBySkills),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.MenuBySkills),
+        // over the icons, beside the one that made room for the menu's button: that is a seventh, alone over the first
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.MenuIcons, 1f / 6f, 0f, 4f), A(TouchHudPart.MenuIcons, 0f, 1f, -4f), TouchWhen.Compact | TouchWhen.MenuByStick),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Navigator, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 3f)),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 3f)),
 
@@ -214,6 +227,7 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 1f, -4f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 0f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
 
         // the kill combo: over the player's head, under the boss bar's place
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
@@ -320,6 +334,12 @@ public sealed class TouchHudPlaces
     /// <summary>The part's row runs from the right to the left: outward on that side of what it stands beside.</summary>
     public bool Leftward(TouchHudPart part) => (part == TouchHudPart.Buffs) != layout.Mirrored;
 
+    /// <summary>A row of the table had room for the part. One without stands at home, where a button may be on it.</summary>
+    public bool HasPlace(TouchHudPart part) => kept[(int)part].Row > 0;
+
+    /// <summary>The part reaches into the row of the clock at the top.</summary>
+    public bool OnClockRow(TouchHudPart part) => box[(int)part].H > 0f && box[(int)part].Y < layout.InsetTop + 48f * unit - .5f;
+
     /// <summary>The part is not at home.</summary>
     public bool Moved(TouchHudPart part) => placed[(int)part].Moved;
     public float X(TouchHudPart part) => box[(int)part].X;
@@ -335,6 +355,7 @@ public sealed class TouchHudPlaces
 
     /// <summary>Whether a window laid out by <paramref name="layout"/> is a phone's.</summary>
     public static bool IsPhone(TouchLayout layout) => MathF.Min(layout.Width, layout.Height) / layout.PxPerMm < PhoneShortMm;
+    public static bool IsPhone(float width, float height, float dpi) => MathF.Min(width, height) / TouchLayout.Density(width, height, dpi) < PhoneShortMm;
 
     /// <summary>The room of the open chat window, over whatever is there: from the safe edge on the stick's side to the player's
     /// character, under the row of the clock and above the experience bars.</summary>
@@ -358,16 +379,22 @@ public sealed class TouchHudPlaces
         foreach (var part in Order)
         {
             // drawn by us the buffs end where the portrait begins; the movie's have their size, and the portrait gives way
-            if (part == TouchHudPart.Portrait && !free) continue;
+            // and so it does to the compact controls' buffs: it comes with the menu, and they keep their shape
+            bool portraitLater = !free || layout.IsCompact;
+            if (part == TouchHudPart.Portrait && portraitLater) continue;
             Place(part, phone);
-            if (part == TouchHudPart.Debuffs && !free) Place(TouchHudPart.Portrait, phone);
+            if (part == TouchHudPart.Debuffs && portraitLater) Place(TouchHudPart.Portrait, phone);
         }
     }
 
     bool free;      // the buffs and debuffs have no shape of their own
 
     TouchWhen Not => (layout.Mirrored ? TouchWhen.RightHanded : TouchWhen.LeftHanded)
-        | (layout.MenuByStick ? TouchWhen.MenuBySkills : TouchWhen.MenuByStick) | (free ? TouchWhen.MovieBuffs : TouchWhen.FreeBuffs);
+        | (layout.MenuByStick ? TouchWhen.MenuBySkills : TouchWhen.MenuByStick) | (free ? TouchWhen.MovieBuffs : TouchWhen.FreeBuffs)
+        | (layout.IsCompact ? 0 : TouchWhen.Compact) | (AllBuffs ? 0 : TouchWhen.AllBuffs);
+
+    /// <summary>The compact controls show every buff now.</summary>
+    public bool AllBuffs { get; set; }
 
     /// <summary>A grid is placed anew each time: what it stands between does not come and go in a fight.</summary>
     void PlaceGrid(TouchHudPart part)
@@ -448,7 +475,8 @@ public sealed class TouchHudPlaces
         if (stay && !ownPlaceX) x = was.X + ownX * (was.W - p.Home.W);     // the same size: the same place to the bit
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
         var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
-        if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close))) return false;
+        if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close, OverStick(part, close)))) return false;
+        if (part == TouchHudPart.Portrait && layout.IsCompact && (row.When & TouchWhen.Held) == 0 && OnName(at)) return false;
         was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };
         if (p.MinH > 0f)
         {
@@ -480,11 +508,12 @@ public sealed class TouchHudPlaces
         box[(int)TouchHudPart.Screen] = new Box { X = l, Y = t, W = layout.Width - l - r, H = layout.Height - t - b, Shown = true };
         float s = layout.StickRadius;
         box[(int)TouchHudPart.Stick] = new Box { X = layout.StickX - s, Y = layout.StickY - s, W = 2f * s, H = 2f * s, Shown = true };
-        box[(int)TouchHudPart.BigButton] = Round(TouchButton.Slot1);
+        box[(int)TouchHudPart.BigButton] = Round(layout.Pivot);
         box[(int)TouchHudPart.Slot2] = Round(TouchButton.Slot2);
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = 0f, y1 = 0f;
         for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++)
         {
+            if (layout.Radius(i) <= 0f) continue;       // not in this layout
             var c = Round(i);
             (x0, y0) = (MathF.Min(x0, c.X), MathF.Min(y0, c.Y));
             (x1, y1) = (MathF.Max(x1, c.Right), MathF.Max(y1, c.Bottom));
@@ -503,7 +532,8 @@ public sealed class TouchHudPlaces
     {
         if (a.Part == TouchHudPart.Safe)
         {
-            at = wide ? OutOfInsets(home.X, home.W, layout.InsetLeft, layout.InsetRight, layout.Width)
+            float side = layout.HudSide;
+            at = wide ? side + OutOfInsets(home.X - side, home.W, layout.InsetLeft - side, layout.InsetRight - side, layout.Width - 2f * side)
                 : OutOfInsets(home.Y, home.H, layout.InsetTop, layout.InsetBottom, layout.Height);
             return true;
         }
@@ -527,23 +557,41 @@ public sealed class TouchHudPlaces
         return before > 0f ? MathF.Max(at, before + MathF.Min(at, gap)) : at;
     }
 
-    /// <summary>In the safe area, on the axes the row moves the part along: a part's home is where the client puts it.</summary>
-    bool Inside(in Box at, in TouchHudPlace row)
+    /// <summary>In the safe area, on the axes the row moves the part along: a part's home is where the client puts it, but not on the
+    /// camera, which is at half the height of an edge with an inset (unless every other place is taken).</summary>
+    bool Inside(in Box at, in TouchHudPlace row, bool close = false)
     {
         ref readonly var s = ref box[(int)TouchHudPart.Screen];
         const float slack = .5f;
+        if (!close && (OnCamera(at, layout.InsetLeft, 0f) || OnCamera(at, layout.InsetRight, layout.Width - layout.InsetRight))) return false;
         return (AtHome(row.X) || (at.X >= s.X - slack && at.Right <= s.Right + slack))
             && (AtHome(row.Y) || (at.Y >= s.Y - slack && at.Bottom <= s.Bottom + slack));
     }
 
+    /// <summary>The line of the level and the name under the health globe is wider than the globe.</summary>
+    bool OnName(in Box at)
+    {
+        ref readonly var globe = ref box[(int)TouchHudPart.StatBar];
+        float middle = globe.X + globe.W * .5f;
+        return globe.Shown && at.X < middle + NameHalfW * unit && at.Right > middle - NameHalfW * unit && at.Bottom > globe.Bottom - 12f * unit;
+    }
+    const float NameHalfW = 125f;
+
+    bool OnCamera(in Box at, float inset, float x) => inset > 0f && at.X < x + inset && at.Right > x
+        && at.Y < (layout.Height + inset) * .5f && at.Bottom > (layout.Height - inset) * .5f;
+
+    /// <summary>The compact controls' stick rests unseen and starts under the thumb, wherever that lands: with no other place left the
+    /// party, and the portrait that comes with the menu, may stand where it rests. The chat may not: a finger there scrolls it.</summary>
+    bool OverStick(TouchHudPart part, bool close) => layout.IsCompact && (part == TouchHudPart.Portrait || close && part == TouchHudPart.Party);
+
     /// <summary>Clear of the buttons, by <paramref name="between"/> of the stick and the other parts, and by the gap of a part that was
     /// moved: what the client itself puts side by side needs none, nor does a part that is taken <paramref name="close"/>.</summary>
-    bool Free(in Box at, float between, bool close)
+    bool Free(in Box at, float between, bool close, bool overStick = false)
     {
         float gap = Gap * unit;
         for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++)   // shown or not: a page or an item may bring one back
-            if (Meets(at, layout.X(i), layout.Y(i), layout.Radius(i) + gap - .05f)) return false;   // a part right beside a button is free of it
-        if (Meets(at, layout.StickX, layout.StickY, layout.StickRadius + between)) return false;
+            if (layout.Radius(i) > 0f && Meets(at, layout.X(i), layout.Y(i), layout.Radius(i) + gap - .05f)) return false;   // a part right beside a button is free of it
+        if (!overStick && Meets(at, layout.StickX, layout.StickY, layout.StickRadius + between)) return false;
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++)
         {
             ref readonly var b = ref box[(int)i];
@@ -563,7 +611,7 @@ public sealed class TouchHudPlaces
     float RoomBelow(in Box at)
     {
         float end = box[(int)TouchHudPart.Screen].Bottom, gap = Gap * unit;
-        for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++) Under(at, Round(i), gap, ref end);
+        for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++) if (layout.Radius(i) > 0f) Under(at, Round(i), gap, ref end);
         Under(at, box[(int)TouchHudPart.Stick], gap, ref end);
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++) Under(at, box[(int)i], gap, ref end);
         return end - at.Y;

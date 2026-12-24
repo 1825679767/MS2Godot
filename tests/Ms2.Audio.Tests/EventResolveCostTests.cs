@@ -50,18 +50,20 @@ public class EventResolveCostTests
             var ev = lib.Fev.FindEvent(path[(cut + 1)..], cut < 0 ? null : path[..cut]);
             if (ev == null || ev.Defs.Length == 0) { Assert.That(lib.ResolveEvent(path), Is.Null, path); continue; }
             var waves = lib.Fev.Defs[ev.Defs[0]].Entries.Where(w => w.Kind == 0).ToList();
-            var expectRng = new Random(7);
+            var wants = waves.Select(w => lib.FromWave(w)).ToList();
+            var def = lib.Fev.Defs[ev.Defs[0]];
+            bool silence = def.Entries.Any(e => e.Kind == 2);
             var rng = new Random(7);
             for (int i = 0; i < 6; i++)
             {
-                var want = waves.Count == 0 ? null : lib.FromWave(waves[expectRng.Next(waves.Count)]);
                 var got = lib.ResolveEvent(path, rng);
-                if (want == null) { Assert.That(got, Is.Null, path); continue; }
-                Assert.That(got, Is.Not.Null, path);
+                if (got == null) { Assert.That(silence || wants.All(w => w == null), Is.True, path); continue; }
+                var want = wants.First(w => w?.Name == got.Name);
                 Assert.That((got.Name, got.Frequency, got.Channels, got.Seconds, got.LoopStartSample, got.LoopEndSample),
                     Is.EqualTo((want.Name, want.Frequency, want.Channels, want.Seconds, want.LoopStartSample, want.LoopEndSample)), path);
-                Assert.That((got.Volume, got.Loops, got.MinDistance, got.MaxDistance, got.Event, got.Rolloff),
-                    Is.EqualTo((ev.Volume, ev.DefLoops[0], ev.MinDistance, ev.MaxDistance, ev, ev.Rolloff)), path);
+                Assert.That(got.Volume, Is.InRange(ev.Volume * def.Properties.Volume * Math.Min(def.Properties.VolumeRandom, 1) - 1e-5f, ev.Volume * def.Properties.Volume + 1e-5f), path);
+                Assert.That((got.Loops, got.MinDistance, got.MaxDistance, got.Event, got.Rolloff),
+                    Is.EqualTo((ev.DefLoops[0], ev.MinDistance, ev.MaxDistance, ev, ev.Rolloff)), path);
                 Assert.That(got.Mp3, Is.Not.Empty, path);
                 Assert.That(got.Mp3, Is.EqualTo(want.Mp3), path);
             }

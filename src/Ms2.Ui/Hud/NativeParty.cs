@@ -277,7 +277,7 @@ public sealed partial class NativeParty : NativeDockPart
     }
 
     /// <summary>A member's tooltip stands beside the whole row, the camera's place counted.</summary>
-    protected override RectD TipPlaceOf(object hit) =>
+    protected override RectD TooltipPlaceOf(object hit) =>
         TipOwnerOf(hit) is Row r && !Bars ? new RectD(0, r.Y, 284.3, RowStep) : PlaceOf(hit);
 
     /// <summary>The camera has its member's tooltip.</summary>

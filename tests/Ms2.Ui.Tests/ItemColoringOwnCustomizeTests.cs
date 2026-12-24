@@ -77,6 +77,18 @@ public class ItemColoringOwnCustomizeTests
         Assert.That(b.Items[0].Color.Primary, Is.EqualTo(Rgb(0x112233)), "not an eye item");
     }
 
+    /// <summary>customize.cpp:448-450: a palette set by the owner (the beauty shop's npc) replaces any palette but the hair palette.</summary>
+    [Test]
+    public void TheOwnerPaletteReplacesAnyPaletteButTheHairPalette()
+    {
+        var (c, a) = Rig();
+        c.OwnerPalette = 7;
+        c.ApplyPalette(3, 12);
+        Assert.That(a.Items[0].Color, Is.EqualTo(new EquipColor(Rgb(0x010203), Rgb(0x040506), Rgb(0x070809), 12, 7)));
+        c.ApplyPalette(100000000, 21);
+        Assert.That(a.Items[0].Color, Is.EqualTo(new EquipColor(Rgb(0x112233), Rgb(0x445566), Rgb(0x778899), 21, 100000000)));
+    }
+
     [Test]
     public void SetColorsChangesOneComponentAndClearsTheSerialNumberAndPalette()
     {

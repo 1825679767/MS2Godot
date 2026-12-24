@@ -33,7 +33,7 @@ public partial class HudScene
     const float SidePopupFolded = 150f;
     float touchPopupY = 699f;   // where the button's glow starts, as measured last
     /// <summary>Stage units: the quest button over the menu's portrait.</summary>
-    const float QuestButtonW = 48f, QuestButtonH = 55f;
+    internal const float QuestButtonW = 48f, QuestButtonH = 55f;
     /// <summary>Stage units: the health globe, and a full row of buffs.</summary>
     const float GlobeWidth = 140f, BuffRowW = 292f, BuffRowH = 40f;
     /// <summary>The natively drawn buffs: an icon's least size and that of the time in it, millimetres, how many buffs and debuffs
@@ -144,7 +144,7 @@ public partial class HudScene
             var m = TouchPartMovie(part);
             if (m != null && touchMoved[(int)part] is { } moved && (moved != m || m.Player?.HostLoader is not { } l
                 || l.Matrix.Tx != touchMovedX[(int)part] || l.Matrix.Ty != touchMovedY[(int)part])) bits |= 1u;
-            if (MovieDialog.IsViewShown(m) && m.Host?.Entity is AsDisplayObject { EffectivelyVisible: true }) bits |= 1u << (int)part;
+            if (MovieDialog.IsShownOrFolded(m) && m.Host?.Entity is AsDisplayObject { EffectivelyVisible: true }) bits |= 1u << (int)part;
         }
         return bits;
     }
@@ -152,18 +152,27 @@ public partial class HudScene
     void PlaceTouchParts()
     {
         touchPlaces.Clear();
+        touchPlaces.AllBuffs = touchOpen == TouchOpen.Buffs;
+        bool compact = touchLayout.IsCompact;
         float unit = 0f;
         for (var part = TouchHudPart.BossBar; (int)part < TouchParts; part++)
         {
+            if (part == TouchHudPart.Minimap && touchOpen == TouchOpen.Map && minimapSide?.Native != null) continue;     // it stays where the small one was put
+            if (part == TouchHudPart.BossBar && compact && TouchBossAway) continue;
             // these two are measured hidden too: a short cast would be over before its bar is in place, and the first kill would jump
             if (TouchPartMovie(part) is not { } m || !IsInstanceValid(m) || m.Released || m.View == null || m.Host?.Entity is not AsContainer e
-                || (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && !(MovieDialog.IsViewShown(m) && e.EffectivelyVisible))) continue;
+                || (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && !(MovieDialog.IsShownOrFolded(m) && e.EffectivelyVisible))) continue;
             float u = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
             if (u <= 0f) continue;
             touchUnits[(int)part] = u;
             unit = Mathf.Max(unit, u);
             if (compactOn && (part is TouchHudPart.Party or TouchHudPart.Quests)) continue;     // the panel has a place of its own
-            if (part is TouchHudPart.Buffs or TouchHudPart.Debuffs && playerInfo?.BuffStrip != null) SetTouchBuffs(part, u);
+            if (part is TouchHudPart.Buffs or TouchHudPart.Debuffs && playerInfo?.BuffStrip != null)
+            {
+                if (part == TouchHudPart.Buffs || !compact) SetTouchBuffs(part, u);
+            }
+            // room for the icons only while they may come back at any moment
+            else if (part == TouchHudPart.Portrait && touchOpen is TouchOpen.Buffs or TouchOpen.Map) continue;
             else if (part == TouchHudPart.MenuIcons) SetTouchMenu(m, e, u);
             else if (TouchInside(part)) SetTouchNudges(m, e, part, u);
             else SetTouchMovie(m, e, part, u);
@@ -172,6 +181,7 @@ public partial class HudScene
         if (compactOn) SetCompactPlace();
         touchPlaces.Resolve(touchLayout, unit);
         touchPlaced = true;
+        if (compact) PutTouchPartsAway();
         TakeCompactPlace();
         for (var part = TouchHudPlaces.FirstPlaced; (int)part < TouchParts; part++)
         {
@@ -209,6 +219,8 @@ public partial class HudScene
             return;
         }
         var r = TouchRect(m, e);
+        // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes
+        if (r.Size == Vector2.Zero && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;
         r.Position -= shift;
         float minH = 0f;
@@ -224,11 +236,11 @@ public partial class HudScene
             minH = (top + (rows == 0 ? 0f : QuestBar + questGuideSide.ListHeight(1))) * unit;
         }
         else if (part == TouchHudPart.Notice)       // its list lies outside the screen
-            r = new Rect2(Mathf.Max(0f, r.Position.X), r.GetCenter().Y - NoticeHandleH * .5f * unit, NoticeHandleW * unit, NoticeHandleH * unit);
+            r = new Rect2(Mathf.Max(touchLayout.HudSide, r.Position.X), r.GetCenter().Y - NoticeHandleH * .5f * unit, NoticeHandleW * unit, NoticeHandleH * unit);
         else if (part == TouchHudPart.SidePopup)    // the open popup slides out of its button and back into it
         {
             if (r.Size.X < SidePopupFolded * unit) touchPopupY = r.Position.Y / unit;
-            r = new Rect2(0f, touchPopupY * unit, 66f * unit, 103f * unit);    // the glow above and below it takes a finger too
+            r = new Rect2(touchLayout.HudSide, touchPopupY * unit, 66f * unit, 103f * unit);    // the glow above and below it takes a finger too
         }
         else if (part == TouchHudPart.StatBar && TouchChild(e, "m_playerInfo") is { } info && TouchRect(m, info) is { Size: var size } g && size != Vector2.Zero)
         {
@@ -245,7 +257,12 @@ public partial class HudScene
     static Rect2 TouchRect(MovieDialog m, AsDisplayObject o)
     {
         var b = o is AsContainer c ? c.VisibleBounds() : o.GetBounds(o);
-        if (b.IsEmpty) return default;
+        return b.IsEmpty ? default : TouchRect(m, o, b);
+    }
+
+    /// <summary>A box in an object's own space, in window pixels.</summary>
+    static Rect2 TouchRect(MovieDialog m, AsDisplayObject o, RectD b)
+    {
         var (x0, y0) = o.LocalToGlobal(b.X, b.Y);
         var (x1, y1) = o.LocalToGlobal(b.X + b.W, b.Y + b.H);
         var t = m.View.GetGlobalTransformWithCanvas();
@@ -398,9 +415,14 @@ public partial class HudScene
             end = origin - (float)(n.AtY - n.HomeY) * unit + foot * unit;
         }
         touchUnits[(int)TouchHudPart.MenuRow] = unit;
-        KeepTouchGround(TouchChild(entity, "m_deco"), low);
+        KeepTouchGround(TouchChild(entity, "m_deco"), touchLayout.IsCompact ? 0 : low);
         if (low == 0) return;
-        float cell = TouchMenu.Cell(unit, touchLayout.PxPerMm), scale = TouchMenu.Scale(unit, touchLayout.PxPerMm) * unit, right = touchLayout.Width - TouchMenu.Edge * unit;
+        if (touchLayout.IsCompact)
+        {
+            MoveTouchOuterIcon(m, inside, above);
+            if (touchOpen is TouchOpen.Buffs or TouchOpen.Map) (low, above) = (1, 0);       // the menu's own icon alone
+        }
+        float cell = TouchMenu.Cell(unit, touchLayout.PxPerMm), scale = TouchMenu.Scale(unit, touchLayout.PxPerMm) * unit, right = touchLayout.Width - touchLayout.HudSide - TouchMenu.Edge * unit;
         float h = TouchMenu.RowHeight * scale;
         touchPlaces.Set(TouchHudPart.MenuRow, right - low * cell, end - h, low * cell, h);
         if (above == 0) return;
@@ -512,15 +534,23 @@ public partial class HudScene
         SendTouchMouse(vp, new Vector2(-64f, -64f), 0);
     }
 
+    /// <summary>The cell of a menu icon, by its number in its rows.</summary>
+    Rect2 TouchCell(TouchHudPart part, int number)
+    {
+        float unit = touchUnits[(int)part], cell = TouchMenu.Cell(unit, touchLayout.PxPerMm), scale = TouchMenu.Scale(unit, touchLayout.PxPerMm);
+        int columns = part == TouchHudPart.MenuRow ? int.MaxValue : TouchMenu.Columns, column = number % columns;
+        float step = TouchMenu.RowStep * scale * unit, h = part == TouchHudPart.MenuRow ? TouchMenu.RowHeight * scale * unit : step;
+        float left = touchPlaces.MenuOnLeft(part) ? touchPlaces.X(part) + column * cell : touchPlaces.X(part) + touchPlaces.Width(part) - (column + 1) * cell;
+        float bottom = touchPlaces.Y(part) + touchPlaces.Height(part) - number / columns * step;
+        return new Rect2(left, bottom - h, cell, h);
+    }
+
     void PlaceTouchIcon(ref TouchNudge n)
     {
         if (n.Number < 0) return;
         float unit = touchUnits[(int)n.Part], cell = TouchMenu.Cell(unit, touchLayout.PxPerMm), scale = TouchMenu.Scale(unit, touchLayout.PxPerMm);
-        int columns = n.Part == TouchHudPart.MenuRow ? int.MaxValue : TouchMenu.Columns, column = n.Number % columns;
-        float step = TouchMenu.RowStep * scale * unit, h = n.Part == TouchHudPart.MenuRow ? TouchMenu.RowHeight * scale * unit : step;
-        float left = touchPlaces.MenuOnLeft(n.Part) ? touchPlaces.X(n.Part) + column * cell : touchPlaces.X(n.Part) + touchPlaces.Width(n.Part) - (column + 1) * cell;
-        float bottom = touchPlaces.Y(n.Part) + touchPlaces.Height(n.Part) - n.Number / columns * step;
-        n.Cell = new Rect2(left, bottom - h, cell, h);
+        n.Cell = TouchCell(n.Part, n.Number);
+        float left = n.Cell.Position.X, bottom = n.Cell.End.Y;
         var button = new Vector2((float)n.Button.Matrix.Tx, (float)n.Button.Matrix.Ty) + new Vector2(TouchMenu.Button, TouchMenu.Button) * .5f;
         var origin = new Vector2(Mathf.Round(left + cell * .5f) - button.X * scale * unit, Mathf.Round(bottom - touchMenuFoot * scale * unit));
         n.Middle = origin + button * scale * unit;
@@ -542,6 +572,13 @@ public partial class HudScene
                 touchNudges.RemoveAt(i);
             }
         float icon = Mathf.Round(Mathf.Max(BuffIcon.Size * unit, BuffIconMm * touchLayout.PxPerMm));
+        if (touchLayout.IsCompact)
+        {
+            bool all = touchOpen == TouchOpen.Buffs;
+            touchPlaces.SetGrid(part, icon, icon * 42f / BuffIcon.Size, all ? Math.Max(playerInfo.Effects.Active, CompactBuffs + 1) : CompactBuffs + 1,
+                all ? AllBuffColumns : CompactBuffColumns, all ? AllBuffRows : CompactBuffRows);
+            return;
+        }
         touchPlaces.SetGrid(part, icon, icon * 42f / BuffIcon.Size, part == TouchHudPart.Buffs ? BuffsWanted : DebuffsWanted, BuffColumns, BuffRows);
     }
 
@@ -556,8 +593,10 @@ public partial class HudScene
         var at = playerInfoMovie.View.GetGlobalTransformWithCanvas().AffineInverse() * corner.Round();
         var (x, y) = clip.GlobalToLocal(at.X, at.Y);
         // to a hundredth of a unit: the same place is the same value each time
-        effects.PlaceStrip(debuffs, new BuffRowPlace(Math.Round(x, 2), Math.Round(y, 2), icon / (BuffIcon.Size * unit), BuffTextMm * touchLayout.PxPerMm / unit,
-            touchPlaces.Columns(part), touchPlaces.Rows(part), leftward));
+        var place = new BuffRowPlace(Math.Round(x, 2), Math.Round(y, 2), icon / (BuffIcon.Size * unit), BuffTextMm * touchLayout.PxPerMm / unit,
+            touchPlaces.Columns(part), touchPlaces.Rows(part), leftward);
+        if (touchLayout.IsCompact) effects.PlaceTogether(place, touchOpen == TouchOpen.Buffs ? int.MaxValue : CompactBuffs);
+        else effects.PlaceStrip(debuffs, place);
     }
 
     int TouchNudgeOf(AsDisplayObject o)
@@ -571,7 +610,11 @@ public partial class HudScene
         foreach (ref var n in CollectionsMarshal.AsSpan(touchNudges))
         {
             if (touchPlaces.Width(n.Part) <= 0f) continue;
-            if (n.Button != null) { PlaceTouchIcon(ref n); continue; }
+            if (n.Button != null)
+            {
+                if (touchOpen is not (TouchOpen.Buffs or TouchOpen.Map)) PlaceTouchIcon(ref n);
+                continue;
+            }
             double x = n.HomeX, y = n.HomeY;
             float unit = touchUnits[(int)n.Part];
             if (touchPlaces.Moved(n.Part))
@@ -657,6 +700,9 @@ public partial class HudScene
         }
         touchNudges.Clear();
         HomeTouchGround();
+        touchOpen = TouchOpen.None;
+        SyncTouchCompact();
+        playerInfo?.Effects?.PlaceTogether(null);
         playerInfo?.Effects?.PlaceStrip(debuffs: false, null);
         playerInfo?.Effects?.PlaceStrip(debuffs: true, null);
         questGuideSide?.SetPageRows(QuestGuideController.AllRows);

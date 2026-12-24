@@ -516,12 +516,12 @@ public class TouchControlsTests
     {
         reader.ChainPlace = 1;
         var (ox, oy) = Out(TouchButton.Slot2);
-        Assert.That(Swipe(TouchButton.Slot2, ox * 8, oy * 8, 120)[0].Slot, Is.EqualTo(TouchReader.SlotOf(1, 1)));
+        Assert.That(Swipe(TouchButton.Slot2, ox * 8, oy * 8, 120)[0].Slot, Is.EqualTo(layout.SlotOf(1, 1)));
         reader.TurnPage(1, 200);
         var (x, y) = At(TouchButton.Slot2);
         reader.Down(1, x, y, 300);
         Frames(300 + TouchReader.AimHoldMs);
-        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, TouchReader.SlotOf(1, 1), 0, 0) }));
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, layout.SlotOf(1, 1), 0, 0) }));
     }
 
     // ---- several fingers ----

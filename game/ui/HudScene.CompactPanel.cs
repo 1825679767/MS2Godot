@@ -44,6 +44,7 @@ public partial class HudScene
             compactPanel.Restore(list, goals);
             compactPanel.Chosen += () => Settings.SaveCompactPanel(compactPanel.Open, compactPanel.MissionOpen);
             compactPanel.Changed += PlaceCompactParts;
+            compactPanel.Opened += () => SetTouchOpen(TouchOpen.None);      // one thing of the controls is open at a time
         }
         if (!compactOn)
         {
@@ -78,7 +79,7 @@ public partial class HudScene
         touchPlaces.SetNew(TouchHudPart.QuestStrip, (float)CompactPanel.Width * CompactUnit, CompactHighMm * mm, CompactLeastMm * mm);
     }
 
-    /// <summary>Puts the panel to the place found; with none it keeps the one it had.</summary>
+    /// <summary>Puts the panel to the place found; with none it keeps the one it had, and the compact controls put it away.</summary>
     void TakeCompactPlace()
     {
         if (!compactOn) return;

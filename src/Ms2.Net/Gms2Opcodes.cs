@@ -148,6 +148,7 @@ static class Gms2Opcodes {
         [Inbound.MeretUse] = 0x119,
         [Inbound.UiText] = 0x96,
         [Inbound.NewsNotification] = 0xA1,
+        [Inbound.PlayNpcSound] = 0x97,      // upstream SendOp PlayNpcSound, after UiText; read by OnPlayNpcSound @0x140c21fc0 of the GMS2 exe
         [Inbound.PlaySystemSound] = 0xC5,
         [Inbound.RecallScroll] = 0xBE,
         [Inbound.UserConditionEvent] = 0xBF,

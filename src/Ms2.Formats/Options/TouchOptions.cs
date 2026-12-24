@@ -23,8 +23,9 @@ public static class TouchOptions
     public const int ItemOff = -1, ItemAuto = 0;
 
     /// <summary>The settings section, and the option keys in it.</summary>
-    public const string Section = "touch", ModeKey = "touch_mode", SizeKey = "touch_size", OpacityKey = "touch_opacity",
-        LeftHandedKey = "touch_left_handed", MenuSideKey = "touch_menu_side", CompactKey = "touch_compact", KeepPageKey = "touch_keep_page", CameraDragKey = "touch_camera_drag",
+    public const string Section = "touch", ModeKey = "touch_mode", WindowsKey = "touch_windows", SizeKey = "touch_size", OpacityKey = "touch_opacity",
+        LeftHandedKey = "touch_left_handed", MenuSideKey = "touch_menu_side", CompactKey = "touch_compact", KeepPageKey = "touch_keep_page",
+        CompactControlsKey = "touch_compact_controls", FadeKey = "touch_fade", PageReturnKey = "touch_page_return", CameraDragKey = "touch_camera_drag",
         Item1Key = "touch_item1", Item2Key = "touch_item2", ChainPlaceKey = "touch_chain_place", Chain1Key = "touch_chain1",
         Chain2Key = "touch_chain2", Chain3Key = "touch_chain3", Chain4Key = "touch_chain4";
 
@@ -34,6 +35,8 @@ public static class TouchOptions
     public static readonly int[] ModeValues = { (int)Mode.Auto, (int)Mode.On, (int)Mode.Off };
     public static readonly string[] MenuSideLabels = { "Beside the stick", "Below the skills" };
     public static readonly int[] MenuSideValues = { (int)MenuSide.Stick, (int)MenuSide.Skills };
+    public static readonly string[] CompactControlsLabels = { "On phones", "Always", "Never" };
+    public static readonly int[] CompactControlsValues = ModeValues;
     public static readonly string[] ItemLabels = SlotLabels("Off", "Next item");
     public static readonly int[] ItemValues = Numbers(ItemOff, Slots);
     public static readonly string[] ChainLabels = SlotLabels("None");
@@ -75,4 +78,12 @@ public static class TouchOptions
 
     /// <summary>Whether the controls may show: the mode, and for Auto a touch device.</summary>
     public static bool Wanted(Mode m, bool touchDevice) => m == Mode.On || (m == Mode.Auto && touchDevice);
+
+    /// <summary>A touch device whose short side is smaller than this gets the phone windows; a tablet shows the desktop's well.</summary>
+    public const double PhoneShortSideMm = 100;
+
+    /// <summary>Whether windows open in their layout for a phone: the option, and for Auto a touch device of a phone's size.</summary>
+    /// <param name="shortSidePx">The shorter side of the window in pixels of a screen with <paramref name="dpi"/> of them per inch.</param>
+    public static bool PhoneWindows(Mode m, bool touchDevice, double shortSidePx, double dpi) =>
+        m == Mode.On || (m == Mode.Auto && touchDevice && dpi > 0 && shortSidePx * 25.4 / dpi < PhoneShortSideMm);
 }

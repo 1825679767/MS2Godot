@@ -27,7 +27,7 @@ namespace Ms2Godot.Tests;
 /// - the bag opened in the middle lets go of everything, and takes the finger that lands on it; a key hides the controls and a
 ///   finger brings them back;
 /// - the idle controls' tick allocates 0 B.
-/// <c>--shot-dir DIR</c> (on a display) saves pictures, <c>--size WxH</c> sizes the window, <c>--safe L,T,R,B</c> gives a safe area's insets. Needs <c>--options-file</c> after
+/// <c>--compact 1</c> does the same with the compact layout and its four pages. <c>--shot-dir DIR</c> (on a display) saves pictures, <c>--size WxH</c> sizes the window, <c>--safe L,T,R,B</c> gives a safe area's insets. Needs <c>--options-file</c> after
 /// "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchControlsCheck : Node
@@ -37,12 +37,14 @@ public partial class TouchControlsCheck : Node
         bool optionsFile = false;
         var size = new Vector2I(1280, 720);
         string shots = null, safe = null;
+        bool compact = false;
         var args = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < args.Length; i++)
         {
             if (args[i] == "--options-file") optionsFile = true;
             if (args[i] == "--shot-dir") shots = args[i + 1];
             if (args[i] == "--safe") safe = args[i + 1];
+            if (args[i] == "--compact") compact = args[i + 1] == "1";
             if (args[i] == "--size" && args[i + 1].Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h))
                 size = new Vector2I(w, h);
         }
@@ -57,7 +59,7 @@ public partial class TouchControlsCheck : Node
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", safe);
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", (size.Length() / inches).ToString(System.Globalization.CultureInfo.InvariantCulture));
         GetTree().Root.Size = size;
-        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchControlsDriver { ShotDir = shots });
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchControlsDriver { ShotDir = shots, Compact = compact });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }
 }
@@ -67,6 +69,7 @@ public partial class TouchControlsDriver : Node
     const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
     const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
     public string ShotDir;
+    public bool Compact;        // the phone layout, else the full one
     readonly List<string> fails = new();
     HudScene hud;
     UiModel model;
@@ -101,7 +104,7 @@ public partial class TouchControlsDriver : Node
     TouchButton Place(int i) => (TouchButton)((int)TouchButton.Slot1 + i);
     float Mm => layout.PxPerMm;
 
-    Vector2 Out(TouchButton b) => b == TouchButton.Slot1 ? new Vector2(-1f, -1f).Normalized() : (At(b) - new Vector2(layout.PivotPxX, layout.PivotPxY)).Normalized();
+    Vector2 Out(TouchButton b) => b == layout.Pivot ? new Vector2(-1f, -1f).Normalized() : (At(b) - new Vector2(layout.PivotPxX, layout.PivotPxY)).Normalized();
 
     void Shot(string name)
     {
@@ -162,7 +165,7 @@ public partial class TouchControlsDriver : Node
     }
 
     /// <summary>The offline character's job with its skills learnt, at level 70, and 22 of them on the bars, each aim kind first.</summary>
-    internal static UiModel Seed(HudScene hud)
+    internal static UiModel Seed(HudScene hud, bool dash = false, int places = TouchLayout.Places)
     {
         object Get(string field) => typeof(HudScene).GetField(field, Private)!.GetValue(hud);
         var model = (UiModel)Get("hudModel");
@@ -179,6 +182,9 @@ public partial class TouchControlsDriver : Node
             .GroupBy(s => s.Kind).OrderBy(g => g.Key).Select(g => new Queue<int>(g.Select(s => s.Id))).ToList();
         var ids = new List<int>();
         while (ids.Count < TouchLayout.Slots && byKind.Any(q => q.Count > 0)) foreach (var q in byKind) if (q.Count > 0 && ids.Count < TouchLayout.Slots) ids.Add(q.Dequeue());
+        // a skill that moves the character on the second page is the dodge button
+        int move = dash ? ids.FindIndex(id => TouchSkills.Of(t.GetSkillData((uint)id), 1, model.Tables.MagicPaths).Aim == TouchAim.Move) : -1;
+        if (move >= 0 && move < places) (ids[move], ids[places]) = (ids[places], ids[move]);
         GD.Print($"touch controls: job {group}: {pool.Count} skills to use, {ids.Count} on the bars");
         var info = Get("playerInfo");
         var fields = (QuickSlotEntry[])info.GetType().GetField("slotFields", Private)!.GetValue(info);
@@ -212,12 +218,14 @@ public partial class TouchControlsDriver : Node
         long off = Measure(1000);
         Check(off == 0, $"off, 1000 ticks allocate {off} B");
         model = Seed(hud);
+        Settings.TouchCompactControls = Compact ? TouchOptions.Mode.On : TouchOptions.Mode.Off;
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return 20;
         Check((bool)Get("touchUp"), "the option on brings nothing up");
         if (!(bool)Get("touchUp")) yield break;
         reader = (TouchReader)Get("touchReader");
         layout = (TouchLayout)Get("touchLayout");
+        Check(layout.IsCompact == Compact, "the compact option does not choose the layout");
         slots = (TouchSlot[])Get("touchSlots");
         var me = Me;
         for (int i = 0; i < TouchLayout.Slots; i++) GD.Print($"touch controls: slot {i + 1}: {slots[i].SkillId}/{slots[i].ItemId} {slots[i].Skill.Aim} {reader.Uses[i]} {slots[i].Reason} key {SlotKey(i)} icon {(slots[i].Icon != null)}");
@@ -228,10 +236,10 @@ public partial class TouchControlsDriver : Node
         yield return 1;
 
         // every slot of every page by a tap
-        for (int page = 0; page < TouchLayout.Pages; page++)
-            for (int i = 0; i < TouchLayout.Places; i++)
+        for (int page = 0; page < layout.PageCount; page++)
+            for (int i = 0; i < layout.PagePlaces; i++)
             {
-                int slot = TouchReader.SlotOf(i, page);
+                int slot = layout.SlotOf(i, page);
                 if (slot < 0) continue;
                 while (reader.Page != page) reader.TurnPage(1, Time.GetTicksMsec());
                 if (i == 0)
@@ -255,10 +263,10 @@ public partial class TouchControlsDriver : Node
         while (reader.Page != 0) reader.TurnPage(1, Time.GetTicksMsec());
 
         // flicks use the other pages' slots, the page stays
-        for (int i = 0; i < TouchLayout.Places; i++)
+        for (int i = 0; i < layout.PagePlaces; i++)
             for (int dir = 1; dir >= -1; dir -= 2)
             {
-                int slot = TouchReader.SlotOf(i, dir > 0 ? 1 : 2);
+                int slot = layout.SlotOf(i, dir > 0 ? 1 : layout.PageCount - 1);
                 if (slot < 0 || slots[slot].Empty) continue;
                 Clear();
                 Finger(0, At(Place(i)), true);
@@ -286,11 +294,11 @@ public partial class TouchControlsDriver : Node
         {
             int slot = Array.FindIndex(slots, s => !s.Empty && !s.IsItem && s.Skill.Aim == kind && s.Reason == SlotDisableReason.None && s.Cool <= 0f);
             if (slot < 0) { GD.Print($"touch controls: no ready {kind} skill"); continue; }
-            var b = Place(slot % TouchLayout.Places);
+            var b = Place(slot % layout.PagePlaces);
             foreach (var dir in new[] { new Vector2(-1f, 0f), new Vector2(0.6f, -0.8f) })
             {
                 FillSp();
-                while (reader.Page != slot / TouchLayout.Places) reader.TurnPage(1, Time.GetTicksMsec());
+                while (reader.Page != slot / layout.PagePlaces) reader.TurnPage(1, Time.GetTicksMsec());
                 Clear();
                 if (reader.Uses[slot] != TouchUse.Aim) { GD.Print($"touch controls: slot {slot + 1} {kind} is {reader.Uses[slot]}"); break; }
                 double down = Time.GetTicksMsec();
@@ -314,7 +322,7 @@ public partial class TouchControlsDriver : Node
                 else GD.Print($"touch controls: {kind} slot {slot + 1} gave no cast: {slots[slot].Reason} cool {slots[slot].Cool}");
                 for (int w = 0; w < 200 && !CastOver(); w++) yield return 0;
             }
-            while (reader.Page != slot / TouchLayout.Places) reader.TurnPage(1, Time.GetTicksMsec());
+            while (reader.Page != slot / layout.PagePlaces) reader.TurnPage(1, Time.GetTicksMsec());
             Clear();
             double landed = Time.GetTicksMsec();
             Finger(0, At(b), true);
