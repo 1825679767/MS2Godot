@@ -47,6 +47,7 @@ public sealed class ServerWindow : IDrawn
         list.Changed = Followed;
         list.Asked = Asked;
         Focus = list.Count > 0 ? ServerSpot.Row : ServerSpot.Single;
+        if (Asking) Asked();        // the page took another look while it asked
         Followed();
     }
 

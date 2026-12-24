@@ -109,17 +109,104 @@ public class ServerBrowserTests
         Assert.That(p.Names, Is.EqualTo("S1, S2"));
         second.SetResult(new ServerAnswer(true, 10));
         Assert.That((p.B.StateOf(0), p.B.StateOf(1)), Is.EqualTo((ServerState.Up, ServerState.Asking)));
-        // the one that is gone says nothing any more, and an older answer does not replace a newer question's
+        // the one that is gone says nothing any more, and an older answer does not go to the server's new address
         p.Waiting["192.0.2.1"].SetResult(new ServerAnswer(true, 10));
         var old = p.Waiting["192.0.2.3"];
-        p.B.Refresh();
+        p.B.Choose(1);
+        p.B.AskEdit();
+        p.B.AddressText = "192.0.2.4:6553";
+        p.B.Yes();
         old.SetResult(new ServerAnswer(true, 10));
         Assert.That(p.B.StateOf(1), Is.EqualTo(ServerState.Asking));
-        p.Waiting["192.0.2.3"].SetResult(default);
+        p.Waiting["192.0.2.4"].SetResult(default);
         Assert.That(p.B.StateOf(1), Is.EqualTo(ServerState.Down));
+        p.B.Refresh();
         p.B.Close();
         p.Waiting["192.0.2.2"].SetResult(default);
         Assert.That(p.B.StateOf(0), Is.EqualTo(ServerState.Up), "a page that is gone hears nothing");
+    }
+
+    /// <summary>A server counts its open connections: pressing Refresh again and again, or an address that stands twice, does not add any.</summary>
+    [Test]
+    public void AServerIsAskedOnceAtATime()
+    {
+        var p = Open(2, wait: true);
+        int asked = 0;
+        var probe = p.B.Probe;
+        p.B.Probe = (host, port, stop) => { asked++; return probe(host, port, stop); };
+        p.B.AskAdd();
+        (p.B.NameText, p.B.AddressText) = ("the same", "192.0.2.1:6553");
+        p.B.Yes();
+        for (int i = 0; i < 5; i++) p.B.Refresh();
+        Assert.That(asked, Is.EqualTo(2));
+        p.Waiting["192.0.2.1"].SetResult(new ServerAnswer(true, 10));
+        Assert.That((p.B.StateOf(0), p.B.StateOf(1), p.B.StateOf(2)), Is.EqualTo((ServerState.Up, ServerState.Asking, ServerState.Up)), "both rows get the answer");
+        p.Waiting["192.0.2.2"].SetResult(default);
+        Assert.That(p.B.Pending, Is.Zero);
+        p.B.Refresh();
+        Assert.That(asked, Is.EqualTo(4), "one that answered can be asked again");
+        p.B.Close();
+    }
+
+    /// <summary>Another client on the same machine adds, changes and removes servers while this page is open.</summary>
+    [Test]
+    public void AnotherClientsChangesComeWithTheNextSave()
+    {
+        Open(0).B.Close();
+        var first = ServerList.Load(StorePath);
+        for (int i = 0; i < 3; i++) first.Add("S" + i, $"192.0.2.{i + 1}:6553", out _);
+        Assert.That(first.Save(StorePath, out _), Is.True);
+        var p = Open(-1);
+        AllUp(p, 9);
+        p.B.Refresh();
+        p.B.Choose(2);
+        var other = ServerList.Load(StorePath);
+        other.RemoveAt(0);
+        other.Add("theirs", "192.0.2.8:6553", out _);
+        other.Save(StorePath, out _);
+        p.B.AskEdit();
+        p.B.NameText = "mine";
+        p.B.Yes();
+        Assert.That(p.Names, Is.EqualTo("S1, mine, theirs"));
+        Assert.That((p.B.Chosen, p.B.StateOf(2)), Is.EqualTo((1, ServerState.Up)), "the same server is chosen, and the new one was asked");
+        // it removed the server this page asks about; every server learns its game, which saves in the middle of the round
+        p.B.AskRemove();
+        other = ServerList.Load(StorePath);
+        other.RemoveAt(1);
+        other.Save(StorePath, out _);
+        for (int i = 1; i <= 9; i++) p.Answers["192.0.2." + i] = new ServerAnswer(true, 20, ServerKind.Korean);
+        Assert.DoesNotThrow(p.B.Refresh);
+        Assert.That((p.Names, p.B.Question), Is.EqualTo(("S1, theirs", ServerAsk.None)));
+        p.B.Close();
+    }
+
+    /// <summary>A list made elsewhere can hold a longer name than the field takes: an edit of the address does not cut it.</summary>
+    [Test]
+    public void ALongNameFromTheFileIsNotCutByAnEdit()
+    {
+        string name = new('n', 300);
+        File.WriteAllText(StorePath, "{\"servers\":[{\"name\":\"" + name + "\",\"address\":\"192.0.2.1:6553\"}]}");
+        var p = Open(-1);
+        p.B.AskEdit();
+        Assert.That((p.B.NameText, p.B.NameRoom), Is.EqualTo((name, 300)));
+        p.B.No();
+        p.B.AskAdd();
+        Assert.That(p.B.NameRoom, Is.EqualTo(ServerBrowser.NameLength));
+        Assert.That(ServerBrowser.AddressLength, Is.GreaterThanOrEqualTo(253 + ":65535".Length), "the longest host name");
+    }
+
+    /// <summary>The window's size or the UI scale changes while a question is open: the page takes another look, and the question stands in it.</summary>
+    [Test]
+    public void AQuestionStaysOpenWhenThePageTakesAnotherLook()
+    {
+        var p = Open(2);
+        AllUp(p, 2);
+        p.B.Refresh();
+        p.B.AskRemove();
+        var w = new ServerWindow(p.B);
+        Assert.That(w.Focus, Is.EqualTo(ServerSpot.No));
+        w.Enter();
+        Assert.That((p.B.Question, p.B.Count, p.Done.Count), Is.EqualTo((ServerAsk.None, 2, 0)), "Enter answers the question and does not connect under it");
     }
 
     [Test]
@@ -229,13 +316,13 @@ public class ServerBrowserTests
 
     // ---- asking a server
 
-    static async Task<ServerAnswer> AskOne(Func<NetworkStream, Task> server)
+    static async Task<ServerAnswer> AskOne(Func<NetworkStream, Task> server, string host = "127.0.0.1")
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();
         try
         {
-            var asked = ServerProbe.Ask("127.0.0.1", ((IPEndPoint)l.LocalEndpoint).Port, CancellationToken.None);
+            var asked = ServerProbe.Ask(host, ((IPEndPoint)l.LocalEndpoint).Port, CancellationToken.None);
             using var c = await l.AcceptTcpClientAsync();
             await server(c.GetStream());
             return await asked;
@@ -259,6 +346,32 @@ public class ServerBrowserTests
     {
         var answer = await AskOne(async s => { var h = Hello(version); await s.WriteAsync(h.AsMemory(0, 7)); await s.FlushAsync(); await s.WriteAsync(h.AsMemory(7)); });
         Assert.That((answer.Up, answer.Kind), Is.EqualTo((true, kind)));
+    }
+
+    /// <summary>A name with several addresses: the server listens on the last of them only.</summary>
+    [Test]
+    public async Task AServerIsFoundByItsName()
+    {
+        var answer = await AskOne(async s => await s.WriteAsync(Hello(2525)), "localhost");
+        Assert.That((answer.Up, answer.Kind), Is.EqualTo((true, ServerKind.Korean)));
+    }
+
+    /// <summary>The page is left while a server says nothing: its connection goes at once, not when the wait is over.</summary>
+    [Test]
+    public async Task LeavingThePageEndsItsConnections()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        try
+        {
+            using var page = new CancellationTokenSource();
+            var asked = ServerProbe.Ask("127.0.0.1", ((IPEndPoint)l.LocalEndpoint).Port, page.Token);
+            using var c = await l.AcceptTcpClientAsync();
+            page.Cancel();
+            await asked;
+            Assert.That(await c.GetStream().ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(5)), Is.Zero, "closed, and nothing was sent on it");
+        }
+        finally { l.Stop(); }
     }
 
     [Test]
@@ -515,6 +628,31 @@ public class ServerBrowserTests
         Assert.That(p.Done, Is.EqualTo(new[] { "connect 192.0.2.2:6553", "connect 192.0.2.2:6553" }));
         Tap(w, "single"); Tap(w, "options");
         Assert.That(p.Done.Skip(2), Is.EqualTo(new[] { "single", "options" }));
+    }
+
+    /// <summary>The first row is chosen from the start, and the row after a removed one: a first tap there is not a second one.</summary>
+    [Test]
+    public void TheFirstTapOnTheChosenRowDoesNotConnect()
+    {
+        var (p, w) = Phone(3);
+        Tap(w, "server 0");
+        Assert.That(p.Done, Is.Empty);
+        Tap(w, "remove");
+        Tap(w, "yes");
+        Assert.That((p.Names, p.B.Chosen), Is.EqualTo(("S1, S2", 0)));
+        Tap(w, "server 0");
+        Assert.That(p.Done, Is.Empty);
+        Tap(w, "server 0");
+        Assert.That(p.Done, Is.EqualTo(new[] { "connect 192.0.2.2:6553" }));
+    }
+
+    [Test]
+    public void AKeyOnTheChosenRowConnectsAtOnce()
+    {
+        var (p, w) = Phone(3);
+        w.Arrow(0, 1);
+        w.Enter();
+        Assert.That(p.Done, Is.EqualTo(new[] { "connect 192.0.2.1:6553" }));
     }
 
     [Test]

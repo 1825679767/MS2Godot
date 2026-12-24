@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using Ms2.Net;
 using Ms2.Net.Wire;
@@ -14,7 +15,7 @@ public readonly record struct ServerAnswer(bool Up, int Ms = 0, ServerKind Kind 
 /// </summary>
 public static class ServerProbe
 {
-    /// <summary>A connection attempt gives up after this long, and so does the wait for the server's first words.</summary>
+    /// <summary>A connection attempt gives up after this long (the lookup of its name too), and so does the wait for the server's first words.</summary>
     public const int ConnectMs = 800, HelloMs = 500;
 
     /// <summary>Never throws, and runs on the pool from its first line on: a name is looked up there too.</summary>
@@ -22,16 +23,26 @@ public static class ServerProbe
     {
         try
         {
+            var at = await AddressesOf(host, stop).ConfigureAwait(false);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
             limit.CancelAfter(ConnectMs);
             using var client = new TcpClient();
             var watch = Stopwatch.StartNew();
-            await client.ConnectAsync(host, port, limit.Token).ConfigureAwait(false);
+            await client.ConnectAsync(at, port, limit.Token).ConfigureAwait(false);
             int ms = (int)watch.ElapsedMilliseconds;
             return new ServerAnswer(true, ms, await KindOf(client.GetStream(), stop).ConfigureAwait(false));
         }
         catch (Exception) { return default; }
     });
+
+    /// <summary>The name is looked up first: the first lookup of a name takes much longer than the way to the server, whose time is shown.</summary>
+    static async Task<IPAddress[]> AddressesOf(string host, CancellationToken stop)
+    {
+        if (IPAddress.TryParse(host, out var ip)) return new[] { ip };
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(ConnectMs);
+        return await Dns.GetHostAddressesAsync(host, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false);   // the system's lookup itself does not stop
+    }
 
     static async Task<ServerKind> KindOf(NetworkStream from, CancellationToken stop)
     {
