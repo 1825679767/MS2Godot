@@ -39,11 +39,11 @@ public sealed class VideoPlayback : IDisposable
     void Run()
     {
         double offset = 0, step = video.FrameRate > 0 ? 1 / video.FrameRate : 1 / 30.0;
+        YuvFrame slot = null;                   // the frame being filled: neither in the queue nor free
         try
         {
             while (!stop)
             {
-                YuvFrame slot;
                 lock (gate)
                 {
                     while (!stop && ready.Count >= depth) Monitor.Wait(gate);
@@ -56,7 +56,7 @@ public sealed class VideoPlayback : IDisposable
                     if (!Loop || video.Decoder.FramesDecoded == 0) break;
                     offset += video.Decoder.FramesDecoded * step;
                     video.Rewind();
-                    lock (gate) { if (slot != null) free.Enqueue(slot); Loops++; }
+                    lock (gate) { if (slot != null) free.Enqueue(slot); slot = null; Loops++; }
                     continue;
                 }
                 if (slot == null || slot.Y.Length != f.Y.Length || slot.Cb.Length != f.Cb.Length)
@@ -66,7 +66,7 @@ public sealed class VideoPlayback : IDisposable
                 Buffer.BlockCopy(f.Cb, 0, slot.Cb, 0, f.Cb.Length);
                 Buffer.BlockCopy(f.Cr, 0, slot.Cr, 0, f.Cr.Length);
                 slot.Time = offset + (video.Decoder.FramesDecoded - 1) * step;
-                lock (gate) { ready.Enqueue(slot); Monitor.PulseAll(gate); }
+                lock (gate) { ready.Enqueue(slot); slot = null; Monitor.PulseAll(gate); }
             }
         }
         catch (Exception)
@@ -78,7 +78,12 @@ public sealed class VideoPlayback : IDisposable
             if (owns)
             {
                 video.Dispose();
-                lock (gate) { closed = true; if (stop) GiveBack(); }
+                lock (gate)
+                {
+                    if (slot != null) free.Enqueue(slot);       // the film ended, or broke, with this one still to fill
+                    closed = true;
+                    if (stop) GiveBack();
+                }
             }
         }
         lock (gate) { decoderDone = true; Monitor.PulseAll(gate); }

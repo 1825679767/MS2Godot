@@ -249,6 +249,87 @@ public class StreamedMovieTests
         kept.Dispose();
     }
 
+    /// <summary>A film's file that fails at a read, as one on a drive that is taken away.</summary>
+    sealed class Failing(byte[] data, int reads) : MemoryStream(data, false)
+    {
+        public int Reads;
+        public bool Closed;
+        void Count() { if (++Reads > reads) throw new IOException("gone"); }
+        public override int Read(byte[] buffer, int offset, int count) { Count(); return base.Read(buffer, offset, count); }
+        public override int Read(Span<byte> buffer)
+        {
+            Count();
+            int n = (int)Math.Min(buffer.Length, Length - Position);
+            data.AsSpan((int)Position, n).CopyTo(buffer);
+            Position += n;
+            return n;
+        }
+        protected override void Dispose(bool disposing) { Closed = true; base.Dispose(disposing); }
+    }
+
+    /// <summary>A film gives back every picture buffer it took: at its end (a film that does not loop has one in hand then), let go in
+    /// the middle, and when its file fails under it.</summary>
+    [Test, NonParallelizable]
+    public void AFilmGivesBackEveryPictureItTook([Values("end", "middle", "broken")] string how)
+    {
+        const int held = 8;                     // more than one film of two pictures ahead has in use
+        var usm = MakeUsm(MakeMpeg1(8, 8, Pictures(12)), VideoHeader(16, 16, 10, 1, 12, 8), chunk: 40);
+        var whole = new Failing(usm, int.MaxValue);
+        using (var v = UsmVideo.Open(whole)) while (v.Next() != null) { }
+
+        for (int i = 0; i < 20; i++) FramePool.Take(16, 16, 16, 16, 8, 8);
+        for (int i = 0; i < held; i++) FramePool.Return(new YuvFrame(16, 16, 16, 16, 8, 8));
+        Assert.That(FramePool.Count(16, 16), Is.EqualTo(held));
+
+        var p = new VideoPlayback(UsmVideo.Open(new Failing(usm, how == "broken" ? whole.Reads * 3 / 4 : int.MaxValue)), loop: false, depth: 2, owns: true);
+        int shown = 0;
+        for (var end = Environment.TickCount64 + 5000; !p.Finished && Environment.TickCount64 < end && !(how == "middle" && shown == 5); Thread.Sleep(1))
+            if (p.Update(shown * 0.1 + 1e-6) != null) shown++;
+        Assert.That(shown, how == "end" ? Is.EqualTo(12) : Is.InRange(3, 11));
+        p.End();
+        for (var end = Environment.TickCount64 + 5000; FramePool.Count(16, 16) != held && Environment.TickCount64 < end;) Thread.Sleep(1);
+        Assert.That(FramePool.Count(16, 16), Is.EqualTo(held));
+    }
+
+    /// <summary>A file that fails at any read of the opening is closed, and what was taken to read it is given back.</summary>
+    [Test, NonParallelizable]
+    public void AFileThatFailsWhileItOpensLeavesNothingBehind()
+    {
+        var usm = MakeUsm(MakeMpeg1(8, 8, Pictures(4)), VideoHeader(16, 16, 10, 1, 4, 8), chunk: 40);
+        var whole = new Failing(usm, int.MaxValue);
+        UsmVideo.Open(whole).Dispose();
+        int opening = whole.Reads;
+        long most = 0;
+        for (int round = 0; round < 6; round++)
+            for (int reads = 0; reads < opening; reads++)
+            {
+                var file = new Failing(usm, reads);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Assert.That(() => UsmVideo.Open(file), Throws.InstanceOf<IOException>(), $"after {reads} reads");
+                if (round > 0) most = Math.Max(most, GC.GetAllocatedBytesForCurrentThread() - before);
+                Assert.That(file.Closed, Is.True, $"after {reads} reads");
+            }
+        TestContext.Out.WriteLine($"{opening} reads, {most} bytes at most");
+        Assert.That(most, Is.LessThan(50_000), "the 64 KB window is not made again");
+    }
+
+    /// <summary>A stream cut anywhere comes to its end: one that broke off right behind a picture's start code gave its last picture
+    /// without end.</summary>
+    [Test]
+    public void AStreamCutAnywhereEnds()
+    {
+        const int pictures = 20;
+        var es = MakeMpeg1(8, 8, Enumerable.Range(0, pictures).Select(i => new Picture(40 + i * 5, 90, 200, Predicted: i % 2 == 1)).ToArray());
+        for (int cut = 0; cut <= es.Length; cut++)
+            foreach (var d in new[] { new Mpeg1Decoder(es, cut), new Mpeg1Decoder(new Pieces(es[..cut], cut, 50)) })
+            {
+                int n = 0;
+                while (n <= pictures && d.Decode() != null) n++;
+                Assert.That(d.HasEnded, Is.True, $"cut at {cut} of {es.Length}");
+                d.Close();
+            }
+    }
+
     /// <summary>Films started and ended one over the other never show a picture of another: a frame goes back only when its film is
     /// through with it.</summary>
     [Test]

@@ -35,7 +35,8 @@ public sealed class UsmVideo : IDisposable
         Decoder = reader != null ? new Mpeg1Decoder(reader) : new Mpeg1Decoder(stream.Data, stream.Length);
         var h = stream.Header;
         if (h != null && h.Long(0, "mpeg_dcprec") is >= 8 and <= 11 and var prec) Decoder.IntraDcPrecision = (int)prec;
-        Decoder.HasHeader();
+        try { Decoder.HasHeader(); }
+        catch { Decoder.Close(); throw; }       // the file broke off under the read: nobody has the movie to close it
         Width = h != null && h.Long(0, "disp_width") > 0 ? (int)h.Long(0, "disp_width") : Decoder.Width;
         Height = h != null && h.Long(0, "disp_height") > 0 ? (int)h.Long(0, "disp_height") : Decoder.Height;
         long n = h?.Long(0, "framerate_n") ?? 0, d = h?.Long(0, "framerate_d") ?? 0;

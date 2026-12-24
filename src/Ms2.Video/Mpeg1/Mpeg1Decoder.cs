@@ -225,6 +225,7 @@ public sealed class Mpeg1Decoder
 
     void DecodePicture()
     {
+        startCode = -1;                      // this picture's is read: one left out below goes on to the next, not to itself again
         buffer.Skip(10);                     // temporal_reference
         pictureType = buffer.Read(3);
         buffer.Skip(16);                     // vbv_delay

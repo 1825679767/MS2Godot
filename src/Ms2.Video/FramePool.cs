@@ -8,6 +8,14 @@ internal static class FramePool
     const int MaxLuma = 1 << 20;            // a bigger picture's are not worth holding
     static readonly List<YuvFrame> frames = new(Held);
 
+    /// <summary>How many frames of this size it holds; for tests.</summary>
+    internal static int Count(int width, int height)
+    {
+        int n = 0;
+        lock (frames) foreach (var f in frames) if (f.Width == width && f.Height == height) n++;
+        return n;
+    }
+
     /// <summary>A zeroed frame of this size, one of the pool's or a new one.</summary>
     public static YuvFrame Take(int width, int height, int lumaStride, int lumaHeight, int chromaStride, int chromaHeight)
     {
