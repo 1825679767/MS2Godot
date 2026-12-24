@@ -104,11 +104,20 @@ public sealed class FieldReactors
         /// layer sets it when it builds the model and clears it when the model goes.</summary>
         public bool HasEntity;
         /// <summary>The action key's highlight (CReactor::FUN_140b78b40 @0x140b78b40, reactor.cpp:217-222): set only on a
-        /// reactor with an entity. STILL-OPEN: the entity highlight draw (SetEntityHighlight).</summary>
-        public bool Highlighted { get; internal set; }
+        /// reactor with an entity. The host outlines the entity (<see cref="HighlightSet"/>).</summary>
+        public bool Highlighted { get; private set; }
+
+        internal FieldReactors Field;
 
         /// <summary>The entity went (the model layer cleared <see cref="HasEntity"/>): no highlight is left on it.</summary>
-        public void ClearHighlight() => Highlighted = false;
+        public void ClearHighlight() => SetHighlighted(false);
+
+        internal void SetHighlighted(bool on)
+        {
+            if (Highlighted == on) return;
+            Highlighted = on;
+            Field?.HighlightSet?.Invoke(ObjectId, on);
+        }
 
         /// <summary>GetCurrentStateData: the state at the index, or null.</summary>
         public ReactorTable.State State => Data?.StateAt(StateIndex);
@@ -234,7 +243,7 @@ public sealed class FieldReactors
         replaced = null;
         var data = table?.Get(a.ReactorId);
         if (data == null || data.StateAt(a.State.StateIndex) == null) return null;
-        var r = new Reactor();
+        var r = new Reactor { Field = this };
         r.Init(a, data);
         if (byId.TryGetValue(r.ObjectId, out replaced))
         {
@@ -332,8 +341,13 @@ public sealed class FieldReactors
     static void SetHighlight(Reactor r, bool on)
     {
         if (!r.HasEntity) return;
-        r.Highlighted = on;
+        r.SetHighlighted(on);
     }
+
+    /// <summary>A reactor's highlight changed (SetEntityHighlight(entity id, on, 1, false), util.cpp:1426-1435): its object id and the
+    /// flag. The host outlines the entity in colour 1. Raised on a change only, so a poll that keeps the same reactor costs nothing;
+    /// also raised off when the entity goes (<see cref="Reactor.ClearHighlight"/>).</summary>
+    public Action<int, bool> HighlightSet;
 
     /// <summary>
     /// WorldService::FUN_141bc6c60(pos, 1) (@0x141bc6c60, worldservice_1.cpp), ReactorAction's poll (FUN_14095fcb0): the

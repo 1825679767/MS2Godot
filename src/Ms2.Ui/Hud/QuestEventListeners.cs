@@ -52,7 +52,8 @@ public sealed class QuestEventListeners
     {
         ForType5(id);
         if (General(id) == null) return;
-        Minimap()?.OnQuestEvent(true);        // the log's vfunc_o178_3 is empty
+        QuestLog()?.OnQuestProgress(id);
+        Minimap()?.OnQuestEvent(true);
     }
 
     public void Rewarded(int id)

@@ -95,12 +95,13 @@ public partial class Player : CharacterBody3D
         Mount == null && Ms2.Ui.Items.WeaponStance.StateHoldsWeapons(StateId(State), State == MoveState.Idle && OnWater ? 7 : SubOf(State), !WalkMode);
 
     /// <summary>
+    /// PC::FUN_141659000 on the own rig; in cube mode the weapons go to the sheath (pc.cpp:2494), run again by the mode change
+    /// itself (PC::vfunc_135, pc.cpp:3080), here by the frame's call after <see cref="Craft"/> is set.
     /// STILL-OPEN, PC::FUN_141659000 and PlayAnimation steps not ported: the per-PlayAnimation re-apply of the sequence-filtered
-    /// dummies (FUN_141659790, pc.cpp:2520-2555); cube mode clearing the held flag (pc.cpp:2491-2511, WeaponStance has the
-    /// rule, the game never sets it); State::vfunc_16 forcing weapons on (state.cpp:690) for the other states that answer it (StateHold, StateIdle; StateTriggerEmotion's is <see cref="TriggerEmotionWeapons"/>); StateIdle sub state 0xa calling
+    /// dummies (FUN_141659790, pc.cpp:2520-2555); State::vfunc_16 forcing weapons on (state.cpp:690) for the other states that answer it (StateHold, StateIdle; StateTriggerEmotion's is <see cref="TriggerEmotionWeapons"/>); StateIdle sub state 0xa calling
     /// SetEmotion(0) (stateidle.cpp:387).
     /// </summary>
-    void UpdateWeaponStance() => Weapons?.SetState(InBattle, StateAllowsWeapons, stateForces: TriggerEmotionWeapons);
+    void UpdateWeaponStance() => Weapons?.SetState(InBattle, StateAllowsWeapons, stateForces: TriggerEmotionWeapons, inCubeMode: Craft.InCubeMode);
 
     /// <summary>
     /// The weapon rig of a rebuilt look (after a put-on or put-off, FUN_141656710's UpdateWeaponAction, pc.cpp:1454-1456). The
@@ -110,7 +111,7 @@ public partial class Player : CharacterBody3D
     public void SetWeapons(Net.EquipApplier.WeaponRig rig)
     {
         Weapons = rig;
-        rig?.SetState(InBattle, StateAllowsWeapons, force: true, stateForces: TriggerEmotionWeapons);
+        rig?.SetState(InBattle, StateAllowsWeapons, force: true, stateForces: TriggerEmotionWeapons, inCubeMode: Craft.InCubeMode);
     }
     public Climbables Climbs = new();
     public CubeGrid Cubes = new();

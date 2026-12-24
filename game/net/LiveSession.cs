@@ -1305,7 +1305,7 @@ public partial class LiveSession : Node
     /// HideVibrate 0x76, ShowVibrate 0x77).</summary>
     public readonly Ms2.Ui.FieldVibrates Vibrates = new();
     /// <summary>The own pc's cube mode and craft (PC::m_nCubeModeFFC, m_pCubeCraft).</summary>
-    public readonly Ms2.Ui.CubeCraftState CubeCraft = new();
+    public readonly Ms2.Ui.CubeCraftState CubeCraft = new() { UiHidden = static () => Ms2Godot.Ui.MovieLayerHost.Layers.HudHidden };
     CubeCraftOwner cubeCraftOwner;
     /// <summary>A Fishing packet that changed <see cref="FishingBook"/>, for the open fishing book (it fills its tab again).</summary>
     public event Action<FishingMessage> FishingReceived;
@@ -4042,6 +4042,7 @@ public partial class LiveSession : Node
         if (bindPending) TryBindPlayer();
         TickGameStart();   // WorldService::FUN_141bca240 (worldservice_1.cpp:817): OnGameStart once the own pc is in
         CubeCraft.Owner ??= cubeCraftOwner ??= new CubeCraftOwner(this);
+        CubeCraft.GuideWorldBox ??= OwnGuideBox;
         if (CubeCraft.InCubeMode) FillCubeBuildContext();
         var guideMove = OwnGuideMove();
         // the own construction guide's StateFloat (statefloat.cpp:74-145): its move and rise, before the craft reads its cell
@@ -4051,7 +4052,7 @@ public partial class LiveSession : Node
         FocusOwnGuideCamera();       // CGuideObject::vfunc_127 / vfunc_128: the camera on the own guide while it exists
         CubeCraft.Update();          // MyPC::vfunc_53 (mypc.cpp:2969-2970): the craft's Update while in cube mode
         TickCubeGuideMark();
-        TickConstructionGuides();   // the guides' models (CConstructionGuideObject), every owner's
+        TickConstructionGuides(delta);   // the guides' models (CConstructionGuideObject), every owner's
         Portals?.Tick((uint)game.Session.ServerTick);
         FieldCubeCells()?.TickAway(game.Session.ServerTick);   // CubeMapInformationService::OnTick's FUN_1410c9db0 (:4852)
         TickNests();            // FunctionCubeService::OnTick (functioncubeobject.cpp:2347-2353): the nests' vfunc_3
@@ -5903,6 +5904,8 @@ public partial class LiveSession : Node
                 await Frames(60);
                 GD.Print($"live: create guide movie Esc handled {esc}, up after {Ms2Godot.Ui.Create.CharacterCreateScene.GuideMovieOpenScripted}");
             }
+            // MS2_LIVE_CREATE_DRAGS=<dir>: a makeup and a hair's tail are dragged on the character first, with pictures
+            if (TestHooks.Env(Hook.LIVE_CREATE_DRAGS) is { Length: > 0 } dragDir) await Ms2Godot.Ui.Create.CharacterCreateScene.DragPartsScripted(dragDir);
             Ms2Godot.Ui.Create.CharacterCreateScene.ConfirmScripted(newName);
             await Until(() => flow.Current == GameFlow.State.Lobby && Session.List().Count > before, 600); await Frames(60);
             if (Session.List().Count <= before) { GD.PushWarning("live: create did not add a character"); tree.Quit(1); return; }
@@ -5992,6 +5995,9 @@ public partial class LiveSession : Node
             async void TellEnd() { await built; GD.Print($"live: the language's tables ended after {clock.ElapsedMilliseconds} ms"); }
             if (built != null) TellEnd();
         }
+        if (TestHooks.Env(Hook.LIVE_CREATE_DRAGS) != null)   // set at a later login too: where the server says the parts are
+            foreach (var item in first.Equips)
+                if (item.Appearance is { Length: > 0 } floats) GD.Print($"live: {item.Slot} {item.Id} at [{string.Join(" ", floats.Select(f => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))}]");
         UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnGameStart, first.User.CharacterId.ToString());
         await Until(() => flow.Current == GameFlow.State.Game);
         // MS2_LIVE_HOLD: seconds to stay in the field (a movement script runs meanwhile)

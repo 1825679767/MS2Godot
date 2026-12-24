@@ -1141,18 +1141,39 @@ public sealed class ItemDataTable
         // an id without a file is answered by the index and not kept: a lookup over an id range would otherwise keep one row per id
         if (!perItemIndex.Value.TryGetValue(id, out var entry)) return null;
         if (perItemRows.TryGetValue(id, out var d)) return d;
-        if (GameStrings.Parse(packs.Read("Xml", entry))?.Root is { } root
-            && FeatureElements.SelectEnvironment(packs, root) is { } env)
-        {
-            d = ItemData.Load(id, env, GlobalTransferType());
-            d.LoadGms2Rules(env, GlobalTransferType(), GlobalTransferTypeNA());
-        }
+        d = ReadPerItem(id, entry);
         d?.FillGms2File();
         d?.FillEquipSubtype();
         d?.FillBoxType();
         // the GMS2 files have no rank: the one grade of the item's constant option code (ItemOptionTables.SingleGrade)
         if (d != null && d.Rank == 0 && Gms2RankOf != null) d.Rank = Gms2RankOf(d.ConstantId);
         return perItemRows.GetOrAdd(id, d);
+    }
+
+    ItemData ReadPerItem(int id, string entry)
+    {
+        if (GameStrings.Parse(packs.Read("Xml", entry))?.Root is not { } root
+            || FeatureElements.SelectEnvironment(packs, root) is not { } env) return null;
+        var d = ItemData.Load(id, env, GlobalTransferType());
+        d.LoadGms2Rules(env, GlobalTransferType(), GlobalTransferTypeNA());
+        return d;
+    }
+
+    /// <summary>
+    /// The rows of the per-item files whose id <paramref name="wanted"/> holds, in the order of their paths, each read when it
+    /// is asked for and not kept (a sweep over thousands of items would otherwise leave them all in memory), as the file
+    /// states them: without what <see cref="Get"/> fills in from other tables. A file that does not read is passed over.
+    /// </summary>
+    internal IEnumerable<ItemData> SweepPerItem(IReadOnlySet<int> wanted)
+    {
+        if (packs == null) yield break;
+        foreach (var (id, entry) in perItemIndex.Value.Where(e => wanted.Contains(e.Key)).OrderBy(e => e.Value, StringComparer.Ordinal))
+        {
+            ItemData d;
+            try { d = ReadPerItem(id, entry); }
+            catch (System.Xml.XmlException) { continue; }
+            if (d != null) yield return d;
+        }
     }
 
     /// <summary><see cref="PerItemFiles.Index(IEnumerable{string})"/>: id -> entry for every item/.../&lt;id&gt;.xml, empty when the

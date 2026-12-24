@@ -1869,6 +1869,7 @@ public partial class LiveSession
         ctx.FieldId = fieldEntry.Current?.MapId ?? 0;
         ctx.HomeUgcMap = homeUgcMap;
         ctx.HomeUgcGroup = homeUgcGroup;
+        ctx.CubeMapId = CubeMap?.MapId ?? 0;
     }
 
     bool? housingLevelFeature;

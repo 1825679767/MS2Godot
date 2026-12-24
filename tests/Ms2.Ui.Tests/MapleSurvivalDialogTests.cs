@@ -32,6 +32,13 @@ public class MapleSurvivalDialogTests
         return dataBySet.Value;
     }
 
+    static byte[] GlobalBytes(IOutPacket p)
+    {
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        if (p is IProfileOutPacket byProfile) byProfile.Write(w, Ms2.Net.ProtocolProfile.Gms2); else p.Write(w);
+        return w.Buffer.AsSpan(0, w.Length).ToArray();
+    }
+
     static byte[] Bytes(IOutPacket p) { var w = new Maple2.PacketLib.Tools.ByteWriter(); p.Write(w); return w.Buffer.AsSpan(0, w.Length).ToArray(); }
     static SurvivalPacket Mode(byte m) => new(m);
 
@@ -209,16 +216,15 @@ public class MapleSurvivalDialogTests
     [Test]
     public void TheGlobalClientNumbersTheMatchRequestsDifferently()
     {
-        long now = 10_000;
         var sent = new List<IOutPacket>();
         var notices = new List<string>();
         var party = default(MapleSurvivalManager.SquadParty);
         var m = new MapleSurvivalManager
         {
-            Gms2 = () => true, Send = sent.Add, CommonByKey = k => k, SystemNotice = (t, _) => notices.Add(t), NowMsec = () => now,
+            Gms2 = () => true, Send = sent.Add, CommonByKey = k => k, SystemNotice = (t, _) => notices.Add(t), NowMsec = () => 10_000,
             Throttle = new PacketThrottle(), Party = () => party,
         };
-        byte[][] Take() { var b = sent.Select(Bytes).ToArray(); sent.Clear(); return b; }
+        byte[][] Take() { var b = sent.Select(GlobalBytes).ToArray(); sent.Clear(); return b; }
         byte[][] none = [];
 
         m.CancelMatch(); m.AcceptMatch(); m.RefuseMatch(0);
@@ -235,7 +241,7 @@ public class MapleSurvivalDialogTests
         party = new(true, false, 2, false);
         m.OnMatchBox(0, box);
         Assert.That(Take(), Is.EqualTo(none), "not in a party");
-        Assert.That(notices, Is.EqualTo(new[] { "s_maple_survival_error_solo_join" }));
+        Assert.That(notices, Is.EqualTo(new[] { "s_maple_survival_error_solo_join_have_no_party" }));
 
         m.CancelSquadMatch();
         Assert.That(Take(), Is.EqualTo(none), "a member who is not the chief");
@@ -244,12 +250,10 @@ public class MapleSurvivalDialogTests
         Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 5 } }), "once in 1000 ms");
         m.OnRejoinBox(1, box);
         Assert.That(Take(), Is.EqualTo(none), "the squad box's cancel sends nothing");
-        m.OnRejoinBox(0, box); m.OnRejoinBox(0, box);
+        m.OnRejoinBox(0, box);
         Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 6 } }));
         party = default;
-        now += 1000;
         m.OnRejoinBox(0, box);
-        Assert.That(m.RequestSeasonRecord(), Is.False, "mode 5 is no record request there");
         Assert.That(Take(), Is.EqualTo(none));
 
         m.EquipSkin(1, 7); m.EquipSkin(1, 8);

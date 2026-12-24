@@ -77,7 +77,7 @@ public sealed record BeautyShopPacket(int Mode) {
 public static class BeautyResult {
     public const int Ok = 0, NotEnough = 2, MessageBoxOk = 7, ColorError = 0xc, SlotMax = 0x13, Silent = 0x12, Unavailable = 0x14;
 
-    /// <summary>A code of the global client (0x1406171f0) as ours: it has no 7, so its colour error, silent, slot and unavailable codes
+    /// <summary>A code of the global client (0x140d03560) as ours: it has no 7, so its colour error, silent, slot and unavailable codes
     /// are one lower. -1 for the numbers that mean something here only (7, 0xc, 0x14): there they show the error box.</summary>
     public static int FromGms2(int result) => result switch
     {
