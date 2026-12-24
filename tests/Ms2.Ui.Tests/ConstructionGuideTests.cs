@@ -289,8 +289,7 @@ public class ConstructionGuideTests
     public void AnotherPlayersGuideDoesNotRunPastItsStop(float flight)
     {
         var (past, back, end) = Flown(flight, new PlayoutClock());
-        Assert.That((past, back, end), Is.EqualTo((0f, 0f, 0f)).Using<(float, float, float)>((a, b) =>
-            a.Item1 < 6f && a.Item2 < 1f && a.Item3 < 1.01f ? 0 : 1), $"{past}, {back}, {end}");
+        Assert.That((past < 6f, back < 1f, end < 1.01f), Is.EqualTo((true, true, true)), $"{past}, {back}, {end}");
     }
 
     [Test]
@@ -332,8 +331,8 @@ public class ConstructionGuideTests
         c.GuideWorldBox = () => (new Vector3(-500f, -500f, 0f), new Vector3(500f, 500f, 1000f));
         c.ApplyGuideSync(9, new[] { Record(0, 0, 300, moveX: 0.8f, moveY: 0.6f) });
         for (int i = 0; i < 600; i++) c.ReplayGuide(0.02f);
-        Assert.That((g.Position.X, g.Position.Y), Is.EqualTo((500f, 500f)).Using<(float, float)>((a, b) =>
-            a.Item1 is > 490f and <= 500f && a.Item2 is > 490f and <= 500f ? 0 : 1), "each side on its own: it slides");
+        Assert.That(g.Position.X, Is.InRange(490f, 500f));
+        Assert.That(g.Position.Y, Is.InRange(490f, 500f), "each side on its own: it slides");
         Assert.That(g.Position.Z, Is.EqualTo(300f));
         var own = new CubeCraftState { Owner = new Owner(), GuideWorldBox = c.GuideWorldBox };
         own.NewPc();
