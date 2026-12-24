@@ -387,6 +387,10 @@ public partial class PhoneWindowsDriver : Node
         if (book?.Host.Controller is SkillBookTreeController { Native: SkillWindow skills })
         {
             InArea(book, "the skill window", true);
+            var frame = Ms2Godot.Ui.Native.SkillCanvas.FrameOf(((Ms2Godot.Ui.Native.NativeWindowArt)typeof(HudScene).GetField("skillArt", Private)!.GetValue(hud)).Pictures);
+            var shown = book.Host.Controller.ShownBounds();
+            Note($"the skill window's frame: {frame}, told {shown.Width}x{shown.Height}");
+            Check(Mathf.Abs(frame.Position.X) <= 1f && Mathf.Abs(frame.End.X - shown.Width) <= 1f && Mathf.Abs(frame.End.Y - shown.Height) <= 1f, "the skill window is not placed by the frame it draws");
             Vector2 On(double px, double py) { var (sx, sy) = ((AsDisplayObject)book.Host.Entity).LocalToGlobal(px, py); return Px(book, sx, sy, 0, 0).Position; }
             var last = On(SkillWindow.CloseX + SkillWindow.CloseWidth, SkillWindow.Height);
             Check(last.X <= screen.Area.Right + 1 && last.Y <= screen.Area.Bottom + 1, "the skill window's X leaves the safe area");
