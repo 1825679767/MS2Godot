@@ -142,7 +142,9 @@ public partial class LauncherScene : Control, ILanguageScene
         Settings.StreamerModeChanged += OnStreamerModeChanged;
         GetViewport().SizeChanged += QueueRelayout;
         UiScale.Changed += QueueRelayout;
-        FrontEndPadWatch.Attach(this);
+        // whether a pad is on stands in the options, whose defaults are in the packs: the page works without them
+        try { FrontEndPadWatch.Attach(this); }
+        catch (Exception e) { GD.PushWarning("launcher: no pad: " + e.Message); }
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.LAUNCHER_SHOTS) shotDir = args[i + 1];
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }
@@ -292,7 +294,14 @@ public partial class LauncherScene : Control, ILanguageScene
     void OpenOptions()
     {
         if (options == null) AddChild(options = new FrontEndOptions(assets, Flow.GameFlow.SceneIdFor(Flow.GameFlow.State.Login)));
-        options.Open();
+        try { options.Open(); }
+        catch (Exception e)     // the art is damaged: a dialog open by half would keep the page's keys
+        {
+            GD.PushWarning("launcher: the options cannot be drawn: " + e.Message);
+            options.QueueFree();
+            options = null;
+            return;
+        }
         textSize = Settings.TextSize;
         SetProcess(true);
     }
