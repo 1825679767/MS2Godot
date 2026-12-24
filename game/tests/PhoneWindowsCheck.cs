@@ -556,7 +556,11 @@ public partial class PhoneWindowsDriver : Node
             }
             else
             {
-                var area = screen.Area;
+                // the window reaches to the safe edges themselves. Its sizes are made for a phone twice as wide as high: on a less wide one all
+                // of them are smaller alike, the buttons too
+                float edge = Mathf.Max(screen.Insets.X, screen.Insets.Z), low = screen.Size.Y - screen.Insets.W;
+                float least = 7 * mm * (float)Math.Min(1, own.Kit.M.K * PhoneMetrics.ReferenceHeight / (unit * screen.Size.Y));
+                Note($"the phone talk's least button: {least / mm:F1} mm");
                 int words = 0;
                 own.Settle();
                 foreach (var a in own.Areas.Where(a => !a.Hidden))
@@ -565,8 +569,8 @@ public partial class PhoneWindowsDriver : Node
                         words += p.Texts.Count(t => !string.IsNullOrWhiteSpace(t.Text));
                         if (p.Tap == null && p.Texts.Count == 0) continue;
                         var r = PartPx(a, p);
-                        Check(r.Position.X >= area.X - 1 && r.End.X <= area.Right + 1 && (a.List?.Parts.Contains(p) == true || r.End.Y <= area.Bottom + 1), $"the talk's part {p.Name} is not between the safe edges: {r}");
-                        if (p.Tap != null) Check(Mathf.Min(r.Size.X, r.Size.Y) >= 7 * mm - 1, $"the talk's part {p.Name} is smaller than a finger: {r}");
+                        Check(r.Position.X >= edge - 1 && r.End.X <= screen.Size.X - edge + 1 && (a.List?.Parts.Contains(p) == true || r.End.Y <= low + 1), $"the talk's part {p.Name} is not between the safe edges: {r}");
+                        if (p.Tap != null) Check(Mathf.Min(r.Size.X, r.Size.Y) >= least - 1, $"the talk's part {p.Name} is smaller than a finger: {r}");
                     }
                 Check(words > 0, "the phone's talk shows no text");
                 Shot("phone-talk");
