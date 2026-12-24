@@ -134,6 +134,16 @@ public sealed class TouchReader
         return true;
     }
 
+    /// <summary>The button a quick slot is behind now: its place on the page shown, else the page button (the first step to it);
+    /// None for no slot.</summary>
+    public TouchButton ButtonOf(int slot)
+    {
+        if (slot < 0 || slot >= TouchLayout.Slots) return TouchButton.None;
+        for (int place = 0; place < TouchLayout.Places; place++)
+            if (Layout.SlotOf(place, Page) == slot) return (TouchButton)place;
+        return TouchButton.Page;
+    }
+
     void Send(TouchAct act, TouchButton b, int slot = -1, float x = 0f, float y = 0f)
     {
         if (count == queue.Length) return;

@@ -524,6 +524,19 @@ public class TouchControlsTests
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, layout.SlotOf(1, 1), 0, 0) }));
     }
 
+    /// <summary>The guide's arrow at a skill's slot: its place on the page shown, else the page button.</summary>
+    [Test]
+    public void ASlotIsBehindItsPlaceOrThePageButton()
+    {
+        Assert.That(reader.ButtonOf(1), Is.EqualTo(TouchButton.Slot2));
+        Assert.That(reader.ButtonOf(layout.SlotOf(1, 1)), Is.EqualTo(TouchButton.Page));
+        reader.TurnPage(1, 0);
+        Assert.That(reader.ButtonOf(layout.SlotOf(1, 1)), Is.EqualTo(TouchButton.Slot2));
+        Assert.That(reader.ButtonOf(1), Is.EqualTo(TouchButton.Page));
+        Assert.That(reader.ButtonOf(-1), Is.EqualTo(TouchButton.None));
+        Assert.That(reader.ButtonOf(TouchLayout.Slots), Is.EqualTo(TouchButton.None));
+    }
+
     // ---- several fingers ----
 
     [Test]

@@ -72,6 +72,10 @@ public partial class HudScene
     int touchPlaceQuests, touchMenuBuilds;
     object touchBuffRows;       // what draws the buffs: a strip of our own or the movie's manager
 
+    /// <summary>The HUD was laid out again, after the touch controls saw the new window or option: the parts are measured in the next
+    /// frame and not a round later, or the icons stay beside their places until then.</summary>
+    void MeasureTouchPlacesAgain() => touchAreaWait = touchPlaceWait = touchPlaceCheck = 0;
+
     /// <summary>Each frame while the controls are up. The parts are measured again when one comes or goes, when the tracker's list
     /// or the layout changes, and every <see cref="TouchPlaceSeconds"/> for what changes inside them. Nothing moves while a finger is on
     /// the interface, except with the layout.</summary>
@@ -697,7 +701,7 @@ public partial class HudScene
         if (minimapMoved && layout) EventFieldMinimapLoaded();
         foreach (ref var n in CollectionsMarshal.AsSpan(touchNudges))
         {
-            if (n.Object.Parent == n.In && n.List != null && gameMenuMovie is { Released: false, Host: { } host }) 
+            if (n.Object.Parent == n.In && n.List != null && gameMenuMovie is { Released: false, Host: { } host })
             {
                 host.Set(n.List, "left", n.ListLeft);
                 host.Set(n.List, "bottom", n.ListBottom);

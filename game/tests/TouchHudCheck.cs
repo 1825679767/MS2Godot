@@ -27,7 +27,8 @@ namespace Ms2Godot.Tests;
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
 /// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part compact</c> plays the compact controls (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts, <c>compact-guests</c> what a field shows for a while beside them,
-/// <c>compact-after</c> whether the chat and the tracker come back from a fight. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// <c>compact-after</c> whether the chat and the tracker come back from a fight; <c>--part state</c> checks what
+/// an open menu list, a held buff and a full strip leave behind. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -521,6 +522,11 @@ public partial class TouchHudDriver : Node, ICastingEventListener
             yield return Settle();
             Call("ExitTouch");
             CheckHome(home, "at the scene's end");
+            yield break;
+        }
+        if (Part == "state")
+        {
+            for (var each = State(home); each.MoveNext();) yield return each.Current;
             yield break;
         }
         CheckSaved(saved, "with the controls up");

@@ -401,6 +401,9 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// page's slot of a skill — 0 with no page, -1 when none holds it. The kind 1 arrows read it; the HUD wires its
     /// key table, null keeps them hidden.</summary>
     public Func<int, int> SkillQuickSlot;
+    /// <summary>Ours: where a quick slot is while the touch controls stand in for the skill bar, the upper edge's middle of its
+    /// round button in stage units; null while they are not up, and the arrow is at the bar's own slot.</summary>
+    public Func<int, (double X, double Y)?> TouchSlotPos;
     /// <summary>UIInventoryDialog as the item arrows ask it (uiguideeventarrow.cpp:717-752): the selected tab's items
     /// in slot order with what IsItemMatchingKind (@0x14195f600) matches on, and the movie's scroll page
     /// (GetScrollPosition, uiinventorydialog.cpp:1125). Null when the inventory is not there.</summary>
@@ -980,6 +983,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             if (root == null) return null;
             int slot = Pane.SkillQuickSlot?.Invoke(dialog.PosValue) ?? -1;
             if (slot == -1) return null;
+            if (Pane.TouchSlotPos?.Invoke(slot) is { } touch) return touch;
             double baseX, baseY;
             if (slot >= 0 && slot <= 3) { baseX = -88; baseY = -68; }
             else if (slot > 3 && slot <= 7) { baseX = -68; baseY = 0; }

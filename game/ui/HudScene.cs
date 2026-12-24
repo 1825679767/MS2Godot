@@ -706,6 +706,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();                      // vfunc_1: each layout
         if (ShopOpen) shop.ArrangeInventory();                                                    // UIShopDialog::vfunc_18 (uishopdialog.cpp:1356)
         resizing.Clear();
+        MeasureTouchPlacesAgain();
     }
 
     readonly List<MovieDialog> resizing = new();
@@ -1719,6 +1720,7 @@ public partial class HudScene : Node, IUiStageHost
             FoldedMenuPos = TouchFoldedMenuPos,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
+            TouchSlotPos = GuideTouchSlotPos,
             // the inventory's own state the kind 2-6 arrows ask
             InventoryOf = GuideInventoryOf,
             InventoryTabOf = GuideInventoryTabOf,

@@ -101,7 +101,7 @@ public partial class TouchHudDriver
             var part = debuffs ? TouchHudPart.Debuffs : TouchHudPart.Buffs;
             var icons = BuffRects(debuffs);
             bool leftward = debuffs == layout.Mirrored;
-            Check(icons.Count >= (layout.HudSide > 0f ? 3 : 4) && icons.Count <= 6, $"{when}: {icons.Count} {what}");
+            Check(icons.Count >= (layout.HudSide > 0f ? 3 : 4) && icons.Count <= Places.Columns(part) * Places.Rows(part), $"{when}: {icons.Count} {what}");
             if (icons.Count == 0) continue;
             var box = icons.Aggregate((a, b) => a.Merge(b));
             float size = icons[0].Size.X;

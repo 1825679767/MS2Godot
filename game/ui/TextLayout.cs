@@ -112,7 +112,7 @@ public partial class TextNode
         public int Base;
         public float Width;
         public List<LayoutLine> Lines;
-        /// <summary>A space hung past the text rect moved a break (HangingSpaces.Fit): the label's own wrap breaks this paragraph elsewhere.</summary>
+        /// <summary>The client breaks the paragraph at other places than the engine (ClientBreaks, HangingSpaces.Fit): the label's own wrap breaks this paragraph elsewhere.</summary>
         public bool Hung;
         /// <summary>The next paragraph with the same text hash.</summary>
         public LaidParagraph Next;
@@ -122,7 +122,7 @@ public partial class TextNode
     // each is used once (two paragraphs of the same text have lines of their own)
     System.Collections.Generic.Dictionary<int, LaidParagraph> paragraphs = new(), paragraphsNext = new();
 
-    /// <summary>The last layout moved a line break for a hanging space (<see cref="LaidParagraph.Hung"/>): the label's own wrap
+    /// <summary>The last layout has a line break where the engine has none (<see cref="LaidParagraph.Hung"/>): the label's own wrap
     /// breaks some paragraph elsewhere, even at the same line count.</summary>
     public bool LayoutHung { get; private set; }
 
@@ -366,10 +366,13 @@ public partial class TextNode
             }
             var lines = new List<LayoutLine>();
             var breaks = ts.ShapedTextGetLineBreaks(rid, (int)Label.Size.X, 0, flags);
-            // a space hangs past the text rect instead of wrapping (CheckWordWrap, sfr_render_03b.cpp:1918: `!isSpace`), the engine counts it
+            // the client's lines: a space hangs past the text rect instead of wrapping (CheckWordWrap, sfr_render_03b.cpp:1918:
+            // `!isSpace`) and Korean breaks between words, the engine counts the space and breaks between two syllables and after
+            // a slash. A label that draws its own face (exact is false) breaks as the engine does, so its shadow, drawn from
+            // these lines, follows it but for the spaces
             var engineBreaks = breaks;
             if (breaks.Length > 2 && Label.AutowrapMode != TextServer.AutowrapMode.Off)
-                breaks = Ms2.Ui.HangingSpaces.Fit(breaks, i => pstart + i < pend && codePoints[pstart + i] == ' ',
+                breaks = exact ? ClientBreaks(ts, rid, pstart, pend - pstart, breaks) : Ms2.Ui.HangingSpaces.Fit(breaks, i => pstart + i < pend && codePoints[pstart + i] == ' ',
                     (a, b) => { var sub = ts.ShapedTextSubstr(rid, a, b - a); double w = ts.ShapedTextGetSize(sub).X; ts.FreeRid(sub); return w; }, (int)Label.Size.X);
             for (int i = 0; i + 1 < breaks.Length; i += 2)
             {
@@ -423,6 +426,40 @@ public partial class TextNode
         }
         (paragraphs, paragraphsNext) = (paragraphsNext, paragraphs);
         paragraphsNext.Clear();
+        return res;
+    }
+
+    // ClientBreaks' own (main thread only, as the layout is)
+    static float[] breakAdvance = new float[256], breakWidth = new float[256];
+    static int[] breakChars = new int[256];
+    static readonly List<(int Start, int End)> breakLines = new();
+
+    /// <summary>
+    /// The line breaks of a shaped paragraph of <paramref name="count"/> code points as the client's formatter finds them
+    /// (<see cref="Ms2.Ui.LineWrap"/>), in the engine's form: start, end of each line, the last one with the paragraph's
+    /// zero-width space. <paramref name="engine"/> itself when they are the engine's.
+    /// </summary>
+    int[] ClientBreaks(TextServer ts, Rid rid, int pstart, int count, int[] engine)
+    {
+        if (breakChars.Length < count)
+            (breakChars, breakAdvance, breakWidth) = (new int[count * 2], new float[count * 2], new float[count * 2]);
+        System.Array.Clear(breakAdvance, 0, count);
+        foreach (ref readonly var g in ShapedGlyphs.Read(ts, rid))
+            if (g.Start >= 0 && g.Start < count) breakAdvance[g.Start] += g.Advance * g.Repeat;
+        for (int i = 0; i < count; i++)
+        {
+            var image = ImageAt(pstart + i);
+            breakChars[i] = image != null ? 0 : codePoints[pstart + i];
+            breakWidth[i] = image is ImageBox box ? box.W / Label.Scale.X : breakAdvance[i];
+        }
+        breakLines.Clear();
+        Ms2.Ui.LineWrap.Lines(breakChars.AsSpan(0, count), breakAdvance.AsSpan(0, count), breakWidth.AsSpan(0, count), (int)Label.Size.X, breakLines);
+        breakLines[^1] = (breakLines[^1].Start, Math.Max(breakLines[^1].Start, engine[^1]));
+        bool same = breakLines.Count * 2 == engine.Length;
+        for (int i = 0; same && i < breakLines.Count; i++) same = breakLines[i] == (engine[i * 2], engine[i * 2 + 1]);
+        if (same) return engine;
+        var res = new int[breakLines.Count * 2];
+        for (int i = 0; i < breakLines.Count; i++) (res[i * 2], res[i * 2 + 1]) = breakLines[i];
         return res;
     }
 
