@@ -27,7 +27,7 @@ namespace Ms2Godot.Tests;
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
 /// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part quests</c> only checks the
-/// quests and the party as one panel in the corner (on a phone's screen); <c>--part compact</c> plays the compact controls
+/// quests and the party as one panel in the corner (on a phone's screen), <c>quests-window</c> the panel and the chat behind an open window; <c>--part compact</c> plays the compact controls
 /// (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts, <c>compact-guests</c> what a field shows for a while beside them,
 /// <c>compact-after</c> whether the chat and the tracker come back from a fight; <c>--part state</c> checks what
 /// an open menu list, a held buff and a full strip leave behind. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
@@ -490,7 +490,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        bool compact = Part is "compact" or "compact-places" or "compact-guests" or "compact-after", panel = Part is "quests" or "quests-left" or "quests-right";
+        bool compact = Part is "compact" or "compact-places" or "compact-guests" or "compact-after", panel = Part is "quests" or "quests-left" or "quests-right" or "quests-window";
         TouchControlsDriver.Seed(hud, dash: compact || panel, compact || panel ? TouchLayout.CompactPlaces : TouchLayout.Places);
         Settings.TouchCompactChat = compact && Part != "compact-after" || panel ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat windows have places among the others
         Settings.TouchCompactControls = compact || panel ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
@@ -506,6 +506,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Check(Rows().Count > 0, "the tracker has no quest");
         var saved = MoveAndSave();
         Check(saved.Values.Count(t => t.Length > 0) >= 2, "no window saves its place");
+        Get("gameMenu").GetType().GetMethod("MarkDirty")!.Invoke(Get("gameMenu"), null);    // the quests above give the menu one icon more when it is made new
         yield return Settle();
         string home = HomeText();
         menuHome = MenuMiddles();
@@ -527,7 +528,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         }
         if (panel)
         {
-            for (var each = QuestPanel(home); each.MoveNext();) yield return each.Current;
+            for (var each = Part == "quests-window" ? PanelBehindWindow() : QuestPanel(home); each.MoveNext();) yield return each.Current;
             yield break;
         }
         if (Part is "layouts" or "left" or "right")
