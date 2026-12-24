@@ -339,6 +339,9 @@ public partial class PhoneShopDriver : Node
         Check(Win.Selling, "the bag is still shown");
         int etc = Enumerable.Range(0, Win.Bag.Tabs.Count).FirstOrDefault(i => Win.Bag.Tabs[i].Tab == 3);
         await Tap(Win.Kinds, "category " + etc); await Tap(Win.Goods, "slot 0"); await Look("sell-stack");
+        Check(etc > 0 && Win.Bag.Tab == etc && Win.Kinds.Find("category " + etc)?.Look == PhoneLook.CellOn, "the category picked is the yellow one");
+        await Tap(Win.Kinds, "category 0");
+        Check(Win.Bag.Tab == 0 && Win.Kinds.Find("category 0")?.Look == PhoneLook.CellOn, "back at the first category");
 
         await Drawn();
         await Switch();
@@ -433,10 +436,14 @@ public partial class PhoneShopDriver : Node
     async Task Trees()
     {
         int n = 0;
-        var ids = ShopCategoryTable.Of(Field<UiAssets>("assets").Packs).ShopIds().OrderBy(i => i).ToList();
+        var table = ShopCategoryTable.Of(Field<UiAssets>("assets").Packs);
+        var ids = table.ShopIds().OrderBy(i => i).ToList();
         foreach (int id in ids)
         {
-            await Open(0, Goods(0), i => i with { TabShopId = id });
+            var shelves = new SortedSet<string>(StringComparer.Ordinal);
+            void Shelve(IEnumerable<ShopTab> tabs) { foreach (var t in tabs) { shelves.UnionWith(t.Category.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)); Shelve(t.SubTabs); } }
+            Shelve(table.GetTabs(id));
+            await Open(0, shelves.Select((c, i) => Goods(0)[i % Things.Length] with { Serial = i + 1, Categories = c }).ToArray(), i => i with { TabShopId = id });
             Win.Settle();
             if (Win.Shop.Lines.Count == 0) { Check(false, $"shop {id} has no category"); continue; }
             foreach (var p in Win.Kinds.List.Parts)

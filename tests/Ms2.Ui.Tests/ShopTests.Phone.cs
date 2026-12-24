@@ -358,6 +358,10 @@ public partial class ShopTests
         // the stack: all of it, or less
         int tab = Enumerable.Range(0, s.W.Bag.Tabs.Count).First(i => s.W.Bag.Tabs[i].Tab == 3);
         s.Tap(s.W.Kinds, "category " + tab);
+        Assert.That((s.W.Bag.Tab, s.W.Kinds.Find("category " + tab).Look), Is.EqualTo((tab, PhoneLook.CellOn)), "the category picked is the yellow one");
+        s.Tap(s.W.Kinds, "category 0");
+        Assert.That((s.W.Bag.Tab, s.Bag.View.Tab), Is.EqualTo((0, 0)), "and back again");
+        s.Tap(s.W.Kinds, "category " + tab);
         s.Tap(s.W.Goods, "slot 0");
         Assert.That(s.W.Count, Is.EqualTo(7));
         s.Tap(s.W.Details, "fewer", 2);

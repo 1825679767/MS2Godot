@@ -56,7 +56,7 @@ public sealed partial class PhoneShopWindow
     {
         if (Bag == null || i == Bag.Tab) return;
         ChooseItem(0);
-        Bag.Controller.SelectTabButton(i);
+        Bag.Pick(i);
     }
 
     void PickLine(int row)

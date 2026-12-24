@@ -43,6 +43,12 @@ public sealed class PhoneShopBag : IBagWindow
     }
     void IBagWindow.Start(int tabButton, bool devMode) => Turn(tabButton);
     void IBagWindow.SelectTab(int tabButton) => Turn(tabButton);
+    /// <summary>A tap on a category: the window's own tab bar turns first, then the controller hears of it (OnTabChanged).</summary>
+    public void Pick(int tab)
+    {
+        Turn(tab);
+        Controller?.SelectTabButton(tab);
+    }
     void Turn(int tab)
     {
         if (Tab == tab) return;
