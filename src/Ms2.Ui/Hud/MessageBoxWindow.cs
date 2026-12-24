@@ -191,7 +191,12 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
             case "onEnterKey" when box.Type != MessageBoxContent.InputChecked && box.Entries.Count == 1 && typing.Length > 0 && !typing[0].Focused:
                 typing[0].Focus(true);
                 break;
-            case "onEnterKey": box.Enter(); break;
+            // a box that stays open takes no second Enter right after the first, as it takes no second click
+            case "onEnterKey" when deaf > 0: break;
+            case "onEnterKey":
+                if (box.EnterAnswers) { deaf = AnswerPause; Wake(); }
+                box.Enter();
+                break;
             case "onEscapeKey": box.Escape(); break;
             case "onUpKey": scroll.MoveTo(scroll.First - 1); break;
             case "onDownKey": scroll.MoveTo(scroll.First + 1); break;
@@ -300,6 +305,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         string typed = f.Text;
         int behind = 0;
         for (int i = f.Field.caretIndex; i < typed.Length; i++) if (typed[i] != ',') behind++;
+        deaf = 0;       // another text is another answer
         var (text, all) = box.Typed(at, typed);
         if (text != typed)
         {

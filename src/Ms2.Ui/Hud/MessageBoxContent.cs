@@ -311,12 +311,10 @@ public sealed partial class MessageBoxContent
         if (HasButton(button) && Ready(button)) Answer(button);
     }
 
+    /// <summary>The Enter key answers the box as it is now. The quit question wants its button pressed.</summary>
+    public bool EnterAnswers => Open && Type != ExitPicture && HasButton(0) && Ready(0);
     /// <summary>The Enter key: the first button.</summary>
-    public void Enter()
-    {
-        // the quit question wants its button pressed
-        if (Type != ExitPicture) Press(0);
-    }
+    public void Enter() { if (EnterAnswers) Answer(0); }
 
     /// <summary>What the Escape key, the end of the box's time and the closing of every box answer: the last of the buttons.</summary>
     public int EscapeResult => Type switch

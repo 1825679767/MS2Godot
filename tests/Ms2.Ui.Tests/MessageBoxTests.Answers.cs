@@ -111,6 +111,33 @@ public partial class MessageBoxTests
         Assert.That(l.Answers, Has.Count.EqualTo(1));
     }
 
+    [Test]
+    [GameData]
+    public void ASecondEnterRightBehindTheFirstAnswersNoBoxThatStays()
+    {
+        var s = Drawn();
+        int woken = 0;
+        var l = new Listener();         // the box stays open
+        var box = MessageBoxQueue.Create(5, "name", l, "tag");
+        box.SetInput(0, "abc", 20, 0, 0);
+        MessageBoxQueue.Show(box);
+        s.Run(0.6);
+        s.Window.TakeDirty();
+        s.Window.Changed = () => woken++;
+        s.Boxes.ProcessKey("enter");
+        s.Boxes.ProcessKey("enter");
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag,abc") }));
+        Assert.That((s.Window.Counting, woken > 0), Is.EqualTo((true, true)), "the canvas runs until the pause is over");
+        s.Boxes.ProcessKey("escape");
+        Assert.That(l.Answers, Has.Count.EqualTo(2), "Escape waits for nothing");
+        s.Run(MessageBoxWindow.AnswerPause + 0.1);
+        s.Boxes.ProcessKey("enter");
+        Assert.That(l.Answers, Has.Count.EqualTo(3));
+        s.Shell.Player.TypeText("d");
+        s.Boxes.ProcessKey("enter");
+        Assert.That(l.Answers[^1], Is.EqualTo((0, "tag,d")), "another text is another answer");
+    }
+
     static readonly (string Name, int Type, Action<MessageBoxData> More)[] Changing =
     {
         ("question", 1, null),
