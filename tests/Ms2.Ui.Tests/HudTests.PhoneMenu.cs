@@ -206,6 +206,35 @@ public partial class HudTests
     }
 
     [Test, GameData]
+    public void ALineOfThePhonesMenuThatNoLongerHoldsDoesNothing()
+    {
+        void Gone(string why, int id, Action<PlayerMenu> open, Action<PlayerMenu> change)
+        {
+            var m = new PlayerMenu(true);
+            open(m);
+            Assert.That(m.C.Items, Does.Contain(id), why);
+            change(m);
+            var (x, y) = m.At(id);
+            m.Click(x, y);
+            m.C.Update();
+            Assert.That((m.Did.Count, m.Called.Count, m.C.IsClosed), Is.EqualTo((0, 0, true)), why);
+        }
+        void Member(PlayerMenu m) => m.C.OpenForPartySlot(500, 400, 3, m.Self);
+        Assert.Multiple(() =>
+        {
+            Gone("the lead went to another", PopupMenuController.KickFromParty, Member, m => m.C.Party.Apply(new PartyLeaderChange(3), PartyFixture.SelfCharacterId, false));
+            Gone("the member left", PopupMenuController.KickFromParty, Member, m => m.C.Party.Apply(new PartyLeave(3, false), PartyFixture.SelfCharacterId, false));
+            Gone("the player left the field", PopupMenuController.Trade, m => OpenOn(m, "Visitor", 4002), m => m.C.PlayerInField = _ => false);
+            Gone("blocked meanwhile", PopupMenuController.Block, m => OpenOn(m, "Visitor", 4002),
+                m => m.C.Buddies.Add(new BuddyInfo { Id = 9, CharacterId = 4002, Name = "Visitor", Blocked = true }));
+            Gone("a friend meanwhile", PopupMenuController.AddFriend, m => OpenOn(m, "Visitor", 4002),
+                m => m.C.Buddies.Add(new BuddyInfo { Id = 9, CharacterId = 4002, Name = "Visitor" }));
+            Gone("left the own home", PopupMenuController.HomeKick, m => OpenOn(m, "Visitor", 4002), m => m.C.InOwnHome = () => false);
+            Gone("the party's buttons went", PopupMenuController.CreateClub, Member, m => m.C.PartyButtonsInMenu = () => PartyButtons.None);
+        });
+    }
+
+    [Test, GameData]
     public void InStreamerModeThePhonesMenuDoesNotShowTheName()
     {
         PlayerMenu original = new(false), phone = new(true);

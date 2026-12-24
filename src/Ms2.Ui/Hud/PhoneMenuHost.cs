@@ -7,7 +7,8 @@ namespace Ms2.Ui.Hud;
 /// <summary>
 /// The player menu for fingers on the stage of the dialogs. It takes what <see cref="PopupMenuController"/> gives the movie: "open" with
 /// the lines and the name returns the list, whose "visible" goes off when a line is picked or the menu is tapped away, and "close".
-/// A tap sends "MenuItemClick" as the movie does, so which lines there are and what each sends stays the controller's.
+/// A tap sends "MenuItemClick" as the movie does, so which lines there are and what each sends stays the controller's. A line that would
+/// not be in the menu any more when it is tapped does nothing (<see cref="PopupMenuController.StillOffers"/>).
 /// </summary>
 public sealed class PhoneMenuHost : PhoneWindowHost
 {
@@ -23,7 +24,7 @@ public sealed class PhoneMenuHost : PhoneWindowHost
     {
         (this.controller, Window) = (controller, window);
         controller.Opening = opening = Build;
-        window.Picked = id => Send("MenuItemClick", id);
+        window.Picked = Pick;
         var resized = window.TouchedChanged;
         window.TouchedChanged = () =>
         {
@@ -34,6 +35,12 @@ public sealed class PhoneMenuHost : PhoneWindowHost
     }
 
     readonly Func<UiHost, AsObject> opening;
+
+    void Pick(int id)
+    {
+        if (!controller.StillOffers(id)) return;
+        Send("MenuItemClick", id);
+    }
 
     /// <summary>The menu lies over every window already.</summary>
     protected override bool RaisedByPress => false;
