@@ -28,8 +28,8 @@ public struct HomeConvenientFacts
 public static class HomeConvenient
 {
     public const int StateId = 0x36;
-    /// <summary>StateHomeConvenientData m_nKind: 1 and 2 the bank (RequestHomeBank's byte), 3 the doctor.</summary>
-    public const int KindBank = 1, KindDoctor = 3;
+    /// <summary>StateHomeConvenientData m_nKind: 1 the home's bank and 2 the bag's bank button (RequestHomeBank's byte), 3 the doctor.</summary>
+    public const int KindBank = 1, KindBagBank = 2, KindDoctor = 3;
     public const int StoreUiId = 0x4e47;
     /// <summary>The bank call's boxes: the store is open, dead, cannot enter the state.</summary>
     public const int BankStoreOpenBox = 0x662, BankDeadBox = 0x660, BankCannotBox = 0x661;

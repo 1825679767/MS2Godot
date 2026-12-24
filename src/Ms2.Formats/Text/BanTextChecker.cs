@@ -26,7 +26,7 @@ public sealed class BanTextChecker
     /// <summary>The client country (DAT_143ab0248) selects the extra letters ScanLimit accepts.</summary>
     public enum Country { Korea = 0, Region1 = 1, Region2 = 2, Region3 = 3 }
 
-    sealed class Node
+    internal sealed class Node
     {
         public readonly Dictionary<char, Node> Children = new();
         public int Depth;
@@ -109,7 +109,7 @@ public sealed class BanTextChecker
         }
     }
 
-    static void Insert(Node trie, string word, string replacement)
+    internal static void Insert(Node trie, string word, string replacement)
     {
         var n = trie;
         foreach (char ch in word)
@@ -122,7 +122,7 @@ public sealed class BanTextChecker
     }
 
     /// <summary>TextFilterUnit::Find: the first position at or after <paramref name="start"/> where a word matches (longest word there).</summary>
-    static bool Find(Node trie, string s, int start, out int pos, out int len)
+    internal static bool Find(Node trie, string s, int start, out int pos, out int len)
     {
         pos = len = 0;
         if (trie.Children.Count == 0) return false;
@@ -229,12 +229,19 @@ public sealed class BanTextChecker
 
     static string ReplacementAt(Node trie, string s, int pos, int len)
     {
-        var n = trie;
-        for (int k = 0; k < len; k++) n = n.Children[char.ToLowerInvariant(s[pos + k])];
+        var n = NodeAt(trie, s, pos, len);
         return n.Replacement.Length > 0 ? n.Replacement : new string('*', len);
     }
 
-    static string Splice(string s, int pos, int len, string replacement) => string.Concat(s.AsSpan(0, pos), replacement, s.AsSpan(pos + len));
+    /// <summary>The node of the word <see cref="Find"/> found at <paramref name="pos"/>.</summary>
+    internal static Node NodeAt(Node trie, string s, int pos, int len)
+    {
+        var n = trie;
+        for (int k = 0; k < len; k++) n = n.Children[char.ToLowerInvariant(s[pos + k])];
+        return n;
+    }
+
+    internal static string Splice(string s, int pos, int len, string replacement) => string.Concat(s.AsSpan(0, pos), replacement, s.AsSpan(pos + len));
 
     /// <summary>One CAtlString::Tokenize(" ") step from <paramref name="start"/>: the token's length, and the next start (-1 at the end).</summary>
     static int NextToken(string s, ref int start)

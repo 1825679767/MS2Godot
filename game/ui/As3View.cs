@@ -1190,6 +1190,14 @@ public partial class As3View : Node2D
         return assets.ImageFile(Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p));
     }
 
+    /// <summary>The Resource/Image entry of an image url or path; null for a downloaded or player made file ("./Custom/...").</summary>
+    internal static string PackImage(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        var p = Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ImageUrlPath(url);
+        return p.StartsWith("custom/", StringComparison.OrdinalIgnoreCase) ? null : Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p);
+    }
+
     // ---- input ---------------------------------------------------------------------------------------------------
 
     /// <summary>

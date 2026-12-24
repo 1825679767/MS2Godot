@@ -49,7 +49,7 @@ public static class ItemRepackingScroll
         }
         if (Array.IndexOf(row.Ranks, (uint)item.Rarity) == -1) return ImpossibleRank;
         if (d.LevelLimit < row.LevelMin || d.LevelLimit > row.LevelMax) return ImpossibleLevel;
-        if (d.TransferType != 3 && d.TransferType != 5) return NotLimitTradable;
+        if (!ItemTradeRules.IsTradeCounted(d)) return NotLimitTradable;
         if (r == null) return InvalidTargetData;                                        // GetTransfer: a made item has none
         if (r.Transfer.Count > 0) return Tradable;
         if (Bound(r)) return InvalidTarget;

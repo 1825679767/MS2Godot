@@ -112,6 +112,7 @@ src/Ms2.Ui/Hud/DungeonClosingPhotoWindow.cs	m.Name	10	masked where it is drawn: 
 src/Ms2.Ui/Hud/DungeonLobbyController.cs	name	-	game data
 src/Ms2.Ui/Hud/DungeonRewardDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/DungeonRoomDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	c.Name	-	game data
 src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	m.Name	-	game data
 src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	name	2	masked where it is drawn: SetMember puts ShownName on it
 src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	target	-	game data
@@ -397,6 +398,7 @@ src/Ms2.Ui/Shop/MeratMarketDialogController.cs	b.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	clsName.Length == 0 ? "UIMeratMarketDialog_tab" : clsName	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Shop/MeratPacks.cs	row.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	m.Name ?? ""	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "")	-	game data
 src/Ms2.Ui/Shop/MeratPurchaseQueue.cs	b.Name	-	game data

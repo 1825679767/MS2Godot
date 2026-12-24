@@ -1025,6 +1025,9 @@ public sealed class MessengerBrowser
     public Action ResetIdleTimer;
     /// <summary>The ban word checker (CommonString::GetChecker); null = none, as the client's null checks skip every filter.</summary>
     public Ms2.Formats.Text.BanTextChecker Checker;
+    /// <summary>CDynamicBanWordManager, the running server's ban words: received lines only, a sent one passes only
+    /// <see cref="FilterChatText"/>; null = none.</summary>
+    public Func<DynamicBanWords> ServerBanWords;
     /// <summary>CContentShutdown::Get(0x3a), the content whose shutdown turns the URL filter off (FilterReservedWords, commonstringtable.cpp:1233).</summary>
     public Func<bool> UrlFilterShutdown = () => false;
 
@@ -1267,10 +1270,10 @@ public sealed class MessengerBrowser
         int type = m.Type;
         long charId = m.CharacterId;
         text = RemoveChatTags(text);
-        // MaskBannedWords + FilterReservedWords (uimessenger.cpp:2837-2841). CDynamicBanWordManager::FilterText (:2842-2851) is
-        // unreachable: it returns 0 until a list arrives in recv op 0x000E (CDynamicBanWordManager::Read @0x14034a2c0), and
-        // neither server writes that packet (no writer for it in the Maple2 fork or MapleServer2).
+        // MaskBannedWords + FilterReservedWords (uimessenger.cpp:2837-2841), then the server's own words
+        // (CDynamicBanWordManager::FilterText, :2842-2851): a line one of them hides ends here
         text = FilterChatText(text);
+        if (ServerBanWords?.Invoke() is { } serverWords && (text = serverWords.Filter(text)) == null) return;
         // another player's line is shown as typed, except for client-built item links / emoticons (PlayerText.Chat)
         // and party/chaos DPS meter notices on party chat (type 7: UIPartyDPSDialog / UIChaosDPSDialog onNotice,
         // uipartydialog.cpp:1342-1368, uichaosdpsdialog.cpp:238-264), whose template <b> tags render bold as in retail

@@ -37,6 +37,9 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
 
     public override int ListedType => UiId;
+
+    /// <summary>IsDialogOpen(0x4e47) for the one window the host keeps: the bank is open; the object store window (0x4e78) is another dialog.</summary>
+    public static bool IsBankOpen(StoreDialogController open) => open is { IsClosed: false, ListedType: UiId };
     public const string Bag = "StoreDialog";
     /// <summary>The flags StoreSlot::vfunc_8 (@0x14180ab10) builds its ASSlot(2) with.</summary>
     public const int SlotFlags = 0x1c01f;

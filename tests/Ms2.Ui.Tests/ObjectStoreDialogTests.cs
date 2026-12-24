@@ -72,6 +72,29 @@ public class ObjectStoreDialogTests
         Assert.That((b.Capacity, b.SlotCount), Is.EqualTo((StorageBook.BaseCapacity, StorageBook.BaseCapacity)), "no owner: SetId's 0x24");
     }
 
+    /// <summary>IsDialogOpen(0x4e47) and GetStoreDialog(0x4e47) (mypc.cpp:2203, uiinventorydialog.cpp:1262) mean the bank window: an open
+    /// object store (0x4e78) does not refuse a bank call and is not closed by the bag's bank button.</summary>
+    [Test, GameData]
+    public void AnOpenObjectStoreIsNotTheOpenBank()
+    {
+        Assert.That(StoreDialogController.IsBankOpen(null), Is.False);
+        var r = Open(DataSets.Var);
+        Assert.That(r.C.IsClosed, Is.False, "the object store is open");
+        Assert.That(StoreDialogController.IsBankOpen(r.C), Is.False);
+
+        var bank = new StoreDialogController { Book = r.Book };
+        Assert.That(StoreDialogController.IsBankOpen(bank), Is.False, "not loaded yet");
+        var (rt, p) = TestData.Movies(TestData.Packs(DataSets.Dir())).Open(bank.Movie, x => x.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, bank, new UiModel(r.Tables) { HasLocalPlayer = true });
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        Assert.That(StoreDialogController.IsBankOpen(bank), Is.True);
+        bank.CloseAtOnce();   // Close alone starts the close tween, and the window counts as open until it ends (uidialog.cpp:487)
+        h.Unload();
+        Assert.That(StoreDialogController.IsBankOpen(bank), Is.False, "closed");
+    }
+
     [Test]
     public void TheCloseIsModeSevenOnKmsAndSixOnGms2WithTheKey()
     {

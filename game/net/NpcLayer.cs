@@ -138,6 +138,7 @@ public sealed partial class NpcLayer
         public bool OptionHidden;                 // CPet::vfunc_53 (:293-297): FUN_140b10150 held at the last once-a-second check (the pet options)
         public double NextOptionCheck;            // CPet m_timer1030 (:291): the next check, in Now seconds
         public int HideReasons;                   // PCBase m_unk_c08: the hide reasons the npc root's visibility follows (bit 5: the quest mask)
+        public CameraExtraSources.Source CameraSource;   // the row's pull on the own player's camera (checkCameraDistance); null for none
         public NpcRow BossRow;                    // a boss's row (CNpcData::IsBoss), whose distances drive the field's boss music; null otherwise
         public string DeadAction;                 // m_strED0: the death sequence picked at spawn (CNpc init, :539), or again by the death push
         public Ms2.Ui.Skills.SkillPush? PushSkill;   // m_spSkillRow: the last cast's or splash's record below 0 (its level's push), null for none
@@ -598,7 +599,7 @@ public sealed partial class NpcLayer
         // OnFieldAddNpc for a present object id: WorldService::OnObjectCreated only SetAt's the id maps over the old
         // object (@0x141718cf0); here the old npc is freed, so its id is dropped first like OnFieldRemoveNpc's
         // NotifyRemoveNpc, or a marker keyed by it outlives the npc
-        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); old.EffectKeys?.Clear(); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
+        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); CameraSources.Remove(old.CameraSource); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); old.EffectKeys?.Clear(); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
         var row = table.Find(n.NpcId);
         if (LiveSession.LiveCheck) Godot.GD.Print($"live: npc add object {n.ObjectId} npc {n.NpcId} row {(row == null ? "no" : "yes")}");
         if (row == null) { NoRow++; return; }
@@ -701,6 +702,7 @@ public sealed partial class NpcLayer
         i.AccumDamage = n.AccumulatedDamage;       // :3577, FUN_141095240, 0 without the tag
         i.Life = lives[n.ObjectId] = lives.GetValueOrDefault(n.ObjectId, -1) + 1;
         inst[n.ObjectId] = i;
+        if (!i.Pet) i.CameraSource = CameraSources.Add(row.ExtraCameraDistance, row.CheckCameraDistance, i.Target.X, i.Target.Z);
         if (row.IsBoss)
         {
             // CNpc::vfunc_10 (unit_14108e1e0_npcactorandvibrate.cpp:527-537): :529-533 the boss camera, :534 AddCombatBgmTracker,
@@ -1006,6 +1008,7 @@ public sealed partial class NpcLayer
         if (!dead) playout?.Forget(id);
         if (dead) { Die(id, true); return; }
         if (!inst.Remove(id, out var i)) return;
+        CameraSources.Remove(i.CameraSource);       // its proxy leaves with it, before the body's stay ends
         if (i.Pending != null) DropArrivalPrep(i);
         if (i.Vibrate.Active)
         {
@@ -3790,6 +3793,13 @@ public sealed partial class NpcLayer
         if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Talk?.ObjectId} hit state over at {Now:0.000}, height {i.Root.Position.Y:0.0}");
     }
 
+    /// <summary>
+    /// The npcs in the field whose row pulls the own player's camera back while the player is near them (checkCameraDistance and
+    /// extraCameraDistance, worldservice_1.cpp:9690-9780). The client walks its npc proxies, which come and go with the npcs
+    /// and hold no pets (FUN_1416c2090): a dead npc still counts until it is removed.
+    /// </summary>
+    public readonly CameraExtraSources CameraSources = new();
+
     /// <summary>Where the busiest npc is (the one that has had the most sync blocks), for a camera that follows the action.</summary>
     public Godot.Vector3? ActivePosition() => inst.Count == 0 ? null : inst.Values.MaxBy(i => i.Moves).Root.Position;
 
@@ -4093,6 +4103,7 @@ public sealed partial class NpcLayer
                 if (drawn != i.Root.Position) i.Root.Position = drawn;
             }
             else if (next != pos) i.Root.Position = next;
+            i.CameraSource?.Move(next.X, next.Z);
             Turn(i, dt);
             if (i.EffectUi != null) PlaceEffectUi(i);
             if (i.State == 0x10) { CastLoopStep(i); SkillEnd(i); }

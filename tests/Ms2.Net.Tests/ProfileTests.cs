@@ -77,6 +77,9 @@ public class ProfileTests {
         Assert.That(ProtocolProfile.Kms2525.Number(Inbound.MassiveEvent), Is.EqualTo((ushort) 0x60));
         Assert.That(p.Number(Inbound.RoomTimer), Is.EqualTo((ushort) 0x51));      // upstream SendOp RoomTimer; KMS2 0x50
         Assert.That(ProtocolProfile.Kms2525.Number(Inbound.RoomTimer), Is.EqualTo((ushort) 0x50));
+        // the server's ban words: KMS 0x124, +2 on GMS2; the version the client sends has one number on both
+        Assert.That((p.Number(Inbound.DynamicBanword), p.Number(Outbound.DynamicBanword)), Is.EqualTo(((ushort) 0x126, (ushort) 0x0E)));
+        Assert.That(((ushort) Inbound.DynamicBanword, (ushort) Outbound.DynamicBanword), Is.EqualTo(((ushort) 0x124, (ushort) 0x0E)));
         // opcodes-kms2.tsv rows upstream lacks: Payback and WaterGunSkill (both confirmed, +2)
         Assert.That(p.Number(Inbound.Payback), Is.EqualTo((ushort) 0x12F));
         Assert.That(p.Number(Inbound.WaterGunSkill), Is.EqualTo((ushort) 0x131));
@@ -94,11 +97,13 @@ public class ProfileTests {
         Assert.That(ProtocolProfile.Kms2525.Number(Inbound.AdventureProtect), Is.EqualTo((ushort) 0x131));
         Assert.That(ProtocolProfile.Kms2525.Is(0x131, Inbound.AdventureProtect), Is.True);
         Assert.Throws<KeyNotFoundException>(() => p.Number(Inbound.HomeBlock));   // the GMS2 client's handler switch ends at 0x131
+        Assert.Throws<KeyNotFoundException>(() => p.Number(Inbound.SkillRechargeUses));   // KMS 0x139, past the GMS2 switch as well
+        Assert.That(ProtocolProfile.Kms2525.Is(0x139, Inbound.SkillRechargeUses), Is.True);
         Assert.That(p.Is(0xAF, Inbound.ShutdownNotice), Is.False, "GMS2 0xAF is Cash");
         Assert.Throws<KeyNotFoundException>(() => p.Number(Outbound.PersonalInfoAgreement));
         // every other member is mapped, and the numbers stay unique per direction
         // (the failure message names the members to add a row for in Gms2Opcodes.cs)
-        Assert.That(Enum.GetValues<Inbound>().Where(o => o is not (Inbound.DataPatch or Inbound.UserChatItemLink or Inbound.UserSkinColor or Inbound.NpcSkillSpread or Inbound.TermTag or Inbound.AdventureProtect or Inbound.HomeBlock or Inbound.ShutdownNotice) && !TryNumber(p, o)).Select(o => "Inbound." + o), Is.Empty, "no GMS2 number for");
+        Assert.That(Enum.GetValues<Inbound>().Where(o => o is not (Inbound.DataPatch or Inbound.UserChatItemLink or Inbound.UserSkinColor or Inbound.NpcSkillSpread or Inbound.TermTag or Inbound.AdventureProtect or Inbound.HomeBlock or Inbound.SkillRechargeUses or Inbound.ShutdownNotice) && !TryNumber(p, o)).Select(o => "Inbound." + o), Is.Empty, "no GMS2 number for");
         Assert.That(Enum.GetValues<Outbound>().Where(o => o is not (Outbound.PersonalInfoAgreement or Outbound.ItemCompare) && !TryNumber(p, o)).Select(o => "Outbound." + o), Is.Empty, "no GMS2 number for");
     }
 
@@ -127,4 +132,12 @@ public class ProfileTests {
 
     static bool TryNumber(ProtocolProfile p, Inbound o) { try { p.Number(o); return true; } catch (KeyNotFoundException) { return false; } }
     static bool TryNumber(ProtocolProfile p, Outbound o) { try { p.Number(o); return true; } catch (KeyNotFoundException) { return false; } }
+
+    /// <summary>The debug tools' packets the client reads and shows nothing for: known, so the session writes no unknown packet line.</summary>
+    [Test]
+    public void TheDebugToolPacketsAreKnown() {
+        Assert.That(ProtocolProfile.Kms2525.Is(0x101, Inbound.ItemOptionSimulator), Is.True);
+        Assert.That(ProtocolProfile.Gms2.Is(0x103, Inbound.ItemOptionSimulator), Is.True);
+        Assert.That(ProtocolProfile.Kms2525.Is(0x130, Inbound.NpcSkillSpread), Is.True);
+    }
 }

@@ -295,6 +295,24 @@ public class ItemMergeRevertDialogTests
         Assert.That(r.C.LastPrice, Is.EqualTo(0L));
     }
 
+    /// <summary>The window's name line is CItem::FUN_140528160, the name in its rarity's colour (uiitemmergerevertdialog.cpp:205); the
+    /// notice after it is the plain name (:216).</summary>
+    [GameData]
+    [Test]
+    public void TheShownNameHasItsRaritysColourAndTheNoticeHasNot()
+    {
+        var r = new Rig();
+        var (_, item) = r.Pair();
+        object name = null;
+        r.Host.Invoked += (_, method, args) => { if (method == "setData") name = r.Host.Get(args[0], "name"); };
+        r.C.UseFromInventory(item);
+        string plain = "item" + item.ItemId;
+        Assert.That(name, Is.EqualTo($"<FONT color='#{r.Model.Tables.Items.TextColor(item.Rarity):x}'>{plain}</FONT>"));
+        r.C.Text = _ => "{0}";
+        r.C.ShowReverted(item);
+        Assert.That(r.Done.Single(), Is.EqualTo(plain));
+    }
+
     [GameData]
     [Test]
     public void DefaultItemNameUsesClientFormatForEnchantedItem()

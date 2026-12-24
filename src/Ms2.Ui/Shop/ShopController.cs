@@ -1387,11 +1387,11 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var preview = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);
         var row = new MarketBillRow
         {
-            ItemId = prem.ItemId, Name = MeratName(prem), Price = price, PrevPrice = price, PayType = currency,
-            StarPointText = StarPointText(prem), SerialId = prem.Id, Premium = prem,
+            ItemId = prem.ItemId, Name = MeratName(prem), PayType = currency, SerialId = prem.Id, Premium = prem,
             // FUN_1409ac6f0 (asbilldata.cpp:401-425): SetEnableGift(IsGiftable(0))
             EnableGift = MeratProductRules.IsPremiumGiftable(prem, Model.IsFeatureEnabled, Model.IsContentShutdown),
         };
+        MeratPacks.Fill(row, MeratPacks.Of(prem, Model.Tables, SaleEvents), 0, Model);
         var icon = new List<(string, object)>();
         if (preview != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources);
         row.Icon = icon;
@@ -1443,6 +1443,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (r.Premium != null) rows.Add(r);
         }
         if (rows.Count == 0) return;
+        foreach (var r in rows)                                                    // a price that changed under the open bill
+        {
+            var now = FindMeratItem(r.Premium.Id)?.Product ?? r.Premium;
+            if (MeratPacks.Stands(MeratPacks.Of(now, Model.Tables, SaleEvents), MeratPacks.Of(r.Premium, Model.Tables, SaleEvents), r.Option, r.Price)) { r.Premium = now; continue; }
+            ShowSimpleBox(Model.Tables.Common("s_meratmarket_error_result_buy_change_price") ?? "");
+            return;
+        }
         var pay = new Dictionary<int, long>();
         foreach (var r in rows) pay[r.PayType] = pay.GetValueOrDefault(r.PayType) + r.Price;
         foreach (var kv in pay)
@@ -1462,7 +1469,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                 Price = r.Price, StarPoint = r.StarPointText.Length > 0, PayType = r.PayType,
                 Gift = gift ? 1 : 0, Receiver = gift ? name : "", Message = gift ? message : "",
             };
-            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
+            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = MeratPacks.NoticeName(r, Model.Tables), PayType = r.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
         }
         Purchases.Start(pa.SourceKind);
     }
@@ -1508,14 +1515,6 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             HasAchieve, TaggedAchieveTitle,
             (k, a) => Common(k, a), (id, a) => Common(id, a),
             msg => SystemNotice?.Invoke(msg));
-    }
-
-    /// <summary>GetStarPointText (uimeratmarketcommon.cpp:1047): with the star point event and a point price, the product's
-    /// s_meratmarket_text_add_star_point.</summary>
-    string StarPointText(PremiumProduct p)
-    {
-        if (!Pc.StarPointEvent || !p.PointPrice || p.Point <= 0) return "";
-        return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", (long)p.Point);
     }
 
     /// <summary>
@@ -1564,7 +1563,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
         slot.Add(("level", (uint)data.LevelLimit));
-        string star = StarPointText(prem);
+        string star = MeratProductRules.StarPointText(Model, prem.PointPrice, prem.Point);
         if (star.Length > 0) slot.Add(("starPoint", star));
         if (prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
             slot.Add(("requireAchieve", TaggedAchieveTitle(prem.AchieveId, prem.AchieveGrade, Common(0x308))));

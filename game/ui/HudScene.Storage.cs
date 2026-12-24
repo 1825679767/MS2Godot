@@ -19,7 +19,10 @@ public partial class HudScene
     Action unwatchStorage;            // WatchStorage's handlers, removed as the HUD leaves the tree
     StorageSender storageSender;        // CStore's requests with the client's checks, once per session
 
+    /// <summary>The bank or the object store window is open.</summary>
     bool StoreOpen => store != null && !store.IsClosed;
+    /// <summary>The bank window (0x4e47) is open.</summary>
+    bool BankOpen => StoreDialogController.IsBankOpen(store);
 
     /// <summary>Subscribes once per scene: the open request and the error texts of CStore::OnError.</summary>
     void WatchStorage()
@@ -36,7 +39,7 @@ public partial class HudScene
         };
         Action<int> talkClose = id =>
         {
-            if (id == StoreDialogController.UiId && StoreOpen) store.Close();
+            if (id == StoreDialogController.UiId && BankOpen) store.Close();
         };
         Action<int> error = code => ShowStorageText(StorageBook.ErrorText(code, book.CurrentCapacity ?? 0));
         book.OpenRequested += OpenStore;
@@ -95,10 +98,12 @@ public partial class HudScene
         if (StoreOpen) store.Process();
     }
 
-    /// <summary>OpenDialog(0x4e47); vfunc_66 places it beside the open inventory, or opens the inventory beside it.</summary>
+    /// <summary>OpenDialog(0x4e47); vfunc_66 places it beside the open inventory, or opens the inventory beside it. An open object store
+    /// window is closed first, as <see cref="OpenObjectStore"/> does with the bank.</summary>
     void OpenStore()
     {
-        if (StoreOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        if (BankOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        if (StoreOpen) store.Close();
         ShowStoreWindow(new StoreDialogController { Book = live.Storage, SurvivalRefused = SurvivalItemRefused }, live);
     }
 

@@ -463,4 +463,63 @@ public class BuffStripTests
         Assert.That(debuffs.Children, Is.Empty);
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>CMyCharacter::SetExpireAndUpdateTimer @0x140d9f310 (notifydebugstate.cpp:166-183): a dungeon entry that ends later than the
+    /// server time shows the timer's custom buff (0x5f5e117) for the seconds left, one that is over or 0 removes it.</summary>
+    [Test, GameData]
+    public void TheDungeonEntrysEndShowsItsTimerIcon()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var src = TestData.Movies(packs);
+        var tables = GameTables.Shared(packs, "en");
+        var m = new UiModel(tables) { Keys = new KeyTable(packs, "en"), HasLocalPlayer = true };
+        UiFixture.Apply(m);
+        var c = new MainPlayerInfoController();
+        uint server = 1000;
+        var list = new AdditionalBuffList(tables.Additional.GetLevel) { UpperTargetId = 1, Strip = c, ServerTick = () => server };
+        c.IsUpperTargetId = list.IsUpperTargetId;
+        c.OwnBuffs = list;
+        c.LocalObjectId = () => 1;
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, m);
+        Assert.That(h.Load(), Is.True);
+        uint tick = 0;
+        c.TickMs = () => tick;
+        void Run() { for (int i = 0; i < 10; i++) { tick += 33; c.UpdateEffects(); p.Tick(); } }
+        var rows = (h.Child("m_effectManager") as AsContainer).Children;
+        AsContainer buffs = rows[^2] as AsContainer, debuffs = rows[^1] as AsContainer;
+        Assert.That(MainPlayerInfoController.DungeonExpireBuffId, Is.EqualTo(0x5f5e117));
+        var level = tables.Additional.GetLevel(MainPlayerInfoController.DungeonExpireBuffId, 1);
+        Assert.That(level, Is.Not.Null, "the timer's effect");
+        int Shown() => (level.IsBuff ? buffs : debuffs).Children.Count;
+        const long Now = 1_700_000_000;
+        c.DungeonExpireBuff(Now + 600, Now, (int)server);
+        Run();
+        Assert.That((Shown(), buffs.Children.Count + debuffs.Children.Count), Is.EqualTo((1, 1)));
+        c.DungeonExpireBuff(Now + 900, Now, (int)server);
+        Run();
+        Assert.That(Shown(), Is.EqualTo(1), "set again: one icon");
+        c.DungeonExpireBuff(Now, Now, (int)server);
+        Run();
+        Assert.That(Shown(), Is.EqualTo(0), "over");
+        c.DungeonExpireBuff(Now + 600, Now, (int)server);
+        Run();
+        c.DungeonExpireBuff(0, Now, (int)server);
+        Run();
+        Assert.That(Shown(), Is.EqualTo(0), "none");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The live session's part: party mode 0x23 sets the time, the server enter clears it, the scene follows it and lets go of it.</summary>
+    [Test]
+    public void TheDungeonEntrysEndIsWiredToThePlayerInfo()
+    {
+        string live = HudSource.File(Path.Combine("..", "net", "LiveSession.cs"));
+        Assert.That(live, Does.Contain("if (m is PartyExpireTimer expire) Me.SetDungeonExpire(expire.Value);"));
+        Assert.That(live, Does.Contain("Me.ClearDungeonExpire();"));
+        Assert.That(HudSource.Body("HudScene.cs", "void SyncOwnCustomBuffs()"), Does.Contain("playerInfo.DungeonExpireBuff(live.Me.DungeonExpire, live.ServerTime, live.ServerTick)"));
+        string own = HudSource.Body("HudScene.cs", "void OwnBuffs()");
+        Assert.That(own, Does.Contain("live.Me.DungeonExpireSet += onDungeonExpire;").And.Contain("live.Me.DungeonExpireSet -= onDungeonExpire;"));
+    }
 }

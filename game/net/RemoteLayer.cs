@@ -218,6 +218,8 @@ public sealed partial class RemoteLayer : Node3D
         if (TakeUser(objectId, out var r)) r.Pc?.OnPlayInstrumentMotionLevel(level);
     }
     public int NpcCount => npcs.Count;
+    /// <summary><see cref="NpcLayer.CameraSources"/>.</summary>
+    public Ms2.Formats.World.CameraExtraSources CameraNpcs => npcs.CameraSources;
 
     /// <summary>UserMaid mode 4: the npc's name tag reads its maid title again (maidmanager.cpp:162-178).</summary>
     public void MarkNpcTagDirty(int objectId) => npcs.MarkTagDirty(objectId);

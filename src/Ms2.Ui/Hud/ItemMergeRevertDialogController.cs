@@ -84,6 +84,9 @@ public sealed class ItemMergeRevertDialogController : UiController, IItemScrollS
     string T(string key) => Text != null ? Text(key) ?? key : Model?.Tables.Common(key) ?? key;
     string NameOf(Item item) => ItemName != null ? ItemName(item) ?? "" : Model != null ? ItemTooltip.FormatName(Model.Tables, item) : "";
 
+    /// <summary>CItem::FUN_140528160 (item.cpp:2313): the name in its rarity's colour, for the window's name line.</summary>
+    string ColoredName(Item item) => $"<FONT color='#{Model.Tables.Items.TextColor(item.Rarity):x}'>{NameOf(item)}</FONT>";
+
     /// <summary>UIItemMergeRevertDialog::SetItemUid(CItem*): the scroll that opened the dialog.</summary>
     public void SetItemUid(Item scroll) => ScrollUid = scroll?.Uid ?? 0;
 
@@ -164,7 +167,7 @@ public sealed class ItemMergeRevertDialogController : UiController, IItemScrollS
         string text = OptionText = Ms2.Formats.World.ReservedWords.StripTags(ClientFormat.Format("{0}{1}", T("s_tooltip_itemoption_kinds_merge"), OptionDescription(item)));
         long price = LastPrice = RevertMeso(item.Rarity, item.Data.EquipSubtype);
         Host.Invoke(Host.Entity, "setData", Host.Obj(
-            ("isReady", 0), ("binding", TypeName), ("name", NameOf(item)), ("optionStr", text),
+            ("isReady", 0), ("binding", TypeName), ("name", ColoredName(item)), ("optionStr", text),
             ("enabled", CheckItem(item) == CheckOk), ("itemGUID", item.Uid.ToString(CultureInfo.InvariantCulture)),
             ("price", price)));
     }

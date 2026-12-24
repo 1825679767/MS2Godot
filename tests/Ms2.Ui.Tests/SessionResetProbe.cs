@@ -84,6 +84,7 @@ static class SessionResetProbe
         var factors = Member<GlobalFactor>(session, "Factors");
         var moveSpeed = Member<OwnMoveSpeed>(session, "OwnMoveSpeed");
         var starShop = Member<StarShopEventValue>(session, "StarShop");
+        var banWords = Member<DynamicBanWords>(session, "BanWords");
         Unhook(items, "Added", "Updated");   // the icon download of a UGC item needs the engine
 
         for (int cycle = 1; cycle <= 2; cycle++)
@@ -142,10 +143,12 @@ static class SessionResetProbe
                 EventContexts = new object[] { new StarShopEvent(700 + cycle, 2001) },
             });
             TermTagStore.Instance.Apply(new TermTagMessage(0, Array.Empty<TermTagContext>(), new[] { new TermTagContext(10 + cycle, "Tag" + cycle, 0, 9999, false) }));
+            banWords.Apply(new DynamicBanwordMessage(DynamicBanwordMessage.Load, 40 + cycle, new[] { new DynamicBanwordMessage.Entry(1, DynamicBanwordMessage.Mask, "word" + cycle, "") }));
 
             reset.ResetAll();
 
             // zero leftovers across every cache and timer
+            Assert.That((banWords.Version, banWords.Count), Is.EqualTo((0L, 0)), $"cycle {cycle}: ban words");
             Assert.That(idleTimer.IntervalMs, Is.EqualTo(0), $"cycle {cycle}: idleTimer interval");
             Assert.That(idleTimer.DeadlineTick, Is.EqualTo(0u), $"cycle {cycle}: idleTimer deadline");
             Assert.That(idleTimer.Idle, Is.False, $"cycle {cycle}: idleTimer idle");
