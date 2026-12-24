@@ -247,7 +247,8 @@ window instead. When the window closes, a bag that was open before it covers the
 - **Hold an item, then tap a place:** moves it. "Quick slot" works the same way: choose it, then tap a slot.
 - **A grey button** says why it cannot be used when it is tapped.
 - **Under the slots:** expand, sort, dismantle, and "More" for the rest. On a screen with room for three columns only, dismantle is in "More".
-- **"Character"** shows attribute points, stats, title and motto in the place of the item.
+- **"Character"** shows attribute points, stats, title and motto in the place of the item. The menu's "Character" opens
+  the window with it.
 
 Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.
 

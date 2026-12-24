@@ -464,7 +464,7 @@ public partial class PhoneBagDriver : Node
         Check(Closed(), "the close button closes both halves" + Halves());
         // the character's key opens the same window
         Call("OpenMyInfo"); await Until(() => Win != null); await Seconds(0.6);
-        Check(Win != null, "the character key opens the phone's window");
+        Check(Win is { ShowsCharacter: true }, "the character key opens the phone's window at the character's page");
         await Edges();
         Call("ToggleMyInfo"); await Until(Closed);
         Check(Closed(), "the character key closes it" + Halves());

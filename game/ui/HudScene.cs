@@ -5961,8 +5961,9 @@ public partial class HudScene : Node, IUiStageHost
     void OpenMyInfo()
     {
         if (GuideRefusesOpen("MyInfoDialog")) return;
-        if (PhoneBagSet() != null) ShowInventory();      // the phone's one window for both
-        else ShowMyInfo();
+        if (PhoneBagSet() == null) { ShowMyInfo(); return; }
+        ShowInventory();                                // the phone's one window for both
+        if (myInfo is { IsClosed: false }) phoneBag?.ShowCharacter();
     }
 
     void DropMyInfo()
