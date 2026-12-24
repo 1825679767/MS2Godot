@@ -235,7 +235,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     /// <summary>The field in the picture of a text entry, and how far in it its text starts.</summary>
     public const double FieldX = 5, FieldY = 4, FieldHeight = 22, TextInset = 2;
     /// <summary>The coin at the end of a line for mesos, which its number leaves free.</summary>
-    const double Coin = 22;
+    const double Coin = 20;
     public static double FieldWidth(BoxPlace p) => p.Width - 2 * FieldX - (p.Of.Symbol == MessageBoxLayout.MoneyInput ? Coin : 0);
 
     public void Give(params NativeTextField[] fields)
