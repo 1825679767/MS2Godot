@@ -178,6 +178,12 @@ public class PinsViewTests
     {
         static string Hint(Host h) => Open(h).Find("note").Texts[0].Text;
         Assert.That(Hint(With(1)), Is.EqualTo(PinsView.HintMouse));
-        Assert.That(Hint(new Host { HasMouse = false }), Is.EqualTo(PinsView.HintTouch));
+        // without a mouse: how a pin is set, while there is none to choose or one is chosen
+        const string place = "\"Pin my place\" sets a pin where you stand.";
+        Assert.That(Hint(new Host { HasMouse = false }), Is.EqualTo(place));
+        var some = With(2);
+        some.HasMouse = false;
+        Assert.That(Hint(some), Is.EqualTo(PinsView.HintTouch));
+        Assert.That(Open(some, some.Pins[0]).Find("note").Texts[0].Text, Is.EqualTo(place));
     }
 }

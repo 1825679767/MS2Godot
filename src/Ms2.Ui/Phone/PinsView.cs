@@ -38,6 +38,7 @@ public sealed class PinsView : SmallWindow
 
     public const string Heading = "Map pins", Empty = "No pins on this map yet.", NoChoice = "Choose a pin first.",
         HintMouse = "Shift+click on the minimap sets a pin there.", HintTouch = "Choose a pin to rename or remove it.",
+        HintPlace = "\"Pin my place\" sets a pin where you stand.",
         Added = "The pin is set.", Renamed = "Renamed.", Removed = "Removed.";
     const int Columns = 3, Rows = MapPins.MaxPerMap / Columns, Cell = 144, Gap = 16, NoteHeight = 140;
     const int GridHeight = Rows * Cell + (Rows + 1) * Gap;
@@ -76,7 +77,7 @@ public sealed class PinsView : SmallWindow
         PhoneRect row = Below(grid, cell), buttons = Below(row, cell);
         if (Asking) BuildQuestion(row, buttons); else BuildActions(row, buttons);
         var foot = Rest(buttons);
-        var (text, color) = Note.Length > 0 ? note : (Asking || host.Refusal != null ? "" : host.HasMouse ? HintMouse : HintTouch, PhoneKit.Quiet);
+        var (text, color) = Note.Length > 0 ? note : (Asking || host.Refusal != null ? "" : host.HasMouse ? HintMouse : pins.Count > 0 && chosen == null ? HintTouch : HintPlace, PhoneKit.Quiet);
         if (text.Length == 0) return;
         Parts.Add(Kit.Face(new PhonePart { Name = "note", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = foot }, text, M.Text(NoteSize), color));
     }
