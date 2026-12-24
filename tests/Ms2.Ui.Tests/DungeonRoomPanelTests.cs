@@ -1,3 +1,4 @@
+using Ms2.Quest;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
@@ -795,6 +796,46 @@ public class DungeonRoomPanelTests
         Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id) }));
     }
 
+    /// <summary>GMS2 uidungeonroomdialog.cpp:1380-1430, 1553-1575: with a bag item of the coupon's ticket tag the global version's box has a
+    /// checked check box, and the yes sends the item's uid; unchecked, or without the item, it sends 0. No sends nothing.</summary>
+    [Test]
+    [GameData]
+    public void TheExtraRewardBoxOffersTheCouponOfTheBagInTheGlobalVersion()
+    {
+        var room = Room(r => r.GroupType > 0 && r.RewardRoomId == r.Id, "an own reward");
+        var old = (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount);
+        // the coupon with id 2 (DungeonRewardTicketB) of both data sets; not every global table has rooms with one
+        (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount) = (Rooms().GetCoupon(2u), 2, 10);
+        try
+        {
+            var tags = new List<int>();
+            var e = Make(room);
+            (long, string)? held = (0x1122334455667788, "ticket");
+            e.C.Hooks.FindCoupon = tag => { tags.Add(tag); return held; };
+            MessageBoxData Ask() { e.Boxes.Clear(); e.Sent.Clear(); e.Panel.OnAddExtraRewardCount(); return e.Boxes.Single(); }
+
+            var box = Ask();
+            Assert.That(tags, Is.EqualTo(new[] { Ms2.Ui.Items.ItemTags.ByName("DungeonRewardTicketB") }));
+            Assert.That((MessageBoxData.BoxTypeName(box.Type), box.Check0Selected, box.Flags & 8), Is.EqualTo(("checkBox", true, 8)), "GMS2 type 0x18");
+            box.Callback(1, box);
+            Assert.That(e.Sent, Is.Empty, "no");
+            box.Callback(0, box);
+            Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id, 0x1122334455667788) }));
+
+            box = Ask();
+            box.Check0Selected = false;
+            box.Callback(0, box);
+            Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id, 0) }), "unchecked");
+
+            held = null;
+            box = Ask();
+            Assert.That((box.Type, box.Flags & 8), Is.EqualTo((1, 0)), "no coupon in the bag: the plain box");
+            box.Callback(0, box);
+            Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id, 0) }));
+        }
+        finally { (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount) = old; }
+    }
+
     [Test]
     [GameData]
     public void ARoomWithoutAnExtraRewardTicketGivesThePlainBoxAndSendsNothing()
@@ -1465,5 +1506,34 @@ public class DungeonRoomPanelTests
         Assert.That(Rt.ToNumber(e.Host.Get(data, "offsetY")), Is.EqualTo(9));
 
         Assert.DoesNotThrow(() => { e.Host.SetTooltipText(null, "x"); e.Host.SetTooltipOffset(null, 1, 1); e.Host.RegisterTooltip(null); });
+    }
+
+    /// <summary>GMS2 uidungeonroomdialog.cpp:697-703: the global version's season rank tab names the week day of the current season and has
+    /// no text outside a season; the KMS version (no season hook) shows the common text as it is.</summary>
+    [Test]
+    [GameData]
+    public void TheSeasonRankTabNamesTheDayOfTheSeasonInTheGlobalVersion()
+    {
+        var room = Room(r => r.GroupType > 0 && r.SeasonRankRewardId != 0, "a season rank reward");
+        string raw = Tables().Common("s_dungeonRoom_seasonRankBar_tooltip");
+        string Shown(Func<DungeonSeasonData> season)
+        {
+            var e = Make(room, before: x => x.C.Hooks.CurrentSeason = season);
+            return Rt.ToString(e.Host.Get(e.Host.Get(Sub(e, "m_subTabButton4"), "_tooltipData"), "text"));
+        }
+        Assert.That(Shown(null), Is.EqualTo(raw));
+        Assert.That(Shown(() => null), Is.EqualTo(""), "outside a season");
+        var days = new HashSet<string>();
+        for (int n = 1; n <= 7; n++)
+        {
+            string day = Tables().Common(0x55c + n - 1);
+            Assert.That(day, Is.Not.Empty.And.Not.Null, "day " + n);
+            Assert.That(days.Add(day), Is.True, "day " + n + " has its own name");
+            string text = Shown(() => new DungeonSeasonData { DayOfWeeks = n });
+            Assert.That(text, Is.EqualTo(ClientFormat.Format(raw, day)));
+            Assert.That(text, Does.Not.Contain("{0}"));
+            if (raw.Contains("{0}")) Assert.That(text, Does.Contain(day), "the global text has the day in it");
+        }
+        Assert.That(Shown(() => new DungeonSeasonData { DayOfWeeks = 0 }), Is.EqualTo(ClientFormat.Format(raw, "")), "a season without a day");
     }
 }

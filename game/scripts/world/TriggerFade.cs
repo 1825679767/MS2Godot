@@ -58,6 +58,21 @@ public sealed partial class TriggerFade : Node
         /// back (EntityInstancing::HideEntity / ShowEntity).</summary>
         public FieldInstancedParticles Batch;
         public int Copy;
+        /// <summary>The last mesh record stopped the entity's own controllers at time 0 (TriggerObjectMesh::vfunc_2,
+        /// triggeractioncli.cpp:643-686; FieldTriggers.Animate): a fade's copies stand there and its effects do not run.</summary>
+        public bool Stopped;
+        /// <summary><see cref="All"/> and <see cref="Draws"/> are the stopped draws' (world/TriggerMeshAnimation).</summary>
+        public bool InStopped;
+
+        /// <summary>The entity's effects drawn or not; those of a stopped entity stand as they are.</summary>
+        internal void ShowEffects(bool show)
+        {
+            foreach (var fx in Attached)
+            {
+                FieldEffects.Show(fx, show);
+                if (Stopped && show && GodotObject.IsInstanceValid(fx)) fx.ProcessMode = ProcessModeEnum.Disabled;
+            }
+        }
     }
 
     /// <summary>A fading draw: a MultiMesh instance's own copy (<see cref="Draw"/>), or a prop mesh whose material it overrides.</summary>
@@ -118,21 +133,34 @@ public sealed partial class TriggerFade : Node
     /// <summary>Shows or hides every instance of the mesh at once: its own transform, or a zero basis.</summary>
     public static void Switch(Target t, bool show)
     {
-        foreach (var (mm, i, xf) in t.All)
-        {
-            InstanceRows.SetTransform(mm, i, show ? xf : new Transform3D(Zero, xf.Origin));
-            var set = hidden.GetOrCreateValue(mm);
-            if (show) set.Remove(i); else set.Add(i);
-            Switched?.Invoke(mm, i);
-        }
+        foreach (var (mm, i, xf) in t.All) Place(mm, i, xf, show);
         t.Props?.SetShown(t.PropEntity, show);
         foreach (var fx in t.Attached)
         {
             if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = show ? 1f : 0f;
-            FieldEffects.Show(fx, show);
         }
+        t.ShowEffects(show);
         t.Batch?.Set(t.Copy, show);
         t.Shown = show;
+    }
+
+    /// <summary>One instance drawn at its transform, or hidden (a zero basis): <see cref="Switch"/>'s and TriggerMeshAnimation's write.</summary>
+    internal static void Place(MultiMesh mm, int i, in Transform3D xf, bool show)
+    {
+        InstanceRows.SetTransform(mm, i, show ? xf : new Transform3D(Zero, xf.Origin));
+        var set = hidden.GetOrCreateValue(mm);
+        if (show) set.Remove(i); else set.Add(i);
+        Switched?.Invoke(mm, i);
+    }
+
+    /// <summary>The target's controllers stopped or started (<see cref="Target.Stopped"/>) while a fade may run for it: the
+    /// fade's copies follow.</summary>
+    public void SetStopped(int id, Target t)
+    {
+        Run run = showers.TryGetValue(id, out var a) ? a : hiders.TryGetValue(id, out var b) ? b : null;
+        if (run == null) return;
+        foreach (var p in run.Parts) if (p.Model.HasOwnControllers) ModelBuilder.SetStopped(p.Mat, p.Model, t.Stopped);
+        SetAlpha(run);
     }
 
     /// <summary>
@@ -169,7 +197,7 @@ public sealed partial class TriggerFade : Node
             // puts it back only at its end (CEntityShower::vfunc_2, alphaanimation.cpp:640, through Switch)
             if (!show) t.Batch?.Set(t.Copy, false);
             // SetNodeAlpha runs over the whole scene graph, attached effects included: show at fade start and ramp their ExternalAlpha
-            if (show) foreach (var fx in t.Attached) FieldEffects.Show(fx, true);
+            if (show) t.ShowEffects(true);
         }
         else return false;
         mine[id] = run;
@@ -226,6 +254,7 @@ public sealed partial class TriggerFade : Node
             if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;   // a fluid shell's colour pass
             var mat = ModelBuilder.FadeMaterial(colour, d.Mesh);
             mat.SetShaderParameter(ShaderParam.FadeVcSwap, false);
+            if (run.Target.Stopped && d.Mesh.HasOwnControllers) ModelBuilder.SetStopped(mat, d.Mesh, true);
             Transform3D xf = default;
             foreach (var (mm, i, x) in run.Target.All) if (mm == d.Mm && i == d.Index) { xf = x; break; }
             var one = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = 1 };
@@ -262,6 +291,7 @@ public sealed partial class TriggerFade : Node
             if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;
             var mat = ModelBuilder.FadeMaterial(colour, pm.Mesh);
             mat.SetShaderParameter(ShaderParam.FadeVcSwap, false);
+            if (t.Stopped && pm.Mesh.HasOwnControllers) ModelBuilder.SetStopped(mat, pm.Mesh, true);
             // a camera fade's shell (world/FieldFade) goes back at the end only if that fade still holds the mesh (Part.Free)
             var was = pm.Node.MaterialOverride;
             run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = was, WasShadow = pm.Node.CastShadow, WasShell = ModelBuilder.IsFadeShell(was) });
@@ -272,7 +302,7 @@ public sealed partial class TriggerFade : Node
 
     static void SetAlpha(Run run)
     {
-        foreach (var p in run.Parts) p.Mat.SetShaderParameter(ShaderParam.FadeAlpha, p.Model.MaterialAlpha * run.Alpha);
+        foreach (var p in run.Parts) p.Mat.SetShaderParameter(ShaderParam.FadeAlpha, (run.Target.Stopped ? p.Model.AlphaAtStart : p.Model.MaterialAlpha) * run.Alpha);
         foreach (var fx in run.Target.Attached)
             if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = run.Alpha;
     }

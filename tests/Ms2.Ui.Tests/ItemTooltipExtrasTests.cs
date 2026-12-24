@@ -397,7 +397,7 @@ public class ItemTooltipExtrasTests
         {
             string text = System.Text.Encoding.UTF8.GetString(Packs().Read("Xml", entry));
             if (!text.Contains("rePackingLimitCount=\"")) continue;
-            if (m.Tables.Items.Get(id) is { RePackingLimitCount: > 0, TransferType: 3 or 5, IsPetItem: false } d)
+            if (m.Tables.Items.Get(id) is { RePackingLimitCount: > 0, IsPetItem: false } d && ItemTradeRules.IsTradeCounted(d))
                 return d.Id;
         }
         return 0;
@@ -856,8 +856,8 @@ public class ItemTooltipExtrasTests
         Assert.That(status, Does.Contain(plus10));
         Assert.That(status, Does.Not.Contain(nearZero));
         var desc = (Dictionary<string, object>)tip.Data["statDescription"];
-        Assert.That((string)desc["min"], Is.EqualTo("160"));
-        Assert.That((string)desc["max"], Is.EqualTo("160"));
+        Assert.That((string)desc["min"], Is.EqualTo("210"));             // the static group is in the row too (@0x140538520)
+        Assert.That((string)desc["max"], Is.EqualTo("210"));
 
         // Limit break with float StatRate also scales (Stat[0] + Stat[1]) * rate in headline stat
         rec.LimitBreak.Level = 1;
@@ -865,8 +865,8 @@ public class ItemTooltipExtrasTests
         rec.LimitBreak.StatRate[0x14] = 0.05f;
         var lbTip = Tip(m, rec);
         var lbDesc = (Dictionary<string, object>)lbTip.Data["statDescription"];
-        Assert.That((string)lbDesc["min"], Is.EqualTo("170"));
-        Assert.That((string)lbDesc["max"], Is.EqualTo("170"));
+        Assert.That((string)lbDesc["min"], Is.EqualTo("220"));
+        Assert.That((string)lbDesc["max"], Is.EqualTo("220"));
 
         // Small base stat where (long)(base * rate) == 0 emits s_word_stat_increase_near_zero
         var tiny = new EquipItem { Id = 11300451, Uid = 11, Rarity = 3, Amount = 1, Options = ItemOptions.ForGms2() };

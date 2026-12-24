@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Numerics;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
@@ -258,5 +259,119 @@ public class NurturingFeedItemTests
         pc.LayerActive = true;
         Assert.That(NurturingState.HasUsableFeedItem(layer2Bag, table, selfChar, now, pc), Is.True, "layer-2 feed item allowed when pc.LayerActive is true");
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) _ = NurturingState.HasUsableFeedItem(layer2Bag, table, selfChar, now, pc); }), Is.Zero, "HasUsableFeedItem with Pc must not allocate");
+    }
+
+    /// <summary>NurturingCubeAction::vfunc_1 (actionkeyobject.cpp:2697-2713): every nest the key can use is outlined, not only the
+    /// nearest, and the outline follows range, usability and layer.</summary>
+    [Test]
+    public void PollOutlinesEveryUsableNestAndClearSwitchesThemOff()
+    {
+        var cubes = new FunctionCubes();
+        var near = PlaceNest(cubes, 10, new Vector3(80, 0, 0));
+        var second = PlaceNest(cubes, 11, new Vector3(140, 0, 0));
+        PlaceNest(cubes, 12, new Vector3(350, 0, 0));
+        PlaceNest(cubes, 13, new Vector3(0, 0, 160));
+        var refused = PlaceNest(cubes, 14, new Vector3(20, 0, 0));
+        Assert.That(cubes.Nests, Has.Count.EqualTo(5));
+
+        var log = new List<(int Key, bool On)>();
+        System.Action<int, bool> light = (k, on) => log.Add((k, on));
+        var open = new HashSet<string> { refused.Id };
+        System.Func<FunctionCubes.Cube, bool> canUse = c => !open.Contains(c.Id);
+        var action = new NurturingCubeActionState();
+
+        Assert.That(action.Poll(cubes, Vector3.Zero, 300f, ownHome: true, canUse, light), Is.True);
+        Assert.That(action.CurrentId, Is.EqualTo(near.Id));
+        Assert.That(log, Is.EquivalentTo(new[] { (10, true), (11, true) }));
+
+        // unchanged: no second switch
+        log.Clear();
+        Assert.That(action.Poll(cubes, Vector3.Zero, 300f, true, canUse, light), Is.True);
+        Assert.That(log, Is.Empty);
+
+        // the nearest one stops being usable (fed for today): only its outline goes, the next one takes the key
+        open.Add(near.Id);
+        Assert.That(action.Poll(cubes, Vector3.Zero, 300f, true, canUse, light), Is.True);
+        Assert.That(action.CurrentId, Is.EqualTo(second.Id));
+        Assert.That(log, Is.EqualTo(new[] { (10, false) }));
+
+        // walking away
+        log.Clear();
+        Assert.That(action.Poll(cubes, new Vector3(5000, 0, 0), 300f, true, canUse, light), Is.False);
+        Assert.That(log, Is.EqualTo(new[] { (11, false) }));
+        Assert.That(action.CurrentId, Is.Null);
+
+        // another action takes the key
+        open.Remove(near.Id);
+        Assert.That(action.Poll(cubes, Vector3.Zero, 300f, true, canUse, light), Is.True);
+        log.Clear();
+        action.Clear(light);
+        Assert.That(log, Is.EquivalentTo(new[] { (10, false), (11, false) }));
+        Assert.That((near.Highlighted, second.Highlighted, action.CurrentId, action.GiftReady), Is.EqualTo((false, false, (string)null, false)));
+
+        action.Poll(cubes, Vector3.Zero, 300f, true, canUse, light);
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) action.Poll(cubes, Vector3.Zero, 300f, true, canUse, light); }), Is.Zero);
+    }
+
+    /// <summary>A nest placed again in its cell (the server's answer to a turn, a new level) is a new cube, and the outline is kept by
+    /// the cell: out of reach by the next poll, it goes off all the same, once, and the old cube is forgotten.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ANestPlacedAgainOrTakenAwayLeavesNoOutline(bool again)
+    {
+        var cubes = new FunctionCubes();
+        PlaceNest(cubes, 10, new Vector3(80, 0, 0));
+        var stays = PlaceNest(cubes, 11, new Vector3(140, 0, 0));
+        var log = new List<(int Key, bool On)>();
+        System.Action<int, bool> light = (k, on) => log.Add((k, on));
+        var action = new NurturingCubeActionState();
+        Assert.That(action.Poll(cubes, Vector3.Zero, 300f, ownHome: true, _ => true, light), Is.True);
+
+        // still in reach: off with the old cube, on with the new one
+        PlaceNest(cubes, 10, new Vector3(80, 0, 0));
+        log.Clear();
+        action.Poll(cubes, Vector3.Zero, 300f, true, _ => true, light);
+        Assert.That(log, Is.EqualTo(new[] { (10, false), (10, true) }));
+
+        // out of reach within the same poll step
+        if (again) PlaceNest(cubes, 10, new Vector3(80, 0, 0));
+        else Assert.That(cubes.Remove(cubes.Nests.First(n => n.CellKey == 10).Id), Is.True);
+        log.Clear();
+        Assert.That(action.Poll(cubes, new Vector3(5000, 0, 0), 300f, true, _ => true, light), Is.False);
+        Assert.That(log, Is.EquivalentTo(new[] { (10, false), (11, false) }));
+
+        // nothing of it is left for the next time the key goes to another action
+        Assert.That(stays.Highlighted, Is.False);
+        log.Clear();
+        action.Clear(light);
+        Assert.That(log, Is.Empty);
+    }
+
+    /// <summary>actionkeyobject.cpp:2701-2704: the usability test, which shows the refusal's notice, comes before the layer test, and
+    /// a nest out of range is never asked.</summary>
+    [Test]
+    public void PollAsksUsabilityBeforeTheLayer()
+    {
+        var cubes = new FunctionCubes();
+        var upper = PlaceNest(cubes, 10, new Vector3(0, 0, 160));
+        PlaceNest(cubes, 11, new Vector3(400, 0, 0));
+        var asked = new List<string>();
+        var action = new NurturingCubeActionState();
+        Assert.That(action.Poll(cubes, Vector3.Zero, 300f, true, c => { asked.Add(c.Id); return true; }, null), Is.False);
+        Assert.That(asked, Is.EqualTo(new[] { upper.Id }));
+        Assert.That(upper.Highlighted, Is.False);
+    }
+
+    /// <summary>CNurturingCubeObject::vfunc_8 (functioncubeobject.cpp:1910-1914) through MyPC::SendRequestRideMode1 (mypc.cpp:3565-3587):
+    /// a battle or object mount refuses, the others send the ride-off with the nest's id.</summary>
+    [TestCase(RideOff.TypeDefault, true, RideOff.Outcome.Sent)]
+    [TestCase(RideOff.TypeDefault, false, RideOff.Outcome.Sent)]
+    [TestCase(RideOff.TypeBattle, true, RideOff.Outcome.CantRide)]
+    [TestCase(RideOff.TypeObject, true, RideOff.Outcome.CantRide)]
+    public void KeyOnANestWhileRidingAsksToGetOff(int rideeType, bool ui, RideOff.Outcome want)
+    {
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        Assert.That(NurturingCubeActionState.RequestRideOff("4_1", true, rideeType, ui, sent.Add), Is.EqualTo(want));
+        Assert.That(sent, Has.Count.EqualTo(want == RideOff.Outcome.Sent ? 1 : 0));
     }
 }

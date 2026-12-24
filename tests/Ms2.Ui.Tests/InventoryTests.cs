@@ -374,12 +374,12 @@ public partial class InventoryTests
         Assert.That(c.OnCallback("OnSelected", new object[] { "Elixir" }), Is.False, "no branch in the client: 0");
         // onClickItemRemakeOption (:945): MyPC::FUN_141528970 begins its talk and opens the Change Attributes window through the
         // talk route (raised, no ToggleDialog of 0x4eeb), the callback still answers 0
-        Assert.That(raised, Is.EqualTo(new[] { "onClickItemRemakeOption", "onClickOpenBank" }), "the expand is the dialog's own; the two unhandled ones raise nothing");
+        Assert.That(raised, Is.EqualTo(new[] { "onClickItemRemakeOption" }), "the expand and the bank are the dialog's own; the two unhandled ones raise nothing");
         Assert.That(toggled, Is.EqualTo(new[] { 0x4e8d }));
         // onClickItemOption (:858-866): the auto-loot dialog 0x4e6c, SetMode(1) then OpenDialog
         var opened = new List<(int, int)>(); c.OpenDialogMode += (id, mode) => opened.Add((id, mode));
         Assert.That(c.OnCallback("onClickItemOption", Array.Empty<object>()), Is.True);
-        Assert.That((opened.Single(), raised.Count), Is.EqualTo(((0x4e6c, 1), 2)), "opened in mode 1, nothing more raised");
+        Assert.That((opened.Single(), raised.Count), Is.EqualTo(((0x4e6c, 1), 1)), "opened in mode 1, nothing more raised");
 
         // an expired item: box 0x2a1, the answer sends (0 = stack)
         MessageBoxData shown = null;
@@ -2190,7 +2190,7 @@ public partial class InventoryTests
 
     /// <summary>A stackable item of the data that no rule of vfunc_26 other than the transfer refuses, in tab 2.</summary>
     static int Droppable(UiModel model) => Enumerable.Range(20000000, 1000000).FirstOrDefault(i => model.Tables.Items.Get(i) is { } d
-        && d.SlotMax > 1 && !d.IsPetItem && !d.IsScoreItem && !string.Equals(d.StringTag, InventoryController.PetExpTag, StringComparison.OrdinalIgnoreCase)
+        && d.SlotMax > 1 && !d.IsPetItem && !d.IsScoreItem && d.Gms2 is not { DisableDrop: true } && !string.Equals(d.StringTag, InventoryController.PetExpTag, StringComparison.OrdinalIgnoreCase)
         && !string.IsNullOrEmpty(model.Tables.ItemName(i)));
 
     static (UiHost, InventoryController) DragBag(UiModel model, params EquipItem[] items) => DragBag(model, 48, items);
@@ -2205,7 +2205,8 @@ public partial class InventoryTests
         return (h, c);
     }
 
-    static EquipItem Bag(int id, long uid, short slot, int amount, int rule = 4) =>
+    /// <summary>A bag item; the drop asks for rule bit 4 in the KMS client and bit 2 in the GMS2 client, so it has both.</summary>
+    static EquipItem Bag(int id, long uid, short slot, int amount, int rule = 6) =>
         new() { Id = id, Uid = uid, InventorySlot = slot, Amount = amount, Rarity = 1, Transfer = { Rule = rule } };
 
     [Test]
@@ -2446,6 +2447,34 @@ public partial class InventoryTests
         c.SlotDropUnresolved("InventoryDialog.0");
         Assert.That(boxes[3].Extra, Is.EqualTo(InventoryController.DestroyBox));
         Assert.That(drops, Is.Empty);
+    }
+
+    /// <summary>property@disableDrop of a GMS2 item file: refused before everything else, with s_item_err_drop and no destroy box
+    /// (@0x140abacc0).</summary>
+    [Test]
+    [GameData]
+    public void AnItemWhoseFileForbidsTheDropStaysInTheBag()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (h, c) = DragBag(model);
+        var boxes = new List<MessageBoxData>(); c.ShowBox = boxes.Add;
+        c.CursorOverUi = () => false;
+        c.LocalPlayerDead = () => true;
+        int Drag(string forbid)
+        {
+            var env = System.Xml.Linq.XElement.Parse($"<environment><limit transferType=\"0\"/><property {forbid}/></environment>");
+            var d = ItemData.Load(1, env, false);
+            d.LoadGms2Rules(env, false, false);
+            var it = Item.Create(d, 1);
+            it.Record = Bag(1, 54, 0, 1);
+            return c.CanDragOut(it);
+        }
+        Assert.That(Drag("disableDrop=\"1\""), Is.Zero);
+        Assert.That(boxes.Single().Msg, Is.EqualTo(model.Tables.Common("s_item_err_drop")).And.Not.Empty);
+        Assert.That(Drag("disableDrop=\"0\""), Is.Zero);
+        Assert.That(boxes[1].Msg, Is.EqualTo(model.Tables.Common(0x42)), "the next refusal, the dead player's");
     }
 
     // ---- the item search (OnItemSearch / Enter -> FUN_14199b800 -> FUN_14199c2b0, OnSearchTextChanged) ----

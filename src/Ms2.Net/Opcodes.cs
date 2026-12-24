@@ -106,6 +106,7 @@ public enum Inbound : ushort {
     ItemSocketSystem = 0xDE,   // RecvOp::ItemSocketSystem (commonfiles/opcodes.h): UIItemSocketSystemDialog (uiitemsocketsystemdialog.cpp)
     ItemSocketScroll = 0xE3,   // RecvOp::ItemSocketScroll (commonfiles/opcodes.h): UIItemSocketScrollDialog::OnItemSocketScrollPacket (@0x140f64a20)
     ItemRepackage = 0xE4,      // RecvOp::ItemRepackage (commonfiles/opcodes.h): UIItemRepackingScrollDialog (uiitemrepackingscrolldialog.cpp)
+    ItemOptionSimulator = 0x101, // CSceneStateGame::OnItemOptionSimulator @0x14173a0f0 (scenestategame.cpp:4937): a debug tool's option list, nothing is shown
     ItemExchange = 0x102,      // RecvOp::ItemExchange (commonfiles/opcodes.h): UIItemExchangeScrollDialog (uiitemexchangescrolldialog.cpp)
     TransferEnchant = 0x104,   // RecvOp::TransferEnchant (commonfiles/opcodes.h): UIItemEnchantTransformDialog (uiitemenchanttransformdialog.cpp)
     LimitBreak = 0x12E,        // RecvOp::LimitBreak (commonfiles/opcodes.h): UIUnlimitedEnchantDialog (uiunlimitedenchantdialog.cpp)
@@ -229,6 +230,7 @@ public enum Inbound : ushort {
     UserEnv = 0xA8,
     Mastery = 0xCD,             // RecvOp Mastery (commonfiles/opcodes.h): CSceneStateGame::OnMastery
     HomeCommand = 0xB7,
+    DynamicBanword = 0x124, // RecvOp DynamicBanword: CDynamicBanWordManager::Read @0x14034a2c0 (commonfiles/dynamicbanwordmanager.cpp)
     ChatStamp = 0x126,      // RecvOp ChatStamp (commonfiles/opcodes.h:293): CSceneStateGame::OnChatStamp -> CChatEmoticonCli::DispatchPacket
     MessengerBrowserStamp = 0x12C, // RecvOp MessengerBrowserStamp (commonfiles/opcodes.h:297): CSceneStateGame::OnMessengerBrowserStamp (scenestategame.cpp:6842)
     GmCommand = 0x106,          // RecvOp GmCommand (commonfiles/opcodes.h:263): CSceneStateGame::OnGmCommand (@0x14173c090, scenestategame.cpp:5159)
@@ -271,6 +273,7 @@ public enum Inbound : ushort {
     EventReward = 0xF7,         // RecvOp EventReward (commonfiles/opcodes.h:250): UIItemEventOpenBoxDialog's answer (@0x140e47f10); GMS2 0xF9
     Gamble = 0x9C,              // RecvOp Gamble (commonfiles/opcodes.h): UIGambleDialog result packet; GMS2 0x9E
     Wardrobe = 0x123,           // RecvOp Wardrobe (commonfiles/opcodes.h): UIClosetDialog::OnPacket (uiclosetdialog.cpp); GMS2 0x125
+    SkillRechargeUses = 0x139,  // no RecvOp name: CSceneStateGame::FUN_14173fc40 (scenestategame.cpp:1984, :8959): charges of a recharge skill given back; no GMS2 opcode (its switch ends at 0x131)
     TermTag = 0x137,            // RecvOp TermTag (commonfiles/opcodes.h): TermTagManagerCli::OnPacket (scenestategame.cpp:1765); no GMS2 row upstream, and the GMS2 client has no TermTagManagerCli class
     // Minigames part B: the arcade, the card reverse game, Mapleopoly, the Mushtopia spectate and the roulette bonus game
     PlayArcade = 0xD8,          // RecvOp PlayArcade (commonfiles/opcodes.h:221): CSceneStateGame::OnPlayArcade (scenestategame.cpp:8208); GMS2 0xDA
@@ -347,6 +350,7 @@ public enum Outbound : ushort {
     RecallUser = 0x5D,      // SendOp::RecallUser (commonfiles/opcodes.h:398): CNetworkService::SendRecallUserReply @0x141538b10 and SendRecallUserText @0x141538bb0 (networkservice.cpp:522)
     MesoMarket = 0x81,      // SendOp MesoMarket (commonfiles/opcodes.h:434): CMesoMarketMan::SendMesoMarket, the meso pages' sends
     GlobalFactor = 0x82,
+    DynamicBanword = 0x0E,      // SendOp DynamicBanword: CSceneStateGame::OnServerEnter (scenestategame.cpp:2147-2153)
     ServerEnter = 0xB0,
     Mentor = 0xA1,          // SendOp::Mentor (commonfiles/opcodes.h:464): the mentoring dialogs' and the game menu's sends (mentor.cpp)
     RequestSkillBookTree = 0xA2,

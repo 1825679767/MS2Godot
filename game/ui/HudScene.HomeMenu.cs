@@ -87,7 +87,7 @@ public partial class HudScene
                     if (blueprintCreate is { IsClosed: false }) blueprintCreate.Close();
                     else OpenBlueprintCreate(0);
                 }
-            }, SystemNoticeText, SetHomeSaveSlotMode, SetCameraModeHelp, OpenMeratMarketCategory);
+            }, SystemNoticeText, SetHomeSaveSlotMode, SetCameraModeHelp, OpenMeratMarketCategory, () => TakeGameScreenshot());
         var c = homeMenu = new HomeMenuDialogController(host) { SystemNotice = SystemNoticeText };
         var m = homeMenuMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

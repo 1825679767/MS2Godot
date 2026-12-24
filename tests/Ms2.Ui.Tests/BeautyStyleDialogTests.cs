@@ -1,3 +1,4 @@
+using Ms2.Quest;
 using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
@@ -41,7 +42,7 @@ public class BeautyStyleDialogTests
         public bool IsDragging { get; set; }
         public List<string> Calls = new();
         public void UpdateEditItems() => Calls.Add("update");
-        public void CommitSlot(int s) => Calls.Add("commit" + s);
+        public bool CommitSlot(int s) { Calls.Add("commit" + s); return true; }
         public void RestoreSlot(int s) => Calls.Add("restore" + s);
     }
 
@@ -742,5 +743,39 @@ public class BeautyStyleDialogTests
         r.C.OnPacket(Rig.Shop(1));
         r.C.InitData();
         Assert.That(capQueries, Is.EqualTo(1), "hair style dialog must query IsEquipCap");
+    }
+
+    /// <summary>vfunc_45 (@0x140f04f80, uibeautyshopstyledialog.cpp:1064-1106) "getTooltip"(idx, slot): the saved style's name, save date and
+    /// price, or the advice to save one; "getTooltipFee": the bill row in shop mode 4, an empty object in another mode.</summary>
+    [GameData]
+    [Test]
+    public void SavedStylesAndTheFeeHaveTheirTooltips()
+    {
+        var r = new Rig();
+        r.C.FeePriceText = (_, a) => "p" + a;
+        r.C.OnPacket(Rig.Shop());
+        r.C.Saved.Add(new EquipItem { Id = 100, Uid = 9, CreationTime = 1_700_000_000 });
+        var t = r.C.Model.Tables;
+        AsTooltip Tip(int index) => r.C.GetUserValue("getTooltip", new object[] { 0, r.Host.Obj(("index", index)) }) as AsTooltip;
+        string date = HomeSaveSlotDialogController.DateText(Ms2.Net.MsTime.LocalTm(1_700_000_000), 2, "/");
+        r.C.Language = () => 2;
+        Assert.That(Tip(0)["text"], Is.EqualTo(ClientFormat.Format(t.Common(0x275), "item100", ClientFormat.Format(t.Common(0x276), date), "p5000")));
+        Assert.That((string)Tip(0)["text"], Does.Contain("item100").And.Contain(date).And.Contain("p5000"));
+        Assert.That(Tip(0)["tooltipAlign"], Is.EqualTo(5));
+        Assert.That(Tip(1)["text"], Is.EqualTo(t.Common("s_beauty_tooltip_recommand_save_style")), "a slot without a style");
+        var none = r.C.GetUserValue("getTooltip", new object[] { 0 });
+        Assert.That(none, Is.Not.Null.And.Not.InstanceOf<AsTooltip>(), "no slot: an empty object");
+
+        Assert.That(Rt.IsNullish(r.Host.Get(r.C.GetUserValue("getTooltipFee", Array.Empty<object>()), "list")), Is.True, "shop mode 1: no rows");
+        r.C.ShopMode = 4;
+        r.Cu.HasChanges = true;
+        r.Host.Invoke(r.Host.Entity, "onRollOverFee", (object)null);
+        Assert.That(Rt.ToBoolean(r.Host.Get(r.Host.Get(r.Host.Entity, "m_tooltip"), "visible")), Is.True, "the fee tooltip shows");
+        var row = r.Host.Get(r.Host.Get(r.C.GetUserValue("getTooltipFee", Array.Empty<object>()), "list"), "0");
+        Assert.That(Rt.ToString(r.Host.Get(row, "strPrice")), Is.EqualTo("p5000"));
+        r.Cu.HasChanges = false;
+        row = r.Host.Get(r.Host.Get(r.C.GetUserValue("getTooltipFee", Array.Empty<object>()), "list"), "0");
+        Assert.That(Rt.ToString(r.Host.Get(row, "strPrice")), Is.EqualTo(t.Common("s_beauty_fee_default")), "nothing changed: no fee");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
     }
 }

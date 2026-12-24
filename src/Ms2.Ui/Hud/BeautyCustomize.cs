@@ -544,9 +544,9 @@ public sealed class BeautyCustomize : IBeautyCustomize
     /// was added (mode 3) and modified (mode 5) on the slot is sent; the edit item is reset, the hidden slots go back on and the
     /// slot is selected again. What is sent is what CloneItems::CollectSlot @0x140ccc470 collects: GetAddedSlot (@0x140cce490) and
     /// GetModifiedSlot (@0x140cce630) each put the one item worn in that slot (PC::FUN_141655e10) into their map when the slot is
-    /// added / modified, so there is at most one item per map.
+    /// added / modified, so there is at most one item per map. True when something was sent (the client's returns nothing).
     /// </summary>
-    public void CommitSlot(int slot)
+    public bool CommitSlot(int slot)
     {
         bool color = IsColorChanged();
         var added = new Dictionary<long, EquipItem>();
@@ -560,6 +560,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
         foreach (var i in modified.Values) SendModified?.Invoke(i);
         ReapplyHiddenSlots();
         SelectSlot(slot);
+        return (color && SendColors != null) || (added.Count > 0 && SendAdded != null) || (modified.Count > 0 && SendModified != null);
     }
 
     /// <summary>

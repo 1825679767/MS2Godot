@@ -933,7 +933,8 @@ public partial class GameFlow : Node
         {
             if (live.LastRefusal is { } r)
             {
-                var text = Net.CreateRefusalText.For(r.Kind, r.Message, CommonStrings(), live.CharacterLimit > 0 ? live.CharacterLimit : 6);
+                var text = Net.CreateRefusalText.For(r.Kind, r.Message, CommonStrings(), live.CharacterLimit > 0 ? live.CharacterLimit : 6,
+                    live.CharacterCount.Limit);
                 // the page answers first (failCreate, state 1, a name error into the name box); other refusals: a message box
                 if (!CharacterCreateScene.CreateFailed(r.Kind, text)) ShowNotice(text);
             }

@@ -440,4 +440,21 @@ public class RcPcDataLayoutTests {
         Assert.That(ugc.Count, Is.EqualTo(4), "four of the equips carry a ugc block");
         Assert.That((pack.Record.MaritalStatus, pack.Record.Spouse1, pack.Record.Spouse2, pack.Record.ProposalTime), Is.EqualTo(((short) 0, "", "", 0L)), "the recorded character is not married");
     }
+
+    /// <summary>Upstream MarriageInfo.WriteTo ends the GMS2 record: i16 status, i64 time, the two names. The recorded character is
+    /// single, so its tail is 14 zero bytes; here it is a promised one's.</summary>
+    [Test] public void AGms2RecordOfAPromisedCharacterHasTheTimeBeforeTheNames() {
+        const int at = 9 + 3 * 8;   // the answer's head, the pack's three longs; then the record's length
+        byte[] record = Gms2[(at + 4)..(at + 4 + BitConverter.ToInt32(Gms2, at))];
+        Assert.That(record[^14..], Is.All.Zero);
+        var tail = new MemoryStream();
+        using (var w = new BinaryWriter(tail)) {
+            w.Write((short) 1); w.Write(1_700_000_000L);
+            foreach (string name in new[] { "Fixture", "Partner" }) { w.Write((ushort) name.Length); w.Write(System.Text.Encoding.Unicode.GetBytes(name)); }
+        }
+        var r = new ByteReader([.. record[..^14], .. tail.ToArray()]);
+        var d = PcData.Read(r, ProtocolProfile.Gms2);
+        Assert.That((d.MaritalStatus, d.ProposalTime, d.Spouse1, d.Spouse2), Is.EqualTo(((short) 1, 1_700_000_000L, "Fixture", "Partner")));
+        Assert.That(r.Available, Is.Zero);
+    }
 }

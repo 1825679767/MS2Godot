@@ -55,7 +55,22 @@ public abstract class UiController
     /// <summary>Whether the movie is no dialog but a piece of the HUD (UIHeadUpDisplay): see <see cref="Touch.TouchRoute.LayerOf"/>.</summary>
     public bool IsHudPiece => !IsDialog;
 
-    public virtual AsObject FindEntity() => Host.Player.FindOwner(EntityMethod);
+    public virtual AsObject FindEntity() => PartHost != null ? PartHost.Placed() : Host.Player.FindOwner(EntityMethod);
+
+    /// <summary>What stands in for the movie of a part of the main display that is drawn without one, null with the movie.</summary>
+    public Hud.NativePartHost PartHost { get; internal set; }
+
+    /// <summary>The entity's y and its height in whole units (GetHeightCeil, asdisplayobject.cpp:546), below which another part is
+    /// placed. A movie says its own height whatever it shows; a part without one takes its host's room.</summary>
+    public float Bottom
+    {
+        get
+        {
+            float y = (float)Rt.ToNumber(Host.Get(Host.Entity, "y"));
+            int h = (int)Math.Ceiling(PartHost?.Area.H ?? Rt.ToNumber(Host.Get(Host.Entity, "height")));
+            return y + h;
+        }
+    }
 
     /// <summary>The first display object of the movie whose class is, or derives from, the named one (movies whose dialog class adds no public method of its own).</summary>
     protected AsObject FindByClass(string className)

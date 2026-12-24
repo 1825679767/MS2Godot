@@ -79,6 +79,7 @@ public static class GameMenuBindings
         GameMenuActions.OpenLongTermAttendGift, GameMenuActions.ToggleRps, GameMenuActions.ToggleGallery,
         GameMenuActions.ToggleVip, GameMenuActions.ToggleCashShop, GameMenuActions.ReturnHome, GameMenuActions.ToggleCoupleDance,
         GameMenuActions.BeautyHair, GameMenuActions.BeautySkin, GameMenuActions.BeautyItem, GameMenuActions.EpicRestart, GameMenuActions.SkyFortress,
+        GameMenuActions.ToggleFieldRewards,
     };
 
     /// <summary>Entries whose click does nothing yet, by entry id, with the client handler and the reason.</summary>

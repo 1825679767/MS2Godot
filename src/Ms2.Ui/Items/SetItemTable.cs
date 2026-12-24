@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Quest;
 
 namespace Ms2.Ui.Items;
 
@@ -79,7 +80,7 @@ public sealed class SetItemTable
         }
         foreach (var e in collect(root, "set", "id"))
         {
-            var s = new Set { Id = I(e, "id"), ShowEffect = I(e, "showEffectIfItsSetItemMotion") != 0, DisableTooltip = I(e, "isDisableTooltip") != 0 };
+            var s = new Set { Id = I(e, "id"), ShowEffect = Flag(e, "showEffectIfItsSetItemMotion"), DisableTooltip = Flag(e, "isDisableTooltip") };
             s.ItemIds.AddRange(Tokens(e, "itemIDs"));
             var partRows = e.Elements("part").ToList();
             bool fromOption = false;
@@ -175,6 +176,15 @@ public sealed class SetItemTable
                 part.SetAttributeValue(n[..^(rate ? RateBase.Length : ValueBase.Length)], ((int)v).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         return part;
+    }
+
+    /// <summary>XmlQuery(..., bool&amp;) (setiteminfo.cpp:44-46, tinyxmlhelper.cpp:211): "true", "yes" or "1" in any case; the
+    /// data writes "true".</summary>
+    static bool Flag(XElement e, string name)
+    {
+        bool v = false;
+        QuestTable.QueryBool(e, name, ref v);
+        return v;
     }
 
     /// <summary>XmlGetAttr into an int: 0 without the attribute.</summary>

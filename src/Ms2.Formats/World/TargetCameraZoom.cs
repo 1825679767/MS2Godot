@@ -30,9 +30,12 @@ public sealed class TargetCameraZoom
     public const float Nearest = 400f;
     /// <summary>Client::Constants CameraExtraDistance (+0x1b88): 200 in the KMS and GMS2 constants.</summary>
     public const float DefaultExtraDistance = 200f;
-    /// <summary>m_b4 (targetcameramode.cpp:128, :373): WorldService::GetPlayerHeight as the mode is made or re-targeted, added to
-    /// the farthest zoom; see <see cref="ExtraDistanceOf"/>.</summary>
-    public float ExtraDistance = DefaultExtraDistance;
+    /// <summary>m_b4 (targetcameramode.cpp:128, :373), added to the farthest zoom: WorldService::GetPlayerHeight
+    /// (<see cref="ExtraDistanceOf"/>) as the mode is made or re-targeted, then what <see cref="SetExtra"/> gives each frame.</summary>
+    public float ExtraDistance { get => pull.Extra; set => pull.Extra = value; }
+    CameraPull pull = new(DefaultExtraDistance);
+    /// <summary>The distance the camera glides to for a changed <see cref="ExtraDistance"/> (m_98), null for none.</summary>
+    public float? GlideTo => pull.To;
     /// <summary>vfunc_8's pass cap (nMaxLoop).</summary>
     public const int MaxPasses = 100;
     /// <summary>The client's frame rate, on which the coast counts its frames.</summary>
@@ -90,7 +93,8 @@ public sealed class TargetCameraZoom
 
     /// <summary>WorldService::GetPlayerHeight (@0x141bd4120, worldservice_1.cpp:7258-7267): the constants' CameraExtraDistance, plus
     /// the field's &lt;ui cameraExtraDistance&gt; only while the own pc is in cube mode (PC::IsInCubeMode, m_nCubeModeFFC != 0).
-    /// The camera modes read it only when made or re-targeted, so a cube mode toggle alone does not move the zoom limit.</summary>
+    /// The world update reads it every frame (:9690) as the least extra distance of the follow and look-center cameras
+    /// (<see cref="SetExtra"/>); the home camera reads it only when made or re-targeted.</summary>
     public static float ExtraDistanceOf(float constant, FieldData field, bool inCubeMode) =>
         inCubeMode && field != null ? field.CameraExtraDistance + constant : constant;
 
@@ -109,7 +113,27 @@ public sealed class TargetCameraZoom
         playerCoast = false;
         HandedOver = false;
         HeightDistance = null;
+        pull.Stop();
     }
+
+    /// <summary>
+    /// The world update's last step for this mode (worldservice_1.cpp:9844-9870), each frame after <see cref="Update"/>:
+    /// <paramref name="best"/> is the largest extra distance over the npcs and props in range
+    /// (<see cref="CameraExtraSources"/>), <paramref name="playerHeight"/> without one, and <paramref name="scale"/> the
+    /// glide's speed scale; see <see cref="CameraPull.Set"/>. Deviation: right after a cut the client's m_50 is the farthest
+    /// zoom while the eye keeps its place (<see cref="HeightDistance"/>); ours asks the shown distance, so a player who had
+    /// zoomed in is not pulled out. And a zoom by hand under way ends first: the client's glide takes it over, which pulls a
+    /// player out who is just zooming in; a zoom-out held at the limit does not wait.
+    /// </summary>
+    public void SetExtra(float best, float playerHeight, float scale)
+    {
+        if (playerCoast && coastLeft > 0 && !(Velocity < 0 && Distance >= Farthest)) return;
+        pull.Set(best, playerHeight, scale, Distance, MaxZoom, ScaledMaxZoom);
+    }
+
+    /// <summary>The farthest zoom with only the player height on it, for the mount and glide framing: it does not jump as a
+    /// source comes in range, where <see cref="FarthestZoom"/> does.</summary>
+    public float FramingFarthest(float playerHeight) => ScaledMaxZoom + MathF.Min(playerHeight, ExtraDistance);
 
     /// <summary>FUN_14183dfe0 (@0x14183dfe0, targetcameramode.cpp:878-884), from the local camera mode's vfunc_7 when it was
     /// entered from the follow mode (localtargetcameramode.cpp:147-155): m_f8 = 1, the next entry keeps the zoom.</summary>
@@ -151,20 +175,28 @@ public sealed class TargetCameraZoom
         Distance = coastDist = Math.Clamp(dist, Nearest, Farthest);
         Pitch = pitch is float p ? Math.Clamp(p, 0.15f, 1.57f) : null;
         HeightDistance = null;
+        pull.Stop();
     }
 
     /// <summary>
     /// CTargetCameraMode::vfunc_16 (@0x14183bb70, targetcameramode.cpp:420-424), as CameraMgr::FUN_140af9b40 runs it: the farthest
     /// zoom (m_54) becomes <paramref name="farthest"/> (m_b0 instead only in the scene FUN_140af01d0 names, which ours does not
     /// enter). The distance stays; a zoom velocity set with it (<see cref="Push"/>) coasts the camera there.
-    /// STILL-OPEN: m_98, clamped here while m_5c is set, is not read by ours.
+    /// A glide under way (m_98) runs to the new limit.
     /// </summary>
-    public void SetMaxZoom(float farthest) => MaxZoom = farthest;
+    public void SetMaxZoom(float farthest)
+    {
+        float before = Farthest;
+        MaxZoom = farthest;
+        pull.LimitMoved(before, Farthest);
+    }
 
     /// <summary>CTargetCameraMode::SetZoomVelocity (@0x14183c3b0, :549-552): m_84 = <paramref name="velocity"/> (+ toward the
-    /// target); the coast runs from the current distance.</summary>
+    /// target); the coast runs from the current distance. A glide sets the velocity itself on every pass (:206-217).</summary>
     public void Push(float velocity)
     {
+        if (pull.To != null) return;
+        pull.Stop();   // the guide moves the distance: the one from before a source is no longer the player's
         Velocity = velocity;
         coastLeft = CoastFrames(Velocity);
         coastDist = Distance;
@@ -214,12 +246,25 @@ public sealed class TargetCameraZoom
         // rotating (targetcameramode.cpp:262-292) puts m_50 at the eye's distance again
         if (HeightDistance != null && ((lastYaw is float ly && ly != yaw) || Pitch != enterPitch)) HeightDistance = null;
         lastYaw = yaw;
+        // a zoom-in by hand that left a glide back and ended beyond the limit: the glide goes on
+        if (pull.To == null && coastLeft <= 0 && Distance > Farthest) pull.To = Farthest;
         int passes = 1;
         for (int i = 0; i < passes && i < MaxPasses; i++)
         {
             Place(target, Distance, yaw, out var eye, out var look, out var offset);
             if (!VelocityActive || PlacedEye == null) PlacedEye = eye;
-            if (MathF.Abs(Velocity) >= 5f)
+            if (pull.To != null)
+            {
+                // the glide to a changed extra distance; the angle the player set by hand stays (deviation: the client goes
+                // back to the distance's own at once, targetcameramode.cpp:499)
+                HeightDistance = null;
+                Velocity = coastLeft = coastPhase = 0;
+                playerCoast = VelocityActive = false;
+                Distance = coastDist = pull.Step(Distance, MaxZoom, PlacedPitch, dt, Blocked);
+                Place(target, Distance, yaw, out eye, out look, out offset);
+                PlacedEye = eye;
+            }
+            else if (MathF.Abs(Velocity) >= 5f)
             {
                 VelocityActive = true;
                 // FUN_14183bfd0 measures m_50 from the moved eye: the height follows the shown distance again.
@@ -293,15 +338,29 @@ public sealed class TargetCameraZoom
             if (i == 0 && (wheel != 0 || zoom != 0))
             {
                 float push = CameraZoomInput.Push(zoom, wheel, dt, WheelScale, HeldScale);
-                Velocity = Math.Clamp(Velocity + push, -150f, 150f);
-                coastLeft = CoastFrames(Velocity);
-                coastDist = Distance;
-                coastPhase = 0;
-                playerCoast = true;
+                // the client's glide takes no zoom input (it sets m_84 again on every pass). Deviation: the player's zoom-in ends
+                // it; a zoom-out runs into the limit the glide goes to, so it changes nothing
+                if (push > 0 || (pull.To == null && Distance <= Farthest))
+                {
+                    pull.Stop();
+                    Velocity = Math.Clamp(Velocity + push, -150f, 150f);
+                    coastLeft = CoastFrames(Velocity);
+                    coastDist = Distance;
+                    coastPhase = 0;
+                    playerCoast = true;
+                }
             }
             // vfunc_39: the near plane of the SHOWN camera; while blocked the next pass pushes the eye out by 10
             Blocked = view.Show(PlacedEye.Value, look, offset, dt);
-            if (Blocked) { Velocity = -10f; coastLeft = CoastFrames(Velocity); coastDist = Distance; coastPhase = 0; playerCoast = false; passes++; }
+            if (Blocked)
+            {
+                passes++;
+                if (pull.To == null)   // a glide moves the eye itself, by the blocked view's full step
+                {
+                    if (Distance > Farthest) pull.To = Farthest;   // never clamped in from beyond the limit at once
+                    else { Velocity = -10f; coastLeft = CoastFrames(Velocity); coastDist = Distance; coastPhase = 0; playerCoast = false; }
+                }
+            }
             Look = look;
         }
         return passes;

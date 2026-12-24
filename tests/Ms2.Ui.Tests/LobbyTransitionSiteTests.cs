@@ -51,6 +51,20 @@ public class LobbyTransitionSiteTests
         Assert.That(seek, Is.GreaterThan(play), "SelectPosePlayer._Ready must call anim.Seek(0, true) after Play(Bore) to avoid a first-frame A-pose");
     }
 
+    /// <summary>An effect of the pose waits its start delay; another character picked or the scene left meanwhile frees the player, and
+    /// IsInsideTree() on a freed node throws out of the async void.</summary>
+    [Test]
+    public void SelectPoseEffectAsksWhetherItIsStillThereAfterItsDelay()
+    {
+        var spawn = Block(File.ReadAllText(Path.Combine(GameDir(), "ui", "SelectPose.cs")), "async void Spawn(");
+        int wait = spawn.IndexOf("await ", StringComparison.Ordinal);
+        int valid = spawn.IndexOf("IsInstanceValid(this)", StringComparison.Ordinal);
+        int tree = spawn.IndexOf("IsInsideTree()", StringComparison.Ordinal);
+        Assert.That(wait, Is.GreaterThan(0));
+        Assert.That(valid, Is.GreaterThan(wait), "Spawn must test IsInstanceValid(this) after the start delay");
+        Assert.That(tree, Is.GreaterThan(valid), "and before it asks the node anything");
+    }
+
     [Test]
     public void LobbyAndCreateTransitionsCaptureCrossfadeFrames()
     {

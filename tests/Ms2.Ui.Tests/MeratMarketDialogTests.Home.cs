@@ -181,7 +181,7 @@ public partial class MeratMarketDialogTests
         var (t, model) = Tables();
         int item = OtherItem(t);
         var env = new MeratRowEnv { Model = model, Now = Now };
-        var p = Ad(500, m => { m.Type = 7; m.ItemId = item; m.Value158 = 2; m.Name = "box"; m.Currency = 1; m.Price = 100; m.SalePrice = 80; });
+        var p = Ad(500, m => { m.Type = 7; m.ItemId = item; m.Value158 = 2; m.Text160 = "https://example.com"; m.Name = "box"; m.Currency = 1; m.Price = 100; m.SalePrice = 80; });
         var home = MeratMarketRows.Home(p, new MeratBanner { Name = "homeproduct_a" }, env);
         Assert.That((home["asProductType"], home["productUIType"], home["sn"], home["ugctag"], home["isPreview"], home["type"]),
             Is.EqualTo((2, 2, 500, false, false, "banner")));
@@ -288,6 +288,55 @@ public partial class MeratMarketDialogTests
         Assert.That(invoked, Has.None.EqualTo("updateItemData"), "the stale rows refresh no renderer: the movie's renderer has no updateItemData");
         Assert.That(errs, Is.Empty);
         Console.WriteLine($"{DataSets.Name}: limited rows {ListRows(host, c.Page(7))}");
+    }
+
+    /// <summary>The buy click on the limited tab (OnBuyProduct @0x141305ce0 and ShowBuyBill @0x1413061b0, uimeratmarketdialog.cpp:4640-4700):
+    /// the bill of type 3 at once. A random coupon among the ads is neither told to the server, at the click or at the payment, nor
+    /// checked for its day, and the click previews nothing.</summary>
+    [Test, GameData]
+    public void TheBuyClickOnTheLimitedTabOpensTheLimitedBillAndTellsNothing()
+    {
+        var (t, model) = Tables();
+        int plain = OtherItem(t);
+        MarketBillParam bill = null;
+        var sent = new List<object>();
+        var c = new MeratMarketDialogController
+        {
+            OpenTab = 7, Send = p => sent.Add(p), OpenMarketBill = p => bill = p, Categories = ShopCategoryTable.Of(packs),
+            BlueBalance = () => 50000, RedBalance = () => 50000, EmptySlotCount = _ => 5,
+            Buyer = new MeratBuyer { HasPlayer = () => true, JobGroup = () => 10, Level = () => 50, LevelCap = () => 99, ServerTime = () => Now },
+        };
+        c.Purchases.Send = b => { sent.Add(b); return true; };
+        var (host, errs, tick) = Load(c, model);
+        c.Held.RequestAds(2);
+        c.Held.AdProductsArrived += flags => { if ((flags & 2) != 0) c.RefreshLimitedTab(c.Held.AdProducts.Count == 0); };
+        MeratProduct Sale(int id, byte type) => new()
+        {
+            Kind = 0, Key = new MeratKey(id, 0),
+            Premium = new MeratPremiumProduct { Id = id, Type = type, ItemId = plain, Grade = 1, Currency = 1, Price = 1000, SalePrice = 800, JobFlags = 0xfff },
+        };
+        c.Held.Apply(Answer(0x67, Sale(500, 3), Sale(506, 6), Sale(507, 7)));
+        for (int i = 0; i < 5; i++) tick();
+        Assert.That(c.LimitedShown, Is.True);
+        c.OnCallback("onChangeTab", new object[] { 7 });   // the ads hold no limited product: the tab is there, the player opens it
+        tick();
+        Assert.That((c.Tab, c.Held.AdProducts.Count), Is.EqualTo((7, 3)));
+        Assert.Multiple(() =>
+        {
+            foreach (int id in new[] { 500, 506, 507 })
+            {
+                bill = null; sent.Clear();
+                Assert.That(c.OnCallback("OnClickBuy", new object[] { host.Obj(("productOID", "P_" + id)) }), Is.True);
+                Assert.That(sent, Is.Empty, $"{id}: the click");
+                Assert.That(bill?.Type, Is.EqualTo(3), $"{id}: the limited bill, also with the coupon's day over");
+                Assert.That((bill?.RandomSaleProduct, bill?.RandomCouponProduct), Is.EqualTo(((MeratProduct)null, (MeratProduct)null)), $"{id}");
+                Assert.That(c.SelectedProduct, Is.Null, $"{id}: no preview");
+                bill?.Buy(bill, new Dictionary<int, long>());
+                Assert.That(sent.Select(x => x.GetType()), Is.EqualTo(new[] { typeof(MeretMarketBuy) }), $"{id}: the payment is the buy alone");
+                c.Purchases.Cancel();
+            }
+        });
+        Assert.That(errs, Is.Empty);
     }
 
     // ---- my shop -------------------------------------------------------------------------------------------------------
@@ -771,6 +820,74 @@ public partial class MeratMarketDialogTests
         market.OnCallback("onClickBuy", new object[] { host.Obj(("data", host.Obj(("productOID", "P_90000039"))), ("buyBtnData", host.Obj(("priceType", 2)))) });
         Assert.That(bill, Is.Not.Null);
         Assert.That((bill.Currency, bill.Rows[0].PayType, bill.Rows[0].Price), Is.EqualTo((3, 3, 6320L)));
+        Assert.That(errs, Is.Empty);
+    }
+
+    /// <summary>UIMeratMarketDialog's buy click tells the server the product first (SendRandomSaleRequest, uimeratmarketdialog.cpp:2801-2849:
+    /// 0x6f, 0x73 or 0x76) and the payment of a random sale or coupon sends 0x70 / 0x74 before the buy (uimeratmarketcommon.cpp:554-590).</summary>
+    [Test, GameData]
+    public void TheBuyClickAndThePaymentTellTheServerTheProductFirst()
+    {
+        var (t, model) = Tables();
+        int item = OtherItem(t);
+        long now = Now;
+        MarketBillParam bill = null;
+        var sent = new List<object>();
+        var notices = new List<string>();
+        var market = new MeratMarketDialogController
+        {
+            Send = p => sent.Add(p),
+            Notice = notices.Add,
+            Feature = f => f == 0x108,
+            Categories = ShopCategoryTable.Of(packs),
+            BlueBalance = () => 50000,
+            RedBalance = () => 50000,
+            EmptySlotCount = _ => 5,
+            OpenMarketBill = p => bill = p,
+            Buyer = new MeratBuyer { HasPlayer = () => true, JobGroup = () => 10, Level = () => 50, LevelCap = () => 99, ServerTime = () => now },
+        };
+        market.Purchases.Send = b => { sent.Add(b); return true; };
+        var (host, errs, _) = Load(market, model);
+        MeratProduct Product(int id, byte type) => new()
+        {
+            Kind = 0, Key = new MeratKey(id, 0),
+            Premium = new MeratPremiumProduct
+            {
+                Id = id, ParentId = 77, Type = type, ItemId = item, Grade = 1, Currency = 1, Price = 1000, SalePrice = 800, JobFlags = 0xfff,
+                RandomSale = 5, RandomRate = 25, RandomCount = 2, RandomSaleDay = Now, RandomSaleEnd = Now + 60,
+            },
+        };
+        var ugc = new MeratProduct { Kind = 1, Key = new MeratKey(0, 9002), Ugc = new MeratUgcProduct { Uid = 9002, State = 2, ItemId = item, Price = 250, Title = "Coat", User = new MeratUgcUser(0, 999, 888, "", "Seller") } };
+        market.Held.Apply(new MeretMarketBrowse { Mode = 0x65, Page = 0, Products = new List<MeratProduct> { Product(901, 1), Product(906, 6), Product(907, 7), Product(908, 8) } });
+        market.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 1, Total = 1, Products = new List<MeratProduct> { ugc } });
+        List<object> Of(Action a) { bill = null; sent.Clear(); a(); return sent.ToList(); }
+        void Click(string oid) => market.OnCallback("OnClickBuy", new object[] { host.Obj(("productOID", oid)) });
+        void Pay() => bill.Buy(bill, new Dictionary<int, long>());
+
+        Assert.That(Of(() => Click("P_901")).First(), Is.EqualTo(new MeretMarketSaleProductRequest(901, 77)));
+        Assert.That(bill, Is.Not.Null, "the bill opens without an answer");
+        Assert.That(Of(() => { Click("P_901"); sent.Clear(); Pay(); }).Select(x => x.GetType()), Is.EqualTo(new[] { typeof(MeretMarketBuy) }), "a plain product pays with the buy alone");
+        Assert.That(Of(() => Click("U_9002")).First(), Is.EqualTo(new MeretMarketSaleProductRequest(0, 0)));
+
+        Assert.That(Of(() => Click("P_906")).First(), Is.EqualTo(MeretMarketRandomSaleRequest.From(0x6f, Product(906, 6).Premium, Now)));
+        now = Now + 50;
+        var paid = Of(() => { Click("P_906"); sent.Clear(); Pay(); });
+        Assert.That(paid.First(), Is.EqualTo(MeretMarketRandomSaleRequest.From(0x70, Product(906, 6).Premium, now)), "the seconds left at the payment");
+        now = Now;
+
+        foreach (var (id, type, click, pay) in new[] { (907, (byte)7, 0xd67, 0xd68), (908, (byte)8, 0xd71, 0xd72) })
+        {
+            Assert.That(Of(() => Click("P_" + id)).First(), Is.EqualTo(new MeretMarketRandomCouponRequest(0x73, id, 25, click)), $"type {type}");
+            var p = Of(() => { Click("P_" + id); sent.Clear(); Pay(); });
+            Assert.That(p.First(), Is.EqualTo(new MeretMarketRandomCouponRequest(0x74, id, 25, pay)), $"type {type}");
+        }
+
+        // the day changes between the click and the payment: a notice, and nothing goes out
+        Assert.That(Of(() => { Click("P_907"); sent.Clear(); now = Now + 2 * 86400; Pay(); }), Is.Empty);
+        Assert.That(notices.Last(), Is.EqualTo(t.Common("s_meratmarket_error_random_expired") ?? ""));
+        // a coupon that is over at the click is still told, and opens no bill
+        Assert.That(Of(() => Click("P_907")).Single(), Is.EqualTo(new MeretMarketRandomCouponRequest(0x73, 907, 25, 0xd67)));
+        Assert.That(bill, Is.Null);
         Assert.That(errs, Is.Empty);
     }
 }

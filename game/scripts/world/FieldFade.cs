@@ -578,6 +578,14 @@ public partial class FieldFade : Node
         Drop(fadeIn, t, mm, index);
     }
 
+    /// <summary>A trigger mesh's copy is drawn by another MultiMesh now (world/TriggerMeshAnimation): the next test fades it there.</summary>
+    public void Redraw(MultiMesh mm, int index, MultiMesh to)
+    {
+        if (!byDraw.Remove((mm, index), out var t)) return;
+        foreach (var d in t.Draws) if (d.Mm == mm && d.Index == index) d.Mm = to;
+        byDraw[(to, index)] = t;
+    }
+
     static void Drop(Dictionary<Target, Element> map, Target t, MultiMesh mm, int index)
     {
         if (!map.TryGetValue(t, out var el)) return;

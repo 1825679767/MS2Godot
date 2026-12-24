@@ -35,13 +35,13 @@ public partial class HudScene
         {
             WatchStorage();
             OpenStore();
-            if (StoreOpen && store is not ObjectStoreDialogController) store.SetHomeBank();   // GetStoreDialog(0x4e47)->FUN_141b10ba0(1)
+            if (BankOpen) store.SetHomeBank();   // GetStoreDialog(0x4e47)->FUN_141b10ba0(1)
         };
         Action onOwnPc = OpenHomeInfoOnEntry;
         live.HomeInfoRefreshed += onRefresh;
         live.HomeBankOpened += onBank;
         live.OwnPcCreated += onOwnPc;
-        live.StoreDialogOpen = () => StoreOpen;
+        live.StoreDialogOpen = () => BankOpen;
         live.BlackMarketDialogOpen = () => BlackMarketOpen;
         BindTalkUiGate(live);
         unbindHomeInfo = () =>
@@ -54,6 +54,15 @@ public partial class HudScene
             UnbindTalkUiGate(live);
         };
     }
+
+    /// <summary>The bag's bank button (UIInventoryDialog::OnClickOpenBank, uiinventorydialog.cpp:1262) over the session; null offline.</summary>
+    BagBankCalls BagBank() => Net.LiveSession.Instance is not { } live ? null : new BagBankCalls
+    {
+        StoreOpen = () => BankOpen,   // GetStoreDialog(0x4e47)
+        CloseStore = () => store.EscapeClose(),
+        SecondsLeft = () => live.HomeCooldowns.InventoryBankRefusalSeconds(live.ServerTime),
+        Call = () => live.CallHomeBank(Ms2.Ui.HomeConvenient.KindBagBank),
+    };
 
     void UnbindHomeInfo()
     {
