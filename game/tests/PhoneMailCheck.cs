@@ -102,7 +102,7 @@ public partial class PhoneMailDriver : Node
 
     async Task Look(string name, PhoneWindow window, PhoneSet set, params string[] except)
     {
-        await Move(new Vector2(2, 2));       // the pointer is not in the picture
+        await Move(GetViewport().GetVisibleRect().End - Vector2.One);       // the pointer hangs down to the right: nothing of it is in the picture
         await Seconds(0.15);
         for (int i = 0; i < 300 && window.Counting && window.Note.Hidden; i++) await Frames(1);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
