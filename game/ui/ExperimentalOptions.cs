@@ -224,6 +224,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         TouchOptions.CompactChatKey => (int)Settings.TouchCompactChat,
         TouchOptions.WindowsKey => (int)Settings.TouchWindows,
         TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
+        TouchOptions.CompactKey => (int)Settings.TouchCompact,
         TouchOptions.CompactControlsKey => (int)Settings.TouchCompactControls,
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
@@ -439,6 +440,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case TouchOptions.CompactChatKey: Settings.TouchCompactChat = (TouchOptions.Mode)value; break;
             case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // a window reads it when it opens
             case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
+            case TouchOptions.CompactKey: Settings.TouchCompact = (TouchOptions.Mode)value; break;
             case TouchOptions.CompactControlsKey: Settings.TouchCompactControls = (TouchOptions.Mode)value; break;
             case TouchOptions.SizeKey: Settings.TouchSize = value; break;
             case TouchOptions.OpacityKey: Settings.TouchOpacity = value; break;
