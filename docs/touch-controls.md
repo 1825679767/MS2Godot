@@ -174,7 +174,8 @@ takes the mark away and is a left click of the mouse. With mouse control that ta
 there; with keyboard control use the interact button.
 
 Hold a finger still on another player for half a second to open the menu with invite, trade, whisper and so on. The same
-works on a pet and on your own character: it is the right click of the mouse.
+works on a pet and on your own character: it is the right click of the mouse. A thumb that waits where the stick rests
+opens nothing.
 
 In the fishing float game the whole screen is the action key: hold a finger anywhere, and let go.
 

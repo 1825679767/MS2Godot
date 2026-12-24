@@ -652,9 +652,23 @@ public class TouchControlsTests
         reader.Up(2, 1100, 300, 1950);
         reader.Up(1, 1300, 300, 2000);
         Assert.That(Events(), Is.Empty, "two fingers");
-        reader.Down(1, 300, 700, 2100);
+        reader.Down(1, 300, 350, 2100);
         Frames(2900);
-        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, 300, 700) }), "once, on the stick's side too");
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, 300, 350) }), "once, on the stick's side too");
+    }
+
+    [Test]
+    public void AThumbThatWaitsOnTheStickOpensNoMenu()
+    {
+        reader.Down(1, layout.StickX, layout.StickY, 0);
+        Frames(900);
+        Assert.That(reader.StickHeld, Is.True);
+        reader.Up(1, layout.StickX, layout.StickY, 950);
+        Assert.That(Events(), Is.Empty);
+        float beside = layout.StickRadius + 1f;
+        reader.Down(1, layout.StickX, layout.StickY - beside, 1000);
+        Frames(1900);
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, layout.StickX, layout.StickY - beside) }), "beside its circle");
     }
 
     [Test]

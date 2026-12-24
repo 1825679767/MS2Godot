@@ -57,6 +57,24 @@ public partial class TouchHudDriver
         Say($"{what}: {left} lists left");
     }
 
+    /// <summary>A thumb that stays on the ground beside the stick's place keeps the stick: there is no menu to open, and none is made.</summary>
+    IEnumerator<int> HoldOnTheGround()
+    {
+        var at = new Vector2(layout.StickX, layout.StickY - 1.2f * layout.StickRadius);
+        bool Held() => ((TouchReader)Get("touchReader")).StickHeld;
+        Check(OwnerAt(at) == TouchOwner.Controls, $"a finger on the ground is the {OwnerAt(at)}'s");
+        Check(Get("popupMenu") == null, "a menu was made before the finger");
+        Finger(0, at, true);
+        ulong until = Time.GetTicksMsec() + (ulong)TouchReader.FieldHoldMs + 300;
+        while (Time.GetTicksMsec() < until) yield return 1;
+        yield return 5;
+        Check(Held(), "a thumb that stays on the ground loses the stick");
+        Check(Get("popupMenu") == null, "a hold on the ground makes a menu");
+        Finger(0, at, false);
+        yield return 5;
+        Say($"a thumb held on the ground at {at.X:0},{at.Y:0} keeps the stick");
+    }
+
     /// <summary>A finger that stays on a character in the field opens the menu the right mouse button opens there.</summary>
     IEnumerator<int> HoldOnACharacter()
     {
@@ -66,7 +84,7 @@ public partial class TouchHudDriver
         Check(OwnerAt(at) == TouchOwner.Controls, $"a finger on the character is the {OwnerAt(at)}'s");
         Check(!Open(), "a menu is open before the finger");
         Finger(0, at, true);
-        yield return 5;
+        yield return 2;         // fewer frames than a hold needs, however slow they are
         Finger(0, at, false);
         yield return 10;
         Check(!Open(), "a short tap on a character opens its menu");
@@ -87,6 +105,7 @@ public partial class TouchHudDriver
     IEnumerator<int> State(string home)
     {
         var layers = MovieLayerHost.Layers;
+        for (var each = HoldOnTheGround(); each.MoveNext();) yield return each.Current;
         for (var each = HoldOnACharacter(); each.MoveNext();) yield return each.Current;
         for (var each = BuffEnds(); each.MoveNext();) yield return each.Current;
         for (var each = ManyBuffs(); each.MoveNext();) yield return each.Current;

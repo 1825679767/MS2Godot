@@ -11,7 +11,8 @@ public enum TouchAct : byte
 {
     /// <summary>A short tap on the free field: a click at (X, Y).</summary>
     FieldTap,
-    /// <summary>A finger that stayed where it landed on the free field, still down: the right mouse button at (X, Y).</summary>
+    /// <summary>A finger that stayed where it landed on the free field, still down: the right mouse button at (X, Y). Not where
+    /// the stick rests: a thumb waits there.</summary>
     FieldHold,
     /// <summary>Use quick slot <see cref="TouchEvent.Slot"/> once, in the direction (X, Y) unless both are 0.</summary>
     SlotUse,
@@ -504,7 +505,8 @@ public sealed class TouchReader
             if (f.Role != Role.Free && f.Frames < DecideFrames) f.Frames++;
             if (f.Role is Role.Slot or Role.Arc) onArc = true;
             if (f.Role == Role.Slot) Decide(ref f, now);
-            if (f.Role is Role.Look or Role.Stick && !f.Long && !f.Moved && Over(f, now, FieldHoldMs))
+            if (f.Role is Role.Look or Role.Stick && !f.Long && !f.Moved && Over(f, now, FieldHoldMs)
+                && !(f.Role == Role.Stick && Layout.OnStick(f.X0, f.Y0)))
             {
                 f.Long = true;
                 if (f.Role == Role.Stick || !LookPair(out _, out _)) Send(TouchAct.FieldHold, TouchButton.None, -1, f.X, f.Y);
