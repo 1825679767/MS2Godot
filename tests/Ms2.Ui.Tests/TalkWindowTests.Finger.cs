@@ -34,7 +34,7 @@ public partial class TalkWindowTests
     }
 
     /// <summary>A finger finds in the middle of each part of the window what it finds in the original's: the choices, the two buttons,
-    /// the scroll bar's parts and the ground beside them.</summary>
+    /// the scroll bar's parts and the ground beside them. Only our list is scrolled from anywhere on the window, with the same step.</summary>
     [Test]
     [GameData]
     public void AFingerFindsWhatItFindsInTheOriginal()
@@ -57,6 +57,9 @@ public partial class TalkWindowTests
             }
         Assert.That(parts.Keys.Select(k => k.Part).Distinct(), Is.SupersetOf(new[]
             { TalkSpot.Choice, TalkSpot.End, TalkSpot.Next, TalkSpot.ScrollUp, TalkSpot.ScrollDown, TalkSpot.ScrollThumb, TalkSpot.ScrollTrack, TalkSpot.Panel }));
+        var choice = parts[parts.Keys.First(k => k.Part == TalkSpot.Choice)];
+        double row = Finger(movie, choice[choice.Count / 2].X, choice[choice.Count / 2].Y).Row;
+        Assert.That(row, Is.GreaterThan(10), "a drag on a choice scrolls the original's list");
         var wrong = new List<string>();
         foreach (var (h, at) in parts)
         {
@@ -64,7 +67,8 @@ public partial class TalkWindowTests
             WindowLook original = Finger(movie, x, y), ours = Finger(native, x, y);
             string line = $"{h.Part} {h.Index} at {x},{y}: original {original}, native {ours}";
             TestContext.WriteLine(line);
-            if (original != ours) wrong.Add(line);
+            if (original with { Row = 0 } != ours with { Row = 0 }) wrong.Add(line);
+            Assert.That(ours.Row, Is.EqualTo(ours.Spot == FingerSpot.Handle ? 0 : row).Within(0.01), line);
         }
         Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
     }

@@ -210,6 +210,8 @@ public abstract class NativeWindowHost : INativeWindowHost
         if (Entity == null || motion == Motion.Close) return default;
         var (lx, ly) = Entity.GlobalToLocal(x, y);
         if (Finds(lx, ly) is not { } look) return default;
+        // a row is told in the window's own units, a finger moves in the stage's
+        if (look.Row > 0) look = look with { Row = Math.Abs(Entity.LocalToGlobal(0, look.Row).Y - Entity.LocalToGlobal(0, 0).Y) };
         // the window's own ground is a place on it too: only beside a window is the finger the mouse
         return look.Spot == FingerSpot.Raw ? look with { Spot = FingerSpot.Plain } : look;
     }

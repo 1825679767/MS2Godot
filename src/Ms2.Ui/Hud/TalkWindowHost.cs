@@ -41,17 +41,17 @@ public sealed class TalkWindowHost : NativeWindowHost
     /// <summary>The talk stays under the dialogs opened beside it: a press on it raises nothing.</summary>
     protected override bool RaisedByPress => false;
 
-    /// <summary>The list is scrolled from anywhere on the window, as with the wheel. A double click on a choice picks it.</summary>
+    /// <summary>The list is scrolled from anywhere on the window, as with the wheel. A choice says nothing of its double click, as the
+    /// original's does not: the button beside the list picks it too.</summary>
     protected override WindowLook? Finds(double x, double y)
     {
         var h = Window.HitTest(x, y);
         double row = Window.HasScroll && h.Part != TalkSpot.None ? TalkWindow.RowHeight : 0;
         return h.Part switch
         {
-            TalkSpot.ScrollUp or TalkSpot.ScrollDown => new(Window.Enabled(h.Part) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle),
-            TalkSpot.ScrollThumb or TalkSpot.ScrollTrack => new(FingerHit.Target, FingerSpot.Handle),
+            TalkSpot.ScrollUp or TalkSpot.ScrollDown or TalkSpot.ScrollThumb or TalkSpot.ScrollTrack => new(FingerHit.Target, FingerSpot.Handle),
             TalkSpot.None or TalkSpot.Panel => new(FingerHit.None, FingerSpot.Plain, row),
-            _ => new(FingerHit.Target, FingerSpot.Plain, row, Double: h.Part == TalkSpot.Choice),
+            _ => new(FingerHit.Target, FingerSpot.Plain, row),
         };
     }
 
