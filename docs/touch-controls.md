@@ -224,8 +224,7 @@ screen already keeps its words until it is drawn anew.
 - The rules are `src/Ms2.Formats/World/TouchWords*.cs`, one list for all languages. The client's data has no text for a finger,
   so the words are ours. The data and the tables read from it are never changed: a table hands out the swapped text.
 - A text keeps the client's words whole when a finger cannot do what it asks for: Shift with a click, the pad's mouse
-  mode, a right click on a character in the world. So does a sentence that names a key ("Press the Z key"). A loading tip of either
-  kind gives way to another tip.
+  mode. So does a sentence that names a key ("Press the Z key"). A loading tip of either kind gives way to another tip.
 - `TouchWordsTests` goes through every text of both data sets in every language: none may be half changed, lose a colour or a
   mark, or name the mouse in a way the rules do not know. A new wording fails there; it gets a rule in `Swaps`.
 

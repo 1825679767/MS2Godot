@@ -27,13 +27,15 @@ public class TouchWordsTests
     [TestCase("\uB9C8\uC6B0\uC2A4 \uC88C\uD074\uB9AD \uD6C4 \uB4DC\uB798\uADF8\uD558\uBA74", "\uB204\uB978 \uD6C4 \uB4DC\uB798\uADF8\uD558\uBA74")]
     [TestCase("\uB9C8\uC6B0\uC2A4\uB85C \uB4DC\uB798\uADF8\uD574\uC11C \\n\uC544\uC774\uD15C \uC62C\uB9AC\uAE30", "\uB4DC\uB798\uADF8\uD574\uC11C \\n\uC544\uC774\uD15C \uC62C\uB9AC\uAE30")]
     [TestCase("\uB9C8\uC6B0\uC2A4\uD720\uC744 \uC870\uC815\uD558\uBA74", "\uB450 \uC190\uAC00\uB77D\uC73C\uB85C \uC870\uC815\uD558\uBA74")]
+    [TestCase("Right-click on a character to trade.", "Touch and hold a character to trade.")]
+    [TestCase("Klicke mit rechts auf seinen Charakter.", "Tippe lange auf seinen Charakter.")]
+    [TestCase("\uCE90\uB9AD\uD130\uB97C \uC6B0\uD074\uB9AD > 2", "\uCE90\uB9AD\uD130\uB97C \uAE38\uAC8C \uB204\uB974\uAE30 > 2")]
     public void MouseWordsBecomeAFingers(string text, string want) => Assert.That(TouchWords.Swapped(text), Is.EqualTo(want));
 
     /// <summary>Texts without a mouse word, and those that ask for what no finger does, are the same string: never half swapped.</summary>
     [TestCase("")]
     [TestCase("A mouse lives in this wheel house.")]
     [TestCase("Shift + left-click to link the item, right-click to use it.")]
-    [TestCase("Right-click on a character to trade.")]
     [TestCase("\uC88C\uCE21 \uC2A4\uD2F1\uC744 \uB354\uBE14\uD074\uB9AD")]
     [TestCase("\uC7A5\uCC29 \uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8 \uC6B0\uD074\uB9AD\uD558\uBA74")]
     public void OtherTextsStay(string text) => Assert.That(TouchWords.Swapped(text), Is.SameAs(text));
@@ -151,7 +153,7 @@ public class TouchWordsSwitchTests
         var tips = new LoadingTipTable(new[]
         {
             ("0-0-0-0-0-0", "0-0-0-0-0-0", "Press the X key to jump."),
-            ("0-0-0-0-0-0", "0-0-0-0-0-0", "Right-click on a character to trade."),
+            ("0-0-0-0-0-0", "0-0-0-0-0-0", "Shift + right-click an item to link it."),
             ("0-0-0-0-0-0", "0-0-0-0-0-0", "Double-click a box to open it."),
         });
         HashSet<string> Picked() => Enumerable.Range(0, 60).Select(i => tips.Pick(new Random(i))).ToHashSet();
