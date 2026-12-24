@@ -184,7 +184,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     void PickFirst()
     {
         // before the open answer, and while it waits for one or merges, the window takes none
-        if (FirstItem == 0 || Phase == 0 || Waiting || Host?.Entity == null || closing) return;
+        if (FirstItem == 0 || Phase == 0 || Waiting && !refused || Host?.Entity == null || closing) return;
         long uid = FirstItem;
         FirstItem = 0;
         int n = mergeItems.FindIndex(i => i.Uid == uid);
@@ -245,7 +245,11 @@ public sealed class ItemMergeOptionDialogController : UiController
         Closed?.Invoke();
     }
 
-    void SetPhase(int phase) => Phase = phase;
+    void SetPhase(int phase) => (Phase, refused) = (phase, false);
+
+    /// <summary>The question got a no (4) or the merge was refused (5). The client keeps the phase then, but the window can take another
+    /// item.</summary>
+    bool refused;
 
     // ---- the packet (CSceneStateGame::OnItemFusion) ------------------------------------------------------------------
 
@@ -393,6 +397,7 @@ public sealed class ItemMergeOptionDialogController : UiController
             _ => null,
         };
         if (key != null) Notice(T(key));
+        if (Phase == 5) { refused = true; PickFirst(); }
     }
 
     // ---- the movie's commands (vfunc_28) -----------------------------------------------------------------------------
@@ -497,7 +502,8 @@ public sealed class ItemMergeOptionDialogController : UiController
     bool ConfirmMerge(int button, MessageBoxData box)
     {
         if (box != question) return true;
-        if (button == 0 && !closing) RequestMerge(IsGms2 ? box.ArgLong(0, 0) : ItemUid, IsGms2 ? box.ArgLong(1, 0) : MaterialUid);
+        if (button != 0) { refused = Phase == 4; PickFirst(); }
+        else if (!closing) RequestMerge(IsGms2 ? box.ArgLong(0, 0) : ItemUid, IsGms2 ? box.ArgLong(1, 0) : MaterialUid);
         return true;
     }
 
@@ -521,6 +527,7 @@ public sealed class ItemMergeOptionDialogController : UiController
         ResetMergeItems();
         ShowMergePrice();
         SetPhase(1);
+        PickFirst();
     }
 
     // ---- the bags ----------------------------------------------------------------------------------------------------

@@ -437,6 +437,32 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Merge(1, 2)) }));
     }
 
+    /// <summary>An item picked in the phone bag while the window asks or merges is taken as soon as that is over, however it ends.</summary>
+    [GameData]
+    [TestCase("no")]
+    [TestCase("refused")]
+    [TestCase("done")]
+    public void AnItemPickedDuringAMergeIsTakenAfterIt(string end)
+    {
+        var r = new Rig();
+        var item = r.Add(1, merged: true); r.Add(2); r.Add(3);
+        r.C.ResetMergeItems();
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ClickMerge();
+        var box = r.Boxes.Single();
+        if (end != "no") box.Callback(0, box);
+        r.Sent.Clear();
+        r.C.Pick(3);
+        Assert.That((r.Sent.Count, r.C.ItemUid), Is.EqualTo((0, 1L)), "while it waits");
+        if (end == "no") box.Callback(1, box);
+        else if (end == "refused") r.C.ShowMergeError(1);
+        else { r.C.ShowMergeResult(item); r.C.ResetDialog(); }
+        Assert.That(r.C.ItemUid, Is.EqualTo(3));
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Selection(3)) }));
+        Assert.That(r.C.Phase, Is.EqualTo(2));
+    }
+
     [GameData]
     [Test]
     public void MergedItemAsksFirstAndTheFirstButtonSends()
