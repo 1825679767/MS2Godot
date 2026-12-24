@@ -323,6 +323,43 @@ public class ConstructionGuideTests
         Assert.That((past > 60f, back < 14f, end < 1.01f), Is.EqualTo((true, true, true)), $"{past}, {back}, {end}");
     }
 
+    /// <summary>A builder who flies against the edge of the build cells and keeps the key pressed: its guide stands there, and so it
+    /// does on another client, on an even frame rate and an uneven one. The client says nothing until the key is let go
+    /// (cubecraft_1.cpp:426-447 compares the held record with m_pos98), so another player's guide flies on by 350 a second.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AnotherPlayersGuideStandsAtTheBuildCellEdgeWithItsOwner(bool uneven)
+    {
+        var own = CubeLiftStepTests.BuildMode(new CubeLiftStepTests.Owner { Point = CubeLiftStepTests.At(11, 11, 1) }, CubeLiftStepTests.Plot());
+        for (int i = 0; i < 600 && Math.Abs(own.Guide.RiseSpeed) > 0f; i++) own.FloatStep(1.0 / 60);
+        var c = Remote(out var g);
+        g.Received.Clock = new PlayoutClock();
+        g.Position = own.Guide.Position;
+        var recorder = new GuideSyncRecorder();
+        float past = 0f, back = 0f, last = g.Drawn.X;
+        int sent = 0, held = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            float dt = uneven && i % 3 != 0 ? 1f / 200f : 1f / 60f;
+            var input = i is >= 20 and < 240 ? Vector3.UnitX : Vector3.Zero;
+            own.FloatStep(dt, input, input);
+            if (own.Guide.Busy) held++;
+            if (recorder.Tick(dt, CubeCraftState.GuideFloatState, input, own.Guide.Busy, own.Guide.Position, 0f, 2, 0, out _) is { } r)
+            {
+                sent++;
+                c.ApplyGuideSync(9, new[] { new StateSync { State = r.State, Animation = r.Animation, Position = r.Position, Float1 = r.Float1, Float2 = r.Float2, Unknown3 = r.Unknown3 } });
+            }
+            c.ReplayGuide(dt);
+            back = MathF.Max(back, last - g.Drawn.X);
+            last = g.Drawn.X;
+            past = MathF.Max(past, last - own.Guide.Position.X);
+        }
+        Assert.That(held, Is.GreaterThan(60), "the owner's guide was held at the edge");
+        Assert.That((past < 6f, back < 1.01f), Is.EqualTo((true, true)), $"{past}, {back}");
+        Assert.That(last, Is.EqualTo(own.Guide.Position.X).Within(1.01f));
+        Assert.That(sent, Is.InRange(3, 9), "the stand, the flight, the stop at the edge; a shorter frame may still take a last step");
+    }
+
     /// <summary>PCBase::vfunc_68's world box (pcbase.cpp:1842-1862): a guide whose stop never comes ends at the field's bounds.</summary>
     [Test]
     public void AGuideDoesNotLeaveTheWorldBox()
