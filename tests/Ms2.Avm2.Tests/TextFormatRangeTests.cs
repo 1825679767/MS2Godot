@@ -44,6 +44,19 @@ public class TextFormatRangeTests
         Assert.That(tf.text, Is.EqualTo("say red words now"));
     }
 
+    /// <summary>What draws a field asks for the colour of each character, and first whether any has one.</summary>
+    [Test]
+    public void HtmlGivesEachCharacterItsColourUntilTheTextIsAnother()
+    {
+        var tf = Field("plain");
+        Assert.That(tf.HasColours, Is.False);
+        tf.htmlText = "say <font color=\"#808080\">gray</font> now";
+        Assert.That((tf.HasColours, tf.ColorOf(4), tf.ColorOf(7)), Is.EqualTo((true, (uint?)0x808080u, (uint?)0x808080u)));
+        Assert.That(tf.ColorOf(100), Is.Null);
+        tf.text = "other words";
+        Assert.That((tf.HasColours, tf.ColorOf(4)), Is.EqualTo((false, (uint?)null)));
+    }
+
     [Test]
     public void ReadModifyWriteTheKeywordPattern()
     {

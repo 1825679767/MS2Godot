@@ -395,6 +395,17 @@ public class PhonePartsTests
         Assert.That((w.Holds, w.Taps), Is.EqualTo((1, 0)));
     }
 
+    /// <summary>What draws the window lets no time pass while it rests, so a press has to tell it, on a list as on a button.</summary>
+    [Test]
+    public void APressWakesAWindowAtRest()
+    {
+        var w = Open();
+        int woken = 0;
+        w.Changed += () => woken++;
+        w.MouseDown(1500, 300);
+        Assert.That((woken > 0, w.Counting), Is.EqualTo((true, true)));
+    }
+
     [Test]
     public void AMenuTakesEveryTapUntilItCloses()
     {
