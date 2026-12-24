@@ -44,7 +44,7 @@ public class PadVirtualKeyboardTests
     [Test]
     public void AFieldForDigitsOnlyHasTheNumberKeyboardWhateverItTakes()
     {
-        var f = (AsTextField)new Player(1280, 720).RT.GetClass("flash.text.TextField").Construct();
+        var f = Field(Movie(), "");
         Assert.That(PadVirtualKeyboard.ForTextField(f).Numeric, Is.False);
         f.KeyboardDigits = true;
         Assert.That(PadVirtualKeyboard.ForTextField(f).Numeric, Is.True);
