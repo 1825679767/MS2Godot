@@ -1109,7 +1109,7 @@ public static class ExperimentalOptionPage
             Drop("bg_frame_limit", "m_bgFrameLimit", "Background limit",
                 "Background FPS cap (default 30). Applies at once.",
                 FrameLimiter.DefaultBgFps, FrameLimiter.BgPresetLabels, FrameLimiter.BgPresets),
-            Drop(IdleFrameCap.Key, "m_idleFrameCap", "Lower frame rate when idle",
+            Drop(IdleFrameCap.Key, "m_idleFrameCap", "Limit when idle",
                 "15 FPS until the next input. Applies at once.",
                 0, IdleFrameCap.Labels, IdleFrameCap.Minutes),
         }),

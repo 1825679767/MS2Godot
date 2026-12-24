@@ -188,6 +188,10 @@ public class OptionDividerTests
                 {
                     inputs++;
                     Assert.That(Num(h, ti, "x"), Is.GreaterThan(x + w).And.LessThan(x + w + 20), $"{r.SecondaryName}: right of its dropdown");
+                    double lineEnd = VisibleChildren(h, tab, [], null).Where(i => i.Line).Max(i => Num(h, i.Obj, "x") + Num(h, i.Obj, "width"));
+                    double fieldEnd = Num(h, ti, "x") + Num(h, ti, "width");
+                    TestContext.WriteLine($"{r.SecondaryName}: ends at {fieldEnd}, the section lines at {lineEnd}");
+                    Assert.That(fieldEnd, Is.LessThanOrEqualTo(lineEnd), $"{r.SecondaryName}: inside the page, where its section lines end");
                 }
                 seen++;
                 if (h.Invoke(tab, "getChildByName", ExperimentalOptionPage.LabelName(r.Name)) is not AsTextField label
