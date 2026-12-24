@@ -84,6 +84,14 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     /// <summary>GetMinimapMarkerPosition (@0x14195eee0, uiguideeventarrow.cpp:796-816): kind 7 player, kind 8 portal id.</summary>
     (double X, double Y)? GuideMinimapMarkerPos(int kind, int portalId) => minimapSide?.GuideMarkerPosition(kind, portalId);
 
+    /// <summary>Ours: a quick slot's round button while the touch controls are up (the page button while another page shows), for
+    /// the arrow at a skill's slot: the upper edge's middle, in stage units.</summary>
+    (double X, double Y)? GuideTouchSlotPos(int slot)
+    {
+        if (!touchUp || touchReader.ButtonOf(slot) is var b && !touchLayout.Shown(b)) return null;
+        return (touchLayout.X(b) / u, (touchLayout.Y(b) - touchLayout.Radius(b)) / u);
+    }
+
     /// <summary>GetHouseMarkPosition (@0x14195f270, uiguideeventarrow.cpp:819-834): mark world pos projected at UI scale without pitch shift.</summary>
     (double X, double Y)? GuideHouseMarkPos(int group)
     {

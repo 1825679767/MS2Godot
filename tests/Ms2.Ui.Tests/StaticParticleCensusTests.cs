@@ -66,7 +66,7 @@ public class StaticParticleCensusTests
                         {
                             var nif = NifFile.Load(spec, packs.Read(archive, entry));
                             return nif.Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem")
-                                ? EffectScene.Load(nif).Systems.Count(d => d.Emitters.Count > 0) : 0;
+                                ? EffectScene.Load(nif, started: false).Systems.Count(d => d.Emitters.Count > 0) : 0;
                         });
                     systems[llid] = s = (entry, n);
                 }

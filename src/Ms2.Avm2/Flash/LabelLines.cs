@@ -44,8 +44,8 @@ public static class LabelLines
     /// True when the label's own wrap breaks the text into other lines than the layout (the client's advance-based
     /// CheckWordWrap), on a label whose face LineFace can draw (<see cref="Exact"/>). The label's face would then show
     /// lines the layout, the shadow and the field's own numLines do not have (a word that fits the client's line but not
-    /// the label's shaped one), so the face is drawn by line from the layout too. <paramref name="hung"/>: the layout moved
-    /// a break for a hanging space (HangingSpaces.Fit), which the label's wrap does not do: its lines differ even when the
+    /// the label's shaped one), so the face is drawn by line from the layout too. <paramref name="hung"/>: the layout has
+    /// a break where the label's wrap has none (a hanging space, a Korean word kept whole): its lines differ even when the
     /// counts are the same (a word moved up a line, the last line kept).
     /// </summary>
     public static bool FaceByLayout(int outlineSize, int shadowSize, float shadowAlpha, bool wraps, bool hung, int layoutLines, int labelLines) =>
