@@ -269,6 +269,21 @@ public partial class ItemDragCheck : Node3D
             GD.Print($"item drag {id}: {parts} parts, placed {placed} times, control {least:0.##}..{most:0.##}, limit {model.Ponies[0].Placeable / 255f:0.##}, floats [{string.Join(", ", App().Select(f => f.ToString("0.##")))}]");
             if (placed == 0) fails.Add($"{id}: the part went nowhere (control {least}..{most})");
             if (own.Equip.RootOrigin(own.Visual, EquipSlot.HR, 1 + grabbed.Pony, out var lies)) Cost(fails, id.ToString(), cu, host, EquipSlot.HR, PonyDrag.Parts, lies.X * 10, -lies.Z * 10);
+            // the places the hair's makers put its tails at lie where its map lets a tail be, read the way round it is and no other
+            for (int n = 0; n < model.Ponies[0].Presets; n++)
+            {
+                cu.ReshapeEditItem(a => model.SetPosition(a, n));
+                for (int part = 0; part < parts; part++)
+                {
+                    if (!own.Equip.RootOrigin(own.Visual, EquipSlot.HR, 1 + part, out var root) || Nearest(own, "HR", root) is not { } s) continue;
+                    float limit = model.Ponies[part].Placeable / 255f;
+                    bool Free(float u, float v) => own.Equip.ControlAt(own.Visual, s.Mesh, u, v) > limit;
+                    presets++;
+                    if (Free(s.U, s.V)) asRead++;
+                    if (Free(s.U, 1 - s.V)) upsideDown++;
+                    if (Free(1 - s.U, s.V)) mirrored++;
+                }
+            }
             // the wheel's size and the draw of another body
             cu.ReshapeEditItem(a => model.SetSize(a, 0, 0.8f));
             await Settle();
@@ -285,6 +300,27 @@ public partial class ItemDragCheck : Node3D
             cu.StopDrag();
             own.Visual.Free();
         }
+        GD.Print($"item drag: of {presets} preset places of tails the control map lets {asRead} be; upside down {upsideDown}, mirrored {mirrored}");
+        if (asRead * 2 <= presets || asRead <= 2 * Math.Max(upsideDown, mirrored)) fails.Add($"the control map is read the wrong way round: {asRead} of {presets} preset places, upside down {upsideDown}, mirrored {mirrored}");
+    }
+
+    int presets, asRead, upsideDown, mirrored;
+
+    /// <summary>The point of a drawn mesh nearest to a place, of rays to it from all round.</summary>
+    static ItemDragHit? Nearest(Body b, string mesh, Vector3 at)
+    {
+        ItemDragHit? best = null;
+        double least = double.MaxValue;
+        const int Rays = 400;
+        for (int i = 0; i < Rays; i++)
+        {
+            float z = 1 - (2 * i + 1f) / Rays, r = MathF.Sqrt(1 - z * z), a = i * 2.399963f;
+            var from = new Vector3(r * MathF.Cos(a), r * MathF.Sin(a), z);
+            if (!b.Equip.PickNamed(b.Visual, mesh, at + from * 30, -from, out var hit)) continue;
+            double d = new Vector3((float)hit.Point.X, (float)hit.Point.Y, (float)hit.Point.Z).DistanceTo(at);
+            if (d < least) { least = d; best = hit; }
+        }
+        return best;
     }
 
     /// <summary>A hat that a drag puts onto a pony tail hides it, and one taken off it gives it back, only with the item's update

@@ -198,6 +198,8 @@ public sealed class BeautyShopDialogController : UiController, IItemDragListener
     /// <summary>vfunc_86's FUN_140f327a0 (@0x1418c5ec0, uibeautyshopdialog.cpp:1066-1071) skin colour payload: (itemId) ->
     /// { skincolor, skinSelectedIndex } for buildCurrentItem. Host-set.</summary>
     public Func<int, IDictionary<string, object>> SkinColorData;
+    /// <summary>The item of the skin colours (<see cref="WornEquipment.SkinColorItem"/>). Unset = the avatar colour item.</summary>
+    public Func<int> SkinColorItem;
     /// <summary>UIBeautyShopDialog::SetPalette (uibeautyshopdialog.cpp:1784): the id of the npc whose talk opened the shop, 0 for a
     /// shop opened any other way. A dialog is one open here, so the reset on closing (vfunc_67 @0x1418c3b50, :535-550) is a new one.</summary>
     public int NpcPalette;
@@ -411,11 +413,12 @@ public sealed class BeautyShopDialogController : UiController, IItemDragListener
 
     /// <summary>Mode 8: the buy result. Not enough: the payment's box; colour error, slot max: a box; 0x14: the lack notice of shop kind 4 (<see cref="Unavailable"/>), 0x12: nothing here;
     /// 7: common string 0x273 whose ok leaves the page; any other: common string 0x272 with the result. A result other than 0
-    /// unlocks the page (m_2d8 = 0, UI input back on).</summary>
+    /// unlocks the page (m_2d8 = 0, UI input back on). The global codes are read by <see cref="BeautyResult.FromGms2"/>; the box
+    /// shows the code as it was sent.</summary>
     void OnBuyResult(int result)
     {
         var fee = GetFee(out _);
-        switch (result)
+        switch (IsGms2 ? BeautyResult.FromGms2(result) : result)
         {
             case BeautyResult.NotEnough: NotEnough?.Invoke(fee); break;
             case BeautyResult.ColorError: ShowData(MessageBoxQueue.CreateWithCallback(Model.Tables.Common("s_beauty_msg_error_color"), 0, (_, _) => true)); break;
@@ -576,7 +579,7 @@ public sealed class BeautyShopDialogController : UiController, IItemDragListener
             ShowData(MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Model.Tables.Common(0x272), -1), 0, LeaveOnOk));
             return;
         }
-        int id = WornEquipment.AvatarColorItemId;   // 0x9a1d21
+        int id = SkinColorItem?.Invoke() ?? WornEquipment.AvatarColorItemId;   // 0x9a1d21
         if (SkinColorData == null) return;
         var payload = SkinColorData(id);
         if (payload == null) return;

@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -60,7 +62,8 @@ public class ConstructionGuideTests
         var g = remote.CreateGuide(9, 42L, new Vector3(10f, 20f, 30f), new Vector3(0f, 0f, 45f), 50100001);
         Assert.That((remote.Guide, g.Position, g.OwnerUid), Is.EqualTo((g, new Vector3(10f, 20f, 80f), 42L)));
         Assert.That(remote.ApplyGuideSync(8, new[] { new StateSync { Position = new Vector3S(1, 2, 3) } }), Is.False, "another id");
-        Assert.That(remote.ApplyGuideSync(9, new[] { new StateSync { Position = new Vector3S(100, 200, 300) } }), Is.True);
+        Assert.That(remote.ApplyGuideSync(9, new[] { new StateSync { Animation = 0x80, Position = new Vector3S(100, 200, 300), Unknown3 = 100 } }), Is.True);
+        Assert.That(remote.ReplayGuide(0.016f), Is.True);
         Assert.That(g.Position, Is.EqualTo(new Vector3(100f, 200f, 300f)));
         Assert.That(remote.RemoveGuide(8, false, false), Is.EqualTo(CubeCraftState.GuideRemoval.None));
         Assert.That(remote.RemoveGuide(9, false, false), Is.EqualTo(CubeCraftState.GuideRemoval.Removed), "no craft of the local pc ends");
@@ -169,9 +172,248 @@ public class ConstructionGuideTests
     {
         var c = Building(new Owner());
         c.CreateGuide(9, 5L, Vector3.Zero, Vector3.Zero, 1);
-        var recs = new List<StateSync> { new() { Position = new Vector3S(120, -40, 333) } };
+        var recs = new List<StateSync> { new() { Animation = 0x80, Position = new Vector3S(120, -40, 333) } };
         Assert.That(c.ApplyGuideSync(9, recs), Is.True);
+        Assert.That(c.Guide.Position, Is.EqualTo(new Vector3(0f, 0f, 50f)), "the record waits for the guide's next frame");
+        c.FloatStep(0.001);
         Assert.That(c.Guide.Position, Is.EqualTo(new Vector3(120f, -40f, 333f)));
+    }
+
+    // ---- another player's guide between its records -----------------------------------------------------------------------
+
+    /// <summary>Another player's guide that stands (its create rise over), its owner's axes the world's.</summary>
+    static CubeCraftState Remote(out CubeCraftState.ConstructionGuide g)
+    {
+        var c = new CubeCraftState { Owner = new Owner { IsLocal = false }, GuideMoveWorld = i => new Vector3(i.X, i.Y, 0f) };
+        c.NewPc();
+        g = c.CreateGuide(9, 42L, Vector3.Zero, Vector3.Zero, 50100001);
+        g.RiseSpeed = 0f;
+        return c;
+    }
+
+    static StateSync Record(short x, short y, short z, float moveX = 0f, float moveY = 0f, short rotation = 0, short ms = 100) => new()
+    {
+        State = 0x24, Animation = 0x80, Position = new Vector3S(x, y, z), Float1 = moveX, Float2 = moveY, Rotation = rotation, Unknown3 = ms,
+    };
+
+    /// <summary>StateFloat::vfunc_3 over the record's move input: the guide flies on between two records as a player's body walks on, and
+    /// the record of the released key stops it at its point.</summary>
+    [Test]
+    public void AnotherPlayersGuideFliesOnBetweenRecordsAndStopsAtTheRelease()
+    {
+        var c = Remote(out var g);
+        c.ApplyGuideSync(9, new[] { Record(100, 0, 300, moveX: 1f) });
+        var at = new List<float>();
+        for (int i = 0; i < 6; i++) { c.ReplayGuide(0.02f); at.Add(g.Position.X); }
+        Assert.That(at[0], Is.GreaterThanOrEqualTo(100f));
+        for (int i = 1; i < at.Count; i++)
+            Assert.That(at[i] - at[i - 1], Is.EqualTo(CubeCraftState.GuideMoveSpeed * 0.02f * 100f).Within(0.01f), $"frame {i}: even steps, no jump");
+        Assert.That(g.Position.Z, Is.EqualTo(300f));
+        c.ApplyGuideSync(9, new[] { Record(170, 0, 300) });
+        for (int i = 0; i < 10; i++) c.ReplayGuide(0.02f);
+        Assert.That(g.Position, Is.EqualTo(new Vector3(170f, 0f, 300f)));
+    }
+
+    /// <summary>ReadShortDiv10: the record's rotation in tenths of a degree, on the guide with the record that carries it.</summary>
+    [Test]
+    public void AnotherPlayersGuideTurnsToTheRecordsRotation()
+    {
+        var c = Remote(out var g);
+        c.ApplyGuideSync(9, new[] { Record(0, 0, 0, rotation: 1355) });
+        Assert.That(g.Direction, Is.EqualTo(Vector3.Zero));
+        Assert.That(c.ReplayGuide(0.02f), Is.True);
+        Assert.That(g.Direction.Z, Is.EqualTo(135.5f).Within(0.001f));
+    }
+
+    /// <summary>The first record ends the rise of the create (a record carries no rise speed); without one the guide rises until it settles.</summary>
+    [Test]
+    public void AnotherPlayersGuideRisesOnItsCreateUntilARecord()
+    {
+        var c = new CubeCraftState { Owner = new Owner { IsLocal = false } };
+        c.NewPc();
+        var g = c.CreateGuide(9, 42L, Vector3.Zero, Vector3.Zero, 50100001);
+        float z = g.Position.Z;
+        Assert.That(g.RiseSpeed, Is.GreaterThan(0f));
+        for (int i = 0; i < 200; i++) c.ReplayGuide(0.02f);
+        Assert.That(g.Position.Z, Is.GreaterThan(z));
+        Assert.That(c.ReplayGuide(0.02f), Is.False, "settled");
+        g = c.CreateGuide(10, 42L, Vector3.Zero, Vector3.Zero, 50100001);
+        c.ApplyGuideSync(10, new[] { Record(0, 0, 50) });
+        for (int i = 0; i < 20; i++) c.ReplayGuide(0.02f);
+        Assert.That(g.Position, Is.EqualTo(new Vector3(0f, 0f, 50f)));
+    }
+
+    /// <summary>A builder's flight of <paramref name="flight"/> seconds as its own client sends it (<see cref="GuideSyncRecorder"/>, 60
+    /// frames a second), its records read after <paramref name="lateness"/> (by record), on another client. Returns how far
+    /// past the flight's end the guide was drawn, the longest step back and the end's error.</summary>
+    static (float Past, float Back, float End) Flown(float flight, PlayoutClock clock, params float[] lateness)
+    {
+        const float dt = 1f / 60f;
+        var c = Remote(out var g);
+        g.Received.Clock = clock;
+        g.Position = Vector3.Zero;
+        var recorder = new GuideSyncRecorder();
+        var from = Vector3.Zero;
+        var wire = new List<(float At, StateSync Record)>();
+        float past = float.MinValue, back = 0f, last = 0f;
+        int sent = 0, lastFlying = (int)MathF.Round((0.5f + flight) / dt);
+        float end = (lastFlying - 30) * CubeCraftState.GuideMoveSpeed * 100f * dt;
+        for (int i = 0; i < 180; i++)
+        {
+            var input = i >= 30 && i < lastFlying ? Vector3.UnitX : Vector3.Zero;
+            // the state's step, then the record (LiveSession's order): a new input's record holds the point after its first step
+            from += input * (CubeCraftState.GuideMoveSpeed * 100f * dt);
+            if (recorder.Tick(dt, 0x24, input, false, from, 0f, 2, 0, out _) is { } r)
+            {
+                var copy = new StateSync { State = r.State, Animation = r.Animation, Position = r.Position, Float1 = r.Float1, Float2 = r.Float2, Unknown3 = r.Unknown3 };
+                wire.Add((i * dt + (sent < lateness.Length ? lateness[sent] : 0f), copy));
+                sent++;
+            }
+            for (int k = 0; k < wire.Count; k++)
+                if (wire[k].At <= i * dt + 1e-4f) { c.ApplyGuideSync(9, new[] { wire[k].Record }); wire.RemoveAt(k--); }
+            c.ReplayGuide(dt);
+            back = MathF.Max(back, last - g.Drawn.X);
+            last = g.Drawn.X;
+            past = MathF.Max(past, last - end);
+        }
+        Assert.That(wire, Is.Empty);
+        return (past, back, MathF.Abs(g.Drawn.X - end));
+    }
+
+    /// <summary>The client plays a record when it comes: a short flight's start goes out with its stop's record and the stop up to 100 ms after it,
+    /// so the guide runs past the end and steps back. With the connection's clock the flight lasts as long as it did.</summary>
+    [TestCase(0.05f)]
+    [TestCase(0.1f)]
+    [TestCase(0.35f)]
+    [TestCase(1f)]
+    public void AnotherPlayersGuideDoesNotRunPastItsStop(float flight)
+    {
+        var (past, back, end) = Flown(flight, new PlayoutClock());
+        Assert.That((past < 6f, back < 1f, end < 1.01f), Is.EqualTo((true, true, true)), $"{past}, {back}, {end}");
+    }
+
+    [Test]
+    public void TheClientsOwnQueueRunsAShortFlightPastItsEnd()
+    {
+        var (past, back, _) = Flown(0.05f, null);
+        Assert.That(past, Is.GreaterThan(12f));
+        Assert.That(back, Is.GreaterThan(12f));
+    }
+
+    /// <summary>A stop that comes 200 ms late on a connection whose clock knows such records: played in its time.</summary>
+    [Test]
+    public void AnotherPlayersGuideStopsInTimeOnAnUnevenConnection()
+    {
+        var clock = new PlayoutClock();
+        for (int i = 0; i < 100; i++) clock.Sample(i % 10 == 0 ? 0.2 : 0);
+        for (int i = 0; i < 200; i++) clock.Tick(0.02);
+        Assert.That(clock.Delay, Is.EqualTo(0.205).Within(1e-6));
+        float[] late = { 0f, 0f, 0.2f };   // the standing guide's first record, the start, the stop
+        var (past, back, end) = Flown(0.5f, clock, late);
+        Assert.That(past < 6f && back < 1f && end < 1.01f, Is.True, $"{past}, {back}, {end}");
+        Assert.That(Flown(0.5f, null, late).Past, Is.GreaterThan(60f), "the client's queue: 200 ms at 350 a second");
+    }
+
+    /// <summary>A stop later than the clock allows for: the guide has run on, and it glides back over a few frames where
+    /// the client puts it back in one.</summary>
+    [Test]
+    public void AGuidesLateStopIsDrawnAwayNotJumped()
+    {
+        var (past, back, end) = Flown(0.5f, new PlayoutClock(), 0f, 0f, 0.2f);
+        Assert.That((past > 60f, back < 14f, end < 1.01f), Is.EqualTo((true, true, true)), $"{past}, {back}, {end}");
+    }
+
+    /// <summary>A builder who flies against the edge of the build cells and keeps the key pressed: its guide stands there, and so it
+    /// does on another client, on an even frame rate and an uneven one. The client says nothing until the key is let go
+    /// (cubecraft_1.cpp:426-447 compares the held record with m_pos98), so another player's guide flies on by 350 a second.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AnotherPlayersGuideStandsAtTheBuildCellEdgeWithItsOwner(bool uneven)
+    {
+        var own = CubeLiftStepTests.BuildMode(new CubeLiftStepTests.Owner { Point = CubeLiftStepTests.At(11, 11, 1) }, CubeLiftStepTests.Plot());
+        for (int i = 0; i < 600 && Math.Abs(own.Guide.RiseSpeed) > 0f; i++) own.FloatStep(1.0 / 60);
+        var c = Remote(out var g);
+        g.Received.Clock = new PlayoutClock();
+        g.Position = own.Guide.Position;
+        var recorder = new GuideSyncRecorder();
+        float past = 0f, back = 0f, last = g.Drawn.X;
+        int sent = 0, held = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            float dt = uneven && i % 3 != 0 ? 1f / 200f : 1f / 60f;
+            var input = i is >= 20 and < 240 ? Vector3.UnitX : Vector3.Zero;
+            own.FloatStep(dt, input, input);
+            if (own.Guide.Busy) held++;
+            if (recorder.Tick(dt, CubeCraftState.GuideFloatState, input, own.Guide.Busy, own.Guide.Position, 0f, 2, 0, out _) is { } r)
+            {
+                sent++;
+                c.ApplyGuideSync(9, new[] { new StateSync { State = r.State, Animation = r.Animation, Position = r.Position, Float1 = r.Float1, Float2 = r.Float2, Unknown3 = r.Unknown3 } });
+            }
+            c.ReplayGuide(dt);
+            back = MathF.Max(back, last - g.Drawn.X);
+            last = g.Drawn.X;
+            past = MathF.Max(past, last - own.Guide.Position.X);
+        }
+        Assert.That(held, Is.GreaterThan(60), "the owner's guide was held at the edge");
+        Assert.That((past < 6f, back < 1.01f), Is.EqualTo((true, true)), $"{past}, {back}");
+        Assert.That(last, Is.EqualTo(own.Guide.Position.X).Within(1.01f));
+        Assert.That(sent, Is.InRange(3, 9), "the stand, the flight, the stop at the edge; a shorter frame may still take a last step");
+    }
+
+    /// <summary>PCBase::vfunc_68's world box (pcbase.cpp:1842-1862): a guide whose stop never comes ends at the field's bounds.</summary>
+    [Test]
+    public void AGuideDoesNotLeaveTheWorldBox()
+    {
+        var c = Remote(out var g);
+        c.GuideWorldBox = () => (new Vector3(-500f, -500f, 0f), new Vector3(500f, 500f, 1000f));
+        c.ApplyGuideSync(9, new[] { Record(0, 0, 300, moveX: 0.8f, moveY: 0.6f) });
+        for (int i = 0; i < 600; i++) c.ReplayGuide(0.02f);
+        Assert.That(g.Position.X, Is.InRange(490f, 500f));
+        Assert.That(g.Position.Y, Is.InRange(490f, 500f), "each side on its own: it slides");
+        Assert.That(g.Position.Z, Is.EqualTo(300f));
+        var own = new CubeCraftState { Owner = new Owner(), GuideWorldBox = c.GuideWorldBox };
+        own.NewPc();
+        own.BuildContext = new CubeBuildContext { Massive = true };
+        var mine = own.CreateGuide(9, 42L, Vector3.Zero, Vector3.Zero, 50100001);
+        for (int i = 0; i < 600; i++) own.FloatStep(0.02, Vector3.UnitX, Vector3.UnitX);
+        Assert.That(mine.Position.X, Is.InRange(490f, 500f), "the own guide's move reads the same box");
+    }
+
+    /// <summary>A guide that stands costs nothing, and one that flies allocates nothing.</summary>
+    [Test]
+    public void AnotherPlayersGuideDoesNoWorkWhileItStandsAndAllocatesNothing()
+    {
+        int asked = 0;
+        var c = Remote(out var g);
+        c.GuideMoveWorld = i => { asked++; return new Vector3(i.X, i.Y, 0f); };
+        Assert.That(c.ReplayGuide(0.02f), Is.False, "no record yet");
+        c.ApplyGuideSync(9, new[] { Record(100, 0, 300, moveX: 1f) });
+        for (int i = 0; i < 100; i++) c.ReplayGuide(0.001f);
+        Assert.That(asked, Is.EqualTo(100));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) c.ReplayGuide(0.001f);
+        long flying = GC.GetAllocatedBytesForCurrentThread() - before;
+        c.ApplyGuideSync(9, new[] { Record(170, 0, 300) });
+        for (int i = 0; i < 20; i++) c.ReplayGuide(0.02f);
+        asked = 0;
+        int moved = 0;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) if (c.ReplayGuide(0.02f)) moved++;
+        long standing = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That((flying, standing, asked, moved), Is.EqualTo((0L, 0L, 0, 0)));
+
+        // with a clock and records on the way
+        g.Received.Clock = new PlayoutClock();
+        StateSync[] go = { Record(100, 0, 300, moveX: 1f) }, stop = { Record(170, 0, 300) };
+        for (int n = 0; n < 2; n++) { c.ApplyGuideSync(9, go); c.ApplyGuideSync(9, stop); for (int i = 0; i < 100; i++) c.ReplayGuide(0.02f); }
+        c.ApplyGuideSync(9, go);
+        c.ApplyGuideSync(9, stop);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        moved = 0;
+        for (int i = 0; i < 200; i++) if (c.ReplayGuide(0.02f)) moved++;
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(moved, Is.InRange(1, 60), "and it rests again");
+        Assert.That(g.Drawn, Is.EqualTo(new Vector3(170f, 0f, 300f)));
     }
 
     [Test]
@@ -179,7 +421,7 @@ public class ConstructionGuideTests
     {
         var c = Building(new Owner());
         c.CreateGuide(9, 5L, Vector3.Zero, Vector3.Zero, 1);
-        var recs = new List<StateSync> { new() { Position = new Vector3S(120, -40, 333) } };
+        var recs = new List<StateSync> { new() { Animation = 0x80, Position = new Vector3S(120, -40, 333) } };
         Assert.That(c.ApplyGuideSync(10, recs), Is.False);
         Assert.That(c.Guide.Position, Is.EqualTo(new Vector3(0f, 0f, 50f)));
     }

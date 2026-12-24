@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Ms2.Formats.Model;
 using Ms2.Formats.World;
 
@@ -43,6 +44,27 @@ public sealed partial class MinimapController
         foreach (var e in entities)
             if (e.HasMixin("MS2SalePost") && int.TryParse(e.Get("CubeSalableGroup"), out int g) && g == group) at = e.Position;
         return at;
+    }
+
+    /// <summary>
+    /// The marks of a field's apartment buildings, which only the global client has (its 0x140deebf0, as the field's marks are
+    /// built): one for each sale post whose group is sold as an apartment (sellType 2) and shows its house mark (hideEmoticon
+    /// off). The house marks are kept by group, so a later post of a group replaces an earlier one. The tooltip is the house
+    /// mark's address, the field's name.
+    /// </summary>
+    public static IEnumerable<Mark> ApartmentMarks(IEnumerable<FieldEntity> entities, Func<int, UgcMapTable.UgcGroup> groupOf, string mapName)
+    {
+        var posts = new SortedDictionary<int, Vec3>();
+        foreach (var e in entities)
+            if (e.HasMixin("MS2SalePost"))
+                posts[int.TryParse(e.Get("CubeSalableGroup"), out int g) ? g : 0] = e.Position;
+        foreach (var (group, at) in posts)
+            if (groupOf(group) is { SellType: 2, HideEmoticon: false } row)
+                yield return new Mark
+                {
+                    Entity = MinimapIcons.Apartment(DropPickup.IsMeratId(row.ContractPriceItemCode)), Position = () => at,
+                    TooltipText = mapName, GroupType = 5,
+                };
     }
 
     /// <summary>BuildReturn: with a home point, a UIMinimapEntity of type 4, icon my_home, layer myhome, shown, through

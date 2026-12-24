@@ -97,7 +97,7 @@ public sealed class ConstructionGuideActors
         foreach (var e in entries)
         {
             if (e.OwnerObjectId == self || !GodotObject.IsInstanceValid(e.Actor.Root)) continue;
-            at = e.Guide.Position;
+            at = e.Guide.Drawn;
             itemId = e.ItemId;
             itemModel = e.Item != null && GodotObject.IsInstanceValid(e.Item) && e.Item.GetParent() == e.Lift;
             sequence = e.Actor.Sequence;
@@ -135,11 +135,11 @@ public sealed class ConstructionGuideActors
         }
         e.Seen = true;
         e.OwnerObjectId = ownerObjectId;
-        if (g.Position != e.At || g.Direction.Z != e.Yaw)
+        if (g.Drawn != e.At || g.Direction.Z != e.Yaw)
         {
-            e.At = g.Position;
+            e.At = g.Drawn;
             e.Yaw = g.Direction.Z;
-            e.Actor.Pose(new Vec3(g.Position.X, g.Position.Y, g.Position.Z), g.Direction.Z);
+            e.Actor.Pose(new Vec3(e.At.X, e.At.Y, e.At.Z), g.Direction.Z);
         }
         int item = g.ShowsItemModel ? g.Item.ItemId : 0;
         var data = item != 0 || g.Item.ItemId != 0 ? ItemData?.Invoke(g.Item.ItemId) : null;
@@ -225,7 +225,7 @@ public sealed class ConstructionGuideActors
         var raw = new XEntity { Id = name, ModelName = "MS2InteractActor", Name = name };
         raw.Props["KfmAsset"] = "urn:gamebryo-animation:" + CubeCraftState.ConstructionGuide.ModelKfm;
         raw.Props["InitialSequence"] = CubeCraftState.ConstructionGuide.IdleSequence;
-        raw.Props["Position"] = string.Create(CultureInfo.InvariantCulture, $"{g.Position.X:R}, {g.Position.Y:R}, {g.Position.Z:R}");
+        raw.Props["Position"] = string.Create(CultureInfo.InvariantCulture, $"{g.Drawn.X:R}, {g.Drawn.Y:R}, {g.Drawn.Z:R}");
         raw.Props["Rotation"] = string.Create(CultureInfo.InvariantCulture, $"0, 0, {g.Direction.Z:R}");
         var actor = g.LoadModel(() => spawner.PlaceSpawned(parent, new FieldEntity { Raw = raw }, CubeCraftState.ConstructionGuide.ModelKfm));
         if (actor == null)
@@ -237,7 +237,7 @@ public sealed class ConstructionGuideActors
         var body = actor.Root.GetNodeOrNull<Node3D>(BodyPath) ?? actor.Root;
         var lift = new Node3D { Name = CubeCraftState.ConstructionGuide.LiftNodeName, Position = FieldBuilder.ToGodotPoint(new Vec3(0, 0, CubeCraftState.ConstructionGuide.LiftNodeZ)) };
         body.AddChild(lift);
-        var e = new Entry { Guide = g, OwnerObjectId = ownerObjectId, Actor = actor, Lift = lift, Yaw = g.Direction.Z, At = g.Position };
+        var e = new Entry { Guide = g, OwnerObjectId = ownerObjectId, Actor = actor, Lift = lift, Yaw = g.Direction.Z, At = g.Drawn };
         LiftEffectAt?.Invoke(actor.Root.GlobalPosition, Mathf.DegToRad(g.Direction.Z));
         if (LiveSession.LiveCheck) GD.Print($"live: construction guide {g.Id} of {ownerObjectId} model {CubeCraftState.ConstructionGuide.ModelKfm} at {g.Position} plays {actor.Sequence}");
         return e;

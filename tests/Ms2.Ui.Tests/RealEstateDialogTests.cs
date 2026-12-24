@@ -289,6 +289,13 @@ public class RealEstateDialogTests
         Assert.That(c.OnCallback("OnShrinkArea", []), Is.True);         // feature 0xe4 off: nothing
         Assert.That(boxes, Is.Empty);
         shrink = true;
+        c.Model.ContentShutdown = id => id == HomeResizeDialogController.ShrinkContent;
+        c.OnCallback("OnShrinkArea", []);
+        c.OnCallback("OnShrinkHeight", []);
+        Assert.That((boxes.Count, sent.Count), Is.EqualTo((0, 0)), "shut down");
+        Assert.That(notices, Is.EqualTo(new[] { "c2f7", "c2f7" }));
+        notices.Clear();
+        c.Model.ContentShutdown = null;
         foreach (var (cb, mode) in new[] { ("OnShrinkArea", HomeResizeRequest.AreaDown), ("OnShrinkHeight", HomeResizeRequest.HeightDown),
                                            ("OnExtensionArea", HomeResizeRequest.AreaUp), ("OnExtensionHeight", HomeResizeRequest.HeightUp) })
         {
