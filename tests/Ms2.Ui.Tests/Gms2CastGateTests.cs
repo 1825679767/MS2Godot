@@ -247,6 +247,29 @@ public class Gms2CastGateTests
         Assert.That((Has(2, 2000, include: 1), Has(2, 2000), Has(0, 2000, include: 1)), Is.EqualTo((true, false, false)),
             "the caster counts when the range takes them and the kind is a friend");
     }
+
+    /// <summary>The slots ask the check for every skill each frame.</summary>
+    [Test]
+    public void ThePerFrameCheckAllocatesNothing()
+    {
+        var lv = Skill(attr: "level=\"50\" target=\"1\" sp=\"10\"", inside: "<requireEffect code=\"7\"/><requireMapCodes code=\"2000001\"/>"
+            + "<hasNotAdditionalEffectGroup id=\"9\"/><requireAchieveCodes id=\"23100005\"/><requireAchieveGrades grade=\"2\"/><weapon lh=\"0\" rh=\"30\"/>");
+        var w = World();
+        w.HasEnabledEffect = e => e == 7;
+        w.HasEnabledEffectGroup = _ => false;
+        w.AchieveCleared = (_, _) => true;
+        w.HasTarget = _ => true;
+        w.Weapon = (30, 0);
+        Assert.That(CastGate.Why(w, lv, true), Is.Zero, "every condition is read");
+
+        long Window()
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100000; i++) CastGate.Why(w, lv, true);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Assert.That(Alloc.Least(Window), Is.LessThan(512), "100000 checks");
+    }
 }
 
 /// <summary>Every skill level of the data set against the gate: a world that meets all its conditions casts it.</summary>
