@@ -174,19 +174,35 @@ public partial class KillCastLookDriver : Node
         part.FillRect(new Rect2I((Vector2I)(caption.Position * scale).Round(), (Vector2I)(caption.Size * scale).Round()), Back);
     }
 
-    /// <summary>A name longer than the bar: all that it adds to the picture lies in the bar's inside, and as far from its left end as from its right.</summary>
-    void Inside(string name, Image ours, Image bare)
+    /// <summary>The darkest and the brightest each pixel of our bar gets while its gloss and its sparks run, which go by the engine's
+    /// own clock.</summary>
+    async Task<(byte[] Least, byte[] Most, Vector2I Size)> Range()
     {
-        ours.SavePng($"{Arg("--out")}/{name}-name.png");
+        byte[] least = null, most = null;
+        Vector2I size = default;
+        for (int i = 0; i < 16; i++)
+        {
+            using var part = await Drawn(CastDialog, NativeCastBar.Room, 3);
+            var now = part.GetData();
+            size = part.GetSize();
+            if (least == null) { (least, most) = (now, (byte[])now.Clone()); continue; }
+            for (int k = 0; k < now.Length; k++) (least[k], most[k]) = (Math.Min(least[k], now[k]), Math.Max(most[k], now[k]));
+        }
+        return (least, most, size);
+    }
+
+    /// <summary>A name longer than the bar: all that it adds to the picture lies in the bar's inside, and as far from its left end as
+    /// from its right. A pixel is the name's when it is never what it is without the name.</summary>
+    void Inside(string name, (byte[] Least, byte[] Most, Vector2I Size) ours, (byte[] Least, byte[] Most, Vector2I Size) bare)
+    {
         var scale = CastDialog.View.GetGlobalTransformWithCanvas().Scale;
         int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
-        for (int y = 0; y < ours.GetHeight(); y++)
-            for (int x = 0; x < ours.GetWidth(); x++)
-            {
-                var (a, b) = (ours.GetPixel(x, y), bare.GetPixel(x, y));
-                if (Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B))) < 0.1f) continue;
-                (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x + 1), Math.Min(top, y), Math.Max(bottom, y + 1));
-            }
+        for (int i = 0; i < ours.Least.Length; i++)
+        {
+            if (ours.Least[i] <= bare.Most[i] + 20 && ours.Most[i] >= bare.Least[i] - 20) continue;
+            int x = i / 3 % ours.Size.X, y = i / 3 / ours.Size.X;
+            (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x + 1), Math.Min(top, y), Math.Max(bottom, y + 1));
+        }
         if (right < 0) { Fail($"{name}: the name is not written"); return; }
         // in the movie's pixels, from the bar's own corner
         float l = left / scale.X - More, r = right / scale.X - More, t = top / scale.Y - More, u = bottom / scale.Y - More;
@@ -244,7 +260,8 @@ public partial class KillCastLookDriver : Node
         Say($"{name}: {apart} pixels differ clearly, {lines} in lines one pixel wide; drawn {a.Size.X}x{a.Size.Y}, edges off by {string.Join(" ", off)}; at {placed[0]} and {placed[1]}");
         if (Math.Abs(placed[0].X - placed[1].X) + Math.Abs(placed[0].Y - placed[1].Y) > .02) Fail($"{name}: it stands at {placed[1]}, not {placed[0]}");
         if (apart > allow) Fail($"{name}: {apart} pixels differ");
-        if (off.Any(o => Math.Abs(o) > 1)) Fail($"{name}: an edge stands off");
+        // a bar that only begins to show has no edges yet when a loop's moment decides which of its pixels can be seen
+        if ((shown || a.Size.X > 0 && b.Size.X > 0) && off.Any(o => Math.Abs(o) > 1)) Fail($"{name}: an edge stands off");
         if (shown && (a.Size.X == 0 || b.Size.X == 0)) Fail($"{name}: nothing is drawn");
         if (Arg("--out") is not { } dir) return;
         using var diff = Image.CreateFromData(size.X, size.Y, false, Image.Format.Rgb8, d);
@@ -315,6 +332,14 @@ public partial class KillCastLookDriver : Node
             }
             Play(false);
             using var ours = await Drawn(CastDialog, NativeCastBar.Room, 3);
+            if (!words)
+            {
+                // the same moment with and without the name: the whole name stands inside the bar
+                ours.SavePng($"{Arg("--out")}/cast-{name}-name.png");
+                var with = await Range();
+                hud.CastingBar.Bar.SetText("");
+                Inside($"cast-{name}", with, await Range());
+            }
             Play(true);
             // the bar's own timeline stands, the loops inside it run on
             CastDialog.Host.Invoke(CastDialog.Host.Entity, "stop");
@@ -331,11 +356,6 @@ public partial class KillCastLookDriver : Node
             }
             if (!words)
             {
-                // ours alone, against the same bar without the name: the whole name stands inside the bar
-                p.Text = "";
-                Play(false);
-                using (var bare = await Drawn(CastDialog, NativeCastBar.Room, 3)) Inside($"cast-{name}", ours, bare);
-                p.Text = text;
                 Unwritten(nearest);
                 Unwritten(ours);
             }
