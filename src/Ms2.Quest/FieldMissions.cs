@@ -507,7 +507,8 @@ public sealed partial class ReservedWords
     /// <summary>The scan of FUN_1416fc320 shared by the word maps: <paramref name="word"/> gets (token, name, argument, whole text) and returns the replacement, or null for an unknown word.</summary>
     string Scan(string str, Func<string, string, string, string, string> word)
     {
-        var s = new StringBuilder(str ?? "");
+        if (str == null || !str.Contains('$')) return str ?? "";     // most names have no word in them
+        var s = new StringBuilder(str);
         int pos = 0;
         while ((pos = IndexOf(s, '$', pos)) != -1)
         {
@@ -555,7 +556,8 @@ public sealed partial class ReservedWords
     /// </summary>
     public string ReplaceValueWords(string str)
     {
-        var s = new StringBuilder(str ?? "");
+        if (str == null || !str.Contains('$')) return str ?? "";     // most names have no word in them
+        var s = new StringBuilder(str);
         int pos = 0;
         while ((pos = IndexOf(s, '$', pos)) != -1)
         {
