@@ -531,16 +531,15 @@ public partial class MessageBoxWindowCheck : Node
             await Frames(40);
             var times = new double[Rest];
             int n = 0;
-            long bytes = GC.GetAllocatedBytesForCurrentThread(), from = System.Diagnostics.Stopwatch.GetTimestamp();
+            long from = System.Diagnostics.Stopwatch.GetTimestamp();
             for (; n < Rest && Ms(from) < RestMs; n++)
             {
                 long t = System.Diagnostics.Stopwatch.GetTimestamp();
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 times[n] = Ms(t);
             }
-            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
             Array.Sort(times, 0, n);
-            return (times[n / 2], (double)bytes / n);
+            return (times[n / 2], await IdleFrames.Bytes(this, 60));
         }
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         if (OS.GetCmdlineUserArgs().Contains("--ahead"))
