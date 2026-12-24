@@ -9,7 +9,8 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// The text fields of the sweep's windows: in a run with MS2_DIALOG_TOUCH each field that takes text gets the focus once and has to be
 /// the one an on-screen keyboard opens for. MS2_DIALOG_FIELDS_OUT gets one row per field: the window, the field's place in the movie,
-/// whether it shows at the open, the keyboard's kind, the length limit and the allowed characters.
+/// whether it shows at the open, the keyboard's kind, the length limit, the allowed characters, and "focused" for the one that has the focus
+/// after the open.
 /// </summary>
 public partial class DialogCloseAllDriver
 {
@@ -27,8 +28,9 @@ public partial class DialogCloseAllDriver
             var target = PadVirtualKeyboard.ForTextField(tf);
             bool found = ReferenceEquals(As3View.FocusedInputField(out _), tf);
             if (shows && !found) Fail($"{c.GetType().Name}: no keyboard opens for the field {path}");
+            string opened = ReferenceEquals(before, tf) ? "focused" : "";
             string kind = target.Password ? "password" : target.Numeric || target.Amount ? "number" : target.Multiline ? "lines" : "text";
-            rows.Add($"{c.GetType().Name}\t{path}\t{(shows ? "shown" : "hidden")}\t{(found ? "keyboard" : "none")}\t{kind}\t{target.MaxLength}\t{tf.restrict}\n");
+            rows.Add($"{c.GetType().Name}\t{path}\t{(shows ? "shown" : "hidden")}\t{(found ? "keyboard" : "none")}\t{kind}\t{target.MaxLength}\t{tf.restrict}\t{opened}\n");
         }
         player.Focus = before;
         if (fieldsOut != null && rows.Count > 0) System.IO.File.AppendAllText(fieldsOut, string.Concat(rows));

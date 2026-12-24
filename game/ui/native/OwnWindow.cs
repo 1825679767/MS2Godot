@@ -86,7 +86,7 @@ public sealed partial class OwnWindow : CanvasLayer
         ring = NewLayer(root, 4);
         if (view.FieldLength > 0) MakeField();
         view.Closed = () => Leave(true);
-        view.WantsField = () => { if (field is { Visible: true }) { field.GrabFocus(); field.SelectAll(); } };
+        view.WantsField = () => { if (field is { Visible: true }) { field.GrabFocus(); field.SelectAll(); FrontEndPadLayer.AskKeyboard(); } };
         GetViewport().SizeChanged += Resized;
         UiScale.Changed += Resized;
         // nothing behind the window keeps the keys
@@ -340,7 +340,12 @@ public sealed partial class OwnWindow : CanvasLayer
         if (field.HasFocus() && f.Empty) field.ReleaseFocus();
         field.Visible = !f.Empty;
         if (f.Empty) return;
-        if (field.Text != view.FieldText) { field.Text = view.FieldText; field.CaretColumn = field.Text.Length; }
+        if (field.Text != view.FieldText)
+        {
+            field.Text = view.FieldText;
+            field.CaretColumn = field.Text.Length;
+            FrontEndPadLayer.ControlTextChanged();
+        }
         int size = metrics.Text(SmallWindow.LabelSize), side = 2 * metrics.TextMargin;
         // the field stands its line in its middle, as high as the fonts of the letters in it make it, cut to a whole pixel
         using var line = new TextLine();

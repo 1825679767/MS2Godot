@@ -12,6 +12,7 @@ public sealed class UpperHudController : UiController
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiupperhuddialog.cpp:227)
 
     public override string Movie => "uiupperhuddialog";
+    public override bool OpensKeyboard => true;     // its search button shows the field
     protected override string EntityMethod => "arrangePos";
 
     /// <summary>CMouseController::HasMode, the game pad mode, PC bang grade (-1 = none), the scrolling notice.</summary>

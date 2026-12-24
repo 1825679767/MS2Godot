@@ -33,8 +33,15 @@ internal static class SystemKeyboard
     {
         (testHeight, Path) = (height, OskPath.Native);
         Calls ??= new();
-        FrontEndPadLayer.Ensure(any);
+        FrontEndPadLayer.Ensure(any)?.WatchFocus();
     }
+
+    /// <summary>A test's real keyboard at the device.</summary>
+    public static bool TestHardwareKeyboard { get; set; }
+
+    /// <summary>The player types on real keys, and the device shows no keyboard. Only android knows; the web server says always so.</summary>
+    public static bool HardwareKeyboard => Calls != null ? TestHardwareKeyboard : OnAndroid && DisplayServer.HasHardwareKeyboard();
+    static readonly bool OnAndroid = OS.GetName() == "Android";
 
     public static void Show(in PadVirtualKeyboard.Target target, Rect2 rect)
     {

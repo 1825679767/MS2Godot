@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Godot;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
 using Kind = Godot.DisplayServer.VirtualKeyboardType;
@@ -18,7 +19,9 @@ namespace Ms2Godot.Tests;
 /// message box for a name and one for a number, the shop's search field and the name in one of our small windows. For each: a tap asks for the keyboard with the field's kind,
 /// length limit and text length; the field and its whole height stand over the keyboard; typed keys arrive and ask for nothing; a tap on
 /// the field whose keyboard the player closed asks again; a tap beside it puts the keyboard away and the picture back. Enter in the
-/// password sends one login. A steady frame with the keyboard up allocates nothing in the layer.
+/// password sends one login. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
+/// Tab and Enter take the keyboard from field to field, Enter in a line that stays puts it away, a real keyboard at the device leaves
+/// everything as it is, and no Godot control opens the keyboard itself. A steady frame with the keyboard up allocates nothing in the layer.
 /// <c>--part login|field</c> runs one half, <c>--part off</c> the field's half and the chat's line with the touch controls and the large
 /// windows both turned off, which leaves a phone its keyboard; <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--".
 /// Quits 0 when all hold, 1 on a failure.
@@ -188,6 +191,16 @@ public partial class TextEntryTouchDriver : Node
         login.Controller.Connect += () => logins++;
         var corner = new Vector2(20, 60);
         int Max(AsTextField f) => f.maxChars > 0 ? f.maxChars : -1;
+        Quiet("the login page", 0);
+        Check(ReferenceEquals(id.stage?.focus, id) || ReferenceEquals(password.stage?.focus, password), "the login page gave no field the focus");
+        SystemKeyboard.TestHardwareKeyboard = true;
+        await Tap(Place(password)().GetCenter());
+        await TypeText("ab");
+        Quiet("a tap with a real keyboard", 0);
+        Check(password.text.Length == 2, $"2 keys of a real keyboard made {password.text.Length} characters");
+        for (int i = 0; i < 2; i++) { Press(Key.Backspace, '\0'); await Frames(3); }
+        await Tap(corner);
+        SystemKeyboard.TestHardwareKeyboard = false;
         await Field("login id", Place(id), () => id.text, Kind.Default, Max(id), "abc12", null);
         await Field("login password", Place(password), () => password.text, Kind.Password, Max(password), "secret", corner);
         // a tap on a field at any time after the last field's keyboard went
@@ -222,12 +235,32 @@ public partial class TextEntryTouchDriver : Node
         await Field("Godot line", () => line.GetGlobalRect(), () => line.Text, Kind.Default, 20, "name", corner);
         await Field("Godot hidden line", () => hidden.GetGlobalRect(), () => hidden.Text, Kind.Password, -1, "word", corner);
         await Field("Godot number", () => amount.GetLineEdit().GetGlobalRect(), () => amount.GetLineEdit().Text, Kind.Number, -1, "12", corner);
+        // focus from code, as a window gives it
         int n = SystemKeyboard.Calls.Count;
+        line.GrabFocus();
+        await Frames(20);
+        Quiet("a line that got the focus from code", n);
+        Check(!line.VirtualKeyboardEnabled && !hidden.VirtualKeyboardEnabled && !amount.GetLineEdit().VirtualKeyboardEnabled, "a Godot line opens the keyboard itself");
+        await Tap(line.GetGlobalRect().GetCenter());
+        Check(KeyboardUp, "a tap on the quiet line opened no keyboard");
+        await Frames(20);       // the tap is long over
+        hidden.GrabFocus();
+        await Frames(4);
+        Check(KeyboardUp && SystemKeyboard.Calls[^1].Kind == Kind.Password, "the keyboard did not go along to the next line");
+        Press(Key.Enter, '\r');
+        await Frames(KeyboardAsk.EnterFrames + 6);
+        Check(!KeyboardUp, "Enter left the keyboard up");
+        await Tap(hidden.GetGlobalRect().GetCenter());
+        Check(KeyboardUp, "a tap after Enter opened no keyboard");
+        await Tap(corner + new Vector2(0, Lifted));
+        n = SystemKeyboard.Calls.Count;
         await Tap(shown.GetGlobalRect().GetCenter());
         Check(!KeyboardUp && SystemKeyboard.Calls.Count == n, "a line that takes no text opened the keyboard");
         box.QueueFree();
         await Frames(2);
     }
+
+    void Quiet(string what, int calls) => Check(!KeyboardUp && SystemKeyboard.Calls.Count == calls, $"{what}: {SystemKeyboard.Calls.Count - calls} calls, the keyboard is {(KeyboardUp ? "up" : "down")}");
 
     sealed class BoxListener : IMessageBoxListener
     {
@@ -248,14 +281,18 @@ public partial class TextEntryTouchDriver : Node
             if (chat == null || ChatField.Of(chat) is not { } line) { Check(false, "no chat line"); return; }
             await Field("chat line", Place(line), () => line.text, Kind.Default, line.maxChars > 0 ? line.maxChars : -1, "abc", new Vector2(640, 200));
         }
-        foreach (var (name, mode, max, kind, typed) in new[] { ("box for a name", 0, 16, Kind.Default, "imk"), ("box for a number", 1, 5, Kind.Number, "123") })
+        foreach (var (name, mode, max, kind, typed) in new[] { ("box for a name", 0, 16, Kind.Default, "imk"), ("box for a number", 1, 5, Kind.Number, "123"),
+            ("box for a password", 5, 6, Kind.Number, "1234"), ("box for the house's password", 2, 6, Kind.Number, "1234") })
         {
             var box = MessageBoxQueue.Create(5, "text", new BoxListener(), "t");
             box.SetInput(mode, "", max, 0, 0);
+            box.InputDigits = mode == 2;
             MessageBoxQueue.Show(box);
             AsTextField tf = null;
             if (!await Until(() => MessageBoxLayer.Instance?.Shown == true && MessageBoxLayer.LayerMovie is { } m && (tf = FieldOf(m.Host, MessageBoxLayer.Instance.Controller.MovieBox() as AsObject, "m_textInput")) != null, name, 30)) continue;
             await Seconds(1);
+            GD.Print($"text entry touch: {name}: allowed '{tf.restrict}'");
+            await Until(() => KeyboardUp, $"{name}: the keyboard before a tap", 10);
             await Field(name, Place(tf), () => tf.text, kind, max, typed, null);
             Press(Key.Enter, '\r');
             await Seconds(0.5);

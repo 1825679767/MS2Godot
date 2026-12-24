@@ -197,7 +197,7 @@ screen with its text and buttons clear of the rounded corners.
 | back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
 
 Two quick taps are two taps, never a double click, so nothing is worn or used by accident. A tap on the dark beside a
-window does nothing to it. A text field opens the phone's keyboard, and its window moves up until the field is above it. That is so for every field, also
+window does nothing to it. A tap on a text field opens the phone's keyboard, and its window moves up until the field is above it. That is so for every field, also
 before the game: the login, the server list's windows and a new character's name.
 
 "Phone windows" on Auto is on where the on-screen controls can show: a phone (short side under 100 mm) gets the large windows,
@@ -276,7 +276,7 @@ equal gaps, equal margins.
 `--part quests` runs the panel of the quests and the party alone, `--part field-event` an event's entrance and an NPC's side talk while
 the phone's chat is closed.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
-`MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the focus, and the calls that show and
+`MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the keyboard, and the calls that show and
 hide it are noted (never the text). `res://tests/text_entry_touch.tscn` taps each kind of field with a finger and checks the kind of keyboard, the length
 limit, that the field is above the keyboard, that enter does what the original's does, and that the keyboard goes: by a tap beside the field,
 by closing the window, by the back key, and comes again with the next tap. `--part login` and `--part field` run half of it,
@@ -328,9 +328,18 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 A native window's text line is a `NativeTextField` (`src/Ms2.Ui/Hud/NativeTextField.cs`) drawn by a `NativeFieldView`. The
 same line takes a desktop keyboard, a desktop input method and the phone's keyboard. A phone needs these beyond a desktop:
 
-- **Asking for the keyboard.** It opens when a field gets the focus, and closes when the focus goes. One place asks for all of
-  them, `FrontEndPadLayer`, through `SystemKeyboard`: a movie's field, a native window's line and a Godot text control, with
-  the text, the length limit and the kind (password, number, several lines). A new window needs nothing of its own.
+- **Asking for the keyboard.** It opens when the player taps a field, and closes when the focus goes. A field that a window gave
+  the focus stays quiet until then (`src/Ms2.Ui/KeyboardAsk.cs`), or the keyboard would cover half of what was just opened, the
+  login page for one. It opens without a tap where the window is there to type one text (`UiController.OpensKeyboard`: a message
+  box, the chats, the name of a player to call home), with a pad in use, and for the next field when Tab or Enter leaves
+  one that has it. Enter in a line that stays puts it away.
+- **One place asks for all of them**, `FrontEndPadLayer`, through `SystemKeyboard`: a movie's field, a native window's line and a
+  Godot text control, with the text, the length limit and the kind (password, number, several lines). A new window needs nothing of
+  its own. Godot's `LineEdit` and `TextEdit` would open the keyboard themselves at each focus and give it their text again after each key;
+  the layer turns that off as they get the focus.
+- **A real keyboard at the phone.** Nothing is opened and nothing moves; the keys go to the field.
+- **Secret fields.** The login's password has the password keyboard. A house's password and a room's number are digits and get the
+  number keyboard (`KeyboardDigits` where the movie's field would take letters too). Neither learns words, and no log has a field's text.
 - **The keyboard's own copy.** Android's keyboard edits a copy of the text and sends the difference as key events: deletes,
   then characters. A corrected word or a changed Korean syllable comes as that too, so the line always holds finished text
   and has nothing to underline there. When the text changes in any other way (sent, history, a link put in, the caret moved
