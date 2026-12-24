@@ -86,7 +86,7 @@ public sealed class PcTails : ITailLinks
     /// <summary>PC::Update's loop (pc.cpp:4480-4484) with the owner at <paramref name="visual"/>.</summary>
     public void Tick(Node3D visual, int objectId)
     {
-        if (Set.Count == 0 || visual == null || !GodotObject.IsInstanceValid(visual) || !visual.IsInsideTree()) return;
+        if (!Set.Any || visual == null || !GodotObject.IsInstanceValid(visual) || !visual.IsInsideTree()) return;
         ownerVisual = visual;
         var g = visual.GlobalPosition;
         // Godot (x, y, z) is the client's (x, -z, y) (FieldBuilder.ToGodotPoint); a turn about Godot +y is the client's about +z

@@ -360,10 +360,11 @@ public class TailEffectTests
         var set = new BuffTailSet(links, id => id == 105 ? skin : id == SurvivalSkins.DefaultTail ? plain : null);
         set.SetOwn(0, 105);
         Assert.That(set.Own, Is.Null, "no length, no tail");
+        Assert.That(set.Any, Is.False);
         set.SetOwn(2, 7);
         set.Update(At(0, 0));
         Assert.That((set.Own.LinkCount, set.Own.Data.EffectPath), Is.EqualTo((2, "plain.xml")), "an id without a row");
-        Assert.That(set.Count, Is.Zero, "it is no buff's tail");
+        Assert.That((set.Count, set.Any), Is.EqualTo((0, true)), "it is no buff's tail, but one to update");
         set.SetOwn(3, 105);
         set.Update(At(0, 0));
         Assert.That((set.Own.LinkCount, set.Own.Data.EffectPath), Is.EqualTo((3, "skin.xml")));

@@ -193,7 +193,11 @@ public partial class RemoteLayer
     {
         foreach (var a in users.Values)
         {
-            if (a.Buffs == null) continue;
+            if (a.Buffs == null)
+            {
+                a.Body?.Tails?.Tick(a.Visual, a.ObjectId);   // its own tail (a global survival field's) needs no buff
+                continue;
+            }
             a.Buffs.UpdateEffects();
             if (a.Buffs.UpdateStun(RemoteStunMayEnter(a), true) is { } s && a.Pc?.States is { } st
                 && st.BuffStun(s.Stun, s.Sub, s.Animation, a.HpCur, a.HpMax) && LiveSession.LiveCheck)

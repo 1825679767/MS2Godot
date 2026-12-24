@@ -262,7 +262,10 @@ public sealed class BuffTailSet
         own.SetCount(count);
     }
 
+    /// <summary>The buffs' tails.</summary>
     public int Count => tails.Count;
+    /// <summary>Whether there is a tail to update: a buff's or the PC's own.</summary>
+    public bool Any => own != null || tails.Count > 0;
     public TailEffectChain Of(uint additionalId) => tails.GetValueOrDefault(additionalId);
 
     public void Add(uint additionalId, int tailId, int overlapCount)
