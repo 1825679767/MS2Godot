@@ -400,10 +400,7 @@ public partial class FieldContents : Node3D
             // entered under the loading screen: no input until it stops (StopProgress, as its fade starts); with none, at once
             if (loading != null) Ms2.Ui.FieldMoveCover.Raise(); else Ms2.Ui.FieldMoveCover.Lower();
             loading?.Progress(Ms2.Ui.LoadingProgressController.ProgressScaleTotal, Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
-            settleFrames = 3;
-            pipelines = default;
-            pipelinesSince = 0;
-            pipesExtended = false;
+            StartSettle();
         }
         // a field shown without a loading screen (the sandbox's first field) is faded in at once: the client enters every
         // field through the loading screen, so its NotifyFadeInComplete always comes
@@ -578,14 +575,34 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>
-    /// The field's load threw and no newer move waits: what was built is shown, with no loading screen left to stop, so the input the
-    /// move took is given back here (the menus, the chat and the way out still work).
+    /// The load of <paramref name="field"/> threw and no newer move waits: what was built is shown, and the input the move took is given
+    /// back (the menus, the chat and the way out still work). A loading screen the field had taken over already is stopped as after a
+    /// whole load, and its stop gives the input back; with none left it is given back here. A return to the login server keeps it.
     /// </summary>
-    public static void LoadFailed()
+    public static void LoadFailed(Node field)
     {
         if (Travel.Pending != null || Covered || leaveMap != 0 || !Ms2.Ui.FieldMoveCover.Up) return;
+        foreach (var child in field.GetChildren())
+            if (child is FieldContents here && here.StopsScreen()) return;
         GD.PushWarning("field load failed: the input its move held is given back");
         Ms2.Ui.FieldMoveCover.Lower();
+    }
+
+    /// <summary>This field's loading screen is up and will be stopped: by the move under way, by the settle, or by one started here.</summary>
+    bool StopsScreen()
+    {
+        if (moving) return true;
+        if (loading is not { Active: true }) return false;
+        if (settleFrames < 0 && !loading.Stopping) StartSettle();
+        return true;
+    }
+
+    void StartSettle()
+    {
+        settleFrames = 3;
+        pipelines = default;
+        pipelinesSince = 0;
+        pipesExtended = false;
     }
 
     /// <summary>

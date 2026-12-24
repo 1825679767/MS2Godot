@@ -16,8 +16,8 @@ namespace Ms2Godot.Tests;
 /// under its loading screen, in the frame its stop waits for, or in its fade. The move's own screen and its input lock
 /// (<see cref="FieldMoveCover"/>) stay up until the next field stops them, and that stop comes: the next field takes input.
 /// Before, the settle of the field being left stopped the move's screen, and the next field had none to stop: the character
-/// stood in a drawn field without keys or clicks until the move after it. Then the orders of two moves: a newer move and a return to the
-/// login server each leave one screen up with the lock, and no older wait goes on. Quits with 0 when every check passes, else 1.
+/// stood in a drawn field without keys or clicks until the move after it. Then the orders of two moves: a newer move, a return to the
+/// login server and a load that failed each leave one screen up with the lock, and no older wait goes on. Quits with 0 when every check passes, else 1.
 /// </summary>
 public partial class MoveDuringSettleCheck : Node
 {
@@ -110,6 +110,7 @@ public partial class MoveDuringSettleCheck : Node
         }
 
         await TwoMoves(Enter, c => (LoadingMovie)loadingField.GetValue(c));
+        await FailedLoad(packs, builder, assets, c => (LoadingMovie)loadingField.GetValue(c));
 
         // a stop without a start still gives the lock back (StopProgress, uiloadingprogress.cpp:117)
         var idle = new LoadingMovie(FieldContents.Ui(packs), new Vector2I(1280, 720));
@@ -194,6 +195,30 @@ public partial class MoveDuringSettleCheck : Node
         FieldMoveCover.Lower();
         Travel.Pending = null;
         player.QueueFree();
+        await Frames(3);
+    }
+
+    /// <summary>A load that throws after it took the loading screen over: the lock goes with the screen, not before it.</summary>
+    async Task FailedLoad(PackSet packs, ModelBuilder builder, AssetIndex assets, Func<FieldContents, LoadingMovie> screen)
+    {
+        var field = new Node();
+        AddChild(field);
+        Travel.Pending = new Travel.Move(2000001, "", 0, 0);
+        FieldMoveCover.Raise();
+        FieldContents.CoverLoad(packs, field);
+        await Frames(2);
+        var contents = new FieldContents(packs, builder, assets);
+        field.AddChild(contents);
+        typeof(FieldContents).GetMethod("BuildOverlay", Private)!.Invoke(contents, null);
+        Travel.Pending = null;
+        var loading = screen(contents);
+        Check(loading is { Active: true }, "failed load: the field took the screen over");
+        FieldContents.LoadFailed(field);
+        Check(FieldMoveCover.Up, "failed load: input is held while the screen is up");
+        Check(await Until(() => !FieldMoveCover.Up, 20_000), "failed load: input comes back");
+        Check(loading.Stopping, "failed load: as the screen starts to fade");
+        Check(await Until(() => !loading.Active, 5_000), "failed load: the screen goes");
+        field.QueueFree();
         await Frames(3);
     }
 }

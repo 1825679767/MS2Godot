@@ -220,7 +220,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (IsInstanceValid(this) && !IsLoaded)
             {
                 EndLoad();   // what was built is shown, as when the build ran in one frame
-                World.FieldContents.LoadFailed();
+                World.FieldContents.LoadFailed(this);
             }
         }
     }

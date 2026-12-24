@@ -82,7 +82,7 @@ public class LoadingStopInputTests
         var field = Read("scripts", "Field.cs");
         int end = field.IndexOf("EndLoad();   // what was built is shown", StringComparison.Ordinal);
         Assert.That(end, Is.GreaterThan(0));
-        Assert.That(field.IndexOf("World.FieldContents.LoadFailed();", end, StringComparison.Ordinal), Is.InRange(end, end + 200), "a failed load gives the lock back");
+        Assert.That(field.IndexOf("World.FieldContents.LoadFailed(this);", end, StringComparison.Ordinal), Is.InRange(end, end + 200), "a failed load gives the lock back");
         var hud = Read("ui", "HudScene.cs");
         Assert.That(Block(contents, "static void ChangeField("), Does.Contain("hud.QueueFieldSwap()"), "two moves in one frame swap the field once");
         Assert.That(Block(hud, "internal void QueueFieldSwap()"), Does.Match(@"if \(fieldSwapQueued\) return;\s+fieldSwapQueued = true;"));
