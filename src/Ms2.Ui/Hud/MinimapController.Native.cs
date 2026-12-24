@@ -97,6 +97,7 @@ public sealed partial class MinimapController
         lastRefresh = 0;
         (tabHeld, padTabHeld) = (false, false);
         foreach (var m in Marks) m.Clip = null;
+        pinClips.Clear();
         foreach (var m in buddyMarks.Values) m.Clip = null;
         foreach (var o in others) o.Clip = null;
         foreach (var n in npcs) (n.Clip, n.Kept) = (null, false);
