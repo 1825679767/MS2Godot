@@ -303,6 +303,27 @@ public class CreatePartDragTests
         Assert.That(p.Poses, Is.EqualTo(new[] { WaitingSelectState.SubIdle, WaitingSelectState.SubIdle }), "the category, then the item its list picks");
     }
 
+    /// <summary>CPonyTailController::vfunc_14 (ponytailphysxhelper.cpp:423): the one slider of a hair with tails sizes both.</summary>
+    [Test, GameData]
+    public void TheSliderSizesBothTails()
+    {
+        var p = new Page().Open(Hair);
+        int seen = 0;
+        foreach (int id in p.Look.SlotRows(EquipSlot.HR).Select(r => r.Id).Distinct().Where(i => p.Look.DragModel(i) is { Type: ItemCustomizeModel.Kind.Hair, Morph: false, Scale: true }))
+        {
+            p.Wear(id);
+            var r = p.Look.Customize(id).RangeAt(0);
+            foreach (float size in new[] { r.Min, r.Max })
+            {
+                p.C.OnCallback("onChangeSize", new object[] { 0.0, (double)r.Display(size) });
+                var app = p.Look.ValuesOf(id).Appearance(EquipSlot.HR);
+                Assert.That((app[0], app[7]), Is.EqualTo((size, size)).Using<(float, float)>((a, b) => Math.Abs(a.Item1 - b.Item1) + Math.Abs(a.Item2 - b.Item2) < 1e-5), $"hair {id}");
+            }
+            seen++;
+        }
+        Assert.That(seen, Is.GreaterThan(0));
+    }
+
     [Test, GameData]
     public void AnIdleFrameCostsNothing()
     {

@@ -142,12 +142,14 @@ public sealed class CustomValues
         return v;
     }
 
-    /// <summary>OnChangeSize(index, value): the value as the controller stores it (clamped to the range).</summary>
+    /// <summary>OnChangeSize(index, value): the value as the controller stores it (clamped to the range). A hair in one size gives
+    /// it to both its tails (CPonyTailController::vfunc_14, ponytailphysxhelper.cpp:423).</summary>
     public void SetSize(ItemCustomize c, int index, float value)
     {
         var r = c.RangeAt(index);
         value = Math.Clamp(value, Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
         if (c.Type == ItemCustomize.Kind.Decal) DecalScale = value;
+        else if (c.Type == ItemCustomize.Kind.Hair && !c.Morph) Scale[0] = Scale[1] = value;
         else if (index < 2) Scale[index] = value;
     }
 
