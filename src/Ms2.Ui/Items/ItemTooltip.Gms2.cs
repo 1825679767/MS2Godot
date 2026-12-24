@@ -1,7 +1,7 @@
 namespace Ms2.Ui.Items;
 
 /// <summary>The parts of the item tooltip whose rule the GMS2 client has changed: the bind line, the socket transfer flag, the
-/// worn item's trade line and the main stat. A KMS item (<see cref="ItemData.Gms2"/> null) keeps the KMS client's.</summary>
+/// preview's trade line and the main stat. A KMS item (<see cref="ItemData.Gms2"/> null) keeps the KMS client's.</summary>
 public sealed partial class ItemTooltip
 {
     /// <summary>
@@ -39,13 +39,12 @@ public sealed partial class ItemTooltip
     bool NewSocketTransfer(ItemData d, int rarity) =>
         d.Gms2?.SocketTransfer ?? Tables.ItemSockets.SocketCanGrow(d, rarity, model.IsFeatureEnabled);
 
-    /// <summary>The GMS2 client's extra test in CanTradeItem (@0x1403ae220) and FUN_1409dfae0 (@0x140545070, astooltip.cpp:5178): a worn
-    /// item cannot be traded, and has no trades-left line while locked, when wearing it takes a trade or when it is a pet type that is not
-    /// traded.</summary>
-    bool Gms2WornTakesTrade(Item item)
+    /// <summary>The GMS2 client's extra test in CanTradeItem (@0x1403ae220) and FUN_1409dfae0 (@0x140545070, astooltip.cpp:5178): an item
+    /// made as a preview of its id (<see cref="Item.MadeFromId"/>) cannot be traded, and has no trades-left line while locked, when wearing it
+    /// takes a trade or when it is a pet type that is not traded. An item of the server is asked its transfer block alone, worn or not.</summary>
+    bool Gms2PreviewTakesTrade(Item item)
     {
-        if (item.Data.Gms2 is not { } g) return false;
-        if (!item.IsEquipped && OwnerWearsUid?.Invoke(item.Record?.Uid ?? 0) != true) return false;
+        if (item.Data.Gms2 is not { } g || !item.MadeFromId) return false;
         return (g.TradableCount > 0 && g.TradableCountDeduction > 0) || (item.Data.TransferType == 7 && Gms2PetTradeOff(item.Rarity));
     }
 

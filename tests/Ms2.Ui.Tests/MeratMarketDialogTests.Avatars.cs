@@ -122,7 +122,7 @@ public partial class MeratMarketDialogTests
         var t = r.Model.Tables;
         ItemPackagePreview found = null;
         int id = FirstItem(r, d => ItemPackagePreview.IsPackageItem(d) && d.DoNotPreview == 0
-            && (found = ItemPackagePreview.Resolve(t, d, 0, 10)) is { Items.Count: > 0, UseDefault: false }, "a placeable box with an equip drop for the player");
+            && (found = ItemPackagePreview.Resolve(t, d, 0, 10, default)) is { Items.Count: > 0, UseDefault: false }, "a placeable box with an equip drop for the player");
         r.C.PreviewProduct(PremiumProduct(id));
         Assert.That(r.C.PreviewIndex, Is.EqualTo(0), "PreviewBoxProduct: the player wears a drop");
         Assert.That(r.C.PcPreview(0).Items.Count, Is.GreaterThan(0), "FUN_1418bb2a0 dressed the drops");

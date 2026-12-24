@@ -77,7 +77,7 @@ public sealed partial class CastBarCanvas : NativeWindowCanvas
         fill = NewLayer(gauge);
         RenderingServer.CanvasItemSetClip(fill.Id, true);
         colour = NewLayer(fill);
-        var shine = pics.Tracks(Gauge).Parts.Find(p => p.Name == null && p.Picture == null);
+        var shine = pics.Tracks(Gauge).Parts.Find(p => p.Name == null && p.Pictures == null);
         pics.Sweep(Shine, added: true).Draw(NewLayer(fill, additive: true), shine.Frames[0].Xf.Origin);
         (captionOver, timeOver) = (NewLayer(fill), NewLayer(fill));
 
@@ -90,7 +90,7 @@ public sealed partial class CastBarCanvas : NativeWindowCanvas
         {
             if (p.Name != null) continue;
             var l = NewLayer(additive: true);
-            if (p.Picture != null) DrawPicture(l, p.Picture, Vector2.Zero);
+            if (p.Pictures != null) DrawPicture(l, p.Pictures[0], Vector2.Zero);
             else pics.Sweep(Pulse, added: true).Draw(l);
             tracks.Add(new LayerTrack(l, p));
         }

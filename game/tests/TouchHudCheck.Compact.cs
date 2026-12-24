@@ -48,12 +48,16 @@ public partial class TouchHudDriver
 
     // ---- fingers ----
 
+    ulong tapMs;        // how long the last tap was down
+
     IEnumerable<int> Tap(Vector2 at, int frames = 3)
     {
+        ulong from = Time.GetTicksMsec();
         Finger(0, at, true);
         yield return frames;
         Finger(0, at, false);
-        yield return 3;
+        tapMs = Time.GetTicksMsec() - from;
+        yield return 6;
     }
 
     /// <summary>The movies a finger counts as windows.</summary>
@@ -230,6 +234,7 @@ public partial class TouchHudDriver
         Add("Buffs", PlaceBox(TouchHudPart.Buffs), Open != "Buffs");
         if (Open == "Map") Add("Map", OnScreen((MovieDialog)Get("minimap"), (AsDisplayObject)((MovieDialog)Get("minimap")).Host.Entity), true);
         else Add("Map", PlaceBox(TouchHudPart.Minimap), true, true);
+        if (Get("compactOn") is true) foreach (var (name, r) in PanelBoxes()) Add("Panel " + name, r);
         Add("Menu", MenuBox, true, true);
         Add("Help", HelpBox, true);
         if (Open == "Menu")

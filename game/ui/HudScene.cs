@@ -187,6 +187,8 @@ public partial class HudScene : Node, IUiStageHost
         PrepareGroupChatArt();
         PreparePhoneChatArt();
         PrepareMinimapArt();
+        PreparePartyArt();
+        PrepareQuestGuideArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -1725,6 +1727,8 @@ public partial class HudScene : Node, IUiStageHost
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
             FoldedMenuPos = TouchFoldedMenuPos,
+            OneMenuArrow = TouchHudFolds,
+            TargetAway = TouchGuideTargetAway,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
             TouchSlotPos = GuideTouchSlotPos,
@@ -3521,6 +3525,7 @@ public partial class HudScene : Node, IUiStageHost
         CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
+        if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
         if (e is InputEventKey choiceKey && !Ms2.Ui.InputBlock.TextFieldFocused() && !UiFocus.IsTyping
             && !AnyChatInputActive()
@@ -3743,8 +3748,8 @@ public partial class HudScene : Node, IUiStageHost
         questGuideSide.StopTracking += id => RequestQuestTracking(questGuideSide.State, id, false);
         questGuideSide.OpenQuest += LinkOpenQuestLog;
         questGuideSide.OpenFieldMission += () => { if (WorldMapOpen) worldMapSide.SetFieldMissionMode(); else OpenWorldMap(fieldMission: true); };
-        var model = NewModel();
-        questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
+        questGuideModel = NewModel();
+        questGuide = NewQuestGuideWindow(questGuideSide);
         ui.AddChild(questGuide);
         WatchQuestGuide(questGuideSide);
         WaitQuestNavigation();
@@ -5038,6 +5043,7 @@ public partial class HudScene : Node, IUiStageHost
         live.BossKillNoticed += onBossKill; live.BossAssistNoticed += onBossAssist;
         currencyFeed = MakeCurrencyFeed();
         Action<Ms2.Net.Packets.MeretUpdate> onMeret = m => { currencyFeed.OnMeret(m); MirrorMerat(false, m.Delta); };
+        Action<long, long> onCashBalance = (balance, delta) => { currencyFeed.OnCashBalance(balance, delta); MirrorMerat(false); };
         Action<Ms2.Net.Packets.MeretUseUpdate> onMeretUse = m => { currencyFeed.OnMeretUse(m); MirrorMerat(true); };
         Action<Ms2.Net.Packets.CurrencyTokenUpdate> onToken = m => { currencyFeed.OnCurrencyToken(m); MirrorTokens(m.Delta); };
         Action<Ms2.Net.Packets.SystemSound> onSound = m => { if (m.Key.Length > 0) FieldAudio.Instance?.PlayUi(m.Key); };
@@ -5045,7 +5051,7 @@ public partial class HudScene : Node, IUiStageHost
         // NotifyLearnEmotion (scenestategame.cpp:2561) reaches UIRewardNotify::OnNotifyLearnEmotion
         Action<int> onEmotion = id => EnsureRewardNotify().OnLearnEmotion(id);
         live.Emotions.Learned += onEmotion;
-        live.MeretReceived += onMeret; live.MeretUseReceived += onMeretUse; live.CurrencyTokenReceived += onToken;
+        live.MeretReceived += onMeret; live.CashBalanceReceived += onCashBalance; live.MeretUseReceived += onMeretUse; live.CurrencyTokenReceived += onToken;
         live.SystemSoundReceived += onSound; live.SmartPushReceived += onPush;
         var news = MakeNewsRouterFor();
         Action<Ms2.Net.Packets.NewsNotification> onNews = news.Handle;
@@ -5058,7 +5064,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchMeso = () =>
         {
             live.MesoChanged -= onMeso; live.ItemDropNoticed -= onDrop; live.BossKillNoticed -= onBossKill; live.BossAssistNoticed -= onBossAssist; live.Emotions.Learned -= onEmotion;
-            live.MeretReceived -= onMeret; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
+            live.MeretReceived -= onMeret; live.CashBalanceReceived -= onCashBalance; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
             live.SystemSoundReceived -= onSound; live.SmartPushReceived -= onPush;
             live.NewsNotificationReceived -= onNews; live.NoticeDialogReceived -= onNotice;
             live.WebOpenReceived -= onWebOpen;
@@ -5201,8 +5207,8 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>UIObject::vfunc_45 "dungeon" (uiobject.cpp:175-183): the dungeon room window on the room (OpenRoom, the id
-    /// of the link), closed and reopened when open. The party and level-up guide links use OpenDungeonOrRoom instead.</summary>
-    void LinkOpenDungeonRoom(int room) => OpenDungeonRoom(c => c.OpenRoom(unchecked((uint)room)));
+    /// of the link), closed and reopened when open; an id without a room opens it on its first group.</summary>
+    void LinkOpenDungeonRoom(int room) => OpenDungeonRoom(c => { c.OpenRoom(unchecked((uint)room)); return true; });
 
 
     /// <summary>The inputs of the reserved words that read the game state (reservedwordtable.cpp: Rw_Quest, Rw_Key, Rw_MyPCHp,
@@ -8217,6 +8223,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15
         StoryTalkTick();                     // CQuestManager::UpdateQuests: FUN_1416d3430, the remote complete talk, each second
+        compactPanel.Hidden = !touchUp;      // the controls are up while the field is played: not behind a cover or in a scene
         questGuideSide?.Tick();              // UIQuestGuideDialog::vfunc_15: the queued removals and additions, a rebuild
         minimapSide?.Process(Time.GetTicksMsec());
         upperHudSide?.Process(Time.GetTicksMsec());

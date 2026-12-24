@@ -101,7 +101,7 @@ public sealed partial class KillCountCanvas : NativeWindowCanvas
                 var l = NewLayer(g.Layer, p.Add);
                 var track = new LayerTrack(l, p);
                 g.Tracks.Add(track);
-                if (p.Picture != null) DrawPicture(l, p.Picture, Vector2.Zero);
+                if (p.Pictures != null) DrawPicture(l, p.Pictures[0], Vector2.Zero);
                 else if (p.Name is Number or NumberLight) g.Numbers.Add(l);
                 else if (p.Name is Particle1 or Particle2) g.Particles.Add(new Particle { Track = track });
                 else

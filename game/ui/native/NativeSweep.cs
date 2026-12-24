@@ -17,7 +17,11 @@ public sealed class NativeSweep
         public int Depth;
         /// <summary>The shape it shows through, null for a picture no mask covers.</summary>
         public Vector2[] Mask;
-        public NativePicture Picture;
+        /// <summary>What it shows: one picture, or those of a clip with frames of its own, which plays from the frame it comes in on; null in a
+        /// track the canvas draws itself (<see cref="NativePictures.Tracks"/>).</summary>
+        public NativePicture[] Pictures;
+        public int First;
+        public NativePicture At(int frame) => Pictures[Pictures.Length == 1 ? 0 : Math.Max(0, frame - First) % Pictures.Length];
         public bool Add;
         public (Transform2D Xf, Color Mul)[] Frames;
     }
@@ -25,6 +29,27 @@ public sealed class NativeSweep
     public readonly List<Part> Parts = new();
     public int Frames;
     public double Fps;
+
+    /// <summary>One frame alone, for a clip that plays once: the pictures no mask covers.</summary>
+    public void DrawFrame(DrawLayer layer, int frame, Vector2 at = default)
+    {
+        foreach (var part in Parts)
+        {
+            if (part.Mask != null || frame >= part.Frames.Length) continue;
+            var (xf, mul) = part.Frames[frame];
+            if (mul.A <= 0) continue;
+            foreach (var q in part.At(frame).Quads)
+                if (q.Tex != null) Whole(layer, q, q.Turned ? xf * q.Xf : xf, mul, at);
+        }
+    }
+
+    static void Whole(DrawLayer layer, in PictureQuad q, Transform2D to, Color mul, Vector2 at)
+    {
+        RenderingServer.CanvasItemAddSetTransform(layer.Id, new Transform2D(to.X, to.Y, to.Origin + at));
+        q.Tex.DrawRectRegion(layer.Id, q.Dst, q.Src, mul * q.Mul);
+        RenderingServer.CanvasItemAddSetTransform(layer.Id, Transform2D.Identity);
+        layer.Pages.Add(q.Tex);
+    }
 
     /// <summary>Issues every frame into <paramref name="layer"/>, moved by <paramref name="at"/>; with <paramref name="add"/> only the
     /// parts of that blend mode.</summary>
@@ -39,17 +64,14 @@ public sealed class NativeSweep
                 if (f >= part.Frames.Length || add is { } only && part.Add != only) continue;
                 var (xf, mul) = part.Frames[f];
                 if (mul.A <= 0) continue;
-                foreach (var q in part.Picture.Quads)
+                foreach (var q in part.At(f).Quads)
                 {
                     if (q.Tex == null) continue;
                     var to = q.Turned ? xf * q.Xf : xf;
                     if (part.Mask == null)
                     {
                         Slice();
-                        RenderingServer.CanvasItemAddSetTransform(layer.Id, new Transform2D(to.X, to.Y, to.Origin + at));
-                        q.Tex.DrawRectRegion(layer.Id, q.Dst, q.Src, mul * q.Mul);
-                        RenderingServer.CanvasItemAddSetTransform(layer.Id, Transform2D.Identity);
-                        layer.Pages.Add(q.Tex);
+                        Whole(layer, q, to, mul, at);
                         continue;
                     }
                     var corners = new[] { to * q.Dst.Position, to * new Vector2(q.Dst.End.X, q.Dst.Position.Y), to * q.Dst.End, to * new Vector2(q.Dst.Position.X, q.Dst.End.Y) };
@@ -88,10 +110,10 @@ public sealed partial class NativePictures
     {
         if (!sweeps.TryGetValue(symbol, out var s)) sweeps[symbol] = s = ReadSweep(symbol);
         if (added && s.Parts.Exists(p => !p.Add)) Fail(symbol + ": a picture that is not added");
-        if (!preparing) foreach (var p in s.Parts)
+        if (!preparing) foreach (var part in s.Parts) foreach (var p in part.Pictures)
         {
-            if (!p.Picture.Ready) p.Picture.TakeTextures(Page);
-            if (p.Picture.Left.Count > 0) Fail(symbol + ": " + p.Picture.Left[0]);
+            if (!p.Ready) p.TakeTextures(Page);
+            if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
         }
         return s;
     }
@@ -106,11 +128,21 @@ public sealed partial class NativePictures
         foreach (var c in Kids(sym))
         {
             if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
-            if (c.Id < 0) { Fail(symbol + ": a part of another movie"); continue; }
-            var picture = new NativePicture();
-            new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
-            if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
-            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = FramesOf(c, s.Frames) });
+            var (scope, id, count) = (f.Scope, c.Id, 1);
+            if (id < 0)         // a clip of the shared library, placed by its class: it has no script and plays its frames
+            {
+                if (FoundClass(c.Class) is not { } shared) { Fail(symbol + ": no class " + c.Class); continue; }
+                (scope, id) = shared;
+                count = Math.Max(1, (int?)scope.Symbol(id)?["timeline"]?["frames"] ?? 1);
+            }
+            var pictures = new NativePicture[count];
+            for (int i = 0; i < count; i++)
+            {
+                var picture = pictures[i] = new NativePicture();
+                new Walker { Owner = this, To = picture }.Symbol(scope, id, i, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
+                if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
+            }
+            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Add, Frames = FramesOf(c, s.Frames) });
         }
         return s;
     }
@@ -137,15 +169,15 @@ public sealed partial class NativePictures
     readonly Dictionary<string, NativeSweep> tracks = new();
 
     /// <summary>How each child of the symbol moves and fades, for a canvas that steps through the frames itself. A child without a
-    /// name that is one still picture comes with it; the others (<see cref="NativeSweep.Part.Picture"/> null) the canvas draws.</summary>
+    /// name that is one still picture comes with it; the others (<see cref="NativeSweep.Part.Pictures"/> null) the canvas draws.</summary>
     public NativeSweep Tracks(string symbol)
     {
         if (!tracks.TryGetValue(symbol, out var s)) tracks[symbol] = s = ReadTracks(symbol);
         if (!preparing) foreach (var p in s.Parts)
         {
-            if (p.Picture == null) continue;
-            if (!p.Picture.Ready) p.Picture.TakeTextures(Page);
-            if (p.Picture.Left.Count > 0) Fail(symbol + ": " + p.Picture.Left[0]);
+            if (p.Pictures == null) continue;
+            if (!p.Pictures[0].Ready) p.Pictures[0].TakeTextures(Page);
+            if (p.Pictures[0].Left.Count > 0) Fail(symbol + ": " + p.Pictures[0].Left[0]);
         }
         return s;
     }
@@ -157,14 +189,15 @@ public sealed partial class NativePictures
         s.Frames = Math.Max(1, (int?)sym["timeline"]?["frames"] ?? 1);
         foreach (var c in Kids(sym))
         {
-            NativePicture picture = null;
+            NativePicture[] pictures = null;
             if (string.IsNullOrEmpty(c.Name) && c.Id >= 0 && ((int?)f.Scope.Symbol(c.Id)?["timeline"]?["frames"] ?? 1) == 1)
             {
-                picture = new NativePicture();
+                var picture = new NativePicture();
                 new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
                 if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
+                pictures = new[] { picture };
             }
-            s.Parts.Add(new NativeSweep.Part { Name = string.IsNullOrEmpty(c.Name) ? null : c.Name, Depth = c.Depth, Picture = picture, Add = c.Add, Frames = FramesOf(c, s.Frames) });
+            s.Parts.Add(new NativeSweep.Part { Name = string.IsNullOrEmpty(c.Name) ? null : c.Name, Depth = c.Depth, Pictures = pictures, First = c.First, Add = c.Add, Frames = FramesOf(c, s.Frames) });
         }
         return s;
     }

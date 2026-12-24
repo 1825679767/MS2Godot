@@ -390,7 +390,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     string BindReward(List<string> binds, string suffix, int itemId, uint? amount)
     {
         string bind = TypeName + "_" + suffix + itemId.ToString(CultureInfo.InvariantCulture);
-        var item = Item.Create(Model.Tables.Items, itemId, Model.Tables.Items.Get(itemId)?.Rank ?? 0);
+        var item = Item.CreatePlain(Model.Tables.Items, itemId, Model.Tables.Items.Get(itemId)?.Rank ?? 0);
         if (item == null) return "";
         if (amount is uint n) item.SetCountClamped((int)n);
         Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, RewardIconType, 0);

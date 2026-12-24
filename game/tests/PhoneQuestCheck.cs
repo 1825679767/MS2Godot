@@ -233,6 +233,7 @@ public partial class PhoneQuestDriver : Node
             Win.Back();
         }
         await Drawn();
+        await Search();
         await Tap(Win.Bar, "close");
         await Seconds(0.6);
         Check(Movie == null, "the close button closes it");
@@ -261,6 +262,62 @@ public partial class PhoneQuestDriver : Node
         TouchScreen.TestSafe = edges;
         await Seconds(1.2);
         Check(Win != null && Win != open && Win.M.SafeLeft < open.M.SafeLeft, "the first edges lay it out again");
+    }
+
+    /// <summary>Where the first letter of the search's text is really drawn.</summary>
+    async Task<Rect2I> FirstLetter()
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = GetViewport().GetTexture().GetImage();
+        var box = Win.SearchTextBox;
+        int left = int.MaxValue, right = 0, top = int.MaxValue, bottom = 0;
+        for (int x = box.X - 2; x < box.Right && (left == int.MaxValue || x < left + Win.SearchTextSize / 3); x++)
+            for (int y = box.Y + Win.M.S(8); y < box.Bottom - Win.M.S(8); y++)
+                if (image.GetPixel(x, y).Luminance > 0.55f) (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x), Math.Min(top, y), Math.Max(bottom, y));
+        return left == int.MaxValue ? default : new Rect2I(left, top, right - left + 1, bottom - top + 1);
+    }
+
+    void Type(string text)
+    {
+        foreach (char c in text)
+            foreach (bool down in new[] { true, false })
+                Input.ParseInputEvent(new InputEventKey { Keycode = (Key)char.ToUpperInvariant(c), PhysicalKeycode = (Key)char.ToUpperInvariant(c), Unicode = down ? c : 0, Pressed = down });
+    }
+
+    /// <summary>The search with real taps and keys: every state measured, the typed text where the window draws it.</summary>
+    async Task Search()
+    {
+        Log.Log.State = QuestShotState.Played(table, PlayerLevel);
+        await Tap(Win.List, "state 2"); await Tap(Win.List, "state 1");
+        int all = Quests.RowCount;
+        await Tap(Win.Bar, "open search");
+        Check(Win.SearchOpen && Quests.SearchFocused, "a tap on the magnifier opens the field and gives it the keys");
+        await Look("search-open");
+        var names = Enumerable.Range(0, all).Select(Quests.Row).Where(n => n.Renderer == QuestWindowState.QuestRow).Select(n => Log.QuestName((int)n.Id) ?? n.Label).ToList();
+        string word = names.SelectMany(n => n.Split(' ')).Where(w => w.Length is >= 3 and <= 10 && w.All(char.IsLetter)).First(w => names.Count(n => n.Contains(w, StringComparison.OrdinalIgnoreCase)) < names.Count);
+        Type(word); await Frames(3);
+        Check(Quests.SearchText == word && Quests.RowCount > 0 && Quests.RowCount < all, $"'{word}' typed is '{Quests.SearchText}' and leaves {Quests.RowCount} of {all} rows");
+        await Look("search-typed");
+        var typing = await FirstLetter();
+        double first = Win.List.List.View.Y + 2 * Win.M.Foot;
+        GD.Print($"phone quests: the first two rows of a search end at {first / Wanted.Y:P0} of the screen's height");
+        Check(first < Wanted.Y * 0.5, "a keyboard over the lower half leaves the field and two rows free");
+        Quests.EndSearch(); await Frames(3);
+        await Look("search-found");
+        var done = await FirstLetter();
+        GD.Print($"phone quests: the text's first letter is at {typing} while typed, at {done} after");
+        Check((typing.Position - done.Position).Abs() is { X: <= 2, Y: <= 2 } && Math.Abs(typing.Size.Y - done.Size.Y) <= 2, $"the typed text stands where the window writes it: {typing}, {done}");
+        await Tap(Win.Bar, "clear search");
+        Check(!Win.SearchOpen && Quests.RowCount == all, "the cross brings the list and the bar back");
+        await Look("search-shut");
+        await Tap(Win.Bar, "open search");
+        Type("zzzz"); await Frames(3);
+        Check(Quests.NothingFound, "nothing is found");
+        await Look("search-nothing");
+        Win.Back(); Check(Win.SearchOpen && Quests.SearchText.Length == 0, "the way back empties the field");
+        Win.Back(); Check(!Win.SearchOpen && !Quests.SearchFocused, "then shuts it");
+        await Frames(3);
+        Check(Movie != null, "and the window stays open");
     }
 
     /// <summary>An open window that nobody touches marks nothing to be drawn.</summary>

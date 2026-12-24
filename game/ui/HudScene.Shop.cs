@@ -37,6 +37,7 @@ public partial class HudScene
             Categories = ShopCategoryTable.Of(assets.Packs),
             Npcs = World.FieldContents.Npcs(assets.Packs),
             ServerTime = Now,
+            WeaponFilter = () => MarketWeaponFilter(live),
             SaleEvents = live?.SaleEvents ?? new Ms2.Ui.Shop.ShopSaleEvents(),
             ShopEvents = live?.NpcShopEvents ?? new Ms2.Ui.Shop.NpcShopEventValues(),
             ShopSeedResetTime = Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("ShopSeedResetTime", 0),
