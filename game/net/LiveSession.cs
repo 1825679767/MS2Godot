@@ -5937,6 +5937,16 @@ public partial class LiveSession : Node
             int MovieRow() => (tree.CurrentScene as Ui.CharacterListScene)?.ListIndex ?? -1;
             void ClickRow(int row) => (tree.CurrentScene as Ui.CharacterListScene)?.SelectRow(row);
             if (tree.CurrentScene is not Ui.CharacterListScene) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
+            // the list builds renderers only for the server's row count: a far row of an account with more characters has none,
+            // and a click there moves the list's mark without selecting anybody (movie row 57, dialog row 0), so the rows grow first
+            if (tree.CurrentScene is Ui.CharacterListScene { Controller: { } shown }
+                && Ms2.Ui.ScriptedDelete.RowsToShow(at, shown.CharacterRows, shown.Characters.Count) is var rowsWanted && rowsWanted != shown.CharacterRows)
+            {
+                shown.CharacterRows = rowsWanted;
+                shown.RefreshLobby();
+                await Frames(10);
+                await Until(ListTakesInput, 1800);
+            }
             if (MovieRow() != at || Session.SelectedIndex != at)
             {
                 if (MovieRow() == at) { ClickRow(-1); await Frames(5); }
