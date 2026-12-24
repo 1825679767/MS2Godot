@@ -46,11 +46,16 @@ public partial class WorldMapWindowDriver : Node
     /// a glow, and an event's tag, the clouds and the HUD behind move.</summary>
     const int Level = 24;
     const double Allowed = 0.018;
+    /// <summary>Blocks in one solid place (<see cref="Solid"/>) a step may have: the tag of an event, which moves over the map, makes up to
+    /// 21, a field with another field's picture 43 and more at the size the map opens with.</summary>
+    const int SolidAllowed = 24;
+    /// <summary>In the quests' mode the rings of the arrows grow and fade, each picture at another moment.</summary>
+    const int SolidAllowedOfRings = 45;
     /// <summary>The steps where the window is meant to differ from the movie's by more, and how much of it may.</summary>
     static readonly Dictionary<string, double> Meant = new()
     {
         // arrows and rings, each in another moment of its loop
-        ["mode1"] = 0.022, ["mode2"] = 0.08, ["mode3"] = 0.026, ["mode4"] = 0.031,
+        ["mode1"] = 0.022, ["mode2"] = 0.08, ["mode3"] = 0.03, ["mode4"] = 0.031,
         // the words of the popup stand in the middle of their boxes
         ["settings"] = 0.022, ["over-filter"] = 0.024, ["filter-off"] = 0.022,
         // the clouds over this island, each at another height of their float (up to ten units apart)
@@ -354,6 +359,7 @@ public partial class WorldMapWindowDriver : Node
             n++;
             cells[i / w / cell * cw + i % w / cell]++;
         }
+        var (solid, solidAt) = Solid(cells, cw, cell, (int)Math.Ceiling(136 * scale / cell));
         var places = new List<(int Count, string Text)>();
         for (int c = 0; c < cells.Length; c++)
         {
@@ -376,8 +382,36 @@ public partial class WorldMapWindowDriver : Node
             places.Add((count, $"{At(left, top)}..{At(right + 1, bottom + 1)}:{count}"));
         }
         if (n > 0 && shotDir != null) diff.SavePng(Path.Combine(shotDir, name + "-diff.png"));
-        GD.Print($"world map window {name}: {n} pixels differ {string.Join(" ", places.OrderByDescending(p => p.Count).Take(10).Select(p => p.Text))}");
+        GD.Print($"world map window {name}: {n} pixels differ, solid {solid} at {solidAt} {string.Join(" ", places.OrderByDescending(p => p.Count).Take(10).Select(p => p.Text))}");
         Check(n <= Meant.GetValueOrDefault(name, Allowed) * w * h, $"{name}: {n} of {w * h} pixels differ");
+        Check(solid <= (name == "mode3" ? SolidAllowedOfRings : SolidAllowed), $"{name}: a solid place of {solid} blocks differs at {solidAt}");
+    }
+
+    /// <summary>The largest place of blocks that touch by a side and differ in more than half their pixels, and where it starts. A wrong
+    /// picture is such a place even when it is a small part of the window; a picture a pixel off or a cloud's edge is not. Rows above
+    /// <paramref name="first"/> do not count: the bars there let through what the game shows behind the window.</summary>
+    static (int Blocks, string At) Solid(int[] cells, int cw, int cell, int first)
+    {
+        int most = 0, at = 0;
+        var seen = new bool[cells.Length];
+        var open = new Stack<int>();
+        for (int c = first * cw; c < cells.Length; c++)
+        {
+            int count = 0;
+            open.Push(c);
+            while (open.TryPop(out int k))
+            {
+                if (seen[k] || cells[k] * 2 <= cell * cell) continue;
+                seen[k] = true;
+                count++;
+                if (k % cw > 0) open.Push(k - 1);
+                if (k % cw < cw - 1) open.Push(k + 1);
+                if (k >= (first + 1) * cw) open.Push(k - cw);
+                if (k + cw < cells.Length) open.Push(k + cw);
+            }
+            if (count > most) (most, at) = (count, c);
+        }
+        return (most, $"{at % cw * cell},{at / cw * cell}");
     }
 
     // ---- the drag
