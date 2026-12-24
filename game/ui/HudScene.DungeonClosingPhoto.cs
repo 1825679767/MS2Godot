@@ -45,6 +45,7 @@ public partial class HudScene
             CloseWindow = CloseClosingPhoto,
             CloseWindowAtOnce = CloseClosingPhotoAtOnce,
             OpenReward = () => RewardWindow().OnOpenRequested(),
+            Refused = () => RewardWindow().OnPhotoRefused(),
             MassivePanel = (type, text, ms) =>
             {
                 MassiveEventPane();
@@ -75,6 +76,14 @@ public partial class HudScene
         dungeonModel ??= NewModel(hudModel);
         var c = new DungeonClosingPhotoDialogController { Window = ClosingPhotoWindow() };
         var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
+        if (!m.Loaded)
+        {
+            // no movie, so no close timer either: an open photo would hold the result window back until the field is left
+            GD.PushWarning("dungeon closing photo: the movie did not load");
+            m.Host.Unload();
+            m.QueueFree();
+            return false;
+        }
         c.Unloaded += () =>
         {
             FreeClosingPhotoViews();

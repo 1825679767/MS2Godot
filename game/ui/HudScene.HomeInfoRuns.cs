@@ -35,7 +35,7 @@ public partial class HudScene
 
     /// <summary>The home info dialog's address line as GetAddressText builds it (<see cref="Ms2.Ui.AddressTable.HomeInfoAddress"/>).</summary>
     internal string HomeInfoAddressNow => liveHome == null ? "" :
-        Ms2.Ui.AddressTable.HomeInfoAddress(hudModel.HasLocalPlayer, liveHome.Home, liveHome.CubeMap, liveHome.UgcMaps(), id => hudModel.Tables.MapName(id));
+        Ms2.Ui.AddressTable.HomeInfoAddress(hudModel.HasLocalPlayer, liveHome.Home, liveHome.CubeMap, liveHome.UgcMaps(), id => hudModel.Tables.MapName(id), ApartmentTexts);
 
     /// <summary>The home menu's design save (<paramref name="blueprint"/> false) or blueprint save entry as its button calls it;
     /// false when the menu is not open.</summary>

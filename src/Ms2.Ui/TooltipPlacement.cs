@@ -26,4 +26,9 @@ public static class TooltipPlacement
         if (y + h > stageH) y = System.Math.Max(0, stageH - h);
         return (x, y);
     }
+
+    /// <summary>Port extension, not in the client: <paramref name="x"/> moved off the strips at the stage's sides a touch screen
+    /// keeps clear. One wider than the rest starts at its left edge.</summary>
+    public static double Clear(double x, double w, (double Left, double Right) sides, double stageW)
+        => System.Math.Max(sides.Left, System.Math.Min(x, stageW - sides.Right - w));
 }

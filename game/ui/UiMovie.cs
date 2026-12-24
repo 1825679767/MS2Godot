@@ -29,6 +29,9 @@ public sealed class UiScope
 
     public JsonObject Symbol(int id) => Symbols.Get(id);
 
+    /// <summary>The symbol as plain values (shared, nothing in it may be changed), null when the movie has none of that id.</summary>
+    public Ms2.Swf.LayoutSymbol Read(int id) => Symbols.Read(id);
+
     /// <summary>The atlas file <see cref="Bitmap"/> takes a bitmap id's texture from (null when it has none), without reading it.</summary>
     public string AtlasFile(int id)
     {

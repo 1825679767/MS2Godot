@@ -142,7 +142,7 @@ public sealed class HideAndSeekResultDialogController : UiController
     {
         RewardBinding = "";
         RewardText = "";
-        if (Model?.Tables is not { } tables || Item.Create(tables.Items, ItemId, 1) == null) return;
+        if (Model?.Tables is not { } tables || Item.CreatePlain(tables.Items, ItemId, 1) == null) return;
         if ((uint)Count < 1u) return;
         string bind = BindReward();
         string text = ClientFormat.Format(tables.Common(RewardKey) ?? "", tables.ItemName(ItemId), Count);
@@ -158,7 +158,7 @@ public sealed class HideAndSeekResultDialogController : UiController
     {
         string key = TypeName + "_" + ItemId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (boundIcons.Contains(key)) return key;
-        if (Model == null || Item.Create(Model.Tables.Items, ItemId, 1) is not { } item) return "";
+        if (Model == null || Item.CreatePlain(Model.Tables.Items, ItemId, 1) is not { } item) return "";
         item.SetCountClamped(Count);
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, IconType, 0);
         boundIcons.Add(key);

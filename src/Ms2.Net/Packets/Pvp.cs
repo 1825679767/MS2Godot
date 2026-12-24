@@ -28,7 +28,7 @@ public abstract record PvpMessage(byte Mode) {
     /// 0x1b two i32.</item>
     /// <item>The team tables (Unk_PvpEntryBlock::OnMessage @0x14101b830, unit_14101b7f0_pvpteammembertables.cpp:71): 0x6b no body;
     /// 0x6c two i32; 0x6d i64 character id, CPvPInfo::ReadRecordFromPacket (pvpinfo.cpp:172: i32 win, lose, kill); 0x6e two i32;
-    /// 0x6f two i32; 0x70 two i32; 0x71 unicode name, u8 kind.</item>
+    /// 0x6f two i32; 0x70 two i32; 0x71 unicode name, u8 kind; in the global client 0x76 i64 character id, i32 tail length.</item>
     /// </list>
     /// Every other mode is a <see cref="PvpOther"/> with its body left unread: the client hands it to CPVPManager::OnMessage,
     /// whose three parts ignore a mode they do not know.
@@ -71,6 +71,7 @@ public abstract record PvpMessage(byte Mode) {
             case 0x6f: m = new PvpTeamFlagGauge(r.ReadInt(), r.ReadInt()); break;
             case 0x70: m = new PvpTeamNotice(r.ReadInt(), r.ReadInt()); break;
             case 0x71: m = new PvpTeamFlagNotice(r.ReadUnicodeString(), r.ReadByte()); break;
+            case 0x76 when profile.IsGms2: m = new PvpTailCount(r.ReadLong(), r.ReadInt()); break;
             default: return new PvpOther(mode);
         }
         r.ExpectEnd("Pvp");
@@ -193,6 +194,9 @@ public sealed record PvpTeamFlagGauge(int Unused, int Value) : PvpMessage(0x6f);
 
 /// <summary>Pvp 0x70: a team notice (kind 1 or 2, outcome 0-2).</summary>
 public sealed record PvpTeamNotice(int Kind, int Outcome) : PvpMessage(0x70);
+
+/// <summary>Pvp 0x76, global client only: the length of a player's survival tail (CPcTailCount).</summary>
+public sealed record PvpTailCount(long CharacterId, int Count) : PvpMessage(0x76);
 
 /// <summary>Pvp 0x71: a flag notice (kind 1 or 2) naming a player.</summary>
 public sealed record PvpTeamFlagNotice(string Name, byte Kind) : PvpMessage(0x71);

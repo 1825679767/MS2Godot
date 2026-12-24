@@ -734,7 +734,8 @@ public sealed partial class NpcTalk : Node
             FileExists = ImageExists,
             PlayerName = () => ShownPlayerName ?? "",
             PlayerIllustName = PlayerIllustName,
-            ClientSize = () => UiScale.ClientSize(GetWindow()),
+            ClientSize = () => MovieDialog.ClientSize(GetWindow(), window),
+            ClientLeft = () => window?.ClientLeft ?? 0,
             ReduceFlashing = () => Settings.ReduceFlashing,
         };
         // made before the sends below are wired, so a press stops the page's voice before the answer's page can start one; a

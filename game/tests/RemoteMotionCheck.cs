@@ -116,7 +116,7 @@ public partial class RemoteMotionCheck : Node3D
         AddChild(remote.Body);
         MakePlatform();
         glideRow = Ms2.Ui.Skills.GlideDataTable.Shared(packs).Rows.First(r => r.HorizontalVelocity > 0 && r.HeightLimit > 0);
-        remote.States.Glide = new Ms2.Ui.Skills.RemoteGlide(_ => glideRow, (_, _) => true, () => pc.BoundsMax.Y, () => 0f);
+        remote.States.Glide = new Ms2.Ui.Skills.RemoteGlide((_, _, _) => glideRow, (_, _) => true, () => pc.BoundsMax.Y, () => 0f);
         remote.States.GroundDistance = remote.GroundDistanceWithin;
         remote.States.HasSkillLevel = (_, _) => true;
         zone = new Ms2.Formats.World.RegionSkillObjects();

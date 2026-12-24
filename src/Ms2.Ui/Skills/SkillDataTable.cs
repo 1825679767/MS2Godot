@@ -410,7 +410,13 @@ public sealed class SkillCondition
     public float DefaultRechargingCooldownTime;
     public readonly List<uint> RequireEffect = new(), RequireMapCodes = new();
     public readonly List<int> HasNotAdditionalEffectGroup = new();
+    /// <summary>The GMS2 &lt;beginCondition&gt;&lt;item id count rank&gt; rows: items the bag must hold. Empty on a KMS row, whose
+    /// client has no such element.</summary>
+    public readonly List<SkillNeedItem> NeedItems = new();
 }
+
+/// <summary>An item a GMS2 skill needs in the bag (rank 0 = any).</summary>
+public readonly record struct SkillNeedItem(int Id, int Count, int Rank);
 
 /// <summary>
 /// A &lt;combo&gt; block (Unk_SkillBlockA4::Load @0x140802ef0, skillleveldata.cpp:493): inputSkill, outputSkill, comboSkill,
@@ -727,6 +733,8 @@ public sealed class SkillData
 
     static void LoadConditionInto(XElement cond, SkillCondition c, List<SkillWeapon> weapons = null)
     {
+        if (cond.Name.LocalName == "beginCondition")
+            foreach (var i in cond.Elements("item")) c.NeedItems.Add(new SkillNeedItem(Xml.Int(i, "id"), Xml.Int(i, "count"), Xml.Int(i, "rank")));
         c.UseCoolDownShowUI = Xml.Bool(cond, "useCoolDownShowUI");
         c.OnlyShadowWorld = Xml.Bool(cond, "onlyShadowWorld");
         c.OnlyFlyableMap = Xml.Bool(cond, "onlyFlyableMap");
@@ -750,7 +758,7 @@ public sealed class SkillData
         && a.OnlyBattleRidingState == b.OnlyBattleRidingState && a.AllowMapleSurvival == b.AllowMapleSurvival && a.Sp == b.Sp
         && a.DefaultRechargingCooldownTime == b.DefaultRechargingCooldownTime
         && a.RequireEffect.SequenceEqual(b.RequireEffect) && a.RequireMapCodes.SequenceEqual(b.RequireMapCodes)
-        && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup);
+        && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup) && a.NeedItems.SequenceEqual(b.NeedItems);
 
     /// <summary>
     /// SkillData::Load: id, originID; under &lt;basic&gt; mainType, &lt;ui&gt; icon / attackType / tooltip, &lt;kinds&gt; rangeType /

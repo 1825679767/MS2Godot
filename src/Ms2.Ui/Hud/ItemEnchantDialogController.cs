@@ -714,7 +714,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         var items = new List<Item>();
         if (count > 0 && Model?.Tables.Items is { } table && table.Get(itemId) is { } data)
         {
-            var item = Item.Create(data, 1);
+            var item = Item.CreatePlain(data, 1);
             item.SetCountClamped(count);
             items.Add(item);
         }

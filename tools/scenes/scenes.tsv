@@ -90,6 +90,7 @@ dropped_body_hooks	-	MS2_LIVE_CHECK_LOG=1
 interact_log	-	MS2_LIVE_CHECK_LOG=1	--log @TMP@/godot-1.log
 screen_reader	-	MS2_TTS_LOG=@TMP@/tts.log	
 touch_controls	-		--options-file @OPTS@
+phone_windows	-		--options-file @OPTS@
 tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log	
 move_camera_relative	-		--field 2000393 --no-npcs
 actor_pick	-			1800
@@ -99,4 +100,13 @@ phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 -
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 talk_phone	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@ ;; --size 3120x1440 --sweep		--fixed-fps 60
+minimap_align	-		--options-file @OPTS@	2400
+skill_window	-		--window-ui=native ;; --window-ui=classic
+phone_chat	-		--options-file @OPTS@
+touch_hud	-		--options-file @OPTS@
+chat_web_link_check	-	MS2_SHELL_OPEN_LOG=@TMP@/shell-open.log	--options-file @OPTS@ --window-ui=classic
+experimental_options	-	XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
+settings_backup_check	-	XDG_DATA_HOME=@TMP@/xdg	
+wild_pet_tag	-		--options-file @OPTS@
+minimap_and_scale	-	XDG_DATA_HOME=@TMP@/xdg	--window-ui=classic ;; --window-ui=native
 server_list	-		--options-file @OPTS@ --size 1280x720 ;; --options-file @OPTS@ --size 1280x720 --text 150 ;; --options-file @OPTS@ --size 3120x1440 --touch		

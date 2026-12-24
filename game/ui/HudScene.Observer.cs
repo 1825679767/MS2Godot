@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Godot;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
@@ -47,6 +48,8 @@ public partial class HudScene
     {
         stateObserver.NowMs = () => (uint)Time.GetTicksMsec();
         stateObserver.FillProxies = list => Net.LiveSession.Instance?.FillObservableProxies(list);
+        stateObserver.SquadField = () => Net.LiveSession.Instance?.GlobalSurvivalKind == Ms2.Ui.Skills.SurvivalFieldRules.Squad;
+        stateObserver.IsWinner = id => Net.LiveSession.Instance is { GameProfile.IsGms2: true } live && live.MapleSurvival.FinishList.Contains(id);
         stateObserver.FindLivePcPosition = id => Net.LiveSession.Instance?.PcClientPositionOfCharacter(id);
         stateObserver.FindLivePcObjectId = id => Net.LiveSession.Instance?.FieldObjectOfCharacter(id) ?? 0;
         stateObserver.GetOwnerPosition = () =>

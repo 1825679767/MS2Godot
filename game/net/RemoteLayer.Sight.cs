@@ -200,6 +200,8 @@ public partial class RemoteLayer
                 Remember(ownSight, a, buff);
             }
         }
+        int survival = SurvivalKind();
+        var party = survival == Ms2.Ui.Skills.SurvivalFieldRules.Squad && LiveSession.Instance?.Party is { PartyId: not 0 } squad ? squad : null;
         foreach (var r in users.Values)
         {
             if (r.Pc == null) continue;
@@ -216,7 +218,8 @@ public partial class RemoteLayer
                 SetBodyAlpha(r, a);
                 Remember(r.Sight, a, buff);
             }
-            r.Pc.SetHideReason(AutoHideZones.HideReason, AutoHideZones.HidesOther(zone, otherZone, rideOff, state, recent));
+            r.Pc.SetHideReason(AutoHideZones.HideReason, AutoHideZones.HidesOther(zone, otherZone, rideOff, state, recent,
+                Ms2.Ui.Skills.SurvivalFieldRules.SquadMate(survival, party?.Find(r.CharacterId) != null)));
         }
     }
 

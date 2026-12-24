@@ -95,7 +95,7 @@ public class RemoteGlideStateTests
         {
             States = new RemotePcStates(Body)
             {
-                Glide = new RemoteGlide(id => row != null && id == row.Id ? row : null, (s, l) => s == Skill && l == Level, () => 1e6f),
+                Glide = new RemoteGlide((id, _, _) => row != null && id == row.Id ? row : null, (s, l) => s == Skill && l == Level, () => 1e6f),
                 GroundDistance = _ => null,
             };
             States.GlideEffect = fx => { Kept.Add(fx); return ++next; };
@@ -128,6 +128,26 @@ public class RemoteGlideStateTests
         Assert.That(rig.Body.Position.Z, Is.LessThan(z), "UpdateGlide: the gravity's move");
         Assert.That((rig.Body.LastExclude, rig.Body.LastNoVelocity), Is.EqualTo((0x10u, true)), "vfunc_68(kMove, t, 0, 0x10, 1)");
         Assert.That(rig.States.Speed, Is.EqualTo(500f), "FUN_141671960(GetHorizontalVelocity())");
+    }
+
+    /// <summary>The GMS2 glide's row is the record's skill and level (StateGlide::Set @gms 0x140c66400), whatever the glide id says.</summary>
+    [Test]
+    public void TheRowIsAskedByTheRecordsGlideIdSkillAndLevel()
+    {
+        var asked = new List<(int, int, int)>();
+        var row = Row();
+        row.HpBarOffset = 55;
+        var glide = new RemoteGlide((id, skill, level) => { asked.Add((id, skill, level)); return row; }, (_, _) => true, () => 1e6f);
+        Assert.That(glide.HpBarOffset, Is.Zero, "no row yet");
+        var body = new RemoteBody { Position = new Vector3(0, 0, 3000) };
+        var states = new RemotePcStates(body) { Glide = glide, GroundDistance = _ => null };
+        states.Spawn();
+        states.Update(0.5f);
+        states.Push(SyncRecord.From(Sync(RemotePcStates.StateGlide, 99)));
+        states.Update(0.1f);
+        Assert.That(asked, Is.Not.Empty);
+        Assert.That(asked, Is.All.EqualTo((GlideId, Skill, Level)));
+        Assert.That((glide.NameTagOffset, glide.HpBarOffset), Is.EqualTo((40, 55)), "the name tag and the HP bar have their own offset");
     }
 
     [Test]
@@ -206,7 +226,7 @@ public class RemoteGlideStateTests
     public void TheRecordsCellSetsTheStartHeight()
     {
         var row = Row("heightLimit=\"100\"");
-        var glide = new RemoteGlide(id => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
+        var glide = new RemoteGlide((id, _, _) => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
         var body = new RemoteBody { Position = new Vector3(0, 0, 3000) };
         var st = new RemotePcStates(body) { Glide = glide };
         st.Spawn();
@@ -230,7 +250,7 @@ public class RemoteGlideStateTests
         float bonus = 0.5f;
         Vector3 Climb(System.Func<float> b)
         {
-            var glide = new RemoteGlide(id => id == GlideId ? row : null, (s, l) => true, () => 1e6f, b);
+            var glide = new RemoteGlide((id, _, _) => id == GlideId ? row : null, (s, l) => true, () => 1e6f, b);
             Assert.That(glide.Load(Skill, Level, GlideId), Is.True);
             glide.Start(0x7fffffff, false, 0f);
             return glide.Step(0.1f, Vector3.Zero, 0f, out _);   // (vertical + horizontal) * dt * 100
@@ -248,7 +268,7 @@ public class RemoteGlideStateTests
     public void TheAddsCellSetsTheStartHeightWhenTheRecordHasNone()
     {
         var row = Row("heightLimit=\"100\"");
-        var glide = new RemoteGlide(id => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
+        var glide = new RemoteGlide((id, _, _) => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
         var body = new RemoteBody { Position = new Vector3(0, 0, 3000) };
         var st = new RemotePcStates(body) { Glide = glide };
         st.SetStandCell(20 << 16);    // cell z 20: 3000
@@ -270,7 +290,7 @@ public class RemoteGlideStateTests
     public void AnUnsetCellCountsTheLimitFromBelowTheField()
     {
         var row = Row("heightLimit=\"100\" verticalVelocity=\"4\"");
-        var glide = new RemoteGlide(id => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
+        var glide = new RemoteGlide((id, _, _) => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
         Assert.That(glide.Load(Skill, Level, GlideId), Is.True);
         glide.Start(0x7fffffff, false, 3000f);
         Assert.That(glide.Motion.StartZ, Is.EqualTo(-150f));

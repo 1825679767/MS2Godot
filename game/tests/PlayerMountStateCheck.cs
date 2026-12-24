@@ -155,6 +155,62 @@ public partial class PlayerMountStateCheck : Node3D
         MountGaitSpeeds(m);
         pc.RideOff();
         MountAutoDismountClimb();
+        DismountEntity();
+        ZeroDirection();
+    }
+
+    /// <summary>PCBase::vfunc_121 (@gms pcbase.cpp:3764-3772): off the mount the rider's hit report names what the mount stands on.</summary>
+    void DismountEntity()
+    {
+        var bodies = new FieldBodies();
+        AddChild(bodies);
+        foreach (float x in new[] { 1000f, 1400f })
+            bodies.Add(bodies.Create(1, 0, 0), new BoxShape3D { Size = new Vector3(200, 100, 200) }, new Transform3D(Basis.Identity, new Vector3(x, 50, 0)),
+                new ShapeTag("", Cell: ShapeTag.CellOf(x, 0, 60)));
+        var owner = typeof(Player).GetField("hitOwner", BindingFlags.Instance | BindingFlags.NonPublic);
+        var sub = typeof(Player).GetFields(BindingFlags.Instance | BindingFlags.NonPublic).First(f => f.Name == "hitSub");
+        (ulong, object) Named() => ((ulong)owner.GetValue(pc), sub.GetValue(pc));   // the shape's body node and its number in it
+        (ulong, object) On(float x)
+        {
+            pc.GlobalPosition = new Vector3(x, 105, 0);
+            pc.ResetMotion();
+            Steps(20);
+            return Named();
+        }
+        pc.Input2 = Vector2.Zero;
+        var first = On(1000);
+        pc.RideOn(FindMount());
+        var mounted = On(1400);
+        pc.RideOff();
+        var off = Named();
+        Expect(first.Item1 != 0 && mounted.Item1 != 0 && !first.Equals(mounted), $"dismount: the boxes name no two entities ({first}, {mounted} at {pc.GlobalPosition}, {pc.State})");
+        Expect(off.Equals(mounted), $"dismount: the report names {off}, want the mount's box {mounted}");
+        Steps(5);
+        Expect(Named().Equals(mounted) && pc.State == Player.MoveState.Idle, $"dismount: later {Named()}, state {pc.State}");
+    }
+
+    /// <summary>PCBase::FUN_14166d8e0: a zero direction keeps the facing in the Korean client; in the global one the pc faces away
+    /// from the camera at once (UpdateTargetYaw without the zero test).</summary>
+    void ZeroDirection()
+    {
+        bool was = pc.Gms2Data;
+        foreach (float camera in new[] { 0f, 1f, -2.5f })
+        {
+            pc.CameraYaw = camera;
+            var away = pc.WorldDir(new Vector2(0, 1));
+            foreach (bool global in new[] { false, true })
+            {
+                pc.Gms2Data = global;
+                pc.Face(new Vector3(0.6f, 0, 0.8f));
+                float side = pc.FacingRotZ;
+                pc.Face(Vector3.Zero);
+                float want = global ? Mathf.RadToDeg(Mathf.Atan2(away.X, away.Z)) : side;
+                Expect(Mathf.Abs(Mathf.Wrap(pc.FacingRotZ - want, -180f, 180f)) < 0.01f && Mathf.Abs(Mathf.Wrap(pc.TargetRotZ - want, -180f, 180f)) < 0.01f,
+                    $"zero direction, global {global}, camera {camera}: facing {pc.FacingRotZ}, target {pc.TargetRotZ}, want {want}");
+            }
+        }
+        pc.Gms2Data = was;
+        pc.CameraYaw = 0;
     }
 
     /// <summary>
@@ -168,6 +224,7 @@ public partial class PlayerMountStateCheck : Node3D
             var row = new long[Ms2.Net.Replay.MoveSpeedRate.StatCount];
             row[Ms2.Net.Replay.MoveSpeedRate.MovementSpeedStat] = 100;
             row[Ms2.Net.Replay.MoveSpeedRate.MountSpeedStat] = mountSpeed;
+            row[Ms2.Net.Replay.MoveSpeedRate.JumpHeightStat] = 100;
             return row;
         }
         float run = m.Data.RunSpeed * 100f, walk = m.Data.WalkSpeed * 100f;

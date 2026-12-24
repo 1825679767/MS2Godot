@@ -56,4 +56,14 @@ public static class PcNameTagRules
     /// </summary>
     public static bool TagShown(bool self, bool hostile, Ms2.Formats.Options.GameOption.Status status) =>
         NameShown(self, hostile, status) || status.DisplayPlayerSymbol;
+
+    /// <summary>
+    /// The tag on a global session's Mushking Royale field (the global client's UINameTag::Entity::vfunc_8 @gms 0x140dfd520): an
+    /// observer and a rider whose mount hides it have none; a <paramref name="squadMate"/> (a player of the own party on a squad
+    /// field, the own one too) keeps it until the sight band takes it out of view (<paramref name="outOfSight"/>, hide reason 7);
+    /// every other actor, npcs included, has one only while it is not hostile. The name options, the distance, and the culled and
+    /// buff tests are not read.
+    /// </summary>
+    public static bool SurvivalShown(int state, bool rideHidesTag, bool squadMate, bool outOfSight, bool hostile) =>
+        state != FieldSightBand.StateObserver && !rideHidesTag && (squadMate ? !outOfSight : !hostile);
 }

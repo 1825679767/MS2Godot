@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Pixels;
+using Ms2.Ui;
 using Ms2.Ui.Phone;
 
 namespace Ms2Godot.Ui.Native;
@@ -165,8 +166,9 @@ public sealed class PhoneArt
     public static Task<PhoneArt> Start(UiAssets assets, PhoneMetrics m, IEnumerable<string> icons, bool slots = true)
     {
         var pictures = slots ? NativeWindowArt.Start(assets, SlotMovie, AskSlots) : null;
+        if (!slots) NativeWindowArt.CountWindow();
         var names = icons.ToArray();
-        return Task.Run(() => new PhoneArt(assets, m, names) { startedSlots = pictures });
+        return AheadTask.Run(() => new PhoneArt(assets, m, names) { startedSlots = pictures });
     }
 
     Task<NativeWindowArt> startedSlots;
@@ -174,7 +176,7 @@ public sealed class PhoneArt
     /// <summary>The art for the window that opens now. Main thread.</summary>
     public static PhoneArt Finish(Task<PhoneArt> started)
     {
-        var art = started.GetAwaiter().GetResult();
+        var art = AheadTask.Take(started);
         if (art.startedSlots != null) art.Slots ??= NativeWindowArt.Finish(art.startedSlots, art.assets, SlotMovie, AskSlots);
         art.startedSlots = null;
         return art;

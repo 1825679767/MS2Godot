@@ -196,7 +196,7 @@ public sealed record ShopProduct {
         p.Limit = r.ReadInt(); p.Bought = r.ReadInt(); p.GuildTrophy = r.ReadInt(); p.Categories = r.ReadString();
         p.Achieve = r.ReadInt(); p.AchieveGrade = r.ReadInt();
         p.ChampionshipRank = r.ReadByte(); p.ChampionshipScore = (ushort) r.ReadShort(); p.GuildNpc = r.ReadByte(); p.GuildNpcLevel = (ushort) r.ReadShort();
-        p.PremiumSlot = r.ReadBool(); p.Bundle = (ushort) r.ReadShort(); p.SaleTag = r.ReadByte(); p.Label = r.ReadByte();
+        p.PremiumSlot = r.ReadBool(); p.Bundle = (ushort) r.ReadShort(); p.Label = r.ReadByte(); p.SaleTag = r.ReadByte();   // +0xbc, +0xc0 as in KMS (@0x140741ea0)
         p.IconTag = r.ReadString(); p.Alliance = (ushort) r.ReadShort(); p.FameGrade = r.ReadInt();
         p.MainItem = r.ReadBool();
         if (r.ReadBool()) {                                            // RestrictedBuyData: the times are always written

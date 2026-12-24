@@ -33,8 +33,9 @@ public sealed partial class ItemTooltip
     /// rate has half a shown digit, so 0.012 * 100 counts as the table's 1.2, and a value next to nothing: 7 is not the top of a range
     /// that ends at 7.04. An option without a range has no top.</summary>
     bool AtRangeTop(Item item, int stat, int special, OptionValue v) =>
-        Tables.ItemOptions.Gms2RollRange(item.Data, item.Rarity, stat, special).Max is > 0 and var max
-        && MathF.Abs(max - v.TextValue) < (v.HasRate ? 0.05f : 0.001f);
+        IsTop(Tables.ItemOptions.Gms2RollRange(item.Data, item.Rarity, stat, special).Max, v);
+
+    static bool IsTop(float max, OptionValue v) => max > 0 && MathF.Abs(max - v.TextValue) < (v.HasRate ? 0.05f : 0.001f);
 
     /// <summary>One option in its row (FormatRandomOptionValue / FormatRandomSpecialOptionValue), by the record's rules.</summary>
     string OptionRow(Item item, int group, int stat, int special, OptionValue v, string text)

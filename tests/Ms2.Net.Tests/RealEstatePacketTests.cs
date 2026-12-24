@@ -62,6 +62,9 @@ public class RealEstatePacketTests {
         Assert.That(r.Available, Is.Zero);
         Assert.That(m.Notice, Is.EqualTo(0x6c1));
         Assert.That(new ResponseCubeForfeit(0, false, 0, 0).Notice, Is.EqualTo(0x6f2));
+        // the skill whose cooldown the global client ends (GMS2 @0x140c1ab60)
+        Assert.That(m.ReturnHomeSkill, Is.EqualTo(("returnHomeSkillMerat", 100000013)));
+        Assert.That((m with { Flag = false }).ReturnHomeSkill, Is.EqualTo(("returnHomeSkill", 100000000)));
         Assert.That((ResponseCubeContract.Mode, ResponseCubeContract.Notice), Is.EqualTo(((byte)4, 0x6f1)));
     }
 

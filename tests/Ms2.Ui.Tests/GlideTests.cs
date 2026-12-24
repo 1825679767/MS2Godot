@@ -202,6 +202,72 @@ public class GlideCastGateTests
         Assert.That(CastGate.Why(w, lv, true, 13), Is.EqualTo(0), "a GM with the GmGlideSkillID row flies anywhere");
         Assert.That(CastGate.Why(w, lv, true, 11), Is.EqualTo(0xf), "a GM with another row does not");
     }
+
+    static (SlotWorld, SkillLevelData) Gms2World(uint skill = 80010001, string condition = "", string onGround = "0")
+    {
+        var (w, _) = World("1");
+        var row = SkillData.Load(XElement.Parse($"<skill id=\"{skill}\"><basic><kinds type=\"1\" subType=\"6\" state=\"gosGlide\"/></basic>"
+            + $"<level value=\"1\"><beginCondition allowBattleRidingState=\"1\">{condition}</beginCondition></level></skill>"), Levels, gms2Row: true);
+        w.Glides = GlideDataTable.OfLevels((int)skill, 1, GlideData.LoadGms2((int)skill, null, XElement.Parse($"<glideProperty onGroundDisable=\"{onGround}\"/>")));
+        return (w, row.GetLevelData(1));
+    }
+
+    /// <summary>The GMS2 CheckConditions (@gms 0x140c42c60) does not read the request's item for a glide, its house test is a
+    /// notice the request asks for, and the GM's glide is named by the skill.</summary>
+    [Test]
+    public void AGms2GlideNeedsNoRequestItemAndAsksTheField()
+    {
+        var (w, lv) = Gms2World();
+        Assert.That(lv.Skill.ActionKind, Is.EqualTo(SkillCast.GlideState));
+        w.Grounded = () => true;
+        Assert.That(CastGate.Why(w, lv, true), Is.EqualTo(0), "no item, on the ground");
+
+        w.Field = new SlotField { CheckFly = true, MapType = 3 };
+        w.CubeState = s => s == 6;
+        Assert.That(CastGate.Why(w, lv, true), Is.EqualTo(0), "a house in build mode, silent check");
+        Assert.That(CastGate.Why(w, lv, true, 0, showError: true), Is.EqualTo(0xf), "a house in build mode, a cast");
+
+        w.Field = new SlotField { CheckFly = false };
+        Assert.That(CastGate.Why(w, lv, true), Is.EqualTo(0xf), "a field without checkFly");
+        w.GmLevel = 0x32;
+        Assert.That(CastGate.Why(w, lv, true), Is.EqualTo(0xf), "a GM with another glide skill");
+        var (gm, gmLv) = Gms2World(CastGate.Gms2GmGlideSkill);
+        gm.Field = new SlotField { CheckFly = false };
+        Assert.That(CastGate.Why(gm, gmLv, true), Is.EqualTo(0xf), "the GM skill without the level");
+        gm.GmLevel = 0x32;
+        Assert.That(CastGate.Why(gm, gmLv, true), Is.EqualTo(0));
+    }
+
+    /// <summary>The level's own onGroundDisable (skillsystem_gms2.cpp:806-821): refused on the ground or within 100 of it.</summary>
+    [Test]
+    public void AGms2OnGroundDisableLevelIsRefusedNearTheGround()
+    {
+        var (w, lv) = Gms2World(onGround: "1");
+        w.Grounded = () => true;
+        Assert.That(CastGate.Why(w, lv, true), Is.EqualTo(0xe));
+        w.Grounded = () => false;
+        w.GroundDistance = () => 99f;
+        Assert.That(CastGate.Why(w, lv, true), Is.EqualTo(0xe));
+        w.GroundDistance = () => 100f;
+        Assert.That(CastGate.Why(w, lv, true), Is.EqualTo(0));
+    }
+
+    /// <summary>The condition's items (skillsystem_gms2.cpp:822-829): by id, rank and summed count, refused without a notice.</summary>
+    [Test]
+    public void AGms2SkillNeedsTheItemsItsConditionNamesInTheBag()
+    {
+        var (w, lv) = Gms2World(condition: $"<item id=\"{GlideItem}\" count=\"2\" rank=\"3\"/>");
+        EquipItem Of(int rarity, int amount, int id = GlideItem) => new() { Id = id, Uid = 30 + rarity, Rarity = rarity, Amount = amount };
+        int Why(params EquipItem[] bag) { w.Inventory = bag; return CastGate.Why(w, lv, true); }
+        Assert.That(Why(), Is.EqualTo(CastGate.NeedItemMissing));
+        Assert.That(Why(Of(3, 1)), Is.EqualTo(CastGate.NeedItemMissing), "one of two");
+        Assert.That(Why(Of(4, 2)), Is.EqualTo(CastGate.NeedItemMissing), "another rank");
+        Assert.That(Why(Of(3, 2, PlainItem)), Is.EqualTo(CastGate.NeedItemMissing), "another item");
+        Assert.That(Why(Of(3, 1), Of(3, 1)), Is.EqualTo(0));
+        Assert.That(CastNotice.Of(CastGate.NeedItemMissing).Shows, Is.False);
+        w.CanUseItem = _ => false;
+        Assert.That(Why(Of(3, 2)), Is.EqualTo(CastGate.NeedItemMissing), "not usable");
+    }
 }
 
 /// <summary>
@@ -332,6 +398,69 @@ public class GlideDataTests
         Assert.That(bad, Is.Empty);
     }
 
+    /// <summary>StateGlide::Set (@gms 0x140c66400) reads the block of the skill level used: every level of every glide skill has its
+    /// row, and a skill or level outside the data has none.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void EveryLevelOfEveryGms2GlideSkillHasItsOwnRow()
+    {
+        var p = Packs();
+        var glides = GlideDataTable.Load(p);
+        var skills = GameTables.Shared(p, "en").Skills.Skills;
+        Assert.That(glides.PerSkill, Is.True);
+        var bad = new List<string>();
+        var perSkill = new Dictionary<int, int>();
+        foreach (var (skill, level, row) in glides.LevelRows)
+        {
+            perSkill[skill] = perSkill.GetValueOrDefault(skill) + 1;
+            if (!ReferenceEquals(glides.Find(0, skill, level), row)) bad.Add($"{skill} {level}: not found");
+            var lv = skills.GetSkillLevelData((uint)skill, (ushort)level);
+            if (lv == null || lv.Skill.ActionKind != SkillCast.GlideState || !lv.Skill.IsGms2Row) bad.Add($"{skill} {level}: no glide level");
+            if (row.HorizontalVelocity <= 0) bad.Add($"{skill} {level}: no speed");
+        }
+        Assert.That(bad, Is.Empty);
+        Assert.That((perSkill.Count, perSkill.Values.Sum()), Is.EqualTo(DataSets.IsLaterGms2Build(p) ? (207, 215) : (168, 176)));
+        var free = perSkill.Keys.Where(k => skills.GetSkillLevelData((uint)k, 1).Skill.ConditionAt(1).NeedItems.Count == 0).Order();
+        Assert.That(free, Is.EqualTo(new[] { 19900011, 20000021, 20000041, 20000051, 20000071, 20000081, 20000091, 20000101, 20000111,
+            20000121, 20000131, 20000141, 20000151, 20000161, 20000171 }), "the glides without an item");
+        Assert.That(glides.LevelRows.Where(r => r.Row.OnGroundDisable).Select(r => r.Skill).Distinct().Order(),
+            Is.EqualTo(new[] { 80010057, 80080001, 80080002, 80080003, 80080005 }));
+        Assert.That(perSkill.Where(e => e.Value > 1).Select(e => e.Key).Order(), Is.EqualTo(new[] { 20000021, 20000141 }));
+        Assert.That(glides.Find(0, 20000021, 6), Is.Null, "no such level");
+        Assert.That(glides.Find(20000021, 1, 1), Is.Null, "the glide id does not name a row");
+    }
+
+    /// <summary>The GMS2 state sets the HP bar from offsetHPBar, the KMS one from nameTagOffset (stateglide.cpp:150-151).</summary>
+    [Test]
+    [GameData]
+    public void TheHpBarOffsetIsTheDataVersionsOwn()
+    {
+        var glides = GlideDataTable.Load(Packs());
+        if (DataSets.HoldsKmsData)
+        {
+            Assert.That(glides.PerSkill, Is.False);
+            Assert.That(glides.Rows.Where(r => r.HpBarOffset != r.NameTagOffset), Is.Empty);
+            Assert.That(glides.Rows.Where(r => !ReferenceEquals(glides.Find(r.Id, 1, 1), r)), Is.Empty, "by the glide id, not the skill");
+            return;
+        }
+        var set = glides.LevelRows.Where(r => r.Row.HpBarOffset != 0 || r.Row.NameTagOffset != 0)
+            .Select(r => (r.Skill, r.Row.NameTagOffset, r.Row.HpBarOffset)).Order();
+        Assert.That(set, Is.EqualTo(new[] { (80010033, -145, -145), (80010051, -190, -190) }));
+        var hand = GlideData.LoadGms2(1, XElement.Parse("<kinds offsetNameTag=\"-5\" offsetHPBar=\"-9\"/>"), null);
+        Assert.That((hand.NameTagOffset, hand.HpBarOffset, hand.Gravity, hand.HorizontalVelocity), Is.EqualTo((-5, -9, 0f, 0f)), "a level without glideProperty");
+    }
+
+    /// <summary>The use check's cost (@gms 0x140c67490): the data gives one glide skill a stamina cost.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void OneGms2GlideSkillCostsStamina()
+    {
+        var p = Packs();
+        var skills = GameTables.Shared(p, "en").Skills.Skills;
+        var cost = GlideDataTable.Load(p).LevelRows.Select(r => (r.Skill, skills.GetSkillLevelData((uint)r.Skill, (ushort)r.Level).Ep)).Where(r => r.Ep != 0);
+        Assert.That(cost, Is.EqualTo(new[] { (20000171, 20) }));
+    }
+
     [Test]
     [GameData("gms2")]
     public void Gms2GlideItemsResolveRowsWithScaledMotionAndPassCastGate()
@@ -369,8 +498,8 @@ public class GlideDataTests
             Glides = glides,
             Inventory = new[]
             {
-                new EquipItem { Id = 40400001, Uid = 101, Amount = 1 },
-                new EquipItem { Id = 40400002, Uid = 102, Amount = 1 },
+                new EquipItem { Id = 40400001, Uid = 101, Amount = 1, Rarity = 3 },
+                new EquipItem { Id = 40400002, Uid = 102, Amount = 1, Rarity = 3 },
             },
             TabOf = _ => 2,
         };

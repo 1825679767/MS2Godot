@@ -110,7 +110,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     public Func<string> WeddingTooltip = static () => null;
     /// <summary>Makes the window's objects on its host's stage and gives the dialog's entity.</summary>
     public Func<UiHost, AsObject> Opening;
-    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>).</summary>
+    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): how fast a held arrow repeats.</summary>
     public Func<int> ScrollSpeed;
     /// <summary>Gives the text of a "$key" in the player's language.</summary>
     public Func<string, string> Translate = static k => k;
@@ -1000,13 +1000,13 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         if (!Second(ref lastRight, ref lastRightItem, ref rightAt, slot, rightPressedItem)) TakeOff(h.Index);
     }
 
-    /// <summary>The wheel moves the open title list or the stat list a row for each notch, times the scroll speed option, and zooms
-    /// the character over its picture.</summary>
+    /// <summary>The wheel moves the open title list or the stat list a row for each step (a notch already comes as so many as the
+    /// scroll speed option says), and zooms the character over its picture.</summary>
     public bool Wheel(double x, double y, int notches)
     {
         var over = HitTest(x, y);
         if (OnTitles(over)) TitleBar.Wheel(notches);
-        else if (OnStats(over) || Wide && In(x, y, StatX, StatY, StatWidth, StatHeight)) ScrollStats(StatScroll - notches * Speed);
+        else if (OnStats(over) || Wide && In(x, y, StatX, StatY, StatWidth, StatHeight)) ScrollStats(StatScroll - notches);
         else if (over.Part == CharacterSpot.Avatar && AvatarShown) { Report?.Invoke("onAvatarMouseWheel", new object[] { notches }); return true; }
         else return false;
         MouseMove(x, y);

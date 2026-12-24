@@ -4,7 +4,8 @@ namespace Ms2.Formats.Tests;
 
 /// <summary>
 /// Every place in game/ that makes an effect scene instance (<c>new EffectInstance(</c>, or <c>EffectInstance.For(</c>, which
-/// makes one or takes a counted part's oldest over) is in the reviewed table below. A
+/// makes one or takes a counted part's oldest over, or <c>pool.For(</c>, the same with the finished effects of an EffectPool)
+/// is in the reviewed table below. A
 /// site that plays an effect xml's nif part sets the part's onGround on the instance (SetOnGround or PlaceOnGround), as
 /// CNifEffect::vfunc_3 sets it on every part's root whatever its attach type (nifeffectparam.cpp:715) and
 /// EffectNode::UpdateWorldData snaps it each frame (effectservice.cpp:941-988). A site that plays no effect xml part (a
@@ -21,6 +22,7 @@ public class EffectOnGroundSiteTests
     {
         new("net/CombatLayer.cs", 1, true, "an effect xml's nif parts on an actor, a node of it or a place (TryScene)"),
         new("net/EffectInstance.Refer.cs", 1, false, "EffectInstance.For, which makes the instance for its callers: they are the sites"),
+        new("net/EffectPool.cs", 1, false, "EffectPool.For, which plays a finished effect again or makes one for its callers: they are the sites (pool.For)"),
         new("scripts/world/RegionSkills.cs", 3, true, "a region skill's or a field effect xml's nif parts, on an actor, its node or a place; "
             + "HangModel's raw instrument nif attached to a PC visual (StatePlayInstrument::vfunc_4, stateplayinstrumentdata.cpp:282-298, no effect xml); "
             + "and SpawnWorldModel's raw fishing chair nif at its world spot (StateFishing::EquipRod, statefishingdata.cpp:502-527, no effect xml)"),
@@ -56,7 +58,7 @@ public class EffectOnGroundSiteTests
             if (rel.StartsWith("tests/", StringComparison.Ordinal) || rel.StartsWith(".godot/", StringComparison.Ordinal) || rel.Contains("/obj/") || rel.StartsWith("obj/", StringComparison.Ordinal)) continue;
             var text = Code(File.ReadAllText(path));
             int n = 0;
-            foreach (var make in new[] { "new EffectInstance(", "EffectInstance.For(" })
+            foreach (var make in new[] { "new EffectInstance(", "EffectInstance.For(", "pool.For(" })
                 for (int i = text.IndexOf(make, StringComparison.Ordinal); i >= 0; i = text.IndexOf(make, i + 1, StringComparison.Ordinal)) n++;
             if (n > 0) found[rel] = n;
         }

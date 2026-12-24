@@ -38,9 +38,8 @@ public static class MoveConfig
     // GameObjectController s_fDefaultGravity (m/s^2), used only for the state delays below
     public const float DefaultGravityM = -34.602074f;
 
-    // StartJump: v0 = sqrt(2 * (2 * h) * -g), so the apex is 2 h; h = m_f930 (1.0) * JumpHeight stat / 100 (m)
-    public const float JumpHeightStat = 100f;
-    public const float JumpParam = 100f * JumpHeightStat / 100f;   // h in units (1.0 m)
+    // StartJump: v0 = sqrt(2 * (2 * h) * -g), so the apex is 2 h; h = m_f930 (1.0 m) * jump height stat / 100
+    public const float JumpParam = 100f;   // m_f930 in units; the body's stat rate goes on top (Player.StartJump, RemotePc.JumpHeight)
     // Client::Constants (table/constants.xml, defaults from the client's Define calls), read by LoadConstants
     public static float FallMoveSpeed = 1.0f;     // air speed scale in StateJump / StateFall
     public static float ClimbVelocityV = 3.0f;    // StateClimb up / down, m/s

@@ -99,8 +99,9 @@ public sealed partial class TextPainter
     sealed class Run
     {
         public ShapedGlyphs.Glyph[] Glyphs;
-        public float Width, Baseline, Rest;     // the baseline under the top of the engine's line, and what a hard shadow adds (GodotBaselineRest)
+        public float Width, Baseline;     // the baseline under the top of the engine's line
         public float Lower;               // how much lower the line stands for the glyphs it has from another face of the chain
+        public float Half;                // the half pixel the engine's label rounds away with a glyph's or a hard shadow's place, not before it
         public bool Shadowed;     // its shadow glyphs were put in the font atlas together
     }
 
@@ -153,15 +154,17 @@ public sealed partial class TextPainter
         if (lines != null && lines.Runs.TryGetValue(text, out run)) return run;
         if (kept >= MaxRuns) { Clear(); lines = null; }
         if (lines == null) fonts.Add(lines = new Lines { FontClass = fontClass, Ramp = ramp });
-        run = new Run { Baseline = TextNode.GodotBaseline(font, ramp), Rest = TextNode.GodotBaselineRest(font, ramp) };
+        run = new Run { Baseline = TextNode.GodotBaseline(font, ramp) };
         using (var line = new TextLine())
         {
             line.AddString(text, font, ramp);
             var ts = TextServerManager.GetPrimaryInterface();
             run.Glyphs = ShapedGlyphs.Read(ts, line.GetRid()).ToArray();
-            // the engine's label stands on the ascent of the line it has shaped: glyphs of another face of the chain lower it
-            float asc = (float)ts.ShapedTextGetAscent(line.GetRid()), desc = (float)ts.ShapedTextGetDescent(line.GetRid());
-            run.Lower = asc + MathF.Floor(Math.Max(0, font.GetHeight(ramp) - asc - desc) / 2) - run.Baseline;
+            // glyphs of another face of the chain lower the line
+            var (asc, desc) = TextNode.LineHeights(ts, line.GetRid());
+            float room = (float)Math.Max(0, font.GetHeight(ramp) - asc - desc) / 2;
+            run.Lower = (float)asc + MathF.Floor(room) - run.Baseline;
+            run.Half = room - MathF.Floor(room);
         }
         foreach (var g in run.Glyphs) run.Width += g.Advance * g.Repeat;
         kept++;
@@ -184,14 +187,12 @@ public sealed partial class TextPainter
         if (font == null) return;
         var run = Shape(text, style.FontClass, ramp, font);
         float k = style.Size * scale.Y / ramp;        // window units per raster pixel
-        // the engine puts a label on whole units of its parent, so the movie's text stands off its exact place by that rounding;
-        // a centred text has the whole field, the others start inside its gutter
-        float gutter = style.Align == HorizontalAlignment.Center ? 0 : Gutter;
-        float shrink = Shrink(style, run.Width * k, field, scale);
+        // the engine puts a label on whole units of its parent, so the movie's text stands off its exact place by that rounding
+        float shrink = Shrink(style, WholePixels(run.Width) * k, field, scale);
         k *= shrink;
-        float inner = field.Size.X - 2 * gutter * scale.X, x = field.Position.X + (MathF.Floor(start.X + gutter + 0.5f) - start.X) * scale.X;
+        float inner = field.Size.X - 2 * Gutter * scale.X, x = field.Position.X + (MathF.Floor(start.X + Gutter + 0.5f) - start.X) * scale.X;
         // one line stands at its exact place, to a twentieth of a unit, as TextNode.ClientLineX places the movie's; a text wider
-        // than its field starts at its left edge
+        // than its field starts inside the left gutter, a centred one too
         float slack = style.Align switch { HorizontalAlignment.Center => (inner - run.Width * k) / 2, HorizontalAlignment.Right => inner - run.Width * k, _ => 0 };
         x += Math.Max(0, MathF.Round(slack / scale.X * 20) / 20 * scale.X);
         float baseline = run.Baseline * k / shrink;
@@ -205,7 +206,7 @@ public sealed partial class TextPainter
         {
             var offset = style.ShadowOffset * (ramp / style.Size);
             if (style.Blur > 0) Soft(ci, run, style, ramp, screen, offset, scale.Y, pages);
-            else Face(ts, ci, run, ramp, offset + new Vector2(0, run.Rest), style.ShadowColor);
+            else Face(ts, ci, run, ramp, offset, style.ShadowColor);
         }
         Face(ts, ci, run, ramp, Vector2.Zero, color);
         RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
@@ -221,12 +222,12 @@ public sealed partial class TextPainter
     /// <summary>The part of a field's box its text shows in: the box less its gutters.</summary>
     public static Rect2 TextRect(Rect2 field, Vector2 scale) => new(field.Position + Gutter * scale, field.Size - 2 * Gutter * scale);
 
-    /// <summary>True when the text, at the size it is drawn, is not wider or higher than its field, so that it need not be cut
-    /// (<see cref="TextClip.Fits"/>).</summary>
+    /// <summary>True when the text, at the size it is drawn, is not wider or higher than its field, so that it is not cut: the field's
+    /// whole box counts, its gutters with it, and only in a field to type in the box less them (<see cref="TextClip.Fits"/>).</summary>
     public bool Fits(PaintStyle style, string text, Rect2 field, Vector2 scale)
     {
-        float width = Width(style, text, scale.Y), shrink = Shrink(style, width, field, scale);
-        var room = TextRect(field, scale).Size;
+        float width = Width(style, text, scale.Y), shrink = Shrink(style, WholeWidth(style, text, scale.Y), field, scale);
+        var room = style.Input ? TextRect(field, scale).Size : field.Size;
         return width * shrink <= room.X + 0.01f && assets.LineRatios(style.FontClass).Height * style.Size * scale.Y * shrink <= room.Y + 0.01f;
     }
 
@@ -270,15 +271,17 @@ public sealed partial class TextPainter
     public float WholeWidth(PaintStyle style, string text, float scaleY = 1)
     {
         float raster = style.Size * scaleY / (int)TextNode.CachedSize(style.Size * scaleY * Scale, false);
-        return MathF.Ceiling(Width(style, text, scaleY) / raster - 1e-3f) * raster;
+        return WholePixels(Width(style, text, scaleY) / raster) * raster;
     }
+
+    static float WholePixels(float width) => MathF.Ceiling(width - 1e-3f);
 
     void Face(TextServer ts, Rid ci, Run run, int ramp, Vector2 offset, Color color)
     {
         float pen = 0;
         foreach (ref readonly var g in run.Glyphs.AsSpan())
             for (int r = 0; r < g.Repeat; r++, pen += g.Advance)
-                if (g.Index != 0) ts.FontDrawGlyph(g.FontRid, ci, ramp, new Vector2(pen, 0) + g.Offset + offset, g.Index, color, Oversampling);
+                if (g.Index != 0) ts.FontDrawGlyph(g.FontRid, ci, ramp, new Vector2(pen, run.Half) + g.Offset + offset, g.Index, color, Oversampling);
     }
 
     void Soft(Rid ci, Run run, PaintStyle style, int ramp, float screen, Vector2 offset, float scaleY, List<Texture2D> pages)

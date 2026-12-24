@@ -707,16 +707,16 @@ public sealed partial class ItemTooltip
             var t = r.Transfer;
             bool locked = IsLocked(item);
             bool gems = ItemTradeRules.GemsTradeable(r.Socket, id => Tables.Items.Get(id), new DateTimeOffset(model.Now).ToUnixTimeSeconds());
-            bool wornTakesTrade = Gms2WornTakesTrade(item);
-            // CanTradeItem (FUN_140633e40): the GMS2 client's worn item test, the transfer's FUN_140635590, the gems, the enchant's IsEnabled
-            bool tradeable = !wornTakesTrade && ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
+            bool previewTakesTrade = Gms2PreviewTakesTrade(item);
+            // CanTradeItem (FUN_140633e40): the GMS2 client's preview test, the transfer's FUN_140635590, the gems, the enchant's IsEnabled
+            bool tradeable = !previewTakesTrade && ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
             // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
             bool personal = d.ShopSell && !locked;
             // FUN_1409dfa50: the bind rule, the binding and its owner's name
             bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
             string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
             // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
-            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0 && !wornTakesTrade;
+            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0 && !previewTakesTrade;
             text = TradeText(item, d, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
             if (model.IsFeatureEnabled(0x3a) && d.HasSkinType && model.CanBreakItem?.Invoke(item) != true)
                 text = Join(text, Common("s_invalid_break_skinitem"));                // 0xc44

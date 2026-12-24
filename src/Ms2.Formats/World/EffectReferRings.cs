@@ -48,6 +48,15 @@ public sealed class EffectReferRings<T> where T : class
         r.Count++;
     }
 
+    /// <summary>A copy that ended is given away: its place in the ring stays counted until its turn, but names no copy, so the
+    /// play whose turn it is makes its own as for any ended copy.</summary>
+    public void Forget(string file, bool ownCaster, T copy)
+    {
+        if (!(ownCaster ? own : others).TryGetValue(file, out var r)) return;
+        int i = Array.IndexOf(r.Copies, copy);
+        if (i >= 0) r.Copies[i] = null;
+    }
+
     /// <summary>The copies counted for a file and caster group.</summary>
     public int Held(string file, bool ownCaster) => (ownCaster ? own : others).TryGetValue(file, out var r) ? r.Count : 0;
 

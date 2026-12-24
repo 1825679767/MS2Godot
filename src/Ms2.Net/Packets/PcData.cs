@@ -96,7 +96,8 @@ public sealed class PcDataPack {
     /// m_3f0, the address, is CAddressTable::FormatBuddy(m_n20, m_n3c8, m_n3cc, m_n3d0, m_str3c0) (uipcinfodialog.cpp:313,
     /// addresstable.cpp:229-236): the buddy list and the ugc map rows are not here, so the record keeps m_n3c8, m_n3cc and
     /// m_str3c0 (<see cref="PcInfo.HomeMapId"/>, <see cref="PcInfo.HomeGroup"/>, <see cref="PcInfo.HomeName"/>) and the
-    /// window's request state formats it (Ms2.Ui.Hud.PcInfoRequests.FormatBuddy). m_n3d0 is the unused argument.
+    /// window's request state formats it (Ms2.Ui.Hud.PcInfoRequests.FormatBuddy). m_n3d0 (<see cref="PcInfo.HomeHouse"/>) is the house
+    /// number, which only the global client's address uses.
     /// </summary>
     public PcInfo ToPcInfo() {
         var d = Record;
@@ -105,7 +106,7 @@ public sealed class PcDataPack {
             CharacterId = d.CharacterId, Title = d.Title, Special = new Dictionary<int, int>(d.Special), Gender = (byte) d.Gender,
             Trophy = d.Trophy, Picture = d.Picture, Name = d.Name, GuildName = d.GuildName, GuildGrade = d.GuildGrade,
             Motto = d.Motto, HomeCommendPoint = d.HomeCommendPoint, HomeCommendMonthly = d.HomeCommendMonthly,
-            PrestigeLevel = d.PrestigeLevel, HomeMapId = d.HomeMapId, HomeGroup = d.HomeType, HomeName = d.HomeName,
+            PrestigeLevel = d.PrestigeLevel, HomeMapId = d.HomeMapId, HomeGroup = d.HomeType, HomeHouse = d.HomeValue, HomeName = d.HomeName,
             CodiActive = CodiActive, CodiStart = CodiStart, CodiEnd = CodiEnd,
             Equips = Equips, Outfit2 = CodiActive ? Skins : new List<EquipItem>(), Gems = Gems,
             Skin = new SkinColor(UserSkinColor.UnpackRgb(d.SkinColor0), UserSkinColor.UnpackRgb(d.SkinColor1)),
@@ -137,7 +138,7 @@ public sealed class PcData {
     public readonly Dictionary<int, int> Special = new();
     public string Picture = "";                 // m_str3a0: ReadUnicodeStringA, the same u16 + UTF-16 on the wire
     public string Motto = "", GuildName = "", GuildGrade = "", HomeName = "";   // m_str3a8, m_str3b0, m_str3b8, m_str3c0
-    public int HomeMapId, HomeType, HomeValue;  // m_n3c8, m_n3cc, m_n3d0: FormatBuddy's id, type and unused argument
+    public int HomeMapId, HomeType, HomeValue;  // m_n3c8, m_n3cc, m_n3d0: FormatBuddy's id, type and house number
     public int Title;                           // m_n3d4
     public readonly List<uint> Titles = new();  // m_arr3d8: i32 count, i32 each
     public int Trophy;                          // m_n3f8

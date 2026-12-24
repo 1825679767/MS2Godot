@@ -42,7 +42,7 @@ public sealed class TalkRewardIntake
     {
         foreach (var (id, rarity, amount) in list)
         {
-            var item = Item.Create(items, id, rarity);
+            var item = Item.CreatePlain(items, id, rarity);
             if (item == null) continue;
             item.Count = (uint)amount;
             OnRewardItems(new[] { (item, DropPickup.IsMesoId(id)) });

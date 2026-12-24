@@ -32,6 +32,19 @@ public sealed class TooltipController : UiController, ITooltipMovie
     /// Esc and placement.</summary>
     public ItemTooltips Native { get; set; }
 
+    (double Left, double Right) sides;
+    /// <summary>Port extension, not in the client: the strips at the stage's sides a touch screen keeps clear (a camera hole, a
+    /// round corner), in stage units; none on a PC. The next tooltip and the next <see cref="ItemTooltips.Relay"/> heed them.</summary>
+    public (double Left, double Right) Sides
+    {
+        get => sides;
+        set
+        {
+            sides = value;
+            if (Native != null) Native.Sides = value;
+        }
+    }
+
     /// <summary>The ids of the tooltips shown, oldest first.</summary>
     public IReadOnlyList<object> Open => open;
 
@@ -226,11 +239,12 @@ public sealed class TooltipController : UiController, ITooltipMovie
     {
         var (x, y, align) = Spot(tip);
         double h = Rt.ToNumber(Host.Invoke(tip, "getRealH"));
-        double w = TooltipPlacement.AboveOwner(align) ? Rt.ToNumber(Host.Invoke(tip, "getRealW")) : 0;
+        double w = TooltipPlacement.AboveOwner(align) || sides != default ? Rt.ToNumber(Host.Invoke(tip, "getRealW")) : 0;
         var owner = (Rt.ToNumber(Host.Get(rect, "x")), Rt.ToNumber(Host.Get(rect, "y")), Rt.ToNumber(Host.Get(rect, "width")), Rt.ToNumber(Host.Get(rect, "height")));
         if (double.IsNaN(x + y + w + h) || h <= 0) return;
         var (_, ny) = TooltipPlacement.Fix(x, y, w, h, owner, align, Host.Player.StageW, Host.Player.StageH);
         if (ny != y) Host.Set(tip, "y", ny);
+        if (sides != default && TooltipPlacement.Clear(x, w, sides, Host.Player.StageW) is var nx && nx != x) Host.Set(tip, "x", nx);
     }
 
     /// <summary>Where the movie put <paramref name="tip"/> (its display x and y) and its align (Tooltip's m_tooltipAlign),

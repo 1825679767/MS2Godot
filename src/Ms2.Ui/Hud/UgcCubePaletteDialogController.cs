@@ -418,7 +418,7 @@ public sealed class UgcCubePaletteDialogController : UiController
     {
         var cube = Holder?.FindByIndex(index);
         if (cube?.Info == null || Ctx?.Tables?.Items is not { } items) return null;
-        var item = Item.Create(items, cube.ItemId, ItemTooltip.ItemRank(items, cube.ItemId));
+        var item = Item.CreatePlain(items, cube.ItemId, ItemTooltip.ItemRank(items, cube.ItemId));
         if (item == null) return null;
         item.Uid = cube.InstanceId;
         item.SetCountClamped((int)Math.Min(cube.Info.Count, int.MaxValue));
@@ -742,7 +742,7 @@ public sealed class UgcCubePaletteDialogController : UiController
             NoticeKey?.Invoke(DesignInstalledKey);
             return;
         }
-        if (Ctx?.Tables?.Items is not { } items || Item.Create(items, cube.ItemId, ItemTooltip.ItemRank(items, cube.ItemId)) is not { } item) return;
+        if (Ctx?.Tables?.Items is not { } items || Item.CreatePlain(items, cube.ItemId, ItemTooltip.ItemRank(items, cube.ItemId)) is not { } item) return;
         item.Uid = cube.InstanceId;
         item.SetCountClamped(cube.OwnedCount);
         SetLook(item, cube.Info.Look);
@@ -884,7 +884,7 @@ public sealed class UgcCubePaletteDialogController : UiController
             return true;
         }
         if (NoBoxShown != null && !NoBoxShown()) return false;
-        if (Ctx?.Tables?.Items is not { } items || Item.Create(items, cube.ItemId, 1) is not { } item) return false;
+        if (Ctx?.Tables?.Items is not { } items || Item.CreatePlain(items, cube.ItemId, 1) is not { } item) return false;
         SetLook(item, cube.Info?.Look);
         var box = MessageBoxQueue.Create(0x1a, BuyCubeConfirmText(cube), null, "");
         box.SetButtonPreset(1);

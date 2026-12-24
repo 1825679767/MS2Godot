@@ -6,8 +6,8 @@ using Ms2.Ui.Items;
 
 namespace Ms2.Ui;
 
-/// <summary>CGuildXmlData::GuildProperty's fundMax (f28) and donationMax (f30) of one guild level.</summary>
-public readonly record struct GuildProperty(long FundMax, int DonationMax);
+/// <summary>CGuildXmlData::GuildProperty's fundMax (f28), donationMax (f30) and capacity (f20) of one guild level.</summary>
+public readonly record struct GuildProperty(long FundMax, int DonationMax, int Capacity = 0);
 
 /// <summary>
 /// The guild state the guild dialog reads, CGuildManager (client/ms2/guildmanager.cpp), with what its type switch
@@ -360,8 +360,13 @@ public sealed class GuildBook
 
     /// <summary>GetGuildName.</summary>
     public string GuildName => Info?.Name ?? "";
-    /// <summary>GetCapacity / GetMemberCount.</summary>
-    public int Capacity => Info?.MaxMembers ?? 0;
+    /// <summary>GetCapacity (guilddef_1.cpp:1136): the larger of the guild level's capacity and the server's limit (f50); the
+    /// server's alone without a property row, and on the global client without its guild levels (<see cref="LevelCapacity"/>).</summary>
+    public int Capacity => Info == null ? 0 : Math.Max(LevelCapacity ? Property?.Invoke(GuildLevel)?.Capacity ?? 0 : 0, Info.MaxMembers);
+    /// <summary>The guild level's capacity counts: always on the Korean client, with feature GuildSystem01 (0x80) on the global one
+    /// (0x1404cd1c0 there).</summary>
+    public bool LevelCapacity = true;
+    /// <summary>GetMemberCount.</summary>
     public int MemberCount => Info?.Members.Count ?? 0;
 
     /// <summary>GetMembers (@0x1404d02b0): the members in the order of CGuildInfo's name tree (f320, case-insensitive).</summary>

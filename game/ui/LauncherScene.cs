@@ -67,9 +67,9 @@ public partial class LauncherScene : Control, ILanguageScene
             Task.Run(CompileBackdrop);
             Task.Run(phone ? CompilePhone : CompileDesktop);
             if (phone) PhoneUi.Start(assets, window, ServerPhoneWindow.Width);
-            ahead = new Prepared(assets, phone, backdrop, phone ? null : NativeWindowArt.Start(assets, ServerCanvas.Movie, ServerCanvas.Ask, true),
-                phone ? null : NativeWindowArt.Start(assets, ServerCanvas.BoxMovie, ServerCanvas.AskBoxes, true),
-                phone ? null : NativeWindowArt.Start(assets, ServerLogo.Movie, ServerLogo.Ask, true));
+            ahead = new Prepared(assets, phone, backdrop, phone ? null : NativeWindowArt.StartPage(assets, ServerCanvas.Movie, ServerCanvas.Ask),
+                phone ? null : NativeWindowArt.StartPage(assets, ServerCanvas.BoxMovie, ServerCanvas.AskBoxes),
+                phone ? null : NativeWindowArt.StartPage(assets, ServerLogo.Movie, ServerLogo.Ask));
         }
         catch (Exception e) { GD.PushWarning("launcher: the client's data cannot be opened: " + e.Message); }
     }
@@ -324,17 +324,13 @@ public partial class LauncherScene : Control, ILanguageScene
         if (IsInsideTree()) GetViewport().SetInputAsHandled();
     }
 
-    public override void _Notification(int what)
+    /// <summary>A device's back button (<see cref="PhoneWindows"/>): one step, and on the page itself the question whether to quit. False
+    /// when something over the page is to take it.</summary>
+    internal bool GoBack()
     {
-        // a device's back button: one step, and on the page itself the question whether to quit
-        if (what == NotificationWMGoBackRequest && servers != null && IsInsideTree() && !Covered && !BackTaken()) servers.Back();
-    }
-
-    /// <summary>A window over the page takes the step itself (the news, the update notice).</summary>
-    bool BackTaken()
-    {
-        foreach (var n in GetTree().Root.GetChildren()) if (n is OwnWindow { IsOpen: true }) return true;
-        return false;
+        if (servers == null || !IsInsideTree() || Covered) return false;
+        servers.Back();
+        return true;
     }
 
     // ---- scripted shots

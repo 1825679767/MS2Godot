@@ -47,6 +47,7 @@ src/Ms2.Ui/AchieveTexts.cs	(int)target	-	game data
 src/Ms2.Ui/ActionCaption.cs	name	-	game data
 src/Ms2.Ui/AddressTable.cs	homeName	1	masked where it is drawn: the address goes through the address mask
 src/Ms2.Ui/AddressTable.cs	name	-	game data
+src/Ms2.Ui/AddressTable.cs	name ?? ""	1	free text a player wrote: the home's name
 src/Ms2.Ui/BlindList.cs	target	-	game data
 src/Ms2.Ui/BuddyBook.cs	F(0x5ff, m.Name)	1	masked where it is drawn: F puts ShownName on it
 src/Ms2.Ui/BuddyBook.cs	F(0x600, m.Name)	1	masked where it is drawn: F puts ShownName on it
@@ -189,7 +190,7 @@ src/Ms2.Ui/Hud/ItemEnchantDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemEnchantTransformDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemEventOpenBoxController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	LockItemText(lockId, LockLevel(Target))	-	game data
-src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	Tip.RemakeOptionText(Target, 2, true, out _)	-	game data
+src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	MainRow(Target) + Tip.RemakeOptionText(Target, 2, true, out _)	-	game data
 src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemRepackingScrollDialogController.cs	Colored(Tip.Name(target), target.Rarity)	-	game data
 src/Ms2.Ui/Hud/ItemRepackingScrollDialogController.cs	name	-	game data
@@ -204,6 +205,7 @@ src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	ColoredName(target)	-	game 
 src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	TargetName	-	game data
 src/Ms2.Ui/Hud/ItemSocketSystemSocketUnlockPage.cs	SelectedName	-	game data
 src/Ms2.Ui/Hud/ItemTreasureMapDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/KeySettingSelectController.cs	name	-	game data
 src/Ms2.Ui/Hud/KeySettingSelectController.cs	target	-	game data
 src/Ms2.Ui/Hud/LapenshardSystemController.cs	tabs[i].Name	-	game data
 src/Ms2.Ui/Hud/LapenshardUpgradePanels.cs	name	-	game data
@@ -402,6 +404,7 @@ src/Ms2.Ui/Items/ItemTooltip.Maid.cs	string.IsNullOrEmpty(maid.Profile?.Name) ? 
 src/Ms2.Ui/Items/ItemTooltip.Merge.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.QuestInfo.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Set.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Socket.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Socket.cs	bindName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/Items/ItemTooltip.cs	name	-	game data
 src/Ms2.Ui/Items/PetActor.cs	name	-	game data

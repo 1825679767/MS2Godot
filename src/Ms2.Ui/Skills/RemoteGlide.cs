@@ -5,7 +5,8 @@ namespace Ms2.Ui.Skills;
 
 /// <summary>
 /// Another PC's StateGlide row and move (<see cref="IRemoteGlide"/>) on <see cref="GlideMotion"/>, the move the own glide
-/// runs: the glide rows (<paramref name="findGlide"/>, SkillDataTable::GetGlideData), the skill level rows
+/// runs: the glide rows (<paramref name="findGlide"/> of glide id, skill and level, <see cref="GlideDataTable.Find(int, int, int)"/>),
+/// the skill level rows
 /// (<paramref name="hasSkillLevel"/>, GetSkillLevelData), the field's bounds top (<paramref name="boundsMaxZ"/>, the
 /// height limit's FUN_1417ca000) and the PC's PC::FUN_141662930(0x73) (<paramref name="verticalBonus"/>, pc.cpp:2179-2184:
 /// 0 unless special ability 0x73 is a rate, FUN_14081dcd0, else its CEquipment::GetAbilityRate), which GetVerticalVelocity
@@ -13,7 +14,7 @@ namespace Ms2.Ui.Skills;
 /// StateGlide::vfunc_3's no-land test for class 0x6200044 (stateglide.cpp:158-185) is AvatarPC's (avatarpc.h:91), the UI
 /// preview copy; another PC is always a PC (class 0x06200003, OnAddUser's new PC, scenestategame.cpp:11133), so it lands.
 /// </summary>
-public sealed class RemoteGlide(System.Func<int, GlideData> findGlide, System.Func<int, int, bool> hasSkillLevel,
+public sealed class RemoteGlide(System.Func<int, int, int, GlideData> findGlide, System.Func<int, int, bool> hasSkillLevel,
     System.Func<float> boundsMaxZ, System.Func<float> verticalBonus = null) : IRemoteGlide
 {
     readonly GlideMotion motion = new();
@@ -26,7 +27,7 @@ public sealed class RemoteGlide(System.Func<int, GlideData> findGlide, System.Fu
         motion.Row = null;
         // StateMoveSkill::vfunc_38 (statemanager.cpp:770-779), then GetGlideData(m_n20) (stateglide.cpp:290-301)
         if (!hasSkillLevel(skill, level)) return false;
-        motion.Row = findGlide(glideId);
+        motion.Row = findGlide(glideId, skill, level);
         return motion.Row != null;
     }
 
@@ -36,6 +37,7 @@ public sealed class RemoteGlide(System.Func<int, GlideData> findGlide, System.Fu
     public string AniIdle => motion.Row?.AniIdle ?? "";
     public string AniRun => motion.Row?.AniRun ?? "";
     public int NameTagOffset => motion.Row?.NameTagOffset ?? 0;
+    public int HpBarOffset => motion.Row?.HpBarOffset ?? 0;
     public bool OnGroundDisable => motion.Row?.OnGroundDisable ?? false;
     public float HorizontalVelocity => motion.Row?.HorizontalVelocity ?? 0f;
 

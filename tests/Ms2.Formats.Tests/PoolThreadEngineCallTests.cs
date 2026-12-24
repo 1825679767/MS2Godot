@@ -340,12 +340,14 @@ public class PoolThreadEngineCallTests
             "static initialiser)"),
         new("ui/LauncherScene.cs", "Task.Run(phone ? CompilePhone : CompileDesktop)", null,
             "code compiled ahead of its first run, as CompileBackdrop"),
+        new("ui/native/NativeWindowArt.cs", "Task.Run(() => new NativeWindowArt(assets, movie, ask))", null,
+            "a native window's pictures laid out before its first open: reads the movie's layout (UiAssets.ReadLayout under its lock: " +
+            "one copy for all of them, read only, its symbols kept in a concurrent map) " +
+            "and fills lists of rectangles, atlas file names and maths structs; textures, atlases and fonts are taken on the main " +
+            "thread after it took the task (Finish), no engine call; a main thread that needs them first runs it itself (AheadTask)"),
         new("ui/native/NativeWindowArt.cs", "var art = new NativeWindowArt(assets, movie, ask)", null,
-            "a native window's pictures laid out before its first open: reads the movie's layout (UiAssets.LoadLayout: the layout " +
-            "cache's Lazy entries and the pack set's lock; the copy is the worker's own, its symbols decode by Volatile/Interlocked) " +
-            "and fills lists of rectangles, atlas file names and maths structs; for a window that opens at once it gives those names to the " +
-            "readers' queue (ReadAtlases: pack lookups under its locks); textures, atlases and fonts are taken on the main " +
-            "thread after it waited for the task (Finish), no engine call"),
+            "the same for a window that opens at once, which gives the names of its atlases to the readers' queue as well " +
+            "(ReadAtlases: pack lookups under its locks)"),
         new("ui/native/PhoneArt.cs", "Task.Run(() => new PhoneArt(assets, m, names)", null,
             "the phone windows' frames and icons made larger before the first open: reads the layouts as NativeWindowArt does and the atlas " +
             "pages from the pack set, scales them in its own byte arrays; each Image it makes for that is built, used and disposed under " +
