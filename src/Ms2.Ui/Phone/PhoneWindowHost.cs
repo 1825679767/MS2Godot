@@ -1,3 +1,4 @@
+using Ms2.Avm2.Flash;
 using Ms2.Ui.Hud;
 
 namespace Ms2.Ui.Phone;
@@ -61,6 +62,20 @@ public abstract class PhoneWindowHost : NativeWindowHost
         Placed(finger.X, finger.Y, finger.Scale);
     }
 
+    /// <summary>What the host has on the stage follows the window's layout.</summary>
+    protected void PlaceAgain() => Placed(finger.X, finger.Y, finger.Scale);
+
     /// <summary>The window's pixels lie elsewhere on the stage: what the host has on the stage itself (a text field) follows.</summary>
     protected virtual void Placed(double x, double y, double scale) { }
+
+    /// <summary>Puts a text field where the window has its text, with the text's size in the window's pixels whatever the stage's scale is.</summary>
+    protected void PlaceField(AsTextField f, PhoneRect box, double size)
+    {
+        const double Margin = 2;   // of a text field around its text
+        double line = size * 1.25;
+        f.scaleX = f.scaleY = 1 / finger.Scale;
+        (f.x, f.y) = ((box.X - Margin - finger.X) / finger.Scale, (box.Y + (box.H - line) / 2 - Margin - finger.Y) / finger.Scale);
+        // a field's width and height are those of the box inside it, which its scale makes smaller
+        (f.width, f.height) = (box.W, line + 2 * Margin);
+    }
 }
