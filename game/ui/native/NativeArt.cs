@@ -141,6 +141,9 @@ public sealed class NativeArt
     public double Fps(string movie, string symbol) =>
         Ms2.Ui.UiController.MovieFrameRate(movie, ScopesOf(movie) is { Count: > 0 } own ? (double?)own[0].Layout["fps"] ?? 30 : 30);
 
+    /// <summary>The rate of everything on the stage of a window of this movie.</summary>
+    public double Fps(string movie) => Fps(movie, null);
+
     /// <summary>Frame labels of a symbol (name -> first frame) and its frame count.</summary>
     public (Dictionary<string, int> Labels, int Frames) Timeline(string movie, string symbol)
     {

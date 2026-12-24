@@ -51,6 +51,9 @@ public enum ActionKeyTarget
     /// <summary>ReleasePCAction (0, actionkeyobject.cpp:2383-2456), the first key of the normal map: let go of another player's
     /// mount seat.</summary>
     ReleasePc,
+    /// <summary>PickUpAction (0x1d), the global client's last key of the normal map: the nearest drop's name as the prompt; the key
+    /// itself does nothing here (the get key's own poll takes the drop).</summary>
+    PickUp,
 }
 
 /// <summary>
@@ -81,10 +84,10 @@ public struct ActionKeyPoll
 
     /// <summary>The first action that applies, by key: release pc (0), function cube (1), homemade cube (2), nurturing (3), interact (4 / 0x11 / 0x12),
     /// fitting doll (0xe), portal (0x13), talk (0x14), lift (0x15), billboard (0x18), banner (0x19), reactor (0x1a), hold pc (0x1b),
-    /// tree watering (0x1c).</summary>
+    /// tree watering (0x1c), pick up (0x1d).</summary>
     public static ActionKeyTarget Pick(bool interact, bool portal, bool talk, bool lift, bool billBoard, bool reactor = false,
         bool holdPc = false, bool treeWatering = false, bool functionCube = false, bool fittingDoll = false, bool nurturing = false,
-        bool homemadeCube = false, bool banner = false, bool releasePc = false) =>
+        bool homemadeCube = false, bool banner = false, bool releasePc = false, bool pickUp = false) =>
         releasePc ? ActionKeyTarget.ReleasePc
         : functionCube ? ActionKeyTarget.FunctionCube
         : homemadeCube ? ActionKeyTarget.HomemadeCube
@@ -99,6 +102,7 @@ public struct ActionKeyPoll
         : reactor ? ActionKeyTarget.Reactor
         : holdPc ? ActionKeyTarget.HoldPc
         : treeWatering ? ActionKeyTarget.TreeWatering
+        : pickUp ? ActionKeyTarget.PickUp
         : ActionKeyTarget.None;
 
     /// <summary>The fishing map (m_actionsFishing, :535): FishingAction (5) or nothing.</summary>
@@ -122,7 +126,7 @@ public struct ActionKeyPoll
         if (picked == ActionKeyTarget.Interact && interactCode is > 0 and < 0x10) return false;
         return picked is ActionKeyTarget.Interact or ActionKeyTarget.Portal or ActionKeyTarget.Talk
             or ActionKeyTarget.Lift or ActionKeyTarget.BillBoard or ActionKeyTarget.Banner or ActionKeyTarget.Reactor
-            or ActionKeyTarget.HoldPc or ActionKeyTarget.TreeWatering or ActionKeyTarget.None;
+            or ActionKeyTarget.HoldPc or ActionKeyTarget.TreeWatering or ActionKeyTarget.PickUp or ActionKeyTarget.None;
     }
 
     /// <summary>The cube-mode map (m_actionsCubeMode, actionkeyobject.cpp:531-534), used while the local pc is in cube mode

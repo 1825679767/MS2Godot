@@ -65,14 +65,14 @@ public static class RideItemUse
     /// MyPC::FUN_1415271e0 (@0x1415271e0, mypc.cpp:4946-4959): whether a riding row can be used on the actor.
     /// Off water: always true. On water: true when the riding row has enableSwim (CRideeData +0x88, m_basic.m_nEnableSwim),
     /// or its type (CRideeData +0x38, m_basic.m_nType) is Battle (1) or Object (2), or the player has an active event buff
-    /// of type 3 (HasEnabledWithEventBuffType(3)). Zero allocations.
+    /// of type 3 (HasEnabledWithEventBuffType(3)), which a Mushking Royale field of the global client does not count. Zero allocations.
     /// </summary>
-    public static bool SkillUsable(bool onWater, bool enableSwim, int rideType, bool hasWaterEventBuff)
+    public static bool SkillUsable(bool onWater, bool enableSwim, int rideType, bool hasWaterEventBuff, bool survivalField = false)
     {
         if (!onWater) return true;
         if (enableSwim) return true;
         if (rideType == RideOff.TypeBattle || rideType == RideOff.TypeObject) return true;
-        if (hasWaterEventBuff) return true;
+        if (hasWaterEventBuff && !survivalField) return true;
         return false;
     }
 

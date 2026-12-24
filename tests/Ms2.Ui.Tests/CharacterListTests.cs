@@ -307,10 +307,12 @@ public class CharacterListTests
         c.Previewed("11");
         c.FadeInComplete();
         Assert.That(c.InputOn, Is.True, "the list takes the mouse before Start");
+        Assert.That(c.Occupied, Is.False, "ours: a language switch may build the scene again");
 
         h.Invoke(h.Entity, "onEnterKey");   // Enter: onEnterKey -> clickStart -> OnGameStart("11")
         p.Tick();
         Assert.That(c.Starting, Is.True, "Start took the selected row");
+        Assert.That(c.Occupied, Is.True, "ours: not under a start");
         Assert.That(c.InputOn, Is.False, "HidePopups turned the list's mouse off");
         Assert.That(started, Is.Empty, "nothing is sent before the popdown ends");
 
@@ -418,6 +420,7 @@ public class CharacterListTests
         a.FadeInComplete();
         Assert.That(a.OnCallback("OnSelectCharacter", new object[] { "12" }), Is.True);
         Assert.That(a.Selecting, Is.True);
+        Assert.That(a.Occupied, Is.True, "ours: no language switch builds the scene again under a selection");
         Assert.That(a.OnCallback("OnGameStart", new object[] { "12" }), Is.True);
         Assert.That(a.Starting, Is.True, "the start waits for the preview");
         var started = new List<string>();
@@ -489,6 +492,7 @@ public class CharacterListTests
         ClickServerList(h);
         Assert.That(c.InputOn, Is.False, "HidePopups turned the list's mouse off");
         Assert.That(left.Server, Is.EqualTo(0), "nothing goes before the popdown ends");
+        Assert.That(c.Occupied, Is.True, "ours: no language switch builds the scene again on the way out");
         for (int i = 0; i < 240 && left.Server == 0; i++) h.Player.Tick();
         Assert.That(left.Server, Is.EqualTo(1), "the popdown's end goes to the server list");
         Assert.That(left.Login, Is.EqualTo(0), "not the login scene's quit");

@@ -127,7 +127,7 @@ public partial class HudTests
             for (int i = 0; i < 30; i++)
             {
                 int k = i;
-                c.Marks.Add(new() { Entity = new MinimapIcons.Entity("portal", "", "portal", "Field " + k, true, false), Position = () => new Vec3(0, (float)(k * 25 - 300 + step), k * 20 - 300), HasPortal = true, PortalId = 100 + k });
+                c.Marks.Add(new() { Entity = new MinimapIcons.Entity("portal", "", "portal", "Field " + k, true, false), Position = () => new Vec3(0, (float)(k * 25 - 300 + step), k * 20 - 300), Moves = true });
                 c.AddOtherPlayer(new() { ObjectId = 300 + k, CharacterId = 300 + k, Name = "Other " + k, Position = () => new Vec3(0, (float)(k * 20 - 200 - step), 300 - k * 20) });
             }
         });
@@ -152,7 +152,7 @@ public partial class HudTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         Go(50);
         long used = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.That(changed, Is.GreaterThan(25 * 30), "every player at each refresh, the marks in their turn");
+        Assert.That(changed, Is.EqualTo(25 * 60), "every mark and every player at each refresh");
         Assert.That(moved & ~(NativeMinimap.Marks.Field | NativeMinimap.Marks.Single), Is.EqualTo(NativeMinimap.Marks.None), "no frame, button, text or picture");
         Assert.That(used, Is.Zero);
     }

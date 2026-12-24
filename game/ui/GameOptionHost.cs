@@ -133,22 +133,49 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// character select (0x620000d) set theirs (<see cref="FrontEndOptions"/>).</summary>
     public int SceneId { get; init; }
 
-    /// <summary>Ours: the scene's own reload for a language switch (login and character select build their UI again, run
-    /// deferred after the save); null where the UI cannot be built again in the session (the field's HUD).</summary>
-    public Action ReloadForLanguage { get; set; }
-
-    /// <summary>Ours: a scene with <see cref="ReloadForLanguage"/> switches at once and builds its UI again; the field keeps
-    /// the language for the next scene change (<see cref="GameOptions.SwitchLanguageLater"/>); a language the data does not
-    /// offer keeps the client's restart.</summary>
+    /// <summary>Ours: an <see cref="ILanguageScene"/> (login, character select) switches as soon as the language's tables are built and
+    /// builds its UI again; the field keeps the language for the next scene change
+    /// (<see cref="GameOptions.SwitchLanguageLater"/>); a language the data does not offer keeps the client's restart.</summary>
     public LanguageSwitch SwitchLanguage(int language)
     {
-        if (SceneId != 0 && ReloadForLanguage is { } reload && GameOptions.SwitchLanguageNow(language))
+        if (!GameOptions.SwitchLanguageLater(language)) return LanguageSwitch.Restart;
+        if (SceneId == 0 || ((SceneTree)Engine.GetMainLoop()).CurrentScene is not ILanguageScene)
         {
-            common = new GameStrings(packs, GameOptions.StringLanguage).Common();
-            Callable.From(reload).CallDeferred();
-            return LanguageSwitch.Now;
+            _ = GameOptions.PendingLanguageTables();   // started here, so the scene change need not wait for them
+            return LanguageSwitch.NextScene;
         }
-        return GameOptions.SwitchLanguageLater(language) ? LanguageSwitch.NextScene : LanguageSwitch.Restart;
+        // a notice this save raises (a voice waits for a restart) stays over the reload: the new language's text at once
+        common = new GameStrings(packs, GameOptionLocale.StringDirectory(language)).Common();
+        SwitchWhenBuilt(language);
+        return LanguageSwitch.Now;
+    }
+
+    /// <summary>The waiting language's tables (<see cref="LanguageTablesLine"/> meanwhile), then the switch and the scene's reload, once
+    /// the scene does not hold it. Another choice made meanwhile replaces this one; a scene change takes the language over
+    /// (<see cref="Flow.GameFlow"/> puts it to use before the next scene).</summary>
+    async void SwitchWhenBuilt(int language)
+    {
+        var tree = (SceneTree)Engine.GetMainLoop();
+        int transition = Flow.GameFlow.Transition;
+        while (GameOptions.PendingLanguage == language && Flow.GameFlow.Transition == transition)
+        {
+            if (GameOptions.PendingLanguageTables() is not { } tables) return;
+            if (!tables.IsCompleted)
+            {
+                LanguageTablesLine.ShowWhile(tables);
+                await tables;
+                continue;   // the language can have a newer build: chosen again after another one stopped this
+            }
+            // no scene for a moment: it is being built again for another reason
+            var scene = tree.CurrentScene;
+            if (scene != null && scene is not ILanguageScene) return;
+            if (scene is ILanguageScene { LanguageReloadHeld: false } ready)
+            {
+                if (GameOptions.ApplyPendingLanguage()) Callable.From(ready.ReloadForLanguage).CallDeferred();
+                return;
+            }
+            await tree.ToSignal(tree.CreateTimer(0.25), SceneTreeTimer.SignalName.Timeout);
+        }
     }
 
     /// <summary>Ours: one of our own keys in the language in use (the Flash table with our translation file and English).</summary>
@@ -363,7 +390,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public long NowMs => System.Environment.TickCount64;
 
     /// <summary>FUN_141901390(release, 0x4ef3): the player's move keys are held back while a key cell waits for its key.</summary>
-    public void BlockKeys(bool release) => Ms2.Ui.KeyInput.Move(release, 0x4ef3);
+    public void BlockKeys(bool release) => Ms2.Ui.KeyInput.Move(release, GameOptionController.KeyEditLayer);
 
     /// <summary>MS2InputService::GetPadKind through DetectGamePad's rules (<see cref="Ms2.Ui.PadKinds.Detect"/>). STILL-OPEN: Godot
     /// does not tell XInput from DirectInput pads; a pad whose name says Xbox, XInput or Steam counts as the XInput one

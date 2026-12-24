@@ -464,6 +464,8 @@ public struct HitCandidate
     public long PartyId;
     /// <summary>PC::FUN_1416749a0()-&gt;IsPvpOnOff (<see cref="AdditionalBuffList.IsPvpOnOff"/>).</summary>
     public bool PvpOnOff;
+    /// <summary>The own field's <see cref="SurvivalFieldRules.Kind"/>: a global Mushking Royale field makes the other players enemies.</summary>
+    public int Survival;
     /// <summary>PCBase::FUN_1416749a0()-&gt;GetForceApplyTarget (<see cref="AdditionalBuffList.ForceApplyTarget"/>): read off the
     /// caster, its bits join the filter flags.</summary>
     public int ForceApplyTarget;
@@ -560,9 +562,12 @@ public static class SkillHit
     /// <paramref name="pkMode"/> it is hostile unless it is the PC itself, the two share a nonzero party id (FUN_141661bc0), or
     /// either has pvp on/off set. Without it, a HasPvPPoint mismatch is never hostile, and otherwise the teams decide
     /// (PCBase::vfunc_122 @0x1416781c0, pcbase.cpp:2784: vfunc_116 differs).
+    /// On a global session's Mushking Royale field every other player is hostile, on a squad one but for the own squad (its party).
     /// </summary>
     public static bool PcHostile(in HitCandidate self, in HitCandidate other, bool pkMode)
     {
+        if (self.Survival != SurvivalFieldRules.None)
+            return self.Id != other.Id && !(self.Survival == SurvivalFieldRules.Squad && self.PartyId != 0 && self.PartyId == other.PartyId);
         if (pkMode)
             return self.Id != other.Id && !(self.PartyId != 0 && self.PartyId == other.PartyId) && !self.PvpOnOff && !other.PvpOnOff;
         if (self.PvPPoint != other.PvPPoint) return false;

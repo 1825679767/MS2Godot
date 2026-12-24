@@ -83,7 +83,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>Model used by <see cref="Use"/> and box confirmations before the inventory movie has ever been opened.</summary>
     public UiModel BoundModel;
     new UiModel Model => Host != null && !IsClosed ? Host.Model : BoundModel;
-    new PlayerState Pc => Model?.Player;
+    public new PlayerState Pc => Model?.Player;
     /// <summary>True while this dialog controller is open and still bound to <paramref name="view"/> and <paramref name="model"/>.</summary>
     public bool IsOpenFor(InventoryView view, UiModel model) =>
         !IsClosed && ReferenceEquals(View, view) && ReferenceEquals(BoundModel, model);
@@ -98,6 +98,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Func<bool> ShiftHeld = () => false;
     /// <summary>The local player state the tooltip's owned counts read (g_143ab2a90 and PC::CanUseItem); null counts none.</summary>
     public Func<Skills.SlotWorld> SlotWorld;
+    /// <summary>300045, held at a put-on: a skin item goes on with layer 1 instead of 2 (<see cref="PutOnLayer"/>).</summary>
+    public const int SkinPutOnAction = 0x4940d;
     /// <summary>CInputKeyHandler::IsActionKeyDown(action, 0, 0) (FUN_14025e7c0): the keys of the action are held. Actions read
     /// here: 0x49406 (MS2DragSlot::vfunc_19, the right-click preview) and 0x4940d (FUN_1414056b0, the skin tab put-on).</summary>
     public Func<int, bool> ActionKeyDown = _ => false;
@@ -129,9 +131,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         else Host.Invoke("setCanDrag", false);
     }
 
+    protected override bool CoversStage => Native is { CoversStage: true };
+
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
@@ -559,6 +564,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Func<bool> MergeShutdown = () => false;
     /// <summary>CGameEventValueManager::ShutdownFunctionItem()->IsShutdown(item id) (itemfunctiondispatch.cpp:500). Default: none.</summary>
     public Func<int, bool> FunctionShutdown = _ => false;
+    /// <summary>FUN_140a661e0 of an item id: true (after its notice) when a Mushking Royale field closes the item's tab
+    /// (<see cref="Ms2.Ui.Items.SurvivalItemRule"/>).</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
     /// <summary>MyPC::vfunc_65 == 1 (the local player is in the state that refuses a forced talk).</summary>
     public Func<bool> TalkRefused = () => false;
 
@@ -925,13 +933,15 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// result 1 drops the item (FUN_14140c4d0) unless action 0x14 is blocked (CBlockManager::FindBlockedAction, then
     /// ShowBlockNotice: invenslot.cpp:1122).
     /// </summary>
-    public void DragOut(string name)
+    /// <param name="ask">Asks before an item that the client drops without a question; null: as the client does.</param>
+    public void DragOut(string name, Action<Item> ask = null)
     {
         Item item = FindSlotItem(name);
         int result = CanDragOut(item);
         RefreshSlot(name);
         if (result != 1) return;
         if (Model.Blocks?.Blocked(DropAction) == true) return;
+        if (ask != null && item.Count <= 1 && QuestLinks(item).Count == 0) { ask(item); return; }
         DropItem(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
     }
 
@@ -1273,7 +1283,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     /// <summary>FUN_1414056b0 (invenslot.cpp:601), the right click's layer for putting <paramref name="item"/> on: 0 for a non-skin
     /// item; a skin item 1, or with feature 0x8e 2 unless action 0x4940d is held.</summary>
-    public int PutOnLayer(Item item) => !item.Data.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(0x4940d) ? 1 : 2;
+    public int PutOnLayer(Item item) => !item.Data.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(SkinPutOnAction) ? 1 : 2;
 
     /// <summary>The right click's put on (InvenSlot::vfunc_14 mode 6): RequestEquipItem(item, 0, <see cref="PutOnLayer"/>, 0).</summary>
     public void PutOn(Item item) => RequestEquipItem(item, 0, PutOnLayer(item));
@@ -1359,7 +1369,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             // :886-893 (FUN_14053cbc0, type 1): only while the shop dialog (0x4e3b) is open, the item is put on as by the right click
             if (d.Type == 1)
             {
-                if (Shop() != null) RequestEquip(item, 0, !d.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(0x4940d) ? 1 : 2);
+                if (Shop() != null) RequestEquip(item, 0, !d.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(SkinPutOnAction) ? 1 : 2);
                 return;
             }
             if (d.Type == 0x13) return;
@@ -1367,6 +1377,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             if (UseChecks(item)) UseItemSkill(item);    // :894-897, FUN_14053c8b0
             return;
         }
+        if (item.Data.HasFunction && SurvivalRefused(item.Data.Id)) return;      // GMS invenslot.cpp:940: before the use checks
         if (UseChecks(item)) UseItem(item, false);
     }
 
@@ -1583,6 +1594,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         var d = item.Data;
         // :500-504: a function item an event shut down shows the notice and is not used (the player and item data are set here)
         if (FunctionShutdown(d.Id)) { NoticeText?.Invoke(Model.Tables.Common(0x2f7) ?? ""); return false; }
+        if (SurvivalRefused(d.Id)) return false;
         if (!confirmed && NeedsBindConfirm(item))
         {
             ShowBox(BindBox(item, BindOnUseKey, BindOnUseBox));
@@ -1828,7 +1840,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <see cref="UiModel.OpenDialogHead"/>), the latest opened or raised.</summary>
     public Func<int> DialogHead;
 
-    int HeadDialog() => DialogHead != null ? DialogHead() : Host?.Model.OpenDialogHead ?? 0;
+    internal int HeadDialog() => DialogHead != null ? DialogHead() : Host?.Model.OpenDialogHead ?? 0;
     /// <summary>Unk_ImGetDialog&lt;UIPlayInstrumentDialog&gt;(0x4eec) of case 13: the open play instrument dialog, else null.</summary>
     public Func<PlayInstrumentDialogController> InstrumentDialog;
     /// <summary>GetItemUseDialog&lt;UIItemExtractionScrollDialog&gt;(0x4f49)->FUN_140e4a920(uid) of case 18: gives the open extraction
@@ -2143,6 +2155,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         SystemNotice = key => SystemNotice?.Invoke(key), ShowBox = box => ShowBox(box),
         SystemNoticeId = id => NoticeText?.Invoke(Model?.Tables.Common(id) ?? ""),
         WarningSound = key => WarningSound?.Invoke(key), ItemSound = item => ItemSound?.Invoke(item),
+        SurvivalRefused = id => SurvivalRefused(id),
     };
     InventoryEquip equip;
 
@@ -2436,6 +2449,13 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return 0;
     }
 
+    /// <summary>The open window that the bag's items go to (<see cref="UseMode"/>), by its dialog id; 0 while there is none.</summary>
+    public int ItemsGoTo => HeadDialog() is var head && (head == TradeBook.DialogId || head == Ms2.Ui.Shop.ShopController.UiId
+        || head == StoreDialogController.UiId || head == ObjectStoreDialogController.UiId || head == FittingDollDialogController.UiId
+        || head == ItemBreakDialogController.UiId || head == ItemBreakDialogController.DonationUiId || head == ItemLockDialogController.UiId
+        || head == ItemMergeRevertDialogController.UiId || head == ItemExtractionScrollDialogController.UiId || head == BlackMarketDialogController.UiId
+        || head == PlayInstrumentDialogController.UiId || head == PetDialogId) ? head : 0;
+
     /// <summary>
     /// InvenSlot::vfunc_22 (@0x14140b030): the use mode's right-click hint. Mode 6: with feature 0x8e and a skin item
     /// s_msg_rclick_puton_equip_to_coditab, then, when action 0x4940d has a key (CKeyTable::GetActionKeyName(0x4940d, 0)),
@@ -2456,7 +2476,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
                 {
                     string text = Common("s_msg_rclick_puton_equip_to_coditab");
                     var keys = Model.Keys;
-                    string key = keys.GetKeyName(keys.FindKeyByActionAndPriority(0x4940d, 0));
+                    string key = keys.GetKeyName(keys.FindKeyByActionAndPriority(SkinPutOnAction, 0));
                     if (key.Length != 0) text += "\n" + Ms2.Quest.ClientFormat.Format(Common("s_msg_rclick_puton_equip_to_skintab_with_key"), key);
                     return text;
                 }

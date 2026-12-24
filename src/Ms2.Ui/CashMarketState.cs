@@ -27,6 +27,9 @@ public sealed class CashMarketState
     public int InventoryPage { get; private set; } = 1;
     public IReadOnlyList<CashSaleProduct> SaleProducts { get; private set; } = Array.Empty<CashSaleProduct>();
     public IReadOnlyList<CashInventoryProduct> InventoryProducts { get; private set; } = Array.Empty<CashInventoryProduct>();
+    /// <summary>The product numbers in the cash shop's basket. Kept here and not in the window: closing it keeps the basket, the end
+    /// of the session (<see cref="Reset"/>) empties it.</summary>
+    public List<int> Basket { get; } = new();
 
     public event Action SaleListChanged;
     public event Action<int> BalanceChanged;
@@ -88,6 +91,7 @@ public sealed class CashMarketState
         SaleProducts = Array.Empty<CashSaleProduct>();
         InventoryProducts = Array.Empty<CashInventoryProduct>();
         limits.Clear();
+        Basket.Clear();
     }
 
     /// <summary>GetBuyLimitCount (@0x140b06ed0, cashinventorybag.cpp:569): the bought count of a product, 0 when unknown.</summary>
@@ -212,6 +216,7 @@ public sealed class CashMarketState
             case CashPacketKind.BuyResult:
                 if (m.ResultCode == 1)
                 {
+                    foreach (int id in m.BoughtProductIds) Basket.Remove(id);
                     // FUN_140b07490 (cashinventorybag.cpp:654-679): the KR region's cash shop shows its box and takes the answer,
                     // then the sound. (The box of 0x9e0 before it is built and dropped again: FUN_140d73e40 only creates one.)
                     BuySucceeded?.Invoke(m.BoughtProductIds);

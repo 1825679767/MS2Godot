@@ -53,6 +53,7 @@ public partial class HudScene
         var table = hudModel.Tables.Items;
         var c = new ItemEnchantTransformDialogController
         {
+            FirstItem = TakeItemToChange(),
             Send = live.SendTransferEnchant,
             Shutdown = () => live.ContentShutdown.IsShutdown(ItemEnchantTransformDialogController.ShutdownContent),   // uiitemenchanttransformdialog.cpp:337
             GearItems = () => BagItemsOf(live, 0, table),
@@ -73,8 +74,10 @@ public partial class HudScene
     /// without the npc and the window opens; with no script nothing opens.</summary>
     void InventoryEnchantTransform()
     {
+        if (GivesItem(enchantTransform, uid => enchantTransform.Pick(uid))) return;
+        long item = ChangeItem;
         var live = Ms2Godot.Net.LiveSession.Instance;
-        if (live?.BeginScriptTalk?.Invoke(EnchantTransformNpc, EnchantTransformScriptId) == true) OnTalkDialogOpen(ItemEnchantTransformDialogController.Name, "");
+        if (live?.BeginScriptTalk?.Invoke(EnchantTransformNpc, EnchantTransformScriptId) == true) OpenChange(ItemEnchantTransformDialogController.Name, "", item);
         else GD.Print("inventory: onclickitemenchanttransform has no talk script");
     }
 

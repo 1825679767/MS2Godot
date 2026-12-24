@@ -241,7 +241,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         missionAttack = false;
         OpenValue = null;
         TaxiMode = 0;                 // m_194 = 0
-        KeyInput.MoveAndSkill(true, UiId);   // vfunc_47(m_194 == 0)
+        keys.Give();                  // vfunc_47(m_194 == 0)
     }
 
     /// <summary>m_194: set by <see cref="SetTaxiMode"/>; a found station's tile then shows "default" here and "active"
@@ -256,8 +256,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public void SetTaxiMode(int n)
     {
         TaxiMode = n;
-        KeyInput.MoveAndSkill(TaxiMode == 0, UiId);
+        if (TaxiMode == 0) keys.Give(); else keys.Take();
     }
+
+    /// <summary>The move and skill keys the taxi mode holds.</summary>
+    readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     // ---- the exploration panel (m_fieldMission) ----
 

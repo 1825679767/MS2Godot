@@ -890,7 +890,7 @@ public sealed partial class RemoteLayer
         float above = OwnGroundDistance();
         var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = magicPlayer.HitBody(pos),
             Ground = above == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, above), Kind = HitKind.Pc, Team = ownTeam, PvPPoint = own.HasPoint,
-            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
+            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName, Survival = live?.GlobalSurvivalKind ?? 0,
             Lift = magicPlayer.SequenceLift, Riding = magicPlayer.Riding, RideeHeight = magicPlayer.Mount?.Data?.Height ?? 0f };
         var stat = Ms2Godot.Ui.StubHudData.Instance.Player;   // the own Stat's hp pair (LiveSession.ApplyStat)
         SkillHit.OwnPcStats(ref me, stat.HpCurrent, stat.HpMax, live?.OwnBuffList, live?.OwnCurStateIdNow ?? 0, live?.Me.Dead ?? false);

@@ -1,0 +1,61 @@
+using Godot;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+
+namespace Ms2Godot.Ui;
+
+// The quest journal's own art (Native.QuestCanvas), and which window opens over its controller.
+public partial class HudScene
+{
+    Native.NativeWindowArt questArt;     // kept from the first open for the next ones
+    System.Threading.Tasks.Task<Native.NativeWindowArt> questArtStarted;
+    bool questArtBroken;                 // the player's UI packs lack a part of the native window
+
+    /// <summary>Starts to lay the pictures out on a worker, at the session's first open: not at the field load, whose memory they would
+    /// add to for players who never open the journal or have the original one.</summary>
+    void PrepareQuestArt()
+    {
+        if (questArt == null && questArtStarted == null && !Settings.OriginalInventory && !questArtBroken && assets != null)
+            questArtStarted = Native.NativeWindowArt.Start(assets, Native.QuestCanvas.Movie, Native.QuestCanvas.Ask);
+    }
+
+    /// <summary>The window's art; null when the movie's window is to open, because the player chose it or because their UI packs
+    /// (own or damaged ones) lack something the native window draws.</summary>
+    Native.NativeWindowArt QuestArt()
+    {
+        if (Settings.OriginalInventory || questArtBroken) return null;
+        try { questArt ??= Native.NativeWindowArt.Finish(questArtStarted, assets, Native.QuestCanvas.Movie, Native.QuestCanvas.Ask); }
+        catch (Exception e) { RefuseQuestArt(e.Message); }
+        questArtStarted = null;
+        if (questArt?.Pictures.Broken is { } what) RefuseQuestArt(what);
+        return questArt;
+    }
+
+    void RefuseQuestArt(string what)
+    {
+        GD.PushWarning($"quest journal: the original window opens, the UI packs lack a part of the new one ({what})");
+        questArt?.EndReads();
+        questArt = null;
+        questArtBroken = true;
+    }
+
+    /// <summary>The window over the quest journal's controller: the one the player chose, read at each open. It opens anew when the
+    /// native one turns out to lack a part.</summary>
+    MovieDialog OpenQuestMovie(QuestDialogController c)
+    {
+        var art = QuestArt();
+        var native = art == null ? null : new QuestWindowHost(c);
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
+        if (m.View != null && native != null)
+            m.View.ShowNative(new Native.QuestCanvas(native, assets, art, m.View.ResolveImage, what =>
+            {
+                RefuseQuestArt(what);
+                if (questLog == m && IsInsideTree()) OpenQuestLog();
+            }));
+        return m;
+    }
+
+    /// <summary>A point of the native quest journal (its own coordinates) on its stage.</summary>
+    static (double X, double Y) QuestPoint(MovieDialog log, double x, double y) =>
+        log.Host.Entity is Ms2.Avm2.Flash.AsDisplayObject e ? (e.x + x, e.y + y) : (x, y);
+}

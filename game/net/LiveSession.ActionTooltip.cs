@@ -33,12 +33,37 @@ public partial class LiveSession
         ActionKeyTarget.Reactor => 0x1a,
         ActionKeyTarget.HoldPc => 0x1b,
         ActionKeyTarget.TreeWatering => TreeWateringAction.ActionKey,
+        ActionKeyTarget.PickUp => 0x1d,
         ActionKeyTarget.Fishing => 5,
         ActionKeyTarget.FittingDoll => 0xe,   // FittingDollAction::vfunc_5 (@0x14095ba40, actionkeyobject.cpp:2126)
         ActionKeyTarget.Nurturing => NurturingState.ActionKey,
         ActionKeyTarget.ReleasePc => ReleasePcAction.Key,
         _ => Ms2.Ui.Hud.ActionTooltipController.NoAction,
     };
+
+    int pickUpItem;                   // the drop the poll found, 0 for none
+    int pickUpCaptionItem = -1;
+    string pickUpCaption;
+
+    /// <summary>PickUpAction::vfunc_1 (the global actionkeyobject.cpp:3326): a living own player whose move gate passes, with a drop in reach.</summary>
+    public bool PollPickUp()
+    {
+        pickUpItem = GlobalSurvivalKind != 0 && selfObject >= 0 && !Me.Dead && drops != null && MoveGatePasses() ? drops.NearestItem() : 0;
+        return pickUpItem != 0;
+    }
+
+    /// <summary>PickUpAction::vfunc_6 (:3340): s_action_pickup with the drop's name.</summary>
+    string PickUpCaption()
+    {
+        if (pickUpItem == 0) return "";
+        if (pickUpItem != pickUpCaptionItem || pickUpCaption == null)
+        {
+            pickUpCaptionItem = pickUpItem;
+            var t = CaptionTables();
+            pickUpCaption = Ms2.Quest.ClientFormat.Format(t.Common("s_action_pickup") ?? "", t.ItemName(pickUpItem));
+        }
+        return pickUpCaption;
+    }
 
     /// <summary>The action key manager's vfunc_3 for the interact (0x12) and billboard (0x18) actions when the current action changed
     /// from <paramref name="wasCode"/> to <paramref name="now"/> (Unk_ActionKeyManager::Update, actionkeyobject.cpp:575-588;
@@ -113,6 +138,7 @@ public partial class LiveSession
                 return liftCaption;
             // HoldPCAction::vfunc_6 (@0x14095cad0, :2373-2378): s_action_hold_pc while a player is kept (m_n18)
             case TreeWateringAction.ActionKey: return TreeWateringCaption();
+            case 0x1d: return PickUpCaption();
             case ReleasePcAction.Key: return ReleasePcCaption();
             case 0x1b: return HoldPc.Target != 0 ? CaptionTables().Common(HoldPcAction.LabelKey) ?? "" : "";
             case 0x1a:

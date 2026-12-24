@@ -188,6 +188,27 @@ public class ChatBanFilterTests
         Assert.That(sent[0].Message, Is.EqualTo(word));
     }
 
+    // field kind (1 solo, 2 squad), out of the game -> the chat kinds sent
+    [TestCase(0, false, new[] { 0, 4, 7, 0xb })]
+    [TestCase(1, false, new[] { 0, 4, 0xb })]
+    [TestCase(2, false, new[] { 0, 4, 7, 0xb })]
+    [TestCase(1, true, new[] { 4, 0xb })]
+    [TestCase(2, true, new[] { 4, 7, 0xb })]
+    public void ASurvivalFieldLimitsTheChatKinds(int field, bool outOfGame, int[] sentKinds)
+    {
+        var sent = new List<UserChatRequest>();
+        var b = new MessengerBrowser { SendPacket = sent.Add, Model = new UiModel(GameTables.Empty) { HasLocalPlayer = true } };
+        b.SurvivalField = () => field;
+        b.OutOfGame = () => outOfGame;
+        foreach (int kind in new[] { 0, 4, 7, 0xb }) b.SendUserChat(new UserChatRequest(kind, "hello", "Someone", 0));
+        Assert.That(sent.Select(c => c.Kind), Is.EqualTo(sentKinds));
+
+        sent.Clear();
+        b.GmLevel = () => 0x32;
+        foreach (int kind in new[] { 0, 4, 7, 0xb }) b.SendUserChat(new UserChatRequest(kind, "hello", "Someone", 0));
+        Assert.That(sent, Has.Count.EqualTo(4), "a game master's lines always go out");
+    }
+
     [Test, GameData]
     public void ACleanLineIsSentWithoutAllocatingForTheFilter()
     {

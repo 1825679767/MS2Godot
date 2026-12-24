@@ -128,6 +128,8 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
     public Func<int, int> ItemType = _ => 0;
     /// <summary>The local player's level (vfunc_78), null without a local player.</summary>
     public Func<int?> Level = () => null;
+    /// <summary>The own field is a Mushking Royale field of a global session: auto loot takes no item there.</summary>
+    public Func<bool> SurvivalField = () => false;
     /// <summary>
     /// The local player's summoned pet (GetOwner() is MyPC) as its item pick reads it: object id, client-space position, whether its
     /// emotion is battle (vfunc_65) and whether it has its pet row (m_spRow); null without one.
@@ -534,6 +536,7 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
         uint now = Clock();
         int self = SelfObjectId();
         int? level = Level();
+        bool survival = SurvivalField();
         planner.Clear(); planned.Clear();
         foreach (var d in drops.Values)
         {
@@ -543,7 +546,7 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
                 ObjectId = p.ObjectId, State = d.Motion.State, LastRequest = d.LastRequest, FadeUntil = d.FadeUntil,
                 Distance = (me - d.Motion.Position).Length(), Meso = p.IsMeso, Owner = p.IsPickupAllowed(ownCharacterId),
                 Requested = d.Requested, FromSelf = self != 0 && p.SourceObjectId == self,
-                AutoTakes = auto != null && !p.IsMeso && auto.Takes(p.ItemId, d.Type, p.Rarity, p.DropKind == 0x3ed, level), Range = d.Set.MaxLength,
+                AutoTakes = auto != null && !p.IsMeso && auto.Takes(p.ItemId, d.Type, p.Rarity, p.DropKind == 0x3ed, level, survival), Range = d.Set.MaxLength,
             });
             planned.Add(d);
         }
@@ -567,6 +570,25 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
             Notice?.Invoke(DropPickup.TooFarNotice);   // FUN_141275260(0x45, 1, 1)
             planned[planner.Hop].Motion.PickFailed();  // FUN_1411911a0
         }
+    }
+
+    /// <summary>The item id of the nearest drop the get key would take now (WorldService::FindNearestDropItem(1, 0)), 0 for none.</summary>
+    public int NearestItem()
+    {
+        if (drops.Count == 0 || PlayerPosition() is not { } me) return 0;
+        uint now = Clock();
+        int item = 0;
+        float nearest = float.MaxValue;
+        foreach (var d in drops.Values)
+        {
+            var p = d.Packet;
+            float distance = (me - d.Motion.Position).Length();
+            if (distance >= nearest || !DropPickup.Eligible(d.Motion.State, now, globalUntil, d.LastRequest, d.FadeUntil, distance,
+                    p.IsMeso ? constants.MoneyMaxLength : d.Set.MaxLength, p.IsPickupAllowed(ownCharacterId))) continue;
+            nearest = distance;
+            item = p.ItemId;
+        }
+        return item;
     }
 
     /// <summary>

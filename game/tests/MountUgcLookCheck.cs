@@ -278,7 +278,7 @@ public partial class MountUgcLookCheck : Node3D
             // 2f. DropOwnPc (field change) clears kept action & look state
             onResponseRide.Invoke(live, new object[] { new ResponseRide(1, 10, null, new RideOffAction(0, 0), 0, 0, 0, 0, false) });
             ownRideOn.Invoke(live, new object[] { ugcAction });
-            dropOwnPc.Invoke(live, null);
+            dropOwnPc.Invoke(live, new object[] { false });
             Expect(live.OwnRideAction == null, "DropOwnPc did not clear OwnRideAction");
             Expect(ownLookKeyField.GetValue(live) == null && ownLookMeshField.GetValue(live) == null,
                 "DropOwnPc did not clear ownRideLookKey/Mesh");

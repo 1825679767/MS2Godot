@@ -48,7 +48,10 @@ public partial class HudScene
             m.View.ShowNative(new Native.SkillCanvas(window, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseSkillArt(what);
-                if (skillBookMovie == m && IsInsideTree()) OpenSkillBook();
+                if (skillBookMovie != m || !IsInsideTree()) return;
+                var place = c.RestPosition();
+                OpenSkillBook();
+                skillBook.TakePlace(place);
             }));
         return m;
     }

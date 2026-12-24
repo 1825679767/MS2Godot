@@ -138,6 +138,23 @@ public sealed class ItemLockDialogController : UiController, IDragSlotOwner, IIt
         Book.SendReset();
         InventoryButtons?.Invoke();
         UpdateLockButtons();
+        PickFirst();
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid) { FirstItem = uid; PickFirst(); }
+
+    /// <summary>A locked item is for the other tab, which the player opens.</summary>
+    void PickFirst()
+    {
+        if (FirstItem == 0 || closing || Book is not { DialogOpen: true }) return;
+        long uid = FirstItem;
+        FirstItem = 0;
+        if (FindItem(uid) is { Record: { } record } && Book.CanAdd(record)) Book.Select(record);
     }
 
     /// <summary>vfunc_67 (close): the slot binds released, the listener dropped, the mode 0 send.</summary>
