@@ -11,7 +11,7 @@ namespace Ms2Godot.Net;
 /// The dropped items and meso of a live field (the client's CDropItem objects): FieldAddItem makes one drop (its model, its icon, its throw),
 /// FieldRemoveItem frees it. A drop is built once; each frame moves the nodes through <see cref="DropMotion"/> without allocating.
 /// </summary>
-public sealed partial class DropLayer : Node3D
+public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
 {
     static readonly string[] ModelArchives = { "Resource/Model/Item", "Resource/Model/Effect", "Resource/Model/Map" };
     const string IconArchive = "Resource/Image";
@@ -366,6 +366,12 @@ public sealed partial class DropLayer : Node3D
     {
         if (!drops.Remove(objectId, out var drop)) return;
         Free(drop);
+    }
+
+    /// <summary>The grade effect and the beEffect of every drop that lies (<see cref="IKeepsFieldEffects"/>).</summary>
+    public void EndFieldEffects()
+    {
+        foreach (var drop in drops.Values) drop.Effects.Stop();
     }
 
     static void Free(Drop drop)

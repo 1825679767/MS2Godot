@@ -48,7 +48,7 @@ static class FieldFishingModels
         {
             if (effects() is not { } fx || FishingRods.ModelPath(chairPath) is not { } chair) return 0;
             var (pos, yaw) = pose();
-            return fx.SpawnWorldModel(chair.Archive, chair.Entry, pos, yaw);
+            return fx.SpawnWorldModel(chair.Archive, chair.Entry, pos, yaw, visual());
         };
         m.RotateChair = (h, yawDeg) => effects()?.SetKeptYaw(h, yawDeg);
         m.SetChairVisible = (h, visible) => effects()?.SetVisible(h, visible);
