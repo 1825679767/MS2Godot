@@ -245,6 +245,27 @@ public partial class InventoryTests
         }
     }
 
+    /// <summary>The Mushking Royale items without a window of their own: the medal items (SurvivalSkin) and the blockade (DefenseGuard)
+    /// go out as the plain use with an empty argument, as the global client sends them (@0x140702190).</summary>
+    [Test]
+    [GameData]
+    public void SurvivalMedalAndBlockadeItemsSendThePlainUse()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var ids = new[] { 20900001, 20910001, 20920001, 20000985 }
+            .Where(i => model.Tables.Items.Get(i)?.FunctionName is "SurvivalSkin" or "DefenseGuard").ToList();
+        if (ids.Count == 0) Assert.Ignore("the data has none of the items");
+        var book = new ItemBook { TabOf = _ => 2, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(2, ids.Select((id, i) => Bag(id, i + 1, (short)i, 1)).ToArray()));
+        var (_, c, _) = Load(model, book);
+        var used = new List<(long, string)>();
+        c.View.RequestUse = (u, arg) => used.Add((u, arg));
+        for (int i = 0; i < ids.Count; i++) c.UseItem(c.FindItem(i + 1), true);
+        Assert.That(used, Is.EqualTo(ids.Select((_, i) => ((long)(i + 1), ""))));
+    }
+
     /// <summary>UIInventoryDialog::OnClickOpenBank (@0x14199a910, uiinventorydialog.cpp:1262-1288) for the movie's button and the native bag's
     /// (the same callback): an open bank is closed, the cooltime gives a notice, else the call; one of the three each press.</summary>
     [Test]

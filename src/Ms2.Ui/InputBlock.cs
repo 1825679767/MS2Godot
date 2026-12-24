@@ -28,9 +28,19 @@ public static class InputBlock
     /// without the session resume extension.</summary>
     public static Func<bool> ConnectionHeld = () => false;
 
+    /// <summary>The scene on screen is already left and only stays up until the next one can be built (a chosen language's tables are
+    /// written first); the game sets it. Not the client's, whose scene change shows at once: a click on the old scene would act on
+    /// a state it no longer belongs to (a second login, a character of the list just left). Boxes over the scene stay live.</summary>
+    public static Func<bool> SceneLeaving = () => false;
+
+    /// <summary>The scene on screen may start nothing: its connection is being taken up again (<see cref="ConnectionHeld"/>) or it is
+    /// already left (<see cref="SceneLeaving"/>). For the gates that do not ask the loading screen's flag.</summary>
+    public static bool RequestsHeld => ConnectionHeld() || SceneLeaving();
+
     /// <summary>No key or click reaches the field and its windows: a field move's loading screen is up
-    /// (<see cref="FieldMoveCover.Up"/>) or the connection is being taken up again (<see cref="ConnectionHeld"/>).</summary>
-    public static bool SceneHeld => FieldMoveCover.Up || ConnectionHeld();
+    /// (<see cref="FieldMoveCover.Up"/>), the connection is being taken up again (<see cref="ConnectionHeld"/>) or the scene is
+    /// being left (<see cref="SceneLeaving"/>).</summary>
+    public static bool SceneHeld => FieldMoveCover.Up || RequestsHeld;
 
     /// <summary>FUN_14116d7a0(0xf): the loading screen is up, a text field has the focus, instrument keyboard play is active, or the typing game is on.</summary>
     public static bool Active => SceneHeld || TextFieldFocused() || InstrumentEnsemble() || TypingGame;
@@ -38,6 +48,15 @@ public static class InputBlock
     /// <summary>FUN_14116d7a0(0xb) (CameraMgr::FUN_140aea7f0, camera.cpp:1912; inputkeyhandler.cpp:130): loading screen (1),
     /// text field focus (2), or typing game (8); omits instrument ensemble (4).</summary>
     public static bool ToolCameraBlocked => SceneHeld || TextFieldFocused() || TypingGame;
+
+    /// <summary>CUIService::FUN_141adbd10's flag (@0x141adbd10, uiservice.cpp:1163): GetMouseDelta gives the wheel as 0, so a
+    /// notch does nothing in the field. A window's skill channel sets it (<see cref="KeyInput.WheelHeld"/>), and the build
+    /// palette in its mode 1 (<paramref name="palette"/>, null without a session). The mouse over a window is the caller's.</summary>
+    public static bool WheelHeld(UgcKeyController palette) => KeyInput.WheelHeld || palette?.WheelHeld == true;
+
+    /// <summary>The whole of CUIService::FUN_141adbd10: the mouse is over a window (<paramref name="overUi"/>), or a window or
+    /// the palette holds the wheel (<see cref="WheelHeld"/>, m_n124).</summary>
+    public static bool MouseHeld(bool overUi, UgcKeyController palette) => overUi || WheelHeld(palette);
 
     /// <summary>The own pc's PCBase m_unk_158 (AddStateFlags), 0 without a pc; the game sets it.</summary>
     public static Func<uint> OwnStateFlags = () => 0;
@@ -164,7 +183,7 @@ public static class InputBlock
     /// group also holds the move channel (state flag 0x20), the flag term.
     /// </summary>
     public static bool InteractKeyRuns(int subScene, bool dead, uint ownStateFlags) =>
-        !PhotoModeActive && !ConnectionHeld() && subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
+        !PhotoModeActive && !RequestsHeld && subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
 
     /// <summary>
     /// CKeyTable::FUN_141431fc0 (@0x141431fc0, keytable.cpp:2620): m_nMode is not 0 (the attack channel of s_keyInput holds it at

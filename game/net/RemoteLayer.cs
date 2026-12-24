@@ -17,7 +17,7 @@ namespace Ms2Godot.Net;
 /// client's PC::vfunc_114 does (scenestategame.cpp:2509-2517), so its states, animations, steps, landings and ground material
 /// are its own; the casts are RemoteLayer.Casts.cs.
 /// </summary>
-public sealed partial class RemoteLayer : Node3D
+public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
 {
     sealed class Remote
     {
@@ -278,12 +278,16 @@ public sealed partial class RemoteLayer : Node3D
         () => r.Pc?.States.Dead ?? false);
     /// <summary>A field pet made (OnFieldAddPet once OnObjectCreated took it): the owner part runs in the session.</summary>
     public Action<Ms2.Net.Packets.FieldAddPet> PetAdded;
+    /// <summary>A field pet about to go (OnFieldRemovePet), its object still here: the owner part runs in the session.</summary>
+    public Action<int> PetRemoving;
     /// <summary>WorldService::FindPCById finds another player of the id.</summary>
     public bool HasUser(int objectId) => users.ContainsKey(objectId);
     /// <summary>AddHideReason / RemoveHideReason on a field npc or pet; false when it is not here.</summary>
     public bool SetNpcHideReason(int objectId, int reason, bool on) => npcs.SetHideReason(objectId, reason, on);
     /// <summary>PCBase::IsHidden of a field npc or pet.</summary>
     public bool NpcHidden(int objectId) => npcs.IsHidden(objectId);
+    /// <summary>The same without the wait for its body (<see cref="NpcLayer.IsHiddenInClient"/>), for what a pet sounds.</summary>
+    public bool NpcHiddenInClient(int objectId) => npcs.IsHiddenInClient(objectId);
     /// <summary>A field npc's or pet's position in client space (vfunc_18), dead or not; null when it is not here.</summary>
     public System.Numerics.Vector3? NpcPositionOf(int objectId) => npcs.ClientPosition(objectId);
     /// <summary>The centre of a field npc's body box (<see cref="NpcLayer.BoxCentre"/>).</summary>
@@ -1330,7 +1334,7 @@ public sealed partial class RemoteLayer : Node3D
                 ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, r.Ridee.Position, r.Ridee.RotationZ, mount.BodyScale, r.Ridee.SequenceLift)
                 : Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ, r.Pc.BuffRatio, r.Pc.SequenceLift),
             Kind = Ms2.Ui.Skills.HitKind.Pc, Team = team, PvPPoint = r.Pvp.HasPoint, Hp = r.HpCur, HpMax = r.HpMax,
-            Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId,
+            Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId, Survival = live?.GlobalSurvivalKind ?? 0,
             PvpOnOff = r.Buffs.IsPvpOnOff,
             ForceApplyTarget = r.Buffs.ForceApplyTarget,
             Hidden = r.Buffs.IsHidden || r.Pc.HasHideReason(Ms2.Ui.AutoHideZones.HideReason) || r.Pc.HasHideReason(Ms2.Ui.FieldSightBand.HideReason),
@@ -1397,9 +1401,6 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>The same turned by a full rotation (godot space).</summary>
     public void PlayEffect(string effect, Vector3 at, Basis rotation, int casterKind)
         => combat.PlayEffect(effect, at, rotation, casterKind);
-
-    /// <summary>How long an effect xml's parts stay (CombatLayer.EffectLength).</summary>
-    public float EffectLength(string effect) => combat.EffectLength(effect);
 
     /// <summary>Feature 0x8e and the server clock, which the layer switch (WornEquips.OutfitShown) reads.</summary>
     public Func<bool> Feature8e = () => false;
@@ -2211,6 +2212,7 @@ public sealed partial class RemoteLayer : Node3D
             case PetTamingEvent pt: npcs.SetPetKind(pt.PetId, pt.Kind); tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
             case NpcRemovedEvent nr:
                 damageCarry?.FlushBoxOnly();   // the records read before the death or removal run first (PickCarry)
+                if (nr.Pet) PetRemoving?.Invoke(nr.ObjectId);   // before the removal, which takes the pet's owner and hide reasons
                 npcs.Remove(nr.ObjectId, nr.Dead);
                 if (!nr.Dead) tamings?.Remove(nr.ObjectId);    // CPet's teardown: RemoveTamingBarEntity
                 // FieldDeadNpc keeps the corpse's buffs and their keep effects (CNpc::vfunc_125 leaves the AdditionalCliList)
@@ -2220,6 +2222,10 @@ public sealed partial class RemoteLayer : Node3D
                 if (!nr.Dead) NpcMagicOwnerRemoved(nr.ObjectId);
                 if (nr.Dead) LiveSession.Instance?.InteractNpcs?.SetDead(nr.ObjectId, true);
                 else LiveSession.Instance?.InteractNpcs?.Remove(nr.ObjectId);
+                break;
+            case NpcSoundEvent ns:
+                // OnPlayNpcSound (scenestategame.cpp:7302-7310): FindNpcById, then PlayVoiceAt at the npc's position
+                if (npcs.ClientPosition(ns.Sound.ObjectId) is { } mouth) World.NpcTalk.PlayVoiceAt(ns.Sound.Voice, new Vector3(mouth.X, mouth.Z, -mouth.Y));
                 break;
             case NpcMovedEvent nm:
                 npcs.Move(nm);

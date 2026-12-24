@@ -61,39 +61,41 @@ public sealed partial class ItemTooltip
     /// (FUN_1405c0870 / FUN_1405c0a70) in 0x48d (s_word_stat_max) at the whole range's max (FUN_1405c0c70 / FUN_1405c0e80),
     /// then in s_word_stat_max_color; each through FormatRandomOptionValue / FormatRandomSpecialOptionValue with group 4;
     /// the text is TrimRight'd. The slot is FindMergeData(item id, merge id). The tooltip's merge block and the merge revert
-    /// dialog (uiitemmergerevertdialog.cpp:198) use it. STILL-OPEN: the debug-mode merge id tag.
+    /// dialog (uiitemmergerevertdialog.cpp:198) use it. A GMS2 record has five merge steps (groups 4-8), each with its own merge id and
+    /// label. STILL-OPEN: the debug-mode merge id tag.
     /// </summary>
     public string MergeOptionDescription(Item item)
     {
-        var opt = item?.Record?.Options;
-        if (opt == null) return "";
-        var slot = Tables.MergeOptions.Find(item.Data, Tables.Items.Get(opt.MergeId));
         var text = new System.Text.StringBuilder();
-        var stats = opt.Stat[4];
-        foreach (int stat in AtlMapOrder(stats.Keys))
-        {
-            int v = stats[stat];
-            string line = MergeMark(slot, o => o.Stat == stat, v, StatValue(stat, v));
-            text.Append(RandomOptionRow(item, 4, stat, 0, v, line));
-        }
-        var specials = opt.Special[4];
-        foreach (int special in AtlMapOrder(specials.Keys))
-        {
-            int v = specials[special];
-            string line = MergeMark(slot, o => o.Special == special, v, SpecialValue(special, v, item.Data));
-            text.Append(RandomOptionRow(item, 4, -1, special, v, line));
-        }
+        foreach (var (group, stat, special, v, line) in MergeLines(item)) text.Append(OptionRow(item, group, stat, special, v, line));
         return text.ToString().TrimEnd();
     }
 
+    /// <summary>The merge options of an item, step by step, each with its marked text (<see cref="MergeMark"/>).</summary>
+    IEnumerable<(int Group, int Stat, int Special, OptionValue Value, string Line)> MergeLines(Item item)
+    {
+        var opt = item?.Record?.Options;
+        foreach (int group in ItemOptionReader.MergeGroups(opt))
+        {
+            if (!ItemOptionReader.Any(opt, group)) continue;
+            var slot = Tables.MergeOptions.Find(item.Data, Tables.Items.Get(opt.MergeIdOf(group)));
+            foreach (var (stat, special, v) in ItemOptionReader.Group(opt, group))
+                yield return (group, stat, special, v,
+                    MergeMark(slot, o => stat != -1 ? o.Stat == stat : o.Special == special, v, OptionText(stat, special, v, item.Data)));
+        }
+    }
+
     /// <summary>Each check takes the first slot option of the stat (or special) whose range is set, as the client's loops
-    /// pass over an unset one: in the top range, the max mark at the whole range's max and the max colour.</summary>
-    string MergeMark(IReadOnlyList<ItemMergeOptionTable.Option> slot, Func<ItemMergeOptionTable.Option, bool> match, int v, string line)
+    /// pass over an unset one: in the top range, the max mark at the whole range's max and the max colour. The GMS2 client marks and colours
+    /// only the whole range's max.</summary>
+    string MergeMark(IReadOnlyList<ItemMergeOptionTable.Option> slot, Func<ItemMergeOptionTable.Option, bool> match, OptionValue option, string line)
     {
         if (slot == null) return line;
+        int v = option.Units;
         var top = slot.FirstOrDefault(o => match(o) && ItemMergeOptionTable.IsSet(o.SecondMin, o.SecondMax));
         if (top == null || v < top.SecondMin || v > top.SecondMax) return line;
         var whole = slot.FirstOrDefault(o => match(o) && ItemMergeOptionTable.IsSet(o.FirstMin, o.FirstMax));
+        if (option.Global && whole?.FirstMax != v) return line;
         if (whole != null && whole.FirstMax == v) line = ClientFormat.Format(Common("s_word_stat_max"), line);
         return CommonF("s_word_stat_max_color", line);
     }

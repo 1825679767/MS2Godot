@@ -1,6 +1,6 @@
 namespace Ms2.Ui;
 
-/// <summary>Who draws the windows this client has a drawing of its own for, the bag and the item tooltips (ours; the original client
+/// <summary>Who draws the windows this client has a drawing of its own for, the bag, the character window, the npc talk and the item tooltips (ours; the original client
 /// has the movies only). One choice for all of them; the names are from when the bag was the only one.</summary>
 public enum BagUiMode
 {

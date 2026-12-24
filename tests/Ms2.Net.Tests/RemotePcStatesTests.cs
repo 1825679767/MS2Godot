@@ -24,7 +24,7 @@ public class RemotePcStatesTests {
         public bool OnWater => hitWater;
         public string Material = "";                     // m_str958
         float fallTime; bool fallRunning;
-        public bool InAirFor(int ms) => fallRunning && fallTime * 1000f > ms;
+        public bool InAirFor(int ms) => fallRunning && FallDelay.PassedMs(fallTime, ms);
         public bool Jumping { get; private set; }
         float v0, jumpT, jumpH;
         public bool Rising => Jumping && jumpT < JumpApexTime;
@@ -429,6 +429,20 @@ public class RemotePcStatesTests {
         sm.SequenceEnded(RemotePcStates.ActJumpLand);
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
         // the jump went up about 2h (StartJump(h): v0 = sqrt(2 * 2h * -g))
+    }
+
+    /// <summary>StateIdle asks InAirFor(0), which is 100 ms (pcbase.cpp:2544-2556): a step down does not start the fall.</summary>
+    [Test] public void AStandingPcFallsOnlyAfterAHundredMsWithoutGround() {
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.SequenceEnded(RemotePcStates.ActJumpLand);          // the spawn falls and lands
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        b.Position = new Vector3(0, 0, 1000);
+        Run(sm, 0.09f);
+        Assert.That((sm.Cur, b.OnGround), Is.EqualTo((RemotePcStates.StateIdle, false)), "in the air for less than 100 ms");
+        Run(sm, 0.1f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateFall));
     }
 
     [Test] public void AStuntJumpRecordPlaysTheStuntJumpUpAndDown() {
@@ -2703,6 +2717,23 @@ public class RemotePcStatesTests {
         {
             sm.Push(Rec(RemotePcStates.StateCoupleEmotion, sub, Vector3.Zero, Vector2.Zero, 0f, skill: 90220001, tail: tail));
         }
+    }
+
+    [Test] public void TheObserverStateTellsWhomItWatches() {
+        var sm = new RemotePcStates(new Body());
+        sm.Spawn(); Run(sm, 0.5f);
+        Assert.That(sm.ObservedCharacterId, Is.Zero);
+        void Watch(string who) { sm.Push(Rec(RemotePcStates.StateObserver, 0, Vector3.Zero, Vector2.Zero, 0f, anim: who)); Run(sm, 0.1f); }
+        Watch("2534274790395921");
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateObserver));
+        Assert.That(sm.ObservedCharacterId, Is.EqualTo(2534274790395921));
+        Watch("77");
+        Assert.That(sm.ObservedCharacterId, Is.EqualTo(77), "the next watched player, in the same state");
+        Watch("");
+        Assert.That(sm.ObservedCharacterId, Is.Zero);
+        Watch("77");
+        sm.Push(Rec(RemotePcStates.StateIdle, 1, Vector3.Zero, Vector2.Zero, 0f)); Run(sm, 0.1f);
+        if (sm.Cur != RemotePcStates.StateObserver) Assert.That(sm.ObservedCharacterId, Is.Zero, "only while it watches");
     }
 
     [Test] public void TheBannerStateShowsAndTakesDownTheRecordsBanner() {

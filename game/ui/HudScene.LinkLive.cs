@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui;
 
@@ -63,6 +64,18 @@ public partial class HudScene
     public bool? QuestBoxScripted(int questId, bool on)
     {
         if (!QuestStoryScripted(questId)) return null;
+        if (questLogSide.Native is QuestWindow win)
+        {
+            int row = win.RowOf(questId);
+            if (row < 0) return null;
+            if (QuestWindowState.Checked(win.Row(row)) != on)
+            {
+                if (row < win.List.First || row >= win.List.First + QuestWindow.ShownRows) win.List.MoveTo(row);
+                NativeQuestClick(QuestWindow.ListX + QuestWindow.CheckX + 10, QuestWindow.ListY + (row - win.List.First + 0.5) * QuestWindow.RowHeight);
+                row = win.RowOf(questId);
+            }
+            return row < 0 ? null : QuestWindowState.Checked(win.Row(row));
+        }
         var host = questLog.Host;
         AsContainer found = null;
         void Walk(AsContainer node)
@@ -114,6 +127,20 @@ public partial class HudScene
     /// <summary>Whether the quest log window is open, for the step's log line.</summary>
     public bool QuestLogOpenScripted() => questLog != null && questLogSide is { IsClosed: false };
 
+    void NativeQuestClick(double x, double y)
+    {
+        var (px, py) = QuestPoint(questLog, x, y);
+        questLog.Player.Click(px, py);
+        questLog.Step(3);
+    }
+
+    /// <summary>The native journal's story links whose text (after "event:") starts with <paramref name="prefix"/>.</summary>
+    System.Collections.Generic.List<(string Text, Godot.Vector2 At)> NativeStoryLinks(string prefix)
+    {
+        const string scheme = "event:";
+        return ((Native.QuestCanvas)questLog.View.Native).StoryLinks().Where(l => l.Url.StartsWith(scheme + prefix, StringComparison.OrdinalIgnoreCase)).Select(l => (l.Url[scheme.Length..], l.At)).ToList();
+    }
+
     static AsTextField StoryField(AsDisplayObject o)
     {
         if (o is AsTextField t && t.InstanceName == "story" && t.Parent?.InstanceName == "m_container") return t;
@@ -152,6 +179,7 @@ public partial class HudScene
     public string QuestStoryLinkTextScripted(string prefix, int which = 0)
     {
         if (questLog?.Host == null || questLogSide is not { IsClosed: false }) return null;
+        if (questLogSide.Native != null) return NativeStoryLinks(prefix).ElementAtOrDefault(which).Text;
         var field = StoryField(questLog.Player.Root);
         if (field == null) return null;
         FindStoryLink(field, prefix, which, out string text);
@@ -164,6 +192,14 @@ public partial class HudScene
     public string QuestStoryLinkScripted(string prefix, int which = 0)
     {
         if (questLog?.Host == null || questLogSide is not { IsClosed: false }) return null;
+        if (questLogSide.Native is QuestWindow win)
+        {
+            var (link, at) = NativeStoryLinks(prefix).ElementAtOrDefault(which);
+            if (link == null) return null;
+            if (at.Y < win.Content.First || at.Y > win.Content.First + win.View) win.Content.MoveTo((int)(at.Y - win.View / 2));
+            NativeQuestClick(QuestWindow.ContentX + at.X, QuestWindow.ContentY + at.Y - win.Content.First);
+            return link;
+        }
         var field = StoryField(questLog.Player.Root);
         if (field == null) return null;
         int target = FindStoryLink(field, prefix, which, out string text);
@@ -188,6 +224,7 @@ public partial class HudScene
     public string QuestStoryLinksScripted(string prefix)
     {
         if (questLog?.Host == null || questLogSide is not { IsClosed: false }) return "";
+        if (questLogSide.Native != null) return string.Join(" ", NativeStoryLinks(prefix).Select(l => l.Text).Distinct());
         var field = StoryField(questLog.Player.Root);
         if (field == null) return "";
         // the point is the field's local, drawn one (Player.LinkClick's): the char boxes are of the whole text

@@ -26,6 +26,7 @@ public class ChapterBookController : UiController
     /// channels, and vfunc_3 (hide, @0x140e0a800) gives them back (FUN_141901470(1, 0x4f37)). While it is up the own pc holds state
     /// flag 0x20: no move, jump, cast or pickup key and a shut move gate, and the action keys are off.</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndAttack, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     /// <summary>FUN_140e0a850 / FUN_140e0a890 call vfunc_2: the page takes the layers as it opens.</summary>
     public void Show() => keys.Take();

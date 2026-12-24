@@ -231,7 +231,7 @@ public partial class TailLinksCheck : Node3D
             $"after ClearAll re-add: count={ls.OwnTails?.Set.Of(10300262)?.Count}, links={ls.OwnTails?.LinkNodes}");
 
         // 3c. DropOwnPc() clears own tails (~PC / SetMyPC(0))
-        dropOwnPc.Invoke(ls, null);
+        dropOwnPc.Invoke(ls, new object[] { false });
         Check(ls.OwnTails == null, "DropOwnPc: OwnTails was not cleared");
 
         // 3d. Overlapping field exit: old field1 TreeExiting must not clear or duplicate new field2's ownTails

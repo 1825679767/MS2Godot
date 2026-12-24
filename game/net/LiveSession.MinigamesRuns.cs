@@ -190,6 +190,24 @@ public partial class LiveSession
                 await Loaded(() => hud.CoupleDanceEvent, "the couple dance event window", "minigames_danceevent.png");
                 break;
             }
+            case "survivalqueue":    // the Mushking Royale window by its menu entry: the solo queue and out of it again, by the server's states
+            {
+                hud.MapleSurvivalMenuScripted();
+                await Loaded(() => hud.MapleSurvivalLobby, "the Mushking Royale window", "minigames_survival_lobby.png");
+                if (hud.MapleSurvivalLobby is not { } lobby) break;
+                lobby.OnRegister();
+                await until(() => MapleSurvival.State == 1, 300);
+                await frames(20);
+                shot("minigames_survival_queued.png");
+                check("minigames: the server queues the player (state 1)", MapleSurvival.State == 1);
+                if (MapleSurvival.State != 1) break;     // refused: nothing to leave
+                lobby.OnUnregister();
+                await until(() => MapleSurvival.State == 0, 300);
+                await frames(20);
+                shot("minigames_survival_left.png");
+                check("minigames: the server takes the player out of the queue (state 0)", MapleSurvival.State == 0);
+                break;
+            }
             case var s when s.StartsWith("storm=", StringComparison.Ordinal):
             {
                 // storm=<hex body>: one SurvivalEvent at its exact length (a GM raw packet pads the 1-byte modes to 4), then the

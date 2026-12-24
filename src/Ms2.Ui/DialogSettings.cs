@@ -49,6 +49,7 @@ public sealed class DialogSettings
     }
 
     public void Set(string child, string name, int value) => Child(child).SetAttributeValue(name, value.ToString(CultureInfo.InvariantCulture));
+    public void Set(string child, string name, long value) => Child(child).SetAttributeValue(name, value.ToString(CultureInfo.InvariantCulture));
     public void Set(string child, string name, float value) => Child(child).SetAttributeValue(name, FormatG(value));
     /// <summary>XmlSetChildAttr (bool): writes "true" or "false" on a child element (uiminimapentity.cpp:1486-1487).</summary>
     public void Set(string child, string name, bool value) => Child(child).SetAttributeValue(name, value ? "true" : "false");
@@ -57,6 +58,11 @@ public sealed class DialogSettings
     public void Get(string child, string name, ref int value)
     {
         if ((string)Root.Element(child)?.Attribute(name) is string s && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)) value = v;
+    }
+
+    public void Get(string child, string name, ref long value)
+    {
+        if ((string)Root.Element(child)?.Attribute(name) is string s && long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)) value = v;
     }
 
     public void Get(string child, string name, ref float value)

@@ -200,6 +200,31 @@ public class RidingUiTests
         Ride(m, h, Row(99910090));
         Assert.That(Texts(h.Player.Root).Any(t => t.InstanceName == "m_tag" && t.Text == name), Is.True, "rideeName " + name + " in the tag");
     }
+
+    /// <summary>PlayerInfo.onRiding shows the bar's dismount button with the row's enableRideOffUI, and its click calls
+    /// "onRideOff" (UIMainPlayerInfo::vfunc_28, uimainplayerinfo.cpp:584-618, to OnRideOff :1446-1452).</summary>
+    [Test]
+    [GameData]
+    public void TheDismountButtonOfTheRidingBarAsksForTheRideOff()
+    {
+        var m = Model();
+        int asked = 0;
+        var c = new MainPlayerInfoController { RideOffRequested = () => asked++ };
+        var h = Load(c, m);
+        object Button() => h.Get(h.Get(h.Get(h.Entity, "m_playerInfo"), "m_ridee"), "m_rideOff");
+        void Click() => h.Player.Call(Button(), "dispatchEvent", new object[]
+            { h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }) });
+
+        Ride(m, h, Row(99910090) with { EnableRideOffUI = false });
+        Assert.That(Rt.ToBoolean(h.Get(Button(), "visible")), Is.False, "a row without enableRideOffUI has no button");
+        Ride(m, h, null);
+        Ride(m, h, Row(99910090) with { EnableRideOffUI = true });
+        Assert.That(Rt.ToBoolean(h.Get(Button(), "visible")), Is.True);
+        Assert.That(asked, Is.Zero);
+        Click();
+        Assert.That(asked, Is.EqualTo(1));
+    }
+
     // ---- UIAvatarRidee: the mount portrait of the main player info ----
 
     static UiHost LoadCapturing(UiController c, UiModel m, List<string> urls)

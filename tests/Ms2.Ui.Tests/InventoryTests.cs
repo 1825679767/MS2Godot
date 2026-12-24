@@ -1591,7 +1591,11 @@ public partial class InventoryTests
         int id = ItemFunctionSweepTests.ItemIds(packs).FirstOrDefault(i => t.Items.Get(i) is { } d && Fits(d));
         Assert.That(id, Is.Not.Zero, "a function item");
         var book = new ItemBook { TabOf = i => i / 10000000, BaseSlots = _ => 48 };
-        book.Apply(new ItemMessage.LoadTab(id / 10000000, new[] { new EquipItem { Id = id, Uid = 20, InventorySlot = 0, Amount = 3, Rarity = 1 } }));
+        book.Apply(new ItemMessage.LoadTab(id / 10000000, new[]
+        {
+            new EquipItem { Id = id, Uid = 20, InventorySlot = 0, Amount = 3, Rarity = 1 },
+            new EquipItem { Id = id, Uid = 21, InventorySlot = 1, Amount = 3, Rarity = 1, ExpiryTime = 5 },
+        }));
         var (h, c, _) = Load(model, book);
         int shown = c.Tabs.Select((x, i) => (x, i)).First(x => x.x.Tab == id / 10000000).i;
         h.Set(h.Child("m_tab"), "selectedIndex", shown);
@@ -1608,6 +1612,15 @@ public partial class InventoryTests
         Assert.That((sent.Count, raised.Count, notices.Count > 0 ? notices[^1] : null, boxes.Count), Is.EqualTo((0, 0, t.Common(0x2f7), 0)),
             "shut down: the notice, nothing sent, no handler, no box");
         shut = false;
+        c.SurvivalRefused = i => i == id;
+        c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
+        Assert.That((sent.Count, raised.Count, notices.Count, boxes.Count), Is.EqualTo((0, 0, 1, 0)), "a closed survival tab: nothing, not even the bind box");
+        c.View.ServerTime = () => 10;
+        c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.1" });
+        Assert.That(boxes, Is.Empty, "the closed tab is asked before the use checks: no box for the expired item");
+        c.SurvivalRefused = _ => false;
+        c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.1" });
+        Assert.That((sent.Count + raised.Count, boxes.Count), Is.EqualTo((0, 1)), "the tab is open: the expired item shows its box");
         c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
         TestContext.WriteLine($"function item {id}: {t.Items.Get(id).FunctionName}; boxes {string.Join("|", boxes)}");
         Assert.That((sent.Count + raised.Count, notices.Count), Is.EqualTo((1, 1)), "not listed: the use goes on, no second notice");

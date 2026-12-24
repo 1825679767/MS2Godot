@@ -10,8 +10,11 @@ namespace Ms2.Ui;
 /// (<see cref="InputBlock.OwnKeysBlocked"/>), and the move gate is shut (<see cref="MoveGate"/>);</item>
 /// <item>attack (FUN_141900ff0): CKeyTable::SetMode(0) (@0x14142bad0), the action keys (dialog toggles, quick slot items) are
 /// off while the mode is 0 (<see cref="InputBlock.ActionKeys"/>);</item>
-/// <item>skill (FUN_141900f70): CUIService::FUN_141adbdc0, the quick slot / skill use block. STILL-OPEN: not ported, the set
-/// and count are kept (<see cref="SkillBlocked"/>) and nothing reads them.</item>
+/// <item>skill (FUN_141900f70): CUIService::FUN_141adbdc0 (@0x141adbdc0, uiservice.cpp:1184), the UI service holds the
+/// mouse wheel: MS2InputService::GetMouseDelta (@0x140d8b130, ms2inputservice.cpp:372-386) then reads it as 0, so the field
+/// does not zoom (<see cref="WheelHeld"/>), and the camera edit window starts no turn (uicameraeditdialog.cpp:436,
+/// <see cref="InputBlock.MouseHeld"/>). The flag's last two readers (customize.cpp:327, itemcustomizecontroller_1b.cpp:195)
+/// gate the dragging of an item's 3D handles, which this client does not have.</item>
 /// </list>
 /// The callers: UIModalDialog::vfunc_47 (@0x141a556d0, uimodaldialog.cpp:84) is FUN_141901470 (move and attack), UIObject
 /// vfunc_47 (@0x14131edb0) FUN_141901420 (move and skill), UIMessageBox::vfunc_47 (@0x1419f7f00) the move and the attack
@@ -28,6 +31,9 @@ public sealed class KeyInputLayers
     // The game changes the layers on its main thread only (a dialog's show or hide); the lock is uncontended there. Tests
     // that run side by side can show dialogs at once outside a test's own layers (a fixture's one-time setup).
     readonly object gate = new();
+    /// <summary>The window that holds each layer, with its channels. The client has one dialog object per type id; ours can be two for a
+    /// while (one closing or replaced, one just opened), which share the id: the one that took the layer last is that dialog.</summary>
+    readonly Dictionary<int, (object Owner, uint Channels)> owners = new();
 
     /// <summary>m_nMode of the CKeyTable (SetMode, @0x14142bad0; 1 by default).</summary>
     public int ActionKeyMode { get; private set; } = 1;
@@ -37,6 +43,11 @@ public sealed class KeyInputLayers
 
     /// <summary>A layer holds the skill channel.</summary>
     public bool SkillBlocked => nSkill > 0;
+
+    /// <summary>A layer other than the observe window's holds the skill channel: the mouse wheel does not zoom the field.
+    /// Unlike the client, whose observe window (uiobservedialog.cpp:62) holds the wheel as every other, the one who watches
+    /// another player can still zoom, on purpose.</summary>
+    public bool WheelHeld { get; private set; }
 
     /// <summary>A layer holds the attack channel (the action keys' mode is 0).</summary>
     public bool AttackHeld => nAttack > 0;
@@ -70,13 +81,14 @@ public sealed class KeyInputLayers
         LocalPcFlag(nBlock == 0);
     }
 
-    /// <summary>FUN_141900f70 (@0x141900f70): the skill channel (its effect, FUN_141adbdc0, is not ported).</summary>
+    /// <summary>FUN_141900f70 (@0x141900f70): the skill channel, CUIService::FUN_141adbdc0(nBlock).</summary>
     public void Skill(bool release, int layer)
     {
         lock (gate)
         {
             if (!Layer(release, layer, skill)) return;
             Count(release, ref nSkill, 1);
+            WheelHeld = nSkill > (skill.Contains(Hud.ObserveDialogController.UiId) ? 1 : 0);
         }
     }
 
@@ -104,14 +116,53 @@ public sealed class KeyInputLayers
     /// <summary>FUN_141901470 (@0x141901470): move and attack (UIModalDialog::vfunc_47).</summary>
     public void MoveAndAttack(bool release, int layer) { Move(release, layer); Attack(release, layer); }
 
+    /// <summary>A window takes <paramref name="channels"/> (a mask) under <paramref name="layer"/>. A window that held the layer before is
+    /// replaced: what it took is this one's to give back.</summary>
+    public void Take(object owner, uint channels, int layer)
+    {
+        lock (gate) owners[layer] = (owner, channels | (owners.TryGetValue(layer, out var old) ? old.Channels : 0));
+        Channels(false, channels, layer);
+    }
+
+    /// <summary>A window gives back the layer it took last (<see cref="Take"/>). Nothing for a window that holds none or was replaced by
+    /// a newer one. True when no window is left on the layer.</summary>
+    public bool Give(object owner, int layer)
+    {
+        uint free;
+        lock (gate)
+        {
+            if (!owners.TryGetValue(layer, out var held)) return true;
+            if (!ReferenceEquals(held.Owner, owner)) return false;
+            free = held.Channels;
+            owners.Remove(layer);
+        }
+        Channels(true, free, layer);
+        return true;
+    }
+
+    /// <summary><paramref name="owner"/> holds <paramref name="layer"/> (<see cref="Take"/>); false after <see cref="ReleaseAll"/> or
+    /// <see cref="Clear"/>, and once another window took it.</summary>
+    public bool Holds(object owner, int layer)
+    {
+        lock (gate) return owners.TryGetValue(layer, out var held) && ReferenceEquals(held.Owner, owner);
+    }
+
+    /// <summary>The held layers by their dialog ids, for a log line: "move 0x4e48, attack 0x4e48".</summary>
+    public string Describe()
+    {
+        lock (gate)
+            return string.Join(", ", move.Select(l => $"move 0x{l:x}").Concat(skill.Select(l => $"skill 0x{l:x}")).Concat(attack.Select(l => $"attack 0x{l:x}")));
+    }
+
     /// <summary>FUN_1419012a0 (@0x1419012a0): every set and count cleared. The mode and the pc's flag are left as they are,
     /// as the client's does.</summary>
     public void Clear()
     {
         lock (gate)
         {
-            move.Clear(); skill.Clear(); attack.Clear();
+            move.Clear(); skill.Clear(); attack.Clear(); owners.Clear();
             nAttack = 0; nMove = 0; nSkill = 0;
+            WheelHeld = false;
         }
     }
 
@@ -122,7 +173,7 @@ public sealed class KeyInputLayers
     public void ReleaseAll()
     {
         int[] m, s, a;
-        lock (gate) { m = move.ToArray(); s = skill.ToArray(); a = attack.ToArray(); }
+        lock (gate) { m = move.ToArray(); s = skill.ToArray(); a = attack.ToArray(); owners.Clear(); }
         foreach (var l in m) Move(true, l);
         foreach (var l in s) Skill(true, l);
         foreach (var l in a) Attack(true, l);
@@ -157,6 +208,9 @@ public static class KeyInput
     /// <summary>CKeyTable m_nMode: 1 the action keys read, 0 a layer holds them.</summary>
     public static int ActionKeyMode => Shared.ActionKeyMode;
 
+    /// <summary>A window holds the mouse wheel from the field (<see cref="KeyInputLayers.WheelHeld"/>).</summary>
+    public static bool WheelHeld => Shared.WheelHeld;
+
     /// <summary>FUN_141901390 (@0x141901390).</summary>
     public static void Move(bool release, int layer) => Shared.Move(release, layer);
 
@@ -174,6 +228,12 @@ public static class KeyInput
 
     /// <summary>FUN_141901310 (@0x141901310).</summary>
     public static void Channels(bool release, uint channels, int layer) => Shared.Channels(release, channels, layer);
+
+    /// <summary><see cref="KeyInputLayers.Take"/>.</summary>
+    public static void Take(object owner, uint channels, int layer) => Shared.Take(owner, channels, layer);
+
+    /// <summary><see cref="KeyInputLayers.Give"/>.</summary>
+    public static bool Give(object owner, int layer) => Shared.Give(owner, layer);
 
     /// <summary>Every held layer given back (<see cref="KeyInputLayers.ReleaseAll"/>), at the HUD's teardown.</summary>
     public static void ReleaseAll() => Shared.ReleaseAll();

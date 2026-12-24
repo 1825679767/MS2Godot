@@ -106,7 +106,7 @@ public class CutSceneCinematicTests
         void FadeIn() => new FieldFadeIn
         {
             InFieldSubScene = () => layers.InFieldSubScene, CutScene = c.OnFadeInComplete,
-            Quests = () => { }, TalkPopup = () => { }, FameNotify = () => { }, SidePopup = () => { }, PkZone = () => { },
+            Quests = () => { }, TalkPopup = () => { }, FameNotify = () => { }, SidePopup = () => { }, SurvivalPass = () => { }, PkZone = () => { },
         }.Complete();
         KeyMode(true); Skip();
         Assert.That(c.SkipState, Is.EqualTo(1));

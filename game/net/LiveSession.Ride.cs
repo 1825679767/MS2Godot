@@ -37,6 +37,21 @@ public partial class LiveSession
         return true;
     }
 
+    /// <summary>The dismount button of the main player info (<see cref="RideOff.RequestFromUi"/>); false when nothing was sent.</summary>
+    public bool SendRideOffFromUi()
+    {
+        if (game == null || player == null || !IsInstanceValid(player)) return false;
+        var mount = player.Mount;
+        var ride = mount?.Data;
+        long now = System.Environment.TickCount64;
+        if (!rideOffButton.MayAsk(mount, now)) return false;
+        if (RideOff.RequestFromUi(mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false, Send) != RideOff.Outcome.Sent) return false;
+        rideOffButton.Asked(mount, now);
+        return true;
+    }
+
+    readonly RideOff.UiButtonGate rideOffButton = new();
+
     /// <summary>The attack key (action 0x49401) as held state, which the HUD's key events set (Unk_PCMove::IsActionKeyDown).</summary>
     public bool AttackKeyHeld;
 
@@ -68,11 +83,10 @@ public partial class LiveSession
         // rider's kind (Ridee::vfunc_58, :539-545), so a hideRider row's hidden body does not hide them
         p.PlayRideEffect = path =>
         {
-            if (remote == null || player == null || !IsInstanceValid(player)) return 0;
-            PlayOwnEffect(path, player.Mount?.Visual);
-            return remote.EffectLength(path);
+            if (player != null && IsInstanceValid(player)) PlayOwnEffect(path, player.Mount?.Visual);
         };
-        // Ridee::vfunc_12's loop effect at the own mount (ridee.cpp:527-534), the actor's kind the own pc's
+        p.RideEffectLive = id => remote?.IsKeptEffectLive(id) == true;
+        // Ridee::vfunc_12's loop effect (ridee.cpp:527-534) and the repeating sprint effects at the own mount, the actor's kind the own pc's
         p.KeepRideEffect = (path, actor) => SpawnKeptEffect(path, actor, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         p.StopRideEffect = StopKeptEffect;
         // the body's effect keys on the own PC, object kind 1 (PCBase::TextKeyEvent, pcbase.cpp:1009-1031)
@@ -444,10 +458,20 @@ public partial class LiveSession
         OwnSkillSetApplied?.Invoke();
     }
 
+    /// <summary>The own effects' skillSetIDs in <see cref="OwnSkillSets"/> (AdditionalCliList::Add / Remove). They wait for the
+    /// body while it is not bound, so the mount of the own FieldAddUser gives its set first.</summary>
+    public Ms2.Ui.Skills.BuffSkillSets OwnBuffSkillSets => ownBuffSkillSets ??= new(OwnSkillSets, () => SkillSetTable,
+        () => OwnSkillSetApplied?.Invoke(), () => bindPending);
+    Ms2.Ui.Skills.BuffSkillSets ownBuffSkillSets;
+
     /// <summary>~CSkillSystem with the old MyPC at a field change or a character's leave (<see cref="Ms2.Ui.Skills.SkillSetList.Drop"/>):
     /// the sets go, the HUD still listening leaves skill set mode, and the key table's lock is lifted before the next field's
     /// pages come.</summary>
-    void DropOwnSkillSets() => OwnSkillSets.Drop(SkillSetTable, KeyTable, OwnSkillSetApplied);
+    void DropOwnSkillSets()
+    {
+        ownBuffSkillSets?.Forget();
+        OwnSkillSets.Drop(SkillSetTable, KeyTable, OwnSkillSetApplied);
+    }
 
     /// <summary>CSkillSystem::Init @0x141764a80 (skillslot.cpp:1839-1846) of the new MyPC: ApplySkillSet, which without a set
     /// leaves a skill set mode the old field's mount left on (SendKeyTableMode7).</summary>

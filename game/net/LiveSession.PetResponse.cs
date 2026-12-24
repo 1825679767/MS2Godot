@@ -172,14 +172,35 @@ public partial class LiveSession
         if (PetOwnerAt(pet.OwnerId) is { } at && PetShown(pet.ObjectId, pet.OwnerId, own)) PlayPetSummonSound(at);
     }
 
-    /// <summary>CPet::vfunc_127 for the field pet of this object id (<see cref="PetShown(int, int, bool)"/>); false when it is no
-    /// pet here.</summary>
-    internal bool PetShown(int petObjectId) =>
-        remote?.PetOwnerOrNone(petObjectId) is >= 0 and var owner && PetShown(petObjectId, owner, owner != 0 && owner == selfObject);
+    /// <summary>The field pets' owner parts, for a new field's layer.</summary>
+    internal void BindPets(RemoteLayer layer)
+    {
+        layer.PetAdded = OnFieldPetAdded;
+        layer.PetRemoving = OnFieldPetRemoving;
+    }
 
-    /// <summary>CPet::vfunc_127 (<see cref="Ms2.Ui.Items.PetActor.Shown"/>) for a pet with an owner.</summary>
+    /// <summary>
+    /// OnFieldRemovePet's sound (scenestategame.cpp:9625-9638): with the owner pc here and the pet shown (vfunc_127), the system
+    /// sound <see cref="Ms2.Ui.Items.PetActor.RemoveSound"/> at the owner's position; the own pc's pet and another's alike.
+    /// </summary>
+    void OnFieldPetRemoving(int petObjectId)
+    {
+        int owner = remote?.PetOwnerOrNone(petObjectId) ?? -1;
+        if (owner <= 0 || PetOwnerAt(owner) is not { } at || !PetShown(petObjectId, owner, owner == selfObject)) return;
+        if (LiveCheck) GD.Print($"live: pet removal sound at {at}");
+        PlayPetSound(Ms2.Ui.Items.PetActor.RemoveSound, at);
+    }
+
+    /// <summary>CPet::vfunc_127 for the field pet of this object id, for its balloon (<see cref="PetShown(int, int, bool)"/>, and
+    /// not before its body is here); false when it is no pet here.</summary>
+    internal bool PetShown(int petObjectId) =>
+        remote?.PetOwnerOrNone(petObjectId) is >= 0 and var owner && !remote.NpcHidden(petObjectId)
+        && PetShown(petObjectId, owner, owner != 0 && owner == selfObject);
+
+    /// <summary>CPet::vfunc_127 (<see cref="Ms2.Ui.Items.PetActor.Shown"/>) for a pet with an owner. A pet just summoned, whose
+    /// body still loads, counts as shown: its summon sound comes with its add.</summary>
     bool PetShown(int petObjectId, int ownerId, bool ownerIsMine) =>
-        Ms2.Ui.Items.PetActor.Shown(PetOptionHides(ownerId, remote?.NpcHidden(petObjectId) ?? false, ownerIsMine), ownerIsMine,
+        Ms2.Ui.Items.PetActor.Shown(PetOptionHides(ownerId, remote?.NpcHiddenInClient(petObjectId) ?? false, ownerIsMine), ownerIsMine,
             GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false);
 
     /// <summary>
@@ -208,9 +229,13 @@ public partial class LiveSession
     void PlayPetSummonSound(System.Numerics.Vector3 at)
     {
         if (LiveCheck) GD.Print($"live: pet summon sound at {at}");
-        FieldAudio.Instance?.PlaySoundEvent(PetSummonSound, PetSummonSoundKind, new Vector3(at.X, at.Z, -at.Y),
-            player != null && IsInstanceValid(player) ? player.GlobalPosition : null);
+        PlayPetSound(PetSummonSound, at);
     }
+
+    /// <summary>FUN_1411a5110("ms2sound/sound/system", name, "", 1, the owner's position, 1.0, 0).</summary>
+    void PlayPetSound(string path, System.Numerics.Vector3 at) =>
+        FieldAudio.Instance?.PlaySoundEvent(path, PetSummonSoundKind, new Vector3(at.X, at.Z, -at.Y),
+            player != null && IsInstanceValid(player) ? player.GlobalPosition : null);
 
     /// <summary>
     /// OnTombstone's pet sound (scenestategame.cpp:9660-9675, <see cref="Ms2.Ui.Items.PetActor.TombSoundPlays"/>):
@@ -224,8 +249,7 @@ public partial class LiveSession
         if (LiveCheck) GD.Print($"live: pet tomb hit owner {ownerId} pet {petObjectId} shown {shown} owner here {at != null}");
         if (!Ms2.Ui.Items.PetActor.TombSoundPlays(true, petObjectId, shown, at != null)) return;
         if (LiveCheck) GD.Print($"live: pet tomb sound at {at.Value}");
-        FieldAudio.Instance?.PlaySoundEvent(Ms2.Ui.Items.PetActor.TombSound, 1, new Vector3(at.Value.X, at.Value.Z, -at.Value.Y),
-            player != null && IsInstanceValid(player) ? player.GlobalPosition : null);
+        PlayPetSound(Ms2.Ui.Items.PetActor.TombSound, at.Value);
     }
 
     /// <summary>WorldService::FindPCById(object id)->vfunc_77: the own or a field player's name; null when the player is not here.</summary>

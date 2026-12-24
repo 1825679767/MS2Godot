@@ -24,6 +24,8 @@ public sealed class FieldFadeIn
     public required Action FameNotify { get; init; }
     /// <summary>UISidePopupTalk's listener (@0x140e87ec0).</summary>
     public required Action SidePopup { get; init; }
+    /// <summary>The global client's UIMapleSurvivalPassDialog listener (@0x140697e90): the pass window opens in the mode's lobby.</summary>
+    public required Action SurvivalPass { get; init; }
     /// <summary>UISceneGamePlay::vfunc_58's own pk zone notice.</summary>
     public required Action PkZone { get; init; }
 
@@ -36,6 +38,7 @@ public sealed class FieldFadeIn
         TalkPopup();
         FameNotify();
         SidePopup();
+        SurvivalPass();
         PkZone();
         return true;
     }

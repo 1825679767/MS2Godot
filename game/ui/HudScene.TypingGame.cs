@@ -59,6 +59,16 @@ public partial class HudScene
         if (typingGameMovie != null) { typingGameMovie.Host.Unload(); typingGameMovie.QueueFree(); typingGameMovie = null; }
         typingGame = c;
         typingGameMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        // a game whose movie does not load is never up: nobody could play it to its end, so it holds nothing (vfunc_84 runs for an open dialog)
+        if (!typingGameMovie.Loaded)
+        {
+            GD.PushWarning("typing game: the movie did not load, the game is not shown");
+            typingGameMovie.Host.Unload();
+            typingGameMovie.Free();
+            typingGameMovie = null;
+            typingGame = null;
+            return;
+        }
         uiRoot.AddChild(typingGameMovie);
         c.Opened();
         if (Net.LiveSession.LiveCheck) GD.Print($"live: typing game open digits {digits} limit {limit}");

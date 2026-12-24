@@ -358,6 +358,8 @@ src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(m.Name, m.FirstId, m.CharId, 
 src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(name, accountId, characterId, null, null)	1	masked where it is drawn: Row puts ShownName on it
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	bride	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	groom	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/SurvivalKillLogDialogController.cs	target	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/SurvivalKillLogDialogController.cs	weapon.Length != 0 ? target + " (" + weapon + ")" : target	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Bride)	1	not drawn: the portrait of the couple
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Groom)	1	not drawn: the portrait of the couple
 src/Ms2.Ui/Hud/WhisperNotifyController.cs	name	-	game data
@@ -370,6 +372,7 @@ src/Ms2.Ui/InvalidNameRename.cs	name ?? ""	3	the name the user typed: the refuse
 src/Ms2.Ui/Items/EnchantScrollBook.cs	new EnchantScrollPutRequest(SlotOwner, item.Uid)	-	game data
 src/Ms2.Ui/Items/EquipmentSetName.cs	e.Name	-	game data
 src/Ms2.Ui/Items/IndividualDropTable.cs	name	-	game data
+src/Ms2.Ui/Items/ItemSheet.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Box.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Box.cs	product.Name ?? ""	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Box.cs	withName ? "export_common_tooltip_item_package_and_name" : "export_common_tooltip_item_package"	-	game data
@@ -385,6 +388,8 @@ src/Ms2.Ui/Items/PetActor.cs	name	-	game data
 src/Ms2.Ui/LiveInteractObjects.cs	counts[name]	-	game data
 src/Ms2.Ui/LiveInteractObjects.cs	name	-	game data
 src/Ms2.Ui/OwnStateExit.cs	name	-	game data
+src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
+src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data
 src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data
 src/Ms2.Ui/QuestUserFindAction.cs	targetName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/ServerListDialogController.cs	s.Name	-	game data

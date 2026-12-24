@@ -15,7 +15,7 @@ namespace Ms2.Ui.Skills;
 public sealed class AdditionalCache
 {
     /// <summary>The format and parse version: bump it with any change to what the build writes or how the XML is read.</summary>
-    public const int Version = 38;     // 2: the levels' EventBuffType; 3: PvpOnOff; 4: ForceApplyTarget, Hide; 5: SpecialEffect; 6: InvokeEffect; 7: SpecialAbility; 8: DisableRevivalHere; 9: Invincible, SuperArmor, SuperArmorApplyFieldType; 10: the GMS2 additionaleffect/ files; 11: the GMS2 koradditionaldescription files; 12: the GMS2 special abilities; 13: MaxBuffCount, Stun, StunAnimation; 14: the motion effects, InvokeEvent, OverlapKeep; 15: DotSoundMaterial; 16: IconBalloonOnOff; 17: Category; 18: the Shield; 19: AttackPossibleSkillIds; 20: the Recovery rows; 21: AlphaBlending; 22: Scale; 23: AllowBattleRidingState; 24: ConfusionMove; 25: NoFly; 26: SkillUseDisable, SkillUseDisableIds; 27: ItemSlotDisable; 28: FixedZRotation; 29: ImmediateActiveRequireSkill, UsedSkillIds; 30: VisibleItemOption; 31: InfinitySp, ConsumeSpRate, ConsumeSpChangeHpRate, the GMS2 sp cost option type; 32: the Recovery show-text, rate and no-critical fields, IntervalTick, DotCondition; 33: the GMS2 cooldown option type; 34: TailEffect; 35: the Additional and Skill chain rows (Additionals, Skills); 36: HitImmuneBreak; 37: CostumeSetId; 38: SoundPitch, CoolDownTime, Group
+    public const int Version = 39;     // 2: the levels' EventBuffType; 3: PvpOnOff; 4: ForceApplyTarget, Hide; 5: SpecialEffect; 6: InvokeEffect; 7: SpecialAbility; 8: DisableRevivalHere; 9: Invincible, SuperArmor, SuperArmorApplyFieldType; 10: the GMS2 additionaleffect/ files; 11: the GMS2 koradditionaldescription files; 12: the GMS2 special abilities; 13: MaxBuffCount, Stun, StunAnimation; 14: the motion effects, InvokeEvent, OverlapKeep; 15: DotSoundMaterial; 16: IconBalloonOnOff; 17: Category; 18: the Shield; 19: AttackPossibleSkillIds; 20: the Recovery rows; 21: AlphaBlending; 22: Scale; 23: AllowBattleRidingState; 24: ConfusionMove; 25: NoFly; 26: SkillUseDisable, SkillUseDisableIds; 27: ItemSlotDisable; 28: FixedZRotation; 29: ImmediateActiveRequireSkill, UsedSkillIds; 30: VisibleItemOption; 31: InfinitySp, ConsumeSpRate, ConsumeSpChangeHpRate, the GMS2 sp cost option type; 32: the Recovery show-text, rate and no-critical fields, IntervalTick, DotCondition; 33: the GMS2 cooldown option type; 34: TailEffect; 35: the Additional and Skill chain rows (Additionals, Skills); 36: HitImmuneBreak; 37: CostumeSetId; 38: SoundPitch, CoolDownTime, Group; 39: SkillSetId
     const uint Magic = 0x4441324D;     // "M2AD"
     const uint EndMagic = 0x444E4541;  // "AEND"
 
@@ -145,7 +145,7 @@ public sealed class AdditionalCache
             w.Write(l.SuperArmorApplyFieldType);
             w.Write(l.MaxBuffCount);
             w.Write(l.TailEffect);
-            w.Write(l.CostumeSetId);
+            w.Write(l.CostumeSetId); w.Write(l.SkillSetId);
             w.Write(l.SoundPitch); w.Write(l.CoolDownTime); w.Write(l.Group);
             w.Write(l.Stun);
             w.Write(l.StunAnimation ?? "");
@@ -351,7 +351,7 @@ public sealed class AdditionalCache
                 EventBuffType = r.ReadUInt32(), PvpOnOff = r.ReadBoolean(), DisableRevivalHere = r.ReadBoolean(),
                 ForceApplyTarget = r.ReadInt32(), Hide = r.ReadInt32(), Invincible = r.ReadInt32(),
                 SuperArmor = r.ReadUInt32(), SuperArmorApplyFieldType = r.ReadInt32(),
-                MaxBuffCount = r.ReadUInt32(), TailEffect = r.ReadInt32(), CostumeSetId = r.ReadUInt32(), SoundPitch = r.ReadInt32(), CoolDownTime = r.ReadSingle(), Group = r.ReadInt32(), Stun = r.ReadUInt32(), StunAnimation = r.ReadString(), ConfusionMove = r.ReadInt32(), NoFly = r.ReadInt32(), SkillUseDisable = r.ReadUInt32(), SkillUseDisableIds = ReadUInts(r), ItemSlotDisable = r.ReadUInt32(),
+                MaxBuffCount = r.ReadUInt32(), TailEffect = r.ReadInt32(), CostumeSetId = r.ReadUInt32(), SkillSetId = r.ReadInt32(), SoundPitch = r.ReadInt32(), CoolDownTime = r.ReadSingle(), Group = r.ReadInt32(), Stun = r.ReadUInt32(), StunAnimation = r.ReadString(), ConfusionMove = r.ReadInt32(), NoFly = r.ReadInt32(), SkillUseDisable = r.ReadUInt32(), SkillUseDisableIds = ReadUInts(r), ItemSlotDisable = r.ReadUInt32(),
                 SpecialEffectType = r.ReadInt32(), SpecialEffectProbability = r.ReadSingle(), SpecialEffectValues = ReadValues(r),
                 InvokeSkillId = r.ReadUInt32(), InvokeSkillGroupId = r.ReadUInt32(), InvokeEffectId = r.ReadUInt32(), InvokeEffectGroupId = r.ReadUInt32(),
                 InvokeTypes = ReadInts(r), InvokeValues = ReadInts(r), InvokeRates = ReadFloats(r),
