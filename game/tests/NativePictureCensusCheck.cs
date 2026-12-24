@@ -96,6 +96,9 @@ public partial class NativePictureCensusCheck : Node
         Array.IndexOf(Areas, symbol[(symbol.LastIndexOf('/') + 1)..]) >= 0
         || !pics.Part(symbol, "seen", static (name, _) => Array.IndexOf(Areas, name) < 0, frame, Transform2D.Identity, nested: frame).Left.Contains("polygon");
 
+    /// <summary>A text colour ("#0000FF") among a window's names; a symbol without a class is "#" and its number.</summary>
+    static bool IsColour(string name) => name.Length == 7 && name[0] == '#' && name.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
+
     static readonly string[] Areas = { "hitarea", "m_hitarea", "m_mask", "m_strike" };
 
     void Walk(string set, UiAssets assets, string movie, Action<NativePictures> ask, params Type[] naming)
@@ -111,7 +114,7 @@ public partial class NativePictureCensusCheck : Node
         var symbols = new HashSet<string>(art.Pictures.Made.Select(m => m.Name.Split(' ')[0]));
         foreach (var type in naming)
             foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-                if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && art.Pictures.Has(name)) symbols.Add(name);
+                if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && !IsColour(name) && art.Pictures.Has(name)) symbols.Add(name);
 
         if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie or QuestCanvas.Movie or MailCanvas.Movie)
             foreach (string name in BagSlotLook.Symbols) if (!art.Pictures.Has(name)) fails.Add($"{at}: no slot picture {name}");
