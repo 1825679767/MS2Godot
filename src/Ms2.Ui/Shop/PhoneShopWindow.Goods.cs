@@ -61,7 +61,7 @@ public sealed partial class PhoneShopWindow
 
     void PickLine(int row)
     {
-        if (!Shop.Enabled) { Say(Own("wait")); return; }
+        if (!Shop.Enabled) { Say(Wait); return; }
         LeaveSearch();
         Shop.PickCategory(row);
     }
@@ -164,7 +164,7 @@ public sealed partial class PhoneShopWindow
             : offer is { Open: false, OnlyMoney: false } ? (Reason(row, offer.Why), PhoneKit.Bad)
             : (Flat(row["remain"] as string), PhoneKit.Quiet);
         string tag = row["bgSaleText"] as string is { Length: > 0 } percent ? "-" + percent
-            : row["saleTag"] is { } t && Convert.ToInt32(t) is var n && n > 0 && n < SaleTags.Length ? T("$s_saletag_" + SaleTags[n]) : "";
+            : row["saleTag"] is { } t && Convert.ToInt32(t) is var n && n > (ShopWindow.ShowsOnly(row) ? 1 : 0) && n < SaleTags.Length ? T("$s_saletag_" + SaleTags[n]) : "";      // the new things say it already
         int lines = note.Length > 0 || tag.Length > 0 ? 3 : 2;
         int Middle(int k) => box.Y + g + (int)Math.Round((k + 0.5) * slot / lines);
         var name = PhoneMarkup.Plain(row["label"] as string ?? "", PhoneKit.White);
@@ -214,14 +214,14 @@ public sealed partial class PhoneShopWindow
         if (Group != 0) return false;
         var cells = new List<PhoneKit.Cell>
         {
-            new("usable", T("$s_shop_check_enable_item"), Shop.ToggleUsable, Shop.Enabled ? null : Own("wait"), Look: Shop.UsableOnly ? PhoneLook.CellOn : PhoneLook.Grey),
+            new("usable", T("$s_shop_check_enable_item"), Shop.ToggleUsable, Shop.Enabled ? null : Wait, Look: Shop.UsableOnly ? PhoneLook.CellOn : PhoneLook.Grey),
         };
         if (Shop.GaugeShown)
         {
             cells.Add(new("time", TimeLeft(), SayTime));
             long price = controller.RestockPrice;
             if (Shop.ResetLine.Button && Shop.Layout.Reset.Width > 0)
-                cells.Add(new("restock", price > 0 ? Shown(price) + " \u00b7 " + T("$s_shop_reset") : T("$s_shop_reset"), AskRestock, !Shop.Enabled ? Own("wait") : controller.WhyNotRestock() is { Length: > 0 } why ? Flat(why) : null,
+                cells.Add(new("restock", price > 0 ? Shown(price) + " \u00b7 " + T("$s_shop_reset") : T("$s_shop_reset"), AskRestock, !Shop.Enabled ? Wait : controller.WhyNotRestock() is { Length: > 0 } why ? Flat(why) : null,
                     Icon: price > 0 && Kit.Font.Shape(controller.RestockPurse.Icon) > 0 ? controller.RestockPurse.Icon : null, Key: "restock " + price));
         }
         else if (Shop.Notice.Length > 0)

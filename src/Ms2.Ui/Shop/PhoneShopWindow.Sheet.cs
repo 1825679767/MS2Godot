@@ -25,9 +25,15 @@ public sealed partial class PhoneShopWindow
         BuildSheet(Details, s);
     }
 
-    void FillSheet(IReadOnlyDictionary<string, object> data, Item item, out bool compared)
+    Item worn;       // what the chosen thing is compared with, while its own tab is shown
+
+    /// <summary>What the slot of the worn thing's picture shows.</summary>
+    public bool WornMembers(List<(string, object)> into) => worn != null && controller.Model is { } m && ItemSlot.Build(into, worn, m.HasLocalPlayer, ItemPreviewController.EquipSlotFlags, m);
+
+    void FillSheet(IReadOnlyDictionary<string, object> data, Item item, Func<Item, Item> beside)
     {
-        compared = false;
+        bool compared = false;
+        worn = null;
         string how = data != null ? ItemTooltipLayout.Text(data.TryGetValue("tooltip", out object name) ? name : null) : null;
         if (how == "export_common_tooltip_tooltipCompare")
         {
@@ -41,6 +47,7 @@ public sealed partial class PhoneShopWindow
         if (sheet.Name.Length == 0) sheet.Name = head.Name(item) ?? "";
         if (!compared) { sheetTab = 0; return; }
         sheet.Tab = sheetTab;
+        if (sheetTab == 1 && (worn = beside(item)) != null) sheet.Binding = EquippedKey;
         sheet.Tabs.Add(new("this one", Bags("this_one"), () => ShowTab(0)));
         sheet.Tabs.Add(new("equipped", Word("s_word_equiped", Bags("equipped")), () => ShowTab(1)));
     }
@@ -69,7 +76,7 @@ public sealed partial class PhoneShopWindow
         if (at < 0 || controller.ListedItem(kind, serial) is not { } item) { sheet.Nothing = true; return; }
         var row = Shop.Rows[at];
         (sheet.Slot, sheet.Binding) = (at, ChosenKey);
-        FillSheet(Tip?.Invoke(row), item, out _);
+        FillSheet(Tip?.Invoke(row), item, controller.WornBeside);
         AddTerms(row);
         AddMore(row, item);
         if (controller.OfferOf(kind, serial, count) is not { } offer) { Lay(null, null); return; }
@@ -126,7 +133,7 @@ public sealed partial class PhoneShopWindow
         string thing = Named(controller.ListedItem(kind, serial), (long)count * offer.Bundle);
         AskQuestion(new PhoneQuestion(Common(0x45f), Common(0x28d) + "\n" + thing + "\n" + With("price_is", Shown(offer.Price * count), PurseFor(offer).Name), Common(0x47d), No, () =>
         {
-            if (!Shop.Enabled) { Say(Own("wait")); return; }
+            if (!Shop.Enabled) { Say(Wait); return; }
             if (ChosenRow is not (>= 0 and var now) || controller.OfferOf(kind, serial, count) is not { } again) { Say(Own("not_now")); return; }
             if (OfferKey(again) != key) { Say(Own("price_changed")); return; }
             if (!again.Open) { Say(Flat(again.Why)); return; }
@@ -149,12 +156,12 @@ public sealed partial class PhoneShopWindow
         int at = ChosenSlot;
         if (at < 0 || bag.FindItem(uid) is not { } item) { sheet.Nothing = true; return; }
         (sheet.Slot, sheet.Binding) = (at, ChosenKey);
-        FillSheet(bag.GetSlotTooltip(InventoryController.SlotName(at)) as IReadOnlyDictionary<string, object>, item, out _);
+        FillSheet(bag.GetSlotTooltip(InventoryController.SlotName(at)) as IReadOnlyDictionary<string, object>, item, bag.WornCompare);
         bag.SetCursor?.Invoke(InventoryController.HandCursor);       // the bag's tooltip gives the mouse the shop's hand
         int have = (int)Math.Max(1, item.Count);
         count = Math.Clamp(count, 1, have);
         whyShown = controller.WhyNotSell(item);
-        string why = whyShown.Length > 0 ? Flat(whyShown) : sent == uid ? Own("wait") : null;
+        string why = whyShown.Length > 0 ? Flat(whyShown) : sent == uid ? Wait : null;
         long id = uid, one = bag.SellPrice(item);
         var deal = new Deal(have, have, Common(0x47e), Own("you_get"), controller.PurseOf(1, 0), one * count, false, why);
         int n = count;
@@ -173,7 +180,7 @@ public sealed partial class PhoneShopWindow
             Mark(Details);
         }
         if (bag.SellQuestion(item, n) is not { } ask) { Send(); return; }
-        string text = PhoneMarkup.Text(ask) + "\n" + Named(item, n) + "\n" + With("price_is", Shown(bag.SellPrice(item) * n), controller.PurseOf(1, 0).Name);
+        string text = PhoneMarkup.Text(ask) + "\n" + Named(item, n) + "\n" + With("get_is", Shown(bag.SellPrice(item) * n), controller.PurseOf(1, 0).Name);
         AskQuestion(new PhoneQuestion(Common(0x460), text, Common(0x47e), No, Send, Danger: true));
     }
 
@@ -203,7 +210,7 @@ public sealed partial class PhoneShopWindow
             Kit.TabRow(a.Parts, "sheet tabs", new PhoneRect(c.X, y, c.W, M.Button), sheet.Tabs, sheet.Tab, M.Big);
             y += M.Button + g;
         }
-        string wait = Shop.Enabled ? null : Own("wait");
+        string wait = Shop.Enabled ? null : Wait;
         int small = sheet.Small.Count > 0 ? (c.W - g) * 3 / 10 : 0;
         if (given is { } d)
         {
@@ -255,7 +262,7 @@ public sealed partial class PhoneShopWindow
         var value = new PhonePart
         {
             Name = "amount", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = new PhoneRect(box.X + step + g, box.Y, box.W - 2 * step - most - 3 * g, box.H), Row = row,
-            Tap = () => AskNumber(new PhoneNumberAsk(PhoneMarkup.Text(sheet.Name), 1, allowed, count, T("$s_ms2godot_shop_take"), No, n => SetCount((int)n, allowed))),
+            Tap = () => AskNumber(new PhoneNumberAsk(PhoneMarkup.Text(sheet.Name), 1, allowed, count, Word("s_word_ok", Own("take")), No, n => SetCount((int)n, allowed))),
         };
         Details.Parts.Add(Kit.Face(value, Shown(count), M.Big, PhoneKit.White));
         Details.Parts.Add(Step("one more", "+", value.Box.Right + g, count + 1));

@@ -307,7 +307,10 @@ public partial class ShopTests
         s.C.ReadRepurchaseStart(2);
         s.C.ReadRepurchaseAdd([Cheap()[0] with { Serial = 501 }, Cheap()[1] with { Serial = 502 }]);
         s.Run();
+        ((IShopWindow)s.W.Shop).SetNew(1, true);
+        Assert.That(s.Part(s.W.Goods, "tab 1").Dot, Is.True);
         s.Tap(s.W.Goods, "tab 1");
+        Assert.That(s.Part(s.W.Goods, "tab 1").Dot, Is.False, "it is looked at");
         Assert.That(s.W.Group, Is.EqualTo(1));
         Assert.That(s.W.SearchBox.Empty, Is.True, "nothing to search");
         s.Choose(502);
@@ -386,6 +389,7 @@ public partial class ShopTests
         s.Tap(s.W.Goods, "slot 5");
         s.Tap(s.W.Details, "main", 2);
         Assert.That(s.Question, Is.Not.Null.And.Not.Contain("<"));
+        Assert.That(s.Question, Does.Contain("You get: ").And.Not.Contain("Price"));
         s.Tap(s.W.Popup, "no");
         s.Tap(s.W.Details, "main");
         Assert.That(s.C.EscapeKey(), Is.True);
@@ -399,6 +403,39 @@ public partial class ShopTests
         s.Sold(2);
         if (s.W.PopupName != null) s.Tap(s.W.Popup, "yes");
         Assert.That(s.Sent(), Is.Empty, "it went while it was asked");
+    }
+
+    [Test, GameData]
+    public void TheWornThingsTabShowsItsOwnPicture()
+    {
+        var s = new Stall();
+        s.C.Wearer = () => new Ms2.Net.Packets.PcInfo { IsLocal = true, JobGroup = 10, Level = 50, Equips = new List<EquipItem> { new() { Id = 11400012, Uid = 91, Rarity = 1, Amount = 1, Slot = EquipSlot.CL } } };
+        string Picture(string of)
+        {
+            Assert.That(s.Part(s.W.Details, "details picture").Binding, Is.EqualTo(of));
+            var members = new List<(string, object)>();
+            var look = new BagSlotLook();
+            look.Read(of == PhoneShopWindow.EquippedKey && s.W.WornMembers(members) ? members : of == PhoneShopWindow.ChosenKey ? s.W.Shop.Rows[s.W.ChosenRow].Members : null);
+            return look.Icon;
+        }
+        s.Choose(11);
+        string own = Picture(PhoneShopWindow.ChosenKey);
+        s.Tap(s.W.Details, "equipped");
+        string worn = Picture(PhoneShopWindow.EquippedKey);
+        Assert.That(worn, Is.Not.Null.And.Not.EqualTo(own));
+        s.Choose(12);
+        Assert.That(Picture(PhoneShopWindow.ChosenKey), Is.EqualTo(worn), "the one worn is sold here too");
+    }
+
+    [Test, GameData]
+    public void TheMoneyOfThePhonesShopStaysInItsPlace()
+    {
+        var s = new Stall(new[] { Products()[0], new ShopProduct { Serial = 17, ItemId = 11700027, Rarity = 1, Currency = 3, Price = 30, OriginalPrice = 30, Count = 1, Categories = "CL" } });
+        string Shown() => string.Join(" ", s.W.Bar.Parts.Where(p => p.Name.StartsWith("money")).SelectMany(p => p.Texts).Select(t => t.Text));
+        s.W.Settle();
+        string before = Shown();
+        Assert.That(before, Is.Not.Empty);
+        foreach (var row in s.W.Shop.Rows.ToArray()) { s.Choose(row.Serial); s.Run(); Assert.That(Shown(), Is.EqualTo(before)); }
     }
 
     [Test, GameData]

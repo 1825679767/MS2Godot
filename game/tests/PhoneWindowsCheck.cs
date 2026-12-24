@@ -262,7 +262,8 @@ public partial class PhoneWindowsDriver : Node
         Call("OpenShop");
         yield return Settle;
         Check(Of<ShopController>() is { Fitted: null, Dimmed: false, View.Native: Ms2Godot.Ui.Native.PhoneShopCanvas } && PhoneWindows.Covers, "the shop is not the phone's");
-        Check(BagNow() == null && Of<MyInfoController>() == null, "the phone's bag stayed open under the phone's shop");
+        Check(BagNow() == null, $"the phone's bag stayed open under the phone's shop ({BagNow()?.Native?.GetType().Name})");
+        Check(Of<MyInfoController>() == null, "the character's half of the phone's bag stayed open under the phone's shop");
         Back();
         yield return Settle;
         yield return Settle;

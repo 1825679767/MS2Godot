@@ -19,7 +19,7 @@ public sealed partial class PhoneShopWindow
         list.View = default;
         list.Content = 0;
         Figure = default;
-        string wait = Shop.Enabled ? null : Own("wait");
+        string wait = Shop.Enabled ? null : Wait;
         if (!Shop.FigureShown) { list.Sized(); return; }
         var cells = new List<PhoneKit.Cell>
         {

@@ -101,7 +101,7 @@ public partial class HudScene
         c.OpenInventoryState = () => (inventory, inventory != null && !inventory.IsClosed);
         c.InventoryWindowPos += _ =>
         {
-            if (shop is { CoversStage: true }) return;      // a phone's shop has the bag inside it
+            if (c.CoversStage) return;      // a phone's shop has the bag inside it; it asks while it loads, before it is the open shop
             if (inventory == null || inventory.IsClosed) OpenInventory();
             shop?.PlaceBesideOpenedInventory(inventory);
         };

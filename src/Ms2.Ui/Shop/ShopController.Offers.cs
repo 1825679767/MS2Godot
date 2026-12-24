@@ -96,6 +96,10 @@ public sealed partial class ShopController
         return FindMeratItem(serial) is { Product: { } prem } m ? m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade) : null;
     }
 
+    /// <summary>The worn item that a listed one is compared with (<see cref="GetTooltip"/>), null when nothing is worn there.</summary>
+    public Item WornBeside(Item item) => item == null || Model == null ? null
+        : WornEquipment.Of(Wearer?.Invoke(), Model.Tables.Items, Model.Tables.ItemModels)?.InSlotOf(item, Model.Tables.ItemModels, ShiftHeld());
+
     /// <summary>The price before the sale, 0 without one.</summary>
     public long FullPrice(int kind, int serial)
     {
@@ -118,7 +122,7 @@ public sealed partial class ShopController
         {
             2 => Model.Tables.ItemName(itemId) ?? "",
             3 or 10 => "$s_ms2godot_bag_merets",
-            0xb => "$s_ms2godot_shop_guild_fund",
+            0xb => "$s_guild_info_fund_name",
             4 or 5 or 6 or 7 or 0xc or 0xd or 0xe or 0x10 => TokenPocketController.NameKey(currency),
             _ => FormatCurrencyName(Model.Tables, currency),
         };

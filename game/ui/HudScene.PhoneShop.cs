@@ -17,6 +17,17 @@ public partial class HudScene
     /// <summary>The shop for fingers while it is open.</summary>
     PhoneShopWindow PhoneShop => ShopOpen && shopMovie?.View?.Native is Native.PhoneShopCanvas c ? c.Window : null;
 
+    /// <summary>The server's refusal of a purchase or sale is said beside the button that was pressed: the line for it is small and lies
+    /// over the shop's tabs. False when the shop is not in front.</summary>
+    bool SayInPhoneShop(string text)
+    {
+        if (PhoneShop is not { } open) return false;
+        foreach (var d in MovieDialog.Open)
+            if (d != shopMovie && d != inventoryMovie && !d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } && d.IsGreaterThan(shopMovie)) return false;
+        open.Say(Ms2.Ui.Phone.PhoneMarkup.Text(text));
+        return true;
+    }
+
     MovieDialog NewPhoneShopView(ShopController c, PhoneSet set, Action again)
     {
         // the bag is inside the shop: the one that covers the screen would only lie under it

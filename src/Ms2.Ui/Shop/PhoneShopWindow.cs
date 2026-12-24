@@ -17,12 +17,14 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     /// <summary>The window's width at the size the layout is given in.</summary>
     public const int LayoutWidth = 2826;
     /// <summary>The slot name of the chosen thing's picture, and those of the figure's things.</summary>
-    public const string ChosenKey = "chosen", WornKey = "worn ";
+    public const string ChosenKey = "chosen", WornKey = "worn ", EquippedKey = "equipped";
     const string PosePicture = "component_v1#export_avatar_control_pose_0";
     const string OwnKey = "$s_ms2godot_shop_";
+    /// <summary>The desktop window's emblem of a shop, by the name that its npc's data gives.</summary>
+    const string Emblem = "uishopdialog#UIShopDialog_emblem_", AnyShop = Emblem + "shop";
 
     /// <summary>The pictures the window needs, loaded before it opens.</summary>
-    public static readonly string[] Pictures = new[] { PhoneBagWindow.TitlePicture, PhoneBagWindow.MesoPicture, PhoneBagWindow.MeratPicture }
+    public static readonly string[] Pictures = new[] { Emblem + "*", PhoneBagWindow.MesoPicture, PhoneBagWindow.MeratPicture }
         .Concat(Enumerable.Range(0, 17).Select(c => ShopController.CurrencyIcon(c, 0, true).Icon).Where(n => n.Length > 0 && !n.EndsWith("_0", StringComparison.Ordinal)))
         .Concat(Enumerable.Range(0, ItemBook.Tabs).Select(PhoneBagWindow.CategoryPicture).Where(p => p != null))
         .Concat(Enumerable.Range(1, ShopLayout.PoseCount).Select(i => PosePicture + i.ToString(CultureInfo.InvariantCulture))).Distinct().ToArray();
@@ -48,7 +50,13 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     public Action SearchMoved;
 
     string T(string key) => string.IsNullOrEmpty(key) ? "" : Translate?.Invoke(key) ?? key;
-    string Own(string name) => T(OwnKey + name);
+    string Own(string name) => Games.TryGetValue(name, out var key) && T(key) is { Length: > 0 } s && s != key ? s : T(OwnKey + name);
+    /// <summary>The texts that the client has itself, in every language of the data; ours stand in where it lacks one.</summary>
+    static readonly Dictionary<string, string> Games = new()
+    {
+        ["price"] = "$s_blackmarket_list_column_price", ["your_money"] = "$s_cashshop_user_balance_title", ["none_found"] = "$s_meratmarket_text_empty_search",
+    };
+    string Wait => Word("s_guild_search_last_request", Own("wait"));
     string Bags(string name) => T(InventoryController.OfferKey + name);
     string Word(string key, string own) => controller.Model?.Tables.Common(key) is { Length: > 0 } s ? s : own;
     string With(string own, params object[] args) => Ms2.Quest.ClientFormat.Format(Own(own), args);
@@ -213,7 +221,8 @@ public sealed partial class PhoneShopWindow : PhoneWindow
         if (Shop.Opened != titled)
         {
             titled = Shop.Opened;
-            SetTitle(PhoneMarkup.Text(T(titled?.Title ?? "")), PhoneBagWindow.TitlePicture);
+            string emblem = Emblem + (titled?.Icon is { Length: > 0 } npc ? npc : "shop");
+            SetTitle(PhoneMarkup.Text(T(titled?.Title ?? "")), Kit.Font.Shape(emblem) > 0 ? emblem : AnyShop);
         }
         if (follow is { } f && Shop.Rows.Count > 0)
         {
@@ -242,7 +251,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     /// <summary>Shows a tab of the shop.</summary>
     public void Open(int tab)
     {
-        if (!Shop.Enabled) { Say(Own("wait")); return; }
+        if (!Shop.Enabled) { Say(Wait); return; }
         LeaveSearch();
         bool was = Selling;
         Selling = false;
@@ -250,6 +259,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
         Bag = null;
         uid = 0;
         Shop.PickTab(tab);
+        ((IShopWindow)Shop).SetNew(Group, false);      // it is looked at now
         if (was) { Goods.List.Scroll.Jump(0); listed = (-1, -1, ""); }
         Fresh();
     }
@@ -258,7 +268,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     public void Sell()
     {
         if (Selling || !Buys) return;
-        if (!Shop.Enabled) { Say(Own("wait")); return; }
+        if (!Shop.Enabled) { Say(Wait); return; }
         LeaveSearch();
         Selling = true;
         OpenBag?.Invoke();
@@ -338,14 +348,15 @@ public sealed partial class PhoneShopWindow : PhoneWindow
         moneyOld = false;
         if (Selling) { purses.Clear(); purses.Add(controller.PurseOf(1, 0)); }
         else controller.Purses(purses);
+        int room = Doll != null && Searches ? 1 : 2;
+        var shown = new List<PhoneMoney>(2);
         if (ChosenRow >= 0 && controller.OfferOf(kind, serial, 1) is { } o)
         {
-            // what the chosen product is paid with stands first
+            // what the chosen product is paid with is one of those that are seen
             int at = purses.FindIndex(p => p.Currency == o.Currency && (p.Currency != 2 || p.ItemId == o.CurrencyItem));
-            if (at > 0) { var p = purses[at]; purses.RemoveAt(at); purses.Insert(0, p); }
+            if (at >= room) { var p = purses[at]; purses.RemoveAt(at); purses.Insert(room - 1, p); }
         }
-        var shown = new List<PhoneMoney>(2);
-        for (int i = 0; i < purses.Count && i < (Doll != null && Searches ? 1 : 2); i++)
+        for (int i = 0; i < purses.Count && i < room; i++)
             shown.Add(new("money " + i, purses[i].Icon, Shown(purses[i].Have), MoneyList));
         SetMoney(shown);
     }

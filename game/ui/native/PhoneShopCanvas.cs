@@ -31,7 +31,12 @@ sealed partial class PhoneShopCanvas : PhoneCanvas
     {
         if (area == Window.Popup || part.Slot < 0) return null;
         if (area == Window.Doll) return part.Slot < Window.Shop.Worn.Count ? Window.Shop.Worn[part.Slot].Look : null;
-        if (Window.Selling)
+        if (part.Binding == PhoneShopWindow.EquippedKey)
+        {
+            members.Clear();
+            look.Read(Window.WornMembers(members) ? members : null);
+        }
+        else if (Window.Selling)
         {
             if (Window.Bag is not { } bag) return null;
             members.Clear();
