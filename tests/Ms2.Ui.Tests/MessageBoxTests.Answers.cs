@@ -176,6 +176,38 @@ public partial class MessageBoxTests
         Assert.That(s.Boxes.IsIdle, Is.True);
     }
 
+    /// <summary>A box that another one pushes aside (a party invite over "how many to drop") comes back as the player left it, not with
+    /// the number it opened with: that is the whole stack, and Enter takes it.</summary>
+    [Test]
+    [GameData]
+    public void ABoxPushedAsideComesBackAsThePlayerLeftIt([ValueSource(nameof(ChangingNames))] string name, [Values("answer", "time", "withdraw")] string how, [Values] bool native)
+    {
+        var (_, type, more) = Changing.Single(c => c.Name == name);
+        var s = Drawn();
+        if (!native) s.Boxes.Native = null;
+        IMessageBoxForm form = native ? s.Window : new MessageBoxMovieForm(() => s.Movie);
+        var l = Ask(type, "Sure?", b => { b.Title = "Title"; more?.Invoke(b); });
+        s.Run(0.8);
+        var before = form.StateOf(form.Current);
+        var done = new BoxState(before.Texts.Select(_ => type is 5 or 0xa or 0xe ? "Other" : "7").ToArray(), before.Checks.Select(c => !c).ToArray(), before.Row < 0 ? -1 : 1, "");
+        form.Restore(form.Current, done);
+        string Said(BoxState b) => $"{string.Join("|", b.Texts)} {string.Join(",", b.Checks)} {b.Row} {b.Error}";
+        string left = Said(form.StateOf(form.Current));
+        Assert.That(left, Is.EqualTo(Said(done)));
+
+        var invite = Ask(1, "Join?", b => { b.Extra = "invite"; if (how == "time") b.SetTimer(2, 1, "<{0}>"); });
+        var asked = s.Boxes.CurrentBox;
+        s.Run(0.5);
+        if (how == "answer") s.Boxes.ProcessKey("escape");
+        else if (how == "withdraw") MessageBoxQueue.Withdraw(asked);
+        else s.Run(2.2);
+        s.Run(0.5);
+        Assert.That(invite.Answers, Has.Count.EqualTo(how == "withdraw" ? 0 : 1));
+        Assert.That(s.Boxes.CurrentBox?.Extra, Is.EqualTo("tag"));
+        Assert.That(Said(form.StateOf(form.Current)), Is.EqualTo(left));
+        Assert.That(l.Answers, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void TheSecondsGoOnWhenABoxChangesItsDrawing([Values] bool toMovie, [Values(0, 1)] int shown)

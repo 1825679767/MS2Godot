@@ -12,13 +12,18 @@ public static class MessageBoxQueue
     /// <summary>GetMessageBoxLayer @0x14151f890: FindMessageBox(0x4e48), the loaded layer (null without one).</summary>
     public static MessageBoxController Layer { get; set; }
 
-    /// <summary>FUN_14151f150: show <paramref name="data"/> now; the box it replaces goes back to the queue.</summary>
+    /// <summary>FUN_14151f150: show <paramref name="data"/> now; the box it replaces goes back to the queue. It comes back as the
+    /// player left it (<see cref="MessageBoxData.Left"/>): the client opens it anew, so 7 typed into "how many to drop" is the whole
+    /// stack again after a party invite, and the next Enter drops it all.</summary>
     public static void Show(MessageBoxData data)
     {
         lock (Lock)
         {
             var cur = Current();
-            if (ShowNow(data) != 0 && cur != null) Queue.AddLast(cur);
+            var left = Layer?.StateOfShown();
+            if (ShowNow(data) == 0 || cur == null) return;
+            cur.Left = left;
+            Queue.AddLast(cur);
         }
     }
 
@@ -38,6 +43,7 @@ public static class MessageBoxQueue
                 if (data.IsLive)
                 {
                     if (ShowNow(data) == 0) { data = Queue.Count == 0 ? null : RemoveTail(); continue; }
+                    Layer?.PutBack(data);
                     Layer?.StartInputGrace();      // it moved up by itself: what the player presses now was meant for the box before
                     return;
                 }
@@ -679,6 +685,14 @@ public sealed class MessageBoxController : UiController
 
     /// <summary>What the player did in the shown box so far, null without one.</summary>
     internal BoxState? StateOfShown() => data != null && HasRoot && form.Current is { } shown ? form.StateOf(shown) : null;
+
+    /// <summary>The box that came back from the queue takes what stood in it when another one took its place.</summary>
+    internal void PutBack(MessageBoxData box)
+    {
+        var left = box.Left;
+        box.Left = null;
+        if (left is { } state && data == box && form.Current is { } shown) form.Restore(shown, state);
+    }
 
     Dictionary<string, object> FieldsOf(MessageBoxData box) =>
         box.FillObj(MessageBoxQueue.AllModaless(), RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);

@@ -423,6 +423,9 @@ public sealed class MessageBoxData
         if (shown && HasTimer) Timer.Button = 1;
     }
 
+    /// <summary>What the player did in this box before another one took its place, while it waits in the queue.</summary>
+    internal BoxState? Left;
+
     /// <summary>FUN_141a03470 (unit_141a00db0.cpp:674): a box closed mid-countdown keeps its seconds left running
     /// (Start(m_nArmed * 1000)), for its return from the queue.</summary>
     public void ReArm()
