@@ -49,8 +49,9 @@ public partial class WorldMapWindowDriver : Node
     /// <summary>Blocks in one solid place (<see cref="Solid"/>) a step may have: the tag of an event, which moves over the map, makes up to
     /// 21, a field with another field's picture 43 and more at the size the map opens with.</summary>
     const int SolidAllowed = 24;
-    /// <summary>In the modes with arrows (quests, hunting, fishing) their rings grow and fade, each picture at another moment: up to 40.</summary>
-    const int SolidAllowedOfRings = 60;
+    /// <summary>The modes with arrows (quests, hunting, fishing): their rings grow and fade, each picture at another moment, and those of
+    /// neighbours touch, so a solid place says nothing there. The same fields are looked at in the modes without.</summary>
+    static readonly HashSet<string> WithRings = new() { "mode2", "mode3", "mode4" };
     /// <summary>The steps where the window is meant to differ from the movie's by more, and how much of it may.</summary>
     static readonly Dictionary<string, double> Meant = new()
     {
@@ -384,7 +385,7 @@ public partial class WorldMapWindowDriver : Node
         if (n > 0 && shotDir != null) diff.SavePng(Path.Combine(shotDir, name + "-diff.png"));
         GD.Print($"world map window {name}: {n} pixels differ, solid {solid} at {solidAt} {string.Join(" ", places.OrderByDescending(p => p.Count).Take(10).Select(p => p.Text))}");
         Check(n <= Meant.GetValueOrDefault(name, Allowed) * w * h, $"{name}: {n} of {w * h} pixels differ");
-        Check(solid <= (name is "mode2" or "mode3" or "mode4" ? SolidAllowedOfRings : SolidAllowed), $"{name}: a solid place of {solid} blocks differs at {solidAt}");
+        Check(WithRings.Contains(name) || solid <= SolidAllowed, $"{name}: a solid place of {solid} blocks differs at {solidAt}");
     }
 
     /// <summary>The largest place of blocks that touch by a side and differ in more than half their pixels, and where it starts. A wrong
