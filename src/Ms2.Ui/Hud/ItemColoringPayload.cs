@@ -91,12 +91,12 @@ public static class ItemColoringPayload
         var obj = new Dictionary<string, object>();
         if ((modeFlags & 1) != 0)
         {
-            if (itemId == WornEquipment.AvatarColorItemId)
+            if (itemId == WornEquipment.AvatarColorItemId || cust.IsAvatarColorId(itemId))
             {
                 int pal = paletteOverride > 0 ? paletteOverride : model?.Palette ?? 0;
                 uint c1 = unchecked((uint)cust.GetSkinColor(0));
                 uint c2 = unchecked((uint)cust.GetSkinColor(1));
-                WriteColorPayload(obj, c1, c2, itemId, model, pal, tables.ColorPalettes, colorFlags, featureEnabled, achieveLock);
+                WriteColorPayload(obj, c1, c2, itemId, model, pal, tables.ColorPalettes, colorFlags, featureEnabled, achieveLock, avatarColor: true);
             }
             else if (model is { ColorEnabled: true } && cust.WornEditItem() is { } worn)
             {
@@ -208,7 +208,7 @@ public static class ItemColoringPayload
         var item = new Dictionary<string, object>();
         uint c1 = unchecked((uint)cust.GetSkinColor(0));
         uint c2 = unchecked((uint)cust.GetSkinColor(1));
-        WriteColorPayload(item, c1, c2, itemId, model, pal, tables.ColorPalettes, 1, featureEnabled, achieveLock);
+        WriteColorPayload(item, c1, c2, itemId, model, pal, tables.ColorPalettes, 1, featureEnabled, achieveLock, avatarColor: true);
         var result = new Dictionary<string, object>();
         if (item.TryGetValue("color", out var col)) result["skincolor"] = col;
         if (item.TryGetValue("colorSelectedIndex", out var sel)) result["skinSelectedIndex"] = sel;
@@ -265,12 +265,15 @@ public static class ItemColoringPayload
         WriteColorPayload(obj, c1, c2, worn.Id, model, model.Palette, palettes, nFlags, featureEnabled, achieveLock);
     }
 
-    /// <summary>FUN_140f33d80 (@0x140f33d80, unit_140f32290_charactercustomizepayloadwriters.cpp:445-509).</summary>
+    /// <summary>FUN_140f33d80 (@0x140f33d80, unit_140f32290_charactercustomizepayloadwriters.cpp:445-509). <paramref name="avatarColor"/>:
+    /// the item is the skin's, whose second colour is the palette's channel 1; the global client knows it by its missing slot
+    /// (GMS2 @0x14034f570, asked at 0x140842748), the Korean one by the id.</summary>
     internal static void WriteColorPayload(IDictionary<string, object> obj, uint color1, uint color2, int itemId,
         ItemModelTable.Model model, int paletteId, ColorPaletteTable palettes, int nFlags,
-        Func<int, bool> featureEnabled, Func<int, int, (bool Found, bool Locked)> achieveLock)
+        Func<int, bool> featureEnabled, Func<int, int, (bool Found, bool Locked)> achieveLock, bool avatarColor = false)
     {
         if (model == null) return;
+        avatarColor |= itemId == WornEquipment.AvatarColorItemId;
         int bDetail = model.ColorEnabled ? 1 : 0;              // FUN_14053ec70()->FUN_140547190()
         int bColor2 = model.FirstSlotType != 3 ? 1 : 0;        // GetFirstGroupType() != 3
         var colors = new List<Dictionary<string, object>>();
@@ -280,7 +283,7 @@ public static class ItemColoringPayload
 
         var paletteRows = palettes?.Rows(paletteId) ?? Array.Empty<ColorPaletteTable.Color>();
         if (paletteRows.Count > 0)
-            AppendPalette(colors, ref selected, color1, color2, itemId, model, paletteId, paletteRows, build, lockFeature, achieveLock);
+            AppendPalette(colors, ref selected, color1, color2, avatarColor, model, paletteId, paletteRows, build, lockFeature, achieveLock);
 
         bool buildHair = (nFlags & 8) != 0;
         if (lockFeature)
@@ -289,7 +292,7 @@ public static class ItemColoringPayload
             int hairPalette = ItemColoringOwnCustomize.HairPalette;   // FUN_140f02bc0() = 100000000
             var hairRows = palettes?.Rows(hairPalette) ?? Array.Empty<ColorPaletteTable.Color>();
             if (hairRows.Count > 0)
-                AppendPalette(colors, ref selected2, color1, color2, itemId, model, hairPalette, hairRows, buildHair, lockFeature, achieveLock);
+                AppendPalette(colors, ref selected2, color1, color2, avatarColor, model, hairPalette, hairRows, buildHair, lockFeature, achieveLock);
             if (selected == -1 && selected2 >= 0)
                 selected = selected2 + paletteRows.Count;
         }
@@ -324,10 +327,9 @@ public static class ItemColoringPayload
 
     /// <summary>FUN_140f33950 (@0x140f33950) + FUN_140f33400 (@0x140f33400, :300-318, :376-441).</summary>
     static void AppendPalette(List<Dictionary<string, object>> arr, ref int selected, uint color1, uint color2,
-        int itemId, ItemModelTable.Model model, int paletteId, IReadOnlyList<ColorPaletteTable.Color> rows,
+        bool avatarColor, ItemModelTable.Model model, int paletteId, IReadOnlyList<ColorPaletteTable.Color> rows,
         bool build, bool lockFeature, Func<int, int, (bool Found, bool Locked)> achieveLock)
     {
-        bool avatarColor = itemId == WornEquipment.AvatarColorItemId;
         bool eyeItem = model.FirstSlotType == 2;                     // CItemData::FUN_14053d020()
         bool alt = paletteId == ItemColoringOwnCustomize.HairPalette && eyeItem;
         int index1 = avatarColor ? 1 : 2;

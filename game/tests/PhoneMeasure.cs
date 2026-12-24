@@ -132,7 +132,9 @@ public sealed class PhoneMeasure
                 if (s.Part.Kind is PhoneKind.Button or PhoneKind.Tab or PhoneKind.Slot && s.Part.Look != PhoneLook.None) free.Add((s.Part, new Rect2(s.Box.X, s.Box.Y, s.Box.W, s.Box.H)));
                 else if (s.Part.Kind == PhoneKind.Text) foreach (var t in s.Part.Texts)
                     if (!string.IsNullOrWhiteSpace(t.Text)) free.Add((s.Part, ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy }).Box));
+            lined.Clear();
             foreach (var s in parts) Measure(s);
+            Lines();
             Row(a, parts);
             Overlaps(a, parts);
             AtRest(a, parts);
@@ -219,6 +221,12 @@ public sealed class PhoneMeasure
             if (string.IsNullOrWhiteSpace(t.Text)) continue;
             Texts++;
             var (e, middle) = ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy });
+            if (s.Dx != 0 || s.Dy != 0)
+            {
+                // a list cuts what hangs under the letters of its last line
+                float from = Math.Max(e.Position.Y, a.List.View.Y), to = Math.Min(e.End.Y, a.List.View.Bottom);
+                e = new Rect2(e.Position.X, from, e.Size.X, Math.Max(0, to - from));
+            }
             cap = ink.Cap(t.Size);
             if (t.Text.Contains("$s_") || t.Text.Contains("</") || t.Text.Contains("{0}")) Fault(a, NameOf(p), $"\"{t.Text}\" is a key or markup, not a text");
             if (t.Size < m.Least) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
@@ -236,7 +244,8 @@ public sealed class PhoneMeasure
                 Fault(a, NameOf(p), $"\"{t.Text}\" is {Math.Min(e.Position.X - ab.X, ab.Right - e.End.X):0.0} from its area's edge, not {2 * m.Gap}");
         }
         if (!button || left > right) return;
-        if (Math.Abs(left - box.X - (box.Right - right)) > 2 * Off) Fault(a, NameOf(p), $"not in the middle across: {left - box.X:0.0} left, {box.Right - right:0.0} right");
+        if (p.Lined) lined.Add((s, left - box.X, box.Right - right));
+        else if (Math.Abs(left - box.X - (box.Right - right)) > 2 * Off) Fault(a, NameOf(p), $"not in the middle across: {left - box.X:0.0} left, {box.Right - right:0.0} right");
         else if (Math.Abs(drawnLeft - box.X - (box.Right - drawnRight)) > 2 * Off + 2) Fault(a, NameOf(p), $"not drawn in the middle across: {drawnLeft - box.X:0.0} left, {box.Right - drawnRight:0.0} right");
         bool column = p.Icons.Count > 0 && p.Texts.Count > 0 && p.Icons[0].Box.Bottom <= p.Texts[0].Y - cap / 2 + 1;
         if (p.Icons.Count > 0 && p.Texts.Count > 0 && !column)
@@ -251,6 +260,18 @@ public sealed class PhoneMeasure
                 if (Math.Abs(i.Box.X + i.Box.Right + 2 * s.Dx - box.X - box.Right) > 2 * Off) Fault(a, NameOf(p), "its picture is not in the middle across");
         if (left - box.X < m.S(16) || box.Right - right < m.S(16)) Fault(a, NameOf(p), $"its content is {Math.Min(left - box.X, box.Right - right):0.0} from its side");
         if (top - box.Y < m.S(12) || box.Bottom - bottom < m.S(12)) Fault(a, NameOf(p), $"its content is {Math.Min(top - box.Y, box.Bottom - bottom):0.0} from its top or bottom");
+    }
+
+    /// <summary>The buttons of the area whose contents begin at the same place, with the room at both sides.</summary>
+    readonly List<(Seen Part, double Left, double Right)> lined = new();
+
+    void Lines()
+    {
+        if (lined.Count == 0) return;
+        var wide = lined.MinBy(l => l.Right);
+        if (Math.Abs(wide.Left - wide.Right) > 2 * Off) Fault(wide.Part.Area, NameOf(wide.Part.Part), $"not in the middle across: {wide.Left:0.0} left, {wide.Right:0.0} right");
+        foreach (var l in lined)
+            if (Math.Abs(l.Left - wide.Left) > Off) Fault(l.Part.Area, NameOf(l.Part.Part), $"begins {l.Left - wide.Left:+0.0;-0.0} from the others of its column");
     }
 
     /// <summary>How thick an area's line can be.</summary>
@@ -425,7 +446,9 @@ public sealed class PhoneMeasure
         if (solid.Count == 0 || a.Box.Empty) return;
         int left = solid.Min(s => s.Box.X) - a.Box.X, right = a.Box.Right - solid.Max(s => s.Box.Right);
         var first = solid.MinBy(s => s.Box.X).Part;
-        if (Math.Abs(left - right) > 1) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
+        // a row of slots that is not full ends where its last slot does
+        bool open = solid.All(s => s.Part.Kind == PhoneKind.Slot) && left <= m.Gap + 1;
+        if (open ? right < left - 1 : Math.Abs(left - right) > 1) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
         int top = solid.Min(s => s.Box.Y) - a.Box.Y, bottom = a.Box.Bottom - solid.Max(s => s.Box.Bottom);
         if (left < 0 || top < 0 || bottom < 0) Fault(a, NameOf(first), "leaves its area");
     }
@@ -445,6 +468,20 @@ public sealed class PhoneMeasure
         if (areas[^1].Box.Right != all.Right) Fault(areas[^1], "area", $"ends at {areas[^1].Box.Right}, the window at {all.Right}");
     }
 
+    /// <summary>Whether the part is one of several that fill the width over an area, a gap between each two.</summary>
+    bool Shares(PhoneRect area, PhoneRect part)
+    {
+        int x = area.X;
+        bool found = false;
+        foreach (var b in window.Bar.Parts.Where(p => p.Kind is PhoneKind.Field or PhoneKind.Button && p.Box.X >= area.X && p.Box.Right <= area.Right).Select(p => p.Box).OrderBy(b => b.X))
+        {
+            if (b.X != x) return false;
+            found |= b == part;
+            x = b.Right + m.Gap;
+        }
+        return found && x == area.Right + m.Gap;
+    }
+
     /// <summary>What stands in the title bar has the edges of the areas below it, and as much bar above it as below.</summary>
     void TitleBar(List<PhoneArea> areas)
     {
@@ -458,7 +495,7 @@ public sealed class PhoneMeasure
             {
                 // the close button may have its own width where the last area is wider than a button should be
                 bool begins = below.Any(a => a.Box.X == b.X) || p.Name == "close" && b.W == m.S(248);
-                if (!begins || !below.Any(a => a.Box.Right == b.Right)) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
+                if ((!begins || !below.Any(a => a.Box.Right == b.Right)) && !below.Any(a => Shares(a.Box, b))) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
                 if (b.Y - bar.Y != bar.Bottom - b.Bottom) Fault(window.Bar, NameOf(p), $"{b.Y - bar.Y} above and {bar.Bottom - b.Bottom} below");
             }
             if (p.Kind != PhoneKind.Field) continue;

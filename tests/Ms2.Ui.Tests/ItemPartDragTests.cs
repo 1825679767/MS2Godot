@@ -31,7 +31,7 @@ public partial class ItemPartDragTests
         public void SetSlotHidden(EquipSlot s, bool h) { }
     }
 
-    sealed class Screen : IItemDragHost, IItemDragListener
+    internal sealed class Screen : IItemDragHost, IItemDragListener
     {
         public ItemDragInput Input { get; } = new();
         public int ViewStamp { get; set; }

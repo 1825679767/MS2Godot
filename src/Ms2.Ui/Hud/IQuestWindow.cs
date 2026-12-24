@@ -13,6 +13,8 @@ public interface IQuestWindow
     Ms2.Avm2.AsObject Open(UiHost host);
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
+    /// <summary>The window covers the whole screen and stays at its corner.</summary>
+    bool CoversStage => false;
     /// <summary>The guide button shows.</summary>
     void SetGuide(bool shown);
 
@@ -42,6 +44,8 @@ public interface IQuestWindow
     void SetDetail(QuestInfoObject detail);
     /// <summary>The detail pane asks for a quest to be picked.</summary>
     void ShowHint();
+    /// <summary>A quest's goals moved on while the window is open. The movie does nothing then, and so does a window without this.</summary>
+    void Progressed(int quest) { }
 
     /// <summary>The three indicator options, as they are saved.</summary>
     void SetSettings(bool epic, bool world, bool repeat);

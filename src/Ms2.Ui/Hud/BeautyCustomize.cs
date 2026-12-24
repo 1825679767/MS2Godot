@@ -53,7 +53,7 @@ public interface IBeautyAvatar
 /// (with <see cref="ItemCustomizeModel"/>); their drags on the avatar are <see cref="ItemPartDrag"/>, over the host's
 /// <see cref="DragHost"/>. The palette colour tables (ApplyColor, ApplyPalette) are not ported.</para>
 /// </summary>
-public sealed class BeautyCustomize : IBeautyCustomize
+public sealed class BeautyCustomize : IBeautyCustomize, IItemDragEdit
 {
     readonly IBeautyAvatar pc;
     readonly bool preview;
@@ -435,7 +435,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
     /// <summary>The item model of an id, for the edit item's drag controller.</summary>
     public Func<int, ItemCustomizeModel> DragModelOf = _ => null;
     /// <summary>The drags' speeds, from the client's constants.</summary>
-    public ItemDragSpeeds DragSpeeds = new();
+    public ItemDragSpeeds DragSpeeds { get; set; } = new();
     /// <summary>A worn cap shows (CEquipItem::FUN_1411dc670: no Customize tag hides it): the hair under it cannot be dragged.</summary>
     public bool CapShows
     {

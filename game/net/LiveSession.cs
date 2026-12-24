@@ -4838,7 +4838,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RecallUser)) OnRecallUser(RecallUserPacket.Read(p.Reader()));   // OnRecallUser (scenestategame.cpp:4733): no ExpectEnd, the client reads no further
             else if (game.Is(p, Inbound.Rank)) OnRank(Ms2.Net.Packets.RankLists.Read(p.Reader()));   // CRankViewer::OnPacket (rankugcmarketbuy.cpp:258)
-            else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader()));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
+            else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader(), game.Profile));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
             else if (game.Is(p, Inbound.FieldWar)) OnFieldWar(Ms2.Net.Packets.FieldWarMessage.Read(p.Reader()));   // CSceneStateGame::OnFieldWar (scenestategame.cpp:9102)
             else if (game.Is(p, Inbound.WorldChampion)) OnWorldChampion(Ms2.Net.Packets.WorldChampionMessage.Read(p.Reader()));   // UIWorldChampionRewardDialog::OnPacket (uiworldchampionrewarddialog.cpp:243)
             else if (game.Is(p, Inbound.QuizEvent)) OnQuizEvent(Ms2.Net.Packets.QuizEventMessage.Read(p.Reader()));   // CSceneStateGame::OnQuizEvent (scenestategame.cpp:4379)
@@ -5194,7 +5194,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.SetPcBang))
                 OnSetPcBang(Ms2.Net.Packets.SetPcBang.Read(p.Reader()));   // OnSetPcbang (scenestategame.cpp:7952)
             else if (game.Is(p, Inbound.PcBangBonus))
-                OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader()));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
+                OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader(), game.Profile));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
             else if (game.Is(p, Inbound.Cash))
                 OnCash(Ms2.Net.Packets.CashPacket.Read(p.Reader()));   // CCashMarketMan::OnCash (cashinventorybag.cpp:304)
             else if (game.Is(p, Inbound.SmartRecommendBilling))
@@ -5904,6 +5904,8 @@ public partial class LiveSession : Node
                 await Frames(60);
                 GD.Print($"live: create guide movie Esc handled {esc}, up after {Ms2Godot.Ui.Create.CharacterCreateScene.GuideMovieOpenScripted}");
             }
+            // MS2_LIVE_CREATE_DRAGS=<dir>: a makeup and a hair's tail are dragged on the character first, with pictures
+            if (TestHooks.Env(Hook.LIVE_CREATE_DRAGS) is { Length: > 0 } dragDir) await Ms2Godot.Ui.Create.CharacterCreateScene.DragPartsScripted(dragDir);
             Ms2Godot.Ui.Create.CharacterCreateScene.ConfirmScripted(newName);
             await Until(() => flow.Current == GameFlow.State.Lobby && Session.List().Count > before, 600); await Frames(60);
             if (Session.List().Count <= before) { GD.PushWarning("live: create did not add a character"); tree.Quit(1); return; }
@@ -5993,6 +5995,9 @@ public partial class LiveSession : Node
             async void TellEnd() { await built; GD.Print($"live: the language's tables ended after {clock.ElapsedMilliseconds} ms"); }
             if (built != null) TellEnd();
         }
+        if (TestHooks.Env(Hook.LIVE_CREATE_DRAGS) != null)   // set at a later login too: where the server says the parts are
+            foreach (var item in first.Equips)
+                if (item.Appearance is { Length: > 0 } floats) GD.Print($"live: {item.Slot} {item.Id} at [{string.Join(" ", floats.Select(f => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))}]");
         UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnGameStart, first.User.CharacterId.ToString());
         await Until(() => flow.Current == GameFlow.State.Game);
         // MS2_LIVE_HOLD: seconds to stay in the field (a movement script runs meanwhile)

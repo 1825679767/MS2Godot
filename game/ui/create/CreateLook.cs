@@ -88,6 +88,10 @@ public sealed partial class CreateLook
     XElement Data(int id) => files.Item(id);
     XElement Model(int id) => files.Model(ModelId(id));
 
+    /// <summary>What the item's drag controller may do (<see cref="Ms2.Ui.Hud.ItemPartDrag"/>), from the item's model.</summary>
+    public Ms2.Ui.Items.ItemCustomizeModel DragModel(int id) =>
+        Model(id) is { } m ? Ms2.Ui.Items.ItemCustomizeModel.Read(m) : Ms2.Ui.Items.ItemCustomizeModel.None;
+
     /// <summary>
     /// CItemDefaultData load: each key's slots, each item that is visible or a base item (the rows carry no locale or
     /// feature, so IsElementAvailable passes them all); a non-base item whose model slot is not the list's slot is dropped.
@@ -319,9 +323,9 @@ public sealed partial class CreateLook
 
     public EquipColor ColorOf(EquipSlot slot)
     {
-        if (!Items.TryGetValue(slot, out int id)) return default;
+        if (!Items.TryGetValue(slot, out int id)) return EquipColor.None;
         var (pal, _) = Palette(id);
-        return pal == 0 ? default : palettes.Equip(pal, RowOf(slot)) ?? default;
+        return pal == 0 ? EquipColor.None : palettes.Equip(pal, RowOf(slot)) ?? EquipColor.None;
     }
 
     /// <summary>The skin colour pair (ch0 lit, ch2 shade) of the avatar colour item's palette row.</summary>
