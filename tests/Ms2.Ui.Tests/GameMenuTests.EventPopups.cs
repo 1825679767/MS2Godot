@@ -59,9 +59,9 @@ public partial class GameMenuTests
         c.MenuTexts = () => texts;
         var button = TopButton(h, c, 7);
         texts.Add(new(7, "Kill exp"));
-        Assert.That(c.OnGameEventChanged("SurvivalTimeExp"), Is.True);
+        Assert.That(c.OnGameEventChanged(0, "SurvivalTimeExp"), Is.True);
         Assert.That(EventPopup(h, button), Is.EqualTo((true, "Kill exp")));
-        Assert.That(c.OnGameEventChanged("SomethingElse"), Is.False);
+        Assert.That(c.OnGameEventChanged(0, "SomethingElse"), Is.False);
     }
 
     /// <summary>FUN_1419381f0 @0x1419381f0 (uigamemenudialog.cpp:1201-1214), the menu's party packet handler: the six modes 2, 3,

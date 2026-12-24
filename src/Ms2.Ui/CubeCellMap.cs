@@ -732,6 +732,20 @@ public sealed class CubeCellMap : ICubeCells
         return null;
     }
 
+    /// <summary>GetCubeByEntity (@0x1410b8e60, :684-697) on the entity a ray hit, by its cell key, and that cube's Position property
+    /// (MS2 axes); null when the cell has no cube with its field70 set. The key keeps the low byte of each axis: the cell is the
+    /// one of that key nearest to <paramref name="hit"/>. Of two map cubes at one cell only the first is a cube in the client; here
+    /// both give the first one's position.</summary>
+    public Vector3? PositionOf(int key, Vector3 hit)
+    {
+        var (x, y, z) = CubeCell.Unpack(key);
+        var at = CubeCell.Of(hit);
+        var cell = (Near(x, at.X), Near(y, at.Y), Near(z, at.Z));
+        if (mapEntities.TryGetValue(cell, out var p)) return p;
+        return cubeEntities.TryGetValue(cell, out p) && IsProp(cell) ? p : null;
+        static int Near(int low, int to) => low + 256 * (int)MathF.Round((to - low) / 256f);
+    }
+
     static bool Holds(Vector3 c, Vector3 p, float h)
         => MathF.Abs(p.X - c.X) <= h && MathF.Abs(p.Y - c.Y) <= h && p.Z >= c.Z && p.Z <= c.Z + CubeCell.Size;
 

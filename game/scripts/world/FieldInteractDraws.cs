@@ -78,9 +78,10 @@ public sealed class FieldInteractDraws
     readonly Dictionary<int, List<Node>> outlinedPlaced = new();            // the highlighted placed function cubes' (cell key)
     readonly Dictionary<int, List<Node>> outlinedReactors = new();          // the highlighted reactors' (object id)
     readonly List<Node> playerOutline = new();                              // the local player's, in black
-    static StandardMaterial3D outlineColour, outlineBlack;
+    readonly HashSet<MeshInstance3D> ownMarked = new();                     // the own avatar's meshes with an outline of their own (a part being edited)
+    static readonly StandardMaterial3D[] flatInks = new StandardMaterial3D[3];
     static Shader outlineMaskShader, outlineMaskBakedShader;
-    static ShaderMaterial outlineMaskGreen, outlineMaskBlack, outlineMaskBakedGreen, outlineMaskBakedBlack;
+    static readonly ShaderMaterial[] maskInks = new ShaderMaterial[3], maskInksBaked = new ShaderMaterial[3];
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshInstance3D, BakedPlayer> bakedTwinOwners = new();
 
     /// <summary>The outline mask (texture 10); null: no outline is drawn.</summary>
@@ -243,6 +244,7 @@ public sealed class FieldInteractDraws
         foreach (var l in outlinedReactors.Values) Free(l);
         outlinedReactors.Clear();
         outlinedLifts.Clear();
+        ownMarked.Clear();
         UpdateOutline();
         model = null;
     }
@@ -461,7 +463,7 @@ public sealed class FieldInteractDraws
         if (on)
         {
             var copies = InstanceOutline(CubeDraws?.Invoke(key));
-            if (Outline != null && props != null && CubeEntity?.Invoke(key) is { } e && props.Drawn(e)) CopyMeshes(props.NodeOf(e), false, copies);
+            if (Outline != null && props != null && CubeEntity?.Invoke(key) is { } e && props.Drawn(e)) CopyMeshes(props.NodeOf(e), Ink.Green, copies);
             outlinedCubes[key] = copies;
         }
         UpdateOutline();
@@ -495,7 +497,7 @@ public sealed class FieldInteractDraws
         if (on)
         {
             var copies = InstanceOutline(LiftDraws?.Invoke(name));
-            if (Outline != null && props != null && LiftEntity?.Invoke(name) is { } e && props.Drawn(e)) CopyMeshes(props.NodeOf(e), false, copies);
+            if (Outline != null && props != null && LiftEntity?.Invoke(name) is { } e && props.Drawn(e)) CopyMeshes(props.NodeOf(e), Ink.Green, copies);
             outlinedLifts[name] = copies;
         }
         UpdateOutline();
@@ -515,8 +517,8 @@ public sealed class FieldInteractDraws
         {
             var copies = new List<Node>();
             var node = PlacedNode?.Invoke(key);
-            CopyMeshes(node, false, copies);
-            CopyInstances(node, false, copies);
+            CopyMeshes(node, Ink.Green, copies);
+            CopyInstances(node, Ink.Green, copies);
             outlinedPlaced[key] = copies;
         }
         UpdateOutline();
@@ -549,7 +551,7 @@ public sealed class FieldInteractDraws
 
     /// <summary>A copy of each drawn MultiMesh instance under <paramref name="root"/> (a placed cube's one-instance copies),
     /// as the MultiMeshInstance3D's child at the instance's transform.</summary>
-    static void CopyInstances(Node root, bool black, List<Node> copies)
+    static void CopyInstances(Node root, Ink ink, List<Node> copies)
     {
         if (root == null || !GodotObject.IsInstanceValid(root) || SkipOutlineSubtree(root)) return;
         if (root is MultiMeshInstance3D { Multimesh: { Mesh: not null } mm } mmi && (mmi.Layers & NotDrawn) == 0
@@ -557,12 +559,12 @@ public sealed class FieldInteractDraws
             for (int i = 0; i < mm.InstanceCount; i++)
             {
                 var copy = new MeshInstance3D { Name = "Outline", Mesh = mm.Mesh, Transform = InstanceRows.Transform(mm, i), Layers = OutlinePass.Bit, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-                ApplyOutlineMaterials(copy, mm.Mesh, null, mmi.MaterialOverride, black);
+                ApplyOutlineMaterials(copy, mm.Mesh, null, mmi.MaterialOverride, ink);
                 mmi.AddChild(copy);
                 copies.Add(copy);
             }
         int count = root.GetChildCount();
-        for (int i = 0; i < count; i++) CopyInstances(root.GetChild(i), black, copies);
+        for (int i = 0; i < count; i++) CopyInstances(root.GetChild(i), ink, copies);
     }
 
     /// <summary>The outline copies (colour index 1, green) of a set of MultiMesh instances at their transforms.</summary>
@@ -575,7 +577,7 @@ public sealed class FieldInteractDraws
             {
                 if (ModelBuilder.IsNoOutline(mm.Mesh)) continue;
                 var copy = new MeshInstance3D { Name = "Outline", Mesh = mm.Mesh, Transform = xf, Layers = OutlinePass.Bit, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-                ApplyOutlineMaterials(copy, mm.Mesh, null, null, false);
+                ApplyOutlineMaterials(copy, mm.Mesh, null, null, Ink.Green);
                 OutlineParent.AddChild(copy);
                 copies.Add(copy);
             }
@@ -588,17 +590,17 @@ public sealed class FieldInteractDraws
         if (meshes.TryGetValue(o.Entity, out var t) && t.Target.Shown) CopyInstances(t.Target, copies);
         if (reactables.TryGetValue(o.Entity, out var b) && b.Target.Shown) CopyInstances(b.Target, copies);
         if (OutlineOnlyDraws != null && OutlineOnlyDraws.TryGetValue(o.Entity, out var plain)) copies.AddRange(InstanceOutline(plain));
-        if (props != null && ownProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), false, copies);
-        if (props != null && outlineProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), false, copies);
-        if (ReactableProp(o.Entity) is { } twin && props.Shown(twin)) CopyMeshes(props.NodeOf(twin), false, copies);
+        if (props != null && ownProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), Ink.Green, copies);
+        if (props != null && outlineProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), Ink.Green, copies);
+        if (ReactableProp(o.Entity) is { } twin && props.Shown(twin)) CopyMeshes(props.NodeOf(twin), Ink.Green, copies);
         if (spawnedMeshes.TryGetValue(o, out var sm))
         {
-            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible) CopyMeshes(sm.NodeA, false, copies);
-            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible) CopyMeshes(sm.NodeB, false, copies);
+            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible) CopyMeshes(sm.NodeA, Ink.Green, copies);
+            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible) CopyMeshes(sm.NodeB, Ink.Green, copies);
         }
         if (reactAniMeshes.TryGetValue(o, out var ra) && ra.Active && ra.Node != null && GodotObject.IsInstanceValid(ra.Node) && ra.Node.Visible)
-            CopyMeshes(ra.Node, false, copies);
-        if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible) CopyMeshes(a.Root, false, copies);
+            CopyMeshes(ra.Node, Ink.Green, copies);
+        if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible) CopyMeshes(a.Root, Ink.Green, copies);
     }
 
     void CopyInstances(TriggerFade.Target target, List<Node> copies)
@@ -608,7 +610,7 @@ public sealed class FieldInteractDraws
         {
             if (ModelBuilder.IsNoOutline(mm.Mesh)) continue;
             var copy = new MeshInstance3D { Name = "Outline", Mesh = mm.Mesh, Transform = xf, Layers = OutlinePass.Bit, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            ApplyOutlineMaterials(copy, mm.Mesh, null, null, false);
+            ApplyOutlineMaterials(copy, mm.Mesh, null, null, Ink.Green);
             OutlineParent.AddChild(copy);
             copies.Add(copy);
         }
@@ -618,7 +620,7 @@ public sealed class FieldInteractDraws
 
     /// <summary>A copy of each drawn mesh under <paramref name="root"/> as its child (the glow, shimmer, shadow-only twins,
     /// effect nodes, particle systems and simple shadows are not drawn entity meshes).</summary>
-    static void CopyMeshes(Node root, bool black, List<Node> copies)
+    static void CopyMeshes(Node root, Ink ink, List<Node> copies, HashSet<MeshInstance3D> marked = null)
     {
         if (root == null || !GodotObject.IsInstanceValid(root)) return;
         collectBuf.Clear();
@@ -633,7 +635,7 @@ public sealed class FieldInteractDraws
                     Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = mi.CustomAabb,
                 };
-                bool anyBaked = ApplyOutlineMaterials(copy, mi.Mesh, mi, null, black);
+                bool anyBaked = ApplyOutlineMaterials(copy, mi.Mesh, mi, null, marked != null && marked.Contains(mi) ? Ink.Red : ink);
                 mi.AddChild(copy);
                 if (anyBaked)
                 {
@@ -684,13 +686,18 @@ public sealed class FieldInteractDraws
         for (int i = 0; i < count; i++) Collect(n.GetChild(i), found);
     }
 
-    static StandardMaterial3D FlatOutlineMaterial(bool black) =>
-        black ? (outlineBlack ??= OutlineMaterial(new Color(0, 0, 0))) : (outlineColour ??= OutlineMaterial(new Color(0, 1, 0)));
+    /// <summary>What a copy writes into the mask: an outlined object (colour index 1), the local player's cover, or a marked part
+    /// of the own avatar (colour index 0; FUN_1414d37a0, ms2outlinepreprocessor.cpp:162).</summary>
+    enum Ink { Green, Black, Red }
 
-    static StandardMaterial3D OutlineMaterial(Color c) => new()
+    static Godot.Vector3 InkColour(Ink ink) => ink switch { Ink.Green => new(0, 1, 0), Ink.Red => new(1, 0, 0), _ => Godot.Vector3.Zero };
+
+    static StandardMaterial3D FlatOutlineMaterial(Ink ink) => flatInks[(int)ink] ??= OutlineMaterial(InkColour(ink));
+
+    static StandardMaterial3D OutlineMaterial(Godot.Vector3 c) => new()
     {
         ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-        AlbedoColor = c,
+        AlbedoColor = new Color(c.X, c.Y, c.Z),
         CullMode = BaseMaterial3D.CullModeEnum.Disabled,   // the silhouette, whichever faces the model draws
     };
 
@@ -703,15 +710,13 @@ public sealed class FieldInteractDraws
         return outlineMaskBakedShader = new Shader { Code = src.Insert(at, ModelBuilder.BakedSkinDefine) };
     }
 
-    static ShaderMaterial OutlineMaskTemplate(bool black, bool baked)
+    static ShaderMaterial OutlineMaskTemplate(Ink ink, bool baked)
     {
-        ref var slot = ref (baked
-            ? ref (black ? ref outlineMaskBakedBlack : ref outlineMaskBakedGreen)
-            : ref (black ? ref outlineMaskBlack : ref outlineMaskGreen));
+        ref var slot = ref (baked ? maskInksBaked : maskInks)[(int)ink];
         if (slot != null) return slot;
         var shader = baked ? OutlineMaskBakedShader() : (outlineMaskShader ??= GD.Load<Shader>("res://shaders/outline_mask.gdshader"));
         slot = new ShaderMaterial { Shader = shader };
-        slot.SetShaderParameter(ShaderParam.ForceColor, black ? Godot.Vector3.Zero : new Godot.Vector3(0f, 1f, 0f));
+        slot.SetShaderParameter(ShaderParam.ForceColor, InkColour(ink));
         return slot;
     }
 
@@ -733,7 +738,7 @@ public sealed class FieldInteractDraws
     static Material SurfaceMaterial(Mesh mesh, MeshInstance3D sourceMi, Material sourceOverride, int surface) =>
         sourceMi != null ? sourceMi.GetActiveMaterial(surface) : (sourceOverride ?? mesh.SurfaceGetMaterial(surface));
 
-    static bool ApplyOutlineMaterials(MeshInstance3D copy, Mesh mesh, MeshInstance3D sourceMi, Material sourceOverride, bool black)
+    static bool ApplyOutlineMaterials(MeshInstance3D copy, Mesh mesh, MeshInstance3D sourceMi, Material sourceOverride, Ink ink)
     {
         int count = mesh.GetSurfaceCount();
         bool anyMask = false;
@@ -745,13 +750,13 @@ public sealed class FieldInteractDraws
             }
         if (!anyMask)
         {
-            copy.MaterialOverride = FlatOutlineMaterial(black);
+            copy.MaterialOverride = FlatOutlineMaterial(ink);
             return false;
         }
         bool anyBaked = false;
         for (int s = 0; s < count; s++)
         {
-            var mat = OutlineMaterialFor(SurfaceMaterial(mesh, sourceMi, sourceOverride, s), black, out bool baked);
+            var mat = OutlineMaterialFor(SurfaceMaterial(mesh, sourceMi, sourceOverride, s), ink, out bool baked);
             copy.SetSurfaceOverrideMaterial(s, mat);
             if (baked) anyBaked = true;
         }
@@ -761,13 +766,13 @@ public sealed class FieldInteractDraws
     /// <summary>The outline mask material for one surface (MS2ForceColorMaterial, ms2forcecolormaterial.cpp:20-41): shares
     /// the flat unshaded material for opaque static surfaces, else clones <c>outline_mask.gdshader</c> via
     /// <see cref="MaterialCopy.Of"/> carrying the surface's alpha-test, UV/alpha-anim, morph, billboard and baked-skin uniforms.</summary>
-    internal static Material OutlineMaterialFor(Material surface, bool black, out bool baked)
+    static Material OutlineMaterialFor(Material surface, Ink ink, out bool baked)
     {
         baked = false;
         var src = SourceShader(surface);
         if (src == null || !NeedsMaskShader(src, out bool alphaTest, out bool morph, out bool billboard, out baked))
-            return FlatOutlineMaterial(black);
-        var m = MaterialCopy.Of(OutlineMaskTemplate(black, baked));
+            return FlatOutlineMaterial(ink);
+        var m = MaterialCopy.Of(OutlineMaskTemplate(ink, baked));
         if (alphaTest)
         {
             m.SetShaderParameter(ShaderParam.AlphaTest, true);
@@ -889,12 +894,53 @@ public sealed class FieldInteractDraws
     public void RefreshPlayerOutline()
     {
         if (playerOutline.Count == 0 && !AnyOutlined()) return;
+        if (ownMarked.Count > 0 && CopiesStand()) return;   // a drag redresses at every step, mostly without a new mesh
         Free(playerOutline);
-        if (AnyOutlined()) CopyMeshes(Player?.Invoke(), true, playerOutline);
+        if (AnyOutlined()) CopyMeshes(Player?.Invoke(), Ink.Black, playerOutline, ownMarked);
+    }
+
+    /// <summary>
+    /// CEquipModel::SetHighlight (@0x1411679d0) on a worn item of the own avatar: <paramref name="meshes"/> are outlined in the first outline colour (the mask's red channel, outlineColor0), the
+    /// rest of the player stays the black cover; null or none takes the mark off. The item controllers' mark of a part under the
+    /// cursor (CItemCustomizeController::vfunc_39 @0x141412500).
+    /// </summary>
+    public void MarkOwn(IReadOnlyList<MeshInstance3D> meshes)
+    {
+        int n = meshes?.Count ?? 0;
+        if (n == 0 && ownMarked.Count == 0) return;
+        if (n == ownMarked.Count)
+        {
+            bool same = true;
+            for (int i = 0; i < n && same; i++) same = ownMarked.Contains(meshes[i]);
+            if (same) return;
+        }
+        ownMarked.Clear();
+        for (int i = 0; i < n; i++) ownMarked.Add(meshes[i]);
+        Free(playerOutline);
+        UpdateOutline();
+    }
+
+    /// <summary>The player's copies still are what a rebuild would make: the same drawn meshes, in order, each with its shape.</summary>
+    bool CopiesStand()
+    {
+        var root = Player?.Invoke();
+        if (root == null || !GodotObject.IsInstanceValid(root)) return false;
+        collectBuf.Clear();
+        try
+        {
+            Collect(root, collectBuf);
+            if (collectBuf.Count != playerOutline.Count) return false;
+            foreach (var m in ownMarked) if (!GodotObject.IsInstanceValid(m) || m.IsQueuedForDeletion()) return false;
+            for (int i = 0; i < collectBuf.Count; i++)
+                if (playerOutline[i] is not MeshInstance3D c || !GodotObject.IsInstanceValid(c) || c.GetParent() != collectBuf[i] || c.Mesh != collectBuf[i].Mesh) return false;
+            return true;
+        }
+        finally { collectBuf.Clear(); }
     }
 
     bool AnyOutlined()
     {
+        if (ownMarked.Count > 0) return true;
         foreach (var l in outlined.Values) if (l.Count > 0) return true;
         foreach (var l in outlinedCubes.Values) if (l.Count > 0) return true;
         foreach (var l in outlinedBanners.Values) if (l.Count > 0) return true;
@@ -909,7 +955,7 @@ public sealed class FieldInteractDraws
     void UpdateOutline()
     {
         bool any = AnyOutlined();
-        if (any && playerOutline.Count == 0) CopyMeshes(Player?.Invoke(), true, playerOutline);
+        if (any && playerOutline.Count == 0) CopyMeshes(Player?.Invoke(), Ink.Black, playerOutline, ownMarked);
         else if (!any) Free(playerOutline);
         if (Outline != null && GodotObject.IsInstanceValid(Outline)) Outline.SetActive(any);
     }

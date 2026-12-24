@@ -1107,8 +1107,9 @@ public partial class Player : CharacterBody3D
         fallTimerRunning = false;
     }
 
-    /// <summary>PCBase::vfunc_99: in the air for longer than the delay and more than 0.3 m above the ground.</summary>
-    bool InAirFor(float delay) => airTime > delay && GroundDistance > MoveConfig.FallMinHeight && !Grounded;
+    /// <summary>PCBase::vfunc_99: in the air for longer than the delay (<see cref="Ms2.Net.Replay.FallDelay"/>: 0 is 100 ms) and
+    /// more than 0.3 m above the ground.</summary>
+    bool InAirFor(float delay) => Ms2.Net.Replay.FallDelay.Passed(airTime, delay) && GroundDistance > MoveConfig.FallMinHeight && !Grounded;
 
     /// <summary>
     /// PCBase::vfunc_93, run each frame by PC::vfunc_53: 0 while the controller is on the ground; else

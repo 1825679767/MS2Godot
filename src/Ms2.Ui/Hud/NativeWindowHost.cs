@@ -94,6 +94,8 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual string SlotAt(double x, double y) => null;
     /// <summary>The title bar lies at a place of the window: the mouse is the move cursor there.</summary>
     protected virtual bool BarAt(double x, double y) => false;
+    /// <summary>A press on the window brings it over the other dialogs.</summary>
+    protected virtual bool RaisedByPress => true;
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -216,7 +218,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         if (!Over(ev)) { window.PressedOutside(); return; }
         HideTooltip();
-        Send("OnTopMostLayer");
+        if (RaisedByPress) Send("OnTopMostLayer");
         var (x, y) = At();
         UiSound.Play(window.PressSound(x, y));   // before the press: a step to the end of the list switches the arrow off
         window.MouseDown(x, y);

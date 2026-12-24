@@ -73,7 +73,23 @@ public sealed class BeautyOwnAvatar : IBeautyAvatar
         else if (hd) me.NotifyHiddenSlotsChanged();
     }
 
-    public void Equip(EquipItem item)
+    public void Equip(EquipItem item) => PutOn(item, reshape: false);
+
+    /// <summary>The worn item's new shape (a drag or a slider): the body is drawn again, no put-on is told. An item that is not
+    /// worn is put on as by <see cref="Equip"/>.</summary>
+    public void Reshape(EquipItem item) => PutOn(item, reshape: item != null && depth == 0 && Wears(item));
+
+    bool Wears(EquipItem item)
+    {
+        return In(me.Equips) || In(me.Outfit2);
+        bool In(IReadOnlyList<EquipItem> list)
+        {
+            for (int i = 0; i < (list?.Count ?? 0); i++) if (list[i].Uid == item.Uid && list[i].Id == item.Id && list[i].Slot == item.Slot) return true;
+            return false;
+        }
+    }
+
+    void PutOn(EquipItem item, bool reshape)
     {
         if (item == null) return;
         var equips = Gear; var outfit = Outfit;
@@ -81,7 +97,8 @@ public sealed class BeautyOwnAvatar : IBeautyAvatar
         // the gear of its slot.
         byte kind = (byte)(outfitUids.Contains(item.Uid) ? 2 : 0);
         if (!WornEquips.PutOn(ref equips, ref outfit, new ItemPutOn(me.ObjectId, kind, item), wornLayer)) return;
-        Store(equips, outfit);
+        if (reshape) me.ReshapeWorn(equips, outfit);
+        else Store(equips, outfit);
     }
 
     public void Unequip(EquipItem item)

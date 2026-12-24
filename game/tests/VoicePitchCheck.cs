@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ms2.Audio;
 using Ms2.Formats.Pack;
@@ -24,6 +25,14 @@ public partial class VoicePitchCheck : Node
         catch (Exception e) { fails.Add(e.ToString()); }
     }
 
+    /// <summary>A voice that speaks at every play, at its own pitch: one entry with no silence and no random pitch.</summary>
+    static bool Steady(FieldAudio audio, string path)
+    {
+        var fev = audio.Library.Fev;
+        var def = fev.Defs[audio.Library.FindEvent(path).Defs[0]];
+        return def.Entries.All(e => !e.IsSilence) && def.Properties.Pitch == 0 && def.Properties.PitchRandom == 0;
+    }
+
     void Run()
     {
         var packs = PackSet.Shared(Settings.DataDir);
@@ -44,7 +53,7 @@ public partial class VoicePitchCheck : Node
                     Sound();
                     audio.LastPitchScale = -1;
                     var p = audio.PlayEventVoice(t, g, j, true, SoundMusicEffectState.CasterMyPc, Vector3.Zero, Vector3.Zero);
-                    if (p != null && audio.LastPitchScale >= 0) { type = t; gender = g; job = j; path = p; break; }
+                    if (p != null && audio.LastPitchScale >= 0 && Steady(audio, p)) { type = t; gender = g; job = j; path = p; break; }
                 }
         if (path == null) { fails.Add("no voice plays"); return; }
         GD.Print($"voice pitch: voice {type} gender {gender} job {job} -> {path}");
