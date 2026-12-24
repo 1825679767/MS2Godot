@@ -122,7 +122,7 @@ public partial class TalkMessageBoxLayerDriver : Node
         await Until(() => !boxes.Controller.InputGuarded, 120);
         Check(boxes.Drawn, $"the box is drawn during the talk (draw layer {boxes.Controller.DrawLayer})");
         Check(boxes.Controller.DrawLayer == Ms2.Ui.CommonDepth.PopupModal, $"the modal box's draw layer is PopupModal ({boxes.Controller.DrawLayer})");
-        var boxCanvas = CanvasOf(MessageBoxLayer.LayerMovie);
+        var boxCanvas = CanvasOf(boxes.Controller.DrawnNative ? MessageBoxLayer.NativeLayer : MessageBoxLayer.LayerMovie);
         Check(talkCanvas != null && boxCanvas != null && boxCanvas.Layer > talkCanvas.Layer,
             $"the box's canvas layer ({boxCanvas?.Layer}) is over the talk's ({talkCanvas?.Layer})");
         var lines = hud.FindChild("uisystemtext", true, false);

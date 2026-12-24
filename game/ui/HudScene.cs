@@ -709,6 +709,7 @@ public partial class HudScene : Node, IUiStageHost
     public static void AddRootLayers(List<MovieDialog> into)
     {
         AddRootLayer(into, MessageBoxLayer.LayerMovie);
+        AddRootLayer(into, MessageBoxLayer.NativeLayer);
         AddRootLayer(into, MessageBoxLayer.BannerMovie);
         AddRootLayer(into, TooltipLayer.LayerMovie);
         AddRootLayer(into, MouseCursorLayer.LayerMovie);

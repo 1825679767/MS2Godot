@@ -90,10 +90,13 @@ public partial class MsgBoxFadeDriver : Node
     static ulong Now => Time.GetTicksMsec();
 
     AsDisplayObject closing;     // the last box's clip, held across its close (MovieBox is null once the controller is idle)
+    static bool Native => MessageBoxLayer.Instance.Controller.DrawnNative;
+    static AsDisplayObject NativeBox => MessageBoxLayer.NativeLayer?.Host?.Entity as AsDisplayObject;
+    bool Standing => Native ? NativeBox is { visible: true } : closing?.OnStage == true;
 
     void Sample(MessageBoxLayer layer)
     {
-        var c = closing ?? layer.Controller.MovieBox() as AsDisplayObject;
+        var c = Native ? NativeBox : closing ?? layer.Controller.MovieBox() as AsDisplayObject;
         if (c != null) states.Add((System.Math.Round(c.alpha, 4), System.Math.Round(c.y, 2)));
     }
 
@@ -157,10 +160,10 @@ public partial class MsgBoxFadeDriver : Node
                 if (Now - at <= 240) openFrames++;
                 if (Now - at < 400) return;
                 reopenStates = states.Count;
+                if (Native == Settings.OriginalInventory) { Finish(false, $"the box is drawn {(Native ? "by the native window" : "by the movie")}, against the option"); return; }
                 closing = layer.Controller.MovieBox() as AsDisplayObject;
                 Shot(Settings.MsgBoxKeyHints ? "open-key-hints" : "open");
-                if (MessageBoxLayer.LayerMovie?.Host is { } host)
-                    labels = string.Join(" | ", new[] { 0, 1, 2 }.Select(i => host.Child("m_button" + i, closing) is { } btn ? Ms2.Avm2.Rt.ToString(host.Get(btn, "label")) : "-"));
+                labels = string.Join(" | ", new[] { 0, 1, 2 }.Select(i => layer.ButtonLabel(i) ?? "-"));
                 if (Settings.MsgBoxKeyHints && !HintsOn(labels.Split(" | "), first)) { Finish(false, $"the key hints are not on the buttons ({labels})"); return; }
                 Enter();       // the last box closes
                 frames = 0; stage = 6;
@@ -170,10 +173,10 @@ public partial class MsgBoxFadeDriver : Node
                 if (Settings.MsgBoxCloseFade)
                 {
                     if (!ctl.Fading || !LayerVisible(layer)) { Finish(false, "the layer hid before the close fade"); return; }
-                    if (layer.Controller != null && MessageBoxLayer.LayerMovie?.View is { } v && v.IsProcessingUnhandledInput()) { Finish(false, "the fading box takes the mouse"); return; }
+                    if (layer.Controller != null && (Native ? MessageBoxLayer.NativeLayer : MessageBoxLayer.LayerMovie)?.View is { } v && v.IsProcessingUnhandledInput()) { Finish(false, "the fading box takes the mouse"); return; }
                 }
                 else if (ctl.Fading || LayerVisible(layer)) { Finish(false, "the box did not hide at once with the option off"); return; }
-                else if (closing?.OnStage == true) { Finish(false, "the box is still on the stage with the option off (its close tween would draw)"); return; }
+                else if (Standing) { Finish(false, "the box is still on the stage with the option off (its close tween would draw)"); return; }
                 states.Clear(); at = Now; shot = false; stage = 7;
                 Sample(layer);
                 return;
@@ -186,12 +189,12 @@ public partial class MsgBoxFadeDriver : Node
                     if (Now - at > MessageBoxController.CloseFadeLimitMs + 100) { Finish(false, "the fade outlived its limit"); return; }
                     return;
                 }
-                if (!Settings.MsgBoxCloseFade && closing?.OnStage == true) { Finish(false, "the box came back on the stage with the option off"); return; }
+                if (!Settings.MsgBoxCloseFade && Standing) { Finish(false, "the box came back on the stage with the option off"); return; }
                 if (Now - at < 200) return;
                 if (!lateShot) { lateShot = true; Shot(Settings.MsgBoxCloseFade ? "close-fade-on-200ms" : "close-fade-off-200ms"); return; }
                 closeStates = states.Count;
                 if (LayerVisible(layer)) { Finish(false, "the layer is still drawn after the fade"); return; }
-                if (closing?.OnStage == true) { Finish(false, "the closed box is still on the stage after the fade"); return; }
+                if (Standing) { Finish(false, "the closed box is still on the stage after the fade"); return; }
                 int askOpen = Asked(MinOpen, openFrames), askClose = Asked(MinClose, closeFrames);
                 bool ok = reopenStates >= askOpen && (!Settings.MsgBoxCloseFade || closeStates >= askClose);
                 Finish(ok, $"grace held, fade={Settings.MsgBoxCloseFade} open tween states {openStates} first, {reopenStates} warm (asked {askOpen}, {openFrames} frames), close tween states {closeStates} (asked {askClose}, {closeFrames} frames), labels {labels}, fps {Engine.GetFramesPerSecond()}");
@@ -219,5 +222,5 @@ public partial class MsgBoxFadeDriver : Node
 
     /// <summary>The box movie's root is drawn (MessageBoxController hides it with SetShown(false) or at the fade's end). The
     /// box clips sit on the stage's popup canvases, not under it: <see cref="AsDisplayObject.OnStage"/> tells those.</summary>
-    static bool LayerVisible(MessageBoxLayer layer) => MessageBoxLayer.LayerMovie?.Host?.Entity is AsDisplayObject d && d.visible;
+    static bool LayerVisible(MessageBoxLayer layer) => (Native ? NativeBox : MessageBoxLayer.LayerMovie?.Host?.Entity as AsDisplayObject) is { visible: true };
 }

@@ -1,0 +1,419 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Formats.Options;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
+using Ms2Godot.Ui;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Display check (res://tests/message_box_window.tscn; args after `--`: --size WxH, --phone, --dpi N, --side N (safe edge left and
+/// right), --text N (text size in percent), --only name[,name], --shot-dir DIR, --classic (the original's boxes, pictures only),
+/// --texts (every string of every language of the data instead of the sample boxes)):
+/// every message box the new window draws, opened through the queue as in the game. The places are checked by their numbers, the captions
+/// by their drawn pixels; a box at rest does nothing, and a press on its first button is answered once. At the end faults are put into
+/// what was measured, which must all be found. Quits with 0 when every step holds, else 1.
+/// </summary>
+public partial class MessageBoxWindowCheck : Node
+{
+    readonly List<string> fails = new();
+    string shotDir;
+    Vector2I size;
+    bool phone, classic;
+    int side;
+    double finger;
+    GameTables tables;
+    readonly List<string> answers = new();
+
+    static string Arg(string name, string none) => OS.GetCmdlineUserArgs().SkipWhile(a => a != name).Skip(1).FirstOrDefault() ?? none;
+
+    void Check(bool ok, string what)
+    {
+        if (ok) return;
+        fails.Add(what);
+        GD.Print("message box window FAIL: " + what);
+    }
+
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+
+    public override void _Ready() => _ = RunAll();
+
+    async Task RunAll()
+    {
+        try { await Run(); }
+        catch (Exception e) { fails.Add(e.ToString()); GD.Print("message box window FAIL: " + e); }
+        GD.Print(fails.Count == 0 ? "message box window OK" : $"message box window: {fails.Count} failures");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    sealed class Listener(List<string> answers) : IMessageBoxListener
+    {
+        public bool OnMessageBox(MessageBoxController sender, int button, string tag)
+        {
+            answers.Add($"{button} {tag}");
+            MessageBoxQueue.Next();
+            return true;
+        }
+    }
+
+    // ---- the boxes
+
+    const string Ask = "Do you really want to do this?";
+    const string Words = "The road to the harbour is closed, and nobody has heard from the lighthouse since the storm. Do you want to set out all the same? What you leave behind cannot be brought back later.";
+    static readonly string Much = string.Join("\n", Enumerable.Range(1, 24).Select(i => $"Line {i} of a text that is longer than the screen is high."));
+
+    MessageBoxItem Potion(int id = 20000001)
+    {
+        var e = new MessageBoxItem { Item = Item.Create(tables.Items, id, 1), Count = 3, Max = 1234, Price = 1200, UnitCount = 1 };
+        e.SetName("Red Potion", false, 1, null);
+        return e;
+    }
+
+    MessageBoxData Box(int type, string msg)
+    {
+        var b = MessageBoxQueue.Create(type, msg, new Listener(answers), "tag");
+        b.Title = "A Title";
+        // captions without a letter below the line, so that the middle of their height can be measured
+        if (type is 3 or 4 or 0x18) b.SetButtonLabels("Accept it", "Leave it", "Later");
+        else if (type is 1 or 2 or 0x11) b.SetButtonLabels("Accept", "Decline", "");
+        if (type is 0x11 or 0x12 or 0x1a or 0x1d or 0x23 or 0x29 or 0x2a) b.SetItem(Potion());
+        if (type is 0x2a) b.SetSecondItem(Potion(20000024));
+        if (type is 0x19 or 0x1a or 0x1b or 0x1c or 0x1f) { b.SetCheckbox0("Do not ask again", false); b.SetCheckbox1("Tell the others", true); }
+        if (type is 0x24 or 0x25) b.SetBuff(90000001, 1, "What the effect does", "What it does besides");
+        if (type == 0x14) b.SetCharacterInfo("Harbour", "Lv. 50 Knight", "");
+        if (type == 0x16) b.SetChoices("New chat", new[] { "New chat", "Harbour", "Lighthouse" });
+        if (type == 0x23) b.SetRequiredItems(new[] { (20000001, 1, 2), (20000024, 1, 5) });
+        if (type == 0x24)
+        {
+            b.SetButtonPreset(1);
+            b.SetCheckbox0("Take this one from now on", false);
+            (int Minutes, double Merat)[] rows = { (60, 100), (720, 550), (1445, 12345) };
+            for (int i = 0; i < rows.Length; i++)
+            {
+                b.Values[$"autoActionMinute{i}"] = (uint)rows[i].Minutes;
+                b.Values[$"autoActionMerat{i}"] = rows[i].Merat;
+                b.Values[$"autoActionMeso{i}"] = 0.0;
+            }
+            b.Values["packageCount"] = rows.Length;
+            b.Values["firstUseRedMerat"] = false;
+            b.Values["actionName"] = "Fishing";
+            b.Values["saleRate"] = 0u;
+        }
+        return b;
+    }
+
+    IEnumerable<(string Name, Func<MessageBoxData> Make)> Boxes()
+    {
+        foreach (int type in MessageBoxLayout.Drawn.Append(0x24).Distinct().OrderBy(t => t))
+        {
+            yield return ($"{type:x2}", () => Box(type, Ask));
+            yield return ($"{type:x2}-words", () => Box(type, Words));
+        }
+        yield return ("00-much", () => Box(0, Much));
+        yield return ("10-much", () => Box(0x10, Much));
+        yield return ("19-one", () => { var b = Box(0x19, Ask); b.SetCheckbox1("", false); return b; });
+        yield return ("2a-one", () => { var b = Box(0x2a, Ask); b.SecondItem = null; b.Flags &= ~0x20; return b; });
+        yield return ("24-plain", () => { var b = Box(0x24, Ask); b.SetCheckbox0("", false); return b; });
+        yield return ("01-long-captions", () => { var b = Box(1, Ask); b.SetButtonLabels("Accept all of it", "Leave it to the others", ""); return b; });
+    }
+
+    // ---- what is measured
+
+    /// <summary>A part of the box in the pixels of the picture.</summary>
+    sealed record Part(string Name, BoxItem Item, Rect2 At, string Text);
+
+    static bool Pressed(BoxItem i) => i is BoxItem.Button or BoxItem.Check or BoxItem.Page or BoxItem.Retract or BoxItem.Step or BoxItem.Radio or BoxItem.DropDown;
+    static bool Behind(BoxItem i) => i is BoxItem.Dark or BoxItem.Line;
+
+    List<Part> Parts(MessageBoxWindow w, double unit)
+    {
+        var (left, top) = w.PlaceOf(w.Current);
+        double k = unit * w.Scale;
+        var list = new List<Part> { new("box", BoxItem.Dark, new Rect2((float)(left * unit), (float)(top * unit), (float)(w.Laid.Width * k), (float)(w.Laid.Height * k)), "") };
+        foreach (var p in w.Laid.Places)
+        {
+            string text = p.Of.Item == BoxItem.Button ? w.Box.Labels[p.Of.Index] : MessageBoxLayout.TextOf(p.Of, w.Box);
+            list.Add(new($"{p.Of.Item} {p.Of.Index}", p.Of.Item, new Rect2((float)(left * unit + p.X * k), (float)(top * unit + p.Y * k), (float)(p.Width * k), (float)(p.Height * k)), text));
+        }
+        return list;
+    }
+
+    /// <summary>What is wrong with the places: a part off the screen's safe area, off its box or over another one, a row whose parts
+    /// differ in height or distance or that is not in the middle.</summary>
+    IEnumerable<string> Places(List<Part> parts, double k)
+    {
+        var box = parts[0].At;
+        if (box.Position.X < side - 1 || box.End.X > size.X - side + 1 || box.Position.Y < -1 || box.End.Y > size.Y + 1) yield return $"the box {box} is off the screen";
+        if (Math.Abs(box.GetCenter().X - size.X / 2.0) > k || Math.Abs(box.GetCenter().Y - size.Y / 2.0) > k) yield return $"the box {box} is not in the middle of the screen";
+        var own = parts.Skip(1).ToList();
+        foreach (var p in own.Where(p => !box.Grow(1).Encloses(p.At))) yield return $"{p.Name} {p.At} leaves the box {box}";
+        var solid = own.Where(p => !Behind(p.Item)).ToList();
+        for (int i = 0; i < solid.Count; i++)
+            for (int j = i + 1; j < solid.Count; j++)
+                if (solid[i].At.Intersection(solid[j].At) is var over && over.Size.X > 1 && over.Size.Y > 1 && (Pressed(solid[i].Item) || Pressed(solid[j].Item)))
+                    yield return $"{solid[i].Name} {solid[i].At} lies over {solid[j].Name} {solid[j].At}";
+        foreach (var of in new[] { BoxItem.Button, BoxItem.Step })
+        {
+            var row = own.Where(p => p.Item == of).OrderBy(p => p.At.Position.X).ToList();
+            if (row.Count == 0 || row.Count > 1 && row[1].At.Position.Y > row[0].At.End.Y - 1) continue;     // one under the other
+            if (row.Any(p => Math.Abs(p.At.Position.Y - row[0].At.Position.Y) > 0.6 || Math.Abs(p.At.Size.Y - row[0].At.Size.Y) > 0.6)) yield return $"the {of}s stand at different heights";
+            var gaps = row.Zip(row.Skip(1), (a, b) => b.At.Position.X - a.At.End.X).ToList();
+            if (gaps.Count > 1 && gaps.Max() - gaps.Min() > k + 0.1) yield return $"the {of}s have the distances {string.Join(" ", gaps)}";
+            if (Math.Abs((row[0].At.Position.X + row[^1].At.End.X) / 2 - box.GetCenter().X) > k + 0.1) yield return $"the {of}s are {(row[0].At.Position.X + row[^1].At.End.X) / 2 - box.GetCenter().X:0.0} px beside the middle";
+        }
+        if (finger > 0)
+            foreach (var p in own.Where(p => p.Item == BoxItem.Button && p.At.Size.Y < finger - 1)) yield return $"{p.Name} is {p.At.Size.Y:0} px high, a finger needs {finger:0}";
+    }
+
+    /// <summary>The drawn letters on a ground whose colour changes only from row to row: what is more than halfway from the ground to
+    /// the letters' colour.</summary>
+    static Rect2? Letters(Image image, Rect2 at, double k)
+    {
+        int left = (int)Math.Ceiling(at.Position.X + 6 * k), right = (int)Math.Floor(at.End.X - 6 * k), top = (int)Math.Ceiling(at.Position.Y + 5 * k), bottom = (int)Math.Floor(at.End.Y - 5 * k);
+        static float Off(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+        float most = 0;
+        for (int y = top; y < bottom; y++)
+            for (int x = left; x < right; x++) most = Math.Max(most, Off(image.GetPixel(x, y), image.GetPixel(left, y)));
+        if (most < 0.2f) return null;
+        int l = right, r = left - 1, t = bottom, b = top - 1;
+        for (int y = top; y < bottom; y++)
+            for (int x = left; x < right; x++)
+                if (Off(image.GetPixel(x, y), image.GetPixel(left, y)) > most / 2) (l, r, t, b) = (Math.Min(l, x), Math.Max(r, x), Math.Min(t, y), Math.Max(b, y));
+        return new Rect2(l, t, r - l + 1, b - t + 1);
+    }
+
+    /// <summary>What is wrong with the captions: not drawn, at the edge of the button, or not in its middle.</summary>
+    static IEnumerable<string> Captions(Image image, List<Part> parts, double k, Action<string> tell = null, bool wide = false)
+    {
+        foreach (var p in parts.Where(p => p.Item is BoxItem.Button && !string.IsNullOrEmpty(p.Text)))
+        {
+            if (Letters(image, p.At, k) is not { } seen) { yield return $"{p.Name} has no caption"; continue; }
+            var off = seen.GetCenter() - p.At.GetCenter();
+            tell?.Invoke($"{p.Name} '{p.Text}' {off.X:0.0} {off.Y:0.0}, letters {seen.Size.X}x{seen.Size.Y} of {p.At.Size.X:0}x{p.At.Size.Y:0}");
+            double free = Math.Min(seen.Position.X - p.At.Position.X, p.At.End.X - seen.End.X);
+            if (free < 7 * k) yield return $"the caption of {p.Name} has only {free:0} px beside it";
+            if (Math.Abs(off.X) > Allowed(k)) yield return $"the caption of {p.Name} is {off.X:0.0} px beside the middle";
+            if (!wide && Math.Abs(off.Y) > Allowed(k)) yield return $"the caption of {p.Name} is {off.Y:0.0} px off the middle of its height";
+        }
+    }
+    static double Allowed(double k) => Math.Max(1.5, k);
+
+    // ---- the run
+
+    async Task Press(Vector2 pixel)
+    {
+        var at = pixel / (float)(ScreenMode.PixelSize(GetWindow()).X / GetViewport().GetVisibleRect().Size.X);
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+        foreach (bool down in new[] { true, false })
+        {
+            await Frames(2);
+            Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = down, ButtonMask = down ? MouseButtonMask.Left : 0 });
+        }
+        await Frames(3);
+    }
+
+    async Task Run()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        phone = args.Contains("--phone");
+        classic = args.Contains("--classic");
+        var wh = Arg("--size", phone ? "3120x1440" : "1920x1080").Split('x').Select(int.Parse).ToArray();
+        size = new Vector2I(wh[0], wh[1]);
+        int dpi = int.Parse(Arg("--dpi", "512")), text = int.Parse(Arg("--text", "100"));
+        side = phone ? int.Parse(Arg("--side", "145")) : 0;
+        shotDir = Arg("--shot-dir", null);
+        if (shotDir != null) Directory.CreateDirectory(shotDir);
+        ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
+        ScreenMode.UseWindowPixels(GetWindow());
+        await Frames(5);
+        var have = ScreenMode.PixelSize(GetWindow());
+        Check((int)have.X == size.X && (int)have.Y == size.Y, $"the window is {have}, not {size}");
+
+        var packs = PackSet.Shared(Settings.DataDir);
+        tables = GameTables.Shared(packs, GameOptions.StringLanguage);
+        if (phone)
+        {
+            System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", dpi.ToString());
+            System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", $"{side},0,{side},0");
+            finger = Math.Ceiling(7 * dpi / 25.4);
+        }
+        (Settings.TouchWindows, Settings.TextSize) = (phone ? TouchOptions.Mode.On : TouchOptions.Mode.Off, text);
+        (Settings.OriginalInventory, Settings.MsgBoxKeyHints) = (classic, false);
+        Check(PhoneUi.Chosen(GetWindow()) == phone, "the phone windows do not follow their option");
+        AddChild(new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore, Color = new Color(0.35f, 0.5f, 0.4f), Size = GetViewport().GetVisibleRect().Size });
+        if (MessageBoxLayer.Ensure(this) == null) { Check(false, "no client data"); return; }
+        await Frames(10);
+        var layer = MessageBoxLayer.Instance;
+
+        double unit = UiScale.For(new Vector2(size.X, size.Y));
+        if (args.Contains("--texts")) { await Texts(packs, unit); return; }
+        string[] only = Arg("--only", null)?.Split(',');
+        (Image Image, List<Part> Parts, double K) kept = default;
+        int measured = 0;
+        foreach (var (name, make) in Boxes().ToList())
+        {
+            if (only != null && !only.Contains(name)) continue;
+            answers.Clear();
+            MessageBoxQueue.Show(make());
+            await ToSignal(GetTree().CreateTimer(name.StartsWith("28") ? 1.1 : 0.45), SceneTreeTimer.SignalName.Timeout);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var image = GetViewport().GetTexture().GetImage();
+            if (shotDir != null) image.SavePng(Path.Combine(shotDir, name + ".png"));
+            // on a desktop the boxes with a typed quantity are still the original's
+            bool ours = !classic && (phone || !MessageBoxContent.CountsIn(Convert.ToInt32(name[..2], 16)));
+            Check(layer.Controller.DrawnNative == ours, $"{name}: drawn by the {(ours ? "original" : "new window")}");
+            if (layer.Controller.DrawnNative && MessageBoxLayer.NativeWindow is { Laid: not null } w)
+            {
+                double k = unit * w.Scale;
+                var parts = Parts(w, unit);
+                GD.Print($"message box window {name}: {w.Laid.Width:0}x{w.Laid.Height:0}, {k:0.00} px a unit{(w.HasScroll ? $", scrolls {w.Laid.Message.Content:0} in {w.Laid.Message.Height:0}" : "")}");
+                foreach (string f in Places(parts, k).Concat(Captions(image, parts, k, t => GD.Print("    " + t)))) Check(false, $"{name}: {f}");
+                foreach (var p in w.Laid.Places.Where(p => p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && !(p.Of.Item == BoxItem.Message && w.HasScroll)))
+                    if (MessageBoxLayout.TextOf(p.Of, w.Box) is { Length: > 0 } words && w.Measure(p.Of, words, p.Width).Height is var high && high > p.Height + 0.5)
+                        Check(false, $"{name}: {p.Of.Item} {p.Of.Name} is {high:0.0} high in a field of {p.Height:0.0}");
+                measured++;
+                if (parts.Count(p => p.Item == BoxItem.Button) >= 2 && kept.Image == null) (kept, image) = ((image, parts, k), null);
+                var canvas = MessageBoxLayer.NativeLayer.View.FindChild("*Canvas*", true, false);
+                Check(canvas != null && !canvas.IsProcessing(), $"{name}: {(canvas == null ? "no canvas" : "the box at rest still runs each frame")}");
+                await Press(new Vector2(side + 4, 4));
+                Check(answers.Count == 0, $"{name}: a press beside the box answered {string.Join(", ", answers)}");
+                if (parts.Find(p => p.Name == "Button 0") is { } first && w.Enabled(new BoxHit(BoxSpot.Button, 0)))
+                {
+                    await Press(first.At.GetCenter());
+                    Check(answers.Count == 1, $"{name}: a press on the first button answered {answers.Count} times ({string.Join(", ", answers)})");
+                }
+            }
+            image?.Dispose();
+            MessageBoxQueue.Clear(1);
+            await Frames(3);
+        }
+        if (kept.Image != null) Plant(kept.Image, kept.Parts, kept.K);
+        GD.Print($"message box window: {measured} boxes measured");
+        Check(classic || measured > 0, "nothing was measured");
+    }
+
+    // ---- the texts of the data
+
+    /// <summary>The captions the callers give their boxes: ids and keys of the common strings.</summary>
+    static readonly string[] CaptionIds =
+    {
+        "1141", "1142", "1143", "1144", "1149", "1150", "1440", "1441", "2753", "2834", "3164", "s_word_cancel", "s_word_craft", "s_home_save_btn_text", "s_gamemode_rpg_close",
+        "s_magicscroll_word_craft", "s_rank_duel_immediately_join", "s_quest_dispatch_yes", "s_quest_dispatch_no",
+    };
+
+    /// <summary>What is wrong with a box that is laid out: larger than the screen, or a text higher than its field.</summary>
+    IEnumerable<string> Cut(MessageBoxWindow w, double unit)
+    {
+        double k = unit * w.Scale;
+        if (w.Laid.Height * k > size.Y + 1 || w.Laid.Width * k > size.X - 2 * side + 1) yield return $"{w.Laid.Width * k:0}x{w.Laid.Height * k:0} px is larger than the screen";
+        foreach (var p in w.Laid.Places)
+        {
+            if (p.Of.Item == BoxItem.Message && w.HasScroll) continue;
+            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Message or BoxItem.Check)) continue;
+            string text = MessageBoxLayout.TextOf(p.Of, w.Box);
+            double width = p.Of.Item == BoxItem.Check ? p.Width - MessageBoxLayout.CheckLabelX : p.Width, room = p.Of.Item == BoxItem.Check ? p.Height - MessageBoxLayout.CheckLabelY : p.Height;
+            if (!string.IsNullOrEmpty(text) && w.Measure(p.Of, text, width).Height is var high && high > room + 0.5) yield return $"{p.Of.Item} {p.Of.Name} is {high:0.0} high in a field of {room:0.0}";
+        }
+    }
+
+    /// <summary>Every common string and every string of the windows, in every language of the data: each in a plain box, the longest ones
+    /// in every kind of box, and the captions on the buttons.</summary>
+    async Task Texts(PackSet packs, double unit)
+    {
+        var w = await Opened(Box(1, Ask));
+        if (w == null) return;
+        int texts = 0, scrolled = 0, kinds = 0, captions = 0;
+        foreach (string language in new[] { "en", "kr", "de", "pt", "jp", "cn" })
+        {
+            if (!packs.Exists("Xml.m2d", $"string/{language}/stringcommon.xml")) continue;
+            var strings = new GameStrings(packs, language);
+            var common = strings.Common();
+            var all = strings.CommonTables().Common.Keys.Select(id => (Id: id, Text: common(id)))
+                .Concat(GameStrings.FlashTable(packs, language, LobbyFeatures.LocaleOf(packs)).Select(e => (Id: e.Key, Text: e.Value)))
+                .Where(e => !string.IsNullOrEmpty(e.Text)).DistinctBy(e => e.Text).ToList();
+            w = await Opened(Box(1, Ask));
+            foreach (var (id, words) in all)
+            {
+                w.SetMessage(words);
+                foreach (string f in Cut(w, unit)) Check(false, $"{language} {id}: {f}");
+                texts++;
+                if (w.HasScroll && w.Laid.Message.Content > w.Laid.Message.Height) { scrolled++; GD.Print($"    {language} {id}: {words.Length} letters scroll"); }
+                if (texts % 2000 == 0) await Frames(1);
+            }
+            var longest = all.OrderByDescending(e => e.Text.Length).Take(12).ToList();
+            foreach (int type in MessageBoxLayout.Drawn)
+            {
+                if (!phone && MessageBoxContent.CountsIn(type)) continue;
+                foreach (var (id, words) in longest)
+                {
+                    if (await Opened(Box(type, words)) is not { } at) return;
+                    foreach (string f in Cut(at, unit)) Check(false, $"{language} {type:x2} {id}: {f}");
+                    kinds++;
+                }
+            }
+            foreach (string id in CaptionIds)
+            {
+                string caption = common(id);
+                if (string.IsNullOrEmpty(caption)) continue;
+                var b = Box(1, Ask);
+                b.SetButtonLabels(caption, common("s_word_cancel"), "");
+                if (await Opened(b) is not { } at) return;
+                await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                using var image = GetViewport().GetTexture().GetImage();
+                foreach (string f in Captions(image, Parts(at, unit), unit * at.Scale, null, wide: true)) Check(false, $"{language} caption {id} '{caption}': {f}");
+                captions++;
+            }
+        }
+        GD.Print($"message box window: {texts} texts, {scrolled} of them scroll, {kinds} long texts in every kind of box, {captions} captions");
+        Check(texts > 5000 && kinds > 0 && captions > 10, "too few texts were read");
+    }
+
+    async Task<MessageBoxWindow> Opened(MessageBoxData box)
+    {
+        MessageBoxQueue.Clear(1);
+        await Frames(1);
+        MessageBoxQueue.Show(box);
+        await Frames(1);
+        if (MessageBoxLayer.NativeWindow is { Laid: not null, Box: { } shown } w && shown.Data == box) return w;
+        Check(false, $"{box.Type:x2}: not opened");
+        return null;
+    }
+
+    /// <summary>Faults put into a box that was right: each must be told.</summary>
+    void Plant(Image image, List<Part> parts, double k)
+    {
+        List<Part> Moved(int which, Vector2 by, Vector2 more = default) => parts.Select((p, i) => i == which ? p with { At = new Rect2(p.At.Position + by, p.At.Size + more) } : p).ToList();
+        int button = parts.FindIndex(p => p.Item == BoxItem.Button), message = parts.FindIndex(p => p.Item == BoxItem.Message);
+        float some = (float)(3 * k);
+        var planted = new List<(string, bool)>
+        {
+            ("a button lower than its row", Places(Moved(button, new(0, some)), k).Any()),
+            ("a button nearer to the edge", Places(Moved(button, new(-some, 0)), k).Any()),
+            ("a button higher than its row", Places(Moved(button, default, new(0, some)), k).Any()),
+            ("a message over the buttons", Places(Moved(message, default, new(0, size.Y / 3f)), k).Any()),
+            ("a box off the middle", Places(Moved(0, new(some, 0)), k).Any()),
+            ("a caption beside the middle", Captions(image, Moved(button, new(some, 0)), k).Any()),
+            ("a caption off the middle of its height", Captions(image, Moved(button, new(0, some)), k).Any()),
+        };
+        var at = parts[button].At;
+        using (var bare = (Image)image.Duplicate())
+        {
+            // the first column of the button drawn over all of its letters
+            for (int y = (int)at.Position.Y; y < at.End.Y; y++)
+                for (int x = (int)(at.Position.X + 6 * k); x < at.End.X - 6 * k; x++) bare.SetPixel(x, y, bare.GetPixel((int)Math.Ceiling(at.Position.X + 6 * k), y));
+            planted.Add(("a button without its caption", Captions(bare, parts, k).Any()));
+        }
+        foreach (var (what, found) in planted) Check(found, "not found: " + what);
+        GD.Print($"message box window: {planted.Count(p => p.Item2)} of {planted.Count} planted faults found");
+        image.Dispose();
+    }
+}

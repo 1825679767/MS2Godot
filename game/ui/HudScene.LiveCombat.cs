@@ -257,6 +257,11 @@ public partial class HudScene
             shown.Add(movie.Host.Id);
             if (at != null || !movie.Host.Id.Contains(movieId) || movie.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject o) continue;
             var names = path.Split('.');
+            if (movie == MessageBoxLayer.NativeLayer)      // a box the engine draws has no children to name, only its buttons
+            {
+                if (names[^1] is ['m', '_', 'b', 'u', 't', 't', 'o', 'n', >= '0' and <= '2' and var button]) at = MessageBoxLayer.Instance?.ButtonPoint(button - '0');
+                continue;
+            }
             // the message box movie's controls hang under the clip its controller holds, not under the movie's root: a path
             // may name that clip first (msgbox1.m_button0) or go straight to its control (m_button0)
             if (movie == MessageBoxLayer.LayerMovie && MessageBoxLayer.Instance?.BoxClip is { } box)

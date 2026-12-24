@@ -152,7 +152,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected void Wake() => SetProcess(true);
 
     /// <summary>The canvas does not run while nothing changes, so the view tells it.</summary>
-    public void TextChanged()
+    public virtual void TextChanged()
     {
         if (!Filled) return;
         textPercent = Settings.TextSize;
@@ -335,8 +335,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text with markup as a picture's field lays it out at the text size of now. <paramref name="image"/> gives an IMG tag's picture.</summary>
     protected RichText Laid(PictureText t, string html, Func<HtmlImage, TextNode.ImageBox> image) => text.Rich(StyleOf(t), html, t.Rect.Size.X, image);
 
-    /// <summary>A laid out text in its field, made smaller as a whole when it is wider or higher than that.</summary>
-    protected void DrawLaid(DrawLayer l, PictureText t, RichText block, Vector2 at, bool shrink = false)
+    /// <summary>A laid out text in its field, made smaller as a whole when it is wider or higher than that.
+    /// <paramref name="align"/>: where its lines stand, null for the field's own.</summary>
+    protected void DrawLaid(DrawLayer l, PictureText t, RichText block, Vector2 at, bool shrink = false, HorizontalAlignment? align = null)
     {
         var style = StyleOf(t);
         var room = TextPainter.TextRect(t.Rect, Vector2.One).Size;
@@ -378,7 +379,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(size <= fits ? l.Id : l.Cut(room), style, block, field, t.Start, color, l.Pages, null, size);
     }
 
-    PaintStyle StyleOf(PictureText t)
+    /// <summary>The style a field's text is drawn with at the text size the player chose.</summary>
+    protected virtual PaintStyle StyleOf(PictureText t)
     {
         if (!LargeText) return t.Style;
         if (grown.TryGetValue(t.Style, out var s)) return s;
@@ -536,13 +538,15 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     int glowSlot = -1, glowFrame = -1;
     double glowTime;
     Vector2 glowAt;
+    Transform2D glowPlace = Transform2D.Identity;
 
     protected void MakeGlow() { glow = NewLayer(); glowAdd = NewLayer(true); }
 
     /// <summary>The slot under the mouse (-1 none) and its place: its light starts when it is another one.</summary>
-    protected void GlowOn(int slot, Vector2 at)
+    protected void GlowOn(int slot, Vector2 at, float scale = 1)
     {
         if (slot == glowSlot) return;
+        glowPlace = scale == 1 ? Transform2D.Identity : Transform2D.Identity.Scaled(new Vector2(scale, scale));
         glowSlot = slot;
         glowAt = at;
         glow.Clear(); glowAdd.Clear();
@@ -554,7 +558,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         glowFrame = f;
         glow.Clear(); glowAdd.Clear();
-        var pic = pics.Get(SlotLight, f);
+        var pic = pics.Get(SlotLight, f, glowPlace);
         pic.Draw(glow.Id, glowAt, Colors.White);
         pic.Draw(glowAdd.Id, glowAt, Colors.White, true);
     }
