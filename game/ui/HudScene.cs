@@ -704,6 +704,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) before[i] = resizing[i].ResizeViewport(window);   // ResizeMovies
         RelayoutPhoneBag();
         RelayoutPhoneQuests();
+        RelayoutPhoneSkills();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -8207,6 +8208,7 @@ public partial class HudScene : Node, IUiStageHost
         if (guildWatched) Ms2Godot.Net.LiveSession.Instance?.Guilds.Update();   // CGuildManager::FUN_1413b5e80: the guild day change
         if (inventory != null && !inventory.IsClosed) inventory.Process();     // UIInventoryDialog::vfunc_15
         WatchPhoneBag();
+        PhoneSkills?.Watch();
         WatchPhoneScreen(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15

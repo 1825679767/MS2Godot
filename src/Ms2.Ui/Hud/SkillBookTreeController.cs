@@ -128,9 +128,14 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
 
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
+    public override bool CoversStage => Native is { CoversStage: true };
+
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true || base.EscapeKey();
+
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
@@ -141,7 +146,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     public override DialogRect ShownBounds()
     {
         var b = base.ShownBounds();
-        return Native is SkillWindow && b.Width > 0f ? b with { Width = (float)SkillWindow.FrameWidth, Height = (float)SkillWindow.FrameHeight } : b;
+        return Native is SkillWindow { CoversStage: false } && b.Width > 0f ? b with { Width = (float)SkillWindow.FrameWidth, Height = (float)SkillWindow.FrameHeight } : b;
     }
 
     SkillTables T => Model.Tables.Skills;

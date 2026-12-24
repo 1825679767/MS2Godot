@@ -95,7 +95,13 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public SkillWindowHit Down => strayed ? default : Pressed;
 
     // the movie's window with its emblem and shadow, which stand out past the panel
-    public (double Width, double Height) CentredSize => (972, 951);
+    public (double Width, double Height) CentredSize => Whole ?? (972, 951);
+    /// <summary>The size of a screen that another layout fills with what this window knows; null for the window itself.</summary>
+    public (double Width, double Height)? Whole { get; init; }
+    public bool CoversStage => Whole != null;
+    /// <summary>The back key's step inside that layout.</summary>
+    public Func<bool> Stepped;
+    public bool StepBack() => Stepped?.Invoke() == true;
 
     public Ms2.Avm2.AsObject Open(UiHost host) => Opening(host);
 
@@ -442,6 +448,12 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public void Reset() { if (CanReset) Send("onResetSkill"); }
     public void Distribute() { if (CanDistribute) Send("onAutoDistribute"); }
     public void UseTab() { if (!Current) Send("onUseTab"); }
+
+    /// <summary>Asks for another name of the shown tab.</summary>
+    public void NameTab()
+    {
+        if (TabCount > 0) Send("onRenameTab", ((ulong)tabIds[SelectedTab]).ToString(System.Globalization.CultureInfo.InvariantCulture), tabNames[SelectedTab]);
+    }
 
     public void PickTab(int i)
     {
