@@ -241,41 +241,57 @@ public static class DataCache
     /// <summary>The tables that hold a language's text (after the ones that hold none: the beauty coupons look their items up
     /// in the item files, GMS2's npc rows are read from the npc files). A table with a language in its key belongs here, not in
     /// <see cref="Build(PackSet, QuestConfig, System.Action{string, double})"/>'s own list: a language chosen in the session
-    /// finds only these missing.</summary>
-    static void BuildLanguage(PackSet packs, QuestConfig c, CacheStore s, List<string> built, System.Action<double> progress)
+    /// finds only these missing. With <paramref name="failed"/> (that language's build) a table that cannot be built or written is
+    /// named there and the others are still built, and the build ends between two tables once <paramref name="wanted"/> says no;
+    /// without (the setup) it throws.</summary>
+    static void BuildLanguage(PackSet packs, QuestConfig c, CacheStore s, List<string> built, System.Action<double> progress,
+        List<string> failed = null, System.Func<bool> wanted = null)
     {
-        if (QuestTable.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s)) built.Add("quests");
-        progress?.Invoke(0.6);
-        if (FieldMissions.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s)) built.Add("missions");
-        progress?.Invoke(0.8);
-        if (Ms2.Ui.GameTables.BuildCache(packs, c.Language, s)) built.Add("gametables");
+        void Table(string name, System.Func<bool> build, double done)
+        {
+            if (wanted?.Invoke() == false) return;
+            try { if (build()) built.Add(name); }
+            catch (System.Exception e) when (failed != null) { failed.Add($"{name} ({e.GetBaseException().Message})"); }
+            progress?.Invoke(done);
+        }
+        Table("quests", () => QuestTable.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s), 0.6);
+        Table("missions", () => FieldMissions.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s), 0.8);
+        Table("gametables", () => Ms2.Ui.GameTables.BuildCache(packs, c.Language, s), 0.85);
         // the npc rows and names: every field's npc spawn and quest guide read them
-        if (NpcTable.BuildCache(packs, c.Language, s)) built.Add("npc table");
+        Table("npc table", () => NpcTable.BuildCache(packs, c.Language, s), 0.9);
         // the npc talk scripts and their texts: every field's first talk check reads them
-        if (NpcScriptTable.BuildCache(packs, c.Language, s)) built.Add("npc scripts");
-        progress?.Invoke(0.95);
-        if (Ms2.Ui.Guide.GuideStrings.BuildCache(packs, c.Language, s)) built.Add("guide strings");
-        progress?.Invoke(1);
+        Table("npc scripts", () => NpcScriptTable.BuildCache(packs, c.Language, s), 0.95);
+        Table("guide strings", () => Ms2.Ui.Guide.GuideStrings.BuildCache(packs, c.Language, s), 1);
     }
+
+    /// <summary>The chosen languages' builds: one at a time, and only the language the player wants now.</summary>
+    static readonly LanguageTableBuilds languageBuilds = new();
+
+    /// <summary>The language that waits to be put to use (null: none): only its tables are still built.</summary>
+    public static void WantLanguage(string dataDir, string language) => languageBuilds.Choose(dataDir, language);
 
     /// <summary>The setup step's part for a language chosen in the session (<see cref="GameOptions.PendingLanguageTables"/>): the
     /// setup built the files of the language it started with, so the first use of another one parsed its tables and wrote
     /// their files on whichever thread asked, the main one too. The task ends when they are written (at once when they are
-    /// current); a build that fails is logged, and the tables are then parsed on first use as before. Main thread.</summary>
-    public static System.Threading.Tasks.Task PrepareLanguage(PackSet packs, string language)
+    /// current); a table that fails is logged and then parsed on its first use as before (the result is false), and a build whose
+    /// language is no longer wanted ends early. Main thread.</summary>
+    public static System.Threading.Tasks.Task<bool> PrepareLanguage(PackSet packs, string language)
     {
         _ = UiCode.RootPath;   // an engine call: read here, not on the worker
-        return System.Threading.Tasks.Task.Run(() =>
+        return languageBuilds.For(packs.DataDir, language, wanted => System.Threading.Tasks.Task.Run(() =>
         {
+            var failed = new List<string>();
             try
             {
-                if (Store(packs.DataDir) is not { } s || CacheStore.Mode == "off") return;
+                if (Store(packs.DataDir) is not { } s || CacheStore.Mode == "off") return true;
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var built = new List<string>();
-                BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null);
+                BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null, failed, wanted);
                 if (built.Count > 0) EngineCalls.Print($"table cache built for {language}: {string.Join(", ", built)} in {sw.Elapsed.TotalSeconds:F1} s");
             }
-            catch (System.Exception e) { EngineCalls.Warn("table cache build failed: " + e.GetBaseException().Message); }
-        });
+            catch (System.Exception e) { failed.Add(e.GetBaseException().Message); }
+            if (failed.Count > 0) EngineCalls.Warn($"table cache for {language}: {string.Join("; ", failed)}: parsed on first use instead");
+            return failed.Count == 0;
+        }));
     }
 }

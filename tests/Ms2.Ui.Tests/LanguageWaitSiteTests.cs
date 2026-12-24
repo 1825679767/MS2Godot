@@ -67,7 +67,7 @@ public class LanguageWaitSiteTests
     public void AScreenIsBuiltAgainOnlyWhenNothingIsLostByIt()
     {
         InOrder("SwitchWhenBuilt", Block(Source("ui", "GameOptionHost.cs"), "async void SwitchWhenBuilt("),
-            "LanguageTablesLine.ShowWhile(", "await tables;", "GameFlow.Transition == transition", "LanguageReloadHeld: false", "ApplyPendingLanguage()", "ReloadForLanguage");
+            "PendingLanguageTables()", "LanguageTablesLine.ShowWhile(", "await tables;", "continue;", "LanguageReloadHeld: false", "ApplyPendingLanguage()", "ReloadForLanguage");
         var held = Source("ui", "ILanguageScene.cs");
         Assert.That(held, Does.Contain("Busy").And.Contain("IsNoPageChanged()").And.Contain("MessageBoxQueue.Current()"));
         var login = Source("ui", "LoginScene.cs");

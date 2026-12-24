@@ -155,13 +155,17 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// (<see cref="Flow.GameFlow"/> puts it to use before the next scene).</summary>
     async void SwitchWhenBuilt(int language)
     {
-        if (GameOptions.PendingLanguageTables() is not { } tables) return;   // the language in use
         var tree = (SceneTree)Engine.GetMainLoop();
         int transition = Flow.GameFlow.Transition;
-        LanguageTablesLine.ShowWhile(tables);
-        await tables;
         while (GameOptions.PendingLanguage == language && Flow.GameFlow.Transition == transition)
         {
+            if (GameOptions.PendingLanguageTables() is not { } tables) return;
+            if (!tables.IsCompleted)
+            {
+                LanguageTablesLine.ShowWhile(tables);
+                await tables;
+                continue;   // the language can have a newer build: chosen again after another one stopped this
+            }
             // no scene for a moment: it is being built again for another reason
             var scene = tree.CurrentScene;
             if (scene != null && scene is not ILanguageScene) return;
