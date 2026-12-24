@@ -253,12 +253,13 @@ sealed partial class ServerPlainPage : ServerPage
         askText.Visible = !Servers.HasFields;
         (yes.Text, no.Text) = (Servers.YesText, Servers.NoText);
         if (!Servers.HasFields) { no.GrabFocus(); return; }
+        nameEdit.MaxLength = Servers.NameRoom;
         (nameEdit.Text, addressEdit.Text) = (Servers.NameText, Servers.AddressText);
         StreamingChanged();
         nameEdit.GrabFocus();
     }
 
-    internal override void StreamingChanged() => addressEdit.Secret = Servers.Streaming();
+    internal override void StreamingChanged() => nameEdit.Secret = addressEdit.Secret = Servers.Streaming();
 
     internal override string FocusName => GetViewport().GuiGetFocusOwner() is { } f ? f is Button b ? b.Text : f.Name : null;
 

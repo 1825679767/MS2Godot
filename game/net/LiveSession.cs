@@ -34,6 +34,10 @@ public partial class LiveSession : Node
     /// </summary>
     public static Ms2.Net.LauncherArgs LaunchArgs() => Ms2.Net.LauncherArgs.Parse(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()).ToArray());
 
+    /// <summary>A server's address for a log line: not told while streaming, a console window can be in the picture too.</summary>
+    static string ShownAddress(string address) => Ms2.Formats.Options.StreamerMode.ServerAddress(address, Settings.StreamerMode);
+    static string ShownEndpoint(string host, int port) => ShownAddress(GameClient.EndpointText(host, port));
+
     /// <summary>Drops the launcher's server, so a later start does not inherit it.</summary>
     public static void ClearServer() { launchHost = null; launchPort = 0; }
 
@@ -2345,7 +2349,7 @@ public partial class LiveSession : Node
             // the single-server auto pick skips the dialog, but the client's list always goes through UIServerListDialog::ReceiveServerList,
             // which writes the list's type as the live type name (uiserverlistdialog.cpp:314); the feature levels stay the start type's
             if (list != null) LobbyFeatures.SetServerTypeName(list.EnvName);
-            if (LiveCheck) GD.Print($"live: server list {list?.Servers.Count ?? 0} server(s), picked {serverId} channel {channel} of {channels.Length}, login at {GameClient.EndpointText(serverHost, serverPort)}");
+            if (LiveCheck) GD.Print($"live: server list {list?.Servers.Count ?? 0} server(s), picked {serverId} channel {channel} of {channels.Length}, login at {ShownEndpoint(serverHost, serverPort)}");
             if (LiveCheck) GD.Print($"live: server list type {LobbyFeatures.ServerType} (live name, id {LobbyFeatures.ServerTypeId}); feature levels stay the start type's: {LobbyFeatures.StartServerType}; DirectQuestFindParty {(LobbyFeatures.IsEnabled(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), FeatureTable.Names[0xdc - 1]) ? "on" : "off")}");
             // UIServerListDialog (uiserverlistdialog.cpp:368): CGameRankingCli::Clear on server selection/connect
             ProfileImageService.CancelRankings();
@@ -2379,7 +2383,7 @@ public partial class LiveSession : Node
                 ProfileImageService.Looks.Host = ugc.Host;
                 NoteServer(ugc.Host);
                 ProfileImageService.Images.UploadBase = ugc.UploadBase;
-                GD.Print($"live: web host {ugc.Host}, uploads {(ugc.UploadBase.Length > 0 ? "on" : "off")}");
+                GD.Print($"live: web host {ShownAddress(ugc.Host)}, uploads {(ugc.UploadBase.Length > 0 ? "on" : "off")}");
             }
             Session.AccountId = user;
             Session.Characters = o.Characters.ToList();
@@ -2735,7 +2739,7 @@ public partial class LiveSession : Node
             }
             leavingLogin = true;   // the login server ends this session now
             NoteServer(GameClient.HostOf(go.Address, host));
-            GD.Print($"live: game entry connects to {GameClient.EndpointText(GameClient.HostOf(go.Address, host), go.Port)}");
+            GD.Print($"live: game entry connects to {ShownEndpoint(GameClient.HostOf(go.Address, host), go.Port)}");
             try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version); }
             catch (System.Net.Sockets.SocketException e)
             {

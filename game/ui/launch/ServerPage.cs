@@ -68,15 +68,15 @@ sealed class ServerFields
 
     public bool Typing => edits[0].HasFocus() || edits[1].HasFocus();
 
-    /// <summary>The fields come with their texts or go; an address is not readable on a stream.</summary>
+    /// <summary>The fields come with their texts or go; neither is readable on a stream.</summary>
     public void Follow()
     {
         bool now = servers.HasFields;
-        if (now && !shown) { edits[0].Text = servers.NameText; edits[1].Text = servers.AddressText; }
+        if (now && !shown) { edits[0].MaxLength = servers.NameRoom; edits[0].Text = servers.NameText; edits[1].Text = servers.AddressText; }
         if (!now && Typing) { edits[0].ReleaseFocus(); edits[1].ReleaseFocus(); }
         shown = now;
         edits[0].Visible = edits[1].Visible = now;
-        edits[1].Secret = servers.Streaming();
+        edits[0].Secret = edits[1].Secret = servers.Streaming();
         edits[1].PlaceholderText = servers.Text(LaunchText.AddressHint);
     }
 
