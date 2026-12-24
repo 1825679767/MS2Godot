@@ -432,11 +432,13 @@ public sealed class QuestGuideController : UiController
     }
 
     /// <summary>vfunc_43 (uiquesteventlistener.cpp:381): UIDialog's, then ApplyAlignment (:1073) with CAlignmentInfo(6, 0, 330):
-    /// top right, <see cref="TopOffset"/> down, by the dialog's size.</summary>
+    /// top right, <see cref="TopOffset"/> down, by the dialog's size. The native part goes by its room: the box of a mission's goals
+    /// reaches 2 px past it, and the part would stand elsewhere after a new layout than when the interface opened.</summary>
     public override void Layout(double stageW, double stageH)
     {
         base.Layout(stageW, stageH);
-        Host.Align(Host.Entity, 6, 0, TopOffset);
+        if (PartHost is { } part) Host.Align(Host.Entity, 6, 0, TopOffset, (int)part.Area.W, (int)part.Area.H);
+        else Host.Align(Host.Entity, 6, 0, TopOffset);
     }
 
     /// <summary>CAlignmentInfo(6, 0, 330) (uiquesteventlistener.cpp:1073): how far down the stage the guide's top sits.</summary>

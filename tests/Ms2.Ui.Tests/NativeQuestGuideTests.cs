@@ -333,6 +333,23 @@ public partial class HudTests
         Assert.That(t.C.Part.ListY, Is.EqualTo(39));
     }
 
+    /// <summary>A new layout puts the tracker where it stood when the interface opened, whatever it shows: the box of a mission's
+    /// goals reaches past the part's room and does not count.</summary>
+    [Test, GameData]
+    public void NativeTracker_ANewLayoutLeavesItInPlace()
+    {
+        var t = new TrackerRig(true);
+        double X() { t.C.Layout(1560, 720); return Rt.ToNumber(t.C.Host.Get(t.C.Host.Entity, "x")); }
+        double empty = X();
+        t.Build(t.Mission(3), false, t.Quest(1, 1));
+        t.Frames(40);
+        Assert.That(Rt.ToNumber(t.C.Host.Get(t.C.Host.Entity, "width")), Is.GreaterThan(t.C.PartHost.Area.W), "the goals reach past the room");
+        Assert.That(X(), Is.EqualTo(empty), "with goals");
+        t.Build(t.Quest(1, 1), t.Quest(2, 2));
+        t.Frames(40);
+        Assert.That(X(), Is.EqualTo(empty), "with quests");
+    }
+
     [Test, GameData]
     public void NativeTracker_RowsGlideAsInTheMovie()
     {
