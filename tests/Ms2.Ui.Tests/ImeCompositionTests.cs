@@ -63,6 +63,22 @@ public class ImeCompositionTests
     }
 
     [Test]
+    public void DroppingACompositionKeepsTheInputMethodOn()
+    {
+        var active = new List<bool>();
+        int rects = 0;
+        var w = new WindowIme(active.Add);
+        w.Drop();
+        Assert.That(active, Is.Empty, "off: nothing to drop");
+        w.Sync(true, () => false);
+        w.SyncRect(1, 2, 1, 16, (_, _) => { }, (_, _, _, _) => rects++);
+        w.Drop();
+        Assert.That(active, Is.EqualTo(new[] { true, false, true }));
+        w.SyncRect(1, 2, 1, 16, (_, _) => { }, (_, _, _, _) => rects++);
+        Assert.That(rects, Is.EqualTo(2), "the system forgot the place with it");
+    }
+
+    [Test]
     public void WindowImeSyncRectDeduplicatesAndResetsOnBlurOrDeactivate()
     {
         var active = new List<bool>();

@@ -76,6 +76,17 @@ public sealed class WindowIme
         setRect?.Invoke(x, y, w, h);
     }
 
+    /// <summary>What the player was composing is dropped by the system (it was typed already, <see cref="ImeComposition.Finish"/>),
+    /// and the window's IME stays on for the next.</summary>
+    public void Drop()
+    {
+        if (!on) return;
+        set(false);
+        set(true);
+        confirm = ConfirmFrames;
+        hasRect = false;
+    }
+
     /// <summary>
     /// The window gained or lost the focus: a lost focus turns the window's IME off, and one asked for while the
     /// window had no focus was not taken, so the next <see cref="Sync"/> asks again.

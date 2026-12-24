@@ -352,18 +352,18 @@ public sealed partial class NativePictures
     }
 
     /// <summary>The symbol stretched to a size, its grid's corners kept: a box whose size follows its content. The last sizes stay
-    /// made. <paramref name="keep"/> as in <see cref="Part"/>.</summary>
-    public NativePicture Stretch(string symbol, float w, float h, string part = "", Func<string, string, bool> keep = null)
+    /// made. <paramref name="keep"/> as in <see cref="Part"/>, <paramref name="frame"/> the symbol's own.</summary>
+    public NativePicture Stretch(string symbol, float w, float h, string part = "", Func<string, string, bool> keep = null, int frame = 0)
     {
         stretched.TryGetValue(symbol, out var last);
         NativePicture p = null;
-        for (var s = last; s != null && p == null; s = s.Next) if (s.W == w && s.H == h && s.Frame < 0 && s.Part == part) p = s.Picture;
+        for (var s = last; s != null && p == null; s = s.Next) if (s.W == w && s.H == h && s.Frame == -1 - frame && s.Part == part) p = s.Picture;
         if (p == null)
         {
             if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
             var natural = NativeArt.Box(Read(symbol)?.Bounds) is var b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
-            p = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
-            stretched[symbol] = new Stretched(part, -1, w, h, p, last);
+            p = Flatten(symbol, frame, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
+            stretched[symbol] = new Stretched(part, -1 - frame, w, h, p, last);
             stretchedCount++;
         }
         if (!p.Ready && !preparing) p.TakeTextures(Page);

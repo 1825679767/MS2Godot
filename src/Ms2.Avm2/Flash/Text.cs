@@ -961,6 +961,9 @@ public class AsTextField : AsInteractiveObject
         if (!appended) formatGen++;
     }
 
+    /// <summary>The colour a character was given by html, or null: it has the field's.</summary>
+    public uint? ColorOf(int index) => Formats is { } f && index >= 0 && index < f.Length ? f[index].Color : null;
+
     HtmlFormat[] Formats => formats != null && ReferenceEquals(formatsText, Text) ? formats : null;
 
     /// <summary>The paragraph formats the html (TEXTFORMAT, P ALIGN) or setTextFormat gave, by the text index each paragraph starts at
