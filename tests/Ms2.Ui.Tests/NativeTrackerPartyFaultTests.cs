@@ -147,4 +147,25 @@ public partial class HudTests
         t.Frames(260);
         Assert.That(p.Now.Mission, Is.EqualTo(CompactMission.Folded));
     }
+
+    /// <summary>A member who joins without health, or is new in the frames with little of it, loses the name on the bar once well.</summary>
+    [Test, GameData]
+    public void CompactParty_TheNameLeavesTheBarOfAMemberWhoIsWellAgain([Values(0, 10)] int hp)
+    {
+        var (t, _) = CompactParty(8);
+        var m = PartyRig.Other(40);
+        (m.User.Hp, m.User.MaxHp) = (hp, hp == 0 ? 0 : 100);
+        t.C.AddMember(m);
+        t.Frames(40);
+        var part = t.C.Part;
+        var row = part.RowOf("40");
+        Assert.That(part.Bars && part.Named(row), Is.True);
+        row.TakeMarks();
+        t.Set(40, ("hp", 90), ("maxhp", 100));
+        Assert.That(part.Named(row), Is.False);
+        Assert.That(row.Marked.HasFlag(NativeParty.RowMarks.Body), Is.True, "the bar is drawn again without the name");
+        row.TakeMarks();
+        t.Set(40, ("hp", 80));
+        Assert.That(row.Marked, Is.EqualTo(NativeParty.RowMarks.Hp), "only the health");
+    }
 }
