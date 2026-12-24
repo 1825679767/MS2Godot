@@ -8,7 +8,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>
 /// CNetworkService::OnGvg kind 7 (networkservice.cpp:817) and CContentShutdown (commonfiles/contentshutdown.cpp:26-52):
 /// FindContentShutdown decodes the last kind 7 entry, ContentShutdownState tracks valid content ids in (0, 117), clears
-/// previous flags on re-apply, and gates dialogs such as UILapenshardSystemDialog (0x5b KMS / 0x5d GMS2).
+/// previous flags on re-apply, and gates dialogs such as UILapenshardSystemDialog (0x5b; the global id 0x5d is the same content).
 /// </summary>
 public class ContentShutdownTests
 {
@@ -54,7 +54,8 @@ public class ContentShutdownTests
         Assert.That(s.IsShutdown(0x5b), Is.False);
         Assert.That(s.IsShutdown(0x5d), Is.True);
 
-        // Integration with LapenshardOpenGate (KMS 0x5b & GMS2 0x5d)
+        // Integration with LapenshardOpenGate: the global server's 0x5d is our 0x5b
+        s.Apply(new ushort[] { 0x5d }, gms2: true);
         var gms = LapenshardOpenGate.Check(new[] { 0 }, _ => true, 1, false, s.IsShutdown);
         Assert.That(gms.Open, Is.False);
         Assert.That(gms.NoticeId, Is.EqualTo(LapenshardOpenGate.Gms2ShutdownNotice));
@@ -66,6 +67,28 @@ public class ContentShutdownTests
 
         s.Clear();
         Assert.That(s.IsShutdown(LapenshardOpenGate.ShutdownContent), Is.False);
+    }
+
+    /// <summary>The global list has three contents more (0x34, 0x3b, 0x66), which move the ids after them; the pairs are the ids both
+    /// clients ask for the same thing.</summary>
+    [TestCase(0x32, 0x32)]
+    [TestCase(0x33, 0x33)]
+    [TestCase(0x34, 0)]
+    [TestCase(0x35, 0x34)]
+    [TestCase(0x3b, 0)]
+    [TestCase(0x3c, 0x3a)]
+    [TestCase(0x5d, 0x5b)]
+    [TestCase(0x66, 0)]
+    [TestCase(0x68, 0x65)]
+    [TestCase(0x71, 0x6e)]
+    [TestCase(0x72, 0x6f)]
+    public void AGlobalContentIdIsReadAsOurs(int global, int ours)
+    {
+        var s = new ContentShutdownState();
+        s.Apply(new[] { (ushort)global }, gms2: true);
+        Assert.That(Enumerable.Range(1, ContentShutdownState.End - 1).Where(s.IsShutdown), Is.EqualTo(ours == 0 ? new int[0] : new[] { ours }));
+        s.Apply(new[] { (ushort)global });
+        Assert.That(s.IsShutdown(global), Is.True, "the Korean ids stay as they are");
     }
 
     [Test]

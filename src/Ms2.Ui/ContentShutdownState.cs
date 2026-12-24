@@ -14,13 +14,27 @@ public sealed class ContentShutdownState
 
     readonly bool[] flags = new bool[End];
 
-    /// <summary>CContentShutdown::Decode (@0x1402c4c00, contentshutdown.cpp:26-30): clears all flags and sets each valid content id.</summary>
-    public void Apply(ReadOnlySpan<ushort> disabledContents)
+    /// <summary>A global content id as ours. The global list has three contents of its own: 0x34 (charging cash, 0x1408e0acd), 0x3b (the
+    /// homemade cube, 0x1404fe219) and 0x66 (shrinking the home, 0x14066a4a3); each moves the ids after it up by one. Seen in calls
+    /// both clients make, e.g. the word filter 0x3a / 0x3c, the lapenshard 0x5b / 0x5d, the payback 0x6f / 0x72. Those three are
+    /// <see cref="None"/>.</summary>
+    public static int FromGms2(int content) => content switch
+    {
+        0x34 or 0x3b or 0x66 => None,
+        > 0x66 => content - 3,
+        > 0x3b => content - 2,
+        > 0x34 => content - 1,
+        _ => content,
+    };
+
+    /// <summary>CContentShutdown::Decode (@0x1402c4c00, contentshutdown.cpp:26-30): clears all flags and sets each valid content id;
+    /// <paramref name="gms2"/>: the ids are the global client's (<see cref="FromGms2"/>).</summary>
+    public void Apply(ReadOnlySpan<ushort> disabledContents, bool gms2 = false)
     {
         Clear();
         for (int i = 0; i < disabledContents.Length; i++)
         {
-            int content = disabledContents[i];
+            int content = gms2 ? FromGms2(disabledContents[i]) : disabledContents[i];
             if (content > None && content < End) flags[content] = true;
         }
     }
