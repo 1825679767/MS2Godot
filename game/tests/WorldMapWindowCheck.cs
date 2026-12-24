@@ -235,6 +235,8 @@ public partial class WorldMapWindowDriver : Node
         await Frames(5);
         // the field moves behind the frame's edges, which are half transparent
         GetViewport().Disable3D = true;
+        // so do the balloons of who talks in it
+        if (Ms2Godot.World.NpcEmoticons.Live is { } talk) talk.Visible = false;
         bool was = Settings.OriginalInventory;
         int text = Settings.TextSize;
         try
