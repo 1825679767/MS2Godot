@@ -44,7 +44,11 @@ public partial class HudScene
             compactPanel.Restore(list, goals);
             compactPanel.Chosen += () => Settings.SaveCompactPanel(compactPanel.Open, compactPanel.MissionOpen);
             compactPanel.Changed += PlaceCompactParts;
-            compactPanel.Opened += () => SetTouchOpen(TouchOpen.None);      // one thing of the controls is open at a time
+            compactPanel.Opened += () =>        // one thing of the controls is open at a time
+            {
+                SetTouchOpen(TouchOpen.None);
+                phoneChat?.Close();
+            };
         }
         if (!compactOn)
         {

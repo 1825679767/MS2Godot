@@ -236,6 +236,45 @@ public partial class TouchHudDriver
         }
     }
 
+    /// <summary>The phone's chat window and the quest list: opening one closes the other. Beside the open window the strip is away and
+    /// the members are bars that stay clear of it; when it closes the panel stands as before.</summary>
+    IEnumerator<int> ChatOrList(string hand)
+    {
+        string when = hand + "-chat";
+        if (Get("phoneChat") is not PhoneChat chat) { Check(false, $"{when}: the chat has no phone form"); yield break; }
+        GiveMembers(4);
+        GiveList(mission: false);
+        Panel.OpenList(true);
+        yield return Settle(400);
+        bool listed = Panel.Open;
+        Check(!chat.IsOpen, $"{when}: the chat is open from the start");
+        chat.Open();
+        yield return Settle(600);
+        Check(chat.IsOpen && !Panel.Open, $"{when}: the chat {(chat.IsOpen ? "is open" : "did not open")}, the list {(Panel.Open ? "stays open" : "is closed")}");
+        Check(!Panel.Now.Strip && !Panel.Now.List && Panel.Now.Mission == CompactMission.None && Panel.Now.Members == CompactMembers.Bars, $"{when}: beside the chat the panel shows {Panel.Now}");
+        var at = ((MovieDialog)Get("groupMessenger")).View.GetGlobalTransformWithCanvas();
+        var r = chat.WindowRect;
+        var from = at * new Vector2((float)r.X, (float)r.Y);
+        var window = new Rect2(from, at * new Vector2((float)(r.X + r.W), (float)(r.Y + r.H)) - from);
+        var boxes = PanelBoxes();
+        Say($"{when}: the chat window {Text(window)}; {string.Join("; ", boxes.Select(b => b.Name + " " + Text(b.Box)))}");
+        Check(boxes.Count == 1 && boxes[0].Name == "party", $"{when}: beside the chat {boxes.Count} parts show");
+        foreach (var (name, box) in boxes) Check(!box.Grow(-1f).Intersects(window), $"{when}: the {name} at {Text(box)} is under the chat window {Text(window)}");
+        Shot(when);
+        yield return 1;
+        Panel.OpenList(true);
+        yield return Settle(600);
+        Check(!chat.IsOpen && Panel.Open == listed, $"{when}: opening the list leaves the chat {(chat.IsOpen ? "open" : "closed")}, the list is {(Panel.Open ? "open" : "closed")}");
+        Panel.OpenList(false);
+        yield return Settle(300);
+        string before = $"{Get("compactAt")} {Panel.Now}";
+        chat.Open();
+        yield return Settle(600);
+        chat.Close();
+        yield return Settle(600);
+        Check($"{Get("compactAt")} {Panel.Now}" == before, $"{when}: after the chat the panel is {Get("compactAt")} {Panel.Now}, before {before}");
+    }
+
     /// <summary>An NPC's side talk covers the strip while it speaks. Afterwards the panel stands as before, to the pixel, and takes a tap.</summary>
     IEnumerator<int> SideTalkLeavesTheStrip(string hand)
     {
@@ -368,6 +407,7 @@ public partial class TouchHudDriver
                 }
 
                 for (var each = OneAtATime(hand); each.MoveNext();) yield return each.Current;
+                for (var each = ChatOrList(hand); each.MoveNext();) yield return each.Current;
                 for (var each = SideTalkLeavesTheStrip(hand); each.MoveNext();) yield return each.Current;
 
                 // a mission: whole for a while, then its head

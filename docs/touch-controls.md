@@ -112,7 +112,7 @@ chat. Holding a tab opens its menu: for a group its members, an invitation, its 
 
 The line's place comes from the table above, so it moves with the button size, the hand, the menu's place and "Compact
 controls". It is left out while the table has no room for it. The sizes are in `PhoneChatSizes` (`src/Ms2.Ui/Hud/PhoneChat.cs`),
-the places in `PhoneChatTable.cs` beside it. The window of the chat and the opened touch menu or large map close each other.
+the places in `PhoneChatTable.cs` beside it. The window of the chat and the opened touch menu, large map or quest list close each other.
 With "Original windows" on, the chat is the original's movie and this option does nothing.
 
 These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
@@ -145,8 +145,9 @@ Where a large interface has the boss bar reach into that corner, they stand unde
 - The goals of a mission or a dungeon show for 8 seconds, then only their head. Its button, with the original's sign for folded goals, shows them again. Where the place is too small for both, the quest
   strip gets lower, down to what a finger needs, then gives way to them.
 
-Opening the list closes the compact controls' menu and buffs, and opening one of those closes the list. The large map puts the
-panel away until it closes.
+Opening the list closes the compact controls' menu and buffs and the chat window, and opening one of those closes the list. While
+the chat window is open the strip and the goals are away and the members are bars above it. The large map puts the panel away
+until it closes.
 
 The open list and the open goals are kept over a field change and a restart. "Compact quests and party" switches the panel;
 "Auto" is on for phones only. With "Original windows" the two parts are the original's movies, and the panel is not used.
