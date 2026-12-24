@@ -774,8 +774,10 @@ public sealed class ItemData
     public bool IsSkillItem => Type == 5;                      // :651
     public bool IsType16 => Type == 0x16;                      // FUN_14053d900 (:1056)
     public bool HasFunction => FunctionName.Length != 0;       // :707
-    /// <summary>The stringTag is ItemTagKey 0xd9, "UGCMapOX" (CItemDataTable::AddItemTag list, itemdatatable.cpp:1460).</summary>
-    public bool IsUgcMapOX => string.Equals(StringTag, "UGCMapOX", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The stringTag is ItemTagKey 0xd9, "UGCMapOX" (CItemDataTable::AddItemTag list, itemdatatable.cpp:1460): a host item of
+    /// the quiz, used from the quick slot without being in the bag. The GMS2 client asks for the function "Client" instead (keytable.cpp
+    /// @0x140ad5c60, SkillSlot::IsDisabled skillslot.cpp:1426): its quiz items have no string tag.</summary>
+    public bool IsUgcMapOX => Gms2 != null ? FunctionName == "Client" : string.Equals(StringTag, "UGCMapOX", StringComparison.OrdinalIgnoreCase);
     /// <summary>IsLevelAllowed @0x14053c9a0 (:618): levelLimit &lt;= level.</summary>
     public bool IsLevelAllowed(int level) => LevelLimit <= (ushort)level;
     /// <summary>FUN_14053e460 (:1358): a consumable, skill, pet or ride item, an item with a function other than TreasureMap, or type 4.</summary>
