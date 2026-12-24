@@ -70,7 +70,8 @@ public partial class HudScene
     void ShowChaosDps(bool on)
     {
         if (SettingsBackupHost.Applying) return;       // MetersAfterImport
-        if (Settings.RememberUtilityPanels)
+        // a field that does not allow the meter says nothing about the player's own choice
+        if (Settings.RememberUtilityPanels && GameOptions.Current.InterfaceOption is not { ChaosDamageMeterAllowed: false })
             UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog", on);
         if (on) { if (partyBook?.IsInParty == true) OpenChaosDps(); }
         else if (ChaosDpsOpen) chaosDps.CloseKeepingTheGroup();

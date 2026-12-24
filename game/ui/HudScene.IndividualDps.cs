@@ -52,7 +52,8 @@ public partial class HudScene
     void ShowIndividualDps(bool on)
     {
         if (SettingsBackupHost.Applying) return;       // MetersAfterImport
-        if (Settings.RememberUtilityPanels)
+        // a field that does not allow the meter says nothing about the player's own choice
+        if (Settings.RememberUtilityPanels && GameOptions.Current.InterfaceOption is not { IndividualDamageMeterAllowed: false })
             UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "IndividualDPSDialog", on);
         if (on) OpenIndividualDps(); else if (IndividualDpsOpen) individualDps.CloseFromOptions();
     }
