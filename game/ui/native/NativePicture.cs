@@ -181,6 +181,9 @@ public sealed partial class NativePictures
     internal IEnumerable<(string Name, NativePicture Picture)> Made =>
         cache.Select(p => ($"{p.Key.Symbol} {p.Key.Frame} {p.Key.Place} {p.Key.Nested} {p.Key.Part} {p.Key.Within} {p.Key.Outer}", p.Value));
 
+    /// <summary>How many of them there are, without making their names.</summary>
+    public int MadeCount => cache.Count;
+
     /// <summary>Runs <paramref name="ask"/>, which asks for the pictures a window will draw, without making a texture.</summary>
     public void Prepare(Action<NativePictures> ask)
     {

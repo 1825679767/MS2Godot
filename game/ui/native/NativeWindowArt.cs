@@ -32,7 +32,7 @@ public sealed class NativeWindowArt
         Text = new TextPainter(assets);
         Pictures.Prepare(ask);
         files = Pictures.AtlasFiles();      // the pictures of the shared symbols lie in other movies' atlases
-        work.Enqueue((movie, Pictures.Made.Count(), GC.GetAllocatedBytesForCurrentThread() - bytes, Stopwatch.GetElapsedTime(from).TotalMilliseconds));
+        work.Enqueue((movie, Pictures.MadeCount, GC.GetAllocatedBytesForCurrentThread() - bytes, Stopwatch.GetElapsedTime(from).TotalMilliseconds));
     }
 
     /// <summary>Makes the art of <paramref name="movie"/>'s window on a worker.</summary>
