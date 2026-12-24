@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 Dominic Szablewski - https://phoboslab.org
 */
 // C# port of pl_mpeg's plm_video (MPEG-1 video elementary stream decoder). The structure, names and arithmetic follow
-// the C source; the buffer is the whole stream in memory.
+// the C source; the buffer is the whole stream in memory, or its next pieces.
 
 namespace Ms2.Video.Mpeg1;
 
@@ -26,6 +26,7 @@ public sealed class Mpeg1Decoder
     }
 
     readonly BitBuffer buffer;
+    readonly bool pooled;       // the pictures are of FramePool
     int startCode = -1, pictureType;
     bool hasSequenceHeader, hasReferenceFrame;
     int framesDecoded;
@@ -48,6 +49,25 @@ public sealed class Mpeg1Decoder
     public Mpeg1Decoder(byte[] stream, int length = -1)
     {
         buffer = new BitBuffer(stream, length < 0 ? stream.Length : length);
+    }
+
+    /// <summary>A stream that comes in pieces, read as the pictures are decoded.</summary>
+    internal Mpeg1Decoder(IStreamPieces pieces) { buffer = new BitBuffer(pieces); pooled = true; }
+
+    /// <summary>Ends a stream that comes in pieces: what is held of it and the pictures are let go, no more is read. The frames
+    /// <see cref="Decode"/> returned are not the caller's any more.</summary>
+    internal void Close()
+    {
+        buffer.Close();
+        hasSequenceHeader = hasReferenceFrame = false;
+        startCode = -1;
+        GiveBackFrames();
+    }
+
+    void GiveBackFrames()
+    {
+        if (pooled) { FramePool.Return(frameCurrent); FramePool.Return(frameForward); FramePool.Return(frameBackward); }
+        frameCurrent = frameForward = frameBackward = null;
     }
 
     public int Width { get; private set; }
@@ -84,7 +104,7 @@ public sealed class Mpeg1Decoder
     /// <summary>Back to the first frame.</summary>
     public void Rewind()
     {
-        buffer.BitIndex = 0;
+        buffer.Rewind();
         startCode = -1;
         hasSequenceHeader = false;
         hasReferenceFrame = false;
@@ -144,15 +164,13 @@ public sealed class Mpeg1Decoder
     /// <summary>TMPGEnc's user data: "TMPGEXS", then tagged values ("IDCPREC" + 8 hex digits length + value).</summary>
     void ReadUserData()
     {
-        var data = buffer.Bytes;
-        int start = (int)(buffer.BitIndex >> 3), end = start;
-        while (end + 3 <= buffer.Length && !(data[end] == 0 && data[end + 1] == 0 && data[end + 2] == 1)) end++;
+        var data = buffer.UpToStartCode();
         var tag = "IDCPREC\0"u8;
-        int at = data.AsSpan(start, end - start).IndexOf(tag);
+        int at = data.IndexOf(tag);
         if (at < 0) return;
-        int p = start + at + tag.Length + 8;   // skip the length field
-        if (p + 8 > end) return;
-        if (int.TryParse(System.Text.Encoding.ASCII.GetString(data, p, 8), System.Globalization.NumberStyles.HexNumber, null, out int prec)
+        int p = at + tag.Length + 8;   // skip the length field
+        if (p + 8 > data.Length) return;
+        if (int.TryParse(System.Text.Encoding.ASCII.GetString(data.Slice(p, 8)), System.Globalization.NumberStyles.HexNumber, null, out int prec)
             && prec >= 0 && prec <= 3)
             dcPrecision = prec;
     }
@@ -193,6 +211,7 @@ public sealed class Mpeg1Decoder
         if (frameCurrent == null || frameCurrent.LumaStride != lumaWidth || frameCurrent.Y.Length != lumaWidth * lumaHeight
             || frameCurrent.Width != Width || frameCurrent.Height != Height)
         {
+            GiveBackFrames();
             frameCurrent = NewFrame();
             frameForward = NewFrame();
             frameBackward = NewFrame();
@@ -201,7 +220,8 @@ public sealed class Mpeg1Decoder
         return true;
     }
 
-    YuvFrame NewFrame() => new(Width, Height, lumaWidth, lumaHeight, chromaWidth, chromaHeight);
+    YuvFrame NewFrame() => pooled ? FramePool.Take(Width, Height, lumaWidth, lumaHeight, chromaWidth, chromaHeight)
+        : new(Width, Height, lumaWidth, lumaHeight, chromaWidth, chromaHeight);
 
     void DecodePicture()
     {
