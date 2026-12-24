@@ -440,6 +440,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(Fade);
         Triggers = new World.FieldTriggers(map.Entities, fb.TriggerMeshDraws, fb.TriggerColliders, fb.TriggerFadeDraws) { FieldName = fieldName };
         AddChild(Triggers.Fader);
+        Triggers.Still = new World.TriggerMeshAnimation(fb.AnimatedTriggerDraws, fb.AlphaEntries, m => builder.BuildMesh(m, skin: false, instanceColor: true)) { CameraFade = Fade };
+        if (Net.LiveSession.Instance is { } flagSession) Triggers.MeshFlags = flagSession.MeshFlags;
         Triggers.CubeVisible += TriggerCubeVisible;
         Breakables = new World.FieldBreakables(Net.LiveSession.Instance?.Breakables ?? DevBreakables(), fb.BreakableMeshDraws, fb.BreakableFadeDraws, fb.Colliders);
         AddChild(Breakables.Fader);
@@ -489,6 +491,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Triggers.BindInstancedParticles(particleCopies);
         var particlesByEntity = new Dictionary<FieldEntity, Node3D>();
         AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies), particlesByEntity));
+        Triggers.BindParticles(particlesByEntity);
         weatherPacks = packs;
         weatherBuilder = builder;
         rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
@@ -1000,6 +1003,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         portalDraws?.Detach();
         spawnedPortals?.Detach();
         Triggers.ResetToLoad();
+        Audio?.Ambient?.ResetForChannel();   // after the triggers put theirs off
         Breakables.ResetToLoad();
         Liftables.ResetToLoad();
         Vibrates.ResetToLoad();
@@ -3267,9 +3271,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // CameraMgr::FUN_140aea7f0 (camera.cpp:1912-1915) skips every mode's vfunc_9, where the camera reads the wheel, while a text field
             // has the focus (FUN_14116d7a0(0xb)); a wheel turn keeps the focus (only a left press moves it), so it zooms nothing then
             if (Ms2.Ui.InputBlock.TextFieldFocused()) return;
-            // GetMouseDelta gives the wheel as 0 while the UI service holds it (CUIService::FUN_141adbd10): the build
-            // palette's mode 1 does that each frame, so there the wheel moves the construction cursor only
-            if (Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return;
+            // GetMouseDelta gives the wheel as 0 while the UI service holds it (CUIService::FUN_141adbd10): a window with the
+            // skill channel (bank, trade, black market, ...), or the build palette's mode 1, where the wheel moves the
+            // construction cursor only
+            if (Ms2.Ui.InputBlock.WheelHeld(Net.LiveSession.Instance?.CubeKeys)) return;
             // Unk_PCMove::IsActionKeyDown: wheel forward reads as zoom in (300008), back as zoom out (300009), for the one
             // frame whose mouse delta holds it; zoom in wins when both come in one frame. Each notch is counted, so a fast
             // turn at a low frame rate zooms as far as at 60 fps (WheelNotches)

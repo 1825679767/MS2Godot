@@ -65,7 +65,7 @@ public class ServerZoneTimeTests
         });
     }
 
-    /// <summary>The buy period's days are the server zone's weekday (npcshopproductbase.cpp:311-312 -> npcshopdata.cpp:531-595):
+    /// <summary>The buy period's days, 1 Sunday to 7 Saturday, are the server zone's weekday (npcshopproductbase.cpp:311-312 -> npcshopdata.cpp:531-595):
     /// T is Tuesday in KST, Monday in CST.</summary>
     [Test]
     public void ShopBuyDayIsTheServerZoneWeekday()
@@ -74,7 +74,7 @@ public class ServerZoneTimeTests
         InZones(kst =>
         {
             var day = kst ? DayOfWeek.Tuesday : DayOfWeek.Monday;
-            var p = new ShopController.Product { Record = new ShopProduct { Period = new ShopBuyPeriod { HasPart = true, Days = { (int)day } } } };
+            var p = new ShopController.Product { Record = new ShopProduct { Period = new ShopBuyPeriod { HasPart = true, Days = { (int)day + 1 } } } };
             Assert.That(shop.CheckBuyPeriod(p, out _), Is.True, kst ? "KST" : "CST");
         });
     }

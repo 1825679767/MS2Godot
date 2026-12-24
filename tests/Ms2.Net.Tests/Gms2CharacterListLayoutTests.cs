@@ -94,7 +94,9 @@ public class Gms2CharacterListLayoutTests {
         Assert.That(it.Options.Stat[2][5], Is.EqualTo(70)); Assert.That(it.Options.StatRate[2][5], Is.EqualTo(0.25f));
         Assert.That(it.Options.Stat[2][6], Is.EqualTo(0)); Assert.That(it.Options.StatRate[2][6], Is.EqualTo(0.5f));
         Assert.That(it.Options.Special[2][9], Is.EqualTo(33)); Assert.That(it.Options.SpecialRate[2][9], Is.EqualTo(0.125f));
-        Assert.That(it.Options.MergeId, Is.EqualTo(108));      // the last set's trailing int (8 + 100)
+        // each set's trailing int is that merge step's item (set + 100); the first step is set 4
+        Assert.That(it.Options.MergeId, Is.EqualTo(104));
+        Assert.That(new[] { 4, 5, 8 }.Select(it.Options.MergeIdOf), Is.EqualTo(new[] { 104, 105, 108 }));
     }
 
     [Test]

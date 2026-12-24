@@ -70,7 +70,7 @@ public sealed class ListScroll
         {
             if (Last == 0) return Y + Arrow;
             double down = (Track - ThumbHeight) * First / Last;
-            return Y + Arrow + (First == Last ? down : Math.Round(down));
+            return Y + Arrow + (First == Last ? down : Math.Floor(down + 0.5));
         }
     }
 

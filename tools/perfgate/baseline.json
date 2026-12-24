@@ -30,7 +30,9 @@
     "gpu.char_": 1,
     "buffs.": 1,
     "gpu.buffs.": 1,
-    "open.quest.": 1
+    "open.quest.": 1,
+    "target.": 1,
+    "gpu.target.": 1
   },
   "metrics": {
     "buffs.install.finalized_godot_per_frame": {
@@ -1572,6 +1574,56 @@
       "min": 384.5,
       "max": 384.5,
       "limit": 393
+    },
+    "gpu.target.buffer_mem_mb": {
+      "min": 63,
+      "max": 63,
+      "limit": 67
+    },
+    "gpu.target.draw_calls": {
+      "min": 1074,
+      "max": 1074,
+      "limit": 1085
+    },
+    "gpu.target.gpu_avg_ms": {
+      "median": 3.882,
+      "median_max": 3.882,
+      "worst": 3.882
+    },
+    "gpu.target.gpu_max_ms": {
+      "median": 11.97,
+      "median_max": 11.97,
+      "worst": 11.97
+    },
+    "gpu.target.objects_drawn": {
+      "min": 3433,
+      "max": 3433,
+      "limit": 3468
+    },
+    "gpu.target.primitives": {
+      "min": 1216778,
+      "max": 1216778,
+      "limit": 1228946
+    },
+    "gpu.target.render_cpu_avg_ms": {
+      "median": 3.893,
+      "median_max": 3.893,
+      "worst": 3.893
+    },
+    "gpu.target.render_cpu_max_ms": {
+      "median": 29.425,
+      "median_max": 29.425,
+      "worst": 29.425
+    },
+    "gpu.target.texture_mem_mb": {
+      "min": 220.1,
+      "max": 220.1,
+      "limit": 225
+    },
+    "gpu.target.video_mem_mb": {
+      "min": 349.3,
+      "max": 349.3,
+      "limit": 357
     },
     "hover.install.finalized_godot_per_frame": {
       "min": 0,
@@ -4936,6 +4988,186 @@
     "skill_rank.session.wrappers_per_frame": {
       "min": 0.39,
       "max": 0.39,
+      "limit": 1
+    },
+    "target.install.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "target.install.finalized_other_per_frame": {
+      "min": 0.39,
+      "max": 0.39,
+      "limit": 1
+    },
+    "target.install.frame_median_ms": {
+      "median": 8.811,
+      "median_max": 8.811,
+      "worst": 8.811
+    },
+    "target.install.frame_p99_ms": {
+      "median": 27.82,
+      "median_max": 27.82,
+      "worst": 27.82
+    },
+    "target.install.frame_worst_ms": {
+      "median": 38.454,
+      "median_max": 38.454,
+      "worst": 38.454
+    },
+    "target.install.fx_bytes_per_effect_frame": {
+      "min": 3.31,
+      "max": 3.31,
+      "limit": 12
+    },
+    "target.install.fx_us_per_effect_ms": {
+      "median": 27.953,
+      "median_max": 27.953,
+      "worst": 27.953
+    },
+    "target.install.gc0": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "target.install.gc1": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "target.install.gc2": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "target.install.jit_all_methods": {
+      "median": 47,
+      "median_max": 47,
+      "worst": 47
+    },
+    "target.install.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "target.install.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "target.install.main_bytes_per_frame": {
+      "min": 1775.1,
+      "max": 1775.1,
+      "limit": 9968
+    },
+    "target.install.nodes": {
+      "min": -15,
+      "max": -15,
+      "limit": 1
+    },
+    "target.install.objects": {
+      "min": 2,
+      "max": 2,
+      "limit": 18
+    },
+    "target.install.total_bytes_per_frame": {
+      "median": 1777.9,
+      "median_max": 1777.9,
+      "worst": 1777.9
+    },
+    "target.install.wrappers_per_frame": {
+      "min": 0.36,
+      "max": 0.36,
+      "limit": 1
+    },
+    "target.session.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "target.session.finalized_other_per_frame": {
+      "min": 0.39,
+      "max": 0.39,
+      "limit": 1
+    },
+    "target.session.frame_median_ms": {
+      "median": 6.763,
+      "median_max": 6.763,
+      "worst": 6.763
+    },
+    "target.session.frame_p99_ms": {
+      "median": 17.056,
+      "median_max": 17.056,
+      "worst": 17.056
+    },
+    "target.session.frame_worst_ms": {
+      "median": 23.574,
+      "median_max": 23.574,
+      "worst": 23.574
+    },
+    "target.session.fx_bytes_per_effect_frame": {
+      "min": 3.31,
+      "max": 3.31,
+      "limit": 12
+    },
+    "target.session.fx_us_per_effect_ms": {
+      "median": 21.327,
+      "median_max": 21.327,
+      "worst": 21.327
+    },
+    "target.session.gc0": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "target.session.gc1": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "target.session.gc2": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "target.session.jit_all_methods": {
+      "median": 47,
+      "median_max": 47,
+      "worst": 47
+    },
+    "target.session.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "target.session.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "target.session.main_bytes_per_frame": {
+      "min": 1910.1,
+      "max": 1910.1,
+      "limit": 10103
+    },
+    "target.session.nodes": {
+      "min": -15,
+      "max": -15,
+      "limit": 1
+    },
+    "target.session.objects": {
+      "min": -2,
+      "max": -2,
+      "limit": 14
+    },
+    "target.session.total_bytes_per_frame": {
+      "median": 1913,
+      "median_max": 1913,
+      "worst": 1913
+    },
+    "target.session.wrappers_per_frame": {
+      "min": 0.36,
+      "max": 0.36,
       "limit": 1
     }
   }

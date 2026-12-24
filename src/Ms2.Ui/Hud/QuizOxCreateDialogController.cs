@@ -38,6 +38,20 @@ public sealed class QuizOxCreateDialogController : UiController
     /// <summary>m_fees.</summary>
     public IReadOnlyList<int> Fees => fees;
 
+    /// <summary>The content shutdown 0x3d.</summary>
+    public Func<bool> CreateShutdown = () => false;
+    /// <summary>ShowSystemNotice(text, 1, 1).</summary>
+    public Action<string> SystemNotice = _ => { };
+
+    /// <summary>The first half of the fees' answer (FUN_140e00250 @0x140e00250, unit_140dfef30_ugcoxevent.cpp:449-455): with the
+    /// content shut down only the notice "s_ugcox_create_fail_shutdown", the window does not open.</summary>
+    public bool RefuseOpen(UiModel model)
+    {
+        if (!CreateShutdown()) return false;
+        SystemNotice(model.Tables.Common("s_ugcox_create_fail_shutdown") ?? "");
+        return true;
+    }
+
     /// <summary>SetFees @0x140e7e3b0: the list copied, then the dialog shown (FUN_141924680).</summary>
     public void SetFees(IEnumerable<int> list)
     {

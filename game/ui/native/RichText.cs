@@ -393,6 +393,17 @@ public sealed partial class TextPainter
         return Math.Max(0, k > 0 ? (int)(slack / k) * k : MathF.Round(slack * 20) / 20);
     }
 
+    /// <summary>
+    /// A glyph's place in raster pixels, back on the 1/64 the engine's advances are whole in when only the way through the field's
+    /// units took it off. The engine draws a glyph at the half or quarter pixel under its place, and most places are on one: a hair
+    /// less moved the glyph, and with it the rest of the line, a step to the left of the original's.
+    /// </summary>
+    static float OnGrid(float x)
+    {
+        float near = MathF.Round(x * 64) / 64;
+        return Math.Abs(x - near) < 0.002f ? near : x;
+    }
+
     void Pass(TextServer ts, in Placed to, RichText block, RichText.Line line, PaintStyle style, float x, Color color, bool shadow)
     {
         var ci = to.Item;
@@ -420,9 +431,8 @@ public sealed partial class TextPainter
             }
             if (g.Index == 0) continue;
             if (set != g.K) Units((set = g.K) * to.Shrink);
-            var at = new Vector2(x + g.X + g.OffsetX, y + g.OffsetY) / g.K;
-            // a glyph goes to the half pixel and the row its place falls in: a sum that is a hair under one counts as that one
-            at = new Vector2(MathF.Round(at.X * 1024), MathF.Round(at.Y * 1024)) / 1024;
+            // the row too: a sum that is a hair under one counts as that one
+            var at = new Vector2(OnGrid((x + g.X + g.OffsetX) / g.K), OnGrid((y + g.OffsetY) / g.K));
             if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink, Oversampling); continue; }
             var offset = style.ShadowOffset / g.K;
             if (style.Blur <= 0) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + offset + g.Faux, g.Index, ink, Oversampling); continue; }

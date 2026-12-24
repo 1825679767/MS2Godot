@@ -22,9 +22,9 @@ namespace Ms2Godot.Tests;
 /// --size WxH, --shot-dir DIR): the character window of a HudScene without a session, driven with real mouse, key and pad events.
 /// The steps are the same in either window and check what the controllers were asked, so both kinds have to pass them.
 /// open: its opens, tabs, title list, stat list, points, bar and close button. drag: items between it and the inventory, with
-/// either kind of both windows. keys: shortcut, Esc, the window order, the place kept and the pad's cursor. look: font, text and
-/// interface size, window size, late pictures, worn skins, damaged UI packs and the option. release: fifty opens leave nothing and an
-/// open window at rest allocates nothing. Quits with 0 when every step holds.
+/// either kind of both windows, and the lit slot a held weapon goes into. keys: shortcut, Esc, the window order, the place kept and
+/// the pad's cursor. look: font, text and interface size, window size, late pictures, worn skins, damaged UI packs and the option.
+/// release: fifty opens leave nothing and an open window at rest allocates nothing. Quits with 0 when every step holds.
 /// </summary>
 public partial class CharacterWindowCheck : Node
 {
@@ -471,6 +471,7 @@ public partial class CharacterWindowDriver : Node
             for (int i = 0; i < 3 && layer?.Shown == true; i++) { layer.Click(0); await Seconds(0.4); }
             Check(IsOpen(Me) && IsOpen(Bag), $"{pair}: {what} leaves both windows open");
         }
+        await CheckLit(pair, tag);
         await Lift(Cell(0), Worn(10));
         await Shot(tag + "-held-over-slot");
         int before = asked.Count;
@@ -518,6 +519,85 @@ public partial class CharacterWindowDriver : Node
         GD.Print($"character window: {pair}: the right button in a drag asks \"{Asked(n)}\"");
         await Shot(tag + "-end");
     }
+
+    /// <summary>A weapon held away from the window lights the weapon slot, and only it: what changes on the screen lies about the
+    /// slot's middle and is little larger than the slot. Let go, the window looks as before.</summary>
+    async Task CheckLit(string pair, string tag)
+    {
+        const double Around = CharacterWindow.SlotSize * 1.5;
+        var (sx, sy) = CharacterWindow.SlotPlace(10, false);
+        double x = sx + Half - Around / 2, y = sy + Half - Around / 2;
+        Move(Cell(20)); await Seconds(0.3);
+        byte[] rest = await Pixels(x, y, Around, Around);
+        byte[][] columns = await Columns();
+        Vector2 size = At(x + Around, y + Around) - At(x, y);
+        int width = (int)size.X, bytes = rest.Length / Math.Max(1, width * (int)size.Y);
+        if (rest.Length != width * (int)size.Y * bytes) { Check(false, $"{pair}: the slot's pixels are read whole"); return; }
+
+        await Lift(Cell(0), Cell(20));
+        var frames = new HashSet<int>();
+        int left = int.MaxValue, top = int.MaxValue, right = -1, bottom = -1;
+        for (int shotNo = 0; shotNo < 24; shotNo++)
+        {
+            byte[] now = await Pixels(x, y, Around, Around);
+            for (int i = 0; i < now.Length; i++)
+            {
+                if (Math.Abs(now[i] - rest[i]) <= 40) continue;
+                int px = i / bytes % width, py = i / bytes / width;
+                left = Math.Min(left, px); right = Math.Max(right, px); top = Math.Min(top, py); bottom = Math.Max(bottom, py);
+            }
+            if (Info.Native != null && Canvas() is { } canvas)
+                foreach (var (slot, frame) in canvas.LitNow) { frames.Add(frame); Check(slot == 10, $"{pair}: slot {slot} is lit by a weapon"); }
+        }
+        await Shot(tag + "-lit");
+        Check(right >= 0, $"{pair}: a held weapon lights the weapon slot");
+        double cx = (left + right + 1) / 2.0 - size.X / 2, cy = (top + bottom + 1) / 2.0 - size.Y / 2;
+        double wide = (right - left + 1) / (size.X / 1.5), high = (bottom - top + 1) / (size.Y / 1.5);
+        GD.Print($"character window: {pair}: the lit slot changes {right - left + 1}x{bottom - top + 1} pixels, {wide:0.00}x{high:0.00} of a slot, its middle off by {cx:0.0},{cy:0.0}; {frames.Count} frames seen");
+        Check(Math.Abs(cx) <= 1.5 && Math.Abs(cy) <= 1.5, $"{pair}: the light is about the slot's middle");
+        Check(wide is > 0.9 and < 1.2 && high is > 0.9 and < 1.2, $"{pair}: the light is as large as the slot");
+        if (Info.Native != null) Check(frames.Count > 3, $"{pair}: the light moves");
+        // the art lets the moving field through a little, so a slot counts as lit by what it changes against the weapon's
+        int[] changed = await Changed();
+        GD.Print($"character window: {pair}: least bytes changed: weapon slot {changed[^1]}, others {string.Join(" ", changed[..^1])}");
+        int most = Math.Max(12, changed[^1] / 10);
+        Check(changed[^1] >= 120, $"{pair}: the weapon slot stays lit");
+        Check(changed[..^1].All(n => n < most), $"{pair}: no other slot changes");
+        Move(Cell(0)); await Frames(3);   // back on its own cell: nothing is asked
+        Button(MouseButton.Left, false); await Seconds(0.3); Move(Cell(20)); await Seconds(0.3);
+        changed = await Changed();
+        Check(changed.All(n => n < most), $"{pair}: the slots are as before when the weapon is let go ({string.Join(" ", changed)} bytes changed)");
+        Check(Canvas()?.LitNow is not { Length: > 0 }, $"{pair}: no slot stays lit");
+
+        // how many bytes of each slot differ from the start, the least of several looks; the weapon's slot is the last
+        async Task<int[]> Changed()
+        {
+            int[] least = null;
+            for (int look = 0; look < 5; look++)
+            {
+                byte[][] now = await Columns();
+                int[] n = columns.Zip(now).Select(p => p.First.Zip(p.Second).Count(v => Math.Abs(v.First - v.Second) > 40)).ToArray();
+                least = least == null ? n : least.Zip(n).Select(v => Math.Min(v.First, v.Second)).ToArray();
+                await Seconds(0.1);
+            }
+            return least;
+        }
+
+        // slots of both columns, far enough from the weapon's, and the weapon's
+        async Task<byte[][]> Columns()
+        {
+            var parts = new List<byte[]>();
+            foreach (int slot in new[] { 0, 1, 2, 3, 6, 7, 8, 10 })
+            {
+                var (a, b) = CharacterWindow.SlotPlace(slot, false);
+                parts.Add(await Pixels(a, b, CharacterWindow.SlotSize, CharacterWindow.SlotSize));
+            }
+            return parts.ToArray();
+        }
+    }
+
+    CharacterCanvas Canvas() => Movie(Me)?.View is { } view ? Below(view).OfType<CharacterCanvas>().FirstOrDefault() : null;
+    static IEnumerable<Node> Below(Node n) => n.GetChildren().SelectMany(c => Below(c).Prepend(c)).Prepend(n);
 
     // ---- keys: shortcut, Esc, order, place, pad
 

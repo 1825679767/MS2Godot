@@ -67,7 +67,8 @@ public sealed partial class ChainSwing : SkeletonModifier3D
     readonly Skeleton3D skeleton;
     readonly Node3D windFrame;
     readonly WindGate gate;
-    readonly float rootScale, partScale;
+    readonly float rootScale;
+    float partScale;
     readonly float[] boneScale;
     float windElapsed, windPeriod;
 
@@ -91,14 +92,24 @@ public sealed partial class ChainSwing : SkeletonModifier3D
         // the PhysX scene is the model root's parent space; the skeleton is under the root (the Model node carries RootLocal)
         rootScale = (float)md.RootLocal.S;
         if (!(rootScale > 0)) rootScale = 1;
-        if (!(partScale > 0)) partScale = 1;
-        this.partScale = partScale;
         boneScale = new float[chain.Bodies.Length];
-        for (int i = 0; i < boneScale.Length; i++)
+        restScale = new float[chain.Bodies.Length];
+        for (int i = 0; i < restScale.Length; i++)
         {
             float s = (float)md.Bones[chain.Bodies[i].Bone].World.S;
-            boneScale[i] = (s > 0 ? s : 1) * partScale;
+            restScale[i] = s > 0 ? s : 1;
         }
+        SetPartScale(partScale);
+    }
+
+    readonly float[] restScale;
+
+    /// <summary>The part's scale changed on the worn model (CPonyTailPhysXHelper::UpdateModelPhysXValues runs again). A part of
+    /// size 0 (a hair whose data was never written) draws nothing and swings nothing: its bones have no turn to read.</summary>
+    public void SetPartScale(float scale)
+    {
+        partScale = scale;
+        for (int i = 0; i < boneScale.Length; i++) boneScale[i] = restScale[i] * partScale;
     }
 
     /// <summary>The simulation, for checks.</summary>
@@ -126,6 +137,7 @@ public sealed partial class ChainSwing : SkeletonModifier3D
 
     void Swing(double delta)
     {
+        if (!(partScale > 0)) return;
         var g = skeleton.GlobalTransform;
         float worldScale = g.Basis.X.Length();
         if (!(worldScale > 0)) return;

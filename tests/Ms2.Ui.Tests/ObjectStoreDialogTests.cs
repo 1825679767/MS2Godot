@@ -90,7 +90,7 @@ public class ObjectStoreDialogTests
         var h = new UiHost(p, bank, new UiModel(r.Tables) { HasLocalPlayer = true });
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         Assert.That(StoreDialogController.IsBankOpen(bank), Is.True);
-        bank.Close();
+        bank.CloseAtOnce();   // Close alone starts the close tween, and the window counts as open until it ends (uidialog.cpp:487)
         h.Unload();
         Assert.That(StoreDialogController.IsBankOpen(bank), Is.False, "closed");
     }
@@ -207,6 +207,7 @@ public class ObjectStoreDialogTests
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         var r = Open(DataSets.Var);
         Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        Assert.That((KeyInput.Shared.SkillBlocked, KeyInput.WheelHeld), Is.EqualTo((false, false)), "not the bank's skill channel");
         r.C.Close();
         Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
     }
