@@ -159,7 +159,7 @@ public partial class FrontEndPadLayer : Node
     void NotePress(Vector2 at)
     {
         // for the box, not for the field behind it
-        if (MessageBoxLayer.Instance?.Shown == true && As3View.FocusedInputField(out var view) != null && view != MessageBoxLayer.LayerMovie?.View) return;
+        if (MessageBoxLayer.Instance?.Shown == true && As3View.FocusedInputField(out var view) != null && !MessageBoxLayer.Draws(view)) return;
         (pressAt, pressLift, pressFrame, pressMs) = (at, PhoneWindows.LiftNow, Engine.GetProcessFrames(), Time.GetTicksMsec());
     }
 

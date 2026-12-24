@@ -158,7 +158,7 @@ public partial class PhoneWindows
         if (GetTree().CurrentScene is LauncherScene page && page.GoBack()) return;
         if (As3View.FocusedInputField(out var view) != null)
         {
-            bool window = view.GetParent() is MovieDialog { Phone: { Form: not WindowForm.Pc } or { Own: true } };
+            bool window = view.GetParent() is MovieDialog { Phone: { Form: not WindowForm.Pc } or { Own: true } } or MovieDialog { AsksOverDark: true };
             view.Player.SetFocus(null, "mouse");
             // one step for each press: with the keyboard up that is the keyboard
             if (!window || TouchDisplay.Keyboard(GetViewport()) > 0f) return;

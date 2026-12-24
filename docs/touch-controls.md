@@ -352,7 +352,8 @@ same line takes a desktop keyboard, a desktop input method and the phone's keybo
   delete for a whole replaced word. Without a selection the end is -1.
 - **The room it takes.** The chat ends above the keyboard, whose height only the phone knows, and a large window moves up by itself
   (`PhoneWindows.Lifts`). For any other field the whole picture goes up as far as needed (`src/Ms2.Ui/KeyboardLift.cs`); the
-  3D picture stays.
+  3D picture stays. A box for a quantity opens the keyboard only when its number is tapped, not when it opens: its buttons
+  are enough.
 
 On a desktop the syllable being composed is in the line, underlined; a button that uses the text finishes it first, and the
 characters the system then sends for it are not typed twice.

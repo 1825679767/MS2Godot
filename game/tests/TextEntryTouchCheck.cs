@@ -355,25 +355,12 @@ public partial class TextEntryTouchDriver : Node
             if (chat == null || ChatField.Of(chat) is not { } line) { Check(false, "no chat line"); return; }
             await Field("chat line", Place(line), () => line.text, Kind.Default, line.maxChars > 0 ? line.maxChars : -1, "abc", new Vector2(640, 200));
         }
-        foreach (var (name, mode, max, kind, typed) in new[] { ("box for a name", 0, 16, Kind.Default, "imk"), ("box for a number", 1, 5, Kind.Number, "123"),
-            ("box for a password", 5, 6, Kind.Number, "1234"), ("box for the house's password", 2, 6, Kind.Number, "1234") })
+        foreach (bool original in new[] { false, true })
         {
-            var box = MessageBoxQueue.Create(5, "text", new BoxListener(), "t");
-            box.SetInput(mode, "", max, 0, 0);
-            box.InputDigits = mode == 2;
-            MessageBoxQueue.Show(box);
-            AsTextField tf = null;
-            if (!await Until(() => MessageBoxLayer.Instance?.Shown == true && MessageBoxLayer.LayerMovie is { } m && (tf = FieldOf(m.Host, MessageBoxLayer.Instance.Controller.MovieBox() as AsObject, "m_textInput")) != null, name, 30)) continue;
-            await Seconds(1);
-            GD.Print($"text entry touch: {name}: allowed '{tf.restrict}'");
-            await Until(() => KeyboardUp, $"{name}: the keyboard before a tap", 10);
-            await Field(name, Place(tf), () => tf.text, kind, max, typed, null);
-            if (mode == 0) await BoxAgain(name, Place(tf));
-            Press(Key.Enter, '\r');
-            await Seconds(0.5);
-            Check(MessageBoxLayer.Instance?.Shown != true, $"{name}: Enter left the box open");
-            Check(!KeyboardUp && Lifted == 0, $"{name}: the closed box left the keyboard {(KeyboardUp ? "up" : "down")}, the picture up by {Lifted}");
+            Settings.OriginalInventory = original;
+            await Boxes(original);
         }
+        Settings.OriginalInventory = false;
         typeof(HudScene).GetMethod("OpenShop", Private, System.Type.EmptyTypes)!.Invoke(hud, null);
         var shop = (MovieDialog)typeof(HudScene).GetField("shopMovie", Private)!.GetValue(hud);
         await Seconds(1.5);
@@ -406,6 +393,65 @@ public partial class TextEntryTouchDriver : Node
         await Seconds(0.5);
         Check(letter.text.Length == before + 1 && letter.text[^1] == '\r', $"Enter in the letter made {letter.text.Length - before} characters");
         Check(KeyboardUp, "Enter in the letter closed the keyboard");
+    }
+
+    /// <summary>Every kind of text a message box asks for, in the boxes the engine draws or in the original's.</summary>
+    async Task Boxes(bool original)
+    {
+        foreach (var (what, mode, max, kind, typed) in new[] { ("box for a name", 0, 16, Kind.Default, "imk"), ("box for a number", 1, 5, Kind.Number, "123"),
+            ("box for a password", 5, 6, Kind.Number, "1234"), ("box for the house's password", 2, 6, Kind.Number, "1234") })
+        {
+            string name = original ? what + " in the original's window" : what;
+            var box = MessageBoxQueue.Create(5, "text", new BoxListener(), "t");
+            box.SetInput(mode, "", max, 0, 0);
+            box.InputDigits = mode == 2;
+            MessageBoxQueue.Show(box);
+            AsTextField tf = null;
+            if (!await Until(() => MessageBoxLayer.Instance?.Shown == true && (tf = BoxEntry.Find(out _)) != null, name)) return;
+            Check(MessageBoxLayer.Instance.Controller.DrawnNative != original, $"{name}: the other window draws it");
+            await Seconds(1);
+            GD.Print($"text entry touch: {name}: allowed '{tf.restrict}'");
+            await Until(() => KeyboardUp, $"{name}: the keyboard before a tap", 10);
+            await Field(name, Place(tf), () => tf.text, kind, max, typed, null);
+            if (mode == 0) await BoxAgain(name, Place(tf));
+            await Interrupted(name, tf);
+            Press(Key.Enter, '\r');
+            await Seconds(0.5);
+            Check(MessageBoxLayer.Instance?.Shown != true, $"{name}: Enter left the box open");
+            Check(!KeyboardUp && Lifted == 0, $"{name}: the closed box left the keyboard {(KeyboardUp ? "up" : "down")}, the picture up by {Lifted}");
+        }
+        if (original) return;
+        // its buttons are enough on a phone: the keyboard waits for a tap on the number
+        var item = new MessageBoxItem { Item = Ms2.Ui.Items.Item.Create(MessageBoxLayer.NativeLayer.Host.Model.Tables.Items, 20000024, 1), Count = 3, Max = 1234, Price = 1200, UnitCount = 1 };
+        var many = MessageBoxQueue.Create(0x29, "text", new BoxListener(), "t");
+        many.SetItem(item);
+        MessageBoxQueue.Show(many);
+        AsTextField amount = null;
+        if (!await Until(() => MessageBoxLayer.Instance?.Shown == true && (amount = BoxEntry.Find(out _)) != null, "box for a quantity")) return;
+        await Seconds(1);
+        if (PhoneWindows.Active) Check(!KeyboardUp, "box for a quantity: the keyboard came before a tap");
+        await Tap(Place(amount)().GetCenter());
+        await Seconds(0.2);
+        Check(KeyboardUp && SystemKeyboard.Calls[^1].Kind == Kind.Number, $"box for a quantity: a tap on its number opened {(KeyboardUp ? SystemKeyboard.Calls[^1].Kind : "nothing")}");
+        Shot("box_for_a_quantity");
+        MessageBoxQueue.Withdraw(many);
+        await Seconds(0.5);
+        Check(!KeyboardUp && Lifted == 0, "box for a quantity: closed, it left the keyboard up");
+    }
+
+    /// <summary>Another box takes the place of this one and goes: the keyboard goes and comes with the box, with what was typed.</summary>
+    async Task Interrupted(string name, AsTextField tf)
+    {
+        string typed = tf.text;
+        var other = MessageBoxQueue.Create(1, "text", new BoxListener(), "other");
+        MessageBoxQueue.Show(other);
+        await Seconds(0.5);
+        Check(!KeyboardUp && Lifted == 0, $"{name}: another box over it left the keyboard {(KeyboardUp ? "up" : "down")}, the picture up by {Lifted}");
+        MessageBoxQueue.Withdraw(other);
+        await Seconds(0.8);
+        int now = BoxEntry.Find(out _)?.text.Length ?? -1;
+        Check(now == typed.Length, $"{name}: back again it has {now} characters, not {typed.Length}");
+        Check(KeyboardUp && SystemKeyboard.Calls[^1].TextLength == typed.Length, $"{name}: back again the keyboard is {(KeyboardUp ? "up" : "down")} with {SystemKeyboard.Calls[^1].TextLength} characters, not {typed.Length}");
     }
 
     /// <summary>The player closes the keyboard of a box and taps its field again: before, while and after the field loses the focus with it.

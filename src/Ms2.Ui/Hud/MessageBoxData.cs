@@ -98,7 +98,7 @@ public sealed class MessageBoxData
     /// <summary>m_strLinkTitle / m_strLinkUrl (+0x1f0 / +0x1f8): the hyper link a box with flag 0x40 shows (FillObj
     /// uimessageboxdata.cpp:219) and opens on onHyperLinkClick (GetLinkUrl). The client sets them with flag 0x40 in
     /// FUN_141a02a70 (@0x141a02a70), called only by the account delete boxes (uicharacterlistdialog.cpp:1846, :1857).
-    /// STILL-OPEN: that account delete flow is not ported, so no box sets a link yet.</summary>
+    /// STILL-OPEN: that account delete flow is not ported, so no box sets a link yet (both forms draw one).</summary>
     public string LinkTitle = "", LinkUrl = "";
     // check boxes (flag 8)
     public string Check0 = "", Check1 = "";
@@ -425,6 +425,9 @@ public sealed class MessageBoxData
     {
         if (shown && HasTimer) Timer.Button = 1;
     }
+
+    /// <summary>What the player did in this box before another one took its place, while it waits in the queue.</summary>
+    internal BoxState? Left;
 
     /// <summary>FUN_141a03470 (unit_141a00db0.cpp:674): a box closed mid-countdown keeps its seconds left running
     /// (Start(m_nArmed * 1000)), for its return from the queue.</summary>
