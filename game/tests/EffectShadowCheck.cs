@@ -15,10 +15,11 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless check (res://tests/effect_shadow.tscn, game data) of a nif part's useShadow (EffectInstance.CastShadows;
-/// SetShadowCaster, nifeffectparam.cpp:804): every opaque mesh of a useShadow part has one shadow-only twin on its own mesh and
-/// skin, culled as its mesh also under a mirrored basis, a part without useShadow has none, in the field, on the ground and as an
-/// item's hung model, and a counted copy goes only to a part that casts alike. The shadow level's and the owner's walks leave an
-/// effect's shadow as it is, a cleared model's do not, and a node factor below 1 takes it. Counts the shadow draws and triangles of twenty gliders. Needs MS2_DATA and MS2_NIFXML (or local.cfg).
+/// SetShadowCaster, nifeffectparam.cpp:804): every mesh of a useShadow part that the client's shadow culling keeps
+/// (EffectInstance.Casts) has one shadow-only twin on its own mesh and skin, culled as its mesh also under a mirrored basis,
+/// a part without useShadow has none, in the field, on the ground and as an item's hung model, and a counted copy goes only to a part that casts alike. The shadow level's and the owner's walks leave an
+/// effect's shadow as it is, a cleared model's do not, and a node factor below 1 takes it. A blended mesh casts while its alpha is 1.
+/// Counts the shadow draws and triangles of twenty gliders. Needs MS2_DATA and MS2_NIFXML (or local.cfg).
 /// With a display and EFFECT_SHADOW_SHOT=&lt;png&gt; it draws one glider over a plane under a sun instead and saves that picture, a
 /// second one without its shadow meshes beside it. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -45,7 +46,7 @@ public partial class EffectShadowCheck : Node3D
         var table = EffectTable.For(packs);
         var part = packs.List("Xml").Where(e => e.StartsWith("effect/ch/fly/", StringComparison.Ordinal)).SelectMany(e => table.Get(e["effect/".Length..]) ?? new())
             .First(p => p.UseShadow && p.FilePath != null && packs.Exists("Resource/Model/Effect", p.FilePath.Replace('\\', '/').ToLowerInvariant())
-                && EffectScene.Load(NifFile.Load(spec, packs.Read("Resource/Model/Effect", p.FilePath.Replace('\\', '/').ToLowerInvariant()))).Meshes.Any(m => !m.Master && EffectInstance.Casts(m.Mesh)));
+                && EffectScene.Load(NifFile.Load(spec, packs.Read("Resource/Model/Effect", p.FilePath.Replace('\\', '/').ToLowerInvariant()))).Meshes.Any(m => !m.Master && EffectInstance.Casts(m)));
         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(1500, 1500) }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.6f, 0.7f, 0.6f) } });
         var sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMaxDistance = 2500 };
         AddChild(sun);
@@ -130,8 +131,8 @@ public partial class EffectShadowCheck : Node3D
             AddChild(fx);
             fx._Process(0.1); fx._Process(0.3);
             var c = Casters(fx);
-            var want = EffectScene.Load(NifFile.Load(spec, packs.Read(archive, nif))).Meshes.Where(m => !m.Master && EffectInstance.Casts(m.Mesh)).ToList();
-            Want(c.Count <= want.Count && (c.Count > 0 || want.Count == 0), $"{xml}: {c.Count} shadow meshes for {want.Count} opaque ones");
+            var want = EffectScene.Load(NifFile.Load(spec, packs.Read(archive, nif))).Meshes.Where(m => !m.Master && EffectInstance.Casts(m)).ToList();
+            Want(c.Count <= want.Count && (c.Count > 0 || want.Count == 0), $"{xml}: {c.Count} shadow meshes for {want.Count} that cast");
             foreach (var m in c)
             {
                 var of = m.GetParent() as MeshInstance3D;
@@ -167,8 +168,9 @@ public partial class EffectShadowCheck : Node3D
         }
         Want(sided > 10, $"{sided} mirrored meshes with one side");
         Want(parts.Count > 200 && twins > 200, $"{parts.Count} nifs with {twins} shadow meshes");
+        Blended(parts.Select(p => (p.Key, p.Value.Part)), Made);
         gliders.Sort((a, b) => b.Draws.CompareTo(a.Draws));
-        GD.Print($"effect shadow: {parts.Count} nifs, {twins} shadow meshes, {none} nifs without an opaque mesh, {own} parameters followed");
+        GD.Print($"effect shadow: {parts.Count} nifs, {twins} shadow meshes, {none} nifs where nothing casts, {own} parameters followed");
         GD.Print($"effect shadow: 20 gliders: {20 * gliders.Average(g => g.Draws):0} draws and {20 * gliders.Average(g => g.Tris):0} triangles for each shadow split on average, {gliders.Take(20).Sum(g => g.Draws)} draws and {gliders.OrderByDescending(g => g.Tris).Take(20).Sum(g => g.Tris)} triangles for the twenty largest");
 
         foreach (var (nif, (part, xml)) in plain)
@@ -193,7 +195,7 @@ public partial class EffectShadowCheck : Node3D
         Want(hungCast > 0, "no hung model with useShadow casts");
 
         // a character whose shadow is disabled: the effect on it still casts, its own mesh does not, and both do after
-        var (key, (some, _)) = parts.First(p => CastersOf(p.Value.Part, p.Key) > 0);
+        var (key, (some, _)) = parts.First(p => SolidOnly(p.Value.Part, p.Key));
         var owner = new Node3D(); AddChild(owner);
         var body = new MeshInstance3D { Mesh = new BoxMesh() }; owner.AddChild(body);
         var worn = Made(some, key); owner.AddChild(worn);
@@ -226,9 +228,10 @@ public partial class EffectShadowCheck : Node3D
         Want(Shown() == before, $"faded in: {Shown()} of the effect's {before} casters are back");
         worn.ExternalAlpha = 0.5f; worn.Restart(0);
         Want(Shown() == before, $"started again in a fade: {Shown()} of the effect's {before} casters are back");
-        // a fade-out turns no blending on: the shadow stays to its end
+        // a fade-out turns no blending on: an opaque mesh's shadow stays to its end, a blended one's goes with its alpha
         worn.OffFadeOut = false; worn.StartFadeOut(5f); worn._Process(0.1);
-        Want(Shown() == before, $"fading out: {Shown()} of the effect's {before} casters are left");
+        int solid = Casters(worn).Count(EffectInstance.CastsAlways);
+        Want(Shown() == solid, $"fading out: {Shown()} of the effect's {before} casters are left, {solid} are opaque");
 
         // SetShadowCaster(model, false) enters the effects on it
         FieldShadows.CastersOff(owner);
@@ -236,7 +239,7 @@ public partial class EffectShadowCheck : Node3D
         owner.Free();
 
         // a counted copy that casts is not given to a part that does not
-        int CastersOf(EffectPart p, string nif) { var fx = Made(p, nif); AddChild(fx); int n = Casters(fx).Count; fx.Free(); return n; }
+        bool SolidOnly(EffectPart p, string nif) { var fx = Made(p, nif); AddChild(fx); var c = Casters(fx); bool ok = c.Count > 0 && c.TrueForAll(EffectInstance.CastsAlways); fx.Free(); return ok; }
         var (my, others) = (some.MyReferCount, some.OtherReferCount);
         some.OtherReferCount = 1;
         string refer = some.ReferKey;
@@ -259,6 +262,46 @@ public partial class EffectShadowCheck : Node3D
         Ground(packs, builder, table);
     }
 
+    /// <summary>A blended mesh's shadow is there while the alpha its material draws with is 1 and gone else, through three seconds of the
+    /// effect, and a fade-out takes it; a mesh that never blends is left alone.</summary>
+    void Blended(IEnumerable<(string Nif, EffectPart Part)> parts, Func<EffectPart, string, EffectInstance> made)
+    {
+        int nifs = 0, shown = 0, held = 0, flips = 0, faded = 0;
+        foreach (var (nif, part) in parts)
+        {
+            var fx = made(part, nif);
+            AddChild(fx);
+            var twins = Casters(fx).Where(c => !EffectInstance.CastsAlways(c)).ToList();
+            if (twins.Count > 0) nifs++;
+            var last = new bool?[twins.Count];
+            void Look(string when)
+            {
+                for (int i = 0; i < twins.Count; i++)
+                {
+                    var sm = (twins[i].GetParent() as MeshInstance3D)?.MaterialOverride as ShaderMaterial;
+                    using var a = sm?.GetShaderParameter("alpha") ?? default; using var ho = sm?.GetShaderParameter("ho_emi") ?? default;
+                    float alpha = ho.VariantType == Variant.Type.Vector4 ? ho.AsVector4().W : a.VariantType == Variant.Type.Float ? a.AsSingle() : float.NaN;
+                    bool want = MathF.Abs(alpha - 1f) < 1e-6f;
+                    Want(twins[i].Visible == want, $"{nif}: {twins[i].Name} {when}: alpha {alpha}, its shadow is {(twins[i].Visible ? "shown" : "hidden")}");
+                    if (want) shown++; else held++;
+                    if (last[i] is { } was && was != want) flips++;
+                    last[i] = want;
+                }
+            }
+            Look("new");
+            if (twins.Count > 0) for (int i = 0; i < 30; i++) { fx._Process(0.1); Look($"step {i}"); }
+            if (twins.Exists(t => t.Visible))
+            {
+                fx.OffFadeOut = false; fx.StartFadeOut(5f); fx._Process(0.5);
+                Look("fading out");
+                if (!twins.Exists(t => t.Visible)) faded++;
+            }
+            fx.Free();
+        }
+        GD.Print($"effect shadow: {nifs} nifs with a blended mesh that can cast: {shown} readings with a shadow, {held} without, {flips} changes, {faded} gone in the fade-out");
+        Want(nifs > 0 && shown > 0 && faded > 0, $"blended: {nifs} nifs, {shown} shown, {faded} faded");
+    }
+
     /// <summary>A step's or a landing's effect with useShadow casts, and its kept copy is not given to one without.</summary>
     void Ground(PackSet packs, ModelBuilder builder, EffectTable table)
     {
@@ -266,7 +309,7 @@ public partial class EffectShadowCheck : Node3D
         var (file, part) = packs.List("Xml").Where(e => e.StartsWith("effect/" + xml, StringComparison.Ordinal)).Select(e => e["effect/".Length..])
             .Select(x => (x, table.Get(x) is { Count: 1 } l ? l[0] : null))
             .First(x => x.Item2 is { UseShadow: true, StartDelay: 0 } p && !string.IsNullOrEmpty(p.FilePath) && packs.Exists("Resource/Model/Effect", p.FilePath.Replace('\\', '/').ToLowerInvariant())
-                && EffectScene.Load(NifFile.Load(builder.Spec, packs.Read("Resource/Model/Effect", p.FilePath.Replace('\\', '/').ToLowerInvariant()))).Meshes.Any(m => !m.Master && EffectInstance.Casts(m.Mesh)));
+                && EffectScene.Load(NifFile.Load(builder.Spec, packs.Read("Resource/Model/Effect", p.FilePath.Replace('\\', '/').ToLowerInvariant()))).Meshes.Any(m => !m.Master && EffectInstance.Casts(m)));
         var ground = new GroundEffects(packs, builder) { ProcessMode = ProcessModeEnum.Disabled };
         AddChild(ground);
         float duration = part.Duration;

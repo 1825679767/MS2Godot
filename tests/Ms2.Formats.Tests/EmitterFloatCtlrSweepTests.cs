@@ -111,7 +111,7 @@ public class EmitterFloatCtlrSweepTests
                 byType[c.Type] = byType.GetValueOrDefault(c.Type) + 1;
                 int target = (int)c.IntOr("Target", owner);
                 string name = nif.Str(c.IntOr(gravity ? "Force Name" : "Emitter Name", -1));
-                if ((c.IntOr("Flags", 0) & 8) == 0) { inactive++; continue; }
+                if (!TimeCtl.Runs(c, true)) { inactive++; continue; } // an effect starts the inactive ones, a manager holds its own
                 var keys = Keys(nif, c.IntOr("Interpolator", -1), out long kind);
                 kinds[kind] = kinds.GetValueOrDefault(kind) + 1;
                 if (kind == -2) bad.Add($"{entry}: {c.Type} has a {B[(int)c.IntOr("Interpolator", -1)].Type}");

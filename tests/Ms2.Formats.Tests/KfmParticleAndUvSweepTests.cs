@@ -41,7 +41,7 @@ public class KfmParticleAndUvSweepTests
         var spec = new NifSpec(NifEnv.NifXml());
         var kfm = KfmFile.Load(packs, MapArchive, SpeakerKfm);
         var nif = NifFile.Load(spec, packs.Read(MapArchive, KfmFile.Resolve(SpeakerKfm, kfm.Nif)));
-        var ps = EffectScene.LoadParticlesOnly(nif);
+        var ps = EffectScene.LoadParticlesOnly(nif, started: false);
         Assert.That(ps, Is.Not.Null);
         Assert.That(ps.Systems.Count, Is.EqualTo(12));
         Assert.That(ps.Systems.All(s => s.MeshParticles && s.Emitters.Count == 1 && s.Emitters[0].ManagerControlled), Is.True,
@@ -165,7 +165,7 @@ public class KfmParticleAndUvSweepTests
                 {
                     psKfms++;
                     psByArch[arch] = psByArch.GetValueOrDefault(arch) + 1;
-                    ps = EffectScene.LoadParticlesOnly(nif);
+                    ps = EffectScene.LoadParticlesOnly(nif, started: false);
                     if (ps == null || ps.Systems.Count == 0)
                         bad.Add($"{arch}/{kfmEntry}: particle NIF produced no drawable systems");
                     else
