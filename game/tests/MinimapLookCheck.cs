@@ -196,12 +196,12 @@ public partial class MinimapLookDriver : Node
         return new Vec3((float)(1000 * ((u - u0) * d - (v - v0) * b) / det), (float)(1000 * ((v - v0) * a - (u - u0) * c) / det), 0);
     }
 
-    void Mark(string icon, string frame, string layer, string label, double u, double v, bool guide = false, bool faded = false, string tip = null)
+    void Mark(string icon, string frame, string layer, string label, double u, double v, bool guide = false, bool faded = false, string tip = null, string words = "")
     {
         var p = Ground(u, v);
         map.Marks.Add(new MinimapController.Mark
         {
-            Entity = new MinimapIcons.Entity(icon, frame, layer, label, true, faded), Position = () => p, ShowGuide = guide, GroupType = tip == null ? 1 : 4, TooltipText = tip,
+            Entity = new MinimapIcons.Entity(icon, frame, layer, label, true, faded) { Guide = words }, Position = () => p, ShowGuide = guide, GroupType = tip == null ? 1 : 4, TooltipText = tip,
         });
     }
 
@@ -253,6 +253,11 @@ public partial class MinimapLookDriver : Node
     }
 
     // ---- the cases
+
+    static readonly string[] QuestSigns =
+    {
+        "completable_epic", "completable_event", "completable_world", "completable_repeat", "ablenow_epic", "ablenow_event", "ablenow_world", "ablenow_repeat", "progress", "ableupper",
+    };
 
     /// <summary>The one difference on purpose: the movie cuts a field name too long for the title, ours is drawn smaller so that all of
     /// it shows (the native windows' DrawText), and is cut only when it would be too small to read.</summary>
@@ -463,6 +468,20 @@ public partial class MinimapLookDriver : Node
         await Both(new("tip-short", () => Tips("A", .53, .58), OverMark));
         await Both(new("tip-edge", () => Tips(Tip + " with a long name", .62, .45), OverMark));
         await Both(new("tip-lines", () => Tips(Tip + "\nand another line\nand a third", .48, .58), OverMark, More: 650));   // the same
+        // a quest giver out of sight: its sign, a picture, stands at the guide arrow (GetQuestGuideText), and before each quest of its tooltip
+        var signs = QuestSigns.Select(o => map.Model.Tables.Common("s_minimap_icon_quest_" + o)).ToArray();
+        if (Asked("quest-signs") && signs.Any(o => o == null || !o.Contains("<img", StringComparison.OrdinalIgnoreCase))) Fail("a quest sign is no picture: " + string.Join(" ", signs));
+        await Both(new("quest-signs", () =>
+        {
+            Place(Town, "Tria");
+            Mark("portal", "", "portal", "To the Next Field", .56, .46);   // the movie moves its guide arrows only in a field with a mark that has a name (initTimer)
+            for (int i = 0; i < signs.Length; i++)
+            {
+                var (sin, cos) = Math.SinCos(Math.Tau * (i + .5) / signs.Length);
+                Mark("quest", "quest_epic", "quest_epic", null, .5 + .42 * cos, .5 + .42 * sin, guide: true, words: signs[i]);
+            }
+        }, More: 700));   // the signs half a pixel aside
+        await Both(new("tip-quest", () => Tips($"{signs[0]} Lv. 10 {Tip}\n{signs[^2]} <FONT color='#909090'>Lv. 12 Another</FONT>", .5, .56), OverMark, More: 400));   // the letters up to half a pixel aside
         const string Long = "The Very Long Name Of A Field That Does Not Fit Its Place In The Title Anywhere";
         void Named(string name) { Tria(); map.Model.Field.Name = name; }
         await Both(new("name-long", () => Named(Long), More: LongName));
