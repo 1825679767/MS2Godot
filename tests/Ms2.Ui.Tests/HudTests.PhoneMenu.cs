@@ -184,7 +184,9 @@ public partial class HudTests
                 Assert.That(phone.C.Items, Is.EqualTo(original.C.Items), $"{id:x}: the same lines");
                 Assert.That(phone.C.Items, Does.Contain(id), $"{id:x}: the menu has the line");
                 if (!phone.C.Items.Contains(id)) continue;
-                Assert.That(phone.Phone.Window.Lines.Select(l => l.Id), Is.EqualTo(phone.C.Items), $"{id:x}: every line is drawn, in the order of the original");
+                bool Worded(int line) => line == PopupMenuController.CopyMessage || !string.IsNullOrWhiteSpace(phone.Label(line));
+                Assert.That(phone.Phone.Window.Lines.Select(l => l.Id), Is.EqualTo(phone.C.Items.Where(Worded)), $"{id:x}: every line is drawn, in the order of the original");
+                if (!Worded(id)) { original.C.ClosePopup(); phone.C.ClosePopup(); continue; }    // the global data has no words for the home's block list
                 if (id == PopupMenuController.CopyMessage) original.C.OnCallback("MenuItemClick", new object[] { (uint)id });
                 else { var (ox, oy) = original.At(id); original.Click(ox, oy); }
                 var (x, y) = phone.At(id);
@@ -232,6 +234,30 @@ public partial class HudTests
             Gone("left the own home", PopupMenuController.HomeKick, m => OpenOn(m, "Visitor", 4002), m => m.C.InOwnHome = () => false);
             Gone("the party's buttons went", PopupMenuController.CreateClub, Member, m => m.C.PartyButtonsInMenu = () => PartyButtons.None);
         });
+    }
+
+    [Test, GameData]
+    public void ThePhonesMenuHasNoLineWithoutWords()
+    {
+        var m = new PlayerMenu(true);
+        foreach (var (id, open) in PlayerMenuLines)
+        {
+            open(m);
+            var lines = m.Phone.Window.Lines;
+            Assert.That(lines.Select(l => l.Label), Has.None.Matches<string>(string.IsNullOrWhiteSpace), $"{id:x}");
+            m.C.ClosePopup();
+        }
+        // the global client's data has none for the home's block list
+        m.H.Invoke(m.H.Entity, "open", new Dictionary<string, object>
+        {
+            ["menu"] = new List<object>
+            {
+                new Dictionary<string, object> { ["id"] = (uint)PopupMenuController.Block, ["label"] = "Block" },
+                new Dictionary<string, object> { ["id"] = (uint)PopupMenuController.HomeBlockAdd, ["label"] = "" },
+            },
+            ["name"] = "Visitor", ["posx"] = 1f, ["posy"] = 1f,
+        });
+        Assert.That(m.Phone.Window.Lines.Select(l => l.Id), Is.EqualTo(new[] { PopupMenuController.Block }));
     }
 
     [Test, GameData]

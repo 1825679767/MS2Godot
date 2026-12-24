@@ -65,7 +65,9 @@ public sealed class PhoneMenuHost : PhoneWindowHost
             foreach (var l in given.Items)
             {
                 int id = (int)Rt.ToNumber(Host.Get(l, "id"));
-                lines.Add(new PhoneMenuLine(id, Rt.ToString(Host.Get(l, "label")), PopupMenuController.IsDanger(id), Host.Get(l, "enabled") is false));
+                string label = Rt.ToString(Host.Get(l, "label"));
+                if (string.IsNullOrWhiteSpace(label)) continue;     // a line the client's data has no words for
+                lines.Add(new PhoneMenuLine(id, label, PopupMenuController.IsDanger(id), Host.Get(l, "enabled") is false));
             }
         if (lines.Count == 0) return null;
         var (x, y) = Finger() ?? (at.X + Rt.ToNumber(Host.Get(menu, "posx")) * at.Scale, at.Y + Rt.ToNumber(Host.Get(menu, "posy")) * at.Scale);
