@@ -84,13 +84,15 @@ public sealed partial class RemotePc : IHitBody, IPushBody
     public StateHitData HitState => hit.Data;
 
     /// <summary>PC::vfunc_33 / vfunc_35 (pc.cpp:953-954, :1074-1075): AddColorBoost on a hit of damage or push, on the body and its
-    /// ridee (<see cref="PcColorBoost"/>). <see cref="PcHitFeedback.Flashes"/> says when.</summary>
-    public void HitFlash()
+    /// ridee (<see cref="PcColorBoost"/>). <see cref="PcHitFeedback.Flashes"/> says when; <paramref name="strength"/> is 1 but for
+    /// a dot (<see cref="PcHitFeedback.DotFlashStrength"/>), and nothing starts at 0.</summary>
+    public void HitFlash(float strength = 1f)
     {
+        if (strength <= 0f) return;
         // the flash writes the skeleton route's materials
         Baked?.Unbake();
         Ridee?.Baked?.Unbake();
-        flash.Hit(gameTime, Visual, Ridee?.Visual);
+        flash.Hit(gameTime, Visual, Ridee?.Visual, strength);
     }
 
     /// <summary>The colour flash now written to the body (1 with none).</summary>

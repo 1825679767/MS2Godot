@@ -111,6 +111,10 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual uint CursorAt(double x, double y) => BarAt(x, y) ? CursorDelegate.Move : LinkAt(x, y) ? CursorDelegate.Interact : CursorDelegate.Hand;
     /// <summary>A press on the window brings it over the other dialogs.</summary>
     protected virtual bool RaisedByPress => true;
+    /// <summary>The seconds of a window that fades in and out where it stands; null for one that slides.</summary>
+    protected virtual (double Open, double Close)? FadeOnly => null;
+    /// <summary>The window is seen in full until it is gone; what it draws may fade by itself.</summary>
+    protected virtual bool FadesItself => false;
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -420,7 +424,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     enum Motion { None, Open, Close }
     const double OpenTime = 0.16, SettleTime = 0.08, CloseTime = 0.1, StartOffset = 25, TopOffset = 7, LongestStep = 0.05;
     Motion motion;
-    double motionTime, motionScale, startOffset, topOffset, restY;
+    double motionTime, motionScale, startOffset, topOffset, restY, openTime, settleTime, closeTime;
 
     /// <summary>Time has to pass for the window: it moves, or something in it counts.</summary>
     public bool Running => motion != Motion.None || window.Counting;
@@ -433,6 +437,8 @@ public abstract class NativeWindowHost : INativeWindowHost
         motionScale = snappy ? WindowMotionOptions.SnappyDurationScale : 1;
         startOffset = StartOffset * (snappy ? WindowMotionOptions.SnappyStartOffsetScale : 1);
         topOffset = TopOffset * (snappy ? WindowMotionOptions.SnappyTopOffsetScale : 1);
+        (openTime, settleTime, closeTime) = (OpenTime, SettleTime, CloseTime);
+        if (FadeOnly is { } fade) (startOffset, topOffset, openTime, settleTime, closeTime) = (0, 0, fade.Open, 0, fade.Close);
         motion = open ? Motion.Open : Motion.Close;
         motionTime = 0;
         restY = Entity.y;
@@ -451,6 +457,19 @@ public abstract class NativeWindowHost : INativeWindowHost
         Entity.alpha = 1;
     }
 
+    /// <summary>Where the window stands without its motion.</summary>
+    protected (double X, double Y) Rest
+    {
+        get => (Entity.x, motion == Motion.None ? Entity.y : restY);
+        set
+        {
+            double moved = value.Y - Rest.Y;
+            Entity.x = value.X;
+            Entity.y += moved;
+            restY = value.Y;
+        }
+    }
+
     static double EaseOut(double t) => 1 - (1 - t) * (1 - t);
 
     void Step(double dt)
@@ -459,10 +478,10 @@ public abstract class NativeWindowHost : INativeWindowHost
         double t = motionTime / motionScale;
         if (motion == Motion.Close)
         {
-            if (t < CloseTime)
+            if (t < closeTime)
             {
-                double k = EaseOut(t / CloseTime);
-                Entity.alpha = 1 - k;
+                double k = EaseOut(t / closeTime);
+                Entity.alpha = FadesItself ? 1 : 1 - k;
                 Entity.y = restY + startOffset * k;
                 return;
             }
@@ -471,16 +490,16 @@ public abstract class NativeWindowHost : INativeWindowHost
             Entity.y = restY;
             Send("OnEndClose");
         }
-        else if (t < OpenTime)
+        else if (t < openTime)
         {
-            double k = EaseOut(t / OpenTime);
+            double k = EaseOut(t / openTime);
             Entity.alpha = k;
             Entity.y = restY + startOffset - (startOffset + topOffset) * k;
         }
-        else if (t < OpenTime + SettleTime)
+        else if (t < openTime + settleTime)
         {
             Entity.alpha = 1;
-            Entity.y = restY - topOffset * (1 - EaseOut((t - OpenTime) / SettleTime));
+            Entity.y = restY - topOffset * (1 - EaseOut((t - openTime) / settleTime));
         }
         else StopMotion();
     }
