@@ -3439,6 +3439,7 @@ public partial class HudScene : Node, IUiStageHost
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)
         TriggerEditorKey(e);  // UITriggerEditorDialog::vfunc_13: Tab folds/unfolds the trigger editor
         CameraEditInput(e);   // UICameraEditDialog's mouse slots (the beauty shop's turn); leaves the event unhandled
+        ItemDragMouse(e);     // the edit item's drag on the avatar (CItemCustomizeController reads the mouse itself)
         // Unfocused key presses do not trigger hotkeys/dialogs/casts (MS2InputService g_bAppActive == 0);
         // key releases already passed through the held-state trackers above.
         if (e is InputEventKey { Pressed: true } && !Ms2Godot.Movement.MoveInput.IsAppActive) return;

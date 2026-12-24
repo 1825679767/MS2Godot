@@ -340,8 +340,10 @@ public sealed partial class EquipApplier
         public bool LinksLh;                                // an RH item whose model also has an LH group (bows, cannons, knuckles)    // node names of its models (a parent node of an idle effect can be one of these)
         public readonly List<SelfRoot> Roots = new();       // the nodes its self nodes place (GetRoots, equipmodel.cpp:906)
         public readonly List<(MeshInstance3D Node, ModelMesh Mesh)> Picks = new();   // its meshes with their file triangles (the cap pick)
+        public readonly List<int> PickModel = new();        // which of its models (SelfRoot.ModelIndex) each of Picks belongs to
         public Look.WindGate Wind;                          // the look's wind gate (a cape swing's crawl skip)
         public float? CapScale;                             // the first model part's capscale (ModelPart +0x40, itemdatastruct.cpp:311)
+        public List<PonyModel> PonyModels;                  // a hair's pony parts, in their order; null without one
         public Vec3 CapDeltaPos, CapDeltaRot;               // last FUN_1411ef2e0 pos/rot applied to capModels[0] (m_pos60 / m_pos6c)
         public float AppliedCapScale = 1f;                  // last vfunc_22 hair capscale applied to KFM roots
         public float CapMorphWeight = float.NaN;            // last SetMorphWeight m_f58 drawn on its "Editable Mesh" (NaN: the file's)
@@ -384,6 +386,16 @@ public sealed partial class EquipApplier
         public Skeleton3D Bones; public int Bone = -1;
         public ModelMesh Mesh; public MeshInstance3D Drawn;
         public int ModelIndex; public bool IsKfm;
+    }
+
+    /// <summary>A hair's pony part: its asset, the roots the hair data places (<see cref="HairPlacement.Of"/>) and its swing,
+    /// which takes <c>RestScale</c> (the self node's own scale; 0 when the chain does not hang under it) into its scale.</summary>
+    sealed class PonyModel
+    {
+        public XElement Asset; public int Index;
+        public readonly List<SelfRoot> Roots = new();
+        public Look.ChainSwing Swing; public double RestScale;
+        public HairPlacement.Pose At;
     }
 
     /// <summary>A root's transform on its attach node: the node's local transform, or the self bone's pose.</summary>
@@ -531,9 +543,12 @@ public sealed partial class EquipApplier
     /// rebuilds the merged model; here the other slots keep their nodes). The old nodes are freed (QueueFree), the body
     /// is not rebuilt, and the hidden body and item meshes are worked out again from the parts that remain.
     /// <see cref="SlotsRebuilt"/> holds the number of slots rebuilt; false when the character was not applied by this applier.
+    /// <paramref name="reshaped"/>: a worn item was only moved, turned or sized by its controller, which places the cap again and
+    /// nothing else (CCapRotationController::vfunc_33 @0x140b01870, caprotationcontroller.cpp:387-396: FUN_1411e5c10 without
+    /// FUN_1411ed270), so a pony part stays hidden or drawn as it is until the item's update comes (equipitem.cpp:483-495).
     /// </summary>
     public bool Reapply(Node3D visual, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null,
-        IReadOnlyList<EquipItem> tagged = null)
+        IReadOnlyList<EquipItem> tagged = null, bool reshaped = false)
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
@@ -557,11 +572,12 @@ public sealed partial class EquipApplier
             foreach (var item in list)
                 if (look.Parts.TryGetValue(item.Slot, out var part)) part.Item = item;
             WeightHair(look);   // a hair size edit keeps the model: CNifModel::vfunc_16 runs vfunc_10 again on it
+            PlacePonies(look);  // and its pony parts: the hair data's place, turn and size again (CKfmModel::FUN_141440bc0)
             // and a cap's: CEquipItem::FUN_1411dd1c0 (equipitem.cpp:483-495, from OnItemUpdate) runs FUN_1411dd090
             // (equipitem.cpp:455-460), the cap placement CEquipment::FUN_1411e5c10 again, so an m_f58 or pos/rot edit
             // redraws the "Editable Mesh" morph (equipment.cpp:2829-2834) and moves the cap
             PlaceCap(look);
-            HidePony(look);
+            if (!reshaped) HidePony(look);
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
             ApplyUgcLooks(look);            // the kept item's look may have come or changed (ApplyUgcImage on OnItemUpdate)
@@ -600,6 +616,33 @@ public sealed partial class EquipApplier
         BoostMaterials.Swapped(visual);         // a colour boost running on the body gathers the meshes put on and lets the freed ones go
         return true;
     }
+
+    /// <summary>
+    /// CKfmModel::FUN_141440bc0 (@0x141440bc0, kfmmodel.cpp:942-967) on the worn hair's pony parts: each part's self nodes take
+    /// the hair data's place, turn and size, as at the build (<see cref="AttachKfm"/>). Only a part whose values changed is set.
+    /// </summary>
+    void PlacePonies(BuiltLook look)
+    {
+        if (!look.Parts.TryGetValue(EquipSlot.HR, out var hair) || hair.PonyModels == null || hair.Item is not { } item) return;
+        var customize = FindItem(item.Id)?.Element("customize");
+        var pick = HairPlacement.Pick.ForItem(item.Uid, item.Id);
+        foreach (var p in hair.PonyModels)
+        {
+            var at = HairPlacement.Of(p.Asset, customize, item.Appearance, p.Index, pick);
+            if (at == p.At) continue;
+            if (at.Scale != p.At.Scale && p.RestScale > 0) p.Swing?.SetPartScale((float)(at.Scale / p.RestScale));
+            p.At = at;
+            var xf = PonyLocal(at);
+            foreach (var r in p.Roots)
+                if (GodotObject.IsInstanceValid(r.Node)) SetLocal(r, r.Prefix * xf * r.Rel);
+        }
+    }
+
+    // efd::Matrix3::FromEulerAnglesXYZ = MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z), and Gamebryo's
+    // Make*Rotation turn clockwise (MakeXRotation puts +sin at [1][2]: Foundation/efd/Win32/Matrix3_Win32.cpp:76-107,
+    // 1146-1154), so each angle is the negated counter-clockwise turn
+    static Transform3D PonyLocal(HairPlacement.Pose at) =>
+        ModelBuilder.ToGodot(new Xform(at.Position, DummyWorld.EulerXyz(at.RotationDeg.X, at.RotationDeg.Y, at.RotationDeg.Z), at.Scale));
 
     /// <summary>
     /// CNifModel::vfunc_10 (@0x141565ae0, nifmodel.cpp:195-207; CKfmModel::vfunc_10, kfmmodel.cpp:454-473) on the worn hair:
@@ -804,21 +847,36 @@ public sealed partial class EquipApplier
         return any;
     }
 
+    /// <summary>The skeleton a skinned mesh is drawn by; null for a rigid one.</summary>
+    static Skeleton3D SkinOf(MeshInstance3D mi, ModelMesh m) =>
+        m.Skinned && mi.Skin != null && m.Joints != null && m.Weights != null ? mi.GetNodeOrNull<Skeleton3D>(mi.Skeleton) : null;
+
+    /// <summary>What a skin's bind <paramref name="j"/> does to a vertex, in its skeleton's space.</summary>
+    static Transform3D BindPose(Skin skin, Skeleton3D s, int j)
+    {
+        int b = skin.GetBindBone(j);
+        return (b >= 0 && b < s.GetBoneCount() ? s.GetBoneGlobalPose(b) : Transform3D.Identity) * skin.GetBindPose(j);
+    }
+
     /// <summary>A mesh's vertices in the skeleton's space as drawn (a skinned one through its skeleton's pose and binds).</summary>
     static Vector3[] SkeletonPositions(MeshInstance3D mi, ModelMesh m, Skeleton3D skel)
     {
+        var o = new Vector3[m.Positions.Length / 3];
+        SkeletonPositions(mi, m, skel, o);
+        return o;
+    }
+
+    /// <summary>The same into an array of the caller's, which may be longer than the mesh.</summary>
+    static void SkeletonPositions(MeshInstance3D mi, ModelMesh m, Skeleton3D skel, Vector3[] o)
+    {
         int nv = m.Positions.Length / 3;
-        var o = new Vector3[nv];
-        if (m.Skinned && mi.Skin is { } skin && mi.GetNodeOrNull<Skeleton3D>(mi.Skeleton) is { } s && m.Joints != null && m.Weights != null)
+        if (SkinOf(mi, m) is { } s)
         {
+            var skin = mi.Skin;
             var toSkel = InSkeleton(s, skel);
             var mats = new Transform3D[skin.GetBindCount()];
             BakedPlayer.Pose(s);   // a baked body's skeleton holds the bake's pose only once posed
-            for (int j = 0; j < mats.Length; j++)
-            {
-                int b = skin.GetBindBone(j);
-                mats[j] = toSkel * (b >= 0 && b < s.GetBoneCount() ? s.GetBoneGlobalPose(b) : Transform3D.Identity) * skin.GetBindPose(j);
-            }
+            for (int j = 0; j < mats.Length; j++) mats[j] = toSkel * BindPose(skin, s, j);
             var joints = ModelBuilder.JointMap(m)?.Compact ?? m.Joints;   // the skin's bind indices (ModelBuilder.BuildMesh)
             for (int v = 0; v < nv; v++)
             {
@@ -832,11 +890,10 @@ public sealed partial class EquipApplier
                 }
                 o[v] = acc;
             }
-            return o;
+            return;
         }
         var t = InSkeleton(mi, skel);
         for (int v = 0; v < nv; v++) o[v] = t * new Vector3(m.Positions[v * 3], m.Positions[v * 3 + 1], m.Positions[v * 3 + 2]);
-        return o;
     }
 
     /// <summary>NiCollisionUtils::IntersectTriangle (NiCollisionUtils.inl:73) with culling: a front face (det at least the
@@ -1070,6 +1127,7 @@ public sealed partial class EquipApplier
                     : isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1, out hooks);
                 if (own == Own.Missing) NotAttached++;
                 if (made == null) { MissingIds.Add(item.Id); continue; }
+                while (part.PickModel.Count < part.Picks.Count) part.PickModel.Add(modelIndex);
                 for (int ri = rootsBefore; ri < part.Roots.Count; ri++)
                 {
                     part.Roots[ri].ModelIndex = modelIndex;
@@ -1096,14 +1154,11 @@ public sealed partial class EquipApplier
             foreach (var pony in slot.Elements("asset").Where(a => a != ownAsset && (string)a.Attribute("pony") == "1"
                          && ForGender(a, gender)))
             {
-                int ponyRootsBefore = part.Roots.Count;
                 var p = AttachKfm(part, skel, body, pony, item, gender, ponyIndex++, out _);
                 if (p == null) continue;
-                for (int ri = ponyRootsBefore; ri < part.Roots.Count; ri++)
-                {
-                    part.Roots[ri].ModelIndex = modelIndex;
-                    part.Roots[ri].IsKfm = true;
-                }
+                if (part.PonyModels is { Count: > 0 } made && made[^1].Asset == pony)
+                    foreach (var r in made[^1].Roots) { r.ModelIndex = modelIndex; r.IsKfm = true; }
+                while (part.PickModel.Count < part.Picks.Count) part.PickModel.Add(modelIndex);
                 modelIndex++;
                 part.CapScale ??= CapScaleOf(pony);
                 if (part.Cycle is { } pcyc)
@@ -3197,10 +3252,9 @@ public sealed partial class EquipApplier
             part.FxParent = host; part.FxAttach = place;
             part.FxModel = md; part.FxSelf = selfName; part.FxBones = ps;
         }
-        // efd::Matrix3::FromEulerAnglesXYZ = MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z), and Gamebryo's
-        // Make*Rotation turn clockwise (MakeXRotation puts +sin at [1][2]: Foundation/efd/Win32/Matrix3_Win32.cpp:76-107,
-        // 1146-1154), so each angle is the negated counter-clockwise turn
-        Transform3D? xf = pony ? ModelBuilder.ToGodot(new Xform(hair.Position, DummyWorld.EulerXyz(hair.RotationDeg.X, hair.RotationDeg.Y, hair.RotationDeg.Z), scale)) : null;
+        Transform3D? xf = pony ? PonyLocal(hair) : null;
+        var ponyModel = pony ? new PonyModel { Asset = asset, Index = index, At = hair } : null;
+        if (pony) (part.PonyModels ??= new()).Add(ponyModel);
         // the self nodes: the outermost nodes whose name starts with selfnode (Point01, not its child "Point01 NonAccum")
         bool Self(int b) => selfName != null && md.Bones[b].Name != null && md.Bones[b].Name.StartsWith(selfName, StringComparison.Ordinal);
         bool Under(int b) { for (int u = md.Bones[b].Parent; u >= 0; u = md.Bones[u].Parent) if (Self(u)) return true; return false; }
@@ -3216,6 +3270,7 @@ public sealed partial class EquipApplier
             ps.SetBoneParent(b, -1);
             var sr = new SelfRoot { Key = "bone:" + md.Bones[b].Name, Node = ps, Bones = ps, Bone = b, Prefix = place, Local = ModelBuilder.ToGodot(md.Bones[b].Rest), Rel = Transform3D.Identity };
             SetLocal(sr, x);
+            if (pony) ponyModel.Roots.Add(sr);
             // the self node is one of the model's roots (GetRoots, equipmodel.cpp:906), which the cap placement moves
             // (FUN_1411e5c10, equipment.cpp:2794-2917); a pony part's node takes the hair data's transform instead
             if (!pony) part.Roots.Add(sr);
@@ -3244,6 +3299,7 @@ public sealed partial class EquipApplier
                     .FirstOrDefault(mi => mi.HasMeta(ModelBuilder.MeshIndexMeta) && (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) == md.Meshes.IndexOf(selfMesh)),
             };
             SetLocal(sr, sr.Prefix * (xf ?? sr.Local) * sr.Rel);
+            if (pony) ponyModel.Roots.Add(sr);
             // one of the model's roots (GetRoots, equipmodel.cpp:906), as a self bone is; a pony part's takes the hair data's
             if (!pony) part.Roots.Add(sr);
             first = sr;
@@ -3270,9 +3326,11 @@ public sealed partial class EquipApplier
                 bool allUnder = self >= 0;
                 foreach (var cb in chain.Bodies) allUnder &= Self(cb.Bone) || Under(cb.Bone);
                 double restScale = self >= 0 ? md.Bones[self].Rest.S : 1;
-                if (allUnder && restScale > 0) partScale = (float)(scale / restScale);
+                if (allUnder && restScale > 0) { partScale = (float)(scale / restScale); ponyModel.RestScale = restScale; }
             }
-            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale, part.Wind));
+            var swing = new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale, part.Wind);
+            ps.AddChild(swing);
+            if (pony) ponyModel.Swing = swing;
         }
         // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded. No filter: its controllers stay
         // bound to the self nodes moved under the attach node, so a key on one is that node's local there, which the clip's

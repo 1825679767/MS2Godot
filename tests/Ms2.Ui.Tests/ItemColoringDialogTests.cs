@@ -44,6 +44,10 @@ public class ItemColoringDialogTests
         public void SetColors(int palette, int color) => Calls.Add("colors");
         public void ResetEdit() => Calls.Add("reset");
         public void RestoreAll() => Calls.Add("restoreAll");
+        public int Updates, Stops;
+        public bool DragAfterUpdate;
+        public void UpdateEditItems() { Updates++; if (DragAfterUpdate) IsDragging = true; }
+        public void StopDrag() => Stops++;
         public BeautyColorItem GetModifiedAndSelect(long uid) => new(false, false, uid, 11100000, _ => { });
         public bool TryGetEditSlotColor(out uint palette, out uint color) { palette = color = 0; return false; }
     }
@@ -96,6 +100,21 @@ public class ItemColoringDialogTests
         r.C.OnPacket(Rig.Open());
         Assert.That(r.C.BuildPage(), Is.True);
         Assert.That(r.C.GetPricePerItem(), Is.EqualTo(700u));
+    }
+
+    /// <summary>vfunc_15 (@0x1419ac940, uiitemcoloringdialog.cpp:347-361): the camera first, then the drag, so the camera window is
+    /// off from the next frame on.</summary>
+    [GameData]
+    [Test] public void TheFrameRunsTheDragAfterTheCameraAndTheCloseEndsIt() {
+        var r = new Rig();
+        var cam = new List<bool>();
+        r.C.CameraEnable = cam.Add;
+        r.Cu.DragAfterUpdate = true;
+        r.C.Tick();
+        r.C.Tick();
+        Assert.That((r.Cu.Updates, cam[0], cam[1]), Is.EqualTo((2, true, false)));
+        r.C.Close();
+        Assert.That(r.Cu.Stops, Is.GreaterThan(0));
     }
 
     [GameData]

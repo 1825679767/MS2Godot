@@ -17,7 +17,7 @@ namespace Ms2Godot.Tests;
 /// <item>set off forward at a run's 350 units/s for half a second, the strand ends swing back off their drape and stay on the
 /// body, and the kinematic bones keep their place on it.</item>
 /// </list>
-/// Then a pony hair at a customized scale (<see cref="Pony"/>), and a crawling wearer's cape without wind (<see cref="CrawlWind"/>). Then the bench, and a town crowd timed with its swings on
+/// Then a pony hair at a customized scale (<see cref="Pony"/>) and at size 0 (<see cref="NoSize"/>), and a crawling wearer's cape without wind (<see cref="CrawlWind"/>). Then the bench, and a town crowd timed with its swings on
 /// and off (each body with the pony hair and a cape or the fox tail). The bench: <see cref="BenchCount"/> dressed bodies,
 /// each with the cape, walking for <see cref="BenchFrames"/> frames:
 /// the swings' own time per character (in-modifier Stopwatch) and the managed bytes they allocate per frame (must be 0).
@@ -186,6 +186,7 @@ public partial class ChainSwingCheck : Node3D
         await Frames(2);
 
         await Pony(builder, packs, fails);
+        await NoSize(builder, packs, fails);
         await CrawlWind(fails, equip, at => Dressed(at));
         await OtherPcShowPhysxGate(builder, packs, md, gender, worn, fails);
 
@@ -277,6 +278,70 @@ public partial class ChainSwingCheck : Node3D
                  $"median frame {Median(on):F3} ms with the swings, {Median(off):F3} ms without, median pair difference {Median(diff):F3} ms " +
                  $"(the swings' own {self:F3} ms, {crowdRuns / on.Count} runs a frame; a paced frame hides less than its wait)");
         foreach (var b in crowd) b.QueueFree();
+        await Frames(2);
+    }
+
+    /// <summary>Engine errors of a transform without a size, from any thread.</summary>
+    sealed partial class SizeErrors : Logger
+    {
+        public int Count;
+        public override void _LogError(string function, string file, int line, string code, string rationale, bool editorNotify, int errorType,
+            Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
+        {
+            if (code.Contains("det == 0") || (code + rationale).Contains("must be normalized")) System.Threading.Interlocked.Increment(ref Count);
+        }
+    }
+
+    /// <summary>A pony hair whose data was never written (all zeros: part scale 0, as the client draws it: nothing) swings
+    /// nothing and logs nothing; once it gets a size its chain swings at that size.</summary>
+    async System.Threading.Tasks.Task NoSize(ModelBuilder builder, PackSet packs, List<string> fails)
+    {
+        var md = builder.LoadModel("female/f_body.nif");
+        var v = builder.Build(md, "NoSize");
+        var equip = new EquipApplier(packs, builder);
+        var app = new float[CreateItem.AppearanceLength(EquipSlot.HR)];
+        List<EquipItem> Hair() => new() { new EquipItem { Id = PonyHair, Uid = 9005, Slot = EquipSlot.HR, Appearance = (float[])app.Clone() } };
+        var errors = new SizeErrors();
+        OS.AddLogger(errors);
+        try
+        {
+            AddChild(v);
+            equip.Apply(v, md, 1, Hair());
+            await Frames(10);
+            var swings = new List<Look.ChainSwing>();
+            Collect(v, swings);
+            GD.Print($"chain swing: pony hair {PonyHair} at size 0: {swings.Count} swings, {errors.Count} errors in 10 frames");
+            if (swings.Count == 0) { fails.Add($"pony hair {PonyHair} at size 0: no swing to check"); return; }
+            if (errors.Count > 0) fails.Add($"pony hair {PonyHair} at size 0: {errors.Count} engine errors in 10 frames");
+            app[0] = 1;
+            errors.Count = 0;
+            equip.Apply(v, md, 1, Hair());
+            var sized = new List<Look.ChainSwing>();
+            Collect(v, sized);
+            float most = 0, least = float.MaxValue;
+            foreach (var sw in sized)
+            {
+                var skel = (Skeleton3D)sw.GetParent();
+                skel.SkeletonUpdated += () =>
+                {
+                    if (!GodotObject.IsInstanceValid(skel)) return;
+                    for (int i = 0; i < sw.Sim.Count; i++)
+                    {
+                        if (sw.Sim.Body(i).Kinematic) continue;
+                        float size = skel.GetBoneGlobalPose(sw.Sim.Body(i).Bone).Basis.X.Length();
+                        most = Math.Max(most, size); least = Math.Min(least, size);
+                    }
+                };
+            }
+            await Frames(10);
+            GD.Print($"chain swing: pony hair {PonyHair} from size 0 to 1: dynamic bones at {least:F3} to {most:F3}, {errors.Count} errors");
+            if (errors.Count > 0 || !(least > 0.5f) || !(most < 2)) fails.Add($"pony hair {PonyHair} from size 0 to 1: dynamic bones at {least:F3} to {most:F3}, {errors.Count} engine errors");
+        }
+        finally
+        {
+            OS.RemoveLogger(errors);
+            v.QueueFree();
+        }
         await Frames(2);
     }
 
