@@ -358,6 +358,8 @@ public sealed class SkillTable
     // one object per motion value (Add keeps the first): the KMS rows hold 22.8k motions, most of them a level repeating the last
     readonly Dictionary<SkillMotion, SkillMotion> motions = new(SkillMotion.SameValue.Instance);
     public int Count => All().Count;
+    /// <summary>The skills it has rows of so far; <see cref="Count"/> reads the rest first.</summary>
+    internal int ReadCount => skills.Count;
 
     /// <summary>Skill <paramref name="id"/>, read now when the <see cref="source"/> reads skill by skill and has not read it
     /// yet; null when the files hold no such skill.</summary>

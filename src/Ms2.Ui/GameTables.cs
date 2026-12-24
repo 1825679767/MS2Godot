@@ -248,7 +248,12 @@ public sealed partial class GameTables
 
     GameTables() { }
 
-    public GameTables(PackSet packs, params string[] languages)
+    public GameTables(PackSet packs, params string[] languages) : this(packs, true, languages) { }
+
+    /// <param name="ofSession">false for tables made only to build pieces of the install's cache and let go after: the cast motions'
+    /// table (<see cref="Ms2.Formats.World.SkillTable.For"/>) must not take its rows from them. The first tables given to it stay, so on the first
+    /// launch after an install it read the skills <see cref="PrefetchSkillDamage"/> had read on a worker once more, on the frame.</param>
+    GameTables(PackSet packs, bool ofSession, string[] languages)
     {
         this.packs = packs;
         balance = BalanceOverlay.Of(packs);
@@ -450,7 +455,7 @@ public sealed partial class GameTables
             skillFiles.Count != 0 && Ms2.Ui.Skills.PerSkillFile.Id(skillFiles[0]) != null, () => Ms2.Ui.Skills.SkillElementStore.Open(packs));
         motionRows = new Ms2.Formats.World.SkillTable(collect, skillRows);
         Skills = new Skills.SkillTables(r.Jobs, skillRows);
-        Ms2.Formats.World.SkillTable.SetSource(packs, FedRows(Skills.Skills, motionRows));
+        if (ofSession) Ms2.Formats.World.SkillTable.SetSource(packs, FedRows(Skills.Skills, motionRows));
         additionalCache = packs.DataDir is { } dataDir ? Ms2.Ui.Skills.AdditionalCache.Open(AdditionalCacheOf(dataDir)) : null;
         Additional = NewAdditionalTable(packs, additionalCache);
         Stances = Ms2.Ui.Skills.StanceTable.Parse(Xml("table/stance.xml"));    // StanceTable::Load @0x140829730 (ms2.cpp:1812)
@@ -527,9 +532,9 @@ public sealed partial class GameTables
     /// need the string and option tables (the set and merge options) and the item rows (the coupons), so they are run on one
     /// set of tables, made only when a piece is missing.
     /// </summary>
-    static bool BuildTooltipPieces(PackSet packs, string language, string[] languages, CacheStore cache)
+    internal static bool BuildTooltipPieces(PackSet packs, string language, string[] languages, CacheStore cache)
     {
-        var source = new Lazy<GameTables>(() => new GameTables(packs, language));
+        var source = new Lazy<GameTables>(() => new GameTables(packs, false, new[] { language }));
         string config = PieceConfig(packs, languages);
         bool built = cache.Ensure("setitems", config, CacheBuild, () => source.Value.ParseSetItems());
         built |= cache.Ensure("mergeoptions", config, CacheBuild, () => source.Value.ParseMergeOptions());
@@ -2237,10 +2242,16 @@ public sealed partial class GameTables
     {
         var job = Skills.Jobs.GetJobData(jobCode) ?? Skills.Jobs.GetJobData(1);
         if (job == null) return;
+        // the cast motions' table is these tables' own, but after a change of the language it stays the first language's
+        var motions = Ms2.Formats.World.SkillTable.For(packs);
+        void Read(uint id)
+        {
+            if (Skills.Skills.Read(id)) motions.Has((int)id);
+        }
         foreach (var s in job.Skills)
         {
-            Skills.Skills.Read(s.SkillId);
-            foreach (var sub in s.SubSkillIds) Skills.Skills.Read(sub);
+            Read(s.SkillId);
+            foreach (var sub in s.SubSkillIds) Read(sub);
         }
     }
     /// <summary>

@@ -108,6 +108,38 @@ public class SkillElementStoreTests
 
     static string Text(SkillAttackDamage d) => d == null ? "none" : string.Join("|", damageValues.Select(p => p.GetValue(d) is IEnumerable<string> l ? string.Join("/", l) : p.GetValue(d)?.ToString()));
 
+    /// <summary>The cast motions' table takes its rows from the session's tables, also when the same launch built the install's cache (which
+    /// makes tables of its own first): a skill read ahead is there for the cast.</summary>
+    [Test]
+    [GameData]
+    public void TheTablesThatBuildTheCacheDoNotFeedTheCasts()
+    {
+        stored = new PackSet(DataSets.Dir());
+        Assert.That(GameTables.BuildTooltipPieces(stored, "en", new[] { "en" }, store), Is.True);
+        var tables = new GameTables(stored, "en");
+        var motions = SkillTable.For(stored);
+        Assert.That((tables.Skills.Skills.ById, motions.ReadCount), Is.EqualTo((true, 0)));
+        Assert.That(tables.Skills.Skills.Read(10100001), Is.True);
+        Assert.That(motions.ReadCount, Is.EqualTo(1));
+    }
+
+    /// <summary>The field's read ahead reaches the cast motions' table from the tables of a second language too.</summary>
+    [Test]
+    [GameData]
+    public void TheReadAheadOfAnotherLanguageReachesTheCasts()
+    {
+        stored = new PackSet(DataSets.Dir());
+        _ = new GameTables(stored, "en");
+        var other = new GameTables(stored, "kr");
+        var motions = SkillTable.For(stored);
+        other.PrefetchSkillDamage(10).Wait();
+        var ids = other.Skills.Jobs.GetJobData(10).Skills.Select(s => s.SkillId).Where(other.Skills.Skills.Read).ToArray();
+        int read = motions.ReadCount;
+        Assert.That(ids, Has.Length.GreaterThan(20));
+        Assert.That(ids.All(id => motions.Has((int)id)), Is.True);
+        Assert.That(motions.ReadCount, Is.EqualTo(read), "each was there already");
+    }
+
     [Test]
     [GameData]
     public void EveryRowReadByItselfEqualsTheWholeRead()
