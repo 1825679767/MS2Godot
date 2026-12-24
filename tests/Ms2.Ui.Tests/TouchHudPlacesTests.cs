@@ -62,7 +62,7 @@ public class TouchHudPlacesTests
     }
 
     /// <summary>One placing round: every part is measured and placed again.</summary>
-    internal static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false, float strip = 28f, float popupW = 66f, bool panel = false)
+    internal static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false, float strip = 28f, float popupW = 66f, bool panel = false, bool entrance = false, bool outer = false)
     {
         float u = s.Unit, from = s.Side, to = s.W - s.Side;
         void Set(P part, float x, float y, float w, float h, float min = 0) => p.Set(part, x, y, w * u, h * u, min * u);
@@ -100,9 +100,11 @@ public class TouchHudPlacesTests
         float cell = TouchMenu.Cell(u, layout.PxPerMm), row = 66f * TouchMenu.Scale(u, layout.PxPerMm) * u, above = row * 60f / 66f;
         p.Set(P.MenuRow, to - 6 * u - 6 * cell, s.H - 40 * u - row, 6 * cell, row);
         p.Set(P.MenuIcons, to - 6 * u - 6 * cell, s.H - 40 * u - above, 6 * cell, above);
+        if (outer) p.SetOuterIcon(cell, 6);     // the last icon of the open menu
         Set(P.Portrait, to - 466 * u, s.H - (quest ? 213 : 162) * u, 111, quest ? 172 : 121);    // the quest button stands over it
         Set(P.CastBar, s.W / 2 - 195 * u, s.H - 331 * u, 390, 44);
         Set(P.SidePopup, from, 699 * u, popupW, 103);
+        if (entrance) Set(P.EventEntrance, to - 464 * u, s.H - 430 * u, 464, 220);
         Set(P.KillCount, to - 681 * u, s.H * .525f, 384, 114);
         p.Resolve(layout, u);
     }
@@ -393,6 +395,105 @@ public class TouchHudPlacesTests
         var (l, p) = Place(s, left, party, byStick: byStick);
         for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.KillCount, l, b), Is.False, $"{b}");
         Assert.That(p.Y(P.KillCount) + p.Height(P.KillCount), Is.LessThan(s.H * .75f));
+    }
+
+    /// <summary>The entrance of a field event has the client's place on the skill buttons: it is under no thumb and on no other part of
+    /// the HUD, and moves none of them when it comes.</summary>
+    [Test]
+    public void The_entrance_of_an_event_is_off_the_buttons([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick, [Values] bool compact, [Values] bool boss)
+    {
+        var l = Layout(s, left, byStick);
+        if (compact && !TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, boss: boss, free: true, compact: compact);
+        var before = Moves.Where(m => m != P.EventEntrance).Select(m => (m, p.X(m), p.Y(m))).ToArray();
+        Round(p, l, s, boss: boss, free: true, compact: compact, entrance: true);
+        Assert.That(before.Select(b => (b.m, p.X(b.m), p.Y(b.m))), Is.EqualTo(before));
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.EventEntrance, l, b), Is.False, $"it meets {b}");
+        Assert.That(p.X(P.EventEntrance), Is.GreaterThanOrEqualTo(0f));
+        Assert.That(p.Y(P.EventEntrance), Is.GreaterThanOrEqualTo(0f));
+        Assert.That(p.X(P.EventEntrance) + p.Width(P.EventEntrance), Is.LessThanOrEqualTo(s.W));
+        Assert.That(p.Y(P.EventEntrance) + p.Height(P.EventEntrance), Is.LessThanOrEqualTo(s.H));
+        for (var o = P.BossBar; (int)o < TouchHudPlaces.Parts; o++)
+        {
+            // the large interface has no free room of that size: rather on what only shows something than on a button
+            if (o == P.EventEntrance || o == P.KillCount && s.Unit >= 1.5f || !compact && o is P.KillCount or P.Quests or P.Chat or P.GroupChat) continue;
+            Assert.That(Overlap(p, P.EventEntrance, o), Is.False, $"at {p.X(P.EventEntrance):0},{p.Y(P.EventEntrance):0} it lies on {o} at {p.X(o):0},{p.Y(o):0}");
+        }
+    }
+
+    /// <summary>An npc's side talk opens right under a phone's strip of quests; where that has no room (the left hand's buttons stand there), or
+    /// nothing is in its way, it stays.</summary>
+    [Test]
+    public void The_open_side_talk_is_under_the_quests([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick, [Values(2f, 8f, 16f, 40f)] float used)
+    {
+        var l = Layout(s, left, byStick);
+        if (!TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, boss: false, free: true, compact: true, outer: true);
+        float u = s.Unit, home = 182f * u, w = 600f * u, h = 502f * u, end = p.Y(P.QuestStrip) + used * l.PxPerMm;
+        float down = p.UnderQuests(s.Side, home, w, h, used * l.PxPerMm), top = home + down;
+        if (end < home - 4f * u) Assert.That(down, Is.Zero);
+        if (down == 0f) return;
+        Assert.That(top, Is.EqualTo(end + 4f * u).Within(.1f));
+        Assert.That(top + h, Is.LessThanOrEqualTo(s.H));
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+        {
+            float dx = l.X(b) - Math.Clamp(l.X(b), s.Side, s.Side + w), dy = l.Y(b) - Math.Clamp(l.Y(b), top, top + h);
+            Assert.That(l.Radius(b) > 0f && dx * dx + dy * dy < l.Radius(b) * l.Radius(b), Is.False, $"it meets {b}");
+        }
+        foreach (var o in new[] { P.MenuRow, P.BossBar, P.StatBar, P.Buffs, P.Debuffs, P.Minimap, P.CastBar, P.ChatLine })
+            Assert.That(p.Width(o) > 0f && p.X(o) < s.Side + w && p.X(o) + p.Width(o) > s.Side && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
+    }
+
+    /// <summary>The notices' handle on a phone never shows on the line of chat, nor on the quests or a folded talk: where they leave it no
+    /// room it has no place, and the game folds it away.</summary>
+    [Test]
+    public void The_notices_handle_is_beside_the_line_of_chat([ValueSource(nameof(AlsoLarge))] Screen s, [Values] bool left, [Values] bool byStick, [Values] bool boss, [Values(0f, 170f, 311f)] float mapH)
+    {
+        var l = Layout(s, left, byStick);
+        if (!TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, mapH: mapH, boss: boss, free: true, compact: true, outer: true);
+        if (!p.HasPlace(P.Notice)) return;
+        foreach (var o in new[] { P.ChatLine, P.QuestStrip, P.SidePopup }) Assert.That(Overlap(p, P.Notice, o), Is.False, $"at {p.Y(P.Notice):0} it lies on {o}");
+    }
+
+    /// <summary>The two phones the fault was seen on have the room.</summary>
+    [TestCase(2400, 1080), TestCase(1280, 720)]
+    public void The_right_hand_has_room_for_the_side_talk(int width, int height)
+    {
+        var s = Screens.First(o => o.W == width && o.H == height);
+        var l = Layout(s, false, true);
+        var p = new TouchHudPlaces();
+        Round(p, l, s, boss: false, free: true, compact: true, outer: true);
+        float used = 200f * s.Unit - p.Y(P.QuestStrip);     // the strip ends in the talk's first lines
+        Assert.That(p.UnderQuests(s.Side, 182f * s.Unit, 600f * s.Unit, 502f * s.Unit, used), Is.EqualTo(22f * s.Unit).Within(.1f));
+    }
+
+    /// <summary>A left-handed player's buttons are where the talk opens: it goes over to the other edge, or stays where that has no
+    /// room for it (a short 16:9 screen, the interface at 150 %).</summary>
+    [Test]
+    public void The_open_side_talk_leaves_the_left_hands_buttons([ValueSource(nameof(Screens))] Screen s, [Values] bool byStick, [Values(2f, 16f, 40f)] float used)
+    {
+        var l = Layout(s, true, byStick);
+        if (!TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, mapH: 170f, boss: false, free: true, compact: true, outer: true);
+        float u = s.Unit, home = 182f * u, w = 600f * u, h = 502f * u, side = Math.Max(s.Side, s.L);
+        var (across, down) = p.PopupShift(side, home, w, h, used * l.PxPerMm);
+        if (s.W == 2400) Assert.That(across, Is.GreaterThan(0f), "this one has the room");
+        if (across == 0f) return;
+        float x = side + across, top = home + down;
+        Assert.That(top, Is.GreaterThanOrEqualTo(home));
+        Assert.That((x + w, top + h), Is.LessThanOrEqualTo(((float)s.W - s.R, (float)s.H)));
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+        {
+            float dx = l.X(b) - Math.Clamp(l.X(b), x, x + w), dy = l.Y(b) - Math.Clamp(l.Y(b), top, top + h);
+            Assert.That(l.Radius(b) > 0f && dx * dx + dy * dy < l.Radius(b) * l.Radius(b), Is.False, $"it meets {b}");
+        }
+        foreach (var o in new[] { P.MenuRow, P.BossBar, P.StatBar, P.Buffs, P.Debuffs, P.Minimap, P.CastBar, P.ChatLine })
+            Assert.That(p.Width(o) > 0f && p.X(o) < x + w && p.X(o) + p.Width(o) > x && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
     }
 
     /// <summary>A button that comes or goes moves nothing; a new layout does.</summary>

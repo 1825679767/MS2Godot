@@ -83,13 +83,7 @@ public partial class CrashReportDriver : Node
     static MessageBoxLayer Layer => MessageBoxLayer.Instance;
     static bool BoxShown => Layer is { Shown: true } l && l.Controller.CurrentBox?.Extra == CrashReport.BoxTag;
 
-    string ButtonLabel(int n)
-    {
-        var m = MessageBoxLayer.LayerMovie;
-        var box = Layer?.BoxClip;
-        if (m?.Host == null || box == null) return null;
-        return Ms2.Avm2.Rt.ToString(m.Host.Get(m.Host.Child("m_button" + n, box), "label"));
-    }
+    static string ButtonLabel(int n) => Layer?.ButtonLabel(n);
 
     public override async void _Ready()
     {
@@ -115,7 +109,7 @@ public partial class CrashReportDriver : Node
     async Task CheckBox(string shot)
     {
         GameFlow.Start(GetTree());
-        Check(await Until(() => BoxShown && Layer.BoxClip != null, 600), "the front end shows the box");
+        Check(await Until(() => BoxShown && Layer.ButtonLabel(0) != null, 600), "the front end shows the box");
         if (!BoxShown) return;
         await Frames(30);   // the open tween
         var box = Layer.Controller.CurrentBox;

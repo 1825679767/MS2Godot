@@ -196,6 +196,14 @@ public partial class DevEndpoint
             }
             return new JsonObject { ["sent"] = "text " + typed.Length };
         }
+        if (r.Has("touch"))
+        {
+            // the first finger at a place of the picture; Godot sends the mouse press it stands for after it, as on a phone
+            var at = new Vector2((float)r.GetDouble("x"), (float)r.GetDouble("y"));
+            bool down = r.GetBool("touch");
+            Godot.Input.ParseInputEvent(new InputEventScreenTouch { Index = 0, Position = GetViewport().GetFinalTransform() * at, Pressed = down });
+            return new JsonObject { ["sent"] = down ? "finger down" : "finger up", ["at"] = Struct(at) };
+        }
         if (r.GetString("mouse") is { } what)
         {
             var pos = new Vector2((float)r.GetDouble("x"), (float)r.GetDouble("y"));

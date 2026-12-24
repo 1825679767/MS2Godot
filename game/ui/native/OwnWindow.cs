@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Ui;
 using Ms2.Ui.Phone;
 
 namespace Ms2Godot.Ui.Native;
@@ -86,7 +87,7 @@ public sealed partial class OwnWindow : CanvasLayer
         ring = NewLayer(root, 4);
         if (view.FieldLength > 0) MakeField();
         view.Closed = () => Leave(true);
-        view.WantsField = () => { if (field is { Visible: true }) { field.GrabFocus(); field.SelectAll(); } };
+        view.WantsField = () => { if (field is { Visible: true }) { field.GrabFocus(); field.SelectAll(); FrontEndPadLayer.AskKeyboard(); } };
         GetViewport().SizeChanged += Resized;
         UiScale.Changed += Resized;
         // nothing behind the window keeps the keys
@@ -340,7 +341,12 @@ public sealed partial class OwnWindow : CanvasLayer
         if (field.HasFocus() && f.Empty) field.ReleaseFocus();
         field.Visible = !f.Empty;
         if (f.Empty) return;
-        if (field.Text != view.FieldText) { field.Text = view.FieldText; field.CaretColumn = field.Text.Length; }
+        if (field.Text != view.FieldText)
+        {
+            field.Text = view.FieldText;
+            field.CaretColumn = field.Text.Length;
+            FrontEndPadLayer.ControlTextChanged();
+        }
         int size = metrics.Text(SmallWindow.LabelSize), side = 2 * metrics.TextMargin;
         // the field stands its line in its middle, as high as the fonts of the letters in it make it, cut to a whole pixel
         using var line = new TextLine();
@@ -375,14 +381,16 @@ public sealed partial class OwnWindow : CanvasLayer
     void Cover()
     {
         int by = 0;
-        if (field != null && field.HasFocus() && DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard))
+        if (field != null && field.HasFocus())
         {
             var w = GetWindow();
-            float keys = DisplayServer.VirtualKeyboardGetHeight() / Math.Max(0.01f, w.GetFinalTransform().Scale.Y);
+            float keys = TouchDisplay.Keyboard(w);
             if (keys > 0)
             {
-                float high = ScreenMode.PixelSize(w).Y, low = MathF.Round((high - view.Box.H) / 2) + view.Field.Bottom + metrics.Gap;
-                by = (int)Math.Max(0, low - (high - keys));
+                // clear by what the whole picture's lift would ask for, or that would add its rest
+                float high = ScreenMode.PixelSize(w).Y, low = MathF.Round((high - view.Box.H) / 2)
+                    + Math.Max(view.Field.Bottom + metrics.Gap, field.Position.Y + field.Size.Y + (float)KeyboardLift.Margin);
+                by = (int)MathF.Ceiling(Math.Max(0, low - (high - keys)));
             }
         }
         if (by == covered) return;

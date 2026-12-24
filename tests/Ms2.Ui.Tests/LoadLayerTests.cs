@@ -231,11 +231,13 @@ public class LoadLayerTests
         Assert.That(wrong, Is.Empty);
     }
 
-    /// <summary>A controller that is not in the lists above has not been compared with the client's class.</summary>
+    /// <summary>A controller that is not in the lists above has not been compared with the client's class. The story book's layer is
+    /// its opener's, and the drawn message box's own controller takes the layer of the message box's.</summary>
     [Test]
     public void EveryControllerIsInTheTable()
     {
-        var listed = Table.Select(r => r.Type).Concat(PlainDialogs).Concat(WithoutAClientClass).Append(typeof(CartoonDialogController)).ToList();
+        var listed = Table.Select(r => r.Type).Concat(PlainDialogs).Concat(WithoutAClientClass)
+            .Append(typeof(CartoonDialogController)).Append(typeof(MessageBoxWindowHost.Side)).ToList();
         Assert.That(listed, Is.Unique);
         Assert.That(listed.Where(t => t.IsAbstract), Is.Empty, "a base class has no movie of its own");
         var all = typeof(UiController).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(UiController)) && !t.IsAbstract);

@@ -36,6 +36,41 @@ sealed class BoxListener : IMessageBoxListener
     public bool OnMessageBox(MessageBoxController sender, int button, string tag) { MessageBoxQueue.Next(); return true; }
 }
 
+/// <summary>The line of text entry of the open message box, of whichever window draws it.</summary>
+static class BoxEntry
+{
+    /// <summary>The player its field belongs to.</summary>
+    public static Ms2.Avm2.Flash.Player Player => MessageBoxLayer.Instance.Controller.DrawnNative ? MessageBoxLayer.NativeLayer.Player : MessageBoxLayer.LayerMovie.Player;
+
+    /// <summary>Its field, null when the box has none, and the middle of it in the window.</summary>
+    public static AsTextField Find(out Vector2 at)
+    {
+        at = default;
+        var controller = MessageBoxLayer.Instance.Controller;
+        if (controller.DrawnNative)
+        {
+            if (MessageBoxLayer.NativeWindow is not { Fields.Count: > 0 } w || w.EntryPlace(0) is not { } p) return null;
+            var (x, y) = w.PlaceOf(w.Current);
+            at = MessageBoxLayer.NativeLayer.View.GetGlobalTransformWithCanvas() * new Vector2((float)(x + (p.X + p.Width / 2) * w.Scale), (float)(y + (p.Y + p.Height / 2) * w.Scale));
+            return w.Fields[0].Field;
+        }
+        var m = MessageBoxLayer.LayerMovie;
+        if (m.Host.Get(controller.MovieBox(), "m_textInput") is not { } input || m.Host.Get(input, "textField") is not AsTextField tf) return null;
+        var b = tf.GetBounds(null);
+        at = m.View.GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+        return tf;
+    }
+
+    /// <summary>What the box answers with: the text a callback reads.</summary>
+    public static string Text()
+    {
+        var controller = MessageBoxLayer.Instance.Controller;
+        if (controller.DrawnNative) return MessageBoxLayer.NativeWindow.InputText(controller.MovieBox());
+        var h = MessageBoxLayer.LayerMovie.Host;
+        return h.Get(controller.MovieBox(), "m_textInput") is { } input ? Ms2.Avm2.Rt.ToString(h.Get(input, "text")) : null;
+    }
+}
+
 /// <summary>The check's driver, at the tree root so it outlives the scene change to the HUD.</summary>
 public partial class HudMessageBoxTypingDriver : Node
 {
@@ -98,13 +133,10 @@ public partial class HudMessageBoxTypingDriver : Node
             }
             case 1:     // the box's input field, pressed with the window's mouse
             {
-                if (layer?.Shown != true || MessageBoxLayer.LayerMovie is not { } m) { if (++wait > 600) Finish(false, "no name box"); return; }
+                if (layer?.Shown != true || MessageBoxLayer.LayerMovie == null) { if (++wait > 600) Finish(false, "no name box"); return; }
                 if (++wait < 30) return;
-                var h = m.Host;
-                if (h.Get(layer.Controller.MovieBox(), "m_textInput") is not { } input || h.Get(input, "textField") is not AsTextField tf) { Finish(false, "no m_textInput"); return; }
-                field = tf;
-                var b = tf.GetBounds(null);
-                var at = ((As3View)Get(m, "view")).GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+                field = BoxEntry.Find(out var at);
+                if (field == null) { Finish(false, "the box has no line of text entry"); return; }
                 Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
                 Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = true, ButtonMask = MouseButtonMask.Left });
                 Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = false });
@@ -114,7 +146,7 @@ public partial class HudMessageBoxTypingDriver : Node
             case 2:
             {
                 if (++wait < 10) return;    // CLIK moves the focus to the component's textField a frame on
-                var fo = MessageBoxLayer.LayerMovie.Player.Focus as AsDisplayObject;
+                var fo = BoxEntry.Player.Focus as AsDisplayObject;
                 if (!ReferenceEquals(fo, field)) { Finish(false, $"the field took no focus ({fo?.GetType().Name} {fo?.InstanceName})"); return; }
                 if (!Ms2.Ui.InputBlock.TextFieldFocused()) { Finish(false, "the field has the focus but InputBlock.TextFieldFocused is false"); return; }
                 if (Ms2.Ui.KeyInput.Shared.MoveHeld || Ms2.Ui.KeyInput.Shared.AttackHeld) { Finish(false, "the box holds a key layer, the check would not show the text focus gate"); return; }
@@ -132,7 +164,7 @@ public partial class HudMessageBoxTypingDriver : Node
                 // the client asks movie 2 (main.gfx) only: the message box movie is on the list, the tooltip and the mouse cursor movies
                 // (GFxMovies of their own) are not
                 var own = new[] { ("tooltip", TooltipLayer.Instance?.Movie), ("mouse cursor", MouseCursorLayer.Instance?.Movie) };
-                if (!Ms2.Ui.OffStageTextFocus.Has(MessageBoxLayer.LayerMovie.Player)) { Finish(false, note + "; the message box movie is not on the off-stage list"); return; }
+                if (!Ms2.Ui.OffStageTextFocus.Has(BoxEntry.Player)) { Finish(false, note + "; the message box movie is not on the off-stage list"); return; }
                 foreach (var (what, mv) in own)
                     if (mv != null && Ms2.Ui.OffStageTextFocus.Has(mv.Player)) { Finish(false, note + $"; the {what} movie is on the off-stage list"); return; }
                 if (own.All(o => o.Item2 == null)) { Finish(false, note + "; no tooltip or mouse cursor layer to check"); return; }
