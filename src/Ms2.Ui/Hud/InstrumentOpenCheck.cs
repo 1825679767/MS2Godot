@@ -6,7 +6,7 @@ namespace Ms2.Ui.Hud;
 /// The checks of the item function OpenInstrument (@0x140d23c50, unit_140d1ae30_itemfunctiondispatch.cpp:1872-1960) in the client's
 /// order, before the play instrument state and the use request. Every refusal is ShowSystemNotice(text, 1, 1); the house check also
 /// plays the not-this-place sound. The host fills <see cref="Facts"/>; <see cref="Decide"/> names the first refusal.
-/// STILL-OPEN: content shutdown 5 (notice 0x2f7: the shutdown flags are not kept), the breakable object under the player
+/// STILL-OPEN: the breakable object under the player
 /// (s_play_instrument_invalid_position: the physics hit report is not ported).
 /// </summary>
 public static class InstrumentOpenCheck
@@ -23,6 +23,7 @@ public static class InstrumentOpenCheck
     public struct Facts
     {
         public bool FeatureOn;          // CFeatureManager::IsFeatureEnabled(10)
+        public bool ShutDown;           // CContentShutdown::Get(5) (:1877)
         public bool HasPlayer;          // pPlayer
         public bool Dead;               // PCBase::IsDead
         public int StateId;             // PCBase::GetCurStateId, 1 the move state
@@ -51,6 +52,7 @@ public static class InstrumentOpenCheck
     public static Result Decide(in Facts f)
     {
         if (!f.FeatureOn) return Silent;
+        if (f.ShutDown) return new(false, new CastNotice.Notice(ContentShutdownState.ShutdownNotice, null, null));
         if (!f.HasPlayer) return Silent;
         if (f.Dead) return Refuse(InvalidState);
         if (f.StateId != 1) return Refuse(InvalidState);

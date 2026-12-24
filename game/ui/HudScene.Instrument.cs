@@ -169,6 +169,7 @@ public partial class HudScene
         var f = new InstrumentOpenCheck.Facts
         {
             FeatureOn = mgr.FeatureEnabled(10),
+            ShutDown = live.ContentShutdown.IsShutdown(ContentShutdownState.Instrument),
             HasPlayer = state >= 0,
             Dead = inv.LocalPlayerDead(),
             StateId = state,

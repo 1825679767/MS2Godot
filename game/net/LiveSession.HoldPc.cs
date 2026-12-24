@@ -146,8 +146,13 @@ public partial class LiveSession : IHoldPcWorld
         player != null && IsInstanceValid(player) && ReleasePc.Label(((IHoldPcWorld)this).HoldPcState) is { } key
             ? CaptionTables().Common(key) ?? "" : "";
 
-    /// <summary>MyPC::SendRequestRideMode3 (@0x14152dee0). STILL-OPEN: content 0x57's shutdown (notice 0x2f7, no send).</summary>
-    void SendRideBoard(int ownerId) => Send(new RideBoardRequest(ownerId));
+    /// <summary>MyPC::SendRequestRideMode3 (@0x14152dee0): a shut down content 0x57 shows its notice in place of the send (mypc.cpp:3606).</summary>
+    void SendRideBoard(int ownerId)
+    {
+        if (ContentShutdown.IsShutdown(Ms2.Ui.ContentShutdownState.RideBoard))
+            SystemNoticeSink?.Invoke(MessageBoxData.Common(Ms2.Ui.ContentShutdownState.ShutdownNotice));
+        else Send(new RideBoardRequest(ownerId));
+    }
 
     /// <summary>
     /// MyPC::vfunc_121's case 7 (mypc.cpp:3446-3466), after a ride off answered with a RideOffActionHold: the hold target
