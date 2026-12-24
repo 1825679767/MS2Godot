@@ -58,7 +58,7 @@ public static class AudioOutput
         {
             if (at >= 0) return;
             mono ??= new AudioEffectStereoEnhance { PanPullout = 0f, TimePulloutMs = 0f, Surround = 0f };
-            AudioServer.AddBusEffect(0, mono);
+            AudioServer.AddBusEffect(0, mono, MasterLimiter.Index());   // before the limiter, which stays last (-1: no limiter, the end)
         }
         else if (at >= 0) AudioServer.RemoveBusEffect(0, at);
     }
