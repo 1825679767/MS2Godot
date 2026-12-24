@@ -226,12 +226,22 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             Func<object[], object> open = _ => { Host.RT.Guard("closet button", () => ToggleDialog?.Invoke(0x4f76)); return null; };
             Host.Invoke(closet, "addEventListener", "buttonClick", open, false, 0, false);
         }
-        if (Veiled && Child("m_veilPanelOfEditStatPoint") is { } veil) Host.SetVisible(veil, true);
+        if (veilShown = Veiled) ShowVeil();
         HideFeatureButtons();
         LoadRenderTarget();
     }
 
     bool Veiled => !PcInfoDialog && OnSurvivalField();
+    bool veilShown;
+
+    /// <summary>The veil over the movie's stat point panel, or the native window's stat point buttons, as <see cref="veilShown"/>
+    /// says.</summary>
+    /// <remarks>Ours: a window left open over a field change follows the field. The client sets the veil once, as it opens.</remarks>
+    void ShowVeil()
+    {
+        if (Native != null) { if (info != null) StatPointRows(); }
+        else if (Child("m_veilPanelOfEditStatPoint") is { } veil) Host.SetVisible(veil, veilShown);
+    }
 
     /// <summary>The native window's buttons as <see cref="OnLoadComplete"/> and <see cref="HideFeatureButtons"/> leave the movie's.</summary>
     void NativeParts()
@@ -337,6 +347,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public void Process(long nowMs)
     {
         if (IsClosed || Host.Entity == null || PcInfoDialog) return;
+        if (veilShown != Veiled) { veilShown = !veilShown; ShowVeil(); }
         if (dirty) { Rebuild(true, false, bagDirty); dirty = false; bagDirty = false; }
         if (statsDueMs >= 0 && nowMs >= statsDueMs)
         {
@@ -980,10 +991,11 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// (PCBase::vfunc_65) the box s_msg_skillbook_set_disable_battle; not without the field's data; in a field whose
     /// limitContent has 0x10 (HasLimitContent(0x10)) the box s_msg_skillbook_set_disable_field. Each refusal is false.
     /// </summary>
-    /// <remarks>Ours: <paramref name="told"/> leaves the box out. The client opens one for every repeat of a held button.</remarks>
+    /// <remarks>Ours: <paramref name="told"/> leaves the box out. The client opens one for every repeat of a held button. Under the
+    /// veil nothing changes, also for a button held or a box left open since before the field.</remarks>
     bool CanChangeStatPoints(bool told = false)
     {
-        if (Model == null || !Model.HasLocalPlayer) return false;
+        if (Model == null || !Model.HasLocalPlayer || Veiled) return false;
         if (InBattle()) return Refuse("s_msg_skillbook_set_disable_battle");
         if (!FieldKnown()) return false;
         if (FieldLimitsStatPoints()) return Refuse("s_msg_skillbook_set_disable_field");
@@ -1078,7 +1090,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             uint own = (uint)StatPoints.GetStatPoints(stat) + (uint)pendingPoints;
             Native.SetStatPoint(row, Model.Tables.StatName(stat), StatPointValue(stat, (uint)pendingPoints), own > 0,
                 remaining == 0 || (uint)Model.Tables.StatPointLimit[stat] <= own ? false : null);
-            Native.SetStatPoints(remaining, used > 0);
+            Native.SetStatPoints(remaining, used > 0 && !Veiled);
             return;
         }
         if (Child("m_statPoint" + (row + 1).ToString(CultureInfo.InvariantCulture)) is AsDisplayObject r)
