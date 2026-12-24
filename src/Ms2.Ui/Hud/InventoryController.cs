@@ -1402,7 +1402,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// check (a job system method) does not run and nothing is sent.</summary>
     public Func<int> JobGroup;
     /// <summary>The local player's job system's learned test (the GMS2 JobSystemCli::vfunc_2,
-    /// <see cref="Skills.JobSystem.IsLearnedGms2"/>); null counts none learned.</summary>
+    /// <see cref="Skills.JobSystem.IsLearned"/>); null counts none learned.</summary>
     public Func<uint, bool> SkillLearned;
     /// <summary>The local player's PC bang, VIP and wedding states (<see cref="ItemUse"/>); null counts them all false.</summary>
     public Func<ItemUse> PlayerItemUse;

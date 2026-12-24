@@ -28,7 +28,7 @@ public static class SkillBookItem
     /// refuses (@0x14033af40, <see cref="ItemUse.IsUsable"/>): 5 when expired (@0x14033af00), else 9; 6 a PC bang item outside
     /// one (@0x140343ae0); 7 a VIP item without VIP (limit +0x84); 8 a wedding item outside a wedding (limit +0x88); 4 the
     /// item's skill learned already (the job system's vfunc_2 on [itemData+0x260], slot 2 @0x14057cc50, the shape of KMS
-    /// JobSystemCli::vfunc_2 @0x140a6da90 but with the GMS2 kinds short-cut, <see cref="Skills.JobSystem.IsLearnedGms2"/>); else 0.
+    /// JobSystemCli::vfunc_2 @0x140a6da90 but with the GMS2 kinds short-cut, <see cref="Skills.JobSystem.IsLearned"/>); else 0.
     /// <paramref name="isLearned"/> null counts the skill not learned.
     /// The use test @0x14033af40 is KMS CItem::FUN_140528980 (item.cpp:1717-1737) instruction for instruction: the expiry with the
     /// pet (@0x140343920) and maid id (@0x140343ac0) exceptions, then for a score item (@0x1403439c0, data type 0xc) the

@@ -215,6 +215,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             livePortals.SystemNoticeSink = SystemNoticeText;
+            livePortals.OwnClimbLearnt = OwnClimbLearnt;
             livePortals.SystemNoticeTypedSink = SystemNoticeText;
             livePortals.LackMeratAskSink = LackMeratAsk;
             livePortals.ChannelNoticeSink = ChannelNotice;
@@ -398,6 +399,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             if (livePortals.SystemNoticeSink == (Action<string>)SystemNoticeText) livePortals.SystemNoticeSink = null;
+            if (livePortals.OwnClimbLearnt == (Func<bool>)OwnClimbLearnt) livePortals.OwnClimbLearnt = null;
             if (livePortals.SystemNoticeTypedSink == (Action<string, int>)SystemNoticeText) livePortals.SystemNoticeTypedSink = null;
             if (livePortals.LackMeratAskSink == (Action)LackMeratAsk) livePortals.LackMeratAskSink = null;
             if (livePortals.CastingBar == CastingBar) livePortals.CastingBar = null;
@@ -7142,7 +7144,7 @@ public partial class HudScene : Node, IUiStageHost
         c.SelectSuperChat = id => { if (live != null) live.SendSuperWorldChat(Ms2.Net.Packets.SuperWorldChatRequest.Select(id)); else GD.Print($"inventory: super chat item {id} not sent (offline)"); };   // perf-ok: the packet factory, not LINQ
         // the skill book item (GMS2 subtype 8): the job system's check and RequestSkill (Job mode 7)
         c.JobGroup = () => EnsureSlotJobs().JobGroupId;
-        c.SkillLearned = id => EnsureSlotJobs().IsLearnedGms2(id);   // the GMS2 vfunc_2 @0x14057cc50
+        c.SkillLearned = id => EnsureSlotJobs().IsLearned(id);
         c.PlayerItemUse = () => itemUse;
         c.SendSkillLearn = req =>
             {
@@ -7603,6 +7605,7 @@ public partial class HudScene : Node, IUiStageHost
             slotJobs = new Ms2.Ui.Skills.JobSystem(tables)
             {
                 IsFeatureEnabled = hudModel.IsFeatureEnabled, SkillSet = () => hudModel.SkillSets.Current, TierLevel = hudModel.SkillTiers.GetSkillLevel,
+                NormalAttackSkill = () => hudModel.NormalAttackSkill,
             };
             slotJobs.Read(live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10));
             (slotJobsBook, slotJobsSubJob) = (book, subJob);
@@ -7689,6 +7692,7 @@ public partial class HudScene : Node, IUiStageHost
         world.RightHandSkill = right != null ? hudModel.Tables.Items.Get(right.Id)?.ObjectWeaponSkillId ?? 0 : 0;
         world.NormalAttackSkill = Ms2.Ui.Skills.SkillCast.NormalAttackSkillId(
             world.Weapon is { } hands ? weaponActions.FindAction(hands.Right, hands.Left) : null, weaponActions, world.RightHandSkill);
+        hudModel.NormalAttackSkill = world.NormalAttackSkill;
         // WorldService::FUN_141bdb660 -> CubeMapInformationService::FUN_1410c3cd0: the home's rows of the kind, for the own account and party
         if (live != null) world.CubeState = kind => live.CubeMap.PermissionApplies(kind, live.OwnAccountId, hudModel.HasLocalPlayer, live.Party.IsMemberByAccountId);
         world.IsFeatureEnabled = hudModel.IsFeatureEnabled;

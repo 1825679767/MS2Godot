@@ -214,6 +214,9 @@ public partial class HudScene
         me.GlideHeightNotice ??= () => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.CommonByKey("s_err_skill_maximum_Height"));
     }
 
+    /// <summary>The own climbing is learnt, for a wall met in the air (<see cref="Player.ClimbLearnt"/>).</summary>
+    bool OwnClimbLearnt() => SkillCast.StateSkillLearnt(SkillCast.ClimbState, EnsureSlotJobs());
+
     /// <summary>What MyPC::FUN_141527650 reads (<see cref="StateSkillGate"/>): the state, the field's climb / fly flags, the
     /// GM level, and the climb wall and hold target tests on the own body. 0 B after the first call.</summary>
     StateSkillGate OwnStateSkillGate(Player me, Net.LiveSession live)
@@ -1387,8 +1390,9 @@ public partial class HudScene
         // cast's StateSkillData (vfunc_59, :2059) before the 0x21 send; it returns nStarted 0, so no first attack fires
         int kind = r.Skill.ActionKind;
         bool glideHeld = false;
-        bool stateRefused = kind != 0 && !SkillCast.StateSkillAllowed(kind, OwnStateSkillGate(me, live));
-        if (stateRefused) ShowCastRefusal(15);
+        bool stateLearnt = kind == 0 || SkillCast.StateSkillLearnt(kind, EnsureSlotJobs());   // the global client's, without a notice
+        bool stateRefused = kind != 0 && (!stateLearnt || !SkillCast.StateSkillAllowed(kind, OwnStateSkillGate(me, live)));
+        if (stateRefused) { if (stateLearnt) ShowCastNotice(CastNotice.Of(15), 15, preGate: true); }   // ShowSystemNotice(text, 1, 1), mypc.cpp:1962
         else if (kind == SkillCast.SwimDashState)
         {
             me.SkillKeyHeld = ownSkillKeyHeld ??= OwnSkillKeyHeld;   // StateSwimDash::vfunc_36's IsSkillKeyDown

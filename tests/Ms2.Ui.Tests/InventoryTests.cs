@@ -841,12 +841,10 @@ public partial class InventoryTests
         // Book 40000010's skill 20000001 (kinds type 0 subType 6) is not: the KMS main type list would count it learned.
         TestContext.Out.WriteLine($"always learned: {string.Join(" ", alwaysLearned.OrderBy(x => x))}");
         Assert.That(alwaysLearned.OrderBy(x => x), Is.EqualTo(new[] { 40000028, 40000029, 40000030 }));
-        // the book check's learned test (IsLearnedGms2) of a player with no skills learned answers that, book by book; the casts'
-        // KMS rule (IsLearned) still counts swim dash (main type 11) learned
+        // the book check's learned test (IsLearned) of a player with no skills learned answers that, book by book
         var jobs = new Ms2.Ui.Skills.JobSystem(t.Skills);
         foreach (int id in books)
-            Assert.That(jobs.IsLearnedGms2((uint)t.Items.Get(id).SkillId), Is.EqualTo(alwaysLearned.Contains(id)), $"book {id}");
-        Assert.That((jobs.IsLearned(20000001), jobs.IsLearnedGms2(20000001)), Is.EqualTo((true, false)));
+            Assert.That(jobs.IsLearned((uint)t.Items.Get(id).SkillId), Is.EqualTo(alwaysLearned.Contains(id)), $"book {id}");
         TestContext.Out.WriteLine($"skill books {books.Count}: {string.Join(" ", books.OrderBy(x => x))}");
         Assert.That(off, Is.Empty);
         Assert.That(books.Count, Is.EqualTo(28));

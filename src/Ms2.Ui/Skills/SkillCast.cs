@@ -1013,6 +1013,8 @@ public static class SkillCast
     /// - 0x1e (glide): the field's checkFly, or an account GM level of 0x32 and up (DAT_143ab2914, :1950-1956);
     /// - 0x20 (hold): a hold target in reach (PC::FindHoldTarget with range 0, the FindHoldTargetRange constant, :1958-1960;
     ///   pc.cpp:2553-2558).
+    /// The GMS2 client asks first whether the climbing or the swimming is learnt (@gms 0x1312d0b, 0x1312d01; mypc.cpp:2488-2513)
+    /// and refuses without a notice (<see cref="StateSkillLearnt"/>).
     /// </summary>
     public static bool StateSkillAllowed(int kind, StateSkillGate g) => kind switch
     {
@@ -1022,6 +1024,17 @@ public static class SkillCast
         HoldState => g.HoldTarget(),
         _ => true,
     };
+
+    /// <summary>The learnt test of the GMS2 client's MyPC::FUN_141527650 (mypc.cpp:2488-2513): climbing needs the skill 20000011
+    /// and the swim dash the skill 20000001, whichever skill was cast; a refusal has no notice. KMS rows always pass, and so does
+    /// a player without a skill book yet. 0 B.</summary>
+    public static bool StateSkillLearnt(int kind, JobSystem jobs)
+    {
+        uint id = kind == ClimbState ? ClimbSkill : kind == SwimDashState ? SwimSkill : 0;
+        return id == 0 || jobs?.Job == null || !jobs.IsGms2Skill(id) || jobs.IsLearned(id);
+    }
+
+    const uint SwimSkill = 0x1312d01, ClimbSkill = 0x1312d0b;
 
     /// <summary>
     /// StateSkill::UseStateSkill @0x1417eb3a0 (stateskill.cpp:1999-2073)'s send, SendOp::StateSkill 0x21 mode 0: the record's

@@ -792,7 +792,7 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
         if (lv == null) return SlotDisableReason.Locked;
         if (w.CooldownRemain(id, 1) > 0f && skill.Condition.UseCoolDownShowUI && w.RechargeRemain(skill) == 0)
             return SlotDisableReason.Cooldown;
-        if (hotkey == 0 && !w.SkillSetActive && lv.HasSequenceName) return SlotDisableReason.Locked;
+        if (hotkey == 0 && (!w.SkillSetActive || skill.IsGms2Row) && lv.HasSequenceName) return SlotDisableReason.Locked;
         if (skill.IsItemKind)
         {
             var it = ItemOf(w, skillId, itemId, itemUid);
@@ -823,7 +823,7 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
 
     /// <summary>
     /// IsDisabled @0x141760c00 (gray): an item slot by its item; a skill slot by its data, level, cooldown with no charge left,
-    /// a motion skill without a key while no skill set is on, the ride / pet / item count of an item kind, else the learnt flag
+    /// a motion skill without a key while no skill set is on (GMS2: with one too), the ride / pet / item count of an item kind, else the learnt flag
     /// and the cast check; then the buffs' main type mask and the skill's use block.
     /// </summary>
     public bool IsDisabled(int hotkey) => DisableReason(hotkey) != SlotDisableReason.None;

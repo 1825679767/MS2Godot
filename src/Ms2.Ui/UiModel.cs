@@ -126,6 +126,8 @@ public sealed class UiModel
     public Skills.SkillSetList SkillSets = new();
     /// <summary>The own PC's CSkillTierOptionManager (PC m_spSkillTier1110): the skill levels its item tier options give.</summary>
     public readonly Skills.SkillTierOptionManager SkillTiers = new();
+    /// <summary>PC::GetNormalAttackSkillId of the own player now (<see cref="Skills.SlotWorld.NormalAttackSkill"/>); 0 before the first.</summary>
+    public int NormalAttackSkill;
     /// <summary>The client's feature switches (CFeatureManager::IsFeatureEnabled id) the HUD code tests.</summary>
     public readonly HashSet<int> Features = new() { Feature.SearchTooltip, Feature.InputMode, Feature.GamePad };
     /// <summary>The server clock the upper HUD shows (GetServerTime); null = local time. A live HUD sets

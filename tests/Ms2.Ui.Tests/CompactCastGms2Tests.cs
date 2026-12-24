@@ -42,7 +42,7 @@ public class CompactCastGms2Tests
         var t = Skills(gms2);
         w = new SlotWorld
         {
-            Tables = t, Jobs = new JobSystem(t), Level = 10, Hp = 100, Sp = 100, Ep = 100, Field = new SlotField(),
+            Tables = t, Jobs = new JobSystem(t) { TierLevel = _ => 1 }, Level = 10, Hp = 100, Sp = 100, Ep = 100, Field = new SlotField(),
             CooldownRemain = (_, _) => 0f,
         };
         var c = new CompactCast();
