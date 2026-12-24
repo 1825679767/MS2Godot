@@ -5,7 +5,7 @@
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
 [2026-12-24.3]
-en: The server list before the login has the game's look: it shows which servers answer, how fast and which version they run, and has its own page on phones and tablets.
+en: The server list before the login has the game's look, with its own page on phones. It shows which servers answer, how fast and which version they run.
 ko: \uB85C\uADF8\uC778 \uC804\uC758 \uC11C\uBC84 \uBAA9\uB85D\uC774 \uAC8C\uC784\uACFC \uAC19\uC740 \uBAA8\uC2B5\uC774 \uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC751\uB2F5\uD558\uB294 \uC11C\uBC84\uC640 \uADF8 \uC18D\uB3C4, \uBC84\uC804\uC744 \uBCF4\uC5EC \uC8FC\uBA70, \uD734\uB300\uD3F0\uACFC \uD0DC\uBE14\uB9BF\uC5D0\uB294 \uC804\uC6A9 \uD654\uBA74\uC774 \uC788\uC2B5\uB2C8\uB2E4.
 
 [2026-12-24.2]
