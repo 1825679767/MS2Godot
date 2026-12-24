@@ -32,10 +32,13 @@ public sealed class PhoneQuestHost : PhoneWindowHost
         quests.CloseAsked = window.CloseAsked = () => Send("onCloseDialog");
         quests.GuideAsked = controller.OpenGuide;
         if (controller.Log != null) window.Notes = new QuestNotes(controller.Log);
-        window.MostTracked = () => controller.Guide()?.MaxCount ?? new QuestGuideController().MaxCount;
+        window.MostTracked = () => controller.Guide()?.MaxCount ?? MostWithoutGuide;
         window.ItemTooltip = slot => controller.GetSlotTooltip(slot) as IReadOnlyDictionary<string, object>;
         controller.Native = quests;
     }
+
+    /// <summary>What a tracker allows before it exists.</summary>
+    static readonly int MostWithoutGuide = new QuestGuideController().MaxCount;
 
     public override void Release()
     {

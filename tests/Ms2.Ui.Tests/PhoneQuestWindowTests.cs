@@ -437,6 +437,28 @@ public class PhoneQuestWindowTests
         Assert.That(at >= 0 && at + row.Box.H <= c.W.List.List.View.H, $"the row is at {at}");
     }
 
+    /// <summary>A list that is swiped on makes the rows it lacks and keeps the ones it has.</summary>
+    [Test]
+    public void ASwipedListKeepsItsRows()
+    {
+        var c = new Win(quests: 900);
+        var l = c.W.List.List;
+        int steps = 0, made = 0;
+        var had = l.Parts.ToHashSet();
+        int before = had.Count;
+        for (int y = 0; y < 60 * c.W.M.Foot; y += c.W.M.Foot / 2, steps++)
+        {
+            l.Scroll.Jump(y);
+            c.W.Advance(0.016);
+            c.W.Settle();
+            made += l.Parts.Count(p => had.Add(p));
+            Assert.That(l.Parts.Select(p => p.Name).Distinct().Count(), Is.EqualTo(l.Parts.Count), "no row twice");
+            Assert.That(l.Parts.Select(p => p.Box.Y), Is.Ordered);
+        }
+        // two parts a row, sixty rows on
+        Assert.That(made, Is.LessThan(2 * 60 + before));
+    }
+
     /// <summary>Every part lies in its area, whatever the screen is; the rows of a chapter's quests are as wide as the chapter.</summary>
     [TestCase(3120, 1440, 512, 145)]
     [TestCase(2560, 1600, 276, 0)]

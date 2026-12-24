@@ -66,6 +66,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
     public Func<string, IReadOnlyDictionary<string, object>> ItemTooltip = static _ => null;
 
     int pitch, firstRow, lastRow;
+    bool moreRows;      // the rows are the same, only further ones are wanted
 
     public PhoneQuestWindow(PhoneKit kit) : base(kit)
     {
@@ -180,7 +181,11 @@ public sealed class PhoneQuestWindow : PhoneWindow
         if (list.Stale || Quests.RowCount == 0) return;
         int at = list.List.Scroll.Offset, half = list.List.View.H / 2;
         bool above = firstRow > 0 && at - half < firstRow * pitch, below = lastRow < Quests.RowCount - 1 && at + list.List.View.H + half > (lastRow + 1) * pitch;
-        if (above || below) Mark(list);
+        if (!above && !below) return;
+        moreRows = true;
+        Mark(list);
+        Settle();
+        moreRows = false;
     }
 
     void BuildList()
@@ -196,10 +201,19 @@ public sealed class PhoneQuestWindow : PhoneWindow
         BuildFilters();
         Resize();
         var l = list.List;
+        // the list goes on while a finger moves it: the rows that are there already stay as they are
+        var made = moreRows ? l.Parts.ToArray() : Array.Empty<PhonePart>();
+        int next = 0;
         l.Clear();
         l.Rim = M.Rim;
         (firstRow, lastRow) = Near();
-        for (int i = firstRow; i <= lastRow; i++) BuildRow(i, i * pitch, l.View.W);
+        for (int i = firstRow; i <= lastRow; i++)
+        {
+            while (next < made.Length && made[next].Box.Y < i * pitch) next++;
+            int from = next;
+            while (next < made.Length && made[next].Box.Y < (i + 1) * pitch) l.Parts.Add(made[next++]);
+            if (next == from) BuildRow(i, i * pitch, l.View.W);
+        }
         l.Bar = l.Content > l.View.H ? new PhoneRect(list.Box.Right - M.S(11), l.View.Y, M.S(6), l.View.H) : default;
     }
 

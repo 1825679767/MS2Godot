@@ -479,6 +479,19 @@ public partial class QuestWindowMovieTests
         Assert.That(j.Take(), Is.Empty);
     }
 
+    /// <summary>The number beside the tracked quests, before the tracker is there, is asked for at each layout.</summary>
+    [Test, GameData]
+    public void TheTrackersLimitMakesNothing()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        j.C.Guide = static () => null;
+        var most = j.Phone.Window.MostTracked;
+        int n = most();
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) n = Math.Max(n, most());
+        Assert.That((GC.GetAllocatedBytesForCurrentThread() - bytes, n), Is.EqualTo((0L, new QuestGuideController().MaxCount)));
+    }
+
     /// <summary>However long the goal's text is, the row says how far it is.</summary>
     [Test, GameData]
     public void ALongGoalKeepsItsCountInTheRow()
