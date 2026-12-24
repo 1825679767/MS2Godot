@@ -1076,6 +1076,14 @@ public sealed class OwnTagMagics
         if (m.Attack.Arrow.RayType != 2) StopRays(m, segments);
     }
 
+    /// <summary>The number of targets of an own attack for its skill id (<see cref="SkillHit.TargetCount"/>), for the magics of
+    /// the own player; none, the row's count.</summary>
+    public Func<SkillAttackData, int, int> TargetLimit { get; set; }
+
+    /// <summary>CSkillSystem::FUN_141769410 for the magic (magicdata.cpp:1411, :2051), 0 at least.</summary>
+    int TargetsOf(Magic m, in MagicOwner owner) => owner.LocalPlayer && TargetLimit != null
+        ? Math.Max(0, TargetLimit(m.Attack, m.SkillId)) : m.Attack.TargetCount;
+
     /// <summary>FUN_1417e95a0's pick for <see cref="TickRay"/>: false when the attack has no area shape (no collision).
     /// The hits up to targetCount (CSkillSystem::FUN_141769410) go in <see cref="Magic.RayTargets"/>.</summary>
     bool RayPick(Magic m, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects, Func<int> rand, bool pkMode)
@@ -1087,7 +1095,7 @@ public sealed class OwnTagMagics
         SkillHit.Query(objects, a.Range.ApplyTarget, a.Range.IgnoreNpcRanks, queried, pkMode);
         SkillHit.Detect(shape, pos, rot, a.Direction, a.Range.IncludeCaster != 0, false,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queried), rand ?? (() => 0), detected, a.Range, SkillHit.OwnerOf(objects));
-        int n = detected.Count < a.TargetCount ? detected.Count : a.TargetCount;
+        int n = Math.Min(detected.Count, TargetsOf(m, owner));
         for (int i = 0; i < n; i++) m.RayTargets.Add(detected[i]);
         return true;
     }
@@ -1788,7 +1796,7 @@ public sealed class OwnTagMagics
             if (!found) return null;
             detected.Add(m.TargetId);
         }
-        int nHits = detected.Count < a.TargetCount ? detected.Count : a.TargetCount;
+        int nHits = Math.Min(detected.Count, TargetsOf(m, owner));
         // PlayHitEffects before the send (magicdata.cpp:1838)
         HitSounds(m, owner, objects, nHits, hitSounds);
         // the request keeps its target list: a new one per send

@@ -2257,7 +2257,7 @@ public partial class HudScene
         nextSerial ??= () => serialIds.Next(Net.LiveSession.Instance?.SelfObjectId ?? 0);
         var req = SkillAttackFire.Fire(r, attack, pos, me.FacingRotZ,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects), crtRand, nextSerial, hitQueried, hitIds,
-            (slotField?.PkMode ?? 0) != 0);
+            (slotField?.PkMode ?? 0) != 0, ownTargetLimit ??= OwnTargetLimit);
         if (req != null)
         {
             ownNodePosition ??= OwnNodePosition;
@@ -2333,6 +2333,7 @@ public partial class HudScene
         var live = Net.LiveSession.Instance;
         if (player == null || live == null) { ownTagMagics.Clear(); return; }
         ownTagMagics.HitEffects = live.HitEffects;
+        ownTagMagics.TargetLimit ??= ownTargetLimit ??= OwnTargetLimit;
         ownTagMagics.BounceEffectShutdown ??= () => Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x73) == true;
         ownTagMagics.Guides = live.MagicGuides;   // FindRefObject: the field's magic guides the magic control arrows follow
         int now = (int)Time.GetTicksMsec();

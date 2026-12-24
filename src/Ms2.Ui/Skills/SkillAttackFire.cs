@@ -76,13 +76,15 @@ public static class SkillAttackFire
     /// Camera mode 10's direction (FUN_141489940: -UNIT_X through the record's full euler rotation) is left out: the FPS camera
     /// mode (CFPSCameraMode, camera.cpp:2039) is entered only by the developer camera keys and camera cubes no item installs
     /// (see <see cref="Ms2.Ui.Hud.OwnTagMagics"/>.Add).
+    /// <paramref name="targetLimit"/> gives the attack's number of targets for the skill id (<see cref="SkillHit.TargetCount"/>);
+    /// without it the row's count holds.
     /// STILL-OPEN: the magic models,
     /// SetTargetStartTicks and the record's attack ticks (m_mapC0) are not ported; the send is made whenever the caller is the
     /// own player (vfunc_108).
     /// </summary>
     public static SkillDamageRequest Fire(CastRecord r, int attack, Vector3 ownerPos, float ownerRotZ,
         ReadOnlySpan<HitCandidate> objects, Func<int> rand, Func<long> serial, List<HitCandidate> queried, List<int> hits,
-        bool pkMode = false)
+        bool pkMode = false, Func<SkillAttackData, int, int> targetLimit = null)
     {
         var a = AttackAt(r, attack);
         if (a == null) return null;
@@ -107,7 +109,8 @@ public static class SkillAttackFire
             }
         }
         if (collision)
-            SkillHit.PickTargets(a, AttackAt(r, r.AttackIndex)?.ArrowRecord ?? false, picked, rand, serial, tags, objects, pkMode);
+            SkillHit.PickTargets(a, AttackAt(r, r.AttackIndex)?.ArrowRecord ?? false, picked, rand, serial, tags, objects, pkMode,
+                targetLimit?.Invoke(a, (int)r.Skill.Id));
         return new SkillDamageRequest(r.CastId, (byte)attack, r.Position, dir, r.SendCount, tags);
     }
 }

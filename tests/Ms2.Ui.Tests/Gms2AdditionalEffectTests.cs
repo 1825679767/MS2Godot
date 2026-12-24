@@ -33,7 +33,7 @@ public class Gms2AdditionalEffectTests
         Assert.That((l1.Level, l1.DurationTick, l1.Icon, l1.IconOnOff, l1.Hide, l1.SuperArmor, l1.Invincible),
             Is.EqualTo(((ushort)1, 3000u, "a.png", 2, 1, 3u, 1)), "the levels sorted by BasicProperty@level, the Property suffix dropped");
         Assert.That((l2.Level, l2.DurationTick, l2.Icon, l2.InvokeSkillId, l2.InvokeTypes, l2.InvokeValues, l2.InvokeRates),
-            Is.EqualTo(((ushort)2, 5000u, "b.png", 7u, new[] { 2, 3 }, new[] { 4, 0 }, new[] { 0.5f })), "float values as whole numbers");
+            Is.EqualTo(((ushort)2, 5000u, "b.png", 7u, new[] { 1004, 3 }, new[] { 4, 0 }, new[] { 0.5f })), "float values as whole numbers, type 2 as the damage option");
         Assert.That(row.Elements("level").Last().Element("UI"), Is.Not.Null);
         Assert.That((string)AdditionalTable.FromGms2(1, XElement.Parse("<ms2><level><BasicProperty level=\"1\" buffType=\"1\"/></level></ms2>"))
             .Attribute("isDebuff"), Is.EqualTo("0"), "buffType 1: a buff");
