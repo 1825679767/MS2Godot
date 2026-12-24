@@ -211,15 +211,20 @@ public partial class TouchControlsDriver : Node
     static bool BarHidden(MainPlayerInfoController bar) => bar.VisibleSlotMask() == 0
         && bar.SkillBar is Ms2.Avm2.Flash.AsDisplayObject { EffectivelyVisible: false };
 
-    /// <summary>The guide's arrow at a quick slot: the top of its round button, the page button's for a slot of another page.</summary>
+    /// <summary>The guide's arrow at a quick slot: the top of its round button, for a slot of another page the page button's or, compact, that page's dot.</summary>
     void GuideArrowAtSlots()
     {
         float u = (float)Get("u");
         for (int slot = 0; slot < TouchLayout.Slots; slot++)
         {
-            var b = slot < TouchLayout.Places ? Place(slot) : TouchButton.Page;
+            var b = slot < layout.PagePlaces ? Place(slot) : TouchButton.Page;
             var at = hud.GuideEvent.TouchSlotPos?.Invoke(slot);
             var want = At(b) - new Vector2(0f, layout.Radius(b));
+            if (b == TouchButton.Page && layout.IsCompact)
+            {
+                var (x, y, r) = layout.Dot(slot / layout.PagePlaces);
+                want = new Vector2(x, y - r);
+            }
             Check(at is { } p && new Vector2((float)p.X * u, (float)p.Y * u).DistanceTo(want) < 1f, $"the guide's arrow for slot {slot + 1} is at {at}, not at {b}");
         }
     }

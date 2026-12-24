@@ -53,6 +53,17 @@ public class TouchCompactTests
 
     List<TouchEvent> Swipe(TouchButton b, float dx, float dy, double ms = 130, double at = 0) => Swipe(layout.X(b), layout.Y(b), dx, dy, ms, at);
 
+    /// <summary>The guide's arrow: a page of six, and no page button to point at.</summary>
+    [Test]
+    public void ASlotOfAnotherPageIsBehindNoButton()
+    {
+        Assert.That(reader.ButtonOf(5), Is.EqualTo(TouchButton.Slot6));
+        Assert.That(reader.ButtonOf(6), Is.EqualTo(TouchButton.None));
+        reader.TurnPage(1, 0);
+        Assert.That(reader.ButtonOf(6), Is.EqualTo(TouchButton.Slot1));
+        Assert.That(reader.ButtonOf(5), Is.EqualTo(TouchButton.None));
+    }
+
     /// <summary>A flick of 8 mm along the arc from a skill, up over the thumb for the next page.</summary>
     List<TouchEvent> Along(TouchButton b, int step, double at)
     {

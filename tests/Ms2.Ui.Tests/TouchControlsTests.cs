@@ -529,9 +529,9 @@ public class TouchControlsTests
     public void ASlotIsBehindItsPlaceOrThePageButton()
     {
         Assert.That(reader.ButtonOf(1), Is.EqualTo(TouchButton.Slot2));
-        Assert.That(reader.ButtonOf(TouchReader.SlotOf(1, 1)), Is.EqualTo(TouchButton.Page));
+        Assert.That(reader.ButtonOf(layout.SlotOf(1, 1)), Is.EqualTo(TouchButton.Page));
         reader.TurnPage(1, 0);
-        Assert.That(reader.ButtonOf(TouchReader.SlotOf(1, 1)), Is.EqualTo(TouchButton.Slot2));
+        Assert.That(reader.ButtonOf(layout.SlotOf(1, 1)), Is.EqualTo(TouchButton.Slot2));
         Assert.That(reader.ButtonOf(1), Is.EqualTo(TouchButton.Page));
         Assert.That(reader.ButtonOf(-1), Is.EqualTo(TouchButton.None));
         Assert.That(reader.ButtonOf(TouchLayout.Slots), Is.EqualTo(TouchButton.None));
