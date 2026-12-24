@@ -393,6 +393,7 @@ public partial class MessageBoxWindowCheck : Node
             await ToSignal(GetTree().CreateTimer(name.StartsWith("28") ? 1.1 : 0.45), SceneTreeTimer.SignalName.Timeout);
             // the scene of the quit question comes in first
             if (name.StartsWith("17")) await Stands();
+            await Arrives();
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             var image = GetViewport().GetTexture().GetImage();
             if (shotDir != null) image.SavePng(Path.Combine(shotDir, name + ".png"));
@@ -502,6 +503,21 @@ public partial class MessageBoxWindowCheck : Node
     {
         ulong from = Time.GetTicksMsec();
         while (Time.GetTicksMsec() - from < 30000 && (classic ? Time.GetTicksMsec() - from < 5000 : MessageBoxLayer.NativeLayer?.View.FindChild("*Canvas*", true, false)?.IsProcessing() == true)) await Frames(5);
+    }
+
+    /// <summary>Until the box moves no longer: its opening counts only a part of a long frame, so a busy computer plays it for longer. It
+    /// is drawn a frame after its place is set.</summary>
+    async Task Arrives()
+    {
+        (double, double) at = (double.NaN, double.NaN);
+        for (int i = 0, still = 0; i < 300 && still < 5; i++)
+        {
+            await Frames(1);
+            if (MessageBoxLayer.NativeWindow is not { } w) return;
+            var now = w.PlaceOf(w.Current);
+            still = now == at ? still + 1 : 0;
+            at = now;
+        }
     }
 
     /// <summary>Behind the quit question the whole stage is dark, behind every other box nothing is.</summary>
