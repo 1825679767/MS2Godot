@@ -28,9 +28,9 @@ public sealed class PcColorBoost
     public IReadOnlyList<ShaderMaterial> Materials => materials;
 
     /// <summary>The hit's flash (<see cref="PcHitFeedback"/>) at the game time <paramref name="now"/> on the body and its
-    /// ridee's (either may be null).</summary>
-    public void Hit(double now, Node3D body, Node3D ridee) =>
-        Add(now, PcHitFeedback.BoostScale, PcHitFeedback.BoostDuration, PcHitFeedback.BoostAccumRatio, body, ridee);
+    /// ridee's (either may be null). <paramref name="strength"/> scales it (<see cref="PcHitFeedback.DotFlashStrength"/>).</summary>
+    public void Hit(double now, Node3D body, Node3D ridee, float strength = 1f) =>
+        Add(now, PcHitFeedback.BoostScale * strength, PcHitFeedback.BoostDuration, PcHitFeedback.BoostAccumRatio, body, ridee);
 
     /// <summary>PCBase::AddColorBoost(scale, duration, accumRatio) at the game time <paramref name="now"/>: every boost of the PC
     /// (a hit's, an exp orb's arrival, getexp.cpp:377) goes to the one m_colorBoost, so they sum instead of overwriting each
