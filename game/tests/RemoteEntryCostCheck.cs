@@ -184,10 +184,11 @@ public partial class RemoteEntryCostCheck : Node3D
         var order = new List<int>();
         var clock = Stopwatch.StartNew();
         double shownMs = 0;
-        send();
+        SpawnCost.Reset(); SpawnCost.On = true;
+        send();   // the packets: the adds start their preps as they are read
         for (int tail = 0; tail < Settle && frames < 1500; frames++)
         {
-            SpawnCost.Reset(); SpawnCost.On = true;
+            if (frames > 0) { SpawnCost.Reset(); SpawnCost.On = true; }
             await Frame();
             SpawnCost.On = false;
             double ms = 0;

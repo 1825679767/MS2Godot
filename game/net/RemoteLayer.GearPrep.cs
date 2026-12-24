@@ -111,7 +111,9 @@ public sealed partial class RemoteLayer
     void StartGearPrep(UserAddedEvent e)
     {
         if (GearPrepOff || e.User.User.CharacterId == selfCharacter || gearPreps.ContainsKey(e) || !IsInsideTree()) return;
+        SpawnCost.Enter(SpawnCost.Part.Prep);
         gearPreps[e] = equip.Prepare(WornOf(e.User), e.User.User.Gender, RuleOf(e.User, out _), e.User.InBattle);
+        SpawnCost.Leave();
     }
 
     /// <summary>The add may run: its prep is done or past <see cref="GearHoldMs"/>.</summary>

@@ -10,7 +10,7 @@ namespace Ms2Godot;
 /// </summary>
 public static class SpawnCost
 {
-    public enum Part { Hooks, Mesh, Material, Texture, Skeleton, Skin, Dress, ItemEffects, NameTag, Shadow, Body, Ground, Anims, Casts, Mount, Pet, Leave }
+    public enum Part { Hooks, Mesh, Material, Texture, Skeleton, Skin, Dress, ItemEffects, NameTag, Shadow, Body, Ground, Anims, Casts, Mount, Pet, Leave, Prep }
 
     public static readonly int Parts = Enum.GetValues<Part>().Length;
     /// <summary>Counts; off but in the check.</summary>
