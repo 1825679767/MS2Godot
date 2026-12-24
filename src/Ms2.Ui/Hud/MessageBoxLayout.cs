@@ -390,7 +390,12 @@ public sealed class MessageBoxLayout
                 FieldUnderCheck(laid, place, height, height > 1.5 * line, needed);
                 continue;
             }
-            if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message || place.Of is { Name: "m_name", Middle: true } ? height + MessageRoom : height + label.Y + RoomUnder(laid, place)) - place.Height);
+            if (needed > place.Height + (height < 1.5 * line ? Slack : 0))
+            {
+                double reach = place.Of.Item == BoxItem.Check ? ReachOf(laid, place) : 0;
+                Grow(laid, place, (message || place.Of is { Name: "m_name", Middle: true } ? height + MessageRoom : height + label.Y + RoomUnder(laid, place)) + reach - place.Height);
+                place.Height -= reach;
+            }
         }
         if (finger > 0) Spread(laid, finger);
         // a scene has its own free edge above and below, and is drawn smaller before it is laid out lower than it is
@@ -545,6 +550,14 @@ public sealed class MessageBoxLayout
         }
         (m.Y, m.Height) = (end, m.Height - covered);
         Grow(laid, m, m.Content + TextRoom - m.Height);
+    }
+
+    /// <summary>How far the row of a check box reaches into the text under it. A label that needs more room keeps clear of that text.</summary>
+    static double ReachOf(Laid laid, BoxPlace check)
+    {
+        double end = check.Of.Y + check.Of.Height, begins = end;
+        foreach (var p in laid.Places) if (p.Of.Y > check.Of.Y) begins = Math.Min(begins, p.Of.Y);
+        return end - begins;
     }
 
     /// <summary>What a text's field is higher than its lines: more where nothing but the edge of the dark field is under it.</summary>

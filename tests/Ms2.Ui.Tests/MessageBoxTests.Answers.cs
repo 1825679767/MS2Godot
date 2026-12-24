@@ -324,4 +324,18 @@ public partial class MessageBoxTests
         Ask(1, "Sure?", b => { b.Flags |= 0x40; b.LinkTitle = "More"; });
         Assert.That((s.Boxes.DrawnNative, s.Window.Laid.Find(BoxItem.Link)), Is.EqualTo((true, (BoxPlace)null)));
     }
+
+    /// <summary>The row of the check box reaches a little into the text under it. A label of two lines pushes that text down by all it needs.</summary>
+    [Test]
+    [GameData]
+    public void ALabelOfTwoLinesKeepsClearOfTheTextUnderIt([Values(1, 2, 3)] int lines)
+    {
+        var s = Drawn();
+        s.Window.Measure = (e, _, _) => e.Item == BoxItem.Check ? (lines * 18, 18) : (18, 18);
+        Ask(0x24, "Sure?", b => { b.SetButtonPreset(1); Packages(b, (60, 100, 0), (0, 55, 0), (1445, 12345, 0)); b.SetCheckbox0("Take this one from now on", false); });
+        var check = s.Window.Laid.Find(BoxItem.Check);
+        var under = s.Window.Laid.Places.Single(p => p.Of.Name == "m_extraBuffDesc");
+        if (lines == 1) Assert.That(under.Y - check.Y, Is.EqualTo(under.Of.Y - check.Of.Y), "one line: the original's place");
+        else Assert.That(under.Y, Is.GreaterThanOrEqualTo(check.Y + check.Height));
+    }
 }
