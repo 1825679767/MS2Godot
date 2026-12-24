@@ -164,27 +164,7 @@ public sealed partial class RemoteBakes : Node
     /// otherwise compile it on the main thread (about 80 methods: the registration, the swaps, the per-frame step, their
     /// iterators and closures). A method the main thread reaches first is compiled there as before.
     /// </summary>
-    static void PrepareCode()
-    {
-        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.DeclaredOnly | System.Reflection.BindingFlags.Instance
-            | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
-        var types = new List<Type> { typeof(RemoteBakes), typeof(AnimClock) };
-        for (int i = 0; i < types.Count; i++)
-            types.AddRange(types[i].GetNestedTypes(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic));
-        foreach (var t in types)
-        {
-            if (t.ContainsGenericParameters) continue;
-            foreach (var m in t.GetMethods(all))
-                if (!m.IsAbstract && !m.ContainsGenericParameters) Prepare(m.MethodHandle);
-            foreach (var c in t.GetConstructors(all)) Prepare(c.MethodHandle);
-        }
-
-        static void Prepare(RuntimeMethodHandle h)
-        {
-            try { System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(h); }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException) { }
-        }
-    }
+    static void PrepareCode() => CodeAhead.Compile(typeof(RemoteBakes), typeof(AnimClock));
 
     readonly Task<BaseSet>[] baseWork;
 
