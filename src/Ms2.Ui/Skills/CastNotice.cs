@@ -7,6 +7,9 @@ namespace Ms2.Ui.Skills;
 /// arguments), or ShowSystemNotice(GetStringCommonByKey(key), 1, 0) (reasons 29 and 32). The sounds are the exe's
 /// DAT_143aea1c0..0x143aea1e0 strings (skillslot.cpp:294-298). Reasons 0, 1, 12, 13 and the ones past the switch (0x21-0x23
 /// among them) show nothing.
+/// The reasons from 0x40 on are a GMS2 row's (CSkillSystem::CheckConditions @gms 0x140c42c60, skillsystem_gms2.cpp:499, which
+/// shows each notice in place; the ids here are the Korean numbers of the same texts): a missing item, a weapon in a disabled
+/// hand and too little hp show nothing there.
 /// Reasons 8-10 (an item skill's recovery at full HP / SP / EP) come from <see cref="SkillCast.RecoveryFull"/>.
 /// </summary>
 public static class CastNotice
@@ -37,6 +40,10 @@ public static class CastNotice
         _ => default,
     };
 
+    /// <summary>A refusal's notice is a chat line too (the third argument of ShowSystemNotice): on the GMS2 client each one but too
+    /// little sp and ep (skillsystem_gms2.cpp:181-941), on the KMS client none (FUN_141769440, skillslot.cpp:2902-2990).</summary>
+    public static bool Logged(int why, bool gms2) => gms2 && why is not (6 or 7);
+
     /// <summary>The notice of <paramref name="why"/>, in the switch's order; <see cref="Notice.Shows"/> false for a reason the
     /// switch does not list.</summary>
     public static Notice Of(int why) => why switch
@@ -65,6 +72,12 @@ public static class CastNotice
         8 => new(0x529, null, null),
         9 => new(0x52a, null, null),
         10 => new(0x52b, null, null),
+        CastGate.IsDead => new(0x54, null, null),
+        CastGate.NeedLevel => new(0xe3, null, null),
+        CastGate.NeedGender => new(0x2d, null, null),
+        CastGate.NeedJob => new(0x2f, null, null),
+        CastGate.NeedAchieve => new(0x5a, null, null),
+        CastGate.NeedTarget => new(0x2e, null, null),
         _ => default,
     };
 }

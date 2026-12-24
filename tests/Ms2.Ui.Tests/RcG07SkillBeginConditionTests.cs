@@ -81,6 +81,7 @@ public class RcG07SkillBeginConditionTests
         {
             Field = new SlotField { Id = 2000001 },
             IsBattleRiding = true,
+            Level = 99,
             Hp = 100,
             Sp = 1000,
             Ep = 1000,

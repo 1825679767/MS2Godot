@@ -160,6 +160,8 @@ public static class MeratProductTooltip
     /// SetEnablePreview of the item's side, which an exchange scroll's form does not show.</summary>
     internal static bool FillCompared(ItemTooltip tip, GameTables tables, Item worn, Item item, int lhsFlags, int rhsFlags, bool caption, bool preview = false)
     {
+        // GMS2: a skill book beside the skill it teaches (unit_141347b10.cpp:403), without a preview line
+        if (tip.FillSkillBook(item, caption ? tables.Common(0x758) ?? "" : null)) return true;
         if (string.Equals(item.Data.FunctionName, "ItemExchangeScroll", StringComparison.Ordinal))
         {
             if (tables.ExchangeScroll(item.ItemId) is not { } info) return false;
