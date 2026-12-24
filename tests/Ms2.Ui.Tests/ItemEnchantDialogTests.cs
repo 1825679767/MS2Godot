@@ -5,6 +5,7 @@ using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
+using Ms2.Ui.Phone;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -52,11 +53,14 @@ public partial class ItemEnchantDialogTests
         public UiHost Host;
         /// <summary>The window the engine draws, null with the movie.</summary>
         public EnchantWindowHost N;
+        /// <summary>The window laid out for a phone, null without one, and the time it reads.</summary>
+        public PhoneEnchantHost P;
+        public double Now;
         public int Closed;
         /// <summary>The boxes the window took back.</summary>
         public readonly List<MessageBoxData> Taken = new();
 
-        public Rig(byte expMode = 1, Action<Rig> before = null, bool native = false)
+        public Rig(byte expMode = 1, Action<Rig> before = null, bool native = false, PhoneScreen? phone = null)
         {
             Packs();
             Model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -75,7 +79,8 @@ public partial class ItemEnchantDialogTests
             C.Closed += () => Closed++;
             before?.Invoke(this);
             if (native) N = new EnchantWindowHost(C);
-            var p = N?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
+            if (phone is { } screen) P = new PhoneEnchantHost(C, new PhoneEnchantWindow(new PhoneKit(new PhoneMetrics(screen, PhoneEnchantWindow.LayoutWidth), new PhonePartsTests.Letters())) { Clock = () => Now });
+            var p = P?.Player ?? N?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
             var rt = p.RT;
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');

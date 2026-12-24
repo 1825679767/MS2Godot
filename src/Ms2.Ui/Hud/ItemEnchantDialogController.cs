@@ -22,7 +22,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     public override string TypeName => "ItemEnchantDialog";
     /// <summary>vfunc_13 @0x1419bfc40 (uiitemenchantdialog.cpp:550) returns 0 without UIDialog's: Esc passes the dialog, and only
     /// the field Esc's CloseAllDialogs closes it.</summary>
-    public override bool EscapeKey() => false;
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true;
     /// <summary>UIItemEnchantDialog's ctor (@0x1419befc0, uiitemenchantdialog.cpp:431) and UIItemModifyDialogBase's (uiitemenchantdialog.cpp:329, @0x1419be860) has no SetTweenEnabled: m_c4 stays 0, so CloseDialog
     /// unloads at once (FUN_141924330, uidialog.cpp:393) and a following OpenDialog loads it again.</summary>
     protected override bool TweenEnabled => false;
@@ -804,7 +804,11 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             items.Add(item);
         }
         if (items.Count == 0 && merat == 0) return;
-        Talk()?.ShowRewardPage(items, Model?.Tables.Common(RewardTitleCommon) ?? "", 0, 0, merat);
+        string title = Model?.Tables.Common(RewardTitleCommon) ?? "";
+        Talk()?.ShowRewardPage(items, title, 0, 0, merat);
+        if (Native == null) return;
+        var given = items.ConvertAll(i => Model.Tables.ItemName(i.ItemId) + " x " + i.Count.ToString(CultureInfo.InvariantCulture));
+        Native.Reward((title + " " + string.Join(", ", given)).Trim(), Math.Max(0, merat));
     }
 
     /// <summary>FormatFailStackText (@0x1419c7f50, uiitemenchantdialog.cpp:1771): empty without an item or a positive count.</summary>

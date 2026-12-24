@@ -27,6 +27,11 @@ public partial class EnchantWindowCheck : Node
     {
         var size = new Vector2I(1280, 720);
         if (Arg("--size")?.Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
+        if (Has("--phone"))
+        {
+            (Settings.OriginalInventory, Settings.TouchWindows) = (false, Ms2.Formats.Options.TouchOptions.Mode.On);
+            Settings.TextSize = int.Parse(Arg("--text") ?? "100");
+        }
         ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new EnchantWindowDriver { Name = "EnchantWindowDriver" });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
@@ -175,7 +180,7 @@ public partial class EnchantWindowDriver : Node
         {
             for (int i = 0; i < 600 && hud == null; i++) { await Frames(1); hud = GetTree().CurrentScene as HudScene; }
             await Seconds(3);
-            await RunSteps(EnchantWindowCheck.Arg("--steps") is { } file ? File.ReadAllLines(file) : Survey);
+            await RunSteps(EnchantWindowCheck.Arg("--steps") is { } file ? File.ReadAllLines(file) : OnPhone ? PhoneSurvey : Survey);
         }
         catch (Exception e) { Check(false, e.ToString()); }
         GD.Print(fails.Count == 0 ? "enchant window: OK" : $"enchant window: FAIL ({fails.Count})");
@@ -197,7 +202,7 @@ public partial class EnchantWindowDriver : Node
             var a = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             double Num(int i) => double.Parse(a[i], CultureInfo.InvariantCulture);
             asked.Clear();
-            switch (a[0])
+            if (!OnPhone || !await PhoneStep(a)) switch (a[0])
             {
                 case "open": await Open(a[1] == "peachy", (int)Num(2), (int)Num(3)); await Seconds(0.5); break;
                 case "item": await Click(EnchantWindow.BagX + 30 + Num(1) % 4 * 63, EnchantWindow.ItemsY + 30 + Math.Floor(Num(1) / 4) * 63); break;
@@ -219,6 +224,7 @@ public partial class EnchantWindowDriver : Node
                     if (a[0] == "success") book.Apply(new ItemEnchantMessage.Success(i.Uid, after, new Dictionary<int, int> { [1] = 60, [26] = 60, [27] = 60 }) { OptionRates = new Dictionary<int, float> { [1] = .1f, [26] = .1f, [27] = .1f } });
                     else book.Apply(new ItemEnchantMessage.Failure(i.Uid, after, 0, 0, 0, a.Length > 1 ? (int)Num(1) : 1));
                     break;
+                case "taken": book.Apply(new ItemEnchantMessage.FailStackList(a.Length - 1, a.Skip(1).Select(long.Parse).ToArray())); break;
                 case "have": have = (int)Num(1); Window.BagChanged(); break;
                 case "windows": Settings.OriginalInventory = a[1] == "classic"; Call("ShowNativeParts"); await Frames(2); Check(Window.Native == null == Settings.OriginalInventory, "the open window did not change to " + a[1]); break;
                 case "away": Move(new Vector2(3, 3)); break;

@@ -709,6 +709,7 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneQuests();
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
+        RelayoutPhoneEnchant();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);

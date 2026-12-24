@@ -42,6 +42,7 @@ public partial class HudScene
     {
         c.Native = null;
         var art = EnchantArt();
+        if (art != null && PhoneEnchantSet() is { } set) return NewPhoneEnchantView(c, set, art, again);
         var native = art != null ? new EnchantWindowHost(c) : null;
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (native != null)
@@ -52,6 +53,32 @@ public partial class HudScene
             }));
         return m;
     }
+
+    // ---- on a phone
+
+    bool enchantPhoneBroken;             // the player's UI packs lack a picture that it draws
+
+    PhoneSet PhoneEnchantSet() => !enchantPhoneBroken && assets != null && PhoneUi.Chosen(GetWindow())
+        ? PhoneUi.For(assets, GetWindow(), PhoneEnchantWindow.LayoutWidth) : null;
+
+    /// <summary>The enchant window for fingers while it is open.</summary>
+    PhoneEnchantWindow PhoneEnchant => itemEnchant is { IsClosed: false } && itemEnchantMovie?.View?.Native is Native.PhoneEnchantCanvas c ? c.Window : null;
+
+    MovieDialog NewPhoneEnchantView(ItemEnchantDialogController c, PhoneSet set, Native.NativeWindowArt art, Action again)
+    {
+        var host = new PhoneEnchantHost(c, new PhoneEnchantWindow(set.Kit()));
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
+        m.View.ShowNative(new Native.PhoneEnchantCanvas(host, assets, set, art.Pictures, m.View.ResolveImage, what =>
+        {
+            GD.PushWarning($"enchant: the desktop's window opens, the UI packs lack a part of the phone's ({what})");
+            enchantPhoneBroken = true;
+            if (itemEnchantMovie == m && IsInsideTree()) again();
+        }));
+        return m;
+    }
+
+    /// <summary>Lays the open window out for the screen as it is now, on the item that is chosen.</summary>
+    void RelayoutPhoneEnchant() { if (PhoneEnchant != null) ReopenItemEnchant(); }
 
     /// <summary>Opens the open window once more, drawn the way that is chosen now.</summary>
     Action reopenItemEnchant;

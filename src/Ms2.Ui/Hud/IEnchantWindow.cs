@@ -132,4 +132,8 @@ public interface IEnchantWindow
     void Reset();
     /// <summary>A slot's item or count is filled again.</summary>
     void SlotChanged(string binding);
+    /// <summary>The key that closes windows: true when the window has taken it. The desktop's does nothing, it goes with the talk.</summary>
+    bool StepBack() => false;
+    /// <summary>What the server gave back is on the talk's reward page, which a window over the whole screen hides.</summary>
+    void Reward(string text, long merets) { }
 }
