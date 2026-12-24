@@ -2435,7 +2435,8 @@ public partial class HudScene : Node, IUiStageHost
         bool isParty = hasLocal && live.Party.PartyId != 0 && live.Party.Find(characterId) != null;
         var ownPvp = hasLocal ? live.OwnPvp : default;
         int hsTeam = hasLocal ? (live.OwnHideAndSeek?.Team ?? 0) : 0;
-        var (found, stateId, otherPvp, buffHidden) = live != null ? live.MinimapPcInfo(objectId) : default;
+        var (found, stateId, otherPvp, buffHidden, dead) = live != null ? live.MinimapPcInfo(objectId) : default;
+        int survival = hasLocal ? live.GlobalSurvivalKind : 0;
         int rank = 0;
         bool hasRank = false;
         if (hasLocal && found && (ownPvp.IsMode2 || ownPvp.IsOnePunchMode))
@@ -2444,7 +2445,8 @@ public partial class HudScene : Node, IUiStageHost
             if (rank > 0) hasRank = live.PvpRanking.At(rank)?.HasRank == true;
         }
         return MinimapController.EvaluateOtherPlayerVisibility(
-            hasLocal, pkMode, isParty, ownPvp, hsTeam, found, stateId, otherPvp, buffHidden, rank, hasRank);
+            hasLocal, pkMode, isParty, ownPvp, hsTeam, found, stateId, otherPvp, buffHidden, rank, hasRank,
+            survival, survival != 0 && live.SurvivalScan, dead);
     }
 
     /// <summary>

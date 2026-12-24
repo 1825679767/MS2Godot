@@ -141,9 +141,9 @@ public sealed partial class RemoteLayer
     public Ms2.Ui.Skills.PvpInfo? PvpOf(int objectId) => users.TryGetValue(objectId, out var r) ? r.Pvp : null;
 
     /// <summary>Zero-allocation snapshot for UIMinimapDialog::RefreshOtherPlayer (uiminimapentity.cpp:3127-3184).</summary>
-    public (bool Found, int StateId, Ms2.Ui.Skills.PvpInfo Pvp, bool BuffHidden) MinimapPcInfo(int objectId) =>
+    public (bool Found, int StateId, Ms2.Ui.Skills.PvpInfo Pvp, bool BuffHidden, bool Dead) MinimapPcInfo(int objectId) =>
         users.TryGetValue(objectId, out var r)
-            ? (true, r.Pc?.States.Cur ?? 0, r.Pvp, r.Buffs?.IsHidden ?? false)
+            ? (true, r.Pc?.States.Cur ?? 0, r.Pvp, r.Buffs?.IsHidden ?? false, r.Pc?.States.Dead ?? false)
             : default;
 
     /// <summary>Another player of the field by name (the live run's view): its object id, root, the own relation and its

@@ -377,6 +377,9 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// </summary>
     public readonly record struct OtherPlayerVisibilityResult(bool Visible, string Frame = null, string RankText = null);
 
+    /// <summary>StateObserver's id on the global client.</summary>
+    public const int GlobalStateObserver = 0x42;
+
     /// <summary>Evaluates another player's minimap visibility and optional PvP frame/rank text per refresh.</summary>
     public Func<long, int, OtherPlayerVisibilityResult> OtherPlayerVisibility;
 
@@ -389,18 +392,27 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// <item>Non-PK PvP mode 1 or 10: visible when not buff-hidden (PCBase::FUN_141674bc0 == 0).</item>
     /// <item>Non-PK HasPoint: visible on same team (PC::vfunc_116) or when not buff-hidden.</item>
     /// <item>Non-PK Hide and Seek (own team != 0): visible only for party members.</item>
-    /// <item>Observer proxy (m_cc == 0x3f): always hidden.</item>
+    /// <item>A global session's Mushking Royale field (<paramref name="survivalKind"/>), before all of these: the living squad mates of a
+    /// squad field with frame "blueteam", and every living player with "redteam" while the own scan effect runs (<paramref name="scan"/>).</item>
+    /// <item>Observer proxy (m_cc == 0x3f; 0x42 on the global client): always hidden.</item>
     /// </list>
     /// </summary>
     public static OtherPlayerVisibilityResult EvaluateOtherPlayerVisibility(
         bool hasLocalPlayer, int fieldPkMode, bool isPartyMember, Skills.PvpInfo ownPvp, int ownHideAndSeekTeam,
-        bool hasOtherPc, int otherStateId, Skills.PvpInfo otherPvp, bool otherBuffHidden, int otherRank, bool otherHasRank)
+        bool hasOtherPc, int otherStateId, Skills.PvpInfo otherPvp, bool otherBuffHidden, int otherRank, bool otherHasRank,
+        int survivalKind = 0, bool scan = false, bool otherDead = false)
     {
         bool visible = true;
         string frame = null, rankText = null;
         if (hasLocalPlayer)
         {
-            if (fieldPkMode != 0)
+            if (survivalKind != Skills.SurvivalFieldRules.None)
+            {
+                bool mate = survivalKind == Skills.SurvivalFieldRules.Squad && isPartyMember;
+                visible = !otherDead && (mate || scan);
+                if (visible) frame = mate ? "blueteam" : "redteam";
+            }
+            else if (fieldPkMode != 0)
             {
                 visible = isPartyMember;
             }
@@ -439,7 +451,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
                     visible = isPartyMember;
             }
         }
-        if (otherStateId == FieldSightBand.StateObserver)
+        if (otherStateId == FieldSightBand.StateObserver || (survivalKind != Skills.SurvivalFieldRules.None && otherStateId == GlobalStateObserver))
             visible = false;
         return new OtherPlayerVisibilityResult(visible, frame, rankText);
     }
