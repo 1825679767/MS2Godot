@@ -419,7 +419,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         var list = Cards.List;
         var box = Cards.Box;
         list.View = box.Less(g);
-        list.Rim = M.S(PhoneKit.Rim);
+        list.Rim = M.Rim;
         int w = (list.View.W - (CardColumns - 1) * g) / CardColumns, h = (list.View.H - (CardRows - 1) * g) / CardRows, icon = M.S(108);
         list.Row = h + g;
         for (int i = 0; i < Stage.Choices.Count; i++)
