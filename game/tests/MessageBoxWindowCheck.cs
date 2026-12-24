@@ -12,13 +12,14 @@ using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/message_box_window.tscn; args after `--`: --size WxH, --phone, --dpi N, --side N (safe edge left and
 /// right), --text N (text size in percent), --only name[,name], --shot-dir DIR, --classic (the original's boxes, pictures only),
-/// --texts (every string of every language of the data instead of the sample boxes)):
+/// --texts (every string of every language of the data instead of the sample boxes), --strings kr,jp (only these languages)):
 /// every message box the new window draws, opened through the queue as in the game. The places are checked by their numbers, the captions
 /// by their drawn pixels; a box at rest does nothing, and a press on its first button is answered once. At the end faults are put into
 /// what was measured, which must all be found. Quits with 0 when every step holds, else 1.
@@ -354,6 +355,16 @@ public partial class MessageBoxWindowCheck : Node
                 foreach (var p in w.Laid.Places.Where(p => p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && !(p.Of.Item == BoxItem.Message && w.HasScroll)))
                     if (MessageBoxLayout.TextOf(p.Of, w.Box) is { Length: > 0 } words && w.Measure(p.Of, words, p.Width).Height is var high && high > p.Height + 0.5)
                         Check(false, $"{name}: {p.Of.Item} {p.Of.Name} is {high:0.0} high in a field of {p.Height:0.0}");
+                foreach (string f in Broken(w)) Check(false, $"{name}: {f}");
+                // the same box measured again at the text size of now: nothing may still have the size of before
+                if (w.Box.Entries.Count == 0 && MessageBoxLayer.NativeLayer.View.FindChild("*Canvas*", true, false) is NativeWindowCanvas measuring)
+                {
+                    var before = (w.Laid.Width, w.Laid.Height, w.Laid.Message?.Content);
+                    measuring.TextChanged();
+                    var after = (w.Laid.Width, w.Laid.Height, w.Laid.Message?.Content);
+                    Check(before == after, $"{name}: measured {before}, and {after} when the text size is read again");
+                    await Frames(2);
+                }
                 measured++;
                 if (parts.Count(p => p.Item == BoxItem.Button) >= 2 && kept.Image == null) (kept, image) = ((image, parts, k), null);
                 var canvas = MessageBoxLayer.NativeLayer.View.FindChild("*Canvas*", true, false);
@@ -400,16 +411,36 @@ public partial class MessageBoxWindowCheck : Node
         }
     }
 
+    /// <summary>What the texts may add to it, in MB: their letters at the sizes they are drawn at.</summary>
+    const long MostHeld = 400;
+    /// <summary>What the engine holds, in MB.</summary>
+    static long Held() => (long)(OS.GetStaticMemoryUsage() >> 20);
+
+    /// <summary>Texts that go on in the next line inside a word.</summary>
+    static IEnumerable<string> Broken(MessageBoxWindow w)
+    {
+        foreach (var p in w.Laid.Places)
+        {
+            if (p.Of.Item is not (BoxItem.Title or BoxItem.Text or BoxItem.Message or BoxItem.Check or BoxItem.Radio)) continue;
+            string text = System.Text.RegularExpressions.Regex.Replace(MessageBoxLayout.TextOf(p.Of, w.Box) ?? "", "<[^>]*>", " ");
+            double width = p.Width - MessageBoxLayout.LabelOf(p.Of).X;
+            foreach (string word in text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+                if (w.Measure(p.Of, word, width) is var (height, line) && height > 1.5 * line) yield return $"{p.Of.Item} {p.Of.Name}: '{word}' does not fit in one line of {width:0}";
+        }
+    }
+
     /// <summary>Every common string and every string of the windows, in every language of the data: each in a plain box, the longest ones
     /// in every kind of box, and the captions on the buttons.</summary>
     async Task Texts(PackSet packs, double unit)
     {
         var w = await Opened(Box(1, Ask));
         if (w == null) return;
-        int texts = 0, scrolled = 0, kinds = 0, captions = 0;
-        foreach (string language in new[] { "en", "kr", "de", "pt", "jp", "cn" })
+        int languages = 0, texts = 0, scrolled = 0, kinds = 0, captions = 0;
+        long held = Held();
+        foreach (string language in Arg("--strings", null)?.Split(',') ?? new[] { "en", "kr", "de", "pt", "jp", "cn" })
         {
-            if (!packs.Exists("Xml.m2d", $"string/{language}/stringcommon.xml")) continue;
+            if (!packs.Exists("Xml", $"string/{language}/stringcommon.xml")) continue;
+            languages++;
             var strings = new GameStrings(packs, language);
             var common = strings.Common();
             var all = strings.CommonTables().Common.Keys.Select(id => (Id: id, Text: common(id)))
@@ -422,6 +453,7 @@ public partial class MessageBoxWindowCheck : Node
                 foreach (string f in Cut(w, unit)) Check(false, $"{language} {id}: {f}");
                 texts++;
                 if (w.HasScroll && w.Laid.Message.Content > w.Laid.Message.Height) { scrolled++; GD.Print($"    {language} {id}: {words.Length} letters scroll"); }
+                if (texts % 500 == 0 && Held() - held > MostHeld) { Check(false, $"{language}: the engine holds {Held() - held} MB more after {texts} texts"); return; }
                 if (texts % 2000 == 0) await Frames(1);
             }
             var longest = all.OrderByDescending(e => e.Text.Length).Take(12).ToList();
@@ -448,8 +480,8 @@ public partial class MessageBoxWindowCheck : Node
                 captions++;
             }
         }
-        GD.Print($"message box window: {texts} texts, {scrolled} of them scroll, {kinds} long texts in every kind of box, {captions} captions");
-        Check(texts > 5000 && kinds > 0 && captions > 10, "too few texts were read");
+        GD.Print($"message box window: {texts} texts, {scrolled} of them scroll, {kinds} long texts in every kind of box, {captions} captions, {Held() - held} MB more held by the engine");
+        Check(languages > 0 && texts > 1000 * languages && kinds > 0 && captions > languages, "too few texts were read");
     }
 
     async Task<MessageBoxWindow> Opened(MessageBoxData box)
