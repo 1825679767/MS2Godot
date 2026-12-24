@@ -154,6 +154,7 @@ public partial class PhoneShopDriver : Node
             Put("touchSize", Vector2.Zero);      // the options are read again
             (model.Player.Level, model.Player.Mesos, model.Player.StarPointEvent) = (50, 1_234_567, true);
             FillBag();
+            (model.Tables.ShopBuyConfirmPrice, model.Tables.ShopSellConfirmPrice) = (1500, 10_000);      // data without them asks before every purchase
             // as at the start of a session with these windows chosen
             PhoneUi.Start(Field<UiAssets>("assets"), GetWindow(), PhoneShopWindow.LayoutWidth);
             await Seconds(3);
@@ -269,7 +270,6 @@ public partial class PhoneShopDriver : Node
         Sends("", "a tap on a product");
         await Choose(1); await Look("sale-price");
         await Tap(Win.Details, "main", 3);
-        GD.Print($"phone shop: main {Win.Details.Find("main")?.Box}, count {Win.Count}, row {Win.ChosenRow}, waits {!Win.Shop.Enabled}, question {Win.PopupName}, sent {sent.Count}");
         Sends("buy 1x1", "three taps on the button");
         await Look("waiting");
         await Answer();
