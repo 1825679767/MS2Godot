@@ -110,10 +110,23 @@ public partial class SeamlessSweepDriver : Node
 
     MinimapController MinimapNow => (Get(hud, "minimap") as MovieDialog)?.Host.Controller as MinimapController;
 
+    const ulong OldBoss = 70003;
+    int ownCue;
+    FieldAudio Music => Get(this.field, "Audio") as FieldAudio;   // this.: a bare "field" in a getter is its backing field
+
     /// <summary>What a channel's server and its players leave behind in the field and the HUD.</summary>
     void OldChannel()
     {
         field.ApplyWeatherProperty(3);
+        // a boss of the old channel in range, and the music it brought in
+        if (Music is { MusicState: { } music } audio)
+        {
+            ownCue = music.CurrentCueId;
+            audio.BossAdded(OldBoss);
+            audio.PlayTriggerMusic(ownCue == 23 ? 59 : 23);
+            if (music.CurrentCueId == ownCue || !audio.BossBgm.Tracks(OldBoss)) Fail("the old channel's music did not start");
+        }
+        else Fail("the field has no music");
         Net.CameraShakes.Effects.Add(new CameraVibrate(0, 1e9, 10, 5, 1, 1e9), true);
         ((DamageText)Get(hud, "damageText")).OnPlayer(100, 0);
         var m = MinimapNow;
@@ -224,6 +237,8 @@ public partial class SeamlessSweepDriver : Node
                 field.ResetForChannel();
                 field.ApplyAreaEffect(field.MapEffectId);   // OnFieldBuilt's, with no field effect event
                 Call(hud, "SeamlessChannelEntered");
+                if (Music is { } audio && (audio.MusicState.CurrentCueId != ownCue || audio.BossBgm.Tracks(OldBoss)))
+                    Fail($"after the kept change: music cue {audio.MusicState.CurrentCueId}, the field's is {ownCue}; the old boss is tracked: {audio.BossBgm.Tracks(OldBoss)}");
                 // at once: the HUD of this field without an own character empties the list by itself on its next frame
                 if (Read()["HudScene.ownTagMagics"] is var magics && magics != fresh["HudScene.ownTagMagics"])
                     Fail($"after the kept change: the own magics in flight are {magics}: they would hit on the new server");
