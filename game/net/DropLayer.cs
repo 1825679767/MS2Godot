@@ -128,6 +128,8 @@ public sealed partial class DropLayer : Node3D
     public Func<int, int> ItemType = _ => 0;
     /// <summary>The local player's level (vfunc_78), null without a local player.</summary>
     public Func<int?> Level = () => null;
+    /// <summary>The own field is a Mushking Royale field of a global session: auto loot takes no item there.</summary>
+    public Func<bool> SurvivalField = () => false;
     /// <summary>
     /// The local player's summoned pet (GetOwner() is MyPC) as its item pick reads it: object id, client-space position, whether its
     /// emotion is battle (vfunc_65) and whether it has its pet row (m_spRow); null without one.
@@ -526,6 +528,7 @@ public sealed partial class DropLayer : Node3D
         uint now = Clock();
         int self = SelfObjectId();
         int? level = Level();
+        bool survival = SurvivalField();
         planner.Clear(); planned.Clear();
         foreach (var d in drops.Values)
         {
@@ -535,7 +538,7 @@ public sealed partial class DropLayer : Node3D
                 ObjectId = p.ObjectId, State = d.Motion.State, LastRequest = d.LastRequest, FadeUntil = d.FadeUntil,
                 Distance = (me - d.Motion.Position).Length(), Meso = p.IsMeso, Owner = p.IsPickupAllowed(ownCharacterId),
                 Requested = d.Requested, FromSelf = self != 0 && p.SourceObjectId == self,
-                AutoTakes = auto != null && !p.IsMeso && auto.Takes(p.ItemId, d.Type, p.Rarity, p.DropKind == 0x3ed, level), Range = d.Set.MaxLength,
+                AutoTakes = auto != null && !p.IsMeso && auto.Takes(p.ItemId, d.Type, p.Rarity, p.DropKind == 0x3ed, level, survival), Range = d.Set.MaxLength,
             });
             planned.Add(d);
         }
