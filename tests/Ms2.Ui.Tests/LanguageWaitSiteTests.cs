@@ -95,6 +95,8 @@ public class LanguageWaitSiteTests
     {
         Assert.That(Source("flow", "GameFlow.cs"), Does.Contain("InputBlock.SceneLeaving = "));
         Assert.That(Block(Source("ui", "As3View.cs"), "bool SceneInputSuppressed()"), Does.Contain("InputBlock.SceneLeaving()"));
+        foreach (var file in new[] { Source("scripts", "movement", "MouseMove.cs"), Source("scripts", "world", "FieldContents.cs"), Source("net", "LiveSession.CubeLift.cs"), Source("ui", "HudScene.Pad.cs") })
+            Assert.That(file, Does.Contain("InputBlock.RequestsHeld").And.Not.Contain("InputBlock.ConnectionHeld()"), "a click, key or button of the field asks both");
         InOrder("the list's rebuild", Block(Source("ui", "CharacterListScene.cs"), "void CrossfadeReload(bool hold)"), "GameFlow.Transition", "GameFlow.Transition", "Reload()");
     }
 

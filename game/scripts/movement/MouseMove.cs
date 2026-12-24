@@ -80,7 +80,7 @@ public partial class MouseMove : Node
     {
         NoteMotion(e);
         if (TouchInput.Active && TouchInput.OwnsMouse?.Invoke(e) == true) return;   // the test mouse as a finger on the touch controls, not a click
-        if (!MoveInput.IsAppActive || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
+        if (!MoveInput.IsAppActive || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.RequestsHeld) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
         if (mb.Canceled && !mb.Pressed) { gate.Reset(); return; }       // a lost finger is no click
         var vp = GetViewport();
@@ -291,7 +291,7 @@ public partial class MouseMove : Node
 
     public override void _Process(double delta)
     {
-        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) { player.MouseInput = Vector2.Zero; return; }
+        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.RequestsHeld) { player.MouseInput = Vector2.Zero; return; }
         if (interact) UpdateHoverCursor(delta);
         if (interact && pick != Ms2.Ui.MousePick.None)
         {

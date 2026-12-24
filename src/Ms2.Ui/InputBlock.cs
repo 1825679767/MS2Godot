@@ -33,10 +33,14 @@ public static class InputBlock
     /// a state it no longer belongs to (a second login, a character of the list just left). Boxes over the scene stay live.</summary>
     public static Func<bool> SceneLeaving = () => false;
 
+    /// <summary>The scene on screen may start nothing: its connection is being taken up again (<see cref="ConnectionHeld"/>) or it is
+    /// already left (<see cref="SceneLeaving"/>). For the gates that do not ask the loading screen's flag.</summary>
+    public static bool RequestsHeld => ConnectionHeld() || SceneLeaving();
+
     /// <summary>No key or click reaches the field and its windows: a field move's loading screen is up
     /// (<see cref="FieldMoveCover.Up"/>), the connection is being taken up again (<see cref="ConnectionHeld"/>) or the scene is
     /// being left (<see cref="SceneLeaving"/>).</summary>
-    public static bool SceneHeld => FieldMoveCover.Up || ConnectionHeld() || SceneLeaving();
+    public static bool SceneHeld => FieldMoveCover.Up || RequestsHeld;
 
     /// <summary>FUN_14116d7a0(0xf): the loading screen is up, a text field has the focus, instrument keyboard play is active, or the typing game is on.</summary>
     public static bool Active => SceneHeld || TextFieldFocused() || InstrumentEnsemble() || TypingGame;
@@ -170,7 +174,7 @@ public static class InputBlock
     /// group also holds the move channel (state flag 0x20), the flag term.
     /// </summary>
     public static bool InteractKeyRuns(int subScene, bool dead, uint ownStateFlags) =>
-        !PhotoModeActive && !ConnectionHeld() && subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
+        !PhotoModeActive && !RequestsHeld && subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
 
     /// <summary>
     /// CKeyTable::FUN_141431fc0 (@0x141431fc0, keytable.cpp:2620): m_nMode is not 0 (the attack channel of s_keyInput holds it at
