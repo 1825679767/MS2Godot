@@ -11,7 +11,7 @@ namespace Ms2Godot.Ui;
 /// returns, FUN_140ee3290 false shows the s_event_mission_timerun_invalid notice, else ToggleDialog(0x4f43)). The EventReward packet's modes 3
 /// and 4 show the reward notice, read the reward row again (OpenRewardDialog) and the menu's count; a type 5 quest of event mission kind 3
 /// refreshes the list and the counts; the dialog's tick (1000 ms) reads the remaining time.
-/// STILL-OPEN: the content shutdown check of the menu's opener (content 0x3c, notice 0x2f7) has no counterpart, as with the payback entry.
+/// The menu's opener asks the shut down contents first (0x3c, notice 0x2f7; uigamemenudialog.cpp:2035).
 /// </summary>
 public partial class HudScene
 {
@@ -76,7 +76,9 @@ public partial class HudScene
     /// <summary>FUN_14193c800: no event returns, an event that cannot be claimed shows the notice, else the dialog is toggled.</summary>
     void TimeRunMenu()
     {
-        if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.TimeRuns.Current == null) return;
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        if (live.ContentShutdown.IsShutdown(ContentShutdownState.TimeRun)) { SystemNoticeText(hudModel.Tables.Common(ContentShutdownState.ShutdownNotice)); return; }
+        if (live.TimeRuns.Current == null) return;
         if (!TimeRunBoardOf(live).Claimable()) { SystemNotice("s_event_mission_timerun_invalid"); return; }
         if (TimeRunOpen) { timeRun.Close(); return; }
         OpenTimeRun();

@@ -73,7 +73,8 @@ public sealed partial class NativeMinimap
         MapName = Text(d, "fieldname");
         Forced = Flag(d, "forceMinimize");
         forcedFrom = Flag(d, "minimize");
-        Minimized = Forced || forcedFrom;
+        Minimized = Forced || View == null && forcedFrom;
+        if (View != null) ownMinimized = forcedFrom;
         ReportShown = Flag(d, "reportVisible");
         (BackAlpha, MapAlpha) = (Percent(Number(d, "bgAlpha")), Percent(Number(d, "mapAlpha")));
         if (View == null)
@@ -129,7 +130,7 @@ public sealed partial class NativeMinimap
     {
         var (height, width) = View != null ? (ownHeight, ownWidth) : Large ? (keptHeight, keptWidth) : (Height, Width);
         return Host.Obj(("width", Math.Ceiling(width)), ("height", Math.Ceiling(height + PanelBelowPlayersY)), ("scale", Large ? keptZoom : Zoom), ("bgAlpha", Whole(BackAlpha)), ("mapAlpha", Whole(MapAlpha)),
-            ("fullmap", Large ? keptWhole : WholeMap), ("minimize", Forced ? forcedFrom : Large ? keptMinimized : Minimized));
+            ("fullmap", Large ? keptWhole : WholeMap), ("minimize", Forced ? forcedFrom : View != null ? ownMinimized : Large ? keptMinimized : Minimized));
     }
 
     void SetChannels(AsArray rows, int selected, string group)

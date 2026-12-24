@@ -22,11 +22,17 @@ public sealed record LimitBreakPacket(byte Mode) {
     public IReadOnlyList<EnchantIngredient> Ingredients { get; init; } = System.Array.Empty<EnchantIngredient>();
     public ushort Code { get; init; }
 
-    public static LimitBreakPacket Read(ByteReader r) {
+    /// <summary>GMS2 only: the preview's meso price; null on KMS2, whose price is the meso ingredient's.</summary>
+    public long? Fee { get; init; }
+
+    public static LimitBreakPacket Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
+
+    /// <summary>The packet for a profile: the GMS2 preview (@0x14089fce0) has the i64 meso price between the uid and the ingredients.</summary>
+    public static LimitBreakPacket Read(ByteReader r, ProtocolProfile profile) {
         byte mode = r.ReadByte();
         var p = new LimitBreakPacket(mode);
         switch (mode) {
-            case Preview: return p with { Uid = r.ReadLong(), Ingredients = ItemEnchantMessage.ReadIngredients(r) };
+            case Preview: return p with { Uid = r.ReadLong(), Fee = profile?.IsGms2 == true ? r.ReadLong() : null, Ingredients = ItemEnchantMessage.ReadIngredients(r) };
             case Result: return p with { Uid = r.ReadLong() };
             case Error: return p with { Code = (ushort)r.ReadShort() };
             default: return p;

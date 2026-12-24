@@ -42,6 +42,10 @@ public sealed class PvpRankingList
     /// <summary>The local PC's CPvPInfo mode (m_nMode), which picks the sort; null without a local PC (no sort, no new ranks).</summary>
     public Func<int?> OwnMode = () => null;
 
+    /// <summary>The global client's ranking (@0x1408cd4a0): one order for every mode, the one of mode 2 (@0x1408cd800), and it is
+    /// kept without a local PC too.</summary>
+    public Func<bool> OneOrder = () => false;
+
     /// <summary>GetRowCount.</summary>
     public int Count => rows.Count;
 
@@ -106,8 +110,10 @@ public sealed class PvpRankingList
     /// </summary>
     void Sort()
     {
-        if (OwnMode() is not int mode) return;
-        if (mode == 2) StableSort(FfaBefore);
+        bool one = OneOrder();
+        int? mode = one ? null : OwnMode();
+        if (!one && mode == null) return;
+        if (one || mode == 2) StableSort(FfaBefore);
         else if (mode == 5) StableSort(PunchBefore);
         ranks.Clear();
         for (int i = 0; i < rows.Count; i++) ranks[rows[i].CharacterId] = i + 1;

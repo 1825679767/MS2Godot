@@ -16,7 +16,7 @@ public sealed partial class TouchCorner : Node2D
     /// <summary>A text field's own corner: two units outside the text's.</summary>
     static readonly Vector2 FieldStart = new(-2f, -2f);
     /// <summary>The help's lines: the size of its text, the step from one to the next and the room round them, in millimetres.</summary>
-    const float HelpTextMm = 2.4f, HelpStepMm = 3.6f, HelpRoomMm = 2.2f, HelpCloseMm = 1.6f;
+    const float HelpTextMm = 2.4f, HelpStepMm = 3.6f, HelpRoomMm = 2.2f, HelpEdgeMm = 1.1f, HelpCloseMm = 1.6f;
 
     readonly UiAssets assets;
     readonly NativeArt art;
@@ -76,11 +76,10 @@ public sealed partial class TouchCorner : Node2D
         if (wantsLook) mark?.Draw(menu, new Rect2(button + markAt + mark.Origin, mark.Size), Colors.White);
     }
 
-    /// <summary>The help's box round <paramref name="said"/>, its upper edge's middle at <paramref name="top"/>.</summary>
-    /// <returns>The box, in window pixels.</returns>
-    public Rect2 ShowHelp(Vector2 top, float pxPerMm, string[] said)
+    /// <summary>The size of the help's box round <paramref name="said"/>, in window pixels; none when its panel is not in the data.</summary>
+    public Vector2 HelpSize(float pxPerMm, string[] said)
     {
-        if (help.Visible && lines == said && mm == pxPerMm && help.Position.X == Mathf.Round(top.X - box.Size.X * .5f) && help.Position.Y == Mathf.Round(top.Y)) return new Rect2(help.Position, box.Size);
+        if (lines == said && mm == pxPerMm) return box.Size;
         if (panel == null)
         {
             panel = art.Bake(TipMovie, Tip + "/m_panel");
@@ -93,11 +92,16 @@ public sealed partial class TouchCorner : Node2D
         float wide = 0f, k = HelpScale;
         foreach (string s in said) wide = Mathf.Max(wide, text.Width(helpStyle, s, k));
         // the closing mark has the end of the first line's height to itself
-        box = new Rect2(0f, 0f, Mathf.Ceil(wide + (2f * HelpRoomMm + HelpCloseMm + HelpRoomMm) * mm), Mathf.Ceil((said.Length * HelpStepMm + 2f * HelpRoomMm) * mm));
-        help.Position = new Vector2(top.X - box.Size.X * .5f, top.Y).Round();
-        help.Visible = true;
+        box = new Rect2(0f, 0f, Mathf.Ceil(wide + (2f * HelpRoomMm + HelpCloseMm + HelpRoomMm) * mm), Mathf.Ceil((said.Length * HelpStepMm + 2f * HelpEdgeMm) * mm));
         help.QueueRedraw();
-        return new Rect2(help.Position, box.Size);
+        return box.Size;
+    }
+
+    /// <summary>The help at <paramref name="at"/>, its upper left corner in window pixels, after <see cref="HelpSize"/>.</summary>
+    public void ShowHelp(Vector2 at)
+    {
+        if (help.Position != at) help.Position = at;
+        if (!help.Visible) help.Visible = true;
     }
 
     public void HideHelp() { if (help.Visible) help.Visible = false; }
@@ -109,16 +113,16 @@ public sealed partial class TouchCorner : Node2D
         helpPages.Clear();
         panel?.Draw(help, box, Colors.White);
         text.Follow(help);
-        float k = HelpScale, room = HelpRoomMm * mm, step = HelpStepMm * mm;
+        float k = HelpScale, room = HelpRoomMm * mm, edge = HelpEdgeMm * mm, step = HelpStepMm * mm;
         for (int i = 0; i < lines.Length; i++)
         {
             // the letters' height is near the size of the text: the line stands in the middle of its step
-            var field = new Rect2(room, room + i * step + (step - helpStyle.Size * 1.2f * k) * .5f - 2f * k, box.Size.X - 3f * room - HelpCloseMm * mm, step);
+            var field = new Rect2(room, edge + i * step + (step - helpStyle.Size * 1.2f * k) * .5f - 2f * k, box.Size.X - 3f * room - HelpCloseMm * mm, step);
             text.Draw(help.GetCanvasItem(), helpStyle, lines[i], field, FieldStart, new Vector2(k, k), helpStyle.Color, helpPages);
         }
         TextPainter.End();
         float g = HelpCloseMm * .5f * mm, w = Mathf.Max(1.5f, .3f * mm);
-        var c = new Vector2(box.Size.X - room - g, room + step * .5f);
+        var c = new Vector2(box.Size.X - room - g, edge + step * .5f);
         help.DrawLine(c + new Vector2(-g, -g), c + new Vector2(g, g), helpStyle.Color, w, true);
         help.DrawLine(c + new Vector2(-g, g), c + new Vector2(g, -g), helpStyle.Color, w, true);
     }

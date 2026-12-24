@@ -27,7 +27,7 @@ public partial class HudScene
     const float TouchMapW = 268f, TouchMapH = 180f, TouchMapBar = (float)NativeMinimap.PanelY;
     /// <summary>The compact buffs: how many show, their shape with the "+N", and the shape that shows all.</summary>
     const int CompactBuffs = 5, CompactBuffColumns = 3, CompactBuffRows = 2, AllBuffColumns = 12, AllBuffRows = 5;
-    /// <summary>Stage units: the help stands under the boss bar's place.</summary>
+    /// <summary>Stage units: the help stands under the boss bar's place, or in it.</summary>
     const float TouchHelpTop = 145f;
 
     static readonly string[] TouchHelpLines =
@@ -84,13 +84,16 @@ public partial class HudScene
         return TouchPlaceBox(TouchHudPart.StatBar).HasPoint(at) ? CompactSpot.Buffs : CompactSpot.None;
     }
 
+    /// <summary>There are buffs to open, and they are drawn in a shape of ours: the movie's own icons always show all.</summary>
+    bool TouchHasBuffs => playerInfo is { BuffStrip: not null, Effects.Active: > 0 };
+
     void TapTouchSpot(CompactSpot spot)
     {
         if (spot == CompactSpot.Help) Settings.SaveTouchHelpRead();
         else
         {
             var open = spot switch { CompactSpot.Menu => TouchOpen.Menu, CompactSpot.Map => TouchOpen.Map, _ => TouchOpen.Buffs };
-            if (open == TouchOpen.Buffs && touchOpen != open && playerInfo?.Effects is not { Active: > 0 }) return;
+            if (open == TouchOpen.Buffs && !TouchHasBuffs) return;
             SetTouchOpen(touchOpen == open ? TouchOpen.None : open);
         }
         UiSound.Play(UiSound.ButtonClick);
@@ -115,16 +118,19 @@ public partial class HudScene
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
-        FoldTouchMovie(sidePopupMovie, map || compact && touchOpen == TouchOpen.Menu);
+        bool popupAway = map || phoneChatOpen || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
+        FoldTouchMovie(sidePopupMovie, popupAway);
+        if (sidePopup != null) sidePopup.Away = popupAway;
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
         FoldTouchMovie(killCount, map);
+        FoldTouchMovie(survivalKillLogMovie, map);
         FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
         FoldTouchMovie(questGuide, map || phoneChatOpen || TouchAway(TouchHudPart.Quests));
+        FoldTouchMovie(globalPortalMovie, phoneChatOpen);       // the event's entrance stands over a left-handed chat's line
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }
 
-    static readonly TouchHudPart[] MayGoAway = { TouchHudPart.Quests, TouchHudPart.Chat, TouchHudPart.GroupChat, TouchHudPart.Notice };
     /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
     const float BossAndMapW = 740f;
 
@@ -138,7 +144,8 @@ public partial class HudScene
     void PutTouchPartsAway()
     {
         uint away = 0;
-        foreach (var part in MayGoAway) if (touchPlaces.Width(part) > 0f ? !touchPlaces.HasPlace(part) : TouchAway(part)) away |= 1u << (int)part;
+        for (var part = TouchHudPlaces.FirstPlaced; (int)part < TouchParts; part++)
+            if (TouchHudPlaces.MayGoAway(part) && (touchPlaces.Width(part) > 0f ? !touchPlaces.HasPlace(part) : TouchAway(part))) away |= 1u << (int)part;
         if (touchOpen == TouchOpen.Menu && (touchPlaces.Width(TouchHudPart.Party) > 0f ? touchPlaces.OnClockRow(TouchHudPart.Party) : TouchAway(TouchHudPart.Party)))
             away |= 1u << (int)TouchHudPart.Party;
         if (away == touchAway) return;
@@ -161,12 +168,7 @@ public partial class HudScene
             if (map.View != null && (map.View == touchMapSmall || map.View == touchMapTitled || map.View == touchMapLarge)) map.Show(null);
             return;
         }
-        if (map.Minimized && !map.Forced)
-        {
-            // the large map's own button closes it
-            if (touchOpen == TouchOpen.Map) SetTouchOpen(TouchOpen.None);
-            map.SetMinimized(false);
-        }
+        if (map.TakeClose()) SetTouchOpen(TouchOpen.None);      // the button in its bar, which shows with the large map and the menu
         double stage = minimapSide.Host.Player.StageW;
         if (stage != touchMapStage || touchMapSmall == null)
         {
@@ -206,12 +208,14 @@ public partial class HudScene
     {
         bool compact = touchLayout.IsCompact;
         bool fight = touchPlayer.InBattle || TargetBar is { BossBarShown: true };
-        if (touchFade.Tick(delta, compact && Settings.TouchFade, fight || touchReader.OnSkills || touchHidBar == null)) touchView.Strength = touchFade.Alpha;
+        bool danger = touchFade.Hit(hudModel.Player.HpCur) | damageEffect is { Low: true };
+        touchView.Strength = touchFade.Tick(delta, compact && Settings.TouchFade, fight || danger || touchReader.OnSkills || touchAssigning);
         if (touchCorner == null) return;
         // an open window is drawn over the help and gets its taps
         touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
-            ? touchCorner.ShowHelp(new Vector2(touchLayout.Width * .5f, touchLayout.InsetTop + TouchHelpTop * touchFloor.Unit), touchLayout.PxPerMm, TouchHelpLines) : default;
+            ? TouchHelpPlace(touchCorner.HelpSize(touchLayout.PxPerMm, TouchHelpLines)) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
+        else touchCorner.ShowHelp(touchHelpBox.Position);
         if (!compact || !touchPlaced || touchPlaces.Width(TouchHudPart.MenuRow) <= 0f || gameMenuMovie == null)
         {
             touchMenuBox = default;
@@ -225,6 +229,47 @@ public partial class HudScene
         bool open = touchOpen == TouchOpen.Menu;
         touchCorner.ShowMenu(origin, scale, touchMenuAt, touchMenuLayer, open ? touchCloseWords ??= assets.Str("$s_common_close") : touchMenuWords,
             !open && gameMenu is { WantsLook: true });
+    }
+
+    int touchHelpAt;        // the place it has
+
+    /// <summary>The help's box in the middle of the window: under the boss bar's place, in that (the help is away in a fight), or above
+    /// the cast bar's. It takes the first that is clear of the other parts and keeps it while it is.</summary>
+    Rect2 TouchHelpPlace(Vector2 size)
+    {
+        if (size.X <= 0f) return default;
+        for (int i = -1; i < 3; i++)
+        {
+            var r = At(i < 0 ? touchHelpAt : i);
+            if (!TouchHelpFree(r)) continue;
+            if (i >= 0) touchHelpAt = i;
+            return r;
+        }
+        return At(touchHelpAt = 0);
+
+        Rect2 At(int place)
+        {
+            float unit = touchFloor.Unit, gap = TouchHudPlaces.Gap * unit;
+            float y = place switch
+            {
+                0 => touchLayout.InsetTop + TouchHelpTop * unit,
+                1 => touchLayout.InsetTop + gap,
+                _ => (touchPlaces.Width(TouchHudPart.CastBar) > 0f ? touchPlaces.Y(TouchHudPart.CastBar) : touchLayout.Height * .75f) - gap - size.Y,
+            };
+            return new Rect2(new Vector2((touchLayout.Width - size.X) * .5f, y).Round(), size);
+        }
+    }
+
+    bool TouchHelpFree(Rect2 r)
+    {
+        for (var part = TouchHudPart.StatBar; (int)part < TouchParts; part++)
+        {
+            // a cast is short, and the kill combo is a fight's: their places are kept while they show nothing
+            if (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && TouchPlaceBox(part).Intersects(r) && MovieDialog.IsViewShown(TouchPartMovie(part))) return false;
+        }
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+            if (touchLayout.Radius(b) is > 0f and var radius && r.Grow(radius).HasPoint(new Vector2(touchLayout.X(b), touchLayout.Y(b)))) return false;
+        return true;
     }
 
     /// <summary>The outermost icon of the bottom row has the compact menu's button in its place: it is the last of the icons above,
@@ -245,6 +290,29 @@ public partial class HudScene
     /// <summary>Where a guide's arrow to a menu entry points while the menu is folded: the menu's icon, in stage units.</summary>
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
+
+    bool touchAssigning, touchBarReaches;   // a window with things for the slots is open; the original bar would lie on a skill button
+    double touchBarLook;
+
+    /// <summary>The original bar of slots comes with the skill window and the bag. On a phone it stays away where it reaches a round
+    /// button of a skill (a large interface, or the buttons moved in by a camera): those are the slots then. The dodge and the use button
+    /// take no skill, and the bar may lie on them while the window is open. Without it a drag off the round button empties a slot (<see cref="TouchAct.SlotOff"/>).</summary>
+    bool TouchBarWanted(double delta)
+    {
+        bool open = BarTakesDrags, now = open && !touchAssigning;
+        touchAssigning = touchReader.Arranging = open;
+        if (!open) touchReader.KeepOn(0f, 0f, 0f, 0f);
+        if (!open || !touchLayout.IsCompact) return open;
+        if (now || (touchBarLook -= delta) <= 0)
+        {
+            touchBarLook = .25;     // it may be folded out, or the window may change its size
+            var r = playerInfo?.SkillBar is AsDisplayObject bar && playerInfoMovie != null ? TouchRect(playerInfoMovie, bar) : default;
+            touchBarReaches = r.Size != Vector2.Zero && touchLayout.ReachesSlots(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
+            if (touchBarReaches) r = default;
+            touchReader.KeepOn(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
+        }
+        return !touchBarReaches;
+    }
 
     /// <summary>The place in the bar of slots a drag out of a window ends on: the round button under it, on the page that shows.</summary>
     string TouchDropSlot()

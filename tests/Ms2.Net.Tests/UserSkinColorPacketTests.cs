@@ -21,6 +21,7 @@ public class UserSkinColorPacketTests {
         Assert.That(ProtocolProfile.Kms2525.Number(Inbound.UserSkinColor), Is.EqualTo((ushort) 0x30));
         Assert.That(ProtocolProfile.Kms2525.Is(0x30, Inbound.UserSkinColor));
         Assert.That(ProtocolProfile.Gms2.Is(0x30, Inbound.UserSkinColor), Is.False);   // 0x30 is UserBattle there
+        Assert.That(ProtocolProfile.Gms2.Is(0x31, Inbound.UserSkinColor));
         Assert.That(ProtocolProfile.Gms2.Is(0x30, Inbound.UserBattle));
     }
 }

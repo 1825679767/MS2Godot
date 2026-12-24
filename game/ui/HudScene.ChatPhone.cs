@@ -144,7 +144,7 @@ public partial class HudScene
         if (phoneChatOpen != (phoneChat?.IsOpen == true))
         {
             phoneChatOpen = !phoneChatOpen;
-            FoldTouchMovies();      // the quest guide stands where the window opens
+            FoldTouchMovies();      // the quest guide and the side popup stand where the window opens
         }
         if (phoneChat == null || !IsInstanceValid(groupMessenger) || groupMessenger.View is not { } view) return;
         if (!touchUp) RefreshTouchLayout(GetViewport(), delta);     // the controls refresh it themselves while they are up

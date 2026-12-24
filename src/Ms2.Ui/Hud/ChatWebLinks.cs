@@ -192,7 +192,7 @@ public static class ChatWebLinks
     }
 
     // past a kept tag: an anchor through its "</a>", any other tag through its '>'
-    static int SkipTag(string s, int i)
+    internal static int SkipTag(string s, int i)
     {
         if (i + 2 < s.Length && (s[i + 1] == 'a' || s[i + 1] == 'A') && char.IsWhiteSpace(s[i + 2]))
         {

@@ -2276,7 +2276,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         return 1;
     }
 
-    /// <summary>Whether wire item tags use GMS2 InitItemTags indices (GMS2_64 @0x14035a260).</summary>
+    /// <summary>The session is a GMS2 one: wire item tags use the GMS2 InitItemTags indices (GMS2_64 @0x14035a260), and the
+    /// GMS2 shop's error codes and sell question apply.</summary>
     public bool IsGms2;
     /// <summary>CNpcShopProductCli::GetMaxAffordableCount (npcshopproductbase.cpp:465): capped by owned currency and MaxBuyCount.</summary>
     public int MaxAffordableCount(Product p)

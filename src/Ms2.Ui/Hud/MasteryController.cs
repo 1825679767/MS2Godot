@@ -925,7 +925,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
             // shows the rate the server rolls; the home word below keeps the client's FUN_1410d5640 (MyHome).
             bool homeField = HomeField();
             bool myHome = !homeField || RateMyHome();
-            string success = Table.SuccessDescription(r.Type, r.Id, true, Data.Gathering, Common, myHome);
+            string success = Table.SuccessDescription(r.Type, r.Id, true, Data.GatheringFor(r.Type, myHome), Common, myHome);
             if (!homeField) return success;
             // uimasterydialog.cpp:1609-1615: in a house field the text is "{0} {1}", the home word empty for the other types
             string home = r.Type is 5 or 6 ? Common(MyHome() ? "s_mastery_myhome" : "s_mastery_otherhome") : "";

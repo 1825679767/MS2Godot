@@ -145,6 +145,8 @@ public partial class TouchHudDriver
             away();
             yield return Settle();
             Check(!(bool)Get("touchUp"), $"{what}: the controls stay up");
+            bool bar = ((MainPlayerInfoController)Get("playerInfo")).SkillBar is AsDisplayObject { EffectivelyVisible: true };
+            if (what is "typing" or "a key") Check(bar == (what != "typing" || !layout.IsCompact), $"{what}: the bar of slots {(bar ? "comes up" : "stays away")}");
             Drag(0, at + new Vector2(3f, 2f));
             yield return 1;
             Check(As3View.FingerMouse != null, $"{what}: the held finger is no mouse");

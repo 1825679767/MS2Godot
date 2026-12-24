@@ -1553,6 +1553,7 @@ public partial class ShopTests
             new() { Uid = 5001, Id = 11300001, Rarity = 1, Amount = 1, InventorySlot = 0 },
             new() { Uid = 5002, Id = 11300001, Rarity = 4, Amount = 1, InventorySlot = 1 },
             new() { Uid = 5003, Id = 20000028, Rarity = 1, Amount = 5, InventorySlot = 2 },
+            new() { Uid = 5004, Id = 11300001, Rarity = 3, Amount = 1, InventorySlot = 3 },
         }));
         var inv = new InventoryController
         {
@@ -1584,6 +1585,18 @@ public partial class ShopTests
         inv.SellConfirmStep(5002, 1);
         Assert.That(sent, Is.EqualTo(new[] { new ShopSellRequest(5002, 1) }));
         sent.Clear();
+
+        // Rarity 3 sells at once; a GMS2 session's shop asks for it too (@0x140dc8800: below 3)
+        boxes.Clear();
+        var elite = inv.FindItem(5004);
+        elite.Data.ShopSell = true; elite.Data.SellPrices = new List<long> { 500 };
+        Assert.That(inv.TrySellItem(elite), Is.EqualTo(1));
+        Assert.That((sent.Count, boxes.Count), Is.EqualTo((1, 0)));
+        sent.Clear();
+        c.IsGms2 = true;
+        Assert.That(inv.TrySellItem(elite), Is.EqualTo(1));
+        Assert.That((sent.Count, boxes.Count, boxes.Count == 0 ? null : boxes[0].Extra), Is.EqualTo((0, 1, "sellconfirm,1")));
+        c.IsGms2 = false;
 
         // 3. Stack of 5 -> opens box 0x12 "sell", sends nothing until confirmed
         boxes.Clear();
