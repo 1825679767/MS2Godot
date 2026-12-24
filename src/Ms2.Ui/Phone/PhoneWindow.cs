@@ -351,7 +351,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (p == null || stopped) return;
         (pressedName, pressedBox, pressedKey, pressedOff) = (p.Name, p.Box, p.Key, p.Off);
         if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
-        if (!inList) Show(true);
+        if (inList) Wake();        // a window at rest counts no time: neither the press would show nor the hold end
+        else Show(true);
     }
 
     /// <summary>A press so soon after a tap at the same place belongs to that tap.</summary>
@@ -468,7 +469,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         {
             double held = Clock() - downAt;
             if (held >= PressShown) Show(true);
-            if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { acted = true; Show(false); hold(); }
+            if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { (acted, LastTap) = (true, (downX, downY)); Show(false); hold(); }
         }
         if (noteLeft > 0 && (noteLeft -= dt) <= 0) { Note.Hidden = true; Mark(Note); }
     }

@@ -186,6 +186,9 @@ public sealed class PhoneKit
     public void TabRow(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int active, int size) =>
         Spread(into, row, box, cells, size, 0, false, M.CellGap, PhoneKind.Tab, active);
 
+    /// <summary>Where a tab of <see cref="TabRow"/> begins, for what stands over it.</summary>
+    public int TabLeft(PhoneRect box, int tabs, int tab) => box.X + Round(tab * (double)(box.W + M.CellGap) / tabs);
+
     void Spread(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int size, int iconHeight, bool column, int gap, PhoneKind kind, int active)
     {
         int n = cells.Count, first = into.Count, least = size;
