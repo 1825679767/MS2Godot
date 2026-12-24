@@ -1611,6 +1611,13 @@ public partial class InventoryTests
         c.SurvivalRefused = i => i == id;
         c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
         Assert.That((sent.Count, raised.Count, notices.Count, boxes.Count), Is.EqualTo((0, 0, 1, 0)), "a closed survival tab: nothing, not even the bind box");
+        long clock = 0;
+        c.View.ServerTime = () => clock;
+        book.Apply(new ItemMessage.LoadTab(id / 10000000, new[] { new EquipItem { Id = id, Uid = 20, InventorySlot = 0, Amount = 3, Rarity = 1, ExpiryTime = 5 } }));
+        clock = 10;
+        c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
+        Assert.That(boxes, Is.Empty, "the closed tab is asked before the use checks: no box for the expired item");
+        clock = 0;
         c.SurvivalRefused = _ => false;
         c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
         TestContext.WriteLine($"function item {id}: {t.Items.Get(id).FunctionName}; boxes {string.Join("|", boxes)}");

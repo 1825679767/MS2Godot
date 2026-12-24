@@ -1369,6 +1369,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             if (UseChecks(item)) UseItemSkill(item);    // :894-897, FUN_14053c8b0
             return;
         }
+        if (item.Data.HasFunction && SurvivalRefused(item.Data.Id)) return;      // GMS invenslot.cpp:940: before the use checks
         if (UseChecks(item)) UseItem(item, false);
     }
 
