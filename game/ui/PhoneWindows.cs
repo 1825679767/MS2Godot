@@ -55,6 +55,8 @@ public partial class PhoneWindows : Node
         public FitPlace? Moved;
         public CanvasLayer Canvas;
         public Func<bool> DragTaken;
+        /// <summary>The frame it opened in.</summary>
+        public ulong Since;
     }
 
     /// <summary>A window opens with a move of its movie; its place is followed each frame meanwhile.</summary>
@@ -77,6 +79,10 @@ public partial class PhoneWindows : Node
     MovieDialog dragged;
     Vector2 dragFrom;
     FitPlace dragPlace;
+    MovieDialog talkBehind;         // the talk that lies dark behind the window it opened
+    MovieDialog bag;                // the bag that is open, if any
+    ulong bagSince, bagLast;        // the frames a bag has been open from and to; one that gives way to another is the same bag
+    int bagAlone = -1;              // the frames since the window that brought the bag along is gone, -1 for a bag the player opened
 
     public override void _EnterTree()
     {
@@ -117,6 +123,7 @@ public partial class PhoneWindows : Node
         Drag();
         // a movie thrown away on closing is in the list no more: seen now, not at the next look, which would let go of a finger that landed since
         if (changed || Gone(front) || Gone(under)) Arrange();
+        FollowBag();
         if (Active) FollowKeyboard(delta);
         else if (lifted != null) { var d = lifted; (lifted, lift) = (null, 0f); PutBack(d); }
         TickFingers();
@@ -168,10 +175,12 @@ public partial class PhoneWindows : Node
         if (d.Host?.Controller is Ms2.Ui.Hud.PopupMenuController menu) { FollowMenu(d, menu, look); return false; }
         var i = d.Phone;
         bool shown = ShownNow(d);
+        if (shown && d.Host.Controller is InventoryController) bag = d;
         if (shown != (i?.Shown ?? false))
         {
             i ??= d.Phone = new Info();
             i.Shown = shown;
+            if (shown) i.Since = Engine.GetProcessFrames();
             if (shown) Opened(d, i);
             else Closed(d, i);
             return true;
@@ -225,6 +234,30 @@ public partial class PhoneWindows : Node
         if (dragged == d) dragged = null;
         // a full screen keeps its stage for the next open, so that one is not laid out twice
         if (i.Form != WindowForm.Pc) LetGo(d, i);
+    }
+
+    /// <summary>The frames in which what one press opens or closes follows: another window may open at once and take the bag over.</summary>
+    const int BagFrames = 3;
+
+    /// <summary>A bag that opened with the window beside it, or after it, was there for that window only and closes behind it. One that
+    /// was open before is the phone's own again.</summary>
+    void FollowBag()
+    {
+        var d = bag;
+        bag = null;
+        if (d?.Phone is not { Shown: true } i) return;
+        ulong now = Engine.GetProcessFrames();
+        if (bagLast + BagFrames < now) (bagSince, bagAlone) = (now, -1);
+        bagLast = now;
+        if ((Partner(i.Left) ?? Partner(i.Right)) is { } beside)
+        {
+            if (bagAlone >= 0 || beside.Phone.Form == WindowForm.Phone && bagSince + BagFrames >= beside.Phone.Since) bagAlone = 0;
+        }
+        else if (bagAlone >= 0 && ++bagAlone > BagFrames)
+        {
+            bagAlone = -1;
+            d.Host.Controller.Close();
+        }
     }
 
     /// <summary>The window has the client's place, layer and drag again.</summary>

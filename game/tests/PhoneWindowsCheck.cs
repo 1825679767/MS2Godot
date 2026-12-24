@@ -332,6 +332,18 @@ public partial class PhoneWindowsDriver : Node
             Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
             Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
         }
+        // with no bag open the shop brings one along, and that one leaves with it: alone it would be the desktop's bag on a phone
+        Call("OpenShop");
+        yield return Settle;
+        Check(Of<ShopController>() != null && BagNow() != null, "the shop opens without a bag");
+        if (Of<ShopController>() is { } brought)
+        {
+            brought.Host.Controller.Close();
+            yield return Settle;
+            yield return Settle;
+            Check(BagNow() == null, "the bag the shop brought along stays after it");
+            if (BagNow() != null) { Of<InventoryController>().Host.Controller.Close(); yield return Settle; }
+        }
 
         // the shop: it opens the bag, which stands beside it, not under it; the bag closed, the shop alone
         Call("OpenShop");
