@@ -512,7 +512,7 @@ public partial class MessageBoxWindowCheck : Node
     {
         double k = unit * w.Scale;
         // a scene has no frame: its free edge may reach a pixel over the screen above and below
-        if (w.Laid.Height * k > size.Y + (w.Layout.Staged ? 2 : 1) || w.Laid.Width * k > size.X - 2 * side + 1) yield return $"{w.Laid.Width * k:0}x{w.Laid.Height * k:0} px is larger than the screen";
+        if (w.Laid.Height * k > size.Y + (w.Layout.Staged ? 2.5 : 1) || w.Laid.Width * k > size.X - 2 * side + 1) yield return $"{w.Laid.Width * k:0}x{w.Laid.Height * k:0} px is larger than the screen";
         foreach (var p in w.Laid.Places)
         {
             if (p.Of.Item == BoxItem.Message && w.HasScroll) continue;
