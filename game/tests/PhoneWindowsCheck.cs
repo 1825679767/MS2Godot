@@ -168,6 +168,38 @@ public partial class PhoneWindowsDriver : Node
         SetProcess(false);
     }
 
+    /// <summary>The menu of a long press is as wide as its words, in every text size, and stays on the screen: another language says
+    /// more than the English.</summary>
+    void MenuFitsItsWords()
+    {
+        int size = Settings.TextSize;
+        float mm = screen.PxPerMm;
+        var menu = new FingerMenu();
+        AddChild(menu);
+        var area = screen.Area;
+        try
+        {
+            foreach (string text in new[] { "Main", "Zusammengesetzte Handlungsbeschreibung", "\uB2E4\uB978 \uB3D9\uC791\uC744 \uC2E4\uD589\uD569\uB2C8\uB2E4 \uB2E4\uB978 \uB3D9\uC791" })
+                foreach (int percent in new[] { 100, 150 })
+                    foreach (var at in new[] { new Vector2(area.X, area.Y), new Vector2(area.Right, area.Bottom), screen.Size / 2 })
+                    {
+                        Settings.TextSize = percent;
+                        menu.Say = _ => text;
+                        menu.Open(at, true, true, mm, area);
+                        var box = menu.Box;
+                        string what = $"{text.Length} letters at {percent} %, held at {at}";
+                        Check(menu.Written + 4f * mm <= box.Size.X, $"{what}: the words are {menu.Written:F0} px wide, the menu {box.Size.X:F0}");
+                        Check(box.Position.X >= area.X - 1f && box.End.X <= area.Right + 1f && box.Position.Y >= area.Y - 1f && box.End.Y <= area.Bottom + 1f, $"{what}: the menu {box} leaves the screen's area {area}");
+                    }
+            Note($"the menu's widest: {menu.Box.Size.X / mm:F0} mm");
+        }
+        finally
+        {
+            Settings.TextSize = size;
+            menu.QueueFree();
+        }
+    }
+
     /// <summary>The device gets other safe edges, is turned upside down, and gets another size, all with the talk open: it is laid out
     /// for each at its page, and stands still where nothing of its places changes.</summary>
     IEnumerable<int> OtherScreen(Func<TalkPhoneWindow> talk)
@@ -388,6 +420,7 @@ public partial class PhoneWindowsDriver : Node
             Check(menu, "a long press on a ware opens no menu");
             string said = string.Join(", ", windows.GetChildren().OfType<FingerMenu>().SelectMany(m => m.Shown));
             Check(said.Length > 0 && !said.Contains("click", StringComparison.OrdinalIgnoreCase) && !said.Contains('$'), $"the long press's menu says \"{said}\"");
+            MenuFitsItsWords();
             Shot("menu");
             yield return 1;
             Check(!((WindowFinger)typeof(PhoneWindows).GetField("finger", Private)!.GetValue(windows)).AnyFinger, "a finger that was lifted with the menu open still counts as down");
