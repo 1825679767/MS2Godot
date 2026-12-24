@@ -1,4 +1,5 @@
 using Ms2.Formats.Pack;
+using Ms2.Quest;
 using Ms2.Net.Packets;
 using Ms2.Ui.Items;
 using NUnit.Framework;
@@ -96,6 +97,212 @@ public class ItemTooltipLinesTests
         }
         TestContext.Out.WriteLine("boxes " + boxes);
         Assert.That(boxes, Is.GreaterThan(0));
+    }
+
+    /// <summary>The expiry notice of a gacha box's contents: with the GMS2 client (@0x1405451a0) it follows the periods of the items inside, not the
+    /// box's own, which counts in the KMS client (FUN_1409dfba0, :4508).</summary>
+    [Test]
+    [GameData]
+    public void AGachaBoxWithAPeriodMarksWhatItsClientMarks()
+    {
+        var m = NewModel();
+        string notice = m.Tables.Common("s_item_end_time_tooltip_expiration_notice");
+        int boxOnly = 0, marked = 0;
+        foreach (var d in AllItems().Where(d => d.Type == 0x1a))
+        {
+            var drops = new List<ItemDropEntry>();
+            int box = ItemTooltip.BoxId(d, m.Tables);
+            if (box <= 0 || !m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, box, m.Player.JobGroup, m.Player.Gender, true, drops) || drops.Count == 0) continue;
+            bool inside = drops.OrderByDescending(x => x.Tooltip == 1).ThenBy(x => x.Rank).DistinctBy(x => m.Tables.ItemName(x.ItemId)).Any(x => m.Tables.Items.Get(x.ItemId).HasPeriod);
+            bool shown = Guide(Tip(m, Item.Create(d, 1))).Contains(notice, StringComparison.Ordinal);
+            if (d.Gms2 != null) Assert.That(shown, Is.EqualTo(inside), d.Id.ToString());
+            else if (d.HasPeriod) Assert.That(shown, Is.True, d.Id.ToString());
+            if (d.HasPeriod && !inside) boxOnly++;
+            if (shown) marked++;
+        }
+        TestContext.Out.WriteLine($"{marked} with the notice, {boxOnly} with a period of the box alone");
+        Assert.That(boxOnly, Is.Positive);
+    }
+
+    /// <summary>
+    /// Every box item of the GMS2 data against the list its client shows (@0x14053b480: the function's last number, else the xml
+    /// individualDropBoxId), for each gender and job: the same rows, and none that throws. A box the client looks up by the wrong word (a fifth
+    /// number, a box of another function) shows nothing there; ours lists what it holds.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void EveryBoxListsWhatTheClientLists()
+    {
+        var m = NewModel();
+        int same = 0, more = 0, without = 0;
+        var lost = new List<string>();
+        var seen = new HashSet<(string, int, int)>();
+        foreach (var d in AllItems().Where(d => d.Type == 0x19 && d.FunctionName.Contains("Box")).ToList())
+        {
+            int client = d.FunctionArgs.Count > 0 ? d.FunctionArgInt(d.FunctionArgs.Count - 1, 0) : d.FunctionXmlInt("individualDropBoxId");
+            if (!seen.Add((d.FunctionName, client, ItemTooltip.BoxId(d, m.Tables)))) continue;
+            bool any = false;
+            foreach (int job in new[] { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 })
+                foreach (int gender in new[] { 0, 1 })
+                {
+                    m.Player.JobGroup = job; m.Player.Gender = (byte)gender;
+                    var drops = new List<ItemDropEntry>();
+                    if (client != 0) m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, client, job, gender, true, drops);
+                    var data = Tip(m, Item.Create(d, 1));
+                    int rows = data.TryGetValue("itemPackageList", out var list) ? ((List<object>)list).Count : 0;
+                    any |= rows > 0;
+                    if (drops.Count > 0 && rows != drops.Count) lost.Add($"{d.Id} {d.FunctionName} job {job} gender {gender}: {rows} of {drops.Count}");
+                    else if (drops.Count > 0) same++;
+                    else if (rows > 0) more++;
+                }
+            if (!any) without++;
+        }
+        TestContext.Out.WriteLine($"{seen.Count} boxes: {same} lists as the client's, {more} the client leaves empty, {without} boxes without a list");
+        Assert.That(lost, Is.Empty);
+        Assert.That(same, Is.Positive);
+    }
+
+    /// <summary>Every set's items: by id with the GMS2 data (@0x140452610, a std::set), in the file's order with the KMS one.</summary>
+    [Test]
+    [GameData]
+    public void ASetListsItsItemsInTheClientsOrder()
+    {
+        var m = NewModel();
+        bool gms2 = Packs().Exists("Xml", "table/setitemoption.xml");
+        var file = Ms2.Formats.Text.PackXml.Parse(Packs().Read("Xml", "table/setiteminfo.xml")).Root.Elements("set")
+            .Select(e => ((string)e.Attribute("itemIDs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToList()).ToList();
+        int unsorted = 0;
+        foreach (var s in m.Tables.SetItems.All)
+        {
+            if (gms2) Assert.That(s.ItemIds, Is.Ordered, s.Id.ToString());
+            else if (!s.ItemIds.SequenceEqual(s.ItemIds.Order())) unsorted++;
+        }
+        int inFile = file.Count(l => !l.SequenceEqual(l.Order()));
+        TestContext.Out.WriteLine($"gms2 {gms2}: {file.Count} rows, {inFile} not by id in the file, {unsorted} listed so");
+        Assert.That(inFile, Is.GreaterThan(0));
+        if (!gms2) Assert.That(unsorted, Is.GreaterThan(0));
+    }
+
+    /// <summary>
+    /// The lines of a pet study book in a pet's socket (@0x140548bf0): the step the pet has reached is active and the others are
+    /// disabled, all are active before the first step; the first goes after the option text, each on a line of its own.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]   // the KMS client has no such lines: APetStudyBookAddsNoLinesOnKmsData
+    public void APetStudyBookShowsTheStepThePetReached()
+    {
+        var m = With(NewModel(), 0x94);
+        var pet = AllItems().First(d => d.IsPetItem);
+        var books = AllItems().Where(d => d.FunctionName == "PetStudy" && d.FunctionXmlInts("enableLevels").Count > 0).ToList();
+        Assert.That(books, Is.Not.Empty);
+        foreach (var book in books)
+        {
+            var steps = book.FunctionXmlInts("enableLevels");
+            var tip = new ItemTooltip(m, 0x80);
+            string Line(int i, bool on) => ClientFormat.Format(m.Tables.Common("s_tooltip_itemoption_pet_studybook_additional_with_level" + (on ? "" : "_disabled")),
+                m.Tables.AdditionalDescription((uint)book.FunctionXmlInts("effectIDs")[i], (ushort)book.FunctionXmlInts("effectLevels")[i], "name"), steps[i]);
+            Assert.That(Line(0, true), Is.Not.EqualTo(Line(0, false)));
+            for (int at = -1; at < steps.Count; at++)
+            {
+                int level = at < 0 ? 0 : steps[at];
+                var lines = tip.PetStudyOptions(book, (ushort)level);
+                Assert.That(lines, Is.EqualTo(steps.Select((_, i) => Line(i, at < 0 || i == at))), $"{book.Id} level {level}");
+                Assert.That(PetSocket(m, pet, book, level), Does.Contain(lines[0]).And.Contain(lines[^1]), $"{book.Id} level {level}");
+            }
+            TestContext.Out.WriteLine($"{book.Id}: steps {string.Join(",", steps)}");
+        }
+    }
+
+    static string PetSocket(UiModel m, ItemData pet, ItemData book, int level)
+    {
+        var r = new EquipItem { Id = pet.Id, Uid = 1, Rarity = 1, Amount = 1, PetLevel = (short)level };
+        r.Socket.MaxSlot = 1;
+        r.Socket.Gems.Add(new SocketGem { GemId = book.Id });
+        return Tip(m, Held(m, r)).TryGetValue("itemSocket", out var s) ? (string)s : "";
+    }
+
+    [Test]
+    [GameData("kms")]   // the GMS2 data's lines: APetStudyBookShowsTheStepThePetReached
+    public void APetStudyBookAddsNoLinesOnKmsData()
+    {
+        var m = With(NewModel(), 0x94);
+        var pet = AllItems().First(d => d.IsPetItem);
+        var books = AllItems().Where(d => d.FunctionName == "PetStudy").ToList();
+        foreach (var book in books)
+        {
+            string socket = PetSocket(m, pet, book, 1);
+            foreach (var line in new ItemTooltip(m, 0x80).PetStudyOptions(book, 1).Where(l => l.Length > 0)) Assert.That(socket, Does.Not.Contain(line), book.Id.ToString());
+        }
+        TestContext.Out.WriteLine($"{books.Count} books");
+    }
+
+    /// <summary>
+    /// The drop box of every box with a key and every box sold in a limited quantity. The GMS2 client (@0x140cfdff0) reads the
+    /// function's last word, the xml individualDropBoxId without one; the KMS client param1, the sixth word without it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ABoxWithAKeyShowsTheBoxItOpens()
+    {
+        var m = NewModel();
+        int other = 0, limited = 0, gms2 = 0;
+        var empty = new List<int>();
+        var rows = new List<(ItemDropEntry, bool)>();
+        foreach (var d in AllItems())
+        {
+            if (d.Gms2 != null) gms2++;
+            int box = ItemTooltip.BoxId(d, m.Tables);
+            if (d.FunctionName == "OpenItemBoxWithKey")
+            {
+                int first = d.FunctionParam1, last = d.FunctionArgs.Count > 5 && int.TryParse(d.FunctionArgs[5], out int b) ? b : 0;
+                Assert.That(box, Is.EqualTo(d.Gms2 != null ? last : first != 0 ? first : last), d.Id.ToString());
+                if (int.TryParse(d.FunctionArgs[0], out int word) && word != 0 && last != 0 && word != last) other++;
+            }
+            else if (d.FunctionName == "OpenItemBoxLimitedQuantity")
+            {
+                Assert.That(d.FunctionXmlInt("individualDropBoxId"), Is.Not.Zero, d.Id.ToString());
+                Assert.That(box, Is.EqualTo(d.Gms2 != null ? d.FunctionXmlInt("individualDropBoxId") : 0), d.Id.ToString());
+                limited++;
+            }
+            else continue;
+            if (box == 0) continue;
+            rows.Clear();
+            m.Tables.IndividualDrops.GetBoxItems(box, rows);
+            if (rows.Count == 0) empty.Add(d.Id);
+        }
+        TestContext.Out.WriteLine($"{other} with another list in the first word, {limited} of a limited quantity, no rows: {string.Join(" ", empty)}");
+        if (gms2 > 0) Assert.That(other, Is.Positive);
+        // the global files have the limited boxes for one locale only, so the rule is also checked on a made item
+        var made = new ItemData { FunctionName = "OpenItemBoxLimitedQuantity", FunctionParameter = "<xmlData individualDropBoxId=\"340000326\" cooldownTime=\"3\" />" };
+        Assert.That(ItemTooltip.BoxId(made, m.Tables), Is.Zero, "the KMS client reads no box of that function");
+        made.Gms2 = AllItems().Select(d => d.Gms2).FirstOrDefault(g => g != null) ?? new();
+        Assert.That(ItemTooltip.BoxId(made, m.Tables), Is.EqualTo(340000326));
+    }
+
+    /// <summary>
+    /// The tooltip of a GMS2 box with a key (@0x14053b480): the contents below it for subtype 17 (type 0x19 here), nothing for
+    /// subtype 18 (0x1a). The KMS side is <see cref="ABoxWithAKeyShowsTheBoxItOpens"/>.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void OnlyABoxOfSubtype17ListsItsContents()
+    {
+        var m = NewModel();
+        m.Player.JobGroup = 10;
+        int listed = 0, none = 0;
+        foreach (var d in AllItems().Where(d => d.FunctionName == "OpenItemBoxWithKey").ToList())
+        {
+            var drops = new List<ItemDropEntry>();
+            m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, d.FunctionArgInt(5, 0), 10, m.Player.Gender, true, drops);
+            var data = Tip(m, Item.Create(d, 1));
+            bool list = d.Type == 0x19 && drops.Count > 0;
+            Assert.That(data.ContainsKey("itemPackageList"), Is.EqualTo(list), $"{d.Id} type {d.Type}");
+            if (list) { listed++; Assert.That((List<object>)data["itemPackageList"], Has.Count.EqualTo(drops.Count(r => m.Tables.Items.Get(r.ItemId) != null)), d.Id.ToString()); }
+            else if (drops.Count > 0) none++;
+        }
+        TestContext.Out.WriteLine($"{listed} with a list, {none} of the other kind without");
+        Assert.That(listed, Is.Positive);
+        Assert.That(none, Is.Positive);
     }
 
     /// <summary>FUN_1409e0450 (:4562): a box with an item that expires says so; the notice follows an item life of the drop

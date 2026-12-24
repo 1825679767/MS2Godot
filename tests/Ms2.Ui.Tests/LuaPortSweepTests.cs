@@ -150,6 +150,12 @@ public class LuaPortSweepTests
                 .Concat(Grid(Of(0, 49, 50, 60, 70, 99, 100), Span(0, 7), Subtypes, Span(-1, 16), Of(60))),
             (a, _) => ItemLevels.Script(I(a[0]), I(a[1]), I(a[2]), I(a[3])),
             (lua, a) => lua.Call("calcItemLevel", Push(a)) is { Failed: false } r ? ((int)r.Num(1), (int)r.Num(2)) : (0, 0), OnlyGms2: true),
+        StaticRange("static_value_wapmax", 0x1c),
+        StaticRange("static_value_ndd", 0x14),
+        StaticRange("static_value_hp", 4),
+        StaticRange("static_value_par", 0x19),
+        StaticRange("static_value_mar", 0x1a),
+        StaticRange("static_value_map", 0x18),
         Ints("calcUnlimitedEnchantItemLevel", Grid(Span(0, 40), Of(0, 10, 15, 20), Subtypes), (a, _) => ItemLevels.UnlimitedEnchantLevel(I(a[0]), I(a[1]), I(a[2]))),
         Ints("calcItemSocketMaxCount", Grid(Subtypes, Ranks, Levels, Span(0, 3)), (a, _) => ItemSocketTable.LuaMaxCount(I(a[0]), I(a[1]), W(a[2]), I(a[3]))),
         Ints("calcItemMergeRevertMeso", Grid(Ranks, Subtypes), (a, _) => ItemMergeRevertDialogController.CalcRevertMeso(I(a[0]), I(a[1]))),
@@ -224,6 +230,14 @@ public class LuaPortSweepTests
 
     static object RemakeOf(ClientLua.Results r) =>
         string.Join(" ", Enumerable.Range(0, r.Count / 2).Select(i => $"{ItemTags.ByName(r.Str(2 * i + 1))}x{r.Int(2 * i + 2)}"));
+
+    /// <summary>A static option's range (CLua::CalcOptionRange, GMS2_64 @0x1403d85f0): optionRandom, 1, equip subtype, job, level factor,
+    /// rarity, level limit, 0. An error in the script leaves the caller's zeros.</summary>
+    static Row StaticRange(string function, int stat) => new(function,
+        Grid(Of(0, 91), Of(12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 30, 31, 32, 33, 34, 40, 41, 50, 51, 52, 53, 54, 55, 56),
+            Of(0, 10, 40, 110), Of(1, 30, 49, 50, 56, 70, 92), Span(1, 6), Of(40, 50, 60, 70, 80, 90)),
+        (a, _) => Gms2StaticFormula.Range(stat, new Ms2.Formats.Tables.ItemOptionFormula.Item(I(a[3]), I(a[1]), I(a[2]), 1, false), I(a[0]), I(a[4]), I(a[5])),
+        (lua, a) => lua.Call(function, a[0], 1.0, a[1], a[2], a[3], a[4], a[5], 0.0) is { Failed: false } r ? (r.Int(1), r.Int(2)) : (0L, 0L), OnlyGms2: true);
 
     /// <summary>Functions the source names without a port of its own.</summary>
     static readonly Dictionary<string, string> NotPorts = new(StringComparer.Ordinal)

@@ -29,29 +29,43 @@ public static class NpcRewardPreview
     /// <summary><see cref="Build(UiModel, int)"/> past its early returns, over the npc's GetBoss row.</summary>
     internal static Dictionary<string, object> Build(UiModel model, IReadOnlyList<RewardPreviewItem> preview)
     {
-        var tables = model.Tables;
         var reward = new Dictionary<string, object>();
-        var valid = RewardPreviewTable.GetValid(preview, model.Player.JobGroup, model.Player.Level);
-        if (valid.Count > 0)
-        {
-            var array = new List<object>();
-            reward["previewItems"] = array;
-            foreach (var e in valid)
-            {
-                if (tables.Items.Get(e.ItemId) is not { } data) continue;
-                array.Add(new Dictionary<string, object>
-                {
-                    ["itemGrade"] = e.Rank,
-                    ["itemSkin"] = data.HasSkinType,
-                    ["iconPath"] = data.IconPath,      // FUN_14016a730(GetIconPath(), 0): the path as wide text
-                });
-            }
-        }
+        if (Items(model, preview) is { } items) reward["previewItems"] = items;
         return new Dictionary<string, object>
         {
             ["reward"] = reward,
-            ["enableLClick"] = tables.Common(EnableLClickCommon) ?? "",
+            ["enableLClick"] = model.Tables.Common(EnableLClickCommon) ?? "",
         };
+    }
+
+    /// <summary>The "previewItems" of a preview row, null when the player has no valid item in it.</summary>
+    static List<object> Items(UiModel model, IReadOnlyList<RewardPreviewItem> preview)
+    {
+        var valid = RewardPreviewTable.GetValid(preview, model.Player.JobGroup, model.Player.Level);
+        if (valid.Count == 0) return null;
+        var array = new List<object>();
+        foreach (var e in valid)
+        {
+            if (model.Tables.Items.Get(e.ItemId) is not { } data) continue;
+            array.Add(new Dictionary<string, object>
+            {
+                ["itemGrade"] = e.Rank,
+                ["itemSkin"] = data.HasSkinType,
+                ["iconPath"] = data.IconPath,      // FUN_14016a730(GetIconPath(), 0): the path as wide text
+            });
+        }
+        return array;
+    }
+
+    /// <summary>
+    /// WorldMapManager::BuildDungeonRewardPreview of the global client (GMS2 @0x140ec2310): a dungeon room's items, "previewItems" of the
+    /// passed object itself (the boss form wraps them in "reward"). Null with the feature off, no local player, no GetDungeon row or no
+    /// valid item; the member is then not set.
+    /// </summary>
+    public static List<object> DungeonItems(UiModel model, uint room)
+    {
+        if (model == null || !model.IsFeatureEnabled(Feature) || !model.HasLocalPlayer) return null;
+        return model.Tables.RewardPreviews.GetDungeon((int)room) is { } preview ? Items(model, preview) : null;
     }
 
     /// <summary>The call on a tooltip map: <see cref="Build"/>'s members copied in (nothing when it returns early).</summary>

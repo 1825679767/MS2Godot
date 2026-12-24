@@ -85,6 +85,7 @@ public partial class HudScene
             IsBlindProduct = BlindProduct,
             ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, false),
             Gms2 = live?.GameProfile.IsGms2 == true,
+            WeaponFilter = MarketWeaponFilter(live),
             Feature = MarketFeature,
             BlueBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player),
             ScoreBalance = () => Ms2.Ui.Shop.CurrencyWallet.ScoreMerat(hudModel.Player),
@@ -405,6 +406,17 @@ public partial class HudScene
         meratRegister = c; meratRegisterMovie = m;
         uiRoot.AddChild(m);
         return c;
+    }
+
+    /// <summary>The weapon filter a market or item preview window is built with: the global client's looks at the weapons in the
+    /// hands of a beginner (@0x1407f05a0), the Korean one at nothing.</summary>
+    Ms2.Ui.Shop.MeratWeaponFilter MarketWeaponFilter(Ms2Godot.Net.LiveSession live)
+    {
+        if (live?.GameProfile.IsGms2 != true || !hudModel.HasLocalPlayer) return default;
+        Ms2.Ui.Items.ItemData In(Ms2.Net.Packets.EquipSlot slot) =>
+            live.Me?.Equips.FirstOrDefault(e => e?.Slot == slot) is { } e ? hudModel.Tables.Items.Get(e.Id) : null;
+        return Ms2.Ui.Shop.MeratWeaponFilter.ForGlobal(hudModel.Player.JobGroup, In(Ms2.Net.Packets.EquipSlot.LH),
+            In(Ms2.Net.Packets.EquipSlot.RH), hudModel.Tables.ItemModels);
     }
 
     /// <summary>CollectListableItems (@0x141319920, uimeratmarketregisterdialog.cpp:614-648): collects listable candidates

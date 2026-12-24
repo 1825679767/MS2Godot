@@ -307,17 +307,20 @@ public sealed class ItemExchangeScrollDialogController : UiController, IItemScro
 
     string Localize(string s) => Host?.Player?.Translate?.Invoke(s) ?? s;
 
+    /// <summary>The count the window opens with: 1; an exchange that costs no meso opens with the most. The GMS2 client
+    /// (@0x14085a9b0) always opens with 1.</summary>
+    internal static int DefaultCount(bool gms2, bool exchange, long mesoOfOne, int max) => !gms2 && exchange && mesoOfOne == 0 ? max : 1;
+
     /// <summary>
     /// FUN_140f53bb0 (@0x140f53bb0, exchange) and FUN_140f544d0 (@0x140f544d0, trading): the most = max(GetMaxMakeCount, 1),
-    /// the default 1 (the exchange row's default is the most when its price for 1 is 0); the recipe (receipe, flags 0x11),
+    /// the default (<see cref="DefaultCount"/>); the recipe (receipe, flags 0x11),
     /// the exchange (flags 2) and require{n} (flags 1) for the default; the price; itemMaxCount, itemMinCount 1,
     /// itemDefaultCount; updateCountFunction (FUN_140f54a20); enableInputCount when the exchange item stacks.
     /// </summary>
     void WriteCounted(List<(string, object)> obj, string type, bool exchangeDefault)
     {
         int max = Math.Max(MaxMakeCount(), 1), min = 1;
-        int def = Math.Clamp(1, min, max);
-        if (exchangeDefault && TotalMeso(1) == 0) def = max;
+        int def = DefaultCount(IsGms2, exchangeDefault, TotalMeso(1), max);
         obj.Add(("type", type));
         WriteRefSlot(Row.Receipe, "recipe", obj, 0x11, def, null);
         WriteRefSlot(Row.Exchange, "exchange", obj, 2, def, null);

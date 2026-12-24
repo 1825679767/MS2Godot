@@ -376,4 +376,69 @@ public class LevelUpGuideTests
         for (int i = 0; i < 10; i++) player.Tick();
         Assert.That(ReadEntity(host, GuideEntity(host, evBar, 70009001)).Frame, Is.EqualTo(15));
     }
+
+    /// <summary>
+    /// Every dungeon row of the guide: the global client (GMS2 @0x14087fef0) gives each one the dungeon tooltip, with the level line of a
+    /// player below the room's level and of one on it; the Korean client has no tooltip there (@0x140f84dc0).
+    /// </summary>
+    [Test, GameData]
+    public void EveryDungeonRowHasItsTooltipInTheGlobalClientOnly()
+    {
+        EnsureData();
+        bool global = DataSets.Name == "gms2";
+        var tables = tablesBySet.Value;
+        var (_, ctrl, model, _) = Open(10, new State());
+        int rows = 0, withItems = 0, below = 0;
+        foreach (var (id, row) in contentsBySet.Value.Where(r => r.Value.Kind == 2))
+        {
+            rows++;
+            var args = new object[] { "contents", id };
+            var room = tables.DungeonRooms.GetRoom((uint)row.Code);
+            if (!global) { Assert.That(ctrl.GetTooltip(args), Is.Null, $"row {id}"); continue; }   // some of its rooms are gone from the data
+
+            Assert.That(room, Is.Not.Null, $"row {id}");
+            model.Player.Level = Math.Max(room.LimitPlayerLevel, (ushort)1);
+            var tip = ctrl.GetTooltip(args);
+            Assert.That(tip, Is.Not.Null, $"row {id}");
+            Assert.That((tip["tooltip"], tip["onDelay"], tip["offDelay"]), Is.EqualTo(((object)"WorldMapTooltip_Dungeon", (object)300, (object)60000)));
+            Assert.That(tip["text"], Is.EqualTo(ClientFormat.Format(tables.Common("s_field_enteracne_dungeon_boss_tooltip"), tables.FieldEnteranceName(row.Code) ?? "")), $"row {id}");
+            Assert.That(tip.ContainsKey("reward") || tip.ContainsKey("enableLClick"), Is.False, "those are the boss row's");
+            var ranks = (List<object>)tip["ranks"];
+            Assert.That(ranks, Has.Count.EqualTo(1));
+            var rank = (Dictionary<string, object>)ranks[0];
+            Assert.That(rank["rank"], Is.EqualTo(room.RoomIndex));
+            Assert.That(rank["level"], Is.EqualTo(ClientFormat.Format(tables.Common("s_worldmap_dungeon_rank_level_proper"), room.LimitPlayerLevel, (int)room.MaxUserCount)));
+            if (rank.TryGetValue("previewItems", out var items))
+            {
+                withItems++;
+                Assert.That((List<object>)items, Is.Not.Empty, $"row {id}");
+            }
+            if (room.LimitPlayerLevel <= 1) continue;
+            below++;
+            model.Player.Level = room.LimitPlayerLevel - 1;
+            rank = (Dictionary<string, object>)((List<object>)ctrl.GetTooltip(args)["ranks"])[0];
+            Assert.That(rank["level"], Is.EqualTo(ClientFormat.Format(tables.Common("s_worldmap_dungeon_rank_level_upper"), room.LimitPlayerLevel, (int)room.MaxUserCount)), $"row {id}");
+        }
+        TestContext.Out.WriteLine($"dungeon rows {rows}, with items {withItems}, with a level below {below}");
+        Assert.That(global ? rows == 75 : rows > 0, Is.True, rows + " rows");   // 85 elements of 75 ids, a later one replaces the earlier
+        if (global) Assert.That((withItems, below), Is.Not.EqualTo((0, 0)));
+    }
+
+    /// <summary>The dungeon tooltip's preview needs its feature (GMS2 @0x140ec2310), the tooltip itself a local player; the Korean
+    /// data has neither (<see cref="EveryDungeonRowHasItsTooltipInTheGlobalClientOnly"/>).</summary>
+    [Test, GameData("gms2")]
+    public void ADungeonRowsPreviewFollowsItsFeature()
+    {
+        EnsureData();
+        var (_, ctrl, model, _) = Open(60, new State());
+        model.FeatureEnabledByName = null;
+        Dictionary<string, object> Rank(int id) => (Dictionary<string, object>)((List<object>)ctrl.GetTooltip(new object[] { "contents", id })["ranks"])[0];
+        var rows = contentsBySet.Value.Where(r => r.Value.Kind == 2).Select(r => r.Key).ToList();
+        model.Features.Remove(NpcRewardPreview.Feature);
+        Assert.That(rows.Count(id => Rank(id).ContainsKey("previewItems")), Is.Zero);
+        model.Features.Add(NpcRewardPreview.Feature);
+        Assert.That(rows.Count(id => Rank(id).ContainsKey("previewItems")), Is.GreaterThan(0));
+        model.HasLocalPlayer = false;
+        Assert.That(rows.Select(id => ctrl.GetTooltip(new object[] { "contents", id })), Is.All.Null);
+    }
 }
