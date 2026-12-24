@@ -112,7 +112,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         box.Changed = () => { if (Box == box) Remeasure(); };
         box.EntrySet = at => { if (Box == box) ShowEntry(at); };
         ListOpen = false;
-        deaf = 0;
+        (deaf, fresh) = (0, Phone != null ? SecondTap : 0);
         StartTyping();
         Remeasure(true);
         scroll.MoveTo(0);
@@ -415,19 +415,22 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
 
     // ---- the mouse
 
-    public bool Counting => scroll.Repeating || deaf > 0 || Box is { Counting: true };
+    public bool Counting => scroll.Repeating || deaf > 0 || fresh > 0 || Box is { Counting: true };
     public bool Pressing => Pressed.Part != BoxSpot.None;
 
     public void Advance(double dt)
     {
         if (scroll.Repeating) scroll.Advance(dt, Hover == Pressed);
         if (deaf > 0) deaf -= dt;
+        if (fresh > 0) fresh -= dt;
         Box?.Advance(dt);
     }
 
     /// <summary>After a click that answers, a box that stays open takes no other for this long (as the original does): a double click answers once.</summary>
     public const double AnswerPause = 0.5;
-    double deaf;
+    /// <summary>On a phone a box takes no press for this long after it opened: the second of two quick taps belongs to what the first one was put on.</summary>
+    public const double SecondTap = 0.35;
+    double deaf, fresh;
     static bool Answers(BoxSpot part) => part is BoxSpot.Button or BoxSpot.Page or BoxSpot.Retract;
 
     public BoxHit Hover { get; private set; }
@@ -537,7 +540,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         (BoxSpot.None, "no part"), (BoxSpot.Panel, "the box's picture and its texts"), (BoxSpot.Slot, "an item, which only explains itself"), (BoxSpot.Needed, "an item, which only explains itself"), (BoxSpot.ScrollTrack, "the bar's track"),
         (BoxSpot.Input, "a line of text entry"));
     public PressSounds Sounds => PartSounds;
-    public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
+    public string PressSound(double x, double y) => fresh <= 0 && HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
 
     /// <summary>Whether a press on a part does something now.</summary>
     public bool Enabled(BoxHit hit) => hit.Part switch
@@ -549,6 +552,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public void MouseDown(double x, double y)
     {
         MouseMove(x, y);
+        if (fresh > 0) return;
         Press(Hover);
         if (PressField(x)) return;
         // what was being composed belongs to the answer

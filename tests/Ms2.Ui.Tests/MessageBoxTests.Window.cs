@@ -475,6 +475,22 @@ public partial class MessageBoxTests
         Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag") }));
     }
 
+    /// <summary>What opens a box may be tapped twice: the second tap lies where the box's button is now.</summary>
+    [Test]
+    [GameData]
+    public void OnAPhoneTheSecondOfTwoQuickTapsAnswersNothing([Values] bool phone)
+    {
+        var s = Drawn(phone ? Pixel : null);
+        var l = Ask();
+        s.Run(0.2);
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Has.Count.EqualTo(phone ? 0 : 1));
+        if (!phone) return;
+        s.Run(0.2);
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag") }));
+    }
+
     [Test]
     [GameData]
     public void OnAPhoneAFingerPullsALongMessage()
