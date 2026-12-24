@@ -13,7 +13,7 @@ namespace Ms2.Ui.Tests;
 /// box queue (needs MS2_DATA).</summary>
 [NonParallelizable]
 [DataFixture]
-public class MessageBoxTests
+public partial class MessageBoxTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -1796,13 +1796,13 @@ public class MessageBoxTests
         for (int i = 0; i < 5; i++) h.Player.Tick();
         Assert.That(invite.Answers, Has.Count.EqualTo(1), "Enter answers the box after the grace");
         Assert.That(c.CurrentBox?.Extra, Is.EqualTo("shop"), "the replaced box comes back from the queue");
-        Assert.That(c.InputGuarded, Is.False, "the box the queue gives back after the player's answer gets no grace");
+        Assert.That(c.InputGuarded, Is.True, "the box the queue gives back takes no second Enter");
     }
 
-    /// <summary>The grace never holds Escape, a box with the grace off, or a box the player's own answer on the old box opened.</summary>
+    /// <summary>The grace never holds Escape or a box with the grace off; the box an answer opened has one.</summary>
     [Test]
     [GameData]
-    public void TheGraceSkipsEscapeTheOffSettingAndBoxesThePlayerOpened()
+    public void TheGraceSkipsEscapeAndTheOffSetting()
     {
         var (h, c) = Load();
         long now = 1000;
@@ -1835,10 +1835,11 @@ public class MessageBoxTests
             return true;
         }));
         for (int i = 0; i < 3; i++) h.Player.Tick();
+        now += 5000;
         Assert.That(c.ProcessKey("enter"), Is.True);
         for (int i = 0; i < 5; i++) h.Player.Tick();
         Assert.That(c.CurrentBox, Is.SameAs(followUp), "the answer opened the follow-up box");
-        Assert.That(c.InputGuarded, Is.False, "a box the player's own Enter opened gets no grace");
+        Assert.That(c.InputGuarded, Is.True, "nor does the box an Enter on the first one opened");
     }
 
     /// <summary>A box that takes over while the player's own key or click came in just now anywhere in the UI (the host's
@@ -2094,6 +2095,7 @@ public class MessageBoxTests
     public void KeyHintsThatDoNotFitTheButtonAreCutBack()
     {
         var (h, c) = Load();
+        c.InputGraceMs = 0;      // one box right behind the other
         c.KeyHints = true;
         string Label(int i) => Rt.ToString(h.Get(h.Child("m_button" + i, Box(h)), "label"));
         foreach (var (type, b0, b1) in new[] { (1, "Accept the long request", "Decline the long request"), (0, "OK", "") })
@@ -2126,6 +2128,7 @@ public class MessageBoxTests
     public void KeyHintsLabelTheButtonsTheKeysPress([Values(0, 1, 3)] int type)
     {
         var (h, c) = Load();
+        c.InputGraceMs = 0;      // one box right behind the other
         string Label(int i) => h.Child("m_button" + i, Box(h)) is { } b ? Rt.ToString(h.Get(b, "label")) : null;
         foreach (var key in new[] { "enter", "escape" })
         {

@@ -193,10 +193,34 @@ public class MouseInteractTests
         Assert.That(MouseInteract.ObjectHint(t, 10000001), Is.EqualTo($"Action - {open}Milk</FONT>"));
 
         // 11000004 has the action "Trade"; 11000001 has none and takes common 0x62d
-        string name4 = t.ReservedWords.Lookup("npcname", 11000004), name1 = t.ReservedWords.Lookup("npcname", 11000001);
+        string name4 = t.ReservedWords.NpcDisplayName(11000004), name1 = t.ReservedWords.NpcDisplayName(11000001);
         Assert.That(MouseInteract.NpcHint(t, 11000004, false), Is.EqualTo($"Trade - {open}{name4}</FONT>"));
         Assert.That(t.Common(0x62d), Is.Not.Empty);
         Assert.That(MouseInteract.NpcHint(t, 11000001, false), Is.EqualTo($"{t.Common(0x62d)} - {open}{name1}</FONT>"));
         TestContext.Out.WriteLine($"{DataSets.Var}: {MouseInteract.NpcHint(t, 11000001, false)} | {MouseInteract.FixedHint(t, MousePick.TalkCancel)}");
+    }
+
+    /// <summary>The hint's name is CNpc::GetName's (unit_14108e1e0_npcactorandvibrate.cpp:1149): the title before the name for
+    /// every npc that has one, talked to or held, and a maid's own name in place of both.</summary>
+    [Test, GameData]
+    public void TheNpcHintHasTheTitleAndAMaidsOwnName()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var t = GameTables.Shared(packs, "en");
+        var words = t.ReservedWords;
+        int titled = 0;
+        foreach (var npc in NpcScriptTable.Load(packs, "en").AllNpcs())
+        {
+            string title = words.Lookup("npctitle", npc.Id), name = words.Lookup("npcname", npc.Id);
+            if (title.Length == 0 || name.Length == 0) continue;
+            titled++;
+            foreach (bool held in new[] { false, true })
+                Assert.That(MouseInteract.NpcHint(t, npc.Id, held), Does.Contain(title).And.Contain(name), $"npc {npc.Id}, held {held}");
+        }
+        TestContext.Progress.WriteLine($"npcs with a title ({DataSets.Name}): {titled}");
+        Assert.That(titled, Is.GreaterThan(100));
+
+        var maid = new MaidRecord(0, 0, 9, 0, 0, 0, 0, 3, 0, 50, 1, 0, 0, Array.Empty<int>(), new MaidProfile(Name: "Mia"));
+        Assert.That(MouseInteract.NpcHint(t, 11000004, false, maid), Does.Contain("Mia").And.Not.Contain(words.NpcDisplayName(11000004)));
     }
 }

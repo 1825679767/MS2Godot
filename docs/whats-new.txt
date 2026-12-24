@@ -5,6 +5,14 @@
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
 [2026-12-24.4]
+en: Small damage over time no longer flashes the whole character white. The flash now grows with the damage, and a real hit flashes as before.
+ko: \uC9C0\uC18D \uD53C\uD574\uAC00 \uC791\uC744 \uB54C\uB294 \uCE90\uB9AD\uD130 \uC804\uCCB4\uAC00 \uD558\uC597\uAC8C \uBC88\uCA4D\uC774\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uBC88\uCA4D\uC784\uC740 \uD53C\uD574\uB7C9\uC5D0 \uB530\uB77C \uAC15\uD574\uC9C0\uACE0, \uC2E4\uC81C \uACF5\uACA9\uC744 \uBC1B\uC73C\uBA74 \uC804\uACFC \uAC19\uC774 \uBC88\uCA4D\uC785\uB2C8\uB2E4.
+en: Message boxes are drawn anew: nothing is cut off at larger text sizes, and on phones their buttons are large.
+ko: \uBA54\uC2DC\uC9C0 \uC0C1\uC790\uB97C \uC0C8\uB85C \uADF8\uB824 \uD070 \uAE00\uC790\uC5D0\uC11C\uB3C4 \uC798\uB9AC\uB294 \uB0B4\uC6A9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uC0C1\uC790\uC758 \uBC84\uD2BC\uC774 \uCEE4\uC84C\uC2B5\uB2C8\uB2E4.
+en: Enter starts a new line in letters, notices, reports and the other texts of several lines.
+ko: \uD3B8\uC9C0, \uACF5\uC9C0, \uC2E0\uACE0 \uB4F1 \uC5EC\uB7EC \uC904\uC758 \uAE00\uC5D0\uC11C Enter \uD0A4\uB97C \uB204\uB974\uBA74 \uC904\uC774 \uBC14\uB01D\uB2C8\uB2E4.
+en: On phones a tap on any text field opens the keyboard: login, search, amounts, names, mail. The picture moves up to keep the field in sight.
+ko: \uD734\uB300\uD3F0\uC5D0\uC11C \uBAA8\uB4E0 \uC785\uB825\uB780\uC744 \uB204\uB974\uBA74 \uD0A4\uBCF4\uB4DC\uAC00 \uC5F4\uB9BD\uB2C8\uB2E4. \uB85C\uADF8\uC778, \uAC80\uC0C9, \uC218\uB7C9, \uC774\uB984, \uC6B0\uD3B8 \uBAA8\uB450 \uD574\uB2F9\uB418\uBA70, \uC785\uB825\uB780\uC774 \uAC00\uB824\uC9C0\uC9C0 \uC54A\uAC8C \uD654\uBA74\uC774 \uC704\uB85C \uC62C\uB77C\uAC11\uB2C8\uB2E4.
 en: The mailbox and the window to write a letter are drawn anew and stay sharp at every size. Phones have their own mail page with large buttons.
 ko: \uC6B0\uD3B8\uD568\uACFC \uD3B8\uC9C0 \uC4F0\uAE30 \uCC3D\uC744 \uC0C8\uB85C \uADF8\uB824 \uBAA8\uB4E0 \uD06C\uAE30\uC5D0\uC11C \uC120\uBA85\uD569\uB2C8\uB2E4. \uD734\uB300\uD3F0\uC5D0\uB294 \uD070 \uBC84\uD2BC\uC774 \uC788\uB294 \uC804\uC6A9 \uC6B0\uD3B8 \uD654\uBA74\uC774 \uC788\uC2B5\uB2C8\uB2E4.
 

@@ -64,9 +64,11 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | portrait | beside the icons in the stick's corner, beside the large button, at the top beside the minimap, or (compact) over the icons |
 | cast bar | down to the health globe; with "Original windows" up, or beside the buttons, if a button would lie on it |
 | kill combo | to the middle, under the boss bar, or beside the quest tracker |
+| a field event's entrance | at the right edge under the chat line or the minimap, or beside the buttons at the top; it is placed last and moves nothing |
 | party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
 | group chat, notices | out of the stick's way, and off a camera hole in the middle of the edge |
 | the button an NPC's side talk folds into | at the left edge, on the menu icons where they have that corner |
+| the open side talk at the left edge | on a phone right under the quests; with the controls for the left hand at the right edge under the chat line, clear of the buttons. Where it has no room it stays |
 
 A part that is in nobody's way stays where the client puts it, and so does one with no free place; with the compact controls a
 quest tracker, a chat window or the notices' handle without a free place is put away instead, and comes back with the room. On a tablet most stay.
@@ -195,7 +197,8 @@ screen with its text and buttons clear of the rounded corners.
 | back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
 
 Two quick taps are two taps, never a double click, so nothing is worn or used by accident. A tap on the dark beside a
-window does nothing to it. A text field opens the phone's keyboard, and its window moves up until the field is above it.
+window does nothing to it. A tap on a text field opens the phone's keyboard, and its window moves up until the field is above it. That is so for every field, also
+before the game: the login, the server list's windows and a new character's name.
 
 "Phone windows" on Auto is on where the on-screen controls can show: a phone (short side under 100 mm) gets the large windows,
 a tablet the grown ones, and a PC gets neither. The option counts from the next window on.
@@ -270,9 +273,14 @@ button or on another part, that the menu icons take a tap and leave a drag to th
 own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
-`--part quests` runs the panel of the quests and the party alone.
+`--part quests` runs the panel of the quests and the party alone, `--part field-event` an event's entrance and an NPC's side talk while
+the phone's chat is closed.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
-`MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
+`MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the keyboard, and the calls that show and
+hide it are noted (never the text). `res://tests/text_entry_touch.tscn` taps each kind of field with a finger and checks the kind of keyboard, the length
+limit, that the field is above the keyboard, that enter does what the original's does, and that the keyboard goes: by a tap beside the field,
+by closing the window, by the back key, and comes again with the next tap. `--part login` and `--part field` run half of it,
+`--part off` the fields of the game with the touch controls and the large windows both turned off.
 `res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
 announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
@@ -290,8 +298,9 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
   the notice's button.
+- With the controls for the left hand and a 16:9 screen, or the interface at 150 %, the talk of an NPC at the left edge still opens
+  over the quests and some of the skill buttons: no side has free room of its size.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
-- The keyboard over a text field that is in no window, such as the login's: it can cover the field.
 - Moving single buttons.
 
 ## Where it is in the code
@@ -304,12 +313,12 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - `src/Ms2.Ui/Hud/CompactPanel.cs`: what the quests and the party show in a phone's corner, and who gives way when the room is short.
 - `game/ui/HudScene.CompactPanel.cs`: puts the panel there and takes it away.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
+- `game/ui/HudScene.TouchCompact.cs`: what the compact controls fold away and open; `game/ui/TouchCorner.cs` draws their menu icon and help.
 - `game/ui/PhoneWindows*.cs`: the large windows: their place, the dark behind them, the fingers on them, the back key and the keyboard.
   `game/ui/MovieDialog.Fit.cs` puts one window in its place, `game/ui/FingerMenu.cs` is the menu after a hold,
   `game/ui/TouchDisplay.cs` the screen in mm.
 - `src/Ms2.Ui/Touch/Window*.cs`: the sizes (`WindowFit`), what one finger means (`WindowFinger`), what is under it (`WindowTargets`)
   and which movies are windows (`WindowMovies`). No Godot here either.
-- `game/ui/HudScene.TouchCompact.cs`: what the compact controls fold away and open; `game/ui/TouchCorner.cs` draws their menu icon and help.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
 - `game/scripts/Field.cs` (`TouchLook`): the camera drag.
@@ -319,14 +328,32 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 A native window's text line is a `NativeTextField` (`src/Ms2.Ui/Hud/NativeTextField.cs`) drawn by a `NativeFieldView`. The
 same line takes a desktop keyboard, a desktop input method and the phone's keyboard. A phone needs these beyond a desktop:
 
-- **Asking for the keyboard.** It opens when a field gets the focus and touch is played with, and closes when the focus goes.
+- **Asking for the keyboard.** It opens when the player taps a field, and closes when the focus goes. A field that a window gave
+  the focus stays quiet until then (`src/Ms2.Ui/KeyboardAsk.cs`), or the keyboard would cover half of what was just opened, the
+  login page for one. It opens without a tap where the window is there to type one text (`UiController.OpensKeyboard`: a message
+  box, the chats, the name of a player to call home), with a pad in use, and for the next field when Tab or Enter leaves
+  one that has it. Enter in a line that stays puts it away.
+  A tap on a field that has the focus already counts 80 ms later: a movie reads the mouse every 50 ms, and the keyboard moves the picture
+  away from under the press.
+- **One place asks for all of them**, `FrontEndPadLayer`, through `SystemKeyboard`: a movie's field, a native window's line and a
+  Godot text control, with the text, the length limit and the kind (password, number, several lines, a server's address). A new window needs nothing of
+  its own. Godot's `LineEdit` and `TextEdit` would open the keyboard themselves at each focus and give it their text again after each key;
+  the layer turns that off as they get the focus.
+- **A real keyboard at the phone.** Nothing is opened and nothing moves; the keys go to the field.
+- **Secret fields.** The login's password has the password keyboard. A house's password and a room's number are digits and get the
+  number keyboard (`KeyboardDigits` where the movie's field would take letters too). Neither learns words, and no log has a field's text.
 - **The keyboard's own copy.** Android's keyboard edits a copy of the text and sends the difference as key events: deletes,
   then characters. A corrected word or a changed Korean syllable comes as that too, so the line always holds finished text
   and has nothing to underline there. When the text changes in any other way (sent, history, a link put in, the caret moved
   with a finger) the copy is old, so the keyboard is shown again with the new text (`PadVirtualKeyboard.Follow`).
+- **A keyboard the player closed.** The field keeps the focus, so a tap on it is told as a new version of the field
+  (`KeyboardVersion`) and shows the keyboard again.
 - **No false selection.** Any selection end given to Android counts as a selection, also an empty one; it then sends one
   delete for a whole replaced word. Without a selection the end is -1.
-- **The room it takes.** The window ends above the keyboard, whose height only the phone knows.
+- **The room it takes.** The chat ends above the keyboard, whose height only the phone knows, and a large window moves up by itself
+  (`PhoneWindows.Lifts`). For any other field the whole picture goes up as far as needed (`src/Ms2.Ui/KeyboardLift.cs`); the
+  3D picture stays. A box for a quantity opens the keyboard only when its number is tapped, not when it opens: its buttons
+  are enough.
 
 On a desktop the syllable being composed is in the line, underlined; a button that uses the text finishes it first, and the
 characters the system then sends for it are not typed twice.
