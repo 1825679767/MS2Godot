@@ -275,6 +275,10 @@ public partial class TouchHudDriver
         Check($"{Get("compactAt")} {Panel.Now}" == before, $"{when}: after the chat the panel is {Get("compactAt")} {Panel.Now}, before {before}");
     }
 
+    /// <summary>What shows of the world's own canvases under the HUD: name tags, balloons.</summary>
+    List<CanvasLayer> WorldLayers() => GetTree().Root.FindChildren("*", "CanvasLayer", true, false).OfType<CanvasLayer>()
+        .Where(l => l.Visible && l.Layer < UiCanvasOrder.Touch).ToList();
+
     /// <summary>An NPC's side talk covers the strip while it speaks. Afterwards the panel stands as before, to the pixel, and takes a tap.</summary>
     IEnumerator<int> SideTalkLeavesTheStrip(string hand)
     {
@@ -290,6 +294,11 @@ public partial class TouchHudDriver
         MovieDialog Movie() => Get("sidePopupMovie") is MovieDialog m && IsInstanceValid(m) && !m.Released && m.Host?.Entity != null ? m : null;
         bool Covers() => Movie() is { } m && MovieDialog.IsViewShown(m) && MeetsShapes(m, area) != null;
         string before = Now();
+        // the panel lets the world through, and that moves when it likes: the pictures are taken without it
+        var tags = WorldLayers();
+        GetViewport().Disable3D = true;
+        foreach (var l in tags) l.Visible = false;
+        yield return Settle(300);
         // what moves by itself is not the talk's doing: a pixel that changes in two seconds without one does not count
         var first = Picture();
         yield return Settle(2000);
@@ -324,6 +333,8 @@ public partial class TouchHudDriver
             Say($"{when}: {alone} of the panel's pixels change without a talk");
             Check(other == 0, $"{when}: {other} of the panel's pixels are not as before the talk, by up to {most * 255f:0} of 255, in {where} of {area}");
         }
+        GetViewport().Disable3D = false;
+        foreach (var l in tags) if (IsInstanceValid(l)) l.Visible = true;
         foreach (int f in Tap(QuestTouch(Guide.Part.Strip).GetCenter())) yield return f;
         yield return Settle(400);
         Check(Panel.Open, $"{when}: a tap on the strip after the talk does not open the list");
