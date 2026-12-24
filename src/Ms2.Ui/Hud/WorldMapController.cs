@@ -99,7 +99,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// </summary>
     public Action<int, int, int> SendRequestWorldmap;
     /// <summary>g_143ab2a90.FUN_140a5f7b0(10 / 0xb): the air taxi tickets (setAirTaxiCount).</summary>
-    public int AirTaxiTickets, AdvancedAirTaxiTickets;
+    public int AirTaxiTickets => TicketCount(CashCall.AirTaxiTag);
+    public int AdvancedAirTaxiTickets => TicketCount(CashCall.AdvancedAirTaxiTag);
     /// <summary>QuestDataTable's field mission quests (questType 4): their number is the exploration total.</summary>
     public FieldMissions Missions;
     /// <summary>CQuestManager's records (vfunc_o10_3), read by the tiles' field mission counts; null counts none cleared.</summary>

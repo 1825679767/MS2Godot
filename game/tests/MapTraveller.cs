@@ -36,8 +36,7 @@ static class MapTraveller
         book.Apply(new PartyInfo(false, 9, 1, new[] { Member(1, "Selfy", (uint)map.FieldId, 2), Member(2, "Alpha", (uint)map.FieldId, 2), Member(3, "Charly", first[20].FieldId, 5) }, false, 0), 1, false);
         map.Party = book;
         map.EventIcon = f => f == first[10].FieldId || f == first[22].FieldId ? new WorldmapEventIcon(f, f == first[10].FieldId ? "event" : "mushking", "s_world_WorldmapIcon_mushking_appear", 0, 0, 1) : null;
-        map.AirTaxiTickets = 3;
-        map.AdvancedAirTaxiTickets = 2;
+        map.TicketCount = tag => tag == CashCall.AirTaxiTag ? 3 : tag == CashCall.AdvancedAirTaxiTag ? 2 : 0;
         var state = QuestShotState.Played(quests, PlayerLevel);
         map.MissionState = state;
         if (map.Quests is WorldMapQuests q) q.State = state;

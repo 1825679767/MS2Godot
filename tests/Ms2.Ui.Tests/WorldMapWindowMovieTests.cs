@@ -190,8 +190,7 @@ public partial class WorldMapTests
         c.MissionRewards = FieldMissionTable.Load(packs);
         c.EventIcon = f => f == (uint)fields[10] || f == (uint)fields[22] ? new WorldmapEventIcon(f, "event", "s_worldmap_tooltip_shadowgate", 0, 0, 1) : null;
         c.SpecialNpcs = SpecialNpcsOf(packs);
-        c.AirTaxiTickets = 3;
-        c.AdvancedAirTaxiTickets = 2;
+        c.TicketCount = tag => tag == CashCall.AirTaxiTag ? 3 : tag == CashCall.AdvancedAirTaxiTag ? 2 : 0;
     }
 
     static Worldmap Signs() => Icons(BossFields().SelectMany(b => new[] { 3, 1, 2 }.Select(ch => Rec(b.Npc, (int)b.Field, ch))).ToList(), null, Ranks());
