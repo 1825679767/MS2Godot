@@ -88,6 +88,10 @@ public sealed partial class CreateLook
     XElement Data(int id) => files.Item(id);
     XElement Model(int id) => files.Model(ModelId(id));
 
+    /// <summary>What the item's drag controller may do (<see cref="Ms2.Ui.Hud.ItemPartDrag"/>), from the item's model.</summary>
+    public Ms2.Ui.Items.ItemCustomizeModel DragModel(int id) =>
+        Model(id) is { } m ? Ms2.Ui.Items.ItemCustomizeModel.Read(m) : Ms2.Ui.Items.ItemCustomizeModel.None;
+
     /// <summary>
     /// CItemDefaultData load: each key's slots, each item that is visible or a base item (the rows carry no locale or
     /// feature, so IsElementAvailable passes them all); a non-base item whose model slot is not the list's slot is dropped.

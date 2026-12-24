@@ -57,7 +57,7 @@ public partial class LobbyFieldScene : Field
 
     /// <summary>Replaces the preview character (ReleasePreviewPC, then the new one at the spawn point, idle).</summary>
     /// <param name="keepTurn">The same character in new clothes (the client re-equips the one PC for an item or colour change):
-    /// the way the player turned it stays, and the new body takes over the old one's place and idle time within the frame, so the
+    /// the way the player turned it stays, and the new body takes over the old one's place, pose and the pose's time within the frame, so the
     /// change shows no frame with both bodies, none at the spawn point above the ground, and none in the bind pose. A new
     /// character (as the client spawns one for a new job, gender or random look) faces the spawn point's way.</param>
     protected void ShowPreview(Node3D visual, AnimationPlayer anim, bool keepTurn = false)
@@ -65,12 +65,14 @@ public partial class LobbyFieldScene : Field
         var old = preview;
         var at = spawnPos;
         bool pending = true;
-        double idleAt = 0;
+        string pose = "idle";
+        double poseAt = 0;
         if (keepTurn && old != null)
         {
             at = old.GlobalPosition;
             pending = snapPending;
-            if (previewAnim != null && GodotObject.IsInstanceValid(previewAnim) && previewAnim.CurrentAnimation == "idle") idleAt = previewAnim.CurrentAnimationPosition;
+            if (previewAnim != null && GodotObject.IsInstanceValid(previewAnim) && (string)previewAnim.CurrentAnimation is { Length: > 0 } now && anim?.HasAnimation(now) == true)
+                (pose, poseAt) = (now, previewAnim.CurrentAnimationPosition);
         }
         else turn.Reset();
         ClearPreview();
@@ -84,8 +86,8 @@ public partial class LobbyFieldScene : Field
         previewAnim = anim;
         if (anim != null)
         {
-            anim.Play("idle");
-            anim.Seek(idleAt, true);   // the pose is evaluated now, not at the next process
+            anim.Play(pose);
+            anim.Seek(poseAt, true);   // the pose is evaluated now, not at the next process
         }
         snapPending = pending;
         if (snapPending && SnapPreview()) snapPending = false;   // FUN_14107b7e0 casts at once; a field whose ground is not in yet snaps in the physics frame
@@ -93,6 +95,10 @@ public partial class LobbyFieldScene : Field
 
     bool snapPending;
     AnimationPlayer previewAnim;
+    /// <summary>The preview's animation player; null without a preview.</summary>
+    protected AnimationPlayer PreviewAnim => previewAnim;
+    /// <summary>The right button turns the preview now.</summary>
+    protected bool TurningPreview => turn.Dragging;
     const uint GroundGroups = 0x389;   // CPhysXHelper::RayCastFixedDirection with no mask: groups 0x389
 
     /// <summary>

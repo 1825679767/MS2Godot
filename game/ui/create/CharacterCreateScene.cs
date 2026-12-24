@@ -19,7 +19,7 @@ namespace Ms2Godot.Ui.Create;
 /// side (<see cref="CharacterCreateController"/>). Create asks for the name (a STAND-IN box: uimessagebox has no movie
 /// port yet) and builds the CharacterManagement request.
 /// A change of field reloads this scene (the page, job and gender carry over in static state).
-/// User args (after --): --page select|create, --job CODE, --gender male|female, --hair INDEX (the hair clicked in the scripted run), --shots DIR (scripted shots, then quit).
+/// User args (after --): --page select|create, --job CODE, --gender male|female, --hair INDEX (the hair clicked in the scripted run), --shots DIR (scripted shots, then quit), --drag-shots with it (the shots drag, turn and size a makeup and a hair instead).
 /// </summary>
 public partial class CharacterCreateScene : LobbyFieldScene
 {
@@ -118,6 +118,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
         if (current == this) current = null;
         if (lobbySession != null) lobbySession.LobbyMap.Changed -= OnLobbyMapChanged;
         lobbySession = null;
+        LeavePartDrag();
         if (layer != null)
         {
             GetViewport().SizeChanged -= QueueRelayout;
@@ -167,6 +168,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
             if (args[i] == Flag.SHOTS) shotDir = args[i + 1];
             if (args[i] == Flag.RESIZE && args[i + 1].Split('x') is [var w, var h] && int.TryParse(w, out int rw) && int.TryParse(h, out int rh)) resizeTo = new Vector2I(rw, rh);
         }
+        dragShots = Flag.DRAG_SHOTS != null && Array.IndexOf(args, Flag.DRAG_SHOTS) >= 0;
         if (string.IsNullOrEmpty(Settings.DataDir)) return defaultName;
         uiPacks = PackSet.Shared(Settings.DataDir);
         tables = new CreateTables(uiPacks);
@@ -420,7 +422,8 @@ public partial class CharacterCreateScene : LobbyFieldScene
             Common = new GameStrings(assets.Packs, assets.Language).Common(),
             CheckName = CheckName,
         };
-        create.ActorReplaced += () => newActor = true;
+        create.ActorReplaced += () => { newActor = true; pose.Exit(); };
+        SetUpPartDrag();
         create.LookChanged += RebuildPreview;
         create.NameAsked += OpenPrompt;
         create.NameError += m => MessageBoxLayer.Instance?.Controller.UpdateErrorMessage(m);   // UIMessageBox::UpdateErrorMessage
@@ -449,6 +452,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
             var (visual, anim) = create.Look.Build(builder);
             ShowPreview(visual, anim, keepTurn: !newActor);
             newActor = false;
+            PreviewDressed();
         }
         catch (Exception ex) { GD.PushWarning("preview: " + ex.Message); }
     }
@@ -514,6 +518,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     public override void _Input(InputEvent e)
     {
         FrontEndPadWatch.OnInput(this, e);
+        if (partDragHost != null) AvatarDragHost.Feed(partDragHost.Input, e);   // a release under a box counts too; a box starts no drag
         if (MessageBoxLayer.Instance?.Drawn == true) return;   // a shown box takes the keys (UIMessageBox::vfunc_13)
         if (GuideMovieShown)
         {
@@ -546,6 +551,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
         if (shotDir == null) return;
         frame++;
         if (resizeTo is { } to) { ResizeShots(to); return; }
+        if (dragShots && page == Page.Create) { DragShots(); return; }
         if (page == Page.Select)
         {
             if (frame == 45) Save("create_jobselect.png");

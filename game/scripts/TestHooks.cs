@@ -377,6 +377,7 @@ public static class Flag
     public const string CHATEMOTICON_FIXTURE = "--chatemoticon-fixture";
     public const string CLEAR = "--clear";
     public const string DAMAGESHOT = "--damageshot";
+    public const string DRAG_SHOTS = "--drag-shots";
     public const string EFFECT_LIGHT = "--effect-light";
     public const string ENTER = "--enter";
     public const string EYE_COLOR = "--eye-color";
@@ -465,6 +466,7 @@ public static class Flag
     public const string CHATEMOTICON_FIXTURE = null;
     public const string CLEAR = null;
     public const string DAMAGESHOT = null;
+    public const string DRAG_SHOTS = null;
     public const string EFFECT_LIGHT = null;
     public const string ENTER = null;
     public const string EYE_COLOR = null;

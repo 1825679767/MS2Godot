@@ -13,7 +13,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class CreateLookTests
 {
-    static CreateLook Made(int gender, out int job)
+    internal static CreateLook Made(int gender, out int job)
     {
         var packs = TestData.Packs(DataSets.Dir());
         var look = new CreateLook(packs, ColorPalettes.Of(packs), "en") { Rng = new Random(7) };

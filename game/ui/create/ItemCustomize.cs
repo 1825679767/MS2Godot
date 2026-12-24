@@ -197,4 +197,31 @@ public sealed class CustomValues
                 return CreateItem.DefaultAppearance(slot);
         }
     }
+
+    /// <summary>
+    /// The floats of <see cref="Appearance"/> back into the values, after a drag on the character wrote them. A place off every
+    /// preset selects none (CMakeupController sets m_nPresetIndex past the list's end, makeupcontroller.cpp:276, 340); a size or a
+    /// makeup's angle keeps the preset.
+    /// </summary>
+    public void Take(float[] app, EquipSlot slot, Ms2.Ui.Items.ItemCustomizeModel model)
+    {
+        bool moved = false;
+        if (slot == EquipSlot.HR && app.Length >= 14)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                int at = i * 7;
+                var pos = new Vector3(app[at + 1], app[at + 2], app[at + 3]);
+                var rot = new Vector3(app[at + 4], app[at + 5], app[at + 6]);
+                moved |= pos != Position[i] || rot != Rotation[i];
+                Scale[i] = app[at]; Position[i] = pos; Rotation[i] = rot;
+            }
+        }
+        else if (slot == EquipSlot.FD && app.Length >= 4)
+        {
+            moved = app[0] != X || app[1] != Y;
+            X = app[0]; Y = app[1]; DecalScale = app[2]; Angle = app[3];
+        }
+        if (moved) Pick = model.Selected(app);
+    }
 }
