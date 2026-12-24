@@ -1829,6 +1829,20 @@ public class BeautyShopDialogTests
         var colours = r.Host.Get(r.Host.Get(r.Host.Child("m_customColor"), "m_colorList"), "dataProvider");
         Assert.That(Rt.ToInt32(r.Host.Get(colours, "length")), Is.GreaterThan(0));
         Assert.That(cust.EditItemId, Is.EqualTo(item));
+        // its second colour is the palette's channel 1 as the skin's always is, so a character's own colours are found in the list
+        var row = tables.ColorPalettes.Rows(tables.ItemModels.ForItem(tables.Items.Get(item)).Palette).Last(x => x.Ch1 != x.Ch2);
+        cust.SetSkinColor(0, unchecked((int)row.Ch0));
+        cust.SetSkinColor(1, unchecked((int)row.Ch1));
+        foreach (var (list, at) in new[]
+        {
+            (ItemColoringPayload.BuildBeautySkinColor(cust, item, tables), ("skincolor", "skinSelectedIndex")),
+            (ItemColoringPayload.BuildBeautyItem(cust, item, 1, 1, tables), ("color", "colorSelectedIndex")),
+        })
+        {
+            var shown = (List<Dictionary<string, object>>)list[at.Item1];
+            Assert.That((int)list[at.Item2], Is.GreaterThanOrEqualTo(0), at.Item1);
+            Assert.That(shown[(int)list[at.Item2]]["ch2Color"], Is.EqualTo(row.Ch1), at.Item1);
+        }
     }
 
     /// <summary>The Korean client always uses the avatar colour item.</summary>
