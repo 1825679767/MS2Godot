@@ -56,7 +56,7 @@ public static class OptionTooltips
         ["minimap_wheel_zoom"] = "The mouse wheel zooms the minimap. Shift+wheel resizes it.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["window_edge_snap"] = "Windows snap to screen edges and to each other. Hold Alt to drag freely.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["original_reward_toasts"] = "Reward pop-ups show for their full time, one per reward.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Off = repeats are counted in one pop-up.</FONT>",
-        ["original_inventory"] = "Draws the bag, the character window, the npc talk and the item tooltips as the original's own windows, which takes longer.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Counts from the next one you open.</FONT>",
+        ["original_inventory"] = "Draws the bag, the character window, the skill book, the npc talk, the item tooltips, your own buffs and the target bar as the original's own windows, which takes longer.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Windows change the next time you open them, buffs and the target bar at once.</FONT>",
         ["world_map_zoom_glide"] = "The world map glides between zoom levels.\n\n<FONT color='#FFD200' >Default: On. Off = the original's jump.</FONT>",
         ["msgbox_close_fade"] = "Message boxes fade out when they close.\n\n<FONT color='#FFD200' >Default: On. Off = the original, which closes at once.</FONT>",
         ["msgbox_key_hints"] = "Message box buttons show their key, such as [Enter] or [Esc].\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
