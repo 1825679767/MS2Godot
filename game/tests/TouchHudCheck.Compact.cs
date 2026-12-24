@@ -5,8 +5,10 @@ using Godot;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Skills;
 using Ms2.Ui.Touch;
 using Ms2Godot.Net;
 using Ms2Godot.Ui;
@@ -80,6 +82,11 @@ public partial class TouchHudDriver
         Check(free.Count > 0, "the skill window leaves no round button free");
         if (free.Count > 0) foreach (int w in DropOn(book, free.Contains(TouchButton.Slot3) ? TouchButton.Slot3 : free[0], "compact-assign" + hand)) yield return w;
 
+        // without a server's answer that slot, and the one the skill came from, go back to what they were
+        yield return Settle(QuickSlotPrediction.TimeoutMs + 500);
+        foreach (var b in free.Where(b => info.ShownEntry(layout.SlotOf((int)b, Reader.Page)) is { } e && (e.SkillId != 0 || e.ItemId != 0)).Take(1))
+            foreach (int w in TakeOff(info, b, hand)) yield return w;
+
         // the window by its title, away from the skills
         var box = OnScreen(book, (AsDisplayObject)book.Host.Entity);
         float away = (layout.Mirrored ? 1f : -1f) * GetViewport().GetVisibleRect().Size.X * .2f;
@@ -104,6 +111,48 @@ public partial class TouchHudDriver
         if (Get("skillBookMovie") is MovieDialog { Released: false }) Call("ToggleSkillBook");
         yield return Settle(300);
         Check(!bar.EffectivelyVisible, "the original bar stays after the skill window");
+    }
+
+    /// <summary>A skill dragged off its round button empties its slot, wherever beside the buttons it is let go (here on the window); one
+    /// that is brought back stays.</summary>
+    IEnumerable<int> TakeOff(MainPlayerInfoController info, TouchButton b, string hand)
+    {
+        var model = (UiModel)Get("hudModel");
+        int slot = layout.SlotOf((int)b, Reader.Page);
+        var fields = (QuickSlotEntry[])typeof(MainPlayerInfoController).GetField("slotFields", Private)!.GetValue(info)!;
+        var (had, was) = (model.ServerKeys, info.ShownEntry(slot));
+        if (had == null)
+        {
+            // the key table of the slots as they are, as the server sends it
+            var keys = new ServerKeyTable();
+            var entries = Enumerable.Range(0, TouchLayout.Slots).Select(i => (i, info.ShownEntry(i))).ToList();
+            keys.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, true, null, 0, null)));
+            keys.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(7, false, null, 0, new IReadOnlyList<(int, QuickSlotEntry)>[] { entries })));
+            model.ServerKeys = keys;
+        }
+        var beside = new Vector2(layout.Width * .5f, layout.Height * .5f);
+        Forget();
+        foreach (bool back in new[] { true, false })
+        {
+            Finger(0, Middle(b), true);
+            yield return 2;
+            for (int i = 1; i <= 4; i++) { Drag(0, Middle(b).Lerp(beside, i / 4f)); yield return 2; }
+            yield return Settle(300);
+            Drag(0, beside);
+            yield return 1;
+            Check(Reader.TakenSlot == slot && Reader.TakenOff, $"a finger from {b} to {beside} carries slot {Reader.TakenSlot + 1}, not {slot + 1}, off {Reader.TakenOff}");
+            Shot("compact-take-off" + hand);
+            yield return 1;
+            if (back) { Drag(0, Middle(b)); yield return 2; }
+            Finger(0, back ? Middle(b) : beside, false);
+            yield return 3;
+            var now = info.ShownEntry(slot);
+            Check(back ? now.Equals(was) : now is { SkillId: 0, ItemId: 0 }, $"{(back ? "brought back" : "let go beside the buttons")}, slot {slot + 1} has {now}, before {was}");
+        }
+        Check(UsedSlot < 0, $"taking a skill out uses slot {UsedSlot + 1}");
+        Say($"{b} dragged to {beside} empties slot {slot + 1} of {was}");
+        (model.ServerKeys, fields[slot]) = (had, was);
+        yield return Settle(300);
     }
 
     static IEnumerable<TouchButton> Skills()

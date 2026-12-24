@@ -292,11 +292,11 @@ public partial class HudScene
 
     /// <summary>The original bar of slots comes with the skill window and the bag. On a phone it stays away where it reaches a round
     /// button of a skill (a large interface, or the buttons moved in by a camera): those are the slots then. The dodge and the use button
-    /// take no skill, and the bar may lie on them while the window is open: it is the way to take a skill out of a slot.</summary>
+    /// take no skill, and the bar may lie on them while the window is open. Without it a drag off the round button empties a slot (<see cref="TouchAct.SlotOff"/>).</summary>
     bool TouchBarWanted(double delta)
     {
         bool open = skillBookMovie != null || InventoryOpen, now = open && !touchAssigning;
-        touchAssigning = open;
+        touchAssigning = touchReader.Arranging = open;
         if (!open || !touchLayout.IsCompact) return open;
         if (now || (touchBarLook -= delta) <= 0)
         {

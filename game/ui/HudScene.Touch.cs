@@ -717,6 +717,7 @@ public partial class HudScene
             case TouchAct.SlotUse: PressTouchSlot(e.Slot == touchReader.ChainPlace ? TouchChainSlot() : e.Slot, e.Slot, new Vector2(e.X, e.Y), true); break;
             case TouchAct.SlotDown: PressTouchSlot(e.Slot, e.Slot, new Vector2(e.X, e.Y), false); break;
             case TouchAct.SlotUp: LetGoTouchKey(e.Slot); break;
+            case TouchAct.SlotOff: playerInfo?.RemoveSlot(e.Slot); break;
             case TouchAct.ButtonDown:
                 if (e.Button == TouchButton.Dash)
                 {
