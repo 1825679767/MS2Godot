@@ -18,6 +18,9 @@ public partial class WorldMapWindowDriver
 
     async Task CheckLife()
     {
+        // the movie opens in the frame in which a native window went
+        Settings.OriginalInventory = false;
+        await OpenFresh(false);
         foreach (bool original in new[] { true, false })
         {
             Settings.OriginalInventory = original;

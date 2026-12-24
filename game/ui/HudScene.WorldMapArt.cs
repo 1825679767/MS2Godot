@@ -94,6 +94,8 @@ public partial class HudScene
         PrepareWorldMapArt();
         string open = c.OpenValue;      // the load takes it
         var art = WorldMapArt();
+        // a native window closed in this very frame is let go only with its nodes: the movie must not be laid out by it
+        if (art == null) c.Native = null;
         var native = art == null ? null : new WorldMapWindowHost(c);
         // only the movie reads its fields' pictures ahead; the native map asks for them itself, the shown ones first
         c.TilesQueued = native == null ? ReadWorldMapTiles : null;
