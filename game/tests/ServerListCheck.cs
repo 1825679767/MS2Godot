@@ -86,9 +86,14 @@ public partial class ServerListCheck : Node
             list.Add(name ?? (Long ? LongNames[i % LongNames.Length]  : i < Names.Length ? Names[i] : "Server " + (i + 1)), $"192.0.2.{10 + i}:6553", out _);
             if (Answers[i % Answers.Length].Game is { } g) list.Learn(i, g == "korean" ? ServerKind.Korean : ServerKind.Global);
         }
+        if (count > 4) list.UseFiles(4, OwnFolder);
         if (count > 1) list.Use(1, new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc));
         list.Save(ListPath, out _);
     }
+
+    /// <summary>A server's own game files; there is no such folder, the check answers for the disk.</summary>
+    static readonly string OwnFolder = Long ? "/games/MapleStory 2 der globalen Server/Data" : "/games/GMS2/Data";
+    static Task<FolderAnswer> ReadFolder(string dir) => Task.FromResult(dir == OwnFolder ? new FolderAnswer(null, ServerKind.Global) : new FolderAnswer(LaunchText.FilesNoXml, ServerKind.Unknown));
 
     static Task<ServerAnswer> Answer(string host, int port, System.Threading.CancellationToken ct)
     {
@@ -107,6 +112,10 @@ public partial class ServerListCheck : Node
         await Frames(1);        // the root takes no child while the scenes start
         GetTree().Root.AddChild(page);
         GetTree().CurrentScene = page;      // the back button goes to the scene
+        page.Servers.ReadFiles = ReadFolder;
+        page.Servers.LoadedGame = () => ServerKind.Unknown;     // whatever files the check runs with, they fit
+        page.Servers.PickFiles = () => done.Add("pick");
+        page.Servers.Restart = (e, dir) => { done.Add($"restart {e.Address} {dir ?? "common"}"); return RestartAnswer.Cannot; };
         if (text == null && Long) { var tables = page.Servers.Text; text = key => key.StartsWith("$s_ms2godot", StringComparison.Ordinal) ? Longer(key) : tables(key); }
         if (text != null) { page.Servers.Text = text; page.Page.Relayout(); page.Servers.StreamingChanged(); }
         for (int i = 0; i < 600 && !page.BackdropDone; i++) await Frames(1);
@@ -153,7 +162,19 @@ public partial class ServerListCheck : Node
         page.Servers.AddressText = "192.0.2.77";
         page.Servers.Yes();
         await Picture("add-error");
+        page.Servers.ChoseFiles(OwnFolder);
+        await Picture("add-files");
+        page.Servers.ChoseFiles("/nowhere");
+        await Picture("add-files-error");
         page.Servers.No();
+        page.Servers.LoadedGame = () => ServerKind.Global;
+        page.Servers.Choose(page.Servers.IsLast(0) ? 1 : 0);
+        page.Servers.Connect();
+        Check(page.Servers.Question == ServerAsk.Files, "a Korean server with global files is asked about: " + page.Servers.Question);
+        await Picture("files-of-the-other-version");
+        page.Servers.No();
+        page.Servers.LoadedGame = () => ServerKind.Unknown;
+        done.Clear();
         page.Servers.AskRemove();
         await Picture("remove");
         page.Servers.No();
@@ -260,6 +281,30 @@ public partial class ServerListCheck : Node
             await Type("!");
             await Press(ServerSpot.Yes, "yes");
             Check(s.Question == ServerAsk.None && s.NameOf(3) == "New one!", "edited: " + s.NameOf(3));
+
+            // its own game files: chosen, kept, connected to with a new start, and taken back
+            await Press(ServerSpot.Edit, "edit");
+            done.Clear();
+            await Press(ServerSpot.Files, "files");
+            await Press(ServerSpot.FilesSet, "files set");
+            Check(done.SequenceEqual(new[] { "pick", "pick" }), "the row and its button open the choice of a folder: " + string.Join(", ", done));
+            s.ChoseFiles(OwnFolder);
+            await Press(ServerSpot.Yes, "yes");
+            Check(s.FilesOf(3) == "\u2026/GMS2/Data", "the list shows the folder's end: " + s.FilesOf(3));
+            await Picture("own-files");
+            done.Clear();
+            await Press(ServerSpot.Connect, "connect");
+            Check(s.Question == ServerAsk.Files && done.Count == 0, "global files on a Korean server are asked about first: " + s.Question);
+            await Press(ServerSpot.Also, "also");
+            Check(done.SequenceEqual(new[] { "restart 192.0.2.200:6553 " + OwnFolder }) && s.Question == ServerAsk.Close, $"other files need a new start: {string.Join(", ", done)}, {s.Question}");
+            await Picture("cannot-restart");
+            await Press(ServerSpot.No, "no");
+            await Press(ServerSpot.Edit, "edit");
+            await Press(ServerSpot.FilesSet, "files set");
+            await Press(ServerSpot.Yes, "yes");
+            Check(s.FilesOf(3).Length == 0 && ServerList.Load(ListPath).Entries[3].Files == null, "and back to the default: " + s.FilesOf(3));
+            done.Clear();
+
             await Press(ServerSpot.Remove, "remove");
             Check(s.Question == ServerAsk.Remove && s.Count == 4, "removing asks first");
             await Press(ServerSpot.Yes, "yes");
@@ -313,9 +358,13 @@ public partial class ServerListCheck : Node
             await OtherSizes();
             s = page.Servers;
 
+            await Open(5);
+            s = page.Servers;
+            Check(s.FilesOf(4).Contains("Data"), "the row of a server with its own files says so: " + s.FilesOf(4));
             Settings.StreamerMode = true;
             await Picture("streamer");
-            Check(!Enumerable.Range(0, 3).Any(i => Row(i).Contains("192.") || Names.Any(n => Row(i).Contains(n))), "streamer mode hides names and addresses: " + Row(0));
+            Check(!Enumerable.Range(0, 5).Any(i => Row(i).Contains("192.") || Names.Any(n => Row(i).Contains(n))), "streamer mode hides names and addresses: " + Row(0));
+            Check(!Enumerable.Range(0, 5).Any(i => s.FilesOf(i).Contains("Data")), "and the folder of a server's own files");
             await Press(ServerSpot.Add, "add");
             Check(Fields[0].Secret && Fields[1].Secret, "neither the name nor the address is readable while it is typed");
             await Type("x");
@@ -434,7 +483,9 @@ public partial class ServerListCheck : Node
         await Type("Plain");
         await Hit(Key.Enter);
         await Type("192.0.2.201:6553");
+        page.Servers.ChoseFiles(OwnFolder);
         await Picture("plain-add");
+        page.Servers.PressFiles();
         await Hit(Key.Enter);
         Check(page.Servers.Count == 4 && page.Servers.NameOf(3) == "Plain", $"the plain page adds: {page.Servers.Count}");
         Check(page.Page.FocusName == "Plain" && page.Servers.StateOf(3) != ServerState.Unasked, $"the added row has the keys and is asked: {page.Page.FocusName}");
@@ -530,6 +581,9 @@ public partial class ServerListCheck : Node
             Middle(picture, spot + " label", OnScreen(b with { X = win.AskBox.X + 12, W = b.X - win.AskBox.X - 16 }), 0, true, false);
             Middle(picture, spot + " field", OnScreen(b), 6, true, false);
         }
+        foreach (var spot in new[] { ServerSpot.Files, ServerSpot.FilesSet }) Middle(picture, spot.ToString(), OnScreen(win.BoxOf(spot)), 6, true, spot == ServerSpot.FilesSet);
+        var row = win.BoxOf(ServerSpot.Files);
+        Middle(picture, "files label", OnScreen(row with { X = win.AskBox.X + 12, W = row.X - win.AskBox.X - 16 }), 0, true, false);
         Middle(picture, "question's title", OnScreen(win.AskBox with { X = win.AskBox.X + 8, W = win.AskBox.W - 16, H = ServerWindow.AskTitle }), 6);
     }
 
@@ -556,7 +610,16 @@ public partial class ServerListCheck : Node
         await State("add");
         page.Servers.Yes();
         await State("error");
+        page.Servers.ChoseFiles(OwnFolder);
+        await State("own-files");
         page.Servers.No();
+        page.Servers.LoadedGame = () => ServerKind.Global;
+        page.Servers.Choose(1);
+        page.Servers.Connect();
+        Check(page.Servers.Question == ServerAsk.Files, "the question about the files: " + page.Servers.Question);
+        await State("three-answers");
+        page.Servers.No();
+        page.Servers.LoadedGame = () => ServerKind.Unknown;
         page.Servers.AskRemove();
         await State("question");
         page.Servers.No();

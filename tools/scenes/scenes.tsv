@@ -111,3 +111,4 @@ settings_backup_check	-	XDG_DATA_HOME=@TMP@/xdg
 wild_pet_tag	-		--options-file @OPTS@
 minimap_and_scale	-	XDG_DATA_HOME=@TMP@/xdg	--window-ui=classic ;; --window-ui=native
 server_list	-		--options-file @OPTS@ --size 1280x720 ;; --options-file @OPTS@ --size 1280x720 --text 150 ;; --options-file @OPTS@ --size 3120x1440 --touch		
+server_restart	live-script
