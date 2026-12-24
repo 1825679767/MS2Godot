@@ -20,6 +20,9 @@ public sealed class SkillLevelData
     public string StringParam = "";
     /// <summary>&lt;level meso&gt; (:928).</summary>
     public int Meso;
+    /// <summary>The GMS2 level's &lt;consume useItem&gt; (@gms m_consume.m_bUseItem, skillblocks_gms2.cpp:97): the use takes the item
+    /// itself, so a quick slot keeps the item's uid.</summary>
+    public bool UseItem;
     /// <summary>The skill the level belongs to (SkillLevelData(SkillData*); GetSkill / GetSkillId).</summary>
     public SkillData Skill;
     /// <summary>HasSequenceName @0x140804450 (:873): a &lt;motion&gt; of the level has a sequenceName (SkillMotionData::Load :1161).</summary>
@@ -935,6 +938,7 @@ public sealed class SkillData
                 if (lv.Sp == 0 && cs != null) lv.Sp = Xml.Int(cs, "sp");
                 if (lv.Ep == 0 && cs != null) lv.Ep = Xml.Int(cs, "ep");
                 if (lv.Meso == 0) lv.Meso = Xml.Int(consume, "money");
+                lv.UseItem = Xml.Int(consume, "useItem") != 0;
             }
             // the GMS2 per-skill files: the level's own combo and changeSkill blocks when <basic> has none
             // (Ms2.Formats.World.SkillTable.LevelBlock); a KMS row's levels keep the basic ones

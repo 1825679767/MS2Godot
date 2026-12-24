@@ -5587,6 +5587,7 @@ public partial class HudScene : Node, IUiStageHost
             CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport()),   // FUN_1422aeed0(2): a quick slot dropped on the world is emptied
             SlotWorld = RefreshSlotWorld,
             OnSurvivalField = OnGlobalSurvivalField,
+            QuestRewarded = static id => Ms2Godot.Net.LiveSession.Instance?.Quests.Get(id)?.State == 2,
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, optionHost?.GetPadKind() ?? 0, Ms2Godot.Movement.PadPoll.Model),
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
@@ -7633,6 +7634,7 @@ public partial class HudScene : Node, IUiStageHost
         Action<Ms2.Net.Packets.RequestFieldEnter> onFieldMove = _ => { playerInfo.DropPredictions(); inventory?.DropMoves(); };
         live.SkillBookChanged += onBook;
         live.Items.Changed += onBag;
+        live.Items.Added += playerInfo.OnItemAdded;
         live.KeyTableChanged += onKeys;
         hudModel.Keys.KeyBindingChanged += onBind;
         playerInfo.QuickSlotPageChanged += onPageChanged;
@@ -7645,6 +7647,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             live.SkillBookChanged -= onBook;
             live.Items.Changed -= onBag;
+            live.Items.Added -= playerInfo.OnItemAdded;
             live.KeyTableChanged -= onKeys;
             hudModel.Keys.KeyBindingChanged -= onBind;
             hudModel.Keys.KeysSentToServer -= keysSentHandler;

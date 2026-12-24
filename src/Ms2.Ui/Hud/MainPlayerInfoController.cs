@@ -1461,10 +1461,43 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         return true;
     }
 
+    /// <summary>CQuestManagerCommon::IsQuestRewarded.</summary>
+    public Func<int, bool> QuestRewarded = _ => false;
+
+    /// <summary>
+    /// UIMainPlayerInfo::vfunc_2 @0x1419f09e0 (uimainplayerinfo.cpp:946), an item that came into the bag:
+    /// CKeyTable::FUN_14142f1c0 puts a job item (<see cref="Skills.QuickSlotEdit.JobItemSlot"/>) on its own slot when that is
+    /// empty, no shown slot has the item and the job's quests are rewarded, and sends it. On a survival field of the global client
+    /// only a survival item (the item file's survival mark) goes on by itself, by FUN_14142ef50: with a skill set on
+    /// (m_nLocked 1) and no shown slot with the item, the first free slot takes it, and nothing is sent.
+    /// </summary>
+    public void OnItemAdded(Ms2.Net.Packets.EquipItem item)
+    {
+        if (Host?.Entity == null || Model.ServerKeys is not { } t) return;
+        bool survival = OnSurvivalField?.Invoke() == true;
+        int slot = Skills.QuickSlotEdit.JobItemSlot(item.Id);
+        if (survival ? !t.Locked : slot == -1 || !Shown(slot).IsEmpty) return;
+        var w = World();
+        if (w.ItemData(item.Id) is not { } d || survival && d.Survival == 0) return;
+        int skill = Skills.QuickSlotEdit.ItemSkillId(w, d), page = t.CurrentPage;
+        long uid = survival ? Skills.QuickSlotEdit.SlotUid(w, d, skill, item.Uid) : item.Uid;
+        if (Skills.QuickSlotEdit.HasSlotMatch(Shown, skill, item.Id, uid, Skills.QuickSlotEdit.ShownSlotCount)) return;
+        if (survival) slot = Skills.QuickSlotEdit.FirstFreeSlot(Shown);
+        else if (!Skills.QuickSlotEdit.JobItemQuestsDone(Model.Player.JobGroup, QuestRewarded)) return;
+        if (slot == -1 || !t.HasPage(page) || page != SlotFieldsPage) return;
+        var e = new Ms2.Net.Packets.QuickSlotEntry(skill, item.Id, uid);
+        t.SetEntry(page, slot, e);
+        slotFields[slot] = e;
+        fixedSlots[slot] = false;                                               // SetFixed(0)
+        PushSlot(slot);                                                         // vfunc_10
+        Model.Keys?.RebuildActionKeyMaps();
+        if (!survival) Skills.QuickSlotEdit.Add(w, Model.IsFeatureEnabled, Send, Notice, skill, item.Id, uid, page, slot);
+    }
+
     /// <summary>
     /// InvenSlot::vfunc_14 case 7 (invenslot.cpp:960), a bag item's right click in use mode 7: an item passing FUN_14053e460;
-    /// its skill (FUN_141769320); a ride item with a UGC mesh and no UGC id: box 0x2e8 and nothing more. The uid sent is 0 for a
-    /// consumable (FUN_14053d270, type 2) whose skill is not of the item count kinds (FUN_1407e9ea0), else the item's. Then
+    /// its skill (FUN_141769320); a ride item with a UGC mesh and no UGC id: box 0x2e8 and nothing more. The uid sent is
+    /// <see cref="Skills.QuickSlotEdit.SlotUid"/>. Then
     /// FUN_14092fac0 (<see cref="Skills.QuickSlotEdit.Append"/>) on the key table's page (CKeyTable::FUN_140a700b0).
     /// </summary>
     public bool AddItemFromBag(Items.Item item)
@@ -1478,8 +1511,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             NoticeBox(Skills.QuickSlotEdit.RideUgcNotice);
             return false;
         }
-        bool countKind = w.Tables.GetSkillData((uint)skill)?.IsItemCountKind == true;
-        long uid = d.IsConsumable && !countKind ? 0 : item.Uid;
+        long uid = Skills.QuickSlotEdit.SlotUid(w, d, skill, item.Uid);
         int page = Model.ServerKeys?.CurrentPage ?? 0;
         if (!Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skill, item.ItemId, uid, page)) return false;
         if (!w.SkillSetActive && Model.ServerKeys is { } t) PredictMove(t, page, -1, new Ms2.Net.Packets.QuickSlotEntry(skill, item.ItemId, uid));
