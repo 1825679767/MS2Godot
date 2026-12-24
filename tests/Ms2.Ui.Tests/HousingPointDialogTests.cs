@@ -269,6 +269,7 @@ public class HousingPointDialogTests
         foreach (string f in new[] { "buildInteriorInfo", "buildInteriorList", "buildInteriorExtension" })
             Assert.That(host.Has(host.Entity, f), Is.True, f);
         Assert.That(c.Point(), Is.GreaterThan(0));
+        Assert.That(Convert.ToDouble(host.Get(host.Entity, "y")), Is.EqualTo(34), "the resize window's place, which this one inherits (vfunc_43 @0x140c2bdb0)");
         c.OnCubesChanged();
         for (int i = 0; i < 10; i++) p.Tick();
         Assert.That(rt.Errors, Is.Empty, "the three builds run without an error");
