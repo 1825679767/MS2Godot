@@ -4,7 +4,8 @@ namespace Ms2.Formats.World;
 
 /// <summary>
 /// The pickup tests of CDropItem (dropitem.cpp:782-880) and the key handler MyPC::FUN_141530db0 (mypc.cpp:4712). The clock is the
-/// game's millisecond tick. The drop-guide restriction (<c>IsRestricted(7)</c>) is not modelled.
+/// game's millisecond tick. STILL-OPEN: the guide's ItemPickup limit (<c>CGuideManager::IsRestricted(7)</c>, dropitem.cpp:801, :856) is
+/// not asked by the pickups.
 /// </summary>
 public static class DropPickup
 {

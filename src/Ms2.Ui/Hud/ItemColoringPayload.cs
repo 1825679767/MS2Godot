@@ -194,16 +194,17 @@ public static class ItemColoringPayload
     /// UIBeautyShopDialog::vfunc_86 (@0x1418c5ec0, client/ms2/uibeautyshopdialog.cpp:1054-1079):
     /// FUN_140f327a0(spData, GetPaletteId(itemId), item, 1), then { skincolor, skinSelectedIndex }.
     /// </summary>
+    /// <param name="shopPalette"><see cref="BeautyShopDialogController.ShopPalette"/>: replaces the item's own palette when over 0.</param>
     public static IDictionary<string, object> BuildBeautySkinColor(BeautyCustomize cust, int itemId, GameTables tables,
         Func<int, bool> featureEnabled = null, Func<int, int, (bool Found, bool Locked)> achieveLock = null,
-        int paletteOverride = 0)
+        int shopPalette = 0)
     {
         if (cust == null || tables == null || itemId == 0) return null;
         var data = tables.Items.Get(itemId);
         if (data == null) return null;
         var model = tables.ItemModels.ForItem(data);
         if (model == null) return null;
-        int pal = paletteOverride > 0 ? paletteOverride : model.Palette;
+        int pal = shopPalette > 0 ? shopPalette : model.Palette;
         var item = new Dictionary<string, object>();
         uint c1 = unchecked((uint)cust.GetSkinColor(0));
         uint c2 = unchecked((uint)cust.GetSkinColor(1));
