@@ -113,6 +113,7 @@ src/Ms2.Ui/Hud/DungeonClosingPhotoWindow.cs	m.Name	10	masked where it is drawn: 
 src/Ms2.Ui/Hud/DungeonLobbyController.cs	name	-	game data
 src/Ms2.Ui/Hud/DungeonRewardDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/DungeonRoomDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	c.Name	-	game data
 src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	m.Name	-	game data
 src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	name	2	masked where it is drawn: SetMember puts ShownName on it
 src/Ms2.Ui/Hud/DungeonRoomInfoPanel.cs	target	-	game data
@@ -225,6 +226,7 @@ src/Ms2.Ui/Hud/MessageBoxData.cs	e.Name	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	name	5	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	name ?? ""	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	target	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerController.cs	Ms2.Net.Packets.ChatStickerRequest.Send(id, Name, SelectedType())	1	stays real: the request, the menu and the reply target need the real name
 src/Ms2.Ui/Hud/MessengerController.cs	Name	-	game data
@@ -289,6 +291,7 @@ src/Ms2.Ui/Hud/RankPvPDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/RealEstateDialogController.cs	OwnerName	1	stays real: the report request needs the real name
 src/Ms2.Ui/Hud/RecallUserBox.cs	new RecallUserText(invite.Name, 4)	1	a send: the server gets the name
 src/Ms2.Ui/Hud/ReportDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/RewardDashboardDialogController.cs	Name	-	game data
 src/Ms2.Ui/Hud/RewardNotifyController.cs	CountedName(name, n)	-	game data
 src/Ms2.Ui/Hud/RewardNotifyController.cs	name	-	game data
 src/Ms2.Ui/Hud/RoomStageDungeonCli.cs	name	-	game data
@@ -396,6 +399,7 @@ src/Ms2.Ui/Shop/MeratMarketDialogController.cs	b.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	clsName.Length == 0 ? "UIMeratMarketDialog_tab" : clsName	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Shop/MeratPacks.cs	row.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	m.Name ?? ""	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "")	-	game data
 src/Ms2.Ui/Shop/MeratPurchaseQueue.cs	b.Name	-	game data

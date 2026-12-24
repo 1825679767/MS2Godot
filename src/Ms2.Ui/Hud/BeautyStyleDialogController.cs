@@ -620,22 +620,62 @@ public sealed class BeautyStyleDialogController : UiController
             if (item == null || item.Id == 0) return;
             if (!IsGenderAllowed(item.Id)) { Plain("s_beauty_msg_error_style_disable_gender"); return; }
         }
-        if (OpenBill == null || Customize == null || ShopMode != 4 || FeePriceText == null) return;
-        var fee = GetFee(out uint price);
-        bool changed = Customize.HasChanges;   // FUN_140cd2a00
-        if (!changed) price = 0;
-        string row = Model.Tables.Common("s_bill_list_row");
-        string detail = ClientFormat.Format(row, Host.Player.Translate?.Invoke(changed ? "$s_beauty_change_style" : "$s_beauty_none") ?? "");
-        string cost = changed ? FeePriceText(fee, price) : Model.Tables.Common("s_beauty_fee_default");
+        if (OpenBill == null || BuildBill(out var fee) is not { } bill) return;
         OpenBill(new BillData
         {
             Answer = OnBillAnswer,
-            Category = Host.Player.Translate?.Invoke("$s_beauty_saved_hair_style") ?? "",
-            Rows = new() { (detail, cost) },
+            Category = bill.Category,
+            Rows = new() { (bill.Detail, bill.PriceText) },
             ShopKind = 2,
             FeeType = fee.Type, FeeItemId = fee.ItemId, FeeIconTag = fee.IconTag ?? "",
-            Price = price,
+            Price = bill.Total,
         });
+    }
+
+    /// <summary>BuildBillRows (@0x140f084e0, :1632): the one row of a changed hair (its fee) or of an unchanged one (no fee); null without
+    /// a Customize or outside shop mode 4.</summary>
+    BeautyBill BuildBill(out BeautyPayment fee)
+    {
+        fee = GetFee(out uint price);
+        if (Customize == null || ShopMode != 4 || FeePriceText == null || fee == null) return null;
+        bool changed = Customize.HasChanges;   // FUN_140cd2a00
+        if (!changed) price = 0;
+        string row = Model.Tables.Common("s_bill_list_row");
+        return new BeautyBill(Host.Player.Translate?.Invoke("$s_beauty_saved_hair_style") ?? "",
+            ClientFormat.Format(row, Host.Player.Translate?.Invoke(changed ? "$s_beauty_change_style" : "$s_beauty_none") ?? ""),
+            changed ? FeePriceText(fee, price) : Model.Tables.Common("s_beauty_fee_default"), price);
+    }
+
+    // ---- tooltips (vfunc_45 @0x140f04f80, :1064-1106) -------------------------------------------------------------------------
+
+    /// <summary>GetLanguage: the field order of the save date (FUN_14083bab0). Host-set.</summary>
+    public Func<int> Language = () => 0;
+
+    /// <summary>
+    /// vfunc_45 (@0x140f04f80), the movie's getUserData. "getTooltipFee": the bill rows under the fee, an empty object without them.
+    /// "getTooltip"(idx, slot): by the slot's "index" the saved style's name, save date and price (common 0x275), or the advice to
+    /// save one for a slot without a style; an empty object without a slot.
+    /// </summary>
+    public override object GetUserValue(string name, object[] args)
+    {
+        if (Host?.RT == null) return null;
+        if (string.Equals(name, "getTooltipFee", StringComparison.OrdinalIgnoreCase))
+            return BeautyShopDialogController.FeeTooltip(Host, BuildBill(out _));
+        if (!string.Equals(name, "getTooltip", StringComparison.OrdinalIgnoreCase)) return null;
+        if (args is not { Length: >= 2 } || Rt.IsNullish(args[1])) return Host.Obj();
+        string text;
+        if (SavedAt(Rt.ToInt32(Host.Get(args[1], "index"))) is not { } item) text = Model.Tables.Common("s_beauty_tooltip_recommand_save_style");
+        else
+        {
+            var fee = GetFee(out _);
+            if (fee == null || FeePriceText == null) return null;
+            string date = HomeSaveSlotDialogController.DateText(Ms2.Net.MsTime.LocalTm(item.CreationTime), Language(), "/");
+            text = ClientFormat.Format(Model.Tables.Common(0x275) ?? "", ItemName(item.Id),
+                ClientFormat.Format(Model.Tables.Common(0x276) ?? "", date), FeePriceText(fee, FeeAmount));
+        }
+        var tip = AsTooltip.Text(text);
+        tip?.SetTooltipAlign(5);
+        return tip;
     }
 
     /// <summary>The bill dialog's answer (OnMessage @0x140f04e50 :1054): result 0 applies the selected style.</summary>

@@ -317,4 +317,39 @@ public class TargetLookCenterCameraTests
         Assert.That(cam.Yaw - yaw, Is.EqualTo(0.5f).Within(0.02f));
         Assert.That(pitch - cam.Pitch, Is.EqualTo(0.5f).Within(0.03f));
     }
+
+    /// <summary>The look-center mode is a CTargetCameraMode: an extra distance glides its eye out and back as the follow
+    /// camera's (worldservice_1.cpp:9845: mode 2 or 0x13), and a view zoomed in by hand stays.</summary>
+    [Test]
+    public void AnExtraDistanceGlidesOutAndBackInTheLookCenterMode()
+    {
+        static float Run(TargetLookCenterCamera c, float best, float scale)
+        {
+            float most = 0;
+            for (int i = 0; i < 200; i++)
+            {
+                float d = c.Distance;
+                c.Frame(1f / 60f, Vector3.Zero, 9000);
+                most = MathF.Max(most, MathF.Abs(c.Distance - d));
+                c.SetExtra(best, 200f, scale);
+            }
+            return most;
+        }
+        var cam = Entered();
+        Assert.That(Run(cam, 200f, 2f), Is.Zero, "no source: nothing moves");
+        float step = Run(cam, 600f, 3f);
+        Assert.That(cam.Distance, Is.EqualTo(1800f));
+        Assert.That(cam.ExtraDistance, Is.EqualTo(600f));
+        Assert.That(step, Is.InRange(1f, 27f));
+        Run(cam, 200f, 2f);
+        Assert.That(cam.Distance, Is.EqualTo(1200f), "the distance it had");
+
+        var near = Entered();
+        near.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Zoom: 1, Wheel: 6));
+        Run(near, 200f, 2f);
+        float by = near.Distance;
+        Assert.That(by, Is.LessThan(1100f));
+        Assert.That(Run(near, 600f, 3f), Is.Zero, "zoomed in: only the limit moves");
+        Assert.That(near.Distance, Is.EqualTo(by));
+    }
 }

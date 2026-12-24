@@ -224,7 +224,7 @@ public sealed partial class MeratMarketDialogController
             int hand = 0;
             if (slot == 0 && !pc.IsItemWorn(item) && IconsOf(at.Kind) is { } icons)
                 hand = ShopAvatarPreview.HandSlot(d, icons.ContainsKey(4), icons.ContainsKey(5), lastHand[at.Kind]);
-            shown = PutOn(pc, item, hand);
+            shown = PutOn(pc, item, hand, at.Kind, slot);
             pieces.Add(shown);
             if (slot == 0) slot = shown.Slot;
         }

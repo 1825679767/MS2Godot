@@ -15,6 +15,7 @@ public partial class LiveSession
 {
     /// <summary>A GameToGame is in progress: the old connection is gone and the next server's entry has not come yet.</summary>
     public bool Migrating { get; private set; }
+    bool leftExtendedServer;   // the server a move leaves was an extended one (ExtendedServer)
     /// <summary>
     /// WorldService's field id (GetFieldId, m_284): every field entry's map (<see cref="Ms2.Net.FieldEntry.WorldFieldId"/>, set by the
     /// login's and the next server's entry too), except from a GameToGame until the next field entry, where FUN_141bbc580(0, field)
@@ -62,6 +63,8 @@ public partial class LiveSession
         if (keep == 0) TearDownForMove();
         moveClock.Restart();
         ResetReconnect();
+        FieldRewards.Clear();    // they are the old server's; the next one sends its own
+        leftExtendedServer = ExtendedServer;
         var old = game;
         game = null;
         gameGeneration++;   // the old transport's late events are not this move's
@@ -110,7 +113,7 @@ public partial class LiveSession
             try
             {
                 GD.Print($"live: GameToGame connects to {GameClient.EndpointText(targetHost, targetPort)} (attempt {attempt + 1})");
-                var (e, t) = await GameClient.EnterEndpointAsync(targetHost, targetPort, m.Token, accountId, machine, ct: ct, requestGlobalFactor: !Factors.Applied);
+                var (e, t) = await GameClient.EnterEndpointAsync(targetHost, targetPort, m.Token, accountId, machine, ct: ct, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version);
                 // the move was given up while the entry ran: nothing is taken, the connection goes
                 if (Stale()) { t.Dispose(); return; }
                 bool swap = keptMap != 0 && SeamlessChannelMove.Kept(e, keptMap) && KeepableMap() == keptMap;

@@ -11,13 +11,20 @@ namespace Ms2.Ui.Hud;
 /// payloads live in <see cref="ItemColoringPayload"/>.
 /// <para>One colour slot is the whole dye: CItemData::IsCustomizable (itemdata.cpp:1286-1294) refuses an item with more than one default
 /// colour, and the item's record on the wire carries slot 0 only (itemextradata.cpp:203). The colours of such an item run by themselves.</para>
-/// <para>STILL-OPEN: the owner palette override of Customize::GetPalette, the colour delay (m_n2c) and the hair-apply effect.</para>
+/// <para>STILL-OPEN: the colour delay (m_n2c) and the hair-apply effect.</para>
 /// </summary>
 public sealed class ItemColoringOwnCustomize : IItemColoringCustomize
 {
     readonly BeautyCustomize cust;
     /// <summary>The palette of the hair colours: FUN_140f02bc0 (uibeautyshopstyledialog.cpp:768).</summary>
     public const int HairPalette = 100000000;
+
+    /// <summary>
+    /// Customize::GetPalette (customize.cpp:2122) as the beauty shop sets it (uibeautyshopdialog.cpp:1655): the talking npc's palette,
+    /// 0 without one. The client also stores the palette of the item worn at the open there, which would put that palette's colours on
+    /// another item picked later; here the palette the colour was picked from stays.
+    /// </summary>
+    public int OwnerPalette;
 
     readonly ColorPaletteTable palettes;
     readonly Func<int, bool> isEyeItem;
@@ -58,11 +65,13 @@ public sealed class ItemColoringOwnCustomize : IItemColoringCustomize
     /// EditItems::ApplyPalette (customize.cpp:441): needs the edit item and a palette; for an avatar colour item applies
     /// both skin channels (FUN_141423760, itemugcmesh.cpp:587); otherwise puts the row of the palette and colour serial
     /// number (GetPaletteColorBySN) on the worn item as FUN_141423cf0 does, with the eye values for slots 0 and 2 when
-    /// the palette is the hair palette and the item is an eye item.
+    /// the palette is the hair palette and the item is an eye item. <see cref="OwnerPalette"/> replaces any palette but the
+    /// hair palette (:448-450).
     /// </summary>
     public void ApplyPalette(uint palette, uint color)
     {
         if (palette == 0) return;
+        if (OwnerPalette > 0 && palette != HairPalette) palette = (uint)OwnerPalette;
         var row = palettes.BySN((int)palette, (int)color);
         if (row == null) return;
         if (IsEditAvatarColor)
