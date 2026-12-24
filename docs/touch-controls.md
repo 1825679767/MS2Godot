@@ -57,7 +57,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 
 | part | place |
 |---|---|
-| chat | beside the stick; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
+| chat | beside the stick, or beside the compact quests and party where they reach down to it; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
 | quest tracker | at the top beside the party, or beside the chat where the boss bar or the mission panel leaves no room; it shows as many quests as fit, the others are on its next page |
 | buffs, debuffs | beside the health globe, the buffs on the stick's side; with "Original windows" the strip on the buttons' side goes above the other one |
 | menu icons | two rows of six in the corner below the stick, each icon at least 7 mm for a finger; with the option "Below the skills" the bottom row stays there and the upper icons take its place below the stick |

@@ -152,7 +152,8 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Buffs, 0f, 0f), A(TouchHudPart.Buffs, 0f, 1f, -4f), TouchWhen.MovieBuffs),
 
         // the chat: beside the stick, over the menu's icons there, level with its middle or over the cast bar; else just above the stick,
-        // its edge on the party's, or beside the party; beside a raid's party that has its place; or in the free corner
+        // its edge on the party's, or beside the party; beside a raid's party that has its place; or in the free corner;
+        // the compact quests and party take that corner down to the stick: beside them, over the cast bar
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.MenuIcons, 0f, 1f, -4f), TouchWhen.MenuByStick),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Stick, .5f, 1f), TouchWhen.MenuBySkills),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.CastBar, 0f, 1f, -4f)),
@@ -160,6 +161,7 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 1f, 0f, 4f), A(TouchHudPart.Stick, 0f, 1f, -3f), TouchWhen.RightHanded),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 0f, 1f, -4f), A(TouchHudPart.CastBar, 0f, 1f, -4f), TouchWhen.LeftHanded),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f), TouchWhen.LeftHanded),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.QuestStrip, 1f, 0f, 4f), A(TouchHudPart.CastBar, 0f, 1f, -4f), TouchWhen.RightHanded),
 
         // the quest tracker: a phone has no room beside the buttons, so it goes to the top, beside the party or in its place; with a
         // mission panel too high for that (a large interface on a flat screen), beside the chat
