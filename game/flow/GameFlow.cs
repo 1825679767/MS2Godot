@@ -73,6 +73,7 @@ public partial class GameFlow : Node
     {
         if (instance != null) return;
         instance = new GameFlow { Name = "GameFlow", ProcessMode = ProcessModeEnum.Always };
+        Ms2.Ui.InputBlock.SceneLeaving = static () => SceneLeaving;
         tree.Root.CallDeferred(Node.MethodName.AddChild, instance);
     }
 
@@ -317,6 +318,17 @@ public partial class GameFlow : Node
     // ---- transitions -------------------------------------------------------------------------------------------
 
     int transitionGen;
+    /// <summary>Counts the state changes (0 without the flow): work that waits sees by it that the player went on.</summary>
+    public static int Transition => instance?.transitionGen ?? 0;
+
+    int leavingGen = -1;
+    /// <summary>The state change now under way still waits with the old scene on screen: that scene takes no more input
+    /// (<see cref="Ms2.Ui.InputBlock.SceneLeaving"/>). It ends with the next state change by itself.</summary>
+    public static bool SceneLeaving
+    {
+        get => instance is { } f && f.leavingGen == f.transitionGen;
+        set { if (instance is { } f) f.leavingGen = value ? f.transitionGen : -1; }
+    }
 
     public void Go(State next)
     {
@@ -361,7 +373,7 @@ public partial class GameFlow : Node
                 DiscordPresence.SetMenus();
                 int scriptedJob = int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int j) ? j : 0;   // scripted runs: the job page opens on this job code
                 if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob, gen);
-                else CharacterCreateScene.Enter(GetTree(), scriptedJob);
+                else EnterCreate(scriptedJob, gen);
                 break;
             }
             case State.Loading: BeginLoading(); break;
@@ -526,19 +538,48 @@ public partial class GameFlow : Node
         Change(LobbyScene);
     }
 
+    async void EnterCreate(int startJob, int gen)
+    {
+        if (await LanguageReady(gen)) CharacterCreateScene.Enter(GetTree(), startJob);
+    }
+
     async void EnterCreateFromScene(Node fromScene, int startJob, int gen)
     {
+        if (!await LanguageReady(gen)) return;
         var img = await Ui.CharacterListScene.CaptureField(this);
         if (gen != transitionGen || Current != State.Create || !IsInstanceValid(this) || !IsInsideTree()) return;
         CharacterCreateScene.EnterFrom = img != null ? ImageTexture.CreateFromImage(img) : null;
         CharacterCreateScene.Enter(GetTree(), startJob);
     }
 
-    void Change(string path)
+    async void Change(string path)
     {
         GameTts.Stop();
-        GameOptions.ApplyPendingLanguage();   // ours: a language chosen in the field is used from the next scene on
-        GetTree().ChangeSceneToFile(path);
+        if (await LanguageReady(transitionGen)) GetTree().ChangeSceneToFile(path);
+    }
+
+    /// <summary>
+    /// Ours: a language chosen earlier and not in use yet (the field's options, or a build login or character select did not wait for)
+    /// is used from the next scene on; its tables are built first, off this thread, with <see cref="Ui.LanguageTablesLine"/> up. False when
+    /// another state change came meanwhile: that one waits itself.
+    /// </summary>
+    async Task<bool> LanguageReady(int gen)
+    {
+        // again after a wait: another language can be chosen while the old scene is still up
+        while (GameOptions.PendingLanguageTables() is { } tables)
+        {
+            if (tables.IsCompleted)
+            {
+                GameOptions.ApplyPendingLanguage();
+                break;
+            }
+            Ui.LanguageTablesLine.ShowWhile(tables);
+            leavingGen = gen;   // the old scene is still up: no second login or start from it
+            await tables;
+            if (gen != transitionGen || !IsInstanceValid(this) || !IsInsideTree()) return false;
+            leavingGen = -1;
+        }
+        return true;
     }
 
     /// <summary>The launcher's Single player: the offline flow, with no live session attached.</summary>
@@ -808,6 +849,7 @@ public partial class GameFlow : Node
         switch (end)
         {
             case ServerListConnectEnd.Entered:
+                transitionGen++;      // the scene is entered again: what still waits for the list just left (a language's reload) ends
                 Change(LobbyScene);   // CSceneStateMulti back to its select scene with the new list
                 break;
             case ServerListConnectEnd.AlreadyLogin:
@@ -1086,6 +1128,19 @@ public partial class GameFlow : Node
     public override void _Process(double delta)
     {
         if (loadingFrames < 0) return;
+        // ours: the HUD is built once per session, so a language still waiting is put to use before it, under the loading screen
+        if (loadingFrames == 3 && GameOptions.PendingLanguageTables() is { } tables)
+        {
+            if (!tables.IsCompleted)
+            {
+                Ui.LanguageTablesLine.ShowWhile(tables);
+                return;
+            }
+            GameOptions.ApplyPendingLanguage();
+        }
+        // ours: no setup step built the tables (its build failed): built now, off this thread, before the game scene reads them
+        if (loadingFrames == 3 && Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null
+            && DataCache.TablesOnce(PackSet.Shared(data)) is { IsCompleted: false }) return;
         loadingFrames++;
         if (loadingFrames == 4) GetTree().ChangeSceneToFile(GameScene);
         else if (loadingFrames > 4 && GetTree().CurrentScene?.SceneFilePath == GameScene)

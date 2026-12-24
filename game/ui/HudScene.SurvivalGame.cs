@@ -45,7 +45,8 @@ public partial class HudScene
         Action onResult = OnSurvivalResult;
         Action onStart = OnSurvivalGameStart;
         Action<bool> onFinish = OnSurvivalGameFinish;
-        Action<SurvivalKill> onKill = k => EnsureSurvivalKillLog(m).AddKill(k.Killer, k.Victim);
+        Action onWinner = () => ObserveSurvivalWinner(m);
+        Action<SurvivalKill> onKill = k => EnsureSurvivalKillLog(m).AddKill(k);
         Action onOwnKills = () => SurvivalKillLog?.RefreshStatus();
         Action<bool> onCounts = _ => SurvivalKillLog?.RefreshStatus();
         Action onZones = () => EnsureStormBar().OnZones(m.Storm);
@@ -53,6 +54,7 @@ public partial class HudScene
         m.ResultReceived += onResult;
         m.GameStarted += onStart;
         m.GameFinished += onFinish;
+        m.WinnerObserved += onWinner;
         m.Killed += onKill;
         m.OwnKillsChanged += onOwnKills;
         m.AliveCountsChanged += onCounts;
@@ -64,6 +66,7 @@ public partial class HudScene
             m.ResultReceived -= onResult;
             m.GameStarted -= onStart;
             m.GameFinished -= onFinish;
+            m.WinnerObserved -= onWinner;
             m.Killed -= onKill;
             m.OwnKillsChanged -= onOwnKills;
             m.AliveCountsChanged -= onCounts;
@@ -80,6 +83,16 @@ public partial class HudScene
             survivalObserver = null;
             stormBar = null;
         };
+    }
+
+    /// <summary>ObserveWinner (global @0x140583050): the observer camera looks at the winner the player is or watches.</summary>
+    void ObserveSurvivalWinner(MapleSurvivalManager m)
+    {
+        if (player == null || !IsInstanceValid(player)) return;
+        long winner = m.WinnerToObserve(player.DeadFlag || player.State == Player.MoveState.Dead,
+            stateObserver.Active ? stateObserver.TargetId : null);
+        if (winner != 0 && Net.LiveSession.Instance?.FieldObjectOfCharacter(winner) is int objectId)
+            (field ?? FindField(this))?.TriggerCamera?.EnterLocal(StateObserverController.PendingCameraId, objectId, true);
     }
 
     void UnwatchSurvivalGame()
@@ -110,6 +123,12 @@ public partial class HudScene
             Common = id => hudModel?.Tables?.Common(id) ?? "",
             MyName = () => hudModel?.HasLocalPlayer == true ? hudModel.Player.Name : null,
             CharacterIdByName = SurvivalCharacterIdByName,
+            Gms2 = m.Gms2,
+            NowMs = () => (long)Godot.Time.GetTicksMsec(),
+            ObserverCount = () => Net.LiveSession.Instance?.ObserversOf(m.LocalCharacterId()) ?? 0,
+            NpcName = id => hudModel?.Tables?.NpcNameWithTitle(id) ?? "",
+            SkillName = id => hudModel?.Tables?.SkillName((uint)id) ?? "",
+            EffectName = id => hudModel?.Tables?.AdditionalDescription((uint)id, 1, "name") ?? "",
         };
         c.Unloaded += () => { if (survivalKillLog == c) DropSurvivalMovie(ref survivalKillLogMovie); };
         return c;
@@ -141,6 +160,7 @@ public partial class HudScene
         c.FieldId = SurvivalFieldId ?? 0;
         OpenSurvivalKillLog(c);
         c.OnGameStart();
+        survivalResult?.OnGameStart();
         if (StormBar == null) OpenStormBar(EnsureStormBar());
     }
 
@@ -181,6 +201,7 @@ public partial class HudScene
     {
         CloseSurvivalGameHud();
         survivalObserver?.OnGameFinish(localIn);
+        EnsureSurvivalResult(Survival).OnGameFinish(localIn);   // the global client's finish line
     }
 
     /// <summary>UISurvivalKillLogDialog::CloseGameHud (survivalkilllogdialog.cpp:68-78): the game is off, the kill log and the storm
@@ -199,9 +220,11 @@ public partial class HudScene
     void SurvivalGameTick()
     {
         StormBar?.Tick();
+        SurvivalResult?.Tick();
         if (survivalKillLog == null) return;
-        if (SurvivalKillLog != null)
+        if (SurvivalKillLog is { } log)
         {
+            log.Tick();
             if (SurvivalFieldId is not int fid || fid != survivalKillLog.FieldId) CloseSurvivalGameHud();
             else if (survivalKillLog.InGame && SurvivalLocalObserving() && survivalObserver is not { IsOpen: true }) OpenSurvivalObserver();
         }
@@ -244,6 +267,35 @@ public partial class HudScene
         return "";
     }
 
+    /// <summary>CPartyManager::FUN_141631dd0: a member with a proxy on this field that is not dead.</summary>
+    bool SurvivalPartyMemberAlive()
+    {
+        if (partyBook is not { } book || Net.LiveSession.Instance is not { } live) return false;
+        foreach (var p in book.Members)
+            if (live.PlayerProxy(p.CharacterId) is { IsDead: false }) return true;
+        return false;
+    }
+
+    /// <summary>Global GetWinnerNames (@0x1405824a0).</summary>
+    static string SurvivalWinnerNames(MapleSurvivalManager m)
+    {
+        string names = "";
+        for (int i = 0; i < m.FinishList.Count; i++)
+            if (SurvivalNameOfCharacter(m.FinishList[i]) is { Length: > 0 } name) names = names.Length == 0 ? name : names + ", " + name;
+        return names;
+    }
+
+    /// <summary>A client constant of the survival content, or the client's own default.</summary>
+    int SurvivalConstant(string key, int def) => (slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs)).Int(key, def);
+
+    /// <summary>The result window's area effect; null puts back the field's own (the original clears it, which would also drop an effect
+    /// the map itself set).</summary>
+    void SetSurvivalAreaEffect(string effect)
+    {
+        if ((field ?? FindField(this)) is not { } f) return;
+        f.ApplyAreaEffect(effect ?? Net.LiveSession.Instance?.FieldEffectEvents.AreaEffect(SurvivalFieldId ?? 0, f.MapEffectId) ?? f.MapEffectId);
+    }
+
     SurvivalObserverDialogController EnsureSurvivalObserver(MapleSurvivalManager m)
     {
         if (survivalObserver != null && survivalObserverOwner == m) return survivalObserver;
@@ -259,6 +311,11 @@ public partial class HudScene
             Stop = () => Net.LiveSession.Instance?.SendMinigame(new SpectateMushtopiaStop()),
             Leave = () => Net.LiveSession.Instance?.SendTalk(new RequestMoveFieldLeave()),
             NowMs = () => (long)Godot.Time.GetTicksMsec(),
+            Gms2 = m.Gms2,
+            SquadField = () => CurrentFieldMapType() == 16,
+            PartyMemberAlive = SurvivalPartyMemberAlive,
+            WinnerNames = () => SurvivalWinnerNames(m),
+            LeaveWaitMs = () => SurvivalConstant("SurvivalLeaveFieldWaitingTime", SurvivalObserverDialogController.DefaultLeaveWaitMs),
             FieldId = () => SurvivalFieldId ?? 0,
             Observing = SurvivalLocalObserving,
             // the flag the client keeps at GMS 0x4ab450 is most likely the squad mode; read here as the party's squad registration
@@ -294,6 +351,18 @@ public partial class HudScene
             Table = () => hudModel?.Tables?.MapleSurvival,
             FeatureEnabled = id => hudModel?.IsFeatureEnabled(id) == true,
             ObserverShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownSurvivalObserver") == true,
+            Gms2 = m.Gms2,
+            ShutdownNotice = () => SystemNoticeText(hudModel?.Tables?.Common(SurvivalGameResultDialogController.ShutdownNoticeKey), 1, true),
+            SquadField = () => CurrentFieldMapType() == 16,
+            PartyMemberAlive = SurvivalPartyMemberAlive,
+            WinnerNames = () => SurvivalWinnerNames(m),
+            NowMs = () => (long)Godot.Time.GetTicksMsec(),
+            OwnDead = () => player != null && IsInstanceValid(player) && (player.DeadFlag || player.State == Player.MoveState.Dead),
+            TopNRanking = () => SurvivalConstant("MapleSurvivalTopNRanking", SurvivalGameResultDialogController.TopN),
+            ShowDelayMs = () => SurvivalConstant("MapleSurvivalResultDialogDelayTime", SurvivalGameResultDialogController.DefaultDelayMs),
+            ShowWindow = show => { if (survivalResultMovie != null && IsInstanceValid(survivalResultMovie)) survivalResultMovie.Visible = show; },
+            AreaEffect = SetSurvivalAreaEffect,
+            HideDamageEffect = () => ObserveDamageEffect(false),
             HasLocalPlayer = () => hudModel?.HasLocalPlayer == true,
             FieldId = () => SurvivalFieldId ?? 0,
             KillerId = () => survivalKillLog?.KillerId ?? 0,

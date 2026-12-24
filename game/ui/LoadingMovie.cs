@@ -24,7 +24,7 @@ public partial class LoadingMovie : Node2D
     readonly As3View view;
     readonly Ms2.Formats.Pack.PackSet packs;
     Vector2I window;
-    int stopGen;
+    readonly LoadingScreenState state = new();
 
     public LoadingMovie(UiAssets assets, Vector2I windowSize)
     {
@@ -39,17 +39,21 @@ public partial class LoadingMovie : Node2D
         if (view != null) view.ImageLookup = Lookup;
         Controller.FadeInComplete += () =>
         {
-            Active = false;
-            Stopping = false;
+            // a fade the screen's last use left running says nothing about this one: the new screen stays up until its own stop
+            if (!state.FadeEnded()) return;
             if (view != null) view.MaxAdvanceDelta = 0;
+            Closed?.Invoke();
         };
     }
 
     /// <summary>Between StartProgress and the movie's OnFadeInComplete.</summary>
-    public bool Active { get; private set; }
+    public bool Active => state.Active;
+
+    /// <summary>The screen's own stop ended: its fade is over, it was stopped without one, or it was not up when it was stopped.</summary>
+    public event System.Action Closed;
 
     /// <summary>Between StopProgress and OnFadeInComplete: the screen is fading out and the field under it is seen.</summary>
-    public bool Stopping { get; private set; }
+    public bool Stopping => state.Stopping;
 
     /// <summary>The last start's showMove: the screen is a server move's (Travel.ProgressMap).</summary>
     public bool ShowsMove { get; private set; }
@@ -62,11 +66,9 @@ public partial class LoadingMovie : Node2D
     /// </summary>
     public void Start(string picture, Texture2D screenShot, string tip, bool showGuide, bool showFrame, bool showMove = false, string mask = "")
     {
-        stopGen++;
+        state.Start();
         if (view != null) { view.MaxAdvanceDelta = 0; view.SetProcessUnhandledInput(true); }
         ScreenShot = picture == null ? screenShot : null;
-        Active = true;
-        Stopping = false;
         ShowsMove = showMove;
         Controller.StartProgress(new LoadingProgressController.StartInfo
         {
@@ -82,26 +84,39 @@ public partial class LoadingMovie : Node2D
 
     /// <summary>StopProgress (uiloadingprogress.cpp:115-122): stopProgress(GetFadeOutFlag); the movie fades out (or not) and
     /// answers OnFadeInComplete. When fading out, waits for one clean drawn frame and caps per-frame delta so heavy
-    /// load/settle frames never snap the reveal halfway faded on frame 1.</summary>
+    /// load/settle frames never snap the reveal halfway faded on frame 1. A stop always lets go of the input lock
+    /// (SetModifier1(0), :117, which asks nothing of the movie): with the screen not up it does so at once.</summary>
     public void Stop(bool fade)
     {
-        if (!Active || (Stopping && fade)) return;
-        Stopping = true;
-        int gen = ++stopGen;
-        if (!fade)
+        switch (state.Stop(fade, out int ticket))
         {
-            if (view != null) view.MaxAdvanceDelta = 0;
-            Controller.StopProgress(0);
-            return;
+            case LoadingScreenState.StopStep.NotUp:
+                GD.Print("loading screen: stopped while it was not up");
+                FieldMoveCover.Lower();
+                Closed?.Invoke();
+                break;
+            case LoadingScreenState.StopStep.Now:
+                if (view != null) view.MaxAdvanceDelta = 0;
+                Controller.StopProgress(0);
+                break;
+            case LoadingScreenState.StopStep.Fade:
+                if (view != null) view.MaxAdvanceDelta = LoadingProgressController.MaxRevealStepSeconds;
+                StartFadeOutAfterFrame(ticket);
+                break;
         }
-        if (view != null) view.MaxAdvanceDelta = LoadingProgressController.MaxRevealStepSeconds;
-        StartFadeOutAfterFrame(gen);
     }
 
-    async void StartFadeOutAfterFrame(int gen)
+    /// <summary>A field move starts under this screen (<see cref="LoadingScreenState.CancelStop"/>).</summary>
+    public void CancelStop()
+    {
+        state.CancelStop();
+        if (!Stopping && view != null) view.MaxAdvanceDelta = 0;
+    }
+
+    async void StartFadeOutAfterFrame(int ticket)
     {
         if (IsInsideTree()) await DrawnFrame.Next(GetTree());
-        if (gen != stopGen || !IsInstanceValid(this) || !IsInsideTree() || !Active || !Stopping) return;
+        if (!IsInstanceValid(this) || !IsInsideTree() || !state.FadeDue(ticket)) return;
         // the field under the fading screen takes the mouse too: the fading movie no longer covers the HUD or the field
         // (the client's movie keeps its hit shapes until the fade ends; ours lets the clicks through at once)
         if (view != null) view.SetProcessUnhandledInput(false);

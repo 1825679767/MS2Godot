@@ -88,6 +88,9 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public uint Dragged { get; private set; }
     public SkillWindowHit Hover { get; private set; }
     public SkillWindowHit Pressed { get; private set; }
+    bool strayed;
+    /// <summary>The part that looks pressed: until the held mouse has left it once; back on it, it looks as any part under the mouse.</summary>
+    public SkillWindowHit Down => strayed ? default : Pressed;
 
     // the movie's window with its emblem and shadow, which stand out past the panel
     public (double Width, double Height) CentredSize => (972, 951);
@@ -139,6 +142,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     }
 
     public bool Pressing => Pressed.Part != SkillPart.None;
+    public bool TooltipWaits => Pressing && !(strayed && Hover == Pressed);
     public bool Counting => false;
     public void Advance(double dt) { }
     public bool Wheel(double x, double y, int notches) => false;
@@ -321,6 +325,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         // the skill the mouse left may not be in the tree any more
         if (hoverSkill != 0 && from.Part == SkillPart.Skill && (to.Part != SkillPart.Skill || skill != hoverSkill)) NeedsOf?.Invoke(hoverSkill, false);
         (Hover, hoverSkill) = (to, skill);
+        if (from == Pressed && to != from) strayed = true;
         MarkHit(from);
         MarkHit(to);
         if (to.Part == SkillPart.Skill && Pressed.Part == SkillPart.None) NeedsOf?.Invoke(skill, true);
@@ -334,7 +339,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         pressedSkill = SkillOf(to);
         if (to == Pressed) return;
         var from = Pressed;
-        Pressed = to;
+        (Pressed, strayed) = (to, false);
         MarkHit(from);
         MarkHit(to);
     }

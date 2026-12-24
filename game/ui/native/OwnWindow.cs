@@ -189,7 +189,7 @@ public sealed partial class OwnWindow : CanvasLayer
         painter = new PhonePainter(made, metrics);
         ink = new PhoneInk(NativeUi.Assets, Shape);
         chosen?.Dispose();
-        chosen = PhonePainter.Box(default, metrics.S(14), metrics.S(PhoneKit.Rim), PhoneArt.Rgb(0xffd21f));
+        chosen = PhonePainter.Box(default, metrics.S(14), metrics.Rim, PhoneArt.Rgb(0xffd21f));
         held?.Dispose();
         held = PhonePainter.Box(Colors.White, metrics.S(10));
         float o = GetViewport().GetOversampling();
@@ -338,7 +338,7 @@ public sealed partial class OwnWindow : CanvasLayer
     void DrawFocus()
     {
         ring.Clear();
-        if (view.Focus is { } p) chosen.Draw(ring.Id, PhonePainter.R(p.Box).Grow(metrics.S(PhoneKit.Rim)));
+        if (view.Focus is { } p) chosen.Draw(ring.Id, PhonePainter.R(p.Box).Grow(metrics.Rim));
     }
 
     /// <summary>The part under the finger or the pointer is lighter.</summary>

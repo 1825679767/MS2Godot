@@ -76,6 +76,7 @@ public static class TouchOptions
 
     /// <summary>Whether windows open in their layout for a phone: the option, and for Auto a touch device of a phone's size.</summary>
     /// <param name="shortSidePx">The shorter side of the window in pixels of a screen with <paramref name="dpi"/> of them per inch.</param>
-    public static bool PhoneWindows(Mode m, bool touchDevice, double shortSidePx, double dpi) =>
-        m == Mode.On || (m == Mode.Auto && touchDevice && dpi > 0 && shortSidePx * 25.4 / dpi < PhoneShortSideMm);
+    /// <param name="original">The player asked for the original windows ("Original windows"): those open, on a phone too.</param>
+    public static bool PhoneWindows(Mode m, bool touchDevice, double shortSidePx, double dpi, bool original = false) =>
+        !original && (m == Mode.On || m == Mode.Auto && touchDevice && dpi > 0 && shortSidePx * 25.4 / dpi < PhoneShortSideMm);
 }

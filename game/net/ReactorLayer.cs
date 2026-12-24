@@ -23,7 +23,7 @@ namespace Ms2Godot.Net;
 /// </list>
 /// A frame with no state change allocates 0 B.
 /// </summary>
-public partial class ReactorLayer : Node3D
+public partial class ReactorLayer : Node3D, IKeepsFieldEffects
 {
     public const string EffectArchive = "Resource/Model/Effect";
 
@@ -184,6 +184,12 @@ public partial class ReactorLayer : Node3D
         i.EffectOn = false;
         if (i.Effect != 0) Fx?.FadeOut(i.Effect, 0);
         i.Effect = 0;
+    }
+
+    /// <summary>The connected effects that are on (<see cref="IKeepsFieldEffects"/>).</summary>
+    public void EndFieldEffects()
+    {
+        foreach (var i in inst.Values) EffectOff(i);
     }
 
     /// <summary>EndOfSequence: the playing sequence ended.</summary>

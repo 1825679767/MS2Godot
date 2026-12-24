@@ -22,6 +22,9 @@ public sealed class PaintStyle
     /// <summary>The extra space between lines the field's format sets, null for the font's own; and whether long lines break.</summary>
     public readonly float? Leading;
     public readonly bool Multiline, Wrap;
+    /// <summary>A field the player types in; the text size option has a rule of its own for these.</summary>
+    public bool Input { get; private init; }
+    PaintStyle input, wrapped;
 
     public PaintStyle(JsonNode def, JsonNode filters)
     {
@@ -53,17 +56,19 @@ public sealed class PaintStyle
         Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
-        (Leading, Multiline, Wrap) = (from.Leading, from.Multiline, wrap || from.Wrap);
+        (Leading, Multiline, Wrap, Input) = (from.Leading, from.Multiline, wrap || from.Wrap, from.Input);
         Color = color;
     }
 
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
     public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);
+    /// <summary>The style of a field the window lets the player type in, whatever the layout calls it.</summary>
+    public PaintStyle AsInput() => Input ? this : input ??= new(this, Color, Grown) { Input = true };
     /// <summary>The style with another size of its own: a text the movie sets to a size its field does not have.</summary>
     public PaintStyle OfSize(float size) => new(this, Color, 1, Wrap, size);
     /// <summary>The style with long lines broken at the field's width.</summary>
-    public PaintStyle Wrapped() => new(this, Color, Grown, true);
+    public PaintStyle Wrapped() => Wrap ? this : wrapped ??= new(this, Color, Grown, true);
 }
 
 /// <summary>
@@ -73,7 +78,7 @@ public sealed class PaintStyle
 public sealed partial class TextPainter
 {
     /// <summary>A field's text starts 2 pixels inside its box on each side (the Flash text field's gutter).</summary>
-    const float Gutter = 2;
+    internal const float Gutter = 2;
     /// <summary>Shaped lines kept: a window's texts, counts and running seconds fit several times over.</summary>
     const int MaxRuns = 512;
 
@@ -81,6 +86,7 @@ public sealed partial class TextPainter
     {
         public ShapedGlyphs.Glyph[] Glyphs;
         public float Width, Baseline;     // the baseline under the top of the engine's line
+        public float Lower;               // how much lower the line stands for the glyphs it has from another face of the chain
         public bool Shadowed;     // its shadow glyphs were put in the font atlas together
     }
 
@@ -137,7 +143,11 @@ public sealed partial class TextPainter
         using (var line = new TextLine())
         {
             line.AddString(text, font, ramp);
-            run.Glyphs = ShapedGlyphs.Read(TextServerManager.GetPrimaryInterface(), line.GetRid()).ToArray();
+            var ts = TextServerManager.GetPrimaryInterface();
+            run.Glyphs = ShapedGlyphs.Read(ts, line.GetRid()).ToArray();
+            // the engine's label stands on the ascent of the line it has shaped: glyphs of another face of the chain lower it
+            float asc = (float)ts.ShapedTextGetAscent(line.GetRid()), desc = (float)ts.ShapedTextGetDescent(line.GetRid());
+            run.Lower = asc + MathF.Floor(Math.Max(0, font.GetHeight(ramp) - asc - desc) / 2) - run.Baseline;
         }
         foreach (var g in run.Glyphs) run.Width += g.Advance * g.Repeat;
         kept++;
@@ -172,7 +182,7 @@ public sealed partial class TextPainter
         x += Math.Max(0, MathF.Round(slack / scale.X * 20) / 20 * scale.X);
         float baseline = run.Baseline * k / shrink;
         float top = start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - baseline / scale.Y;
-        float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline;
+        float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline + run.Lower * k / shrink;
         // a text made smaller again shrinks towards the corner its field's text starts at
         y = field.Position.Y + Gutter * scale.Y + (y - Gutter * scale.Y) * shrink;
         var ts = TextServerManager.GetPrimaryInterface();
@@ -188,7 +198,7 @@ public sealed partial class TextPainter
     }
 
     /// <summary>The factor a text of <paramref name="width"/> is drawn smaller by, see <see cref="PaintStyle.Grown"/>.</summary>
-    static float Shrink(PaintStyle style, float width, Rect2 field, Vector2 scale)
+    internal static float Shrink(PaintStyle style, float width, Rect2 field, Vector2 scale)
     {
         float inner = field.Size.X - 2 * Gutter * scale.X;
         return style.Grown <= 1 || width <= inner ? 1 : Math.Max(inner / width, 1 / style.Grown);

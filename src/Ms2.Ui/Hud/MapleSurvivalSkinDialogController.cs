@@ -70,7 +70,8 @@ public sealed class MapleSurvivalSkinDialogController : UiController
     /// <summary>
     /// OnLoadComplete (GMS 0x7a5eb0): the close button and drag bar; the list, the category bar, ok and cancel; the list's
     /// listIndexChange, the clicks and the bar's clikIndexChange; the three category labels, validateNow and the slot's index;
-    /// then RefreshSkins and CreateAvatar. Without the movie's root the window closes.
+    /// then RefreshSkins and CreateAvatar. Without the movie's root the window closes; on the global client (@0x140699310) also
+    /// without the list, the bar or a button.
     /// </summary>
     public override void OnLoadComplete()
     {
@@ -83,6 +84,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         okButton = Host.Child("m_okButton");
         cancelButton = Host.Child("m_cancelButton");
         skinPreview = Host.Child("m_skinPreview");
+        if (Survival.Gms2() && (items == null || category == null || okButton == null || cancelButton == null)) { Close(); return; }
         if (items != null) Listen(items, "listIndexChange", "skin select", OnItemSelect);
         Click(okButton, "skin ok", OnOk);
         Click(cancelButton, "skin cancel", OnCancel);
@@ -122,7 +124,8 @@ public sealed class MapleSurvivalSkinDialogController : UiController
     /// <summary>UnloadRenderTarget (GMS 0x7a4b60, 0x7a5270): m_skinPreview.unloadRenderTarget().</summary>
     void UnloadRenderTarget() { if (skinPreview != null) Host.Invoke(skinPreview, "unloadRenderTarget"); }
 
-    /// <summary>vfunc_26 (GMS 0x7a5270): the children dropped, the render target unloaded, the avatar dropped.</summary>
+    /// <summary>vfunc_26 (GMS 0x7a5270): the children dropped, the render target unloaded, the avatar dropped; on the global client
+    /// (@0x140699b10) the category goes back to the first.</summary>
     public override void Close()
     {
         if (IsClosed) return;
@@ -130,6 +133,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         items = category = okButton = cancelButton = skinPreview = null;
         ids.Clear();
         Avatar = null;
+        if (Survival.Gms2()) slot = 0;
         base.Close();
     }
 
@@ -202,11 +206,18 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         PreviewSkin?.Invoke(cat, info.Value1);
     }
 
+    /// <summary>Global OnOk and OnCancel: on a survival field medals stay as they are.</summary>
+    bool NotHere()
+    {
+        if (!Survival.Gms2() || !Survival.OnSurvivalField()) return false;
+        Notice("s_maple_survival_ui_skin_err_not_here");
+        return true;
+    }
+
     void Notice(string key) => SystemNotice(CommonByKey(key));
 
     /// <summary>OnOk (GMS 0x7a5680): no row picked, the skin already on, or an expired (or no longer owned) skin each give their
-    /// line; else EquipSkin(category, skin). GMS's place check (s_maple_survival_ui_skin_err_not_here, 0x4ab510) is not
-    /// identified, so the server decides there.</summary>
+    /// line, on the global client a survival field too; else EquipSkin(category, skin).</summary>
     public void OnOk()
     {
         if (items == null) return;
@@ -219,6 +230,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         long? expiry = null;
         foreach (var owned in s.Skins) if (owned.Id == id) { expiry = owned.Expiry; break; }
         if (expiry is not { } e || e < NowUnix()) { Notice("s_item_err_puton_expired"); return; }
+        if (NotHere()) return;
         Survival.EquipSkin(cat, id);
     }
 
@@ -228,6 +240,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         int cat = SelectedCategory();
         if (!Loaded || cat < 0) return;
         if (Survival.SkinSlots[cat].Equipped == 0) { Notice("s_maple_survival_ui_skin_err_not_puton"); return; }
+        if (NotHere()) return;
         Survival.EquipSkin(cat, 0);
     }
 
@@ -236,7 +249,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
     /// {0} the skin's name and {1} its description; unless the skin never expires (INT64_MAX), a line break and s_item_end_time
     /// (s_item_end_time_expired once past) with the end's year, month, day, hour and minute. The restore also leaves the line out
     /// for a time the date conversion cannot break down (year 0, or past what it converts), as a skin that never expires.
-    /// A text tooltip with align 5.
+    /// The global client still says when it ends in the very second it does (@0x140699d10). A text tooltip with align 5.
     /// </summary>
     public override IDictionary<string, object> GetTooltip(object[] args)
     {
@@ -265,7 +278,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         var d = DateParts(expire);
         if (d.Year <= 0) return text;
         int[] parts = { d.Year, d.Month, d.Day, d.Hour, d.Minute };
-        return text + "\n" + FillArgs(CommonByKey(expire > NowUnix() ? "s_item_end_time" : "s_item_end_time_expired"), parts);
+        return text + "\n" + FillArgs(CommonByKey(expire > NowUnix() - (Survival.Gms2() ? 1 : 0) ? "s_item_end_time" : "s_item_end_time_expired"), parts);
     }
 
     /// <summary>FUN_14088dfa0(time, 0); a time past what the conversion takes is year 0.</summary>

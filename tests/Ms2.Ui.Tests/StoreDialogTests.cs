@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 /// bindings by capacity, the "m_expand" count text, the item events, the name search and the idle per-frame cost. Texts
 /// are not compared, so no language's strings.</summary>
 [DataFixture]
-public class StoreDialogTests
+public partial class StoreDialogTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -65,8 +65,6 @@ public class StoreDialogTests
         return id;
     }
 
-    static string Digits(string s) => new(s.Where(char.IsDigit).ToArray());
-
     [Test]
     [GameData]
     public void TheMovieIsFilledFromTheStore()
@@ -78,7 +76,7 @@ public class StoreDialogTests
         var c = new StoreDialogController { Book = book };
         var h = Load(c, NewModel());
         c.Process();
-        Assert.That(Digits(Rt.ToString(h.Get(h.Child("m_meso"), "text"))), Is.EqualTo("1234567"), "initData's meso");
+        Assert.That(Rt.ToString(h.Get(h.Child("m_meso"), "text")), Is.EqualTo("1,234,567"), "initData's meso");
         Assert.That(Rt.ToString(h.Get(h.Child("m_expand"), "text")), Is.EqualTo("2/36"), "count/capacity");
         Assert.That(c.Pending, Is.EqualTo(0));
     }
@@ -198,7 +196,7 @@ public class StoreDialogTests
         c.Process();
         Assert.That(Rt.ToString(h.Get(h.Child("m_expand"), "text")), Is.EqualTo("0/36"));
         book.Apply(new StorageMessage.Currency(77));
-        Assert.That(Digits(Rt.ToString(h.Get(h.Child("m_meso"), "text"))), Is.EqualTo("77"));
+        Assert.That(Rt.ToString(h.Get(h.Child("m_meso"), "text")), Is.EqualTo("77"));
     }
 
     [Test]
@@ -881,6 +879,26 @@ public class StoreDialogTests
         var w = BankedRig(banked, bag);
         w.C.OnCallback("notifySlotUse", new object[] { StoreDialogController.SlotName(2), 1 });
         Assert.That(((StorageWithdrawRequest)w.Sent.Single()).Slot, Is.EqualTo((short)0), "FUN_140a612b0: room in a stack");
+    }
+
+    [Test]
+    [GameData]
+    public void AClosedSurvivalTabRefusesTheBankMovesBeforeTheirBoxes()
+    {
+        var bound = Item(20000001, 50, 2, 1); bound.BindingId = 99;
+        var (bag, _) = BagWith(Item(20000002, 60, 0, 1));
+        var w = BankedRig(bound, bag);
+        int boxes = 0;
+        w.C.ShowBox = (_, _) => boxes++;
+        var asked = new List<int>();
+        w.C.SurvivalRefused = id => { asked.Add(id); return true; };
+        w.C.OnCallback("notifySlotUse", new object[] { StoreDialogController.SlotName(2), 1 });
+        w.C.DropToInventory(StoreDialogController.SlotName(2), 1, bag, null);
+        var inBag = Bagged(w.Model, 60, 1, null);
+        inBag.Record = new EquipItem { Id = inBag.Data.Id, Uid = 60, Amount = 1 };
+        w.C.DepositFromInventory(inBag);
+        Assert.That(asked, Is.EqualTo(new[] { 20000001, 20000001, inBag.Data.Id }), "the use, the drop and the deposit ask");
+        Assert.That((w.Sent.Count, boxes, w.Boxes.Count), Is.EqualTo((0, 0, 0)), "nothing sent, and not the other character's box");
     }
 
     [Test]

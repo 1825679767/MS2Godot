@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The npc shop (uishopdialog) run by its own ActionScript with UIShopDialog's C++ side (needs MS2_DATA).</summary>
 [DataFixture]
-public class ShopTests
+public partial class ShopTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -55,7 +55,7 @@ public class ShopTests
     }
 
     static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
-        ShopProduct[] products = null, NpcShopEventValues events = null)
+        ShopProduct[] products = null, NpcShopEventValues events = null, bool newTab = false)
     {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
         if (events != null) c.ShopEvents = events;
@@ -65,6 +65,8 @@ public class ShopTests
         var h = new UiHost(p, c, model) { Folder = folder };
         var header = Header();
         header.ShopType = shopType;
+        header.HasNewTab = newTab;
+        if (products != null) header.ProductCount = (ushort)products.Length;
         c.ReadShopInfo(header);
         beforeLoad?.Invoke(h);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
@@ -1321,6 +1323,10 @@ public class ShopTests
         c.CloseBox = () => closed = true;
 
         var row = h.Obj(("serialID", 1), ("productType", 0));
+        c.SurvivalRefused = _ => true;
+        c.OnCallback("OnBuyItem", new object[] { row, 0 });
+        Assert.That((sent.Count, boxes.Count), Is.EqualTo((0, 0)), "a closed survival tab: no bill");
+        c.SurvivalRefused = _ => false;
         c.OnCallback("OnBuyItem", new object[] { row, 0 });
         Assert.That(sent, Is.Empty, "confirmation required before sending");
         Assert.That(boxes, Has.Count.EqualTo(1));

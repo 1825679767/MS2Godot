@@ -29,11 +29,11 @@ public sealed class PhoneArt
     enum Cut { Own, Dark, Light, Alpha }
 
     /// <summary>The icons the windows' shared parts use. Any other name is a sprite's (<see cref="Sprite"/>), with ":dark", ":light" or ":alpha" when
-    /// only its shape is wanted.</summary>
+    /// only its shape is wanted, and "/down" after it for a shape that points right and has to point down.</summary>
     static readonly Dictionary<string, string> Names = new()
     {
         ["close"] = "component_v1#export_btn_close_40x40@9:dark", ["search"] = "component_v1#export_btn_search:dark", ["lock"] = "component_v1#export_slot_condition_lock:light",
-        ["arrow"] = "component_v1#export_btn_page_next:alpha", ["back"] = "component_v1#export_lobbyicon_prev2:alpha", ["gear"] = "component_v1#export_lobbyicon_option:alpha",
+        ["arrow"] = "component_v1#export_btn_page_next:alpha", ["down"] = "component_v1#export_btn_page_next:alpha/down", ["back"] = "component_v1#export_lobbyicon_prev2:alpha", ["gear"] = "component_v1#export_lobbyicon_option:alpha",
         // the signs of the money inside the texts
         ["export_common_icon_meso"] = "component_v1#export_icon_meso", ["export_common_icon_meso_h21"] = "component_v1#export_icon_meso", ["export_common_icon_merat"] = "component_v1#export_icon_merat",
     };
@@ -55,6 +55,15 @@ public sealed class PhoneArt
                 for (int c = 0; c < w; c++)
                     if (x + c >= 0 && x + c < W && y + r >= 0 && y + r < H) Buffer.BlockCopy(D, ((y + r) * W + x + c) * 4, d, (r * w + c) * 4, 4);
             return new Pixels(w, h, d);
+        }
+
+        /// <summary>A quarter turn: what points right points down.</summary>
+        public Pixels Turned()
+        {
+            var d = new byte[D.Length];
+            for (int r = 0; r < H; r++)
+                for (int c = 0; c < W; c++) Buffer.BlockCopy(D, (r * W + c) * 4, d, (c * H + H - 1 - r) * 4, 4);
+            return new Pixels(H, W, d);
         }
 
         /// <summary>Without the rows and columns at its edges that nothing is seen of.</summary>
@@ -280,10 +289,13 @@ public sealed class PhoneArt
         string s = Names.GetValueOrDefault(name, name);
         if (string.IsNullOrEmpty(s) || !Owns(s)) return icons[name] = null;
         if (s.IndexOf('#') < 0) s = "component_v1#" + s;      // the texts name the shared sprites without their movie
+        bool turned = s.EndsWith("/down", StringComparison.Ordinal);
+        if (turned) s = s[..^5];
         int colon = s.IndexOf(':');
         var cut = colon < 0 ? Cut.Own : s[(colon + 1)..] switch { "dark" => Cut.Dark, "light" => Cut.Light, _ => Cut.Alpha };
         p = Sprite(colon < 0 ? s : s[..colon]);
         if (p != null) p = cut == Cut.Own ? p.Trim(64) : Shaped(p, cut).Trim(64);
+        if (turned) p = p?.Turned();
         return icons[name] = p;
     }
 

@@ -83,6 +83,7 @@ public sealed class BlueMarbleGameDialogController : UiController
     /// <summary>The own pc's move and attack keys: the board's load message takes them (vfunc_79, kind 0: FUN_141901470(0, 0x4f15)),
     /// the unload and the close give them back (vfunc_26 @0x140f216f0: FUN_141901470(1, 0x4f15)).</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndAttack, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     public bool KeysHeld => keys.Held;
 

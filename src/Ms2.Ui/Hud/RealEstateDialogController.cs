@@ -32,6 +32,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
     /// <summary>The own pc's move and skill keys (UIObject::vfunc_47, FUN_141901420, uirealestatedialog.cpp:182 and :210): OnLoadInit takes them with the
     /// dialog's UI id as the layer, the close (vfunc_67) and the unload give them back.</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     public bool KeysHeld => keys.Held;
 

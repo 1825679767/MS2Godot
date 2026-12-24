@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui;
 
@@ -21,6 +22,12 @@ public partial class HudScene
     /// <summary><see cref="FieldShortcutKey"/> for a key table id: a keyboard key's, or a pad button's (<see cref="GamePadKeys"/>).</summary>
     bool FieldShortcutKeyId(int key)
     {
+        // the dialogs' key walk (uiswfentitymanager.cpp:294-332) comes before the scene: UIMainPlayerInfo::vfunc_13's page keys
+        if (playerInfo != null && ViewShown(playerInfoMovie))
+        {
+            var craft = player != null && IsInstanceValid(player) ? player.Craft : default;
+            if (playerInfo.PageKey(hudModel.Keys, key, craft.HoldsLift, craft.CubeMode1)) return true;
+        }
         int id = FieldShortcuts.DialogOfKey(hudModel.Keys, key, hudModel.IsFeatureEnabled, out long action);
         if (action != 0 && SpecialShortcutKey(action)) return true;
         if (id == 0)
@@ -36,6 +43,19 @@ public partial class HudScene
             if (FieldShortcuts.IsHudToggleKey(hudModel.Keys, key))
             {
                 MovieLayerHost.Layers.ToggleHudHidden();
+                return true;
+            }
+            // UISceneGame::vfunc_13 (uiscenegame.cpp:1471-1489): "My Home" (default T) and the three beauty shop keys click the
+            // game menu's entries, without the ride gate
+            if (FieldShortcuts.MenuEntryOfKey(hudModel.Keys, key) is var entry && entry != FieldShortcuts.MenuEntry.None)
+            {
+                switch (entry)
+                {
+                    case FieldShortcuts.MenuEntry.Home: HomeReturnMenu(); break;
+                    case FieldShortcuts.MenuEntry.BeautyHair: BeautyGotoMenu(GameMenuGoto.BeautyHair); break;
+                    case FieldShortcuts.MenuEntry.BeautyItem: BeautyGotoMenu(GameMenuGoto.BeautyItem); break;
+                    case FieldShortcuts.MenuEntry.BeautySkin: BeautyGotoMenu(GameMenuGoto.BeautySkin); break;
+                }
                 return true;
             }
             // UISceneGame::vfunc_13 (uiscenegame.cpp:1455-1461): action 0x493f6 ("changeCameraAngle", no default key) flips the
@@ -82,6 +102,7 @@ public partial class HudScene
         if (special == FieldShortcuts.SpecialKey.Taken || RideRefusesKey((int)action)) return true;
         switch (special)
         {
+            case FieldShortcuts.SpecialKey.NextTrigger: live?.SendTrigger(new Ms2.Net.Packets.NextTriggerRequest()); break;
             case FieldShortcuts.SpecialKey.BeautyScene: EnterBeautySceneAlone(""); break;
             case FieldShortcuts.SpecialKey.UgcDesign: ToggleUgcDesign(); break;
             case FieldShortcuts.SpecialKey.CloseLearningQuest: learningQuest.Close(); break;

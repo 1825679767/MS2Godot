@@ -267,6 +267,11 @@ public class PetBagTests
         Assert.That(r.Boxes.Single().Msg, Is.EqualTo(r.Model.Tables.Common(0xc16)), "MoveItemToPetInventory: a pet item");
         r.Boxes.Clear();
         r.Items[PetUid].ExpiryTime = 10;
+        r.C.SurvivalRefused = id => id == r.StackId;
+        r.C.MoveToPetInventory(r.Items[StackUid], 1);
+        r.C.MoveFromPetInventory(r.Bag.All.First(), 1);
+        Assert.That((r.Boxes.Count, r.Sent.Count), Is.EqualTo((0, 0)), "a closed survival tab: nothing, before the expired pet's box");
+        r.C.SurvivalRefused = _ => false;
         r.C.MoveToPetInventory(r.Items[StackUid], 1);
         Assert.That(r.Boxes.Single().Msg, Is.EqualTo(r.Model.Tables.Common(0xc15)), "an expired pet: 0xc15");
         r.Boxes.Clear();

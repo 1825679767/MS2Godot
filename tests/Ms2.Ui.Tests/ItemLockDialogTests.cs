@@ -42,7 +42,7 @@ public class ItemLockDialogTests
         public UiModel Model;
         public UiHost Host;
 
-        public Rig()
+        public Rig(Action<Rig> before = null)
         {
             Packs();
             Model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -53,6 +53,7 @@ public class ItemLockDialogTests
             C = new ItemLockDialogController { Book = Book, ShowData = Boxes.Add };
             C.FindItem = uid => Inv.TryGetValue(uid, out var e) ? Wrap(e) : null;
             C.NoticeText += Notices.Add;
+            before?.Invoke(this);
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
@@ -103,6 +104,21 @@ public class ItemLockDialogTests
         for (int i = 0; i < 300 && !r.C.IsClosed; i++) r.Host.Player.Tick();
         Assert.That(r.C.IsClosed, Is.True);
         Assert.That(closedAtEvent, Is.EqualTo(new[] { true }));
+    }
+
+    /// <summary>An item given from outside is asked for as a click on it in the bag asks; one that is locked already is left alone,
+    /// for the window opens on the page that locks.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPicked()
+    {
+        var r = new Rig(x => { x.Add(5); x.Add(6); x.Add(7, lockState: 1); x.C.FirstItem = 5; x.Book.CanBeLocked = i => i.LockState != 1; });
+        int first = r.Sent.Count;
+        Assert.That(first, Is.EqualTo(new Rig().Sent.Count + 1));
+        r.C.Pick(6);
+        Assert.That(r.Sent, Has.Count.EqualTo(first + 1));
+        r.C.Pick(7);
+        Assert.That((r.Sent.Count, r.BookNotices.Count, r.Boxes.Count), Is.EqualTo((first + 1, 0, 0)));
     }
 
     [GameData]
@@ -353,6 +369,7 @@ public class ItemLockDialogTests
         r.C.Layout(1280, 720);
         double lockWidth = Math.Ceiling(Rt.ToNumber(r.Host.Get(r.Host.Entity, "width")));
         Assert.That(lockWidth, Is.GreaterThan(0d));
+        for (int i = 0; i < 60; i++) r.Host.Player.Tick();   // the opening comes to rest where the dialog was docked
         Assert.That((Rt.ToNumber(r.Host.Get(r.Host.Entity, "x")), Rt.ToNumber(r.Host.Get(r.Host.Entity, "y"))),
             Is.EqualTo((700d - lockWidth, 120d)), "vfunc_43 docks left of open inventory");
         r.C.OpenInventory = () => null;

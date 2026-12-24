@@ -67,6 +67,9 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
     /// <summary>What the owner draws of an area itself, under its parts, each time the area is laid out.</summary>
     protected virtual void DrawPicture(PhoneArea area, DrawLayer layer) { }
 
+    /// <summary>What the owner draws over a slot's pictures, in the slot's 60 units (a cooldown's clock).</summary>
+    protected virtual void DrawOver(PhoneArea area, PhonePart part, BagSlotLook look, DrawLayer layer) { }
+
     // ---- items
 
     DrawLayer Own(Rid parent, int index)
@@ -145,6 +148,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
             a.Dirty = a.Reframed = false;
             a.ChangedSlots.Clear();
         }
+        ahead = true;
         ShowPress();
     }
 
@@ -210,7 +214,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         foreach (var p in parts)
         {
             painter.Look(s.Parts, p.Look, p.Box);
-            if (p.Kind != PhoneKind.Slot) 
+            if (p.Kind != PhoneKind.Slot)
             {
                 DrawInside(s.Parts, p, Vector2.Zero);
                 if (p.Dot) dot.Draw(s.Parts.Id, new Rect2(p.Box.Right - m.S(42), p.Box.Y + m.S(12), m.S(30), m.S(30)));
@@ -258,7 +262,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         {
             if (p.Lit) lit.Draw(s.Rings.Id, R(p.Box).Grow(m.S(3)));
             if (p.Marked) marked.Draw(s.Rings.Id, R(p.Box).Grow(m.S(5)));
-            if (p.Chosen) chosen.Draw(s.Rings.Id, R(p.Box).Grow(m.S(PhoneKit.Rim)));
+            if (p.Chosen) chosen.Draw(s.Rings.Id, R(p.Box).Grow(m.Rim));
         }
     }
 
@@ -317,6 +321,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         else if (IsDownload(look.Icon)) { v.Late = true; late = true; Wake(); }
         foreach (var layer in look.Over)
             if ((icon != null || !layer.NeedsIcon) && !DrawSign(v, layer)) DrawMark(v.Pictures, layer);
+        DrawOver(a, p, look, v.Pictures);
     }
 
     void DrawMark(DrawLayer l, in BagSlotLayer layer) =>
@@ -359,16 +364,45 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         return false;
     }
 
+    // ---- the rows of a list that are not in sight yet
+
+    bool ahead;
+    const int AheadStep = 4;
+
+    /// <summary>Every slot has its picture, so a swipe only moves what is there.</summary>
+    internal bool AllDrawn => !ahead;
+
+    /// <summary>After a change the slots out of sight are drawn a row per frame, so that no swipe has to draw one.</summary>
+    void DrawAhead()
+    {
+        int left = AheadStep;
+        foreach (var v in views)
+        {
+            if (v.Moving == null || v.Area.Hidden) continue;
+            var s = v.Moving;
+            for (int i = 0; i < s.Used; i++)
+            {
+                var slot = s.Slots[i];
+                if (slot.Drawn) continue;
+                if (left-- == 0) return;
+                slot.Drawn = true;
+                DrawSlot(v.Area, slot);
+            }
+        }
+        ahead = false;
+    }
+
     // ---- the players' own designs that are still on their way
 
     bool late;
     double lateTime;
     const double LateStep = 0.5;
 
-    protected override bool Moves => late;
+    protected override bool Moves => late || ahead;
 
     protected override void Move(double delta)
     {
+        if (ahead) DrawAhead();
         if (!late || (lateTime += delta) < LateStep) return;
         lateTime = 0;
         late = false;

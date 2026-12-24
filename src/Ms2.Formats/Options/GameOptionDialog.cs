@@ -2536,6 +2536,8 @@ public sealed class LanguageOptionPage : OptionPage
 
     /// <summary>Our notice when the new language waits for the field's UI to end (<see cref="LanguageSwitch.NextScene"/>).</summary>
     public const string LanguageNextSceneKey = "$s_ms2godot_language_next_scene";
+    /// <summary>Our line while the new language's tables are written.</summary>
+    public const string LanguagePreparingKey = "$s_ms2godot_language_preparing";
 
     /// <summary>@0x140cfce00: reset to the region's values, read the default game document, refill.</summary>
     public override void ResetToDefaults()
