@@ -213,6 +213,23 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return l;
     }
 
+    const int PulseFrames = 80;
+    /// <summary>The light round the box that has the keys. The renderer plays its frames, nothing is drawn again for them: what is
+    /// drawn into the same layers later shows with the last frame only.</summary>
+    protected void DrawPulse(DrawLayer l, DrawLayer add, string symbol, Transform2D place, Vector2 at)
+    {
+        int frame = pics.State(symbol, "focused").End;
+        for (int f = 0; f < PulseFrames; f++)
+        {
+            var pic = pics.Get(symbol, frame, place, f);
+            RenderingServer.CanvasItemAddAnimationSlice(l.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
+            pic.Draw(l.Id, at, Colors.White);
+            if (!pic.HasAdd) continue;
+            RenderingServer.CanvasItemAddAnimationSlice(add.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
+            pic.Draw(add.Id, at, Colors.White, true);
+        }
+    }
+
     readonly List<NativeFieldView> fields = new();
     /// <summary>A line of text entry that shows, moves and is cut with <paramref name="inside"/>, a layer of its own.</summary>
     protected NativeFieldView NewField(DrawLayer inside, NativeTextField field)
@@ -315,6 +332,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         room.Size = new Vector2(room.Size.X, Math.Max(1, MathF.Floor(room.Size.Y / block.LineHeight)) * block.LineHeight);
         text.Draw(block.Height < room.Size.Y + block.LineHeight / 2 ? l.Id : l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
     }
+
+    /// <summary>The height of a text whose lines break in its field.</summary>
+    protected float WrappedHeight(PictureText t, string s) => text.Rich(StyleOf(t), Plain(s), t.Rect.Size.X, static _ => default).Height;
 
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>, but not smaller
     /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field.</summary>
