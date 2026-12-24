@@ -15,7 +15,7 @@ public partial class HudScene
     void PrepareBuffArt()
     {
         if (!Settings.OriginalInventory && !buffArtBroken && buffArt == null && assets != null)
-            buffArtStarted ??= Native.NativeWindowArt.Start(assets, Native.BuffStripCanvas.Movie, Native.BuffStripCanvas.Ask);
+            buffArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.BuffStripCanvas.Movie, Native.BuffStripCanvas.Ask);
     }
 
     Native.NativeWindowArt BuffArt()

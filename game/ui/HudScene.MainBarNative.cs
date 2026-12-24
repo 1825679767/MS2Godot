@@ -15,26 +15,18 @@ public partial class HudScene
     Task<Native.NativeWindowArt> mainBarArtStarted;
     bool mainBarArtBroken;
 
-    static void AskMainBar(Native.NativePictures pics)
-    {
-        Native.MainInfoCanvas.Ask(pics);
-        Native.SlotRow.Ask(pics);
-        Native.MainBarCanvas.Ask(pics);
-        Native.PadCanvas.Ask(pics);
-    }
-
     /// <summary>Reads and lays out the bar's pictures beside the hud's load.</summary>
     void PrepareMainBarArt()
     {
         if (!Settings.OriginalInventory && !mainBarArtBroken && mainBarArt == null && assets != null)
-            mainBarArtStarted ??= Native.NativeWindowArt.Start(assets, Native.MainInfoCanvas.Movie, AskMainBar);
+            mainBarArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.MainInfoCanvas.Movie, Native.MainBarCanvas.AskBar);
     }
 
     /// <summary>The bar's pictures, null while the original's bar is asked for or a part is missing.</summary>
     Native.NativeWindowArt MainBarArt()
     {
         if (Settings.OriginalInventory || mainBarArtBroken || BuffArt() == null) return null;
-        try { mainBarArt ??= Native.NativeWindowArt.Finish(mainBarArtStarted, assets, Native.MainInfoCanvas.Movie, AskMainBar); }
+        try { mainBarArt ??= Native.NativeWindowArt.Finish(mainBarArtStarted, assets, Native.MainInfoCanvas.Movie, Native.MainBarCanvas.AskBar); }
         catch (Exception e) { RefuseMainBarArt(e.Message); }
         mainBarArtStarted = null;
         if (mainBarArt?.Pictures.Broken is { } what)

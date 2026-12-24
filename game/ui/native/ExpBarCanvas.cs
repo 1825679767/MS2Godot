@@ -61,7 +61,10 @@ public sealed partial class ExpBarCanvas : NativeWindowCanvas
     static Names NamesOf(bool prestige) => prestige ? PrestigeNames : Exp;
 
     /// <summary>The bar's pictures, flattened before it is drawn. Its grounds follow at the window's width.</summary>
-    public static void Ask(NativePictures pics, bool prestige)
+    public static void AskExp(NativePictures pics) => Parts(pics, false);
+    public static void AskPrestige(NativePictures pics) => Parts(pics, true);
+
+    static void Parts(NativePictures pics, bool prestige)
     {
         var n = NamesOf(prestige);
         Ground(pics, n, 1920);

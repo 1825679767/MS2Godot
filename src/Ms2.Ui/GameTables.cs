@@ -92,13 +92,13 @@ public sealed partial class GameTables
     public static int NumberLanguageOf(GameTables tables, Func<int> language) =>
         tables != null ? tables.NumberLanguageFor(language?.Invoke() ?? tables.LanguageId) : language?.Invoke() ?? NumberText.DefaultLanguage;
 
-    static readonly string[] NumberStringKeys = Enumerable.Range(1, 15)
-        .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToArray();
+    static readonly HashSet<string> NumberStringKeys = Enumerable.Range(1, 15)
+        .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToHashSet(StringComparer.Ordinal);
 
     bool ReadEnglishNumberTable()
     {
         if (packs == null || !packs.Exists("Xml", "string/en/stringcommon.xml")) return false;
-        var en = new GameStrings(packs, "en").Table("stringcommon", "value");
+        var en = new GameStrings(packs, "en").Table("stringcommon", "value", only: NumberStringKeys);
         return IsEnglishNumberTable(common, k => en.GetValueOrDefault(k));
     }
 
@@ -621,7 +621,7 @@ public sealed partial class GameTables
         r.UserConditionEvents = TablePath.Resolve(packs, "userConditionEvent.xml") is { } uce ? UserConditionEventTable.Read(Xml(uce)) : new();
         // CGuildXmlData::LoadGuildProperty (@0x1404d5a50, guilddef_2.cpp:489): Table/GuildProperty.xml, <ms2>, the
         // <property> elements collected by level (FUN_14028faa0), each read by GuildProperty::FUN_1404d4990 ("level" f18,
-        // "accumExp" f1c, "fundMax" f28, "donationMax" f30) into a map by level
+        // "accumExp" f1c, "capacity" f20, "fundMax" f28, "donationMax" f30) into a map by level
         if (Xml("table/guildproperty.xml")?.Root is { Name.LocalName: "ms2" } guildRoot)
             foreach (var e in FeatureElements.Collect(packs, guildRoot, "property", "level"))
             {
@@ -629,8 +629,9 @@ public sealed partial class GameTables
                 int.TryParse((string)e.Attribute("accumExp"), out int accumExp);
                 long.TryParse((string)e.Attribute("fundMax"), out long fundMax);
                 int.TryParse((string)e.Attribute("donationMax"), out int donationMax);
+                int.TryParse((string)e.Attribute("capacity"), out int capacity);
                 r.GuildAccumExp[level] = accumExp;
-                r.GuildProperties[level] = new GuildProperty(fundMax, donationMax);
+                r.GuildProperties[level] = new GuildProperty(fundMax, donationMax, capacity);
             }
         // JobTable::Load (jobtable.cpp:309): table/job.xml
         // (GMS2: and each job skill's requirements from its skill/<nn>/<id>.xml)
@@ -1315,7 +1316,7 @@ public sealed partial class GameTables
             Properties = new(properties);
             foreach (int level in properties.Keys)
                 if (set.Row(BalanceSection.GuildProperty, level, 3) is { } n)
-                    (AccumExp[level], Properties[level]) = ((int)n[0], new GuildProperty(n[1], (int)n[2]));
+                    (AccumExp[level], Properties[level]) = ((int)n[0], Properties[level] with { FundMax = n[1], DonationMax = (int)n[2] });
             set.Compare(nameof(BalanceSection.GuildProperty), properties.Select(own => (set.Row(BalanceSection.GuildProperty, own.Key, 3) != null,
                 (accumExp.GetValueOrDefault(own.Key), own.Value), (AccumExp.GetValueOrDefault(own.Key), Properties[own.Key]))));
         }

@@ -1113,7 +1113,7 @@ public sealed class DungeonRoomInfoPanel
                 p.Frame(icon, DungeonRewardDialogController.RankName(r));   // GetRankName (@0x14031c9d0, dungeonroom.cpp:272)
                 p.SetText(Host.Child("highScore", summary), ScoreText(best));
             }
-            short seasonScore = (short)p.Records.GetRoomScore68(room.Id);
+            short seasonScore = p.Records.GetRoomScore68(room.Id);
             if (seasonScore >= 0) p.SetText(Host.Child("seasonScore", summary), ScoreText(seasonScore));
         }
 

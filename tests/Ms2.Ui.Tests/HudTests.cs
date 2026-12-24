@@ -582,6 +582,86 @@ public partial class HudTests
         Assert.That(Rt.ToBoolean(h3.Get(h3.Child("m_button2"), "enabled")), Is.False);
     }
 
+    [Test]
+    public void TheKeyLayoutQuestionStaysAwayFromTouchDevices()
+    {
+        Assert.That(KeySettingSelectController.AsksByItself(true, false), Is.True, "a computer");
+        Assert.That(KeySettingSelectController.AsksByItself(false, false), Is.False, "without the mouse control feature");
+        Assert.That(KeySettingSelectController.AsksByItself(true, true), Is.False, "a phone or tablet");
+    }
+
+    // The global client's window after key table mode 9 (0x140682cc0, 0x140683140, 0x140683200): the choice is followed by one box for the
+    // game pad, and the window closes from the box's answer
+    [TestCase(PadKinds.Dual, 0, true, PadKinds.Dual)]
+    [TestCase(PadKinds.XInput, 0, true, PadKinds.XInput)]
+    [TestCase(PadKinds.XInput, 1, false, 0)]
+    [TestCase(PadKinds.None, 0, null, 0)]
+    [GameData]
+    public void AnAskedKeySettingSelectIsFollowedByThePadQuestion(int pad, int answer, bool? enabled, int loaded)
+    {
+        var m = Model();
+        m.Features.Add(Feature.GamePad);
+        m.Keys = new KeyTable(packs, "en");
+        var sent = new List<IReadOnlyList<KeyBinding>>();
+        m.Keys.KeysSentToServer += sent.Add;
+        var boxes = new List<(string Text, int Type, Func<int, MessageBoxData, bool> Answer)>();
+        bool? use = null;
+        var c = new KeySettingSelectController
+        {
+            AskGamepad = true,
+            SearchPad = () => pad,
+            SetGamepadEnabled = on => use = on,
+            ShowBox = (text, type, callback) => boxes.Add((text, type, callback)),
+            CommonByKey = key => key == "s_gameoption_input_gamepad_use_select" ? "use {0}?" : key,
+        };
+        var h = Load(c, m);
+        h.Player.Call(h.Child("m_button1"), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.Event").Construct("buttonClick", false, false) });
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That((boxes[0].Text, boxes[0].Type), Is.EqualTo(pad switch
+        {
+            PadKinds.Dual => ("use s_gameoption_input_gamepad_dual?", 1),
+            PadKinds.XInput => ("use s_gameoption_input_gamepad_xbox?", 1),
+            _ => ("s_gameoption_input_gamepad_disconnect", 0),
+        }));
+        for (int i = 0; i < 240; i++) h.Player.Tick();
+        Assert.That((c.IsClosed, sent.Count, use), Is.EqualTo((false, 1, (bool?)null)), "the window waits for the answer");
+
+        var expected = new KeyTable(packs, "en");
+        if (loaded != 0) expected.LoadDefaultPadKeys(loaded);
+        Assert.That(boxes[0].Answer(answer, null), Is.True);
+        for (int i = 0; i < 240 && !c.IsClosed; i++) h.Player.Tick();   // the window shrinks away first
+        Assert.That((c.IsClosed, use), Is.EqualTo((true, enabled)));
+        Assert.That(sent, Has.Count.EqualTo(loaded != 0 ? 2 : 1), "the pad file is sent as the layout was");
+        for (int key = 0x90; key < 0xb0 && loaded != 0; key++)
+            Assert.That(m.Keys.GamepadKeyText(key, true, loaded), Is.EqualTo(expected.GamepadKeyText(key, true, loaded)));
+    }
+
+    // opened by the HUD button or a key reset the window asks nothing; without the pad feature neither does an asked one
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [GameData]
+    public void AKeySettingSelectWithoutThePadQuestionClosesAtOnce(bool asked, bool padFeature)
+    {
+        var m = Model();
+        if (padFeature) m.Features.Add(Feature.GamePad); else m.Features.Remove(Feature.GamePad);
+        int boxes = 0;
+        var c = new KeySettingSelectController { AskGamepad = asked, SearchPad = () => PadKinds.Dual, ShowBox = (_, _, _) => boxes++ };
+        var h = Load(c, m);
+        h.Player.Call(h.Child("m_button1"), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.Event").Construct("buttonClick", false, false) });
+        for (int i = 0; i < 240 && !c.IsClosed; i++) h.Player.Tick();   // the window shrinks away first
+        Assert.That((c.IsClosed, boxes), Is.EqualTo((true, 0)));
+    }
+
+    [Test]
+    [GameData("gms2")]
+    public void ThePadQuestionsTextsAreInTheGlobalData()
+    {
+        foreach (var key in new[] { "s_gameoption_input_gamepad_use_select", "s_gameoption_input_gamepad_disconnect",
+                     PadKinds.DisplayNameKey(PadKinds.Dual), PadKinds.DisplayNameKey(PadKinds.XInput) })
+            Assert.That(tables.Common(key), Is.Not.Null.And.Not.Empty, key);
+        Assert.That(tables.Common("s_gameoption_input_gamepad_use_select"), Does.Contain("{0"));
+    }
+
     // The upper HUD's input-mode dialog sets the move keys: Unk_PCMove::GetMoveDirection (@0x141683290) reads the move actions
     // through the key table, so DefaultMouseControlKey.xml (m_button2) walks on W, A, S, D and DefaultKey.xml (m_button1) on the arrows
     [Test]
@@ -4926,6 +5006,11 @@ public partial class HudTests
         // house name wins over map name when non-empty (CubeMapInformationService::FUN_1410c3330)
         Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
         Assert.That(Text(h, "fieldName", fm), Is.EqualTo("Test House"));
+
+        // a house is named after its owner until they rename it: streamer mode shows the map name
+        m.StreamerMode = () => true;
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
+        Assert.That(Text(h, "fieldName", fm), Is.EqualTo(tria));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

@@ -28,6 +28,15 @@ public sealed partial class MainBarCanvas : NativeWindowCanvas
 
     static readonly string[] Paths = { List + "/m_skillExpansion/m_toggle", List + "/m_commonExpansion/m_toggle", PageClip + "/m_prev", PageClip + "/m_next" };
 
+    /// <summary>The pictures of the whole bar: they lie in one movie and are made together.</summary>
+    public static void AskBar(NativePictures pics)
+    {
+        MainInfoCanvas.Ask(pics);
+        SlotRow.Ask(pics);
+        Ask(pics);
+        PadCanvas.Ask(pics);
+    }
+
     /// <summary>Has the pictures made ready beside the load.</summary>
     public static void Ask(NativePictures pics)
     {

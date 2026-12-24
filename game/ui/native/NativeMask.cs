@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Godot;
 
 namespace Ms2Godot.Ui.Native;
@@ -101,16 +100,16 @@ public sealed partial class NativePictures
     {
         if (figures.TryGetValue((symbol, at), out var known)) return known;
         NativeMask made = null;
-        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
-            foreach (var c in Kids(sym))
+        if (Found(symbol) is { } f)
+            foreach (var c in f.Scope.Read(f.Id)?.Children ?? [])
             {
-                if (c.Clip < 0 || f.Scope.Symbol(c.Id)?["paths"] is not JsonArray paths) continue;
+                if (c.Clip < 0 || c.Id < 0 || f.Scope.Read(c.Id) is not { } shape) continue;
+                var place = NativeArt.Matrix(c.Place);
                 var outlines = new List<Vector2[]>();
-                foreach (var p in paths)
+                foreach (var p in shape.Paths)
                 {
-                    var a = (JsonArray)p["pts"];
-                    var o = new Vector2[a.Count / 2];
-                    for (int i = 0; i < o.Length; i++) o[i] = at + c.Xf * new Vector2(NativeArt.Num(a[2 * i], 0), NativeArt.Num(a[2 * i + 1], 0));
+                    var o = Points(p);
+                    for (int i = 0; i < o.Length; i++) o[i] = at + place * o[i];
                     outlines.Add(o);
                 }
                 if (outlines.Count == 0 || outlines.Count == 1 && ShapeDraw.FillRect(outlines[0]) != null) continue;

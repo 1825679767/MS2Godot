@@ -25,16 +25,14 @@ public partial class HudScene
 
     ExpBarArt ExpArtOf(bool prestige) => prestige ? prestigeArt : expArt;
 
-    static void AskExp(Native.NativePictures pics) => Native.ExpBarCanvas.Ask(pics, false);
-    static void AskPrestige(Native.NativePictures pics) => Native.ExpBarCanvas.Ask(pics, true);
-
     /// <summary>Reads and lays out the bars' pictures beside the hud's load.</summary>
     void PrepareExpBarArt()
     {
         if (Settings.OriginalInventory || assets == null) return;
-        foreach (bool prestige in new[] { false, true })
-            if (ExpArtOf(prestige) is { Broken: false, Art: null } a)
-                a.Started ??= Native.NativeWindowArt.Start(assets, Native.ExpBarCanvas.MovieOf(prestige), prestige ? AskPrestige : AskExp);
+        if (expArt is { Broken: false, Art: null })
+            expArt.Started ??= Native.NativeWindowArt.StartPart(assets, Native.ExpBarCanvas.MovieOf(false), Native.ExpBarCanvas.AskExp);
+        if (prestigeArt is { Broken: false, Art: null })
+            prestigeArt.Started ??= Native.NativeWindowArt.StartPart(assets, Native.ExpBarCanvas.MovieOf(true), Native.ExpBarCanvas.AskPrestige);
     }
 
     /// <summary>The bar's pictures, null while the original's bar is asked for or a part is missing.</summary>
@@ -42,7 +40,7 @@ public partial class HudScene
     {
         var a = ExpArtOf(prestige);
         if (Settings.OriginalInventory || a.Broken) return null;
-        try { a.Art ??= Native.NativeWindowArt.Finish(a.Started, assets, Native.ExpBarCanvas.MovieOf(prestige), prestige ? AskPrestige : AskExp); }
+        try { a.Art ??= Native.NativeWindowArt.Finish(a.Started, assets, Native.ExpBarCanvas.MovieOf(prestige), prestige ? Native.ExpBarCanvas.AskPrestige : Native.ExpBarCanvas.AskExp); }
         catch (Exception e) { RefuseExpArt(prestige, e.Message); }
         a.Started = null;
         if (a.Art?.Pictures.Broken is { } what) RefuseExpArt(prestige, string.Join(", ", a.Art.Pictures.Missing.DefaultIfEmpty(what)));

@@ -30,6 +30,7 @@ public partial class LiveSession
         DungeonRecords.ServerTime = () => ServerTime;
         DungeonRecords.CharacterId = () => CharacterId;
         DungeonRecords.PlayerLevel = () => Me.User?.Level ?? 0;
+        DungeonRecords.Global = () => GameProfile.IsGms2;
         DungeonRecords.ExtraRewardEventCount = DungeonExtraRewards.CountOf;
     }
 

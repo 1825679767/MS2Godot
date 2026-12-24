@@ -43,13 +43,16 @@ public sealed class GameStrings
     public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key", bool available = false)
     {
         foreach (var lang in Languages)
-            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith($"string/{lang}/{prefix}", StringComparison.OrdinalIgnoreCase)
+        {
+            string start = $"string/{lang}/{prefix}";   // once per language, not per entry of the archive
+            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
                                                                  && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n))
             {
                 XDocument x;
                 try { x = Parse(packs.Read("Xml", entry)); } catch { continue; }
                 yield return x.Descendants(element).Where(e => !available || FeatureElements.IsAvailable(packs, e)).ToList();
             }
+        }
     }
 
     /// <summary>
@@ -69,17 +72,19 @@ public sealed class GameStrings
     /// data no table read here has such parts (only the kor*description tables, which are not), so its tables read as before.
     /// STILL-OPEN: the GMS2 exe is packed, so how its string table load orders the parts is not read; the order here
     /// (main file, then _1, _2, ...) only matters for an id in two files, which the data does not have.
+    /// With <paramref name="only"/> the table holds just the rows of these ids, each with the text the whole table gives it.
     /// </summary>
-    public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id")
+    public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id", IReadOnlySet<string> only = null)
     {
-        var d = MergedRows(name, valueAttr, idAttr);
+        var d = MergedRows(name, valueAttr, idAttr, only);
         FixPlurals(name, valueAttr, d);
         return ExpandObjectWords(name, valueAttr, d);
     }
 
     /// <summary>The rows of <see cref="Table"/> as the languages and parts merge, before the plural names are built and the object
-    /// words replaced (the raw winning text of every id).</summary>
-    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id")
+    /// words replaced (the raw winning text of every id, or of the ids in <paramref name="only"/>: a row wins or loses against
+    /// the other rows of its own id alone).</summary>
+    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id", IReadOnlySet<string> only = null)
     {
         var set = sets.GetValue(packs, _ => new SetTables());
         lock (set.Reads) set.Reads[name] = set.Reads.GetValueOrDefault(name) + 1;   // its own lock: a shared table's read holds the gate of that table only
@@ -92,8 +97,8 @@ public sealed class GameStrings
             var own = new Dictionary<string, string>(StringComparer.Ordinal);
             HashSet<string> empty = skipEmpty ? new(StringComparer.Ordinal) : null;
             string entry = $"string/{lang}/{name}.xml";
-            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty);
-            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty);
+            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty, only);
+            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty, only);
             foreach (var (id, value) in own)
             {
                 if (!d.TryGetValue(id, out string had))
@@ -346,12 +351,13 @@ public sealed class GameStrings
         return clientTables.Contains(name);
     }
 
-    void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty)
+    void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty,
+        IReadOnlySet<string> only)
     {
         foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))    // Descendants("key"), streamed
         {
             var id = r.GetAttribute(idAttr);
-            if (id == null) continue;
+            if (id == null || only?.Contains(id) == false) continue;
             if (gated && !FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) continue;
             string value = r.GetAttribute(valueAttr);
             if (skipEmpty && string.IsNullOrEmpty(value)) { empty.Add(id); continue; }

@@ -1,5 +1,5 @@
 using Godot;
-using System.Text.Json.Nodes;
+using Ms2.Swf;
 
 namespace Ms2Godot.Ui.Native;
 
@@ -120,62 +120,59 @@ public sealed partial class NativePictures
     NativeSweep ReadSweep(string symbol)
     {
         var s = new NativeSweep { Fps = art.Fps(movie, symbol) };
-        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
-        s.Frames = Math.Max(1, (int?)sym["timeline"]?["frames"] ?? 1);
+        if (Found(symbol) is not { } f || f.Scope.Read(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
+        s.Frames = Math.Max(1, sym.Frames);
         Vector2[] mask = null;
         int until = -1;
-        foreach (var c in Kids(sym))
+        foreach (var c in sym.Children)
         {
-            if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
+            if (c.Clip >= 0) { mask = Outline(f.Scope.Read(c.Id), NativeArt.Matrix(c.Place)); until = c.Clip; continue; }
             var (scope, id, count) = (f.Scope, c.Id, 1);
             if (id < 0)         // a clip of the shared library, placed by its class: it has no script and plays its frames
             {
                 if (FoundClass(c.Class) is not { } shared) { Fail(symbol + ": no class " + c.Class); continue; }
                 (scope, id) = shared;
-                count = Math.Max(1, (int?)scope.Symbol(id)?["timeline"]?["frames"] ?? 1);
+                count = Math.Max(1, scope.Read(id)?.Frames ?? 1);
             }
             var pictures = new NativePicture[count];
             for (int i = 0; i < count; i++)
             {
                 var picture = pictures[i] = new NativePicture();
                 // its own scale goes along for a picture with a grid, whose corners that scale leaves as they are
-                new Walker { Owner = this, To = picture }.Symbol(scope, id, i, Transform2D.Identity, c.Xf, Colors.White, false, null, null, 0);
+                Walk(new Walker { Owner = this, To = picture }, scope, id, i, Transform2D.Identity, NativeArt.Matrix(c.Place));
                 if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
             }
             var frames = new (Transform2D, Color)[Math.Min(s.Frames - 1, c.Last) + 1];
             Color[] adds = null;
             var none = new Color(0, 0, 0, 0);
-            var (xf, col, plus, shown) = (c.Xf, c.Color.Mul, c.Color.Add, c.Visible);
+            var (xf, col, plus, shown) = (NativeArt.Matrix(c.Place), NativeArt.Mul(c.Color), NativeArt.Plus(c.Color), c.Visible);
             int next = 0;
             for (int i = 0; i < frames.Length; i++)
             {
                 for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
                 {
-                    if (c.Moves[next].Xf is { } mx) xf = mx;
-                    if (c.Moves[next].Color is { } mc) (col, plus) = (mc.Mul, mc.Add);
+                    if (c.Moves[next].Place is { } mx) xf = NativeArt.Matrix(mx);
+                    if (c.Moves[next].Color is { } mc) (col, plus) = (NativeArt.Mul(mc), NativeArt.Plus(mc));
                     if (c.Moves[next].Visible is { } v) shown = v;
                 }
                 frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
                 if (plus != none) (adds ??= new Color[frames.Length])[i] = plus;
             }
-            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Add, Frames = frames, Adds = adds });
+            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = frames, Adds = adds });
         }
         return s;
     }
 
     /// <summary>A mask's shape: the hull of its outline, which has far fewer corners than the outline's pixel steps. A single outline
     /// that leaves much of its hull free (the plus of a pad's cross button) is taken as it is.</summary>
-    static Vector2[] Outline(JsonObject shape, Transform2D xf)
+    static Vector2[] Outline(LayoutSymbol shape, Transform2D xf)
     {
         var all = new List<Vector2>();
-        var paths = shape?["paths"] as JsonArray ?? new JsonArray();
+        var paths = shape?.Paths ?? [];
         foreach (var p in paths)
-        {
-            var a = (JsonArray)p["pts"];
-            for (int i = 0; i + 1 < a.Count; i += 2) all.Add(xf * new Vector2(NativeArt.Num(a[i], 0), NativeArt.Num(a[i + 1], 0)));
-        }
+            foreach (var at in Points(p)) all.Add(xf * at);
         var hull = Open(Geometry2D.ConvexHull(all.ToArray()));
-        if (paths.Count != 1) return hull;
+        if (paths.Length != 1) return hull;
         var own = Open(all.ToArray());
         return Area(own) < Area(hull) * 0.85f ? own : hull;
 
