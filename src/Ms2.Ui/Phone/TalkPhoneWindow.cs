@@ -239,7 +239,8 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     {
         if (!Stage.ButtonsShown) return;
         var cells = new List<PhoneKit.Cell>(2);
-        if (Stage.NextText != null) cells.Add(new("next", LabelOf(Stage.NextText), Next, Look: PhoneLook.Yellow));
+        if (Stage.NextText != null)     // quick taps go through the pages, but none answers one unread
+            cells.Add(new("next", LabelOf(Stage.NextText), Next, Look: PhoneLook.Yellow, Again: Stage.Turns));
         if (Stage.EndText != null) cells.Add(new("end", LabelOf(Stage.EndText), End, Look: cells.Count == 0 ? PhoneLook.Yellow : PhoneLook.Grey));
         if (cells.Count > 0) Kit.ButtonRow(a.Parts, "foot", FootOf(Side), cells, M.Big);
     }
