@@ -319,12 +319,16 @@ public partial class PhoneWindowsDriver : Node
             Shot("tooltip");
             yield return 1;
             Finger(0, at, false);
+            Finger(1, at, true);        // the other hand lands before the menu is there
             yield return 5;
+            Finger(1, at, false);
+            yield return 1;
             bool menu = windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible);
             Note($"a long press on a ware: {(menu ? "a menu" : "no menu")}");
             Check(menu, "a long press on a ware opens no menu");
             Shot("menu");
             yield return 1;
+            Check(!((WindowFinger)typeof(PhoneWindows).GetField("finger", Private)!.GetValue(windows)).AnyFinger, "a finger that was lifted with the menu open still counts as down");
             Back();
             yield return Settle;
             Check(!windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible) && Of<ShopController>() == shop, "the back key does not close the menu alone");

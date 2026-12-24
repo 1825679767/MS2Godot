@@ -212,6 +212,7 @@ public partial class PhoneWindows
                 var place = PlaceAt(e.X, e.Y);
                 if (!place.Double && !place.Right) break;
                 if (menu == null) AddChild(menu = new FingerMenu());
+                finger.ReleaseAll();        // one that landed since: its lift goes to the menu
                 menu.Open(at, place.Double, place.Right, screen.PxPerMm, area);
                 break;
         }
