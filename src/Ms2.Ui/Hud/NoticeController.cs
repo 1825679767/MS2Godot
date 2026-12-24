@@ -43,7 +43,7 @@ public sealed class NoticeController
     public Func<int, string> ServerStringKey = Ms2.Formats.Text.CommonStringIds.Key;
     /// <summary>ShowMessageBox(text, 0, no listener, tag).</summary>
     public Action<string, string> MessageBox;
-    /// <summary>PlaySystemSound(FUN_14016a600(text, 0), ""). STILL-OPEN: no system sound player here.</summary>
+    /// <summary>PlaySystemSound(FUN_14016a600(text, 0), ""): the sound's name; HudScene.NewNotices plays it.</summary>
     public Action<string> SystemSound;
     /// <summary>Kind 5 flags 0x40: SendRequestQuitAndDisconnect and CStateService FUN_1417e25a0(0x6200009); wired in
     /// HudScene.NewNotices and invoked before the box.</summary>

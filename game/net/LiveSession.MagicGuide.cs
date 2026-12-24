@@ -17,10 +17,6 @@ public sealed partial class LiveSession
 
 
     readonly GuideObjectSyncOut guideSyncOut = new() { Kind = (short)GuideObjectMessage.TypeSkillMagic };
-    readonly StateSync guideSyncRecord = new() { State = GuideControlState };
-    ulong guideSyncAtMs;
-    System.Numerics.Vector3 guideSentPosition, guideSentInput;
-    int guideSentId;
 
     /// <summary>StateSkillMagicControl's state id (0x41), the state the guide's record carries.</summary>
     const byte GuideControlState = 0x41;
@@ -33,7 +29,7 @@ public sealed partial class LiveSession
     /// only with m_bControl (+0xdc4, cubecraft_1.cpp:1347, :1387), which the constructor clears and nothing in the client sets. Remove (mode 1, vfunc_128):
     /// ReleaseGuide when it is the owner's current guide, then RemoveCasterModels(tag, 1, 1); then, as for every guide type, the own
     /// pc's active cube craft ends (SendCraftModeOff + text 0xbb2, :12334-12338). Sync (mode 2): another player's
-    /// guide takes the last record's point and facing. Release (mode 3): ReleaseGuide.
+    /// guide's state manager queue takes the records (vfunc_129), played each frame (<see cref="SkillMagicGuide.Replay"/>). Release (mode 3): ReleaseGuide.
     /// Returns whether the packet was a skill magic guide's (handled here).
     /// </summary>
     bool OnMagicGuideObject(GuideObjectMessage m)
@@ -51,17 +47,20 @@ public sealed partial class LiveSession
                 var dir = new System.Numerics.Vector3(c.Direction.X, c.Direction.Y, c.Direction.Z);
                 var g = guides.Create(c.GuideId, c.OwnerUid, local, at, dir, c.Magic, skill, out var released);
                 // PCBase::vfunc_10 (pcbase.cpp:905-925): the guide's own controller at the create point, which its steps sweep
-                // (Movement.GuideBody). Only the own guide that can move gets one here: another player's guide takes the
-                // syncs' points (no sweep), and one with maxDistance 0 never steps (vfunc_125 returns).
-                if (local && g.MaxDistance != 0f && player.GetParent() is Field field)
+                // (Movement.GuideBody). One with maxDistance 0 never steps (vfunc_125 returns; vfunc_3 always goes back).
+                if (g.MaxDistance != 0f && player != null && IsInstanceValid(player) && player.GetParent() is Field field)
                 {
                     var body = Movement.GuideBody.Create(field, field.FaceGrids, player.BoundsMin, player.BoundsMax, at);
                     body.ForceRegions = player.ForceRegions;   // the guide's vfunc_68 meets the same zones (FUN_141bc8420)
                     body.ForceNpcs = player.ForceNpcs;
                     g.Mover = body;
                 }
-                if (local) guideSentId = 0;
-                else remote.OnMagicGuideCreate(c.OwnerUid, skill, c.Magic, at, dir, CaptionTables().MagicPaths);
+                if (!local)
+                {
+                    g.Received.Clock = remote.GuideClock;
+                    g.CameraEuler = remote.CameraEulerOf(c.OwnerUid);
+                    remote.OnMagicGuideCreate(c.OwnerUid, skill, c.Magic, at, dir, CaptionTables().MagicPaths);
+                }
                 if (LiveCheck) GD.Print($"live: magic guide create {c.GuideId} tag {c.Magic.TagId} skill {c.Magic.SkillId} {(local ? "own" : "other")} at ({at.X:F0},{at.Y:F0},{at.Z:F0}) speed {g.Speed} range {g.MaxDistance}{(released != null ? $", released {released.GuideId}" : "")}");
                 return true;
             }
@@ -81,13 +80,8 @@ public sealed partial class LiveSession
             {
                 var g = guides?.Get(sy.GuideId);
                 if (g == null) return false;
-                if (!g.Local && sy.Records.Count > 0)
-                {
-                    var r = sy.Records[sy.Records.Count - 1];
-                    g.Position = new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z);
-                    float yaw = Mathf.DegToRad(r.Rotation / 10f);
-                    g.Forward = new System.Numerics.Vector3(MathF.Sin(yaw), -MathF.Cos(yaw), 0f);
-                }
+                if (!g.Local)
+                    for (int i = 0; i < sy.Records.Count; i++) g.Received.Push(Ms2.Net.Replay.SyncRecord.From(sy.Records[i]));
                 return true;
             }
             case GuideObjectMessage.Release rl:
@@ -111,43 +105,29 @@ public sealed partial class LiveSession
     }
 
     /// <summary>
-    /// One frame of the local player's guide: StateSkillMagicControl::vfunc_3 (stateskillmagiccontrol.cpp:83-100) steps it by the
-    /// move input through its own controller (<see cref="SkillMagicGuide.Step"/>, <see cref="Movement.GuideBody"/>), and StatePcGuideObjectController::vfunc_0 (state.cpp:510-526) sends its
-    /// record (state 0x41, its point, facing, move input and camera mode) at most each 100 ms while it changes. No allocation but
-    /// the send's.
+    /// One frame of the guides: the other players' play their records (<see cref="SkillMagicGuide.Replay"/>); then the local player's: StateSkillMagicControl::vfunc_3 (stateskillmagiccontrol.cpp:83-100) steps it by the
+    /// move input through its own controller (<see cref="SkillMagicGuide.Step"/>, <see cref="Movement.GuideBody"/>), and its record controller sends a record when the move input changes
+    /// (CGuideObject::vfunc_126, <see cref="Ms2.Ui.GuideSyncRecorder"/>: state 0x41, its point, facing, move input and camera mode). No
+    /// allocation but the send's.
     /// </summary>
     void TickMagicGuide(double delta)
     {
-        var g = MagicGuides?.OwnCurrent();
+        var guides = MagicGuides;
+        if (guides == null) return;
+        for (int i = 0; i < guides.Count; i++) guides[i].Replay((float)Math.Min(delta, 0.25));   // the cut of RemoteLayer's PCs
+        var g = guides.OwnCurrent();
         if (g == null || player == null || !IsInstanceValid(player)) return;
         var input = player.SkillSteer;
         var moveInput = new System.Numerics.Vector3(-input.X, input.Y, 0f);   // MoveInputDir: the record's move input
         g.Step(player.SteerDirection(input), moveInput, (float)delta);
-        ulong now = Time.GetTicksMsec();
-        if (now - guideSyncAtMs < (ulong)TrafficOptimizer.GuideLimit()) return;   // StatePcGuideObjectController's limit (IsRecordDue, state.cpp:411-423), 100 ms without the event
-        if (guideSentId == g.GuideId && g.Position == guideSentPosition && moveInput == guideSentInput) return;
-        guideSyncAtMs = now;
-        guideSentId = g.GuideId;
-        guideSentPosition = g.Position;
-        guideSentInput = moveInput;
-        SendMagicGuideSync(g, moveInput);
-    }
-
-    void SendMagicGuideSync(SkillMagicGuide g, System.Numerics.Vector3 moveInput)
-    {
-        var r = guideSyncRecord;
-        r.Position = new Vector3S((short)g.Position.X, (short)g.Position.Y, (short)g.Position.Z);
-        short yaw = (short)(Mathf.RadToDeg(MathF.Atan2(g.Forward.X, -g.Forward.Y)) * 10f);
-        r.Rotation = r.Rotation2 = yaw;
-        r.Animation = Ms2.Net.Replay.SyncRecord.PackMove(moveInput.X, moveInput.Y, out float f1, out float f2);
-        r.Float1 = f1; r.Float2 = f2;
-        r.Speed = default;   // m_pos48 = NiPoint3::ZERO (CGuideObject::vfunc_126, cubecraft_1.cpp:438), not the pc's camera
-        r.Unknown1 = (byte)(player.CameraModeType?.Invoke() ?? 2);
-        r.Unknown3 = 0;
+        g.Records.TrafficLimitMs = TrafficOptimizer.GuideLimit();   // IsRecordDue: GetTrafficLimit of the guide object
+        var r = g.Records.Tick((float)delta, GuideControlState, moveInput, false, g.Position,
+            Mathf.RadToDeg(MathF.Atan2(g.Forward.X, -g.Forward.Y)), (byte)(player.CameraModeType?.Invoke() ?? 2), game.Session.ServerTick, out int tick);
+        if (r == null) return;
         var records = guideSyncOut.Records;
         records.Clear();
-        records.Add((r, game.Session.ServerTick));   // m_nAC = GetServerTick (cubecraft_1.cpp:442), as the pc's own records
+        records.Add((r, tick));
         Send(guideSyncOut);
-        if (LogPackets) GD.Print($"live: GuideObjectSync sent, guide {g.GuideId} pos ({r.Position.X},{r.Position.Y},{r.Position.Z}) move 0x{r.Animation:x2}");
+        if (LogPackets) GD.Print($"live: GuideObjectSync sent, guide {g.GuideId} pos ({r.Position.X},{r.Position.Y},{r.Position.Z}) move 0x{r.Animation:x2} age {r.Unknown3}");
     }
 }

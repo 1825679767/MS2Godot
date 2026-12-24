@@ -154,6 +154,8 @@ public class TouchKeysTests
         Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Auto, false, 720, 512), Is.False, "a desktop, whatever its screen");
         Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.On, false, 2160, 96), Is.True);
         Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Off, true, 1440, 512), Is.False);
+        foreach (var m in Enum.GetValues<TouchOptions.Mode>())
+            Assert.That(TouchOptions.PhoneWindows(m, true, 1440, 512, original: true), Is.False, "the original windows were asked for");
         Assert.That(TouchOptions.ParseNumber("999", 100, 90, 150), Is.EqualTo(150));
         Assert.That(TouchOptions.ParseNumber("x", 100, 90, 150), Is.EqualTo(100));
         Assert.That(TouchOptions.Snap(104, 90, 150, 10), Is.EqualTo(100));

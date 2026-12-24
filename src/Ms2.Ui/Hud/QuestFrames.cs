@@ -5,7 +5,7 @@ using Ms2.Avm2;
 namespace Ms2.Ui.Hud;
 
 /// <summary>A goal of a quest or a mission: its text and whether it is met.</summary>
-public readonly record struct QuestGoal(string Text, bool Met);
+public readonly record struct TrackedGoal(string Text, bool Met);
 
 /// <summary>One quest as the tracker shows it.</summary>
 public sealed class QuestFrameItem
@@ -18,7 +18,7 @@ public sealed class QuestFrameItem
     public string Icon = "", Title = "", ChapterName = "", QuestIndex = "";
     /// <summary>When it was accepted; the earlier quest stands above.</summary>
     public double Accepted;
-    public IReadOnlyList<QuestGoal> Goals { get; internal set; } = Array.Empty<QuestGoal>();
+    public IReadOnlyList<TrackedGoal> Goals { get; internal set; } = Array.Empty<TrackedGoal>();
     /// <summary>The names of its go-to buttons, from the left.</summary>
     public IReadOnlyList<string> Buttons { get; internal set; } = Array.Empty<string>();
 
@@ -40,7 +40,7 @@ public sealed class QuestMission
     public bool Dungeon { get; internal init; }
     public string Goal { get; internal set; }
     public bool Folded { get; internal set; }
-    public IReadOnlyList<QuestGoal> Goals { get; internal set; } = Array.Empty<QuestGoal>();
+    public IReadOnlyList<TrackedGoal> Goals { get; internal set; } = Array.Empty<TrackedGoal>();
 }
 
 /// <summary>
@@ -239,7 +239,7 @@ public sealed class QuestFrames
         return m;
     }
 
-    static QuestGoal[] Goals(object list) => Each(list).Select(c => new QuestGoal(Of(c, "text") as string ?? "", Truth(Of(c, "satisfied")))).ToArray();
+    static TrackedGoal[] Goals(object list) => Each(list).Select(c => new TrackedGoal(Of(c, "text") as string ?? "", Truth(Of(c, "satisfied")))).ToArray();
 
     static IEnumerable<object> Each(object list) => list switch
     {

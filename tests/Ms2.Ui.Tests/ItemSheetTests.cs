@@ -56,6 +56,20 @@ public class ItemSheetTests
     }
 
     [Test]
+    public void OnlyWhatGetsLessIsTheWornItemsAlone()
+    {
+        var s = Sheet(("itemStatus", Basic), ("extraDescription", new List<object> { Row(("text", "Score 28"), ("color", "aaaaaa")) }), ("itemCompare", new List<object>
+        {
+            Row(("statName", "Score"), ("statRate", "28"), ("up", true)),
+            Row(("statName", "Health"), ("statValue", "4"), ("up", true)),
+        }));
+        var lines = Lines(s).ToList();
+        Assert.That(lines, Has.None.Contains("Only worn"));
+        Assert.That(lines, Has.One.EndsWith("Score 28 | +28"));
+        Assert.That(lines, Has.One.EqualTo("Main: Health | +4"));
+    }
+
+    [Test]
     public void AnEmptySocketIsAFrameAndAClosedOneItsPicture()
     {
         var s = Sheet(("itemSocket", "<font color='#9d67ff'>Socket\n\u2022 <img src='gem_a' vspace='-6'> Attack +1</img>\n\u2022 <img src='export_socket_empty'> Empty\n\u2022 <img src='export_socket_lock'> Locked\n</font>"));
@@ -101,13 +115,13 @@ public class ItemSheetTests
     }
 
     [Test]
-    public void SeveralLimitsAreJoinedAndListed()
+    public void TheFirstLimitIsInTheHeadAndTheOthersInTheList()
     {
         var one = Sheet(("notExchange", "Binds on Equip"));
         Assert.That((one.Limit, one.Lines.Count), Is.EqualTo(("Binds on Equip", 0)));
         var two = Sheet(("notExchange", "Bound\nCannot be sold"));
-        Assert.That(two.Limit, Is.EqualTo("Bound \u00b7 Cannot be sold"));
-        Assert.That(Lines(two), Is.EqualTo(new[] { "Small: Bound", "Small: Cannot be sold" }));
+        Assert.That(two.Limit, Is.EqualTo("Bound"));
+        Assert.That(Lines(two), Is.EqualTo(new[] { "Small: Cannot be sold" }));
     }
 
     [Test]

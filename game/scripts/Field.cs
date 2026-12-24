@@ -165,7 +165,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     readonly HomeCameraMode homeCamera = new();   // CHomeCameraMode (mode 17), which replaces the follow mode on a home after ApplyHomeCamera
     float extraDistanceConst = Ms2.Formats.World.TargetCameraZoom.DefaultExtraDistance;   // the constants' CameraExtraDistance
     float pullNpcScale = 3f, pullPropScale = 0.5f;   // CameraExtraMoveScaleByMonster / ByMap, the code's values (unit_1402ab440_constantsblocks.cpp:811-812); the tables have 3 and 2
-    float guideCamDistance = 1500f, guideCamZoomVelocity = 70f;   // the constants' ConstructionGuideCamDistance / ZoomVelocity
+    float guideCamDistance = 1500f, guideCamZoomVelocity = 70f, guideCamVelocity = 1500f;   // the constants' ConstructionGuideCamDistance / ZoomVelocity / Velocity
     /// <summary>The own pc's cube mode (PC::IsInCubeMode), for GetPlayerHeight; set by the live session.</summary>
     public Func<bool> InCubeMode;
     /// <summary>The field's npcs that pull the camera back while the own player is near them; set by the live session.</summary>
@@ -222,7 +222,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             World.FieldContents.AbandonLoad(this, loadMove);
             FieldAudio.DropReadAhead(bgmReadAhead);   // nor its music's read ahead (the next cue start reads its own)
             DropUnbuiltPlayer();
-            if (IsInstanceValid(this) && !IsLoaded) EndLoad();   // what was built is shown, as when the build ran in one frame
+            if (IsInstanceValid(this) && !IsLoaded)
+            {
+                EndLoad();   // what was built is shown, as when the build ran in one frame
+                World.FieldContents.LoadFailed(this);
+            }
         }
     }
 
@@ -268,6 +272,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         GlowPass.Wanted = TestHooks.Env(Hook.NOGLOW) != "1";   // glow twins are built only for a field with the glow pass
         var sw = System.Diagnostics.Stopwatch.StartNew();
         packs = PackSet.Shared(data);
+        DataCache.BuildTablesOnce(packs);   // before the first table is read; nothing after a setup step or the game scene's own call
         // --field takes an xblock name or a map id; a map id gives the xblock of that map's own fielddata entry (its <xblock name>,
         // which is not the id: map 52000065 is xblock "52000065_QD")
         if (fieldArg && int.TryParse(fieldName, out int fieldId))
@@ -650,6 +655,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             portalCamVelocity = k.Float("CameraVelocityInPortalMove", portalCamVelocity);   // unit_1402ab440_constantsblocks.cpp:836 (default 600, table 6000)
             guideCamDistance = k.Float("ConstructionGuideCamDistance", guideCamDistance);
             guideCamZoomVelocity = k.Float("ConstructionGuideCamZoomVelocity", guideCamZoomVelocity);
+            guideCamVelocity = k.Float("ConstructionGuideCamVelocity", guideCamVelocity);
             zoom.ExtraDistance = ExtraDistance();   // the follow mode made at the field entry (targetcameramode.cpp:128)
             shimmerHeight = k.Float("FastShimmerHeight", shimmerHeight);
             bossShimmerDistance = k.Float("BossShimmerScaleUpActiveDistance", bossShimmerDistance);
@@ -1005,7 +1011,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         portalDraws?.Detach();
         spawnedPortals?.Detach();
         Triggers.ResetToLoad();
-        Audio?.Ambient?.ResetForChannel();   // after the triggers put theirs off
+        Audio?.ResetForChannel();   // after the triggers put theirs off
         Breakables.ResetToLoad();
         Liftables.ResetToLoad();
         Vibrates.ResetToLoad();
@@ -1048,6 +1054,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.RegistUgcAction.Highlight = d.HighlightBanner;   // RegistUgcAction::HighlightUgcEntity (actionkeyobject.cpp:1801-1806)
         ls.Liftables.HighlightSet = d.HighlightLift;   // CLiftableObject::SetHighlight (liftableobject.cpp:348-353)
         ls.FunctionCubeHighlight = d.HighlightPlaced;   // FunctionCubeAction::vfunc_1 / vfunc_3 (actionkeyobject.cpp:2054-2059, :2112-2116)
+        ls.ReactorHighlight = d.HighlightReactor;   // CReactor::FUN_140b78b40 (reactor.cpp:217-222)
         ls.OwnVisualRedressed = d.RefreshPlayerOutline;
     }
 
@@ -1060,6 +1067,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.InteractReactionEffect = null; ls.InteractReactObjectAni = null; ls.InteractHighlight = null; ls.WeaponHighlight = null;
         ls.RegistUgcAction.Highlight = null;
         ls.Liftables.HighlightSet = null;
+        ls.ReactorHighlight = null;
         // the poll's highlighted cube was this field's: forgotten with no draw left to switch off
         ls.FunctionCubeHighlight = null;
         ls.OwnVisualRedressed = null;
@@ -2871,11 +2879,28 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// </summary>
     void StartPortalFlyBy(Vector3 oldMs2, Vector3 newMs2)
     {
-        if (TriggerCamera == null || TriggerCamera.ModeType != World.TriggerCamera.Target) return;
-        if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending || homeCameraOn || homeCameraPending != null) return;
         float dist = (oldMs2 - newMs2).Length();
-        float dur = portalCamVelocity > 0f ? dist / portalCamVelocity : 0f;
-        if (dur <= 1e-4f) return;
+        FollowFlyBy(portalCamVelocity > 0f ? dist / portalCamVelocity : 0f);
+    }
+
+    /// <summary>MyPC::FUN_14152a700's end in the follow mode (mypc.cpp:3837-3850), after the target is the own pc again: the fly-by from
+    /// the construction guide back to the pc (<see cref="Ms2.Ui.GuideCameraFocus.FlyBackSeconds"/>, MS2 positions). Returns its
+    /// seconds, 0 for none.</summary>
+    public float GuideCameraFlyBack(Ms2.Ui.GuideCameraFocus focus, Ms2.Ui.GuideCameraFocus.Step step, System.Numerics.Vector3 pcMs2, System.Numerics.Vector3 guideMs2)
+    {
+        focus.GuideVelocity = guideCamVelocity;
+        float dur = focus.FlyBackSeconds(step, CameraModeType == World.TriggerCamera.Target, pcMs2, guideMs2);
+        return FollowFlyBy(dur) ? dur : 0f;
+    }
+
+    /// <summary>The follow mode's fly-by of kind 1 the client starts after it moved the target (mypc.cpp:2773-2788, :3842-3850):
+    /// from and to the current camera setting, SetFlyBy(1, 1) and SetMode(2, 1). False when the follow camera is not up or there is
+    /// no time to fly.</summary>
+    bool FollowFlyBy(float dur)
+    {
+        if (TriggerCamera == null || TriggerCamera.ModeType != World.TriggerCamera.Target) return false;
+        if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending || homeCameraOn || homeCameraPending != null) return false;
+        if (dur <= 1e-4f) return false;
         var cur = ((World.ITargetCamera)this).Setting;
         if (shownCam is { } sc)
         {
@@ -2886,6 +2911,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var fb = new World.CameraFlyBy { Kind = 1, Duration = dur, From = cur, To = cur };
         TriggerCamera.SetFlyBy(fb, 1, 1f);
         TriggerCamera.SetMode(World.TriggerCamera.Target, true);
+        return true;
     }
 
     static System.Numerics.Vector3 ToMs2(Vector3 g) => new(g.X, -g.Z, g.Y);

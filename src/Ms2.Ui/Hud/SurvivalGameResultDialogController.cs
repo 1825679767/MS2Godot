@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Formats.World;
+using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Items;
 using Ms2.Ui.Skills;
@@ -27,6 +28,8 @@ public sealed class SurvivalGameResultDialogController : UiController
 
     /// <summary>CanWatch (GMS 0x899b30): feature SurvivalObserver (KMS 162, GMS 0xb2).</summary>
     public const int ObserverFeature = 162;
+    /// <summary>The notice of a refused watch button (its id is 0x30a in the global client, another text here).</summary>
+    public const string ShutdownNoticeKey = "s_content_shutdown_notice";
     /// <summary>The rank bound of the "top n" headline (GMS constants +0x7ca4; the restore's kTopN).</summary>
     public const int TopN = 10;
     /// <summary>Reward slots under m_bottom.m_RewardItems (GMS 0x89af40: five, indexes 1..5; the movie names them m_slot1..5).</summary>
@@ -79,6 +82,79 @@ public sealed class SurvivalGameResultDialogController : UiController
     /// of <see cref="ShowHud"/>); the result window hides an open countdown and shows it again on close.</summary>
     public Action<bool> ShowCountdown = _ => { };
 
+    /// <summary>The session speaks the global client's protocol: its result window's own rules hold.</summary>
+    public Func<bool> Gms2 = () => false;
+    /// <summary>The observer content's shutdown notice (global common 0x30a).</summary>
+    public Action ShutdownNotice = () => { };
+    /// <summary>The own field is the squad field (map type 16).</summary>
+    public Func<bool> SquadField = () => false;
+    /// <summary>A party member is still in the game on this field (CPartyManager::FUN_141631dd0).</summary>
+    public Func<bool> PartyMemberAlive = () => true;
+    /// <summary>The winners' names joined by ", " (global GetWinnerNames @0x1405824a0).</summary>
+    public Func<string> WinnerNames = () => "";
+    string finishMessage = "";      // the squad's own win, in place of the headline
+
+    /// <summary>The death effect of the global window (StartDeathEffect): the grey field until the window shows.</summary>
+    public const string DeathEffect = "BG/weather/Eff_monochrome_03.xml";
+    /// <summary>The client constants' own defaults: MapleSurvivalTopNRanking, MapleSurvivalResultDialogDelayTime (ms) and the leave wait
+    /// of a squad without a living member (FinishObserverTime, ms).</summary>
+    public const int DefaultDelayMs = 3000, SquadLeaveMs = 5000;
+
+    /// <summary>GetTickCount in ms.</summary>
+    public Func<long> NowMs = () => 0;
+    /// <summary>The local player's IsDead.</summary>
+    public Func<bool> OwnDead = () => false;
+    /// <summary>MapleSurvivalTopNRanking: the last rank that gets the top n headline.</summary>
+    public Func<int> TopNRanking = () => TopN;
+    /// <summary>MapleSurvivalResultDialogDelayTime: how long the death effect holds the window back.</summary>
+    public Func<int> ShowDelayMs = () => DefaultDelayMs;
+    /// <summary>The window itself shown or hidden (slot 8 on the entity).</summary>
+    public Action<bool> ShowWindow = _ => { };
+    /// <summary>SetAreaEffectName: the field's area effect; null gives the field its own one back.</summary>
+    public Action<string> AreaEffect = _ => { };
+    /// <summary>UIDamageEffect FUN_141910660: the low health effect goes.</summary>
+    public Action HideDamageEffect = () => { };
+
+    long showAt, leaveAt;           // m_nShowTick with its flag, and the squad's leave timer (0: off)
+    bool areaEffectOn;
+
+    /// <summary>The death effect still holds the window back, for checks.</summary>
+    public bool Delayed => showAt != 0;
+
+    /// <summary>Global OnGameStart (@0x1407d0d50): the kept headline is dropped.</summary>
+    public void OnGameStart() => finishMessage = "";
+
+    /// <summary>Global OnGameFinish (@0x1407d0d70): on the squad field an own win makes "{names} wins!" the headline, of the open window
+    /// at once; on any other survival field a notice names the last player.</summary>
+    public void OnGameFinish(bool win)
+    {
+        if (!Gms2()) return;
+        if (!SquadField()) { Notice(ClientFormat.Format(CommonByKey("s_maple_survival_finish") ?? "", WinnerNames())); return; }
+        if (!win) return;
+        HideDamageEffect();
+        finishMessage = ClientFormat.Format(CommonByKey("s_maple_survival_squad_finish") ?? "", WinnerNames());
+        if (Loaded) Host.Invoke(Host.Entity, "setGameMessage", finishMessage);
+    }
+
+    /// <summary>The buff icon's tooltip (global vfunc_45 @0x1407d00a0): the result's four exp bonuses that are not 0 (the pass's for
+    /// kills and for time, an event's for kills and for time), one per line; nothing without one.</summary>
+    public override IDictionary<string, object> GetTooltip(object[] args)
+    {
+        if (args is not { Length: > 0 } || Rt.ToString(args[0]) != "buffIcon" || Survival.Result is not { } res) return null;
+        var lines = new List<string>();
+        for (int i = 0; i < BuffKeys.Length && i < res.ResultFloats.Count; i++)
+            if (res.ResultFloats[i] > 0f) lines.Add(ClientFormat.Format(CommonByKey(BuffKeys[i]) ?? "", res.ResultFloats[i]));
+        if (lines.Count == 0) return null;
+        var tip = AsTooltip.Text(string.Join("\n", lines));
+        tip?.SetTooltipAlign(5);
+        return tip;
+    }
+    static readonly string[] BuffKeys =
+    {
+        "s_maple_survival_pass_buff_improve_kill_exp", "s_maple_survival_pass_buff_improve_time_exp",
+        "s_maple_survival_event_buff_improve_kill_exp", "s_maple_survival_event_buff_improve_time_exp",
+    };
+
     readonly object[] slots = new object[SlotCount];
     readonly int[] itemIds = new int[SlotCount], ranks = new int[SlotCount];
     bool watching, pending;
@@ -101,6 +177,8 @@ public sealed class SurvivalGameResultDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        leaveAt = 0;
+        levelIconPlaced = false;
         var bottom = Host.Child("m_bottom");
         var items = bottom != null ? Host.Child("m_RewardItems", bottom) : Host.Child("m_RewardItems");
         for (int i = 0; i < SlotCount; i++)
@@ -123,6 +201,25 @@ public sealed class SurvivalGameResultDialogController : UiController
     {
         fieldId = FieldId();
         watching = false;
+        if (Gms2() && RankOf(Survival.Result) != 1)
+        {
+            // StartDeathEffect: anyone but the winner sees the grey field first
+            ShowWindow(false);
+            showAt = Math.Max(1, NowMs() + ShowDelayMs());
+            areaEffectOn = true;
+            AreaEffect(DeathEffect);
+        }
+        else ShowNow();
+        Populate();
+    }
+
+    static int RankOf(SurvivalPacket result) => result != null && result.ResultValues.Count > Rank ? result.ResultValues[Rank] : 0;
+
+    /// <summary>Slot 8 with true.</summary>
+    void ShowNow()
+    {
+        showAt = 0;
+        ShowWindow(true);
         if (!hudHidden)
         {
             hudHidden = true;
@@ -130,7 +227,43 @@ public sealed class SurvivalGameResultDialogController : UiController
             countdownHidden = CountdownShown();
             if (countdownHidden) ShowCountdown(false);
         }
-        Populate();
+    }
+
+    bool levelIconPlaced;
+    /// <summary>The movie shows the level up icon 8 right of the level text's textWidth once its opening is over; a larger UI text size
+    /// draws the text wider than that, so the icon moves on by the rest, once.</summary>
+    void PlaceLevelIcon()
+    {
+        if (levelIconPlaced || Host.Child("m_bottom") is not { } bottom) return;
+        if (Host.Child("m_svlLevelBuffUpIcon", bottom) is not { } icon || !Rt.ToBoolean(Host.Get(icon, "visible"))) return;
+        levelIconPlaced = true;
+        if (Host.Child("m_txtMapleSurvivalLevel", bottom) is not { } level) return;
+        object field = Host.Get(level, "textField") ?? level;
+        double more = Accessibility.DrawnText.Width(Host, field) - Rt.ToNumber(Host.Get(field, "textWidth"));
+        if (more > 0) Host.Set(icon, "x", Rt.ToNumber(Host.Get(icon, "x")) + more);
+    }
+
+    /// <summary>Global vfunc_72 (each frame): the window shows when the death effect's time is over, the due squad timer closes it (and
+    /// leaves the field), and on the squad field a fallen player whose party has nobody left alive gets that timer, with the watch
+    /// button off.</summary>
+    public void Tick()
+    {
+        if (!Loaded || CloseAsked) return;
+        long now = NowMs();
+        if (showAt != 0 && now > showAt) ShowNow();
+        PlaceLevelIcon();
+        if (!Gms2()) return;
+        if (leaveAt != 0)
+        {
+            if (now < leaveAt) return;
+            leaveAt = 0;
+            watching = false;
+            Close();
+            return;
+        }
+        if (!SquadField() || !HasLocalPlayer() || !OwnDead() || PartyMemberAlive()) return;
+        leaveAt = Math.Max(1, now + SquadLeaveMs);
+        if (Host.Child("m_bottom") is { } bottom && Host.Child("m_btnWatch", bottom) is { } button) Host.Set(button, "enabled", false);
     }
 
     /// <summary>vfunc_28 (GMS 0x89a090): "OnExit" closes; "OnWatch" spectates the killer.</summary>
@@ -153,13 +286,18 @@ public sealed class SurvivalGameResultDialogController : UiController
     /// </summary>
     public bool OnWatch()
     {
-        if (!CanWatch()) return false;
+        if (!CanWatch()) { if (Gms2()) ShutdownNotice(); return false; }
         if (Survival.FinishList.Count > 0)
         {
             Notice(CommonByKey(GameFinishKey));
             return false;
         }
         if (!HasLocalPlayer()) return false;
+        if (Gms2() && SquadField() && !PartyMemberAlive())
+        {
+            Notice(CommonByKey("s_maple_survival_ui_observer_not_exist_alive_party_member"));
+            return false;
+        }
         HidePlayInfo();
         Watch(KillerId());
         watching = true;
@@ -174,6 +312,7 @@ public sealed class SurvivalGameResultDialogController : UiController
         bool wasOpen = !CloseAsked;      // a close still tweening counts as closed: one leave per open
         Array.Clear(slots); Array.Clear(itemIds); Array.Clear(ranks);
         base.Close();
+        showAt = leaveAt = 0;
         RestoreHud();
         if (!wasOpen || watching) return;
         if (!HasLocalPlayer() || FieldId() != fieldId) return;
@@ -185,6 +324,11 @@ public sealed class SurvivalGameResultDialogController : UiController
     /// close (the HUD's teardown).</summary>
     public void RestoreHud()
     {
+        if (areaEffectOn)
+        {
+            areaEffectOn = false;
+            AreaEffect(null);
+        }
         if (!hudHidden) return;
         hudHidden = false;
         ShowHud(true);
@@ -193,7 +337,7 @@ public sealed class SurvivalGameResultDialogController : UiController
     }
 
     /// <summary>The headline key by rank (GMS 0x89a4d0): 1 victory, 2..<see cref="TopN"/> top n, else etc.</summary>
-    public static string MessageKey(int rank) => rank == 1 ? VictoryKey : rank > 1 && rank <= TopN ? TopNKey : EtcKey;
+    public static string MessageKey(int rank, int topN = TopN) => rank == 1 ? VictoryKey : rank > 1 && rank <= topN ? TopNKey : EtcKey;
 
     /// <summary>The survival time "%02d:%02d:%02d" of a second count.</summary>
     public static string Time(int seconds) => $"{seconds / 3600:00}:{seconds % 3600 / 60:00}:{seconds % 60:00}";
@@ -225,7 +369,7 @@ public sealed class SurvivalGameResultDialogController : UiController
         int nextReq = table != null && table.Levels.TryGetValue(r[LevelNow] + 1, out var next) ? (int)next.ReqExp : -1;
 
         var e = Host.Entity;
-        Host.Invoke(e, "setGameMessage", CommonByKey(MessageKey(r[Rank])));
+        Host.Invoke(e, "setGameMessage", finishMessage.Length != 0 ? finishMessage : CommonByKey(MessageKey(r[Rank], TopNRanking())));
         Host.Invoke(e, "setGameRecord", r[Record4], r[Rank], Time(r[Seconds]), r[Record15]);
         Host.Invoke(e, "setResult", r[RatingBefore], r[RatingAfter], delta, r[Result11], r[Result0]);
         Host.Invoke(e, "setHeroLevelResult", r[HeroLevel], 0, 0);

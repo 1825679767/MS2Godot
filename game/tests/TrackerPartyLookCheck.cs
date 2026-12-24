@@ -32,6 +32,8 @@ public partial class TrackerPartyLookDriver : Node
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     /// <summary>What appears has come to rest after this long.</summary>
     const int Settled = 1500;
+    /// <summary>After a change while the list stands: the arrival light runs 1.4 s, and a movie counts frames, so a slow frame makes it longer.</summary>
+    const int SettledAfter = 3000;
     readonly ulong startMs = Time.GetTicksMsec();
     HudScene hud;
     QuestGuideController guide;
@@ -207,7 +209,7 @@ public partial class TrackerPartyLookDriver : Node
             Mouse(Tracker, null);
             show();
             await Pass(Settled);
-            if (then != null) { then(); await Pass(Settled); }
+            if (then != null) { then(); await Pass(SettledAfter); }
             if (mouse != null)
             {
                 Mouse(Tracker, mouse);

@@ -55,8 +55,8 @@ public sealed partial class QuestGuideCanvas
         if (guide.Strip is not { } s) return;
         RenderingServer.CanvasItemAddTriangleArray(strip.Id, stripCorners, stripPoints, stripColors);
         RenderingServer.CanvasItemAddRect(strip.Id, new Rect2(0, 0, (float)NativeQuestGuide.AccentWidth, (float)CompactPanel.StripHeight), Accent);
-        DrawRich(strip, Narrow(titleText, (float)NativeQuestGuide.StripTextWidth), s.Title, At(NativeQuestGuide.StripTextX, s.TitleY));
-        if (s.Goal != null) DrawRich(strip, Narrow(goalText, (float)NativeQuestGuide.StripTextWidth), s.Goal, At(NativeQuestGuide.StripTextX, s.GoalY));
+        DrawGrowing(strip, Narrow(titleText, (float)NativeQuestGuide.StripTextWidth), s.Title, At(NativeQuestGuide.StripTextX, s.TitleY));
+        if (s.Goal != null) DrawGrowing(strip, Narrow(goalText, (float)NativeQuestGuide.StripTextWidth), s.Goal, At(NativeQuestGuide.StripTextX, s.GoalY));
     }
 
     /// <summary>What the open list has beside its page buttons.</summary>

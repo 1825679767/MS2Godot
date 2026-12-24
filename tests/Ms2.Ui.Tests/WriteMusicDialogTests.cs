@@ -727,4 +727,20 @@ public class WriteMusicDialogTests
         r.C.StopPlayback();
         Assert.That(Rt.ToNumber(r.Host.Get(line, "x")), Is.EqualTo(WriteMusicDialogController.RollLeft));
     }
+
+    /// <summary>GetNoteTooltip (@0x140ff5be0, uiwritemusicdialog.cpp:1693-1706): the part's name is $s_writemusic_tab_N with the tab's own
+    /// number, from 0, a row of the movies' string table (korflash.xml; stringcommon.xml has none of them).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheNoteTooltipNamesTheTabTheNoteIsOn(string set)
+    {
+        var r = Open(set);
+        var packs = Data().Item1;
+        var flash = Ms2.Formats.World.GameStrings.FlashTable(packs, "en", LobbyFeatures.LocaleOf(packs));
+        r.Host.Player.Translate = k => flash.GetValueOrDefault(k, k);
+        var names = Enumerable.Range(0, WriteMusicDialogController.MaxTabs).Select(tab => flash["$s_writemusic_tab_" + tab]).ToArray();
+        Assert.That(names.Take(3), Is.EqualTo(new[] { "Melody", "Harmony A", "Harmony B" }));
+        for (int tab = 0; tab < names.Length; tab++)
+            Assert.That(r.C.NoteTooltip(tab, 60), Does.Contain(">" + names[tab] + "<"), $"tab {tab}");
+    }
 }

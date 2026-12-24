@@ -65,13 +65,27 @@ public sealed class TypingGameDialogController : UiController
     }
 
     /// <summary>vfunc_84 @0x140ee5850, after the dialog opened: the keyboard held.</summary>
-    public void Opened() => KeyModifier(true);
+    public void Opened() => HoldKeyboard(true);
+
+    /// <summary>This game holds the keyboard. The client has one dialog object, ours one per game: a game that ends after the next one
+    /// opened gives back only its own hold.</summary>
+    bool holdsKeyboard;
+
+    void HoldKeyboard(bool on)
+    {
+        if (holdsKeyboard == on) return;
+        holdsKeyboard = on;
+        KeyModifier(on);
+    }
+
+    /// <summary>A game whose movie goes without its close (replaced, or never loaded) lets the keyboard go too: nothing else would.</summary>
+    protected internal override void GiveKeys() => HoldKeyboard(false);
 
     /// <summary>vfunc_67 @0x140ee5880: UIDialog's close, then the keyboard released.</summary>
     public override void Close()
     {
         base.Close();
-        KeyModifier(false);
+        HoldKeyboard(false);
     }
 
     /// <summary>OnLoadComplete @0x140ee58b0: UIDialog's, then the digits.</summary>

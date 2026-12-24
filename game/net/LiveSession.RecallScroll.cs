@@ -26,6 +26,21 @@ public partial class LiveSession
         return fieldFacts;
     }
 
+    /// <summary>The current field's <see cref="Ms2.Ui.Skills.SurvivalFieldRules.Kind"/>: a global session's Mushking Royale field, else 0.</summary>
+    public int GlobalSurvivalKind => Ms2.Ui.Skills.SurvivalFieldRules.Kind(GameProfile.IsGms2, CurrentFieldData()?.MapType);
+
+    uint survivalScanId;
+    /// <summary>The own player has the scan effect (constant SurvivalScanAdditionalID): the minimap shows every player of a survival field.</summary>
+    public bool SurvivalScan
+    {
+        get
+        {
+            if (OwnBuffList is not { } buffs) return false;
+            if (survivalScanId == 0) survivalScanId = Constants()?.UInt("SurvivalScanAdditionalID", 71000052) ?? 71000052;
+            return buffs.HasEnabledWithId(survivalScanId);
+        }
+    }
+
     /// <summary>CFieldDataCli::IsIndoor (fielddata.cpp:757) of the current field; false when the field is not known.</summary>
     public bool CurrentFieldIsIndoor => CurrentFieldData()?.IsIndoor ?? false;
 

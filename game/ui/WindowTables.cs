@@ -7,9 +7,10 @@ using Ms2.Ui.WorldMap;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The tables the guild, mail and world map windows read on their first open, one copy per pack set and language, built on
-/// the field's loading worker (<see cref="Prefetch"/>) so that first open finds them read. The client loads them at its start,
-/// not per window: CGuildXmlData::Load (guildxmldata.cpp), LoadSystemMailContent, WorldMapManager and CFieldMissionTable.
+/// The tables the guild, mail, world map, shop, market, character and skill windows read on their first open (the last four:
+/// GameTables.ReadWindowTables), one copy per pack set and language, built on the field's loading worker
+/// (<see cref="Prefetch"/>) so that first open finds them read. The client loads them at its start, not per window:
+/// CGuildXmlData::Load (guildxmldata.cpp), LoadSystemMailContent, WorldMapManager and CFieldMissionTable.
 /// Each table is built once: a window that opens while the worker builds it waits for that build, and one that opens before
 /// the worker starts builds it on the main thread (the worker then finds it). A build that throws is not kept: the next
 /// call builds again, as each open did before. Nothing changes the rows after the build, except the world map tiles'
@@ -114,6 +115,7 @@ static class WindowTables
             Try("guild", () => GuildTables(packs, language));
             Try("ban words", () => Checker(packs, language));
             Try("mail", () => Ms2.Ui.MailTexts.Rows(packs, new GameStrings(packs, language).Languages, Ms2.Ui.LobbyFeatures.LocaleOf(packs)));   // as HudScene.MailTexts asks
+            Ms2.Ui.GameTables.Shared(packs, language).ReadWindowTables(Try);
         });
     }
 }

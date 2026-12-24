@@ -3,6 +3,7 @@ using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
 using Ms2Godot.Flow;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Contracts;
 
 namespace Ms2Godot.Tests;
 
@@ -21,6 +22,9 @@ namespace Ms2Godot.Tests;
 /// MS2_DAY_NIGHT set) every such row is greyed with its reason and OK stores none of them; without a denoiser plugin
 /// the Ray Reconstruction rows are left out.
 /// --eo-shots DIR saves every page and every client tab with and without our pages.
+/// --eo-lang-shots CODE instead checks a language chosen on the login screen, --eo-lang-goes-on CODE,CODE one chosen on the login
+/// screen and one at character select with the player going on while the tables are written. Both need data with more than one
+/// language, a user folder without their tables, and no --language (it leaves one language to choose).
 /// Quits with 0 when all of that holds, else 1. With no Lighting page the check fails.
 /// </summary>
 public partial class ExperimentalOptionsCheck : Node
@@ -51,6 +55,9 @@ public partial class ExperimentalOptionsCheck : Node
         System.Environment.SetEnvironmentVariable("MS2_DISCORD_IPC_PATH",
             System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "no-discord.sock"));
         GetTree().Root.Size = winSize;
+        // the setup screen is not part of these runs: take the language it would have preselected
+        if ((System.Array.IndexOf(args, "--eo-lang-shots") >= 0 || System.Array.IndexOf(args, "--eo-lang-goes-on") >= 0) && GameOptions.LanguagePickNeeded)
+            GameOptions.ConfirmLanguage(GameOptions.PreselectedLanguage);
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new ExperimentalOptionsDriver());
         GameFlow.Start(GetTree());
     }
@@ -398,33 +405,161 @@ public partial class ExperimentalOptionsDriver : Node
         return o;
     }
 
+    static void TypeInto(LoginScene login, string field, string text)
+    {
+        var h = login.Controller.Host;
+        h.Set(h.Get(h.Entity, field), "text", text);
+    }
+
+    /// <summary>The options dialog <paramref name="scene"/> opened: the Languages tab, the language <paramref name="code"/>, OK. Null after
+    /// a failure, which ends the run.</summary>
+    async System.Threading.Tasks.Task<GameOptionHost> SaveLanguage(Node scene, string code)
+    {
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--language") >= 0) { Done("run without --language: it leaves no other language to choose"); return null; }
+        FrontEndOptions o = null;
+        if (!await Until(() => (o = scene.GetChildren().OfType<FrontEndOptions>().FirstOrDefault()) is { IsOpen: true, Movie: not null }
+            && o.Host.Movie?.Host?.Entity != null, 600)) { Done($"the options of {scene.Name} did not open"); return null; }
+        await Frames(30);
+        await Select(o, 4);
+        var offered = o.Host.LocaleData?.Languages ?? System.Array.Empty<string>();
+        int row = System.Array.FindIndex(offered, c => string.Equals(c, code, System.StringComparison.OrdinalIgnoreCase));
+        if (row < 0 || !o.Dialog.Pages.OfType<LanguageOptionPage>().Any()) { Done($"no Languages page or no '{code}' row (offered {string.Join(",", offered)})"); return null; }
+        o.Host.Tab.SetSelectedIndex("m_languageSelect", row);
+        await Frames(10);
+        Shot($"lang_tab_{code}.png");
+        var host = o.Host;
+        o.Dialog.OnSave();
+        return host;
+    }
+
+    /// <summary>The line that says a language is being prepared, while <paramref name="tables"/> are still written.</summary>
+    void CheckLine(string where, System.Threading.Tasks.Task tables)
+    {
+        if (tables.IsCompleted) { Fail($"{where}: the tables were there already, use a fresh user folder"); return; }
+        string text = UiAssets.Shared(PackSet.Shared(Settings.DataDir)).Str(LanguageTablesLine.TextKey);
+        if (LanguageTablesLine.Instance?.Text != text || text.StartsWith('$')) Fail($"{where}: the line is '{LanguageTablesLine.Instance?.Text}', not '{text}'");
+    }
+
+    /// <summary>The line at 100 and at 150 percent text, and at 150 with a text of three times its length: inside the window, under the
+    /// banners, and larger with the larger text. Saves <paramref name="shot"/>_100, _150 and _long.</summary>
+    async System.Threading.Tasks.Task CheckLineFits(string where, string shot)
+    {
+        int was = Settings.TextSize;
+        float before = 0;
+        try
+        {
+            foreach (var (percent, times, name) in new[] { (100, 1, "100"), (150, 1, "150"), (150, 3, "long") })
+            {
+                Settings.TextSize = percent;
+                if (LanguageTablesLine.Instance is not { } line) { Fail($"{where}: the line went before its sizes were looked at"); return; }
+                if (times > 1) line.Say(string.Join(" ", Enumerable.Repeat(line.Text, times)));
+                await Frames(4);
+                if (LanguageTablesLine.Instance != line) { Fail($"{where}: the line went before its sizes were looked at"); return; }
+                Rect2 box = line.Box, window = GetTree().Root.GetVisibleRect();
+                float over = Mathf.Max(FirstRunScaleBanner.Bottom, UpdateNoticeBanner.Bottom);
+                GD.Print($"experimental options: line {where} {name}: {box} in {window.Size}, banners end at {over}");
+                if (!window.Encloses(box)) Fail($"{where}: the line at {name} is outside the window: {box} in {window}");
+                if (box.Position.Y < over) Fail($"{where}: the line at {name} is over a banner: {box.Position.Y} < {over}");
+                if (Mathf.Abs(box.GetCenter().X - window.GetCenter().X) > 1) Fail($"{where}: the line at {name} is not centred: {box} in {window}");
+                if (box.Size.Y <= before) Fail($"{where}: the line at {name} did not grow: {box.Size.Y} after {before}");
+                before = times == 1 && percent == 100 ? box.Size.Y : 0;
+                Shot($"{shot}_{name}.png");
+            }
+        }
+        finally { Settings.TextSize = was; }
+    }
+
+    /// <summary>--eo-lang-goes-on &lt;code&gt;,&lt;code&gt;: the player does not wait. The first language is chosen on the login screen and
+    /// the login follows at once: character select comes up in it. The second is chosen there and the game started at once: the field
+    /// comes up in it.</summary>
+    async System.Threading.Tasks.Task LanguageGoesOn(string first, string second)
+    {
+        bool InUse(string code) => GameOptions.PendingLanguage < 0 && string.Equals(GameOptions.StringLanguage, code, System.StringComparison.OrdinalIgnoreCase);
+        string State() => $"language {GameOptions.StringLanguage}, waiting {GameOptions.PendingLanguage}, scene {GetTree().CurrentScene?.Name}, flow {Flow?.Current}";
+        async System.Threading.Tasks.Task<bool> UntilSeconds(System.Func<bool> cond, double seconds)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!cond() && clock.Elapsed.TotalSeconds < seconds) await Frames(1);
+            return cond();
+        }
+
+        var login = (LoginScene)GetTree().CurrentScene;
+        await Frames(60);
+        login.Scene.OnCallback("OnGameOption", System.Array.Empty<object>());
+        if (await SaveLanguage(login, first) == null) return;
+        if (GameOptions.PendingLanguageTables() is not { } tables) { Done($"the choice of '{first}' started no build of its tables"); return; }
+        await Frames(5);
+        UiBridge.Raise(UILoginDialogContract.Movie, UILoginDialogContract.ToHost.OnConnect);
+        await Frames(5);
+        if (Flow.Current != GameFlow.State.Lobby) Fail($"the login did not go on: {State()}");
+        CheckLine("login, gone on", tables);
+        Shot($"goes_on_login_{first}.png");
+        if (!await UntilSeconds(() => GetTree().CurrentScene is CharacterListScene { ListReady: true }, 400)) { Done("character select did not come up: " + State()); return; }
+        if (!InUse(first)) Fail($"character select is not in '{first}': {State()}");
+        await Frames(5);
+        if (LanguageTablesLine.Instance != null) Fail("the line is still up over character select");
+        GD.Print($"experimental options: went on from the login screen, character select is in {GameOptions.StringLanguage}");
+        await Frames(60);
+        Shot($"goes_on_select_{first}.png");
+
+        var list = (CharacterListScene)GetTree().CurrentScene;
+        list.OpenGameOption();
+        if (await SaveLanguage(list, second) == null) return;
+        if (GameOptions.PendingLanguageTables() is not { } more) { Done($"the choice of '{second}' started no build of its tables"); return; }
+        await Frames(5);
+        long sn = Session.List()[list.ListIndex].User.CharacterId;
+        if (!list.SendGameStart(sn.ToString())) { Done("character select took no start"); return; }
+        await Frames(1);
+        // the enter request goes out at the end of the list's popdown: a build that ends before it must not take the start away
+        if (!list.LanguageReloadHeld) Fail("character select could be built again under the start");
+        if (!await UntilSeconds(() => Flow.Current == GameFlow.State.Loading, 30)) { Done($"the game was not started: {State()}"); return; }
+        CheckLine("loading screen", more);
+        await CheckLineFits("loading screen", $"goes_on_loading_{second}");
+        bool early = false;
+        if (!await UntilSeconds(() => { early |= GetTree().CurrentScene is HudScene && !InUse(second); return Flow.Current == GameFlow.State.Game; }, 600))
+        { Done("the game was not reached: " + State()); return; }
+        if (early) Fail($"the game scene came up before '{second}' was in use");
+        if (!InUse(second) || GetTree().CurrentScene is not HudScene) Fail($"the game is not in '{second}': {State()}");
+        if (LanguageTablesLine.Instance != null) Fail("the line is still up in the game");
+        GD.Print($"experimental options: went on from character select, the game is in {GameOptions.StringLanguage}");
+        await Frames(120);
+        Shot($"goes_on_game_{second}.png");
+        Done(null);
+    }
+
     /// <summary>--eo-lang-shots &lt;code&gt;: the login scene's own options (its OnGameOption), the Languages tab set to the
-    /// language <paramref name="code"/> and applied; the login screen builds again in it. Saves login_before, lang_tab_&lt;code&gt;
-    /// and login_after_&lt;code&gt; (with --eo-shots).</summary>
+    /// language <paramref name="code"/> and applied; a line says so while its tables are written, then the login screen builds again
+    /// in it with what was typed. Saves login_before, lang_tab_&lt;code&gt;, lang_line_&lt;code&gt; and login_after_&lt;code&gt; (with
+    /// --eo-shots).</summary>
     async System.Threading.Tasks.Task LanguageShots(string code)
     {
         var login = (LoginScene)GetTree().CurrentScene;
         await Frames(150);
         Shot("login_before.png");
+        const string typedId = "typedid", typedWord = "typedword";
+        TypeInto(login, "m_inputID", typedId);
+        TypeInto(login, "m_inputPW", typedWord);
         login.Scene.OnCallback("OnGameOption", System.Array.Empty<object>());
-        FrontEndOptions o = null;
-        if (!await Until(() => (o = login.GetChildren().OfType<FrontEndOptions>().FirstOrDefault()) is { IsOpen: true, Movie: not null }
-            && o.Host.Movie?.Host?.Entity != null, 600)) { Done("the login scene's options did not open"); return; }
-        await Frames(30);
-        await Select(o, 4);
-        var page = o.Dialog.Pages.OfType<LanguageOptionPage>().FirstOrDefault();
-        int row = System.Array.FindIndex(o.Host.LocaleData?.Languages ?? System.Array.Empty<string>(), c => string.Equals(c, code, System.StringComparison.OrdinalIgnoreCase));
-        if (page == null || row < 0) { Done($"no Languages page or no '{code}' row (offered {string.Join(",", o.Host.LocaleData?.Languages ?? System.Array.Empty<string>())})"); return; }
-        o.Host.Tab.SetSelectedIndex("m_languageSelect", row);
-        await Frames(10);
-        Shot($"lang_tab_{code}.png");
-        var optionHost = o.Host;
-        o.Dialog.OnSave();
+        if (await SaveLanguage(login, code) is not { } optionHost) return;
         // a voice change saved with it shows the restart notice here, before the deferred reload: the text is the new
         // language's and the box stays over the reload (the message box layer outlives the scene)
         string restartText = optionHost.CommonByKey("s_gameoption_voice_select_restart");
         optionHost.TextNotice(restartText);
+        // the login scene switches when the language's tables are written: a build that never starts is a fault, a slow one is not
+        if (GameOptions.PendingLanguageTables() is not { } tablesBuilt) { Done($"the choice of '{code}' started no build of its tables"); return; }
+        var building = System.Diagnostics.Stopwatch.StartNew();
+        await Frames(5);
+        CheckLine("login", tablesBuilt);
+        Shot($"lang_line_{code}.png");
+        while (!tablesBuilt.IsCompleted && building.Elapsed.TotalSeconds < 400) await Frames(1);
+        if (!tablesBuilt.IsCompleted) { Done($"the tables of '{code}' were not built in {building.Elapsed.TotalSeconds:F0} s"); return; }
+        GD.Print($"experimental options: tables of '{code}' ready after {building.Elapsed.TotalSeconds:F1} s");
         if (!await Until(() => GetTree().CurrentScene is LoginScene s && s != login && s.Controller.Host?.Entity != null, 1200)) { Done("the login screen was not built again"); return; }
+        if (LanguageTablesLine.Instance != null) Fail("the line is still up over the login screen in the new language");
+        var again = (LoginScene)GetTree().CurrentScene;
+        // the texts are not printed: the password field's is one of them
+        if (again.Controller.Id != typedId) Fail("the typed id is not in the login screen built again");
+        if (again.Controller.Password != typedWord) Fail("the typed password is not in the login screen built again");
         await Frames(90);
         string wantRestart = new Ms2.Formats.World.GameStrings(PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).Common()("s_gameoption_voice_select_restart");
         if (restartText != wantRestart) Fail($"the notice after the switch is '{restartText}', not the {code} '{wantRestart}'");
@@ -727,6 +862,15 @@ public partial class ExperimentalOptionsDriver : Node
         {
             try { await LanguageShots(args[langAt + 1]); }
             catch (System.Exception e) { Done("language shots: " + e); }
+            return;
+        }
+        int onAt = System.Array.IndexOf(args, "--eo-lang-goes-on");
+        if (onAt >= 0)
+        {
+            var codes = onAt + 1 < args.Length ? args[onAt + 1].Split(',') : System.Array.Empty<string>();
+            if (codes.Length != 2) { Done("--eo-lang-goes-on takes two language codes, as de,pt"); return; }
+            try { await LanguageGoesOn(codes[0], codes[1]); }
+            catch (System.Exception e) { Done("language, going on: " + e); }
             return;
         }
         if (optScaleOverride.HasValue) UiScale.SetOptionScale(optScaleOverride.Value);

@@ -19,7 +19,21 @@ public struct PictureQuad
 }
 
 /// <summary>A text field of a flattened symbol: its rect in the picture's space, its placement scale and its format.</summary>
-public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style, string Initial);
+public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style, string Initial)
+{
+    /// <summary>A field that stands turned: its own box and how it is placed; <see cref="Rect"/> is only the box around it.</summary>
+    public (Rect2 Box, Transform2D Place)? Turned { get; init; }
+    /// <summary>The room the field's format keeps free left and right of its text, in the field's own units. A window that draws
+    /// such a field takes <see cref="Inside"/>.</summary>
+    public Vector2 Margins { get; init; }
+    /// <summary>The field without its margins.</summary>
+    public PictureText Inside => Margins == Vector2.Zero ? this : this with
+    {
+        Rect = new Rect2(Rect.Position + new Vector2(Margins.X * Scale.X, 0), Rect.Size - new Vector2((Margins.X + Margins.Y) * Scale.X, 0)),
+        Start = Start + new Vector2(Margins.X, 0),
+        Margins = Vector2.Zero,
+    };
+}
 
 /// <summary>
 /// One frame of a movie symbol as a flat list of atlas rectangles, for a window that draws itself. Nothing is baked into a
@@ -132,7 +146,8 @@ public sealed partial class NativePictures
     /// (<paramref name="part"/> names the choice, for the cache). With <paramref name="within"/> the choice and the frame are
     /// those of that child, drawn where the symbol has it and through the symbol's grid. <paramref name="from"/> and
     /// <paramref name="to"/> take the children of these depths only: what lies under or over something the window draws itself.
-    /// <paramref name="outer"/> is the symbol's own frame while <paramref name="frame"/> is the child's.</summary>
+    /// <paramref name="nested"/> is the frame of the clips inside, as in Get; <paramref name="outer"/> is the symbol's own frame
+    /// while <paramref name="frame"/> is the child's.</summary>
     public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null,
         int from = int.MinValue, int to = int.MaxValue, int outer = 0, int nested = 0) =>
         Get(symbol, frame, place, nested, part, keep, within, from, to, outer);
@@ -287,6 +302,16 @@ public sealed partial class NativePictures
         return null;
     }
 
+    /// <summary>The number of frames of a child of the symbol's first frame, 0 when it has none of that name. A child without a class
+    /// of its own can only be reached this way.</summary>
+    public int FramesOf(string symbol, string child)
+    {
+        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
+            foreach (var k in Kids(sym))
+                if (k.Name == child && k.First == 0) return k.Id < 0 ? Timeline(k.Class).Frames : (int?)f.Scope.Symbol(k.Id)?["timeline"]?["frames"] ?? 1;
+        return 0;
+    }
+
     /// <summary>The class of a named child, null when it has none: the number in a generated name differs between the data sets.</summary>
     public string ClassOf(string symbol, string child)
     {
@@ -300,6 +325,9 @@ public sealed partial class NativePictures
 
     /// <summary>The movie a symbol is defined in: an IMG tag's name in its texts is looked up there first.</summary>
     public string MovieOf(string symbol) => Found(symbol)?.Scope.MovieKey ?? movie;
+
+    /// <summary>The frame rate of the window's own movie: everything on its stage runs at it.</summary>
+    public double Rate => art.Fps(movie);
 
     /// <summary>The rate a symbol plays at in this movie (<see cref="NativeArt.Fps"/>).</summary>
     public double Fps(string symbol) => art.Fps(movie, symbol);
@@ -552,6 +580,8 @@ public sealed partial class NativePictures
                     continue;
                 }
                 if (!visible || col.Mul.A <= 0) continue;
+                // an additive light painted over by one colour: the lights of the packs are white, so that colour is what is left
+                if ((add || c.Add) && col.Mul is { R: 0, G: 0, B: 0 } && col.Add.A == 0) { col.Mul = new Color(col.Add, col.Mul.A); col.Add = new Color(0, 0, 0, 0); }
                 if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add(c.Name is { Length: > 0 } ? $"colour offset on {c.Name}" : $"colour offset at depth {c.Depth}");
                 var cut = clip;
                 if (masks != null)
@@ -561,7 +591,11 @@ public sealed partial class NativePictures
                 if (cs != null && (string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
-                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters), (string)cs["text"]?["initial"] ?? ""));
+                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters), (string)cs["text"]?["initial"] ?? "")
+                        {
+                            Turned = at.X.Y != 0 || at.Y.X != 0 ? (tb, at) : null,
+                            Margins = new Vector2(UiBuilder.F(cs["text"]?["leftMargin"], 0), UiBuilder.F(cs["text"]?["rightMargin"], 0)),
+                        });
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };

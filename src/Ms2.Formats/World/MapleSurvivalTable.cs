@@ -42,7 +42,11 @@ public sealed class MapleSurvivalTable
     /// <summary>SurvivalPassReward: one level of a reward set.</summary>
     public sealed record PassReward(int Id, int Level, bool Special, IReadOnlyList<PassEntry> Entries);
     /// <summary>SurvivalSkinInfo.</summary>
-    public sealed record SkinInfo(int Id, string Type, string ImagePath, string MainImagePath, int Value1, int EffectId, int EffectLevel);
+    public sealed record SkinInfo(int Id, string Type, string ImagePath, string MainImagePath, int Value1, int EffectId, int EffectLevel)
+    {
+        /// <summary>The slot of the medal's type: 0 tail, 1 riding, 2 gliding, -1 for any other.</summary>
+        public int Slot => Type switch { "effectTail" => 0, "riding" => 1, "gliding" => 2, _ => -1 };
+    }
 
     readonly Dictionary<int, Level> levels = new();
     readonly Dictionary<int, Dictionary<int, PassReward>> passFree = new(), passPaid = new();
@@ -105,6 +109,80 @@ public sealed class MapleSurvivalTable
             skins[id] = new SkinInfo(id, (string)e.Attribute("type") ?? "", (string)e.Attribute("imagePath") ?? "",
                 (string)e.Attribute("mainImagePath") ?? "", Int(e, "value1"), Int(e, "additionalEffectId"), Int(e, "additionalEffectLevel"));
         }
+    }
+
+    /// <summary>One open time of the mode: its period's start and end.</summary>
+    public readonly record struct OpenTime(DateTime Start, DateTime End);
+    List<OpenTime> openTimes;
+    /// <summary>The periods' start and end times, in the file's order.</summary>
+    IReadOnlyList<OpenTime> OpenTimes
+    {
+        get
+        {
+            if (openTimes != null) return openTimes;
+            var list = new List<OpenTime>();
+            foreach (var p in periods.Values)
+            {
+                var v = PeriodParts(p.StartTime, p.EndTime);
+                if (Time(v, 0) is { } s && Time(v, 5) is { } e) list.Add(new(s, e));
+            }
+            return openTimes = list;
+        }
+    }
+
+    static DateTime? Time(int[] v, int at) =>
+        v[at] is < 1 or > 9999 || v[at + 1] is < 1 or > 12 || v[at + 2] < 1 || v[at + 2] > DateTime.DaysInMonth(v[at], v[at + 1])
+            || v[at + 3] is < 0 or > 23 || v[at + 4] is < 0 or > 59
+            ? null : new DateTime(v[at], v[at + 1], v[at + 2], v[at + 3], v[at + 4], 0);
+
+    /// <summary>Global CSurvivalTable::IsOpen (@0x14048a7f0): the periods in order, a period not begun ends the search, one that has
+    /// not ended is open.</summary>
+    public bool IsOpen(DateTime now)
+    {
+        foreach (var t in OpenTimes)
+        {
+            if (t.Start > now) return false;
+            if (now < t.End) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Global CSurvivalTable::GetPeriod(now): the period running now, found as <see cref="IsOpen"/> does; null without one.</summary>
+    public Period Running(DateTime now)
+    {
+        foreach (var p in periods.Values)
+        {
+            var v = PeriodParts(p.StartTime, p.EndTime);
+            if (Time(v, 0) is not { } start || Time(v, 5) is not { } end) continue;
+            if (start > now) return null;
+            if (now < end) return p;
+        }
+        return null;
+    }
+
+    /// <summary>The period whose pass is on sale on the global client: the one running now, else the one of the season the server
+    /// sent (its table's only period ended in 2018, the same choice as the manager's open rule).</summary>
+    public Period OnSale(DateTime now, int seasonId) => Running(now) ?? periods.GetValueOrDefault(seasonId);
+
+    /// <summary>Global CSurvivalTable::GetOpenTime (@0x14048a8c0): the first period not begun yet, null without one.</summary>
+    public OpenTime? NextOpen(DateTime now)
+    {
+        foreach (var t in OpenTimes)
+            if (t.Start > now) return t;
+        return null;
+    }
+
+    /// <summary>Global CSurvivalTable::GetPassEffects (@0x14048a490): the additional effects (id, level) the season's free rewards give
+    /// up to the claimed free level, then the paid rewards' up to the claimed paid level, each by level.</summary>
+    public IReadOnlyList<(int Id, int Level)> PassEffects(int seasonId, int freeClaimed, int paidClaimed)
+    {
+        var list = new List<(int, int)>();
+        foreach (var (paid, claimed) in new[] { (false, freeClaimed), (true, paidClaimed) })
+            foreach (var r in PassRewards(paid, seasonId).Values.Where(r => r.Level <= claimed).OrderBy(r => r.Level))
+                foreach (var e in r.Entries)
+                    if (e.Type == "additionalEffect" && int.TryParse(e.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                        list.Add((id, int.TryParse(e.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int lv) ? lv : 0));
+        return list;
     }
 
     static void LoadPass(XDocument doc, Dictionary<int, Dictionary<int, PassReward>> into, Func<XElement, bool> available)

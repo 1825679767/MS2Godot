@@ -139,7 +139,7 @@ public sealed class CompactCast
                      Func<long, bool> firstKeyShort = null)
     {
         if (!featureOn) return 0;
-        if (w.Field is { MapType: 15 or 16 } && w.Tables.Skills.IsGms2) return 0;
+        if (w.Field is { GlobalSurvival: true }) return 0;
         if (lapenTick > now) return 0;
         if (tab == null) return 0;
         if (!actionDown(tab.KeyAction)) { dirty = true; return 0; }

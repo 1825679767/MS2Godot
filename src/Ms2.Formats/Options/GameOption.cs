@@ -675,9 +675,11 @@ public sealed class GameOption
         /// FUN_141261340 (gameoptionstruct.cpp:3100): whether auto loot takes a dropped item. <paramref name="otherDrop"/> is the drop's
         /// kind being 0x3ed (mypc.cpp:4730), which only the "other" switch lets through; <paramref name="type"/> is the item's
         /// <c>property type</c> (CItemData::GetType); <paramref name="level"/> the local player's level, null without a local player.
+        /// On the global client's Mushking Royale fields (<paramref name="survivalField"/>) auto loot takes nothing.
         /// </summary>
-        public bool Takes(int itemId, int type, int rarity, bool otherDrop, int? level)
+        public bool Takes(int itemId, int type, int rarity, bool otherDrop, int? level, bool survivalField = false)
         {
+            if (survivalField) return false;
             if (otherDrop && !Other) return false;
             if (World.DropPickup.IsSpecialId(itemId)) return true;            // FUN_14053f900
             if (level is not { } lv || (ushort)lv < 1) return false;          // vfunc_78

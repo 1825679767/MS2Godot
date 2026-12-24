@@ -62,7 +62,7 @@ public class TouchHudPlacesTests
     }
 
     /// <summary>One placing round: every part is measured and placed again.</summary>
-    static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false)
+    static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false, float strip = 28f)
     {
         float u = s.Unit, from = s.Side, to = s.W - s.Side;
         void Set(P part, float x, float y, float w, float h, float min = 0) => p.Set(part, x, y, w * u, h * u, min * u);
@@ -84,7 +84,7 @@ public class TouchHudPlacesTests
         if (compact)
         {
             float mm = layout.PxPerMm;
-            p.SetNew(P.QuestStrip, 28f * mm, 30f * mm, 8f * mm);
+            p.SetNew(P.QuestStrip, strip * mm, 30f * mm, 8f * mm);
             p.SetNew(P.ChatLine, TouchLayout.ChatLineW * mm, TouchLayout.ChatLineH * mm);
             p.SetNew(P.ChatText, 26f * mm, 10.5f * mm);
         }
@@ -173,6 +173,25 @@ public class TouchHudPlacesTests
         Assert.That(p.Height(P.QuestStrip), Is.GreaterThanOrEqualTo(8f * layout.PxPerMm));
         if (s.Unit < 2f && (byStick || left)) Assert.That(p.Y(P.ChatLine), Is.EqualTo(314f * s.Unit).Within(.01f), "under the minimap");
         if (byStick && s.Unit < 2f) Assert.That(p.Y(P.ChatText) + p.Height(P.ChatText), Is.LessThan(p.Y(P.MenuIcons)), "over the menu's icons");
+    }
+
+    /// <summary>A large interface on a short screen leaves the quests' panel no width beside the boss bar: it goes under it, and
+    /// back beside where the bar would be when it is gone.</summary>
+    [Test]
+    public void The_quests_go_under_a_boss_bar_that_leaves_no_width([Values] bool left)
+    {
+        var s = Wide with { Unit = 1.5f };
+        var layout = Layout(s, left, true);
+        var p = new TouchHudPlaces();
+        foreach (bool boss in new[] { true, false, true })
+        {
+            Round(p, layout, s, boss: boss, free: true, compact: true, strip: 31f);
+            Assert.That(p.Width(P.QuestStrip), Is.EqualTo(31f * layout.PxPerMm).Within(1f));
+            Assert.That(p.Height(P.QuestStrip), Is.GreaterThanOrEqualTo(8f * layout.PxPerMm));
+            Assert.That(p.Y(P.QuestStrip), boss ? Is.GreaterThanOrEqualTo(140f * s.Unit) : Is.LessThan(80f * s.Unit));
+            foreach (var o in Moves.Append(P.BossBar).Where(o => o != P.QuestStrip)) Assert.That(Overlap(p, P.QuestStrip, o), Is.False, $"lies on {o}");
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.QuestStrip, layout, b), Is.False, $"meets {b}");
+        }
     }
 
     [Test]

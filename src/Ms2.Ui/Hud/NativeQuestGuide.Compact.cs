@@ -42,7 +42,7 @@ public sealed partial class NativeQuestGuide
     readonly object unpick = new();
     readonly List<int> pages = new();
     /// <summary>The goals each quest had when the strip last looked.</summary>
-    readonly Dictionary<QuestFrameItem, IReadOnlyList<QuestGoal>> known = new();
+    readonly Dictionary<QuestFrameItem, IReadOnlyList<TrackedGoal>> known = new();
     Row picked;
     QuestFrameItem newsOf;
     int newsGoal = -1, compactPage;

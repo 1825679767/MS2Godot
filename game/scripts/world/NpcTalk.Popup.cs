@@ -108,7 +108,7 @@ public sealed partial class NpcTalk
             FieldQuests = FieldQuestsOf,
             Inputs = () => new QuestButtonInputs
             {
-                FieldId = CurrentField, FieldExists = f => f == CurrentField, LocalPlayerAlive = live == null || !live.Me.Dead, HasFieldData = true,
+                FieldId = CurrentField, FieldExists = f => f == CurrentField && live?.GlobalSurvivalKind is null or 0, LocalPlayerAlive = live == null || !live.Me.Dead, HasFieldData = true,
                 DungeonClearMarked = (GetTree()?.CurrentScene as Ms2Godot.Ui.HudScene)?.DungeonClearMarked == true,    // CQuestManager::FUN_1416d0760
                 HomeConvenience = live?.OwnsHome == true,                                                              // FUN_1418fd280
             },

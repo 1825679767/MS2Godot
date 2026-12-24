@@ -19,7 +19,7 @@ namespace Ms2Godot.Tests;
 /// (the forms ModelBuilder, the path tracer and the lamp shadows ask for; the character shader in the forms its meshes take,
 /// ModelBuilder.CharacterForms, crossed with its other names; the forms with RT are the path tracer's branch parsed as a raster
 /// shader, marked so, not the path tracer's own hit-shader build), and the shaders built from C# strings (EffectInstance's every form, SwooshEffect, CombatLayer,
-/// FieldRain, ScreenBrightness, ColorMap, the path tracer's sky), enumerated by the classes that build them so the two
+/// FieldRain, ScreenBrightness, ColorMap, NativeMask, the path tracer's sky), enumerated by the classes that build them so the two
 /// cannot drift. Forms are drawn in batches; a batch that logs an error is drawn again form by form to name the form. No logged error is
 /// dropped: a shader-language error is the form's own when it is logged on the thread that sets the form, every other error
 /// (a build a worker thread finishes late) is claimed by the batch's judgement, or reported as late after it.
@@ -172,6 +172,7 @@ public partial class ShaderCompileCheck : Node
             .Concat(ScreenBrightness.ShaderForms())
             .Concat(World.ScreenPassNode.ShaderForms())
             .Concat(Ui.ColorMap.ShaderForms())
+            .Concat(Ui.Native.NativeMask.ShaderForms())
             .Concat(Ui.DamageText.ShaderForms())
             .Concat(ModelBuilder.OwnLightsShaderForms())
             .Concat(Field.ShaderForms());

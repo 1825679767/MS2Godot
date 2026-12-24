@@ -49,6 +49,9 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public StorageBook Book;
     /// <summary>CStore's requests with the client's checks (see <see cref="StorageSender"/>); null sends nothing.</summary>
     public StorageSender Sender;
+    /// <summary>FUN_140a661e0 of an item id (<see cref="Ms2.Ui.Items.SurvivalItemRule"/>): refused, its notice shown. The count boxes'
+    /// answers are asked by <see cref="StorageSender.SurvivalRefused"/>.</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
     /// <summary>The expand price item's number as FUN_14028dee0(0x2a8, DAT_143ab2d80.Value4500(), 6) formats it.</summary>
     public Func<long> ExpandPrice = () => 0;
     /// <summary>FUN_141275260(id, 1, 1): a system notice of a resolved text.</summary>
@@ -95,6 +98,22 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>vfunc_48: the window's UI id (<see cref="UiId"/> for the bank).</summary>
     protected virtual int DialogId => UiId;
 
+    /// <summary>The window drawn without its movie, null when the movie is the window.</summary>
+    public IStoreWindow Native { get; set; }
+    protected virtual StoreForm NativeForm => StoreForm.Bank;
+    protected virtual int NativeRows => StoreWindow.MostRows;
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host, NativeForm, NativeRows) : base.FindEntity();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     /// <summary>The slot bag's id (the StoreSlotBag the window binds): <see cref="Bag"/> for the bank.</summary>
     protected virtual string BagId => Bag;
 
@@ -115,6 +134,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// (which holds the mouse wheel), taken in OnLoadInit (@0x141b0f430, uistatuseventlistener.cpp:598) and given back in the
     /// close (vfunc_67 @0x141b0f0c0, :549).</summary>
     readonly KeyLayerHold keys;
+    protected override KeyLayerHold KeyHold => keys;
 
     /// <summary>The window holds its keys.</summary>
     public bool KeysHeld => keys.Held;
@@ -130,8 +150,15 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     // ---- load / events -----------------------------------------------------------------------------------------------
 
+    /// <summary>The meso as the client hands it to the movie: its digits (FUN_140719a00 "%I64d"); the movie groups them.</summary>
+    protected string MesoDigits => Book.Meso.ToString(CultureInfo.InvariantCulture);
+
     /// <summary>The bank's initData(m_188, the bank's meso).</summary>
-    protected virtual void InitData() => Host.Invoke("initData", new object[] { Bag, Group(Book.Meso) });
+    protected virtual void InitData()
+    {
+        if (Native != null) Native.SetMesos(Group(Book.Meso));
+        else Host.Invoke("initData", new object[] { Bag, MesoDigits });
+    }
 
     /// <summary>vfunc_67 :541 before the window goes: SendNpcTalkMode0 while a talk is open, then the sort request.</summary>
     protected virtual void OnClosing()
@@ -148,6 +175,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (Book == null) return;
         pending = PendingText | PendingBag;
         SeedShown();
+        Unsubscribe();   // the window may be loaded again without a close
         Book.ItemAdded += OnItemChanged;
         Book.ItemRemoved += OnItemRemoved;
         Book.ErrorReceived += OnStoreError;
@@ -156,7 +184,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         Book.BecameReady += OnList;
         Book.MesoChanged += OnMeso;
         Book.CloseReceived += OnExpandNotice;     // type 7 (OnClose) is the expand notice; type 0xd (OnExtend) raises no dialog event
-        if (SearchesItems) SearchField ??= MovieSearchField.Bind(Host, "m_inputSearch", OnSearchTextChanged);
+        movieSearch = SearchesItems && Native == null ? MovieSearchField.Bind(Host, "m_inputSearch", OnSearchTextChanged) : null;
         InitData();
         if (!Book.Ready) Sender?.RequestLoad();     // OnLoadInit (@0x141b0f430): a store not ready is asked for
     }
@@ -198,10 +226,16 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>The item uid each drawn slot last showed.</summary>
     readonly Dictionary<int, long> shown = new();
 
-    void PushSlot(string name)
+    protected void PushSlot(string name)
     {
         SlotPushed?.Invoke(name);
-        if (Host?.Entity != null) Host.Push(name);
+        if (Host?.Entity != null) Push(name);
+    }
+
+    void Push(string name)
+    {
+        if (Native == null) Host.Push(name);
+        else if (ParseSlot(name, out int slot)) Native.SlotChanged(slot);
     }
 
     /// <summary>The slots as the bag was built: every held item's slot.</summary>
@@ -212,12 +246,14 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     }
 
     /// <summary>The list loaded / the store ready (vfunc_il13): m_198 = 6.</summary>
-    void OnList() { pending = PendingText | PendingBag; destroying.Clear(); SeedShown(); }
+    protected virtual void OnList() { pending = PendingText | PendingBag; destroying.Clear(); SeedShown(); }
 
-    /// <summary>vfunc_oa0_13: Invoke("changeMoney", the grouped meso).</summary>
+    /// <summary>vfunc_oa0_13: Invoke("changeMoney", the meso's digits) (uistatuseventlistener.cpp:839).</summary>
     void OnMeso(long meso)
     {
-        if (Host?.Entity != null) Host.Invoke("changeMoney", new object[] { Group(meso) });
+        if (Host?.Entity == null) return;
+        if (Native != null) Native.SetMesos(Group(Book.Meso));
+        else Host.Invoke("changeMoney", new object[] { MesoDigits });
     }
 
     /// <summary>FUN_141b109a0: shown, m_198 = 6 and "m_expandEff" plays. Its PlaySystemSound("system_expandbankSlot")
@@ -226,8 +262,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (Host?.Entity == null) return;
         pending = PendingText | PendingBag;
-        expandEffect ??= Host.Child("m_expandEff");
-        if (expandEffect != null)
+        if (Native != null) Native.PlayExpandEffect();
+        else if ((expandEffect ??= Host.Child("m_expandEff")) != null)
         {
             Host.SetVisible(expandEffect, true);
             Host.Invoke(expandEffect, "gotoAndPlay", 1);
@@ -245,15 +281,17 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if ((pending & PendingBag) != 0)
         {
             pending &= ~PendingBag;
-            Host.Invoke("updateBag");
+            if (Native != null) Native.SetSlots(Book.Capacity);
+            else Host.Invoke("updateBag");
         }
         if ((pending & PendingText) != 0)
         {
             pending &= ~PendingText;
-            expandText ??= Host.Child("m_expand");
-            if (expandText != null)
+            string count = Book.Count.ToString(CultureInfo.InvariantCulture) + "/" + Book.Capacity.ToString(CultureInfo.InvariantCulture);
+            if (Native != null) Native.SetCount(count);
+            else if ((expandText ??= Host.Child("m_expand")) != null)
             {
-                Host.Set(expandText, "text", Book.Count.ToString(CultureInfo.InvariantCulture) + "/" + Book.Capacity.ToString(CultureInfo.InvariantCulture));
+                Host.Set(expandText, "text", count);
                 Host.Invoke(expandText, "invalidate");
             }
         }
@@ -542,6 +580,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var rec = Book?.Slot(bankSlot);
         if (rec == null || Sender == null || Model == null) return false;
         if (CheckTransferBinding(rec)) return true;
+        if (SurvivalRefused(rec.Id)) return false;
         if (!StorageSender.BindingAllows(rec, SelfId()))
         {
             ShowBox(Model.Tables.Common(0xff) ?? "", 0);
@@ -627,6 +666,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
             RefreshSlot(source);
             return false;
         }
+        if (SurvivalRefused(rec.Id)) return false;
         if (!StorageSender.BindingAllows(rec, SelfId()))                             // :1187
         {
             ShowBox(Model.Tables.Common(0xff) ?? "", 0);
@@ -755,9 +795,10 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>Whether this window has the bank's item search: UIStoreDialog's own (m_1a8); UIObjectStoreDialog has none.</summary>
     protected virtual bool SearchesItems => true;
 
-    /// <summary>m_1a8: the search field, the movie's m_inputSearch unless a window drawn natively gave its own before the load
-    /// (it calls <see cref="OnSearchTextChanged"/> itself).</summary>
-    public IItemSearchField SearchField;
+    /// <summary>m_1a8: the search field, the movie's m_inputSearch or the window drawn natively (which calls
+    /// <see cref="OnSearchTextChanged"/> itself).</summary>
+    public IItemSearchField SearchField => Native != null ? Native : movieSearch;
+    MovieSearchField movieSearch;
 
     /// <summary>UpdateSearchCandidates (@0x141b10bc0, uistatuseventlistener.cpp:946): the stored items' matching names are the
     /// field's candidates.</summary>
@@ -807,7 +848,11 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         searchText = form ?? "";
         if (Host?.Entity == null) return;
         int index = FindSlotIndexByItemName(searchText, before);
-        if (index > -1) Host.Invoke("moveScroll", index);
+        if (index > -1)
+        {
+            if (Native != null) Native.ShowFound(index);
+            else Host.Invoke("moveScroll", index);
+        }
         else ItemSearch.ShowNoItem(Host, SearchField, ShowData);
     }
 
@@ -861,13 +906,19 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public override object GetBinding(string name)
     {
         if (!ParseSlot(name, out int i)) return base.GetBinding(name);
-        var e = Book?.Slot(i);
-        if (e == null || Model == null) return null;
-        var item = InventoryController.ToItem(e, Model.Tables.Items);
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return null;
+        return BuildSlotMembers(i, slot) ? Host.Obj(slot.ToArray()) : null;
+    }
+
+    /// <summary>A slot's members as <see cref="GetBinding"/> hands them out; false without an item.</summary>
+    public bool BuildSlotMembers(int i, List<(string, object)> slot)
+    {
+        var e = Book?.Slot(i);
+        if (e == null || Model == null) return false;
+        var item = InventoryController.ToItem(e, Model.Tables.Items);
+        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return false;
         slot.Add(("updateIconSearchOn", searchText.Length > 0 && nameForms.Matches(ItemTooltip.FormatName(Model.Tables, item), searchText)));
-        return Host.Obj(slot.ToArray());
+        return true;
     }
 
     /// <summary>StoreSlot::vfunc_0 @0x14180a970: ASTooltip(the local player, 0x80, 2); enablePuton Common 0x754; the preview.</summary>
@@ -890,7 +941,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     public void RefreshSlot(string name)
     {
-        if (ParseSlot(name, out _)) Host.Push(name);
+        if (ParseSlot(name, out _)) Push(name);
     }
 
     /// <summary>StoreSlot::vfunc_20 (@0x141809ba0, storeslot.cpp:391): the stored item's material sound.</summary>
@@ -941,6 +992,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
                         NoticeText?.Invoke(Model.Tables.Common(0xf1));
                         refused = true;
                     }
+                    if (!refused && SurvivalRefused(item.Record.Id)) refused = true;   // storeslot.cpp:348
                     if (!refused && !ItemTradeRules.AsksCount(item, Now())) Sender.Deposit(item.Uid, slot, (int)item.Count);
                     else if (!refused) ShowSwapStoreInCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax, to);
                 }
@@ -963,6 +1015,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         int slot = Book.AvailableSlot(item.Record, all ? (int)item.Count : 1);
         if (slot == -1) { NoticeText?.Invoke(Model.Tables.Common(0xf2)); return; }
         if (!Book.IsStorable(item.Record.Id)) { NoticeText?.Invoke(Model.Tables.Common(0xf1)); return; }
+        if (SurvivalRefused(item.Record.Id)) return;
         if (!ItemTradeRules.AsksCount(item, Now()) || all)
         {
             if (Sender.Deposit(item.Uid, slot, (int)item.Count)) ItemSound?.Invoke(item);   // FUN_140de2dc0 with the item's data (invenslot.cpp:945)

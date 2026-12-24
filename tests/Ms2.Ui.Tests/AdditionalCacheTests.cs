@@ -87,6 +87,7 @@ public class AdditionalCacheTests
                     Assert.That(lb.TailEffect, Is.EqualTo(la.TailEffect), $"effect {id} level {lv} tail");
                     if (la.TailEffect != 0) tails++;
                     Assert.That(lb.CostumeSetId, Is.EqualTo(la.CostumeSetId), $"effect {id} level {lv} costume set");
+                    Assert.That(lb.SkillSetId, Is.EqualTo(la.SkillSetId), $"effect {id} level {lv} skill set");
                     Assert.That((lb.Additionals, lb.Skills), Is.EqualTo((la.Additionals, la.Skills)), $"effect {id} level {lv} chain rows");
                     if (la.Additionals.Length + la.Skills.Length > 0) chains++;
                     Assert.That((lb.SpecialEffectType, lb.SpecialEffectProbability, lb.SpecialEffectValues), Is.EqualTo((la.SpecialEffectType, la.SpecialEffectProbability, la.SpecialEffectValues)), $"effect {id} level {lv} special effect");

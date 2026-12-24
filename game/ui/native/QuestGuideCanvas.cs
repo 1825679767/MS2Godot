@@ -278,22 +278,28 @@ public sealed partial class QuestGuideCanvas : NativeWindowCanvas
         var labels = look.Labels;
         labels.Clear();
         double x = row.BodyX;
-        DrawRich(labels, q.Navigated ? Narrow(titleText, NavigatedTitle) : titleText, row.Title, At(x, NativeQuestGuide.LineTop));
+        DrawGrowing(labels, q.Navigated ? Narrow(titleText, NavigatedTitle) : titleText, row.Title, At(x, NativeQuestGuide.LineTop));
         var goal = q.Navigated ? Narrow(goalText, NavigatedGoal) : goalText;
         for (int i = 0; i < row.GoalAt.Length; i++) DrawGoal(labels, goal, row.GoalText[i], At(x, row.GoalY[i]), row.GoalMet[i]);
-        if (row.ShowsLeft) DrawRich(labels, goal, "… (+" + row.Left.ToString(CultureInfo.InvariantCulture) + ")", At(x, row.MoreY));
-        if (row.ShowsPeriod) DrawRich(labels, periodText, q.Period, At(x, row.PeriodY));
+        if (row.ShowsLeft) DrawGrowing(labels, goal, "… (+" + row.Left.ToString(CultureInfo.InvariantCulture) + ")", At(x, row.MoreY));
+        if (row.ShowsPeriod) DrawGrowing(labels, periodText, q.Period, At(x, row.PeriodY));
 
         DrawIcon(look, q, (float)x);
         while (look.Goto.Count < row.Goto.Length) look.Goto.Add(NewPart(GotoButton, looks.IndexOf(look) * 16 + look.Goto.Count, DrawGoto, NewLayer(look.Root)));
         for (int i = row.Goto.Length; i < look.Goto.Count; i++) Hide(look.Goto[i]);
     }
 
+    /// <summary>A text with markup in a field that is as high as its lines are.</summary>
+    void DrawGrowing(DrawLayer l, PictureText t, string html, Vector2 at)
+    {
+        if (!string.IsNullOrEmpty(html)) DrawBlock(l, t, BlockOf(t, html), at);
+    }
+
     static PictureText Narrow(PictureText t, float width) => t with { Rect = new Rect2(t.Rect.Position, new Vector2(width, t.Rect.Size.Y)) };
 
     void DrawGoal(DrawLayer l, PictureText field, string text, Vector2 at, NativeQuestGuide.MetLine met)
     {
-        DrawRich(l, field, text, at);
+        DrawGrowing(l, field, text, at);
         for (int i = 0; i < met.Wide?.Length; i++)
             DrawPicture(l, pics.Stretch(MetLine, (float)met.Wide[i] + MetMore, MetHeight), at + At(0, Math.Floor(((i + 0.5) * met.Step - MetHeight / 2) * 20) / 20));
     }

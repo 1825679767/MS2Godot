@@ -58,6 +58,22 @@ public sealed class ConnectionHoldTests
         KeyInput.ReleaseAll();
     }
 
+    /// <summary>Ours: a scene that is about to be replaced (<see cref="InputBlock.SceneLeaving"/>, a scene change that waits for a
+    /// language's tables) takes no input, as under a held connection.</summary>
+    [Test]
+    public void ASceneThatIsLeavingTakesNoInput()
+    {
+        var prev = InputBlock.SceneLeaving;
+        try
+        {
+            foreach (var (name, shut) in Gates) Assert.That(shut(), Is.False, name + " before");
+            InputBlock.SceneLeaving = () => true;
+            foreach (var (name, shut) in Gates) Assert.That(shut(), Is.True, name + " leaving");
+        }
+        finally { InputBlock.SceneLeaving = prev; }
+        foreach (var (name, shut) in Gates) Assert.That(shut(), Is.False, name + " after");
+    }
+
     [Test]
     public void EveryInputGateShutsWhileTheConnectionIsHeldAndOpensAfter()
     {

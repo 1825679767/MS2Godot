@@ -39,6 +39,7 @@ public partial class HudScene
             ShowBox = MessageBoxQueue.Show,
             ItemSound = item => PlayItemSound(item?.Data),                // inventory.cpp:1270-1274
             WarningSound = key => FieldAudio.Instance?.PlayUi(key),       // inventory.cpp:1633-1643
+            SurvivalRefused = SurvivalItemRefused,
         };
         Func<IEnumerable<Item>> tab = () => live.Inventory is { } v ? EquipTabItems(v, tables.Items) : null;
         Func<long, Item> find = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, tables.Items) : null;

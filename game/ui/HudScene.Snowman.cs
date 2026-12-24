@@ -58,10 +58,11 @@ public partial class HudScene
         changed();                                                   // opened with the game scene (uiservice.cpp:775)
     }
 
-    /// <summary>FUN_141924680 (uidialog.cpp:445): the movie made when it is not up.</summary>
+    /// <summary>FUN_141924680 (uidialog.cpp:445): the movie made when it is not up and an event is held; also at each field entry, whose
+    /// unload closed it (uiservice.cpp:775).</summary>
     void OpenSnowman()
     {
-        if (SnowmanOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        if (SnowmanOpen || Ms2Godot.Net.LiveSession.Instance is not { Snowmen.Current: not null } live) return;
         CloseSnowmanMovie();
         var c = new SnowmanEventDialogController(live.SnowmanBoard);
         snowmanBuilt = live.Snowmen.Current;

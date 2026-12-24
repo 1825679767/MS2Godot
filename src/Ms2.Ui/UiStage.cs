@@ -216,6 +216,7 @@ public sealed partial class UiStage : IDropStage
     /// </summary>
     void OnDragEnd(Player player, object e)
     {
+        var dragged = player.DrawnOnTop;
         player.DrawnOnTop = null;
         string fromBind = dragBindId;
         dragBindId = "";
@@ -231,6 +232,7 @@ public sealed partial class UiStage : IDropStage
                 if (string.IsNullOrEmpty(binding) && obj is AsDisplayObject d && d.Parent != null) binding = AsString(Get(rt, d.Parent, "binding"));
             }
             NotifyDragSlot.SlotDragEnd(DragSlots, new object[] { fromBind, binding });
+            TellNativeDrop(player, dragged, fromBind);
             // In the client all dialogs share main.gfx's stage, so a dialog listening for DragEvent.DRAG_END on its stage
             // (e.g. PlayInstrumentDialog.onDragEnd -> OnItemDragEnd) hears drops from another dialog (InventoryDialog).
             if (other is { } target && target.Owner != player)

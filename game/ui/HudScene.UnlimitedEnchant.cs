@@ -53,6 +53,7 @@ public partial class HudScene
         var table = hudModel.Tables.Items;
         var c = new UnlimitedEnchantDialogController
         {
+            FirstItem = TakeItemToChange(),
             Send = live.SendLimitBreak,
             FindItem = uid => ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, table),
             BagItems = cat => BagItemsOf(live, cat, table),
@@ -79,8 +80,10 @@ public partial class HudScene
     /// other way round.)</summary>
     void InventoryUnlimitedEnchant()
     {
+        if (GivesItem(unlimitedEnchant, uid => unlimitedEnchant.Pick(uid))) return;
+        long item = ChangeItem;
         var live = Ms2Godot.Net.LiveSession.Instance;
-        if (live?.BeginScriptTalk?.Invoke(0xa7eb82, 10) == true) OnTalkDialogOpen(UnlimitedEnchantDialogController.Name, "");
+        if (live?.BeginScriptTalk?.Invoke(0xa7eb82, 10) == true) OpenChange(UnlimitedEnchantDialogController.Name, "", item);
         else GD.Print("inventory: onclickunlimitedenchant has no talk script");
     }
 
