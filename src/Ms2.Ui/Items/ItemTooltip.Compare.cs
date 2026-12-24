@@ -46,7 +46,7 @@ public sealed partial class ItemTooltip
         if (item.Data.Type != 1) return;
         var o = Tables.ItemOptions;
         var rows = new List<object>();
-        if (ReplacedItems(item) is { } replaced && replaced.Append(item).Any(i => GlobalRecord(i.Record)))
+        if (ReplacedItems(item) is { } replaced && replaced.Append(item).Any(i => GlobalRecord(StatusOf(i))))
         {
             // the GMS2 client's rows (GlobalCompareRows), then the item level change
             GlobalCompareRows(item, replaced, rows);

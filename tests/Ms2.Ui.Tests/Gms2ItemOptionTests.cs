@@ -215,15 +215,29 @@ public class Gms2ItemOptionTests
     }
 
     /// <summary>The rows of a comparison with one worn weapon: "name rate|value text up|down".</summary>
-    static List<string> CompareRows(UiModel m, EquipItem worn, EquipItem bag)
+    static List<string> CompareRows(UiModel m, EquipItem worn, EquipItem bag) => CompareRows(m, worn, ItemOf(m, bag));
+    static List<string> CompareRows(UiModel m, EquipItem worn, Item item)
     {
         worn.Slot = EquipSlot.RH;
         var tip = new ItemTooltip(m, 0x80) { OwnerEquipment = WornEquipment.Of(new PcInfo { Equips = new[] { worn } }, m.Tables.Items) };
-        tip.Fill(ItemOf(m, bag));
+        tip.Fill(item);
         var rows = tip.Data.TryGetValue("itemCompare", out var list) ? ((IEnumerable<object>)list).Cast<Dictionary<string, object>>().Select(r =>
             r["statName"] + (r.TryGetValue("statRate", out var x) ? " rate " + x : " value " + r["statValue"]) + ((bool)r["up"] ? " up" : " down")).ToList() : new();
         TestContext.Out.WriteLine(string.Join(" | ", rows));
         return rows;
+    }
+
+    /// <summary>A made item (a preview, a shop row) is compared by the options made for it, as an item with them in its record is.</summary>
+    [Test, GameData("gms2")]
+    public void AMadeItemIsComparedByItsOptions()
+    {
+        var m = NewModel();
+        var made = Item.Create(m.Tables.Items, Staff, 2);
+        var bag = Record(Staff, 2, 11);
+        bag.Options = new ItemTooltip(m, 0x80).MadeRecord(made).Options;
+        var want = CompareRows(m, Record(Staff, 2, 10), bag);
+        Assert.That(want, Is.Not.Empty.And.Some.StartsWith(m.Tables.StatName(0x1c) + " value ").And.All.EndsWith(" up"));
+        Assert.That(CompareRows(m, Record(Staff, 2, 10), made), Is.EqualTo(want));
     }
 
     /// <summary>A rate of 10.5 thousandths counts as 11 in the comparison, as it does in its own text.</summary>
