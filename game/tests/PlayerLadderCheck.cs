@@ -136,7 +136,7 @@ public partial class PlayerLadderCheck : Node3D
         if (++frames < 5) return;
         if (frames == 5)
         {
-            try { Run(); Rope(); Tops(); Casts(); ClimbWall(); ClimbCastWall(); ClimbEdge(); ClimbCastDown(); ClimbCastDownHang(); FallStart(); FallTouchDown(); Portal(); CubeMode(); DeadNoTake(); SwingJumpAsk(); }
+            try { Run(); Rope(); Tops(); Casts(); ClimbWall(false); ClimbWall(true); ClimbCastWall(); ClimbEdge(); ClimbCastDown(); ClimbCastDownHang(); FallStart(); FallTouchDown(); Portal(); CubeMode(); DeadNoTake(); SwingJumpAsk(); }
             catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
             return;
         }
@@ -526,11 +526,15 @@ public partial class PlayerLadderCheck : Node3D
     static readonly Vector3 WallAt = new(7000, 0, 0);
     const int WallCubes = 8;
 
-    void ClimbWall()
+    /// <param name="globalWall">the player runs the global data's rules.</param>
+    void ClimbWall(bool globalWall)
     {
-        Box(WallAt, new Vector3(1000, 100, 1000));
-        pc.Cubes = new CubeGrid();
-        for (int i = 0; i < WallCubes; i++)
+        if (!globalWall)
+        {
+            Box(WallAt, new Vector3(1000, 100, 1000));
+            pc.Cubes = new CubeGrid();
+        }
+        for (int i = 0; i < WallCubes && !globalWall; i++)
         {
             var bottom = new Vector3(WallAt.X, WallAt.Y + i * MoveConfig.CubeSize, WallAt.Z - 150);
             Box(bottom + new Vector3(0, MoveConfig.CubeSize, 0), new Vector3(MoveConfig.CubeSize, MoveConfig.CubeSize, MoveConfig.CubeSize));
@@ -547,9 +551,46 @@ public partial class PlayerLadderCheck : Node3D
         Expect(!pc.ClimbTargetAhead, "climb wall: one found facing away from the wall");
         pc.SetRotZ(180);
         // in the air before the wall, as a jump into it: the wall hit, then the snap and the climb
+        var wallHitField = typeof(Player).GetField("wallHit", BindingFlags.Instance | BindingFlags.NonPublic);
+        var tryClimb = typeof(Player).GetMethod("TryClimb", BindingFlags.Instance | BindingFlags.NonPublic);
+        bool Take()
+        {
+            pc.GlobalPosition = WallAt + new Vector3(0, 300, -40);
+            wallHitField.SetValue(pc, true);
+            return (bool)tryClimb.Invoke(pc, null);
+        }
+        pc.Gms2Data = globalWall;
+        // a jump that hit the wall with the up key pressed: the global client climbs in its first frame, the Korean one after
+        // 50 ms (StateJump::vfunc_8, IsJumpTimeElapsed)
+        var startJump = typeof(Player).GetMethod("StartJump", BindingFlags.Instance | BindingFlags.NonPublic);
         pc.GlobalPosition = WallAt + new Vector3(0, 300, -40);
-        typeof(Player).GetField("wallHit", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pc, true);
-        bool took = (bool)typeof(Player).GetMethod("TryClimb", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pc, null);
+        startJump.Invoke(pc, new object[] { Vector3.Zero, false, 0, Vector3.Zero });
+        pc.Input2 = new Vector2(0, 1);
+        int climbedAt = 0;
+        for (int i = 1; i <= 30 && climbedAt == 0; i++)
+        {
+            if (pc.State == Player.MoveState.Jump) wallHitField.SetValue(pc, true);
+            Steps(1);
+            if (pc.State == Player.MoveState.Climb) climbedAt = i;
+        }
+        pc.Input2 = Vector2.Zero;
+        int wait = Mathf.RoundToInt(0.05f / (float)Dt);   // 3 frames are the 50 ms, and the sum of their floats is a hair past it
+        Expect(globalWall ? climbedAt == 1 : climbedAt >= wait, $"climb wall: a jump at it climbs in frame {climbedAt} (global {globalWall}), want {(globalWall ? "1" : $"{wait} or later")}");
+        // the jump's rise follows the jump height stat as it stands at the start (PCBase::FUN_14166da60), in both clients
+        var v0 = typeof(Player).GetField("jumpV0", BindingFlags.Instance | BindingFlags.NonPublic);
+        float V0(int stat)
+        {
+            if (stat > 0) { var s = new long[0x40]; for (int i = 0; i < s.Length; i++) s[i] = 100; s[0x16] = stat; pc.MoveSpeed.Apply(s); }
+            startJump.Invoke(pc, new object[] { Vector3.Zero, false, 0, Vector3.Zero });
+            return (float)v0.GetValue(pc);
+        }
+        pc.MoveSpeed.Reset();
+        float plain = V0(0);
+        Expect(Mathf.IsEqualApprox(V0(100), plain), "jump height stat 100 is not the plain jump");
+        Expect(Mathf.IsEqualApprox(V0(50), plain * Mathf.Sqrt(0.5f)), $"jump height stat 50: v0 {(float)v0.GetValue(pc):0.#}, want half the height of {plain:0.#}");
+        Expect(Mathf.IsEqualApprox(V0(400), plain * 2f), $"jump height stat 400: v0 {(float)v0.GetValue(pc):0.#}, want twice {plain:0.#}");
+        pc.MoveSpeed.Reset();
+        bool took = Take();
         Expect(took && pc.State == Player.MoveState.Climb, $"climb wall: no climb ({took}, {pc.State})");
         if (!took) return;
         var csub = typeof(Player).GetField("csub", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -592,6 +633,7 @@ public partial class PlayerLadderCheck : Node3D
         pc.Input2 = Vector2.Zero;
         Expect(wallPeak - wallY >= MoveConfig.JumpParam, $"climb wall: the jump off it with the up key held rose {wallPeak - wallY:0.##}, want at least {MoveConfig.JumpParam}");
         GD.Print($"player ladder: the jump off the climb wall with up held rose {wallPeak - wallY:0.#}");
+        pc.Gms2Data = false;
     }
 
     // the edge cases (MS2 cells of 150): a cube with nothing under it, its top 450 up, and a cube one up at x+1, y-1

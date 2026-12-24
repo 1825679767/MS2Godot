@@ -116,6 +116,17 @@ public partial class PlayerHoldCheck : Node3D
         pc.Input2 = Vector2.Zero;
         var want = new Vector3(100f, 70f, -200f);
         Expect(pc.State == Player.MoveState.Hold && pc.HoldTargetId == Owner, $"hold: state {pc.State}, target {pc.HoldTargetId}");
+        // FUN_14166ebf0: only the Korean client asks for the carrier's mount's place on its platform
+        int asked = 0;
+        var carryWas = pc.HoldRideeCarry;
+        pc.HoldRideeCarry = _ => { asked++; return null; };
+        Steps(3);
+        Expect(asked == 3, $"the carrier's mount's platform asked {asked} times in 3 frames, want 3");
+        pc.Gms2Data = true;
+        Steps(3);
+        pc.Gms2Data = false;
+        Expect(asked == 3 && pc.State == Player.MoveState.Hold, $"global data: the mount's platform asked {asked - 3} times, want none ({pc.State})");
+        pc.HoldRideeCarry = carryWas;
         Expect(pc.StateTakesHits, "a held pc takes hits (StateHold m_n14 1)");
         Expect(!shadow.Enabled, "the shadow stays on in the hold");   // vfunc_31(false)
         Expect(cameraOnRidee == 1 && cameraOwn == 0, $"hold on a pc with a ridee: camera on the ridee {cameraOnRidee}, own {cameraOwn}");

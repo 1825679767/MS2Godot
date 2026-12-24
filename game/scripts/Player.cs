@@ -117,6 +117,10 @@ public partial class Player : CharacterBody3D
     public CubeGrid Cubes = new();
     /// <summary>fielddata checkClimb: wall climbing (skill 20000011) is allowed in this field.</summary>
     public bool CheckClimb = true;
+    /// <summary>The field's data is the global (GMS2) client's: that client's jump takes the up key and a wall from its first
+    /// frame on (StateJump::vfunc_8 @gms 0x140c71760), and its hold does not copy the carrier's mount's place on a platform
+    /// (StateHold::vfunc_3 @gms 0x140c697e0).</summary>
+    public bool Gms2Data;
     public Vector3 SpawnPoint;
     /// <summary>
     /// WorldService m_boundsMin / m_boundsMax (+0x820 / +0x82c): the box spanned by the field's MS2Bounding entities' positions
@@ -735,8 +739,8 @@ public partial class Player : CharacterBody3D
                 }
                 kVel = jumpDir * RatedSpeed(baseSpeed) * MoveConfig.FallMoveSpeed;   // statejump.cpp:206
                 // StateJump::vfunc_8: nothing before IsJumpTimeElapsed (50 ms). A pressed up key takes a ladder or rope
-                // (FUN_141659af0(1)), else a wall hit starts the climb.
-                if (stateTime <= 0.05f) break;
+                // (FUN_141659af0(1)), else a wall hit starts the climb. The global client's (@gms 0x140c71760) has no such wait.
+                if (!Gms2Data && stateTime <= 0.05f) break;
                 if (input.Y > 0 && upPressed)
                 {
                     if (Mount != null)

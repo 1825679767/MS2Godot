@@ -629,6 +629,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         hdr = fd?.Hdr ?? hdr;
         if (fd != null) BlobShadow.Strength = fd.SimpleShadow;
         if (player != null && fd != null) player.CheckClimb = fd.CheckClimb;
+        if (player != null) player.Gms2Data = Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2;
         zoom.Setting = cam;
         zoom.ZoomOutScale = Settings.CameraZoomMax / 100f;
         homeCamera.ZoomOutScale = Settings.CameraZoomMax / 100f;
