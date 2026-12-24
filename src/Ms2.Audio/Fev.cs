@@ -830,36 +830,37 @@ public sealed class FevProject
     // Sound definition table: count, then per definition (name index, property record, entry count) and its entries.
     // Entry: kind 0 = wave: (0, weight, length, name, bankIndex, sampleIndex, lengthMs); kind 2 = silence (2, weight);
     // kind 3 = programmer sound (3, weight).
+    // The property records stand right before it, after their own u32 count (which the object counts do not give): the search
+    // goes by that count, so it passes the file once, and bytes that only read like a definition table are not taken.
     void ReadDefs(int count, out int end)
     {
-        for (int start = lgcy; start + 8 < lgcyEnd; start++)
+        for (int at = lgcy; at + 12 <= lgcyEnd; at++)
         {
-            if (U32(start) != count) continue;
-            // the property records stand right before it: bytes that only read like a definition table have none
-            if (TryDefs(start + 4, count, out end) && ReadProperties(start)) return;
+            int n = U32(at);
+            if (n < 0 || n == 0 && count > 0) continue;
+            long start = at + 4 + (long)n * SoundProperties.Size;
+            if (start + 8 > lgcyEnd || U32((int)start) != count) continue;
+            if (TryDefs((int)start + 4, count, out end))
+            {
+                int highest = -1;
+                foreach (var def in defs) highest = Math.Max(highest, def.PropertiesIndex);
+                if (highest < n) { ReadProperties((int)start, highest); return; }
+            }
             defs.Clear();
         }
         throw new InvalidDataException("FEV: sound definition table not found");
     }
 
-    /// <summary>The definitions' property records, which end at the definition table's start <paramref name="end"/> after their
-    /// own u32 count. The object counts do not give that count, so it is the least one above the definitions' highest index
-    /// whose own count stands before its records. False with no such table.</summary>
-    bool ReadProperties(int end)
+    /// <summary>Gives the definitions their property records, which end at the definition table's start <paramref name="end"/>.
+    /// Bytes further back can read like a count of theirs too: it is the least one above the definitions' highest index.</summary>
+    void ReadProperties(int end, int highest)
     {
-        int highest = -1;
-        foreach (var def in defs) highest = Math.Max(highest, def.PropertiesIndex);
-        if (highest < 0) return true;
-        for (long n = highest + 1L; end - n * SoundProperties.Size - 4 >= lgcy; n++)
-        {
-            int first = (int)(end - n * SoundProperties.Size);
-            if (U32(first - 4) != n) continue;
-            var table = new SoundProperties[n];
-            for (int i = 0; i < table.Length; i++) table[i] = ReadProperty(first + i * SoundProperties.Size);
-            foreach (var def in defs) def.Properties = table[def.PropertiesIndex];
-            return true;
-        }
-        return false;
+        if (highest < 0) return;
+        int n = highest + 1;
+        while (U32(end - n * SoundProperties.Size - 4) != n) n++;   // ends at the count the search came from
+        var table = new SoundProperties[n];
+        for (int i = 0; i < table.Length; i++) table[i] = ReadProperty(end + (i - n) * SoundProperties.Size);
+        foreach (var def in defs) def.Properties = table[def.PropertiesIndex];
     }
 
     /// <summary>One record (<see cref="SoundProperties"/>). A number FMOD could not play by (a damaged file's) keeps the
