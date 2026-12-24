@@ -96,7 +96,7 @@ public class TriggerMeshAnimationCensusTests
                             var nif = NifFile.Load(spec, packs.Read(archive, entry));
                             var md = ModelData.Load(nif);
                             return new Kind(entry, md.Meshes.Any(m => m.AnimatesMaterial), SelfAnimation.MovesModel(KfAnimation.FromControllers(nif, loopWhenAnyLoops: true), md),
-                                            EffectScene.LoadParticlesOnly(nif) != null, md.Meshes.Any(m => m.AlphaHeld || m.UvHolds.Count > 0),
+                                            EffectScene.LoadParticlesOnly(nif, started: false) != null, md.Meshes.Any(m => m.AlphaHeld || m.UvHolds.Count > 0),
                                             md.Meshes.All(m => m.AlphaAnim is { } a && a.At(0) < 0.02f),
                                             md.Meshes.Any(m => m.Shimmer && m.HasOwnControllers), md.Meshes.Any(m => !m.Shimmer && !m.AlphaBlendOn && m.AlphaTests && m.HasOwnControllers));
                         });
