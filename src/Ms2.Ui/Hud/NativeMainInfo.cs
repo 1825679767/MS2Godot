@@ -70,6 +70,9 @@ public sealed class NativeMainInfo : NativeHudPart
     public string MountSpText { get; private set; } = "";
     /// <summary>Level, job and name in one line.</summary>
     public string Tag { get; private set; } = "";
+    /// <summary>What the letters of that line fill once the hexagon is in, in the space of <see cref="NativeHudPart.Root"/>: who draws
+    /// them says it. Empty before.</summary>
+    public RectD TagLetters { get; set; }
     public bool TagShown { get; private set; } = true;
     public uint Job { get; private set; }
     public bool WarningShown { get; private set; }

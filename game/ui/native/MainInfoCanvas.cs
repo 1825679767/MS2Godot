@@ -400,7 +400,10 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
     void DrawTag()
     {
         tag.Clear();
-        if (tagText != null) DrawText(tag, tagText, state.Tag, Vector2.Zero);
+        if (tagText == null) return;
+        DrawText(tag, tagText, state.Tag, Vector2.Zero);
+        float wide = DrawnWidth(tagText, state.Tag);
+        state.TagLetters = new(tagText.Rect.GetCenter().X - wide / 2, tagText.Rect.Position.Y, wide, tagText.Rect.Size.Y);
     }
 
     void DrawMountName()
