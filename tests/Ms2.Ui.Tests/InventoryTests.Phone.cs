@@ -185,10 +185,11 @@ public partial class InventoryTests
         book.Apply(new ItemMessage.LoadTab(0, new[] { new EquipItem { Id = id, Uid = 1, InventorySlot = 0, Amount = 1, Rarity = 1 } }));
         var p = LoadPhone(book, model);
         p.W.ChooseSlot(0);
+        p.W.Settle();
         Gms2SkillBookTooltipTests.IsBook(p.C.GetSlotTooltip("InventoryDialog.0"), model, id);
         var item = new PhoneSheet();
         var tip = new ItemTooltip(model, 0x80);
-        Assert.That(tip.Fill(Item.Create(model.Tables.Items, id, 1)), Is.True);
+        Assert.That(tip.Fill(p.C.SlotItem(0)), Is.True);
         ItemSheet.Fill(item, (IReadOnlyDictionary<string, object>)tip.Data, "", "");
         Assert.That(item.Lines, Is.Not.Empty);
         Assert.That(p.W.Sheet.Lines.Select(Text), Is.EqualTo(item.Lines.Select(Text)));
