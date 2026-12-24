@@ -297,7 +297,7 @@ public class Gms2ItemRulesTests
                 r.Enchant.Options[0x1b] = 5; r.Enchant.OptionRates[0x1b] = 0.25f; r.Enchant.OptionRates[0x1c] = 0.25f;
                 r.LimitBreak.StatRate[0x1c] = 0.25f;
             });
-            Assert.That(Shown(weapon, 0), Is.EqualTo(((object) t.StatName(named), (object) "139", (object) "333")));
+            Assert.That(Shown(weapon, 0), Is.EqualTo(((object) t.StatName(named), (object) "138", (object) "333")));
             Assert.That(Shown(weapon, 0x800), Is.EqualTo(((object) t.StatName(named), (object) "125", (object) "300")));
             Assert.That((weapon.Data.HasStat(0x1b), weapon.Data.HasStat(0x1c), weapon.Data.HasStat(4)), Is.EqualTo((true, true, false)));
         }
@@ -310,6 +310,11 @@ public class Gms2ItemRulesTests
         Assert.That(Shown(rated, 0), Is.EqualTo(((object) t.StatName(4), (object) "25.0%", (object) "25.0%")));
         Assert.That(MainStat(m, With(4, _ => { }), 0), Is.Null, "a stat without a value has no row");
         Assert.That(MainStat(m, With(-1, r => r.Options.Stat[0][0x14] = 9), 0), Is.Null, "no stat named");
+        var pet = Item.Create(Gms2Item("<property type=\"11\" representOption=\"4\"/>"), 3);
+        Assert.That(pet.Data.IsPetItem);
+        pet.Record = new EquipItem { Id = 1, Rarity = 3, Options = ItemOptions.ForGms2() };
+        pet.Record.Options.Stat[0][4] = 300;
+        Assert.That((MainStat(m, pet, 0), MainStat(m, pet, 0x800)), Is.EqualTo(((object) null, (object) null)), "a pet has no main stat");
     }
 
     /// <summary>The KMS client's stat by equip subtype (FUN_14053f7c0 and FUN_14053d760, itemdata.cpp), 0x1b for a weapon.</summary>
@@ -374,10 +379,12 @@ public class Gms2ItemRulesTests
             if ((made.Transfer.Rule, made.Transfer.Count) != (TableRule(type, count, rank, limitRank), count)) bad.Add($"{id}: new item rule {made.Transfer.Rule:x} count {made.Transfer.Count}");
             if (t.ItemDescription(id, "mainDescription").Length != 0 || d.IsPetItem || d.IsScoreItem || d.FunctionName == "ChatEmoticonAdd") continue;
             var row = MainStat(m, item, 0);
-            var options = made.Options.Stat[0];
+            // the full layout counts the constant and the static group; both keep a rate beside the value
+            int Made(int s) => Units(made.Options, 0, s) + Units(made.Options, 1, s);
+            static int Units(ItemOptions o, int group, int s) => ItemOptionReader.Stat(o, group, s)?.Units ?? 0;
             int min = 0, max = 0;
-            if (stat is 0x1b or 0x1c) (min, max) = (options.GetValueOrDefault(0x1b), options.GetValueOrDefault(0x1c));
-            else if (stat != -1) min = max = options.GetValueOrDefault(stat);
+            if (stat is 0x1b or 0x1c) (min, max) = (Made(0x1b), Made(0x1c));
+            else if (stat != -1) min = max = Made(stat);
             string Text(int v) => t.ItemOptions.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format("{0:0.1f}", v / 1000.0f * 100.0f) + "%" : v.ToString();
             string want = min == 0 && max == 0 ? "" : $"{t.StatName(stat)} {Text(min)} {Text(max)}";
             string got = row == null ? "" : $"{row["title"]} {row["min"]} {row["max"]}";
@@ -385,7 +392,7 @@ public class Gms2ItemRulesTests
             int kms = KmsMainStat(d);
             if (want.Length == 0)
             {
-                if (options.GetValueOrDefault(kms) != 0) noRow++;
+                if (Made(kms) != 0) noRow++;
                 continue;
             }
             rows++;

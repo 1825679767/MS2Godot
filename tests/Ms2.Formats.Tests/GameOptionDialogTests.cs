@@ -3323,6 +3323,10 @@ public class GameOptionDialogTests
         Assert.That(reloadBody, Does.Contain("uiScrollSpeed = null;"), "ReloadFromDisk clears cached ui_scroll_speed");
         Assert.That(reloadBody, Does.Contain("worldMapZoomGlide = null;"), "ReloadFromDisk clears cached world_map_zoom_glide");
         Assert.That(reloadBody, Does.Contain("uiNativeRes = null;"), "ReloadFromDisk clears cached ui_native_res");
+        Assert.That(reloadBody, Does.Contain("masterLimiter = null;"), "ReloadFromDisk clears cached master_limiter");
+        Assert.That(reloadBody, Does.Contain("softVolumeSteps = null;"), "ReloadFromDisk clears cached soft_volume_steps");
+        Assert.That(reloadBody, Does.Contain("MasterLimiter.Apply();"), "ReloadFromDisk re-applies master_limiter live");
+        Assert.That(reloadBody, Does.Contain("SoundBuses.ApplySoftVolumeSteps();"), "ReloadFromDisk re-applies soft_volume_steps live");
     }
 
     sealed class CountingStore : IExperimentalStore
@@ -3601,6 +3605,8 @@ public class GameOptionDialogTests
             ["combat_volume"] = OwnOptionTab.Sound,
             ["other_volume"] = OwnOptionTab.Sound,
             ["night_mode"] = OwnOptionTab.Sound,
+            ["master_limiter"] = OwnOptionTab.Sound,
+            ["soft_volume_steps"] = OwnOptionTab.Sound,
             ["music_short_pause"] = OwnOptionTab.Sound,
             // Sound > Output
             ["headphone_spatial_audio"] = OwnOptionTab.SoundOutput,

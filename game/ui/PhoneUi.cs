@@ -84,6 +84,9 @@ static class PhoneUi
             started[m.K] = PhoneArt.Start(assets, m, Windows.SelectMany(w => w.Pictures).Distinct());
     }
 
+    /// <summary>Starts making what a window that opens soon is made of, on a worker.</summary>
+    public static void Start(UiAssets assets, Window window, int width) => Begin(assets, MetricsFor(window, width));
+
     /// <summary>What a window that opens now is made of; null when the player's UI packs lack a part, then the desktop's window opens.</summary>
     /// <param name="width">The width it needs between the safe edges at the reference height (<see cref="PhoneMetrics"/>).</param>
     public static PhoneSet For(UiAssets assets, Window window, int width)

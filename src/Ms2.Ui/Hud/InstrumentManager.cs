@@ -535,6 +535,7 @@ public sealed partial class InstrumentManager
     {
         if (muteAll) return 0;
         int vol = Math.Clamp(instrumentStep * mainStep, 0, 100);
+        if (Ms2.Formats.Options.SoundCurve.Soft) vol = (int)MathF.Round(Ms2.Formats.Options.SoundCurve.Gain(vol / 100f) * 100f);   // softer low steps: 0 stays 0, 100 stays 100
         return (int)(vol * 1.27f);
     }
 

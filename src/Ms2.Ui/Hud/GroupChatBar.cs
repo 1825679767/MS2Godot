@@ -4,8 +4,9 @@ using Ms2.Avm2;
 
 namespace Ms2.Ui.Hud;
 
-/// <summary>A group chat in the bar: the lines the player has not read, the name shown, and whether its window is out of sight.</summary>
-public readonly record struct GroupBarWindow(uint Unread, string Name, bool Minimized);
+/// <summary>A group chat in the bar: the lines the player has not read, the name shown, and whether its window is out of sight.
+/// A class: a list of a struct of ours is compiled in every field load.</summary>
+public sealed record GroupBarWindow(uint Unread, string Name, bool Minimized);
 
 /// <summary>What draws the bar of the group chats' windows for <see cref="GroupMessengerBrowserController"/>.</summary>
 public interface IGroupBarView

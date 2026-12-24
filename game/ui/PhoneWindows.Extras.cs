@@ -154,12 +154,12 @@ public partial class PhoneWindows
     // ---- the back key ----
 
     /// <summary>The phone's back key or gesture is the client's Escape: it closes the open list or the top window, and with none open
-    /// the game menu comes. It never ends the program, so it does nothing in the launcher outside its own box.</summary>
+    /// the game menu comes. The page before the login takes its own steps.</summary>
     void GoBack()
     {
         if (OwnWindow.GoBack(GetTree().Root)) return;
         if (CloseMenu()) return;
-        if (GetTree().CurrentScene is LauncherScene { DialogOpen: false }) return;
+        if (GetTree().CurrentScene is LauncherScene page && page.GoBack()) return;
         if (As3View.FocusedInputField(out var view) != null)
         {
             bool window = view.GetParent() is MovieDialog { Phone: { Form: not WindowForm.Pc } or { Own: true } } or MovieDialog { AsksOverDark: true };
