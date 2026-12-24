@@ -542,6 +542,10 @@ public sealed partial class NpcEmoticons : CanvasLayer
 
     NpcQuestMarks.Mark QuestMark(EmoticonController.Actor a) => talk?.QuestMark(a.NpcId) ?? NpcQuestMarks.Mark.None;
 
+    /// <summary>The field stays for another channel of its map: the old channel's npcs are out of the tree from this frame on, so
+    /// the next one asks the session for its npcs first, before any balloon looks for its npc.</summary>
+    internal void ResetForChannel() => syncIn = 0;
+
     /// <summary>A live field: the session's npcs now, the new ones spawned and the gone ones released.</summary>
     void Sync()
     {

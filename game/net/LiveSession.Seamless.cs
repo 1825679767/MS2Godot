@@ -188,6 +188,7 @@ public partial class LiveSession
             oldLayers.Enqueue(layer);
         }
         channelLayers.Clear();
+        World.NpcEmoticons.Live?.ResetForChannel();
     }
 
     /// <summary>The old channel's layers, out of the tree and freed over the next frames.</summary>
