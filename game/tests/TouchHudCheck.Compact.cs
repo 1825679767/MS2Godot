@@ -181,7 +181,7 @@ public partial class TouchHudDriver
             }
     }
 
-    /// <summary>A fight comes and goes: the chat and the tracker are where they were before it, and never on the player's character.</summary>
+    /// <summary>A fight comes and goes: the chat and the tracker are where they were before it, the group chat shows, and none is ever on the player's character.</summary>
     IEnumerator<int> CompactAfter()
     {
         for (int i = 1; i <= 12; i++) HudScene.ChatLog.AddSystemLine($"Line {i} of the chat log, long enough to fill a row of the window", 0);
@@ -217,7 +217,9 @@ public partial class TouchHudDriver
             foreach (var p in held)
                 Check(!ViewShown(PartMovie(p)) || !PlaceBox(p).Intersects(player), $"after {name} the {p} is on the player's character");
         }
-        for (int i = 0; i < held.Length; i++)
+        // a part that had to go to another place stays there as long as it is free, so the group chat's tab moves once and not in each fight
+        Check(ViewShown(PartMovie(TouchHudPart.GroupChat)) && Places.HasPlace(TouchHudPart.GroupChat), "after the fight the group chat has no place");
+        for (int i = 0; i < 2; i++)
             Check(PlaceBox(held[i]).Position.DistanceTo(before[i].Position) < 2f, $"after the fight the {held[i]} is at {PlaceBox(held[i])}, before it at {before[i]}");
         Say($"the cast bar's movie was {least:0.0} to {tallest:0.0} high, the globe {low:0.0} to {high:0.0}");
         Shot("compact-after");
