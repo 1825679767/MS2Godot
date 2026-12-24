@@ -117,4 +117,18 @@ public class SpecialAbilityHotTimesTests
         h.Apply(Msg(3, new SpecialAbilityHotTimeEvent(1, false, "35", "1", "A2")));
         Assert.That(h.Tooltip(false), Is.EqualTo("A2\nB\nC"));
     }
+
+    /// <summary>The global client keeps both columns of every ability (@0x1402fbb90 the rate, @0x1404774a0 the flat value).</summary>
+    [Test]
+    public void TheGlobalSumsHoldTheRateAndTheFlatValueOfEveryAbility()
+    {
+        var h = new SpecialAbilityHotTimes(_ => false);
+        h.Apply(Msg(0, Ev(1, "49,50", "0.5,0.25") with { Flats = "0,7" }, Ev(2, "50", "0.25") with { Flats = "3" },
+            Ev(3, "50", "1", pcBang: true) with { Flats = "10" }, Ev(4, "50", "9")));
+        Assert.That((h.Added(49, false), h.Added(50, false), h.Added(50, true), h.Added(4, true)), Is.EqualTo(((0.5f, 0f), (0.5f, 10f), (1.5f, 20f), (0f, 0f))));
+        h.Apply(Removed(1, 3));
+        Assert.That(h.Added(50, true), Is.EqualTo((0.25f, 3f)));
+        h.Clear();
+        Assert.That(h.Added(50, true), Is.EqualTo((0f, 0f)));
+    }
 }
