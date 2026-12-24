@@ -232,6 +232,7 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 0f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 0f, 0f, 48f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.QuestStrip, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
 
         // the survival round's list: at home, or clear of the left-handed buttons
         new(TouchHudPart.KillLog, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),

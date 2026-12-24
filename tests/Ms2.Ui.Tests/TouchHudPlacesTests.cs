@@ -194,6 +194,19 @@ public class TouchHudPlacesTests
         for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.Chat, layout, b), Is.False, $"under {b}");
     }
 
+    /// <summary>The side popup's folded button beside the compact quests and party: with the skills at its own edge, under the panel,
+    /// it goes to the panel's other side and not under a button.</summary>
+    [Test]
+    public void The_side_popup_has_a_place_beside_the_compact_panel([Values] bool left, [Values] bool byStick, [Values] bool boss, [Values] bool free)
+    {
+        var layout = Layout(Wide, left, byStick);
+        var p = new TouchHudPlaces();
+        Round(p, layout, Wide, boss: boss, free: free, panel: true, popupW: 97f);
+        Assert.That(p.HasPlace(P.SidePopup), "no place");
+        foreach (var o in Moves.Where(o => o != P.SidePopup && p.HasPlace(o)).Append(P.BossBar)) Assert.That(Overlap(p, P.SidePopup, o), Is.False, $"on {o}");
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.SidePopup, layout, b), Is.False, $"under {b}");
+    }
+
     /// <summary>A large interface on a short screen leaves the quests' panel no width beside the boss bar: it goes under it, and
     /// back beside where the bar would be when it is gone.</summary>
     [Test]
