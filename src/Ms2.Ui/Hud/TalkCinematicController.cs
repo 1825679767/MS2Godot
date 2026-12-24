@@ -59,6 +59,14 @@ public sealed class TalkCinematicController : UiController
         /// <summary>The page's place in its script, from 0, and the script's pages; 0 for a page without a script.</summary>
         public int Page, Pages;
 
+        /// <summary>The same page with another text and other answers.</summary>
+        internal TalkContent With(string script, List<(string Text, bool HasGoto)> answers)
+        {
+            var c = (TalkContent)MemberwiseClone();
+            (c.Script, c.Distractors) = (script, answers);
+            return c;
+        }
+
         /// <summary>
         /// GetCinematicContent (:890): the page as CCinematicContent::vfunc_2 reads a CScriptContent (scriptcontent.cpp:255-270), the text
         /// through <paramref name="resolve"/> (its words replaced), the illust, voice, speakers, screen effect and the choices.
@@ -173,6 +181,14 @@ public sealed class TalkCinematicController : UiController
 
     /// <summary>GetTalkNpc()->GetMaid(): the maid the player talks to, null for another npc.</summary>
     public Func<Ms2.Net.Packets.MaidRecord> TalkMaid = () => null;
+    /// <summary>CReservedWordTable::FUN_1416fb400 over a text for the talk npc (<see cref="MaidReservedWords"/>), null in a talk without
+    /// an npc. The page's text goes through it for a maid only (<see cref="TalkNpcIsMaid"/>, cinematiccomponent.cpp:310-315), an
+    /// answer always (CDistractorCinematicComponent::vfunc_6, :511-525).</summary>
+    public Func<string, string> MaidWords;
+    /// <summary>CNpc::vfunc_128 of the talk npc: it has a maid uid.</summary>
+    public Func<bool> TalkNpcIsMaid = () => false;
+    /// <summary>CNpc::GetName of a maid talk npc (cinematiccomponent.cpp:315), shown over its lines.</summary>
+    public Func<string> MaidName = () => "";
 
     /// <summary>The talk manager's rewards: the session's own in the game (m_reward is the manager's, not the window's), so one
     /// that comes with no window up is still shown by the next page that lists rewards.</summary>
@@ -720,6 +736,7 @@ public sealed class TalkCinematicController : UiController
     {
         if (content == null || !loaded || !talkComplete) return false;
         if (Host.Entity == null) return false;
+        content = Worded(content);
         shown = content;
         taken = null;
         talkComplete = false;
@@ -740,6 +757,23 @@ public sealed class TalkCinematicController : UiController
         }
         finally { showingPage = false; }
         return true;
+    }
+
+    /// <summary>The page with the maid words of its text and answers replaced, as the components' vfunc_5 do when a page is shown (the
+    /// maid's record may have changed since the page was built); the page itself when there is nothing to replace.</summary>
+    TalkContent Worded(TalkContent content)
+    {
+        if (MaidWords == null) return content;
+        string script = content.SpeakerNpc == 0 && content.MyTalk == 0 && content.OtherNpcTalk == 0 && TalkNpcIsMaid() ? MaidWords(content.Script) : content.Script;
+        var answers = content.Distractors;
+        for (int i = 0; i < answers.Count; i++)
+        {
+            string text = MaidWords(answers[i].Text);
+            if (text == answers[i].Text) continue;
+            if (ReferenceEquals(answers, content.Distractors)) answers = new(answers);
+            answers[i] = (text, answers[i].HasGoto);
+        }
+        return script == content.Script && ReferenceEquals(answers, content.Distractors) ? content : content.With(script, answers);
     }
 
     /// <summary>
@@ -1427,6 +1461,8 @@ public sealed class TalkCinematicController : UiController
 
     /// <summary>The texts of the shown page's choice list (a live run logs them): the select list or a page's distractors; empty on a page without one.</summary>
     public IReadOnlyList<string> ShownChoices { get; private set; } = Array.Empty<string>();
+    /// <summary>The text of the shown page (a live run logs it); empty without one.</summary>
+    public string ShownText => shown?.Script ?? "";
 
     /// <summary>
     /// CSelectableTalkCinematicComponent::vfunc_5 (:849), the choice list: with flag 0x20 the choices of the npc's pick talk
@@ -1582,7 +1618,7 @@ public sealed class TalkCinematicController : UiController
             string npc = c.SpeakerNpc != 0 ? owner.NpcName(c.SpeakerNpc)
                 : c.MyTalk != 0 ? owner.PlayerName()
                 : c.OtherNpcTalk != 0 ? owner.NpcName(c.OtherNpcTalk)
-                : owner.NpcName(owner.TalkNpcId);
+                : owner.TalkNpcIsMaid() ? owner.MaidName() : owner.NpcName(owner.TalkNpcId);
             owner.lastSpeaker = npc ?? "";
             page.Npc = npc;
             page.Script = c.Script;

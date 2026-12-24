@@ -130,7 +130,6 @@ public partial class HudScene
             {
                 MesoBook = live.MesoMarket,
                 Table = t.BlackMarket,
-                Searchable = t.BlackMarketSearchable,
                 ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
                 IsDead = () => Ms2Godot.Net.LiveSession.Instance?.Me is { Dead: true },   // PCBase::IsDead (:160, :176); the window outlives a session
                 LevelCap = () => live.Factors.LevelCap,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
@@ -160,6 +159,7 @@ public partial class HudScene
             c.Unloaded += () => { blackMarketMovie?.Host.Unload(); blackMarketMovie?.QueueFree(); blackMarketMovie = null; };
             blackMarket = c;
         }
+        blackMarket.Searchable = t.BlackMarketSearchable;   // a collection that failed starts again here
         if (!blackMarket.CanOpen() || GuideRefusesOpen(blackMarket.TypeName)) return;   // vfunc_73 ends in UIDialog::vfunc_73 (uiblackmarketdialog.cpp:166)
         var sw = System.Diagnostics.Stopwatch.StartNew();
         blackMarketMovie = new MovieDialog(assets, blackMarket, hudModel, ScreenMode.PixelSize(GetWindow()));

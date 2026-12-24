@@ -1,4 +1,5 @@
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 using Ms2.Ui;
 
 namespace Ms2Godot.Net;
@@ -29,8 +30,24 @@ public sealed partial class RemoteLayer
         TakeHeldByCharacter(ownerUid);
         var r = ByCharacter(ownerUid);
         if (r == null || PositionOf(r.ObjectId) is not { } at) return false;
-        r.Cube.CreateGuide(guideId, ownerUid, at, direction, itemId);
+        r.Cube.GuideMoveWorld ??= input => r.Pc?.States.MoveDirection(input) ?? default;
+        r.Cube.GuideWorldBox ??= guideBox ??= GuideBoxNow;
+        r.Cube.CreateGuide(guideId, ownerUid, at, direction, itemId).Received.Clock = GuideClock;
         return true;
+    }
+
+    /// <summary>The clock other players' guides play their records by, their bodies' own (<see cref="GuidePlayout"/>); null
+    /// with the playout off: as the client.</summary>
+    public PlayoutClock GuideClock => LiveSession.NoPlayout ? null : pcPlayout;
+
+    /// <summary>The camera euler (degrees) of the player with that character id, as its last record gave it; zero for none.</summary>
+    public System.Numerics.Vector3 CameraEulerOf(long characterId) => ByCharacter(characterId)?.Pc?.States.CameraEuler ?? default;
+
+    System.Func<(System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)?> guideBox;
+    (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? GuideBoxNow()
+    {
+        var (min, max) = WorldBoxNow();
+        return (new(min.X, min.Y, min.Z), new(max.X, max.Y, max.Z));
     }
 
     /// <summary>Mode 1 (:12312-12337): the owner found (or dropped), then its guide with that id goes (vfunc_128). Another
@@ -54,14 +71,16 @@ public sealed partial class RemoteLayer
     /// Each other player's craft state that has a construction guide, after CConstructionGuideObject::vfunc_53's FUN_1410a2440
     /// (cubecraft_1.cpp:899-913: run for any owner, the head step being the local owner's only): the guide's item copy and
     /// model flag follow the owner's craft (<see cref="CubeCraftState.UpdateGuideItem"/>), then <paramref name="visit"/> gets
-    /// the craft state and the owner's object id. Once a frame; nothing is made per call.
+    /// the craft state and the owner's object id. Before that the guide's own update (CGuideObject::vfunc_53) plays its records for
+    /// <paramref name="seconds"/> (<see cref="CubeCraftState.ReplayGuide"/>). Once a frame; nothing is made per call.
     /// </summary>
-    public void EachConstructionGuide(System.Action<CubeCraftState, int> visit)
+    public void EachConstructionGuide(System.Action<CubeCraftState, int> visit, float seconds)
     {
         itemExistsOrTrue ??= id => ItemExists?.Invoke(id) ?? true;
         foreach (var r in users.Values)
         {
             if (r.Cube.Guide == null) continue;
+            r.Cube.ReplayGuide(seconds);
             r.Cube.UpdateGuideItem(itemExistsOrTrue);
             visit(r.Cube, r.ObjectId);
         }

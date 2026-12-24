@@ -4,6 +4,7 @@ game/net/DropLayer.cs	group + "/" + name	-	game data
 game/net/EquipApplier.cs	m.FileName ?? m.Name	-	game data
 game/net/EquipApplier.cs	part.WornName	-	game data
 game/net/LiveNameTags.cs	t.PetOwner	1	not drawn: the owner's object id
+game/net/LiveNameTags.cs	t.Row.Name	-	game data
 game/net/LiveSession.Combat.cs	"/debug packet " + live.OwnTriggerEmotionBytes(new[] { name ?? "" })	1	not drawn: a test command
 game/net/LiveSession.Guide.cs	name	-	game data
 game/net/LiveSession.Interact.cs	name	4	masked where it is drawn: the guild flag's tooltip masks its caption; the others are object names
@@ -64,6 +65,7 @@ src/Ms2.Ui/FieldObjectStates.cs	l.Name	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	m.Name	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	name	-	game data
 src/Ms2.Ui/GameEventStates.cs	name	-	game data
+src/Ms2.Ui/GameTables.cs	new CacheStore.Outcome { Piece = BlackMarketItemIds.Piece, Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message }	1	not drawn: an exception's type in a log
 src/Ms2.Ui/GuildBook.cs	GetGrade(m.Grade)?.Name ?? ""	-	game data
 src/Ms2.Ui/GuildBook.cs	grade.Name	-	game data
 src/Ms2.Ui/GuildBook.cs	m.Name	13	masked where it is drawn: the line's function puts ShownName on it
