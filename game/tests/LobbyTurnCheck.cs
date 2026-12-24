@@ -18,7 +18,8 @@ namespace Ms2Godot.Tests;
 ///   returns before it ends it) and a release off the UI ends it; a left press over the UI ends a held drag (vfunc_33);
 /// - a quick second right press (WM_RBUTTONDBLCLK under the window class's CS_DBLCLKS) starts no drag;
 /// - a new preview faces the spawn point's way again, and one asked to (a category of the create page opened);
-/// - the window losing its focus ends a held drag, and the flow keeps the focus for the lobby.
+/// - the window losing its focus ends a held drag, and the flow keeps the focus for the lobby;
+/// - the fitting pose's change blends as the KFM says.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class LobbyTurnCheck : Node
@@ -46,6 +47,46 @@ public partial class LobbyTurnCheck : Node
         if (!Ms2Godot.Movement.MoveInput.WindowFocused) fails.Add("the focus back is not seen");
         flow.Free();
         Ms2Godot.Movement.MoveInput.WindowFocused = was;
+    }
+
+    /// <summary>The fitting pose's change (<see cref="Ms2Godot.Ui.Create.PosePlayer"/>): a BLEND of 0.2 s holds the new sequence's
+    /// first frame while the old one eases out, then plays it; a held body keeps the blend.</summary>
+    void CheckPoseBlend(List<string> fails)
+    {
+        var node = new Node3D { Name = "Posed" };
+        var anim = new AnimationPlayer { CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual };
+        node.AddChild(anim);
+        AddChild(node);
+        var lib = new AnimationLibrary();
+        foreach (var (name, from) in new[] { ("a", 10f), ("b", 0f) })
+        {
+            var clip = new Animation { Length = 1 };
+            int t = clip.AddTrack(Animation.TrackType.Position3D);
+            clip.TrackSetPath(t, "../Posed");
+            clip.PositionTrackInsertKey(t, 0, new Vector3(from, 0, 0));
+            clip.PositionTrackInsertKey(t, 1, new Vector3(from + 10, 0, 0));
+            lib.AddAnimation(name, clip);
+        }
+        anim.AddAnimationLibrary("", lib);
+        var poses = new Ms2Godot.Ui.Create.PosePlayer();
+        void Step(float dt) { poses.Tick(anim, dt); anim.Advance(dt); }
+        void Is(bool ok, string what) { if (!ok) fails.Add($"pose blend, {what}: {anim.AssignedAnimation} at {anim.CurrentAnimationPosition:F3}, x {node.Position.X:F2}"); }
+
+        poses.Play(anim, "a", null);
+        Step(0.5f);
+        Is(!poses.Holding && Mathf.IsEqualApprox((float)anim.CurrentAnimationPosition, 0.5f), "a cut plays at once");
+        poses.Play(anim, "b", new Ms2.Formats.Model.KfmFile.Transition(Ms2.Formats.Model.KfmFile.TransitionType.Blend, 0.2f));
+        Step(0.1f);
+        Is(poses.Holding && anim.CurrentAnimationPosition == 0 && node.Position.X is > 0.5f and < 16.5f, "the first frame is held while the old pose eases out");
+        anim.SpeedScale = 0;
+        for (int i = 0; i < 5; i++) Step(0.1f);
+        Is(poses.Holding, "a body that stands still keeps the blend");
+        anim.SpeedScale = 1;
+        Step(0.15f);
+        Is(!poses.Holding, "the blend is over");
+        Step(0.3f);
+        Is(anim.CurrentAnimationPosition > 0.29f, "the new pose plays");
+        node.Free();
     }
 
     public override void _Ready()
@@ -152,6 +193,7 @@ public partial class LobbyTurnCheck : Node
         Expect(101 * 180f / 256f, "a held drag after it");
         Press(MouseButton.Right, false, 601);
         CheckFocusMirror(fails);
+        CheckPoseBlend(fails);
 
         foreach (var f in fails) GD.PrintErr("lobby turn: " + f);
         GD.Print(fails.Count == 0 ? "lobby turn: all hold" : $"lobby turn: {fails.Count} failed");

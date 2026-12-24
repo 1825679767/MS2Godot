@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Formats.Model;
 using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui.Create;
@@ -77,6 +78,7 @@ public partial class CharacterCreateScene
     void PreviewDressed()
     {
         partDragHost?.Redressed();
+        blend.Reset();   // the new body goes on in the pose itself (ShowPreview)
         if (PreviewAnim is { } anim) anim.AnimationFinished += _ => PlayPose(pose.OnEndOfSequence());   // EndOfSequence @0x1417ff470
     }
 
@@ -92,8 +94,13 @@ public partial class CharacterCreateScene
         if (!r.Changed || r.AnimName == null || PreviewAnim is not { } anim || !IsInstanceValid(anim) || !anim.HasAnimation(r.AnimName)) return;
         if (r.RestartIfSame) anim.Stop(keepState: true);
         else if (anim.CurrentAnimation == r.AnimName) return;
-        anim.Play(r.AnimName);
+        // the KFM's transition from the sequence it stands in, the ended one too (CAnimationManager::PlayAnimation, bForce false)
+        string from = anim.AssignedAnimation;
+        var tr = SequenceStart.Cuts(from, r.AnimName, r.RestartIfSame) ? null : create.Look.Transition(from, r.AnimName);
+        blend.Play(anim, r.AnimName, tr);
     }
+
+    readonly PosePlayer blend = new();
 
     /// <summary>UICharacterCreateDialog::vfunc_15 (@0x1418e2e90): the camera window is off while the cursor is on the edit item's part.</summary>
     protected override bool TurnPressBlocked() => base.TurnPressBlocked() || create?.PartDragging == true;

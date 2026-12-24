@@ -21,6 +21,12 @@ public sealed partial class CreateLook
     // the body's clips by entry: every colour or item change builds the body again
     readonly Dictionary<string, Animation> clips = new();
 
+    string BodyDir => Gender == 0 ? "male" : "female";
+
+    /// <summary>The body KFM's transition between two of the preview's sequences ("idle": Idle_A).</summary>
+    public Ms2.Formats.Model.KfmFile.Transition Transition(string from, string to) =>
+        Movement.ActionAnims.TransitionOf(packs, BodyDir, from == "idle" ? "Idle_A" : from, to == "idle" ? "Idle_A" : to);
+
     Animation Clip(ModelBuilder builder, string entry, Ms2.Formats.Model.ModelData md)
     {
         if (!clips.TryGetValue(entry, out var a))
@@ -32,7 +38,8 @@ public sealed partial class CreateLook
     /// colour.</summary>
     public (Node3D Visual, AnimationPlayer Anim) Build(ModelBuilder builder)
     {
-        string dir = Gender == 0 ? "male" : "female";
+        string dir = BodyDir;
+        Movement.ActionAnims.WarmBody(packs, dir);   // the transitions, asked for when the page opens
         var md = builder.LoadModel($"{dir}/{(Gender == 0 ? "m_body.nif" : "f_body.nif")}");
         RootName = md.RootName;
         var visual = builder.Build(md, Gender == 0 ? "Male" : "Female");

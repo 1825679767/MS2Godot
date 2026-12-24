@@ -586,6 +586,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     {
         base._Process(delta);
         create?.Update();
+        blend.Tick(PreviewAnim, (float)delta);
         if (shotDir == null) return;
         frame++;
         if (resizeTo is { } to) { ResizeShots(to); return; }
