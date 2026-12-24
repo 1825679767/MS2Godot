@@ -19,6 +19,13 @@ public readonly record struct FitBox(float X, float Y, float W, float H)
         return new(x, y, MathF.Max(Right, o.Right) - x, MathF.Max(Bottom, o.Bottom) - y);
     }
 
+    /// <summary>The part it has in common with <paramref name="o"/>, where there is one.</summary>
+    public FitBox Within(FitBox o)
+    {
+        float x = MathF.Max(X, o.X), y = MathF.Max(Y, o.Y);
+        return new(x, y, MathF.Max(0f, MathF.Min(Right, o.Right) - x), MathF.Max(0f, MathF.Min(Bottom, o.Bottom) - y));
+    }
+
     /// <summary>The area it has in common with <paramref name="o"/>.</summary>
     public float Common(FitBox o) =>
         MathF.Max(0f, MathF.Min(Right, o.Right) - MathF.Max(X, o.X)) * MathF.Max(0f, MathF.Min(Bottom, o.Bottom) - MathF.Max(Y, o.Y));
@@ -105,9 +112,10 @@ public static class WindowFit
     const float TalkWidest = 1.98f;
 
     /// <summary>The part of a window the eye takes for its edges: its own size (<paramref name="own"/>) where the movie tells it well,
-    /// what it shows (<paramref name="shown"/>) otherwise. Ornaments that hang over the edge do not count.</summary>
+    /// what it shows (<paramref name="shown"/>) otherwise. Ornaments that hang over the edge do not count, nor does a side of its
+    /// size where nothing is drawn (the trade window's right one).</summary>
     public static FitBox Frame(FitBox own, FitBox shown) =>
-        own.Common(shown) >= FramePart * MathF.Max(own.W * own.H, shown.W * shown.H) ? own : shown;
+        own.Common(shown) >= FramePart * MathF.Max(own.W * own.H, shown.W * shown.H) ? own.Within(shown) : shown;
     const float FramePart = 0.7f;
 
     /// <summary>A window alone, with its frame in the middle of the area and all it shows inside it: an ornament over one edge
