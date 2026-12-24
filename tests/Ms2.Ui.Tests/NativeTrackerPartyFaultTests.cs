@@ -168,4 +168,87 @@ public partial class HudTests
         t.Set(40, ("hp", 80));
         Assert.That(row.Marked, Is.EqualTo(NativeParty.RowMarks.Hp), "only the health");
     }
+
+    [Test, GameData]
+    public void NativeTracker_WhatAQuestLosesGoesAsInTheMovie() => BothTrackers(
+        ("built", t => { t.Build(t.Quest(1, 1, period: "1 day", go: "gotoNpc"), t.Quest(2, 2, goals: 3)); t.Frames(40); }, t => t.All + t.Lines),
+        ("no period, no button", t => { t.Update(t.Quest(1, 1)); t.Frames(40); }, t => t.All + t.Lines),
+        ("no goals", t => { t.Update(t.Quest(2, 2, goals: 0)); t.Frames(40); }, t => t.All + t.Lines),
+        ("two buttons", t => { t.Update(t.Quest(2, 2, go: new[] { "gotoDungeon", "partyFind" })); t.Frames(40); }, t => t.All + t.Lines),
+        ("one of them", t => { t.Update(t.Quest(2, 2, go: "partyFindCancel")); t.Frames(40); }, t => t.All + t.Lines),
+        ("a title of two lines", t => { t.Update(t.Quest(1, 1, title: string.Concat(Enumerable.Repeat("A long title ", 6)))); t.Frames(40); }, t => t.All + t.Lines));
+
+    [Test, GameData]
+    public void MembersWhoComeWhileOneGoesStandAsInTheMovie() => BothParties(5, (p, say) =>
+    {
+        p.C.RemoveMember(p.Book.Find(4));
+        p.Frames(3);
+        p.C.AddMember(PartyRig.Other(9));
+        p.Frames(80); say("one left, one came", p.Rows);
+        p.C.AddMember(PartyRig.Other(10));
+        p.Frames(2);
+        p.C.RemoveMember(PartyRig.Other(10));
+        p.Frames(80); say("came and left", p.Rows);
+    });
+
+    /// <summary>Two leave in one frame: the movie's own script fails there, so only the drawn frames are looked at.</summary>
+    [Test, GameData]
+    public void TwoMembersWhoLeaveTogetherLeaveNoGap([Values] bool compact)
+    {
+        var p = new PartyRig(true, 7);
+        if (compact) p.C.Part.Compact = new CompactPanel { Room = 287 };
+        p.C.RemoveMember(p.Book.Find(3));
+        p.C.RemoveMember(p.Book.Find(5));
+        p.Frames(80);
+        var part = p.C.Part;
+        Assert.That(part.Rows, Has.Count.EqualTo(6));
+        Assert.That(part.Moving, Is.False);
+        Assert.That(part.Rows.Select(r => (r.X, r.Y)), Is.EqualTo(Enumerable.Range(0, 6).Select(i => !part.Bars ? (0, i * NativeParty.RowStep)
+            : CompactPanel.BarOf(i, 6, CompactPanel.Columns(6)) is var b ? (b.X, b.Y) : default)));
+        Assert.That(p.H.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>At rest nothing is allocated and nothing asks to be drawn, in either form and with the most members and quests.</summary>
+    [Test, GameData]
+    public void TheDrawnTrackerAndPartyCostNothingAtRest([Values] bool compact, [Values] bool open)
+    {
+        if (!compact && open) return;
+        var p = new PartyRig(true, 9);
+        var t = new TrackerRig(true);
+        t.C.TraceQuest = _ => null;
+        t.Build(t.Mission(3), false, Enumerable.Range(1, 40).Select(i => t.Quest((uint)i, i, goals: 2, navi: true, go: "gotoNpc")).ToArray());
+        if (compact)
+        {
+            var panel = new CompactPanel { Room = 287 };
+            (t.C.Part.Compact, p.C.Part.Compact) = (panel, panel);
+            var watch = Stopwatch.StartNew();
+            panel.OpenList(true);
+            TestContext.Out.WriteLine($"the list of 40 quests opened in {watch.Elapsed.TotalMilliseconds:0.0} ms");
+            watch.Restart();
+            panel.OpenList(false);
+            panel.OpenList(open);
+            TestContext.Out.WriteLine($"folded and opened again in {watch.Elapsed.TotalMilliseconds:0.0} ms");
+        }
+        p.Frames(700);
+        t.Frames(700);
+        t.C.Part.TakeMarks(); t.C.Part.Drawn();
+        p.C.Part.TakeMarks(); p.C.Part.Drawn();
+        long least = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 50; i++) { t.C.Part.Step(16); p.C.Part.Step(16); }
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.Zero);
+        Assert.That((t.C.Part.Dirty, p.C.Part.Dirty), Is.EqualTo((false, false)));
+        long from = GC.GetAllocatedBytesForCurrentThread();
+        var user = p.Book.Members[1];
+        for (int i = 0; i < 1000; i++) { user.User.Hp = i; p.C.UpdateMember(user, 2); }
+        TestContext.Out.WriteLine($"{(GC.GetAllocatedBytesForCurrentThread() - from) / 1000} bytes for each update of a member's health");
+        from = GC.GetAllocatedBytesForCurrentThread();
+        var clock = Stopwatch.StartNew();
+        for (int i = 0; i < 100; i++) t.Update(t.Quest(40, 40, goals: 2, goal: $"Goal ({i}/100)", navi: true, go: "gotoNpc"));
+        TestContext.Out.WriteLine($"{clock.Elapsed.TotalMilliseconds / 100:0.00} ms and {(GC.GetAllocatedBytesForCurrentThread() - from) / 100} bytes for each update of a quest");
+    }
 }
