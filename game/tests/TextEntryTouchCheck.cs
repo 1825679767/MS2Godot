@@ -112,7 +112,7 @@ public partial class TextEntryTouchDriver : Node
         var calls = SystemKeyboard.Calls;
         int n = calls.Count;
         await Tap(rect().GetCenter());
-        Check(calls.Count > n && calls[^1].Show && KeyboardUp, $"{name}: a tap asked for no keyboard");
+        Check(calls.Count > n && calls[^1].Show && KeyboardUp, $"{name}: a tap asked for no keyboard ({calls.Count - n} calls, the keyboard is {(KeyboardUp ? "up" : "down")})");
         if (calls.Count > n && calls[^1] is { Show: true } c)
         {
             Check(c.Kind == kind, $"{name}: the keyboard is {c.Kind}, not {kind}");

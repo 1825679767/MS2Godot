@@ -64,9 +64,11 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | portrait | beside the icons in the stick's corner, beside the large button, at the top beside the minimap, or (compact) over the icons |
 | cast bar | down to the health globe; with "Original windows" up, or beside the buttons, if a button would lie on it |
 | kill combo | to the middle, under the boss bar, or beside the quest tracker |
+| a field event's entrance | at the right edge under the chat line or the minimap, or beside the buttons at the top; it is placed last and moves nothing |
 | party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
 | group chat, notices | out of the stick's way, and off a camera hole in the middle of the edge |
 | the button an NPC's side talk folds into | at the left edge, on the menu icons where they have that corner |
+| the open side talk at the left edge | on a phone right under the quests, if it has room there (the controls for the right hand) |
 
 A part that is in nobody's way stays where the client puts it, and so does one with no free place; with the compact controls a
 quest tracker, a chat window or the notices' handle without a free place is put away instead, and comes back with the room. On a tablet most stay.
@@ -271,7 +273,8 @@ button or on another part, that the menu icons take a tap and leave a drag to th
 own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
-`--part quests` runs the panel of the quests and the party alone.
+`--part quests` runs the panel of the quests and the party alone, `--part field-event` an event's entrance and an NPC's side talk while
+the phone's chat is closed.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the focus, and the calls that show and
 hide it are noted (never the text). `res://tests/text_entry_touch.tscn` taps each kind of field with a finger and checks the kind of keyboard, the length
@@ -294,6 +297,8 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
   the notice's button.
+- With the controls for the left hand the talk of an NPC at the left edge opens over the quests and some of the skill buttons:
+  there is no free room of its size between them.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
 - Moving single buttons.
 

@@ -57,6 +57,7 @@ public partial class HudScene
         GD.Print($"global portal: load={m.Loaded}");
         uiRoot.AddChild(m);
         FoldTouchMovies();      // it waits behind a phone's open chat
+        MeasureTouchPlacesAgain();
     }
 
     /// <summary>OnGlobalPortal (scenestategame.cpp:4369) to UIGlobalPortalDialog::OnGlobalPortalPacket.</summary>
