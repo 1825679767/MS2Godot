@@ -15,7 +15,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     /// <summary>The width it needs between the safe edges at the reference height.</summary>
     public const int ReferenceWidth = 2826;
     /// <summary>The places at the reference height (<see cref="PhoneMetrics.S"/>).</summary>
-    const double TopEdge = 760, WordsShare = 1704 / 2826.0, ShortShare = 904 / 2826.0, CloseWidth = 248;
+    const double TopEdge = 760, NameRoom = 106, WordsShare = 1704 / 2826.0, ShortShare = 904 / 2826.0, CloseWidth = 248;
     const int WordsSize = 54, NameSize = 46, StateSize = 38, FirstLine = 26, MostDots = 10, DetailHead = 640, LeastSize = 32;
     const double LinePitch = 88.0 / WordsSize, LeastPitch = 1.3;
     /// <summary>Cards side by side, and the rows of them in view.</summary>
@@ -59,7 +59,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     /// <summary>What an item explains itself with, null for nothing.</summary>
     public Func<int, IReadOnlyDictionary<string, object>> TooltipOf;
 
-    public TalkPhoneWindow(PhoneKit kit) : base(kit, kit.M.S(TopEdge), dims: false)
+    public TalkPhoneWindow(PhoneKit kit) : base(kit, UpperEdge(kit.M), dims: false)
     {
         wordsWidth = (int)Math.Round(Inside.W * WordsShare);
         shortWidth = (int)Math.Round(Inside.W * ShortShare);
@@ -73,6 +73,11 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         Stage.Changed = () => Changed?.Invoke();
         foreach (var a in new[] { Words, Side, Cards, Details }) Set(a, false);
     }
+
+    /// <summary>Where a finger needs larger buttons and items than the reference has, the window begins higher: over the items
+    /// there is always the same room.</summary>
+    static int UpperEdge(PhoneMetrics m) =>
+        Math.Min(m.S(TopEdge), m.SafeBottom - (m.S(3) + m.S(15) + 2 * m.S(4) + m.Button + 6 * m.Gap + 2 * m.Foot + m.S(NameRoom)));
 
     // ---- what the controller drives
 
@@ -262,44 +267,65 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         BuildButtons(Side);
         int g = M.Gap, left = Side.Box.X + 2 * g, right = Side.Box.Right - 2 * g;
         var reward = Stage.Reward;
-        // over a reward the name stands in the middle of what the slots leave, on a high screen near the top all the same
-        int first = Inside.Y + (reward == null ? M.S(48) : Math.Min(M.S(56), (FootTop - g - M.Foot - Inside.Y) / 2));
+        // over a reward the name has the room down to the frame of a chosen item, and the amounts share it where the items leave them none
+        int items = FootTop - g - M.Foot, room = items - M.Rim - Inside.Y, least = (int)Math.Ceiling(Kit.Font.Cap(M.Least));
+        var amounts = reward == null ? default : Beside(reward, left, right);
+        bool over = reward != null && amounts.Size < M.Least && Stage.Values.Count > 0 && Arranged(AllAmounts(), right - left, least).Size >= M.Least;
+        int first = M.S(reward == null ? 48 : 56);
         // some names carry a line break for the narrow lists of the PC: here the width breaks them
         string name = string.Join(' ', (Stage.Quest?.Name ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
-        int nameRight = right, nameHeight = M.S(96);
+        int nameRight = right, nameHeight = reward == null ? M.S(96) : Math.Min(M.S(96), room - (over ? least + g * 3 / 4 : 0));
         bool titled = !string.IsNullOrEmpty(reward?.Title);
         if (titled && name.Length > 0)
         {
             // a name as long as a sentence takes the title's place, where it would be small print beside it
-            var title = Plain(reward.Title);
-            double beside = right - Math.Min((right - left) / 2, Kit.Advance(title, M.S(StateSize))) - 2 * g - left;
+            double beside = right - TitleWidth(reward, left, right) - 2 * g - left;
             titled = string.Join(' ', Kit.Fit(name, M.S(NameSize), beside, nameHeight).Lines) == name;
+            if (titled) nameRight = left + (int)beside;
         }
-        if (titled)
-        {
-            // the title of a reward that comes without a quest stands where the quest's name would
-            var title = name.Length > 0 ? Kit.Text("reward", Plain(reward.Title), M.S(StateSize), PhoneKit.Gold, right, first, PhoneAlign.Right, (right - left) / 2)
-                : Kit.Text("reward", Plain(reward.Title), M.S(NameSize), PhoneKit.Gold, left, first, width: right - left);
-            Side.Parts.Add(title);
-            nameRight = title.Box.X - 2 * g;
-        }
-        int y = first;
+        string[] lines = Array.Empty<string>();
+        int size = M.S(NameSize);
         if (name.Length > 0)
         {
-            var (lines, size) = Kit.Fit(name, M.S(NameSize), nameRight - left, nameHeight);
+            (lines, size) = Kit.Fit(name, size, nameRight - left, nameHeight);
             // the few that two lines do not hold take three
-            if (string.Join(' ', lines) != name && Kit.Wrap(new[] { new PhoneRun(name, PhoneKit.White) }, size, nameRight - left) is { Count: 3 } three)
+            if (!over && string.Join(' ', lines) != name && Kit.Wrap(new[] { new PhoneRun(name, PhoneKit.White) }, size, nameRight - left) is { Count: 3 } three
+                && (reward == null || Kit.Font.Cap(size) + 2 * PhoneKit.LinePitch(size) <= room))
                 lines = three.Select(static l => string.Concat(l.Select(static r => r.Text)).Trim()).ToArray();
-            int pitch = PhoneKit.LinePitch(size), at = first - (reward == null ? 0 : (lines.Length - 1) * pitch / 2);
-            for (int i = 0; i < lines.Length; i++) Side.Parts.Add(Kit.Text("quest " + i, lines[i], size, PhoneKit.White, left, y = at + i * pitch));
         }
-        if (reward != null) BuildReward(reward, left, right);
-        else if (Stage.Quest is { } q) Side.Parts.Add(Kit.Text("state", StateOf(q), M.S(StateSize), ColorOf(q.State), left, y + M.S(68), width: right - left));
+        int pitch = PhoneKit.LinePitch(size), high = lines.Length == 0 && !titled ? 0 : Rounded(Kit.Font.Cap(size)) + Math.Max(0, lines.Length - 1) * pitch;
+        int middle = Inside.Y + (reward == null ? first + Math.Max(0, lines.Length - 1) * pitch / 2 : Math.Max((high + 1) / 2, Math.Min(first, room - (high + 1) / 2)));
+        if (over)
+        {
+            int between = high > 0 ? g / 2 : 0, rest = room - high - between;
+            amounts = Arranged(AllAmounts(), right - left, Math.Max(least, rest - g / 2));
+            amounts.X = left;
+            int used = Rounded(Kit.Font.Cap(amounts.Size)) + (Math.Min(amounts.Rows, amounts.Lines.Count) - 1) * PhoneKit.LinePitch(amounts.Size);
+            int free = (rest - used) / (high > 0 ? 3 : 2);
+            middle = Inside.Y + free + (high + 1) / 2;
+            amounts.Middle = Inside.Y + free + high + (high > 0 ? between + free : 0) + used / 2;
+            amounts.Step = PhoneKit.LinePitch(amounts.Size);
+        }
+        if (titled)
+            // the title of a reward that comes without a quest stands where the quest's name would
+            Side.Parts.Add(name.Length > 0 ? Kit.Text("reward", Plain(reward.Title), M.S(StateSize), PhoneKit.Gold, right, middle, PhoneAlign.Right, (right - left) / 2)
+                : Kit.Text("reward", Plain(reward.Title), M.S(NameSize), PhoneKit.Gold, left, middle, width: right - left));
+        int y = middle - Math.Max(0, lines.Length - 1) * pitch / 2;
+        for (int i = 0; i < lines.Length; i++) Side.Parts.Add(Kit.Text("quest " + i, lines[i], size, PhoneKit.White, left, y + i * pitch));
+        if (reward != null)
+        {
+            BuildItems(reward, items);
+            if (amounts.Lines != null) BuildAmounts(amounts);
+        }
+        else if (Stage.Quest is { } q)
+            Side.Parts.Add(Kit.Text("state", StateOf(q), M.S(StateSize), ColorOf(q.State), left, y + Math.Max(0, lines.Length - 1) * pitch + M.S(68), width: right - left));
     }
 
-    void BuildReward(TalkPageReward reward, int left, int right)
+    double TitleWidth(TalkPageReward reward, int left, int right) => Math.Min((right - left) / 2, Kit.Advance(Plain(reward.Title), M.S(StateSize)));
+
+    void BuildItems(TalkPageReward reward, int y)
     {
-        int g = M.Gap, slot = M.Foot, y = FootTop - g - slot, x = Side.Box.X + g;
+        int slot = M.Foot, x = Side.Box.X + M.Gap;
         for (int i = 0; i < Stage.ItemCount; i++)
         {
             if (reward.Items[i] is not { } binding) continue;
@@ -307,53 +333,69 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
             var p = Kit.SlotAt("item " + i, i, new PhoneRect(x, y, slot, slot), () => ShowItem(at == item ? -1 : at), "items");
             (p.Binding, p.Chosen) = (binding, i == item);
             Side.Parts.Add(p);
-            x += slot + g;
+            x += slot + M.Gap;
         }
-        int n = Stage.Values.Count;
-        if (n == 0) return;
-        if (x > Side.Box.X + g) x += g; else x = left;
-        var lines = new List<(TalkGain Gain, PhoneRun[] Runs, int At)>();
-        foreach (var (gain, text) in Stage.Values) lines.Add((gain, RunsOf(gain, text), lines.Count));
-        var (rows, size) = Arranged(lines, right - x);
-        if (size < M.S(LeastSize))
+    }
+
+    /// <summary>Amounts in columns: how many rows and how large, from where on, about which line and how far from row to row.</summary>
+    record struct Amounts(List<(TalkGain Gain, PhoneRun[] Runs, int At)> Lines, int Rows, int Size, int X, int Middle, int Step);
+
+    List<(TalkGain Gain, PhoneRun[] Runs, int At)> AllAmounts() => Stage.Values.Select((v, i) => (v.Item1, RunsOf(v.Item1, v.Item2), i)).ToList();
+
+    /// <summary>The amounts beside the items.</summary>
+    Amounts Beside(TalkPageReward reward, int left, int right)
+    {
+        if (Stage.Values.Count == 0) return default;
+        int g = M.Gap, slot = M.Foot, x = left, n = 0;
+        for (int i = 0; i < Stage.ItemCount; i++) if (reward.Items[i] != null) n++;
+        if (n > 0) x = Side.Box.X + 2 * g + n * (slot + g);
+        var best = Arranged(AllAmounts(), right - x);
+        if (best.Size < M.S(LeastSize))
         {
             // little room beside the items: the words go under their numbers
             var broken = new List<(TalkGain Gain, PhoneRun[] Runs, int At)>();
-            foreach (var l in lines)
+            foreach (var l in best.Lines)
             {
                 broken.Add((l.Gain, l.Runs[..1], l.At));
                 if (l.Runs.Length > 1) broken.Add((TalkGain.Exp, new[] { new PhoneRun(string.Concat(l.Runs[1..].Select(static r => r.Text)).Trim(), l.Runs[1].Color) }, l.At));
             }
-            if (Arranged(broken, right - x) is var b && b.Size > size) (lines, rows, size) = (broken, b.Rows, b.Size);
+            if (Arranged(broken, right - x) is var b && b.Size > best.Size) best = b;
         }
-        n = lines.Count;
-        int used = Math.Min(n, rows), step = used == 1 ? 0 : slot / rows;
-        for (int from = 0; from < n; from += rows)
+        return best with { X = x, Middle = FootTop - g - slot + slot / 2, Step = slot / best.Rows };
+    }
+
+    void BuildAmounts(Amounts a)
+    {
+        int n = a.Lines.Count, used = Math.Min(n, a.Rows), x = a.X;
+        for (int from = 0; from < n; from += a.Rows)
         {
-            int to = Math.Min(n, from + rows);
-            for (int i = from; i < to; i++) Amount(lines[i], i > 0 && lines[i - 1].At == lines[i].At, size, x, y + slot / 2 + Rounded((i - from - (used - 1) / 2.0) * step));
-            x += Rounded(Widest(lines, from, to, size)) + 2 * g;
+            int to = Math.Min(n, from + a.Rows);
+            for (int i = from; i < to; i++)
+                Amount(a.Lines[i], i > 0 && a.Lines[i - 1].At == a.Lines[i].At, a.Size, x, a.Middle + (used == 1 ? 0 : Rounded((i - from - (used - 1) / 2.0) * a.Step)));
+            x += Rounded(Widest(a.Lines, from, to, a.Size)) + 2 * M.Gap;
         }
     }
 
-    /// <summary>The rows in which the amounts are largest, each column as wide as it needs, and their size.</summary>
-    (int Rows, int Size) Arranged(List<(TalkGain Gain, PhoneRun[] Runs, int At)> lines, int room)
+    /// <summary>The rows in which the amounts are largest, each column as wide as it needs, and their size. With
+    /// <paramref name="high"/> the rows have that height and may be a single one, else they have an item's.</summary>
+    Amounts Arranged(List<(TalkGain Gain, PhoneRun[] Runs, int At)> lines, int room, int high = 0)
     {
         int n = lines.Count;
         var (rows, size) = (1, 0);
-        foreach (var (r, most) in new[] { (2, NameSize), (3, 40), (4, 32) })
+        foreach (var (r, most) in new[] { (1, 40), (2, NameSize), (3, 40), (4, 32) })
         {
+            if (r == 1 && high == 0) continue;
             int s = M.S(most), columns = (n + r - 1) / r;
             for (; s > 8; s--)
             {
                 double all = (columns - 1) * 2 * M.Gap;
                 for (int c = 0; c < columns; c++) all += Widest(lines, c * r, Math.Min(n, (c + 1) * r), s);
-                if (all <= room) break;
+                if (all <= room && (high == 0 || Kit.Font.Cap(s) + (r - 1) * PhoneKit.LinePitch(s) <= high)) break;
             }
             if (s > size) (rows, size) = (r, s);
             if (n <= r) break;
         }
-        return (rows, size);
+        return new(lines, rows, size, 0, 0, 0);
     }
 
     /// <summary>The width the widest of these amounts takes.</summary>
@@ -554,11 +596,14 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
 
     int Add(PhonePart p, PhoneRun[] runs, int size, int x, int middle)
     {
-        double at = x;
+        double at = x, first = -1;      // where the pen is, and how far the line's first letter is from it
         foreach (var r in runs)
         {
             if (r.Text.Length == 0) continue;
-            p.Texts.Add(new PhoneText(r.Text, size, r.Color, Rounded(at), middle));
+            // a text is placed by its first letter: the space before that one is kept
+            double ink = Kit.Font.Ink(r.Text, size).Left;
+            if (first < 0) first = ink;
+            p.Texts.Add(new PhoneText(r.Text, size, r.Color, Rounded(at + ink - first), middle));
             at += Kit.Advance(r.Text, size);
         }
         return (int)Math.Ceiling(at);

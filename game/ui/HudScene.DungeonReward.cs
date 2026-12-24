@@ -130,6 +130,7 @@ public partial class HudScene
     /// </summary>
     void OnSceneLeft()
     {
+        ClosePopupMenu();       // CloseAllDialogs' (unit_141274d10_uihelpers.cpp:172): the menu is no dialog, and a list's or the own one has no player who leaves
         CloseDungeonLobby();
         CloseBossBar();
         CloseArcadeOnSceneLeft();
