@@ -159,7 +159,8 @@ public partial class PhoneWindows
         {
             bool window = view.GetParent() is MovieDialog { Phone: { Form: not WindowForm.Pc } or { Own: true } };
             view.Player.SetFocus(null, "mouse");
-            if (!window) return;
+            // one step for each press: with the keyboard up that is the keyboard
+            if (!window || TouchDisplay.Keyboard(GetViewport()) > 0f) return;
         }
         SendKey(true);
         SendKey(false);

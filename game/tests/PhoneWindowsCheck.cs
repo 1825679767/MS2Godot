@@ -357,6 +357,18 @@ public partial class PhoneWindowsDriver : Node
             Check(Px(bag, field).End.Y <= screen.Size.Y - keyboard + 1 && Px(bag, field).Position.Y >= 0, "the keyboard covers the text field");
             Shot("keyboard");
             yield return 1;
+            Back();
+            yield return 5;
+            Check(As3View.FocusedInputField(out _) == null && Of<InventoryController>() == bag, "the back key with the keyboard up does not take the keyboard alone");
+            TouchDisplay.TestKeyboard = 0f;
+            yield return 40;
+            Finger(0, at, true);
+            yield return 2;
+            Finger(0, at, false);
+            yield return 5;
+            Check(As3View.FocusedInputField(out _) == field, "the text field is not taken again");
+            TouchDisplay.TestKeyboard = keyboard;
+            yield return 5;
             TouchDisplay.TestKeyboard = 0f;
             yield return 40;
             Check(As3View.FocusedInputField(out _) == null, "the closed keyboard left the field its focus");
