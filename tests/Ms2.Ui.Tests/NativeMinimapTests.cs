@@ -22,11 +22,14 @@ public partial class HudTests
         public readonly List<string> Asked = new();
         public ulong Now = 1000;
         public Vec3 At;
+        /// <summary>The map picture's size; null while it is on its way.</summary>
+        public (int W, int H)? Picture;
         public bool Native => C.Native != null;
         public AsDisplayObject E => (AsDisplayObject)H.Entity;
 
-        public MapRig(bool native, Action<MinimapController, UiModel> setUp = null, double stageW = 1920, double stageH = 1080)
+        public MapRig(bool native, Action<MinimapController, UiModel> setUp = null, double stageW = 1920, double stageH = 1080, (int W, int H)? picture = null)
         {
+            Picture = picture ?? (960, 600);
             var m = Model();
             (m.Field.Name, m.Field.Channel, m.Field.Channels, m.Field.MapLevel) = ("Tria", 2, new[] { 1, 2, 3 }, 10);
             C = new MinimapController { ImageName = "map/minimap/02000001.dds", LocalPlayer = () => (At, 90, false), Viewport = NpcView, PingAllowed = true, CharacterId = 5 };
@@ -46,7 +49,7 @@ public partial class HudTests
                 (_, p) = src.Open(C.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
                 (p.StageW, p.StageH) = (stageW, stageH);
             }
-            p.ImageSize = _ => (960, 600);
+            p.ImageSize = _ => Picture;
             H = new UiHost(p, C, m);
             Assert.That(H.Load(), Is.True);
             var next = p.External;

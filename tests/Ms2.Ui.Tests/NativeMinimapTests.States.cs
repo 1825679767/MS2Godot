@@ -182,6 +182,25 @@ public partial class HudTests
         }
     }
 
+    /// <summary>The option is switched twice before the map's picture is there, or the channel is left in between: the ping comes with the
+    /// picture, and none of the channel before.</summary>
+    [Test, GameData]
+    public void APingWaitsForThePictureAndGoesWithItsChannel([Values] bool left)
+    {
+        var r = new MapRig(true);
+        r.C.AddPing(77, 1, new Vec3(120, 60, 0));
+        r.Run(10);
+        r.Picture = null;
+        r.Switch();
+        Assert.That(r.C.TryGetPing(77, out var none, out _) && none != null, Is.False, "no picture yet");
+        r.Switch();
+        r.Switch();
+        if (left) r.C.ChannelLeft();
+        r.Picture = (960, 600);
+        r.Switch();
+        Assert.That(r.C.TryGetPing(77, out var clip, out _) && clip != null, Is.EqualTo(!left));
+    }
+
     /// <summary>A name that is switched on for a mark that stands still is placed by it.</summary>
     [Test, GameData]
     public void ANameThatComesToAStandingMarkIsPlaced()
@@ -264,5 +283,61 @@ public partial class HudTests
         Assert.That(r.HasMouse, Is.False);
         Assert.Throws<InvalidOperationException>(() => r.C.Native.Ping(100, 200, blue: false));
         Assert.That(r.HasMouse, Is.False);
+    }
+
+    /// <summary>The own arrow on the real maps' pictures, from the smallest to the largest and one for each turn of the map's camera: where
+    /// the map's own camera puts the player and where the movie has it, near and as the whole map.</summary>
+    [Test, GameData]
+    public void TheOwnArrowStandsWhereThePlayerIsOnEveryKindOfMap()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var maps = new List<(string Name, MinimapInfo Info)>();
+        foreach (var entry in packs.List(MapXBlock.Archive).Where(n => n.StartsWith("mapxblock/") && n.EndsWith(".xml")).Order(StringComparer.Ordinal))
+        {
+            string name = entry["mapxblock/".Length..^4];
+            MinimapInfo info = null;
+            try { info = MinimapInfo.Parse(MapXBlock.Load(packs, name)); } catch (Exception) { }
+            if (info != null && info.Image.Length > 0 && info.ImgRight > info.ImgLeft && info.ImgBottom > info.ImgTop && info.FrRight > info.FrLeft) maps.Add((name, info));
+        }
+        static double Size(MinimapInfo m) => (m.ImgRight - m.ImgLeft) * (m.ImgBottom - m.ImgTop);
+        var bySize = maps.OrderBy(m => Size(m.Info)).ToList();
+        var some = maps.GroupBy(m => (Math.Round(m.Info.CamRotDeg.X), Math.Round(m.Info.CamRotDeg.Y), Math.Round(m.Info.CamRotDeg.Z))).OrderByDescending(g => g.Count()).Take(6).Select(g => g.First())
+            .Concat(new[] { bySize[0], bySize[bySize.Count / 2], bySize[^1], maps.MaxBy(m => (m.Info.ImgRight - m.Info.ImgLeft) / (m.Info.ImgBottom - m.Info.ImgTop)) }).DistinctBy(m => m.Name).ToList();
+        Assert.That(some, Has.Count.GreaterThanOrEqualTo(5));
+        int onNear = 0, onWhole = 0;
+        Assert.Multiple(() =>
+        {
+            foreach (var (name, view) in some)
+            {
+                int w = (int)Math.Ceiling(view.ImgRight - view.ImgLeft), h = (int)Math.Ceiling(view.ImgBottom - view.ImgTop);
+                MapRig movie = new(false, (c, _) => c.Viewport = view, picture: (w, h)), ours = new(true, (c, _) => c.Viewport = view, picture: (w, h));
+                var (right, _, up) = view.Axes();
+                foreach (var (u, v) in new[] { (.5, .5), (.2, .3), (.85, .7) })
+                {
+                    double fx = (view.ImgLeft + u * (view.ImgRight - view.ImgLeft)) / (view.ScrRight - view.ScrLeft) * (view.FrRight - view.FrLeft) + view.FrLeft;
+                    double fy = (1 - (view.ImgTop + v * (view.ImgBottom - view.ImgTop)) / (view.ScrBottom - view.ScrTop)) * (view.FrTop - view.FrBottom) + view.FrBottom;
+                    var at = new Vec3((float)(view.CamPos.X + right.X * fx + up.X * fy), (float)(view.CamPos.Y + right.Y * fx + up.Y * fy), (float)(view.CamPos.Z + right.Z * fx + up.Z * fy));
+                    foreach (var r in new[] { movie, ours }) { r.At = at; r.Run(4); }
+                    foreach (bool whole in new[] { false, true })
+                    {
+                        string what = $"{name} ({w} x {h}, turned {view.CamRotDeg.X:0}, {view.CamRotDeg.Y:0}, {view.CamRotDeg.Z:0}) at {u}, {v}{(whole ? ", whole" : "")}";
+                        if (whole) foreach (var r in new[] { movie, ours }) { r.C.OnTabKeyDown(); r.Run(20); }
+                        var me = (MinimapMarker)ours.C.PlayerClip;
+                        var its = (AsDisplayObject)movie.C.PlayerClip;
+                        Assert.That(((double)me.X / w, (double)me.Y / h), Is.EqualTo((u, v)).Within(.003), what);
+                        Assert.That((me.X, me.Y), Is.EqualTo((its.x, its.y)).Within(.06), what);
+                        double X(MapRig r, string f) => Rt.ToNumber(r.H.Invoke(f, r.C.PlayerClip));
+                        var (a, b) = ((X(movie, "getGlobalX"), X(movie, "getGlobalY")), (X(ours, "getGlobalX"), X(ours, "getGlobalY")));
+                        // the movie answers 0 for some places that are on its map (MarkPlaces)
+                        if (a.Item1 != 0) Assert.That(b.Item1, Is.EqualTo(a.Item1).Within(1.1), what + ", x on the stage");
+                        if (a.Item2 != 0) Assert.That(b.Item2, Is.EqualTo(a.Item2).Within(1.1), what + ", y on the stage");
+                        if (a.Item1 * a.Item2 > 0) { if (whole) onWhole++; else onNear++; }
+                        if (whole) foreach (var r in new[] { movie, ours }) { r.C.OnTabKeyUp(); r.Run(20); }
+                    }
+                }
+            }
+        });
+        Assert.That(onNear + onWhole, Is.GreaterThanOrEqualTo(some.Count * 3), "places the movie tells the stage's point of");
+        TestContext.Progress.WriteLine($"{DataSets.Var}: {maps.Count} maps, {string.Join(", ", some.Select(m => m.Name))}; {onNear} and {onWhole} places");
     }
 }
