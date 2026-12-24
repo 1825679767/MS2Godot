@@ -261,13 +261,14 @@ public static class CastGate
 
     /// <summary>FUN_14176a380 (:3090): the cast's output skill's level when it differs, then the conditions and the cost, for a
     /// request with the item <paramref name="itemUid"/> (m_n40; 0 for the quick slot's check). A GMS2 row takes the same way
-    /// (CSkillSystem::CheckRemapped @gms 0x140c3e760, skillsystem_gms2.cpp:237); two of its tests look at
+    /// (CSkillSystem::CheckRemapped @gms 0x140c3e760, skillsystem_gms2.cpp:237), but takes the output skill at the pressed skill's
+    /// level (SetLevel(GetLevel()), the highest it has up to that), learnt or not; two of its tests look at
     /// <paramref name="showError"/> (m_nShowError), the Korean ones do not.</summary>
     public static int Why(SlotWorld w, SkillLevelData level, bool castAllowed, long itemUid = 0, bool showError = false)
     {
         uint id = level.Skill.Id;
         uint bas = w.OutputSkill(id);
-        if (bas != 0 && bas != id && w.Jobs?.LevelData(bas) is { } other) level = other;
+        if (bas != 0 && bas != id && (level.Skill.IsGms2Row ? SkillCast.HighestLevel(w, bas, level.Level) : w.Jobs?.LevelData(bas)) is { } other) level = other;
         int why = Condition(w, level.Skill, id, itemUid, level.Level, showError);
         return why != 0 ? why : Cost(w, level, castAllowed, showError);
     }

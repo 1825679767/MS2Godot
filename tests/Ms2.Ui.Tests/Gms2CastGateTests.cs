@@ -248,6 +248,24 @@ public class Gms2CastGateTests
             "the caster counts when the range takes them and the kind is a friend");
     }
 
+    /// <summary>CheckRemapped (skillsystem_gms2.cpp:237-248): the running cast's output skill is checked at the pressed skill's
+    /// level, or the highest it has below, and need not be learnt.</summary>
+    [Test]
+    public void TheNextComboStepIsCheckedAtThePressedSkillsLevel()
+    {
+        string Row(int id, string levels) => $"<skill id=\"{id}\"><basic><kinds type=\"0\" subType=\"1\"/></basic>{levels}</skill>";
+        string Level(int value, int need) => $"<level value=\"{value}\"><beginCondition level=\"{need}\"/><combo inputSkill=\"50\" outputSkill=\"51\"/></level>";
+        var t = new SkillTables(JobTable.Empty, new SkillDataTable(() => [XDocument.Parse("<ms2>"
+            + Row(50, Level(1, 1) + Level(2, 1) + Level(3, 1)) + Row(51, Level(1, 70) + Level(2, 10)) + "</ms2>")], Rows, gms2Rows: true));
+        var w = World();
+        w.Tables = t;
+        w.Jobs = new JobSystem(t);
+        int Step(int level) => CastGate.Why(w, t.Skills.GetSkillLevelData(50, (ushort)level), castAllowed: true);
+        Assert.That((Step(1), Step(3)), Is.EqualTo((0, 0)), "no cast runs");
+        w.RunningLevel = () => t.Skills.GetSkillLevelData(50, 1);
+        Assert.That((Step(1), Step(2), Step(3)), Is.EqualTo((CastGate.NeedLevel, 0, 0)), "level 1 of the next step needs 70");
+    }
+
     /// <summary>The slots ask the check for every skill each frame.</summary>
     [Test]
     public void ThePerFrameCheckAllocatesNothing()

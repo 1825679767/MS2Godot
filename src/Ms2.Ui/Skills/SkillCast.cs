@@ -825,7 +825,7 @@ public static class SkillCast
     }
 
     /// <summary>FUN_14176b7c0 (skillslot.cpp:3343): the skill's highest level row at or below <paramref name="level"/>.</summary>
-    static SkillLevelData HighestLevel(SlotWorld w, uint id, ushort level)
+    internal static SkillLevelData HighestLevel(SlotWorld w, uint id, ushort level)
     {
         var s = w.Tables.GetSkillData(id);
         if (s == null) return null;
