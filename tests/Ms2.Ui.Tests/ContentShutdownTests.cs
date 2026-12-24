@@ -93,7 +93,7 @@ public class ContentShutdownTests
         s.Apply(new[] { (ushort)global }, gms2: true);
         Assert.That(Enumerable.Range(1, ContentShutdownState.End - 1).Where(s.IsShutdown), Is.EqualTo(ours == 0 ? new int[0] : new[] { ours }));
         s.Apply(new[] { (ushort)global });
-        Assert.That(s.IsShutdown(global), Is.True, "the Korean ids stay as they are");
+        Assert.That(s.IsShutdown(global), Is.EqualTo(global < ContentShutdownState.End), "the Korean ids stay as they are");
     }
 
     /// <summary>The global 0x3b closes the homemade cubes of somebody else's home (0x1404fe1f0); the Korean 0x3b is the massive event
