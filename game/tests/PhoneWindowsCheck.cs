@@ -168,6 +168,42 @@ public partial class PhoneWindowsDriver : Node
         SetProcess(false);
     }
 
+    /// <summary>The device gets other safe edges, is turned upside down, and gets another size, all with the talk open: it is laid out
+    /// for each at its page, and stands still where nothing of its places changes.</summary>
+    IEnumerable<int> OtherScreen(Func<TalkPhoneWindow> talk)
+    {
+        static string Said(TalkPhoneWindow w)
+        {
+            w.Settle();
+            return string.Join("|", w.Areas.Where(a => !a.Hidden).SelectMany(a => a.Parts.Concat(a.List?.Parts ?? new())).SelectMany(p => p.Texts).Select(t => t.Text));
+        }
+        var (edges, size, first, talks) = (TouchDisplay.TestSafe, GetTree().Root.Size, talk(), NpcTalk.Current.Talks);
+        string said = Said(first);
+        TouchDisplay.TestSafe = new Vector4(edges.X + 48, edges.Y, edges.Z, edges.W);
+        for (int i = 0; i < 12 && talk() == first; i++) yield return 10;
+        yield return Settle;
+        var wider = talk();
+        Check(wider != null && wider != first && wider.M.SafeLeft > first.M.SafeLeft, "other safe edges do not lay the open talk out again");
+        if (wider == null) yield break;
+        Check(Said(wider) == said, $"the talk laid out again says \"{Said(wider)}\", not \"{said}\"");
+        TouchDisplay.TestSafe = new Vector4(edges.Z, edges.Y, edges.X + 48, edges.W);
+        yield return Settle;
+        yield return Settle;
+        Check(talk() == wider, "a device turned upside down opens the talk anew");
+        GetTree().Root.Size = new Vector2I(size.X * 5 / 6, size.Y);
+        for (int i = 0; i < 12 && talk() == wider; i++) yield return 10;
+        yield return Settle;
+        Check(talk() is { } less && less != wider && less.M.Screen.Width == GetTree().Root.Size.X, $"another size does not lay the open talk out again: {talk()?.M.Screen}");
+        Shot("talk-other-screen");
+        yield return 1;
+        TouchDisplay.TestSafe = edges;
+        GetTree().Root.Size = size;
+        yield return Settle;
+        yield return Settle;
+        Check(talk()?.M.Screen == first.M.Screen, $"the talk is laid out for {talk()?.M.Screen}, the screen is {first.M.Screen}");
+        Note($"the open talk was laid out {NpcTalk.Current.Talks - talks} times for other screens");
+    }
+
     IEnumerator<int> Run()
     {
         screen = TouchDisplay.Read(GetViewport());
@@ -617,6 +653,10 @@ public partial class PhoneWindowsDriver : Node
                 float edge = Mathf.Max(screen.Insets.X, screen.Insets.Z), low = screen.Size.Y - screen.Insets.W;
                 float least = Mathf.Min(7 * mm, own.Kit.M.Button / unit), smallest = float.MaxValue;
                 Check(own.Kit.M.Button / unit >= 6.5f * mm, $"the phone's buttons are {own.Kit.M.Button / unit / mm:F1} mm high");
+                foreach (int f in OtherScreen(OwnTalk)) yield return f;
+                Check(OwnTalk() != null, "the talk is gone with the other screen");
+                if (OwnTalk() is not { } laid) continue;
+                own = laid;
                 int words = 0;
                 own.Settle();
                 foreach (var a in own.Areas.Where(a => !a.Hidden))
