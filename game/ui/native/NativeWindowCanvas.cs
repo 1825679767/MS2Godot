@@ -683,22 +683,39 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     DrawLayer glow, glowAdd;
     int glowSlot = -1, glowFrame = -1;
     double glowTime;
+    float glowSize = 1;
     Vector2 glowAt;
 
     protected void MakeGlow(DrawLayer under = null) { glow = NewLayer(false, under); glowAdd = NewLayer(true, under); }
 
-    /// <summary>The slot under the mouse (-1 none), its place and its size: its light starts when it is another one.</summary>
+    /// <summary>The slot under the mouse (-1 none), its place and its size: its light starts when it is another one, and goes along with
+    /// one that moves.</summary>
     protected void GlowOn(int slot, Vector2 at, float size = 1)
     {
-        if (slot == glowSlot) return;
+        if (slot == glowSlot && (slot < 0 || at == glowAt && size == glowSize)) return;
         var sized = new Transform2D(new Vector2(size, 0), new Vector2(0, size), at * (1 - size));
         RenderingServer.CanvasItemSetTransform(glow.Id, sized);
         RenderingServer.CanvasItemSetTransform(glowAdd.Id, sized);
+        bool same = slot == glowSlot;
         glowSlot = slot;
-        glowAt = at;
+        (glowAt, glowSize) = (at, size);
+        if (same)
+        {
+            bool over = glowFrame < 0;                                          // its light has come in and stays
+            DrawGlow(over ? pics.Timeline(SlotLight).Frames - 1 : glowFrame);
+            if (over) glowFrame = -1;
+            return;
+        }
         glow.Clear(); glowAdd.Clear();
         glowFrame = -1;
         if (slot >= 0) { glowTime = 0; DrawGlow(0); }
+    }
+
+    /// <summary>How much of the light shows, that of its slot.</summary>
+    protected void GlowShows(float alpha)
+    {
+        RenderingServer.CanvasItemSetModulate(glow.Id, new Color(1, 1, 1, alpha));
+        RenderingServer.CanvasItemSetModulate(glowAdd.Id, new Color(1, 1, 1, alpha));
     }
 
     void DrawGlow(int f)

@@ -62,7 +62,17 @@ public sealed partial class SlotRow : NativeWindowCanvas
         pics.Get(Clock, 1);
         pics.Get(Lock);
         foreach (string symbol in BagSlotLook.Symbols) if (pics.Has(symbol)) pics.Get(symbol);
+        for (uint e = 0; e < Elements.Length; e++)
+            if (ElementClip(e) is { } clip && pics.Has(clip))
+                for (int f = 0; f < ElementFrames; f += ElementHold) ElementPicture(pics, clip, f);
     }
+
+    /// <summary>An element's clip turns through 23 pictures, each for 3 frames.</summary>
+    const int ElementFrames = 69, ElementHold = 3;
+
+    /// <summary>One of the clips is the turning one itself, the others hold it.</summary>
+    static NativePicture ElementPicture(NativePictures pics, string clip, int f) =>
+        pics.Timeline(clip).Frames > 1 ? pics.Get(clip, f) : pics.Get(clip, 0, Transform2D.Identity, f);
 
     protected override string SlotLight => Over;
     protected override BagSlotLook ShownLook(int shown) => row.Slots[shown].Look;
@@ -115,7 +125,7 @@ public sealed partial class SlotRow : NativeWindowCanvas
             if ((what & NativeSlot.Marks.Ready) != 0) DrawReady(i, s);
             if ((what & NativeSlot.Marks.Flash) != 0) DrawFlash(i, s);
             if ((what & NativeSlot.Marks.Element) != 0) DrawElement(i, s.Element);
-            if ((what & NativeSlot.Marks.Over) != 0) LightOn(i, s);
+            if ((what & NativeSlot.Marks.Over) != 0 || over == i && (what & NativeSlot.Marks.Place) != 0) LightOn(i, s);
         }
         row.Drawn();
     }
@@ -219,12 +229,10 @@ public sealed partial class SlotRow : NativeWindowCanvas
     {
         string clip = element is { } e ? ElementClip(e) : null;
         if (Again(i, Band.Element, clip != null && pics.Has(clip)) is not { } l) return;
-        const int Frames = 69, Hold = 3;                                        // 23 pictures, each for 3 frames
-        int own = pics.Timeline(clip).Frames;                                   // one of the clips is the turning one itself
-        for (int f = 0; f < Frames; f += Hold)
+        for (int f = 0; f < ElementFrames; f += ElementHold)
         {
-            RenderingServer.CanvasItemAddAnimationSlice(l.Id, Frames / Fps, f / Fps, (f + Hold) / Fps);
-            DrawPicture(l, pics.Get(clip, own > 1 ? f : 0, Transform2D.Identity, own > 1 ? 0 : f), Vector2.Zero);
+            RenderingServer.CanvasItemAddAnimationSlice(l.Id, ElementFrames / Fps, f / Fps, (f + ElementHold) / Fps);
+            DrawPicture(l, ElementPicture(pics, clip, f), Vector2.Zero);
         }
     }
 
@@ -233,6 +241,7 @@ public sealed partial class SlotRow : NativeWindowCanvas
         if (s.Over) over = i;
         else if (over == i) over = -1;
         else return;
+        GlowShows(over < 0 ? 1 : s.Shown ? (float)s.Alpha : 0);
         GlowOn(over, over < 0 ? Vector2.Zero : new Vector2((float)s.X, (float)s.Y) + iconAt * (float)s.Scale, (float)s.Scale);
     }
 }

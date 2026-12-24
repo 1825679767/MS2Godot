@@ -43,6 +43,7 @@ also while playing. A part whose pictures are not in the player's files falls ba
   (buttons and page), `PadCanvas` (the gamepad's pictures) and `DragIcon`.
 - `tests/kill_cast_look.tscn` and `tests/target_bar_look.tscn` step a movie and its canvas by one clock and compare the pixels.
   `tests/main_bar_look.tscn` puts both forms into the same state and compares the pictures (`--only a,b`, `--out DIR`, `--allow N`).
+  `tests/main_bar_cost.tscn` counts what a change draws again, and the time and the memory of a frame.
 
 ## The pictures of a window
 

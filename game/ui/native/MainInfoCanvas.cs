@@ -55,7 +55,16 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
         public Rect2 TrailMask, FrontMask;
         public Transform2D LightAt;
         public PictureText Text;
-        public string Path;
+        public string Path, Shown;
+    }
+
+    /// <summary>One of the hexagon's six texts, on an item of its own: a change of one draws only that one.</summary>
+    sealed class Number
+    {
+        public DrawLayer Layer;
+        public PictureText Text;
+        public string Shown;
+        public bool White;
     }
 
     /// <summary>One of the two lines of news.</summary>
@@ -71,8 +80,9 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
     readonly Half hp = new(), sp = new();
     readonly MountBar[] bars = [new(), new()];
     readonly NewsLine[] news = [new(), new()];
-    readonly Dictionary<string, PictureText> numbers = new();
-    DrawLayer stat, warning, hit, job, jobIcon, battle, infinity, infinityAdded, texts, ep, epAdded, tag, mount, face, leave, mountName;
+    Number[] numbers;
+    NativePicture[][] epPictures;
+    DrawLayer stat, warning, hit, job, jobIcon, battle, infinity, infinityAdded, ep, epAdded, tag, mount, face, leave, mountName;
     PartTrack statAt, hitAt, jobAt, battleAt, tagAt, mountAt, mountNameAt;
     PictureText tagText, mountNameText, newsText;
     float[] warningLight;
@@ -183,11 +193,12 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
         infinityAt = pics.TransformOf(Stat, InfinityPart) ?? Transform2D.Identity;
         Put(infinity, infinityAt);
         Put(infinityAdded, infinityAt);
-        texts = NewLayer(stat);
-        foreach (var t in Numbers(pics).Texts) numbers[t.Name] = t;
+        numbers = Numbers(pics).Texts.Select(t => new Number { Layer = NewLayer(stat), Text = t }).ToArray();
         ep = NewLayer(stat);
         epAdded = NewLayer(stat, true);
         foreach (var l in new[] { ep, epAdded }) Put(l, pics.TransformOf(Stat, EpPart));
+        epPictures = new NativePicture[NativeMainInfo.EpGauges][];
+        for (int i = 0; i < epPictures.Length; i++) epPictures[i] = new NativePicture[pics.Timeline(Ep + i).Frames];
 
         // the name line, and the mount
         tagAt = Track(Body, TagPart);
@@ -284,6 +295,7 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
     protected override void Fill()
     {
         var what = state.TakeMarks();
+        if (what == Marks.All) ForgetTexts();                                   // another size of the screen or of the text
         if ((what & (Marks.Info | Marks.Tag | Marks.Mount)) != 0) PlaceInfo();
         if ((what & Marks.Shake) != 0) { Put(hit, hitAt[state.StatFrame]); Put(job, jobAt[state.StatFrame]); }
         if ((what & Marks.Hp) != 0) PlaceFill(hp, state.Hp.Height);
@@ -358,21 +370,38 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
         epAdded.Clear();
         for (int i = 0; i < NativeMainInfo.EpGauges; i++)
         {
-            var p = EpPicture(pics, i, state.EpFrame(i));
+            int f = state.EpFrame(i);
+            var p = epPictures[i][f] ??= EpPicture(pics, i, f);
             DrawPicture(ep, p, Vector2.Zero);
             if (p.HasAdd) DrawPicture(epAdded, p, Vector2.Zero, true);
         }
     }
 
+    void ForgetTexts()
+    {
+        foreach (var n in numbers) n.Shown = null;
+        foreach (var b in bars) b.Shown = null;
+    }
+
+    /// <summary>How many of the middle's numbers and words were drawn so far.</summary>
+    internal int TextsDrawn { get; private set; }
+
     void DrawNumbers()
     {
-        texts.Clear();
-        foreach (var (name, t) in numbers)
-            DrawText(texts, t, name switch
+        foreach (var n in numbers)
+        {
+            string shown = n.Text.Name switch
             {
                 "m_curHp" => state.HpText, "m_maxHp" => state.MaxHpText, "m_curSp" => state.SpText, "m_maxSp" => state.MaxSpText,
-                _ => t.Initial is { } key && key.StartsWith('$') ? assets.Str(key) : t.Initial,
-            }, Vector2.Zero, name == SpName && state.InfinityShown ? Colors.White : null);      // the movie's word turns white while SP is endless
+                _ => n.Text.Initial is { } key && key.StartsWith('$') ? assets.Str(key) : n.Text.Initial,
+            };
+            bool white = n.Text.Name == SpName && state.InfinityShown;          // the movie's word turns white while SP is endless
+            if (shown == n.Shown && white == n.White) continue;
+            (n.Shown, n.White) = (shown, white);
+            n.Layer.Clear();
+            DrawText(n.Layer, n.Text, shown, Vector2.Zero, white ? Colors.White : null);
+            TextsDrawn++;
+        }
     }
 
     void DrawJob()
@@ -423,8 +452,12 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
             Put(b.Light, new Transform2D(b.LightAt.X, b.LightAt.Y, new Vector2(b.FrontMask.Position.X + (float)fill.Front, b.LightAt.Origin.Y)));
             RenderingServer.CanvasItemSetModulate(b.Light.Id, new Color(1, 1, 1, (float)fill.Light));
         }
+        if (numbers == b.Shown) return;
+        b.Shown = numbers;
         b.Numbers.Clear();
-        if (b.Text != null) DrawText(b.Numbers, b.Text, numbers, Vector2.Zero);
+        if (b.Text == null) return;
+        DrawText(b.Numbers, b.Text, numbers, Vector2.Zero);
+        TextsDrawn++;
     }
 
     void DrawLeave()

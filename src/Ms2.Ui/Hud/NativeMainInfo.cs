@@ -62,12 +62,28 @@ public sealed class NativeMainInfo : NativeHudPart
     public BarFill MountSp { get; } = new(MountFull, 0);
     public MessageLine Message { get; } = new();
 
-    public string HpText { get; private set; } = "";
-    public string MaxHpText { get; private set; } = "";
-    public string SpText { get; private set; } = "";
-    public string MaxSpText { get; private set; } = "";
+    public string HpText => hpText.Text;
+    public string MaxHpText => maxHpText.Text;
+    public string SpText => spText.Text;
+    public string MaxSpText => maxSpText.Text;
     public string MountHpText { get; private set; } = "";
     public string MountSpText { get; private set; } = "";
+
+    /// <summary>A number with its text, which is made anew only for another number.</summary>
+    struct Number
+    {
+        long? of;
+        string text;
+        public readonly string Text => text ?? "";
+        public bool Set(long n)
+        {
+            if (n == of) return false;
+            (of, text) = (n, Digits(n));
+            return true;
+        }
+    }
+
+    Number hpText, maxHpText, spText, maxSpText;
     /// <summary>Level, job and name in one line.</summary>
     public string Tag { get; private set; } = "";
     /// <summary>What the letters of that line fill once the hexagon is in, in the space of <see cref="NativeHudPart.Root"/>: who draws
@@ -140,8 +156,7 @@ public sealed class NativeMainInfo : NativeHudPart
     // the hexagon's numbers and the light of a low HP, whose clip pauses while it is hidden and goes on from there
     void ShowStatus()
     {
-        (HpText, MaxHpText, SpText, MaxSpText) = (Digits(hp.Cur), Digits(hp.Max), Digits(sp.Cur), Digits(sp.Max));
-        Mark(Marks.Numbers);
+        if (hpText.Set(hp.Cur) | maxHpText.Set(hp.Max) | spText.Set(sp.Cur) | maxSpText.Set(sp.Max)) Mark(Marks.Numbers);
         bool low = hp.Max > 0 && Share(hp) <= WarningShare;
         if (low == WarningShown) return;
         WarningShown = low;
@@ -151,10 +166,11 @@ public sealed class NativeMainInfo : NativeHudPart
     /// <summary>On a mount with its own bars only those move; the hexagon takes the values when it comes back.</summary>
     public void SetHp(long cur, long max)
     {
+        bool other = hp != (cur, max);
         SetStatus(ref hp, cur, max);
         if (OnMount)
         {
-            MountHpText = OfText(hp);
+            if (other) MountHpText = OfText(hp);
             MountHp.Go(Share(hp));
             Mark(Marks.MountHp);
             return;
@@ -165,10 +181,11 @@ public sealed class NativeMainInfo : NativeHudPart
 
     public void SetSp(long cur, long max)
     {
+        bool other = sp != (cur, max);
         SetStatus(ref sp, cur, max);
         if (OnMount)
         {
-            MountSpText = OfText(sp);
+            if (other) MountSpText = OfText(sp);
             MountSp.Go(Share(sp));
             Mark(Marks.MountSp);
             return;
