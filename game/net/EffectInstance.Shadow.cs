@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -10,28 +11,48 @@ namespace Ms2Godot.Net;
 /// (nifeffectparam.cpp:804; @0x141567330, unit_141567000.cpp), which flags every render object under the root but the particle
 /// systems and the subtrees tagged "NoShadow". The shadow pass draws each flagged mesh solid whatever its blend
 /// (NiDirectionalShadowWriteMaterial.cpp:405-409: alpha override on, blend off), cut by the base map's alpha where the mesh has
-/// the alpha test (:203-230). Here the opaque meshes cast. STILL-OPEN: the blended ones (a glow plane would cast its whole quad)
-/// cast nothing; EffectShadowTests counts them.
+/// the alpha test (:203-230). The shadow culling leaves out a mesh that blends while its own material alpha is off 1
+/// (<see cref="ModelBuilder.ShadowCullingKeeps"/>), so a glow plane at alpha 1 casts its whole quad and one at 0.8 nothing.
+/// EffectShadowTests lists the effects with a blended mesh that casts.
 /// </summary>
 public sealed partial class EffectInstance
 {
-    /// <summary>The effect mesh casts the shadow of a useShadow part.</summary>
-    internal static bool Casts(ModelMesh m) => m.Blend == BlendForm.Opaque && !m.NoShadow && !m.Shimmer;
+    /// <summary>The effect mesh casts the shadow of a useShadow part, a blended one with an alpha controller while that gives 1.</summary>
+    internal static bool Casts(EffectMesh em) => !em.Mesh.NoShadow && (ModelBuilder.ShadowCullingKeeps(em.Mesh) || em.Mesh.Diffuse != null && em.Alpha != null);
+
+    /// <summary>A blended mesh casts while its material's alpha <paramref name="a"/> is 1 (IsNearlyEqual, FUN_141753a00
+    /// @0x141753a00, unit_141753550.cpp:150-157: read at each cull). Called where the alpha is set; the twin is touched only when
+    /// that changes.</summary>
+    static void CastByAlpha(MeshState ms, float a)
+    {
+        if (!ms.AlphaCast) return;
+        bool held = !(MathF.Abs(a - 1f) < 1e-6f);
+        if (held == ms.CastHeld) return;
+        ms.CastHeld = held;
+        if (held) FieldShadows.Take(ms.Shadow, FieldShadows.CastHold.Blend);
+        else FieldShadows.Give(ms.Shadow, FieldShadows.CastHold.Blend);
+    }
+
+    /// <summary>The shadow mesh belongs to a mesh that does not blend, so no alpha takes it (the checks).</summary>
+    internal static bool CastsAlways(MeshInstance3D twin) => !twin.HasMeta(BlendCaster);
+    static readonly StringName BlendCaster = "blend_caster";
 
     bool casts;
 
-    /// <summary>Its opaque meshes cast shadows: each gets a shadow-only twin, as every effect mesh is drawn in a transparent form,
+    /// <summary>Its meshes cast shadows: each gets a shadow-only twin, as every effect mesh is drawn in a transparent form,
     /// which Godot leaves out of the shadow pass. Called once, on a new effect.</summary>
     internal void CastShadows()
     {
         casts = true;
         foreach (var ms in meshes)
         {
-            if (!Casts(ms.Def.Mesh)) continue;
+            if (!Casts(ms.Def)) continue;
             var twin = Own(new MeshInstance3D { Mesh = ms.Node.Mesh, MaterialOverride = CasterOf(ms), Name = NodeName(ms.Def.Mesh.Name ?? "mesh", ModelBuilder.ShadowSuffix), CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly });
             if (ms.Node.Skin != null) { twin.Skin = ms.Node.Skin; twin.Skeleton = TwinBones; }
             ms.Node.AddChild(twin);
             ms.Shadow = twin;
+            if (ms.AlphaCast = ms.Def.Mesh.AlphaBlendOn) twin.SetMeta(BlendCaster, true);
+            CastByAlpha(ms, ms.Ho != null ? ms.LastTint.W : ms.LastAlpha);
         }
     }
 
@@ -40,7 +61,8 @@ public sealed partial class EffectInstance
     /// <summary>A node factor below 1 (<see cref="ExternalAlpha"/>) takes the cast away and 1 gives it back: SetNodeAlpha turns
     /// blending on, and the shadow culling leaves out what blends with a material alpha off 1 and everything under it
     /// (ShadowCullingProcess::Process @0x141753590, unit_141753550.cpp:92-118), as NodeFade does for the model it hangs on.
-    /// The fade-out of vfunc_6 turns no blending on (<see cref="StartFadeOut"/>), so its shadow stays until the effect ends.</summary>
+    /// The fade-out of vfunc_6 turns no blending on (<see cref="StartFadeOut"/>), so an opaque mesh's shadow stays until the effect ends;
+    /// a blended mesh's goes with its alpha (<see cref="CastByAlpha"/>).</summary>
     void FadeCasters(bool faded)
     {
         if (!casts || faded == castersFaded) return;

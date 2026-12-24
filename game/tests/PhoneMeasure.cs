@@ -35,25 +35,80 @@ public sealed class PhoneMeasure
     /// <summary>The free texts, buttons and places of the area being measured, where they are on the screen.</summary>
     readonly List<(PhonePart Part, Rect2 Box)> free = new();
 
-    readonly record struct Seen(PhoneArea Area, PhonePart Part, PhoneRect Box, int Dx, int Dy);
-
     readonly Func<string, bool> file;
 
-    PhoneMeasure(PhoneWindow window, PhoneInk ink, PhoneArt art, Image picture, Func<string, bool> file)
+    /// <summary>What cuts the part: a list's view, else nothing.</summary>
+    readonly record struct Seen(PhoneArea Area, PhonePart Part, PhoneRect Box, int Dx, int Dy, PhoneRect View = default);
+    /// <summary>Where the measured picture's corner stands on the screen.</summary>
+    Vector2I corner;
+    /// <summary>Where on the screen a part that is pressed may stand.</summary>
+    PhoneRect safe;
+
+    PhoneMeasure(PhoneWindow window, PhoneMetrics m, PhoneInk ink, PhoneArt art, Image picture, Func<string, bool> file = null)
     {
-        this.file = file;
-        (this.window, m, this.ink, this.art) = (window, window.M, ink, art);
+        (this.window, this.m, this.ink, this.art, this.file) = (window, m, ink, art, file);
         using var rgb = (Image)picture.Duplicate();
         rgb.Convert(Image.Format.Rgb8);
         (pixels, width, height) = (rgb.GetData(), rgb.GetWidth(), rgb.GetHeight());
+        safe = new PhoneRect(m.SafeLeft, m.SafeTop, m.SafeRight - m.SafeLeft, m.SafeBottom - m.SafeTop);
     }
 
     /// <param name="file">Whether the data has a picture file; those it has must be drawn.</param>
     public static PhoneMeasure Of(PhoneWindow window, PhoneInk ink, PhoneArt art, Image picture, Func<string, bool> file = null)
     {
-        var c = new PhoneMeasure(window, ink, art, picture, file);
+        var c = new PhoneMeasure(window, window.M, ink, art, picture, file);
         c.Run();
         return c;
+    }
+
+    /// <summary>The view of a small window's list, which is the window's own and not its area's.</summary>
+    PhoneRect smallView;
+
+    /// <summary>Measures one of the small windows of ours, whose corner is at <paramref name="corner"/> on the screen.</summary>
+    public static PhoneMeasure Of(SmallWindow small, Vector2I corner, bool touch, PhoneInk ink, PhoneArt art, Image screen)
+    {
+        using var own = screen.GetRegion(new Rect2I(corner, new Vector2I(small.Box.W, small.Box.H)));
+        var c = new PhoneMeasure(null, small.Kit.M, ink, art, own) { corner = corner };
+        // a desktop's screen has no edge to keep clear of, and its metrics know only the height
+        if (!touch) c.safe = new PhoneRect(0, 0, screen.GetWidth(), screen.GetHeight());
+        var a = new PhoneArea("window") { Box = small.Box };
+        var parts = small.Parts.Select(p => new Seen(a, p, p.Box, 0, 0)).ToList();
+        List<Seen> listed = null;     // with the ones the view cuts: they are neighbours too
+        if (small.List is { } list)
+        {
+            c.smallView = list.View;
+            int dx = list.View.X, dy = list.View.Y - list.Scroll.Offset;
+            listed = list.Parts.Select(p => new Seen(a, p, p.Box.Moved(dx, dy), dx, dy, list.View)).Where(s => list.View.Meets(s.Box)).ToList();
+            parts.AddRange(listed.Where(s => list.View.Has(s.Box) && s.Part.Texts.All(t => Whole(list.View, t.Y + s.Dy, PhoneKit.LinePitch(t.Size)))));
+        }
+        foreach (var s in parts) c.Measure(s.View.Empty ? s : s with { View = Alone(s, listed) });
+        c.Row(a, parts);
+        c.Overlaps(a, parts);
+        c.Margins(a, parts);
+        if (c.Texts == 0 || c.Buttons == 0) c.Faults.Add("window: nothing to measure");
+        return c;
+    }
+
+    /// <summary>A line of text around its middle is not cut by the view: letters reach further than the box of their part.</summary>
+    static bool Whole(PhoneRect view, int middle, int pitch) => middle - pitch / 2 >= view.Y && middle + pitch / 2 <= view.Bottom;
+
+    /// <summary>The room around a text or picture of a list in which only its own pixels are looked for: up to half of the way to the
+    /// lines and pictures next to it, which stand closer than <see cref="Room"/> in a list of small text.</summary>
+    static PhoneRect Alone(in Seen s, List<Seen> parts)
+    {
+        var (b, v) = (s.Box, s.View);
+        int x0 = v.X, y0 = v.Y, x1 = v.Right, y1 = v.Bottom;
+        foreach (var o in parts)
+        {
+            if (o.Part == s.Part || o.View.Empty || o.Box.Empty) continue;
+            var q = o.Box;
+            bool level = q.Y < b.Bottom && b.Y < q.Bottom;
+            if (level && q.Right <= b.X) x0 = Math.Max(x0, (q.Right + b.X) / 2);
+            else if (level && q.X >= b.Right) x1 = Math.Min(x1, (b.Right + q.X + 1) / 2);
+            else if (q.Bottom <= b.Y) y0 = Math.Max(y0, (q.Bottom + b.Y) / 2);
+            else if (q.Y >= b.Bottom) y1 = Math.Min(y1, (b.Bottom + q.Y + 1) / 2);
+        }
+        return new PhoneRect(x0, y0, x1 - x0, y1 - y0);
     }
 
     void Fault(PhoneArea a, string part, string what) => Faults.Add($"{a.Name} / {part}: {what}");
@@ -79,7 +134,7 @@ public sealed class PhoneMeasure
         int minX = int.MaxValue, minY = int.MaxValue, maxX = -1, maxY = -1;
         for (int y = y0; y < y1; y++)
         {
-            var ground = At(x0, y);
+            var ground = At(Math.Min(x0, (int)Math.Floor(left) - 2), y);     // a part may begin at the very edge of its list
             for (int x = x0; x < x1; x++)
             {
                 var p = At(x, y);
@@ -111,7 +166,7 @@ public sealed class PhoneMeasure
         foreach (var p in list.Parts)
         {
             var box = p.Box.Moved(dx, dy);
-            if (list.View.Has(box) || p.Box.Empty) all.Add(new Seen(a, p, box, dx, dy));
+            if (list.View.Has(box) || p.Box.Empty) all.Add(new Seen(a, p, box, dx, dy, list.View));
         }
         return all;
     }
@@ -132,7 +187,9 @@ public sealed class PhoneMeasure
                 if (s.Part.Kind is PhoneKind.Button or PhoneKind.Tab or PhoneKind.Slot && s.Part.Look != PhoneLook.None) free.Add((s.Part, new Rect2(s.Box.X, s.Box.Y, s.Box.W, s.Box.H)));
                 else if (s.Part.Kind == PhoneKind.Text) foreach (var t in s.Part.Texts)
                     if (!string.IsNullOrWhiteSpace(t.Text)) free.Add((s.Part, ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy }).Box));
+            lined.Clear();
             foreach (var s in parts) Measure(s);
+            Lines();
             Row(a, parts);
             Overlaps(a, parts);
             AtRest(a, parts);
@@ -173,7 +230,7 @@ public sealed class PhoneMeasure
         var (a, p, box) = (s.Area, s.Part, s.Box);
         bool button = p.Kind is PhoneKind.Button or PhoneKind.Tab;
         // a list cuts what it shows
-        var room = s.Dx != 0 || s.Dy != 0 ? a.List.View : new PhoneRect(0, 0, width, height);
+        var room = s.View.Empty ? new PhoneRect(0, 0, width, height) : s.View;
         if (!a.Box.Empty && a.Box.Less(Line) is var inner && inner.Has(box)) room = Common(room, inner);      // the area's own line is not what is in it
         if (button) room = box;
         else if (p.Kind == PhoneKind.Slot && p.Look != PhoneLook.None) room = box.Less(m.S(4));      // its frame is not what is in it
@@ -183,7 +240,8 @@ public sealed class PhoneMeasure
         if (button || p.Tap != null && p.Look != PhoneLook.None)
         {
             if (box.W < m.Tap || box.H < m.Tap) Fault(a, NameOf(p), $"{box.W}x{box.H} is less than 7 mm ({m.Tap})");
-            if (box.X < m.SafeLeft || box.Right > m.SafeRight || box.Y < m.SafeTop || box.Bottom > m.SafeBottom) Fault(a, NameOf(p), $"{box} leaves the safe part of the screen");
+            var on = box.Moved(corner.X, corner.Y);
+            if (!safe.Has(on)) Fault(a, NameOf(p), $"{box} leaves the safe part of the screen");
         }
         double left = double.MaxValue, right = double.MinValue, top = double.MaxValue, bottom = double.MinValue;
         double drawnLeft = double.MaxValue, drawnRight = double.MinValue;
@@ -197,6 +255,17 @@ public sealed class PhoneMeasure
             var at = i.Box.Moved(s.Dx, s.Dy);
             if (!PhoneArt.Owns(i.Name) && file?.Invoke(i.Name) == true && Drawn(at.X, at.Y, at.Right, at.Bottom, at, null) == null) Fault(a, NameOf(p), $"its picture {i.Name} is not drawn");
             // an item's icon is a file's picture, and a second colour lies in the first one's box
+            if (i.Name is SmallWindow.TickOn or SmallWindow.TickOff)
+            {
+                Pictures++;
+                // its label begins close beside it
+                var beside = new PhoneRect(box.X, box.Y, at.Right + 3 - box.X, box.H);
+                if (Drawn(at.X, at.Y, at.Right, at.Bottom, beside, null) is not { } t) Fault(a, NameOf(p), "its tick box is not drawn");
+                else if (Math.Abs(t.X - at.X) > 2 * Off || Math.Abs(t.Right - at.Right) > 2 * Off || Math.Abs(t.Y - at.Y) > 2 * Off || Math.Abs(t.Bottom - at.Bottom) > 2 * Off)
+                    Fault(a, NameOf(p), $"its tick box is drawn at {t}, not at {at}");
+                Hold(at.X, at.Y, at.Right, at.Bottom, at.X, at.Right);
+                continue;
+            }
             if (!PhoneArt.Owns(i.Name) || (i.Name == PhoneIcon.Fill && i != p.Icons[0])) continue;
             Pictures++;
             var seen = Drawn(at.X, at.Y, at.Right, at.Bottom, Between(s, room, at.X, at.Y, at.Right, at.Bottom), null);
@@ -206,7 +275,12 @@ public sealed class PhoneMeasure
             Rect2I? Expected(int far) => art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, far);
             bool Beside((double X, double Y, double Right, double Bottom) d, Rect2I e) => Math.Abs(d.X - at.X - e.Position.X) > Off || Math.Abs(d.Right - at.X - e.End.X) > Off
                 || Math.Abs(d.Y - at.Y - e.Position.Y) > Off || Math.Abs(d.Bottom - at.Y - e.End.Y) > Off;
-            if (Expected(Far) is not { } e)
+            if (i.Name == PhoneIcon.Fill)
+            {
+                if (Math.Abs(d.X - at.X) > Off || Math.Abs(d.Right - at.Right) > Off || Math.Abs(d.Y - at.Y) > Off || Math.Abs(d.Bottom - at.Bottom) > Off)
+                    Fault(a, NameOf(p), $"its fill is drawn at {d}, not at {at}");
+            }
+            else if (Expected(Far) is not { } e)
                 Fault(a, NameOf(p), $"nothing is seen of its picture {i.Name} on this ground");
             else if (Beside(d, e) && !(Drawn(at.X, at.Y, at.Right, at.Bottom, Between(s, room, at.X, at.Y, at.Right, at.Bottom), null, faint: true) is { } fd
                 && Expected(Far / 2) is { } fe && !Beside(fd, fe)))
@@ -219,6 +293,13 @@ public sealed class PhoneMeasure
             if (string.IsNullOrWhiteSpace(t.Text)) continue;
             Texts++;
             var (e, middle) = ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy });
+            if (s.Dx != 0 || s.Dy != 0)
+            {
+                // a list cuts what hangs under the letters of its last line
+                var view = a.List?.View ?? smallView;
+                float from = Math.Max(e.Position.Y, view.Y), to = Math.Min(e.End.Y, view.Bottom);
+                e = new Rect2(e.Position.X, from, e.Size.X, Math.Max(0, to - from));
+            }
             cap = ink.Cap(t.Size);
             if (t.Text.Contains("$s_") || t.Text.Contains("</") || t.Text.Contains("{0}")) Fault(a, NameOf(p), $"\"{t.Text}\" is a key or markup, not a text");
             if (t.Size < m.Least) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
@@ -236,7 +317,8 @@ public sealed class PhoneMeasure
                 Fault(a, NameOf(p), $"\"{t.Text}\" is {Math.Min(e.Position.X - ab.X, ab.Right - e.End.X):0.0} from its area's edge, not {2 * m.Gap}");
         }
         if (!button || left > right) return;
-        if (Math.Abs(left - box.X - (box.Right - right)) > 2 * Off) Fault(a, NameOf(p), $"not in the middle across: {left - box.X:0.0} left, {box.Right - right:0.0} right");
+        if (p.Lined) lined.Add((s, left - box.X, box.Right - right));
+        else if (Math.Abs(left - box.X - (box.Right - right)) > 2 * Off) Fault(a, NameOf(p), $"not in the middle across: {left - box.X:0.0} left, {box.Right - right:0.0} right");
         else if (Math.Abs(drawnLeft - box.X - (box.Right - drawnRight)) > 2 * Off + 2) Fault(a, NameOf(p), $"not drawn in the middle across: {drawnLeft - box.X:0.0} left, {box.Right - drawnRight:0.0} right");
         bool column = p.Icons.Count > 0 && p.Texts.Count > 0 && p.Icons[0].Box.Bottom <= p.Texts[0].Y - cap / 2 + 1;
         if (p.Icons.Count > 0 && p.Texts.Count > 0 && !column)
@@ -251,6 +333,18 @@ public sealed class PhoneMeasure
                 if (Math.Abs(i.Box.X + i.Box.Right + 2 * s.Dx - box.X - box.Right) > 2 * Off) Fault(a, NameOf(p), "its picture is not in the middle across");
         if (left - box.X < m.S(16) || box.Right - right < m.S(16)) Fault(a, NameOf(p), $"its content is {Math.Min(left - box.X, box.Right - right):0.0} from its side");
         if (top - box.Y < m.S(12) || box.Bottom - bottom < m.S(12)) Fault(a, NameOf(p), $"its content is {Math.Min(top - box.Y, box.Bottom - bottom):0.0} from its top or bottom");
+    }
+
+    /// <summary>The buttons of the area whose contents begin at the same place, with the room at both sides.</summary>
+    readonly List<(Seen Part, double Left, double Right)> lined = new();
+
+    void Lines()
+    {
+        if (lined.Count == 0) return;
+        var wide = lined.MinBy(l => l.Right);
+        if (Math.Abs(wide.Left - wide.Right) > 2 * Off) Fault(wide.Part.Area, NameOf(wide.Part.Part), $"not in the middle across: {wide.Left:0.0} left, {wide.Right:0.0} right");
+        foreach (var l in lined)
+            if (Math.Abs(l.Left - wide.Left) > Off) Fault(l.Part.Area, NameOf(l.Part.Part), $"begins {l.Left - wide.Left:+0.0;-0.0} from the others of its column");
     }
 
     /// <summary>How thick an area's line can be.</summary>
@@ -349,11 +443,22 @@ public sealed class PhoneMeasure
 
     // ---- what stands together
 
+    /// <summary>The lines of a row: itself, or each row and each column of a grid.</summary>
+    static IEnumerable<(string Name, List<Seen> Line)> Lines(IGrouping<string, Seen> row)
+    {
+        var rows = row.GroupBy(s => s.Box.Y).ToList();
+        var columns = row.GroupBy(s => s.Box.X).ToList();
+        // a grid fills its rows from the left, so each has a part in the first column
+        bool grid = rows.Count > 1 && columns.Count > 1 && columns.Any(c => c.Count() == rows.Count) && rows.Any(r => r.Count() == columns.Count);
+        if (!grid) return new[] { (row.Key, row.ToList()) };
+        return rows.Select((r, i) => ($"{row.Key} row {i}", r.ToList())).Concat(columns.Select((c, i) => ($"{row.Key} column {i}", c.ToList())));
+    }
+
     void Row(PhoneArea a, List<Seen> parts)
     {
-        foreach (var g in parts.Where(s => s.Part.Row != null).GroupBy(s => s.Part.Row))
+        foreach (var (name, line) in parts.Where(s => s.Part.Row != null).GroupBy(s => s.Part.Row).SelectMany(Lines))
         {
-            var row = g.ToList();
+            var row = line;
             if (row.Count < 2) continue;
             Rows++;
             bool down = row[1].Box.Y >= row[0].Box.Bottom;
@@ -367,10 +472,10 @@ public sealed class PhoneMeasure
                 int gap = down ? b.Y - before.Bottom : b.X - before.Right;
                 least = Math.Min(least, gap); most = Math.Max(most, gap);
             }
-            if (a != window.Bar && most - least > 1) Fault(a, g.Key, $"gaps from {least} to {most}");
+            if (a != window?.Bar && most - least > 1) Fault(a, name, $"gaps from {least} to {most}");
             // the main button's text is larger than its neighbours', also while it is greyed, and so is a number between its steps
             var sizes = row.Where(s => s.Part.Texts.Count > 0 && s.Part.Look != PhoneLook.Yellow && !(s.Part.Look == PhoneLook.Off && s.Part == row[0].Part && s.Box.W > row[^1].Box.W) && s.Part.Kind != PhoneKind.Field).Select(s => s.Part.Texts[0].Size).Distinct().ToList();
-            if (a != window.Bar && sizes.Count > 1) Fault(a, g.Key, $"texts of {string.Join(" and ", sizes)} pixels in one row");
+            if (a != window?.Bar && sizes.Count > 1) Fault(a, name, $"texts of {string.Join(" and ", sizes)} pixels in one row");
         }
     }
 
@@ -425,7 +530,10 @@ public sealed class PhoneMeasure
         if (solid.Count == 0 || a.Box.Empty) return;
         int left = solid.Min(s => s.Box.X) - a.Box.X, right = a.Box.Right - solid.Max(s => s.Box.Right);
         var first = solid.MinBy(s => s.Box.X).Part;
-        if (Math.Abs(left - right) > 1) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
+        // a row of slots that is not full ends where its last slot does
+        bool open = solid.All(s => s.Part.Kind == PhoneKind.Slot) && left <= m.Gap + 1;
+        bool middle = Math.Abs(left - (a.Box.Right - first.Box.Right)) <= 1;     // one button in the middle of the window
+        if (open ? right < left - 1 : Math.Abs(left - right) > 1 && !middle) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
         int top = solid.Min(s => s.Box.Y) - a.Box.Y, bottom = a.Box.Bottom - solid.Max(s => s.Box.Bottom);
         if (left < 0 || top < 0 || bottom < 0) Fault(a, NameOf(first), "leaves its area");
     }
@@ -445,6 +553,20 @@ public sealed class PhoneMeasure
         if (areas[^1].Box.Right != all.Right) Fault(areas[^1], "area", $"ends at {areas[^1].Box.Right}, the window at {all.Right}");
     }
 
+    /// <summary>Whether the part is one of several that fill the width over an area, a gap between each two.</summary>
+    bool Shares(PhoneRect area, PhoneRect part)
+    {
+        int x = area.X;
+        bool found = false;
+        foreach (var b in window.Bar.Parts.Where(p => p.Kind is PhoneKind.Field or PhoneKind.Button && p.Box.X >= area.X && p.Box.Right <= area.Right).Select(p => p.Box).OrderBy(b => b.X))
+        {
+            if (b.X != x) return false;
+            found |= b == part;
+            x = b.Right + m.Gap;
+        }
+        return found && x == area.Right + m.Gap;
+    }
+
     /// <summary>What stands in the title bar has the edges of the areas below it, and as much bar above it as below.</summary>
     void TitleBar(List<PhoneArea> areas)
     {
@@ -458,7 +580,7 @@ public sealed class PhoneMeasure
             {
                 // the close button may have its own width where the last area is wider than a button should be
                 bool begins = below.Any(a => a.Box.X == b.X) || p.Name == "close" && b.W == m.S(248);
-                if (!begins || !below.Any(a => a.Box.Right == b.Right)) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
+                if ((!begins || !below.Any(a => a.Box.Right == b.Right)) && !below.Any(a => Shares(a.Box, b))) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
                 if (b.Y - bar.Y != bar.Bottom - b.Bottom) Fault(window.Bar, NameOf(p), $"{b.Y - bar.Y} above and {bar.Bottom - b.Bottom} below");
             }
             if (p.Kind != PhoneKind.Field) continue;

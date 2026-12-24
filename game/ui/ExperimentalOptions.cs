@@ -97,6 +97,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public bool Get(string key) => key switch
     {
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
+        HandheldPreset.Key => Settings.HandheldPresetOn,
         "night_mode" => Settings.NightMode,
         "music_short_pause" => Settings.MusicShortPause,
         "day_night" => Settings.DayNight,
@@ -122,6 +123,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "alert_ready_check" => Settings.AlertReadyCheck,
         "alert_guild_invite" => Settings.AlertGuildInvite,
         "alert_own_death" => Settings.AlertOwnDeath,
+        "alert_chat_name" => Settings.AlertChatName,
         "streamer_mode" => Settings.StreamerMode,
         "update_check" => Settings.UpdateCheck,
         "remember_utility_panels" => Settings.RememberUtilityPanels,
@@ -199,6 +201,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        IdleFrameCap.Key => Settings.IdleFrameCap,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
         "other_volume" => Settings.OtherVolume,
@@ -216,7 +219,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay,
+        "chat_name_mark" => Settings.ChatNameMark,
         TouchOptions.ModeKey => (int)Settings.TouchMode,
+        TouchOptions.CompactChatKey => (int)Settings.TouchCompactChat,
         TouchOptions.WindowsKey => (int)Settings.TouchWindows,
         TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
         TouchOptions.CompactKey => (int)Settings.TouchCompact,
@@ -237,6 +242,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         switch (key)
         {
+            case HandheldPreset.Key: Settings.HandheldPresetOn = on; break;   // Save puts its values in force once the file is written
             case "bg_frame_limit_on":
                 Settings.BgFrameLimitOn = on;
                 RendererSettings.ApplyFrameLimit();
@@ -275,6 +281,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "alert_ready_check": Settings.AlertReadyCheck = on; break;
             case "alert_guild_invite": Settings.AlertGuildInvite = on; break;
             case "alert_own_death": Settings.AlertOwnDeath = on; break;
+            case "alert_chat_name": Settings.AlertChatName = on; break;
             case "streamer_mode": Settings.StreamerMode = on; break;
             case "update_check": Settings.UpdateCheck = on; break;
             case "msgbox_close_fade":
@@ -393,6 +400,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.FrameLimit = value;
                 RendererSettings.ApplyFrameLimit();
                 break;
+            case IdleFrameCap.Key: Settings.IdleFrameCap = value; break;   // IdleFrameCapHost reads it once a second
             case "bg_frame_limit":
                 Settings.BgFrameLimit = value;
                 RendererSettings.ApplyFrameLimit();
@@ -429,6 +437,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "camera_pad_sensitivity": Settings.CameraPadSensitivity = value; break;
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
+            case TouchOptions.CompactChatKey: Settings.TouchCompactChat = (TouchOptions.Mode)value; break;
             case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // read when a window opens (PhoneUi)
             case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
             case TouchOptions.CompactKey: Settings.TouchCompact = (TouchOptions.Mode)value; break;
@@ -463,6 +472,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "tooltip_delay":
                 Settings.TooltipDelay = value;
                 Ms2.Ui.TooltipDelay.Mode = Settings.TooltipDelay;
+                break;
+            case "chat_name_mark":
+                Settings.ChatNameMark = value;
+                Settings.NotifyChatOptionsChanged();
                 break;
         }
     }
@@ -660,6 +673,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (key == "chat_name_mark")
+            return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsMovementOption(key))
             return Settings.SourceOfMovementOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
@@ -708,6 +723,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
             case Settings.Source.LocalCfg: return "Set in local.cfg.";
         }
+        if (Settings.HandheldPresetOn && HandheldPreset.Holds(key)) return HandheldPreset.LockNote;
         return key switch
         {
             "path_tracing" when !PathTracingDevice() => "Needs an NVIDIA GPU with ray tracing.",
@@ -879,6 +895,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             case "export_settings": SettingsBackupDialog.OpenExport(); break;
             case "import_settings": SettingsBackupDialog.OpenImport(); break;
+            case "whats_new": Callable.From(() => { CloseOptions?.Invoke(); NewsWindow.Open(Ms2.Ui.Launch.WhatsNew.All); }).CallDeferred(); break;
+            case "settings_profiles": Callable.From(() => { CloseOptions?.Invoke(); SettingsProfilesWindow.Open(); }).CallDeferred(); break;
+            case "map_pins": Callable.From(() => { CloseOptions?.Invoke(); MapPinsWindow.Open(); }).CallDeferred(); break;
             case "bug_report_copy": BugReportInfo.Copy(); break;
             case "open_screenshot_folder": WebBrowser.OpenFolder(BugReportInfo.ScreenshotFolderPath()); break;
             case "open_log_folder": WebBrowser.OpenFolder(BugReportInfo.LogFolder()); break;
@@ -941,6 +960,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         if (discordChanged) DiscordPresence.ApplySettings();
         var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (HandheldPreset.In(values) || Settings.HandheldPresetOn) Settings.ReapplyHandheldKeys();
         if (chatChanged) Settings.NotifyChatOptionsChanged();
         if (combatChanged) Settings.NotifyCombatOptionsChanged();
         if (minimapChanged) Settings.NotifyMinimapOptionsChanged();
@@ -1003,6 +1023,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (Settings.HandheldPresetOn) Settings.ReapplyHandheldKeys();   // stored with the OK that switched the preset on
     }
 
     public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values)
@@ -1016,12 +1037,13 @@ public sealed class ExperimentalOptions : IExperimentalStore
             else if (key == "anisotropic") cfg.SetValue(section, key, RenderFilterOptions.AnisotropicConfigText(value));
             else if (key == "screen_aa") cfg.SetValue(section, key, RenderFilterOptions.ScreenAaConfigName(value));
             else if (key == "fsr_sharpness") cfg.SetValue(section, key, RenderFilterOptions.FsrSharpnessConfigText(value));
-            else if (key is TouchOptions.ModeKey or TouchOptions.WindowsKey) cfg.SetValue(section, key, TouchOptions.ModeValue((TouchOptions.Mode)value));
+            else if (key is TouchOptions.ModeKey or TouchOptions.WindowsKey or TouchOptions.CompactChatKey) cfg.SetValue(section, key, TouchOptions.ModeValue((TouchOptions.Mode)value));
             else cfg.SetValue(section, key, value);
             SetInt(key, value);
             GD.Print($"options: experimental {key} {value}");
         }
         var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (Settings.HandheldPresetOn) Settings.ReapplyHandheldKeys();   // stored with the OK that switched the preset on
     }
 }

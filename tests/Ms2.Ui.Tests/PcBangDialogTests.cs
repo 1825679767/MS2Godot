@@ -27,6 +27,29 @@ public class PcBangDialogTests
         Assert.That(ProtocolProfile.Gms2.Number(Outbound.PcBangBonus), Is.EqualTo((ushort)0x68));
     }
 
+    /// <summary>The global client reads the received boxes as an int count (its 0x140a46260), the Korean one as a byte of bits.</summary>
+    [TestCase(0, 0)]
+    [TestCase(1, 0x01)]
+    [TestCase(3, 0x07)]
+    public void TheGlobalPacketCountsTheReceivedBoxes(int count, int bits)
+    {
+        var w = new ByteWriter();
+        w.WriteByte(0);
+        w.WriteByte(1);
+        w.WriteInt(1000);
+        w.WriteInt(120_000);
+        w.WriteInt(count);
+        w.WriteInt(100000006);
+        w.WriteInt(1);
+        WriteBonus(w, 20000001, 1, 5, 0, 60_000, 0);
+        w.WriteInt(1);
+        WriteGift(w, 20000003, 1, 1, 77);
+        w.WriteBool(true);
+        var r = new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
+        var info = PcBangBonus.Read(r, ProtocolProfile.Gms2);
+        Assert.That((info.ReceivedBits, info.BuffId, info.PlayBonuses.Count, r.Available), Is.EqualTo(((byte)bits, 100000006, 1, 0)));
+    }
+
     [Test]
     public void PcBangBonusReadsAllModesAndWritesAllRequests()
     {
@@ -44,7 +67,7 @@ public class PcBangDialogTests
         WriteGift(w, 20000003, 1, 1, 77);
         w.WriteBool(true); // show
 
-        var info = PcBangBonus.Read(new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray()));
+        var info = PcBangBonus.Read(new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray()), ProtocolProfile.Kms2525);
         Assert.That(info.Kind, Is.EqualTo(PcBangBonusKind.Info));
         Assert.That(info.Grade, Is.EqualTo((byte)1));
         Assert.That(info.BuffId, Is.EqualTo(100000006));
@@ -54,20 +77,20 @@ public class PcBangDialogTests
         Assert.That(info.Gifts[0].GiftId, Is.EqualTo(77));
         Assert.That(info.Show, Is.True);
 
-        var played = PcBangBonus.Read(new ByteReader(new byte[] { 1, 1, 0x03 }));
+        var played = PcBangBonus.Read(new ByteReader(new byte[] { 1, 1, 0x03 }), ProtocolProfile.Kms2525);
         Assert.That(played.Kind, Is.EqualTo(PcBangBonusKind.Played));
         Assert.That(played.PlayedIndex, Is.EqualTo((byte)1));
         Assert.That(played.ReceivedBits, Is.EqualTo((byte)0x03));
 
-        var reward = PcBangBonus.Read(new ByteReader(new byte[] { 2, 77, 0, 0, 0 }));
+        var reward = PcBangBonus.Read(new ByteReader(new byte[] { 2, 77, 0, 0, 0 }), ProtocolProfile.Kms2525);
         Assert.That(reward.Kind, Is.EqualTo(PcBangBonusKind.Reward));
         Assert.That(reward.RewardGiftId, Is.EqualTo(77));
 
-        var status = PcBangBonus.Read(new ByteReader(new byte[] { 3, 1, 0, 0, 0, 0, 0x60, 0xEA, 0, 0, 0x01 }));
+        var status = PcBangBonus.Read(new ByteReader(new byte[] { 3, 1, 0, 0, 0, 0, 0x60, 0xEA, 0, 0, 0x01 }), ProtocolProfile.Kms2525);
         Assert.That(status.Kind, Is.EqualTo(PcBangBonusKind.Status));
         Assert.That(status.PlayTimeMs, Is.EqualTo(60_000));
 
-        var notice = PcBangBonus.Read(new ByteReader(new byte[] { 5, 4 }));
+        var notice = PcBangBonus.Read(new ByteReader(new byte[] { 5, 4 }), ProtocolProfile.Kms2525);
         Assert.That(notice.Kind, Is.EqualTo(PcBangBonusKind.Notice));
         Assert.That(notice.NoticeCode, Is.EqualTo((byte)4));
 
@@ -212,5 +235,26 @@ public class PcBangDialogTests
         w.WriteShort(rank);
         w.WriteInt(count);
         w.WriteBool(false); w.WriteBool(false); w.WriteBool(false); w.WriteBool(false);
+    }
+
+    /// <summary>The global client claims the reached play bonuses itself, one tier after the other (@0x140a488f0).</summary>
+    [Test]
+    public void TheNextClaimIsTheFirstReachedBonusNotReceived()
+    {
+        PcBangState With(byte grade, byte received)
+        {
+            var state = new PcBangState();
+            state.Apply(new PcBangBonus(PcBangBonusKind.Info, 0, grade, 1000, 0, received, 0,
+                new[] { new PcBangPlayBonus(20000001, 1, 1, 0, 60_000, 0), new PcBangPlayBonus(20000002, 1, 1, 0, 120_000, 0) },
+                Array.Empty<PcBangGiftItem>(), Show: false, PlayedIndex: 0, RewardGiftId: 0, NoticeCode: 0), true, 1000);
+            return state;
+        }
+        Assert.That(new PcBangState().NextClaim(500_000), Is.EqualTo(-1), "no information yet");
+        Assert.That(With(0, 0).NextClaim(500_000), Is.EqualTo(-1), "no PC bang");
+        Assert.That(With(1, 0).NextClaim(60_999), Is.EqualTo(-1), "not reached");
+        Assert.That(With(1, 0).NextClaim(61_000), Is.EqualTo(0));
+        Assert.That(With(1, 1).NextClaim(61_000), Is.EqualTo(-1), "the second is not reached");
+        Assert.That(With(1, 1).NextClaim(121_000), Is.EqualTo(1));
+        Assert.That(With(1, 3).NextClaim(500_000), Is.EqualTo(-1), "all received");
     }
 }

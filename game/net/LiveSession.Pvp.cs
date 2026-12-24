@@ -72,6 +72,7 @@ public partial class LiveSession
     {
         FieldPcName = id => Me.User != null && id == Me.User.CharacterId && selfObject >= 0 ? Me.User.Name : remote?.NameOfCharacter(id),
         OwnMode = () => Me.User != null && selfObject >= 0 ? Me.PvpMode : null,
+        OneOrder = () => game?.Profile?.IsGms2 == true,
     };
 
     /// <summary>WorldService::FUN_141bd1530(character id) then PC::GetSubJob: the own PC's or another field player's job code, null

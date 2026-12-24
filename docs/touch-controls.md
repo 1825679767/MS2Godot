@@ -33,15 +33,16 @@ version. The option "Compact controls" switches between the two at any time.
 | menu | one icon in the menu's corner. A tap opens the other icons, the portrait, the row of buttons at the top, the map's bar and the level-up icon. A second tap, a tap into the world or a window that opens closes them. A red mark on the icon says that something in there wants a look (unread mail, points to spend, a finished mission, a new entry); new items in the bag alone do not count |
 | minimap | small and without names. A tap opens the large one over the left half, a second tap closes it |
 | buffs | at most five beside the health globe, the harmful ones first and then by the time left; the last place counts the rest. A tap on the globe shows all, a second tap puts them away |
-| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill) |
+| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill, not while the skill window or the bag is open) |
 | next target | a flick on the attack button, or a tap on the monster |
 | items | one button. A tap uses the first item, holding it the second one |
 | use | shows only when there is something to use |
-| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
+| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. A hit on the player and little health bring them back too, and with little health they stay. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
 
 A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
-and the bag bring the original's quick bar back while they are open, for moving and removing; a skill or an item can also be dropped on
-a round button and goes to that button's slot on the page that shows.
+and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface); a skill or an item can also be dropped on
+a round button and goes to that button's slot on the page that shows. While one of the two windows is open, a skill or an item dragged
+off its round button (or held for a moment first) and let go beside the buttons is taken out of its slot; a tap and a flick use it as always.
 
 Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`).
 
@@ -73,7 +74,8 @@ Parts keep a gap to each other, and the ones in a column share an edge. A part t
 come and go; places are chosen again when the window, the safe area, the interface size, the hand or the field changes. Nothing
 moves while a finger is on the interface.
 When a key or a game pad hides the controls, or the option goes off, every part is back at its own place at once. Typing, a
-message box or a loading screen hides the controls too, but the parts wait where they are.
+message box or a loading screen hides the controls too, but the parts wait where they are, and with the compact controls the
+bar of skill slots stays away as well.
 
 With the left-handed layout the buttons and the parts beside them are mirrored.
 
@@ -93,6 +95,25 @@ A key hides the controls, but not one typed into a text field: a phone's own key
 Three places are kept for short forms of the quest tracker and the chat: a quest strip at the top left, one line of chat under the
 minimap (over the stick where the skill buttons reach up to it), and a few fading lines over the menu's icons beside the stick
 (`TouchHudPart.QuestStrip`, `ChatLine`, `ChatText`; `TouchHudPlaces.OpenChat` is the room of the opened chat window).
+
+## The chat on a phone
+
+With "Compact chat" the chat is one line under the minimap: the newest message in its channel's colour, cut where the line
+ends, and a speech bubble at the outer end. The bubble counts the unread whispers and group messages. A tap on the line or the
+bubble opens the chat window; a tap outside, or on the bubble, closes it. While it is open the quest guide, the
+talking guide at the screen's side and the entrance of a field event are put away; an announcement with an entry button that
+comes meanwhile shows when the chat closes.
+The window takes the finger also where it lies over the small map. Typing keeps it open, and it ends above the phone's keyboard.
+Experience, mesos and loot do not take the line: they fade past as up to four lines of plain text over the menu's icons, and
+stay in the chat window's history.
+
+Group chats are tabs of the same window, so a phone has no Group Chat button. The plus button makes a new tab or a new group
+chat. Holding a tab opens its menu: for a group its members, an invitation, its settings and leaving it.
+
+The line's place comes from the table above, so it moves with the button size, the hand, the menu's place and "Compact
+controls". It is left out while the table has no room for it. The sizes are in `PhoneChatSizes` (`src/Ms2.Ui/Hud/PhoneChat.cs`),
+the places in `PhoneChatTable.cs` beside it. The window of the chat and the opened touch menu or large map close each other.
+With "Original windows" on, the chat is the original's movie and this option does nothing.
 
 These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
 notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
@@ -166,6 +187,7 @@ In the fishing float game the whole screen is the action key: hold a finger anyw
 | Fade skills after a fight | `touch_fade` | on |
 | Return to page 1 | `touch_page_return` | off |
 | Drag turns the camera | `touch_camera_drag` | on |
+| Compact chat | `touch_compact_chat` (`auto`, `on`, `off`) | `auto`: on for a phone, off for a tablet |
 | Item button 1 and 2 | `touch_item1`, `touch_item2` (-1 off, 0 next item, or a slot) | 0 |
 | Chain button | `touch_chain_place` (0 off, 1 to 8), `touch_chain1` to `touch_chain4` | off |
 
@@ -206,6 +228,9 @@ with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn bu
 equal gaps, equal margins.
 `--part quests` runs the panel of the quests and the party alone.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
+`MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
+`res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
+announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 `res://tests/phone_bag.tscn` opens the phone's bag in every state and measures each picture: contents in the middle, rows
@@ -219,7 +244,6 @@ and edges in line, margins kept, nothing cut or too small for a finger.
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
   the notice's button.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
-- The on-screen keyboard for chat.
 - Moving single buttons.
 
 ## Where it is in the code
@@ -236,3 +260,23 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
 - `game/scripts/Field.cs` (`TouchLook`): the camera drag.
+
+## Text entry with the phone's keyboard
+
+A native window's text line is a `NativeTextField` (`src/Ms2.Ui/Hud/NativeTextField.cs`) drawn by a `NativeFieldView`. The
+same line takes a desktop keyboard, a desktop input method and the phone's keyboard. A phone needs these beyond a desktop:
+
+- **Asking for the keyboard.** It opens when a field gets the focus and touch is played with, and closes when the focus goes.
+- **The keyboard's own copy.** Android's keyboard edits a copy of the text and sends the difference as key events: deletes,
+  then characters. A corrected word or a changed Korean syllable comes as that too, so the line always holds finished text
+  and has nothing to underline there. When the text changes in any other way (sent, history, a link put in, the caret moved
+  with a finger) the copy is old, so the keyboard is shown again with the new text (`PadVirtualKeyboard.Follow`).
+- **No false selection.** Any selection end given to Android counts as a selection, also an empty one; it then sends one
+  delete for a whole replaced word. Without a selection the end is -1.
+- **The room it takes.** The window ends above the keyboard, whose height only the phone knows.
+
+On a desktop the syllable being composed is in the line, underlined; a button that uses the text finishes it first, and the
+characters the system then sends for it are not typed twice.
+
+Only a phone can show: how suggestions and corrections arrive from each keyboard, Korean and Japanese keyboards, the
+keyboard's real height and when it reports it, the back key, and showing the keyboard again in the middle of a syllable.

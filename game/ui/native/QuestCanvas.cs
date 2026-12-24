@@ -50,7 +50,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         Name = NodeName;
         win.NameWidth = name => TextWidth(Named(pics.Get(Name_), "textField"), name);
         win.TextHeight = (story, html) => html.Length == 0 ? 0 : BlockOf(story ? StoryField : GoalField, html).Height;
-        win.LinkAt = (text, x, y) => BlockOf(text < 0 ? StoryField : GoalField, text < 0 ? win.Story : win.Goals[text].Text).LinkAt(x, y);
+        win.LinkAt = (text, x, y) => BlockOf(text < 0 ? StoryField : GoalField, text < 0 ? win.Story : win.Goals[text].Text).FieldLinkAt(x, y);
     }
 
     static Vector2 At(double x, double y) => new((float)x, (float)y);
@@ -461,7 +461,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     void DrawFitted(DrawLayer l, PictureText t, string s, Vector2 at, float room) => DrawTextWithin(l, t, s, at, room, middle: TextWidth(t, s) > room);
 
     /// <summary>The links of the shown quest's story, each with the middle of its first char from the story's corner.</summary>
-    public List<(string Url, Vector2 At)> StoryLinks() => win.Id == 0 || win.Story.Length == 0 ? new() : BlockOf(StoryField, win.Story).Links();
+    public List<(string Url, Vector2 At)> StoryLinks() => win.Id == 0 || win.Story.Length == 0 ? new() : BlockOf(StoryField, win.Story).LinkPoints();
 
     void ShowHover()
     {

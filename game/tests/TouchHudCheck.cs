@@ -28,7 +28,9 @@ namespace Ms2Godot.Tests;
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
 /// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part quests</c> only checks the
 /// quests and the party as one panel in the corner (on a phone's screen); <c>--part compact</c> plays the compact controls
-/// (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts, <c>compact-guests</c> what a field shows for a while beside them,
+/// <c>compact-after</c> whether the chat and the tracker come back from a fight; <c>--part state</c> checks what
+/// an open menu list, a held buff and a full strip leave behind. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -461,12 +463,15 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Say($"icons: worst {worst:0.0} px from the middle of a button");
     }
 
+    /// <summary>The first line the chat shows.</summary>
+    int ChatFirst(MovieDialog chat) => Call("TouchChatWindow", chat) is ChatWindow w ? w.Log.Scroll.First : ((AsTextField)Call("TouchChatLog", chat)).scrollV;
+
     /// <summary>A phone's own keyboard sends enter and delete as keys: with a field of a window focused they are text, not a player
     /// who went to the keyboard.</summary>
     IEnumerator<int> TypingKeepsTheControls()
     {
         var chat = PartMovie(TouchHudPart.Chat);
-        if (chat?.Host.Get(chat.Host.Child("m_textInput"), "textField") is not AsTextField field) { Check(false, "the chat has no input"); yield break; }
+        if (ChatField.Of(chat) is not { } field) { Check(false, "the chat has no input"); yield break; }
         chat.Player.SetFocus(field, "mouse");
         yield return 5;
         Check(InputBlock.TextFieldFocused() || As3View.FocusedInputField(out _) != null, "the chat's input is not focused");
@@ -485,13 +490,14 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        bool compact = Part is "compact" or "compact-places", panel = Part is "quests" or "quests-left" or "quests-right";
+        bool compact = Part is "compact" or "compact-places" or "compact-guests" or "compact-after", panel = Part is "quests" or "quests-left" or "quests-right";
         TouchControlsDriver.Seed(hud, dash: compact || panel, compact || panel ? TouchLayout.CompactPlaces : TouchLayout.Places);
+        Settings.TouchCompactChat = compact && Part != "compact-after" || panel ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat windows have places among the others
         Settings.TouchCompactControls = compact || panel ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
         GiveParty();
         if (compact)
         {
-            for (var each = Part == "compact" ? Compact() : CompactPlaces(); each.MoveNext();) yield return each.Current;
+            for (var each = Part switch { "compact" => Compact(), "compact-guests" => CompactGuests(), "compact-after" => CompactAfter(), _ => CompactPlaces() }; each.MoveNext();) yield return each.Current;
             yield break;
         }
         Fill();
@@ -532,6 +538,11 @@ public partial class TouchHudDriver : Node, ICastingEventListener
             CheckHome(home, "at the scene's end");
             yield break;
         }
+        if (Part == "state")
+        {
+            for (var each = State(home); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
         CheckSaved(saved, "with the controls up");
         long idle = Measure(2000);
         Check(idle == 0, $"idle, 2000 ticks allocate {idle} B");
@@ -568,24 +579,23 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Settings.TouchCompact = TouchOptions.Mode.Auto;
         yield return Settle();
         var chat = PartMovie(TouchHudPart.Chat);
-        var log = chat?.Host.Get(chat.Host.Child("m_textOutput"), "textField") as AsTextField;
-        Check(log != null, "no chat");
-        if (log != null)
+        var box = chat != null ? (Rect2)Call("TouchChatLines", chat) : default;
+        Check(box.HasArea(), "no chat");
+        if (box.HasArea())
         {
-            var box = OnScreen(chat, log);
             var at = box.GetCenter();
             Check(OwnerAt(at) == TouchOwner.Scroll, $"a finger on the chat's lines is the {OwnerAt(at)}'s");
             float yaw = Yaw;
-            int was = log.scrollV;
+            int was = ChatFirst(chat);
             Finger(0, at, true);
             yield return 2;
             for (int i = 1; i <= 10; i++) { Drag(0, at + new Vector2(3f * i, box.Size.Y * .04f * i)); yield return 1; }
-            int up = log.scrollV;
+            int up = ChatFirst(chat);
             for (int i = 10; i >= 0; i--) { Drag(0, at + new Vector2(3f * i, box.Size.Y * .04f * i)); yield return 1; }
-            int back = log.scrollV;
+            int back = ChatFirst(chat);
             Finger(0, at, false);
             yield return 3;
-            Say($"chat: line {was}, dragged down {up}, back {back} of {log.maxScrollV}");
+            Say($"chat: line {was}, dragged down {up}, back {back}");
             Check(up < was, "a finger down the chat does not scroll its lines");
             Check(back == was, "the chat's lines do not come back with the finger");
             Check(Yaw == yaw, "a drag on the chat turns the camera");

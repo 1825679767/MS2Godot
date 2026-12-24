@@ -547,6 +547,52 @@ public partial class HudTests
         foreach (var ((what, a), (_, b)) in before.Zip(r.Parts())) Assert.That((b.X, b.Y, b.W), Is.EqualTo((a.X, a.Y, a.W)).Within(.01), what);
     }
 
+    /// <summary>A view from outside shows the map also while the player has it minimized, and nothing of that is told or saved.</summary>
+    [Test, GameData]
+    public void AViewFromOutsideKeepsTheMinimapMinimizedBehindIt()
+    {
+        var r = new MapRig(true);
+        var n = r.C.Native;
+        n.Press(NativeMinimap.MinMax);
+        r.Run(5);
+        string saved = r.Saved();
+        r.Asked.Clear();
+        n.Show(new MinimapView(100, 50, 180, 140, Bare: true));
+        r.Run(5);
+        Assert.That((n.Minimized, n.Height, r.Saved()), Is.EqualTo((false, 140, saved)));
+        var (x, y) = (n.FieldX, n.FieldY);
+        r.At = new Vec3(300, 200, 0);
+        r.Run(10);
+        Assert.That((n.FieldX, n.FieldY), Is.Not.EqualTo((x, y)), "the shown map follows the player");
+        n.Show(new MinimapView(10, 10, 700, 500, Whole: true));
+        r.Run(5);
+        Assert.That((n.Minimized, r.Saved()), Is.EqualTo((false, saved)));
+        n.Show(null);
+        r.Run(5);
+        Assert.That((n.Minimized, r.C.Minimize, r.Saved()), Is.EqualTo((true, true, saved)));
+        Assert.That(r.Asked.Where(a => a.Contains("OnToggleMode")), Is.Empty);
+        n.Press(NativeMinimap.MinMax);
+        Assert.That((n.Minimized, r.C.Minimize), Is.EqualTo((false, false)), "its button works as before");
+    }
+
+    [Test, GameData]
+    public void TheMinimizeButtonOfAViewAsksToTakeItAway()
+    {
+        var r = new MapRig(true);
+        var n = r.C.Native;
+        n.Press(NativeMinimap.MinMax);
+        Assert.That(n.TakeClose(), Is.False, "the player's own minimap is only minimized");
+        n.Press(NativeMinimap.MinMax);
+        foreach (bool whole in new[] { true, false })
+        {
+            n.Show(new MinimapView(10, 10, 700, 500, Names: false, Whole: whole));
+            r.Run(5);
+            var b = n.PlaceOf((object)NativeMinimap.MinMax);
+            r.Click(b.X + b.W / 2, b.Y + b.H / 2);
+            Assert.That((n.Minimized, n.Large, n.TakeClose(), n.TakeClose()), Is.EqualTo((false, whole, true, false)));
+        }
+    }
+
     /// <summary>The bar without the row of players, and the whole picture as the held key shows it.</summary>
     [Test, GameData]
     public void AViewWithoutNamesHasNoRowOfPlayersAndAWholeOneIsLarge()

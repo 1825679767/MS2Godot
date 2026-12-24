@@ -39,6 +39,37 @@ public sealed class ImeComposition
     /// <summary>Clears any active composition (focus change, window focus loss, commit, or cancel).</summary>
     public bool Clear() => Update("", 0, 0);
 
+    /// <summary>Frames after <see cref="Finish"/> in which the system's own commit of the same text is not typed again.</summary>
+    public const int FinishFrames = 10;
+
+    string finished;
+    int finishedAt, finishedFrames;
+
+    /// <summary>
+    /// Takes the composition out to be typed now (a button that sends the line was pressed): returns its text and clears it.
+    /// The system is then told to drop its composition; some input methods commit it instead (IBus on a lost focus), and the
+    /// characters of that commit are the ones <see cref="Repeats"/> takes.
+    /// </summary>
+    public string Finish()
+    {
+        string text = Text;
+        (finished, finishedAt, finishedFrames) = (text.Length > 0 ? text : null, 0, FinishFrames);
+        Clear();
+        return text;
+    }
+
+    /// <summary>True for a character the system commits that <see cref="Finish"/> already gave out; it is not typed.</summary>
+    public bool Repeats(char c)
+    {
+        if (finished == null) return false;
+        if (finished[finishedAt] != c) { finished = null; return false; }
+        if (++finishedAt == finished.Length) finished = null;
+        return true;
+    }
+
+    /// <summary>Once a frame.</summary>
+    public void Tick() { if (finished != null && --finishedFrames <= 0) finished = null; }
+
     /// <summary>
     /// Builds the displayed string with the active preedit inserted over [<paramref name="selBegin"/>, <paramref name="selEnd"/>)
     /// of <paramref name="committed"/>, plus the composition underline span, active clause span, and visual caret index.

@@ -124,11 +124,20 @@ public partial class TabOutAlertDriver : Node
         var dDesktop = TabOutAlertHost.Notify(TabOutAlertEvent.Whisper);
         if (!dDesktop.Flash || !dDesktop.DesktopNotify) Fail("desktop opt-in did not set DesktopNotify");
 
+        // 4) The own name in chat flashes with both master switches off, unless its own switch is off
+        Settings.AlertFlash = false;
+        Settings.AlertDesktop = false;
+        var dName = TabOutAlertHost.Notify(TabOutAlertEvent.ChatName, "Tester");
+        if (!dName.Flash || dName.DesktopNotify) Fail($"own name: expected flash only, got Flash={dName.Flash} Desktop={dName.DesktopNotify}");
+        Settings.AlertChatName = false;
+        if (TabOutAlertHost.Notify(TabOutAlertEvent.ChatName, "Tester").Any) Fail("own name alerts with its switch off");
+        Settings.AlertChatName = true;
+
         string[] lines = File.Exists(logPath) ? File.ReadAllLines(logPath) : Array.Empty<string>();
         int flashCount = lines.Count(l => l.StartsWith("FLASH ", StringComparison.Ordinal));
         int notifyCount = lines.Count(l => l.StartsWith("NOTIFY ", StringComparison.Ordinal));
         GD.Print($"tabout-alert-check: logged {flashCount} FLASH, {notifyCount} NOTIFY lines");
-        if (flashCount != 7) Fail($"expected 7 FLASH lines, got {flashCount}");
+        if (flashCount != 8) Fail($"expected 8 FLASH lines, got {flashCount}");
         if (notifyCount != 1) Fail($"expected 1 NOTIFY line, got {notifyCount}");
 
         // Show test overlay banner beside the opened party invite box for the evidence shot

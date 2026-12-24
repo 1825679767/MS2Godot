@@ -226,6 +226,8 @@ public sealed class TalkCinematicController : UiController
         public long Exp, Meso, Karma, Lu, GuildExp, GuildFund;
         public int FamePoint, GuildCoin;
         public List<(int ItemId, int Rarity, int Count)> ChoiceRewards = new();
+        /// <summary>The first rows that are everybody's (<see cref="Ms2.Quest.CompleteReward.ForEveryone"/>); 0: every row asks for the job.</summary>
+        public int ForEveryone;
     }
     /// <summary>The guild coin item the complete talk adds for a quest's guild coins (cinematiccomponent.cpp:699).</summary>
     public const int GuildCoinItem = 0x1c9c6dd;
@@ -1327,7 +1329,8 @@ public sealed class TalkCinematicController : UiController
     }
 
     /// <summary>CQuestCompleteCinematicComponent::vfunc_2 (:630): nothing for an unknown or rewarded quest; else Quest mode 4
-    /// (quest, npc, choice 0), then (no redirect) mode 2 of the talk.</summary>
+    /// (quest, npc, choice 0; the global client's 0x1408fc100 sends the item picked from the quest's selectedItem rows, which no quest
+    /// of its data has, so 0 there too), then (no redirect) mode 2 of the talk.</summary>
     void QuestComplete(TalkContent c)
     {
         if (QuestOf(c.QuestId) == null) return;
@@ -1423,10 +1426,11 @@ public sealed class TalkCinematicController : UiController
         if (r.GuildExp != 0) reward.Gain(TalkGain.GuildExp, (double)r.GuildExp);
         if (r.GuildFund != 0) reward.Gain(TalkGain.GuildFund, (double)r.GuildFund);
         if (r.FamePoint != 0) reward.Gain(TalkGain.Fame, r.FamePoint);
-        // :692: the choice rewards with an item that suits the player's job group (FUN_140748050, ItemLimit::IsJobRecommended),
+        // :692: the choice rewards with an item that suits the player's job group (FUN_140748050, ItemLimit::IsJobRecommended; the
+        // global client, GMS2 @0x1408fc490, asks only for the rows of its job list),
         // then the guild coins (:697) as the coin item with its rank as the rarity (GetItemRank) and the coins as the count
-        var items = r.ChoiceRewards.Where(x => x.ItemId != 0 && Model.Tables.Items.Get(x.ItemId) is { } d
-                                               && d.IsJobRecommended(Model.Player.JobGroup)).ToList();
+        var items = r.ChoiceRewards.Where((x, i) => x.ItemId != 0 && Model.Tables.Items.Get(x.ItemId) is { } d
+                                                    && (i < r.ForEveryone || d.IsJobRecommended(Model.Player.JobGroup))).ToList();
         if (r.GuildCoin != 0) items.Add((GuildCoinItem, Model.Tables.Items.Get(GuildCoinItem)?.Rank ?? 0, r.GuildCoin));
         for (int i = 0; i < items.Count; i++)      // FillRewardItems (:333)
         {

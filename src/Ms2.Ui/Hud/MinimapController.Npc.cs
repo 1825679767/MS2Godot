@@ -89,6 +89,8 @@ public sealed partial class MinimapController
     public Func<int, bool> QuestTargetObject = _ => false;
     /// <summary>A client constant colour by key (NameTagColorFriendly, NameTagColorBoss, ...), 0 when unset.</summary>
     public Func<string, uint> ColorConstant = _ => 0;
+    /// <summary>The session's server speaks the global client's protocol (the colour of npc class 2).</summary>
+    public Func<bool> IsGms2 = () => false;
     /// <summary>m_minimapCell: the overlap pass's cell in pixels.</summary>
     public int OverlapCell = 50;
     /// <summary>FUN_1418fd2f0: the field is a house (map type 3); no named objects then.</summary>
@@ -164,7 +166,8 @@ public sealed partial class MinimapController
     /// - a quest mark (GetQuestState's icon is not 0xb): icon "quest", ResolveQuestIcon's frame and layer, the guide on with
     ///   GetQuestGuideText, shown as the npc is (IsProxyVisible);
     /// - else SetFromNpcData (GetNpcIcon, GetStateForIcon, GetLayerForNpc, shown with an icon other than "empty"), then
-    ///   IsProxyVisible; a dead npc keeps a boss icon at frame "die" and hides any other;
+    ///   IsProxyVisible; a dead npc keeps a boss icon at frame "die" and hides any other (the global client's 0x140df46c0
+    ///   hides none: the mark goes with the npc, and tests every npc for a boss icon, so a living boss is no quest target either);
     /// - an npc that is not a dead boss (bBoss is set in the dead branch alone) and that an active quest targets (HasMap)
     ///   takes icon quest_target_monster on the npc layer and m_64;
     /// - SetFromNpcData leaves the guide name: it keeps the last quest's text with the guide off.
@@ -198,11 +201,12 @@ public sealed partial class MinimapController
         n.Visible = e.Visible;
         if (n.Visible) n.Visible = n.Shown();
         bool boss = false;
-        if (n.Dead())
+        bool dead = n.Dead();
+        if (dead || Gms2)
         {
             boss = e.Icon is "boss" or "elite_boss" or "event_boss";      // IsBossIcon
-            if (boss) n.State = "die";
-            else n.Visible = false;
+            if (boss && dead) n.State = "die";
+            else if (!boss && !Gms2) n.Visible = false;
         }
         if (!boss && QuestTargetNpc(n.Row.Id))
         {
@@ -286,7 +290,7 @@ public sealed partial class MinimapController
         string name = tables.NpcNameWithTitle(r.Id) ?? "";
         if (tables.NpcFunctionName(r.Id) is { Length: > 0 } fn)
         {
-            string key = r.Friendly > 0 ? "NameTagColorFriendly" : r.ClassColorKey;
+            string key = r.Friendly > 0 ? "NameTagColorFriendly" : r.ClassColorKey(IsGms2());
             uint color = key == null ? 0 : ColorConstant(key);
             string colored = $"<FONT color='#{color:x}'>{fn}</FONT>";
             return ClientFormat.Format(tables.Common(multiRow ? "s_minimap_tooltip_function_npc" : "s_minimap_tooltip_function_npc_1row"),

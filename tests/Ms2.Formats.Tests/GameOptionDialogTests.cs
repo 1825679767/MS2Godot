@@ -3431,6 +3431,7 @@ public class GameOptionDialogTests
             ["touch_fade"] = OwnOptionTab.Touch,
             ["touch_page_return"] = OwnOptionTab.Touch,
             ["touch_camera_drag"] = OwnOptionTab.Touch,
+            ["touch_compact_chat"] = OwnOptionTab.Touch,
             ["touch_item1"] = OwnOptionTab.Touch,
             ["touch_item2"] = OwnOptionTab.Touch,
             ["touch_chain_place"] = OwnOptionTab.Touch,
@@ -3476,12 +3477,16 @@ public class GameOptionDialogTests
             ["update_check"] = OwnOptionTab.Backup,
             ["export_settings"] = OwnOptionTab.Backup,
             ["import_settings"] = OwnOptionTab.Backup,
+            ["settings_profiles"] = OwnOptionTab.Backup,
             ["bug_report_copy"] = OwnOptionTab.Backup,
             // Game > Screenshots
             ["open_screenshot_folder"] = OwnOptionTab.Screenshots,
             // Game > Backup & Support
             ["open_log_folder"] = OwnOptionTab.Backup,
             ["quick_setup"] = OwnOptionTab.Backup,
+            ["whats_new"] = OwnOptionTab.Backup,
+            // Game > Windows
+            ["map_pins"] = OwnOptionTab.Windows,
             // Game > Housing
             ["export_house_layout"] = OwnOptionTab.Housing,
             ["import_house_layout"] = OwnOptionTab.Housing,
@@ -3515,6 +3520,7 @@ public class GameOptionDialogTests
             ["chat_copy"] = OwnOptionTab.Chat,
             ["chat_log_file"] = OwnOptionTab.Chat,
             ["chat_web_links"] = OwnOptionTab.Chat,
+            ["chat_name_mark"] = OwnOptionTab.Chat,
             // Game > Notifications
             ["alert_flash"] = OwnOptionTab.Notifications,
             ["alert_desktop"] = OwnOptionTab.Notifications,
@@ -3524,6 +3530,7 @@ public class GameOptionDialogTests
             ["alert_ready_check"] = OwnOptionTab.Notifications,
             ["alert_guild_invite"] = OwnOptionTab.Notifications,
             ["alert_own_death"] = OwnOptionTab.Notifications,
+            ["alert_chat_name"] = OwnOptionTab.Notifications,
             // Game > Community
             ["trade_summary"] = OwnOptionTab.Community,
             // Game > Privacy
@@ -3542,6 +3549,8 @@ public class GameOptionDialogTests
             ["anisotropic"] = OwnOptionTab.Performance,
             ["screen_aa"] = OwnOptionTab.Performance,
             ["view_distance"] = OwnOptionTab.Performance,
+            ["handheld_preset"] = OwnOptionTab.Performance,
+            ["idle_frame_cap"] = OwnOptionTab.Performance,
             // Graphics > Lighting
             ["day_night"] = OwnOptionTab.Lighting,
             // Graphics > HDR Monitor
@@ -3651,9 +3660,9 @@ public class GameOptionDialogTests
         // Lobby (simple mode, the own pages unreachable): the settings backup is its own last section on Graphics, never
         // on two pages at once; outside the lobby it is back on Backup & Support (the screenshot folder: Screenshots).
         static string[] ButtonsOf(OwnOptionSlice s) => s.Rows.Where(r => r.Kind == OwnRowKind.Button).Select(r => r.Name).ToArray();
-        var backup = new[] { "m_exportSettings", "m_importSettings" };
+        var backup = new[] { "m_exportSettings", "m_importSettings", "m_settingsProfiles" };
         var bugReport = new[] { "m_bugReportCopy", "m_openScreenshotFolder", "m_openLogFolder" };
-        var setupButtons = new[] { "m_quickSetup" };
+        var setupButtons = new[] { "m_quickSetup", "m_whatsNew" };
         var simpleTabs = new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Lighting, OwnOptionTab.Backup, OwnOptionTab.Screenshots, OwnOptionTab.Housing };
         foreach (var tab in simpleTabs)
             d.ExtrasOf(tab).SetSimpleMode(true);
@@ -3887,7 +3896,9 @@ public class GameOptionDialogTests
         Assert.That(quickRow, Is.GreaterThan(copyRow), "the setup button follows the bug report");
         Assert.That(gfxRows.Any(r => r.Kind == OwnRowKind.Header), Is.False, "no group labels on Graphics");
         Assert.That(ExperimentalOptionPage.LobbyPass("quick_setup"), Is.EqualTo(2));
+        Assert.That(ExperimentalOptionPage.LobbyPass("whats_new"), Is.EqualTo(2));
         Assert.That(ExperimentalOptionPage.LobbyPass("import_settings"), Is.EqualTo(0));
+        Assert.That(ExperimentalOptionPage.LobbyPass("settings_profiles"), Is.EqualTo(0));
         Assert.That(ExperimentalOptionPage.LobbyPass("open_log_folder"), Is.EqualTo(1));
         lobbyDlg.Call("OnOpenTab", (int)OwnOptionTab.Graphics);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_bugReportCopy"), Is.True);

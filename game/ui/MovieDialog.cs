@@ -462,8 +462,10 @@ public partial class MovieDialog : Node2D
     void ShowView() => view.Visible = !folded && MovieLayerHost.Layers.IsVisible(depthLayer);
 
     /// <summary>The movie would show if it were not <see cref="Folded"/>.</summary>
-    public static bool IsShownOrFolded(MovieDialog m) => IsViewShown(m)
-        || m is { folded: true } && IsInstanceValid(m) && !m.released && m.Loaded && m.IsVisibleInTree() && MovieLayerHost.Layers.IsVisible(m.depthLayer);
+    public static bool IsShownOrFolded(MovieDialog m) => IsViewShown(m) || m is { folded: true } && IsInstanceValid(m) && m.ShowsUnfolded;
+
+    // the view of a folded one is off by itself, so it is asked of what holds the view
+    bool ShowsUnfolded => !released && Loaded && IsVisibleInTree() && MovieLayerHost.Layers.IsVisible(depthLayer);
 
     /// <summary>The layer for a finger's owner (<see cref="Ms2.Ui.Touch.TouchRoute.LayerOf"/>).</summary>
     public int TouchLayer => Ms2.Ui.Touch.TouchRoute.LayerOf(depthLayer, stageController.AlwaysOn && stageController.ReopenedAtFieldEnter, stageController.IsHudPiece);

@@ -17,7 +17,7 @@ public class TabOutAlertsTests
         {
             Assert.That(cfg.IsEventEnabled(ev), Is.True, $"per-event toggle ready when master enabled: {ev}");
             Assert.That(TabOutAlerts.Decide(ev, windowFocused: false, windowMinimized: false, cfg, "PlayerA").Any,
-                Is.False, $"default config must not alert for {ev}");
+                Is.EqualTo(ev == TabOutAlertEvent.ChatName), $"by default only the own name in chat alerts: {ev}");
         }
         Assert.That(ExperimentalOptionPage.DefaultOf("alert_flash"), Is.False);
         Assert.That(ExperimentalOptionPage.DefaultOf("alert_desktop"), Is.False);
@@ -37,7 +37,7 @@ public class TabOutAlertsTests
     }
 
     [Test]
-    public void UnfocusedOrMinimizedAlertsForAllSixEvents()
+    public void UnfocusedOrMinimizedAlertsForEveryEvent()
     {
         var cfg = TabOutAlertConfig.Default with { Flash = true };
         foreach (TabOutAlertEvent ev in Enum.GetValues<TabOutAlertEvent>())
@@ -75,6 +75,17 @@ public class TabOutAlertsTests
 
         cfg = new TabOutAlertConfig(Flash: true, DesktopNotify: true, OwnDeath: false);
         Assert.That(TabOutAlerts.Decide(TabOutAlertEvent.OwnDeath, false, false, cfg).Any, Is.False);
+    }
+
+    [Test]
+    public void TheOwnNameInChatFlashesWithoutTheMasterSwitchButNotifiesOnlyWithIt()
+    {
+        var d = TabOutAlerts.Decide(TabOutAlertEvent.ChatName, false, false, TabOutAlertConfig.Default, "Alice");
+        Assert.That((d.Flash, d.DesktopNotify, d.Body), Is.EqualTo((true, false, "Alice wrote your name in chat.")));
+        Assert.That(TabOutAlerts.Decide(TabOutAlertEvent.ChatName, true, false, TabOutAlertConfig.Default).Any, Is.False, "in front");
+        Assert.That(TabOutAlerts.Decide(TabOutAlertEvent.ChatName, false, false, new TabOutAlertConfig(true, true, ChatName: false)).Any, Is.False, "its own switch");
+        Assert.That(TabOutAlerts.Decide(TabOutAlertEvent.ChatName, false, false, TabOutAlertConfig.Default with { DesktopNotify = true }).DesktopNotify, Is.True);
+        Assert.That(ExperimentalOptionPage.DefaultOf("alert_chat_name"), Is.True);
     }
 
     [Test]

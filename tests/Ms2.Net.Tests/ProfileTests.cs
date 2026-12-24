@@ -85,8 +85,10 @@ public class ProfileTests {
         Assert.That(p.Number(Inbound.WaterGunSkill), Is.EqualTo((ushort) 0x131));
         // rows upstream lacks stay unmapped
         Assert.Throws<KeyNotFoundException>(() => p.Number(Inbound.DataPatch));
-        Assert.Throws<KeyNotFoundException>(() => p.Number(Inbound.UserChatItemLink));
-        Assert.Throws<KeyNotFoundException>(() => p.Number(Inbound.UserSkinColor));   // STILL-OPEN: the GMS2 number is not recovered
+        // two rows upstream's table lacks but the client reads: 0x1E (recorded, the items of a chat line) and 0x31 (CSceneStateGame's
+        // switch sends it to @0x140c089ad: the object id and the two skin colours)
+        Assert.That((p.Number(Inbound.UserChatItemLink), p.Number(Inbound.UserSkinColor)), Is.EqualTo(((ushort) 0x1E, (ushort) 0x31)));
+        Assert.That(p.Is(0x30, Inbound.UserSkinColor), Is.False, "0x30 is UserBattle");
         // the GMS2 client's CSceneStateGame switch (@0x140c0814f) sends 0x33 to @0x140c0927e: an i32 into the global, game menu dialog 0x4e28 refreshed
         Assert.That(p.Number(Inbound.AdventurerBar), Is.EqualTo((ushort) 0x33));
         Assert.That(p.Is(0x33, Inbound.AdventurerBar), Is.True);
@@ -103,7 +105,7 @@ public class ProfileTests {
         Assert.Throws<KeyNotFoundException>(() => p.Number(Outbound.PersonalInfoAgreement));
         // every other member is mapped, and the numbers stay unique per direction
         // (the failure message names the members to add a row for in Gms2Opcodes.cs)
-        Assert.That(Enum.GetValues<Inbound>().Where(o => o is not (Inbound.DataPatch or Inbound.UserChatItemLink or Inbound.UserSkinColor or Inbound.NpcSkillSpread or Inbound.TermTag or Inbound.AdventureProtect or Inbound.HomeBlock or Inbound.SkillRechargeUses or Inbound.ShutdownNotice) && !TryNumber(p, o)).Select(o => "Inbound." + o), Is.Empty, "no GMS2 number for");
+        Assert.That(Enum.GetValues<Inbound>().Where(o => o is not (Inbound.DataPatch or Inbound.NpcSkillSpread or Inbound.TermTag or Inbound.AdventureProtect or Inbound.HomeBlock or Inbound.SkillRechargeUses or Inbound.ShutdownNotice) && !TryNumber(p, o)).Select(o => "Inbound." + o), Is.Empty, "no GMS2 number for");
         Assert.That(Enum.GetValues<Outbound>().Where(o => o is not (Outbound.PersonalInfoAgreement or Outbound.ItemCompare) && !TryNumber(p, o)).Select(o => "Outbound." + o), Is.Empty, "no GMS2 number for");
     }
 

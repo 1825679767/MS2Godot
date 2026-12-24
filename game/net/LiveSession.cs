@@ -3160,7 +3160,7 @@ public partial class LiveSession : Node
                 }
                 case TriggerObjects.Dialog:
                 {
-                    var d = TriggerObjects.ReadDialog(r);
+                    var d = TriggerObjects.ReadDialog(r, GameProfile);
                     if (d.Kind is >= TriggerDialogCommand.Timer and <= TriggerDialogCommand.PvpDuel) FieldTimer.Set(d.Start, d.Duration, d.AutoRemove);   // WorldService::FUN_141bc6f60, every kind 1-5
                     if (d.Kind == TriggerDialogCommand.Timer) TriggerTimerReceived?.Invoke(d);
                     else if (d.Kind is TriggerDialogCommand.PvpObserver or TriggerDialogCommand.PvpDuel && PvpObserverReceived != null) PvpObserverReceived(d);
@@ -4483,7 +4483,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.LimitBreak))
             {
                 var lr = p.Reader();
-                var lp = LimitBreakPacket.Read(lr);   // CSceneStateGame::OnLimitBreak (@0x14173f1a0, scenestategame.cpp:6859)
+                var lp = LimitBreakPacket.Read(lr, game.Profile);   // CSceneStateGame::OnLimitBreak (@0x14173f1a0, scenestategame.cpp:6859)
                 GD.Print($"live: limit break mode {lp.Mode}");
                 LimitBreakReceived?.Invoke(lp, lr);
             }
@@ -4838,7 +4838,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RecallUser)) OnRecallUser(RecallUserPacket.Read(p.Reader()));   // OnRecallUser (scenestategame.cpp:4733): no ExpectEnd, the client reads no further
             else if (game.Is(p, Inbound.Rank)) OnRank(Ms2.Net.Packets.RankLists.Read(p.Reader()));   // CRankViewer::OnPacket (rankugcmarketbuy.cpp:258)
-            else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader()));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
+            else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader(), game.Profile));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
             else if (game.Is(p, Inbound.FieldWar)) OnFieldWar(Ms2.Net.Packets.FieldWarMessage.Read(p.Reader()));   // CSceneStateGame::OnFieldWar (scenestategame.cpp:9102)
             else if (game.Is(p, Inbound.WorldChampion)) OnWorldChampion(Ms2.Net.Packets.WorldChampionMessage.Read(p.Reader()));   // UIWorldChampionRewardDialog::OnPacket (uiworldchampionrewarddialog.cpp:243)
             else if (game.Is(p, Inbound.QuizEvent)) OnQuizEvent(Ms2.Net.Packets.QuizEventMessage.Read(p.Reader()));   // CSceneStateGame::OnQuizEvent (scenestategame.cpp:4379)
@@ -4895,13 +4895,13 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.AutoRevive)) AutoReviveStarted?.Invoke(AutoRevive.Read(p.Reader()).DurationMs);   // OnAutoRevive (:4332)
             else if (game.Is(p, Inbound.ItemPutOnOrOff))
             {
-                var o = ItemPutOnOrOff.Read(p.Reader());   // CSceneStateGame::OnItemPutOnOrOff (scenestategame.cpp:2575); no c2s answer
+                var o = ItemPutOnOrOff.Read(p.Reader(), game.Profile);   // CSceneStateGame::OnItemPutOnOrOff (scenestategame.cpp:2575); no c2s answer
                 if (LiveCheck) GD.Print($"live: item put on/off {o}");
                 if (o is ItemPutOnOrOff.MoveWorn move && Me.Apply(move, WornLayer, out bool movedWorn) && movedWorn) RedressOwn();   // mode 5: FUN_1411e4150 + redress + hub vfunc_22
             }
             else if (game.Is(p, Inbound.KeyTable))
             {
-                int mode = KeyTable.Apply(p.Reader());   // CKeyTable::OnKeyTable (keytable.cpp:285); no ExpectEnd: the client ignores trailing bytes
+                int mode = KeyTable.Apply(p.Reader(), game.Profile.IsGms2);   // CKeyTable::OnKeyTable (keytable.cpp:285); no ExpectEnd: the client ignores trailing bytes
                 // the bindings part names a stored table's size: a short one leaves actions unbound (blank guide key caps)
                 GD.Print($"live: key table mode {mode} ({KeyTable.PageCount} pages, page {KeyTable.CurrentPage}, "
                     + $"{(KeyTable.UsesDefaultKeys ? "default keys" : KeyTable.Bindings.Count + " bindings")})");
@@ -5073,7 +5073,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.FieldEntrance))
                 OnFieldEntrance(Ms2.Net.Packets.FieldEntrance.Read(p.Reader()));   // OnFieldEntrance (scenestategame.cpp:2366)
             else if (game.Is(p, Inbound.Pvp))
-                OnPvp(Ms2.Net.Packets.PvpMessage.Read(p.Reader()));   // OnPvp (scenestategame.cpp:4986)
+                OnPvp(Ms2.Net.Packets.PvpMessage.Read(p.Reader(), game.Profile));   // OnPvp (scenestategame.cpp:4986)
             else if (game.Is(p, Inbound.TeamPvp))
                 OnTeamPvp(Ms2.Net.Packets.TeamPvpMessage.Read(p.Reader()));   // UIPvPGuildTeamDialog::vfunc_79 (uipvpguildteamdialog.cpp:230)
             else if (game.Is(p, Inbound.PlayerKillNotice))
@@ -5194,7 +5194,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.SetPcBang))
                 OnSetPcBang(Ms2.Net.Packets.SetPcBang.Read(p.Reader()));   // OnSetPcbang (scenestategame.cpp:7952)
             else if (game.Is(p, Inbound.PcBangBonus))
-                OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader()));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
+                OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader(), game.Profile));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
             else if (game.Is(p, Inbound.Cash))
                 OnCash(Ms2.Net.Packets.CashPacket.Read(p.Reader()));   // CCashMarketMan::OnCash (cashinventorybag.cpp:304)
             else if (game.Is(p, Inbound.SmartRecommendBilling))
@@ -5306,6 +5306,7 @@ public partial class LiveSession : Node
                         if (LiveCheck) GD.Print($"live: title {tc.Title} on player {tc.ObjectId}: {(tagged ? $"tag '{remote.ShownName(tc.ObjectId)}'" : "not here")}");
                     }
                     if (m is UserEnvMessage.TitleAdded ta) TitleAdded?.Invoke(ta.Id);   // mode 0: the reward notify's title toast (:4424-4433)
+                    Mastery.SeparateOtherHomes = game.Profile.IsGms2;
                     if (Mastery.Apply(m)) MasteryEnvChanged?.Invoke();
                     if (Fame.Apply(m) is var fame && fame != Ms2.Ui.FameBook.Change.None)    // modes 0xa-0xd
                     {
@@ -5372,7 +5373,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.SkillBookTree))
             {
-                var t = SkillBookTreePacket.Read(p.Reader());   // UISkillBookTreeDialog::vfunc_79 (uiskillbookautodistributedialog.cpp:1962)
+                var t = SkillBookTreePacket.Read(p.Reader(), game.Profile);   // UISkillBookTreeDialog::vfunc_79 (uiskillbookautodistributedialog.cpp:1962)
                 GD.Print($"live: skill book tree mode {t.Mode} ({t.Tabs.Count} tabs)");
                 SkillBookTree?.Invoke(t);
             }

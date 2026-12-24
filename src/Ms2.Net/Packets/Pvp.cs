@@ -12,7 +12,7 @@ public abstract record PvpMessage(byte Mode) {
     /// <item>'e' 0x65: u8 win (the own PC's win or lose pose).</item>
     /// <item>'f' 0x66: CPVPManager::Clear, no body.</item>
     /// <item>0x67-0x6a, CPVPManager::OnMessage (pvpmanager.cpp:88) -> Unk_PvpTimer::OnMessage (@0x141017950,
-    /// unit_141017950_pvprankinglist.cpp:143-201), the field ranking: 0x67 i64 character id, i32 score, kill, death, n1c;
+    /// unit_141017950_pvprankinglist.cpp:143-201), the field ranking: 0x67 i64 character id, i32 score, kill, death, n1c (GMS2 @0x1408cce40: no n1c, 0 here);
     /// 0x68 i32 rank; 0x69 i32 string id, unicode name; 0x6a i64 character id, i32 damage (read as unsigned).</item>
     /// <item>4 (CGuildManager::SetTargetGuildAndNotify, guildmanager.cpp:1221): i64 guild id, unicode guild name. The client reads
     /// the packet through Unk_GuildTarget's CInputStream base: vfunc_4 is ReadInt64 and vfunc_8 ReadUnicodeString (commonfiles/stream.h).</item>
@@ -33,7 +33,9 @@ public abstract record PvpMessage(byte Mode) {
     /// Every other mode is a <see cref="PvpOther"/> with its body left unread: the client hands it to CPVPManager::OnMessage,
     /// whose three parts ignore a mode they do not know.
     /// </summary>
-    public static PvpMessage Read(ByteReader r) {
+    public static PvpMessage Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
+
+    public static PvpMessage Read(ByteReader r, ProtocolProfile profile) {
         byte mode = r.ReadByte();
         PvpMessage m;
         switch (mode) {
@@ -58,7 +60,7 @@ public abstract record PvpMessage(byte Mode) {
             case 0x19: m = new PvpRankDuelObserve(); break;
             case 0x1b: m = new PvpRankDuelRound(r.ReadInt(), r.ReadInt()); break;
             case 0x1a: case 0x1c: case 0x1d: case 0x1e: case 0x1f: m = new PvpRankDuelBanner(mode, r.ReadInt()); break;
-            case 0x67: m = new PvpRankRow(r.ReadLong(), r.ReadInt(), r.ReadInt(), r.ReadInt(), (uint)r.ReadInt()); break;
+            case 0x67: m = new PvpRankRow(r.ReadLong(), r.ReadInt(), r.ReadInt(), r.ReadInt(), profile.IsGms2 ? 0 : (uint)r.ReadInt()); break;
             case 0x68: m = new PvpLastRank(r.ReadInt()); break;
             case 0x69: m = new PvpKillNotice(r.ReadInt(), r.ReadUnicodeString()); break;
             case 0x6a: m = new PvpDamage(r.ReadLong(), (uint)r.ReadInt()); break;

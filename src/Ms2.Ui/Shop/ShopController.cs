@@ -613,12 +613,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     }
 
     /// <summary>ReadShopError (@0x141afa640, uishopdialog.cpp:1858): re-enables shop and shows the client's error notice or
-    /// message box for the server refusal code.</summary>
+    /// message box for the server refusal code. The global client (0x140e576b0) has no code 7: its codes from 7 on are ours less
+    /// one, and the default text shows the code as it was sent.</summary>
     public void ReadShopError(ShopError e)
     {
         if (e == null) return;
         EnableShop(true);
-        switch (e.Error)
+        switch (IsGms2 && e.Error >= 7 ? e.Error + 1 : e.Error)
         {
             case 8: case 9: case 29: break;
             case 2: case 13: SystemNotice?.Invoke(Common(0x49)); break;
@@ -2275,7 +2276,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         return 1;
     }
 
-    /// <summary>Whether wire item tags use GMS2 InitItemTags indices (GMS2_64 @0x14035a260).</summary>
+    /// <summary>The session is a GMS2 one: wire item tags use the GMS2 InitItemTags indices (GMS2_64 @0x14035a260), and the
+    /// GMS2 shop's error codes and sell question apply.</summary>
     public bool IsGms2;
     /// <summary>CNpcShopProductCli::GetMaxAffordableCount (npcshopproductbase.cpp:465): capped by owned currency and MaxBuyCount.</summary>
     public int MaxAffordableCount(Product p)

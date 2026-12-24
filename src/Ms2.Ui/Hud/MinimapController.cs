@@ -33,6 +33,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     /// <summary>The field's minimap image (field minimap table m_strImageName, e.g. map/minimap/02000001.dds); null = none.</summary>
     public string ImageName;
+    /// <summary>The global data set's client: a dead monster keeps its mark and a boss never takes the quest target's (<see cref="UpdateNpc"/>).</summary>
+    public bool Gms2;
     /// <summary>The field's minimap camera and image rectangles (CMinimap, read by MinimapViewport::InitFromFieldMinimap).</summary>
     public MinimapInfo Viewport;
     /// <summary>The field hides its minimap (m_nMinimapInvisible).</summary>
@@ -612,7 +614,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (PingAllowed && Host.Entity != null && !ReferenceEquals(pingListenersOn, Host.Entity))
         {
             pingListenersOn = Host.Entity;
-            Host.Invoke(Host.Entity, "addEventListener", "click", redPing ??= _ => { RedPing(); return null; }, false, 0, false);
+            Host.Invoke(Host.Entity, "addEventListener", "click", redPing ??= _ => { if (native is not { PinPress: true }) RedPing(); return null; }, false, 0, false);
             Host.Invoke(Host.Entity, "addEventListener", "rightClick", bluePing ??= _ => { BluePing(); return null; }, false, 0, false);
         }
     }
@@ -1134,6 +1136,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         // RemoveAllEntities: removeEntity for each entity the dialog made
         if (playerClip != null) Host.Invoke("removeEntity", playerClip);
         foreach (var m in Marks) if (m.Clip != null) { Host.Invoke("removeEntity", m.Clip); m.Clip = null; }
+        RemovePins();
         ClearBuddyHomes();
         RemoveReturn();
         // RemoveProxyEntities: FUN_141a3f730 with the proxy, so a pc's clip goes with its character id
@@ -1168,6 +1171,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         }
         BuildReturn();      // after the taxi (BuildTaxi, BuildTelescope, BuildReturn); its own layer, so the order is not drawn
         BuildNamed();
+        BuildPins();        // ours
         Host.Invoke("buildPlayers");
         CarryPings();
     }
@@ -1341,7 +1345,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             saveDirty = false;
             if (RememberState) SaveTransform();
         }
-        if (!fieldLoaded || Minimize) return;
+        if (!fieldLoaded || Minimize && native is not { View: not null }) return;     // a view from outside shows a minimized map too
         if (lastRefresh != 0 && nowMs - lastRefresh < 60) return;
         lastRefresh = nowMs;
         if (guideTimer == null) WatchGuideTimer();

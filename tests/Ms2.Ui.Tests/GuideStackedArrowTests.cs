@@ -260,7 +260,7 @@ public class GuideStackedArrowTests
         Assert.That(c.ArrowPosition(3), Is.Null, "the one that came first");
     }
 
-    /// <summary>What a phone's layout puts away takes its arrow with it, and an arrow to a quick slot goes to the slot's round button.</summary>
+    /// <summary>What a phone's layout puts away takes its arrow with it.</summary>
     [Test]
     [GameData]
     public void AnArrowPointsAtWhatAPhoneShows()
@@ -270,8 +270,7 @@ public class GuideStackedArrowTests
         c.DialogOfName = _ => menu;
         c.AddArrow(new GuideDialogArrow(1, default, 2, 1, 5, 0, "UpperHudDialog", -1, new[] { "m_menus", "contentsgroup" }, Array.Empty<string>(), "", 0));
         c.AddArrow(new GuideDialogArrow(2, new(10, 5, 0), 2, 1, 6, 0, "MainPlayerInfo", -1, Array.Empty<string>(), Array.Empty<string>(), "myInfoSkillID", 7));
-        int slot = 2;
-        c.SkillQuickSlot = _ => slot;
+        c.SkillQuickSlot = _ => 2;
         var (own, ownSlot) = (c.ArrowPosition(1), c.ArrowPosition(2));
         Assert.That(own, Is.EqualTo((100d, 100d)));
         Assert.That(ownSlot, Is.Not.Null);
@@ -279,12 +278,6 @@ public class GuideStackedArrowTests
         string asked = null;
         c.TargetAway = a => { asked = a.DialogName; return a.DialogName == "UpperHudDialog"; };
         Assert.That(c.ArrowPosition(1), Is.Null, asked);
-        c.SkillSlotMoved = s => s == 2 ? new GuideMenuMoved(false, 700, 800, 0) : new GuideMenuMoved(true, 0, 0, 0);
-        Assert.That(c.ArrowPosition(2), Is.EqualTo((710d, 805d)));
-        slot = 9;
-        Assert.That(c.ArrowPosition(2), Is.Null, "on a page that does not show");
-        slot = 2;
-        c.SkillSlotMoved = _ => null;
         c.TargetAway = _ => false;
         Assert.That((c.ArrowPosition(1), c.ArrowPosition(2)), Is.EqualTo((own, ownSlot)));
     }

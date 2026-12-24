@@ -261,6 +261,22 @@ public class MailListTests
         return (h, c, sent);
     }
 
+    /// <summary>The opened mail shows its meso with grouped digits, below and above 1,000, on both data sets: the KMS movie's
+    /// page takes the finished text, the GMS2 movie's page a number (GMS2 SetMailInfo 0x140db2370).</summary>
+    [TestCase(999, "999")]
+    [TestCase(1000, "1,000")]
+    [TestCase(1234567, "1,234,567")]
+    [GameData]
+    public void TheOpenedMailShowsItsMeso(long meso, string shown)
+    {
+        var (h, c, _) = Load(Book(M(101, 7, 5, meso: meso), M(101, 8, 5)));
+        c.SetMailInfo(7);
+        var page = h.Invoke(h.Child("m_contents"), "getChildAt", 0);
+        Assert.That(Rt.ToBoolean(h.Get(h.Get(page, "meso"), "visible")), Is.True, "the amount is there");
+        Assert.That(Rt.ToString(h.Get(h.Get(page, "meso"), "text")), Is.EqualTo(shown));
+        Assert.That(Rt.ToBoolean(h.Get(h.Get(page, "merat"), "visible")), Is.False, "no merat, no line");
+    }
+
     static bool Arrow(UiHost h, string name) => Rt.ToBoolean(h.Get(h.Child(name), "enabled"));
 
     static int Rows(UiHost h) => Rt.ToInt32(h.Get(h.Get(h.Child("m_list"), "dataProvider"), "length"));

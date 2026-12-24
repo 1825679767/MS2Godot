@@ -1109,10 +1109,10 @@ public sealed class ModelData
 
     /// <summary>
     /// The flipbook (NiFlipController) and uv (NiTextureTransformController) controllers on the mesh's NiTexturingProperty.
-    /// Only active, looping controllers; time keys of the flipbook are taken as evenly spaced. An active CLAMP uv controller
-    /// goes to UvHolds.
+    /// Only running (TimeCtl.Runs), looping controllers; time keys of the flipbook are taken as evenly spaced. A running CLAMP uv
+    /// controller goes to UvHolds.
     /// </summary>
-    static void ReadTextureControllers(NifFile nif, NifStruct mb, ModelMesh mesh)
+    static void ReadTextureControllers(NifFile nif, NifStruct mb, ModelMesh mesh, bool started)
     {
         var B = nif.Blocks;
         foreach (var p in mb.Ints("Properties"))
@@ -1146,7 +1146,7 @@ public sealed class ModelData
                 }
                 long flags = cb.IntOr("Flags", 0);
                 int cycle = (int)((flags >> 1) & 3);
-                if ((flags & 8) == 0 || cycle is not (0 or 2)) continue;   // inactive, or REVERSE
+                if (!TimeCtl.Runs(cb, started) || cycle is not (0 or 2)) continue;   // does not run, or REVERSE
                 if (cycle == 2 && cb.Type != "NiTextureTransformController") continue;
                 int slot = (int)cb.IntOr("Texture Slot", 0);
                 string slotName = slot < SlotNames.Length ? SlotNames[slot] : null;
@@ -1165,7 +1165,7 @@ public sealed class ModelData
                     long op = cb.IntOr("Operation", -1);
                     // Texture Slot of a Shader Map controller indexes the shader maps, not base/dark/glow/decal
                     if (cb.IntOr("Shader Map", 0) != 0) continue;
-                    if (op is < 0 or > 4 || ReadFloatAnim<UvAnim>(nif, cb, clamp: cycle == 2) is not { } ua) continue;
+                    if (op is < 0 or > 4 || ReadFloatAnim<UvAnim>(nif, cb, started, clamp: cycle == 2) is not { } ua) continue;
                     ua.Slot = slotName;
                     ua.Operation = (int)op;
                     (cycle == 2 ? mesh.UvHolds : mesh.UvAnims).Add(ua);
@@ -1188,17 +1188,17 @@ public sealed class ModelData
     }
 
     /// <summary>
-    /// The NiAlphaController on an NiMaterialProperty: only an active, looping one (flags bit 3, cycle LOOP) with an
+    /// The NiAlphaController on an NiMaterialProperty: only a running (TimeCtl.Runs), looping one with an
     /// NiFloatInterpolator over linear or Bezier keys; anything else leaves the static alpha.
     /// </summary>
-    static AlphaAnim ReadAlphaController(NifFile nif, NifStruct prop)
+    static AlphaAnim ReadAlphaController(NifFile nif, NifStruct prop, bool started)
     {
         var B = nif.Blocks;
         for (long c = prop.IntOr("Controller", -1), guard = 0; c >= 0 && guard < 16; guard++)
         {
             var cb = B[(int)c];
             c = cb.IntOr("Next Controller", -1);
-            if (cb.Type == "NiAlphaController" && ReadFloatAnim<AlphaAnim>(nif, cb) is { } aa) return aa;
+            if (cb.Type == "NiAlphaController" && ReadFloatAnim<AlphaAnim>(nif, cb, started) is { } aa) return aa;
         }
         return null;
     }
@@ -1210,7 +1210,7 @@ public sealed class ModelData
     /// (the footprints, bg/common/eff_light_footprint.nif: nif alpha 0, held at the last key). Same rule as
     /// <see cref="ModelMesh.UvHolds"/>.
     /// </summary>
-    static (float Held, float Start)? ReadAlphaHold(NifFile nif, NifStruct prop)
+    static (float Held, float Start)? ReadAlphaHold(NifFile nif, NifStruct prop, bool started)
     {
         var B = nif.Blocks;
         for (long c = prop.IntOr("Controller", -1), guard = 0; c >= 0 && guard < 16; guard++)
@@ -1221,20 +1221,20 @@ public sealed class ModelData
             // once for it, so the material keeps its stored alpha
             long f = cb.IntOr("Flags", 0);
             if (cb.Type != "NiAlphaController" || (f & 1) != 0 || (f & 0x20) != 0) continue;
-            if (ReadFloatAnim<AlphaAnim>(nif, cb, clamp: true) is { } aa) return (aa.KeyAt(aa.Stop), aa.ClampedAt(0f));
+            if (ReadFloatAnim<AlphaAnim>(nif, cb, started, clamp: true) is { } aa) return (aa.KeyAt(aa.Stop), aa.ClampedAt(0f));
         }
         return null;
     }
 
     /// <summary>
-    /// An active, looping (flags bit 3, cycle LOOP) float controller with an NiFloatInterpolator over linear or Bezier
+    /// A running (TimeCtl.Runs), looping float controller with an NiFloatInterpolator over linear or Bezier
     /// keys, or null.
     /// </summary>
-    static T ReadFloatAnim<T>(NifFile nif, NifStruct cb, bool clamp = false) where T : FloatAnim, new()
+    static T ReadFloatAnim<T>(NifFile nif, NifStruct cb, bool started, bool clamp = false) where T : FloatAnim, new()
     {
         var B = nif.Blocks;
         long flags = cb.IntOr("Flags", 0);
-        if ((flags & 8) == 0 || ((flags >> 1) & 3) != (clamp ? 2 : 0)) return null;   // inactive, or not a loop (a clamp when asked)
+        if (!TimeCtl.Runs(cb, started) || ((flags >> 1) & 3) != (clamp ? 2 : 0)) return null;   // does not run, or not a loop (a clamp when asked)
         float start = cb.Float("Start Time"), stop = cb.Float("Stop Time");
         long ip = cb.IntOr("Interpolator", -1);
         if (stop <= start || ip < 0 || B[(int)ip].Type != "NiFloatInterpolator") return null;
@@ -1258,8 +1258,8 @@ public sealed class ModelData
     /// An NiMorphMeshModifier with relative targets (FLAG_RELATIVETARGETS) on POSITION alone, as every morph in the field
     /// data, and the NiMorphWeightsController on the mesh. The modifier rewrites POSITION as target 0 (MORPH_POSITION)
     /// plus each weighted target (NiMorphingKernel.cpp:30-40, weights under 0.001 skipped) on its first update, so the
-    /// stored POSITION is not what is drawn: Positions becomes target 0. A controller that does not run (inactive,
-    /// MANAGERCONTROLLED, a cycle other than LOOP or CLAMP) leaves the stored MORPHWEIGHTS, as does a target whose
+    /// stored POSITION is not what is drawn: Positions becomes target 0. A controller that does not run (TimeCtl.Runs:
+    /// inactive in a nif that is not started, or MANAGERCONTROLLED; a cycle other than LOOP or CLAMP) leaves the stored MORPHWEIGHTS, as does a target whose
     /// NiFloatInterpolator does not update (no data and the invalid value -FLT_MAX; NiMorphWeightsController::Update
     /// keeps the weight when Update fails); a target with no data and a valid value takes that value. Morph is set when
     /// a target has linear or Bezier keys; otherwise the fixed weights are baked into Positions.
@@ -1268,7 +1268,7 @@ public sealed class ModelData
     /// STILL-OPEN: absolute targets, morphed normals (FLAG_UPDATENORMALS), skinned morphs, TCB or other key types: none
     /// in the field or effect data (EffectMorphSweepTests); they keep the stored POSITION.
     /// </summary>
-    static void ReadMorph(NifFile nif, NifStruct mb, Dictionary<string, (double[] v, int n)> s, bool skinned, ModelMesh mesh)
+    static void ReadMorph(NifFile nif, NifStruct mb, Dictionary<string, (double[] v, int n)> s, bool skinned, ModelMesh mesh, bool started)
     {
         var B = nif.Blocks;
         NifStruct mod = null;
@@ -1299,8 +1299,8 @@ public sealed class ModelData
             long cf = cb.IntOr("Flags", 0);
             int cycle = (int)((cf >> 1) & 3);
             float start = cb.Float("Start Time"), stop = cb.Float("Stop Time");
-            // ACTIVE (0x8) and not MANAGERCONTROLLED (0x20), LOOP or CLAMP
-            if ((cf & 8) == 0 || (cf & 0x20) != 0 || cycle is not (0 or 2) || stop < start) break;
+            // running (TimeCtl.Runs), LOOP or CLAMP
+            if (!TimeCtl.Runs(cb, started) || cycle is not (0 or 2) || stop < start) break;
             (anim.Start, anim.Stop, anim.Frequency, anim.Phase, anim.Clamp) = (start, stop, cb.Float("Frequency"), cb.Float("Phase"), cycle == 2);
             var ips = cb.Ints("Interpolators");
             for (int t = 1; t < nt && t < ips.Length; t++)
@@ -1789,9 +1789,11 @@ public sealed class ModelData
     /// EffectMesh.Master and draws them only as clones.
     /// <paramref name="onlyBlock"/> reads that one NiMesh block and no other, culled or a master or not, for a reader that takes
     /// a mesh's properties without drawing it (EffectScene.WalkedMesh, the swoosh).
+    /// <paramref name="started"/>: the nif plays as an effect, which starts its inactive controllers too
+    /// (<see cref="TimeCtl.Runs"/>); a map object, an npc and an item keep the file's.
     /// STILL-OPEN: a KF sequence's visibility track (KfAnimation reads none) that shows such a node in a model.
     /// </summary>
-    public static ModelData Load(NifFile nif, bool keepCulledSubtrees = false, bool keepMasterParticles = false, int onlyBlock = -1)
+    public static ModelData Load(NifFile nif, bool keepCulledSubtrees = false, bool keepMasterParticles = false, int onlyBlock = -1, bool started = false)
     {
         var B = nif.Blocks;
         var md = new ModelData();
@@ -1892,8 +1894,8 @@ public sealed class ModelData
             mesh.Flags = (int)b.IntOr("Flags", 0);
             ReadMaterial(nif, b, mesh);
             mesh.AlphaBoost = AlphaBoost(nif, i);
-            ReadTextureControllers(nif, b, mesh);
-            ReadMorph(nif, b, s, skinned, mesh);
+            ReadTextureControllers(nif, b, mesh, started);
+            ReadMorph(nif, b, s, skinned, mesh, started);
             // the submeshes (skin partitions): each draws its own INDEX region over its own vertex region
             int submeshes = (int)b.IntOr("Num Submeshes", 1);
             var vertexRegions = SubmeshRegions(nif, i, positionKey, submeshes, nv);
@@ -1920,8 +1922,8 @@ public sealed class ModelData
                     mesh.Specular = Rgb("Specular Color");
                     mesh.Glossiness = prop.Float("Glossiness");
                     mesh.MaterialAlpha = mesh.NifAlpha = prop.Float("Alpha");
-                    mesh.AlphaAnim = ReadAlphaController(nif, prop);
-                    if (mesh.AlphaAnim == null && ReadAlphaHold(nif, prop) is { } held) (mesh.MaterialAlpha, mesh.AlphaHoldStart, mesh.AlphaHeld) = (held.Held, held.Start, true);
+                    mesh.AlphaAnim = ReadAlphaController(nif, prop, started);
+                    if (mesh.AlphaAnim == null && ReadAlphaHold(nif, prop, started) is { } held) (mesh.MaterialAlpha, mesh.AlphaHoldStart, mesh.AlphaHeld) = (held.Held, held.Start, true);
                     mesh.HasAlphaController = AnyAlphaController(nif, prop);
                 }
                 if (prop.Type == "NiSpecularProperty") mesh.SpecularOn = (prop.IntOr("Flags", 0) & 1) != 0;

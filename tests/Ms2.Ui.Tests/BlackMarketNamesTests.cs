@@ -146,4 +146,35 @@ public class BlackMarketNamesTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    /// <summary>The setup step writes the file, a second one finds it current, and the first use in a session reads it; data with
+    /// the client's table gets none.</summary>
+    [GameData]
+    [Test]
+    public void TheSetupWritesTheIds()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var dir = Path.Combine(TestContext.CurrentContext.WorkDirectory, "bmsetup-" + Guid.NewGuid().ToString("N"));
+        var store = new CacheStore(dir);
+        var outcomes = new List<CacheStore.Outcome>();
+        var (of, logged) = (CacheStore.Of, CacheStore.Logged);
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            bool built = BlackMarketItemIds.BuildCache(packs, store);
+            TestContext.WriteLine($"{DataSets.Name}: built {built} in {sw.ElapsedMilliseconds} ms");
+            Assert.That(built, Is.EqualTo(TablePath.Resolve(packs, "blackMarketSearchableItemID.xml") == null));
+            Assert.That(BlackMarketItemIds.BuildCache(packs, store), Is.False, "current");
+            if (!built) return;
+            CacheStore.Of = p => p == packs ? store : null;
+            CacheStore.Logged = o => { lock (outcomes) outcomes.Add(o); };
+            Assert.That(BlackMarketItemIds.Of(packs, new ItemDataTable(packs)), Is.Not.Empty);
+            Assert.That(outcomes.Where(o => o.Piece == BlackMarketItemIds.Piece).Select(o => o.Source), Is.EqualTo(new[] { "cache" }));
+        }
+        finally
+        {
+            (CacheStore.Of, CacheStore.Logged) = (of, logged);
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }

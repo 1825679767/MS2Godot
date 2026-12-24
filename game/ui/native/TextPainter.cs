@@ -60,6 +60,20 @@ public sealed class PaintStyle
         Color = color;
     }
 
+    PaintStyle(PaintStyle from, float factor, bool shadow, Color shadowColor, float blur, float strength, Vector2 offset)
+    {
+        (FontClass, Size, Color, Align, Grown) = (from.FontClass, from.Size * factor, from.Color, from.Align, from.Grown);
+        (Shadow, ShadowColor, Blur, Strength, ShadowOffset) = (shadow, shadowColor, blur, strength, offset);
+        (Leading, Multiline, Wrap) = (from.Leading * factor, from.Multiline, from.Wrap);
+    }
+
+    /// <summary>The style drawn <paramref name="factor"/> times as large, its shadow with it: text for a finger's window stays
+    /// sharp, because the glyphs are read at that size.</summary>
+    public PaintStyle Scaled(float factor) =>
+        new(this, factor, Shadow, ShadowColor, Blur * factor, Strength, ShadowOffset * factor);
+    /// <summary>The style with an even outline <paramref name="width"/> wide instead of its shadow, for text without a ground.</summary>
+    public PaintStyle Outlined(Color color, float width) => new(this, 1, true, color, 2 * width + 1, 10, Vector2.Zero);
+
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
     public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);
@@ -223,6 +237,32 @@ public sealed partial class TextPainter
         int ramp = (int)TextNode.CachedSize(style.Size * scaleY * Scale, false);
         var font = assets.FontFor(style.FontClass, false, 0, UiAssets.HalfSubpixel(ramp));
         return font == null ? 0 : Shape(text, style.FontClass, ramp, font).Width * style.Size * scaleY / ramp;
+    }
+
+    /// <summary>Where the pen stands before each character of a line and behind its last, in the units <see cref="Width"/> has.
+    /// The characters of one glyph all but the first have the place behind it.</summary>
+    public double[] Pens(PaintStyle style, string text, float scaleY = 1)
+    {
+        var at = new double[(text?.Length ?? 0) + 1];
+        if (at.Length == 1 || style == null) return at;
+        int ramp = (int)TextNode.CachedSize(style.Size * scaleY * Scale, false);
+        var font = assets.FontFor(style.FontClass, false, 0, UiAssets.HalfSubpixel(ramp));
+        if (font == null) return at;
+        double k = style.Size * scaleY / ramp, pen = 0;
+        // a glyph names its characters by code point; a character of two halves is one there and two here
+        int point = 0, i = 0;
+        foreach (ref readonly var g in Shape(text, style.FontClass, ramp, font).Glyphs.AsSpan())
+        {
+            for (; point < g.End && i < text.Length; point++)
+            {
+                at[i] = point <= g.Start ? pen : pen + g.Advance * g.Repeat * k;
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { i++; at[i] = pen + g.Advance * g.Repeat * k; }
+                i++;
+            }
+            pen += g.Advance * g.Repeat * k;
+        }
+        for (; i <= text.Length; i++) at[i] = pen;
+        return at;
     }
 
     /// <summary><see cref="Width"/> up to whole raster pixels, as a movie's field measures a line it makes smaller to fit

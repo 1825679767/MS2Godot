@@ -43,6 +43,10 @@ public sealed class DungeonRewardDialogController : UiController
     public override string Movie => "uidungeonrewarddialog";
     public override int LoadLayer => CommonDepth.CinematicDialog;   // m_2c = 0x1b (uidungeonrewarddialog.cpp:294)
     protected override string EntityMethod => "alignment";
+    /// <summary>The session's server speaks the global client's protocol.</summary>
+    public bool IsGms2;
+    /// <summary>The global client's window has flag 1 (its constructor @0x14077db40), so Escape leaves it open; the Korean one has none.</summary>
+    public override bool NotClosable => IsGms2;
     /// <summary>
     /// The round boxes (dungeon_reward_numLeft, numCenter, numRight) draw their digits with the image font massive_common_fontimage,
     /// which only uimassiveevent defines; uidungeonrewarddialog does not import it. The client finds it by name because the massive

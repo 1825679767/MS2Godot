@@ -47,7 +47,8 @@ public sealed class PadVirtualKeyboard
         hideGrace = Math.Max(0, hideGraceFrames);
     }
 
-    /// <summary>Builds a <see cref="Target"/> snapshot from an AS3 editable <see cref="AsTextField"/>.</summary>
+    /// <summary>Builds a <see cref="Target"/> snapshot from an AS3 editable <see cref="AsTextField"/>. Without a selection the
+    /// start is the caret and the end -1, as DisplayServer.VirtualKeyboardShow reads them.</summary>
     public static Target ForTextField(AsTextField tf) => new(
         Owner: tf,
         Text: tf.text ?? "",
@@ -55,7 +56,8 @@ public sealed class PadVirtualKeyboard
         Multiline: tf.multiline,
         MaxLength: tf.maxChars > 0 ? tf.maxChars : -1,
         SelectionStart: tf.SelBegin,
-        SelectionEnd: tf.SelEnd,
+        // Android's keyboard takes any end as a selection, and then sends one delete for a whole replaced word
+        SelectionEnd: tf.SelEnd > tf.SelBegin ? tf.SelEnd : -1,
         Numeric: OskPlatform.DigitsOnly(tf.restrict));
 
     /// <summary>
@@ -70,6 +72,7 @@ public sealed class PadVirtualKeyboard
             if (!Shown || !ReferenceEquals(ShownOwner, focusOwner))
             {
                 Shown = true;
+                followed = null;
                 ShownOwner = focusOwner;
                 show(readTarget());
             }
@@ -83,6 +86,22 @@ public sealed class PadVirtualKeyboard
             ShownOwner = null;
             hide();
         }
+    }
+
+    object followed;
+    int followedVersion;
+
+    /// <summary>
+    /// Once a frame after <see cref="Sync"/>, for a keyboard that edits a copy of the text: shows it again, with the text as it
+    /// is now, when <paramref name="version"/> says the field changed by anything but its keys since it was shown.
+    /// </summary>
+    public void Follow(object focusOwner, int version, Func<Target> readTarget)
+    {
+        if (!Shown || !ReferenceEquals(ShownOwner, focusOwner)) return;
+        bool same = ReferenceEquals(followed, focusOwner);
+        if (same && version == followedVersion) return;
+        (followed, followedVersion) = (focusOwner, version);
+        if (same) Reopen(focusOwner, readTarget);
     }
 
     /// <summary>

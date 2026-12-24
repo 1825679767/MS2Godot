@@ -50,9 +50,15 @@ public sealed record ItemCreateBody(int ItemId, int Count, byte Rarity, int D, i
 
 /// <summary>Outbound RequestItemCreate: the item create dialog's request. SendRequestItemCreate @0x1419b5370 writes
 /// <see cref="ItemCreateBody"/> (CCCreateItemPacket::vfunc_0 @0x1401fac20); UIItemOptionCreateDialog::FUN_1412d2e50
-/// (uiitemoptioncreatedialog.cpp:195-240) fills it.</summary>
-public sealed record ItemCreateRequest(ItemCreateBody Body) : IOutPacket
+/// (uiitemoptioncreatedialog.cpp:195-240) fills it.
+/// <para>GMS2: not sent. The GMS2 client has another body (@0x1401fb960: no third i32 after the rarity, nine option groups with
+/// a value and a rate each) but no window that sends it.</para></summary>
+public sealed record ItemCreateRequest(ItemCreateBody Body) : IProfileOutPacket
 {
+    public bool SentOn(ProtocolProfile profile) => !profile.IsGms2;
+
+    public void Write(ByteWriter w, ProtocolProfile profile) => Write(w);
+
     public Outbound Op => Outbound.RequestItemCreate;
 
     public void Write(ByteWriter w) => Body.Write(w);

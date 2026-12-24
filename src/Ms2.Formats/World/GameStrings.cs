@@ -528,11 +528,12 @@ public sealed class GameStrings
     /// translator would show the raw key: the GMS2 data enables UnlimitedEnchant (NA level 1, Live row 47) and its bag button
     /// and dialog ask for these keys, yet no GMS2 table has a row for them (the KMS tables do). Written here, not copied from
     /// either data set; it fills only keys no table of the data has (<see cref="FillMissing"/>), so a data set that carries the
-    /// text keeps its own. It also holds the text of our own features (keys starting $s_ms2godot_), which no data set has. A
+    /// text keeps its own. The wedding, mentoring and collection event rows are in <see cref="OwnDialogText"/>. It also holds the
+    /// text of our own features (keys starting $s_ms2godot_), which no data set has. A
     /// string folder's translation file (<see cref="OwnTranslation"/>, docs/translations.md) translates every key here and wins
     /// over this English. The client reads no such list (ours).
     /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> OwnFlashText = new Dictionary<string, string>
+    public static readonly IReadOnlyDictionary<string, string> OwnFlashText = new Dictionary<string, string>(OwnDialogText.Rows)
     {
         ["$s_inventory_unlimited_enchant"] = "Limit Break",
         ["$s_inventory_unlimited_enchant_tooltip"] = "<FONT color='#FFD200' size='15' >Limit Break</FONT>\n<FONT size='3'> </FONT>\nPush a piece of equipment past its enchant cap.\nCalls the NPC who performs limit breaks.",
@@ -542,6 +543,14 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Pick the gear you want to take past its cap.</font>",
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
+        // the quest journal for touch
+        ["$s_ms2godot_quest_track"] = "Track",
+        ["$s_ms2godot_quest_tracked"] = "Tracked",
+        ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
+        ["$s_ms2godot_quest_tracked_quests"] = "Tracked quests",
+        ["$s_ms2godot_quest_of"] = "{0} of {1}",
+        ["$s_ms2godot_quest_chapter"] = "{0} of {1} quests",
+        ["$s_ms2godot_quest_ready"] = "Ready to hand in",
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         // login and character select, while the chosen language's tables are written (the first time only)

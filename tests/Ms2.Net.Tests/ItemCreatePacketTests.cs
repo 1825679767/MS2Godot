@@ -34,7 +34,9 @@ public class ItemCreatePacketTests {
     }
 
     [Test] public void AGivenSlotIsWrittenAsFlagAndByte() {
-        var w = new ByteWriter(); new ItemCreateRequest(new ItemCreateBody(1, 1, 0, 0, 0, 0, G: 3)).Write(w);
+        Ms2.Net.Wire.IProfileOutPacket request = new ItemCreateRequest(new ItemCreateBody(1, 1, 0, 0, 0, 0, G: 3));
+        Assert.That((request.SentOn(Ms2.Net.ProtocolProfile.Kms2525), request.SentOn(Ms2.Net.ProtocolProfile.Gms2)), Is.EqualTo((true, false)), "the GMS2 client has no such send");
+        var w = new ByteWriter(); request.Write(w);
         var r = Reader(w);
         r.ReadInt(); r.ReadInt(); r.ReadByte(); r.ReadInt(); r.ReadInt(); r.ReadInt();
         Assert.That((r.ReadByte(), r.ReadByte()), Is.EqualTo(((byte) 1, (byte) 3)));

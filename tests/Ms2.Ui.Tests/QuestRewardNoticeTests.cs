@@ -79,8 +79,7 @@ public class QuestRewardNoticeTests
         }
         long meso = table.Rewards.Meso(d, ctx);
         if (meso != 0) want.Add($"money {meso} 0");
-        foreach (var item in d.Complete.ChoiceRewards)
-            if (item.ItemId != 0 && item.ItemId % 2 == 0) want.Add($"item {item.ItemId} {item.Rank}");
+        foreach (var item in d.Complete.Given(id => id % 2 == 0)) want.Add($"item {item.ItemId} {item.Rank}");
         if (WeddingToast(d))
             want.Add($"icon {QuestNotices.WeddingExpIcon} 0 {ClientFormat.Format(table.Common("s_system_quest_reward_wedding_exp") ?? "", d.Complete.WeddingExp)}");
         if (MissionLine(d))
@@ -100,7 +99,8 @@ public class QuestRewardNoticeTests
         {
             var r = new Rig(table);
             r.Start(d);
-            var want = d.AcceptRewards.Select(i => $"item {i.ItemId} {i.Rank}").ToList();   // no exp, meso, line or filter on accept; the rank is the grade
+            // no exp, meso or line on accept, and no filter but the job of the global job list; the rank is the grade
+            var want = d.AcceptRewards.Where((x, at) => at < (d.AcceptForEveryone ?? int.MaxValue) || x.ItemId % 2 == 0).Select(i => $"item {i.ItemId} {i.Rank}").ToList();
             if (want.Count != 0) withItems++;
             rankNotCount += d.AcceptRewards.Count(i => i.Rank != i.Count);
             if (!r.Log.SequenceEqual(want)) problems.Add($"{d.Id}: {string.Join("|", r.Log)} != {string.Join("|", want)}");
@@ -441,5 +441,36 @@ public class QuestRewardNoticeTests
         r.Notices.ShowRewards(d.Id, 1);
         Assert.That(r.Log.Count, Is.EqualTo(1));
         Assert.That(r.Log[0], Does.StartWith("line "));
+    }
+
+    /// <summary>The global client adds the hot time of the quest exp (0x31) and of the quest meso (0x32), a rate and a flat value, from the
+    /// ignore level up (@0x140be1670); the Korean one shows no bonus beside the meso.</summary>
+    [DataCase("MS2_DATA", "KR")]
+    [DataCase("MS2_GMS2_DATA", "NA")]
+    [GameData]
+    public void TheGlobalHotTimeIsAddedToTheExpAndTheMeso(string variable, string region)
+    {
+        var table = Table(region);
+        int low = 0, high = 0;
+        foreach (var d in table.Quests)
+        {
+            if (table.Rewards.Meso(d, new QuestRewards.Context(50, 0)) == 0 || table.Rewards.Exp(d, new QuestRewards.Context(50, 0)) == 0) continue;
+            (long Value, long Extra) Toast(string kind, Func<int, (float, float)?> added)
+            {
+                var r = new Rig(table);
+                if (added != null) r.Notices.HotTimeAdded = added;
+                r.Start(d); r.Log.Clear(); r.Complete(d.Id);
+                var p = r.Log.First(l => l.StartsWith(kind + " ")).Split(' ');
+                return (long.Parse(p[1]), long.Parse(p[2]));
+            }
+            (float, float)? Both(int type) => type == 0x31 ? (0.25f, 5f) : (0.5f, 7.9f);
+            var (money, exp) = (Toast("money", Both), Toast("exp", Both));
+            bool on = d.Level >= 10;
+            if (on) high++; else low++;
+            Assert.That(money.Extra, Is.EqualTo(on ? (long)((float)money.Value * 1.5f + 7f - (float)money.Value) : 0), $"quest {d.Id}");
+            Assert.That(exp.Extra, Is.EqualTo(on ? (long)((float)exp.Value * 1.25f + 5f - (float)exp.Value) : 0), $"quest {d.Id}");
+            Assert.That(Toast("money", null).Extra, Is.EqualTo(0), $"quest {d.Id}");
+        }
+        Assert.That((low > 0, high > 0), Is.EqualTo((true, true)));
     }
 }

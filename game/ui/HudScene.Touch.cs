@@ -328,14 +328,15 @@ public partial class HudScene
 
     // ---- the frame ----
 
-    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     /// <summary>The player plays with the touch controls: they are wanted and no key or pad has hidden them since.</summary>
     public bool TouchPlays => touchOn && !touchHidden;
 
+    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     void TickTouch(double delta)
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
         if ((touchPlaced || compactOn) && (!touchOn || touchHidden)) HomeTouchPlaces();
+        if (!touchUp && touchHidBar != null && !BarStaysAway) HideBarForTouch(false);
         if (!touchOn && !touchUp && !touchMouseOff && touchView == null) return;
         var vp = GetViewport();
         EndTouchClick(vp);
@@ -344,13 +345,15 @@ public partial class HudScene
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {
-            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old
+            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; As3View.FingerMouse = null; Input.EmulateMouseFromTouch = true; }
             if (!touchOn && touchDown == 0) FreeTouch();
             if (!allowed || touchDown != 0 || Input.IsMouseButtonPressed(MouseButton.Left)) return;
             StartTouch();
         }
         int windows = As3View.WindowsIn(vp);
-        if (windows > touchWindows) SetTouchOpen(TouchOpen.None);
+        // with the last buff gone nothing is open any more: the next tap is the world's
+        if (windows > touchWindows || touchOpen == TouchOpen.Buffs && !TouchHasBuffs) SetTouchOpen(TouchOpen.None);
         RefreshTouchLayout(vp, delta);
         SyncTouchCompact();
         RefreshTouchPlaces(delta);
@@ -358,6 +361,7 @@ public partial class HudScene
         if ((TouchContextChanged(delta) || windows > touchWindows) && touchReader.AnyFinger) touchReader.ReleaseAll();
         touchWindows = windows;
 
+        touchReader.HoldPage = touchAssigning;     // a skill or an item may be on its way to a slot of the page that shows
         touchReader.Tick(Time.GetTicksMsec());
         while (touchReader.Next(out var e)) DoTouch(e, vp);
         touchKeys.Frame();
@@ -370,7 +374,7 @@ public partial class HudScene
         int notches = (int)(touchPinch / TouchPinchMm);
         if (notches != 0) { touchPinch -= notches * TouchPinchMm; Field.Active?.Wheel(notches); }
         TickTouchTarget();
-        HideBarForTouch(skillBookMovie == null && !InventoryOpen);
+        HideBarForTouch(!TouchBarWanted(delta));
         TickTouchCompact(delta);
         SyncTouchView();
     }
@@ -450,7 +454,7 @@ public partial class HudScene
         TouchInput.Reset();
         touchAimRecord = null;
         touchTarget = 0;
-        HideBarForTouch(false);
+        HideBarForTouch(BarStaysAway);
         if (touchView != null) touchView.Visible = touchCorner.Visible = false;
         UiStage.OutsideSlot = null;
         // what is open closes; the places stay for a moment's pause
@@ -529,6 +533,7 @@ public partial class HudScene
         }
         SetTouchOpen(TouchOpen.None);
         touchLayout.Resolve(size.X, size.Y, dpi, Settings.TouchSize, Settings.TouchLeftHanded, insets.X, insets.Y, insets.Z, insets.W, floor, compact);
+        touchSettle = TouchSettleSeconds;       // the map and the bars take their new size a moment later
         touchReader.ChainPlace = Math.Min(touchChainPlace, touchLayout.PagePlaces - 1);
         touchSlotWait = 0;
         for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++) touchLayout.Show(b, true);
@@ -602,6 +607,7 @@ public partial class HudScene
         for (int i = touchLayout.PagePlaces; i < TouchLayout.Slots && dash < 0; i++)
             if (!touchSlots[i].Empty && !touchSlots[i].IsItem && touchSlots[i].Skill.Aim == TouchAim.Move) dash = i;
         int item1 = TouchItemSlot(0, -1), item2 = TouchItemSlot(1, item1), chain = touchReader.ChainPlace >= 0 ? TouchChainSlot() : -1;
+        if (touchLayout.IsCompact && item1 < 0) (item1, item2) = (item2, -1);     // one button for both: never none while there is an item
         bool changed = dash != touchView.DashSlot || item1 != touchView.ItemSlot[0] || item2 != touchView.ItemSlot[1] || chain != touchView.ChainSlot;
         (touchView.DashSlot, touchView.ItemSlot[0], touchView.ItemSlot[1], touchView.ChainSlot) = (dash, item1, item2, chain);
 
@@ -687,6 +693,13 @@ public partial class HudScene
         return best;
     }
 
+    /// <summary>The skill window and the bag drag onto the original bar's slots.</summary>
+    bool BarTakesDrags => skillBookMovie != null || InventoryOpen;
+
+    /// <summary>A phone's controls pause while a text is typed: the original bar does not come up in their place, nor in the moment
+    /// between the text and the controls.</summary>
+    bool BarStaysAway => TouchPlays && touchLayout.IsCompact && (InputBlock.TextFieldFocused() || TouchAllowed()) && !BarTakesDrags;
+
     /// <summary>The original bar (slots, page arrows and number, minimise buttons) goes while the round slots show, and comes back
     /// with the skill window or the bag, which drag onto its slots. The movie shows the other bar itself when the pad's option
     /// changes, so only the bar in use comes back.</summary>
@@ -719,6 +732,7 @@ public partial class HudScene
             case TouchAct.SlotUse: PressTouchSlot(e.Slot == touchReader.ChainPlace ? TouchChainSlot() : e.Slot, e.Slot, new Vector2(e.X, e.Y), true); break;
             case TouchAct.SlotDown: PressTouchSlot(e.Slot, e.Slot, new Vector2(e.X, e.Y), false); break;
             case TouchAct.SlotUp: LetGoTouchKey(e.Slot); break;
+            case TouchAct.SlotOff: playerInfo?.RemoveSlot(e.Slot); break;
             case TouchAct.ButtonDown:
                 if (e.Button == TouchButton.Dash)
                 {

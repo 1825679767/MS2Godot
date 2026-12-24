@@ -53,6 +53,17 @@ public class TouchCompactTests
 
     List<TouchEvent> Swipe(TouchButton b, float dx, float dy, double ms = 130, double at = 0) => Swipe(layout.X(b), layout.Y(b), dx, dy, ms, at);
 
+    /// <summary>The guide's arrow: a page of six, and no page button to point at.</summary>
+    [Test]
+    public void ASlotOfAnotherPageIsBehindNoButton()
+    {
+        Assert.That(reader.ButtonOf(5), Is.EqualTo(TouchButton.Slot6));
+        Assert.That(reader.ButtonOf(6), Is.EqualTo(TouchButton.None));
+        reader.TurnPage(1, 0);
+        Assert.That(reader.ButtonOf(6), Is.EqualTo(TouchButton.Slot1));
+        Assert.That(reader.ButtonOf(5), Is.EqualTo(TouchButton.None));
+    }
+
     /// <summary>A flick of 8 mm along the arc from a skill, up over the thumb for the next page.</summary>
     List<TouchEvent> Along(TouchButton b, int step, double at)
     {
@@ -117,6 +128,22 @@ public class TouchCompactTests
         Assert.That((layout.SlotOf(6, 0), layout.SlotOf(-1, 0)), Is.EqualTo((-1, -1)), "no seventh place");
     }
 
+    /// <summary>The guide's arrow at a skill's slot: there is no page button, so a slot of another page is at that page's dot.</summary>
+    [Test]
+    public void TheArrowOfASlotIsAtItsButtonOrItsPagesDot()
+    {
+        layout.Show(TouchButton.Page, false);
+        (float, float) Top(TouchButton b) => (layout.X(b), layout.Y(b) - layout.Radius(b));
+        (float, float) Dot(int page) => (layout.Dot(page).X, layout.Dot(page).Y - layout.Dot(page).Radius);
+        Assert.That(reader.TopOf(4), Is.EqualTo(Top(TouchButton.Slot5)));
+        Assert.That(reader.TopOf(6), Is.EqualTo(Dot(1)), "the first slot of the second page");
+        Assert.That(reader.TopOf(21), Is.EqualTo(Dot(3)));
+        reader.TurnPage(1, 0);
+        Assert.That(reader.TopOf(6), Is.EqualTo(Top(TouchButton.Slot1)));
+        Assert.That(reader.TopOf(4), Is.EqualTo(Dot(0)));
+        Assert.That((reader.TopOf(-1), reader.TopOf(TouchLayout.Slots)), Is.EqualTo(((ValueTuple<float, float>?)null, (ValueTuple<float, float>?)null)));
+    }
+
     [Test]
     public void TheFullLayoutComesBackWhole()
     {
@@ -174,6 +201,21 @@ public class TouchCompactTests
         Assert.That(reader.Page, Is.Zero);
     }
 
+    /// <summary>A skill dragged out of its window goes to the page that shows: it must not turn under the finger.</summary>
+    [Test]
+    public void ThePageStaysWhileTheSkillWindowOrTheBagIsOpen()
+    {
+        reader.PageReturns = reader.HoldPage = true;
+        Along(TouchButton.Slot4, 1, 0);
+        reader.Tick(60_000);
+        Assert.That(reader.Page, Is.EqualTo(1));
+        reader.HoldPage = false;
+        reader.Tick(60_000 + TouchReader.CompactPageMs - 1);
+        Assert.That(reader.Page, Is.EqualTo(1), "5 s from the closing on");
+        reader.Tick(60_000 + TouchReader.CompactPageMs);
+        Assert.That(reader.Page, Is.Zero);
+    }
+
     [Test]
     public void AnotherLayoutStartsOnItsFirstPage()
     {
@@ -228,17 +270,15 @@ public class TouchCompactTests
     public void TheSkillsFadeInHalfASecondThreeSecondsAfterTheFight()
     {
         var f = new TouchFade();
-        Assert.That(f.Tick(10, wanted: true, busy: true), Is.False);
-        Assert.That(f.Alpha, Is.EqualTo(1f));
+        Assert.That(f.Tick(10, wanted: true, busy: true), Is.EqualTo(1f));
         f.Tick(3, true, false);
         Assert.That(f.Alpha, Is.EqualTo(1f), "3 s after the fight");
-        Assert.That(f.Tick(.25, true, false), Is.True);
-        Assert.That(f.Alpha, Is.EqualTo((1f + TouchFade.Least) / 2).Within(.001f), "half way");
+        Assert.That(f.Tick(.25, true, false), Is.EqualTo((1f + TouchFade.Least) / 2).Within(.001f), "half way");
         f.Tick(.25, true, false);
-        Assert.That(f.Alpha, Is.EqualTo(TouchFade.Least).Within(.001f));
-        Assert.That(f.Tick(.1, true, false), Is.False, "nothing to draw anew");
-        Assert.That(f.Tick(.016, true, true), Is.True);
-        Assert.That(f.Alpha, Is.EqualTo(1f), "whole at once with a fight or a finger");
+        float faint = f.Alpha;
+        Assert.That(faint, Is.EqualTo(TouchFade.Least).Within(.001f));
+        Assert.That(f.Tick(.1, true, false), Is.EqualTo(faint), "nothing to draw anew");
+        Assert.That(f.Tick(.016, true, true), Is.EqualTo(1f), "whole at once with a fight or a finger");
         f.Tick(9, true, false);
         f.Tick(.016, false, false);
         Assert.That(f.Alpha, Is.EqualTo(1f), "always shown with the option off");
@@ -267,6 +307,13 @@ public class TouchCompactTests
     }
 
     [Test]
+    public void AHitIsAFallOfTheHealthAndNotItsReturn()
+    {
+        var f = new TouchFade();
+        Assert.That(new long[] { 900, 900, 880, 880, 900, 1200, 1199 }.Select(f.Hit), Is.EqualTo(new[] { false, false, true, false, false, false, true }));
+    }
+
+    [Test]
     public void ATapOnTheControlsOwnPiecesIsTheirsAndADragThereStillWalks()
     {
         const int hud = 5;
@@ -274,5 +321,166 @@ public class TouchCompactTests
         Assert.That(TouchRoute.Of(-1, false, false, true, own: true), Is.EqualTo(TouchOwner.Own));
         Assert.That(TouchRoute.Of(hud, false, true, true, own: true), Is.EqualTo(TouchOwner.Controls), "a round button over one");
         Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, false, true, own: true), Is.EqualTo(TouchOwner.Ui), "a window over one");
+    }
+
+    /// <summary>The original bar of slots, 1030 x 159 units in the middle over the experience bars, comes with the skill window only where it
+    /// reaches no skill button: that is up to the rectangles, not to a number of the scale.</summary>
+    [TestCase(3120, 1440, 512, 1f, 0, 0, false)]
+    [TestCase(3120, 1440, 512, 1.5f, 145, 0, false)]
+    [TestCase(3120, 1440, 512, 1.5f, 0, 145, false)]
+    [TestCase(3120, 1440, 512, 2f, 145, 0, true)]
+    [TestCase(3120, 1440, 512, 2f, 0, 145, true)]
+    [TestCase(2400, 1080, 405, 1f, 100, 0, false)]
+    public void TheOriginalBarReachesTheRoundButtons(int w, int h, int dpi, float unit, int left, int right, bool reaches)
+    {
+        var (a, b) = (Bar(w, h, dpi, unit, left, right, false), Bar(w, h, dpi, unit, right, left, true));
+        Assert.That(a, Is.EqualTo(reaches));
+        Assert.That(b, Is.EqualTo(reaches), "the other hand with the camera on the other side");
+    }
+
+    /// <summary>A camera moves the buttons in, so the bar reaches them at a smaller scale than without one.</summary>
+    [Test]
+    public void ACameraMakesTheBarReachSooner([Values] bool mirrored)
+    {
+        float First(int side)
+        {
+            for (int percent = 100; percent <= 200; percent++) if (Bar(3120, 1440, 512, percent / 100f, side, side, mirrored)) return percent;
+            return 999f;
+        }
+        TestContext.Out.WriteLine($"first reached at {First(0)} % without a camera, at {First(145)} % with one");
+        Assert.That(First(145), Is.LessThan(First(0)));
+        Assert.That(First(145), Is.GreaterThan(150f).And.LessThanOrEqualTo(200f));
+    }
+
+    static bool Bar(int w, int h, int dpi, float unit, int left, int right, bool mirrored)
+    {
+        var l = new TouchLayout();
+        l.Resolve(w, h, dpi, 100, mirrored, left, 0, right, 0, new TouchFloor(unit, true, Math.Max(left, right), 268f, 210f), compact: true);
+        return l.ReachesSlots(w * .5f - 526 * unit, h - 222 * unit, 1030 * unit, 159 * unit);
+    }
+
+    /// <summary>A button a page or an item has hidden still has its place; one that is not in the layout has none.</summary>
+    [Test]
+    public void AHiddenButtonIsReachedToo()
+    {
+        var b = TouchButton.Slot3;
+        layout.Show(b, false);
+        Assert.That(layout.ReachesSlots(layout.X(b) - 1, layout.Y(b) - 1, 2, 2));
+        Assert.That(layout.ReachesSlots(0, 0, 100, 100), Is.False);
+        Assert.That(layout.ReachesSlots(layout.X(TouchButton.Dash) - 1, layout.Y(TouchButton.Dash) - 1, 2, 2), Is.False, "the dodge takes no skill");
+    }
+
+    /// <summary>With the skill window open a skill dragged off its button is out of its slot; brought back, or let go in the ring of the
+    /// buttons, it stays. Nothing is cast by it, and a tap and a flick are what they always are.</summary>
+    [Test]
+    public void ASkillDraggedOffItsButtonIsTakenOutWhileItsWindowIsOpen([Values] bool mirrored, [Values(TouchUse.Aim, TouchUse.Press, TouchUse.Held)] TouchUse use)
+    {
+        layout.Resolve(3120, 1440, 512, 100, mirrored, compact: true);
+        for (int i = 0; i < TouchLayout.Buttons; i++) layout.Show((TouchButton)i, Shown.Contains((TouchButton)i));
+        Array.Fill(reader.Uses, use);
+        reader.Arranging = true;
+        float far = mirrored ? 60f : -60f;
+        reader.TurnPage(1, 0);
+        int slot = layout.SlotOf((int)TouchButton.Slot3, 1);
+
+        Assert.That(Swipe(TouchButton.Slot3, far, 5, 600, 1000), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotOff, TouchButton.Slot3, slot, 0f, 0f) }));
+        Assert.That((reader.TakenSlot, reader.AimSlot, reader.AnyFinger), Is.EqualTo((-1, -1, false)));
+
+        // out and back
+        var (x, y) = (layout.X(TouchButton.Slot3), layout.Y(TouchButton.Slot3));
+        reader.Down(1, x, y, 2000);
+        for (int i = 1; i <= 5; i++) { reader.Move(1, x + Mm(far) * i / 5, y, 2000 + 100 * i); reader.Tick(2000 + 100 * i); }
+        Assert.That((reader.TakenSlot, reader.TakenOff, reader.CanCancel), Is.EqualTo((slot, true, false)));
+        reader.Move(1, x, y, 2700);
+        Assert.That(reader.TakenOff, Is.False);
+        reader.Up(1, x, y, 2800);
+        Assert.That(Events(), Is.Empty);
+
+        // held, then the window closes under it
+        reader.Down(1, x, y, 3000);
+        for (int i = 1; i <= 5; i++) reader.Tick(3000 + 100 * i);
+        Assert.That((reader.TakenSlot, reader.TakenOff), Is.EqualTo((slot, false)));
+        reader.Arranging = false;
+        reader.Up(1, x + Mm(far), y, 3600);
+        Assert.That(Events(), Is.Empty);
+        Assert.That(reader.TakenSlot, Is.EqualTo(-1));
+
+        // something else takes over while it is carried
+        reader.Arranging = true;
+        reader.Down(1, x, y, 4000);
+        for (int i = 1; i <= 5; i++) reader.Tick(4000 + 100 * i);
+        reader.ReleaseAll();
+        reader.Up(1, x + Mm(far), y, 4600);
+        Assert.That((Events().Count, reader.TakenSlot), Is.EqualTo((0, -1)));
+
+        Assert.That(Swipe(TouchButton.Slot3, 0, 0, 80, 5000).Select(e => (e.Act, e.Slot)), Is.EqualTo(new[] { (TouchAct.SlotUse, slot) }));
+        Assert.That(Along(TouchButton.Slot3, 1, 6000), Is.Empty);
+        Assert.That(reader.Page, Is.EqualTo(2));
+    }
+
+    /// <summary>What is not meant to empty a slot does not: a held finger that slips off its button, a flick that takes too long, a drag
+    /// that began before the window was open, a second finger after the first has let go, and a drop on the original bar.</summary>
+    [Test]
+    public void NothingButADragOffTheButtonsEmptiesASlot([Values] bool mirrored, [Range(0, 5)] int place, [Values(600.0, 260.0)] double ms)
+    {
+        layout.Resolve(3120, 1440, 512, 100, mirrored, compact: true);
+        for (int i = 0; i < TouchLayout.Buttons; i++) layout.Show((TouchButton)i, Shown.Contains((TouchButton)i));
+        reader.Arranging = true;
+        var b = (TouchButton)place;
+        var (x, y) = (layout.X(b), layout.Y(b));
+        double at = 0;
+        for (int angle = 0; angle < 360; angle += 15)
+            foreach (float mm in new[] { 2f, 5f, 8f, 11f })
+            {
+                float a = angle * MathF.PI / 180f;
+                Assert.That(Swipe(b, MathF.Cos(a) * mm, MathF.Sin(a) * mm, ms, at += 1000).Select(e => e.Act), Has.None.EqualTo(TouchAct.SlotOff), $"{mm} mm to {angle}");
+                Assert.That(reader.TakenSlot, Is.EqualTo(-1));
+            }
+
+        float far = mirrored ? 60f : -60f;
+        reader.Arranging = false;
+        reader.Down(1, x, y, at += 1000);
+        reader.Tick(at + 50);
+        reader.Arranging = true;
+        for (int i = 1; i <= 5; i++) { reader.Move(1, x + Mm(far) * i / 5, y, at + 100 * i); reader.Tick(at + 100 * i); }
+        reader.Up(1, x + Mm(far), y, at + 600);
+        Assert.That(Events().Select(e => e.Act), Has.None.EqualTo(TouchAct.SlotOff), "began before the window");
+
+        var other = (TouchButton)((place + 1) % 6);
+        reader.Down(1, x, y, at += 1000);
+        for (int i = 1; i <= 5; i++) reader.Tick(at + 100 * i);
+        reader.Down(2, layout.X(other), layout.Y(other), at + 600);
+        reader.Move(2, layout.X(other) + Mm(far), layout.Y(other), at + 700);
+        for (int i = 1; i <= 5; i++) reader.Tick(at + 700 + 100 * i);
+        reader.Up(1, x, y, at + 1300);
+        for (int i = 1; i <= 5; i++) reader.Tick(at + 1300 + 100 * i);
+        reader.Up(2, layout.X(other) + Mm(far), layout.Y(other), at + 1900);
+        Assert.That(Events(), Is.Empty, "a second finger");
+
+        reader.KeepOn(x + Mm(far) - 50, y - 50, 100, 100);
+        at += 3000;
+        Assert.That(Swipe(b, far, 0, 600, at).Select(e => e.Act), Has.None.EqualTo(TouchAct.SlotOff), "on the original bar");
+        reader.KeepOn(0, 0, 0, 0);
+        Assert.That(Swipe(b, far, 0, 600, at + 1000).Select(e => e.Act), Is.EqualTo(new[] { TouchAct.SlotOff }), "beside the buttons");
+    }
+
+    [Test]
+    public void OnlyAFilledSlotIsTakenOutAndByOneFingerAtATime()
+    {
+        reader.Arranging = true;
+        reader.Uses[layout.SlotOf((int)TouchButton.Slot3, 0)] = TouchUse.Empty;
+        Assert.That(Swipe(TouchButton.Slot3, -60, 5, 600, 0), Is.Empty);
+        reader.ChainPlace = layout.SlotOf((int)TouchButton.Slot2, 0);
+        Assert.That(Swipe(TouchButton.Slot2, -60, 5, 600, 1000).Any(e => e.Act == TouchAct.SlotOff), Is.False, "the chain's place shows another skill than its slot's");
+        reader.ChainPlace = -1;
+        reader.Down(1, layout.X(TouchButton.Slot4), layout.Y(TouchButton.Slot4), 3000);
+        reader.Down(2, layout.X(TouchButton.Slot5), layout.Y(TouchButton.Slot5), 3000);
+        for (int i = 1; i <= 5; i++) reader.Tick(3000 + 100 * i);
+        reader.Up(2, layout.X(TouchButton.Slot5) - Mm(60), layout.Y(TouchButton.Slot5), 3600);
+        Assert.That(Events(), Is.Empty);
+        reader.Up(1, layout.X(TouchButton.Slot4) - Mm(60), layout.Y(TouchButton.Slot4), 3700);
+        Assert.That(Events().Select(e => (e.Act, e.Slot)), Is.EqualTo(new[] { (TouchAct.SlotOff, layout.SlotOf((int)TouchButton.Slot4, 0)) }));
+        reader.Arranging = false;
+        Assert.That(Swipe(TouchButton.Slot4, -60, 5, 600, 5000).Select(e => e.Act), Is.EqualTo(new[] { TouchAct.SlotUse }), "without the window it aims");
     }
 }

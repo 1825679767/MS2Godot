@@ -26,7 +26,8 @@ namespace Ms2.Ui;
 /// for before the client's thread reaches its file is named at that moment and passed over after (LoadItemData), so between two
 /// items of one name the client's answer may differ from start to start; the order of the files is the one kept here.
 /// The ids are read once per install: one small file in the install's cache store, keyed by the archive, the features, the
-/// locale and the code, so only the dictionary's items are read, and those not at a later start.
+/// locale and the code, so only the dictionary's items are read, and those not at a later start. The setup step writes it
+/// (<see cref="BuildCache"/>).
 /// </summary>
 public static class BlackMarketItemIds
 {
@@ -38,11 +39,18 @@ public static class BlackMarketItemIds
     {
         var store = CacheStore.Of?.Invoke(packs);
         if (store == null) return Collect(packs, items);
-        var ids = store.Get(Piece, LobbyFeatures.Stamp(packs) + "|" + LobbyFeatures.LocaleOf(packs), Code,
+        var ids = store.Get(Piece, Config(packs), Code,
             () => Collect(packs, items), Write, Read, (a, b) => a.AsSpan().SequenceEqual(b) ? null : "ids differ", out var outcome);
         CacheStore.Logged?.Invoke(outcome);
         return ids;
     }
+
+    /// <summary>The setup step's part: writes the file of the ids when it is missing (true). Data with the client's own table has none.</summary>
+    public static bool BuildCache(PackSet packs, CacheStore store) =>
+        TablePath.Resolve(packs, "blackMarketSearchableItemID.xml") == null
+        && store.Ensure(Piece, Config(packs), Code, () => Collect(packs, new ItemDataTable(packs)), Write);
+
+    static string Config(PackSet packs) => LobbyFeatures.Stamp(packs) + "|" + LobbyFeatures.LocaleOf(packs);
 
     static string Code => CacheStore.Build(typeof(BlackMarketItemIds).Assembly, typeof(PerItemFiles).Assembly);
 
