@@ -115,7 +115,8 @@ public sealed class ServerPhoneWindow : PhoneWindow
         Put(p, Servers.NameOf(row), size, main, left, upper, room);
         string under = Servers.AddressOf(row);
         double after = Put(p, under, sub, second, left, lower, room);
-        if (kind.Length > 0) after += Put(p, kind, sub, second, left + (int)after + 3 * M.Gap, lower, room - after - 3 * M.Gap) + 3 * M.Gap;
+        foreach (string more in new[] { kind, Servers.FilesOf(row) })
+            if (more.Length > 0 && room - after - 3 * M.Gap > M.S(120)) after += Put(p, more, sub, second, left + (int)after + 3 * M.Gap, lower, room - after - 3 * M.Gap) + 3 * M.Gap;
         if (Servers.IsLast(row) && room - after - 3 * M.Gap > M.S(120))
             Put(p, T(LaunchText.LastPlayed), sub, PhoneKit.Gold, left + (int)after + 3 * M.Gap, lower, room - after - 3 * M.Gap);
         p.Label = Servers.NameOf(row);
@@ -171,6 +172,7 @@ public sealed class ServerPhoneWindow : PhoneWindow
         y += g;
         Line("game", Servers.KindText(row), M.Text(44), PhoneKit.OnCell);
         Line("chosen address", Servers.AddressOf(row), M.Text(44), PhoneKit.Quiet);
+        Line("files", Servers.FilesOf(row), M.Text(44), PhoneKit.Quiet);
         var state = Servers.StateOf(row);
         string ms = Servers.MsText(row), said = Servers.StateText(row);
         Line("state", ms.Length > 0 ? said + "  " + ms : said, M.Text(44), state == ServerState.Up ? PhoneKit.Good : state == ServerState.Down ? PhoneKit.Bad : PhoneKit.Quiet);
@@ -210,12 +212,13 @@ public sealed class ServerPhoneWindow : PhoneWindow
         int g = M.Gap, b = M.Button, w = Math.Min(M.S(1560), Inside.W), size = M.Text(44), pitch = PhoneKit.LinePitch(size);
         bool fields = Servers.HasFields;
         int head = fields ? M.S(96) : 0, inner = w - 2 * g;
-        string text = fields ? Servers.Error : Servers.QuestionText;
+        bool hint = fields && Servers.Error.Length == 0;
+        string text = !fields ? Servers.QuestionText : hint ? Servers.Hint : Servers.Error;
         var lines = new List<PhoneRun[]>();
-        if (text.Length > 0) foreach (string part in text.Split('\n')) lines.AddRange(Kit.Wrap(new[] { new PhoneRun(part, fields ? PhoneKit.Bad : PhoneKit.White) }, size, inner - 4 * g));
+        if (text.Length > 0) foreach (string part in text.Split('\n')) lines.AddRange(Kit.Wrap(new[] { new PhoneRun(part, !fields ? PhoneKit.White : hint ? PhoneKit.Quiet : PhoneKit.Bad) }, size, inner - 4 * g));
         // the room for the errors is there from the start: nothing jumps when one comes
         int said = Math.Max(fields ? 2 : 3, lines.Count) * pitch + 2 * g;
-        int h = 2 * g + head + (fields ? 2 * (b + g) : 0) + said + M.Foot;
+        int h = 2 * g + head + (fields ? 3 * (b + g) : 0) + said + M.Foot;
         var inside = PopupPanel((M.Screen.Width - w) / 2, fields ? TitleBar.Y : TitleBar.Y + (Inside.Bottom - TitleBar.Y - h) / 2, w, h);
         int y = inside.Y;
         if (fields)
@@ -235,12 +238,22 @@ public sealed class ServerPhoneWindow : PhoneWindow
             var was = (NameField, AddressField);
             (NameField, AddressField) = (Field(FieldNames[0], LaunchText.Name), Field(FieldNames[1], LaunchText.Address));
             if (was != (NameField, AddressField)) FieldsChanged?.Invoke();
+            // the folder of the game files, and the button that chooses one or takes it back
+            Popup.Parts.Add(Kit.Text("files label", T(LaunchText.Files), M.Big, PhoneKit.OnCell, inside.X + g, y + b / 2, width: label - 2 * g));
+            int set = M.S(300);
+            var files = new PhonePart { Name = "files", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = new PhoneRect(inside.X + label, y, inside.W - label - set - g, b), Tap = Servers.ChooseFiles };
+            Put(files, Servers.FilesText, M.Text(48), PhoneKit.White, files.Box.X + 2 * M.TextMargin, y + b / 2, files.Box.W - 4 * M.TextMargin);
+            Popup.Parts.Add(files);
+            Popup.Parts.Add(Kit.Button("files set", new PhoneRect(inside.Right - set, y, set, b), Servers.FilesButton, Servers.PressFiles, size: M.Big));
+            y += b + g;
         }
         int top = y + (said - lines.Count * pitch) / 2;
         for (int i = 0; i < lines.Count; i++)
             Popup.Parts.Add(Kit.Text((fields ? "error " : "line ") + i, lines[i][0].Text, size, lines[i][0].Color, inside.X + inside.W / 2, top + i * pitch + pitch / 2, PhoneAlign.Middle));
-        int bw = (inside.W - 2 * g) / 5 * 2;
+        bool also = Servers.AlsoText.Length > 0;
+        int bw = also ? (inside.W - 2 * g) / 3 : (inside.W - 2 * g) / 5 * 2;
         y = inside.Bottom - M.Foot;
+        if (also) Popup.Parts.Add(Kit.Button("also", new PhoneRect(inside.X + bw + g, y, inside.W - 2 * (bw + g), M.Foot), Servers.AlsoText, Servers.Also, size: M.Big, row: "answers"));
         Popup.Parts.Add(Kit.Button("no", new PhoneRect(inside.X, y, bw, M.Foot), Servers.NoText, Servers.No, size: M.Big, row: "answers"));
         Popup.Parts.Add(Kit.Button("yes", new PhoneRect(inside.Right - bw, y, bw, M.Foot), Servers.YesText, Servers.Yes, PhoneLook.Yellow, size: M.Big, row: "answers"));
         ShowFocus(Popup);
