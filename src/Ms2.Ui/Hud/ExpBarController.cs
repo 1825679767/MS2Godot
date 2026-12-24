@@ -14,11 +14,17 @@ public sealed class ExpBarController : UiController
     /// <summary>CGameOption status m_bDisplayExpValue: the percent label on the bar.</summary>
     public bool ShowPoint = true;
 
+    /// <summary>The bar the engine draws in place of the movie; null while the movie runs.</summary>
+    public NativeExpBar Native { get; private set; }
+    /// <summary>Tells what draws the bar that it is there.</summary>
+    public Action<NativeExpBar> NativeMade;
+
     /// <summary>UIExpBar::SetPointVisible (gameoptionstruct.cpp:1013): toggles m_point visibility.</summary>
     public void SetPointVisible(bool visible)
     {
         ShowPoint = visible;
-        if (Host != null) Host.SetVisible(Host.Child("m_point"), visible);
+        if (PartHost != null) Native?.ShowText(visible);
+        else if (Host != null) Host.SetVisible(Host.Child("m_point"), visible);
     }
 
     /// <summary>vfunc_43 (uiexpbar.cpp:188): width = screen width x movie scale (the stage width; ASDisplayObject::SetWidthFloat
@@ -26,6 +32,13 @@ public sealed class ExpBarController : UiController
     /// (asgameentity.cpp:26). The bar symbol is placed at 1.04 scale, so it reaches past both screen edges, centred.</summary>
     public override void Layout(double stageW, double stageH)
     {
+        if (PartHost != null)
+        {
+            // where the movie's alignment puts it (measured)
+            Host.Align(Host.Entity, 2, 0, 0, (int)stageW, NativeExpBar.Height);
+            Native?.SetWidth(stageW);
+            return;
+        }
         Host.Set(Host.Entity, "width", stageW);
         Host.Invoke("alignment");
     }
@@ -33,9 +46,21 @@ public sealed class ExpBarController : UiController
     /// <summary>OnLoadComplete (uiexpbar.cpp:199): UpdateExp(3), the point label, the status listener.</summary>
     public override void OnLoadComplete()
     {
+        if (PartHost != null)
+        {
+            Native = new NativeExpBar(this, false);
+            Native.SetWidth(Host.Player.StageW);
+            NativeMade?.Invoke(Native);
+        }
         UpdateExp(3);
-        Host.SetVisible(Host.Child("m_point"), ShowPoint);
+        SetPointVisible(ShowPoint);
         RideVisibility();
+    }
+
+    protected internal override void OnUnload()
+    {
+        Native = null;
+        base.OnUnload();
     }
 
     public override void OnStatus(StatusEvent e)
@@ -56,7 +81,8 @@ public sealed class ExpBarController : UiController
         float rest = max == 0 ? 0 : (float)(Pc.RestExp * 100) / max;
         // FormatStringId(0x98e, "{0:.2f}"): the string is built into the client; its text is the percent with a % sign
         string text = (flags & 1) != 0 ? cur.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "";
-        Host.Invoke("setExp", cur, rest, text, flags);
+        if (PartHost != null) Native?.SetExp(cur, rest, text);
+        else Host.Invoke("setExp", cur, rest, text, flags);
     }
 
     /// <summary>vfunc_45 "getExp" (uiexpbar.cpp:210): the bar's tooltip text, cur / next and the rest exp line.</summary>

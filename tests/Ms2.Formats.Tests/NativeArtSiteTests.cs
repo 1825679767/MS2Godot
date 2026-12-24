@@ -19,6 +19,9 @@ public class NativeArtSiteTests
         ["KillCountCanvas.Ask"] = "its dialog is made with the HUD, and the first kill shows it at once",
         ["CastBarCanvas.Ask"] = "its dialog is made with the HUD, and the first cast shows it at once",
         ["MinimapCanvas.Ask"] = "always shown",
+        ["MainBarCanvas.AskBar"] = "always shown: values, slots and buttons",
+        ["ExpBarCanvas.AskExp"] = "always shown",
+        ["ExpBarCanvas.AskPrestige"] = "always shown for a character with prestige",
         ["ChatCanvas.Ask"] = "always shown",
         ["GroupChatBarCanvas.Ask"] = "always shown beside the chat",
         ["GroupChatCanvas.Ask"] = "a player who is in a group chat already has its window open (else it is started as a window)",
@@ -32,7 +35,7 @@ public class NativeArtSiteTests
     static readonly string[] Makers = { "ui/native/NativeWindowArt.cs", "ui/native/PhoneArt.cs" };
 
     /// <summary>An Ask that is no window's or part's own: it is called by another one, or a check scene's only.</summary>
-    static readonly string[] Shared = { "RewardPainter.Ask", "TalkScenery.Ask" };
+    static readonly string[] Shared = { "RewardPainter.Ask", "TalkScenery.Ask", "MainInfoCanvas.Ask", "SlotRow.Ask", "MainBarCanvas.Ask", "PadCanvas.Ask" };
 
     [Test]
     public void EveryPartOfTheHudIsListed()

@@ -299,7 +299,8 @@ public partial class HudScene
         {
             // the bars beside it are hidden; the player's name stands in the middle of a wide field
             float w = GlobeWidth * unit;
-            if (m.Host.Get(info, "m_tag") is AsTextField { width: > 0 } tag) w = Mathf.Max(w, (float)(tag.textWidth / tag.width) * TouchRect(m, tag).Size.X + 2f * TouchHudPlaces.Gap * unit);
+            if (playerInfo.Native is { } bar) w = Mathf.Max(w, TouchRect(m, info, bar.Info.TagLetters).Size.X + 2f * TouchHudPlaces.Gap * unit);
+            else if (m.Host.Get(info, "m_tag") is AsTextField { width: > 0 } tag) w = Mathf.Max(w, (float)(tag.textWidth / tag.width) * TouchRect(m, tag).Size.X + 2f * TouchHudPlaces.Gap * unit);
             r = new Rect2(g.GetCenter().X - w * .5f, g.Position.Y, w, g.Size.Y);
         }
         touchHomes[(int)part] = r.Position;
