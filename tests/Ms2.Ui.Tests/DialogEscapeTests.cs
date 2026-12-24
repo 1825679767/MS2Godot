@@ -676,6 +676,7 @@ public class DialogEscapeTests
         var expected = new HashSet<Type>(KeysWhileTextFocusedDialogs.Select(x => x.Ours))
         {
             typeof(DesignLabEditorController),   // custom script editor reusing uimailsenddialog
+            typeof(MessageBoxWindowHost.Side),   // UIMessageBox again: the stage of its boxes that the engine draws
         };
         foreach (var (client, ours) in KeysWhileTextFocusedDialogs)
         {

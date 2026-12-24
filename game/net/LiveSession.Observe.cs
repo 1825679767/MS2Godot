@@ -30,4 +30,7 @@ public partial class LiveSession
 
     /// <summary>The watched pc's buff hide (<see cref="RemoteLayer.UserBuffHidden"/>).</summary>
     public bool PcBuffHidden(int objectId) => remote?.UserBuffHidden(objectId) ?? false;
+
+    /// <summary>Another player whose figure the screen does not show (<see cref="RemoteLayer.UserUnseen"/>).</summary>
+    public bool PcUnseen(int objectId) => remote?.UserUnseen(objectId) ?? false;
 }

@@ -333,12 +333,13 @@ public partial class LauncherScene : Control, ILanguageScene
         if (IsInsideTree()) GetViewport().SetInputAsHandled();
     }
 
-    /// <summary>A device's back button (<see cref="PhoneWindows"/>): one step, and on the page itself the question whether to quit. False
+    /// <summary>A device's back button (<see cref="PhoneWindows"/>): one step (with the keyboard up that is the keyboard), and on the page itself the question whether to quit. False
     /// when something over the page is to take it.</summary>
     internal bool GoBack()
     {
         if (servers == null || !IsInsideTree() || Covered) return false;
-        servers.Back();
+        if (TouchDisplay.Keyboard(GetViewport()) > 0f && GetViewport().GuiGetFocusOwner() is LineEdit field) field.ReleaseFocus();
+        else servers.Back();
         return true;
     }
 

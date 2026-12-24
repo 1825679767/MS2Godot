@@ -97,6 +97,25 @@ public static class OskPlatform
         return digit;
     }
 
+    /// <summary>
+    /// Whether a restrict string allows digits and the comma between their groups: the money fields, whose text the movie
+    /// writes with commas itself ("0-9 \,^ " takes the blank out again). A device's number keyboard suits them; Steam's
+    /// pad stays with <see cref="DigitsOnly"/>.
+    /// </summary>
+    public static bool AmountOnly(string restrict)
+    {
+        if (string.IsNullOrEmpty(restrict) || restrict[0] == '^') return false;
+        bool digit = false, not = false;
+        foreach (var c in restrict)
+        {
+            if (c == '^') { not = !not; continue; }
+            if (not || c is ',' or '\\' or '-' or ' ') continue;
+            if (c is < '0' or > '9') return false;
+            digit = true;
+        }
+        return digit;
+    }
+
     static readonly object launchLock = new();
     static Task launchTail = Task.CompletedTask;
 

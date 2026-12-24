@@ -231,6 +231,9 @@ src/Ms2.Ui/Hud/MentoringDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/MessageBoxController.cs	name	4	the name the user typed: the refused name in the rename box
 src/Ms2.Ui/Hud/MessageBoxData.cs	CharName	1	not drawn: no caller makes this card
 src/Ms2.Ui/Hud/MessageBoxData.cs	e.Name	-	game data
+src/Ms2.Ui/Hud/MessageBoxLayout.cs	e.Name	1	the name of a place in the box, not of a person
+src/Ms2.Ui/Hud/MessageBoxLayout.cs	m.Of.Name	1	the name of a place in the box, not of a person
+src/Ms2.Ui/Hud/MessageBoxWindow.cs	name	1	the name of a callback, not of a person
 src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	name	6	masked where it is drawn: the line puts the sender's label on it, and the alert for the player's own name hides its detail
@@ -414,6 +417,7 @@ src/Ms2.Ui/Launch/ServerPhoneWindow.cs	name + " label"	1	not shown: the name of 
 src/Ms2.Ui/LiveInteractObjects.cs	counts[name]	-	game data
 src/Ms2.Ui/LiveInteractObjects.cs	name	-	game data
 src/Ms2.Ui/OwnStateExit.cs	name	-	game data
+src/Ms2.Ui/Phone/PhoneMenuWindow.cs	name	2	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data

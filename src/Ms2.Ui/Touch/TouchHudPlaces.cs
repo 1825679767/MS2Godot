@@ -36,8 +36,11 @@ public enum TouchHudPart : sbyte
     SidePopup,
     /// <summary>The counts and the list of kills of a survival round, at the left edge.</summary>
     KillLog,
-    /// <summary>The kill combo: comes and goes in a fight, so it is last and moves nothing else.</summary>
+    /// <summary>The kill combo: comes and goes in a fight, so it moves nothing else.</summary>
     KillCount,
+    /// <summary>The buttons of a field event's entrance, which the client has in the skill buttons' corner. Last: they come in the
+    /// middle of a fight and move nothing, not even the combo.</summary>
+    EventEntrance,
 }
 
 /// <summary>The class of screen a place is for: a phone's short side is under <see cref="TouchOptions.PhoneShortSideMm"/>.</summary>
@@ -82,7 +85,7 @@ public readonly record struct TouchHudPlace(TouchHudPart Part, TouchScreen Scree
 /// </summary>
 public sealed class TouchHudPlaces
 {
-    public const int Parts = (int)TouchHudPart.KillCount + 1;
+    public const int Parts = (int)TouchHudPart.EventEntrance + 1;
     public const TouchHudPart FirstPlaced = TouchHudPart.MenuRow;
     /// <summary>The room between two parts, and between a part and a button, in stage units.</summary>
     public const float Gap = 3f;
@@ -250,6 +253,25 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.StatBar, .5f, 0f, 376f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.ChatLine, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+
+        // the entrance of a field event: under the line of chat or the minimap; beside the kill combo's place under the boss bar, or
+        // under that; and rather on what only shows something than on a skill
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 1f, 1f, -3f), A(TouchHudPart.ChatLine, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 1f, 1f, -3f), A(TouchHudPart.Minimap, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.ChatLine, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.QuestStrip, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.KillCount, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.ChatLine, 0f, 1f, -4f), A(TouchHudPart.KillCount, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -4f), A(TouchHudPart.KillCount, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.QuestStrip, 1f, 0f, 4f), A(TouchHudPart.KillCount, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.KillCount, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 0f, 1f, -4f), A(TouchHudPart.KillCount, 1f, 0f, 4f)),
+        new(TouchHudPart.EventEntrance, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f), TouchWhen.Held),
     };
 
     /// <summary>The order the parts are placed in: each keeps clear of the ones before it. The menu's icons have their corner; the
@@ -259,6 +281,7 @@ public sealed class TouchHudPlaces
         TouchHudPart.MenuRow, TouchHudPart.MenuIcons, TouchHudPart.Minimap, TouchHudPart.Navigator, TouchHudPart.Party,
         TouchHudPart.Portrait, TouchHudPart.Buffs, TouchHudPart.Debuffs, TouchHudPart.CastBar, TouchHudPart.KillLog, TouchHudPart.ChatLine, TouchHudPart.ChatText, TouchHudPart.QuestStrip,
         TouchHudPart.Chat, TouchHudPart.Quests, TouchHudPart.GroupChat, TouchHudPart.SidePopup, TouchHudPart.Notice, TouchHudPart.KillCount,
+        TouchHudPart.EventEntrance,
     };
 
     struct Box
@@ -483,6 +506,52 @@ public sealed class TouchHudPlaces
         if (part == TouchHudPart.Navigator) WithMinimap(ref p, ref b);
     }
 
+    /// <summary>How far down a popup that opens at the left edge for a few seconds goes to stand right under what the strip of the quests
+    /// shows now (<paramref name="used"/> of its place): 0 where it is clear of that, or has no room under it. A place kept for what does not
+    /// show at that time is no obstacle.</summary>
+    public float UnderQuests(float x, float y, float w, float h, float used)
+    {
+        ref readonly var strip = ref box[(int)TouchHudPart.QuestStrip];
+        var at = new Box { X = x, Y = y, W = w, H = h };
+        float gap = Gap * unit;
+        if (layout == null || !strip.Shown || !Overlap(at, strip with { H = used + gap })) return 0f;
+        at.Y = strip.Y + used + 4f * unit;
+        return at.Bottom > box[(int)TouchHudPart.Screen].Bottom || OnButton(at) || UnderPopup(at) != default ? 0f : at.Y - y;
+    }
+
+    /// <summary>How far such a popup goes from its own place: down under the quests, or, where a left-handed player's buttons are under it,
+    /// over to the free right edge, below what stands at the top there. Nowhere when that side has no room either.</summary>
+    public (float Across, float Down) PopupShift(float x, float y, float w, float h, float used)
+    {
+        float down = UnderQuests(x, y, w, h, used);
+        if (layout == null || !OnButton(new Box { X = x, Y = y + down, W = w, H = h })) return (0f, down);
+        var at = new Box { X = box[(int)TouchHudPart.Screen].Right - Math.Max(0f, x - box[(int)TouchHudPart.Screen].X) - w, Y = y, W = w, H = h };
+        for (int tries = 0; tries < 4 && at.Bottom <= box[(int)TouchHudPart.Screen].Bottom && !OnButton(at); tries++)
+        {
+            if (UnderPopup(at) is not (> 0 and var part)) return (at.X - x, at.Y - y);
+            at.Y = box[(int)part].Bottom + 4f * unit;
+        }
+        return (0f, down);
+    }
+
+    bool OnButton(in Box at)
+    {
+        for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++)
+            if (layout.Radius(i) > 0f && Meets(at, layout.X(i), layout.Y(i), layout.Radius(i) + Gap * unit)) return true;
+        return false;
+    }
+
+    /// <summary>The first part that stays in sight and that an open popup would lie on, or the default.</summary>
+    TouchHudPart UnderPopup(in Box at)
+    {
+        float gap = Gap * unit;
+        var near = new Box { X = at.X - gap, Y = at.Y - gap, W = at.W + 2f * gap, H = at.H + 2f * gap };
+        for (var i = TouchHudPart.BossBar; (int)i < Parts; i++)
+            if (i is not (TouchHudPart.QuestStrip or TouchHudPart.SidePopup or TouchHudPart.MenuIcons or TouchHudPart.Portrait or TouchHudPart.ChatText
+                or TouchHudPart.Notice or TouchHudPart.KillCount or TouchHudPart.EventEntrance) && box[(int)i].Shown && Overlap(near, box[(int)i])) return i;
+        return default;
+    }
+
     bool TakeFirst(TouchHudPart part, bool phone, bool close)
     {
         var not = Not;
@@ -512,6 +581,8 @@ public sealed class TouchHudPlaces
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
         var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
         if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close, OverStick(part, close)))) return false;
+        // on what only shows something it goes last of all
+        if (part == TouchHudPart.EventEntrance && ((row.When & TouchWhen.Held) != 0 ? !close : Overlap(at, Player))) return false;
         if (layout.IsCompact && MayGoAway(part) && (Overlap(at, Player) || part == TouchHudPart.GroupChat && Overlap(at, Gauge))) return false;
         if (part == TouchHudPart.Portrait && layout.IsCompact && (row.When & TouchWhen.Held) == 0 && OnName(at)) return false;
         was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };

@@ -14,6 +14,10 @@ namespace Ms2Godot.Ui;
 /// <para>Intentional improvement over original: activates when <see cref="PadPoll.Enabled"/> is true or when any joypad
 /// button/stick input arrives on pad 0 in a front-end scene, yields completely to <see cref="HudScene"/> once in a field,
 /// and does nothing (0 B/frame) for keyboard/mouse-only sessions.</para>
+/// <para>It is also the one place that opens an on-screen keyboard for a text field, whatever draws the field: for a gamepad
+/// (<see cref="PadVirtualKeyboard"/>) and, where the display server has a keyboard (android, web), for every field the player taps
+/// (<see cref="KeyboardAsk"/>). Godot's own controls would open that keyboard at each focus and each key, so they are told not to.
+/// Such a keyboard lies over the picture, so the picture goes up while it would cover a field that no large window moves.</para>
 /// </summary>
 public partial class FrontEndPadLayer : Node
 {
@@ -23,13 +27,17 @@ public partial class FrontEndPadLayer : Node
     static bool queued;
     static Window queuedRoot;
     static readonly bool Headless = DisplayServer.GetName() == "headless";
-    /// <summary>The on-screen keyboard used on this platform: the display server's own on android/web, Steam's floating
-    /// keyboard on Linux when Steam asks for it (SteamDeck / SDL_ENABLE_STEAM_SCREEN_KEYBOARD, see
-    /// <see cref="OskPlatform"/>), else none (Windows, desktop Linux outside Steam).</summary>
-    internal static readonly OskPath Osk = OskPlatform.Choose(
-        DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard), OS.GetName() == "Linux", Headless,
-        System.Environment.GetEnvironmentVariable);
+    /// <inheritdoc cref="SystemKeyboard.Path"/>
+    internal static OskPath Osk => SystemKeyboard.Path;
 
+    int controlVersion;         // a Godot text control's KeyboardVersion
+    readonly KeyboardAsk ask = new();
+    Vector2 pressAt;
+    float pressLift;            // how far a large window stood up for the keyboard then: it comes down as its field loses the focus
+    ulong pressFrame, pressMs;
+    bool watchesFocus;
+    Control leftControl;        // the text control a finger was put down beside: loses the focus on the next frame
+    readonly KeyboardLift lift = new();
     readonly FrontEndPad frontEnd = new();
     readonly PadVirtualKeyboard osk;
     bool padSeen;
@@ -105,6 +113,7 @@ public partial class FrontEndPadLayer : Node
         InTree = true;
         queued = false;
         DetachRootExit();
+        WatchFocus();
     }
 
     public override void _ExitTree()
@@ -114,15 +123,77 @@ public partial class FrontEndPadLayer : Node
         DetachRootExit();
         pendingFirstButtons = 0;
         osk.Sync(false, null, readOskTarget);
+        ask.Clear();
         oskView = null;
-        oskControl = null;
+        oskControl = leftControl = null;
+        if (watchesFocus) GetTree().Root.GuiFocusChanged -= OnControlFocus;
+        watchesFocus = false;
+        if (lift.Clear()) ApplyLift();
         if (cursorShown) ShowPadCursor(false);
         ReleaseHeldClicks();
         if (instance == this) instance = null;
     }
 
+    /// <summary>From now on this host alone opens the display server's keyboard. The signal comes before the control hears of its focus.</summary>
+    internal void WatchFocus()
+    {
+        if (!NativeKeyboard || watchesFocus || !IsInsideTree()) return;
+        watchesFocus = true;
+        GetTree().Root.GuiFocusChanged += OnControlFocus;
+        if (FocusedTextControl() is { } now) OnControlFocus(now);
+    }
+
+    static void OnControlFocus(Control c)
+    {
+        if (c is LineEdit line) line.VirtualKeyboardEnabled = false;
+        else if (c is TextEdit text) text.VirtualKeyboardEnabled = false;
+    }
+
+    /// <summary>The player asked to type into the field that has the focus: a press on the frame around it, or a button for it.</summary>
+    public static void AskKeyboard() { if (NativeKeyboard && instance is { } layer) (layer.askFrame, layer.askMs) = (Engine.GetProcessFrames(), Time.GetTicksMsec()); }
+    ulong askFrame, askMs;
+
+    /// <summary>The game changed the text of the Godot control being typed in: the keyboard's copy is old.</summary>
+    public static void ControlTextChanged() { if (instance is { } layer) layer.controlVersion++; }
+
+    void NotePress(Vector2 at)
+    {
+        // for the box, not for the field behind it
+        if (MessageBoxLayer.Instance?.Shown == true && As3View.FocusedInputField(out var view) != null && !MessageBoxLayer.Draws(view)) return;
+        (pressAt, pressLift, pressFrame, pressMs) = (at, PhoneWindows.LiftNow, Engine.GetProcessFrames(), Time.GetTicksMsec());
+    }
+
+    FieldPress PressOn(object field)
+    {
+        ulong now = Engine.GetProcessFrames();
+        if (askFrame != 0 && (now - askFrame <= KeyboardAsk.CarryFrames || Time.GetTicksMsec() - askMs <= KeyboardAsk.PressMs)) return FieldPress.On;
+        if (pressFrame == 0) return FieldPress.None;
+        ulong ms = Time.GetTicksMsec() - pressMs;
+        if (ask.Press(field, FieldPress.Beside, now - pressFrame, ms) == FieldPress.None) return FieldPress.None;     // long over
+        var r = FieldRect(field);
+        r = r.Grow(r.Size.Y / 2);       // a movie's field has a frame that takes the press too
+        return ask.Press(field, r.HasPoint(pressAt) || r.HasPoint(pressAt + new Vector2(0, pressLift)) ? FieldPress.On : FieldPress.Beside, now - pressFrame, ms);
+    }
+
     public override void _Input(InputEvent e)
     {
+        if (NativeKeyboard && e is InputEventScreenTouch touch)
+        {
+            NotePress(touch.Position);
+            if (touch.Pressed) leftControl = FocusedTextControl() is { } ctrl && !Covers(ctrl, touch.Position) ? ctrl : null;
+            return;
+        }
+        // with large windows a finger's press comes a frame after the finger: a keyboard opened before it moved the window away from it
+        if (NativeKeyboard && e is InputEventMouseButton { Device: (int)InputEvent.DeviceIdEmulation, ButtonIndex: MouseButton.Left, Pressed: true } press)
+        {
+            if (FocusedTextControl() is { } ctrl && Covers(ctrl, press.Position)) controlVersion++;
+            return;
+        }
+        if (NativeKeyboard && e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse)
+        {
+            NotePress(mouse.Position);
+            return;
+        }
         if (e is InputEventJoypadButton { Device: 0 } jb)
         {
             var cur = GetTree().CurrentScene;
@@ -153,6 +224,16 @@ public partial class FrontEndPadLayer : Node
             ConsumeOnLauncher(cur);
         }
     }
+
+    /// <summary>A movie's or a native window's field hears of a press itself. A Godot text control keeps the focus when the press is
+    /// beside it (<see cref="leftControl"/>), and a press on it may ask for a keyboard the player closed (<see cref="controlVersion"/>).</summary>
+    static bool Covers(Control ctrl, Vector2 at)
+    {
+        Control field = ctrl.GetParent() is SpinBox box ? box : ctrl;     // its arrows belong to it
+        return (field.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, field.Size)).HasPoint(at);
+    }
+
+    Control FocusedTextControl() => GetViewport()?.GuiGetFocusOwner() is Control c && c is LineEdit or TextEdit ? c : null;
 
     static bool IsFrontEndScene(Node scene) =>
         scene is LauncherScene or LoginScene or CharacterListScene or CharacterCreateScene;
@@ -219,8 +300,8 @@ public partial class FrontEndPadLayer : Node
             if (padInUse && !shared.CursorMode && !hud.PadKeysTakenBeforeTyping
                 && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
                 ReopenSteamKeyboard();
-            // a finger has no keys either, on the controls or in a large window; once its keyboard is up it stays with the field
-            SyncVirtualKeyboard(padInUse || NativeKeyboard && (hud.TouchPlays || PhoneWindows.Active || osk.Shown));
+            // a device with its own keyboard shows it for every field, with the touch controls up or not
+            SyncVirtualKeyboard(padInUse);
             return;
         }
         bool isFrontEnd = IsFrontEndScene(scene);
@@ -231,7 +312,7 @@ public partial class FrontEndPadLayer : Node
         {
             pendingFirstButtons = 0;
             LeaveFrontEnd();
-            if (osk.Shown) SyncVirtualKeyboard(false);
+            CloseKeyboard();
             return;
         }
         // Only run front-end pad polling on actual front-end scenes while not transitioning into Loading/Game;
@@ -241,14 +322,14 @@ public partial class FrontEndPadLayer : Node
         {
             pendingFirstButtons = 0;
             if (activeInFrontEnd) ReleaseHeldClicks(keepHeldDirection: true);
-            if (osk.Shown) SyncVirtualKeyboard(false);
+            CloseKeyboard();
             return;
         }
 
         if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && (NativeKeyboard || !osk.Shown))
         {
             pendingFirstButtons = 0;
-            if (NativeKeyboard) SyncVirtualKeyboard(true);
+            if (NativeKeyboard) SyncVirtualKeyboard(false);
             return;
         }
 
@@ -272,18 +353,80 @@ public partial class FrontEndPadLayer : Node
         // close button or B) and is not also Enter; Start and the keyboard's own Enter still submit
         if (step.South && ReopenSteamKeyboard()) step.Confirm = false;
         ApplyNavigation(scene, step);
-        SyncVirtualKeyboard(pad.Present || NativeKeyboard);
+        SyncVirtualKeyboard(pad.Present);
     }
+
+    void CloseKeyboard()
+    {
+        ask.Clear();
+        if (!osk.Shown) return;
+        osk.Sync(false, null, readOskTarget);
+        if (lift.Clear()) ApplyLift();
+    }
+
+    static readonly StringName Submit = "ui_text_submit";
 
     void SyncVirtualKeyboard(bool padInUse)
     {
-        if (!padInUse && !osk.Shown) return;
-        object focusOwner = padInUse ? ReadFocusOwner() : null;
-        osk.Sync(padInUse, focusOwner, readOskTarget);
-        if (Osk == OskPath.Native) osk.Follow(focusOwner, Ms2.Ui.Hud.NativeTextField.Of(focusOwner)?.KeyboardVersion ?? 0, readOskTarget);
+        if (leftControl != null)
+        {
+            if (IsInstanceValid(leftControl) && leftControl.HasFocus()) leftControl.ReleaseFocus();
+            leftControl = null;
+        }
+        if (!NativeKeyboard)
+        {
+            if (padInUse || osk.Shown) osk.Sync(padInUse, padInUse ? ReadFocusOwner() : null, readOskTarget);
+        }
+        else
+        {
+            object focused = ReadFocusOwner();
+            // before the focus is looked at: Enter may have moved it already, and the next field's entry is a new one
+            if (osk.Shown && !shownLines && Input.IsActionJustPressed(Submit)) ask.Enter();
+            ask.Look(focused, Time.GetTicksMsec());
+            bool opens = ask.IsNew(focused) && (padInUse || oskView?.GetParent() is MovieDialog { Host.Controller.OpensKeyboard: true });
+            var owner = ask.Tick(focused, focused == null ? FieldPress.None : PressOn(focused), opens);
+            if (owner != null && (!osk.Shown || SystemKeyboard.Height <= 0f) && SystemKeyboard.HardwareKeyboard)     // one the player closed counts as away
+            {
+                ask.Quiet();
+                owner = null;
+            }
+            if (owner != null || osk.Shown) osk.Sync(true, owner, readOskTarget);
+            osk.Follow(owner, KeyboardVersion(owner), readOskTarget);
+            TickLift();
+        }
         oskView = null;
         oskControl = null;
     }
+
+    /// <summary>Changes when the display server's keyboard has to be shown again for <paramref name="field"/>.</summary>
+    int KeyboardVersion(object field) => field is Ms2.Avm2.Flash.AsTextField tf ? KeyboardVersion(tf) : controlVersion;
+
+    /// <inheritdoc cref="KeyboardVersion(object)"/>
+    internal static int KeyboardVersion(Ms2.Avm2.Flash.AsTextField field) => Ms2.Ui.Hud.NativeTextField.Of(field)?.KeyboardVersion ?? field.KeyboardVersion;
+
+    /// <summary>Moves the whole picture up while the keyboard would cover the field. A large window goes up by itself
+    /// (<see cref="PhoneWindows.Lifts"/>).</summary>
+    void TickLift()
+    {
+        var root = GetTree().Root;
+        float height = osk.Shown && !PhoneWindows.Lifts(oskView) ? TouchDisplay.Keyboard(root) : 0f;
+        if (height <= 0f)
+        {
+            if (lift.Clear()) ApplyLift();
+            return;
+        }
+        var field = FieldRect(osk.ShownOwner);
+        if (field.Size.Y <= 0f) return;
+        if (lift.Tick(field.Position.Y, field.End.Y, root.GetVisibleRect().Size.Y, height)) ApplyLift();
+    }
+
+    /// <summary>On the root's canvases together, so that a press still finds what it is over.</summary>
+    void ApplyLift() => GetTree().Root.GlobalCanvasTransform = new Transform2D(0f, new Vector2(0f, -(float)lift.Up));
+
+    /// <summary>Where the field stands in the picture, without a lift.</summary>
+    Rect2 FieldRect(object owner) =>
+        oskView != null && owner is Ms2.Avm2.Flash.AsTextField tf ? oskView.FieldScreenRect(tf)
+        : oskControl != null && IsInstanceValid(oskControl) ? oskControl.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, oskControl.Size) : default;
 
     /// <summary>The focused editable field (an AS3 input field or a native LineEdit/TextEdit), or null; sets
     /// <see cref="oskView"/>/<see cref="oskControl"/> for <see cref="ReadOskTarget"/> (the caller clears them).</summary>
@@ -296,8 +439,9 @@ public partial class FrontEndPadLayer : Node
             oskView = view;
             return tf;
         }
-        if (GetViewport()?.GuiGetFocusOwner() is Control ctrl && ctrl is LineEdit or TextEdit)
+        if (FocusedTextControl() is { } ctrl)
         {
+            if (NativeKeyboard && ctrl is LineEdit { Editable: false } or TextEdit { Editable: false }) return null;
             oskControl = ctrl;
             return ctrl;
         }
@@ -324,9 +468,12 @@ public partial class FrontEndPadLayer : Node
         if (oskView != null && oskView.Player?.Focus is Ms2.Avm2.Flash.AsTextField tf)
             return PadVirtualKeyboard.ForTextField(tf);
         if (oskControl is LineEdit le)
+        {
+            bool number = le.VirtualKeyboardType == LineEdit.VirtualKeyboardTypeEnum.Number || le.GetParent() is SpinBox { MinValue: >= 0, Step: >= 1 };
             return new PadVirtualKeyboard.Target(le, le.Text ?? "", le.Secret, false, le.MaxLength > 0 ? le.MaxLength : -1,
                 le.HasSelection() ? le.GetSelectionFromColumn() : le.CaretColumn,
-                le.HasSelection() ? le.GetSelectionToColumn() : -1);
+                le.HasSelection() ? le.GetSelectionToColumn() : -1, number, Url: le.VirtualKeyboardType == LineEdit.VirtualKeyboardTypeEnum.Url);
+        }
         if (oskControl is TextEdit te)
             return new PadVirtualKeyboard.Target(te, te.Text ?? "", false, true, -1, -1, -1);
         return default;
@@ -336,9 +483,7 @@ public partial class FrontEndPadLayer : Node
     {
         VirtualKeyboardShowCount++;
         if (Osk == OskPath.None) return;
-        Rect2 rect = oskView != null && target.Owner is Ms2.Avm2.Flash.AsTextField tf
-            ? oskView.FieldScreenRect(tf)
-            : oskControl != null && IsInstanceValid(oskControl) ? oskControl.GetGlobalRect() : default;
+        var rect = FieldRect(target.Owner);
         if (Osk == OskPath.Steam)
         {
             // the field in window pixels, so the floating keyboard can keep clear of it: the root's screen transform holds the
@@ -348,18 +493,17 @@ public partial class FrontEndPadLayer : Node
                 OskPlatform.SteamMode(target)));
             return;
         }
-        var kind = target.Password ? DisplayServer.VirtualKeyboardType.Password
-            : target.Numeric ? DisplayServer.VirtualKeyboardType.Number
-            : target.Multiline ? DisplayServer.VirtualKeyboardType.Multiline
-            : DisplayServer.VirtualKeyboardType.Default;
-        DisplayServer.VirtualKeyboardShow(target.Text, rect, kind, target.MaxLength, target.SelectionStart, target.SelectionEnd);
+        ask.Shown();
+        shownLines = target.Multiline;
+        SystemKeyboard.Show(target, rect);
     }
+    bool shownLines;     // the keyboard is up for a field where Enter is a new line
 
     void HideVirtualKeyboard()
     {
         VirtualKeyboardHideCount++;
         if (Osk == OskPath.Steam) OpenSteamLink(OskPlatform.SteamCloseUrl);
-        else if (Osk == OskPath.Native) DisplayServer.VirtualKeyboardHide();
+        else if (Osk == OskPath.Native) SystemKeyboard.Hide();
     }
 
     /// <summary>Opens a steam:// keyboard link off the main thread, once per focus change (never per frame). The link

@@ -19,8 +19,8 @@ public partial class PhoneWindows : Node
     internal sealed class Info
     {
         public bool Shown;
-        /// <summary>What is shown (<see cref="UiController.ShownPart"/>): another box in the same movie is another window.</summary>
-        public Ms2.Avm2.Flash.AsDisplayObject What;
+        /// <summary>What is shown (<see cref="MovieDialog.Page"/>).</summary>
+        public object What;
         public WindowForm Form;
         /// <summary>The real time it is open, as its opening move runs by; <see cref="Still"/> when that move is over.</summary>
         public double Age;
@@ -112,7 +112,7 @@ public partial class PhoneWindows : Node
         for (int i = 0; i < open.Count; i++)
         {
             changed |= Follow(open[i], delta, look);
-            left |= open[i].Phone is { Shown: true } p && (p.Own || p.Form != WindowForm.Pc);
+            left |= open[i].Dimmed || open[i].Phone is { Shown: true } p && (p.Own || p.Form != WindowForm.Pc);
         }
         Drag();
         // a movie thrown away on closing is in the list no more: seen now, not at the next look, which would let go of a finger that landed since
@@ -177,7 +177,7 @@ public partial class PhoneWindows : Node
             return true;
         }
         if (!shown || i.Form == WindowForm.Pc) return false;
-        if (look && d.Host.Controller.ShownPart != i.What)
+        if (look && d.Page != i.What)
         {
             Opened(d, i);
             return true;
@@ -193,7 +193,7 @@ public partial class PhoneWindows : Node
         var kind = WindowMovies.KindOf(c.Movie, d.TouchLayer, c.IsDialogEntity, c.FullViewportOverlay, c.AlwaysOn || c.NotClosable);
         i.Whole = kind == WindowKind.Screen;
         i.Spread = WindowMovies.OnWholeStage(c.Movie);
-        i.What = c.ShownPart;
+        i.What = d.Page;
         i.Own = d.TakesScreen;
         i.Form = d.PlacesItself ? WindowForm.Pc : kind switch
         {
@@ -296,7 +296,7 @@ public partial class PhoneWindows : Node
         {
             var d = open[n];
             if (d.Phone is not { Shown: true } i || d == menuDialog) continue;
-            if (!i.Own)
+            if (!i.Own && !d.AsksOverDark)
             {
                 if (i.Form == WindowForm.Pc || i.Box.W <= 0f) continue;
                 PlaceOne(d, i);

@@ -40,6 +40,7 @@ COMMANDS = {
         "names": ("l", "monitor enum names; none = all")}),
     "input": ("Send a key, mouse, action or game pad event (changes the game, like interact).", {
         "key": ("s", "key name, e.g. Space, Enter, A"), "text": ("s", "typed characters (each a key press and release carrying its character, as a keyboard sends them)"), "mouse": ("s", "move|left|right|middle|wheel_up|wheel_down"),
+        "touch": ("b", "a finger at x, y: true puts it down, false takes it away"),
         "action": ("s", "InputMap action"), "x": ("n", "mouse x"), "y": ("n", "mouse y"),
         "pad": ("s", "game pad 0: a JoyAxis name (LeftX, LeftY, RightX, RightY, TriggerLeft, TriggerRight) set to value, or a JoyButton name (A, B, X, Y, DpadUp, LeftShoulder, Back, ...)"),
         "value": ("n", "pad axis value, -1..1"),

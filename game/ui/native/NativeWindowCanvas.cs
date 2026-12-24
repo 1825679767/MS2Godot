@@ -145,6 +145,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (drawn != null && drawn.Changed == Wake) drawn.Changed = null;
         if (!closed) art?.Closed();
         closed = true;
+        foreach (var f in fields) f.Free();
+        fields.Clear();
         foreach (var l in layers) l.Free();
         layers.Clear();
         running.Clear();
@@ -155,7 +157,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected void Wake() => SetProcess(true);
 
     /// <summary>The canvas does not run while nothing changes, so the view tells it.</summary>
-    public void TextChanged()
+    public virtual void TextChanged()
     {
         if (!Filled) return;
         textPercent = Settings.TextSize;
@@ -209,6 +211,15 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
+    }
+
+    readonly List<NativeFieldView> fields = new();
+    /// <summary>A line of text entry that shows, moves and is cut with <paramref name="inside"/>, a layer of its own.</summary>
+    protected NativeFieldView NewField(DrawLayer inside, NativeTextField field)
+    {
+        var f = new NativeFieldView(this, inside.Id, 0, text, field);
+        fields.Add(f);
+        return f;
     }
 
     protected Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
@@ -356,9 +367,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
 
-    /// <summary>An html text laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its lines are not
-    /// broken).</summary>
-    protected RichText LayOut(PictureText t, string html, float? width = null) => text.Rich(StyleOf(t), html, width ?? OneLine, static _ => default);
+    /// <summary>An html text with its pictures laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its
+    /// lines are not broken).</summary>
+    protected RichText LayOut(PictureText t, string html, float? width = null) => text.Rich(StyleOf(t), html, width ?? OneLine, Inline);
 
     /// <summary>Draws a laid out text (<see cref="LayOut"/>) in <paramref name="field"/>.</summary>
     protected void DrawText(DrawLayer l, PictureText t, RichText block, Rect2 field)
@@ -378,7 +389,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     /// <summary>A text with markup laid out in a field as wide as the picture's, for its height and its links; it is drawn with
     /// <see cref="DrawBlock"/>.</summary>
-    protected internal RichText BlockOf(PictureText t, string html) => text.Rich(StyleOf(t), html, t.Rect.Size.X, inline ??= im => TextNode.BoxOf(assets, pics.MovieOf(im.Src), movie, im));
+    protected internal RichText BlockOf(PictureText t, string html) => text.Rich(StyleOf(t), html, t.Rect.Size.X, Inline);
+    Func<HtmlImage, TextNode.ImageBox> Inline => inline ??= im => TextNode.BoxOf(assets, pics.MovieOf(im.Src), movie, im);
     Func<HtmlImage, TextNode.ImageBox> inline;
 
     /// <param name="top">Where the layer's top is on the screen, for the rows its underlines take.</param>
@@ -392,14 +404,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text with markup as a picture's field lays it out at the text size of now. <paramref name="image"/> gives an IMG tag's picture.</summary>
     protected RichText Laid(PictureText t, string html, Func<HtmlImage, TextNode.ImageBox> image) => text.Rich(StyleOf(t), html, t.Rect.Size.X, image);
 
-    /// <summary>A laid out text in its field, made smaller as a whole when it is wider or higher than that.</summary>
-    protected void DrawLaid(DrawLayer l, PictureText t, RichText block, Vector2 at, bool shrink = false)
+    /// <summary>A laid out text in its field, made smaller as a whole when it is wider or higher than that.
+    /// <paramref name="align"/>: where its lines stand, null for the field's own.</summary>
+    protected void DrawLaid(DrawLayer l, PictureText t, RichText block, Vector2 at, bool shrink = false, HorizontalAlignment? align = null)
     {
         var style = StyleOf(t);
         var room = TextPainter.TextRect(t.Rect, Vector2.One).Size;
         float size = shrink && block.Width > 0 ? Math.Min(1, Math.Min(room.X / block.Width, room.Y / block.Height)) : 1;
-        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, null, size);
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, align, size);
     }
+
+    /// <summary>Where some chars of a laid out text stand in one of its lines (<see cref="TextPainter.SpanOf"/>).</summary>
+    protected Vector3? SpanOf(PictureText t, RichText block, int line, int first, int end, HorizontalAlignment? align = null, float lower = 0)
+        => text.SpanOf(StyleOf(t), block, line, first, end, t.Rect, align, lower);
 
     /// <summary>The width the movie's field says its text has, for what the movie places behind a text. It is measured finer than
     /// the drawn glyphs' pixels (<see cref="TextWidth"/>), up to half a pixel apart from them.</summary>
@@ -508,7 +525,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected static void SetGray(DrawLayer l, bool gray) =>
         RenderingServer.CanvasItemSetMaterial(l.Id, gray && ColorMap.Shared(GrayMap, 0) is { } m ? m.GetRid() : default);
 
-    protected PaintStyle StyleOf(PictureText t)
+    /// <summary>The style a field's text is drawn with at the text size the player chose.</summary>
+    protected virtual PaintStyle StyleOf(PictureText t)
     {
         if (!LargeText) return t.Style;
         if (grown.TryGetValue(t.Style, out var s)) return s;
@@ -671,13 +689,15 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     int glowSlot = -1, glowFrame = -1;
     double glowTime;
     Vector2 glowAt;
+    Transform2D glowPlace = Transform2D.Identity;
 
     protected void MakeGlow(DrawLayer under = null) { glow = NewLayer(false, under); glowAdd = NewLayer(true, under); }
 
     /// <summary>The slot under the mouse (-1 none) and its place: its light starts when it is another one.</summary>
-    protected void GlowOn(int slot, Vector2 at)
+    protected void GlowOn(int slot, Vector2 at, float scale = 1)
     {
         if (slot == glowSlot) return;
+        glowPlace = scale == 1 ? Transform2D.Identity : Transform2D.Identity.Scaled(new Vector2(scale, scale));
         glowSlot = slot;
         glowAt = at;
         glow.Clear(); glowAdd.Clear();
@@ -689,7 +709,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         glowFrame = f;
         glow.Clear(); glowAdd.Clear();
-        var pic = pics.Get(SlotLight, f);
+        var pic = pics.Get(SlotLight, f, glowPlace);
         pic.Draw(glow.Id, glowAt, Colors.White);
         pic.Draw(glowAdd.Id, glowAt, Colors.White, true);
     }

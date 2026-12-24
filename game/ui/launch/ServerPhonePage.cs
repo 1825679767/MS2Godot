@@ -38,7 +38,7 @@ sealed partial class ServerPhonePage : ServerPage
         AddChild(canvas);
         MoveChild(canvas, 0);
         Window.FieldsChanged = FollowFields;
-        Window.FieldWanted = Fields.Focus;
+        Window.FieldWanted = n => { Fields.Focus(n); FrontEndPadLayer.AskKeyboard(); };     // the frame of a field is wider than its line
         FollowFields();
     }
 

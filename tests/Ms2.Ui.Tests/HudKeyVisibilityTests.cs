@@ -115,10 +115,12 @@ public class HudKeyVisibilityTests
             "MouseCursorLayer must disable view unhandled input in _Ready after Godot child _Ready re-enables it");
 
         string msgBox = File.ReadAllText(Path.Combine(root, "game", "ui", "MessageBoxLayer.cs"));
-        Assert.That(msgBox, Does.Contain("view.TakesKeys = () => Drawn;"), "MessageBoxLayer TakesKeys must check Drawn");
+        Assert.That(msgBox, Does.Contain("view.TakesKeys = () => Drawn && !controller.DrawnNative;"), "MessageBoxLayer TakesKeys must check Drawn");
+        string msgBoxNative = File.ReadAllText(Path.Combine(root, "game", "ui", "MessageBoxLayer.Native.cs"));
+        Assert.That(msgBoxNative, Does.Contain("nativeView.TakesKeys = () => Drawn && controller.DrawnNative;"), "the native box's TakesKeys must check Drawn");
         string msgViewShown = MethodBody(msgBox, "bool ViewShown =>");
-        Assert.That(msgViewShown, Does.Contain("IsInstanceValid(view)"));
-        Assert.That(msgViewShown, Does.Contain("view.IsVisibleInTree()"));
+        Assert.That(msgViewShown, Does.Contain("BoxView is { } v").And.Contain("IsInstanceValid(v)").And.Contain("v.IsVisibleInTree()"));
+        Assert.That(MethodBody(msgBox, "As3View BoxView =>"), Does.Contain("DrawnNative == true ? nativeView : view"));
         Assert.That(MethodBody(msgBox, "public override void _Input(InputEvent e)"), Does.Contain("!ViewShown"));
         Assert.That(MethodBody(msgBox, "public bool PadAction(long action)"), Does.Contain("!ViewShown"));
 
