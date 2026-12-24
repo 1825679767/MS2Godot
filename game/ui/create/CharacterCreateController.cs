@@ -90,6 +90,7 @@ public sealed class CharacterCreateController : UiController, IItemDragEdit, IIt
     {
         customize = true;
         Array.Clear(loaded);
+        PoseAsked?.Invoke(0);   // the state 0xe is entered here (uicameraeditdialog.cpp:1277), before the page is filled
         changedMask |= 1 << Look.Gender;
         var init = Server is { } s ? Host.Obj(("name", s.Name ?? ""), ("iconPath", s.IconPath ?? "")) : Host.Obj();
         Host.Invoke(Host.Entity, "initData", Look.Gender, init);
@@ -486,8 +487,9 @@ public sealed class CharacterCreateController : UiController, IItemDragEdit, IIt
             editItem = id; editSlot = slot;
             LookChanged?.Invoke();
             StartDrag();
+            // vfunc_26 (@0x1418e3280), the equip event of MyPC::vfunc_127: the avatar colour item is not put on, so it has none
+            if (!tabChanged && tab != -1 && category != -1) PoseAsked?.Invoke(WaitingSelectState.SubIdle);
         }
-        if (!tabChanged && tab != -1 && category != -1) PoseAsked?.Invoke(WaitingSelectState.SubIdle);   // vfunc_26 (@0x1418e3280)
         BuildColors(id);
         BuildCustom(id);
         tabChanged = false;

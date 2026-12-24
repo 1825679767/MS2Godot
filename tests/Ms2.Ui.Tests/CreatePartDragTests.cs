@@ -36,6 +36,7 @@ public class CreatePartDragTests
         public readonly List<int> Poses = new();
         public readonly List<CreateCharacter> Sent = new();
         public int Reshaped, Looks;
+        public readonly List<int> LoadPoses;
         public CreateLook Look => C.Look;
 
         public Page(int gender = 1)
@@ -58,6 +59,7 @@ public class CreatePartDragTests
             Assert.That(C.State, Is.EqualTo(1), "the page takes input");
             S.Part = (_, _, _) => null;
             host.Invoked = (_, method, args) => Calls.Add((method, args));
+            LoadPoses = new(Poses);
             Poses.Clear();
         }
 
@@ -301,6 +303,21 @@ public class CreatePartDragTests
         p.Poses.Clear();
         p.Open(Face);
         Assert.That(p.Poses, Is.EqualTo(new[] { WaitingSelectState.SubIdle, WaitingSelectState.SubIdle }), "the category, then the item its list picks");
+    }
+
+    /// <summary>OnLoadComplete (uicameraeditdialog.cpp:1277): the character stands in the fitting state before any category.</summary>
+    [Test, GameData]
+    public void ThePageAsksForTheFittingStateAsItOpens() => Assert.That(new Page().LoadPoses, Is.Not.Empty.And.ItemAt(0).EqualTo(0));
+
+    /// <summary>The skin colour item is not put on (EquipItemId returns before Equip), so it has no equip event and no pose.</summary>
+    [Test, GameData]
+    public void ThePickedSkinColourKeepsThePose()
+    {
+        var p = new Page().Open(Skin);
+        p.Poses.Clear();
+        p.C.OnCallback("onChangeItem", new object[] { CreateLook.SkinItem.ToString() });
+        p.C.OnCallback("onChangeItem", new object[] { CreateLook.SkinItem.ToString() });
+        Assert.That((p.C.EditItem, p.Poses.Count), Is.EqualTo((CreateLook.SkinItem, 0)));
     }
 
     /// <summary>CPonyTailController::vfunc_14 (ponytailphysxhelper.cpp:423): the one slider of a hair with tails sizes both.</summary>
