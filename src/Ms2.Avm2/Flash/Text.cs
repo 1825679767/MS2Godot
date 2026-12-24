@@ -976,6 +976,25 @@ public class AsTextField : AsInteractiveObject
         if (!appended) formatGen++;
     }
 
+    /// <summary>
+    /// After the user's edit put <paramref name="typed"/> characters in the place of those from <paramref name="b"/> to
+    /// <paramref name="e"/>: they have the field's own format, the others keep theirs (StyledText::InsertString without a format
+    /// takes the default one, sfr_render_01c.cpp:1629; RemoveText cuts the format runs with the text).
+    /// </summary>
+    void KeepFormats(HtmlFormat[] was, int b, int e, int typed)
+    {
+        int n = Text.Length;
+        if (was == null || n == 0) return;
+        var now = new HtmlFormat[n];
+        Array.Copy(was, now, Math.Min(b, Math.Min(n, was.Length)));
+        int rest = Math.Min(n - b - typed, was.Length - e);
+        if (rest > 0) Array.Copy(was, e, now, b + typed, rest);
+        List<(int, ParaFormat)> paras = null;
+        foreach (var (start, format) in paraFormats ?? [])
+            if (start <= b || start > e) (paras ??= []).Add((start <= b ? start : start - (e - b) + typed, format));
+        SetFormats(now, false, paras);
+    }
+
     /// <summary>The colour a character was given by html, or null: it has the field's.</summary>
     public uint? ColorOf(int index) => Formats is { } f && index >= 0 && index < f.Length ? f[index].Color : null;
 
@@ -1818,7 +1837,8 @@ public class AsTextField : AsInteractiveObject
         if (s != typed) KeyRefused();
         if (s.Length == 0) return;
         var b = Math.Min(SelBegin, Text.Length); var e = Math.Min(SelEnd, Text.Length);
-        WriteTyped(Text[..b] + s + Text[e..]); Html = null; EditorChanged();
+        var was = Formats;
+        WriteTyped(Text[..b] + s + Text[e..]); Html = null; EditorChanged(); KeepFormats(was, b, e, s.Length);
         SelBegin = SelEnd = b + s.Length;
         Changed();
         Send("flash.events.Event", "change", true);
@@ -1834,7 +1854,11 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) return;
         int b = SelBegin, e = SelEnd;
         if (b == e && b > 0) b--;
-        if (b != e) { WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); Changed(); }
+        if (b != e)
+        {
+            var was = Formats;
+            WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); KeepFormats(was, b, e, 0); Changed();
+        }
         Send("flash.events.Event", "change", true);
     }
 
@@ -1848,7 +1872,8 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) return;
         var (b, e) = SelRange();
         if (b == e) { if (b >= Text.Length) return; e = b + 1; }
-        WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; Html = null; EditorChanged(); Changed();
+        var was = Formats;
+        WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; Html = null; EditorChanged(); KeepFormats(was, b, e, 0); Changed();
         Send("flash.events.Event", "change", true);
     }
 
@@ -2128,7 +2153,8 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) { Copy(clipboard); return; }
         Copy(clipboard);
         var (b, e) = SelRange();
-        Text = Text[..b] + Text[e..]; Html = null; EditorChanged();
+        var was = Formats;
+        Text = Text[..b] + Text[e..]; Html = null; EditorChanged(); KeepFormats(was, b, e, 0);
         SelBegin = SelEnd = b;
         Changed();
         Send("flash.events.Event", "change", true);
@@ -2175,7 +2201,8 @@ public class AsTextField : AsInteractiveObject
             t = sb.ToString();
         }
         if (t == Text && src.Length == 0) return false;
-        Text = t; Html = null; EditorChanged();
+        var was = t.Length == Text.Length - (e - b) + ins.Length ? Formats : null;      // a paste that lost characters to the restrict set starts plain
+        Text = t; Html = null; EditorChanged(); KeepFormats(was, b, e, ins.Length);
         if (src.Length > 0) SelBegin = SelEnd = Math.Min(b + ins.Length, Text.Length);
         else { SelBegin = Math.Min(SelBegin, Text.Length); SelEnd = Math.Min(SelEnd, Text.Length); }
         Changed();
