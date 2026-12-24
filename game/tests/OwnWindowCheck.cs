@@ -263,6 +263,8 @@ public partial class OwnWindowCheck : Node
         foreach (bool down in new[] { true, false })
             Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = way, Pressed = down, Factor = 1 });
         await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+        // a list that still glides has moved on by the time its picture is taken
+        for (int i = 0; i < 600 && open.View.List.Scroll.Running; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
     async Task Closed(string by)
@@ -300,7 +302,6 @@ public partial class OwnWindowCheck : Node
         Check(scroll.Offset > 0, "the wheel does not move the notes");
         await Measure("wheel");
         await Wheel(MouseButton.WheelUp);
-        for (int i = 0; i < 180 && scroll.Offset != 0; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         Check(scroll.Offset == 0, "the wheel does not move the notes back");
         await Press(Key.Down);
         double moved = scroll.Offset;
@@ -310,11 +311,14 @@ public partial class OwnWindowCheck : Node
         await Click("ok");
         await Closed("OK");
 
-        // the Korean one, closed by the pad
-        await Opened(OwnWindow.Open(NewsWindow.NodeName, new NewsView(WhatsNew.All, true)));
-        await Measure("korean");
-        await Press(JoyButton.A);
-        await Closed("the pad's A");
+        // both languages, closed by the pad
+        foreach (bool korean in new[] { true, false })
+        {
+            await Opened(OwnWindow.Open(NewsWindow.NodeName, new NewsView(WhatsNew.All, korean)));
+            await Measure(korean ? "korean" : "english");
+            await Press(JoyButton.A);
+            await Closed("the pad's A");
+        }
     }
 
     // ---- the player's own pins
