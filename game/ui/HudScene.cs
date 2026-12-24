@@ -3126,6 +3126,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             ChatLog.Model = hudModel;
             ChatLog.Checker = CommunityChecker();      // CommonString::GetChecker: the chat masks and the whisper target check
+            ChatLog.ServerBanWords = () => Ms2Godot.Net.LiveSession.Instance?.BanWords;
             ChatLog.WorldChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.WorldChatRate ?? 0;       // GetWorldChatMeratCost's rate
             ChatLog.ChannelChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.ChannelChatRate ?? 0;   // GetChannelChatMeratCost's rate
             if (Ms2Godot.Net.LiveSession.Instance == null) ChatLog.SendPacket = OfflineChat;
@@ -5698,6 +5699,7 @@ public partial class HudScene : Node, IUiStageHost
         c.OwnPetInfo = () => Ms2Godot.Net.LiveSession.Instance?.OwnPetMenuInfo();   // uigamemenudialog.cpp:1513-1518
         c.TogglePetAuto = () => Ms2Godot.Net.LiveSession.Instance?.TogglePetAuto() ?? 0;   // OnPetAttack: SendRequestPet
         c.MenuAction += GameMenuAction;
+        c.SelectTrigger = id => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(Ms2.Ui.Guide.GuideTrigger.SelectGameMenu, id, 0);
         c.Button += GameMenuButton;   // OnContract (uigamemenudialog.cpp:2170-2183)
         Settings.MenuButtonLabelsChanged -= ApplyMenuButtonLabels;
         Settings.MenuButtonLabelsChanged += ApplyMenuButtonLabels;
@@ -5861,7 +5863,7 @@ public partial class HudScene : Node, IUiStageHost
         if (me.ToPcInfo(now()) == null) { GD.Print("character: the live session has no own character yet"); return; }
         var c = new Ms2.Ui.Hud.MyInfoController
         {
-            Record = () => me.ToPcInfo(now()), LocalGems = () => me.Gems, StatPoints = me.StatPoints, ServerTime = now,
+            Record = () => Ms2.Ui.Hud.WeddingManagerState.FillRecord(me.ToPcInfo(now()), live?.Wedding?.Proxy), LocalGems = () => me.Gems, StatPoints = me.StatPoints, ServerTime = now,
             Inventory = live != null ? live.Inventory : OfflineInventory(),
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
@@ -5907,6 +5909,7 @@ public partial class HudScene : Node, IUiStageHost
         void OnCodiActiveChanged(bool _) => c.OnActiveCodiTabChanged();
         c.CodiAvatarRefresh = () => c.MarkDirty((long)Time.GetTicksMsec());
         var unwatchRecord = c.WatchRecord(me, () => (long)Time.GetTicksMsec());   // level / job / stats / equipment
+        var unwatchMark = live != null ? c.WatchWedding(live.Wedding, () => (long)Time.GetTicksMsec()) : null;
         if (live != null)
         {
             live.AchievesChanged += Changed; live.OwnMottoChanged += c.TodayMemoChanged;
@@ -5917,6 +5920,7 @@ public partial class HudScene : Node, IUiStageHost
         Action unwatch = () =>
         {
             unwatchRecord();
+            unwatchMark?.Invoke();
             if (live == null) return;
             live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
             live.OwnCodiTabActivated -= OnCodiActivated; live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
@@ -6988,6 +6992,7 @@ public partial class HudScene : Node, IUiStageHost
                 default: GD.Print($"inventory: {name} is not sent (display only)"); break;
             }
         };
+        c.Bank = BagBank();
         if (!string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_COMBAT_STEP))) c.Diag += text => GD.Print($"inventory: {text}");
         c.SystemNotice += SystemNotice;
         c.NoticeText += SystemNoticeText;                // FUN_141275260(id, 1, 1): the item merge shutdown, the forced talk, the function shutdown
@@ -7002,8 +7007,9 @@ public partial class HudScene : Node, IUiStageHost
         c.BankDeposit = item => store?.DepositFromInventory(item);
         c.FittingDollEquip = item => fittingDoll?.EquipFromInventory(item);
         c.FittingDollCanEquip = item => fittingDoll?.CanEquipFromInventory(item) ?? false;   // FUN_14140d350
-        c.ItemDragStarted += item => fittingDoll?.OnInventoryDragStart(item);
-        c.ItemDragEnded += () => fittingDoll?.OnInventoryDragEnd();
+        // UIDialogEventDispatcher's listeners: the fitting doll and the character window light the slots the item fits
+        c.ItemDragStarted += item => { fittingDoll?.OnInventoryDragStart(item); myInfo?.OnInventoryDragStart(item); };
+        c.ItemDragEnded += () => { fittingDoll?.OnInventoryDragEnd(); myInfo?.OnInventoryDragEnd(); };
         c.LockSelect = item => itemLock?.SelectFromInventory(item);
         c.RevertCheck = item => itemRevert?.CheckItem(item) ?? 0;
         c.RevertSelect = item => itemRevert?.UseFromInventory(item);
@@ -7192,6 +7198,7 @@ public partial class HudScene : Node, IUiStageHost
         if (playerInfo == null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
         if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
+        if (live.Me.DungeonExpire != 0) playerInfo.DungeonExpireBuff(live.Me.DungeonExpire, live.ServerTime, live.ServerTick);
     }
 
     void OwnBuffs()
@@ -7289,11 +7296,15 @@ public partial class HudScene : Node, IUiStageHost
         // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); initial sync runs once playerInfoMovie binds Model
         Action<uint> onRevivalEnd = playerInfo.RevivalPenaltyBuff;
         live.Me.RevivalEndTickSet += onRevivalEnd;
+        // CMyCharacter::SetExpireAndUpdateTimer's timer icon (notifydebugstate.cpp:166-183)
+        Action<long> onDungeonExpire = v => playerInfo.DungeonExpireBuff(v, live.ServerTime, live.ServerTick);
+        live.Me.DungeonExpireSet += onDungeonExpire;
         unwatchBuffs = () =>
         {
             live.BuffReceived -= onBuff;
             live.InvincibleBuffChanged -= onInvincibleBuff;
             live.Me.RevivalEndTickSet -= onRevivalEnd;
+            live.Me.DungeonExpireSet -= onDungeonExpire;
             live.Me.EquipChanged -= onEquip;
             live.Me.Changed -= onMe;
             live.Me.PetChanged -= onPet;

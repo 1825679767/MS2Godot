@@ -15,7 +15,9 @@ public sealed class FieldProps
 {
     readonly ModelBuilder builder;
     readonly Dictionary<string, (ModelData md, KfAnimation anim)> byLlid = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<(ModelData, int, Color, bool, int), ArrayMesh> meshes = new();
+    readonly Dictionary<(ModelData, int, Color, Hold, int), ArrayMesh> meshes = new();
+    /// <summary>Where a mesh's material controllers are held: nowhere (running), at the load (a static entity), at time 0 (stopped).</summary>
+    enum Hold { None, Load, Start }
     readonly Dictionary<KfAnimation, Godot.Animation> anims = new(ReferenceEqualityComparer.Instance);
     public readonly List<FieldEntity> Entities = new();
     /// <summary>The entities that receive no sun shadow (FieldBuilder.NotReceivingElsewhere).</summary>
@@ -39,6 +41,9 @@ public sealed class FieldProps
     readonly Dictionary<FieldEntity, bool> shown = new();
     readonly HashSet<FieldEntity> away = new();
     readonly HashSet<FieldEntity> clipped = new();
+    // the trigger meshes a record stopped (SetStopped), and the running materials of their glow twins
+    readonly HashSet<FieldEntity> stopped = new();
+    readonly Dictionary<MeshInstance3D, Material> glowRunning = new();
     /// <summary>The players of the running (not frozen) nodes, and when each hidden one was hidden (<see cref="Clock"/>).</summary>
     readonly Dictionary<FieldEntity, AnimationPlayer> players = new();
 
@@ -132,6 +137,7 @@ public sealed class FieldProps
                 }
                 else { Animated++; players[e] = player; Gate?.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(m.md, m.anim)); }
             }
+            if (stopped.Contains(e)) Animate(e, false);   // its record came before this build step
             yield return Built;
         }
     }
@@ -228,6 +234,54 @@ public sealed class FieldProps
         away.Remove(e);
         clipped.Remove(e);
         hiddenAt.Remove(e);
+        stopped.Remove(e);
+    }
+
+    /// <summary>
+    /// A mesh record starts or stops the entity's own animations (TriggerObjectMesh::vfunc_2, triggeractioncli.cpp:643-686):
+    /// its controllers go to time 0, then run from there or stand there. A stopped entity's player is paused and out of
+    /// <see cref="Gate"/>, so it costs nothing per frame, and its meshes draw with their material controllers held at 0. Kept
+    /// until <see cref="BuildEntitySteps"/> makes the node when that comes later.
+    /// </summary>
+    public void SetStopped(FieldEntity e, bool stop)
+    {
+        if (e == null) return;
+        bool was = !stopped.Add(e);
+        if (!stop) stopped.Remove(e);
+        if (stop && was) return;
+        Animate(e, !stop);
+    }
+
+    void Animate(FieldEntity e, bool run)
+    {
+        if (NodeOf(e) is not { } node || e.Get("NifAsset") is not { } llid || !byLlid.TryGetValue(llid, out var m)) return;
+        m.anim = AnimOf(e, m.anim);
+        if (players.TryGetValue(e, out var player) && GodotObject.IsInstanceValid(player))
+        {
+            Gate?.Remove(player);
+            player.ProcessMode = Node.ProcessModeEnum.Inherit;   // the gate may have stopped it
+            player.Play(Ctrl);
+            player.Seek(0, true);
+            if (!run) player.Pause();
+            else Gate?.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(m.md, m.anim));
+            if (hiddenAt.ContainsKey(e)) hiddenAt[e] = Clock();
+        }
+        var col = FieldBuilder.ColorOf(e);
+        bool traced = Traced.Contains(e);
+        var list = MeshesOf(e);
+        for (int mi = 0; mi < list.Count; mi++)
+        {
+            var pm = list[mi];
+            if (!pm.Mesh.HasOwnControllers || !GodotObject.IsInstanceValid(pm.Node)) continue;
+            pm.Node.Mesh = Mesh(m.md, mi, col, run ? Hold.None : Hold.Start, traced && TracedParts.TryGetValue(pm.Mesh, out int part) ? part : 0);
+            if (ModelBuilder.GlowTwinOf(pm.Node) is not { } glow) continue;
+            if (run) { if (glowRunning.Remove(glow, out var own)) glow.MaterialOverride = own; }
+            else if (!glowRunning.ContainsKey(glow) && glow.MaterialOverride is ShaderMaterial now)
+            {
+                glowRunning[glow] = now;
+                glow.MaterialOverride = ModelBuilder.StoppedCopy(now, pm.Mesh);
+            }
+        }
     }
 
     /// <summary>
@@ -281,7 +335,7 @@ public sealed class FieldProps
         Show(node, now);
         if (now == was) return;
         if (!now) hiddenAt[e] = Clock();
-        else if (hiddenAt.Remove(e, out double at) && players.TryGetValue(e, out var player) && GodotObject.IsInstanceValid(player))
+        else if (hiddenAt.Remove(e, out double at) && !stopped.Contains(e) && players.TryGetValue(e, out var player) && GodotObject.IsInstanceValid(player))
             player.Advance(Math.Max(0, Clock() - at));
     }
 
@@ -340,7 +394,7 @@ public sealed class FieldProps
         for (int mi = 0; mi < md.Meshes.Count; mi++)
         {
             var m = md.Meshes[mi];
-            var inst = new MeshInstance3D { Name = $"m{mi}", Mesh = Mesh(md, mi, col, frozen, traced && TracedParts.TryGetValue(md.Meshes[mi], out int part) ? part : 0) };
+            var inst = new MeshInstance3D { Name = $"m{mi}", Mesh = Mesh(md, mi, col, frozen ? Hold.Load : Hold.None, traced && TracedParts.TryGetValue(md.Meshes[mi], out int part) ? part : 0) };
             if (!casts || m.NoShadow || m.Shimmer) inst.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             // a shimmer mesh (its field_lit SHIMMER form) draws only on the shimmer layer, as the scene's offset, never as colour
             if (m.Shimmer) { inst.Layers = Field.ShimmerLayer; ShimmerPass.Watch(inst, inst.GetAabb()); }
@@ -412,16 +466,17 @@ public sealed class FieldProps
 
     /// <summary>The field mesh with the entity's material colour as the vertex COLOR (field_lit reads the material from COLOR);
     /// <paramref name="part"/> a traced lamp's lit part kind (<see cref="TracedParts"/>), else 0.</summary>
-    ArrayMesh Mesh(ModelData md, int mi, Color col, bool frozen, int part)
+    ArrayMesh Mesh(ModelData md, int mi, Color col, Hold hold, int part)
     {
-        frozen &= md.Meshes[mi].AnimatesMaterial;
-        if (meshes.TryGetValue((md, mi, col, frozen, part), out var mesh)) return mesh;
+        if (hold == Hold.Load && !md.Meshes[mi].AnimatesMaterial) hold = Hold.None;
+        if (meshes.TryGetValue((md, mi, col, hold, part), out var mesh)) return mesh;
         var m = md.Meshes[mi];
         mesh = builder.BuildMesh(m, skin: m.Skinned, instanceColor: true, fieldColor: col);
-        if (frozen) ModelBuilder.Freeze(mesh, freezeAt);
+        if (hold == Hold.Load) ModelBuilder.Freeze(mesh, freezeAt);
+        else if (hold == Hold.Start) ModelBuilder.SetStopped(mesh.SurfaceGetMaterial(0) as ShaderMaterial, m, true);
         if (part != 0)
             for (var sm = mesh.SurfaceGetMaterial(0) as ShaderMaterial; sm != null; sm = sm.NextPass as ShaderMaterial)
                 sm.SetShaderParameter(ShaderParam.RtLampPart, part);
-        return meshes[(md, mi, col, frozen, part)] = mesh;
+        return meshes[(md, mi, col, hold, part)] = mesh;
     }
 }

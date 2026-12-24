@@ -98,12 +98,12 @@ public static class FieldEffects
     }
 
     /// <summary>An effect out of its range from the camera (world/FieldClip), or back in it after <paramref name="missed"/>
-    /// seconds. One that something else hides too takes no time: its clock stands still while it is hidden.</summary>
+    /// seconds. One that something else hides too, or that a trigger stopped, takes no time: its clock stands still.</summary>
     public static void Clip(Node3D fx, bool clipped, double missed)
     {
         if (!GodotObject.IsInstanceValid(fx) || fx is not EffectInstance ei) return;
         ei.OutOfRange = clipped;
-        if (!clipped && ei.OwnShown) ei.CatchUp(missed);
+        if (!clipped && ei.OwnShown && !ei.Stopped) ei.CatchUp(missed);
         Apply(ei, ei.OwnShown && !clipped);
     }
 
@@ -113,7 +113,7 @@ public static class FieldEffects
     static void Apply(Node3D fx, bool shown)
     {
         fx.Visible = shown;
-        fx.ProcessMode = shown ? Node.ProcessModeEnum.Inherit : Node.ProcessModeEnum.Disabled;
+        fx.ProcessMode = shown && fx is not EffectInstance { Stopped: true } ? Node.ProcessModeEnum.Inherit : Node.ProcessModeEnum.Disabled;
     }
 
     /// <summary>

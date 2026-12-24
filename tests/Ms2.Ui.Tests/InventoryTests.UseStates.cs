@@ -1,3 +1,4 @@
+using Ms2.Quest;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -242,5 +243,45 @@ public partial class InventoryTests
             synthetic.Record = new EquipItem { Id = customScoreItem.Id, HasMusic = true, MusicWriter = null, RemainUses = 0, MusicState = 0 };
             Assert.That(ItemUse.IsUsable(synthetic, false), Is.True, "null MusicWriter counts as empty custom score");
         }
+    }
+
+    /// <summary>UIInventoryDialog::OnClickOpenBank (@0x14199a910, uiinventorydialog.cpp:1262-1288) for the movie's button and the native bag's
+    /// (the same callback): an open bank is closed, the cooltime gives a notice, else the call; one of the three each press.</summary>
+    [Test]
+    [GameData]
+    public void TheBankButtonClosesTheBankOrSaysTheTimeLeftOrCalls()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (_, c, _) = Load(model);
+        var done = new List<string>();
+        bool open = false;
+        long now = 1010;
+        var cool = new HomeCooldowns();
+        cool.SetBank(1000);
+        c.NoticeText += t => done.Add("notice " + t);
+        c.Button += n => done.Add("button " + n);
+        void Press() => Assert.That(c.OnCallback("onClickOpenBank", Array.Empty<object>()), Is.False, "the client returns 0");
+        Press();
+        Assert.That(done, Is.Empty, "no session: nothing");
+        c.Bank = new BagBankCalls
+        {
+            StoreOpen = () => open, CloseStore = () => done.Add("close"), Call = () => done.Add("call"),
+            SecondsLeft = () => cool.InventoryBankRefusalSeconds(now),
+        };
+        Press();
+        string left = ClientFormat.Format(model.Tables.Common("s_inventory_err_open_bank_remain_time"), 20);
+        Assert.That(left, Does.Contain("20"));
+        Assert.That(done, Is.EqualTo(new[] { "notice " + left }));
+        done.Clear(); now = 1030;
+        Press();
+        Assert.That(done, Is.EqualTo(new[] { "call" }), "the cooltime is over");
+        done.Clear(); now = 1010; open = true;
+        Press();
+        Assert.That(done, Is.EqualTo(new[] { "close" }), "an open bank is closed, also within the cooltime");
+        done.Clear(); model.HasLocalPlayer = false;
+        Press();
+        Assert.That(done, Is.Empty, "no local player");
     }
 }

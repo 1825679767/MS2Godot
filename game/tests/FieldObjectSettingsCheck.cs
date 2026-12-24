@@ -182,6 +182,19 @@ public partial class FieldObjectSettingsCheck : Node
         if (eff.Clock != stood) fails.Add($"{name} {one.Name}: hidden by its own flag, its clock went on by {eff.Clock - stood:0.##} s in its range");
         FieldEffects.Show(eff, true);
         if (!eff.Visible) fails.Add($"{name} {one.Name}: not shown in its range");
+        // one whose entity a trigger stopped: back in its range it is drawn and stands still, and runs once it is started
+        var target = new TriggerFade.Target { Stopped = true };
+        target.Attached.Add(eff);
+        target.ShowEffects(true);
+        clip.Step(away, ClipRange.Far);
+        clip.Advance(5);
+        stood = eff.Clock;
+        for (int i = 0; i < clip.Count; i++) clip.Step(at, ClipRange.Near);
+        if (!eff.Visible || eff.ProcessMode != Node.ProcessModeEnum.Disabled || eff.Clock != stood)
+            fails.Add($"{name} {one.Name}: stopped by a trigger, back in its range: drawn {eff.Visible}, {eff.ProcessMode}, its clock on by {eff.Clock - stood:0.##} s");
+        target.Stopped = false;
+        target.ShowEffects(true);
+        if (eff.ProcessMode != Node.ProcessModeEnum.Inherit) fails.Add($"{name} {one.Name}: not run once a trigger starts it again");
 
         // what the rule leaves out from the map's own start
         var start = map.Entities.FirstOrDefault(e => e.ModelName?.StartsWith("SpawnPointPC") == true) ?? one;

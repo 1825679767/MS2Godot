@@ -99,6 +99,23 @@ public class GamepadPromptTests
     // The talk window's Close and Next buttons (CLIK Buttons on light grounds, uitalkcinematic): the label colour their up, down and disabled frames give
     // (#303030, #000000, #909090) is one a Kenney pad glyph beside it takes (PadPrompts.GlyphFollowsText), so the glyph never turns the pack's white
     // on the light button, a disabled one included
+    /// <summary>The shortcut is looked for and set by CKeyTable::FUN_1414319f0's binding (uiclosetdialog.cpp:1093, :1340), the one
+    /// its name is shown by.</summary>
+    [Test]
+    public void TheShortcutUsesTheBindingThePromptNames()
+    {
+        var was = KeyTable.GamepadUse;
+        try
+        {
+            var c = new Hud.ClosetDialogController();
+            KeyTable.GamepadUse = () => true;
+            Assert.That((c.KeyLayout(), KeyTable.PromptPriority), Is.EqualTo((2, 2)));
+            KeyTable.GamepadUse = () => false;
+            Assert.That(c.KeyLayout(), Is.EqualTo(0));
+        }
+        finally { KeyTable.GamepadUse = was; }
+    }
+
     [Test]
     [GameData]
     public void ThePadGlyphOnATalkButtonTakesItsLabelsColourInEveryState()

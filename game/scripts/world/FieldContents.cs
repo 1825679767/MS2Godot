@@ -1197,6 +1197,7 @@ public partial class FieldContents : Node3D
         if (was == Ms2.Ui.ActionKeyTarget.Portal && polled != was) ls?.LeavePortal();
         else if (was == Ms2.Ui.ActionKeyTarget.FunctionCube && polled != was) ls?.ClearFunctionCubePoll();
         else if (was == Ms2.Ui.ActionKeyTarget.HomemadeCube && polled != was) ls?.ClearHomemadeCubePoll();
+        else if (was == Ms2.Ui.ActionKeyTarget.Nurturing && polled != was) ls?.ClearNurturingPoll();
         else if (was == Ms2.Ui.ActionKeyTarget.RegistUgc && polled != was) ls?.LeaveUgcBanner();
         else if (leaveWasCode >= 0) ls?.LeaveActionKey(leaveWasCode, polled);
     }

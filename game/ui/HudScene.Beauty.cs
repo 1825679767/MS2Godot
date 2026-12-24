@@ -241,7 +241,7 @@ public partial class HudScene
                 ? ItemColoringPayload.BuildBeautyItem(bc, id, mode, flags, tables, hudModel.IsFeatureEnabled, achieveLock)
                 : null,
             SkinColorData = id => cRef.Customize is BeautyCustomize bc
-                ? ItemColoringPayload.BuildBeautySkinColor(bc, id, tables, hudModel.IsFeatureEnabled, achieveLock)
+                ? ItemColoringPayload.BuildBeautySkinColor(bc, id, tables, hudModel.IsFeatureEnabled, achieveLock, cRef.ShopPalette)
                 : null,
             // FUN_1418c7fe0 (uibeautyshopdialog.cpp): Customize::EquipItem @0x140cd1c90 (customize.cpp:1668) checks the gender, then equips.
             // STILL-OPEN: the client equips the kept CItem with its colours; the port holds ids only, so the preview has the default colours.
@@ -329,7 +329,7 @@ public partial class HudScene
         {
             var d = tables.Items.Get(id);
             return d != null && d.ItemPreset != 0 && tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType == 2;   // FUN_14053d020
-        });
+        }) { OwnerPalette = c.ShopPalette };
     }
 
     /// <summary>
@@ -397,6 +397,7 @@ public partial class HudScene
             Sales = live.BeautySales,
             PlayerLevel = () => live.Me.User?.Level ?? 0,
             ItemName = id => hudModel.Tables.ItemName(id),
+            Language = () => GameOptions.Language,   // GetLanguage
             ItemInfo = BuildBeautyItemInfo,
             CloneWorn = uid => (live.Me.Outfit2?.FirstOrDefault(e => e.Uid == uid) ?? live.Me.Equips?.FirstOrDefault(e => e.Uid == uid))?.Clone(),
             CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)

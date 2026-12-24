@@ -4,12 +4,12 @@ namespace Ms2.Net;
 /// The GMS2 opcode numbers (client version 12), keyed by the same Inbound / Outbound members the KMS2 profile uses. Source: the
 /// Maple2 upstream server's SendOp table (server to client, our Inbound) and RecvOp table (client to server, our Outbound),
 /// Maple2.Server.Core/Constants. A member upstream has no row for stays unmapped, so the profile throws KeyNotFoundException for it
-/// exactly as for any unknown op: Inbound.DataPatch, Inbound.UserChatItemLink, Inbound.UserSkinColor, Inbound.NpcSkillSpread, Inbound.TermTag, Inbound.AdventureProtect, Inbound.HomeBlock, Inbound.ShutdownNotice, Outbound.PersonalInfoAgreement and Outbound.ItemCompare.
+/// exactly as for any unknown op: Inbound.DataPatch, Inbound.UserChatItemLink, Inbound.UserSkinColor, Inbound.NpcSkillSpread, Inbound.TermTag, Inbound.AdventureProtect, Inbound.HomeBlock, Inbound.SkillRechargeUses, Inbound.ShutdownNotice, Outbound.PersonalInfoAgreement and Outbound.ItemCompare.
 /// TermTag and ItemCompare are absent from the GMS2 client itself as well: it has no TermTagManagerCli and no UIItemCreateDialog class.
 /// AdventurerBar is not in upstream's table but the GMS2 client has it: the CSceneStateGame switch (@0x140c0814f, opcode - 9 through the
 /// byte table at RVA 0xc0c340 and the jump table at RVA 0xc0c04c of GMS2_64's maplestory2.exe) sends 0x33 to @0x140c0927e, which reads an i32
 /// into the global at 0x14210e2c0, finds the game menu dialog 0x4e28 and refreshes it (KMS2 OnAdventurerBar, scenestategame.cpp:4082).
-/// AdventureProtect (KMS 0x131) and HomeBlock (KMS 0x138) have no GMS2 handler: the GMS2 CSceneStateGame switch (0x140c0814f, eax-9 against 0x128) ends at 0x131 (WaterGunSkill), so both KMS opcodes with the +2 shift land past it and the client drops them.
+/// AdventureProtect (KMS 0x131), HomeBlock (KMS 0x138) and SkillRechargeUses (KMS 0x139) have no GMS2 handler: the GMS2 CSceneStateGame switch (0x140c0814f, eax-9 against 0x128) ends at 0x131 (WaterGunSkill), so these KMS opcodes with the +2 shift land past it and the client drops them.
 /// </summary>
 static class Gms2Opcodes {
     public static readonly Dictionary<Inbound, ushort> InboundNumbers = new() {
@@ -98,6 +98,7 @@ static class Gms2Opcodes {
         [Inbound.ItemDismantle] = 0x98,
         [Inbound.SystemShop] = 0xA3,
         [Inbound.GlobalFactor] = 0xD8,
+        [Inbound.DynamicBanword] = 0x126,
         [Inbound.DungeonReward] = 0x1B,
         [Inbound.UserSync] = 0x1C,
         [Inbound.UserChat] = 0x1D,
@@ -116,6 +117,7 @@ static class Gms2Opcodes {
         [Inbound.ItemSocketSystem] = 0xE0,   // the upstream server's SendOp table (KMS + 2 in this range)
         [Inbound.ItemSocketScroll] = 0xE5,
         [Inbound.ItemRepackage] = 0xE6,
+        [Inbound.ItemOptionSimulator] = 0x103,   // recv 0x101 -> 0x103, the shift of its neighbours (0x102 DungeonMission, 0x104 ItemExchange); no upstream row
         [Inbound.ItemExchange] = 0x104,
         [Inbound.TransferEnchant] = 0x106,
         [Inbound.GlamourAnvil] = 0x109,
@@ -362,6 +364,7 @@ static class Gms2Opcodes {
         [Outbound.RecallUser] = 0x5E,
         [Outbound.MesoMarket] = 0x82,
         [Outbound.GlobalFactor] = 0x83,
+        [Outbound.DynamicBanword] = 0x0E,
         [Outbound.ServerEnter] = 0xB2,
         [Outbound.Mentor] = 0xA2,             // upstream RecvOp Mentor
         [Outbound.RequestSkillBookTree] = 0xA3,

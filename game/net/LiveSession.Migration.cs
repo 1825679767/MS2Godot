@@ -113,7 +113,7 @@ public partial class LiveSession
             try
             {
                 GD.Print($"live: GameToGame connects to {GameClient.EndpointText(targetHost, targetPort)} (attempt {attempt + 1})");
-                var (e, t) = await GameClient.EnterEndpointAsync(targetHost, targetPort, m.Token, accountId, machine, ct: ct, requestGlobalFactor: !Factors.Applied);
+                var (e, t) = await GameClient.EnterEndpointAsync(targetHost, targetPort, m.Token, accountId, machine, ct: ct, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version);
                 // the move was given up while the entry ran: nothing is taken, the connection goes
                 if (Stale()) { t.Dispose(); return; }
                 bool swap = keptMap != 0 && SeamlessChannelMove.Kept(e, keptMap) && KeepableMap() == keptMap;

@@ -253,6 +253,36 @@ public partial class GameMenuTests
         Assert.That(c.OnCallback("nosuchentry", Array.Empty<object>()), Is.False);
     }
 
+    /// <summary>uigamemenudialog.cpp:905-920: a pick raises SelectGameMenu with the entry's id after its action or window, for the
+    /// entries below 0x41 only; the movie's buttons and unknown names raise none.</summary>
+    [Test]
+    [GameData]
+    public void PickingAnEntryRaisesTheGuideTriggerAfterItsAction()
+    {
+        var (_, c) = Load();
+        var log = new List<string>();
+        c.ToggleDialog += _ => log.Add("open");
+        c.MenuAction += _ => log.Add("open");
+        c.SelectTrigger = id => log.Add("trigger " + id);
+        int low = 0, high = 0;
+        for (int id = 1; id < 0x100; id++)
+        {
+            if (c.Table.Find(id) is not { } def || c.Table.FindByName(def.Name)?.Id != id) continue;
+            log.Clear();
+            Assert.That(c.OnCallback(def.Name + "_event", Array.Empty<object>()), Is.True, def.Name);
+            var want = new List<string>();
+            if (def.Action != null || def.UiId != 0) want.Add("open");
+            if (id < 0x41) { want.Add("trigger " + id); low++; } else high++;
+            Assert.That(log, Is.EqualTo(want), $"{id} {def.Name}");
+        }
+        TestContext.WriteLine($"{low} entries below 0x41, {high} others");
+        Assert.That(low, Is.GreaterThan(20));
+        log.Clear();
+        c.OnCallback("nosuchentry", Array.Empty<object>());
+        c.OnCallback("onquest", Array.Empty<object>());
+        Assert.That(log, Is.EqualTo(new[] { "open" }), "only the quest button's window");
+    }
+
     /// <summary>Entry 0x14's (characterability) m_notifyUp on its top entry's button. Where the menu has no entry 0x14 (its
     /// child needs feature CharacterAbility: KR 15, GMS2's NA 99), whether any top entry's m_notifyUp shows.</summary>
     static bool AbilityUp(UiHost h, GameMenuController c)

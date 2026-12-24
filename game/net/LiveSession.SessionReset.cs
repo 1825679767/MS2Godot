@@ -179,6 +179,7 @@ public partial class LiveSession
         r.Register(nameof(DungeonEnterTable), () => DungeonEnterTable.Clear());
         r.Register(nameof(Stage), () => SetStage(null));
         r.Register(nameof(Factors), () => { Factors.Reset(); DataCache.SetQuestRates(null); });
+        r.Register(nameof(BanWords), () => BanWords.Clear());
         r.Register(nameof(OwnMoveSpeed), () => OwnMoveSpeed.Reset());
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });
@@ -204,6 +205,7 @@ public partial class LiveSession
         r.Register(nameof(ContentShutdown), () => ContentShutdown.Clear());
         r.Register(nameof(LoginNotice), () => LoginNotice.Clear());
         r.Register(nameof(LobbyMap), () => LobbyMap.Clear());
+        r.Register(nameof(CharacterCount), () => CharacterCount.Clear());
         r.Register(nameof(TrafficOptimizer), () => TrafficOptimizer.Clear());
         r.Register(nameof(ConstructShowItems), () => ConstructShowItems.Clear());
         r.Register(nameof(Vip), () => Vip.Reset());
@@ -286,6 +288,7 @@ public partial class LiveSession
         r.Register(nameof(playerProxies), () => playerProxies.Clear());
         r.Register(nameof(petProxies), () => petProxies.Clear());
         r.Register(nameof(pendingTriggers), () => pendingTriggers.Clear());
+        r.Register(nameof(MeshFlags), () => MeshFlags.Clear());
         r.Register(nameof(pendingBuffs), () => pendingBuffs.Clear());
         r.Register(nameof(OneTimeEffectLog), () => OneTimeEffectLog.Clear());
         r.Register(nameof(OwnPassengers), () => OwnPassengers.Clear());
@@ -334,7 +337,7 @@ public partial class LiveSession
             portalSummonTime = null;
         });
         r.Register(nameof(displayRanking), () => { displayRanking = null; guildPosters = null; });
-        r.Register(nameof(cashCall), () => { cashCall = null; homeCall = null; recall = null; recallCast = null; summonCast = null; autoInteraction?.Cancel(); autoInteraction = null; autoGatherRecipeType = null; ResetHomemadeOnLeave(); homemadeCubeAction.Clear(null); homemadePlayer = null; homemadeLoopAllowed = null; homemadeCanUseNoWatchFn = null; homemadeCanUseWatchFn = null; homemadeLimitStateFn = null; inInteractionStateFn = null; taxiCall = null; treeWatering = null; registUgcAction = null; functionCubeAction = default; billState = null; pendingHomeSetting = null; });
+        r.Register(nameof(cashCall), () => { cashCall = null; homeCall = null; recall = null; recallCast = null; summonCast = null; autoInteraction?.Cancel(); autoInteraction = null; autoGatherRecipeType = null; ResetHomemadeOnLeave(); homemadeCubeAction.Clear(null); nurturingCubeAction.Clear(null); homemadePlayer = null; homemadeLoopAllowed = null; homemadeCanUseNoWatchFn = null; homemadeCanUseWatchFn = null; homemadeLimitStateFn = null; inInteractionStateFn = null; taxiCall = null; treeWatering = null; registUgcAction = null; functionCubeAction = default; billState = null; pendingHomeSetting = null; });
         r.Register(nameof(talkUi), () => { talkUi = null; talkDialogs = null; TalkNpcId = 0; });
         r.Register(nameof(talkRewards), () => talkRewards = null);   // another character does not get what this one's talk left unshown
         r.Register("hudControllers", () => { TargetBar = null; StanceBar = null; KillCount = null; DuelBar = null; SystemMailNotify.Clear(); });

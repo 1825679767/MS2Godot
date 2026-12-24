@@ -66,7 +66,7 @@ public sealed partial class ItemTooltip
     }
 
     /// <summary>
-    /// FUN_1409d95f0 (astooltip.cpp:3508), with feature 0x38: an item whose transfer type is 3 or 5 (FUN_14053d800), that is
+    /// FUN_1409d95f0 (astooltip.cpp:3508), with feature 0x38: a trade counted item (<see cref="ItemTradeRules.IsTradeCounted"/>), that is
     /// not bound (FUN_140634230: a transfer binding, or a socketed gem bound to a character) and whose enchant history is
     /// enabled, with a repack limit, shows s_item_repacking_disable when no repack is left (GetRemainingRePackingCount: the
     /// limit less the transfer max, at least 0), else s_item_repacking_limit_count with the count left and the item's
@@ -76,7 +76,8 @@ public sealed partial class ItemTooltip
     void AppendRepack(Item item, StringBuilder sb)
     {
         var d = item.Data;
-        if (d.TransferType != 3 && d.TransferType != 5) return;
+        if (d.Gms2 != null && !d.IsPetItem && item.Rarity < 4) return;           // the GMS2 client's own test (@gms astooltip.cpp:4134)
+        if (!ItemTradeRules.IsTradeCounted(d)) return;
         var r = item.Record;
         if (r != null && (r.Transfer.HasBinding || r.Socket.Gems.Any(g => g != null && g.GemId != 0 && ItemTradeRules.GemBound(g))))
             return;

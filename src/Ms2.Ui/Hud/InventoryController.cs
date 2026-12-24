@@ -144,7 +144,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// with UIItemGetOptionDialog (uiinventorydialog.cpp:858-866).</summary>
     public event Action<int, int> OpenDialogMode;
     /// <summary>A button whose client path sends a request or opens a part not here (by its callback name): OnClickSort,
-    /// onClickSlotExpand, onClickOpenBank, onClickItemMerge, onClickItemRemakeOption, onClickItemEnchantTransform,
+    /// onClickSlotExpand, onClickItemMerge, onClickItemRemakeOption, onClickItemEnchantTransform,
     /// onClickUnlimitedEnchant (as the movie spells it; compare without case), notifySlotUse (the double click, the preview and the
     /// right-click modes other than put-on).</summary>
     public event Action<string> Button;
@@ -612,8 +612,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             // these two fall through to "return 0" in the client (:945-951, :979-981)
             // :945: MyPC::FUN_141528970 (mypc.cpp:2699) begins the talk and opens the Change Attributes window, then the client falls through to 0
             case "onclickitemremakeoption": OnClickItemRemakeOption(name); return false;
-            case "onclickopenbank":
-                Button?.Invoke(name); return false;
+            case "onclickopenbank": OnClickOpenBank(); return false;
             // the movie raises these too; UIInventoryDialog::vfunc_28 (@0x141998680, :832-981) has no branch for them and UIDialog's
             // does not either, so the client answers 0 and nothing happens: onClickMesoDrop (the meso drop button; the drop is the
             // slot drag's, notifySlotDragEnd) and OnSelected (a pick in the search input's candidate list; the search itself runs
@@ -946,10 +945,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// pet dialog is open: box s_err_cannot_destroy_petsystem_opendialog. The score being played: box
     /// s_play_instrument_cant_destroy_score. An item that cannot go on the ground (CanDestroyItem) shows the destroy box
     /// (<see cref="ShowDestroyBox"/>) and gives 0 when it has a reason. No floor under the player: 0. Else 1.
+    /// The GMS2 client (@0x140abacc0) asks before all of them whether the item's file forbids the drop: box s_item_err_drop.
     /// </summary>
     public int CanDragOut(Item item)
     {
         if (item?.Data == null || Model == null) return 0;
+        if (item.Data.Gms2 is { DisableDrop: true }) { ShowCommonBox("s_item_err_drop"); return 0; }
         if (Guide.GuideManager.Current?.IsRestricted(Guide.GuideLimit.ItemDrop) == true)
         {
             SystemNotice?.Invoke(ItemDropLimitNotice);

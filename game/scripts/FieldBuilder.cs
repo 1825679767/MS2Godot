@@ -135,6 +135,23 @@ public sealed partial class FieldBuilder
     public readonly Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> TriggerMeshDraws = new();
     /// <summary>The drawn instances of every trigger mesh entity, which a Trigger packet's fade draws alone (<see cref="World.TriggerFade"/>).</summary>
     public readonly Dictionary<FieldEntity, List<FadeDraw>> TriggerFadeDraws = new();
+    /// <summary>The draws (colour, shell, glow) of each batch that holds a dynamic trigger mesh whose material animates itself, by
+    /// its MultiMesh, with the model mesh: what world/TriggerMeshAnimation draws the stopped ones beside.</summary>
+    public readonly Dictionary<MultiMesh, List<(MultiMeshInstance3D Node, ModelMesh Mesh)>> AnimatedTriggerDraws = new();
+    // the group being built holds a dynamic trigger mesh (AnimatedTriggerDraws)
+    bool triggerAnimated;
+
+    /// <summary>A trigger mesh the client updates every frame, so a record's start or stop of its controllers shows
+    /// (TriggerObjectMesh::vfunc_2, triggeractioncli.cpp:643-686). A static one stands still either way.</summary>
+    public static bool IsAnimatedTrigger(FieldEntity e) =>
+        !IsStatic(e) && Ms2.Net.Packets.TriggerObjects.KindOf(e.HasMixin) is Ms2.Net.Packets.TriggerObjectKind.Mesh;
+
+    void NoteTriggerDraw(MultiMesh mm, MultiMeshInstance3D node, ModelMesh mesh)
+    {
+        if (!triggerAnimated || !mesh.HasOwnControllers) return;
+        if (!AnimatedTriggerDraws.TryGetValue(mm, out var nodes)) AnimatedTriggerDraws[mm] = nodes = new();
+        nodes.Add((node, mesh));
+    }
 
     /// <summary>
     /// The colliders of a trigger mesh entity: its own body (not a merged chunk) and its own overlap copies, whose collision
@@ -1788,6 +1805,7 @@ public sealed partial class FieldBuilder
             uint lightOff = groupLightOff.TryGetValue(key, out var lo) ? lo : 0;
             bool frozen = FieldGroupKey.IsFrozen(key);
             bool tracedGroup = FieldGroupKey.IsTraced(key);
+            triggerAnimated = !frozen && me.Meshes.Any(m => m.mesh.HasOwnControllers) && ents.Any(IsAnimatedTrigger);
             int mi = 0;
             // shells (FUN_1413fa4c0): the shared group draws through ModelBuilder.MakeFluidShell; an own group draws each
             // blended mesh's depth-only shell as a twin instance sorted just behind its colour, so it comes right before it
@@ -1867,11 +1885,13 @@ public sealed partial class FieldBuilder
                         if (noRecv) { on.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; NotReceivingBlended++; }
                         MaskLights(on, lightOff);
                         visuals.AddChild(on);
+                        NoteTriggerDraw(om, on, mesh);
                         SortAsObject(on, mesh, obj, local);
                         if (glow != null)
                         {
                             var gn = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi}_o{k}_glow", Multimesh = om, Layers = GlowPass.Bit, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                             visuals.AddChild(gn);
+                            NoteTriggerDraw(om, gn, mesh);
                             SortAsObject(gn, mesh, obj, local);
                         }
                         MultiMeshes++;
@@ -1900,6 +1920,7 @@ public sealed partial class FieldBuilder
                 {
                     var sn = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi}_shell", Multimesh = mm, MaterialOverride = depthOnly, SortingOffset = -OwnShellSortOffset, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                     visuals.AddChild(sn);
+                    NoteTriggerDraw(mm, sn, mesh);
                     AlphaEntries.Add(new AlphaSort.Entry { Node = sn, Composite = true, Extra = -OwnShellSortOffset });
                     OwnShells++;
                     ownBlended.Add(mm);
@@ -1925,11 +1946,13 @@ public sealed partial class FieldBuilder
                 if (noRecv) { node.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; NotReceivingBlended++; }
                 MaskLights(node, lightOff);
                 visuals.AddChild(node);
+                NoteTriggerDraw(mm, node, mesh);
                 SortBlended(node, mesh, shell, ents, local);
                 if (builder.GlowMaterial(mesh, mesh.Uvs1 != null, frozen ? freezeAt : -1f) is { } gm)
                 {
                     var gn = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi}_glow", Multimesh = mm, Layers = GlowPass.Bit, MaterialOverride = gm, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                     visuals.AddChild(gn);
+                    NoteTriggerDraw(mm, gn, mesh);
                     SortBlended(gn, mesh, shell, ents, local);
                 }
                 MultiMeshes++;
@@ -2089,8 +2112,13 @@ public sealed partial class FieldBuilder
             if (noRecv) { node.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; }
             MaskLights(node, lightOff);
             parent.AddChild(node);
+            NoteTriggerDraw(mm, node, mesh);
             if (glow != null)
-                parent.AddChild(new MultiMeshInstance3D { Name = $"{name}_c{c}_glow", Multimesh = mm, Layers = GlowPass.Bit, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            {
+                var gn = new MultiMeshInstance3D { Name = $"{name}_c{c}_glow", Multimesh = mm, Layers = GlowPass.Bit, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                parent.AddChild(gn);
+                NoteTriggerDraw(mm, gn, mesh);
+            }
             MultiMeshes++;
             DrawCells++;
             c++;

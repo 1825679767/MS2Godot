@@ -299,6 +299,8 @@ public sealed partial class EffectInstance : Node3D
     public float OffViewRadius;
     /// <summary>What drives a field effect shows it (world/FieldEffects.Show); it is out of its range (FieldEffects.Clip).</summary>
     internal bool OwnShown = true, OutOfRange;
+    /// <summary>A trigger stopped its entity's animations (world/TriggerFade.Target.Stopped): shown, it is drawn and not run.</summary>
+    internal bool Stopped;
 
     /// <summary>For the checks: its meshes, particle systems and live particles.</summary>
     internal int MeshCount => meshes.Count;

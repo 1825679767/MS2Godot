@@ -21,6 +21,13 @@ public sealed class DungeonRoomHooks
     public Func<long> SelfCharacterId;
     /// <summary>GetLanguage: the field order of the open period dates (FUN_14083bab0); the default language without it.</summary>
     public Func<int> Language;
+    /// <summary>The global version only: DungeonRoomTable::GetCurrentSeason at the server time, null outside a season (the season rank
+    /// tab's tooltip). Unset = the KMS version, which shows the common text as it is.</summary>
+    public Func<Ms2.Formats.World.DungeonSeasonData> CurrentSeason;
+    /// <summary>The global version only: Unk_Inventory::FindItemByTag(tag) of the bag, the found item's uid and its shown name
+    /// (CItem::FUN_140527b10), null when the bag has none (the check box of the extra reward box). Unset = the KMS version, whose box has
+    /// no check box.</summary>
+    public Func<int, (long Uid, string Name)?> FindCoupon;
     /// <summary>pPlayer.IsVip (RefreshLimits, the VIP line).</summary>
     public Func<bool?> IsVip;
     /// <summary>AdditionalCliList::FUN_140970020(id, 0, 0, 1) on the local player's buffs (RefreshLimits :747): the player has the
@@ -296,7 +303,16 @@ public sealed class DungeonRoomInfoPanel
         bool seasonRank = Room.SeasonRankRewardId != 0;
         Show(subTabs[4], seasonRank);
         Show(subPanels[4], seasonRank);
-        if (seasonRank) Host.SetTooltipText(subTabs[4], Common("s_dungeonRoom_seasonRankBar_tooltip"));   // :671
+        if (seasonRank) Host.SetTooltipText(subTabs[4], SeasonRankTooltip());   // :671
+    }
+
+    /// <summary>The season rank tab's tooltip: the common text; the global version (GMS2 uidungeonroomdialog.cpp:697-703) puts the
+    /// week day the current season is counted on into it, and has no text outside a season.</summary>
+    string SeasonRankTooltip()
+    {
+        string text = Common("s_dungeonRoom_seasonRankBar_tooltip");
+        if (Hooks.CurrentSeason == null) return text;
+        return Hooks.CurrentSeason() is { } season ? ClientFormat.Format(text ?? "", DayOfWeekName(season.DayOfWeeks)) : "";
     }
 
     // ---- limits ----
@@ -909,7 +925,10 @@ public sealed class DungeonRoomInfoPanel
         return true;
     }
 
-    /// <summary>OnAddExtraRewardCount (@0x1412b4410): the extra reward ticket box of the reward room; no ticket gives the "cannot use" box.</summary>
+    /// <summary>OnAddExtraRewardCount (@0x1412b4410): the extra reward ticket box of the reward room; no ticket gives the "cannot use" box.
+    /// The global version (GMS2 @0x1412b4480, uidungeonroomdialog.cpp:1380-1430) looks for a bag item with the coupon's ticket tag; with one
+    /// the box is a check box one ("checkBox": 0x18 in GMS2's numbering, 0x19 in ours, GMS2 uimessageboxdata.cpp:700-701), checked, naming
+    /// the item. The answer (OnUseExtraRewardItem, :1553-1575) sends the item's uid, 0 when the box is unchecked or there is no item.</summary>
     public void OnAddExtraRewardCount()
     {
         var room = Room;
@@ -921,18 +940,25 @@ public sealed class DungeonRoomInfoPanel
             ShowBox(MessageBoxQueue.Create(0, Common("s_room_dungeon_reward_CantUseExtraReward"), null, ""));
             return;
         }
+        (long Uid, string Name)? coupon = null;
+        if (Hooks.FindCoupon != null && ItemTags.ByName(owner.Table.CouponTicketTag(rr)) is var tag and not 0) coupon = Hooks.FindCoupon(tag);
         uint cost = Records.GetExtraTicketCost(rr);
         if (cost == 0) return;
         string item = Model.Tables.ItemName((int) owner.Table.CouponBaseItemId(rr)) ?? "";
         string name = Model.Tables.FieldEnteranceName((int) rr.Id) ?? "";
         string text = F(rr.CooldownType == 1 ? "s_dungeonRoom_use_extra_count_item_week" : "s_dungeonRoom_use_extra_count_item", item, (int) cost, name);
-        var box = MessageBoxQueue.CreateWithCallback(text, 1, (button, b) =>
+        var box = MessageBoxQueue.CreateWithCallback(text, coupon != null ? 0x19 : 1, (button, b) =>
         {
-            if (button == 0) Send(new RoomDungeonUseExtraRewardRequest(rr.Id));
+            if (button == 0) Send(new RoomDungeonUseExtraRewardRequest(rr.Id, b.Check0Selected ? b.ArgLong(1, 0) : 0));
             return true;
         });
         box.SetButtonPreset(1);
         box.Append(rr.Id);
+        if (coupon is { } c)
+        {
+            box.Append(c.Uid);
+            box.SetCheckbox0(F("s_dungeonRoom_use_extra_coupon", c.Name), true);
+        }
         ShowBox(box);
     }
 
