@@ -97,7 +97,7 @@ The chain button holds up to four quick slots. Each press uses the first one tha
 
 With phone windows the bag and the character window are one window over the whole screen: the chosen item on the left,
 the worn equipment round the figure, the bag's slots, and its categories at the right edge. The bag key and the
-character key both open it.
+character key both open it. With "Original windows" on, the original's own bag, character window and dialog open instead.
 
 - **Tap an item:** chooses it and shows its lines. Nothing else happens, however often it is tapped. A button acts when the
   finger leaves it, once for two quick taps, and not at all when it changed under the finger.

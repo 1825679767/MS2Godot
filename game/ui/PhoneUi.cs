@@ -35,11 +35,12 @@ static class PhoneUi
     static PhoneScreen screen;
     static UiAssets source;
 
-    /// <summary>Whether a window that opens now takes its phone layout ([touch] touch_windows). One that is open keeps its own.</summary>
+    /// <summary>Whether a window that opens now takes its phone layout ([touch] touch_windows), which none does with
+    /// "Original windows" on. One that is open keeps its own.</summary>
     public static bool Chosen(Window window)
     {
         var size = ScreenMode.PixelSize(window);
-        return TouchOptions.PhoneWindows(Settings.TouchWindows, TouchScreen.Device, Math.Min(size.X, size.Y), Density(window));
+        return TouchOptions.PhoneWindows(Settings.TouchWindows, TouchScreen.Device, Math.Min(size.X, size.Y), Density(window), Settings.OriginalInventory);
     }
 
     /// <summary>The density in the pixels the windows are laid out in, which are larger than the screen's while the content is stretched.</summary>
