@@ -68,6 +68,7 @@ public partial class MessageBoxTests
     public void TypingInADrawnBoxDoesWhatItDoesInTheMovie(int type, Action<MessageBoxData> more, string[] steps)
     {
         var s = Drawn();
+        s.Boxes.InputGraceMs = 0;      // one box right behind the other
         s.Movie.Player.Translate = s.Shell.Player.Translate = static k => k switch { "$s_msgbox_total" => "Total: {0}", "$s_ItemBox_MultiOpen_count" => "Open {0} / {1}", _ => k };
         List<string> Run(bool drawn)
         {

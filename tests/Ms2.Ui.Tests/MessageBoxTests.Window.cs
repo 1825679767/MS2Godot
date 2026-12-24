@@ -294,6 +294,7 @@ public partial class MessageBoxTests
     public void EveryAnswerComesOnceAlsoWhenTheBoxesAreClosedFromOutside([Values("yes", "no", "enter", "escape", "field", "scene", "clear", "withdraw", "replace")] string how)
     {
         var s = Drawn();
+        s.Boxes.InputGraceMs = 0;      // one box right behind the other
         List<(int, string)> Run(bool native)
         {
             MessageBoxQueue.Clear(0);
@@ -786,6 +787,7 @@ public partial class MessageBoxTests
     {
         // the original always starts on the first row, so that OK alone changed the club's buff
         var s = Drawn();
+        s.Boxes.InputGraceMs = 0;      // one box right behind the other
         foreach (int row in new[] { 0, 1, 2 })
         {
             var buff = tables.ClubBuffs.FindById(row + 1);

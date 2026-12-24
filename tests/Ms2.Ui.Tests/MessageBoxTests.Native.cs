@@ -111,6 +111,7 @@ public partial class MessageBoxTests
     public void EveryKeyAndButtonOfADrawnBoxAnswersAsTheMoviesDoes()
     {
         var (h, c) = Load();
+        c.InputGraceMs = 0;      // one box right behind the other
         var was = h.Player.External;
         var movie = new List<string>();
         h.Player.External = (id, a) =>

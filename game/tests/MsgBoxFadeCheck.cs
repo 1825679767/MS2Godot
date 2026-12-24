@@ -121,7 +121,7 @@ public partial class MsgBoxFadeDriver : Node
                 if (NoGrace) ctl.InputGraceMs = 0;
                 first = MessageBoxQueue.Create(FirstType, "Confirm the first box?", new FadeCheckListener(), "first");
                 MessageBoxQueue.Show(first);
-                if (ctl.InputGuarded) { Finish(false, "a box shown over nothing is guarded"); return; }
+                if (!ctl.InputGuarded && !NoGrace) { Finish(false, "a box that no input brought is not guarded"); return; }
                 states.Clear(); at = Now; stage = 1;
                 return;
             case 1:     // its open tween (160 + 80 ms)
@@ -151,7 +151,7 @@ public partial class MsgBoxFadeDriver : Node
             case 4:
                 if (++frames < 3) return;
                 if (!ReferenceEquals(ctl.CurrentBox, first)) { Finish(false, $"the Enter after the grace did not answer the box that took over (box {(ReferenceEquals(ctl.CurrentBox, second) ? "second" : ReferenceEquals(ctl.CurrentBox, first) ? "first" : "other")})"); return; }
-                if (ctl.InputGuarded) { Finish(false, "the box the player's own Enter brought back is guarded"); return; }
+                if (!ctl.InputGuarded && !NoGrace) { Finish(false, "the box that came back takes a second Enter"); return; }
                 at = Now; stage = 5; states.Clear();
                 Sample(layer);
                 return;

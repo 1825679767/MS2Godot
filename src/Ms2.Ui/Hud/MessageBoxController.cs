@@ -18,11 +18,7 @@ public static class MessageBoxQueue
         lock (Lock)
         {
             var cur = Current();
-            if (ShowNow(data) != 0 && cur != null)
-            {
-                Queue.AddLast(cur);
-                Layer?.StartInputGrace();      // this port's input grace for the box that took over (MessageBoxController.InputGraceMs)
-            }
+            if (ShowNow(data) != 0 && cur != null) Queue.AddLast(cur);
         }
     }
 
@@ -41,7 +37,9 @@ public static class MessageBoxQueue
             {
                 if (data.IsLive)
                 {
-                    if (ShowNow(data) != 0) return;
+                    if (ShowNow(data) == 0) { data = Queue.Count == 0 ? null : RemoveTail(); continue; }
+                    Layer?.StartInputGrace();      // it moved up by itself: what the player presses now was meant for the box before
+                    return;
                 }
                 else if (data.HasTimer)
                 {
@@ -324,24 +322,25 @@ public sealed class MessageBoxController : UiController
     /// <summary>The box shown now (GetCurrentBox @0x1419f8470).</summary>
     public MessageBoxData CurrentBox => data;
 
-    /// <summary>Milliseconds a box that took over a shown one ignores Enter, Space and clicks (0: none, as the client,
-    /// whose ShowMessage replaces the shown box with no wait). An addition of this port: a party invite or a notice that
-    /// arrives while the player confirms a shop or enchant box would else take the click or Enter meant for that box.
-    /// A box the player opened (nothing replaced, or opened from the player's own key or click on the box before it)
-    /// gets none, and a box on screen longer than this is never guarded.</summary>
+    /// <summary>Milliseconds a box that the player did not open ignores Enter, Space and clicks (0: none, as the client,
+    /// whose ShowMessage replaces the shown box with no wait). An addition of this port: a party invite that arrives while
+    /// the player confirms a shop box, the box that moves up when one is answered, runs out or is taken back, and the box an
+    /// answer opens would else take the click or Enter meant for the box before it (<see cref="Unasked"/>).
+    /// A box on screen longer than this is never guarded.</summary>
     public int InputGraceMs = DefaultInputGraceMs;
     public const int DefaultInputGraceMs = 250;
     /// <summary>The clock the grace is measured on, in ms (a test sets its own).</summary>
     public Func<long> NowMs = () => Environment.TickCount64;
-    long graceFromMs;       // when the box that took over opened
-    bool graceArmed;        // the box shown now took over another
-    int playerInput;        // > 0 while the player's own key or click runs on the shown box
+    long graceFromMs;       // when the guarded box opened
+    bool graceArmed;        // the box shown now came without the player asking for it
+    int playerInput;        // > 0 while a key or click runs on the shown box
+    long? answeredMs;       // when a box was answered last
     /// <summary>The host's word that the player's own key, click or pad button came in just now (this frame or the one
-    /// before), anywhere in the UI: a box that takes over then is the player's (a confirm from a dialog's button while an
-    /// invite is up) and gets no grace. Null: only a key or click on the box itself counts.</summary>
+    /// before), anywhere in the UI: a box that opens then is the player's (a confirm from a dialog's button while an
+    /// invite is up) and gets no grace. Null: a box that opens with none up counts as the player's.</summary>
     public Func<bool> PlayerInputNow;
 
-    /// <summary>The shown box took over another less than <see cref="InputGraceMs"/> ago: Enter, Space and clicks on it
+    /// <summary>The shown box opened by itself less than <see cref="InputGraceMs"/> ago: Enter, Space and clicks on it
     /// are dropped (<see cref="ProcessKey"/>, and the host's mouse path).</summary>
     public bool InputGuarded
     {
@@ -354,11 +353,15 @@ public sealed class MessageBoxController : UiController
         }
     }
 
-    /// <summary>The box just shown took over a shown one (<see cref="MessageBoxQueue.Show"/>, <see cref="ShowIfIdle"/>): its
-    /// grace starts, unless the player's own key or click on the old box opened it.</summary>
+    /// <summary>Whether the box that opens now is one the player did not ask for in this moment: it follows an answer (the second
+    /// press of a double click or a second Enter comes right behind the first), or nothing the player pressed brought it.</summary>
+    bool Unasked(bool tookOver) =>
+        playerInput > 0 || answeredMs is { } at && NowMs() - at < InputGraceMs || !(PlayerInputNow?.Invoke() ?? !tookOver);
+
+    /// <summary>The grace of the box just shown starts.</summary>
     internal void StartInputGrace()
     {
-        if (data == null || playerInput > 0 || PlayerInputNow?.Invoke() == true) return;
+        if (data == null) return;
         graceArmed = true;
         graceFromMs = NowMs();
     }
@@ -656,8 +659,9 @@ public sealed class MessageBoxController : UiController
         if (!HasRoot) return 0;
         if (IsSameBox(box)) return 0;
         closing = false;
-        if (!IsIdle) CloseCurrent(0, replacing: true);
-        Open(box);
+        bool tookOver = !IsIdle;
+        if (tookOver) CloseCurrent(0, replacing: true);
+        Open(box, tookOver);
         return 1;
     }
 
@@ -683,8 +687,7 @@ public sealed class MessageBoxController : UiController
     {
         if (IsIdle) return;
         CloseCurrent(0, replacing: true);
-        Open(box);
-        StartInputGrace();
+        Open(box, true);
     }
 
     /// <summary>UpdateErrorMessage @0x1419f82b0.</summary>
@@ -711,11 +714,12 @@ public sealed class MessageBoxController : UiController
 
     /// <summary>FUN_1419f8ec0: the layer comes to the front, the box's sound plays, "gameexit" ref-counts the banner
     /// advertising dialog (uimessagebox.cpp:745-750), FillObj goes to the movie's open, and the layer shows.</summary>
-    void Open(MessageBoxData box)
+    void Open(MessageBoxData box, bool tookOver)
     {
         count = 1;
         data = box;
         graceArmed = false;
+        if (Unasked(tookOver)) StartInputGrace();
         EndFade(false);       // a box that opens in the fade takes the layer as it is (drawn)
         if (box.Sound.Length > 0) PlaySound(box.Sound);
         if (data == null) return;
@@ -728,6 +732,7 @@ public sealed class MessageBoxController : UiController
         TakeForm(Native?.Takes(data) == true ? Native : movie);
         form.Open(data, obj, KeyHints);
         SetShown(true);
+        if (graceArmed) StartInputGrace();     // from when the box stands there: a slow open would use the time up, and the presses made in it come after it
     }
 
     /// <summary>UI id 0x4e48, vfunc_48: the layer this box takes in s_keyInput.</summary>
@@ -876,6 +881,7 @@ public sealed class MessageBoxController : UiController
     public void OnClick(int button, uint id, string tag, object extra)
     {
         playerInput++;
+        if (!closing) answeredMs = NowMs();
         try { Click(button, id, tag, extra); }
         finally { playerInput--; }
     }
@@ -1081,8 +1087,6 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
-    /// <summary>HandleGuildinviteButton @0x1419fba00 (uimessagebox.cpp:1342): button 0 accepts, any other (the countdown's
-    /// too) declines; 1.</summary>
     /// <summary>UIMessageBox::HandleRecallconfirmButton @0x1419fc640 (uimessagebox.cpp:1470): SendRecallUserReply(button == 0).</summary>
     bool HandleRecallconfirmButton(int button)
     {
@@ -1105,6 +1109,8 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
+    /// <summary>HandleGuildinviteButton @0x1419fba00 (uimessagebox.cpp:1342): button 0 accepts, any other (the countdown's
+    /// too) declines; 1.</summary>
     bool HandleGuildinviteButton(int button)
     {
         AnswerGuildInvite?.Invoke(button == 0);
@@ -1237,7 +1243,6 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
-    /// <summary>HandleGameexitButton @0x1419fb480.</summary>
     /// <summary>HandleMaintenanceExitButton @0x1419fc7d0 (uimessagebox.cpp:1513-1522): button 0 sends RequestQuit and closes the
     /// socket (SendRequestQuitAndDisconnect), restores the display mode (FUN_1416a0e70) and ends the process (PostQuitMessage(0)); 1.</summary>
     bool HandleMaintenanceExitButton(int button)
@@ -1369,6 +1374,7 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
+    /// <summary>HandleGameexitButton @0x1419fb480.</summary>
     bool HandleGameexitButton(int button)
     {
         if (button == 0)
