@@ -446,6 +446,19 @@ public class TouchHudPlacesTests
             Assert.That(p.Width(o) > 0f && p.X(o) < s.Side + w && p.X(o) + p.Width(o) > s.Side && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
     }
 
+    /// <summary>The notices' handle on a phone never shows on the line of chat, nor on the quests or a folded talk: where they leave it no
+    /// room it has no place, and the game folds it away.</summary>
+    [Test]
+    public void The_notices_handle_is_beside_the_line_of_chat([ValueSource(nameof(AlsoLarge))] Screen s, [Values] bool left, [Values] bool byStick, [Values] bool boss, [Values(0f, 170f, 311f)] float mapH)
+    {
+        var l = Layout(s, left, byStick);
+        if (!TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, mapH: mapH, boss: boss, free: true, compact: true, outer: true);
+        if (!p.HasPlace(P.Notice)) return;
+        foreach (var o in new[] { P.ChatLine, P.QuestStrip, P.SidePopup }) Assert.That(Overlap(p, P.Notice, o), Is.False, $"at {p.Y(P.Notice):0} it lies on {o}");
+    }
+
     /// <summary>The two phones the fault was seen on have the room.</summary>
     [TestCase(2400, 1080), TestCase(1280, 720)]
     public void The_right_hand_has_room_for_the_side_talk(int width, int height)
@@ -456,6 +469,31 @@ public class TouchHudPlacesTests
         Round(p, l, s, boss: false, free: true, compact: true, outer: true);
         float used = 200f * s.Unit - p.Y(P.QuestStrip);     // the strip ends in the talk's first lines
         Assert.That(p.UnderQuests(s.Side, 182f * s.Unit, 600f * s.Unit, 502f * s.Unit, used), Is.EqualTo(22f * s.Unit).Within(.1f));
+    }
+
+    /// <summary>A left-handed player's buttons are where the talk opens: it goes over to the other edge, or stays where that has no
+    /// room for it (a short 16:9 screen, the interface at 150 %).</summary>
+    [Test]
+    public void The_open_side_talk_leaves_the_left_hands_buttons([ValueSource(nameof(Screens))] Screen s, [Values] bool byStick, [Values(2f, 16f, 40f)] float used)
+    {
+        var l = Layout(s, true, byStick);
+        if (!TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, mapH: 170f, boss: false, free: true, compact: true, outer: true);
+        float u = s.Unit, home = 182f * u, w = 600f * u, h = 502f * u, side = Math.Max(s.Side, s.L);
+        var (across, down) = p.PopupShift(side, home, w, h, used * l.PxPerMm);
+        if (s.W == 2400) Assert.That(across, Is.GreaterThan(0f), "this one has the room");
+        if (across == 0f) return;
+        float x = side + across, top = home + down;
+        Assert.That(top, Is.GreaterThanOrEqualTo(home));
+        Assert.That((x + w, top + h), Is.LessThanOrEqualTo(((float)s.W - s.R, (float)s.H)));
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+        {
+            float dx = l.X(b) - Math.Clamp(l.X(b), x, x + w), dy = l.Y(b) - Math.Clamp(l.Y(b), top, top + h);
+            Assert.That(l.Radius(b) > 0f && dx * dx + dy * dy < l.Radius(b) * l.Radius(b), Is.False, $"it meets {b}");
+        }
+        foreach (var o in new[] { P.MenuRow, P.BossBar, P.StatBar, P.Buffs, P.Debuffs, P.Minimap, P.CastBar, P.ChatLine })
+            Assert.That(p.Width(o) > 0f && p.X(o) < x + w && p.X(o) + p.Width(o) > x && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
     }
 
     /// <summary>A button that comes or goes moves nothing; a new layout does.</summary>

@@ -37,7 +37,7 @@ public partial class HudScene
     /// <summary>Stage units: the speaker and its words of an open popup, and how far they reach over the popup's own origin.</summary>
     const float PopupOpenOver = 118f, PopupOpenW = 600f, PopupOpenH = 502f;
     AsDisplayObject touchPopup;     // the open popup, and where the script put it
-    double touchPopupHome;
+    double touchPopupHome, touchPopupAcross;
     /// <summary>Stage units: the entrance of a field event, and its distance from the bottom with nothing under it.</summary>
     const float EntranceW = 464f, EntranceH = 220f, EntranceBottom = 20f;
     /// <summary>Stage units: the quest button over the menu's portrait.</summary>
@@ -326,8 +326,8 @@ public partial class HudScene
         touchMoved[i] = x != 0.0 || y != 0.0 ? m : null;
     }
 
-    /// <summary>A side popup that opens over the phone's strip of quests stands under it while it is up; the buttons popups fold into keep
-    /// their place. A click on such a button opens its popup inside the movie, so the movie is asked in each frame.</summary>
+    /// <summary>A side popup that opens over the phone's strip of quests stands under it while it is up, and at the other edge where a
+    /// left-handed player's buttons are; the buttons popups fold into keep their place. A click on such a button opens its popup inside the movie, so the movie is asked in each frame.</summary>
     void PlaceTouchPopup(bool placed)
     {
         AsDisplayObject open = null;
@@ -344,20 +344,30 @@ public partial class HudScene
             (touchPopup, touchPopupHome) = (open, open.Matrix.Ty);
         }
         if (open == null) return;
-        float down = 0f, unit = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
+        float across = 0f, down = 0f, unit = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
         if (compactOn && unit > 0f)
         {
             var (x, y) = open.Parent.LocalToGlobal(0, touchPopupHome - PopupOpenOver);
             var at = m.View.GetGlobalTransformWithCanvas() * new Vector2((float)x, (float)y);
-            down = touchPlaces.UnderQuests(touchLayout.HudSide, at.Y, PopupOpenW * unit, PopupOpenH * unit, (float)compactPanel.Height * CompactUnit) / unit;
+            (across, down) = touchPlaces.PopupShift(touchLayout.HudSide, at.Y, PopupOpenW * unit, PopupOpenH * unit, (float)compactPanel.Height * CompactUnit);
+            (across, down) = (across / unit, down / unit);
         }
-        ShiftTouchLoader(open, open.Matrix.Tx, touchPopupHome + down);
+        ShiftTouchLoader(open, open.Matrix.Tx - touchPopupAcross + across, touchPopupHome + down);
+        if (across > 0f != touchPopupAcross > 0.0) ShowPopupPlate(open, across <= 0f);
+        touchPopupAcross = across;
+    }
+
+    /// <summary>The dark plate behind the speaker comes in from the left edge and would show its cut end at the other one.</summary>
+    static void ShowPopupPlate(AsDisplayObject popup, bool on)
+    {
+        if (popup is AsContainer { Children: { Count: > 1 } parts } && parts[0].InstanceName is not ("m_illust" or "m_msg")) parts[0].visible = on;
     }
 
     void HomeTouchPopup()
     {
-        if (touchPopup is { Parent: not null } old) ShiftTouchLoader(old, old.Matrix.Tx, touchPopupHome);
-        touchPopup = null;
+        if (touchPopup is { Parent: not null } old) ShiftTouchLoader(old, old.Matrix.Tx - touchPopupAcross, touchPopupHome);
+        if (touchPopupAcross > 0.0) ShowPopupPlate(touchPopup, true);
+        (touchPopup, touchPopupAcross) = (null, 0.0);
     }
 
     void HomeTouchPart(TouchHudPart part)

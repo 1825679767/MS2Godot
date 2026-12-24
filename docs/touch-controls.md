@@ -68,7 +68,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
 | group chat, notices | out of the stick's way, and off a camera hole in the middle of the edge |
 | the button an NPC's side talk folds into | at the left edge, on the menu icons where they have that corner |
-| the open side talk at the left edge | on a phone right under the quests, if it has room there (the controls for the right hand) |
+| the open side talk at the left edge | on a phone right under the quests; with the controls for the left hand at the right edge under the chat line, clear of the buttons. Where it has no room it stays |
 
 A part that is in nobody's way stays where the client puts it, and so does one with no free place; with the compact controls a
 quest tracker, a chat window or the notices' handle without a free place is put away instead, and comes back with the room. On a tablet most stay.
@@ -298,8 +298,8 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
   the notice's button.
-- With the controls for the left hand the talk of an NPC at the left edge opens over the quests and some of the skill buttons:
-  there is no free room of its size between them.
+- With the controls for the left hand and a 16:9 screen, or the interface at 150 %, the talk of an NPC at the left edge still opens
+  over the quests and some of the skill buttons: no side has free room of its size.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
 - Moving single buttons.
 

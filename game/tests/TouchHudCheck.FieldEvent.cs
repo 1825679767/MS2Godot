@@ -12,8 +12,8 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary><c>--part field-event</c>: what a field event brings beside the compact controls while the chat is closed. Its entrance
-/// (one, two and three buttons) stands clear of the round buttons and of each other part for both hands, an NPC's side talk for the
-/// right one.</summary>
+/// (one, two and three buttons) stands clear of the round buttons and of each other part for both hands, and so does an NPC's
+/// side talk (for the left hand where the screen is wide enough).</summary>
 public partial class TouchHudDriver
 {
     byte fieldEvents;
@@ -88,8 +88,8 @@ public partial class TouchHudDriver
                 Check(all.Size.X > 200f, $"{when}: the side talk does not show");
                 string under = string.Join(", ", on.Select(o => $"{o.Key} ({o.Value})"));
                 Say($"{when}: {all.Position.X:0} {all.Position.Y:0} {all.Size.X:0} {all.Size.Y:0}: {(under == "" ? "clear" : under)}");
-                // a left-handed phone has no room of that size beside the strip and the buttons
-                if (!left) Check(under == "", $"{when}: the side talk lies on {under}");
+                // a left-handed player's opens at the other edge, which a short screen has no room at
+                if (!left || layout.Width > 2 * layout.Height) Check(under == "", $"{when}: the side talk lies on {under}");
                 yield return Settle(6000);
             }
         }
@@ -107,7 +107,7 @@ public partial class TouchHudDriver
     {
         Rect2 box = default;
         var now = new Dictionary<string, int>();
-        float seen = SideTalkSeen * Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
+        float scale = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X), from = (float)(double)Get("touchPopupAcross") * scale, seen = from + SideTalkSeen * scale;
         for (float y = 4f; y < layout.Height; y += 8f)
             for (float x = 4f; x < layout.Width; x += 8f)
             {
@@ -115,7 +115,7 @@ public partial class TouchHudDriver
                 if (!m.View.HitsShapesAt(at)) continue;
                 var cell = new Rect2(at - new Vector2(4f, 4f), new Vector2(8f, 8f));
                 box = box.HasArea() ? box.Merge(cell) : cell;
-                if (x < seen && On(new Rect2(at, new Vector2(1.5f, 1.5f)), buttonsOnly: false) is { Length: > 0 } name) now[name] = now.GetValueOrDefault(name) + 1;
+                if (x >= from && x < seen && On(new Rect2(at, new Vector2(1.5f, 1.5f)), buttonsOnly: false) is { Length: > 0 } name) now[name] = now.GetValueOrDefault(name) + 1;
             }
         foreach (var (name, n) in now) on[name] = Math.Max(n, on.GetValueOrDefault(name));
         return box;
