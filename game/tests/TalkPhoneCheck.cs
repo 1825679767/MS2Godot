@@ -383,10 +383,15 @@ public partial class TalkPhoneCheck : Node
             small.Clear();
             bad.Clear();
         }
+        bool Turn(TalkCinematicController.TalkContent page, int set)
+        {
+            window.Stage.Skip();   // a reward ends its page later, and the talk takes no other page until then
+            return talk.OnServerPage(page, set);
+        }
         foreach (var q in quests.Quests.OrderBy(q => q.Id))
         {
             now = q;
-            talk.OnServerPage(new() { Script = "One", QuestId = (int)q.Id }, 7);
+            if (!Turn(new() { Script = "One", QuestId = (int)q.Id }, 7)) { Check(false, $"quest {q.Id}: its page is not taken"); return; }
             Look(window.Side, "quest " + q.Id);
         }
         Say("quest rewards");
@@ -399,7 +404,7 @@ public partial class TalkPhoneCheck : Node
                 if (page.Distractors.Count == 0) continue;
                 var of = Page("One", page.Distractors.Select(d => d.Text).ToArray());
                 if (!seen.Add(string.Join("|", page.Distractors.Select(d => d.Text)))) continue;
-                talk.OnServerPage(of, 9);
+                if (!Turn(of, 9)) { Check(false, $"npc {npc.Id}: its choices are not taken"); return; }
                 if (window.ChoiceCount > 0) Look(window.Cards, "npc " + npc.Id);
             }
         Say("lists of choices");
