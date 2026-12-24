@@ -77,6 +77,17 @@ public class TouchKeysTests
     }
 
     [Test]
+    public void ATapOnAPlayerIsOnItsWholeFigure()
+    {
+        System.Numerics.Vector2 foot = new(500, 400), head = new(500, 300);
+        Assert.That(TouchRoute.Beside(new(500, 350), foot, head), Is.EqualTo(-30f).Within(0.01), "the middle");
+        Assert.That(TouchRoute.Beside(new(520, 300), foot, head), Is.Negative, "the side of the head");
+        Assert.That(TouchRoute.Beside(new(540, 350), foot, head), Is.EqualTo(10f).Within(0.01), "beside it");
+        Assert.That(TouchRoute.Beside(new(500, 240), foot, head), Is.EqualTo(30f).Within(0.01), "above its head");
+        Assert.That(TouchRoute.Beside(new(503, 404), foot, foot), Is.EqualTo(5f).Within(0.01), "a figure without height");
+    }
+
+    [Test]
     public void WindowsGetAFingerBeforeTheControls()
     {
         Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, true, true), Is.EqualTo(TouchOwner.Ui));

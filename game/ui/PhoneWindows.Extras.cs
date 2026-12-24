@@ -22,6 +22,9 @@ public partial class PhoneWindows
     /// <summary>The same for what opens at it; null while no window is made larger.</summary>
     public static Vector2? LastPress => Active && instance is { } i && i.IsInsideTree() ? i.Pointer : null;
 
+    /// <summary>A tap the touch controls took: no window saw that finger.</summary>
+    public static void Pressed(Vector2 at) { if (Active && instance is { } i) (i.fingerAt, i.byFinger) = (at, true); }
+
     // ---- the popup menu ----
 
     MovieDialog menuDialog;

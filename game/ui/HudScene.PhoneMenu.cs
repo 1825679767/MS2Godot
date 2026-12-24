@@ -1,6 +1,7 @@
 using Godot;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Touch;
 using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Ui;
@@ -56,5 +57,32 @@ public partial class HudScene
     void WatchPhoneMenu()
     {
         if (phoneMenuFor != null && popupMenu is { IsClosed: false } && phoneMenuFor != PhoneMenuNow) popupMenu.ClosePopup();
+    }
+
+    const float PlayerTapMm = 1.5f;      // so far beside a player a tap still means it
+
+    /// <summary>A tap on another player in the world opens its menu, by the rules of the right click there (<see cref="OnFieldRightMouseDown"/>).
+    /// Only on a phone, and not where the click has something of its own under it.</summary>
+    bool TouchPlayerTap(Vector2 at)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live || !PhoneMenuChosen || Field.Active?.MousePicksAt(at) == true) return false;
+        if (!FieldPopupAllowed(out _, out var camera)) return false;
+        float best = PlayerTapMm * touchLayout.PxPerMm;
+        int id = 0;
+        foreach (var pc in live.FieldPcsNow)
+        {
+            if (pc.Root is not { } root || !IsInstanceValid(root)) continue;
+            Vector3 foot = root.GlobalPosition, head = pc.Anchor();
+            if (camera.IsPositionBehind(foot) || camera.IsPositionBehind(head)) continue;
+            Vector2 a = camera.UnprojectPosition(foot), b = camera.UnprojectPosition(head);
+            float d = TouchRoute.Beside(new(at.X, at.Y), new(a.X, a.Y), new(b.X, b.Y));
+            if (d < best) (best, id) = (d, pc.ObjectId);
+        }
+        if (id == 0 || live.PopupTargetOf(id, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } target) return false;
+        PhoneWindows.Pressed(at);
+        var menu = EnsurePopupMenu();
+        PlaceFieldPopup(menu, camera);
+        OpenOtherPlayerPopup(menu, id, target);
+        return !menu.IsClosed;
     }
 }

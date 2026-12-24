@@ -58,4 +58,14 @@ public static class TouchRoute
     /// <summary>The monster a tap on the field marks, 0 for none (the mark goes and the tap is a click): the one whose body is under
     /// the finger, else what a click there picks (an npc, a portal, an object), else the nearest one beside the finger.</summary>
     public static int Marked(int under, int beside, bool clickPicks) => under != 0 ? under : clickPicks ? 0 : beside;
+
+    /// <summary>How far a tap is from a standing figure, from its feet to its head on the screen; 0 or less on it. A figure is taken to be
+    /// a bit more than half as wide as it is high.</summary>
+    public static float Beside(System.Numerics.Vector2 at, System.Numerics.Vector2 foot, System.Numerics.Vector2 head)
+    {
+        var up = head - foot;
+        float high = up.Length();
+        float t = high > 0f ? Math.Clamp(System.Numerics.Vector2.Dot(at - foot, up) / (high * high), 0f, 1f) : 0f;
+        return System.Numerics.Vector2.Distance(at, foot + up * t) - high * 0.3f;
+    }
 }
