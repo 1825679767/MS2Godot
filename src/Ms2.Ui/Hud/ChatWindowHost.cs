@@ -30,6 +30,7 @@ public sealed class ChatWindowHost : NativeWindowHost
         Window.WindowDrag = StartWindowDrag;
         Window.WindowDrop = StopWindowDrag;
         Window.Resized = Sized;
+        Window.Raised = by => Entity.y -= by * Entity.scaleY;
         Window.Front = () => Send("OnTopMostLayer");
         Window.MouseActive = on => { if (Entity != null) Entity.mouseEnabled = Entity.mouseChildren = on; };
         Window.Shift = () => Player.ShiftKeyDown;

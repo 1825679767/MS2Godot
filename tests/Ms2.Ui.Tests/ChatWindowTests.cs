@@ -280,4 +280,33 @@ public class ChatWindowTests
         w.MouseMove(w.EmoticonRect.X + 5, w.EmoticonRect.Y + 5);
         Assert.That(w.TakeDirty(), Is.EqualTo(ChatDirty.Buttons));
     }
+
+    /// <summary>The place of a tab that was closed goes to the next one: it is in sight and marks nothing any more.</summary>
+    [Test]
+    public void ATabThatTakesTheClosedOnesPlaceIsSeen()
+    {
+        w.MarkWhisper(["Fight"]);
+        w.RemoveTab(0);
+        Assert.That((w.TabLabel(w.SelectedTab), w.Blinks(0)), Is.EqualTo(("Fight", false)));
+        w.AddTab("Third", true, true);
+        w.MarkWhisper(["Third"]);
+        w.AddTab("Fourth", true, true);
+        w.RemoveTab(2);
+        Assert.That(w.Blinks(1), Is.True, "another tab's mark stays");
+    }
+
+    [Test]
+    public void FillingTheLogDrawsItsLinesOnce()
+    {
+        w.Log.Lay = html => new LaidLine(html);
+        w.ShowLines([.. Enumerable.Range(0, 100).Select(i => new ChatViewLine("line" + i, 0))], 17, true);
+        Assert.That(w.TakeDirty() & ChatDirty.Log, Is.EqualTo(ChatDirty.Log));
+        int frames = 0;
+        for (; w.Log.Pending; frames++)
+        {
+            w.Advance(0.02);
+            Assert.That(w.TakeDirty(), Is.EqualTo(ChatDirty.Scroll), $"frame {frames}");
+        }
+        Assert.That(frames, Is.GreaterThan(5));
+    }
 }

@@ -26,6 +26,7 @@ namespace Ms2Godot.Tests;
 /// - the stick walks, a finger on free space turns the camera, and a third casts at the same time;
 /// - the bag opened in the middle lets go of everything, and takes the finger that lands on it; a key hides the controls and a
 ///   finger brings them back;
+/// - the guide's arrow at a quick slot is at its round button, or at the page button;
 /// - the idle controls' tick allocates 0 B.
 /// <c>--compact 1</c> does the same with the compact layout and its four pages. <c>--shot-dir DIR</c> (on a display) saves pictures, <c>--size WxH</c> sizes the window, <c>--safe L,T,R,B</c> gives a safe area's insets. Needs <c>--options-file</c> after
 /// "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
@@ -210,6 +211,24 @@ public partial class TouchControlsDriver : Node
     static bool BarHidden(MainPlayerInfoController bar) => bar.VisibleSlotMask() == 0
         && bar.SkillBar is Ms2.Avm2.Flash.AsDisplayObject { EffectivelyVisible: false };
 
+    /// <summary>The guide's arrow at a quick slot: the top of its round button, for a slot of another page the page button's or, compact, that page's dot.</summary>
+    void GuideArrowAtSlots()
+    {
+        float u = (float)Get("u");
+        for (int slot = 0; slot < TouchLayout.Slots; slot++)
+        {
+            var b = slot < layout.PagePlaces ? Place(slot) : TouchButton.Page;
+            var at = hud.GuideEvent.TouchSlotPos?.Invoke(slot);
+            var want = At(b) - new Vector2(0f, layout.Radius(b));
+            if (b == TouchButton.Page && layout.IsCompact)
+            {
+                var (x, y, r) = layout.Dot(slot / layout.PagePlaces);
+                want = new Vector2(x, y - r);
+            }
+            Check(at is { } p && new Vector2((float)p.X * u, (float)p.Y * u).DistanceTo(want) < 1f, $"the guide's arrow for slot {slot + 1} is at {at}, not at {b}");
+        }
+    }
+
     bool CastOver() => (string)hud.OwnCastScripted() == "none";
 
     IEnumerator<int> Run()
@@ -234,6 +253,7 @@ public partial class TouchControlsDriver : Node
         Check(BarHidden(bar), "the original bar still shows");
         Shot("page1");
         yield return 1;
+        GuideArrowAtSlots();
 
         // every slot of every page by a tap
         for (int page = 0; page < layout.PageCount; page++)

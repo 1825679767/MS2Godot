@@ -74,15 +74,18 @@ public abstract partial class PhoneWindow
             var inside = PopupPanel(over.Box.Right - M.Gap - w, bottom - h, w, h);
             var to = cells.Count > whole ? Popup.List.Parts : Popup.Parts;
             bool list = cells.Count > whole;
+            var lined = new List<PhonePart>();
             for (int i = 0; i < cells.Count; i++)
             {
                 var c = cells[i];
                 var act = c.Tap;
                 var box = list ? new PhoneRect(0, i * pitch, inside.W, M.Button) : new PhoneRect(inside.X, inside.Y + i * pitch, inside.W, M.Button);
                 var p = Kit.Button(c.Name, box, c.Label, () => { ClosePopup(); act?.Invoke(); }, c.Look, c.Why, M.Big, c.Icon, M.S(44), row: null);
-                (p.Key, p.Again) = (c.Key, c.Again);
+                (p.Key, p.Again, p.Hold) = (c.Key, c.Again, c.Hold);
                 to.Add(p);
+                if (c.Lined) lined.Add(p);
             }
+            PhoneKit.LineUp(lined);
             if (!list) return;
             Popup.List.View = inside;
             Popup.List.Row = pitch;

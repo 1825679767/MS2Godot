@@ -152,7 +152,7 @@ public partial class LiveSession
     /// its values (DAT_143ab2964 / 2970 / 2974, :829); the rest is decoded for the live check log only.</summary>
     void OnGvg(Ms2.Net.Wire.RawPacket p)
     {
-        if (GvgOptions.FindContentShutdown(p.Reader()) is { } shutdown) ContentShutdown.Apply(shutdown.DisabledContents);
+        if (GvgOptions.FindContentShutdown(p.Reader()) is { } shutdown) ContentShutdown.Apply(shutdown.DisabledContents, GameProfile?.IsGms2 == true);
         if (GvgOptions.FindDungeonRates(p.Reader()) is { } rates) DungeonRecords.OnRates(rates.RateA, rates.RateB);
         if (GvgOptions.FindGroupState(p.Reader()) is { } group)
         {

@@ -237,9 +237,9 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         logs[oid] = new TalkLogList();
         OpenChatWindow(oid, true, true);
         PlaySound?.Invoke("system_GroupChat");
-        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), ShownName(inviter, false)), 3, true);
+        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), PlayerText.Escape(ShownName(inviter, false))), 3, true);
         if (FindWindowByGroupId(oid) is not { } w) return;
-        w.AddSystemMessage(inviter, ClientFormat.Format(Common(0x80e), inviter, second));
+        w.AddSystemMessage(inviter, ClientFormat.Format(Common(0x80e), PlayerText.Escape(inviter), PlayerText.Escape(second)));
         if (w.Minimized) RefreshWindowList();
     }
 
@@ -284,10 +284,11 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         FindInviteDialog()?.OnMemberChanged();
     }
 
-    /// <summary>QueueTalkLog (@0x141951c50, :1755): a line of a speaker not blinded is kept for the next frame (<see cref="Process"/>).</summary>
+    /// <summary>QueueTalkLog (@0x141951c50, :1755): a line of a speaker not blinded is kept for the next frame (<see cref="Process"/>). The
+    /// lines of a buddy the player blocked are left out as in every other channel (the client asks only its blind list here).</summary>
     public void QueueTalkLog(int oid, string name, string message)
     {
-        if (IsBlinded(name)) return;
+        if (IsBlinded(name) || Names.IsBlockedBuddy(name, Book.FindChat(oid)?.FindMemberByName(name)?.User.CharacterId ?? 0)) return;
         pending.Add((oid, name, PlayerText.Chat(message)));
     }
 

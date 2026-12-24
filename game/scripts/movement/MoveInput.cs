@@ -68,7 +68,7 @@ public static class MoveInput
 
     static bool windowFocused = true;
 
-    /// <summary>The window focus mirror for WM_ACTIVATE (windowservice.cpp:793-843, g_bAppActive): updated by HudScene on
+    /// <summary>The window focus mirror for WM_ACTIVATE (windowservice.cpp:793-843, g_bAppActive): updated by GameFlow and HudScene on
     /// ApplicationFocusIn/Out and WMWindowFocusIn/Out, combined with <see cref="Ms2.Formats.Options.SoundMix.AppActive"/>.
     /// Losing focus clears any stored opposite-key order immediately even if no <see cref="Read"/> runs while unfocused.</summary>
     internal static bool WindowFocused { get => windowFocused; set { windowFocused = value; if (!value) ClearKeyOrder(); } }

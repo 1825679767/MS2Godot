@@ -22,4 +22,9 @@ public class ChatPlainTextTests
     [TestCase("Settings<br>Change", "Settings")]
     [TestCase("Exit", "Exit")]
     public void ATooltipsFirstLineIsItsName(string html, string text) => Assert.That(ChatPlainText.FirstLine(html), Is.EqualTo(text));
+
+    [TestCase("&#60;b&#x3e; &#39;x&#39;", "<b> 'x'")]
+    [TestCase("&#x1F600;!", "\ud83d\ude00!")]
+    [TestCase("&#0; &unknown;", "&#0; &unknown;")]
+    public void ANumberedCharacterIsReadAsTheLogReadsIt(string html, string text) => Assert.That(ChatPlainText.Read(html).Text, Is.EqualTo(text));
 }

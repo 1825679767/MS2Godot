@@ -514,7 +514,7 @@ public static class HtmlText
         return v & 0xFFFFFF;
     }
 
-    /// <summary>The character an entity at a place stands for (by name, number or hex number) and the length of its text.</summary>
+    /// <summary>The character(s) an entity at <paramref name="at"/> (its '&amp;') stands for and the entity's length; false for none.</summary>
     public static bool Entity(string s, int at, out string decoded, out int length)
     {
         decoded = null; length = 0;

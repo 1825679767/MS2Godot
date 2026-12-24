@@ -79,8 +79,7 @@ public class QuestRewardNoticeTests
         }
         long meso = table.Rewards.Meso(d, ctx);
         if (meso != 0) want.Add($"money {meso} 0");
-        foreach (var item in d.Complete.ChoiceRewards)
-            if (item.ItemId != 0 && item.ItemId % 2 == 0) want.Add($"item {item.ItemId} {item.Rank}");
+        foreach (var item in d.Complete.Given(id => id % 2 == 0)) want.Add($"item {item.ItemId} {item.Rank}");
         if (WeddingToast(d))
             want.Add($"icon {QuestNotices.WeddingExpIcon} 0 {ClientFormat.Format(table.Common("s_system_quest_reward_wedding_exp") ?? "", d.Complete.WeddingExp)}");
         if (MissionLine(d))
@@ -100,7 +99,8 @@ public class QuestRewardNoticeTests
         {
             var r = new Rig(table);
             r.Start(d);
-            var want = d.AcceptRewards.Select(i => $"item {i.ItemId} {i.Rank}").ToList();   // no exp, meso, line or filter on accept; the rank is the grade
+            // no exp, meso or line on accept, and no filter but the job of the global job list; the rank is the grade
+            var want = d.AcceptRewards.Where((x, at) => at < (d.AcceptForEveryone ?? int.MaxValue) || x.ItemId % 2 == 0).Select(i => $"item {i.ItemId} {i.Rank}").ToList();
             if (want.Count != 0) withItems++;
             rankNotCount += d.AcceptRewards.Count(i => i.Rank != i.Count);
             if (!r.Log.SequenceEqual(want)) problems.Add($"{d.Id}: {string.Join("|", r.Log)} != {string.Join("|", want)}");

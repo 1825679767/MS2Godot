@@ -99,7 +99,6 @@ public sealed class FieldProps
     /// can honor their per-frame budget.</summary>
     public IEnumerable<int> BuildEntitySteps(Node3D root)
     {
-        var rng = new Random(1);
         foreach (var e in Entities)
         {
             var llid = e.Get("NifAsset");
@@ -121,9 +120,6 @@ public sealed class FieldProps
             if (player.HasAnimation("ctrl"))
             {
                 player.Play("ctrl");
-                // RandomStartDelay: the entity starts its controllers up to that many seconds late
-                double delay = e.Number("RandomStartDelay");
-                if (delay > 0) player.Seek(rng.NextDouble() * Math.Min(delay, player.CurrentAnimationLength), true);
                 // a static entity is updated once when it is added (FieldBuilder.IsStatic): its nodes hold that pose. The
                 // update is at the game time (EntityEnterWorld -> AddToUpdateOnce, scenegraphservice.cpp:849-850, 1495), long
                 // past a clamped clip's stop, where an APP_TIME controller holds its last key (ComputeScaledTime,

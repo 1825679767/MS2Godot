@@ -82,6 +82,7 @@ public static class Hook
     public const string LIVE_COMBAT_STEP = "MS2_LIVE_COMBAT_STEP";
     public const string LIVE_COMBAT_WEAPON = "MS2_LIVE_COMBAT_WEAPON";
     public const string LIVE_CREATE = "MS2_LIVE_CREATE";
+    public const string LIVE_CREATE_DRAGS = "MS2_LIVE_CREATE_DRAGS";
     public const string LIVE_CREATE_GUIDE = "MS2_LIVE_CREATE_GUIDE";
     public const string LIVE_CREATE_JOB = "MS2_LIVE_CREATE_JOB";
     public const string LIVE_CREATE_SHOTS = "MS2_LIVE_CREATE_SHOTS";
@@ -248,6 +249,7 @@ public static class Hook
     public const string LIVE_COMBAT_STEP = null;
     public const string LIVE_COMBAT_WEAPON = null;
     public const string LIVE_CREATE = null;
+    public const string LIVE_CREATE_DRAGS = null;
     public const string LIVE_CREATE_GUIDE = null;
     public const string LIVE_CREATE_JOB = null;
     public const string LIVE_CREATE_SHOTS = null;
@@ -383,6 +385,7 @@ public static class Flag
     public const string CHATEMOTICON_FIXTURE = "--chatemoticon-fixture";
     public const string CLEAR = "--clear";
     public const string DAMAGESHOT = "--damageshot";
+    public const string DRAG_SHOTS = "--drag-shots";
     public const string EFFECT_LIGHT = "--effect-light";
     public const string ENTER = "--enter";
     public const string EYE_COLOR = "--eye-color";
@@ -471,6 +474,7 @@ public static class Flag
     public const string CHATEMOTICON_FIXTURE = null;
     public const string CLEAR = null;
     public const string DAMAGESHOT = null;
+    public const string DRAG_SHOTS = null;
     public const string EFFECT_LIGHT = null;
     public const string ENTER = null;
     public const string EYE_COLOR = null;

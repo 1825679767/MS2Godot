@@ -326,10 +326,10 @@ public partial class HudScene
 
     // ---- the frame ----
 
-    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     /// <summary>The player plays with the touch controls: they are wanted and no key or pad has hidden them since.</summary>
     public bool TouchPlays => touchOn && !touchHidden;
 
+    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     void TickTouch(double delta)
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
@@ -342,7 +342,8 @@ public partial class HudScene
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {
-            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old
+            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; As3View.FingerMouse = null; Input.EmulateMouseFromTouch = true; }
             if (!touchOn && touchDown == 0) FreeTouch();
             if (!allowed || touchDown != 0 || Input.IsMouseButtonPressed(MouseButton.Left)) return;
             StartTouch();

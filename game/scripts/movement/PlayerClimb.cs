@@ -204,6 +204,9 @@ public partial class Player
         moveCheck.Init();   // StateMoveSkill::vfunc_4's m_tick.Init (statemanager.cpp:676)
     }
 
+    /// <summary>The longest part of a frame the climb moves before it checks the wall again (10 up at 300/s).</summary>
+    const float ClimbPartDt = 1f / 30;
+
     const uint ClimbGroups = ClimbProbe.ClimbGroups, GroundGroups = ClimbProbe.GroundGroups;
 
     /// <summary>The climb's wall tests on this body's rays and the field's cubes.</summary>
@@ -274,8 +277,17 @@ public partial class Player
         }
         // then UpdatePhaseFromInput, MoveByPhase, FUN_1417bda60
         UpdateClimbPhase(input);
-        ClimbMoveByPhase(dt);
-        if (State == MoveState.Climb) ClimbCheck();
+        // One move and one check a frame in the client (state.cpp:1068-1077): from the last frame with the hands under a wall's
+        // top, a frame longer than 120 ms (300/s, the check's ray 36 under the hands' one) puts that ray over the top too, so no
+        // wall is found and the pc drops off the edge. Ours moves and checks a long frame in parts, so the top is met on the way.
+        for (float left = dt; ;)
+        {
+            float part = Mathf.Min(left, ClimbPartDt);
+            ClimbMoveByPhase(part);
+            if (State == MoveState.Climb) ClimbCheck();
+            left -= part;
+            if (left <= 0 || State != MoveState.Climb) break;
+        }
         // vfunc_3 ends with GetHitReport()->FUN_140cfaf30() (state.cpp:1078-1079), also when MoveByPhase or the check left the state:
         // the climb's moves leave no report
         ClearHitReport();

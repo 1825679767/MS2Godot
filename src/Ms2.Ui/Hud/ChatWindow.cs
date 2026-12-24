@@ -53,7 +53,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     ChatEmoticonPicture[] emoticons = [];
     int selectedTab, selectedTarget;
     ChatDirty dirty;
-    double mouseX, mouseY, pressX, pressY, grabW, grabH;
+    double mouseX, mouseY, pressX, pressY, grabW;
     bool barTaken, tabTaken, resizing;
     string pressedLink;
     ChatHit rightPressed;
@@ -61,6 +61,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     public ChatWindow()
     {
         Log.Changed = () => Mark(ChatDirty.Log | ChatDirty.Scroll);
+        Log.BarChanged = () => Mark(ChatDirty.Scroll);
         Log.Scroll.MinThumb = Log.Scroll.MaxThumb = ThumbLength;
         Layout();
     }
@@ -79,6 +80,8 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     public Action WindowDrag, WindowDrop, Front;
     /// <summary>The size or the part that hangs outside the window (<see cref="Popup"/>) changed: the hit areas follow.</summary>
     public Action Resized;
+    /// <summary>The handle made the window this much higher (lower when negative): its lower edge stays where it is.</summary>
+    public Action<double> Raised;
     public Action<bool> MouseActive;
     /// <summary>The text behind a string key; a tab is saved under its key, so its name follows the language.</summary>
     public Func<string, string> Translate;
@@ -244,8 +247,10 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
         (tabs, blinks) = ([.. tabs[..index], .. tabs[(index + 1)..]], [.. blinks[..index], .. blinks[(index + 1)..]]);
         CloseMenu();
         Mark(ChatDirty.Tabs);
-        if (index >= selectedTab && selectedTab < tabs.Length || tabs.Length == 0) return;
-        selectedTab = Math.Max(0, selectedTab - 1);
+        if (tabs.Length == 0) return;
+        bool chosen = index == selectedTab;
+        if (index < selectedTab || selectedTab == tabs.Length) selectedTab = Math.Max(0, selectedTab - 1);
+        if (chosen) blinks[selectedTab] = false;     // the tab in its place is the one in sight now
     }
 
     public void RenameTab(int index, string label)
@@ -301,7 +306,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     public bool InputFocused => Field?.Focused == true;
     public void FocusInput(bool on) => Field?.Focus(on);
     public string InputText => Field?.Text ?? "";
-    public string InputHtml { get => Field?.Field.htmlText ?? ""; set { if (Field != null) Field.Field.htmlText = value; } }
+    public string InputHtml { get => Field?.Field.htmlText ?? ""; set => Field?.SetHtml(value); }
     public int MaxInput { get => Field?.Field.maxChars ?? 0; set { if (Field != null) Field.Field.maxChars = value; } }
     public void InputChanged() { }
     public void SelectInput(int begin, int end) => Field?.Select(begin, end);
@@ -437,7 +442,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     public void MouseMove(double x, double y)
     {
         (mouseX, mouseY) = (x, y);
-        if (resizing) { Resize(grabW + x - pressX, grabH + pressY - y); return; }
+        if (resizing) { DragHandle(x, y); return; }
         if (Field?.Dragging == true) { Field.Drag(x - FieldRect.X - 2); return; }
         if (Log.Scroll.Dragging) { Log.Scroll.Drag(y); return; }
         SetHover(HitTest(x, y));
@@ -452,6 +457,15 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
         tabTaken = true;
         TabOut = !BarRect.Has(x, y);
         Mark(ChatDirty.Tabs);
+    }
+
+    // the handle is at the upper right corner and the lower left one stays: the window goes up by what it became higher, so the
+    // handle is under the mouse again and what is left of the way is what the size's limit kept back
+    void DragHandle(double x, double y)
+    {
+        double was = Height;
+        Resize(grabW + x - pressX, Height + pressY - y);
+        if (Height != was) Raised?.Invoke(Height - was);
     }
 
     public void MouseGone()
@@ -497,7 +511,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
         switch (h.Part)
         {
             case ChatPart.Bar or ChatPart.Panel: TakeWindow(x, y); break;
-            case ChatPart.Resize: (resizing, grabW, grabH) = (true, Width, Height); break;
+            case ChatPart.Resize: (resizing, grabW) = (true, Width); break;
             case ChatPart.ScrollUp: Log.Scroll.Press(ScrollPart.Up, y); Changed?.Invoke(); break;
             case ChatPart.ScrollDown: Log.Scroll.Press(ScrollPart.Down, y); Changed?.Invoke(); break;
             case ChatPart.ScrollThumb: Log.Scroll.Press(ScrollPart.Thumb, y); break;

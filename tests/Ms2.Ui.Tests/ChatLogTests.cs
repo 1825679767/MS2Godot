@@ -226,4 +226,80 @@ public class ChatLogTests
         log.ScrollToEntry(19);
         Assert.That(log.AtEnd, Is.True);
     }
+
+    static ChatLog Scrolled(double up)
+    {
+        var log = new ChatLog { ByPixel = true, FromBottom = true, Lay = html => new Laid(html), Room = 100 };
+        log.Set(Lines(0, 20), 17, true);
+        log.ScrollBy(up);
+        return log;
+    }
+
+    /// <summary>The log is written again when ten lines came in one frame: what a finger scrolled to stays under it.</summary>
+    [Test]
+    public void AFingersViewStaysWhenTheLogIsWrittenAgain()
+    {
+        var log = Scrolled(70);
+        var before = (Top(log), log.FirstOffset);
+        Assert.That(before, Is.EqualTo(("line11", -10d)));
+        log.Set(Lines(5, 25), 17, true);
+        Assert.That((Top(log), log.FirstOffset), Is.EqualTo(before));
+        log.ScrollToEnd();
+        Assert.That(Top(log), Is.EqualTo("line25"));
+    }
+
+    [Test]
+    public void AFingersViewStaysWhenLinesComeWhileThePageIsHidden()
+    {
+        var log = Scrolled(70);
+        var before = (Top(log), log.FirstOffset);
+        var lay = log.Lay;
+        log.Lay = null;
+        log.Set(Lines(20, 3), 17, false);
+        log.Set(Lines(5, 30), 17, true);
+        log.Lay = lay;
+        log.Refresh();
+        Assert.That((Top(log), log.FirstOffset), Is.EqualTo(before));
+    }
+
+    [Test]
+    public void AFingersViewStaysOnItsLineWhenTheLettersGrow()
+    {
+        var log = Scrolled(70);
+        log.Lay = html => new Laid(html + "|more");
+        log.Again(34);
+        Assert.That((Top(log), log.FirstOffset), Is.EqualTo(("line11more", -10d)));
+    }
+
+    /// <summary>The oldest lines leave a full log: a view of them goes on at the oldest one that is left, not at the end.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AViewWhoseLineIsGoneGoesOnAtTheNextOneLeft(bool byPixel)
+    {
+        var log = Make(byPixel: byPixel);
+        log.Set(Lines(0, 40), 17, true);
+        if (byPixel) log.ScrollBy(10000); else log.Scroll.MoveTo(2);
+        log.Set(Lines(10, 40), 17, true);
+        Assert.That((log.AtEnd, Top(log), log.FirstOffset), Is.EqualTo((false, "line10", 0d)));
+    }
+
+    [Test]
+    public void ALineWithoutTextIsNoRow()
+    {
+        var log = Make();
+        log.Set([L("a"), L(""), L("b")], 17, true);
+        log.Set([L(""), L("c")], 17, false);
+        Assert.That(Enumerable.Range(0, log.Count).Select(i => log[i].Text), Is.EqualTo(new[] { "a", "b", "c" }));
+    }
+
+    [Test]
+    public void LinesLaidOutAboveTheViewChangeOnlyTheBar()
+    {
+        var log = Make();
+        log.Set(Lines(0, 100), 17, true);
+        int all = 0, bar = 0;
+        (log.Changed, log.BarChanged) = (() => all++, () => bar++);
+        while (log.Pending) log.Advance();
+        Assert.That((all, bar), Is.EqualTo((0, 12)));
+    }
 }
