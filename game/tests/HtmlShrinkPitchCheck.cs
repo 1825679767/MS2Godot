@@ -36,6 +36,7 @@ public partial class HtmlShrinkPitchCheck : Node
         }
         Engine.MaxFps = 60;
         if (size is { } s) ScreenMode.ApplyRequest(new WindowRequest(false, true, s.X, s.Y));
+        Settings.OriginalInventory = true;   // the pitch of a field of the movie
         if (MessageBoxLayer.Ensure(this) == null) { Finish(false, "no client data (MS2_DATA)"); return; }
     }
 

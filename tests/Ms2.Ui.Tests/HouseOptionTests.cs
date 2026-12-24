@@ -98,6 +98,7 @@ public class HouseOptionTests
         Assert.That(shown[1].Type, Is.EqualTo(10));
         Assert.That(shown[1].InputMaxChars, Is.EqualTo(6));
         Assert.That(shown[1].InputType, Is.EqualTo(2));
+        Assert.That(shown[1].InputDigits, Is.True);
     }
 
     [Test] public void AGoodPasswordIsSentAsKindOneWithFlagFalse()

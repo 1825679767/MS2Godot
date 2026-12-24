@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
 using Ms2.Ui.Guide;
@@ -90,7 +89,7 @@ public class GuideDialogTipCensusTests
     static HashSet<string> ControllerNames() =>
         typeof(UiController).Assembly.GetTypes()
             .Where(t => typeof(UiController).IsAssignableFrom(t) && !t.IsAbstract && !t.ContainsGenericParameters)
-            .Select(t => ((UiController)RuntimeHelpers.GetUninitializedObject(t)).TypeName)
+            .Select(t => DialogDepthLayerTests.Make(t).TypeName)
             .Where(n => n != null)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 

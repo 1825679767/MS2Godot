@@ -112,22 +112,24 @@ public partial class MessageBoxLayer : CanvasLayer
             FeatureEnabledByName = f => Ms2.Ui.LobbyFeatures.IsEnabled(assets.Packs, f),   // CFeatureManager for FillObj's per-type members
         });
         controller.PadKind = () => GameOptionHost.DetectPadKind(layerModel.IsFeatureEnabled(Feature.GamePad));   // FillInputSelectList
+        layerModel.OpenExternalWeb = WebBrowser.OpenExternal;   // a box's link (MessageBoxData.LinkUrl)
         movie = new MovieDialog(assets, controller, layerModel, ScreenMode.PixelSize(root));
         AddChild(movie);
-        controller.DrawLayerChanged += l => movie.DepthLayer = l;   // a cut scene movie draws the box with its pane (GitHub issue #65)
+        controller.DrawLayerChanged += l => { movie.DepthLayer = l; if (native != null) native.DepthLayer = l; };   // a cut scene movie draws the box with its pane (GitHub issue #65)
         // UIMessageBox::vfunc_13 @0x1419f7560 (uimessagebox.cpp:435) returns 0 with no box shown (FUN_1419f8270: m_count == 0),
         // and the typed characters (WM_CHAR, gfxmovieeventhandler.cpp:257) go to the focused field of the scene's dialog: the
         // idle layer, the root's last child, lets every key by
         view = movie.View;
         if (view != null)
         {
-            view.TakesKeys = () => Drawn;
+            view.TakesKeys = () => Drawn && !controller.DrawnNative;
             view.LiveWhileHeld = () => !controller.HeldByConnection;
         }
         controller.CloseFade = Settings.MsgBoxCloseFade;
         controller.KeyHints = Settings.MsgBoxKeyHints;
         controller.FadingChanged += OnFadingChanged;
         controller.PlayerInputNow = () => Engine.GetProcessFrames() - lastPlayerInputFrame <= 1;
+        AddNative();
         MessageBoxQueue.Layer = controller;
     }
 
@@ -180,6 +182,7 @@ public partial class MessageBoxLayer : CanvasLayer
         MessageBoxData.CommonByKey = GameTables.Shared(layerAssets.Packs, builtLanguage).Common;
         names = null;
         layerModel?.UseTables(GameTables.Shared(layerAssets.Packs, builtLanguage));
+        window?.Remeasure();
     }
 
     int LanguageSlot()
@@ -255,8 +258,7 @@ public partial class MessageBoxLayer : CanvasLayer
     {
         if (movie == null || MovieDialog.SceneResizes) return;
         var size = GetViewport().GetVisibleRect().Size;
-        if (bannerAdvertisingMovie != null) MovieDialog.Restore(new[] { movie, bannerAdvertisingMovie }, size);
-        else MovieDialog.Restore(new[] { movie }, size);
+        MovieDialog.Restore(new[] { movie, native, bannerAdvertisingMovie }.Where(m => m != null).ToArray(), size);
     }
 
     public bool Shown => controller?.IsIdle == false;
@@ -268,17 +270,22 @@ public partial class MessageBoxLayer : CanvasLayer
     void OnFadingChanged(bool fading)
     {
         if (view != null && IsInstanceValid(view)) view.SetProcessUnhandledInput(!fading);
+        if (nativeView != null && IsInstanceValid(nativeView)) nativeView.SetProcessUnhandledInput(!fading);
         if (fading && IsInsideTree())
             GetTree().CreateTimer(MessageBoxController.CloseFadeLimitMs / 1000.0 + 0.05, true, false, true).Timeout += controller.EndOverdueFade;
     }
 
     /// <summary>The shown box's clip (the movie's box the script holds, which carries m_button0..2 as properties and sits under no name in
-    /// the display list); null while no box shows. The harness's uiclick path starts here for this movie.</summary>
+    /// the display list); null while no box shows and for a box the engine draws (<see cref="ButtonPoint"/>). The harness's uiclick path starts here for this movie.</summary>
     public Ms2.Avm2.Flash.AsDisplayObject BoxClip => Shown && movie?.Host != null && controller.MovieBox() as Ms2.Avm2.Flash.AsDisplayObject is { } d ? d : null;
 
-    bool ViewShown => view != null && IsInstanceValid(view) && view.IsVisibleInTree();
+    /// <summary>The view of what draws the shown box, or drew the last one.</summary>
+    As3View BoxView => controller?.DrawnNative == true ? nativeView : view;
+    /// <summary>The message boxes are drawn in this view.</summary>
+    internal static bool Draws(As3View v) => v != null && instance != null && IsInstanceValid(instance) && (v == instance.view || v == instance.nativeView);
+    bool ViewShown => BoxView is { } v && IsInstanceValid(v) && v.IsVisibleInTree();
 
-    /// <summary>A box is shown and its movie is drawn (its layer visible).</summary>
+    /// <summary>A box is shown and its view is drawn (its layer visible).</summary>
     public bool Drawn => Shown && ViewShown;
 
     /// <summary>Set when the layer consumes an InteractAction (0x493e2) press so FieldContents._PhysicsProcess does not
@@ -342,7 +349,7 @@ public partial class MessageBoxLayer : CanvasLayer
     }
 
     bool AnyTextFocused() =>
-        (view?.Player is { } p && WindowIme.TakesText(p.Focus))
+        (BoxView?.Player is { } p && WindowIme.TakesText(p.Focus))
         || Ms2.Ui.InputBlock.TextFieldFocused()
         || UiFocus.IsTyping;
 
@@ -371,7 +378,7 @@ public partial class MessageBoxLayer : CanvasLayer
         if (text.Length > 40) text = text.Substring(0, 40) + "...";
         GD.Print(box == null
             ? "message box: Enter taken with no current box"
-            : $"message box: Enter taken by box {box.Id} type {box.Type} tag \"{box.Extra}\" listener {box.Listener?.GetType().Name ?? "-"} callback {box.HasCallback} modaless {box.Modaless} drawn {view?.IsVisibleInTree() ?? false} text \"{text}\"");
+            : $"message box: Enter taken by box {box.Id} type {box.Type} tag \"{box.Extra}\" listener {box.Listener?.GetType().Name ?? "-"} callback {box.HasCallback} modaless {box.Modaless} drawn {ViewShown} text \"{text}\"");
     }
 
     /// <summary>
@@ -393,8 +400,7 @@ public partial class MessageBoxLayer : CanvasLayer
             if (IsInstanceValid(vpBanner)) vpBanner.SetInputAsHandled();
             return;
         }
-        if (view == null) return;
-        if (!view.HitsShapesAt(at)) return;
+        if (BoxView is not { } shown || !shown.HitsShapesAt(at)) return;
         var vp = GetViewport();
         if (e is InputEventMouseButton && controller.InputGuarded)
         {
@@ -403,7 +409,7 @@ public partial class MessageBoxLayer : CanvasLayer
             vp.SetInputAsHandled();
             return;
         }
-        view._UnhandledInput(e);
+        shown._UnhandledInput(e);
         if (IsInstanceValid(vp)) vp.SetInputAsHandled();
     }
 
@@ -411,6 +417,7 @@ public partial class MessageBoxLayer : CanvasLayer
     public void Type(string text)
     {
         if (movie == null || !Shown) return;
+        if (controller.DrawnNative) { window.SetInputText(window.Box, text); return; }
         var h = movie.Host;
         var input = h.Get(controller.MovieBox(), "m_textInput");
         if (!Ms2.Avm2.Rt.IsNullish(input)) h.Set(input, "text", text);
@@ -420,6 +427,7 @@ public partial class MessageBoxLayer : CanvasLayer
     public void Tick(int n)
     {
         if (movie == null || !Shown) return;
+        if (controller.DrawnNative) { if (window.Box?.Checks[n] is { On: false }) window.Box.Toggle(n); return; }
         var h = movie.Host;
         var check = h.Get(controller.MovieBox(), "m_checkbox" + n);
         if (!Ms2.Avm2.Rt.IsNullish(check)) h.Set(check, "selected", true);
@@ -430,15 +438,31 @@ public partial class MessageBoxLayer : CanvasLayer
     public Vector2? ButtonPoint(int n)
     {
         if (movie == null || view == null || !Shown) return null;
+        if (controller.DrawnNative) return NativeButton(n) is { } at ? nativeView.GetGlobalTransformWithCanvas() * at : null;
         if (movie.Host.Child("m_button" + n, controller.MovieBox()) is not Ms2.Avm2.Flash.AsDisplayObject d || !d.EffectivelyVisible) return null;
         var b = d.GetBounds(null);
         return view.GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+    }
+
+    /// <summary>Harness: what is written on the shown box's button <paramref name="n"/>, key names included; null without a
+    /// box or that button.</summary>
+    public string ButtonLabel(int n)
+    {
+        if (movie == null || !Shown) return null;
+        if (controller.DrawnNative) return window.Box is { } box && box.HasButton(n) ? box.Labels[n] + box.Hint(n) : null;
+        return movie.Host.Child("m_button" + n, controller.MovieBox()) is { } button ? Ms2.Avm2.Rt.ToString(movie.Host.Get(button, "label")) : null;
     }
 
     /// <summary>A scripted click on the shown box's button <paramref name="n"/> (m_button0..2, the centre of its bounds).</summary>
     public void Click(int n)
     {
         if (movie == null || !Shown) return;
+        if (controller.DrawnNative)
+        {
+            if (NativeButton(n) is { } at) native.Player.Click(at.X, at.Y);
+            else GD.PushWarning($"message box: no button {n}");
+            return;
+        }
         var h = movie.Host;
         if (h.Child("m_button" + n, controller.MovieBox()) is not Ms2.Avm2.Flash.AsDisplayObject d) { GD.PushWarning($"message box: no m_button{n}"); return; }
         var b = d.GetBounds(null);

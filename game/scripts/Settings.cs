@@ -189,8 +189,8 @@ public static class Settings
 
     /// <summary>
     /// The options row "Original windows": the next open of the bag, the character window, the skill book, the shop, the storage,
-    /// the quest journal and the npc talk and the next item tooltip run the original's movie instead of the ones drawn without it; the chat, the minimap, the own buffs and
-    /// the target bar change at once (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// the quest journal and the npc talk and the next item tooltip run the original's movie instead of the ones drawn without it; the chat, the minimap, the own buffs,
+    /// the target bar and the message boxes change at once (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
     /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory

@@ -24,7 +24,9 @@ public sealed class PadVirtualKeyboard
         int MaxLength,
         int SelectionStart,
         int SelectionEnd,
-        bool Numeric = false);
+        bool Numeric = false,
+        bool Amount = false,
+        bool Url = false);
 
     readonly Action<Target> show;
     readonly Action hide;
@@ -58,7 +60,8 @@ public sealed class PadVirtualKeyboard
         SelectionStart: tf.SelBegin,
         // Android's keyboard takes any end as a selection, and then sends one delete for a whole replaced word
         SelectionEnd: tf.SelEnd > tf.SelBegin ? tf.SelEnd : -1,
-        Numeric: OskPlatform.DigitsOnly(tf.restrict));
+        Numeric: tf.KeyboardDigits || OskPlatform.DigitsOnly(tf.restrict),
+        Amount: OskPlatform.AmountOnly(tf.restrict));
 
     /// <summary>
     /// Syncs virtual keyboard visibility for this frame. <paramref name="readTarget"/> is only invoked on a focus-gained
