@@ -18,22 +18,22 @@ public sealed class PhoneQuestWindow : PhoneWindow
 
     // ---- the client's pictures
 
-    const string Menu = "component_v1#export_common_mainmanu", Journal_ = "uiquestdialog#";
+    const string Menu = "component_v1#export_common_mainmanu", Movie = "uiquestdialog#";
     public const string TitlePicture = Menu + "@30";
     static readonly string[] TabPictures = { Menu + "@530", Menu + "@550", Menu + "@20", Menu + "@50" };
-    const string BoxOff = Journal_ + "export_checkbox@up:all", BoxOn = Journal_ + "export_checkbox@selected_up:all";
-    const string Closed_ = Journal_ + "qd_renderer_chapter/icon@0", Open_ = Journal_ + "qd_renderer_chapter/icon@10";
+    const string BoxOff = Movie + "export_checkbox@up:all", BoxOn = Movie + "export_checkbox@selected_up:all";
+    const string ShutPicture = Movie + "qd_renderer_chapter/icon@0", OpenPicture = Movie + "qd_renderer_chapter/icon@10";
     static readonly string[] States = { "satisfied", "satisfied_epic", "satisfied_repeat", "satisfied_event", "complete" };
     /// <summary>The sign of a quest's state, as in the journal's list; null for a state without one.</summary>
     static string StatePicture(string state) => Array.IndexOf(States, state) is >= 0 and var i ? StatePictures[i] : null;
-    static readonly string[] StatePictures = States.Select((_, i) => Journal_ + "qd_renderer_questList/m_stateIcon@" + 10 * i).ToArray();
+    static readonly string[] StatePictures = States.Select((_, i) => Movie + "qd_renderer_questList/m_stateIcon@" + 10 * i).ToArray();
     static string AmountPicture(RewardKind kind) => kind switch
     {
         RewardKind.Meso => "component_v1#export_icon_meso", RewardKind.Karma => "component_v1#export_icon_karma", RewardKind.Lu => "component_v1#export_icon_lu",
         _ => null,
     };
     /// <summary>All pictures the window shows, to be made before it opens.</summary>
-    public static readonly string[] Pictures = new[] { TitlePicture, BoxOff, BoxOn, Closed_, Open_ }.Concat(TabPictures).Concat(StatePictures)
+    public static readonly string[] Pictures = new[] { TitlePicture, BoxOff, BoxOn, ShutPicture, OpenPicture }.Concat(TabPictures).Concat(StatePictures)
         .Concat(Enum.GetValues<RewardKind>().Select(AmountPicture).Where(p => p != null)).ToArray();
 
     // ---- the window's own words
@@ -245,7 +245,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
             case QuestWindowState.ChapterRow:
             {
                 var p = Card("chapter " + n.Chapter, new PhoneRect(0, y, width, M.Foot), () => Quests.PickRow(row), PhoneLook.CardHead);
-                int x = side + Picture(p, QuestWindowState.IsOpen(n) ? Open_ : Closed_, side, M.S(40), M.S(52)) + side;
+                int x = side + Picture(p, QuestWindowState.IsOpen(n) ? OpenPicture : ShutPicture, side, M.S(40), M.S(52)) + side;
                 string right = n.Level ?? "";
                 if (Notes?.Chapter(n.Chapter) is { All: > 0 } c) right = (right.Length > 0 ? right + Dot : "") + ClientFormat.Format(Own("chapter"), c.Done, c.All);
                 int end = width - side;
