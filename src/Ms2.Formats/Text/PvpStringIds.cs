@@ -47,18 +47,23 @@ public static class PvpStringIds
         /* 30 */ "s_teamprepare",
     };
 
-    public static int Count => Keys.Length;
+    /// <summary>The id of s_onepunchwin, which the global client's list does not have (GMS2 @0x140485260): its later ids are one lower.</summary>
+    const int KoreanOnly = 15;
+
+    public static int Count(bool global = false) => Keys.Length - (global ? 1 : 0);
 
     /// <summary>Returns the stringPVP.xml key for <paramref name="id"/>, or null when out of range.</summary>
-    public static string Key(int id) => (uint)id < (uint)Keys.Length ? Keys[id] : null;
+    /// <param name="global">The id is a global client's.</param>
+    public static string Key(int id, bool global = false) =>
+        (uint)id < (uint)Count(global) ? Keys[global && id >= KoreanOnly ? id + 1 : id] : null;
 
     /// <summary>Builds the id -> localized text dictionary from stringpvp.xml (key "id", value "name").</summary>
-    public static Dictionary<int, string> Texts(IReadOnlyDictionary<string, string> raw)
+    public static Dictionary<int, string> Texts(IReadOnlyDictionary<string, string> raw, bool global = false)
     {
         var map = new Dictionary<int, string>(Keys.Length);
         if (raw == null) return map;
-        for (int i = 0; i < Keys.Length; i++)
-            if (raw.TryGetValue(Keys[i], out var text))
+        for (int i = 0; i < Count(global); i++)
+            if (raw.TryGetValue(Key(i, global), out var text))
                 map[i] = text;
         return map;
     }
