@@ -14,7 +14,7 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, quest journal, target bar, item tooltip, minimap)
+/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, quest journal, world map, target bar, item tooltip, minimap)
 /// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
 /// <list type="bullet">
@@ -54,6 +54,8 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, StoreCanvas.CubeMovie, StoreCanvas.AskCube, typeof(StoreCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, ShopCanvas.Movie, ShopCanvas.Ask, typeof(ShopCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, WorldMapCanvas.Movie, WorldMapCanvas.Ask, typeof(WorldMapCanvas), typeof(MapPainter), typeof(NativeWindowCanvas));
+        Walk(set, assets, WorldMapCanvas.Movie, PhoneMapCanvas.Ask, typeof(PhoneMapCanvas), typeof(MapPainter));
         Walk(set, assets, TargetBarCanvas.Movie, TargetBarCanvas.Ask, typeof(TargetBarCanvas));
         Walk(set, assets, PartyCanvas.Movie, PartyCanvas.Ask, typeof(PartyCanvas));
         Walk(set, assets, QuestGuideCanvas.Movie, QuestGuideCanvas.Ask, typeof(QuestGuideCanvas));

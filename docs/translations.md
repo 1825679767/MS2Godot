@@ -71,6 +71,13 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_quest_of` | A number of how many: tracked quests (`3 of 40`), a goal's count |
 | `$s_ms2godot_quest_chapter` | How many of a chapter's quests are done |
 | `$s_ms2godot_quest_ready` | Under a quest whose goals are all met |
+| `$s_ms2godot_map_show` | World map for touch: the button that chooses what the map shows, before the name of the choice |
+| `$s_ms2godot_map_locate` | World map for touch: the button that brings the own place into view |
+| `$s_ms2godot_map_finds` | World map for touch: over what a search found |
+| `$s_ms2godot_map_taxi` | World map for touch: the button that asks for the taxi to a field; its price stands under it |
+| `$s_ms2godot_map_air_taxi` | World map for touch: the button that asks for the air taxi, with the number of tickets left |
+| `$s_ms2godot_map_boss` | World map for touch: the button that shows a boss's rewards |
+| `$s_ms2godot_map_portal` | World map for touch: the button that asks for the way through a field's portal |
 | `$s_ms2godot_settings_not_ours` | Import settings: the picked file or folder was not made with Export settings |
 | `$s_wedding_affinity_title` | Affection |
 | `$s_wedding_affinity_info_tab` | Raising affection |
