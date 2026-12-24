@@ -258,6 +258,9 @@ public partial class QuestWindowDriver : Node
         CharacterFolder.Shot = new CharacterFolder(1, 2);
         CharacterFolder.Shot.Delete("QuestDialog.xml");
         table = (QuestTable)Call("SessionQuestTable");
+        for (int i = 0; i < 1200 && !Ms2Godot.Field.LoadComplete; i++) await Frames(1);
+        await Frames(5);
+        Check(Field<object>("questArt") == null && Field<object>("questArtStarted") == null, "the field load makes none of the journal's pictures, its first open does");
         // the field moves behind the frame's edges, which are half transparent
         GetViewport().Disable3D = true;
         bool was = Settings.OriginalInventory;

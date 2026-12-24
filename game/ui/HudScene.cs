@@ -3782,6 +3782,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (GuideRefusesOpen("QuestDialog")) return;
         if (questLog != null) { questLogSide?.ClearOpened(); questLog.Host.Unload(); questLog.QueueFree(); questLog = null; }
+        PrepareQuestArt();      // on a worker, while the lists are made here
         if (questLogSide == null)
         {
             if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the quest log runs interpreted");
@@ -8068,7 +8069,6 @@ public partial class HudScene : Node, IUiStageHost
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
-        if (questArt == null && questArtStarted == null) PrepareQuestArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
