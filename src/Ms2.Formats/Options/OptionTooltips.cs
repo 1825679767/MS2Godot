@@ -35,6 +35,7 @@ public static class OptionTooltips
         ["touch_size"] = "Size of the on-screen stick and buttons.\n\n<FONT color='#FFD200' >Default: 100%. Range 90 to 150%.</FONT>",
         ["touch_opacity"] = "How solid the on-screen controls are drawn.\n\n<FONT color='#FFD200' >Default: 80%. Range 30 to 100%.</FONT>",
         ["touch_left_handed"] = "Swaps the sides: the skill buttons on the left, the stick on the right.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
+        ["touch_menu_side"] = "The corner of the game menu's icons: the stick's, which leaves the other one to the skill buttons, or under the skill buttons.\n\n<FONT color='#FFD200' >Default: Beside the stick.</FONT>",
         ["touch_keep_page"] = "The skill buttons stay on the page you turned to.\n\n<FONT color='#FFD200' >Default: Off. Off = back to the first page after a cast or 3 seconds.</FONT>",
         ["touch_camera_drag"] = "A drag on a free place turns the camera around you. Two fingers zoom in and out.\n\n<FONT color='#FFD200' >Default: On. The original has a fixed direction on each map; Off keeps it.</FONT>",
         ["touch_item1"] = "The quick slot of the first small button above the skills.\n\n<FONT color='#FFD200' >Default: Next item (the first quick slot that holds an item).</FONT>",

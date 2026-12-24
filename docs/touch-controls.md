@@ -11,7 +11,7 @@ original's own, no automatic cast, and no added reach or speed.
 
 | where | what it does |
 |---|---|
-| left third | the stick appears where the thumb lands; a small lean walks, a full lean runs |
+| left third | the stick appears where the thumb lands, nothing marks it before; a small lean walks, a full lean runs |
 | free place on the right | a drag turns the camera, two fingers zoom |
 | bottom right, large button | quick slot 1 |
 | the seven round it | quick slots 2 to 8 |
@@ -29,14 +29,16 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 
 | part | place |
 |---|---|
-| chat | just above the stick; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
+| chat | beside the stick; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
 | quest tracker | at the top beside the party, or beside the chat where the boss bar or the mission panel leaves no room; it shows as many quests as fit, the others are on its next page |
-| buffs, debuffs | the strip on the buttons' side goes above the other one |
-| portrait and menu icons | the icons go under the minimap; the portrait goes beside the large button, or to the top beside the minimap |
-| cast bar | up, or beside the buttons, if a button would lie on it |
+| buffs, debuffs | beside the health globe, the buffs on the stick's side; with "Original windows" the strip on the buttons' side goes above the other one |
+| menu icons | two rows of six in the corner below the stick, each icon at least 7 mm for a finger; with the option "Below the skills" the bottom row stays there and the upper icons take its place below the stick |
+| portrait | beside the icons in the stick's corner, beside the large button, or at the top beside the minimap |
+| cast bar | down to the health globe; with "Original windows" up, or beside the buttons, if a button would lie on it |
 | kill combo | to the middle, under the boss bar, or beside the quest tracker |
 | party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
 | group chat, notices | out of the stick's way |
+| the button an NPC's side talk folds into | at the left edge, on the menu icons where they have that corner |
 
 A part that is in nobody's way stays where the client puts it, and so does one with no free place. On a tablet most stay.
 Parts keep a gap to each other, and the ones in a column share an edge. A part that has its place keeps it while other parts
@@ -45,14 +47,34 @@ moves while a finger is on the interface.
 When a key or a game pad hides the controls, or the option goes off, every part is back at its own place at once. Typing, a
 message box or a loading screen hides the controls too, but the parts wait where they are.
 
-With the left-handed layout the buttons and the parts beside them are mirrored; the menu keeps its corner, and there the
-stick has it only for a drag.
+With the left-handed layout the buttons and the parts beside them are mirrored.
+
+"Menu icons" says which hand has the game menu's bottom row. In the stick's corner the row is mirrored where it changes sides, so
+the same icon is always the outermost one, and the lists the icons open stand inside the safe area. The shadows on the ground under
+the row go with it, as large and as far from their icons as they are to them in the original; the quest button goes with the portrait.
+
+The stick and the icons share that corner. The stick starts where the thumb lands, so nothing of it lies on the icons until the
+thumb does: a tap on an icon opens it, a drag that starts on one is the stick's, and beside the icons a thumb is the stick at once.
+A tap anywhere in an icon's 7 mm cell counts as one on its middle. A mouse opens an icon's list by resting on it, and its click opens
+the last window of that list; a finger's tap is the mouse coming to rest, so it opens the list, and a second tap or a finger on the
+controls closes it. With the icons beside the stick the large button and its ring
+go down and out into the free corner, and the next target button joins the outer arc.
+
+A key hides the controls, but not one typed into a text field: a phone's own keyboard sends its delete and enter as real keys.
+
+Three places are kept for short forms of the quest tracker and the chat: a quest strip at the top left, one line of chat under the
+minimap (over the stick where the skill buttons reach up to it), and a few fading lines over the menu's icons beside the stick
+(`TouchHudPart.QuestStrip`, `ChatLine`, `ChatText`; `TouchHudPlaces.OpenChat` is the room of the opened chat window).
 
 These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
 notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
 
 The menu's bottom row of icons is at the edge of the window, as in the original, not at the edge of the safe area. It grows
-with the interface size, so the buttons go up as far as the large one needs to stay above it.
+with the interface size, so with the icons below the skill buttons those go up as far as the large one needs to stay above it.
+
+The buffs and debuffs end on the line of the menu's icons and grow outward, a second row above the first. Their icons are at
+least 4.6 mm large and the time in them is 1.7 mm high; when not all find a place, the last one says how many more there are.
+A finger held on an icon shows its tooltip until it is lifted.
 
 ## Using a skill
 
@@ -82,6 +104,7 @@ In the fishing float game the whole screen is the action key: hold a finger anyw
 | Button size | `touch_size` (90 to 150) | 100 |
 | Button opacity | `touch_opacity` (30 to 100) | 80 |
 | Left-handed layout | `touch_left_handed` | off |
+| Menu icons | `touch_menu_side` (0 beside the stick, 1 below the skills) | 0 |
 | Stay on the skill page | `touch_keep_page` | off |
 | Drag turns the camera | `touch_camera_drag` | on |
 | Item button 1 and 2 | `touch_item1`, `touch_item2` (-1 off, 0 next item, or a slot) | 0 |
@@ -101,7 +124,9 @@ next touch or click brings them back.
 opened window. `MS2_TOUCH_DPI` sets the screen density the layout is computed for;
 without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayout.ShortSideMm`).
 `res://tests/touch_hud.tscn` fills the HUD (quests, party, boss bar, buffs, cast bar, chat) and checks that nothing lies under a
-button or on another part, and that everything goes back. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
+button or on another part, that the menu icons take a tap and leave a drag to the stick, and that everything goes back. It brings its
+own quests and party. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
+with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
@@ -120,6 +145,7 @@ The wider side inset counts on both sides, so the buttons keep their place when 
 ## Where it is in the code
 
 - `src/Ms2.Ui/Touch`: layout, gesture reader, key holding and touch ownership. No Godot, so the unit tests run it alone.
+- `src/Ms2.Ui/Touch/TouchMenu.cs`: the cells and rows of the game menu's icons.
 - `src/Ms2.Ui/Touch/TouchHudPlaces.cs`: the table of the HUD's places (part, screen, hand, anchor and offset; the first free
   row counts). A new place is a new row, not code in a controller.
 - `game/ui/HudScene.TouchPlaces.cs`: measures the parts, moves them there and back, and scrolls the chat.

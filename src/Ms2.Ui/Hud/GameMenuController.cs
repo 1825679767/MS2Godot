@@ -135,6 +135,7 @@ public sealed class GameMenuController : UiController
     public void RefreshMenu()
     {
         if (Host?.Entity == null || Table == null) return;
+        Builds++;
         Host.Invoke("clearMenu");
         AddEntries();
         FitTags();
@@ -156,6 +157,9 @@ public sealed class GameMenuController : UiController
         if (OwnPetInfo?.Invoke() is { } pet) InitPetInfo(true, pet.AttackType, pet.Auto);   // uigamemenudialog.cpp:1513-1518
         RideVisibility();                                // FUN_141939ec0 (uigamemenudialog.cpp:1519)
     }
+
+    /// <summary>Ours: how often the entries were made new, for whoever moves them (the touch controls).</summary>
+    public int Builds { get; private set; }
 
     /// <summary>vfunc_67 (@0x141936780, uigamemenudialog.cpp:831-832): clears the listed entry order and enable cache
     /// when leaving a field so the next field's <see cref="RefreshMenu"/> rebuilds without spurious setNotifyNew marks

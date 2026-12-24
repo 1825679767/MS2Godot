@@ -2,14 +2,16 @@ using System;
 
 namespace Ms2.Ui.Touch;
 
-/// <summary>What the table of places names: first the things a place is measured from, then the HUD parts it moves, in the order
-/// they are placed (a part keeps clear of the ones before it).</summary>
+/// <summary>What the table of places names: first the things a place is measured from, then the HUD parts it moves
+/// (<see cref="TouchHudPlaces.Order"/> is the order they are placed in).</summary>
 public enum TouchHudPart : sbyte
 {
     /// <summary>The part's own place without the touch controls.</summary>
     Home,
     /// <summary>That place, pushed out of the safe area's insets: at home where there are none.</summary>
     Safe,
+    /// <summary>The part's own place on the window's other side, as far from that edge.</summary>
+    Across,
     /// <summary>The window without the safe area's insets.</summary>
     Screen,
     /// <summary>The stick at rest.</summary>
@@ -18,7 +20,7 @@ public enum TouchHudPart : sbyte
     Buttons,
     BigButton, Slot2,
     BossBar, StatBar,
-    /// <summary>The menu's bottom row of icons.</summary>
+    /// <summary>The menu's bottom row of icons; <see cref="MenuIcons"/> are the ones above it.</summary>
     MenuRow,
     Party, Minimap,
     /// <summary>The level-up package's icon, at the minimap's side: goes where that goes.</summary>
@@ -26,6 +28,11 @@ public enum TouchHudPart : sbyte
     /// <summary>The two strips of icons beside the health globe.</summary>
     Buffs, Debuffs,
     Chat, Quests, GroupChat, Notice, MenuIcons, Portrait, CastBar,
+    /// <summary>The compact parts a phone has in place of the party, the tracker and the chat: a strip with one quest or the party's
+    /// first line, that opens downward; one line of chat with its button; and the last lines of the chat, which fade.</summary>
+    QuestStrip, ChatLine, ChatText,
+    /// <summary>The round button an npc's side popup folds into, at the left edge: the popup slides out of it.</summary>
+    SidePopup,
     /// <summary>The kill combo: comes and goes in a fight, so it is last and moves nothing else.</summary>
     KillCount,
 }
@@ -33,15 +40,30 @@ public enum TouchHudPart : sbyte
 /// <summary>The class of screen a place is for: a phone's short side is under <see cref="TouchHudPlaces.PhoneShortMm"/>.</summary>
 public enum TouchScreen : byte { Any, Phone, Tablet }
 
-/// <summary>What the left-handed layout does with a place: nothing, mirrors it with the stick and the buttons, or has none.</summary>
-public enum TouchSide : byte { Fixed, Follows, RightHanded }
+/// <summary>What the left-handed layout does with a place: nothing, or mirrors it with the stick and the buttons.</summary>
+public enum TouchSide : byte { Fixed, Follows }
+
+/// <summary>The layouts a place is for: every condition named must hold.</summary>
+[Flags]
+public enum TouchWhen : byte
+{
+    Always = 0,
+    RightHanded = 1, LeftHanded = 2,
+    /// <summary>The menu's icons have the stick's corner, or the skill buttons'.</summary>
+    MenuByStick = 4, MenuBySkills = 8,
+    /// <summary>The buffs and debuffs are rows of icons of a free shape (<see cref="TouchHudPlaces.SetGrid"/>), or the movie's own.</summary>
+    FreeBuffs = 16, MovieBuffs = 32,
+    /// <summary>The place is the part's even where something else is: nothing is asked about it.</summary>
+    Held = 64,
+}
 
 /// <summary>One axis of a place: the point <paramref name="At"/> along the anchor (0 left or top, 1 right or bottom), which the point
 /// <paramref name="Own"/> along the part comes to, <paramref name="Offset"/> stage units further.</summary>
 public readonly record struct TouchAnchor(TouchHudPart Part, float At, float Own, float Offset);
 
 /// <summary>One place of a HUD part, as data.</summary>
-public readonly record struct TouchHudPlace(TouchHudPart Part, TouchScreen Screen, TouchSide Side, TouchAnchor X, TouchAnchor Y);
+public readonly record struct TouchHudPlace(TouchHudPart Part, TouchScreen Screen, TouchSide Side, TouchAnchor X, TouchAnchor Y,
+    TouchWhen When = TouchWhen.Always);
 
 /// <summary>
 /// Port extension, not in the client: where the HUD's parts go while the touch controls show, so that none lies under a thumb.
@@ -54,33 +76,77 @@ public readonly record struct TouchHudPlace(TouchHudPart Part, TouchScreen Scree
 public sealed class TouchHudPlaces
 {
     public const int Parts = (int)TouchHudPart.KillCount + 1;
-    public const TouchHudPart FirstPlaced = TouchHudPart.Party;
+    public const TouchHudPart FirstPlaced = TouchHudPart.MenuRow;
     /// <summary>A screen with a shorter side than this, in millimetres, is a phone's.</summary>
     public const float PhoneShortMm = 100f;
     /// <summary>The room between two parts, and between a part and a button, in stage units.</summary>
     public const float Gap = 3f;
+    /// <summary>The menu's row of icons and the buffs end on one line.</summary>
+    const float FootLine = TouchMenu.Foot;
 
     static TouchAnchor A(TouchHudPart part, float at, float own, float offset = 0f) => new(part, at, own, offset);
-    static readonly TouchAnchor Stay = A(TouchHudPart.Home, 0f, 0f), Safe = A(TouchHudPart.Safe, 0f, 0f);
+    static readonly TouchAnchor Stay = A(TouchHudPart.Home, 0f, 0f), Safe = A(TouchHudPart.Safe, 0f, 0f), Across = A(TouchHudPart.Across, 0f, 0f);
 
     /// <summary>The standard table.</summary>
     public static readonly TouchHudPlace[] Default =
     {
+        // the menu's bottom row: in the stick's corner or the skill buttons', at the window's edge as in the original; the icons above
+        // it are always in the stick's corner, where a drag that starts on them is the stick's: on the row, or in its place
+        new(TouchHudPart.MenuRow, TouchScreen.Any, TouchSide.Fixed, Stay, Stay, TouchWhen.Held | TouchWhen.LeftHanded | TouchWhen.MenuByStick),
+        new(TouchHudPart.MenuRow, TouchScreen.Any, TouchSide.Fixed, Stay, Stay, TouchWhen.Held | TouchWhen.RightHanded | TouchWhen.MenuBySkills),
+        new(TouchHudPart.MenuRow, TouchScreen.Any, TouchSide.Fixed, Across, Stay, TouchWhen.Held),
+        new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.MenuRow, 0f, 1f), TouchWhen.Held | TouchWhen.LeftHanded | TouchWhen.MenuByStick),
+        new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Across, A(TouchHudPart.MenuRow, 0f, 1f), TouchWhen.Held | TouchWhen.MenuByStick),
+        new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.MenuRow, 1f, 1f), TouchWhen.Held | TouchWhen.LeftHanded),
+        new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Across, A(TouchHudPart.MenuRow, 1f, 1f), TouchWhen.Held),
+
+        // the compact quests and party: the top left corner, under the row of the clock
+        new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        // the line of chat: under the minimap; with the menu under the skill buttons these reach up to that, so it is over the stick;
+        // a large interface has room for it at the minimap's side only
+        new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 1f, 1f, -3f), A(TouchHudPart.Minimap, 1f, 0f, 3f)),
+        new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Stick, 0f, 1f, -3f), TouchWhen.RightHanded | TouchWhen.MenuBySkills),
+        new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -3f), A(TouchHudPart.Navigator, 1f, 0f, 3f)),
+        new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -3f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 1f, 1f, -3f), A(TouchHudPart.Screen, 0f, 0f, TouchLayout.MapBottom + 3f)),
+        // its last lines: over the menu's icons, beside the stick
+        new(TouchHudPart.ChatText, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.MenuIcons, 0f, 1f, -3f)),
+        new(TouchHudPart.ChatText, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Stick, .5f, 1f)),
+        new(TouchHudPart.ChatText, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.CastBar, 0f, 1f, -4f)),
+        new(TouchHudPart.ChatText, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Buffs, 0f, 1f, -4f)),
+
         // the party and the minimap: at home, but not under a camera or a round corner; a party the player left where a thumb is now
         // goes to the client's own place
         new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Fixed, Safe, Safe),
         new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 69f)),
+        // one too long for the buttons under it (a raid's, for the left hand) goes beside the stick, under the boss bar
+        new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f), TouchWhen.LeftHanded),
         new(TouchHudPart.Minimap, TouchScreen.Any, TouchSide.Fixed, Safe, Safe),
 
-        // the buffs and debuffs: the strip on the buttons' side has them over it, so it goes above the other one
-        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
-        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Debuffs, 0f, 0f), A(TouchHudPart.Debuffs, 0f, 1f, -4f)),
-        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
-        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Buffs, 0f, 0f), A(TouchHudPart.Buffs, 0f, 1f, -4f)),
+        // the buffs and debuffs: beside the health globe, on the menu row's line and growing outward, the buffs on the stick's side,
+        // which has more room; on a screen too narrow for that over the globe, or over the other one
+        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -FootLine), TouchWhen.FreeBuffs),
+        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 1f, 1f), A(TouchHudPart.StatBar, 0f, 1f, -4f), TouchWhen.FreeBuffs),
+        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 1f, 0f, 4f), A(TouchHudPart.Screen, 1f, 1f, -FootLine), TouchWhen.FreeBuffs),
+        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 0f, 0f), A(TouchHudPart.StatBar, 0f, 1f, -4f), TouchWhen.FreeBuffs),
+        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.StatBar, 0f, 0f), A(TouchHudPart.Buffs, 0f, 1f, -4f), TouchWhen.FreeBuffs),
+        // the movie's own strips: the one on the buttons' side has them over it, so it goes above the other one
+        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Fixed, Stay, Stay, TouchWhen.MovieBuffs),
+        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Debuffs, 0f, 0f), A(TouchHudPart.Debuffs, 0f, 1f, -4f), TouchWhen.MovieBuffs),
+        new(TouchHudPart.Buffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.MenuIcons, 1f, 0f, 4f), Stay, TouchWhen.MovieBuffs),
+        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Fixed, Stay, Stay, TouchWhen.MovieBuffs),
+        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.MenuIcons, 1f, 0f, 4f), Stay, TouchWhen.MovieBuffs),
+        new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Buffs, 0f, 0f), A(TouchHudPart.Buffs, 0f, 1f, -4f), TouchWhen.MovieBuffs),
 
-        // the chat: just above the stick, its edge on the party's; beside a party too tall for that (a raid's)
-        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Stick, 0f, 1f, -4f)),
-        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.RightHanded, A(TouchHudPart.Party, 1f, 0f, 4f), A(TouchHudPart.Stick, 0f, 1f, -4f)),
+        // the chat: beside the stick, over the menu's icons there, level with its middle or over the cast bar; else just above the stick,
+        // its edge on the party's, or beside the party; beside a raid's party that has its place; or in the free corner
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.MenuIcons, 0f, 1f, -4f), TouchWhen.MenuByStick),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Stick, .5f, 1f), TouchWhen.MenuBySkills),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.CastBar, 0f, 1f, -4f)),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Stick, 0f, 1f, -3f)),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 1f, 0f, 4f), A(TouchHudPart.Stick, 0f, 1f, -3f), TouchWhen.RightHanded),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 0f, 1f, -4f), A(TouchHudPart.CastBar, 0f, 1f, -4f), TouchWhen.LeftHanded),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f), TouchWhen.LeftHanded),
 
         // the quest tracker: a phone has no room beside the buttons, so it goes to the top, beside the party or in its place; with a
         // mission panel too high for that (a large interface on a flat screen), beside the chat
@@ -90,11 +156,17 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Quests, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
         new(TouchHudPart.Quests, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Chat, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
 
-        // the group chat's tab: at the chat's side, or beside the minimap or the tracker
+        new(TouchHudPart.Quests, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 0f, 1f, -4f), A(TouchHudPart.Party, 0f, 0f), TouchWhen.LeftHanded),
+
+        // the group chat's tab: on the chat or at its side, or beside the minimap or the tracker
+        new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Chat, 0f, 0f), A(TouchHudPart.Chat, 0f, 1f, -4f), TouchWhen.MenuByStick),
         new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Chat, 1f, 0f, 4f), A(TouchHudPart.Chat, 1f, 1f)),
         new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Chat, 1f, 0f, 4f), A(TouchHudPart.Chat, 1f, 0f, 4f)),
+        new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Chat, 0f, 1f, -4f), A(TouchHudPart.Chat, 1f, 1f), TouchWhen.LeftHanded),
         new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -4f), A(TouchHudPart.Minimap, 1f, 1f)),
         new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Quests, 0f, 0f)),
+        new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Quests, 0f, 0f), TouchWhen.LeftHanded),
+        new(TouchHudPart.GroupChat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -4f), A(TouchHudPart.Navigator, 1f, 0f, 4f)),
 
         // the notices' handle slides its list out of the left edge: only its height may change
         new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
@@ -102,21 +174,27 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Stick, .5f, .5f)),
         new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Chat, 1f, 0f, 4f)),
         new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Quests, 1f, 0f, 4f)),
+        new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.ChatLine, 0f, 1f, -4f)),
+        new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.QuestStrip, 1f, 0f, 4f)),
+        new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.SidePopup, 0f, 1f, -4f)),
+        new(TouchHudPart.Notice, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.SidePopup, 1f, 0f, 4f)),
 
-        // the menu's icons above its bottom row (Rank Up and the like): the free corner under the minimap
-        new(TouchHudPart.MenuIcons, TouchScreen.Tablet, TouchSide.RightHanded, A(TouchHudPart.Screen, 1f, 1f), A(TouchHudPart.Quests, 1f, 0f, 4f)),
-        new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.RightHanded, A(TouchHudPart.Screen, 1f, 1f), A(TouchHudPart.Minimap, 1f, 0f, 4f)),
-
-        // the portrait: beside the large button, down at the experience bar, where the ring leaves room; else at the top, beside
-        // what is left of the minimap
-        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
-        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 1f, 1f, -31f)),
-        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.RightHanded, A(TouchHudPart.BigButton, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f)),
-        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.RightHanded, A(TouchHudPart.Slot2, 0f, 1f, -4f), Stay),
-        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.RightHanded, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f)),
+        // the portrait: the menu row's neighbour, as in the original; else beside the stick or the large button, down at the experience
+        // bar, where there is room; else at the top, beside what is left of the minimap
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.MenuRow, 1f, 0f, 4f), Stay, TouchWhen.MenuByStick),
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.MenuByStick),
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, Stay, Stay, TouchWhen.RightHanded | TouchWhen.MenuBySkills),
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.RightHanded | TouchWhen.MenuBySkills),
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.MenuRow, 0f, 1f, -4f), Stay, TouchWhen.MenuBySkills),
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.BigButton, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.MenuBySkills),
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Slot2, 0f, 1f, -4f), Stay, TouchWhen.MenuBySkills),
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.MenuBySkills),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Navigator, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 3f)),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 3f)),
 
+        // the cast bar: with nothing left over the health globe it goes down to that
+        new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.StatBar, .5f, .5f), A(TouchHudPart.StatBar, 0f, 1f, -4f), TouchWhen.FreeBuffs),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Debuffs, 0f, 1f, -4f)),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buffs, 0f, 1f, -4f)),
@@ -124,12 +202,39 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Debuffs, 0f, 1f, -4f)),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Buffs, 0f, 1f, -4f)),
 
+        // the side popup's button: on the menu's icons, or as near to its own height as is free
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.MenuIcons, 0f, 1f, -3f), TouchWhen.RightHanded),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.MenuIcons, 0f, 1f, -3f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Stick, 0f, 1f, -3f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Chat, 0f, 1f, -4f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.GroupChat, 0f, 1f, -4f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Party, 1f, 0f, 4f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Quests, 1f, 0f, 4f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 1f, -4f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 0f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 0f, 0f, 48f)),
+
         // the kill combo: over the player's head, under the boss bar's place
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, .5f, .5f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 245f)),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f), TouchWhen.LeftHanded),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.StatBar, .5f, 1f, -376f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.StatBar, .5f, 0f, 376f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.ChatLine, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+    };
+
+    /// <summary>The order the parts are placed in: each keeps clear of the ones before it. The menu's icons have their corner; the
+    /// cast bar is over the player's feet before the chat and the quests take the room beside it.</summary>
+    public static readonly TouchHudPart[] Order =
+    {
+        TouchHudPart.MenuRow, TouchHudPart.MenuIcons, TouchHudPart.Minimap, TouchHudPart.Navigator, TouchHudPart.Party,
+        TouchHudPart.Portrait, TouchHudPart.Buffs, TouchHudPart.Debuffs, TouchHudPart.CastBar, TouchHudPart.ChatLine, TouchHudPart.ChatText, TouchHudPart.QuestStrip,
+        TouchHudPart.Chat, TouchHudPart.Quests, TouchHudPart.GroupChat, TouchHudPart.SidePopup, TouchHudPart.Notice, TouchHudPart.KillCount,
     };
 
     struct Box
@@ -144,8 +249,13 @@ public sealed class TouchHudPlaces
     {
         public Box Home;
         public float MinH, Room;
-        public bool Moved;
+        public bool Moved, Homeless;
+        public Grid Grid;
+        public int Columns, Rows;
     }
+
+    /// <summary>Icons of one size with a step between them, and which shapes they may have.</summary>
+    readonly record struct Grid(float Icon, float Step, int Want, int Columns, int Rows);
 
     /// <summary>The row a part took last, counted from 1, its box then, and whether it had to go without the gap.</summary>
     struct Kept
@@ -188,12 +298,37 @@ public sealed class TouchHudPlaces
         placed[(int)part] = new Placed { Home = b, MinH = minH };
     }
 
+    /// <summary>A part of our own, with no place in the client's HUD: where no row has room for it its <see cref="Width"/> is 0. With
+    /// <paramref name="minH"/> it needs that much and may grow to <paramref name="h"/> (<see cref="Room"/>).</summary>
+    public void SetNew(TouchHudPart part, float w, float h, float minH = 0f)
+    {
+        Set(part, 0f, 0f, w, h, minH);
+        placed[(int)part].Homeless = true;
+    }
+
+    /// <summary>A part of <paramref name="icon"/> pixels large icons, <paramref name="step"/> from one to the next. It has no home: a
+    /// row of the table gives it as few rows as hold <paramref name="want"/> icons, or else the shape that holds the most
+    /// (<see cref="Columns"/>, <see cref="Rows"/>; none with no place).</summary>
+    public void SetGrid(TouchHudPart part, float icon, float step, int want, int columns, int rows)
+    {
+        Set(part, 0f, 0f, icon, icon);
+        placed[(int)part].Grid = new Grid(icon, step, want, columns, rows);
+    }
+    public float IconSize(TouchHudPart part) => placed[(int)part].Grid.Icon;
+    public int Columns(TouchHudPart part) => placed[(int)part].Columns;
+    public int Rows(TouchHudPart part) => placed[(int)part].Rows;
+    /// <summary>The part's row runs from the right to the left: outward on that side of what it stands beside.</summary>
+    public bool Leftward(TouchHudPart part) => (part == TouchHudPart.Buffs) != layout.Mirrored;
+
     /// <summary>The part is not at home.</summary>
     public bool Moved(TouchHudPart part) => placed[(int)part].Moved;
     public float X(TouchHudPart part) => box[(int)part].X;
     public float Y(TouchHudPart part) => box[(int)part].Y;
     public float Width(TouchHudPart part) => box[(int)part].W;
     public float Height(TouchHudPart part) => box[(int)part].H;
+    /// <summary>The menu's bottom row, or the icons above it, have the left corner: the icon the client has nearest to the right edge
+    /// is then the nearest to the left one.</summary>
+    public bool MenuOnLeft(TouchHudPart part) => layout != null && (part == TouchHudPart.MenuRow ? layout.MenuByStick != layout.Mirrored : !layout.Mirrored);
     /// <summary>The free height from the part's top down to the next thing below it, for a part that may be cut down; 0 with no
     /// place found.</summary>
     public float Room(TouchHudPart part) => placed[(int)part].Room;
@@ -201,41 +336,98 @@ public sealed class TouchHudPlaces
     /// <summary>Whether a window laid out by <paramref name="layout"/> is a phone's.</summary>
     public static bool IsPhone(TouchLayout layout) => MathF.Min(layout.Width, layout.Height) / layout.PxPerMm < PhoneShortMm;
 
+    /// <summary>The room of the open chat window, over whatever is there: from the safe edge on the stick's side to the player's
+    /// character, under the row of the clock and above the experience bars.</summary>
+    public static (float X, float Y, float W, float H) OpenChat(TouchLayout layout, float unit)
+    {
+        float edge = layout.Mirrored ? layout.Width - layout.InsetRight : layout.InsetLeft, y = layout.InsetTop + 48f * unit;
+        float w = MathF.Abs(layout.Width * .5f - edge) - (Gap + 100f) * unit;
+        return (layout.Mirrored ? edge - Gap * unit - w : edge + Gap * unit, y, w, layout.Height - TouchLayout.BarsTop * unit - y);
+    }
+
     /// <summary>Places every part that was <see cref="Set"/>.</summary>
     /// <param name="unit">Window pixels per stage unit.</param>
     public void Resolve(TouchLayout layout, float unit)
     {
-        if (layout != this.layout || layout.Resolved != resolved || unit != this.unit) Forget();
-        (this.layout, resolved, this.unit) = (layout, layout.Resolved, unit);
+        bool shapes = placed[(int)TouchHudPart.Buffs].Grid.Columns > 0;
+        if (layout != this.layout || layout.Resolved != resolved || unit != this.unit || shapes != free) Forget();
+        (this.layout, resolved, this.unit, free) = (layout, layout.Resolved, unit, shapes);
         bool phone = IsPhone(layout);
         Anchors();
         for (var i = FirstPlaced; (int)i < Parts; i++) box[(int)i].Shown = false;   // nothing keeps clear of a part that has no place yet
-        for (var part = FirstPlaced; (int)part < Parts; part++)
+        foreach (var part in Order)
         {
-            ref var p = ref placed[(int)part];
-            ref var b = ref box[(int)part];
-            if (p.Home.W <= 0f) continue;
-            (b, p.Moved, p.Room) = (p.Home, false, 0f);
-            b.Shown = false;   // not in its own way
-            int had = kept[(int)part].Row - 1;
-            bool close = kept[(int)part].Close;
-            if (had < 0 || !(Take(part, had, true, close) || Take(part, had, false, close)))
-            {
-                kept[(int)part].Row = 0;
-                if (!TakeFirst(part, phone, false)) TakeFirst(part, phone, true);   // side by side is better than under a thumb
-            }
-            b.Shown = true;
-            if (part == TouchHudPart.Navigator) WithMinimap(ref p, ref b);
+            // drawn by us the buffs end where the portrait begins; the movie's have their size, and the portrait gives way
+            if (part == TouchHudPart.Portrait && !free) continue;
+            Place(part, phone);
+            if (part == TouchHudPart.Debuffs && !free) Place(TouchHudPart.Portrait, phone);
         }
+    }
+
+    bool free;      // the buffs and debuffs have no shape of their own
+
+    TouchWhen Not => (layout.Mirrored ? TouchWhen.RightHanded : TouchWhen.LeftHanded)
+        | (layout.MenuByStick ? TouchWhen.MenuBySkills : TouchWhen.MenuByStick) | (free ? TouchWhen.MovieBuffs : TouchWhen.FreeBuffs);
+
+    /// <summary>A grid is placed anew each time: what it stands between does not come and go in a fight.</summary>
+    void PlaceGrid(TouchHudPart part)
+    {
+        ref var p = ref placed[(int)part];
+        ref var b = ref box[(int)part];
+        var g = p.Grid;
+        (p.Columns, p.Rows, p.Moved) = (0, 0, true);
+        b = default;       // not in its own way
+        Box best = default;
+        for (int i = 0; i < Default.Length && p.Columns == 0; i++)
+        {
+            ref readonly var row = ref Default[i];
+            if (row.Part != part || (row.When & Not) != 0) continue;
+            bool mirror = row.Side == TouchSide.Follows && layout.Mirrored;
+            for (int rows = 1; rows <= g.Rows && p.Columns * p.Rows < g.Want; rows++)
+                for (int columns = g.Columns; columns * rows > p.Columns * p.Rows; columns--)
+                {
+                    var at = new Box { W = g.Icon + (columns - 1) * g.Step, H = g.Icon + (rows - 1) * g.Step };
+                    if (!Along(row.X, mirror, at, at.W, true, out at.X) || !Along(row.Y, false, at, at.H, false, out at.Y)) break;
+                    if (!Inside(at, row) || !Free(at, Gap * unit - .05f, false)) continue;
+                    (best, p.Columns, p.Rows) = (at, columns, rows);
+                    break;
+                }
+        }
+        b = best;
+        b.Shown = p.Columns > 0;
+    }
+
+    void Place(TouchHudPart part, bool phone)
+    {
+        ref var p = ref placed[(int)part];
+        ref var b = ref box[(int)part];
+        if (p.Home.W <= 0f) return;
+        if (p.Grid.Columns > 0) { PlaceGrid(part); return; }
+        (b, p.Moved, p.Room) = (p.Home, false, 0f);
+        b.Shown = false;   // not in its own way
+        int had = kept[(int)part].Row - 1;
+        bool close = kept[(int)part].Close;
+        if (had < 0 || !(Take(part, had, true, close) || Take(part, had, false, close)))
+        {
+            kept[(int)part].Row = 0;
+            if (!TakeFirst(part, phone, false) && !TakeFirst(part, phone, true) && p.Homeless)   // side by side is better than under a thumb
+            {
+                b = default;
+                return;
+            }
+        }
+        b.Shown = true;
+        if (part == TouchHudPart.Navigator) WithMinimap(ref p, ref b);
     }
 
     bool TakeFirst(TouchHudPart part, bool phone, bool close)
     {
+        var not = Not;
         for (int i = 0; i < Default.Length; i++)
         {
             ref readonly var row = ref Default[i];
             if (row.Part != part || (row.Screen == TouchScreen.Phone && !phone) || (row.Screen == TouchScreen.Tablet && phone)) continue;
-            if (row.Side == TouchSide.RightHanded && layout.Mirrored) continue;
+            if ((row.When & not) != 0) continue;
             if (Take(part, i, false, close)) return true;
         }
         return false;
@@ -256,7 +448,7 @@ public sealed class TouchHudPlaces
         if (stay && !ownPlaceX) x = was.X + ownX * (was.W - p.Home.W);     // the same size: the same place to the bit
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
         var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
-        if (!Inside(at, row) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close)) return false;
+        if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close))) return false;
         was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };
         if (p.MinH > 0f)
         {
@@ -279,7 +471,7 @@ public sealed class TouchHudPlaces
         p.Moved = hungX != 0f || hungY != 0f;
     }
 
-    static bool AtHome(in TouchAnchor a) => a.Part is TouchHudPart.Home or TouchHudPart.Safe;
+    static bool AtHome(in TouchAnchor a) => a.Part is TouchHudPart.Home or TouchHudPart.Safe or TouchHudPart.Across;
 
     /// <summary>The boxes that come from the layout itself.</summary>
     void Anchors()
@@ -287,7 +479,7 @@ public sealed class TouchHudPlaces
         var (l, t, r, b) = (layout.InsetLeft, layout.InsetTop, layout.InsetRight, layout.InsetBottom);
         box[(int)TouchHudPart.Screen] = new Box { X = l, Y = t, W = layout.Width - l - r, H = layout.Height - t - b, Shown = true };
         float s = layout.StickRadius;
-        box[(int)TouchHudPart.Stick] = new Box { X = layout.Width - layout.PivotPxX - s, Y = layout.PivotPxY - s, W = 2f * s, H = 2f * s, Shown = true };
+        box[(int)TouchHudPart.Stick] = new Box { X = layout.StickX - s, Y = layout.StickY - s, W = 2f * s, H = 2f * s, Shown = true };
         box[(int)TouchHudPart.BigButton] = Round(TouchButton.Slot1);
         box[(int)TouchHudPart.Slot2] = Round(TouchButton.Slot2);
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = 0f, y1 = 0f;
@@ -313,6 +505,11 @@ public sealed class TouchHudPlaces
         {
             at = wide ? OutOfInsets(home.X, home.W, layout.InsetLeft, layout.InsetRight, layout.Width)
                 : OutOfInsets(home.Y, home.H, layout.InsetTop, layout.InsetBottom, layout.Height);
+            return true;
+        }
+        if (a.Part == TouchHudPart.Across)
+        {
+            at = layout.Width - home.X - home.W;
             return true;
         }
         ref readonly var b = ref a.Part == TouchHudPart.Home ? ref home : ref box[(int)a.Part];
@@ -346,7 +543,7 @@ public sealed class TouchHudPlaces
         float gap = Gap * unit;
         for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++)   // shown or not: a page or an item may bring one back
             if (Meets(at, layout.X(i), layout.Y(i), layout.Radius(i) + gap - .05f)) return false;   // a part right beside a button is free of it
-        if (Meets(at, layout.Width - layout.PivotPxX, layout.PivotPxY, layout.StickRadius + between)) return false;
+        if (Meets(at, layout.StickX, layout.StickY, layout.StickRadius + between)) return false;
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++)
         {
             ref readonly var b = ref box[(int)i];
