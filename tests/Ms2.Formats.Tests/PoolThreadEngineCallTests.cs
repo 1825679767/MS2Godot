@@ -345,6 +345,9 @@ public class PoolThreadEngineCallTests
             "one copy for all of them, read only, its symbols kept in a concurrent map) " +
             "and fills lists of rectangles, atlas file names and maths structs; textures, atlases and fonts are taken on the main " +
             "thread after it took the task (Finish), no engine call; a main thread that needs them first runs it itself (AheadTask)"),
+        new("ui/native/NativeWindowArt.cs", "var art = new NativeWindowArt(assets, movie, ask)", null,
+            "the same for a window that opens at once, which gives the names of its atlases to the readers' queue as well " +
+            "(ReadAtlases: pack lookups under its locks)"),
         new("ui/native/PhoneArt.cs", "Task.Run(() => new PhoneArt(assets, m, names)", null,
             "the phone windows' frames and icons made larger before the first open: reads the layouts as NativeWindowArt does and the atlas " +
             "pages from the pack set, scales them in its own byte arrays; each Image it makes for that is built, used and disposed under " +

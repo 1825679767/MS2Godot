@@ -67,9 +67,9 @@ public partial class LauncherScene : Control, ILanguageScene
             Task.Run(CompileBackdrop);
             Task.Run(phone ? CompilePhone : CompileDesktop);
             if (phone) PhoneUi.Start(assets, window, ServerPhoneWindow.Width);
-            ahead = new Prepared(assets, phone, backdrop, phone ? null : NativeWindowArt.StartSoon(assets, ServerCanvas.Movie, ServerCanvas.Ask),
-                phone ? null : NativeWindowArt.StartSoon(assets, ServerCanvas.BoxMovie, ServerCanvas.AskBoxes),
-                phone ? null : NativeWindowArt.StartSoon(assets, ServerLogo.Movie, ServerLogo.Ask));
+            ahead = new Prepared(assets, phone, backdrop, phone ? null : NativeWindowArt.StartPage(assets, ServerCanvas.Movie, ServerCanvas.Ask),
+                phone ? null : NativeWindowArt.StartPage(assets, ServerCanvas.BoxMovie, ServerCanvas.AskBoxes),
+                phone ? null : NativeWindowArt.StartPage(assets, ServerLogo.Movie, ServerLogo.Ask));
         }
         catch (Exception e) { GD.PushWarning("launcher: the client's data cannot be opened: " + e.Message); }
     }

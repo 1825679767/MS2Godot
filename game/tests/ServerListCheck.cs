@@ -104,7 +104,9 @@ public partial class ServerListCheck : Node
         Write(servers, text?.Invoke(""));
         page = GD.Load<PackedScene>("res://ui/launcher.tscn").Instantiate<LauncherScene>();
         page.Probe = Answer;
-        AddChild(page);
+        await Frames(1);        // the root takes no child while the scenes start
+        GetTree().Root.AddChild(page);
+        GetTree().CurrentScene = page;
         if (text == null && Long) { var tables = page.Servers.Text; text = key => key.StartsWith("$s_ms2godot", StringComparison.Ordinal) ? Longer(key) : tables(key); }
         if (text != null) { page.Servers.Text = text; page.Page.Relayout(); page.Servers.StreamingChanged(); }
         for (int i = 0; i < 600 && !page.BackdropDone; i++) await Frames(1);
@@ -259,9 +261,9 @@ public partial class ServerListCheck : Node
 
             // the back button of a device: one step
             await Press(ServerSpot.Add, "add");
-            page.Notification((int)NotificationWMGoBackRequest);
+            GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest);
             Check(s.Question == ServerAsk.None, "back closes the dialog");
-            page.Notification((int)NotificationWMGoBackRequest);
+            GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest);
             Check(s.Question == ServerAsk.Quit, "back on the page asks whether to quit");
             await Picture("quit");
             await Hit(Key.Escape);
