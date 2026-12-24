@@ -53,6 +53,8 @@ public partial class WorldMapWindowDriver : Node
         ["mode1"] = 0.022, ["mode2"] = 0.08, ["mode3"] = 0.026, ["mode4"] = 0.031,
         // the words of the popup stand in the middle of their boxes
         ["settings"] = 0.022, ["over-filter"] = 0.024, ["filter-off"] = 0.022,
+        // the clouds over this island, each at another height of their float (up to ten units apart)
+        ["island2"] = 0.025,
     };
 
     /// <summary>One step: what is done to the open window.</summary>
