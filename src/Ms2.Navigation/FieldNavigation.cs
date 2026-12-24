@@ -67,8 +67,8 @@ public sealed class FieldNavigation
 
     /// <summary>
     /// Makes sure the field's navmesh is in <paramref name="cacheDir"/> under the name <see cref="Load"/> looks for, and
-    /// deletes the field's other navmesh files there (another key or version: a load never reads them, such as the file
-    /// of the data before a patch). True when it was built, false when the file was there, null when the field has no
+    /// deletes the field's other navmesh files there that no record names (another key or version: a load never reads them, such as
+    /// the file of the data before a patch; the last few inputs keep theirs, for a player whose servers have different game files). True when it was built, false when the file was there, null when the field has no
     /// navigation geometry. With <paramref name="inputs"/> (a key of the data the geometry is built from, such as the
     /// archives' index hashes and nif.xml's), the result is recorded next to the file for <see cref="Current"/>.
     /// </summary>
@@ -79,15 +79,37 @@ public sealed class FieldNavigation
         bool? built = null;
         if (geometry != null)
         {
-            if (Directory.Exists(cacheDir))
-                foreach (var f in Directory.EnumerateFiles(cacheDir, $"{xblock}.v*.navmesh"))
-                    if (!string.Equals(Path.GetFullPath(f), Path.GetFullPath(path), StringComparison.Ordinal))
-                        try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            Sweep(xblock, cacheDir, Path.GetFileName(path));
             built = Cached(xblock, path) == null;
             if (built == true) Build(xblock, geometry, path, default);
         }
         if (inputs != null) Record(xblock, cacheDir, inputs, geometry, path);
         return built;
+    }
+
+    /// <summary>Deletes the navmesh files of a field that neither a record nor <paramref name="also"/> names.</summary>
+    static void Sweep(string xblock, string cacheDir, string also)
+    {
+        if (!Directory.Exists(cacheDir)) return;
+        var named = Lines(RecordPath(xblock, cacheDir)).Select(l => l.Name).Append(also).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in Directory.EnumerateFiles(cacheDir, $"{xblock}.v*.navmesh"))
+            if (!named.Contains(Path.GetFileName(f)))
+                try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Drops the records whose inputs are <paramref name="gone"/> (game files no server uses any more), with their navmesh files.</summary>
+    public static void Forget(string cacheDir, Func<string, bool> gone)
+    {
+        if (!Directory.Exists(cacheDir)) return;
+        foreach (var rec in Directory.GetFiles(cacheDir, "*.inputs"))
+        {
+            var lines = Lines(rec);
+            if (lines.RemoveAll(l => gone(l.Key)) == 0) continue;
+            string xblock = Path.GetFileNameWithoutExtension(rec);
+            try { if (lines.Count == 0) File.Delete(rec); else WriteLines(rec, lines); }
+            catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
+            Sweep(xblock, cacheDir, null);
+        }
     }
 
     // the field's record for inputs: the navmesh file's name, or none for a field without navigation geometry; nothing
@@ -116,9 +138,10 @@ public sealed class FieldNavigation
         {
             Directory.CreateDirectory(cacheDir);
             var rec = RecordPath(xblock, cacheDir);
-            var tmp = $"{rec}.{Guid.NewGuid():N}.tmp";
-            File.WriteAllText(tmp, $"{RecordKey(inputs)}\t{name}\n");
-            File.Move(tmp, rec, true);
+            string key = RecordKey(inputs);
+            // the newest first; a line of another builder is never read again
+            var lines = Lines(rec).Where(l => l.Key != key && l.Key.StartsWith(RecordKey(""), StringComparison.Ordinal)).Take(MostRecords - 1).Prepend((key, name));
+            WriteLines(rec, lines);
         }
         catch (IOException) { } catch (UnauthorizedAccessException) { }   // not recorded: the next load checks again
     }
@@ -136,17 +159,36 @@ public sealed class FieldNavigation
     {
         try
         {
-            var rec = RecordPath(xblock, cacheDir);
-            if (!File.Exists(rec)) return null;
-            var line = File.ReadAllText(rec).TrimEnd('\n');
-            int tab = line.IndexOf('\t');
-            if (tab < 0 || line[..tab] != RecordKey(inputs)) return null;
-            var name = line[(tab + 1)..];
+            string key = RecordKey(inputs);
+            if (Lines(RecordPath(xblock, cacheDir)).Find(l => l.Key == key).Name is not { } name) return null;
             if (name.StartsWith('!')) return name == Failed ? name : null;   // a failure of another builder: build again
             return name.Length == 0 || (Path.GetFileName(name) == name && File.Exists(Path.Combine(cacheDir, name))) ? name : null;
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>How many inputs a field's record keeps: the game files a player goes to and fro between.</summary>
+    const int MostRecords = 4;
+
+    static List<(string Key, string Name)> Lines(string rec)
+    {
+        var lines = new List<(string, string)>();
+        try
+        {
+            if (File.Exists(rec))
+                foreach (var line in File.ReadAllLines(rec))
+                    if (line.IndexOf('\t') is >= 0 and var tab) lines.Add((line[..tab], line[(tab + 1)..]));
+        }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return lines;
+    }
+
+    static void WriteLines(string rec, IEnumerable<(string Key, string Name)> lines)
+    {
+        var tmp = $"{rec}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllText(tmp, string.Concat(lines.Select(l => $"{l.Key}\t{l.Name}\n")));
+        File.Move(tmp, rec, true);
     }
 
     static string RecordPath(string xblock, string cacheDir) => Path.Combine(cacheDir, $"{xblock}.inputs");
