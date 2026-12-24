@@ -364,6 +364,7 @@ public partial class HudScene
         RefreshTouchPlaces(delta);
         RefreshTouchSlots(delta);
         if ((TouchContextChanged(delta) || windows > touchWindows) && touchReader.AnyFinger) touchReader.ReleaseAll();
+        if (windows > touchWindows && touchDown != 0) DropWaitingTouches();
         touchWindows = windows;
 
         touchReader.HoldPage = touchAssigning;     // a skill or an item may be on its way to a slot of the page that shows
@@ -499,6 +500,15 @@ public partial class HudScene
         touchActionFinger = -1;
         touchDown = 0;
         touchMouseSeen = false;
+    }
+
+    /// <summary>A window opened: a finger that had yet to be a tap, the stick or a scroll was meant for what was there before, so
+    /// its lift is no click on the window.</summary>
+    void DropWaitingTouches()
+    {
+        for (int f = 0; f < TouchMouse; f++)
+            if ((touchDown & 1u << f) != 0 && touchOwner[f] is TouchOwner.Either or TouchOwner.Own or TouchOwner.Scroll) touchOwner[f] = TouchOwner.Ui;
+        touchScrollFinger = -1;
     }
 
     bool TouchContextChanged(double delta)
