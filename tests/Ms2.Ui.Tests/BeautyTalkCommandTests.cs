@@ -16,7 +16,7 @@ public class BeautyTalkCommandTests
         public bool IsEditItemColorChanged { get; set; }
         public bool IsDragging { get; set; }
         public void UpdateEditItems() { }
-        public void CommitSlot(int s) { }
+        public bool CommitSlot(int s) => false;
         public void RestoreSlot(int s) { }
     }
 

@@ -32,4 +32,8 @@ public static class CurrencyWallet
         if (pc.MeratWallet != null) foreach (var m in pc.MeratWallet) sum += m;
         return sum > 0 ? sum : pc.Merats;
     }
+
+    /// <summary>GetWalletAmountByMask(7) (@0x140930390, accountsessionstate.cpp:606): the merat a player's score can be bought with, all
+    /// but the wallet's fourth kind.</summary>
+    public static long ScoreMerat(PlayerState pc) => Merat(pc) - (pc.MeratWallet is { Length: > 3 } w ? w[3] : 0);
 }

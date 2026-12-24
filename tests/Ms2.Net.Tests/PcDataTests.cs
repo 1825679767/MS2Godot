@@ -63,6 +63,8 @@ public class PcDataTests {
                     Is.EqualTo((11L, 22L, "Other", (ushort) 55, 10, 100, (byte) 1, 42)));
         Assert.That((i.Picture, i.Motto, i.GuildName, i.GuildGrade, i.Title, i.Trophy, i.HomeCommendPoint, i.HomeCommendMonthly),
                     Is.EqualTo(("pic", "motto", "guild", "grade", 10000001, 321, 66, 77)));
+        // GetWeddingTooltip (uipcinfodialog.cpp:802): the record's tail is the wedding state, the couple and the two times
+        Assert.That((i.Wedding, i.WeddingName1, i.WeddingName2, i.WeddingPromiseTime, i.WeddingMarriageTime), Is.EqualTo((3, "g2", "emblem", 88L, 99L)));
         Assert.That(i.HomeAddress, Is.Empty);                               // STILL-OPEN: FormatBuddy
         Assert.That(i.Titles, Is.EqualTo(new uint[] { 10000001, 10000002 }));
         Assert.That(i.Special, Is.EqualTo(new Dictionary<int, int> { [0x8001] = 5 }));
@@ -82,8 +84,8 @@ public class PcDataTests {
         Assert.That((pack.Value18, pack.Value20, pack.Value28), Is.EqualTo((1L, 2L, 3L)));
         Assert.That((pack.Record.HomeName, pack.Record.HomeMapId, pack.Record.HomeType, pack.Record.HomeValue), Is.EqualTo(("home", 1, 2, 3)));
         Assert.That((pack.Record.Value44, pack.Record.Value3fc, pack.Record.Value400), Is.EqualTo(((byte) 9, 4, 5L)));
-        Assert.That((pack.Record.SkinColor0, pack.Record.SkinColor1, pack.Record.GuildRank), Is.EqualTo((0x112233, 0x445566, (ushort) 3)));
-        Assert.That((pack.Record.GuildName2, pack.Record.GuildEmblemPath, pack.Record.GuildId, pack.Record.GuildEmblem), Is.EqualTo(("g2", "emblem", 88L, 99L)));
+        Assert.That((pack.Record.SkinColor0, pack.Record.SkinColor1, pack.Record.WeddingState), Is.EqualTo((0x112233, 0x445566, (ushort) 3)));
+        Assert.That((pack.Record.WeddingName1, pack.Record.WeddingName2, pack.Record.WeddingPromiseTime, pack.Record.WeddingMarriageTime), Is.EqualTo(("g2", "emblem", 88L, 99L)));
     }
 
     [Test] public void InactiveLayerKeepsNoOutfitsAndUnknownIdsEndTheLists() {
@@ -105,5 +107,10 @@ public class PcDataTests {
             Assert.That(WornEquips.Look(i.Equips, i.Outfit2, i.CodiActive).Select(e => e.Uid), Is.EqualTo(new[] { 501L }));
             Assert.That(i.Gems, Is.Empty);
         } finally { ItemReader.Known = was; }
+    }
+
+    [Test] public void TheGms2MarriageTailFillsTheWeddingMark() {
+        var i = new PcDataPack { Record = new PcData { MaritalStatus = 1, Spouse1 = "A", Spouse2 = "B", ProposalTime = 1000 } }.ToPcInfo();
+        Assert.That((i.Wedding, i.WeddingName1, i.WeddingName2, i.WeddingPromiseTime, i.WeddingMarriageTime), Is.EqualTo((1, "A", "B", 1000L, 0L)));
     }
 }

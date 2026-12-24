@@ -12,7 +12,7 @@ public partial class HudScene
     void BindTalkUiGate(Net.LiveSession live)
     {
         var gate = live.TalkUi;
-        gate.StoreOpen = () => StoreOpen;
+        gate.StoreOpen = () => BankOpen;
         gate.OwnDead = () => live.Me is { Dead: true };
         gate.ContentShutdown = live.ContentShutdown.IsShutdown;
         gate.Notice = SystemNotice;

@@ -386,7 +386,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var size = t.Rect.Size / t.Scale;
         float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, false,
             t.Name, movie, 1);
-        return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
+        return grown[t.Style] = k > 1.001f ? s.Sized(s.Grown * k) : s;
     }
 
     protected static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);

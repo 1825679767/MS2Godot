@@ -330,6 +330,11 @@ public class DungeonRecordBookTests
         Assert.That(Bytes(new RoomDungeonEntryRequest(0x01020304, true, 0x0A0B0C0D, true)), Is.EqualTo(new byte[] { 2, 4, 3, 2, 1, 1, 0x0D, 0x0C, 0x0B, 0x0A, 1 }));
         Assert.That(Bytes(new RoomDungeonEntryRequest(5, false, 6, false)), Is.EqualTo(new byte[] { 2, 5, 0, 0, 0, 0, 6, 0, 0, 0, 0 }));
         Assert.That(Bytes(new RoomDungeonUseExtraRewardRequest(5)), Is.EqualTo(new byte[] { 8, 5, 0, 0, 0 }));
+        byte[] As(IProfileOutPacket p, ProtocolProfile profile) { var w = new ByteWriter(64); p.Write(w, profile); return w.Buffer.AsSpan(0, w.Length).ToArray(); }
+        var coupon = new RoomDungeonUseExtraRewardRequest(5, 0x0102030405060708);
+        Assert.That(As(coupon, ProtocolProfile.Kms2525), Is.EqualTo(new byte[] { 8, 5, 0, 0, 0 }), "the KMS form has no item uid");
+        Assert.That(As(coupon, ProtocolProfile.Gms2), Is.EqualTo(new byte[] { 8, 5, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1 }));
+        Assert.That(As(new RoomDungeonUseExtraRewardRequest(5), ProtocolProfile.Gms2), Is.EqualTo(new byte[] { 8, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }), "no coupon");
         Assert.That(Bytes(new RoomDungeonFindHelperRequest(5)), Is.EqualTo(new byte[] { 0xf, 5, 0, 0, 0 }));
         Assert.That(Bytes(new RoomDungeonFindMemberRequest(5)), Is.EqualTo(new byte[] { 0x10, 5, 0, 0, 0 }));
         Assert.That(Bytes(new RoomDungeonChangeExpertRequest(5)), Is.EqualTo(new byte[] { 0x11, 5, 0, 0, 0 }));

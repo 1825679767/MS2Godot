@@ -1189,6 +1189,14 @@ public partial class As3View : Node2D
         return assets.ImageFile(Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p));
     }
 
+    /// <summary>The Resource/Image entry of an image url or path; null for a downloaded or player made file ("./Custom/...").</summary>
+    internal static string PackImage(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        var p = Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ImageUrlPath(url);
+        return p.StartsWith("custom/", StringComparison.OrdinalIgnoreCase) ? null : Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(p);
+    }
+
     // ---- input ---------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -1245,6 +1253,10 @@ public partial class As3View : Node2D
         return n;
     }
 
+    /// <summary>Where the last finger left the mouse, in the viewport's points; null while the pointer itself is the mouse. A
+    /// monitor's pointer does not follow a finger, and the movies ask again what lies under the mouse.</summary>
+    internal static Vector2? FingerMouse;
+
     static ulong mouseFrame = ulong.MaxValue;
     static Viewport mouseViewport;
     static Vector2 mousePosition;
@@ -1254,6 +1266,7 @@ public partial class As3View : Node2D
     /// every view's 50 ms sample made again in the same frame.</summary>
     static Vector2 MousePosition(Viewport vp)
     {
+        if (FingerMouse is { } finger) return finger;
         ulong frame = Engine.GetProcessFrames();
         if (frame != mouseFrame || vp != mouseViewport) { mousePosition = vp.GetMousePosition(); mouseFrame = frame; mouseViewport = vp; }
         return mousePosition;
@@ -1712,7 +1725,7 @@ public partial class As3View : Node2D
     public (double X, double Y) StageMouse()
     {
         if (!IsInsideTree() || GetViewport() is not { } vp) return (double.NaN, double.NaN);
-        var p = StagePoint(vp.GetMousePosition());
+        var p = StagePoint(FingerMouse ?? vp.GetMousePosition());
         return (p.X, p.Y);
     }
 
