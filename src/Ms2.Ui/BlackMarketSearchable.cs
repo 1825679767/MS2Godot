@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using System.Xml.Linq;
 using Ms2.Formats.Text;
 
@@ -13,6 +14,8 @@ namespace Ms2.Ui;
 /// The map is a CRBMap keyed by the name with CStringElementTraitsI: case blind (_wcsicmp in the C locale the client
 /// never changes, so only A-Z fold), in that order, and SetAt of a name already held keeps the first spelling and takes
 /// the later id.
+/// The global client ships no such table: it fills the same map while it reads the item files (<see cref="BlackMarketItemIds"/>),
+/// so there the list arrives some time after the start (<see cref="Collect"/>) and is empty until then.
 /// </summary>
 public sealed class BlackMarketSearchable
 {
@@ -22,26 +25,51 @@ public sealed class BlackMarketSearchable
 
     public static readonly BlackMarketSearchable Empty = new(null, _ => "");
 
-    readonly Entry[] entries;
+    volatile Entry[] entries = Array.Empty<Entry>();
 
-    public BlackMarketSearchable(XDocument doc, Func<int, string> itemName)
+    public BlackMarketSearchable(XDocument doc, Func<int, string> itemName) => entries = Named(TableIds(doc), itemName);
+
+    BlackMarketSearchable() { }
+
+    /// <summary>
+    /// A list without names yet, filled on a thread of its own, below the game's in priority: <paramref name="ids"/> gives the
+    /// item ids in the order the client names them (it may read thousands of files), <paramref name="itemName"/> their names.
+    /// <paramref name="done"/> is told when it ended, with what stopped it or null; the list stays empty then.
+    /// </summary>
+    public static BlackMarketSearchable Collect(Func<IEnumerable<int>> ids, Func<int, string> itemName, Action<BlackMarketSearchable, Exception> done)
+    {
+        var list = new BlackMarketSearchable();
+        new Thread(() =>
+        {
+            Exception stopped = null;
+            try { list.entries = Named(ids(), itemName); }
+            catch (Exception e) { stopped = e; }   // the search works without the list; an exception here would end the game
+            done?.Invoke(list, stopped);
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "black market names" }.Start();
+        return list;
+    }
+
+    static IEnumerable<int> TableIds(XDocument doc)
+    {
+        if (doc?.Root is not { } root || root.Name.LocalName != "ms2") yield break;
+        foreach (var v in root.Elements("v"))
+            yield return (int)(uint.TryParse((string)v.Attribute("id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out uint n) ? n : 0);
+    }
+
+    static Entry[] Named(IEnumerable<int> items, Func<int, string> itemName)
     {
         var ids = new Dictionary<string, int>(NoCase.Instance);
-        var root = doc?.Root;
-        if (root != null && root.Name.LocalName == "ms2")
+        foreach (int id in items)
         {
-            foreach (var v in root.Elements("v"))
-            {
-                uint id = uint.TryParse((string)v.Attribute("id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out uint n) ? n : 0;
-                string name = itemName((int)id);
-                if (string.IsNullOrEmpty(name)) continue;
-                ids[name] = (int)id;   // the indexer keeps the stored key, as SetAt does
-            }
+            string name = itemName(id);
+            if (string.IsNullOrEmpty(name)) continue;
+            ids[name] = id;   // the indexer keeps the stored key, as SetAt does
         }
-        entries = new Entry[ids.Count];
+        var entries = new Entry[ids.Count];
         int i = 0;
         foreach (var (name, id) in ids) entries[i++] = new Entry(name, id, JamoSearchText.Of(name));
         Array.Sort(entries, (a, b) => NoCase.Instance.Compare(a.Name, b.Name));
+        return entries;
     }
 
     /// <summary>The names in the map's order.</summary>

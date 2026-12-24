@@ -1212,12 +1212,20 @@ public class BlackMarketDialogTests
     public void TheSearchableTableAndTheAutoCompleteTabsLoad()
     {
         _ = new Rig();
-        var names = tables.BlackMarketSearchable.Entries;
-        int tabs = AllTabs(tables.BlackMarket.Tabs).Count(x => x.AutoCompleteName);
+        var list = tables.BlackMarketSearchable;
         string entry = TablePath.Resolve(packs, "blackMarketSearchableItemID.xml");
+        // no table: the names are collected from the item files in the background (BlackMarketNamesTests)
+        if (entry == null) Assert.That(() => list.Entries, Is.Not.Empty.After(180000, 50), "the collected names");
+        var names = list.Entries;
+        int tabs = AllTabs(tables.BlackMarket.Tabs).Count(x => x.AutoCompleteName);
         TestContext.WriteLine($"{DataSets.Name}: {entry ?? "no table file"}, {names.Count} searchable names, {tabs} autoCompleteName tabs");
-        if (entry == null) Assert.That(names, Is.Empty, "no file, no names (the GMS2 data ships none)");
-        else Assert.That(names, Is.Not.Empty);
+        foreach (var typed in new[] { "a", "e", "Sword" })
+        {
+            var into = new List<BlackMarketSearchable.Entry>();
+            list.Match(typed, into);
+            TestContext.WriteLine($"  \"{typed}\": {into.Count} names");
+        }
+        Assert.That(names, Is.Not.Empty);
         Assert.That(names.All(e => e.Name.Length > 0 && e.Id > 0), Is.True);
         Assert.That(tabs, Is.GreaterThan(0));
     }
