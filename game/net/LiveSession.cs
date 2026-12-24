@@ -5373,7 +5373,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.SkillBookTree))
             {
-                var t = SkillBookTreePacket.Read(p.Reader());   // UISkillBookTreeDialog::vfunc_79 (uiskillbookautodistributedialog.cpp:1962)
+                var t = SkillBookTreePacket.Read(p.Reader(), game.Profile);   // UISkillBookTreeDialog::vfunc_79 (uiskillbookautodistributedialog.cpp:1962)
                 GD.Print($"live: skill book tree mode {t.Mode} ({t.Tabs.Count} tabs)");
                 SkillBookTree?.Invoke(t);
             }
