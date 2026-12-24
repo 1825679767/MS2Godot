@@ -61,7 +61,7 @@ public partial class HudScene
     void PreparePhoneUi()
     {
         var window = GetWindow();
-        var asked = (Settings.TouchRevision, window.Size, Settings.TextSize);
+        var asked = (Settings.TouchRevision, ScreenMode.PixelSize(window), Settings.TextSize);
         if (phoneAsked == asked) return;
         phoneAsked = asked;
         PhoneUi.Prepare(assets, window);
