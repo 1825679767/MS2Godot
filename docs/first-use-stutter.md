@@ -123,6 +123,10 @@ machine was busier); the repeat open is 20 ms mean in both. JIT inside the first
 over 20 windows (1,010-1,013 methods), 2-4 ms on the repeat (14-16 methods; the first two runs counted 12 on the repeat
 and 977-981 first). Only 3 windows compile a pipeline (one each: options, fishing book, change job).
 
+The black market's search offers item names from a table of the data. Global data has no such table, so the names are
+collected from the item files: once per install, in the background and at low priority (0.7 s for 2,172 names out of 37,065
+files), and kept as a 9 KB file that a later start reads in 1.4 ms. The search works without the offers until then.
+
 ## Causes, grouped
 
 | cause | what it is | size | per |

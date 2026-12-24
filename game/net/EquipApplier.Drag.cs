@@ -124,8 +124,8 @@ public sealed partial class EquipApplier
     int controlWidth, controlHeight;
 
     /// <summary>The blue of a drawn mesh's first shader map at a texture place, 0..1 (the control value MRTShaderPickerMaterial draws
-    /// for a pick, UVColorToFloat4 over MAP_CUSTOM00); 0 for a mesh without that map. The nearest texel, wrapped or held at the
-    /// edge as the map is.</summary>
+    /// for a pick, UVColorToFloat4 over MAP_CUSTOM00); 0 for a mesh without that map. Read as the map's sampler does, with its
+    /// filter, wrapped or held at the edge.</summary>
     public float ControlAt(Node3D visual, string name, float u, float v)
     {
         if (FileOf(visual, name) is not { Maps: { } maps }) return 0;
@@ -148,12 +148,8 @@ public sealed partial class EquipApplier
             }
         }
         if (control == null || controlWidth <= 0 || controlHeight <= 0) return 0;
-        int x = Texel(u, controlWidth, map.ClampS), y = Texel(v, controlHeight, map.ClampT);
-        return control[(y * controlWidth + x) * 3 + 2] / 255f;
+        return Ms2.Ui.Hud.TexelRead.Blue(control, controlWidth, controlHeight, u, v, map.ClampS, map.ClampT, map.Filter != TexMap.FilterNearest);
     }
-
-    static int Texel(float at, int size, bool clamp) =>
-        Math.Clamp((int)MathF.Floor((clamp ? Math.Clamp(at, 0f, 1f) : at - MathF.Floor(at)) * size), 0, size - 1);
 
     /// <summary>The space a pony part of the worn hair is placed in (its attach node).</summary>
     public bool PonySpace(Node3D visual, int pony, out Transform3D attach)

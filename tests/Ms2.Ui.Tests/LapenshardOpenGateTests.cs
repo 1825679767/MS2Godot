@@ -53,15 +53,14 @@ public class LapenshardOpenGateTests
     }
 
     /// <summary>A shut down content refuses with its notice: KMS before the quests (0x5b, 0x2f7), GMS2 only once the quest passes
-    /// (0x5d, 0x30a).</summary>
+    /// (its 0x5d and 0x30a are the same content and text).</summary>
     [Test]
     public void AShutDownContentRefusesWithItsNotice()
     {
         var kms = LapenshardOpenGate.Check(Quests, _ => true, 10, true, c => c == LapenshardOpenGate.ShutdownContent);
         Assert.That((kms.Open, kms.NoticeId, kms.NoticeKey), Is.EqualTo((false, 0x2f7, (string)null)));
-        Assert.That(LapenshardOpenGate.Check(Quests, _ => true, 10, false, c => c == LapenshardOpenGate.Gms2ShutdownContent).Open, Is.True);
-        var gms = LapenshardOpenGate.Check(new[] { 20002391 }, _ => true, 10, false, c => c == LapenshardOpenGate.Gms2ShutdownContent);
-        Assert.That((gms.Open, gms.NoticeId), Is.EqualTo((false, 0x30a)));
+        var gms = LapenshardOpenGate.Check(new[] { 20002391 }, _ => true, 10, false, c => c == LapenshardOpenGate.ShutdownContent);
+        Assert.That((gms.Open, gms.NoticeId), Is.EqualTo((false, 0x2f7)));
         var gmsQuest = LapenshardOpenGate.Check(new[] { 20002391 }, _ => false, 10, false, _ => true);
         Assert.That((gmsQuest.NoticeKey, gmsQuest.NoticeId), Is.EqualTo((LapenshardOpenGate.NoticeKey, 0)));
     }

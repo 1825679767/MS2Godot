@@ -39,6 +39,9 @@ public sealed class CubePlots
     readonly Dictionary<long, Owner> ownersById = new();
     readonly Dictionary<(int Plot, int Block), (byte State, long Value)> sales = new();
 
+    /// <summary>Goes up whenever an owner is set or removed (<see cref="CubeCellMap.Revision"/>).</summary>
+    public long Revision { get; private set; }
+
     public bool HasPlot(int plot) => plots.Contains(plot);
     public int PlotCount => plots.Count;
 
@@ -99,6 +102,7 @@ public sealed class CubePlots
         var owner = new Owner { Plot = plot, Block = block, OwnerId = ownerId, Name = name };
         owners[(plot, block)] = owner;
         ownersById.TryAdd(ownerId, owner);
+        Revision++;
         return true;
     }
 
@@ -122,6 +126,7 @@ public sealed class CubePlots
         beforeRemove?.Invoke(owner);
         owners.Remove((plot, block));
         ownersById.Remove(owner.OwnerId);
+        Revision++;
         return true;
     }
 
@@ -146,6 +151,7 @@ public sealed class CubePlots
             owner.OwnerId = o.OwnerId;
             owner.Name = o.Name;
             ownersById.TryAdd(owner.OwnerId, owner);
+            Revision++;
         }
         foreach (var s in m.Sales) sales[(s.Plot, s.Block)] = (s.State, s.Value);
     }

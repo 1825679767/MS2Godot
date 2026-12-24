@@ -115,6 +115,25 @@ public class LivePortalTests
         if (a.Poll(Origin) && a.Accept()) a.Use();
     }
 
+    [Test]
+    public void OnlyThePortalsWithAnOwnerNameCountForTheOpenMassiveLimit()
+    {
+        // OnFieldPortal keeps the packet's name (scenestategame.cpp:7222, CPortal +0x178); OpenMassive counts the portals that have
+        // one and refuses at ten (unit_140d1ae30_itemfunctiondispatch.cpp:1796-1811), its message box again (uimessagebox.cpp:2242)
+        var (_, _, portals) = Field(Xblock(1));
+        portals.Apply(Add(1));
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.That(portals.OwnedCount, Is.EqualTo(i));
+            var m = Add(100 + i, type: 4);
+            m.OwnerName = "opener";
+            portals.Apply(m);
+        }
+        Assert.That((portals.OwnedCount, portals.All.Count), Is.EqualTo((10, 11)));
+        portals.Apply(new FieldPortalMessage { Mode = 1, Id = 105 });
+        Assert.That(portals.OwnedCount, Is.EqualTo(9), "a removed portal no longer counts");
+    }
+
     static QuestMaskTable NoTable() => new(new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("ms2")),
         new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("ms2")));
 

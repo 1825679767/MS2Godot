@@ -78,7 +78,7 @@ public partial class BuffBarGuardTests
             var clips = movie.Children.ToList();
             var icons = Enumerable.Range(0, row.Count).Select(i => row[i]).Where(i => i != null).OrderBy(i => i.Order).ToList();
             Assert.That(icons, Has.Count.EqualTo(movie.Children.Count), when);
-            Assert.That((row.X, row.Y), Is.EqualTo(((int)movie.x, (int)movie.y)), when);
+            Assert.That((row.X, row.Y), Is.EqualTo((movie.x, movie.y)), when);
             if (shown)
             {
                 icons = icons.Where(i => i.Visible).OrderBy(i => i.Y).ThenBy(i => i.X).ToList();
@@ -104,6 +104,36 @@ public partial class BuffBarGuardTests
 
     static AdditionalLevelData NoRing() =>
         Levels().First(l => l.ShowIcon(true) && l.IsBuff && l.DurationTick > 0 && l.IsHideBuffIcon);
+
+    /// <summary>A row in another place and shape: the icons run from the first corner to the left and up, larger, the mouse finds them
+    /// there and nowhere else, the "+N" takes the last place, and without the place all is as in the movie again.</summary>
+    [Test]
+    [GameData]
+    public void ARowOfNativeIconsTakesAnotherPlaceAndShape()
+    {
+        var p = new Pair();
+        var buff = Ring();
+        p.Do(b => { for (int k = 1; k <= 5; k++) b.Add(k, buff, 1000, 61000); b.Run(3); });
+        var e = p.Native.C.Effects;
+        BuffIcon[] Shown() => Enumerable.Range(0, p.Strip.Buffs.Count).Select(i => p.Strip.Buffs[i]).Where(i => i is { Visible: true }).OrderByDescending(i => i.Y).ThenByDescending(i => i.X).ToArray();
+        e.PlaceStrip(debuffs: false, new BuffRowPlace(-100, 20, 1.5, 0, 3, 2, Leftward: true));
+        p.Do(b => b.Run(1));
+        Assert.That(Shown().Select(i => (i.X, i.Y)), Is.EqualTo(new[] { (0, 0), (-42, 0), (-84, 0), (0, -42), (-42, -42) }));
+        Assert.That(p.Strip.PlaceOf(Shown()[1]), Is.EqualTo(new RectD(-163, 20, 60, 60)));
+        Assert.That(p.Strip.At(-162, 21), Is.SameAs(Shown()[1]));
+        Assert.That(p.Strip.At(-101.5, 21), Is.Null, "between two icons");
+        Assert.That(e.BuffOverflow, Is.Zero);
+
+        e.PlaceStrip(debuffs: false, new BuffRowPlace(-100, 20, 1.5, 0, 2, 2, Leftward: true));
+        p.Do(b => b.Run(1));
+        Assert.That((Shown().Length, e.BuffOverflow), Is.EqualTo((3, 2)), "one place is the count's");
+        var badge = (AsDisplayObject)e.BuffOverflowBadge.Parent;
+        Assert.That((badge.x, badge.y, badge.Parent.x, badge.Parent.scaleX), Is.EqualTo((-40.0, -33.0, -100.0, 1.5)));
+
+        e.PlaceStrip(debuffs: false, null);
+        p.Do(b => b.Run(1));
+        p.Same("back in the movie's place");
+    }
 
     [Test]
     [GameData]
@@ -489,5 +519,45 @@ public partial class BuffBarGuardTests
         Assert.That(() => { list.ClearAll(); c.NativeBuffs = !native; c.UpdateEffects(); }, Throws.Nothing, "what still comes for the closed bar");
         GC.KeepAlive(c);
         GC.KeepAlive(list);
+    }
+
+    /// <summary>One shape for both rows: at most five, the debuffs above and each kind by the time it has left, the "+N" after them;
+    /// with room for all, all; and without the shape as in the movie again.</summary>
+    [Test]
+    [GameData]
+    public void BuffsAndDebuffsInOneShapeShowTheOnesThatEndFirst()
+    {
+        var p = new Pair();
+        var (buff, debuff) = (Ring(), Ring(debuff: true));
+        p.Do(b =>
+        {
+            foreach (int k in new[] { 4, 1, 6, 3, 7, 2, 5 }) b.Add(k, buff, 1000, (uint)(1000 + 20000 * k));
+            b.Add(12, debuff, 1000, 91000);
+            b.Add(11, debuff, 1000, 31000);
+            b.Run(3);
+        });
+        var e = p.Native.C.Effects;
+        (int, int)[] Places(IEnumerable<BuffIcon> row) => row.Where(i => i is { Visible: true }).Select(i => (i.X, i.Y)).OrderByDescending(i => i.Item2).ThenByDescending(i => i.Item1).ToArray();
+        IEnumerable<BuffIcon> Row(bool debuffs) => debuffs ? Enumerable.Range(0, p.Strip.Debuffs.Count).Select(i => p.Strip.Debuffs[i]) : Enumerable.Range(0, p.Strip.Buffs.Count).Select(i => p.Strip.Buffs[i]);
+        Assert.That(e.Active, Is.EqualTo(9));
+        e.PlaceTogether(new BuffRowPlace(-100, 20, 1.5, 0, 3, 2, Leftward: true), 5);
+        p.Do(b => b.Run(1));
+        Assert.That(Places(Row(true)), Is.EqualTo(new[] { (0, -42), (-42, -42) }));
+        Assert.That(Places(Row(false)), Is.EqualTo(new[] { (0, 0), (-42, 0), (-84, 0) }));
+        Assert.That(e.BuffOverflow, Is.EqualTo(4));
+        var badge = (AsDisplayObject)e.BuffOverflowBadge.Parent;
+        Assert.That((badge.x, badge.y), Is.EqualTo((-82.0, -33.0)), "after the debuffs");
+        // of the seven in the list's order 4 1 6 3 7 2 5 the ones that end first, the first one at the shape's corner
+        Assert.That(new[] { 1, 5, 3 }.Select(i => (p.Strip.Buffs[i].Visible, p.Strip.Buffs[i].X)), Is.EqualTo(new[] { (true, 0), (true, -42), (true, -84) }));
+        Assert.That(new[] { 1, 0 }.Select(i => p.Strip.Debuffs[i].X), Is.EqualTo(new[] { 0, -42 }));
+
+        e.PlaceTogether(new BuffRowPlace(-100, 20, 1.5, 0, 12, 5, Leftward: true), 60);
+        p.Do(b => b.Run(1));
+        Assert.That((Places(Row(true)).Length, Places(Row(false)).Length, e.BuffOverflow), Is.EqualTo((2, 7, 0)));
+        Assert.That(Places(Row(true)).Concat(Places(Row(false))).Distinct().Count(), Is.EqualTo(9), "none on another");
+
+        e.PlaceTogether(null);
+        p.Do(b => b.Run(1));
+        p.Same("back in the movie's place");
     }
 }

@@ -19,7 +19,9 @@ namespace Ms2Godot.Net;
 /// (EndOfSequence @0x140b7a1b0); a head with no kf in the data stays the head;</item>
 /// <item>the data's connected effect is on while the own character is in the reactor's player set
 /// (UpdateConnectedEffect @0x140b79330: AddEffect @0x140b78ef0 at pos + (0, 0, 1) with the reactor's rotation, scale 1;
-/// RemoveEffect @0x140b79120), and goes with the reactor.</item>
+/// RemoveEffect @0x140b79120), and goes with the reactor;</item>
+/// <item>the action key's outline (FUN_140b78b40) hangs on the model (world/FieldInteractDraws.HighlightReactor) and is taken off
+/// before the model goes.</item>
 /// </list>
 /// A frame with no state change allocates 0 B.
 /// </summary>

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 
 namespace Ms2.Ui.Skills;
 
@@ -35,8 +36,21 @@ public sealed class SkillMagicGuide
     public float MoveSpeed => Released ? 0f : Speed;
 
     /// <summary>The guide's own body (PCBase m_unk_150, the controller PCBase::vfunc_10 makes), which
-    /// <see cref="Step"/> sweeps; null for none (another player's guide, or no field).</summary>
+    /// <see cref="Step"/> and <see cref="Replay"/> sweep; null for none (no field, or a guide that never moves).</summary>
     public IGuideMover Mover;
+
+    /// <summary>The local player's guide's own record controller (CGuideObject::vfunc_126), new with the guide.</summary>
+    public GuideSyncRecorder Records { get; } = new();
+    /// <summary>Another player's guide: its state manager queue (CGuideObject::vfunc_114).</summary>
+    public GuidePlayout Received { get; } = new();
+    /// <summary>Another player's guide: the camera euler (m_posBF4, degrees) it copied from its owner when it was made
+    /// (CGuideObject::vfunc_124, cubecraft_1.cpp:356-380); its move inputs turn by it for its whole life, its records do not
+    /// change it (statemanager.cpp:390-470 sets the euler of a pc only).</summary>
+    public Vector3 CameraEuler;
+
+    /// <summary>The planar distance and the height CStateManager::FUN_1417dbd00 (statemanager.cpp:473-497) lets a guide in state
+    /// 0x41 be off a record's point before it is put there.</summary>
+    public const float SnapPlanar = 100f, SnapHeight = 200f;
 
     /// <summary>
     /// Ours: how far the stepped height may be from the origin's before the step goes back. The client compares exactly
@@ -66,7 +80,6 @@ public sealed class SkillMagicGuide
         // push (FUN_141bc8420, pcbase.cpp:1771-1776) still carries the guide
         var flat = new Vector3(worldDir.X, worldDir.Y, 0f);   // a direction straight up or down has no way to go on the ground
         if (flat == Vector3.Zero && Mover == null) return false;
-        var old = Position;
         var step = Vector3.Zero;
         if (flat != Vector3.Zero)
         {
@@ -74,6 +87,50 @@ public sealed class SkillMagicGuide
             Forward = dir;
             step = dir * (MoveSpeed * dt);
         }
+        return Sweep(step, dt);
+    }
+
+    /// <summary>
+    /// Another player's guide each frame: CGuideObject::vfunc_53 (cubecraft_1.cpp:493-498) plays its queue's record
+    /// (CStateManager::FUN_1417db550's last branch, statemanager.cpp:390-470: the point only when the guide is too far off it,
+    /// <see cref="SnapPlanar"/>; the move input; the rotation), then StateSkillMagicControl::vfunc_3 steps it by that input as it steps
+    /// the local one (<see cref="Step"/>), so it flies on until a record stops it. vfunc_8, the facing by the input, is
+    /// the local guide's only. A released guide stands, its records still turn it. Returns whether it moved or turned. No allocation.
+    /// </summary>
+    public bool Replay(float seconds)
+    {
+        if (Local) return false;
+        bool changed = false;
+        Received.Begin(seconds);
+        while (Received.Take(out var r, out float before, out _))
+        {
+            Fly(before);
+            float dx = r.Position.X - Position.X, dy = r.Position.Y - Position.Y;
+            if (MathF.Sqrt(dx * dx + dy * dy) >= SnapPlanar || MathF.Abs(r.Position.Z - Position.Z) > SnapHeight)
+            {
+                Position = r.Position;
+                Mover?.Place(Position);
+            }
+            MoveInput = new Vector3(r.Move.X, r.Move.Y, 0f);
+            float yaw = r.RotationZ * (MathF.PI / 180f);
+            Forward = new Vector3(MathF.Sin(yaw), -MathF.Cos(yaw), 0f);
+            changed = true;
+        }
+        return Fly(Received.Rest) || changed;
+    }
+
+    bool Fly(float seconds)
+    {
+        if (seconds <= 0f || MaxDistance == 0f || Released) return false;
+        var dir = RemotePcStates.MoveDirection(new Vector2(MoveInput.X, MoveInput.Y), CameraEuler);
+        if (dir == Vector3.Zero && Mover == null) return false;
+        return Sweep(dir * (MoveSpeed * seconds), seconds);
+    }
+
+    /// <summary>StateSkillMagicControl::vfunc_3's move and its way back (stateskillmagiccontrol.cpp:85-102).</summary>
+    bool Sweep(Vector3 step, float dt)
+    {
+        var old = Position;
         Vector3 next;
         if (Mover != null) next = Mover.Move(step, dt);
         else { next = old + step; next.Z = old.Z; }
@@ -136,6 +193,7 @@ public sealed class SkillMagicGuides
             Forward = flat.LengthSquared() > 1e-12f ? Vector3.Normalize(flat) : Vector3.UnitY,
             Speed = skill?.MagicControlMoveSpeed ?? 0f, MaxDistance = skill?.MagicControlMaxDistance ?? 0f,
         };
+        g.Received.Speed = g.Speed;
         live.Add(g);
         return g;
     }
@@ -202,6 +260,11 @@ public sealed class SkillMagicGuides
         g.Mover = null;
         return g;
     }
+
+    /// <summary>The owner leaves the world: PC::vfunc_14 (@0x141651bb0, pc.cpp:1091-1105) runs vfunc_128 (<see cref="Remove"/>)
+    /// for the guide in its slot. One already released left the slot, so it stays until its own remove or the field's end.
+    /// Returns the guide removed, null for none; the caller drops the tag's caster models.</summary>
+    public SkillMagicGuide OwnerLeft(long ownerUid) => Current(ownerUid) is { } g ? Remove(g.GuideId, ownerUid) : null;
 
     /// <summary>The release (mode 3, :12346-12357): ReleaseGuide of the owner's guide with that id. Returns it, null for none.</summary>
     public SkillMagicGuide Release(int guideId, long ownerUid)

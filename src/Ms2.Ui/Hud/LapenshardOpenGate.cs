@@ -10,7 +10,7 @@ namespace Ms2.Ui.Hud;
 /// s_lapenshard_open_quest_message with the first quest's name for any other job group.
 /// <para>The GMS2 client (maplestory2.exe GMS2_64, the same check @0x140688ef0) reads the constant as one quest id: 0 opens; a
 /// rewarded quest or debug mode opens; else s_lapenshard_open_quest_message with that quest's name for every job group (the GMS2
-/// exe has no newbie string). Its shutdown check (content <see cref="Gms2ShutdownContent"/>, notice <see cref="Gms2ShutdownNotice"/>)
+/// exe has no newbie string). Its shutdown check (the same content, its id 0x5d there; the same notice, its string id 0x30a)
 /// comes after the quest passes. The GMS2 data holds one id there, so a one-id constant takes this rule.</para>
 /// </summary>
 public static class LapenshardOpenGate
@@ -19,10 +19,10 @@ public static class LapenshardOpenGate
     public const string NewbieNoticeKey = "s_lapenshard_open_newbie_quest_message";
     /// <summary>The notice's common-string key for every other job group.</summary>
     public const string NoticeKey = "s_lapenshard_open_quest_message";
-    /// <summary>CContentShutdown content id the KMS check reads (0x5b) and its common notice (FUN_141275260(0x2f7, 1, 1)).</summary>
+    /// <summary>CContentShutdown content id the KMS check reads (0x5b) and its common notice (FUN_141275260(0x2f7, 1, 1)). The GMS2
+    /// check's 0x5d (@0x140689026, <see cref="ContentShutdownState.FromGms2"/>) and 0x30a (@0x140689039) are the same two in its own
+    /// numbering; 0x30a in ours is a shop text.</summary>
     public const int ShutdownContent = 0x5b, ShutdownNotice = 0x2f7;
-    /// <summary>The GMS2 check's content id (0x5d, @0x140689026) and notice (0x30a, @0x140689039).</summary>
-    public const int Gms2ShutdownContent = 0x5d, Gms2ShutdownNotice = 0x30a;
 
     /// <summary>The verdict: <see cref="Open"/>, or a refusal with its notice: a common-string key naming <see cref="QuestId"/>, or
     /// a common string id (<see cref="NoticeId"/>, the shutdown notice); neither: refused without a notice.</summary>
@@ -39,7 +39,7 @@ public static class LapenshardOpenGate
         {
             int q = quests[0];
             if (q != 0 && !isRewarded(q) && !debugMode) return new Verdict(false, NoticeKey, q);
-            return isShutdown(Gms2ShutdownContent) ? new Verdict(false, null, 0, Gms2ShutdownNotice) : Opened;
+            return isShutdown(ShutdownContent) ? new Verdict(false, null, 0, ShutdownNotice) : Opened;
         }
         if (isShutdown(ShutdownContent)) return new Verdict(false, null, 0, ShutdownNotice);
         if (quests == null || quests.Count != 2) return new Verdict(false, null, 0);

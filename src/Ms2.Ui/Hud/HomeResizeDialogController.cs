@@ -37,8 +37,11 @@ public class HomeResizeDialogController : UiController
     public Func<HousingExtendTable> Table = () => null;
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;
-    /// <summary>CContentShutdown::Get(99): the housing resize content is shut down.</summary>
-    public Func<bool> Shutdown = () => false;
+    /// <summary>CContentShutdown content 99 (the global client's 0x66): making the home smaller is shut down, here and in the housing point window.</summary>
+    public const int ShrinkContent = 99;
+    bool ShrinkShutdown => Host?.Model?.IsContentShutdown(ShrinkContent) == true;
+    /// <summary>The movies' shrinkEnable: feature 0xe4 is on and the content is not shut down.</summary>
+    public bool ShrinkEnabled => FeatureEnabled(ShrinkFeature) && !ShrinkShutdown;
     /// <summary>CAchieveManager::IsGradeCleared(trophy, grade).</summary>
     public Func<int, int, bool> GradeCleared = (_, _) => false;
     /// <summary>FUN_14093bad0(trophy, grade, format): the trophy's tagged title ("" for none).</summary>
@@ -95,7 +98,7 @@ public class HomeResizeDialogController : UiController
     /// </summary>
     void OnShrink(bool area)
     {
-        if (Shutdown()) { Notice(Common(0x2f7)); return; }
+        if (ShrinkShutdown) { Notice(Common(0x2f7)); return; }
         if (!FeatureEnabled(ShrinkFeature)) return;
         int cur = area ? Area() : Height();
         int? prev = area ? Table()?.PreviousArea(cur)?.Area : Table()?.PreviousHeight(cur)?.Height;
@@ -154,11 +157,10 @@ public class HomeResizeDialogController : UiController
     public virtual void Refresh()
     {
         if (!HasPlayer() || Host?.Entity is not { } e) return;
-        bool shrink = FeatureEnabled(ShrinkFeature) && !Shutdown();
         Host.Invoke(e, "buildInteriorExtension", Host.Obj(
             ("extensionArea", K("s_home_info_area", Area())),
             ("extensionHeight", K("s_home_info_height", Height())),
-            ("shrinkEnable", shrink),
+            ("shrinkEnable", ShrinkEnabled),
             ("extensionEnable", true)));
     }
 }

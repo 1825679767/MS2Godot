@@ -298,13 +298,16 @@ public sealed class FaceEmotion
 
     /// <summary>The gender's base face item of table/defaultitems.xml (0 male, 1 female; an item without a gender limit is
     /// either's), 0 when the data has none.</summary>
-    public static int DefaultFace(PackSet packs, int gender)
+    public static int DefaultFace(PackSet packs, int gender) => DefaultItem(packs, gender, "FA");
+
+    /// <summary>The gender's base item of a slot of table/defaultitems.xml, as <see cref="DefaultFace"/>.</summary>
+    public static int DefaultItem(PackSet packs, int gender, string slotName)
     {
         if (!packs.Exists("Xml", "table/defaultitems.xml")) return 0;
         var doc = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/defaultitems.xml"));
         var files = new Items.ItemFiles(packs);
         int found = 0;
-        foreach (var slot in doc.Root.Elements("key").Elements("slot").Where(s => (string)s.Attribute("name") == "FA"))
+        foreach (var slot in doc.Root.Elements("key").Elements("slot").Where(s => (string)s.Attribute("name") == slotName))
             foreach (var it in slot.Elements("item").Where(i => (string)i.Attribute("base") == "1"))
             {
                 if (!int.TryParse((string)it.Attribute("id"), out int id) || files.Item(id) is not { } data) continue;

@@ -32,6 +32,13 @@ public class MapleSurvivalDialogTests
         return dataBySet.Value;
     }
 
+    static byte[] GlobalBytes(IOutPacket p)
+    {
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        if (p is IProfileOutPacket byProfile) byProfile.Write(w, Ms2.Net.ProtocolProfile.Gms2); else p.Write(w);
+        return w.Buffer.AsSpan(0, w.Length).ToArray();
+    }
+
     static byte[] Bytes(IOutPacket p) { var w = new Maple2.PacketLib.Tools.ByteWriter(); p.Write(w); return w.Buffer.AsSpan(0, w.Length).ToArray(); }
     static SurvivalPacket Mode(byte m) => new(m);
 
@@ -202,6 +209,56 @@ public class MapleSurvivalDialogTests
         Assert.That(boxes[^1].Msg, Does.Contain("s_maple_survival_ui_notice_firstmatch_char_bind"));
         m.OnRejoinBox(0, boxes[^1]);
         Assert.That(sent.Select(Bytes), Is.EqualTo(new[] { new byte[] { 0x06 } }));
+    }
+
+    /// <summary>The global client's numbers (0x140581d40, 0x140581de0, 0x1405822c0, 0x140582380): 1 leaves and 2 accepts the solo match,
+    /// 5 leaves and 6 accepts the squad match, each only in its state.</summary>
+    [Test]
+    public void TheGlobalClientNumbersTheMatchRequestsDifferently()
+    {
+        var sent = new List<IOutPacket>();
+        var notices = new List<string>();
+        var party = default(MapleSurvivalManager.SquadParty);
+        var m = new MapleSurvivalManager
+        {
+            Gms2 = () => true, Send = sent.Add, CommonByKey = k => k, SystemNotice = (t, _) => notices.Add(t), NowMsec = () => 10_000,
+            Throttle = new PacketThrottle(), Party = () => party,
+        };
+        byte[][] Take() { var b = sent.Select(GlobalBytes).ToArray(); sent.Clear(); return b; }
+        byte[][] none = [];
+
+        m.CancelMatch(); m.AcceptMatch(); m.RefuseMatch(0);
+        Assert.That(Take(), Is.EqualTo(none), "neither queued nor matched");
+        m.Apply(Mode(SurvivalPacket.MatchStartedMode));
+        m.CancelMatch();
+        Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 1 } }), "leaves the queue");
+
+        m.Apply(new SurvivalPacket(SurvivalPacket.MatchedMode) { CharacterId = 5 });
+        var box = new MessageBoxData(0);
+        m.OnMatchBox(0, box);
+        m.OnMatchBox(1, box);
+        Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 2 }, new byte[] { 3, 0 } }), "accepts, refuses");
+        party = new(true, false, 2, false);
+        m.OnMatchBox(0, box);
+        Assert.That(Take(), Is.EqualTo(none), "not in a party");
+        Assert.That(notices, Is.EqualTo(new[] { "s_maple_survival_error_solo_join_have_no_party" }));
+
+        m.CancelSquadMatch();
+        Assert.That(Take(), Is.EqualTo(none), "a member who is not the chief");
+        party = new(true, true, 2, false);
+        m.CancelSquadMatch(); m.CancelSquadMatch();
+        Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 5 } }), "once in 1000 ms");
+        m.OnRejoinBox(1, box);
+        Assert.That(Take(), Is.EqualTo(none), "the squad box's cancel sends nothing");
+        m.OnRejoinBox(0, box);
+        Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 6 } }));
+        party = default;
+        m.OnRejoinBox(0, box);
+        Assert.That(Take(), Is.EqualTo(none));
+
+        m.EquipSkin(1, 7); m.EquipSkin(1, 8);
+        m.ClaimRewards(1, 0); m.ClaimRewards(2, 0);
+        Assert.That(Take().Select(b => b[0]), Is.EqualTo(new byte[] { 8, 0x23 }), "both throttled");
     }
 
     [Test]

@@ -27,7 +27,7 @@ public sealed class HomemadeCubeActionState
     /// <summary>CHomemadeCubeObject::vfunc_8 (functioncubeobject.cpp:1280): notice key when state 0 lacks recipe meso.</summary>
     public const string LackMesoNoticeKey = "s_mastery_error_lack_meso";
 
-    public enum UseOutcome { None, EnterState, RideOff, LackMeso }
+    public enum UseOutcome { None, EnterState, RideOff, LackMeso, Shutdown }
 
     public readonly record struct UseDecision(UseOutcome Outcome, int SubState = 0, RideOffHomemade RideOff = null);
 
@@ -173,10 +173,14 @@ public sealed class HomemadeCubeActionState
     /// CHomemadeCubeObject::vfunc_8 (@0x141228810, functioncubeobject.cpp:1265-1316):
     /// checks FUN_141229000(1); for state 0 checks meso &gt;= recipe price then requests sub 0x8e (or RideOffHomemade);
     /// for state 2 requests sub 0x8f (or RideOffHomemade), skipping when already in StateHomemade (0x37).
+    /// The global client's vfunc_2 (@0x1404fe1f0) first refuses with the shut down notice while
+    /// <see cref="ContentShutdownState.HomemadeCubeShutdown"/> (<paramref name="shutdown"/>) and the home is not the player's own
+    /// (<paramref name="ownHome"/>, FUN_1410d5640); the Korean one has no such check.
     /// </summary>
     public UseDecision DecideUse(FunctionCubes cubes, string cubeId, bool designMode, uint masteryExp, uint requiredMastery,
-        bool hasRecipe, long recipeMeso, long playerMeso, bool riding, int curStateId)
+        bool hasRecipe, long recipeMeso, long playerMeso, bool riding, int curStateId, bool shutdown = false, bool ownHome = true)
     {
+        if (shutdown && !ownHome) return new UseDecision(UseOutcome.Shutdown);
         string id = string.IsNullOrEmpty(cubeId) ? CurrentId : cubeId;
         var c = cubes?.Find(id);
         if (!FunctionCubes.CanUseHomemade(c, watchCooldown: true, designMode, masteryExp, requiredMastery))

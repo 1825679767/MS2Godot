@@ -9,7 +9,8 @@ public class QuestLogTests
     {
         public readonly SortedDictionary<int, QuestRecord> ById = new();
         public readonly HashSet<int> Startable = new();
-        public IReadOnlyList<QuestRecord> Records => ById.Values.ToList();
+        public int Reads;
+        public IReadOnlyList<QuestRecord> Records { get { Reads++; return ById.Values.ToList(); } }
         public QuestRecord Get(int questId) => ById.TryGetValue(questId, out var q) ? q : null;
         public bool CanStart(int questId) => Startable.Contains(questId);
         public int PlayerLevel { get; set; } = 10;
@@ -190,6 +191,24 @@ public class QuestLogTests
                 Walk(new QuestLog(t, s) { Tab = tab, SubTab = sub, Meta = meta, CurrentField = () => field }.Build());
         Assert.That(nodes, Is.Not.Empty, "the quest is in no list");
         Assert.That(nodes.Select(n => n.Regist), Is.All.EqualTo(regist));
+    }
+
+    /// <summary>A state makes its record list anew, sorted, each time it is asked: a list of the journal asks once, not per chapter,
+    /// and the next list sees what changed since.</summary>
+    [Test]
+    public void AListAsksForTheRecordsOnce([Values(0, 1, 2, 3)] int tab, [Values(1, 2)] int sub)
+    {
+        var s = new FakeState();
+        foreach (int id in new[] { 100, 300, 500 }) s.Add(id, 1);
+        foreach (int id in new[] { 400, 600, 601, 999 }) s.Add(id, 2);
+        var log = Log(s, tab, sub);
+        log.Build();
+        Assert.That(s.Reads, Is.EqualTo(1));
+        s.Add(100, 2);
+        s.Add(101, 2);
+        log.Build();
+        Assert.That(s.Reads, Is.EqualTo(2));
+        if (tab == 0) Assert.That(Labels(log.Build()).Contains("Ch10"), Is.EqualTo(sub == 2), "a finished chapter goes to the finished ones");
     }
 
     [Test]

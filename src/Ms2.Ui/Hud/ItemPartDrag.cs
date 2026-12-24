@@ -122,11 +122,29 @@ public interface IItemDragListener
 /// range, and the degrees a pixel turns a makeup by.</summary>
 public sealed record ItemDragSpeeds(float WheelItem = 0.1f, float WheelMorph = 0.1f, float WheelMakeup = 0.1f, float TurnMakeup = 1f);
 
+/// <summary>A window's Customize as the item controllers use it (EditItems, customize.cpp:300-360): the edit item as it is worn, its
+/// appearance floats, who hears of a drag. The beauty windows' (<see cref="BeautyCustomize"/>) edits the worn items of the session,
+/// character creation's edits items that are only ids and values.</summary>
+public interface IItemDragEdit
+{
+    /// <summary>The edit item as the body wears it, null when it does not.</summary>
+    EquipItem WornEditItem();
+    /// <summary>What tells the edit item from another one, 0 for none.</summary>
+    long EditItemUid { get; }
+    /// <summary>Changes the worn edit item's appearance floats; <paramref name="edit"/> says whether it changed any.</summary>
+    bool ReshapeEditItem(Func<float[], bool> edit);
+    /// <summary>The open window (SetListener), null for none.</summary>
+    IItemDragListener DragListener { get; }
+    ItemDragSpeeds DragSpeeds { get; }
+    /// <summary>A cap is worn and drawn.</summary>
+    bool CapShows { get; }
+}
+
 /// <summary>
 /// The avatar drag of the edit item (CItemCustomizeController, itemcustomizecontroller_1.cpp:200-615, run by EditItems::Update
 /// @0x140ccb230, customize.cpp:325-342): the part under the cursor is marked, the left button drags its place, the right button
 /// turns it, the wheel sizes it. What a drag does to the item's appearance floats is the kind's (<see cref="CapDrag"/> and the
-/// others); the floats are written through <see cref="BeautyCustomize.ReshapeEditItem"/>, so the avatar redraws the item, the
+/// others); the floats are written through <see cref="IItemDragEdit.ReshapeEditItem"/>, so the avatar redraws the item, the
 /// window sees the change and the confirm packet carries it.
 /// <para>Differences, both on purpose: the client picks every frame, here a pick runs only when the mouse, the camera, the
 /// body or the worn item changed (an idle breath under a resting cursor does not move the mark); and a button let go over the UI
@@ -135,7 +153,7 @@ public sealed record ItemDragSpeeds(float WheelItem = 0.1f, float WheelMorph = 0
 public abstract class ItemPartDrag
 {
     protected readonly IItemDragHost Host;
-    protected readonly BeautyCustomize Customize;
+    protected readonly IItemDragEdit Customize;
     protected readonly ItemCustomizeModel Model;
     readonly EquipSlot slot;
     readonly int itemId;
@@ -147,7 +165,7 @@ public abstract class ItemPartDrag
     ItemDragMark mark;
     string marked;
 
-    protected ItemPartDrag(BeautyCustomize customize, IItemDragHost host, ItemCustomizeModel model)
+    protected ItemPartDrag(IItemDragEdit customize, IItemDragHost host, ItemCustomizeModel model)
     {
         Customize = customize; Host = host; Model = model;
         var worn = customize.WornEditItem();
@@ -157,7 +175,7 @@ public abstract class ItemPartDrag
 
     /// <summary>The controller of the worn edit item (FUN_1414131e0, itemcustomizecontroller_1b.cpp:85-184), null when nothing of it
     /// can be dragged or sized.</summary>
-    public static ItemPartDrag Of(BeautyCustomize customize, IItemDragHost host, ItemCustomizeModel model)
+    public static ItemPartDrag Of(IItemDragEdit customize, IItemDragHost host, ItemCustomizeModel model)
     {
         if (host == null || model == null || customize.WornEditItem() == null) return null;
         ItemPartDrag d = model.Type switch
@@ -202,7 +220,7 @@ public abstract class ItemPartDrag
     /// <summary>The part can be grabbed now.</summary>
     protected virtual bool Available => true;
     /// <summary>vfunc_3: what the controller sets on the worn item as it takes it.</summary>
-    internal virtual void Open() { }
+    public virtual void Open() { }
     /// <summary>What goes on without the mouse, before the frame's other work.</summary>
     protected virtual void Tick() { }
     /// <summary>The controller closes: what still goes on ends now.</summary>
@@ -413,7 +431,7 @@ public sealed class CapDrag : ItemPartDrag
     (float X, float Y, float Z) current;
     float turnStart;
 
-    public CapDrag(BeautyCustomize customize, IItemDragHost host, ItemCustomizeModel model)
+    public CapDrag(IItemDragEdit customize, IItemDragHost host, ItemCustomizeModel model)
         : base(customize, host, model) => KeepRotation();
 
     protected override bool UsesLeft => true;
@@ -501,7 +519,7 @@ public sealed class PonyDrag : ItemPartDrag
     int first;
     bool held;
 
-    public PonyDrag(BeautyCustomize customize, IItemDragHost host, ItemCustomizeModel model) : base(customize, host, model) { }
+    public PonyDrag(IItemDragEdit customize, IItemDragHost host, ItemCustomizeModel model) : base(customize, host, model) { }
 
     protected override bool UsesLeft => Model.Translation;
     protected override bool UsesRight => false;
@@ -514,7 +532,7 @@ public sealed class PonyDrag : ItemPartDrag
     /// <summary>vfunc_3 (@0x141691b40, :293-312): both parts take the first one's size, within the hair's range (ReadValues,
     /// itemcustomizecontroller_1.cpp:341-363; SetPartTransform writes both sizes, itemugcmesh.cpp:377-387). A new hair's two
     /// sizes are random ones of the list and can differ.</summary>
-    internal override void Open()
+    public override void Open()
     {
         if (Model.Ponies.Count == 0) return;
         var r = Model.RangeAt(0);
@@ -593,7 +611,7 @@ public sealed class MorphDrag : ItemPartDrag
     public static readonly IReadOnlyList<string> HairParts = new[] { "HR:0", "HR0:0", "HR1:1" };
     public static readonly IReadOnlyList<string> CapParts = new[] { "Editable Mesh", "Editable Poly" };
 
-    public MorphDrag(BeautyCustomize customize, IItemDragHost host, ItemCustomizeModel model) : base(customize, host, model) { }
+    public MorphDrag(IItemDragEdit customize, IItemDragHost host, ItemCustomizeModel model) : base(customize, host, model) { }
 
     bool Hair => Model.Type == ItemCustomizeModel.Kind.Hair;
     protected override bool UsesLeft => false;
@@ -625,7 +643,7 @@ public sealed class MakeupDrag : ItemPartDrag
     float startX, startAngle;
     double bounceStart = double.NaN;
 
-    public MakeupDrag(BeautyCustomize customize, IItemDragHost host, ItemCustomizeModel model) : base(customize, host, model) { }
+    public MakeupDrag(IItemDragEdit customize, IItemDragHost host, ItemCustomizeModel model) : base(customize, host, model) { }
 
     protected override bool UsesLeft => Model.Translation;
     protected override bool UsesRight => Model.Rotation;

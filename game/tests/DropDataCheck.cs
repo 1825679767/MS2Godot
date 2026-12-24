@@ -17,7 +17,7 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>The two drop styles (1 an item, 2 a pet item) exist.</item>
 /// <item>Every grade nif and pet grade nif is a model that loads, and the item one has the "Item_Icon" mesh the icon goes on
-/// (CDropItem::SetIconTexture).</item>
+/// (CDropItem::SetIconTexture); a pet's one with animations of its own plays them.</item>
 /// <item>Every dropItemAsset row (the meso piles by amount, the special items) has a style whose model loads.</item>
 /// <item>Every grade effect (the rarity glow) and every style's beEffect is an effect xml.</item>
 /// <item>Every style's dropSoundID and getSoundID is an event of "ms2sound/sound/item" with a wave.</item>
@@ -56,6 +56,7 @@ public partial class DropDataCheck : Node
 
         // the models: grade nifs, pet grade nifs, the asset rows
         var loaded = new Dictionary<string, Node3D>(StringComparer.OrdinalIgnoreCase);
+        var models = new Dictionary<string, ModelData>(StringComparer.OrdinalIgnoreCase);
         var billboards = new SortedDictionary<string, int>();
         var iconStats = new SortedDictionary<string, int>();
         var glassStats = new SortedDictionary<string, int>();
@@ -69,7 +70,7 @@ public partial class DropDataCheck : Node
             {
                 string entry = packs.Exists(archive, file.ToLowerInvariant()) ? file.ToLowerInvariant() : packs.FindByFileName(archive, file);
                 if (entry == null) continue;
-                try { var md = builder.LoadModel(archive, entry); n = builder.Build(md, "DropItemNIF"); CheckBillboards(md, n, asset, fails, billboards); CheckIconMaterial(md, n, asset, fails, iconStats); CheckGlassMaterials(md, n, asset, fails, glassStats); break; }
+                try { var md = models[asset] = builder.LoadModel(archive, entry); n = builder.Build(md, "DropItemNIF"); CheckBillboards(md, n, asset, fails, billboards); CheckIconMaterial(md, n, asset, fails, iconStats); CheckGlassMaterials(md, n, asset, fails, glassStats); break; }
                 catch (Exception e) { fails.Add($"model {asset}: {e.Message}"); }
             }
             return loaded[asset] = n;
@@ -86,6 +87,27 @@ public partial class DropDataCheck : Node
         }
         foreach (var (g, nif) in petGrades)
             if (Load(nif) != null) petOk++; else fails.Add($"pet grade {g} nif {nif} does not load");
+        // a pet's drop runs its model's own animations (DropLayer.PlayControllers)
+        int petMoving = 0, petAnimated = 0;
+        foreach (var nif in petGrades.Select(g => g.Item2).Where(a => models.ContainsKey(a)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (ModelBuilder.ControllersOf(models[nif]) == null) continue;
+            petAnimated++;
+            var pet = builder.Build(models[nif], "DropItemNIF");
+            AddChild(pet);
+            var skeleton = pet.FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().First();
+            string Pose() => string.Join(' ', Enumerable.Range(0, skeleton.GetBoneCount()).Select(b => skeleton.GetBonePose(b).ToString()));
+            var player = pet.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+            DropLayer.PlayControllers(pet, models[nif]);
+            player.Advance(0);
+            string first = Pose();
+            player.Advance(0.3);
+            string later = Pose();
+            player.Advance(20);
+            if (first == later || !player.IsPlaying()) fails.Add($"pet drop {nif}: its model stands still"); else petMoving++;
+            pet.QueueFree();
+        }
+        if (petAnimated == 0) fails.Add("no pet drop model has animations of its own");
 
         var assetRows = table.AssetRows.ToList();
         int rowsOk = 0;
@@ -194,7 +216,7 @@ public partial class DropDataCheck : Node
 
         GD.Print($"drop data {Settings.DataDir}:");
         GD.Print($"  {(gms2Layout ? "GMS2 layout (dropitem rows, item xmlData)" : "KMS layout (dropStyle, dropItemAsset)")}: styles {styleIds.Count} ({string.Join(" ", styleIds)})");
-        GD.Print($"  grade nifs {gradeOk}/{grades.Count} load, {iconMesh} with Item_Icon; pet grade nifs {petOk}/{petGrades.Count}");
+        GD.Print($"  grade nifs {gradeOk}/{grades.Count} load, {iconMesh} with Item_Icon; pet grade nifs {petOk}/{petGrades.Count}, {petMoving} of {petAnimated} animated ones move");
         GD.Print($"  billboard meshes in the drop models (each turns to the camera, with the swept bounds): {string.Join(" ", billboards.Select(b => $"{b.Key}:{b.Value}"))}");
         GD.Print($"  item icon meshes (the base map swap keeps the mesh's own material): {string.Join(" ", iconStats.Select(b => $"{b.Key}:{b.Value}"))}");
         GD.Print($"  glass/env drop meshes (MS2GlassMaterial and env-mapped drops): {string.Join(" ", glassStats.Select(b => $"{b.Key}:{b.Value}"))}");

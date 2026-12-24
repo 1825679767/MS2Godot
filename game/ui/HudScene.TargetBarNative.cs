@@ -81,6 +81,7 @@ public partial class HudScene
         ShowTargetBar();
         ShowKillCount();
         ShowCastBar();
+        ShowChat();
         ShowMinimap();
     }
 }

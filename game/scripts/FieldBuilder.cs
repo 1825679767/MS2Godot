@@ -1296,7 +1296,7 @@ public sealed partial class FieldBuilder
     /// STILL-OPEN: a visibility controller that unculls such a node over time; a static entity's systems (updated once, at
     /// add time, so nothing is emitted: FieldBuilder.IsStatic) are not run at all.
     /// </summary>
-    static EffectScene ParticlesOf(NifFile nif) => EffectScene.LoadParticlesOnly(nif);
+    static EffectScene ParticlesOf(NifFile nif) => EffectScene.LoadParticlesOnly(nif, started: false);
 
     /// <summary>A field model read with no engine call (<see cref="ReadAsset"/>, on a prep worker or the main thread): the
     /// <see cref="ModelAsset"/> but its collision shapes, whose faces are here, and the warnings the read made, which

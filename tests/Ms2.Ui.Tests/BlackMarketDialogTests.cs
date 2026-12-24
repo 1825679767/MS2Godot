@@ -1212,12 +1212,20 @@ public class BlackMarketDialogTests
     public void TheSearchableTableAndTheAutoCompleteTabsLoad()
     {
         _ = new Rig();
-        var names = tables.BlackMarketSearchable.Entries;
-        int tabs = AllTabs(tables.BlackMarket.Tabs).Count(x => x.AutoCompleteName);
+        var list = tables.BlackMarketSearchable;
         string entry = TablePath.Resolve(packs, "blackMarketSearchableItemID.xml");
+        // no table: the names are collected from the item files in the background (BlackMarketNamesTests)
+        if (entry == null) Assert.That(() => list.Entries, Is.Not.Empty.After(180000, 50), "the collected names");
+        var names = list.Entries;
+        int tabs = AllTabs(tables.BlackMarket.Tabs).Count(x => x.AutoCompleteName);
         TestContext.WriteLine($"{DataSets.Name}: {entry ?? "no table file"}, {names.Count} searchable names, {tabs} autoCompleteName tabs");
-        if (entry == null) Assert.That(names, Is.Empty, "no file, no names (the GMS2 data ships none)");
-        else Assert.That(names, Is.Not.Empty);
+        foreach (var typed in new[] { "a", "e", "Sword" })
+        {
+            var into = new List<BlackMarketSearchable.Entry>();
+            list.Match(typed, into);
+            TestContext.WriteLine($"  \"{typed}\": {into.Count} names");
+        }
+        Assert.That(names, Is.Not.Empty);
         Assert.That(names.All(e => e.Name.Length > 0 && e.Id > 0), Is.True);
         Assert.That(tabs, Is.GreaterThan(0));
     }
@@ -1667,6 +1675,23 @@ public class BlackMarketDialogTests
         r.H.Set(input, "text", "an");
         r.C.UpdateNameCandidates();
         Assert.That(Candidates(), Is.SameAs(kept), "without the focus nothing changes");
+        // names still being collected (data without the table): the typed text gets them as they arrive, not at the next key
+        using (var go = new ManualResetEventSlim())
+        using (var ended = new ManualResetEventSlim())
+        {
+            r.C.Searchable = BlackMarketSearchable.Collect(() => { go.Wait(); return new[] { 2, 5, 6 }; }, SearchableName, (_, _) => ended.Set());
+            r.H.Set(input, "focused", true);
+            r.C.UpdateNameCandidates();
+            Assert.That(Rows(), Is.Empty);
+            r.C.Process();
+            go.Set();
+            Assert.That(ended.Wait(10000), Is.True);
+            r.C.Process();
+            Assert.That(Rows(), Is.EqualTo(new[] { ("Banana", 5u) }));
+            kept = Candidates();
+            r.C.Process();
+            Assert.That(Candidates(), Is.SameAs(kept), "once");
+        }
         Assert.That(r.Sent, Is.Empty);
         Assert.That(r.H.RT.Errors, Is.Empty);
     }
