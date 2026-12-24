@@ -8,9 +8,11 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The picture of a movie's scaleform.ms2.video.VideoPlayer (a flash.media.Video) on a <see cref="MovieDialog"/>. The AVM2
 /// player's Video and NetStream keep only the AS side working, so the host plays the stream: the VideoPlayer's m_url
-/// (set by play(url), the movie archive's file) while m_stop is false, looped when m_loop is set, drawn over the dialog
-/// at the Video's place on the stage (its global matrix over its 0,0 - width,height box) and at its concatenated alpha.
-/// The Video is drawn on top of the dialog, not in its display list order, except with <see cref="InPlace"/>.
+/// (set by play(url), the movie archive's file) while m_stop is false, looped when m_loop is set.
+/// The picture is drawn at the Video's own place in the display list, over its 0,0 - width,height box: under the masks that
+/// clip it and the parts over it (a video is a character of the display list like any other: AvmVideoCharacter,
+/// video_as2avmvideocharacter.h:23). The player's canvas item goes under the view's node for the Video, whose transform and alpha it takes; the
+/// player stays this node's child, so a page that goes takes nothing of it along, and hiding this node hides it.
 /// </summary>
 public partial class MovieVideo : Node2D
 {
@@ -21,19 +23,29 @@ public partial class MovieVideo : Node2D
     readonly VideoPlayerNode player = new();
     string url;
 
-    /// <summary>
-    /// The picture is drawn at the Video's own place in the display list: under the timeline mask that clips it and the parts over
-    /// it (the wedding hall page's picture frame). The player's canvas item goes under the view's node for the Video, whose
-    /// transform and alpha it takes; the player stays this node's child, so a page that goes takes nothing of it along.
-    /// </summary>
-    public bool InPlace { get; init; }
     /// <summary>The Video plays only while it is seen (an item tooltip's: one the delay option holds back, or the hidden UI's, reads and
     /// decodes nothing). Any other plays on while hidden, as its stream does.</summary>
     public bool OnlyWhileSeen { get; init; }
     Node2D slot;     // the view's node the picture is drawn in now, null while there is none
 
-    /// <summary>Whether the picture is drawn in the view's node for the Video, inside the masks over it (checks).</summary>
-    internal bool DrawnUnderMask => slot != null && find() is AsVideo v && dialog.View.ContentOf(v) == slot && dialog.View.MaskedOf(v);
+    /// <summary>Whether the picture is drawn in the view's node for the Video (checks).</summary>
+    internal bool DrawnInPlace => slot != null && find() is AsVideo v && dialog.View.ContentOf(v) == slot;
+    /// <summary><see cref="DrawnInPlace"/>, inside a mask over it (checks).</summary>
+    internal bool DrawnUnderMask => DrawnInPlace && find() is AsVideo v && dialog.View.MaskedOf(v);
+    /// <summary>The box the picture is drawn over, on the window (checks): the Video's global matrix over its box, with the stage
+    /// placed as MovieDialog does it (its origin at MovieOrigin, at the UI scale).</summary>
+    internal Rect2 WindowBox
+    {
+        get
+        {
+            if (find() is not AsVideo v) return default;
+            var m = v.ToGlobalMatrix();
+            var box = new Transform2D(new Vector2((float)m.A, (float)m.B), new Vector2((float)m.C, (float)m.D), new Vector2((float)m.Tx, (float)m.Ty))
+                * new Rect2(player.Position, player.Size);
+            float s = UiScale.For(GetViewport().GetVisibleRect().Size);
+            return new Rect2(UiScale.MovieOrigin + box.Position * s, box.Size * s);
+        }
+    }
 
     /// <summary>The player drawing the picture.</summary>
     public VideoPlayerNode Player => player;
@@ -69,7 +81,7 @@ public partial class MovieVideo : Node2D
     public static MovieVideo ForOwnVideo(MovieDialog dialog, PackSet packs)
     {
         AsVideo last = null;
-        return new(dialog, packs, () => last is { OnStage: true } ? last : last = FirstVideo(dialog.Host.Entity as AsContainer)) { InPlace = true };
+        return new(dialog, packs, () => last is { OnStage: true } ? last : last = FirstVideo(dialog.Host.Entity as AsContainer));
     }
 
     /// <summary>Every Video under <paramref name="c"/>, in display list order.</summary>
@@ -152,27 +164,13 @@ public partial class MovieVideo : Node2D
         var b = v.LocalBounds();
         player.Position = new Vector2((float)b.X, (float)b.Y);
         player.Size = new Vector2((float)b.W, (float)b.H);
-        if (InPlace)
+        var now = dialog.View.ContentOf(v);
+        if (now == null) { Visible = false; return; }        // the view makes it at its next sync
+        if (now != slot)
         {
-            var now = dialog.View.ContentOf(v);
-            if (now == null) { Visible = false; return; }        // the view makes it at its next sync
-            if (now != slot)
-            {
-                slot = now;
-                RenderingServer.CanvasItemSetParent(player.GetCanvasItem(), slot.GetCanvasItem());
-            }
-            Visible = true;
-            return;
+            slot = now;
+            RenderingServer.CanvasItemSetParent(player.GetCanvasItem(), slot.GetCanvasItem());
         }
-        double alpha = 1;
-        for (AsDisplayObject o = v; o != null; o = o.Parent) alpha *= o.Color.Am;
-        var m = v.ToGlobalMatrix();
-        float s = dialog.Fitted?.Scale ?? (dialog.StageScale is > 0f and var own ? own : UiScale.For(GetViewport().GetVisibleRect().Size));
-        var origin = dialog.Fitted is { } fit ? new Vector2(fit.X, fit.Y) : UiScale.MovieOrigin;
-        // stage to window: GFxMovie's placement as MovieDialog does it (the stage origin at MovieOrigin, at the UI scale)
-        Transform = new Transform2D(new Vector2((float)m.A, (float)m.B) * s, new Vector2((float)m.C, (float)m.D) * s,
-            origin + new Vector2((float)m.Tx, (float)m.Ty) * s);
-        Modulate = new Color(1, 1, 1, (float)Math.Clamp(alpha, 0, 1));
         Visible = true;
     }
 }

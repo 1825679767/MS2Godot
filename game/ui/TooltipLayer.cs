@@ -95,7 +95,7 @@ public partial class TooltipLayer : CanvasLayer
         while (films.Count < videos.Count)
         {
             int n = films.Count;
-            var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null, SoundBuses.Movie, followStream: true) { InPlace = true, OnlyWhileSeen = true };
+            var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null, SoundBuses.Movie, followStream: true) { OnlyWhileSeen = true };
             film.Player.Hold = n > 0;
             film.Player.ReadsInTurn = true;
             films.Add(film);
