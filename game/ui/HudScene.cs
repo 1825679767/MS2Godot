@@ -182,6 +182,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareBuffArt();
         PrepareTargetBarArt();
         PrepareMinimapArt();
+        PrepareExpBarArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -5543,9 +5544,10 @@ public partial class HudScene : Node, IUiStageHost
         EnsureQuickSlotFeedback();
         WatchQuickSlotState();
         WireClosetTabs();
-        var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
-        expBarCtrl.BarClicked += ToggleLevelUpGuide;      // vfunc_28 OnClickBar (uiexpbar.cpp:244): ToggleDialog(0x4efa)
-        ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
+        expBarModel = hudModel;
+        expBarSide = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
+        expBarSide.BarClicked += ToggleLevelUpGuide;      // vfunc_28 OnClickBar (uiexpbar.cpp:244): ToggleDialog(0x4efa)
+        ui.AddChild(expBarMovie = NewExpBar(false));
         if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)
             p.AdventureExp = (long)Math.Round(hudModel.Tables.AdventureLevelLvUpExp * data.AdventureExpPercent / 100);
         adventureBar = new Ms2.Ui.Hud.AdventureLevelExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
@@ -5554,7 +5556,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             ToggleAdventureLevel();
         };
-        ui.AddChild(adventureBarMovie = new MovieDialog(assets, adventureBar, hudModel, window));
+        ui.AddChild(adventureBarMovie = NewExpBar(true));
     }
 
     /// <summary>Defers <see cref="QuickSlotFeedbackOverlay"/> and <see cref="Ms2.Ui.Skills.CooldownFeedbackTracker"/>
