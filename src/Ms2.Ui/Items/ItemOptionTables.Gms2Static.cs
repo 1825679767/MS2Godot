@@ -117,9 +117,10 @@ public sealed partial class ItemOptionTables
         if (d == null) return (0, 0);
         if (d.StaticMakeType == 2)
         {
-            int at = StaticFormulas(d.OptionId, rank)?.FindIndex(f => f.Stat == stat) ?? -1;
+            var formulas = StaticFormulas(d.OptionId, rank);
+            int at = formulas?.FindIndex(f => f.Stat == stat) ?? -1;
             if (at < 0) return (0, 0);
-            if (StaticFormulas(d.OptionId, rank)[at].Rate)
+            if (formulas[at].Rate)
             {
                 // the client leaves the fraction here (@0x1403b0ab0), which its text would show as 0.1%
                 var (least, most) = Gms2StaticFormula.RateRange(stat, ItemOptionConstantFormula.Of(d), d.OptionRandom);
