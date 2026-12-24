@@ -114,6 +114,7 @@ public class RevivalDataSweepTests
 
             bool autoRevives = (want.AutoType == 1 || want.AutoType == 2) && want.AutoTime > 0;
             Check("the dialog opens", RevivalWiring.OpensDialog(ours), !autoRevives);
+            Check("the dialog opens on a global Mushking Royale field", RevivalWiring.OpensDialog(ours, true), false);
             if (want.ReturnId != id) elsewhere++;
             if (want.DeathPenalty == 0) noPenalty++;
             if (want.DoNotRevivalHere != 0) noHere++;
