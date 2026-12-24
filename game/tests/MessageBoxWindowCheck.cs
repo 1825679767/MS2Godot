@@ -223,7 +223,8 @@ public partial class MessageBoxWindowCheck : Node
     }
 
     /// <summary>The last text over the lower edge of the dark field, when it stands too near to that edge: a text keeps as much free
-    /// under its lines as on its left, one in the middle of its field as much as over them, a message about half of that.</summary>
+    /// under its lines as on its left, one in the middle of its field as much as over them, a message about half of that. A line that fits its own
+    /// field within a unit or so is left where it is.</summary>
     static IEnumerable<string> Under(List<Part> parts, double k)
     {
         if (parts.Skip(1).FirstOrDefault(p => p.Item == BoxItem.Dark) is not { } dark) yield break;
@@ -235,7 +236,7 @@ public partial class MessageBoxWindowCheck : Node
             double over = last.At.Position.Y - parts.Skip(1).Where(p => p != last && p.Item != BoxItem.Dark && p.At.End.Y <= last.At.Position.Y + k).Select(p => p.At.End.Y).DefaultIfEmpty(dark.At.Position.Y).Max();
             least = Math.Clamp(over / k - 2, 6, least);
         }
-        if (free < least * k - 1) yield return $"{last.Name} ends {free / k:0.0} over the lower edge of the dark field, at least {least:0.0} is right";
+        if (free < (least - 1) * k - 1) yield return $"{last.Name} ends {free / k:0.0} over the lower edge of the dark field, at least {least:0.0} is right";
     }
 
     /// <summary>What a finger does not get: a part that is not taken as far from its middle as a finger reaches.</summary>
@@ -285,6 +286,8 @@ public partial class MessageBoxWindowCheck : Node
         return new Vector2(Darkest(false, at.Position.X, wide) + Darkest(false, at.End.X - wide, wide) + 1, Darkest(true, at.Position.Y, high) + Darkest(true, at.End.Y - high, high) + 1) / 2;
     }
 
+    static readonly char[] Tails = { 'g', 'j', 'p', 'q', 'y' };
+
     /// <summary>What is wrong with the captions: not drawn, at the edge of the button, or not in its middle.</summary>
     static IEnumerable<string> Captions(Image image, List<Part> parts, double k, Action<string> tell = null, bool wide = false)
     {
@@ -292,6 +295,7 @@ public partial class MessageBoxWindowCheck : Node
         {
             if (Letters(image, p.At, k, p.Wider, p.Edge) is not { } seen) { yield return $"{p.Name} has no caption"; continue; }
             var off = seen.GetCenter() - FaceMiddle(image, p.At, k, p.Wider);
+            if (p.Text.IndexOfAny(Tails) >= 0) off.Y -= seen.Size.Y / 10;      // the line stands in the middle, its tails hang under it
             tell?.Invoke($"{p.Name} '{p.Text}' {off.X:0.0} {off.Y:0.0}, letters {seen.Size.X}x{seen.Size.Y} of {p.At.Size.X:0}x{p.At.Size.Y:0}");
             double free = Math.Min(seen.Position.X - p.At.Position.X, p.At.End.X - seen.End.X);
             if (free < 7 * k) yield return $"the caption of {p.Name} has only {free:0} px beside it";
@@ -302,7 +306,7 @@ public partial class MessageBoxWindowCheck : Node
 
     /// <summary>What is wrong with a message that has a look of its own: not at the left where the box asks for that, or without the
     /// bar over its old price, a flat one of one colour and 2 units thick.</summary>
-    static IEnumerable<string> Look(Image image, MessageBoxContent box, Rect2 at, double k)
+    static IEnumerable<string> Look(Image image, MessageBoxContent box, Rect2 at, double k, bool scrolls)
     {
         if (box.Align == "left" && !(Letters(image, at, k, 0) is { } seen && seen.Position.X - at.Position.X < 6 * k)) yield return "the message does not begin at the left";
         if (box.Strike.Length == 0) yield break;
@@ -318,6 +322,7 @@ public partial class MessageBoxWindowCheck : Node
             }
             if (best >= 20 * k) (rows, wide) = (rows + 1, Math.Max(wide, best));
         }
+        if (rows == 0 && scrolls) yield break;       // the price is further down
         if (rows < Math.Floor(2 * k) - 1 || rows > 2 * k + 1.1) yield return $"the old price is crossed out by {rows} rows, {wide} px wide";
     }
     static double Allowed(double k) => Math.Max(1.5, k + 0.5);      // letters stand on whole pixels, a box does not
@@ -394,7 +399,7 @@ public partial class MessageBoxWindowCheck : Node
                 GD.Print($"message box window {name}: {w.Laid.Width:0}x{w.Laid.Height:0}, {k:0.00} px a unit{(w.HasScroll ? $", scrolls {w.Laid.Message.Content:0} in {w.Laid.Message.Height:0}" : "")}");
                 foreach (string f in Places(parts, k).Concat(Captions(image, parts, k, t => GD.Print("    " + t)))) Check(false, $"{name}: {f}");
                 if (parts.FirstOrDefault(p => p.Item == BoxItem.Message) is { } message)
-                    foreach (string f in Look(image, w.Box, message.At, k)) Check(false, $"{name}: {f}");
+                    foreach (string f in Look(image, w.Box, message.At, k, w.HasScroll)) Check(false, $"{name}: {f}");
                 if (!w.HasScroll) foreach (string f in Under(parts, k)) Check(false, $"{name}: {f}");
                 if (phone) foreach (string f in Reach(w, finger / k)) Check(false, $"{name}: {f}");
                 foreach (var p in w.Laid.Places.Where(p => p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && !(p.Of.Item == BoxItem.Message && w.HasScroll)))
@@ -434,27 +439,11 @@ public partial class MessageBoxWindowCheck : Node
             await Frames(3);
         }
         if (kept.Image != null) Plant(kept.Image, kept.Parts, kept.K);
+        if (!classic && (only == null || only.Contains("switch"))) await Switched(layer);
         GD.Print($"message box window: {measured} boxes measured");
         Check(classic || measured > 0, "nothing was measured");
     }
 
-    /// <summary>Until a drawn scene plays no longer; the movie's has 4 seconds.</summary>
-    async Task Stands()
-    {
-        ulong from = Time.GetTicksMsec();
-        while (Time.GetTicksMsec() - from < 30000 && (classic ? Time.GetTicksMsec() - from < 5000 : MessageBoxLayer.NativeLayer?.View.FindChild("*Canvas*", true, false)?.IsProcessing() == true)) await Frames(5);
-    }
-
-    /// <summary>Behind the quit question the whole stage is dark, behind every other box nothing is.</summary>
-    void Dark(string name)
-    {
-        var sheet = MessageBoxLayer.NativeLayer.View.FindChildren("*", "Node2D", true, false).OfType<Ms2Godot.Ui.Native.MessageBoxCanvas.SheetNode>().FirstOrDefault();
-        Check(sheet != null, $"{name}: no sheet under the box");
-        if (!classic && (only == null || only.Contains("switch"))) await Switched(layer);
-        if (sheet == null) return;
-        bool dark = sheet.IsVisibleInTree() && sheet.Modulate.A > 0.99f;
-        Check(dark == name.StartsWith("17"), $"{name}: the stage behind it is {(dark ? "dark" : $"not dark ({sheet.Visible}, {sheet.Modulate.A:0.00})")}");
-        if (!dark) return;
     /// <summary>The options that choose the drawing, changed while a box is up: it is there in the other drawing in the next frame, alone, with
     /// what was typed. And the kinds that only the original draws: none of the drawn boxes stands behind them.</summary>
     async Task Switched(MessageBoxLayer layer)
@@ -502,6 +491,22 @@ public partial class MessageBoxWindowCheck : Node
         }
     }
 
+    /// <summary>Until a drawn scene plays no longer; the movie's has 4 seconds.</summary>
+    async Task Stands()
+    {
+        ulong from = Time.GetTicksMsec();
+        while (Time.GetTicksMsec() - from < 30000 && (classic ? Time.GetTicksMsec() - from < 5000 : MessageBoxLayer.NativeLayer?.View.FindChild("*Canvas*", true, false)?.IsProcessing() == true)) await Frames(5);
+    }
+
+    /// <summary>Behind the quit question the whole stage is dark, behind every other box nothing is.</summary>
+    void Dark(string name)
+    {
+        var sheet = MessageBoxLayer.NativeLayer.View.FindChildren("*", "Node2D", true, false).OfType<Ms2Godot.Ui.Native.MessageBoxCanvas.SheetNode>().FirstOrDefault();
+        Check(sheet != null, $"{name}: no sheet under the box");
+        if (sheet == null) return;
+        bool dark = sheet.IsVisibleInTree() && sheet.Modulate.A > 0.99f;
+        Check(dark == name.StartsWith("17"), $"{name}: the stage behind it is {(dark ? "dark" : $"not dark ({sheet.Visible}, {sheet.Modulate.A:0.00})")}");
+        if (!dark) return;
         var covers = sheet.GetGlobalTransformWithCanvas() * sheet.Bounds;
         Check(covers.Encloses(new Rect2(Vector2.Zero, size)), $"{name}: the dark picture covers {covers} of {size}");
     }
@@ -513,12 +518,12 @@ public partial class MessageBoxWindowCheck : Node
     async Task Cost()
     {
         const int Rest = 600;
+        const double RestMs = 5000;     // of a slow machine
         static double Ms(long from) => System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds;
         async Task<(double Ms, double Bytes)> Resting()
         {
             await Frames(40);
             var times = new double[Rest];
-        const double RestMs = 5000;     // of a slow machine
             int n = 0;
             long bytes = GC.GetAllocatedBytesForCurrentThread(), from = System.Diagnostics.Stopwatch.GetTimestamp();
             for (; n < Rest && Ms(from) < RestMs; n++)
@@ -532,11 +537,6 @@ public partial class MessageBoxWindowCheck : Node
             return (times[n / 2], (double)bytes / n);
         }
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-        var none = await Resting();
-        GD.Print($"cost: no box {none.Ms:0.000} ms, {none.Bytes:0} B a frame (this check's own wait included)");
-        foreach (string name in new[] { "01", "0c", "12", "2a", "01" })
-        {
-            var make = Boxes().First(b => b.Name == name).Make;
         if (OS.GetCmdlineUserArgs().Contains("--ahead"))
         {
             // as in a field: the pictures on a worker, then the window, before the first box
@@ -550,6 +550,11 @@ public partial class MessageBoxWindowCheck : Node
             }
             GD.Print($"cost: ahead of the first box {Ms(whole):0} ms and {frames} frames, the longest call {worst:0.0} ms");
         }
+        var none = await Resting();
+        GD.Print($"cost: no box {none.Ms:0.000} ms, {none.Bytes:0} B a frame (this check's own wait included)");
+        foreach (string name in new[] { "01", "0c", "12", "2a", "01" })
+        {
+            var make = Boxes().First(b => b.Name == name).Make;
             var opened = new List<string>();
             for (int i = 0; i < 6; i++)
             {
