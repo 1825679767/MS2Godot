@@ -101,7 +101,7 @@ public partial class HudScene
 
     MovieDialog TouchPartMovie(TouchHudPart part) => part switch
     {
-        TouchHudPart.BossBar => targetBar,
+        TouchHudPart.BossBar => MovieDialog.IsShownOrFolded(duelBarMovie) ? duelBarMovie : targetBar,
         TouchHudPart.StatBar or TouchHudPart.Buffs or TouchHudPart.Debuffs => playerInfoMovie,
         TouchHudPart.Party => partyMovie,
         TouchHudPart.Minimap => minimap,
@@ -113,6 +113,7 @@ public partial class HudScene
         TouchHudPart.SidePopup => sidePopupMovie,
         TouchHudPart.MenuIcons or TouchHudPart.Portrait => gameMenuMovie,
         TouchHudPart.CastBar => castingBar,
+        TouchHudPart.KillLog => survivalKillLogMovie,
         TouchHudPart.KillCount => killCount,
         _ => null,
     };
@@ -199,6 +200,22 @@ public partial class HudScene
     /// <summary>Window pixels per stage unit of each part's movie: a movie may have a scale of its own.</summary>
     readonly float[] touchUnits = new float[TouchParts];
 
+    CalmBox touchCastBar;
+
+    /// <summary>The shape of a part that plays short effects: a new one counts when two rounds in a row measure it.</summary>
+    struct CalmBox
+    {
+        public MovieDialog Movie;
+        public RectD Is, Last;
+    }
+
+    RectD TouchCalm(ref CalmBox box, MovieDialog m, RectD now)
+    {
+        if (box.Movie != m || touchSettle > 0 || now.Equals(box.Last)) (box.Movie, box.Is) = (m, now);
+        box.Last = now;
+        return box.Is;
+    }
+
     void SetTouchMovie(MovieDialog m, AsContainer e, TouchHudPart part, float unit)
     {
         if (m.Player?.HostLoader is not { } loader) return;
@@ -214,6 +231,7 @@ public partial class HudScene
             return;
         }
         var r = TouchRect(m, e);
+        if (part == TouchHudPart.CastBar) r = TouchRect(m, e, TouchCalm(ref touchCastBar, m, e.VisibleBounds()));
         // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes
         if (r.Size == Vector2.Zero && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;

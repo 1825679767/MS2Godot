@@ -33,6 +33,8 @@ public enum TouchHudPart : sbyte
     QuestStrip, ChatLine, ChatText,
     /// <summary>The round button an npc's side popup folds into, at the left edge: the popup slides out of it.</summary>
     SidePopup,
+    /// <summary>The counts and the list of kills of a survival round, at the left edge.</summary>
+    KillLog,
     /// <summary>The kill combo: comes and goes in a fight, so it is last and moves nothing else.</summary>
     KillCount,
 }
@@ -227,6 +229,13 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 0f, 0f, 48f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
 
+        // the survival round's list: at home, or clear of the left-handed buttons
+        new(TouchHudPart.KillLog, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
+        new(TouchHudPart.KillLog, TouchScreen.Any, TouchSide.Fixed, Across, Stay),
+        new(TouchHudPart.KillLog, TouchScreen.Any, TouchSide.Fixed, Across, A(TouchHudPart.Minimap, 1f, 0f, 4f)),
+        new(TouchHudPart.KillLog, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 1f, 0f, 4f), A(TouchHudPart.Party, 0f, 0f)),
+        new(TouchHudPart.KillLog, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+
         // the kill combo: over the player's head, under the boss bar's place
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
         new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, .5f, .5f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
@@ -245,7 +254,7 @@ public sealed class TouchHudPlaces
     public static readonly TouchHudPart[] Order =
     {
         TouchHudPart.MenuRow, TouchHudPart.MenuIcons, TouchHudPart.Minimap, TouchHudPart.Navigator, TouchHudPart.Party,
-        TouchHudPart.Portrait, TouchHudPart.Buffs, TouchHudPart.Debuffs, TouchHudPart.CastBar, TouchHudPart.ChatLine, TouchHudPart.ChatText, TouchHudPart.QuestStrip,
+        TouchHudPart.Portrait, TouchHudPart.Buffs, TouchHudPart.Debuffs, TouchHudPart.CastBar, TouchHudPart.KillLog, TouchHudPart.ChatLine, TouchHudPart.ChatText, TouchHudPart.QuestStrip,
         TouchHudPart.Chat, TouchHudPart.Quests, TouchHudPart.GroupChat, TouchHudPart.SidePopup, TouchHudPart.Notice, TouchHudPart.KillCount,
     };
 
@@ -334,6 +343,10 @@ public sealed class TouchHudPlaces
 
     /// <summary>A row of the table had room for the part. One without stands at home, where a button may be on it.</summary>
     public bool HasPlace(TouchHudPart part) => kept[(int)part].Row > 0;
+
+    /// <summary>The compact controls put these away without a place (at home they would be under the skills); they keep nothing else
+    /// out of their home then.</summary>
+    public static bool MayGoAway(TouchHudPart part) => part is TouchHudPart.Quests or TouchHudPart.Chat or TouchHudPart.GroupChat or TouchHudPart.Notice;
 
     /// <summary>The part reaches into the row of the clock at the top.</summary>
     public bool OnClockRow(TouchHudPart part) => box[(int)part].H > 0f && box[(int)part].Y < layout.InsetTop + 48f * unit - .5f;
@@ -441,7 +454,7 @@ public sealed class TouchHudPlaces
                 return;
             }
         }
-        b.Shown = true;
+        b.Shown = HasPlace(part) || !layout.IsCompact || !MayGoAway(part);
         if (part == TouchHudPart.Navigator) WithMinimap(ref p, ref b);
     }
 
@@ -474,6 +487,7 @@ public sealed class TouchHudPlaces
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
         var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
         if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close, OverStick(part, close)))) return false;
+        if (layout.IsCompact && MayGoAway(part) && OnPlayer(at)) return false;
         if (part == TouchHudPart.Portrait && layout.IsCompact && (row.When & TouchWhen.Held) == 0 && OnName(at)) return false;
         was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };
         if (p.MinH > 0f)
@@ -566,6 +580,13 @@ public sealed class TouchHudPlaces
             && (AtHome(row.Y) || (at.Y >= s.Y - slack && at.Bottom <= s.Bottom + slack));
     }
 
+    /// <summary>The player's character with its name, in the middle of the window: the compact controls rather put a part away.</summary>
+    Box Player => new() { X = layout.Width * .5f - layout.Height * .035f, Y = layout.Height * .42f, W = layout.Height * .07f, H = layout.Height * .15f, Shown = layout.IsCompact };
+    /// <summary>The gauge of a stance or a held skill, which comes under the character.</summary>
+    Box Gauge => new() { X = layout.Width * .5f - 110f * unit, Y = layout.Height * .5f + 85f * unit, W = 240f * unit, H = 72f * unit, Shown = layout.IsCompact };
+    bool OnPlayer(in Box at) => Overlap(at, Player) || Overlap(at, Gauge);
+    static bool Overlap(in Box a, in Box b) => a.X < b.Right && a.Right > b.X && a.Y < b.Bottom && a.Bottom > b.Y;
+
     /// <summary>The line of the level and the name under the health globe is wider than the globe.</summary>
     bool OnName(in Box at)
     {
@@ -611,6 +632,8 @@ public sealed class TouchHudPlaces
         float end = box[(int)TouchHudPart.Screen].Bottom, gap = Gap * unit;
         for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++) if (layout.Radius(i) > 0f) Under(at, Round(i), gap, ref end);
         Under(at, box[(int)TouchHudPart.Stick], gap, ref end);
+        Under(at, Player, gap, ref end);
+        Under(at, Gauge, gap, ref end);
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++) Under(at, box[(int)i], gap, ref end);
         return end - at.Y;
     }

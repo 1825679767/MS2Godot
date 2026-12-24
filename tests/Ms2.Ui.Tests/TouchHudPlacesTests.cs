@@ -507,6 +507,79 @@ public class TouchHudPlacesTests
         Assert.That(p.HasPlace(P.Quests), Is.False);
     }
 
+    /// <summary>The compact controls put such a part away: what comes after it goes where it would without it.</summary>
+    [Test]
+    public void A_part_that_is_put_away_blocks_no_other_one()
+    {
+        var s = Tight[^1];
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, false, 0, 0, 0, 0, new TouchFloor(1f, true, 0f, 268f, 210f), compact: true);
+        (bool, float, float) Notice(bool quests)
+        {
+            var p = new TouchHudPlaces();
+            p.Set(P.Minimap, s.W - 268, 0, 268, 180);
+            p.Set(P.Notice, 700, 200, 300, 60);
+            if (quests) p.Set(P.Quests, 0, 0, s.W, s.H);
+            p.Resolve(l, 1f);
+            Assert.That(p.HasPlace(P.Quests), Is.False);
+            return (p.HasPlace(P.Notice), p.X(P.Notice), p.Y(P.Notice));
+        }
+        var alone = Notice(false);
+        Assert.That(alone.Item1);
+        Assert.That(Notice(true), Is.EqualTo(alone));
+    }
+
+    /// <summary>With the compact controls no window of text stands on the player's character: it goes elsewhere, is cut down to the
+    /// room over it, or goes away.</summary>
+    [Test]
+    public void No_compact_part_stands_on_the_players_character([ValueSource(nameof(Tight))] Screen s, [Values] bool left, [Values] bool boss, [Values(60f, 330f)] float panel)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, true, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        foreach (bool fight in new[] { false, boss, false })
+        {
+            p.Clear();
+            if (fight) p.Set(P.BossBar, s.W / 2 - 372 * u, 40 * u, 744 * u, 100 * u);
+            p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+            p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+            p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+            p.Set(P.CastBar, s.W / 2 - 194 * u, s.H - 331 * u, 388 * u, 44 * u);
+            p.Set(P.Chat, 3 * u, s.H - 300 * u, 408 * u, 270 * u);
+            p.Set(P.Quests, s.W - 298 * u, 329 * u, 298 * u, (panel + 240) * u, minH: (panel + 60) * u);
+            p.Set(P.GroupChat, 3 * u, s.H - 393 * u, 131 * u, 94 * u);
+            p.Resolve(l, u);
+            float x0 = s.W / 2 - s.H * .035f, x1 = s.W / 2 + s.H * .035f, y0 = s.H * .42f, y1 = s.H * .57f;
+            foreach (var part in new[] { P.Chat, P.Quests, P.GroupChat })
+            {
+                // the gauge of a stance is under the character
+                Assert.That(!p.HasPlace(part) || p.X(part) >= s.W / 2 + 130 * u || p.X(part) + p.Width(part) <= s.W / 2 - 110 * u || p.Y(part) >= s.H / 2 + 157 * u || p.Y(part) + p.Height(part) <= s.H / 2 + 85 * u,
+                    $"{part} on the gauge, boss {fight}: {p.X(part)}, {p.Y(part)}, {p.Width(part)} x {p.Height(part)}");
+                Assert.That(!p.HasPlace(part) || p.X(part) >= x1 || p.X(part) + p.Width(part) <= x0 || p.Y(part) >= y1 || p.Y(part) + p.Height(part) <= y0,
+                    $"{part}, boss {fight}: {p.X(part)}, {p.Y(part)}, {p.Width(part)} x {p.Height(part)}");
+            }
+        }
+    }
+
+    /// <summary>The kill list of a survival round is at home on the left, or clear of the left-handed buttons.</summary>
+    [Test]
+    public void The_kill_list_is_under_no_button([ValueSource(nameof(Tight))] Screen s, [Values] bool left, [Values] bool compact)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, true, s.Side, 268f, 210f), compact: compact);
+        var p = new TouchHudPlaces();
+        p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+        p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+        p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+        p.Set(P.KillLog, 4.7f * u, 343 * u, 417 * u, 66 * u);
+        p.Resolve(l, u);
+        Assert.That(p.HasPlace(P.KillLog));
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) if (l.Radius(b) > 0f) Assert.That(Meets(p, P.KillLog, l, b), Is.False, $"{b}");
+        foreach (var other in new[] { P.Minimap, P.Party, P.StatBar }) Assert.That(Overlap(p, P.KillLog, other), Is.False, $"{other}");
+    }
+
     /// <summary>The strip under the buttons goes above the other one, which stays.</summary>
     [Test]
     public void The_buffs_and_debuffs_share_the_free_side([Values] bool left)
