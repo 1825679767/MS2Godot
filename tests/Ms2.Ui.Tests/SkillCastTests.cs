@@ -643,8 +643,18 @@ public class SkillCastTests
         Assert.That(res.Record?.Skill.Id, Is.EqualTo(100u), "reason 6 (sp) casts the default skill");
         Assert.That(res.Record.Origin, Is.EqualTo(300u));
         Assert.That(res.Record.HasSequence, Is.True);
+        // CreateSkillRecord showed the asked skill's refusal before the default skill was asked for
+        Assert.That(SkillCast.FirstNoticeOf(c, res).StringId, Is.EqualTo(0x47));
+        Assert.That(SkillCast.NoticeOf(c, res).Shows, Is.False);
         w.Sp = 1;
-        Assert.That(SkillCast.Request(w, c, Req(300), _ => 100).Record, Is.Null, "the default skill costs 3 sp too");
+        res = SkillCast.Request(w, c, Req(300), _ => 100);
+        Assert.That(res.Record, Is.Null, "the default skill costs 3 sp too");
+        Assert.That((SkillCast.FirstNoticeOf(c, res).StringId, SkillCast.NoticeOf(c, res).StringId), Is.EqualTo((0x47, 0x47)), "each refusal has its notice");
+        SkillCast.InputStep(c, true);
+        Assert.That((SkillCast.FirstNoticeOf(c, res).Shows, SkillCast.NoticeOf(c, res).Shows), Is.EqualTo((false, false)), "the skill state's own ask shows none");
+        w.Sp = 100;
+        SkillCast.InputStep(c, false);
+        Assert.That(SkillCast.FirstNoticeOf(c, SkillCast.Request(w, c, Req(100), _ => 100)).Shows, Is.False, "a cast that needed no default skill");
     }
 
     [Test]

@@ -380,7 +380,8 @@ public static class SkillCast
     }
 
     /// <summary>The result of a request: the record, or the reason (0 with no record: a refusal the client shows no code for).</summary>
-    public readonly record struct Result(CastRecord Record, int Why, string Notice);
+    /// <remarks><paramref name="First"/>: the reason the asked skill was refused for before its default skill was tried (0 = none).</remarks>
+    public readonly record struct Result(CastRecord Record, int Why, string Notice, int First = 0);
 
     /// <summary>
     /// FUN_141769b70's item test (skillslot.cpp:3055-3059): HasItemCount(GetQuickSlotItemIdByKey(key), 1) is not 0. The key's quick
@@ -423,10 +424,10 @@ public static class SkillCast
         Func<long, bool?> itemAtLevel = null)
     {
         var o = Settle(w, c, req, normalAttack, keyItemUid, itemAtLevel);
-        if (o.Level == null) return new(null, o.Why, o.Notice);
+        if (o.Level == null) return new(null, o.Why, o.Notice, o.First);
         var rec = Build(c, req, o.Level);
         rec.Origin = o.Origin;
-        return new(rec, 0, null);
+        return new(rec, 0, null, o.First);
     }
 
     /// <summary>What a request comes to before its record is made: the level row the record would take (null = refused, with the
@@ -438,14 +439,16 @@ public static class SkillCast
         public readonly string Notice;
         public readonly uint Origin;
         public readonly long ItemUid;
+        /// <summary>The refusal of the asked skill whose default skill this is; 0 = none.</summary>
+        public readonly int First;
 
-        public Outcome(SkillLevelData level, int why, string notice, uint origin = 0, long itemUid = 0)
+        public Outcome(SkillLevelData level, int why, string notice, uint origin = 0, long itemUid = 0, int first = 0)
         {
-            Level = level; Why = why; Notice = notice; Origin = origin; ItemUid = itemUid;
+            Level = level; Why = why; Notice = notice; Origin = origin; ItemUid = itemUid; First = first;
         }
 
         public bool Same(in Outcome o) =>
-            (object)Level == o.Level && Why == o.Why && Notice == o.Notice && Origin == o.Origin && ItemUid == o.ItemUid;
+            (object)Level == o.Level && Why == o.Why && Notice == o.Notice && Origin == o.Origin && ItemUid == o.ItemUid && First == o.First;
 
         /// <summary>The record <paramref name="r"/> is what this request would make.</summary>
         public bool Gives(CastRecord r) =>
@@ -489,7 +492,7 @@ public static class SkillCast
         req.Level = defLevel.Level;
         req.HasSequence = defLevel.HasSequenceName;
         var d = SettleRecord(w, c, req);
-        return d.Level != null ? new(d.Level, 0, null, origin, req.ItemUid) : d;
+        return d.Level != null ? new(d.Level, 0, null, origin, req.ItemUid, why) : new(null, d.Why, d.Notice, first: why);
     }
 
     /// <summary>
@@ -923,6 +926,11 @@ public static class SkillCast
         if (res.Notice != null) return CastNotice.OfKey(res.Notice);
         return ShowsRefusal(c, res.Why) ? CastNotice.Of(res.Why) : default;
     }
+
+    /// <summary>The notice of the asked skill when its default skill was tried instead: CreateSkillRecord shows the refusal
+    /// (skillslot.cpp:2166-2169; CSkillSystem::CheckUse in place on GMS2) before FUN_141764e30 asks for the default skill, whose own
+    /// refusal shows its notice after it.</summary>
+    public static CastNotice.Notice FirstNoticeOf(CastWorld c, Result res) => ShowsRefusal(c, res.First) ? CastNotice.Of(res.First) : default;
 
     /// <summary>
     /// MyPC::vfunc_102 @0x141521fc0 (mypc.cpp:1152-1166), the first check of an own cast after FUN_141525580: the seconds left

@@ -456,6 +456,7 @@ public partial class HudScene
         castItemAtLevel ??= uid => Net.LiveSession.Instance?.ItemAtOwnLevel(uid);
         var res = SkillCast.Request(w, castWorld, req, _ => SkillCast.NormalAttackSkillId(held, weaponActions, w.RightHandSkill),
             key != 0 ? castKeyItemUid : null, castItemAtLevel);
+        if (res.First != 0) ShowCastNotice(SkillCast.FirstNoticeOf(castWorld, res), res.First);
         if (res.Record is not { } r)
         {
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {skillId} refused, reason {res.Why}{(res.Notice != null ? " " + res.Notice : "")}");
