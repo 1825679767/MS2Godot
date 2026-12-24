@@ -2671,6 +2671,7 @@ namespace Ms2.Avm2.Flash
                 ok = tf.Dispatch(e);
             });
             if (ok) tf.TypeText(s);
+            else tf.KeyRefused();
         }
 
         public void TypeText(string s) { if (Focus is AsTextField tf) TypeInto(tf, s); }
