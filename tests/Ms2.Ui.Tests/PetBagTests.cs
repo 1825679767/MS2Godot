@@ -136,7 +136,7 @@ public class PetBagTests
         var r = new Rig();
         Gms2SkillBookTooltipTests.SetPlayer(r.Model);
         r.Add(BagUid2, Gms2SkillBookTooltipTests.Book, 1);
-        r.Bag.AddItem(new EquipItem { Id = Gms2SkillBookTooltipTests.Book, Uid = BagUid2, InventorySlot = 1, Amount = 1 });
+        r.Bag.Apply(new PetInventoryMessage.Add(new EquipItem { Id = Gms2SkillBookTooltipTests.Book, Uid = BagUid2, InventorySlot = 1, Amount = 1 }), () => 4, _ => { });
         Gms2SkillBookTooltipTests.IsBook(r.C.GetSlotTooltip(Slot(1)), r.Model, Gms2SkillBookTooltipTests.Book);
     }
 
