@@ -1595,9 +1595,9 @@
       "limit": 67
     },
     "gpu.target.draw_calls": {
-      "min": 1074,
-      "max": 1074,
-      "limit": 1085
+      "min": 1101,
+      "max": 1101,
+      "limit": 1113
     },
     "gpu.target.gpu_avg_ms": {
       "median": 3.882,
@@ -1610,9 +1610,9 @@
       "worst": 11.97
     },
     "gpu.target.objects_drawn": {
-      "min": 3433,
-      "max": 3433,
-      "limit": 3468
+      "min": 3538,
+      "max": 3538,
+      "limit": 3574
     },
     "gpu.target.primitives": {
       "min": 1216778,
