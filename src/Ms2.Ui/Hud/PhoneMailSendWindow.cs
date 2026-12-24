@@ -33,6 +33,8 @@ public sealed class PhoneMailSendWindow : PhoneWindow
     public Func<string, string> Translate = static k => k;
     /// <summary>The letter's lines with their colours, a line's own ones or the given one.</summary>
     public Func<uint, List<List<PhoneRun>>> Lines = static _ => new();
+    /// <summary>The letter was tapped so far from its text's corner, with so many lines gone over the top: the caret goes there.</summary>
+    public Action<double, double, int> LetterTapped = static (_, _, _) => { };
     /// <summary>The boxes of the texts are elsewhere.</summary>
     public Action Moved = static () => { };
 
@@ -135,7 +137,13 @@ public sealed class PhoneMailSendWindow : PhoneWindow
             Line(MailField.Title, "title", "$s_mail_title", c.X + (c.W - 2 * M.Gap) / 2 + 3 * M.Gap, secondLabel, Text.Title);
         }
         var box = BoxOf(MailField.Content);
-        page.Parts.Add(Field("content", box, MailField.Content));
+        var letter = Field("content", box, MailField.Content);
+        letter.Tap = () =>
+        {
+            var v = TextBoxOf(MailField.Content);
+            LetterTapped(LastTap.X - v.X, LastTap.Y - v.Y, page.List.Scroll.Offset / LinePitch);
+        };
+        page.Parts.Add(letter);
         var l = page.List;
         l.Clear();
         l.View = TextBoxOf(MailField.Content);

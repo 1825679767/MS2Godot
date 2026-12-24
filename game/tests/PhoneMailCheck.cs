@@ -80,6 +80,51 @@ public partial class PhoneMailDriver : Node
         await Frames(2);
     }
 
+    /// <summary>Where the ink of the letter's first line starts on the screen.</summary>
+    async Task<Vector2I> FirstInk()
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = GetViewport().GetTexture().GetImage();
+        var v = Page.TextBoxOf(MailField.Content);
+        int left = int.MaxValue, top = int.MaxValue;
+        for (int y = v.Y; y < v.Y + Page.LinePitch; y++)
+            for (int x = v.X; x < v.X + v.W / 2; x++)
+                if (image.GetPixel(x, y).Luminance > 0.35f) (left, top) = (Math.Min(left, x), Math.Min(top, y));
+        return new(left, top);
+    }
+
+    /// <summary>The first tap into a letter puts the caret under the finger, as one into the field itself does: the answer to a letter
+    /// starts over its quote.</summary>
+    async Task CaretWhereTapped()
+    {
+        string before = Page.Text.Content;
+        var v = Page.TextBoxOf(MailField.Content);
+        await Seconds(0.4);
+        var drawn = await FirstInk();
+        var at = GetWindow().GetFinalTransform().AffineInverse() * new Vector2(v.X + 1, v.Y + 1.5f * Page.LinePitch);
+        await Move(at);
+        Button(at, true); await Frames(3); Button(at, false); await Frames(3);
+        Check(Page.Text.Focused == MailField.Content, "a tap into the letter gives it the keys");
+        var written = await FirstInk();
+        Check((drawn - written).Abs() is { X: <= 1, Y: <= 1 }, $"the letter stays where it was when it gets the keys: {drawn}, {written}");
+        Type("X"); await Frames(3);
+        int second = before.IndexOfAny(new[] { '\r', '\n' }) + 1;
+        Check(Page.Text.Content == before.Insert(second, "X"), $"typed where the letter was tapped: '{Page.Text.Content[..Math.Min(80, Page.Text.Content.Length)]}'");
+        // the caret stands behind the letter typed, in the line it was typed in
+        var field = Send.Host.Player.Focus as Ms2.Avm2.Flash.AsTextField;
+        var text = new Rect2((float)field.Box.X + 2, (float)field.Box.Y + 2, (float)field.Box.W - 4, (float)field.Box.H - 4);
+        var (row, x) = TextCaret.MeasuredCursor(field, field.caretIndex, text, null);
+        double wide = Ms2.Avm2.Flash.TextMeasure.Width(field.FontClass, field.FontSize, "X");
+        Check(row == 1 && Math.Abs(x - text.Position.X - wide) < 1, $"the caret is in line {row} at {x - text.Position.X:0.#}, the letter is {wide:0.#} wide");
+        await Shot("write-tapped");
+        field.setSelection(second - 9, second + 8);
+        await Frames(3);
+        await Shot("write-selected");
+        Page.Text.Content = before;
+        Page.Text.Focus(MailField.Receiver, false);
+        await Frames(3);
+    }
+
     /// <summary>Presses a part of a window where it stands on the screen.</summary>
     async Task Tap(PhoneWindow window, PhoneArea area, string name, double hold = 0)
     {
@@ -367,6 +412,7 @@ public partial class PhoneMailDriver : Node
         await Frames(3);
         await Seconds(0.3);
         await LookPage("write-long");
+        await CaretWhereTapped();
         var typed = Send.Typed;
         var open = Page;
         var edges = TouchDisplay.TestSafe;

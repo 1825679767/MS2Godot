@@ -39,6 +39,16 @@ public sealed class PhoneMailSendHost : PhoneWindowHost
         window.Translate = Localize;
         window.Lines = fields.Lines;
         window.Moved = PlaceAgain;
+        window.LetterTapped = (x, y, above) =>
+        {
+            if (fields.Content is not { } letter) return;
+            letter.scrollV = above + 1;
+            var (left, top) = TextAt(letter, 0, 0, window.LinePitch, window.LetterSize);
+            int at = letter.CursorPosAtPoint(x - left, y - top);
+            text.Focus(MailField.Content, false);
+            letter.setSelection(at, at);
+            letter.scrollV = above + 1;
+        };
         controller.Native = text;
     }
 
@@ -60,11 +70,11 @@ public sealed class PhoneMailSendHost : PhoneWindowHost
         if (fields?.Content is not { } letter) return;
         PlaceField(fields.Receiver, Window.TextBoxOf(MailField.Receiver), Window.LineSize);
         PlaceField(fields.Title, Window.TextBoxOf(MailField.Title), Window.LineSize);
-        const double Margin = 2;   // of a text field around its text
         var box = Window.TextBoxOf(MailField.Content);
         letter.scaleX = letter.scaleY = 1 / scale;
-        (letter.x, letter.y) = ((box.X - Margin - x) / scale, (box.Y - Margin - y) / scale);
-        (letter.width, letter.height) = (box.W + 2 * Margin, box.H + 2 * Margin);
+        var at = TextAt(letter, box.X, box.Y, Window.LinePitch, Window.LetterSize);
+        (letter.x, letter.y) = ((at.X - x) / scale, (at.Y - y) / scale);
+        (letter.width, letter.height) = (box.W + 2 * FieldMargin, box.H + 2 * FieldMargin);
     }
 
     public override void Release()

@@ -136,12 +136,13 @@ public sealed class PhoneMailWindow : PhoneWindow
         l.Clear();
         l.Rim = M.Rim;
         int top = content.Y + pitch, high = FootTop - M.Gap - top, count = Mail.Rows.Count;
-        // only whole rows show, the room that is left over is under them
-        if (count * pitch - M.Gap > high) high = Math.Max(1, (high + M.Gap) / pitch) * pitch - M.Gap;
+        // only whole rows show, and they share the room that is left over
+        int whole = Math.Max(1, (high + M.Gap) / pitch), step = Math.Max(pitch, (high + M.Gap) / whole);
+        if (count > whole) high = whole * step - M.Gap;
         l.View = new PhoneRect(content.X, top, content.W, high);
-        l.Row = pitch;
-        l.Content = Math.Max(0, count * pitch - M.Gap);
-        for (int i = 0; i < count; i++) BuildRow(i, i * pitch, content.W);
+        l.Row = step;
+        l.Content = Math.Max(0, count * step - M.Gap);
+        for (int i = 0; i < count; i++) BuildRow(i, i * step, content.W, step - M.Gap);
         l.Bar = l.Content > high ? new PhoneRect(list.Box.Right - M.S(11), top, M.S(6), high) : default;
         l.Sized();
     }
@@ -173,7 +174,7 @@ public sealed class PhoneMailWindow : PhoneWindow
     }
 
     /// <summary>A letter: its box to tick, and a card with the title over the sender and the time that is left.</summary>
-    void BuildRow(int row, int y, int width)
+    void BuildRow(int row, int y, int width, int high)
     {
         var r = Mail.Rows[row];
         var into = list.List.Parts;
@@ -181,7 +182,7 @@ public sealed class PhoneMailWindow : PhoneWindow
         int x = 0, side = 2 * M.Gap;
         if (Mail.CanMark(row))
         {
-            var tick = Kit.Button("tick " + id, new PhoneRect(0, y, M.Foot, M.Foot), null, () => Mail.PickMark(Mail.IndexOf(r.Id)), PhoneLook.Cell, icon: r.Checked ? BoxOn : BoxOff, iconHeight: M.S(56));
+            var tick = Kit.Button("tick " + id, new PhoneRect(0, y, M.Foot, high), null, () => Mail.PickMark(Mail.IndexOf(r.Id)), PhoneLook.Cell, icon: r.Checked ? BoxOn : BoxOff, iconHeight: M.S(56));
             into.Add(tick);
             x = M.Foot + M.Gap;
         }
@@ -189,10 +190,10 @@ public sealed class PhoneMailWindow : PhoneWindow
         var p = new PhonePart
         {
             Name = "letter " + id, Kind = PhoneKind.Field, Look = open ? PhoneLook.CardOn : r.Ad ? PhoneLook.CardHead : PhoneLook.Card,
-            Box = new PhoneRect(x, y, width - x, M.Foot), Tap = () => Mail.PickRow(Mail.IndexOf(r.Id)), Clicks = true, Chosen = open, Dot = !r.Read,
+            Box = new PhoneRect(x, y, width - x, high), Tap = () => Mail.PickRow(Mail.IndexOf(r.Id)), Clicks = true, Chosen = open, Dot = !r.Read,
         };
         p.Hold = Mail.Tab == MailWindowState.PlayerTab ? () => SenderMenu(r.Id) : () => Say(r.LeftTooltip);
-        int middle = y + M.Foot / 2, at = side, end = p.Box.W - side;
+        int middle = y + high / 2, at = side, end = p.Box.W - side;
         int gift = M.S(80);
         if (r.Holds && Kit.Font.Shape(GiftPicture) is > 0 and var shape)
         {
