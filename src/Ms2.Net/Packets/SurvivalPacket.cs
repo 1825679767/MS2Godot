@@ -230,6 +230,9 @@ public sealed record SurvivalPacket(byte Mode)
 public sealed record MapleSurvivalRequest(byte Mode) : IOutPacket
 {
     public const byte Match = 0x00, Accept = 0x01, Cancel = 0x02, SquadMatch = 0x04, SeasonRecord = 0x05, Rejoin = 0x06, Refresh = 0x12;
+    /// <summary>The global client's numbers (0x140581d40, 0x140581de0, 0x1405822c0, 0x140582380): leave and accept of a solo match
+    /// change places, 5 leaves the squad match and 6 accepts it.</summary>
+    public const byte Gms2Cancel = 0x01, Gms2Accept = 0x02, Gms2SquadCancel = 0x05, Gms2SquadAccept = 0x06;
     public Outbound Op => Outbound.MapleSurvival;
     public void Write(ByteWriter w) => w.WriteByte(Mode);
 }

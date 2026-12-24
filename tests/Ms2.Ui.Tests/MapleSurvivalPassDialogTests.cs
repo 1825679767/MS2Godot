@@ -308,6 +308,33 @@ public class MapleSurvivalPassDialogTests
         Assert.That(r.Sent, Is.Empty);
     }
 
+    /// <summary>On a global server the plain pass goes without the bundle flag (0x140582480), and the squad's unregister is mode 5
+    /// (0x140697fa0) where the solo one is mode 1.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalRequestsOfTheWindow()
+    {
+        var r = Open(party: new(true, true, 2, false));
+        r.M.Gms2 = () => true;
+        if (r.SeasonId != 0)
+        {
+            Record(r, gold: false, level: 1, exp: 0, silver: 0, goldClaimed: 0);
+            r.C.ConfirmBuy();
+            Assert.That(r.SentBytes.Single().Take(2), Is.EqualTo(new byte[] { 0x22, 0 }));
+            r.Sent.Clear();
+        }
+        r.Party = default;
+        r.C.OnSelectMode(2);
+        Assert.That(r.C.Squad, Is.True);
+        r.C.OnUnregister();
+        Assert.That(r.SentBytes, Is.EqualTo(new[] { new byte[] { 5 } }));
+        r.Sent.Clear();
+        r.C.OnSelectMode(1);
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.MatchStartedMode));
+        r.C.OnUnregister();
+        Assert.That(r.SentBytes, Is.EqualTo(new[] { new byte[] { 1 } }));
+    }
+
     [Test]
     [GameData]
     public void BuyingThePassWhileTheBundleRunsOpensTheBundleWindow()

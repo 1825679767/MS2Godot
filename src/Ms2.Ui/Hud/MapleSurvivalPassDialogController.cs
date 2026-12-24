@@ -224,8 +224,12 @@ public sealed class MapleSurvivalPassDialogController : UiController
         Survival.RequestMatch();
     }
 
-    /// <summary>OnUnregister (GMS 0x79fb20).</summary>
-    public void OnUnregister() => Survival.CancelMatch();
+    /// <summary>OnUnregister (GMS 0x79fb20; the global client's 0x140697fa0 leaves the squad match in squad mode).</summary>
+    public void OnUnregister()
+    {
+        if (squad) Survival.CancelSquadMatch();
+        else Survival.CancelMatch();
+    }
 
     /// <summary>OnSeasonRewardInfo (GMS 0x79fb40): as the lobby's.</summary>
     public void OnSeasonRewardInfo()
@@ -512,11 +516,12 @@ public sealed class MapleSurvivalPassDialogController : UiController
         return true;
     }
 
-    /// <summary>OnBuyBox (GMS 0x7a03d0): OK buys at the season's price, looked up again (the season may have changed).</summary>
+    /// <summary>OnBuyBox (GMS 0x7a03d0): OK buys at the season's price, looked up again (the season may have changed). In the global
+    /// client the flag is set for the bundle's price only.</summary>
     public void ConfirmBuy()
     {
         if (Survival.GoldPass || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var period)) return;
-        Survival.BuyPass(true, period.PassPrice);
+        Survival.BuyPass(!Survival.Gms2(), period.PassPrice);
     }
 
     // ---- party ----

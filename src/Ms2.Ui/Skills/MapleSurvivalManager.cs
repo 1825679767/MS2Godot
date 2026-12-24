@@ -135,9 +135,35 @@ public sealed class MapleSurvivalManager
         if (State == 2) { SystemLine(CommonByKey("s_maple_survival_matching_rejoin")); return; }
         Send(new MapleSurvivalRequest(MapleSurvivalRequest.Match));
     }
-    public void AcceptMatch() => Send(new MapleSurvivalRequest(MapleSurvivalRequest.Accept));
-    public void CancelMatch() => Send(new MapleSurvivalRequest(MapleSurvivalRequest.Cancel));
-    public void RefuseMatch(byte reason) => Send(new MapleSurvivalRefuse(reason));
+    /// <summary>Whether the session talks to a global server: its client numbers the match requests differently.</summary>
+    public Func<bool> Gms2 = () => false;
+    /// <summary>AcceptMatch: mode 1. The global client (0x140581de0) refuses in a party with a notice and sends mode 2 only while matched.</summary>
+    public void AcceptMatch()
+    {
+        if (!Gms2()) { Send(new MapleSurvivalRequest(MapleSurvivalRequest.Accept)); return; }
+        if (InSquad(Party())) { SystemNotice(CommonByKey("s_maple_survival_error_solo_join"), 1); return; }
+        if (State == 2) Send(new MapleSurvivalRequest(MapleSurvivalRequest.Gms2Accept));
+    }
+    /// <summary>CancelMatch: mode 2. The global client (0x140581d40) sends mode 1, only while queued.</summary>
+    public void CancelMatch()
+    {
+        if (!Gms2()) Send(new MapleSurvivalRequest(MapleSurvivalRequest.Cancel));
+        else if (State == 1) Send(new MapleSurvivalRequest(MapleSurvivalRequest.Gms2Cancel));
+    }
+    /// <summary>The squad's unregister: our client sends the solo one. The global client (0x1405822c0) has mode 5, throttled 1000 ms,
+    /// which a party member who is not the chief cannot send.</summary>
+    public void CancelSquadMatch()
+    {
+        if (!Gms2()) { CancelMatch(); return; }
+        var party = Party();
+        if (!InSquad(party) || party.IsLeader) Throttled(MapleSurvivalRequest.Gms2SquadCancel, 1000);
+    }
+    static bool InSquad(SquadParty p) => p.InParty && p.Members > 1;
+    /// <summary>RefuseMatch: mode 3 with the reason; the global client sends it only while matched.</summary>
+    public void RefuseMatch(byte reason)
+    {
+        if (!Gms2() || State == 2) Send(new MapleSurvivalRefuse(reason));
+    }
     public void AcceptRejoin() => Send(new MapleSurvivalRequest(MapleSurvivalRequest.Rejoin));
     /// <summary>The party as the squad register sees it (CPartyManager: IsInParty, IsLocalPlayerLeader, GetMemberCount,
     /// IsSurvivalSquadRegistered).</summary>
@@ -161,12 +187,23 @@ public sealed class MapleSurvivalManager
     /// <summary>BuyPass (:447-453): mode 0x22, throttled 1000 ms under key 0x22.</summary>
     public void BuyPass(bool paid, long price) =>
         Throttle.Send(new MapleSurvivalBuyPass(paid, price), MapleSurvivalBuyPass.Mode, 1000, NowMsec(), Send);
-    /// <summary>EquipSkin (:432-439): mode 8 with the slot and the skin (0 = take off), not throttled.</summary>
-    public void EquipSkin(int slot, int skin) => Send(new MapleSurvivalEquipSkin((byte)slot, skin));
-    /// <summary>ClaimRewards (:454-460): mode 0x23, not throttled.</summary>
-    public void ClaimRewards(int free, int paid) => Send(new MapleSurvivalClaimRewards(free, paid));
-    /// <summary>RequestSeasonRecord (:425-430): mode 5, throttled 1000 ms under key 5.</summary>
-    public bool RequestSeasonRecord() => Throttled(MapleSurvivalRequest.SeasonRecord, 1000);
+    /// <summary>EquipSkin (:432-439): mode 8 with the slot and the skin (0 = take off), not throttled; 500 ms in the global client.</summary>
+    public void EquipSkin(int slot, int skin)
+    {
+        var request = new MapleSurvivalEquipSkin((byte)slot, skin);
+        if (Gms2()) Throttle.Send(request, MapleSurvivalEquipSkin.Mode, 500, NowMsec(), Send);
+        else Send(request);
+    }
+    /// <summary>ClaimRewards (:454-460): mode 0x23, not throttled; 1000 ms in the global client.</summary>
+    public void ClaimRewards(int free, int paid)
+    {
+        var request = new MapleSurvivalClaimRewards(free, paid);
+        if (Gms2()) Throttle.Send(request, MapleSurvivalClaimRewards.Mode, 1000, NowMsec(), Send);
+        else Send(request);
+    }
+    /// <summary>RequestSeasonRecord (:425-430): mode 5, throttled 1000 ms under key 5. The global client has no such request: its
+    /// mode 5 leaves the squad match.</summary>
+    public bool RequestSeasonRecord() => !Gms2() && Throttled(MapleSurvivalRequest.SeasonRecord, 1000);
     /// <summary>RequestRefresh (:440-445): mode 0x12, throttled 500 ms under key 0x12.</summary>
     public bool RequestRefresh() => Throttled(MapleSurvivalRequest.Refresh, 500);
 
@@ -191,17 +228,23 @@ public sealed class MapleSurvivalManager
     }
 
     /// <summary>OnMatchBox (:359-368; GMS 0x6e2110): join or the countdown run out (the box text says the player enters then) accept,
-    /// cancel refuses with reason 0.</summary>
+    /// cancel refuses with reason 0. The global box (0x1405828b0) reads its result only.</summary>
     public bool OnMatchBox(int result, MessageBoxData box)
     {
-        if ((box?.Timer.Button ?? 0) != 0 || result == 0) AcceptMatch();
+        if ((!Gms2() && (box?.Timer.Button ?? 0) != 0) || result == 0) AcceptMatch();
         else RefuseMatch(0);
         return true;
     }
 
-    /// <summary>OnRejoinBox (:370-375; GMS 0x6e2140): join pressed (not the countdown) rejoins.</summary>
+    /// <summary>OnRejoinBox (:370-375; GMS 0x6e2140): join pressed (not the countdown) rejoins. In the global client this is the squad's
+    /// match box (0x140582a40): join or the countdown accepts for a party member, mode 6 throttled 1000 ms; cancel sends nothing.</summary>
     public bool OnRejoinBox(int result, MessageBoxData box)
     {
+        if (Gms2())
+        {
+            if (result == 0 && InSquad(Party())) Throttled(MapleSurvivalRequest.Gms2SquadAccept, 1000);
+            return true;
+        }
         if (result == 0 && (box?.Timer.Button ?? 0) == 0) AcceptRejoin();
         return true;
     }
