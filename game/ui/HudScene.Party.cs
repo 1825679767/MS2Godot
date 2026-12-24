@@ -184,6 +184,7 @@ public partial class HudScene
             AchieveName = id => live != null ? AchieveTextsFor(live.Achieves).Name(id) : "",
             EffectName = id => tables.AdditionalDescription(id, 1, "name") ?? "",
             RecordOf = id => live?.DungeonRecordOf((uint)id),
+            SelfLevel = () => hudModel.Player.Level,
             DungeonName = id => tables.FieldEnteranceName(id),
             Key = k => tables.Common(k) ?? "",
             Common = id => tables.Common(id) ?? "",
@@ -293,21 +294,23 @@ public partial class HudScene
             partyNameChecker ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language);
             return partyNameChecker.CheckClubName(name, out var message) == 0 ? null : message;
         };
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        partyMovie = NewPartyWindow(c);
         // OnLoadComplete's RegisterHandler(0x100) (uipartydialog.cpp:600), dropped by vfunc_26 at the unload (:617).
         Action<Maple2.PacketLib.Tools.ByteReader> missionHandler = c.OnDungeonMissionPacket;
         live?.DungeonMissionHandlers.Register(missionHandler);
         partyMissionHandler = missionHandler;
         c.Unloaded += () =>
         {
+            if (partySwitching) return;
             live?.DungeonMissionHandlers.Unregister(missionHandler);
             if (partyMissionHandler == missionHandler) partyMissionHandler = null;
-            m.Host.Unload();
-            m.QueueFree();
-            if (partyMovie == m) { partyMovie = null; party = null; }
+            if (party != c) return;
+            partyMovie.Host.Unload();
+            partyMovie.QueueFree();
+            (partyMovie, party) = (null, null);
         };
-        party = c; partyMovie = m;
-        uiRoot.AddChild(m);     // its layer (Party, 17) is under the windows' (Dialog, 25)
+        party = c;
+        uiRoot.AddChild(partyMovie);     // its layer (Party, 17) is under the windows' (Dialog, 25)
     }
 
     Vector2 partyMenuPoint;             // the shot's window point on the slot
@@ -320,8 +323,7 @@ public partial class HudScene
         if (step == 0)
         {
             partyMenuPoint = default;
-            if (!PartyWindowOpen || party.Host.Invoke(party.Host.Entity, "getMemberAni", characterId.ToString()) is not Ms2.Avm2.Flash.AsDisplayObject slot
-                || WindowPoint(partyMovie, slot) is not { } at)
+            if (!PartyWindowOpen || PartySlotPoint(characterId) is not { } at)
             {
                 GD.PushWarning("party menu shot: no slot " + characterId);
                 partyMenuShot = 0;
@@ -332,6 +334,20 @@ public partial class HudScene
         }
         else if (step == 2) SendMouse(partyMenuPoint, true, MouseButton.Right);
         else if (step == 4) SendMouse(partyMenuPoint, false, MouseButton.Right);
+    }
+
+    /// <summary>A window point on the member's row, null without one.</summary>
+    Vector2? PartySlotPoint(long characterId)
+    {
+        string id = characterId.ToString();
+        if (party.Part is { } part)
+        {
+            if (part.RowOf(id) is not { } row) return null;
+            var box = part.PlaceOf(row);
+            var (x, y) = part.Root.LocalToGlobal(box.X + box.W / 2, box.Y + box.H / 2);
+            return partyMovie.View.GetGlobalTransformWithCanvas() * new Vector2((float)x, (float)y);
+        }
+        return party.Host.Invoke(party.Host.Entity, "getMemberAni", id) is Ms2.Avm2.Flash.AsDisplayObject slot ? WindowPoint(partyMovie, slot) : null;
     }
 
     /// <summary>FIXTURE: the offline party's field users are its online members on the own map and channel.</summary>
@@ -389,6 +405,9 @@ public partial class HudScene
                 GroupMessenger = () => groupBrowser,                              // Unk_PmMdState::m_50 (0x1f6)
             };
             c.Send = PartySend;
+            // ours: the compact party panel has no room for its two buttons, a member's menu holds them under the same rules
+            c.PartyButtonsInMenu = () => party?.Part?.Compact != null ? party.Frames.Buttons & NativeParty.InMenu : PartyButtons.None;
+            c.PartyButtonChosen += which => party?.PressButton(which);
             // FUN_141a83ed0: the buddy and block items' UIMsg to UICommunityQueryDialog (0x4e4e)'s OnMessage
             c.BuddyQuery = (query, kind, name, buddyId, charId) => CommunityQuery().OnQuery(query, kind, name, buddyId, charId);
             c.Messenger = ChatLog;                                  // Unk_MdState m_48: the chat windows' browser

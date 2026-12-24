@@ -77,7 +77,7 @@ public sealed partial class MeratMarketDialogController
     {
         MyAvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables)
         {
-            Gender = () => PlayerGender() == 0 ? 1 : 0, Job = PlayerJob, Now = Buyer.ServerTime,
+            Gender = () => PlayerGender() == 0 ? 1 : 0, Job = PlayerJob, Now = Buyer.ServerTime, WeaponFilter = () => WeaponFilter,
         };
         PetAvatar = new PetPreviewAvatar(null);
         CubeItem = null;
@@ -168,7 +168,7 @@ public sealed partial class MeratMarketDialogController
         if (d.IsPetItem) return 4;
         if (d.IsInstallItem) return 2;
         if (Model == null || !Model.HasLocalPlayer) return null;
-        return d.IsJobRecommended(Model.Player.JobGroup) && d.IsGenderAllowed(Model.Player.Gender) ? 0 : 1;
+        return WeaponFilter.Passes(Model.Player.Gender, Model.Player.JobGroup, d) ? 0 : 1;
     }
 
     /// <summary>

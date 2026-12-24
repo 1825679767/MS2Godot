@@ -9,6 +9,9 @@ namespace Ms2.Ui.Hud;
 /// mounts its ridee (FUN_1418bd050 -> AvatarPC::ShowRidee); after them the gem branch (itempreview.cpp:613-620): a gem of subtype 5,
 /// 8 or 6 is put on the avatar (FUN_1418bc110 -> AvatarPC::EquipItem, avatarpc.cpp:611: the tomb stone, fishing and swim states).
 /// Null for every other kind (the package and equipment branches dress those).
+/// The global client plays the item's skill instead of the first branch (@0x140a23900 -> AvatarPC::PlaySkill @0x140554340): the
+/// skill's own state. Every skill item of its data names a glide skill, whose state is the same glide with the skill's own row, and
+/// that row is what <see cref="GlideItemId"/> finds there, so the branch shows the same in both.
 /// </summary>
 public sealed class ItemPreviewAction
 {

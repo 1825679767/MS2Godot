@@ -536,8 +536,8 @@ public class PhoneQuestWindowTests
             var button = c.W.List.Find("track 3");
             Assert.That(button.Box.Right, Is.EqualTo(c.W.List.Find("chapter 1").Box.Right));
             Assert.That(button.Box.X - c.W.List.Find("quest 3").Box.Right, Is.EqualTo(c.W.M.Gap));
-            var (tracked, options) = (c.W.Bar.Find("tracked").Box, c.W.Bar.Find("options").Box);
-            Assert.That((tracked.X, options.X - tracked.Right, options.Right), Is.EqualTo((c.W.List.Box.X, c.W.M.Gap, c.W.List.Box.Right)), "the title bar's halves are over the list");
+            var (tracked, options, search) = (c.W.Bar.Find("tracked").Box, c.W.Bar.Find("options").Box, c.W.Bar.Find("open search").Box);
+            Assert.That((tracked.X, options.X - tracked.Right, search.X - options.Right, search.Right), Is.EqualTo((c.W.List.Box.X, c.W.M.Gap, c.W.M.Gap, c.W.List.Box.Right)), "the title bar's halves are over the list");
         });
     }
 }
