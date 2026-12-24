@@ -126,7 +126,7 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
         slotsRegistered = false;                                                  // FUN_140d42630 twice
         TargetSlotItem = IngredientSlotItem = null;
         Target = Option = Ingredient = null;
-        Final = LockOption = false;
+        Final = LockOption = hasMainRow = false;
         OptionCount = 0;
         Pet = 0;
         base.Close();
@@ -321,7 +321,8 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
     /// the item, buttons 0x477 / 0x478, tag <see cref="BindPetTag"/>), whose yes comes back with unk 1. Then kind 1 with the
     /// scroll, the target and the ingredient: with rows to lock there must be more than one row, a lock kind and one lock item
     /// held (FUN_140a5f7b0); each row is locked (Unk_RemakeStat::FUN_140619290), a negative index sets the locked flag. Input off.
-    /// m_bHasLocked never holds here (FUN_140f5e240 gives ""), so the indexes are not shifted.
+    /// With the main row shown (<see cref="hasMainRow"/>) the movie's indexes count it, so each is one less here and the main row itself is
+    /// the negative one.
     /// </summary>
     public void SendRemakeRequest(long uid, int unk)
     {
@@ -353,9 +354,10 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
             }
             foreach (int index in locked)
             {
-                if (index >= 0)
+                int option = hasMainRow ? index - 1 : index;
+                if (option >= 0)
                 {
-                    if (Tip.RemakeOptionLock(item, 2, index, out int kind, out int value)) rows.Add(new RemakeLock((byte)kind, (short)value));
+                    if (Tip.RemakeOptionLock(item, 2, option, out int kind, out int value)) rows.Add(new RemakeLock((byte)kind, (short)value));
                 }
                 else locks = true;
             }
@@ -562,6 +564,7 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
         if (State != 1) return;
         Host?.Invoke("restart");
         Target = Option = null;
+        hasMainRow = false;
         OptionCount = 0;
     }
 
@@ -570,12 +573,26 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
     void ShowOption()
     {
         if (Target == null || State != 2) return;
-        OptionCount = 0;
-        string rows = Tip.RemakeOptionText(Target, 2, true, out int count);
+        string main = MainRow(Target);
+        hasMainRow = main.Length > 0;
+        string rows = main + Tip.RemakeOptionText(Target, 2, true, out int count);
+        if (hasMainRow) count++;
         OptionCount = count;
         string text = Fmt(Pet != 0 ? "s_itemremake_scroll_pet_cur_option" : "s_itemremake_scroll_cur_option", rows);
         bool canLock = ItemRemakeOptionDialogController.CanLockOptions(Target, Model.Tables.ItemModels, Model.IsFeatureEnabled);
         Host?.Invoke("showOption", (object)text, (uint)count, canLock);
+    }
+
+    /// <summary>m_bHasLocked: the rows shown start with <see cref="MainRow"/>.</summary>
+    bool hasMainRow;
+
+    /// <summary>FUN_140f5e240 (@0x140f5e240): the GMS2 client puts the item's main option (<see cref="ItemTooltip.RemakeMainOptionText"/>) above
+    /// the rows of a scroll that rolls it as well (representOpValue); the KMS client has none.</summary>
+    string MainRow(Item item)
+    {
+        if (!LockOption) return "";
+        string text = Tip.RemakeMainOptionText(item);
+        return text.Length == 0 ? "" : Fmt("s_itemremake_scroll_main_option_with_color", text);
     }
 
     /// <summary>ShowSelectOption (@0x140f5c700, :819): input on; the old and the new rows.</summary>
@@ -585,8 +602,8 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
         if (Target == null || State != 3) return;
         string cur = Pet != 0 ? "s_itemremake_scroll_pet_cur_option" : "s_itemremake_scroll_cur_option";
         string @new = Pet != 0 ? "s_itemremake_scroll_pet_new_option" : "s_itemremake_scroll_new_option";
-        Host?.Invoke("selectOption", (object)Fmt(cur, Tip.RemakeOptionText(Target, 2, true, out _)),
-            Fmt(@new, Tip.RemakeOptionText(Option, 2, true, out _)), 0);
+        Host?.Invoke("selectOption", (object)Fmt(cur, MainRow(Target) + Tip.RemakeOptionText(Target, 2, true, out _)),
+            Fmt(@new, MainRow(Option) + Tip.RemakeOptionText(Option, 2, true, out _)), 0);
     }
 
     /// <summary>ShowComplete (@0x140f5cba0, :846): input on; at state 4 Final is whether the scroll is still held, the item's
@@ -598,7 +615,7 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
         if (State != 4) return;
         Final = FindItem(ScrollUid) != null;
         string text = Fmt(Pet != 0 ? "s_itemremake_scroll_pet_final_option" : "s_itemremake_scroll_final_option",
-            Tip.RemakeOptionText(item, 2, true, out _));
+            MainRow(item) + Tip.RemakeOptionText(item, 2, true, out _));
         Host?.Invoke("complete", (object)text, Final);
         SetTargetSlot(item);                                                          // FUN_140f5d140
         if (FindItem(IngredientUid) == null) SetIngredientSlot(null);

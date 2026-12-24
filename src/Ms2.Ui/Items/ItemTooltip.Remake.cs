@@ -83,6 +83,31 @@ public sealed partial class ItemTooltip
     }
 
     /// <summary>
+    /// GetMainOptionText (GMS2_64 @0x140393b60, itemremakescrolldata.cpp): the row of the static group's first option, in map order, whose
+    /// stat the item's main row shows (<see cref="Gms2ItemRules.IsMainStat"/>), as <see cref="RemakeOptionText(Item, int, bool, out int)"/>
+    /// writes one with its range; "" without such an option. The KMS client has no such row.
+    /// </summary>
+    internal string RemakeMainOptionText(Item item)
+    {
+        if (item?.Data?.Gms2 is not { } rules || !GlobalRecord(item.Record)) return "";
+        const int Static = 1;
+        var options = item.Record.Options;
+        var o = Tables.ItemOptions;
+        foreach (int stat in AtlMapOrder(options.Stat[Static].Keys))
+        {
+            if (!rules.IsMainStat(stat) || ItemOptionReader.Of(options, Static, stat, 0) is not { } option) continue;
+            string value = OptionText(stat, 0, option, item.Data);
+            var (min, max) = o.Gms2StaticRange(item.Data, item.Rarity, stat);
+            bool top = IsTop(max, option);
+            if (top) value = ClientFormat.Format(Common("s_word_stat_max"), value);
+            value = ClientFormat.Format(Common(option.HasRate ? "s_itemremake_option_with_range_r" : "s_itemremake_option_with_range"), value, min, max);
+            bool best = top || o.Gms2StaticHigh(item.Data, item.Rarity, stat, option.Amount);
+            return ClientFormat.Format(Common(best ? "s_tooltip_itemoption_stat_row_best" : "s_tooltip_itemoption_stat_row"), value);
+        }
+        return "";
+    }
+
+    /// <summary>
     /// CItemOption::FUN_1405cb900 (@0x1405cb900, itemoptiondata_1.cpp:156): the names of a group keyed by display order (a CRBMap,
     /// read back in key order; a later name of the same order replaces the earlier one). A stat's order is GetDisplayOrder of its
     /// special key (FUN_14081d480) when it has a value, of 0 without; a special's is GetDisplayOrder of its own id.

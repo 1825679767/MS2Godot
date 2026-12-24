@@ -231,6 +231,9 @@ public sealed class ItemData
     public string VariationTable = "";
     /// <summary>GMS2 item files only: &lt;option static&gt;, the code of the static group's rows (itemoption/option/static/), 0 for none.</summary>
     public int StaticId;
+    /// <summary>GMS2 item files only: &lt;option staticMakeType optionRandom&gt;, where the static group's rolls come from
+    /// (<see cref="ItemOptionTables.Gms2StaticRange"/>) and the percentage of the most such an item always gets, 0 for a roll.</summary>
+    public int StaticMakeType, OptionRandom;
     /// <summary>The name of the first &lt;slots&gt;/&lt;slot&gt; of the item itself (GMS2 data names the model slot in the item file): HR, FD, CP, or empty.</summary>
     public string FirstSlot = "";
     /// <summary>The score's &lt;MusicScore isCustomNote&gt;: the item's table/musicscore.xml row, else the item file's own (<see cref="LoadMusicScore"/>).</summary>
@@ -380,6 +383,11 @@ public sealed class ItemData
             Int(opt, "optionID", ref d.OptionId);
             Int(opt, "constantMakeType", ref d.ConstantMakeType);
             Int(opt, "static", ref d.StaticId);
+            Int(opt, "staticMakeType", ref d.StaticMakeType);
+            Int(opt, "optionRandom", ref d.OptionRandom);
+            // ItemOptionData::Load (GMS2_64 @0x140353f10): it replaces the level factor while a HiddenStatAdd feature is on, as in
+            // every locale these files are for; no KMS file has it
+            Int(opt, "globalOptionLevelFactor", ref d.OptionLevelFactor);
         }
         if (env.Element("AdditionalEffect") is { } ae)
         {
