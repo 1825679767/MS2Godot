@@ -39,8 +39,10 @@ version. The option "Compact controls" switches between the two at any time.
 | use | shows only when there is something to use |
 | fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. A hit on the player and little health bring them back too, and with little health they stay. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
 
-A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
-and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface); a skill or an item can also be dropped on
+A short flick outward uses the skill in the same place on the next page, inward the one on the page before. With "Phone windows"
+off, the skill window
+and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface). A large window has the screen to itself and
+the bar stays away. In both, a skill or an item can be dropped on
 a round button and goes to that button's slot on the page that shows. While one of the two windows is open, a skill or an item dragged
 off its round button (or held for a moment first) and let go beside the buttons is taken out of its slot; a tap and a flick use it as always.
 
@@ -49,7 +51,8 @@ Three lines of help show the first time, until they are tapped. Movies that are 
 A guide's arrows point only at what a phone shows. Of the arrows to the menu one shows at a time, the next step: while the menu is
 folded it stands over the menu's icon and says to open it, then come the arrow to a group and the one to an entry. An arrow to a
 skill in the quick bar stands over the skill's round button, and only while its page shows. The arrow to the keyboard help and
-those to parts that are put away stay hidden.
+those to parts that are put away stay hidden. While a large window or the open chat has a phone's screen, a guide's tip and
+arrows, the talking guide at the screen's side and the entrance of a field event wait until it is closed.
 
 ## Where the HUD goes
 
@@ -172,6 +175,11 @@ A tap on a monster marks it with a ring, and the next-target button goes to the 
 takes the mark away and is a left click of the mouse. With mouse control that talks to an NPC, uses an object or walks
 there; with keyboard control use the interact button.
 
+Hold a finger still on another player for half a second to open the menu with invite, trade, whisper and so on, also in a
+fight. The same works on a pet and on your own character: it is the right click of the mouse. A thumb that waits where the
+stick rests opens nothing, and neither does a finger beside another one. On a phone a short tap on another player opens the
+same menu, but not in a fight; tap and hold mean the same player, the one whose figure is nearest to the finger.
+
 In the fishing float game the whole screen is the action key: hold a finger anywhere, and let go.
 
 ## Windows
@@ -182,7 +190,8 @@ together, like the bag and a shop, stand side by side at the size that fits both
 beauty shop, dyeing or the house palettes, grows at its own edge of the screen, with nothing dimmed, and can be moved by its
 bar; so does an event's notice, which comes by itself during a fight. The bars and marks that are always there, such as the
 menu icons, are no windows and keep their size. On a tablet a window keeps its place and grows until an item slot is at least 7 mm wide, as far as it fits.
-The talk with an NPC has a layout of its own on a phone, with nothing dimmed. On a tablet it is the desktop's, over the whole
+The talk with an NPC has a layout of its own on a phone, with nothing dimmed. A window the talk opens, such as enchanting,
+stands before it over the whole screen; the cross of the dark talk behind it, or the back key, leaves it. On a tablet it is the desktop's, over the whole
 screen with its text and buttons clear of the rounded corners.
 
 | finger | what it does |
@@ -192,7 +201,7 @@ screen with its text and buttons clear of the rounded corners.
 | drag on a list | scrolls it, a flick runs on, a tap stops it |
 | drag on a figure (character, shop, previews) | turns it; two fingers zoom it. In the design window a long press first moves it |
 | two fingers | scroll, also where one finger would drag something |
-| hold | shows the tooltip; let go for the menu with what the double click and the right button do |
+| hold | shows the tooltip; let go for the menu: "Main action" is the double click, "Other action" the right mouse button |
 | hold, then drag | carries an item |
 | back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
 
@@ -243,7 +252,8 @@ window instead. When the window closes, a bag that was open before it covers the
 - **Hold an item, then tap a place:** moves it. "Quick slot" works the same way: choose it, then tap a slot.
 - **A grey button** says why it cannot be used when it is tapped.
 - **Under the slots:** expand, sort, dismantle, and "More" for the rest. On a screen with room for three columns only, dismantle is in "More".
-- **"Character"** shows attribute points, stats, title and motto in the place of the item.
+- **"Character"** shows attribute points, stats, title and motto in the place of the item. The menu's "Character" opens
+  the window with it.
 
 Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.
 
@@ -292,6 +302,7 @@ equal gaps, equal margins.
 `--part quests` runs the panel of the quests and the party alone, `--part field-event` an event's entrance and an NPC's side talk while
 the phone's chat is closed.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
+`MS2_TOUCH_DEVICE=1` lets a Debug build at a desktop count as a phone or a tablet from the start, by its density.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the keyboard, and the calls that show and
 hide it are noted (never the text). `res://tests/text_entry_touch.tscn` taps each kind of field with a finger and checks the kind of keyboard, the length
 limit, that the field is above the keyboard, that enter does what the original's does, and that the keyboard goes: by a tap beside the field,

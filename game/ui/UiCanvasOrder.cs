@@ -21,6 +21,8 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public static class UiCanvasOrder
 {
+    /// <summary>The talk while a window it opened has a phone's whole screen (<see cref="PhoneWindows"/>): under the HUD's stage.</summary>
+    public const int TalkBehind = 7;
     /// <summary>The touch controls (our own, <see cref="TouchView"/>): under the HUD's stage, so an open window covers them.</summary>
     public const int Touch = 8;
     /// <summary>The screen mask (ScreenMask, 10), under the HUD's movies.</summary>

@@ -28,7 +28,7 @@ public sealed class PhoneBagHost : PhoneWindowHost
         window.CloseAsked = () => Send("onCloseDialog");
         window.SearchFocus = Focus;
         window.WindowFocus = on => Player.SetFocus(on ? Entity : null, null);
-        window.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
+        window.SearchTextSet = text => { if (Search != null && Search.text != text) { Search.text = text; Search.setSelection(text.Length, text.Length); } };
         controller.Native = window;
     }
 

@@ -463,6 +463,16 @@ public partial class TouchHudDriver
         CheckCompact("help");
         Shot("compact-help");
         yield return 1;
+        if (Get("phoneChat") is PhoneChat chat)
+        {
+            chat.Open();
+            yield return Settle(400);
+            Check(chat.IsOpen && HelpBox.Size.X <= 0f, $"the help at {HelpBox} lies over the open chat");
+            chat.Close();
+            yield return Settle(400);
+            Check(HelpBox.Size.X > 0f && !Settings.TouchHelpRead, "the help is not back after the chat");
+        }
+        else Check(false, "the chat has no phone form");
         foreach (int w in Tap(HelpBox.GetCenter())) yield return w;
         yield return Settle(300);
         Check(HelpBox.Size.X <= 0f && Settings.TouchHelpRead, "a tap does not close the help");

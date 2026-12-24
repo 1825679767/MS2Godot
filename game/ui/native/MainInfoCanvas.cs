@@ -496,7 +496,7 @@ public sealed partial class MainInfoCanvas : NativeWindowCanvas
         foreach (var l in news)
         {
             var at = l.At[f];
-            Put(l.Layer, at with { X = at.X + newsAt.X, Y = at.Y + newsAt.Y }, f > 0);
+            Put(l.Layer, at with { X = at.X + newsAt.X, Y = at.Y + newsAt.Y - (float)state.MessageLift }, f > 0);
         }
     }
 }
