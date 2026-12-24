@@ -205,7 +205,7 @@ public partial class HudScene
     {
         bool compact = touchLayout.IsCompact;
         bool fight = touchPlayer.InBattle || TargetBar is { BossBarShown: true };
-        if (touchFade.Tick(delta, compact && Settings.TouchFade, fight || touchReader.OnSkills || touchHidBar == null)) touchView.Strength = touchFade.Alpha;
+        if (touchFade.Tick(delta, compact && Settings.TouchFade, fight || touchReader.OnSkills || touchAssigning)) touchView.Strength = touchFade.Alpha;
         if (touchCorner == null) return;
         // an open window is drawn over the help and gets its taps
         touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
@@ -244,6 +244,26 @@ public partial class HudScene
     /// <summary>Where a guide's arrow to a menu entry points while the menu is folded: the menu's icon, in stage units.</summary>
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
+
+    bool touchAssigning, touchBarReaches;   // a window with things for the slots is open; the original bar would lie on a skill button
+    double touchBarLook;
+
+    /// <summary>The original bar of slots comes with the skill window and the bag. On a phone it stays away where it reaches a round
+    /// button of a skill (a large interface, or the buttons moved in by a camera): those are the slots then. The dodge and the use button
+    /// take no skill, and the bar may lie on them while the window is open: it is the way to take a skill out of a slot.</summary>
+    bool TouchBarWanted(double delta)
+    {
+        bool open = skillBookMovie != null || InventoryOpen, now = open && !touchAssigning;
+        touchAssigning = open;
+        if (!open || !touchLayout.IsCompact) return open;
+        if (now || (touchBarLook -= delta) <= 0)
+        {
+            touchBarLook = .25;     // it may be folded out, or the window may change its size
+            var r = playerInfo?.SkillBar is AsDisplayObject bar && playerInfoMovie != null ? TouchRect(playerInfoMovie, bar) : default;
+            touchBarReaches = r.Size != Vector2.Zero && touchLayout.ReachesSlots(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
+        }
+        return !touchBarReaches;
+    }
 
     /// <summary>The place in the bar of slots a drag out of a window ends on: the round button under it, on the page that shows.</summary>
     string TouchDropSlot()
