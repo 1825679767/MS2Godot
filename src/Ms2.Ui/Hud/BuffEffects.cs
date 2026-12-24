@@ -760,19 +760,20 @@ public sealed class BuffEffectManager
         return (pill, tf);
     }
 
-    /// <summary>Attach @0x1409b6170: BindChildren, then into container A and the buff list, or B and the debuff list.</summary>
+    /// <summary>Attach @0x1409b6170: BindChildren, then into container A and the buff list, or B and the debuff list. Ours: an icon that
+    /// could not be made is asked for again with every update and keeps its one place in the list.</summary>
     void Attach(BuffEffect e)
     {
         e.BindChildren();
         if (e.IsBuffType)
         {
             if (e.Value is AsObject) Host.Invoke(a, "addChild", e.Value);
-            InsertSorted(buffs, e);
+            if (!buffs.Contains(e)) InsertSorted(buffs, e);
         }
         else
         {
             if (e.Value is AsObject) Host.Invoke(b, "addChild", e.Value);
-            InsertSorted(debuffs, e);
+            if (!debuffs.Contains(e)) InsertSorted(debuffs, e);
         }
         dirty = true;
     }
