@@ -19,12 +19,12 @@ public partial class QuestWindowMovieTests
     const int PlayerLevel = 45, Field = 2000062;
     static readonly string[] EveryButton = { "giveup", "gotoNpc", "gotoDungeon", "gotoReEntry", "gotoDispatch", "partyFind", "partyFindCancel" };
 
-    static (object Packs, QuestTable Table) loaded;
+    static readonly PerDataSet<(object Packs, QuestTable Table)> loaded = new();
     /// <summary>The quest table of the packs, read once: nothing writes in it.</summary>
     static QuestTable Quests(Ms2.Formats.Pack.PackSet packs)
     {
-        if (loaded.Packs != (object)packs) loaded = (packs, QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f)));
-        return loaded.Table;
+        if (loaded.Value.Packs != (object)packs) loaded.Value = (packs, QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f)));
+        return loaded.Value.Table;
     }
 
     /// <summary>One of the two journals: its controller, its player and what it told and asked.</summary>
