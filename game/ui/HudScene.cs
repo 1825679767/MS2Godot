@@ -180,6 +180,7 @@ public partial class HudScene : Node, IUiStageHost
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareMinimapArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -2334,7 +2335,8 @@ public partial class HudScene : Node, IUiStageHost
         // the pcs already shown get their proxies with the rest (BuildEntities); later ones come through vfunc_3 / vfunc_4
         if (live != null) foreach (var pc in live.ShownPcs) c.AddOtherPlayer(MinimapPc(pc));
         else if (minimapPcsFixture) MinimapPcsFixture(c);
-        minimap = new MovieDialog(assets, c, model, ScreenMode.PixelSize(GetWindow()));
+        minimapModel = model;
+        minimap = NewMinimap();
         minimapSlot.AddChild(minimap);
         EventFieldMinimapLoaded();          // uiminimapentity.cpp:1119-1124: LayoutAndClear on 0x4f00, 0x4f01, 0x4f5e
     }
@@ -2702,6 +2704,16 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(smartPushMovie);
     }
 
+    bool fieldSwapQueued;
+    /// <summary><see cref="SwapField"/> at the end of this frame, once however many moves ask for it: a second swap would take the field the
+    /// first one just made out again, and with it the move it was made for.</summary>
+    internal void QueueFieldSwap()
+    {
+        if (fieldSwapQueued) return;
+        fieldSwapQueued = true;
+        CallDeferred(MethodName.SwapField);
+    }
+
     /// <summary>The xblock of the field this scene runs: the first field's, then each move's target (<see cref="SwapField"/>), else --field.</summary>
     string xblock;
     /// <summary>That field's id (0 when the xblock has no field row): the offline field id of the quest and map windows.</summary>
@@ -2750,6 +2762,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public void SwapField()
     {
+        fieldSwapQueued = false;
         ExitPhotoMode(PhotoModeExitReason.FieldChange);
         ExitStateObserverCleanly();                  // StateObserver::vfunc_5 on field unload
         RestoreHideAndSeekHud();                     // HideAndSeek mode 2/3 & hidden props cleanup on field leave
@@ -2855,6 +2868,7 @@ public partial class HudScene : Node, IUiStageHost
         massiveEvent?.ClearStage();         // UISceneGamePlay::vfunc_56 (@0x141aca500): FindMassiveEvent(0x4e4c)->ClearStage
         gameMenu?.OnFieldUnloaded();        // UIGameMenuDialog::vfunc_67 (uigamemenudialog.cpp:831-832): clear m_order and m_enabled
         CloseClosableDialogs();
+        LeaveCubeBeautyScene();             // UISceneGameBeautyShop::vfunc_56 -> vfunc_49 (uiscenegame.cpp:481-485): a cube's scene has no dialog to close it
         UnloadFieldHudOverlays();
         massiveEvent?.FieldReloaded();      // FUN_141adad20 / FUN_141ada6f0: the pane's unload and reload, its root shown again
         if (MovieLayerHost.Layers.ResetToField())
@@ -3783,6 +3797,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (GuideRefusesOpen("QuestDialog")) return;
         if (questLog != null) { questLogSide?.ClearOpened(); questLog.Host.Unload(); questLog.QueueFree(); questLog = null; }
+        PrepareQuestArt();      // on a worker, while the lists are made here
         if (questLogSide == null)
         {
             if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the quest log runs interpreted");
@@ -3836,7 +3851,7 @@ public partial class HudScene : Node, IUiStageHost
             questLogSide.Detail.GuildNpcLevel = Ms2Godot.Net.LiveSession.Instance?.Guilds.NpcLevel(6) ?? 0;
         }
         var t = System.Diagnostics.Stopwatch.StartNew();
-        questLog = new MovieDialog(assets, questLogSide, hudModel, ScreenMode.PixelSize(GetWindow()));
+        questLog = OpenQuestMovie(questLogSide);
         GD.Print($"quest log: load={questLog.Loaded} in {t.ElapsedMilliseconds} ms, compiled bodies {Ms2.Avm2.GeneratedCode.Count}");
         uiRoot.AddChild(questLog);
     }
@@ -3845,6 +3860,16 @@ public partial class HudScene : Node, IUiStageHost
     void ClickQuest(int id)
     {
         if (questLog == null) return;
+        if (questLogSide?.Native is QuestWindow win)
+        {
+            int row = win.RowOf(id);
+            if (row < 0) { GD.PushWarning($"quest {id} is not in the list"); return; }
+            if (row < win.List.First || row >= win.List.First + QuestWindow.ShownRows) win.List.MoveTo(row);
+            var (px, py) = QuestPoint(questLog, QuestWindow.ListX + QuestWindow.RowWidth / 2, QuestWindow.ListY + (row - win.List.First + 0.5) * QuestWindow.RowHeight);
+            questLog.Player.Click(px, py);
+            questLog.Step(10);
+            return;
+        }
         var h = questLog.Host;
         int index = Ms2.Avm2.Rt.ToInt32(h.Invoke("getIndex", (uint)id));
         var list = h.Child("m_questList");
@@ -4093,7 +4118,7 @@ public partial class HudScene : Node, IUiStageHost
     void TaxiKey()
     {
         if (!WorldMapOpen) OpenWorldMap();
-        if (worldMap != null && worldMapSide != null) worldMapSide.SetTaxiMode(1);   // Unk_GetUI(0x4e42)
+        if (WorldMapOpen) worldMapSide.SetTaxiMode(1);   // Unk_GetUI(0x4e42); a map that did not open holds no keys
         Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(Ms2.Ui.Guide.GuideTrigger.TaxiAction, 0, 0);
     }
 
@@ -6040,6 +6065,9 @@ public partial class HudScene : Node, IUiStageHost
         {
             Mode = () => Ms2Godot.Net.ProfileImageService.Images.Mode,
             BannerBlinded = uid => GameOptions.Blind.IsBlockedId(2, uid),               // ugcmanager_4.cpp:2319
+            // CUgcViewerBanner::vfunc_1 (ugcviewerequip.cpp:540-559)
+            BannerPosition = id => Ms2Godot.Net.LiveSession.Instance?.BannerRegistry.Find((uint)id)?.Position,
+            OwnPosition = () => Ms2Godot.Net.LiveSession.Instance?.OwnClientPosition,
             // ugcmanager_4.cpp:697 passes FUN_141275260(0x2e6, 1, 0); all other UGC CommonNotice/Notice calls pass (1, 1)
             CommonNotice = id => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.Common(id), Ms2.Ui.Hud.SystemTextController.Warning, id != 0x2e6),
             Notice = SystemNoticeText,                                                         // ShowSystemNotice(text, 1, 1)
@@ -7946,10 +7974,13 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     ulong slotRefreshTick;
+    readonly Ms2.Ui.InputHoldWatch inputHolds = new() { Log = m => GD.PushWarning(m) };
 
     public override void _Process(double delta)
     {
         PerfLog.Frame(perfState);
+        if (Ms2.Ui.FieldMoveCover.Up || inputHolds.Any || Ms2.Ui.InputHoldWatch.Held() != 0)
+            inputHolds.Tick(Time.GetTicksMsec(), World.FieldContents.CoverDue);
         TickCutSceneMovie(Ms2Godot.GameClock.Real(delta));   // UICutSceneMovie's pane
         WeddingTick();                                        // WeddingManager::RefreshTicketsIfDirty, the hall list's vfunc_72
         CinematicTick();                                      // UICutSceneCinematic's pane (0x4e52)
@@ -8062,6 +8093,8 @@ public partial class HudScene : Node, IUiStageHost
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
+        World.NpcTalk.PrepareArt(assets);
+        if (!Settings.OriginalInventory) PhoneUi.Prepare(assets, GetWindow());
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
@@ -8611,6 +8644,12 @@ public partial class HudScene : Node, IUiStageHost
             questLog.Player.Wheel((frames / 15) % 2 == 0 ? -1 : 1);
             As3View.SpentMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         }
+        else if (frameCase == "scroll" && frames >= 380 && questLog != null && questLogSide?.Native is QuestWindow)
+        {
+            var (x, y) = QuestPoint(questLog, QuestWindow.ListX + QuestWindow.RowWidth / 2, QuestWindow.ListY + 240);
+            questLog.Player.MouseMove(x, y);
+            questLog.Player.Wheel((frames / 15) % 2 == 0 ? -1 : 1);
+        }
         if (frames > 400 && frames <= 700)
         {
             frameDelta.Add(delta * 1000);
@@ -8625,7 +8664,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             static string Stat(List<double> v) { var o = v.OrderBy(x => x).ToList(); return $"mean {v.Average():F2} ms p99 {o[(int)Math.Ceiling(o.Count * 0.99) - 1]:F2} ms"; }
             GD.Print($"FRAMETIME {frameCase} {(Ms2.Avm2.Interp.UseOracle ? "interpreter" : "compiled")} bodies={Ms2.Avm2.GeneratedCode.Count} n={frameDelta.Count} frame: {Stat(frameDelta)} | process: {Stat(frameProcess)} | movies: {Stat(frameMovie)} | of it ticks: {Stat(frameTick)} | calls compiled {Ms2.Avm2.Interp.CompiledCalls - callsAtStart} interpreted {Ms2.Avm2.Interp.InterpretedCalls - interpAtStart}"
-                + (questLog?.Host.Child("m_questList") is { } ql ? $" | list scrollPosition {questLog.Host.Get(ql, "scrollPosition")} rows {questLog.Host.Get(questLog.Host.Get(ql, "dataProvider"), "length")}" : ""));
+                + (questLog?.Host.Child("m_questList") is { } ql ? $" | list scrollPosition {questLog.Host.Get(ql, "scrollPosition")} rows {questLog.Host.Get(questLog.Host.Get(ql, "dataProvider"), "length")}" : questLogSide?.Native is QuestWindow { List: var bar } ? $" | list first row {bar.First} rows {bar.Rows}" : ""));
             GetTree().Quit();
         }
     }

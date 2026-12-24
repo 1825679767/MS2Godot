@@ -323,6 +323,8 @@ public partial class GameFlow : Node
         // the login audio's music goes on into the next scene's audio (FieldAudio.HandOverMusic); only the launcher, which is
         // not a client scene and loads no map, stops it
         if (next != State.Login) StopLoginAudio(handOver: next != State.Launcher);
+        // every other screen loads a map, which cuts the voices; the character list stands where the job page did
+        if (next != State.Lobby) FieldAudio.StopCarriedLine();
         Current = next;
         switch (next)
         {

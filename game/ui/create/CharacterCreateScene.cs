@@ -201,7 +201,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
 
     protected override void OnFieldBuilt(ModelBuilder builder, FieldMap map, string fieldName)
     {
-        this.builder = builder; this.map = map;
+        this.builder = builder; this.map = map; fieldXBlock = fieldName;
         PlaceLobby(map);
         GD.Print($"character create: {page} page, field {fieldName}, job {job}, gender {gender}");
 
@@ -300,13 +300,46 @@ public partial class CharacterCreateScene : LobbyFieldScene
         select = new CharacterCreateSelectController { Rng = rng, KeepJob = job };
         select.Load(uiPacks ?? packs, assets.Language);
         select.SelectCreateJob += j => { job = j; gender = rng.Next(2); SwitchTo(Page.Create); };
-        select.Closed += () => { GD.Print("job pick: back to the character list"); Cancelled?.Invoke(); };
+        select.PlayMusic += cue => WithAudio(a => a.PlayBgm(cue));
+        select.PlayVoice += voice => WithAudio(a => PlayJobVoice(a, voice));
+        select.StopMusic += () => WithAudio(a => a.PlayMapBgm(FieldAudio.FieldBgm(packs, fieldXBlock)));
+        select.Closed += () =>
+        {
+            GD.Print("job pick: back to the character list");
+            if (Audio is { } a && IsInstanceValid(a)) a.CarryVoice(jobVoice);   // the list is on the same map: the line goes on
+            Cancelled?.Invoke();
+        };
         selectDialog = new MovieDialog(assets, select, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), window);
         layer.AddChild(selectDialog);
         selectVideo = new MovieVideo(selectDialog, uiPacks ?? packs, () =>
             selectDialog.Host.Get(selectDialog.Host.Entity, "m_content") is { } content ? selectDialog.Host.Get(content, "m_moviePlayer") : null);
         selectDialog.AddChild(selectVideo);
     }
+
+    string fieldXBlock;
+
+    /// <summary>The page's sounds on the field's audio. The page opens (and shows its first job) while the field is still built:
+    /// the field's audio starts right after with the field's own music, so the job's follows it at the frame's end.</summary>
+    void WithAudio(Action<FieldAudio> play)
+    {
+        if (Audio != null) { play(Audio); return; }
+        Callable.From(() => { if (IsInstanceValid(this) && IsInsideTree() && Audio is { } a && IsInstanceValid(a)) play(a); }).CallDeferred();
+    }
+
+    /// <summary>The job's spoken line. The client places it at the world's origin and moves its listener with the camera's target
+    /// only (CSoundService, soundservice.cpp:978); with no target on this screen (inferred: nothing here sets one) the listener is
+    /// still at the origin too. Here the listener is the camera then, so the line is at the camera: full volume, as there.</summary>
+    void PlayJobVoice(FieldAudio a, string voice)
+    {
+        var cam = GetViewport()?.GetCamera3D();
+        // PlayVoiceAt starts nothing with "mute all" on (NpcTalk.PlayVoiceAt): the line does not come in when the option goes off
+        jobVoice = GameOptions.Current.SoundOption.MuteAll ? 0 : a.PlayEventVoice(voice, cam?.GlobalPosition ?? Vector3.Zero, 0, 1, cam);
+    }
+
+    int jobVoice;
+    /// <summary>Scripted runs: the scene's audio, the voice of the job line said last (0 for none), and the shown job's row.</summary>
+    public static (FieldAudio Audio, int Voice, CharacterCreateSelectController.Job Job) JobSoundScripted =>
+        (current?.Audio, current?.jobVoice ?? 0, current?.select?.Jobs.Find(j => j.JobCode == current.select.ShownJob));
 
     /// <summary>The page's Create button (CharacterCreateSelectContent.onClickCreate), as a click on it.</summary>
     void ClickCreate()
@@ -530,6 +563,11 @@ public partial class CharacterCreateScene : LobbyFieldScene
         // UICharacterCreateDialog::vfunc_13: Enter (key 0x1c) while the page takes input -> onEnterKey; the job page's Enter
         // does nothing (CharacterCreateSelectDialog.onEnterKey returns)
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
+        if (page == Page.Select && select != null && e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && select.EscapeKey())
+        {
+            if (IsInstanceValid(vp)) vp.SetInputAsHandled();
+            return;
+        }
         if (create != null) TurnPreviewInput(e);   // GitHub issue #54: UICharacterCreateDialog's m_pCamera (UICameraEditDialog) turns the preview; the job page has none
         if (e is InputEventKey { Pressed: true, Echo: false } k && k.Keycode == Key.Enter && MovieDialog.IsViewShown(createDialog) && create?.OnEnterKey() == true)
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();

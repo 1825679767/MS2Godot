@@ -76,6 +76,16 @@ public sealed class ApartmentDialogController : UiController, IMessageBoxListene
 
     object doorMine, doorLobby, doorNumber;
 
+    /// <summary>The own pc's keys, UIObject::vfunc_47 (@0x14131edb0): move and skill (which holds the mouse wheel), taken in the
+    /// load (uiapartmentdialog.cpp:126) and given back in the unload (vfunc_26 @0x1418b62f0, :141).</summary>
+    readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, UiId);
+    protected override KeyLayerHold KeyHold => keys;
+
+    /// <summary>The window holds its keys.</summary>
+    public bool KeysHeld => keys.Held;
+
+    public ApartmentDialogController() { Unloaded += keys.Give; }
+
     /// <summary>The select (@0x140cf5e50): the portal's target, the portal and the group, before the open.</summary>
     public void Select(int target, int portalId, int group)
     {
@@ -104,6 +114,7 @@ public sealed class ApartmentDialogController : UiController, IMessageBoxListene
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        keys.Take();
         Style = Row is { } row && DropPickup.IsMeratId(row.ContractPriceItemCode) ? 1 : 0;
         Host.Invoke(Host.Entity, "setStyle", Style);
         int first = Style == 1 ? 3 : 0;

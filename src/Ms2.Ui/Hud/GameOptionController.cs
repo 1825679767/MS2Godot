@@ -39,6 +39,12 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// calls <see cref="CloseMovie"/>), simple mode and the tab reset.</summary>
     public override void Close() => Dialog.Close();
 
+    /// <summary>The layer a key cell holds the own pc's move keys with while it waits for its key (FUN_141901390(release, 0x4ef3)).</summary>
+    public const int KeyEditLayer = 0x4ef3;
+
+    /// <summary>The dialog goes without its close in the middle of a key edit: the move keys go back.</summary>
+    protected internal override void GiveKeys() { if (!IsClosed) KeyInput.Move(true, KeyEditLayer); }
+
     /// <summary>UIDialog::vfunc_67, the movie's close tween.</summary>
     public void CloseMovie()
     {

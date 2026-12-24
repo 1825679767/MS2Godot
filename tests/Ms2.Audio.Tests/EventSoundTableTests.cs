@@ -156,7 +156,7 @@ public class EventSoundTableTests
             foreach (bool off in new[] { false, true })
                 if (t.VoicePath(type, gender, job, true, 1, off) is { } path) paths.Add(path);
         }
-        var missing = paths.Where(p => lib.ResolveEvent(p) == null).OrderBy(p => p).ToList();
+        var missing = paths.Where(p => lib.FindEvent(p) == null).OrderBy(p => p).ToList();
         TestContext.Progress.WriteLine($"{variable}: voice language {voiceLanguage}, {paths.Count} voices, {paths.Count - missing.Count} play a wave, {missing.Count} do not");
         Assert.That(paths, Is.Not.Empty);
         Assert.That(missing, Is.Empty, string.Join("\n", missing.Take(40)));

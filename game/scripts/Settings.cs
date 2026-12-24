@@ -188,8 +188,8 @@ public static class Settings
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
     /// <summary>
-    /// The options row "Original windows": the next open of the bag and the next item tooltip run the original's movie instead of
-    /// the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// The options row "Original windows": the next open of the bag, the character window and the npc talk and the next item tooltip
+    /// run the original's movie instead of the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
     /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory
@@ -2754,6 +2754,14 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
 
+    /// <summary>When windows open in their layout for a phone ([touch] touch_windows): auto (a phone), on or off (PhoneUi.Chosen).</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchWindows
+    {
+        get => touchWindows ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_windows"));
+        set { touchWindows = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchWindows;
+
     /// <summary>The buttons' size in percent ([touch] touch_size).</summary>
     public static int TouchSize
     {
@@ -2821,6 +2829,7 @@ public static class Settings
     static void ReloadTouchOptions()
     {
         touchMode = null;
+        touchWindows = null;
         touchSize = null;
         touchOpacity = null;
         touchChainPlace = null;

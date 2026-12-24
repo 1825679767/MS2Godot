@@ -80,13 +80,19 @@ static class PressGestures
     /// <summary>Both windows ask for the same at every step. The engine's window takes no press while it closes
     /// (a tenth of a second), so nothing happens and nothing is heard there, where the movie's still takes one.
     /// <paramref name="repeats"/>: the part whose movie asks again and again in the step of one press (a learned skill), and the
-    /// engine's window once.</summary>
-    internal static void Compare(Func<bool, Side> open, IReadOnlyList<(string What, double X, double Y)> parts, double offX, double offY, string repeats = null)
+    /// engine's window once; <paramref name="times"/>: how often. <paramref name="leaves"/>: the part whose press closes a window
+    /// that has no closing sound.</summary>
+    internal static void Compare(Func<bool, Side> open, IReadOnlyList<(string What, double X, double Y)> parts, double offX, double offY, string repeats = null,
+        int times = AsEventDispatcher.MaxNestedFires, string leaves = null)
     {
         var movie = Run(() => open(false), parts, offX, offY);
         var own = Run(() => open(true), parts, offX, offY);
         foreach (var (m, n) in movie.Zip(own)) NUnit.Framework.TestContext.Out.WriteLine(m == n ? m : $"MOVIE {m} OWN {n}");
-        for (int i = 0; i < movie.Count; i++) movie[i] = Closing(repeats != null && movie[i].StartsWith(repeats + " ") ? Once(movie[i]) : movie[i]);
+        for (int i = 0; i < movie.Count; i++)
+        {
+            movie[i] = Closing(repeats != null && movie[i].StartsWith(repeats + " ") ? Once(movie[i], times) : movie[i]);
+            if (leaves != null && movie[i].StartsWith(leaves + " ")) movie[i] = After(movie[i], UiSound.ButtonClick);
+        }
         NUnit.Framework.Assert.That(own, NUnit.Framework.Is.EqualTo(movie));
         NUnit.Framework.Assert.That(own.Count(l => l.Contains(UiSound.ButtonClick)), NUnit.Framework.Is.GreaterThan(parts.Count));
     }
@@ -95,11 +101,17 @@ static class PressGestures
     static string Closing(string line)
     {
         if (line.Contains(" while it closes:")) return System.Text.RegularExpressions.Regex.Replace(line, @"\[[^\]]*\]", "[]");
-        int at = line.IndexOf("dialog_close", StringComparison.Ordinal) + "dialog_close".Length;
-        return at < "dialog_close".Length ? line : line[..at] + System.Text.RegularExpressions.Regex.Replace(line[at..], @"[^\[\]]", "");
+        return After(line, "dialog_close");
+    }
+
+    /// <summary>The line without what follows the first <paramref name="sound"/>.</summary>
+    static string After(string line, string sound)
+    {
+        int at = line.IndexOf(sound, StringComparison.Ordinal) + sound.Length;
+        return at < sound.Length ? line : line[..at] + System.Text.RegularExpressions.Regex.Replace(line[at..], @"[^\[\]]", "");
     }
 
     /// <summary>A line of a part whose press comes back to it until the runtime ends that, with one request for each press.</summary>
-    internal static string Once(string line) => System.Text.RegularExpressions.Regex.Replace(line,
-        $@"([^\],\[]+)(,\1){{{AsEventDispatcher.MaxNestedFires - 1}}}(?=[,\]])", "$1");
+    internal static string Once(string line, int times = AsEventDispatcher.MaxNestedFires) => System.Text.RegularExpressions.Regex.Replace(line,
+        $@"([^\],\[]+)(,\1){{{times - 1}}}(?=[,\]])", "$1");
 }

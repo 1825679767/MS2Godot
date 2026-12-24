@@ -119,7 +119,8 @@ public partial class LiveSession : Node
             if (Tomb != null && IsInstanceValid(Tomb)) Tomb.QueueFree();
             var body = player;
             Tomb = Movement.PlayerTombstone.Build(triggerField, triggerField.Packs, fieldBuilder, body,
-                () => body.State == Player.MoveState.Dead, OwnRevivalBlocked, Me.SeenDying, TombGemOf(selfObject));
+                () => body.State == Player.MoveState.Dead, OwnRevivalBlocked, Me.SeenDying, TombGemOf(selfObject),
+                cubes: FieldCubeCells());
         }
     }
     /// <summary>StateDead's kept revive-in-place effect (m_nEffect, statedead.cpp:155-160) and the layer it is of.</summary>
@@ -3304,7 +3305,7 @@ public partial class LiveSession : Node
         remote.OwnPlayer = () => player != null && IsInstanceValid(player) ? player : null;
         remote.OwnBuffAlpha = () => OwnBuffList?.ComputeAlphaBlending() ?? 1f;
         remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); OwnPartsAlpha(a); };
-        remote.PetAdded = OnFieldPetAdded;
+        BindPets(remote);
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);
         if (FieldCubeCells() is { } cubeCells) { BindHomemadeLoopSounds(cubeCells.Functions); cubeCells.Functions.Sounds = new CubeStateSounds(this, remote); }   // vfunc_11's state + homemade loop sounds
@@ -3335,8 +3336,11 @@ public partial class LiveSession : Node
         EnsureFittingDollResolver();
         fittingDollLayer = new FittingDollLayer(field, builder, FittingDolls);
         var kinds = Kinds();
+        // CItem::GetIconPath of the dropped record, for the model and the pickup text (dropitem.cpp:386-414, :693)
+        Func<Ms2.Ui.GameTables> iconTables = () => Ms2.Ui.GameTables.Shared(field.Packs, GameOptions.StringLanguage);
+        Func<FieldAddItem, string> dropIcon = d => Ms2.Ui.Items.DropIcon.PathOf(d, iconTables, kinds.IconPath);
         var dropLayer = drops = new DropLayer(field, builder, entry.Enter.CharacterId, kinds.Known,
-            id => kinds.ExtraOf(id) is { } x && x.HasFlag(ItemExtra.Pet), kinds.IconPath);
+            id => kinds.ExtraOf(id) is { } x && x.HasFlag(ItemExtra.Pet), dropIcon);
         dropLayer.Send = Send;
         dropLayer.Reached = (item, picker, meso) =>
         {
@@ -3344,7 +3348,7 @@ public partial class LiveSession : Node
             Ui.DamageTarget pc = picker == selfObject ? null : remote?.DamageOf(picker);
             if (picker != selfObject && pc == null) return;
             if (item.IsMeso) MesoGained?.Invoke(pc, meso);
-            else if (kinds.TypeOf(item.ItemId) == 3) ItemGained?.Invoke(pc, item.Amount, kinds.IconPath(item.ItemId));
+            else if (kinds.TypeOf(item.ItemId) == 3) ItemGained?.Invoke(pc, item.Amount, dropIcon(item));
         };
         // IsActionKeyDown: the held key, read through Unk_PCMove::FUN_141683ef0's gate (unit_141682f80.cpp:496-517)
         dropLayer.GetKeyDown = () => PickupKeyHeld && !Ms2.Ui.InputBlock.OwnKeysBlocked;

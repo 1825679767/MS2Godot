@@ -8,7 +8,7 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// MS2_PERF_GATE_DUMP=1 (a diagnostic, not part of the gate's counts; it adds work outside the marks, so not for a baseline
 /// run): what a window's counts are made of. Each idle, live, move and remotes window gets a "dump" object (an object, so
-/// PerfGate's metrics skip it):
+/// PerfGate's metrics skip it), each dialog's open one with the first part only:
 /// - jit: the methods the main thread JIT-compiled inside the window, by name (the runtime's MethodJittingStarted events,
 ///   IL stubs included, which is what <see cref="System.Runtime.JitInfo.GetCompiledMethodCount"/> counts);
 /// - nodes: the tree's nodes by class (and C# type) that grew between the window's start and its end read;
@@ -52,6 +52,17 @@ public partial class HudScene
         Net.RemoteBakes.SwapsIn, Net.RemoteBakes.SwapsOut, Net.RemoteBakes.Retries, Net.RemoteBakes.ItemsConverted,
         Net.RemoteBakes.ItemsWaited, Net.RemoteBakes.BodiesBaked,
     };
+
+    /// <summary>A dialog's open gets the JIT names only.</summary>
+    void GateDumpOpen() { if (GateDumpOn) gateDumpFrom = DateTime.UtcNow; }
+
+    void GateDumpOpened(JsonObject o, string dialog)
+    {
+        if (!GateDumpOn) return;
+        var d = new JsonObject();
+        o["dump"] = d;
+        (gateDumps ??= new()).Add((dialog, gateDumpFrom, DateTime.UtcNow, d));
+    }
 
     /// <summary>At the window's end mark: the time the JIT names are cut at.</summary>
     DateTime GateDumpMark() => GateDumpOn ? DateTime.UtcNow : default;

@@ -508,6 +508,22 @@ public sealed partial class ActorSeqEffects : Node
         return copy;
     }
 
+    bool held;
+
+    /// <summary>The actor stands still at <paramref name="time"/> of the sequence just bound (<see cref="FieldNpcs"/>'s paused
+    /// actors): its texture transforms are set once for that time, and its particle systems run on at that time's rates, as
+    /// the client's scene updates go on while the actor manager is paused (NiActorManager.cpp:452-461).</summary>
+    internal void Hold(double time)
+    {
+        held = true;
+        wasPlaying = false;
+        clampedEnded = false;
+        lastSeqPos = time;
+        fx?.SyncSequenceTime(time);
+        if (uvAnimating) StepUv(time);
+        UpdateProcess();
+    }
+
     void SetProcessing(bool want)
     {
         if (want == processing) return;
@@ -518,7 +534,7 @@ public sealed partial class ActorSeqEffects : Node
     void UpdateProcess()
     {
         bool needFx = fx != null && (fx.HasLiveParticles || fx.HasFreeRunningEmitters || (fx.HasActiveEmission && !clampedEnded));
-        bool needUv = uvAnimating && !clampedEnded;
+        bool needUv = uvAnimating && !clampedEnded && !held;
         SetProcessing(needFx || needUv);
     }
 
@@ -563,7 +579,7 @@ public sealed partial class ActorSeqEffects : Node
         }
 
         if (fx != null) fx.StepSequence((float)delta, pos);
-        if (uvAnimating) StepUv(pos);
+        if (uvAnimating && !held) StepUv(pos);
         UpdateProcess();
 
         if (Count)

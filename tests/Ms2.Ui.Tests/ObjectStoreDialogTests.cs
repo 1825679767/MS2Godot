@@ -207,6 +207,7 @@ public class ObjectStoreDialogTests
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         var r = Open(DataSets.Var);
         Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        Assert.That((KeyInput.Shared.SkillBlocked, KeyInput.WheelHeld), Is.EqualTo((false, false)), "not the bank's skill channel");
         r.C.Close();
         Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
     }

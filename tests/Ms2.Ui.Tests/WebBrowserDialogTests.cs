@@ -57,6 +57,17 @@ public class WebBrowserDialogTests
         return (c, pages, news);
     }
 
+    [Test, GameData]
+    public void AWindowThatGoesWithoutACloseTakesTheBrowsingFlagOffTheOwnPc()
+    {
+        var browsing = new List<bool>();
+        var (c, _, _) = Open(x => x.PlayerBrowsing += browsing.Add);
+        c.OnCallback("onFocusIn", Array.Empty<object>());
+        Assert.That(browsing.Last(), Is.True);
+        c.Host.Unload();
+        Assert.That(browsing.Last(), Is.False);
+    }
+
     static void Load(UiController c, Action<UiHost> before = null)
     {
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
