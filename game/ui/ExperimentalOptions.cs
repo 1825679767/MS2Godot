@@ -99,6 +99,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         HandheldPreset.Key => Settings.HandheldPresetOn,
         "night_mode" => Settings.NightMode,
+        "master_limiter" => Settings.MasterLimiter,
+        "soft_volume_steps" => Settings.SoftVolumeSteps,
         "music_short_pause" => Settings.MusicShortPause,
         "day_night" => Settings.DayNight,
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
@@ -250,6 +252,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "night_mode":
                 Settings.NightMode = on;
                 NightMode.Apply();
+                break;
+            case "master_limiter":
+                Settings.MasterLimiter = on;
+                MasterLimiter.Apply();
+                break;
+            case "soft_volume_steps":
+                Settings.SoftVolumeSteps = on;
+                SoundBuses.ApplySoftVolumeSteps();
                 break;
             case "music_short_pause": Settings.MusicShortPause = on; break;
             case "day_night": Settings.DayNight = on; break;
