@@ -369,8 +369,14 @@ public sealed partial class NativeMinimap : NativeHudPart
     void StageChanged()
     {
         EndLarge();
-        if (View != null || Height <= MaxHeight) return;
-        SetSize(MaxHeight, WidthOf(MaxHeight));
+        double max = MaxHeight;
+        if (View != null)
+        {
+            if (ownHeight > max) (ownHeight, ownWidth) = (max, WidthOf(max));
+            return;
+        }
+        if (Height <= max) return;
+        SetSize(max, WidthOf(max));
         Refit();
     }
 

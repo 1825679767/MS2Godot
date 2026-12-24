@@ -124,11 +124,10 @@ public sealed partial class NativeMinimap
     /// <summary>Whether the player has the window minimized, behind a field that forces it.</summary>
     bool forcedFrom;
 
-    /// <summary>getSaveData: a large map for the held key is saved as what it goes back to.</summary>
+    /// <summary>getSaveData: a large map for the held key is saved as what it goes back to, a view from outside as the own size behind it.</summary>
     AsObject Save()
     {
-        bool own = View != null && !Large;
-        double height = Large ? keptHeight : own ? ownHeight : Height, width = Large ? keptWidth : own ? ownWidth : Width;
+        var (height, width) = View != null ? (ownHeight, ownWidth) : Large ? (keptHeight, keptWidth) : (Height, Width);
         return Host.Obj(("width", Math.Ceiling(width)), ("height", Math.Ceiling(height + PanelBelowPlayersY)), ("scale", Large ? keptZoom : Zoom), ("bgAlpha", Whole(BackAlpha)), ("mapAlpha", Whole(MapAlpha)),
             ("fullmap", Large ? keptWhole : WholeMap), ("minimize", Forced ? forcedFrom : Large ? keptMinimized : Minimized));
     }

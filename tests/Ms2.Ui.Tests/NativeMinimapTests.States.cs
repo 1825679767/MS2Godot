@@ -86,6 +86,41 @@ public partial class HudTests
         Assert.That(Tips(), Is.EqualTo((2, "Tooltip destroyTooltip")), "the boss is hidden");
     }
 
+    /// <summary>A view from outside that shows the large map: what is saved is still the minimap's own size.</summary>
+    [Test, GameData]
+    public void TheLargeMapOfAViewFromOutsideIsNotSaved()
+    {
+        var r = new MapRig(true);
+        string own = r.Saved();
+        r.C.Native.Show(new MinimapView(100, 50, 180, 140, Bare: true));
+        Assert.That(r.Saved(), Is.EqualTo(own), "the view");
+        r.C.OnTabKeyDown();
+        Assert.That(r.Saved(), Is.EqualTo(own), "its large map");
+        r.C.OnTabKeyUp();
+        r.C.Native.Show(null);
+        Assert.That(r.Saved(), Is.EqualTo(own), "the own place again");
+    }
+
+    /// <summary>The stage shrinks under a view from outside: the minimap that comes back fits it.</summary>
+    [Test, GameData]
+    public void AMinimapBehindAViewFitsAStageThatShrank()
+    {
+        double Height(bool view)
+        {
+            var r = new MapRig(true);
+            r.Move(100, 200);
+            r.Run(2);
+            for (int i = 0; i < 30; i++) r.H.Player.Wheel(3);
+            var n = r.C.Native;
+            if (view) n.Show(new MinimapView(100, 50, 180, 140, Bare: true));
+            (r.H.Player.StageW, r.H.Player.StageH) = (1280, 500);
+            r.H.Invoke("changeStageSize");
+            if (view) n.Show(null);
+            return n.Height;
+        }
+        Assert.That(Height(true), Is.EqualTo(Height(false)).Within(.01));
+    }
+
     /// <summary>The words of the icon list are measured when it is built, not with every move over it.</summary>
     [Test, GameData]
     public void TheIconListIsMeasuredOnce()
