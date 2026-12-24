@@ -99,7 +99,7 @@ public class WiringGuardTests
     public void TheKeyLayoutQuestionTestsTheDevice()
     {
         foreach (string file in new[] { "game/ui/HudScene.KeySettingSelect.cs", "game/ui/GameOptionHost.cs" })
-            Assert.That(Source(file), Does.Match(@"AsksByItself\((hudModel\.)?IsFeatureEnabled\(0xaf\), TouchScreen\.Device\)"), file);
+            Assert.That(Source(file), Does.Match(@"AsksByItself\((hudModel\.)?IsFeatureEnabled\(0xaf\), TouchDisplay\.Device\)"), file);
     }
 
     [Test]

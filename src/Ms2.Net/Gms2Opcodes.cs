@@ -277,6 +277,7 @@ static class Gms2Opcodes {
         [Inbound.FieldBanner] = 0x115,      // KMS 0x113 + 2 (between SuperWorldChat 0x114 and Microgame 0x116)
         [Inbound.HomeAction] = 0xEC,            // upstream SendOp HomeAction
         [Inbound.WorldChampion] = 0x120,        // opcodes-kms2.tsv (confirmed, +2); upstream SendOp names 0x121 WorldChampion, but the GMS2 0x121 packets seen carry the field war announce
+        [Inbound.SyncValue] = 0x122,            // KMS2 0x120 + 2: the global switch's case of @gms 0x140c2bd20
         [Inbound.FieldWar] = 0x121,             // the KMS2 0x11F + 2 (inside the confirmed +2 band 0x11C..0x12B); the GMS2 0x121 packets seen carry the field war announce
         [Inbound.TaskEvent] = 0xFB,             // upstream SendOp TaskEvent
         [Inbound.HideAndSeek] = 0x12D,          // upstream SendOp HideAndSeek

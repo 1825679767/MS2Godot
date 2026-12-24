@@ -207,7 +207,7 @@ public sealed partial class NativePictures
     }
 
     IEnumerable<NativePicture> AllPictures() =>
-        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.SelectMany(q => q.Pictures)));
+        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.Concat(tracks.Values).SelectMany(s => s.Parts.Where(q => q.Pictures != null).SelectMany(q => q.Pictures)));
 
     /// <summary>The files of the pages the pictures hold now.</summary>
     internal List<string> HeldFiles() => pages.Keys.ToList();

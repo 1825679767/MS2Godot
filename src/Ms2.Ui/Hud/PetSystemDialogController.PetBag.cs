@@ -220,9 +220,10 @@ public partial class PetSystemDialogController : IPetSlotOwner
     IDictionary<string, object> PetBagTooltip(int index)
     {
         if (Model == null || !Model.HasLocalPlayer || AsItem(PetSlotItem(index)) is not { } item) return new AsTooltip();
+        var tip = new ItemTooltip(Model, PetBagTipFlags) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
+        if (tip.FillSkillBook(item)) return tip.Data;      // GMS2: a skill book beside the skill it teaches (petslot.cpp:327)
         var worn = WornFor(item);
         if (worn != null && worn.Uid == item.Uid) return new AsTooltip();
-        var tip = new ItemTooltip(Model, PetBagTipFlags) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
         if (!tip.FillCompare(worn, item)) return new AsTooltip();
         tip.SetEnablePutonBoth("", "");
         DaggerSwap(item, worn);

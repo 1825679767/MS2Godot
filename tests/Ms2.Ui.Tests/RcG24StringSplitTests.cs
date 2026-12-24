@@ -37,6 +37,37 @@ public class RcG24StringSplitTests
         Assert.That(g.AdditionalDescription(10000031, 1, "name"), Is.EqualTo("Headbutt"), "gms string/en/koradditionaldescription_1.xml");
     }
 
+    /// <summary>The global tooltip reads "uiDescription" (ASTooltip::SetSkillDescription @gms 0x1405413a0) of exactly the level
+    /// asked for (CStringTable::FUN_141815160, stringtable.cpp:1526: no fall back to a lower level, as the Korean one has); the
+    /// Korean tooltip reads "name" of the skill's one row, filled for the level.</summary>
+    [Test]
+    [GameData]
+    public void EverySkillLevelShowsItsClientsDescription()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var g = GameTables.Shared(packs, "en");
+        bool gms2 = DataSets.Name == "gms2";
+        var rows = new Dictionary<(uint, int), string>();
+        if (gms2)
+            foreach (var n in packs.List("Xml").Where(n => n.StartsWith("string/en/korskilldescription", StringComparison.OrdinalIgnoreCase)))
+                foreach (var e in Ms2.Formats.World.GameStrings.Parse(packs.Read("Xml", n)).Root.Elements("key"))
+                    if (uint.TryParse((string)e.Attribute("id"), out uint id) && (string)e.Attribute("uiDescription") is { Length: > 0 } text)
+                        rows[(id, (int?)e.Attribute("level") ?? 1)] = text.Replace("\\n", "\n");
+        int shown = 0, none = 0;
+        var wrong = new List<string>();
+        foreach (var s in g.Skills.Skills.Values)
+            foreach (var lv in s.Levels)
+            {
+                string text = Ms2.Ui.Skills.SkillTooltip.Description(g, s.Id, lv.Level);
+                if (text.Length != 0) shown++; else none++;
+                if (gms2 ? text != rows.GetValueOrDefault((s.Id, lv.Level), "") : text.Length != 0 && string.IsNullOrEmpty(g.SkillDescriptionText(s.Id)))
+                    wrong.Add($"{s.Id}/{lv.Level}");
+            }
+        TestContext.Out.WriteLine($"{shown} levels with a text, {none} without, {wrong.Count} wrong");
+        Assert.That(shown, Is.GreaterThan(500));
+        Assert.That(wrong, Is.Empty, string.Join(", ", wrong.Take(20)));
+    }
+
     /// <summary>The raw uiDescription of a GMS2 row ("\\n" as a line break), "" without one.</summary>
     static string Raw(PackSet packs, string file, uint id, int level) =>
         ((string)Ms2.Formats.World.GameStrings.Parse(packs.Read("Xml", "string/en/" + file)).Root.Elements("key")

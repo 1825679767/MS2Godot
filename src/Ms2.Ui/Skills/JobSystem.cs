@@ -70,6 +70,8 @@ public sealed class JobSystem
     /// <summary>MyPC::GetLapenshardSkillLevel, read with feature 0xd3.</summary>
     public Func<uint, ushort> LapenshardLevel = _ => 0;
     public Func<int, bool> IsFeatureEnabled = _ => false;
+    /// <summary>PC::GetNormalAttackSkillId of the player (0 = none), the first answer of the GMS2 learnt test.</summary>
+    public Func<int> NormalAttackSkill = () => 0;
 
     public JobSystem(SkillTables tables) { t = tables ?? SkillTables.Empty; }
 
@@ -80,8 +82,10 @@ public sealed class JobSystem
         var jobs = new JobSystem(model.Tables.Skills)
         {
             IsFeatureEnabled = model.IsFeatureEnabled, SkillSet = () => model.SkillSets.Current, TierLevel = model.SkillTiers.GetSkillLevel,
+            NormalAttackSkill = () => model.NormalAttackSkill,
         };
         jobs.Read(book);
+        jobs.FollowLevel(model.Player.Level);
         return jobs;
     }
 
@@ -136,6 +140,8 @@ public sealed class JobSystem
     /// (IsLearn): learnt when the rank reaches its job level, changed when it was not learnt before, its sub skills synced;
     /// then RecalcPoints. The level itself is not read (checked against the exe: the compare is the rank at +0x5c against
     /// GetJobLevel). Refresh's NotifySkill of each learnt skill (jobsystemcli.cpp:182) has no listener here.
+    /// The GMS2 rule (CJobClass::UpdateLearnable @gms 0x1403b6230, jobsystem_gms2.cpp:229) reads the level: learnt from the
+    /// &lt;learn&gt; row's level on when the sub job reaches the skill's subJobCode; changed only for a row with a level.
     /// </summary>
     public void UpdateLearnable(int level)
     {
@@ -143,11 +149,27 @@ public sealed class JobSystem
         {
             if (!s.IsLearn) continue;
             bool was = s.Learned;
-            s.Learned = Rank >= s.JobLevel;
-            s.Changed = !was && s.Learned;
+            if (Job is { IsGms2: true })
+            {
+                s.Learned = level >= s.Data.LearnLevel && SubJob >= s.Data.SubJobCode;
+                s.Changed = !was && s.Learned && s.Data.LearnLevel > 0;
+            }
+            else
+            {
+                s.Learned = Rank >= s.JobLevel;
+                s.Changed = !was && s.Learned;
+            }
             SyncSubSkills(s);
         }
         RecalcPoints();
+    }
+
+    /// <summary>The global client has one job system, which <see cref="UpdateLearnable"/> brings to each new level; a window here
+    /// reads the server's book into its own, which can be older than the last level. A Korean book is left as it came: its rule
+    /// reads the rank, which only a new book changes.</summary>
+    public void FollowLevel(int level)
+    {
+        if (Job is { IsGms2: true } && level > 0) UpdateLearnable(level);
     }
 
     /// <summary>SyncSubSkills @0x14063a330 (:489): the job row's sub skills take the skill's learnt state and its level,
@@ -181,34 +203,21 @@ public sealed class JobSystem
     /// JobSystemCli::vfunc_2 @0x140a6da90 (jobsystemcli.cpp:81): an unknown skill is not learnt; a skill that is not a book
     /// skill kind (SkillData::FUN_1407e9f30: main types 1, 3-5, 7, 10, 11, 13-15, 17-19) is; then the skill set, the tier
     /// option, the lapenshard level (feature 0xd3), the tier of the skill it is a sub skill of; then JobSystem::vfunc_2 (:214),
-    /// the book's learnt flag.
+    /// the book's learnt flag. A GMS2 row takes the GMS2 client's (@gms 0x14057cc50, jobsystemcli_gms2.cpp:105): the player's
+    /// normal attack skill now (<see cref="NormalAttackSkill"/>) and the kinds of <see cref="SkillData.Gms2NotBookKind"/> are
+    /// learnt, every other skill, the swim dash and the wall climbing too, needs one of the rest (the lapenshard level behind
+    /// that client's feature 0xe8; INFERRED: KMS 0xd3, the same feature). 0 B.
     /// </summary>
     public bool IsLearned(uint id)
     {
         var d = t.GetSkillData(id);
         if (d == null) return false;
-        if (!IsBookSkillKind(d)) return true;
+        if (d.Gms2NotBookKind is { } free ? free || id == (uint)NormalAttackSkill() : !IsBookSkillKind(d)) return true;
         return LearnedPastKind(id);
     }
 
-    /// <summary>
-    /// The GMS2 client's JobSystemCli::vfunc_2 @0x14057cc50 (CJobSystemCli vtable 0x141905fd8, slot 2), which the skill book
-    /// check reads (<see cref="Items.SkillBookItem.Check"/>): an unknown skill is not learnt (@0x140462a40); a skill of the
-    /// GMS2 kind short cut (<see cref="SkillData.Gms2NotBookKind"/>) is; then, as KMS, the skill set, the tier option, the
-    /// lapenshard level (the GMS2 client's feature 0xe8; INFERRED: KMS 0xd3, the same feature), the sub skill's parent tier and
-    /// the book's learnt flag. A KMS row (no GMS2 kinds) uses <see cref="IsBookSkillKind"/> as <see cref="IsLearned"/>.
-    /// STILL-OPEN: the first test, the owner's @0x140ba1b60() == the skill (learnt), is not decoded (it reads the PC's +0x1b20
-    /// block or +0x770 of @0x14097f440); a skill book's skill matching it would read as learnt in the client.
-    /// Kept apart from <see cref="IsLearned"/>, which the casts read: switching those on the GMS2 data to this rule without the
-    /// first test would refuse skills the client lets through it.
-    /// </summary>
-    public bool IsLearnedGms2(uint id)
-    {
-        var d = t.GetSkillData(id);
-        if (d == null) return false;
-        if (d.Gms2NotBookKind ?? !IsBookSkillKind(d)) return true;
-        return LearnedPastKind(id);
-    }
+    /// <summary>The skill's row is of the GMS2 data.</summary>
+    public bool IsGms2Skill(uint id) => t.GetSkillData(id) is { IsGms2Row: true };
 
     /// <summary>vfunc_2 after its kind short cut (jobsystemcli.cpp:88-113; GMS2 @0x14057ccf2 on).</summary>
     bool LearnedPastKind(uint id)
@@ -234,7 +243,8 @@ public sealed class JobSystem
 
     /// <summary>
     /// JobSystemCli::vfunc_1 @0x140a6d910 (:58): the skill set's level, the lapenshard level (feature 0xd3), else JobSystem::vfunc_1
-    /// (:193): a book skill at min(max level, learnt level + bonus), a skill outside the book that is not a book skill kind at level 1.
+    /// (:193): a book skill at min(max level, learnt level + bonus), a skill outside the book that is not a book skill kind at level 1
+    /// (GMS2, JobSystem::vfunc_1 @gms 0x1403b76d0: only the kinds type 3, so not the emotions).
     /// </summary>
     public SkillLevelData LevelData(uint id)
     {
@@ -250,7 +260,7 @@ public sealed class JobSystem
             return d.GetLevelData(Math.Min((int)d.MaxLevelRaw, level + bonus));
         }
         var other = t.GetSkillData(id);
-        return other != null && !IsBookSkillKind(other) ? other.GetLevelData(1) : null;
+        return other != null && (other.IsGms2Row ? other.Gms2Type == 3 : !IsBookSkillKind(other)) ? other.GetLevelData(1) : null;
     }
 
     /// <summary>MyPC::GetSkillLevel @0x141528b80 (mypc.cpp:2727): the level of <see cref="LevelData"/>, 1 without one.</summary>

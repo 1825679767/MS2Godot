@@ -954,6 +954,24 @@ public class BlackMarketDialogTests
         return found;
     }
 
+    /// <summary>FUN_141349210 (unit_141347b10.cpp:401): a listed skill book of the global data shows the skill it teaches beside it,
+    /// never the worn gear; the buy line is on the item, and only on the search page.</summary>
+    [Test, GameData("gms2")]
+    public void AListedSkillBookShowsItsSkill()
+    {
+        var r = new Rig();
+        int id = Gms2SkillBookTooltipTests.Book;
+        r.C.Model.HasLocalPlayer = true;
+        Gms2SkillBookTooltipTests.SetPlayer(r.C.Model);
+        r.Search(new BlackMarketProduct
+        {
+            Id = 501, Count = 1, UnitPrice = 5000, ListedTime = 10, ExpireTime = 200, ItemId = id, SellerAccountId = 5,
+            Item = new EquipItem { Id = id, Uid = 5010, Rarity = 1, Amount = 1 },
+        });
+        for (int i = 0; i < 6; i++) r.H.Player.Tick();
+        Gms2SkillBookTooltipTests.IsBook(r.C.GetUserData("getEquipmentItemTooltip", new object[] { "501" }), r.C.Model, id, "#758");
+    }
+
     /// <summary>
     /// UIBlackMarketDialog::vfunc_45 (@0x1418d0270, uiblackmarketdialog.cpp:299-325) and FUN_1413490b0 / FUN_141349210
     /// (@0x1413490b0, unit_141347b10.cpp:379-457): getEquipmentItemTooltip returns an equipped-gear compare tooltip

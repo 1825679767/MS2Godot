@@ -6,7 +6,7 @@ using Ms2.Ui.Skills;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The perf gate's target bar in a fight, the session's last window. <c>target</c>: a boss with <see cref="GateTargetEffects"/>
+/// The perf gate's target bar in a fight. <c>target</c>: a boss with <see cref="GateTargetEffects"/>
 /// effects is hit every <see cref="GateHitEvery"/> frames, so its fill is moving in every frame and its number changes with every
 /// hit. The hits and the effects go in where the server's packets do, so both kinds of bars do the same work.
 /// </summary>

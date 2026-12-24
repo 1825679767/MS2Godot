@@ -59,6 +59,8 @@ public sealed class SkillCooltimes
     /// <summary>The owner's current attack speed (stat 0xd of row 2) that StateSkill::GetMotionSpeedScale reads
     /// (<see cref="SkillCast.MotionSpeedScale"/>); the live session feeds the own player's. 100 (the speed as is) until then.</summary>
     public Func<long> AttackSpeed = () => 100;
+    /// <summary>The current field's map type (<see cref="SkillCast.MotionSpeedScale"/>); the live session feeds it.</summary>
+    public Func<int> MapType = () => 0;
     /// <summary>PC::FUN_1416628f0(0x3ea, id) (pc.cpp:2176, CEquipment::FUN_1411e13e0): the count of the skill stat option 0x3ea,
     /// the flat cooldown reduce; the HUD feeds the own buff list's <see cref="AdditionalBuffList.SkillInvokeOption"/>.</summary>
     public Func<uint, float> FlatReduce = _ => 0f;
@@ -150,6 +152,8 @@ public sealed class SkillCooltimes
         {
             float reduce = 0f;
             if (s.CooldownGroupId != 0) reduce = GroupReduceRate(s.CooldownGroupId);
+            // GMS2 also takes special ability 0x23's flat values off here (gms2 skill.md, "cooldown"); its item option tables only
+            // have rates (skillcooldown_rate_base), so there is none to take.
             float flat = 0f, rate = reduce;
             if (!s.IgnoreReduceCooldown)
             {
@@ -194,13 +198,13 @@ public sealed class SkillCooltimes
         var d = r.Skill;
         if (!NearlyZero(cool) && !d.Condition.UseCoolDownShowUI)
         {
-            cool /= SkillCast.MotionSpeedScale(r, AttackSpeed());
+            cool /= SkillCast.MotionSpeedScale(r, AttackSpeed(), MapType());
             comboFlag = true;
         }
         else if (seq != null && r.Motion < r.Level.Motions.Count)
         {
             var motion = r.Level.Motions[r.Motion];
-            float speed = SkillCast.MotionSpeedScale(r, AttackSpeed());
+            float speed = SkillCast.MotionSpeedScale(r, AttackSpeed(), MapType());
             comboTime = KeyTime(seq, "combo") / speed;
             var combo = r.Level.Combo;
             uint swapTo = combo.SwapSkill;
@@ -231,7 +235,9 @@ public sealed class SkillCooltimes
         }
         if (NearlyZero(cool) && comboTime > 0f)
         {
-            cool = comboTime;
+            // GMS2 (@gms 0x140b4fc30, features 0xf8 and 0x10b on): only the combo mark. The cooldown stays 0, so Start keeps the
+            // whole combo time and the time already played does not come off.
+            if (!d.IsGms2Row) cool = comboTime;
             comboFlag = true;
         }
         cool = cool - elapsed < 0f ? 0f : cool - elapsed;

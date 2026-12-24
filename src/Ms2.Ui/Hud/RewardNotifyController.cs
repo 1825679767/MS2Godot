@@ -302,11 +302,17 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     /// <summary>The item data of an id (CItemDataTable::GetItemData); null uses the model's table.</summary>
     public Func<int, Ms2.Ui.Items.ItemData> ItemOf;
 
+    /// <summary>The player is on a global session's survival field: its items (CItemData::GetCategory 14, property survival) get no
+    /// toast there (uirewardnotify.cpp:345, :383). Unset on a Korean session.</summary>
+    public Func<bool> SurvivalField;
+
+    bool Unseen(Ms2.Ui.Items.ItemData d) => d.Survival != 0 && SurvivalField?.Invoke() == true;
+
     /// <summary>FUN_141abf6e0 (uirewardnotify.cpp), the reactor reward (OnReactor mode 4): nothing without the item's data;
     /// else msg 0x687 with GetTextColor(grade) and the item name, the item's GetIconPath, the grade, IsPieceItem and the id.</summary>
     public void ShowItemReward(int itemId, int grade)
     {
-        if ((ItemOf ?? Model.Tables.Items.Get)(itemId) is not { } d) return;
+        if ((ItemOf ?? Model.Tables.Items.Get)(itemId) is not { } d || Unseen(d)) return;
         ShowItem(itemId, grade, Model.Tables.Items.TextColor(grade), Model.Tables.ItemName(itemId), d.IconPath, d.IsPieceItem);
     }
 
@@ -352,7 +358,7 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     {
         if (Ms2.Formats.World.DropPickup.IsSpecialId(itemId)) return;
         if (name == null && icon == null) { ShowItemReward(itemId, grade); return; }
-        if ((ItemOf ?? Model.Tables.Items.Get)(itemId) is not { } d) return;
+        if ((ItemOf ?? Model.Tables.Items.Get)(itemId) is not { } d || Unseen(d)) return;
         ShowItem(itemId, grade, Model.Tables.Items.TextColor(grade), name ?? Model.Tables.ItemName(itemId), icon ?? d.IconPath, d.IsPieceItem);
     }
 

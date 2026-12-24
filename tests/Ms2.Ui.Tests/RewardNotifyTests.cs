@@ -252,6 +252,29 @@ public class RewardNotifyTests
         Assert.That(c.Pending, Is.EqualTo(1));
     }
 
+    /// <summary>uirewardnotify.cpp:345, :383 of the global client: a survival item (category 14) has no toast on a survival field.</summary>
+    [Test]
+    [GameData]
+    public void ASurvivalItemHasNoToastOnASurvivalField()
+    {
+        var (_, c, _) = Load();
+        bool survival = true;
+        c.SurvivalField = () => survival;
+        c.ItemOf = id => new Ms2.Ui.Items.ItemData { Id = id, Survival = id == 5 ? 1 : 0 };
+        c.Block = true;
+        c.ShowItemReward(5, 2);
+        c.ShowPickedItem(5, 2);
+        c.ShowPickedItem(5, 2, "Own", "x.png");
+        Assert.That(c.Pending, Is.Zero);
+        c.ShowItemReward(6, 2);
+        c.ShowPickedItem(6, 2, "Own", "x.png");
+        Assert.That(c.Pending, Is.EqualTo(2), "every other item keeps its toast");
+        survival = false;
+        c.ShowItemReward(5, 2);
+        c.ShowPickedItem(5, 2, "Own", "x.png");
+        Assert.That(c.Pending, Is.EqualTo(4), "and so does the survival item on another field");
+    }
+
     [Test]
     [GameData]
     public void ExplorationRoundRewardToastsOnlyItemRounds()

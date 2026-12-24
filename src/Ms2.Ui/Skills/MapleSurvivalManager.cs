@@ -325,8 +325,9 @@ public sealed class MapleSurvivalManager
         if (Gms2()) Sound(MatchBoxSound);
     }
 
-    /// <summary>OnMatchBox (:359-368; GMS 0x6e2110): join or the countdown run out (the box text says the player enters then) accept,
-    /// cancel refuses with reason 0.</summary>
+    /// <summary>OnMatchBox (:359-368; GMS @0x1405828b0): join accepts, cancel refuses with reason 0. The countdown's end accepts here
+    /// on purpose: the global handler has no timer test and gets the end as button 1, as Escape, so it refuses, although
+    /// the box text says that the player enters by itself then.</summary>
     public bool OnMatchBox(int result, MessageBoxData box)
     {
         if ((box?.Timer.Button ?? 0) != 0 || result == 0) AcceptMatch();
@@ -334,8 +335,9 @@ public sealed class MapleSurvivalManager
         return true;
     }
 
-    /// <summary>OnRejoinBox (:370-375; GMS 0x6e2140): join pressed (not the countdown) rejoins. In the global client this is the
-    /// squad's match box, and its countdown's end joins too (@0x140582a40).</summary>
+    /// <summary>OnRejoinBox (:370-375; GMS @0x140582a40): join pressed (not the countdown) rejoins. In the global client this is the
+    /// squad's match box; its countdown's end joins here on purpose, as <see cref="OnMatchBox"/>'s (the global handler sends
+    /// nothing then).</summary>
     public bool OnRejoinBox(int result, MessageBoxData box)
     {
         bool countdown = (box?.Timer.Button ?? 0) != 0;

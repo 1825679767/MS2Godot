@@ -119,7 +119,12 @@ for s in "${scenes[@]}"; do
     # the launcher's form: LauncherArgs reads only --ip=HOST and --port=PORT (a value after a space is skipped)
     # and an address alone is not the live mode: it takes a ticket or MS2_LIVE_ACCOUNT (LiveSession.CommandLineLogin), else the
     # scene logs in to the offline list and passes with no server
-    e=${env//@TMP@/$tmp}
+    e=${env//@TMP@/$tmp}; e=${e//@RUN@/$run}
+    # SEED_UIGEN=1 in a scene's env, with its own XDG_DATA_HOME: the run starts from the shared client cache (the script named by
+    # SCENES_UIGEN_SEED, called as "fill FOLDER"), not from a cold profile whose windows run interpreted
+    if [[ " $e " == *" SEED_UIGEN=1 "* && -n "${SCENES_UIGEN_SEED:-}" ]]; then
+      for w in $e; do [[ $w == XDG_DATA_HOME=* ]] && bash "$SCENES_UIGEN_SEED" fill "${w#XDG_DATA_HOME=}"; done
+    fi
     drv="--display-driver x11"; [ "$need" != headless ] || drv=--headless
     if [ "$need" = live ]; then a="$a --ip=${MS2_SCENES_SERVER%:*} --port=${MS2_SCENES_SERVER#*:}"; e="MS2_LIVE_ACCOUNT=$MS2_RETRY_ACCOUNT $e"; fi
     # the wrapper goes outside the limit: a wait for a heavy slot is not the scene's run time

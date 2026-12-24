@@ -319,14 +319,14 @@ public sealed partial class ItemOptionTables
     }
     /// <summary>
     /// LoadSpecialAbilityStringTable (specialability.cpp:131): the rows of table/specialAbilityStringTable.xml. A pack without
-    /// the table (the GMS2 data) takes the STAND-IN rows of <see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows"/>, as
-    /// the additional effects do (GameTables.SpecialAbilityTypes), with the value texts GameTables files from the pack's
+    /// the table (the GMS2 data) takes the rows 1-0xb3 of <see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows"/>, the global
+    /// client's numbers (@gms 0x140470190), with the value texts GameTables files from the pack's
     /// common strings (<see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.LegacyValueTexts"/>). INFERRED: the GMS2 data names
-    /// the kind of 153 of the 206 rows in its own files (item options &lt;name&gt;_rate_base / _value_base, additional effects
+    /// the kind of most rows in its own files (item options &lt;name&gt;_rate_base / _value_base, additional effects
     /// &lt;name&gt;rate / &lt;name&gt;value) and every one is the row's valueType but the rates of
     /// pvpdamageincrease and pvpdamagereduce in 6 option rows (<see cref="Gms2Values"/>) and one penvalue among 6,139 rate uses, which is
-    /// dropped as having no KMS ability; STILL-OPEN: the other 53 rows are not used in the GMS2 data
-    /// and keep the KMS valueType unchecked.
+    /// dropped as having no KMS ability; the rows that no GMS2 file uses
+    /// keep the KMS valueType, which nothing in the data tests.
     /// </summary>
     Def[] Specials() => specials.Value;
 
@@ -334,7 +334,12 @@ public sealed partial class ItemOptionTables
     {
         const string path = "table/specialabilitystringtable.xml";
         var root = Root(path);
-        if (root == null && packs != null && !packs.Exists("Xml", path)) root = Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable().Root;
+        if (root == null && packs != null && !packs.Exists("Xml", path))
+        {
+            root = Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable().Root;
+            // the rows past the client's numbers are for the effects only
+            root.Elements("key").Skip(Ms2.Ui.Skills.Gms2SpecialAbilities.LastId).ToList().ForEach(e => e.Remove());
+        }
         return Defs(root, 0xcf, specialValueNames);
     }
 
@@ -374,6 +379,7 @@ public sealed partial class ItemOptionTables
     /// (case-insensitive), 0 when none.</summary>
     public int FindSpecialByName(string name)
     {
+        if (string.IsNullOrEmpty(name)) return 0;   // a GMS2 number without a name (Gms2SpecialAbilities.DefaultRows)
         var s = Specials();
         for (int i = 0; i < s.Length; i++)
             if (s[i] != null && string.Equals(s[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;

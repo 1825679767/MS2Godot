@@ -685,6 +685,9 @@ public sealed class RemotePcStates
     /// sends skill mode 4 with its record's cast id through the plain send (FUN_140710590), for any PC's skill state, not
     /// only the own one. The server finds no such cast of the sender's and drops it.</summary>
     public Action SkillStopSent;
+    /// <summary>Whether the running cast steers a shot by the global client's rule (EndOfSequence @gms 0x140c7db50, a magic control
+    /// skill with its guide in the caster's slot): its sequence plays again at its end. Null is no.</summary>
+    public Func<bool> CastControlled;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
     public Action SkillExited;
     /// <summary>PC::FUN_141663d00(m_ptRot) (pc.cpp:2389-2403) from StateSkill::vfunc_4 (stateskill.cpp:449-450): the PC's
@@ -763,6 +766,11 @@ public sealed class RemotePcStates
     /// SetActor): the loop end effect ("endLoopKeepEffect", PlayLoopEndEffect :2376-2388) and the end effect (the state's
     /// exit, :536-545); the effect xml.</summary>
     public Action<string> InsertEffect;
+    /// <summary>The m_b31 of the effect request that <see cref="KeepEffect"/>, <see cref="InsertEffect"/> or
+    /// <see cref="TagEffect"/> is called for: true when it also shows on a player the optimizer hides
+    /// (<see cref="SkillTagEffects.MotionEffects.IgnoreHide"/>). False for every request that does not set it: the loop and
+    /// tag effects, the dash (StateDash::vfunc_4, state.cpp:1791-1795) and the summoned pet's.</summary>
+    public bool EffectIgnoresHide { get; private set; }
     /// <summary>GetCommonResource()-&gt;m_strDashEffect (+0x270, commonresource.cpp:156: the common resource key
     /// "jump_Dash"), the effect StateDash::vfunc_4 inserts on the PC (<see cref="InsertEffect"/>); empty for none.</summary>
     public string DashEffect = "";
@@ -1448,7 +1456,9 @@ public sealed class RemotePcStates
         // AnimActivated (:750-761) once the new record's sequence is the target: m_n84 is 0 for a new record
         if (Cur == StateSkill && castTagIds.Motion == 0 && !string.IsNullOrEmpty(castEffects.Motion))
         {
+            EffectIgnoresHide = castEffects.IgnoreHide;   // :759
             castTagIds.Motion = KeepEffect?.Invoke(castEffects.Motion) ?? 0;
+            EffectIgnoresHide = false;
             CastEffectKept();
         }
     }
@@ -1467,6 +1477,7 @@ public sealed class RemotePcStates
     {
         if (Cur != StateSkill) return;
         if (castCharging || castRepeat > 0) return;
+        if (CastControlled?.Invoke() == true) { pc.SeekCast(0f); return; }
         castLoop = true;
         castAttack = 0;
         if (castMotion + 1 >= castMotionCount) EndSkill();
@@ -1564,11 +1575,13 @@ public sealed class RemotePcStates
             castLoop = true;
             castInLoop = false;   // :996
         }
+        EffectIgnoresHide = castEffects.IgnoreHide;   // :2369, :2385
         switch (SkillTagEffects.LoopKeepKey(key))   // :1039-1045
         {
             case 1: castTagIds.StartLoopKeep(castEffects.LoopKeep, KeepEffect); CastEffectKept(); break;
             case 2: castTagIds.EndLoopKeep(castEffects.LoopEnd, StopEffect, InsertEffect); break;
         }
+        EffectIgnoresHide = false;
     }
 
     /// <summary>ClampedElapsedAfter16ms (stateskill.cpp): the time <paramref name="now"/> is past <paramref name="start"/>,
@@ -1888,8 +1901,10 @@ public sealed class RemotePcStates
             // effect, then the loop keep effect stops. Stunned: AdditionalCliList::IsStunned is m_motion.m_nStun, which
             // AdditionalCliList::FUN_1409713b0 (additionalcli_2.cpp:786-830) sets and ResetSums clears at the next sum of a
             // changed list (<see cref="Stunned"/>), whatever state is entered.
+            EffectIgnoresHide = castEffects.EndIgnoreHide;   // :543
             castTagIds.End(SkillTagEffects.ExitStops(Dead, Stunned(), state, castNotKeepEffect), StopEffect, ReleaseEffect,
                 castEffects.End, InsertEffect);
+            EffectIgnoresHide = false;
             SkillExited?.Invoke();
         }
         Exit(Cur, state);
@@ -4958,7 +4973,7 @@ public sealed class RemotePcStates
         pc.StopJump();
         glideEffect = GlideEffect?.Invoke(Glide.EffectIdle) ?? 0;
         glideEffectScope = glideEffect != 0 ? StateEffectScope?.Invoke() : null;
-        Emotion?.Offsets(Glide.NameTagOffset, Glide.NameTagOffset);   // FUN_141670330 / FUN_141670360
+        Emotion?.Offsets(Glide.NameTagOffset, Glide.HpBarOffset);   // FUN_141670330 / FUN_141670360
         pc.PlaySequence(Glide.AniIdle, pc.AnimSpeed);
     }
 

@@ -29,6 +29,15 @@ public sealed class SlotWorld
     /// <summary>DAT_143ab2898: the meso.</summary>
     public long Meso;
     public bool IsDead, IsRiding, IsBattleRiding;
+    /// <summary>PCBase::GetGender of the own player, for a GMS2 skill's &lt;beginCondition gender&gt;; -1 while unknown, which
+    /// passes.</summary>
+    public int Gender = -1;
+    /// <summary>CAchieveManager::IsGradeCleared(trophy, grade), grade 0 for the trophy's highest one; false for a trophy without
+    /// data. Null (a world with no trophies) passes.</summary>
+    public Func<int, int, bool> AchieveCleared;
+    /// <summary>StateSkill::FUN_1417e93a0(owner, skill, level, 1, 0): the first attack finds a target
+    /// (<see cref="SkillAttackFire.HasCastTarget"/>). Null (a world with no objects) passes.</summary>
+    public Func<SkillLevelData, bool> HasTarget;
 
     /// <summary>Unk_Inventory (g_143ab2a90): the bag items.</summary>
     public IEnumerable<EquipItem> Inventory = Array.Empty<EquipItem>();
@@ -65,6 +74,10 @@ public sealed class SlotWorld
     /// (<see cref="SpCostOf"/>), the base cost.</summary>
     public Func<uint, long, long> SpCost = (_, sp) => sp;
 
+    /// <summary>AdditionalCliList::GetSpConsumeChangeHpRate: while it is not 0, a GMS2 skill's sp cost is taken from the hp
+    /// (<see cref="AdditionalBuffList.SpConsumeChangeHpRate"/>).</summary>
+    public Func<float> SpConsumeChangeHpRate = () => 0f;
+
     /// <summary>
     /// CSkillSystem::FUN_14176b960 @0x14176b960 (skillslot.cpp:3359-3367), the sp cost of skill <paramref name="skillId"/> (in
     /// group <paramref name="skillGroupId"/>) whose base cost is <paramref name="sp"/>, which Cost (:3120) and Condition (:3262)
@@ -90,7 +103,7 @@ public sealed class SlotWorld
     /// <summary>HasEnabledWithId / HasEnabledInGroup.</summary>
     public Func<uint, bool> HasEnabledEffect = _ => false;
     public Func<int, bool> HasEnabledEffectGroup = _ => false;
-    /// <summary>Unk_SsBuffs::FUN_140970bf0: the buffs' skill use disable mask (by main type).</summary>
+    /// <summary>Unk_SsBuffs::FUN_140970bf0: the buffs' skill use disable mask (by <see cref="SkillData.DisableBit"/>).</summary>
     public uint BuffSkillMask;
     public Func<uint, bool> SkillUseDisabled = _ => false;
     /// <summary>Unk_SsBuffs::IsItemSlotDisabled(5 rh / 4 lh).</summary>
@@ -110,6 +123,13 @@ public sealed class SlotWorld
     /// <summary>PC::GetNormalAttackSkillId's right-hand item skill (pc.cpp:2885-2890): the layer 5 item of slot 5 (the held item),
     /// else the layer 0 one, its CItemData::FUN_14053dc90 (ItemData.ObjectWeaponSkillId); 0 without one.</summary>
     public int RightHandSkill;
+    /// <summary>PC::GetNormalAttackSkillId (<see cref="SkillCast.NormalAttackSkillId"/>) of the weapon in the hand.</summary>
+    public int NormalAttackSkill;
+    /// <summary>SkillDataTable::GetWeaponSkillId @gms 0x140463cb0 (skilldata_gms2.cpp:193): a skill that depends on the weapon
+    /// (<see cref="SkillData.WeaponDependency"/>, GMS2 rows only) is the own normal attack, every other skill and a world
+    /// without the own pc the id itself.</summary>
+    public uint WeaponSkill(uint skillId) =>
+        HasPc && Tables?.GetSkillData(skillId)?.WeaponDependency == true ? (uint)NormalAttackSkill : skillId;
     /// <summary>MyPC::GetLapenshardSkillLevel.</summary>
     public Func<uint, ushort> LapenshardLevel = _ => 0;
     /// <summary>MyPC::FUN_14152f860 @0x14152f860 (mypc.cpp:4254): the item id is in the equipped lapenshard map (m_map16f8).</summary>
@@ -146,6 +166,7 @@ public sealed class SlotWorld
         HasEnabledEffect = id => buffs()?.HasEnabledWithId(id) == true;
         HasEnabledEffectGroup = group => buffs()?.HasEnabledInGroup(group) == true;
         SpCost = (id, sp) => SpCostOf(buffs(), HasPc, id, Tables?.GetSkillData(id)?.GroupIds ?? 0, sp);
+        SpConsumeChangeHpRate = () => buffs()?.SpConsumeChangeHpRate ?? 0f;
     }
 
     /// <summary>
@@ -173,9 +194,10 @@ public sealed class SlotWorld
 
     public bool CanUse(EquipItem item) => CanUseItem?.Invoke(item) ?? CanUseItemDefault(item, DateTimeOffset.UtcNow);
 
-    /// <summary>Unk_Inventory::FUN_140a5f180 (inventory.cpp:782) with rarity 0: the amounts of the usable items of the id in
-    /// its tab; 0 for id 0, no player, no item data or a tab outside the book (0-14, and the GMS2 survival tab 15).</summary>
-    public int CountById(int itemId)
+    /// <summary>Unk_Inventory::FUN_140a5f180 (inventory.cpp:782) with rarity 0: the amounts of the usable items of the id (of
+    /// <paramref name="rarity"/> when it is not 0) in its tab; 0 for id 0, no player, no item data or a tab outside the
+    /// book (0-14, and the GMS2 survival tab 15).</summary>
+    public int CountById(int itemId, int rarity = 0)
     {
         if (itemId == 0 || !HasPc || ItemData(itemId) == null) return 0;
         int tab = TabOf(itemId);
@@ -186,18 +208,18 @@ public sealed class SlotWorld
             for (int k = 0; k < list.Count; k++)
             {
                 var i = list[k];
-                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+                if (i.Id == itemId && TabOf(i.Id) == tab && (rarity == 0 || i.Rarity == rarity) && CanUse(i)) sum += i.Amount;
             }
         }
         else if (Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
         {
             foreach (var i in vals)
-                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+                if (i.Id == itemId && TabOf(i.Id) == tab && (rarity == 0 || i.Rarity == rarity) && CanUse(i)) sum += i.Amount;
         }
         else
         {
             foreach (var i in Inventory)
-                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+                if (i.Id == itemId && TabOf(i.Id) == tab && (rarity == 0 || i.Rarity == rarity) && CanUse(i)) sum += i.Amount;
         }
         return sum;
     }
@@ -238,20 +260,24 @@ public static class CastGate
     }
 
     /// <summary>FUN_14176a380 (:3090): the cast's output skill's level when it differs, then the conditions and the cost, for a
-    /// request with the item <paramref name="itemUid"/> (m_n40; 0 for the quick slot's check).</summary>
-    public static int Why(SlotWorld w, SkillLevelData level, bool castAllowed, long itemUid = 0)
+    /// request with the item <paramref name="itemUid"/> (m_n40; 0 for the quick slot's check). A GMS2 row takes the same way
+    /// (CSkillSystem::CheckRemapped @gms 0x140c3e760, skillsystem_gms2.cpp:237), but takes the output skill at the pressed skill's
+    /// level (SetLevel(GetLevel()), the highest it has up to that), learnt or not; two of its tests look at
+    /// <paramref name="showError"/> (m_nShowError), the Korean ones do not.</summary>
+    public static int Why(SlotWorld w, SkillLevelData level, bool castAllowed, long itemUid = 0, bool showError = false)
     {
         uint id = level.Skill.Id;
         uint bas = w.OutputSkill(id);
-        if (bas != 0 && bas != id && w.Jobs?.LevelData(bas) is { } other) level = other;
-        int why = Condition(w, level.Skill, id, itemUid, level.Level);
-        return why != 0 ? why : Cost(w, level, castAllowed);
+        if (bas != 0 && bas != id && (level.Skill.IsGms2Row ? SkillCast.HighestLevel(w, bas, level.Level) : w.Jobs?.LevelData(bas)) is { } other) level = other;
+        int why = Condition(w, level.Skill, id, itemUid, level.Level, showError);
+        return why != 0 ? why : Cost(w, level, castAllowed, showError);
     }
 
     /// <summary>FUN_14176a530 (:3108): ep in a field without ep skills, meso, sp, ep, then the cooldown / recharge.</summary>
-    public static int Cost(SlotWorld w, SkillLevelData lv, bool castAllowed)
+    public static int Cost(SlotWorld w, SkillLevelData lv, bool castAllowed, bool showError = false)
     {
         var skill = lv.Skill;
+        if (skill.IsGms2Row) return Gms2Cost(w, lv, showError);
         if (lv.Ep != 0 && w.Field is { UseEPSkill: false }) return 3;
         if (lv.Meso > w.Meso) return 4;
         if (lv.Sp > 0 && w.Sp < w.SpCost(skill.Id, lv.Sp)) return 6;
@@ -266,6 +292,124 @@ public static class CastGate
         return 0;
     }
 
+    /// <summary>The refusals of a GMS2 row the Korean gate has no reason for; the numbers are ours (the global client shows the
+    /// notice in place and keeps no reason).</summary>
+    public const int NeedLevel = 0x40, NeedGender = 0x41, NeedJob = 0x42, NeedAchieve = 0x43, NeedTarget = 0x44, IsDead = 0x45,
+        NeedItem = 0x46, HandDisabled = 0x47, NotEnoughHp = 0x48;
+
+    /// <summary>ShadowWorld_Skill_Ride (80000227): its cooldown does not hold on a ridee with SurvivalContents01 (158).</summary>
+    const uint RideSkillWithoutCooldown = 80000227;
+
+    /// <summary>The cooldown test the global client's use check (CSkillSystem::CheckUse @gms 0x140c3eaa0, skillsystem_gms2.cpp:277)
+    /// and cost check share: a cooldown runs, or a recharging skill has no charge left.</summary>
+    static bool Gms2Cooling(SlotWorld w, SkillData d)
+    {
+        if (d.RechargeMaxCount > 0) return w.RechargeRemain(d) == 0;
+        if (d.Id == RideSkillWithoutCooldown && w.IsRiding && w.IsFeatureEnabled(158)) return false;
+        return w.CooldownRemain(d.Id, 0) > 0f;
+    }
+
+    /// <summary>
+    /// The global client's cooldown test of a use (CheckUse, skillsystem_gms2.cpp:340-352), which comes before every condition and
+    /// does not ask whether errors are shown: a skill that shows its cooldown is refused with the notice while time is left, any
+    /// other one only while no cast is allowed (else the record waits in the queue).
+    /// </summary>
+    public static int Gms2Cooldown(SlotWorld w, SkillLevelData lv, bool castAllowed)
+    {
+        if (!Gms2Cooling(w, lv.Skill)) return 0;
+        if (lv.Condition.UseCoolDownShowUI) return w.CooldownRemain(lv.Skill.Id, 1) > 0f ? 2 : 0x22;
+        return castAllowed ? 0 : 0x23;
+    }
+
+    /// <summary>
+    /// CSkillSystem::CheckCost @gms 0x140c42680 (skillsystem_gms2.cpp:403): the cooldown first (only with errors shown), ep in a
+    /// field without ep skills, the money, then the stats in their order: hp (4), sp (7), ep (10). With a sp to hp rate
+    /// (GetSpConsumeChangeHpRate) the sp cost is taken from the hp and the sp held is not asked. No row consumes hp or items.
+    /// </summary>
+    static int Gms2Cost(SlotWorld w, SkillLevelData lv, bool showError)
+    {
+        var skill = lv.Skill;
+        if (showError && lv.Condition.UseCoolDownShowUI && Gms2Cooling(w, skill)) return w.CooldownRemain(skill.Id, 1) > 0f ? 2 : 0x22;
+        if (lv.Ep != 0 && w.Field is { UseEPSkill: false }) return 3;
+        if (lv.Meso > w.Meso) return 4;
+        float rate = w.SpConsumeChangeHpRate();
+        long sp = w.SpCost(skill.Id, lv.Sp);
+        if (MathF.Abs(rate) >= 1e-06f)
+        {
+            long hp = (long)((float)w.MaxHp * ((float)sp * rate) * 0.01f) + 1;
+            if (w.Hp < hp) return NotEnoughHp;
+        }
+        else if (w.Sp < sp) return 6;
+        return w.Ep < lv.Ep ? 7 : 0;
+    }
+
+    /// <summary>
+    /// CSkillSystem::CheckConditions @gms 0x140c42c60 (skillsystem_gms2.cpp:499), in its order. The conditions no row of the data
+    /// has are left out: money, continents, dungeon group types, field missions and map categories.
+    /// </summary>
+    static int Gms2Condition(SlotWorld w, SlotField map, SkillData d, SkillLevelData lv, SkillCondition c, bool showError)
+    {
+        // asked only with errors shown (IsDeadState); a slot of a dead player stays gray here as in the Korean client
+        if (w.IsDead) return IsDead;
+        if (d.ActionKind == 0x1e)
+        {
+            if (w.GmLevel < 0x32 || d.Id != Gms2GmGlideSkill)
+            {
+                if (showError && map.MapType == 3 && w.CubeState(6)) return 0xf;
+                if (!map.CheckFly) return 0xf;
+            }
+        }
+        else if (d.ActionKind == 0x1d)
+        {
+            if (!map.CheckClimb) return 0x10;
+            if (w.CubeState(1)) return 0x11;
+        }
+        // a free skill (kinds type 3) and one with an emotion pass
+        if (d.ActionKind != 0x1d && d.Gms2NotBookKind != true && w.CubeState(2)) return 0x13;
+        if (c.Level > w.Level) return NeedLevel;
+        if (c.Gender != 2 && w.Gender >= 0 && c.Gender != w.Gender) return NeedGender;
+        if (c.Jobs.Count != 0 && !c.Jobs.Contains(w.Jobs?.JobGroupId ?? 0)) return NeedJob;   // CJobSystem::FindJobClass
+        foreach (var e in c.RequireEffect)
+            if (!w.HasEnabledEffect(e)) return 0x14;
+        if (c.OnlyShadowWorld && map.ShadowContinent == 0) return 0x15;
+        if (c.OnlyFlyableMap && !map.CheckFly) return 0x16;
+        if (c.RequireMapCodes.Count != 0 && !InMapCodes(c.RequireMapCodes, map.Id)) return 0x17;
+        if (map.SurvivalRules && !c.AllowMapleSurvival) return 0x17;
+        foreach (var g in c.HasNotAdditionalEffectGroup)
+            if (w.HasEnabledEffectGroup(g)) return 0x18;
+        if (w.AchieveCleared != null)
+            foreach (var a in c.Achieves)
+                if (!w.AchieveCleared(a.Id, a.Grade)) return NeedAchieve;
+        if (w.IsBattleRiding && !c.AllowBattleRidingState) return 0x19;
+        if (!w.IsBattleRiding && c.OnlyBattleRidingState) return 0x1a;
+        if (lv is { OnGroundDisable: true } && (w.Grounded() || w.GroundDistance() < 100f)) return 0xe;
+        foreach (var i in c.Items)
+            if (w.CountById(i.Id, i.Rarity) < i.Count) return NeedItem;   // Unk_Inventory::FUN_140a5ed40, no notice
+        if (c.Hp > 0 && c.Hp > w.Hp) return 5;
+        if (w.SpCost(d.Id, c.Sp) is var sp && sp > 0 && sp > w.Sp) return 6;   // s_err_lack_sp here, not the Korean s_err_stat
+        if (c.Ep > 0 && c.Ep > w.Ep) return 5;
+        if (c.Target && lv != null && w.HasTarget?.Invoke(lv) == false) return NeedTarget;
+        if (w.LapenshardLevel(d.Id) > 0 && w.IsMapType9(map.Id)) return 0x1b;
+        if (d.Weapons.Count != 0)
+        {
+            bool match = false, blocked = false;
+            foreach (var wp in d.Weapons)
+            {
+                if (w.Weapon is not { } held
+                    || !(held.Right == wp.RightHand || wp.RightHand == 0)
+                    || !(held.Left == wp.LeftHand || wp.LeftHand == 0)) continue;
+                if ((wp.RightHand != 0 && w.ItemSlotDisabled(5)) || (wp.LeftHand != 0 && w.ItemSlotDisabled(4))) { blocked = true; continue; }
+                match = true;
+                break;
+            }
+            if (!match) return blocked ? HandDisabled : 0x1c;
+        }
+        if (d.Gms2SubType == 8 && w.PetNearby) return 0x1d;
+        if (((w.BuffSkillMask | map.SkillUseDisableMask) & d.DisableBit) != 0) return 0x1e;
+        if (w.SkillUseDisabled(d.Id)) return 0x1f;
+        return d.Gms2SubType == 4 && w.HeldItemSkill != (int)d.Id ? 0x21 : 0;
+    }
+
     // A loop, not a lambda: a closure over the field would be allocated at each call's start (the per-frame pick asks this).
     static bool InMapCodes(List<uint> codes, int mapId)
     {
@@ -273,6 +417,9 @@ public static class CastGate
             if (codes[i] != 0 && mapId == codes[i]) return true;
         return false;
     }
+
+    /// <summary>The GM glide skill CheckConditions names (@gms 0x140c42c60, 0x12fa66b).</summary>
+    public const uint Gms2GmGlideSkill = 19900011;
 
     /// <summary>g_143ab2a90.FindItemByUid(uid)->GetData()->GetGlideItemId() (skillslot.cpp:3159-3164): 0 for uid 0 or an item
     /// not in the bag.</summary>
@@ -283,12 +430,16 @@ public static class CastGate
 
     /// <summary>
     /// FUN_14176a8c0 (:3150): the skill's conditions. <paramref name="requestSkill"/> is the request's skill (m_nSkillId), whose
-    /// learnt rank is checked; <paramref name="itemUid"/> its item (m_n40), 0 from a quick slot.
+    /// learnt rank is checked; <paramref name="itemUid"/> its item (m_n40), 0 from a quick slot. A GMS2 row's glide does not read
+    /// the request's item (CSkillSystem::CheckConditions @gms 0x140c42c60, skillsystem_gms2.cpp:498): the bag must hold the items
+    /// its level's condition names, its ground test is the level's own, and its house test runs only with
+    /// <paramref name="showError"/>.
     /// </summary>
-    public static int Condition(SlotWorld w, SkillData d, uint requestSkill, long itemUid, ushort skillLevel = 0)
+    public static int Condition(SlotWorld w, SkillData d, uint requestSkill, long itemUid, ushort skillLevel = 0, bool showError = false)
     {
         if (w.Field is not { } map) return 0xd;
         var c = skillLevel != 0 ? d.ConditionAt(skillLevel) : d.Condition;
+        if (d.IsGms2Row) return Gms2Condition(w, map, d, d.GetLevelData(skillLevel != 0 ? skillLevel : 1), c, showError);
         if (d.ActionKind == 0x1e)
         {
             // :3156-3189: the glide id of the request's item (m_n40, FindItemByUid's CItemData::GetGlideItemId; a quick slot
@@ -317,8 +468,6 @@ public static class CastGate
         if (c.OnlyShadowWorld && map.ShadowContinent == 0) return 0x15;
         if (c.OnlyFlyableMap && !map.CheckFly) return 0x16;
         if (c.RequireMapCodes.Count != 0 && !InMapCodes(c.RequireMapCodes, map.Id)) return 0x17;
-        // skillsystem_gms2.cpp:710: the same notice and sound as a skill of other maps
-        if (map.SurvivalRules && !c.AllowMapleSurvival) return 0x17;
         foreach (var g in c.HasNotAdditionalEffectGroup)
             if (w.HasEnabledEffectGroup(g)) return 0x18;
         if (w.IsBattleRiding && !c.AllowBattleRidingState) return 0x19;
@@ -650,7 +799,7 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
         if (lv == null) return SlotDisableReason.Locked;
         if (w.CooldownRemain(id, 1) > 0f && skill.Condition.UseCoolDownShowUI && w.RechargeRemain(skill) == 0)
             return SlotDisableReason.Cooldown;
-        if (hotkey == 0 && !w.SkillSetActive && lv.HasSequenceName) return SlotDisableReason.Locked;
+        if (hotkey == 0 && (!w.SkillSetActive || skill.IsGms2Row) && lv.HasSequenceName) return SlotDisableReason.Locked;
         if (skill.IsItemKind)
         {
             var it = ItemOf(w, skillId, itemId, itemUid);
@@ -675,13 +824,13 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
             if (castLv == null) return SlotDisableReason.Locked;
             return ClassifyCastGateReason(CastGate.Why(w, castLv, castAllowed: true));
         }
-        if (w.BuffSkillMask != 0 && (w.BuffSkillMask & (1u << skill.MainType)) != 0) return SlotDisableReason.Locked;
+        if ((w.BuffSkillMask & skill.DisableBit) != 0) return SlotDisableReason.Locked;
         return w.SkillUseDisabled(id) ? SlotDisableReason.Locked : SlotDisableReason.None;
     }
 
     /// <summary>
     /// IsDisabled @0x141760c00 (gray): an item slot by its item; a skill slot by its data, level, cooldown with no charge left,
-    /// a motion skill without a key while no skill set is on, the ride / pet / item count of an item kind, else the learnt flag
+    /// a motion skill without a key while no skill set is on (GMS2: with one too), the ride / pet / item count of an item kind, else the learnt flag
     /// and the cast check; then the buffs' main type mask and the skill's use block.
     /// </summary>
     public bool IsDisabled(int hotkey) => DisableReason(hotkey) != SlotDisableReason.None;

@@ -33,6 +33,9 @@ public partial class LiveSession : IOwnHitField
         return hitMapType;
     }
 
+    /// <summary>The current field's map type.</summary>
+    public int FieldMapType => HitMapType();
+
     /// <summary>CFieldData::FUN_1403744a0 of the current field: its map type is 9 (a PvP field).</summary>
     public bool FieldIsPvp => HitMapType() == 9;
 
