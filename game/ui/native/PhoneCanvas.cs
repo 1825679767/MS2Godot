@@ -47,6 +47,8 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
 
     readonly PhonePainter painter;
     readonly StyleBoxFlat chosen, marked, lit, press, sign, dot;
+    /// <summary>The same for round parts, made when the first one is drawn.</summary>
+    StyleBoxFlat roundChosen, roundMarked, roundLit, roundPress;
 
     protected PhoneCanvas(string movie, PhoneWindowHost host, UiAssets assets, PhoneArt art, PhoneInk ink, Func<string, Texture2D> image, Action<string> missing)
         : base(movie, host, host.Shown, assets, art.Slots, image, missing)
@@ -117,7 +119,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         foreach (var l in own) l.Free();
         own.Clear();
         painter?.Dispose();
-        foreach (var b in new[] { chosen, marked, lit, press, sign, dot }) b?.Dispose();
+        foreach (var b in new[] { chosen, marked, lit, press, sign, dot, roundChosen, roundMarked, roundLit, roundPress }) b?.Dispose();
     }
 
     /// <summary>Lays the canvas so that one unit is one pixel of the screen when the window's opening motion is over.</summary>
@@ -260,10 +262,27 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         s.Rings.Clear();
         foreach (var p in parts)
         {
+            if (p.Round) { DrawRound(s, p); continue; }
             if (p.Lit) lit.Draw(s.Rings.Id, R(p.Box).Grow(m.S(3)));
             if (p.Marked) marked.Draw(s.Rings.Id, R(p.Box).Grow(m.S(5)));
             if (p.Chosen) chosen.Draw(s.Rings.Id, R(p.Box).Grow(m.Rim));
         }
+    }
+
+    void DrawRound(Sheet s, PhonePart p)
+    {
+        if (roundLit == null)
+        {
+            const float Whole = 10000;      // a box draws no larger corner than it has room for: a circle
+            roundChosen = PhonePainter.Box(default, Whole, m.S(14), PhoneArt.Rgb(0xffd21f));
+            roundMarked = PhonePainter.Box(default, Whole, m.S(5), Colors.White);
+            roundLit = PhonePainter.Box(default, Whole, m.S(6), PhoneArt.Rgb(0xffd21f));
+            roundPress = PhonePainter.Box(new Color(1, 1, 1, 0.22f), Whole);
+            foreach (var b in new[] { roundChosen, roundMarked, roundLit, roundPress }) b.CornerDetail = 20;
+        }
+        if (p.Chosen) roundChosen.Draw(s.Rings.Id, R(p.Box).Grow(m.Rim));
+        else if (p.Lit) roundLit.Draw(s.Rings.Id, R(p.Box));
+        else if (p.Marked) roundMarked.Draw(s.Rings.Id, R(p.Box));
     }
 
     AreaView pressedIn;
@@ -279,7 +298,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
             if (v.Area != area) continue;
             pressedIn = v;
             var on = area.Parts.Contains(part) ? v.Still : v.Moving;
-            if (on != null) press.Draw(on.Press.Id, R(part.Box));
+            if (on != null) (part.Round && roundPress != null ? roundPress : press).Draw(on.Press.Id, R(part.Box));
             return;
         }
     }

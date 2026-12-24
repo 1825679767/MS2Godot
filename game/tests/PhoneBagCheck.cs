@@ -332,7 +332,8 @@ public partial class PhoneBagDriver : Node
         for (int i = 1; i < Win.Worn.Tabs.Count; i++)
         {
             await Tap(Win.Middle, "set " + i); await Seconds(0.3);
-            if (hud.MessageBoxShown) { GD.Print("phone bag: set " + i + " asks"); hud.ClickMessageBox(0); await Seconds(0.3); }
+            // a new box leaves the first moment's taps alone, they were meant for what it opened over
+            if (hud.MessageBoxShown) { GD.Print("phone bag: set " + i + " asks"); await Seconds(MessageBoxWindow.SecondTap); hud.ClickMessageBox(0); await Seconds(0.3); }
             Check(!hud.MessageBoxShown, "the box is gone after its answer");
             await State("set-" + i);
         }

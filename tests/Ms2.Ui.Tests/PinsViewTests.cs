@@ -8,7 +8,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The window of the player's own pins: where its parts stand, and what its buttons do and ask.</summary>
 public class PinsViewTests
 {
-    sealed class Host : IPinsHost
+    internal sealed class Host : IPinsHost
     {
         public readonly List<MapPin> Pins = new();
         public readonly List<string> Did = new();
