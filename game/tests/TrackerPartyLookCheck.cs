@@ -339,16 +339,23 @@ public partial class TrackerPartyLookDriver : Node
         await Quests("navi-trace", Navi, new Vector2(60, 110));
         // the light round a done quest's icon runs on by itself; the row's own light stands under the mouse
         await Quests("done", () => Build(null, false, Quest(1, "satisfied", "A quest", more, satisfied: true)), new Vector2(150, 90), more: 700, rests: () => false);
-        object Mission(bool folded, string goal = null)
+        object Mission(string goal = null)
         {
-            var o = new List<(string, object)> { ("conditions", Goals(("Defeat 30 monsters (30/30)", true), ("Find 3 hidden chests (1/3)", false), ("Reach the top of the tower without being hit by any of the falling stones (0/1)", false))), ("toggle", folded ? 1 : 0) };
+            var o = new List<(string, object)> { ("conditions", Goals(("Defeat 30 monsters (30/30)", true), ("Find 3 hidden chests (1/3)", false), ("Reach the top of the tower without being hit by any of the falling stones (0/1)", false))), ("toggle", 0) };
             if (goal != null) o.Add(("dungeonGoal", goal));
             return guide.Host.Obj(o.ToArray());
         }
-        await Quests("mission", () => Build(Mission(false), false, Quest(1, "progress", "A quest", one)));
-        await Quests("mission-over", () => Build(Mission(false), false, Quest(1, "progress", "A quest", one)), new Vector2(278, 17));
-        await Quests("mission-folded", () => Build(Mission(true), false, Quest(1, "progress", "A quest", one)));
-        await Quests("dungeon", () => Build(Mission(false, "Defeat the lord of the tower"), true, Quest(1, "progress", "A quest", one)));
+        await Quests("mission", () => Build(Mission(), false, Quest(1, "progress", "A quest", one)));
+        await Quests("mission-over", () => Build(Mission(), false, Quest(1, "progress", "A quest", one)), new Vector2(278, 17));
+        // folded by its button: goals that come folded keep the minus in the movie, the canvas shows the folded sign for both
+        await Quests("mission-folded", () => Build(Mission(), false, Quest(1, "progress", "A quest", one)), then: () =>
+        {
+            Mouse(Tracker, new Vector2(278, 17));
+            Tracker.Player.MouseButton(true, 0);
+            Tracker.Player.MouseButton(false, 0);
+            Mouse(Tracker, null);
+        });
+        await Quests("dungeon", () => Build(Mission("Defeat the lord of the tower"), true, Quest(1, "progress", "A quest", one)));
     }
 
     // ---- the party

@@ -174,6 +174,11 @@ public partial class HudTests
             }
         }
 
+        /// <summary>The sign on the fold button: the minus, or the two squares of its selected look.</summary>
+        public string Sign => Native
+            ? C.Part.Shows.Mission == null ? "" : C.Part.MissionFolded ? "squares" : "minus"
+            : string.Concat(Clips("qg_button_toggle").Take(1).Select(t => Rt.ToString(H.Get(t, "currentLabel")).StartsWith("selected") ? "squares" : "minus"));
+
         public double X => Rt.ToNumber(H.Get(H.Entity, "x"));
         public double Y => Rt.ToNumber(H.Get(H.Entity, "y"));
 
@@ -337,19 +342,20 @@ public partial class HudTests
 
     [Test, GameData]
     public void NativeTracker_TheMissionStandsAboveAsInTheMovie() => BothTrackers(
-        ("field", t => { t.Build(t.Mission(3), false, t.Quest(1, 1), t.Quest(2, 2, navi: true, traced: true)); t.Frames(40); }, All),
-        ("folded", t => { t.Click(278, 18); t.Frames(30); }, All),
-        ("title", t => t.Click(80, 18), All),
-        ("unfolded", t => { t.Click(278, 18); t.Frames(30); }, All),
-        ("a goal", t => t.Click(80, 60), All),
-        ("right click", t => t.Click(80, 60, 1), All),
-        ("fewer goals", t => { t.SetMission(t.Mission(1)); t.Frames(30); }, All),
-        ("no longer traced", t => { t.Trace(2, false); t.Frames(40); }, All),
-        ("dungeon", t => { t.Build(t.Mission(2, dungeonGoal: "Win"), true, t.Quest(1, 1)); t.Frames(40); }, All),
-        ("dungeon without a goal", t => { t.Build(t.Mission(2), true, t.Quest(1, 1)); t.Frames(40); }, All),
-        ("dungeon folded", t => { t.Build(t.Mission(2, folded: true, dungeonGoal: "Win"), true, t.Quest(1, 1)); t.Frames(40); }, All),
-        ("goals that break", t => { t.Build(t.Mission(3, text: Long(6)), false, t.Quest(1, 1)); t.Frames(40); }, All),
-        ("a dungeon's goal that breaks", t => { t.Build(t.Mission(1, dungeonGoal: Long(9)), true, t.Quest(1, 1)); t.Frames(40); }, All));
+        ("field", t => { t.Build(t.Mission(3), false, t.Quest(1, 1), t.Quest(2, 2, navi: true, traced: true)); t.Frames(40); }, t => t.All + " " + t.Sign),
+        ("folded", t => { t.Click(278, 18); t.Frames(30); }, t => t.All + " " + t.Sign),
+        ("title", t => t.Click(80, 18), t => t.All + " " + t.Sign),
+        ("unfolded", t => { t.Click(278, 18); t.Frames(30); }, t => t.All + " " + t.Sign),
+        ("a goal", t => t.Click(80, 60), t => t.All + " " + t.Sign),
+        ("right click", t => t.Click(80, 60, 1), t => t.All + " " + t.Sign),
+        ("fewer goals", t => { t.SetMission(t.Mission(1)); t.Frames(30); }, t => t.All + " " + t.Sign),
+        ("no longer traced", t => { t.Trace(2, false); t.Frames(40); }, t => t.All + " " + t.Sign),
+        ("dungeon", t => { t.Build(t.Mission(2, dungeonGoal: "Win"), true, t.Quest(1, 1)); t.Frames(40); }, t => t.All + " " + t.Sign),
+        ("dungeon without a goal", t => { t.Build(t.Mission(2), true, t.Quest(1, 1)); t.Frames(40); }, t => t.All + " " + t.Sign),
+        // no sign: the movie shows the minus here although the goals are folded, the canvas the squares
+        ("dungeon folded", t => { t.Build(t.Mission(2, folded: true, dungeonGoal: "Win"), true, t.Quest(1, 1)); t.Frames(40); }, t => t.All),
+        ("goals that break", t => { t.Build(t.Mission(3, text: Long(6)), false, t.Quest(1, 1)); t.Frames(40); }, t => t.All + " " + t.Sign),
+        ("a dungeon's goal that breaks", t => { t.Build(t.Mission(1, dungeonGoal: Long(9)), true, t.Quest(1, 1)); t.Frames(40); }, t => t.All + " " + t.Sign));
 
     static string Long(int words) => string.Concat(Enumerable.Repeat("a longer goal ", words));
 
