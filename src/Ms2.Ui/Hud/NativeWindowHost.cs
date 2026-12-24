@@ -409,6 +409,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     void StartMotion(bool open)
     {
         if (motion != Motion.None) StopMotion();
+        if (!open && Player.Focus is AsTextField) Player.SetFocus(null, null);     // the keys are the game's again
         bool snappy = Host?.Model.EffectiveWindowAnimation == WindowAnimationMode.Snappy;
         motionScale = snappy ? WindowMotionOptions.SnappyDurationScale : 1;
         startOffset = StartOffset * (snappy ? WindowMotionOptions.SnappyStartOffsetScale : 1);
