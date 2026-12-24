@@ -62,7 +62,7 @@ public class TouchHudPlacesTests
     }
 
     /// <summary>One placing round: every part is measured and placed again.</summary>
-    static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false)
+    static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false, float popupW = 66f)
     {
         float u = s.Unit, from = s.Side, to = s.W - s.Side;
         void Set(P part, float x, float y, float w, float h, float min = 0) => p.Set(part, x, y, w * u, h * u, min * u);
@@ -101,7 +101,7 @@ public class TouchHudPlacesTests
         p.Set(P.MenuIcons, to - 6 * u - 6 * cell, s.H - 40 * u - above, 6 * cell, above);
         Set(P.Portrait, to - 466 * u, s.H - (quest ? 213 : 162) * u, 111, quest ? 172 : 121);    // the quest button stands over it
         Set(P.CastBar, s.W / 2 - 195 * u, s.H - 331 * u, 390, 44);
-        Set(P.SidePopup, from, 699 * u, 66, 103);
+        Set(P.SidePopup, from, 699 * u, popupW, 103);
         Set(P.KillCount, to - 681 * u, s.H * .525f, 384, 114);
         p.Resolve(layout, u);
     }
@@ -286,6 +286,21 @@ public class TouchHudPlacesTests
                     Assert.That(x0 < p.X(o) + p.Width(o) && x1 > p.X(o) && y0 < p.Y(o) + p.Height(o) && y1 > p.Y(o), Is.False, $"{part} and {o}");
             float dx = l.StickX - Math.Clamp(l.StickX, x0, x1), dy = l.StickY - Math.Clamp(l.StickY, y0, y1);
             Assert.That(dx * dx + dy * dy, Is.GreaterThanOrEqualTo(l.StickRadius * l.StickRadius - 1f), $"{part} and the stick");
+        }
+    }
+
+    /// <summary>The field war's popup folds into a button that reaches further in from the edge: that lies under no skill either.</summary>
+    [Test]
+    public void The_field_wars_wider_button_is_clear_too([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool byStick, [Values(60, 224)] int partyH)
+    {
+        var l = Layout(s, left, byStick);
+        var p = new TouchHudPlaces();
+        foreach (float w in new[] { 66f, 97f, 66f })       // another popup's button came before it, and comes after
+        {
+            Round(p, l, s, partyH: partyH, free: true, popupW: w);
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.SidePopup, l, b), Is.False, $"{w} wide at {p.X(P.SidePopup):0},{p.Y(P.SidePopup):0} it meets {b}");
+            for (var o = P.BossBar; (int)o < TouchHudPlaces.Parts; o++)
+                if (o != P.SidePopup) Assert.That(Overlap(p, P.SidePopup, o), Is.False, $"{w} wide at {p.X(P.SidePopup):0},{p.Y(P.SidePopup):0} it lies on {o}");
         }
     }
 

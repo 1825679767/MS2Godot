@@ -31,7 +31,9 @@ public partial class HudScene
     const float MenuListW = 178f;
     /// <summary>Stage units: an open side popup is wider than this, its button is not.</summary>
     const float SidePopupFolded = 150f;
-    float touchPopupY = 699f;   // where the button's glow starts, as measured last
+    /// <summary>Stage units: how far a popup's button reaches in from the edge; the field war's reaches further.</summary>
+    const float SidePopupW = 66f;
+    float touchPopupY = 699f, touchPopupW = SidePopupW;   // where the button's glow starts and how far it reaches, as measured last
     /// <summary>Stage units: the quest button over the menu's portrait.</summary>
     internal const float QuestButtonW = 48f, QuestButtonH = 55f;
     /// <summary>Stage units: the health globe, and a full row of buffs.</summary>
@@ -234,8 +236,8 @@ public partial class HudScene
             r = new Rect2(Mathf.Max(touchLayout.HudSide, r.Position.X), r.GetCenter().Y - NoticeHandleH * .5f * unit, NoticeHandleW * unit, NoticeHandleH * unit);
         else if (part == TouchHudPart.SidePopup)    // the open popup slides out of its button and back into it
         {
-            if (r.Size.X < SidePopupFolded * unit) touchPopupY = r.Position.Y / unit;
-            r = new Rect2(touchLayout.HudSide, touchPopupY * unit, 66f * unit, 103f * unit);    // the glow above and below it takes a finger too
+            if (r.Size.X < SidePopupFolded * unit) (touchPopupY, touchPopupW) = (r.Position.Y / unit, Mathf.Max(SidePopupW, (r.End.X - touchLayout.HudSide) / unit));
+            r = new Rect2(touchLayout.HudSide, touchPopupY * unit, touchPopupW * unit, 103f * unit);    // the glow above and below it takes a finger too
         }
         else if (part == TouchHudPart.StatBar && TouchChild(e, "m_playerInfo") is { } info && TouchRect(m, info) is { Size: var size } g && size != Vector2.Zero)
         {
