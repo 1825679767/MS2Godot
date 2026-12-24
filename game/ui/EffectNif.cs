@@ -6,7 +6,7 @@ using Ms2.Formats.Pack;
 namespace Ms2Godot.Ui;
 
 /// <summary>An effect xml's nif part as a model (CNifEffect).</summary>
-public static class EffectNif
+public static partial class EffectNif
 {
     public const string EffectArchive = "Resource/Model/Effect";
 
@@ -122,7 +122,7 @@ public static class EffectNif
     /// <summary>The emitting particle systems of one effect nif entry (<see cref="Scene"/> null: none), kept in the process's
     /// model cache (<see cref="NifCache"/>, the client's CNifLoadingService) under <see cref="ParticlesKey"/>, so an entry
     /// without systems is kept too and read once. The scene is shared by every instance (as the field shares a model's).</summary>
-    sealed class ParticleScene { public EffectScene Scene; }
+    internal sealed class ParticleScene { public EffectScene Scene; }
     static int particleSeed;
 
     /// <summary>The <see cref="NifCache"/> key of an effect nif entry's particle-only scene (its own prefix: the entry's full
@@ -170,8 +170,8 @@ public static class EffectNif
     {
         // an effect nif's textures ship in the effect archive (as CombatLayer and FieldBuilder search it); appended, so a
         // name already found in an earlier archive resolves as before
-        if (!builder.TextureArchives.Contains(EffectArchive)) builder.TextureArchives = builder.TextureArchives.Append(EffectArchive).ToArray();
-        string entry = part.FilePath.Replace('\\', '/').ToLowerInvariant();
+        SearchEffects(builder);
+        string entry = EntryOf(part.FilePath);
         // the nif is parsed once per entry (Parts); a miss of either cache below reads it, at most once per build
         NifFile nif = null;
         NifFile Nif() => nif ??= GlowWeights.Load(builder.Spec, packs, EffectArchive, entry);

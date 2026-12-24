@@ -84,7 +84,9 @@ public sealed partial class EquipApplier
         /// <summary>Slot 0's effect in the stance (FUN_141202bd0, equipmodel.cpp:1123-1127).</summary>
         public string Slot0(bool inBattle) => inBattle ? BattleIdle : Idle;
     }
-    Ms2.Formats.World.EffectTable effects;
+    /// <summary>The data set's effect table: an effect file is parsed once, not once per applier.</summary>
+    Ms2.Formats.World.EffectTable Effects => effects ??= Ms2.Formats.World.EffectTable.For(packs);
+    volatile Ms2.Formats.World.EffectTable effects;
     readonly List<Ms2.Formats.World.EffectPart> idleParts = new();
     public int IdleEffects, IdleEffectsOpen;
     /// <summary>Swoosh and chaoslight parts of item idle effects made since start (<see cref="StripOrLight"/>).</summary>
@@ -1574,7 +1576,6 @@ public sealed partial class EquipApplier
         var model = visual.GetNodeOrNull<Node3D>("Model");
         if (model == null) return;
         foreach (var old in model.FindChildren("itemfx_*", "", true, false)) { old.Name = "old_" + old.Name; old.QueueFree(); }
-        effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
         foreach (var item in Drawn(items, look)) IdleEffectsOf(model, look, item, names, inBattle);
@@ -1623,10 +1624,9 @@ public sealed partial class EquipApplier
     void SlotEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml)
     {
         if (string.IsNullOrEmpty(xml)) return;
-        effects ??= new Ms2.Formats.World.EffectTable(packs);
         string prefix = SlotPrefix(item.Id);
         var owner = look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id ? p : null;
-        var all = effects.Get(xml);
+        var all = Effects.Get(xml);
         foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
             if (part.TypeId is Ms2.Formats.World.EffectSkipTable.TypeSwoosh or Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
@@ -1734,9 +1734,8 @@ public sealed partial class EquipApplier
     {
         var skel = look.Skel;
         if (string.IsNullOrEmpty(xml)) return;
-        effects ??= new Ms2.Formats.World.EffectTable(packs);
         prefix ??= CharacterPrefix(item.Id);
-        var all = effects.Get(xml);
+        var all = Effects.Get(xml);
         // a random part makes one child (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
         foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
@@ -2008,8 +2007,7 @@ public sealed partial class EquipApplier
             string xml = EnchantNif(look, part.Item);
             if (xml.Length == 0) continue;
             look.GlowNifs[slot] = xml;
-            effects ??= new Ms2.Formats.World.EffectTable(packs);
-            var parts = Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts);
+            var parts = Ms2.Formats.World.EffectRandom.PlayList(Effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts);
             if (parts.Count == 0) continue;
             glowPoints.Clear();
             rig?.WeaponPoints(slot, glowPoints);

@@ -40,6 +40,13 @@ public sealed partial class EquipApplier
         public List<string> Warnings;
         /// <summary>The texture files its meshes name (key, pack, entry), found by the worker.</summary>
         public List<(string Key, string Archive, string Entry)> Textures;
+        /// <summary>An effect file the worn items play (its xml path): the worker reads its parts' list; the nifs the list names
+        /// come as <see cref="FxEntry"/> models of the next batch.</summary>
+        public string FxXml;
+        public List<Ms2.Formats.World.EffectPart> FxParts;
+        /// <summary>An effect nif of the effect archive, read ahead of its first build (<see cref="Ui.EffectNif.ReadOff"/>).</summary>
+        public string FxEntry;
+        public Ui.EffectNif.Ahead Fx;
         /// <summary>The read ran to its end (a model the read never reached, its batch failing, is left to the dress).</summary>
         public volatile bool Read;
     }
@@ -65,6 +72,8 @@ public sealed partial class EquipApplier
         /// <summary>The kfm files the take handed to the dress.</summary>
         internal readonly List<string> Kfms = new();
         internal bool Dropped;
+        /// <summary>How many of <see cref="Models"/> the texture stage or the effects' nif listing has looked at.</summary>
+        internal int FxListed;
         internal readonly long Started = Stopwatch.GetTimestamp();
         /// <summary>The main thread's time since the prep started.</summary>
         public double Ms => Stopwatch.GetElapsedTime(Started).TotalMilliseconds;
@@ -74,6 +83,8 @@ public sealed partial class EquipApplier
     /// <summary>Gear models workers read and textures workers decoded for a dress; gear models <see cref="Nif"/> read on
     /// the main thread (for logs and checks).</summary>
     public static int GearReadOff, GearDecodedOff, GearMainReads;
+    /// <summary>Effect nifs of worn items read by workers and handed to the model cache (for logs and checks).</summary>
+    public static int GearFxReadOff;
     /// <summary>The workers' gear model reads and texture decodes (each once, for every prep that needs it; logs and checks).</summary>
     public static int GearWorkerReads, GearWorkerDecodes;
 
@@ -102,20 +113,30 @@ public sealed partial class EquipApplier
     /// Lists the models <see cref="Apply"/> would read first for <paramref name="items"/> on a <paramref name="gender"/> body
     /// under <paramref name="rule"/> (the drawn items, their gender's assets, the first model's cap variant, the pony kfms, as
     /// <see cref="AddPart"/> takes them) and starts the worker on the ones no other prep reads (main thread: the item tables
-    /// are not shared).
+    /// are not shared). The effects the dress starts with them are listed too: the items' idle effects out of the battle
+    /// stance, and with <paramref name="inBattle"/> also those in it (the player's stance is set right after its dress), and the
+    /// weapons' enchant glows.
     /// </summary>
-    public GearPrep Prepare(IEnumerable<EquipItem> items, int gender, Ms2.Ui.Hud.PcItemUse.WornRule rule)
+    public GearPrep Prepare(IEnumerable<EquipItem> items, int gender, Ms2.Ui.Hud.PcItemUse.WornRule rule, bool inBattle = false)
     {
         var p = new GearPrep();
         var look = new BuiltLook { Gender = gender, Rule = rule };
         items = WithHeld(look, items, null);
         look.Shown = Drawn(items, look);
         (look.FoldCap, look.HairCap) = FoldCapOf(items, null, look);
+        look.Worn = items as List<EquipItem> ?? items.ToList();
+        bool glows = EnchantGlow && EnchantEffectShown();
         foreach (var item in look.Shown)
         {
             if (item.Slot == EquipSlot.SK || item.Slot == EquipSlot.FD) continue;
             var im = FindItem(item.Id);
             if (im == null) continue;
+            if (IdleNamesOf(item.Id, out var idle))
+            {
+                ListEffect(p, idle.Slot0(false)); ListEffect(p, idle.Character(false));
+                if (inBattle) { ListEffect(p, idle.Slot0(true)); ListEffect(p, idle.Character(true)); }
+            }
+            if (glows) ListEffect(p, EnchantNif(look, item));
             bool first = true;
             foreach (var slot in im.Element("slots")?.Elements("slot") ?? Enumerable.Empty<XElement>())
             {
@@ -157,6 +178,38 @@ public sealed partial class EquipApplier
         Ref(p, m);
     }
 
+    /// <summary>An effect file: its parts' list, read by the worker when this data set has not read it yet.</summary>
+    void ListEffect(GearPrep p, string xml)
+    {
+        if (string.IsNullOrEmpty(xml)) return;
+        string key = "fxml:" + xml;
+        if (!p.Listed.Add(key)) return;
+        Ui.EffectNif.SearchEffects(mb);
+        if (!gearModels.TryGetValue(key, out var m)) gearModels[key] = m = new GearModel { Key = key, FxXml = xml };
+        Ref(p, m);
+    }
+
+    /// <summary>The nifs of the prep's effect files whose lists are read, those the model cache lacks: a second batch of its
+    /// first stage. False when none is new.</summary>
+    bool ListEffectNifs(GearPrep p)
+    {
+        int had = p.Models.Count;
+        for (; p.FxListed < had; p.FxListed++)
+        {
+            if (p.Models[p.FxListed].FxParts is not { } parts) continue;
+            foreach (var part in parts)
+            {
+                if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
+                if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) continue;
+                string entry = Ui.EffectNif.EntryOf(part.FilePath), key = "fx:" + entry;
+                if (!p.Listed.Add(key) || Ui.EffectNif.Kept(packs, entry) || !packs.Exists(Ui.EffectNif.EffectArchive, entry)) continue;
+                if (!gearModels.TryGetValue(key, out var m)) gearModels[key] = m = new GearModel { Key = key, FxEntry = entry };
+                Ref(p, m);
+            }
+        }
+        return p.Models.Count > had;
+    }
+
     static void Ref(GearPrep p, GearModel m) { m.Refs++; p.Models.Add(m); }
 
     /// <summary>Moves a prep's workers on: false while a read or decode it needs runs (<paramref name="wait"/> waits for
@@ -178,6 +231,7 @@ public sealed partial class EquipApplier
                     continue;
                 case 1:
                     if (!Done(p.Models, wait, p)) return false;
+                    if (ListEffectNifs(p)) { p.Stage = 0; continue; }
                     p.Stage = 2;
                     // the textures no cache holds and no worker decodes yet are this prep's batch; the others are waited for
                     List<GearTexture> decode = null;
@@ -238,6 +292,14 @@ public sealed partial class EquipApplier
             if (m.Dropped) continue;
             try
             {
+                if (m.FxXml != null) { m.FxParts = Effects.Get(m.FxXml); m.Read = true; continue; }
+                if (m.FxEntry != null)
+                {
+                    m.Fx = Ui.EffectNif.ReadOff(mb, packs, m.FxEntry);
+                    m.Textures = m.Fx.Textures;
+                    m.Read = true;
+                    continue;
+                }
                 if (m.KfmEntry != null)
                 {
                     var kfm = KfmFile.Load(packs, ItemArchive, m.KfmEntry);
@@ -260,7 +322,7 @@ public sealed partial class EquipApplier
                 m.Textures = textures;
                 m.Read = true;
             }
-            catch (Exception ex) { m.Error = ex.Message; m.Data = null; m.Kfm = null; m.Read = true; }
+            catch (Exception ex) { m.Error = ex.Message; m.Data = null; m.Kfm = null; m.Fx = null; m.Read = true; }
         }
     }
 
@@ -303,7 +365,8 @@ public sealed partial class EquipApplier
             }
             // a model the worker failed on or never reached, or a kfm it could not read, is left to the dress's own read
             // (which warns)
-            if (m.Read && m.Error == null && m.Key != null)
+            if (m.Fx != null) { if (!Ui.EffectNif.Kept(packs, m.FxEntry)) { Ui.EffectNif.Adopt(packs, m.FxEntry, m.Fx); GearFxReadOff++; } }
+            else if (m.Read && m.Error == null && m.Key != null && m.FxXml == null)
             {
                 if (m.Kfm != null) { preppedKfms[m.KfmEntry] = m.Kfm; p.Kfms.Add(m.KfmEntry); }
                 if (!nifs.ContainsKey(m.Key))

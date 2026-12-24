@@ -389,8 +389,7 @@ public sealed class ModelBuilder
     public Node3D BuildEffect(ModelData md, string name, string nifEntry, Dictionary<ModelMesh, ArrayMesh> meshes = null)
     {
         var was = effectNifDir;
-        int slash = nifEntry.Replace('\\', '/').LastIndexOf('/');
-        effectNifDir = slash < 0 ? "" : nifEntry[..(slash + 1)].Replace('\\', '/').ToLowerInvariant();
+        effectNifDir = EffectDir(nifEntry);
         try
         {
             var root = meshes == null ? Build(md, name) : Build(md, name, meshes);
@@ -398,6 +397,13 @@ public sealed class ModelBuilder
             return root;
         }
         finally { effectNifDir = was; }
+    }
+
+    /// <summary>The folder of an effect nif entry, lower case with its slash ("" for none).</summary>
+    internal static string EffectDir(string nifEntry)
+    {
+        string n = nifEntry.Replace('\\', '/').ToLowerInvariant();
+        return n[..(n.LastIndexOf('/') + 1)];
     }
 
     /// <summary>The effect archive folder of the effect nif <see cref="BuildEffect"/> builds (null outside it). Main thread
