@@ -1196,8 +1196,10 @@ public partial class Player : CharacterBody3D
         jumpFirstSteer = true;
         jumpSavedSpeed = baseSpeed;
         if (float.IsNaN(fallStartY)) fallStartY = GlobalPosition.Y;   // StateJump::vfunc_4 (statejump.cpp:133): a set start stays
-        // GameObjectController::StartJump(h): v0 = sqrt(2 * 2h * -g), apex time = v0 / -g
-        jumpV0 = Mathf.Sqrt(2f * (2f * MoveConfig.JumpParam) * -Gravity);
+        // GameObjectController::StartJump(h): v0 = sqrt(2 * 2h * -g), apex time = v0 / -g. h is the jump constant times
+        // the current jump height stat / 100 as it stands when the jump starts (PCBase::FUN_14166da60, pcbase.cpp:1475)
+        float height = MoveConfig.JumpParam * MoveSpeed.JumpRate;
+        jumpV0 = Mathf.Sqrt(2f * (2f * height) * -Gravity);
         jumpApex = jumpV0 / -Gravity;
         jumpTime = 0;
         jumpH = 0;
