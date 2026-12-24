@@ -25,6 +25,7 @@ namespace Ms2Godot.Tests;
 /// - two windows that belong together stand side by side;
 /// - a tapped text field stands over the keyboard, and loses the focus with it;
 /// - the back key closes the windows one by one, then opens the game menu and closes that;
+/// - a window the client draws under the HUD lies over the chat, the minimap and the rest of it, and only while it is large;
 /// - an npc's talk covers the screen with its text and buttons between the safe edges, and taps on its buttons take it to its end, in the
 ///   original's window and in the one made for a phone, which the back key ends too;
 /// - on a tablet the two stand side by side too, and one is moved without the other;
@@ -126,6 +127,8 @@ public partial class PhoneWindowsDriver : Node
         Note($"{what}: {r.Position.X:F0},{r.Position.Y:F0} {r.Size.X:F0}x{r.Size.Y:F0} at {d.View.PixelsPerUnit:F2}");
         Check(r.Position.X >= a.X - 1 && r.Position.Y >= a.Y - 1 && r.End.X <= a.Right + 1 && r.End.Y <= a.Bottom + 1, $"{what} leaves the safe area");
         if (!middle) return;
+        // a movie can tell a side it draws nothing in (the game menu does above its title): what the eye sees stands in the middle
+        if (!d.IsNative && WindowBounds.Shown(d.Host.Controller.ShownPart, d.Player.StageW, d.Player.StageH) is { IsEmpty: false } drawn) r = r.Intersection(Px(d, drawn.X, drawn.Y, drawn.W, drawn.H));
         var c = r.GetCenter();
         Check(Mathf.Abs(c.X - (a.X + a.Right) / 2) <= 1f && Mathf.Abs(c.Y - (a.Y + a.Bottom) / 2) <= 1f, $"{what} is not in the middle: {c}");
     }
@@ -433,6 +436,28 @@ public partial class PhoneWindowsDriver : Node
         Check(Of<SystemMenuController>() == null, "the back key does not close the game menu");
         Check(!PhoneWindows.Covers && MovieDialog.Open.All(d => !d.Dimmed), "the screen stays dark");
 
+        // a window the client draws under the HUD: over all of it while it is large, and in its own layer at a desktop
+        Settings.TouchWindows = TouchOptions.Mode.Off;
+        yield return Settle;
+        var low = OpenMap();
+        yield return Settle;
+        Check(low.Fitted == null && Over(low) != null, "off, the treasure map is not in its own layer under the HUD");
+        low.Host.Unload();
+        low.QueueFree();
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        yield return Settle;
+        low = OpenMap();
+        yield return Settle;
+        Check(low is { Fitted: not null, Dimmed: true } && low.IsVisibleInTree(), "the treasure map is not drawn for a finger");
+        Check(Over(low) == null, $"{Over(low)} lies over the treasure map");
+        InArea(low, "the treasure map", true);
+        Shot("low-layer");
+        yield return 1;
+        low.Host.Unload();
+        low.QueueFree();
+        yield return Settle;
+        Check(!PhoneWindows.Covers, "the screen stays dark after the treasure map");
+
         // a message box over an open window: in the middle over the dark, a finger on its button answers it, the back key closes it alone
         Call("OpenGameOption", 0);
         yield return Settle;
@@ -636,6 +661,19 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "turned off, the engine's mouse from touch is not back");
     }
+
+    MovieDialog OpenMap()
+    {
+        T Get<T>(string name) => (T)typeof(HudScene).GetField(name, Private)!.GetValue(hud);
+        var map = new MovieDialog(Get<UiAssets>("assets"), new ItemTreasureMapDialogController(), Get<UiModel>("hudModel"), ScreenMode.PixelSize(GetWindow()));
+        Get<Control>("uiRoot").AddChild(map);
+        return map;
+    }
+
+    /// <summary>A shown piece of the HUD that is drawn over the window, null with none.</summary>
+    static string Over(MovieDialog window) =>
+        window.GetParent().GetChildren().OfType<MovieDialog>().FirstOrDefault(d => d != window && !d.Released && d.IsVisibleInTree()
+            && d.GetIndex() > window.GetIndex() && MovieDialog.LayerOf(d) <= CommonDepth.Dialog)?.Host.Id;
 
     /// <summary>The object is a button of the movies' own kind, and a press on its middle reaches it.</summary>
     static bool IsButton(MovieDialog d, AsDisplayObject o)

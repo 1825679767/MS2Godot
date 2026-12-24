@@ -195,6 +195,8 @@ public partial class PhoneWindows : Node
         (i.Age, i.Still, i.Box, i.Moved, i.Full, i.Marks, i.Over) = (0, false, default, null, false, -1, default);
         i.Canvas = CanvasOf(d);
         if (i.Form == WindowForm.Pc) { d.SetStageScale(0f); d.SetClientPart(default); return; }
+        // the client draws some windows under the HUD: the chat and the minimap would lie over the buttons of one this large
+        if (kind == WindowKind.Window && d.DepthLayer < CommonDepth.Dialog) d.Raise(CommonDepth.Dialog);
         if (Partner(i.Left) == null && Partner(i.Right) == null) BesideAgain(d, c.GetType());
         c.DragTaken = i.DragTaken ??= () => TakeDrag(d);
         Measure(d, i, true);
@@ -209,6 +211,7 @@ public partial class PhoneWindows : Node
         if (d.Host?.Controller is { } c && c.DragTaken == i.DragTaken) c.DragTaken = null;
         d.FitTo(null);
         d.SetDim(false);
+        d.Raise(-1);
         // a full screen keeps its stage for the next open, so that one is not laid out twice
     }
 

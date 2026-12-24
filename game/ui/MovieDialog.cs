@@ -321,6 +321,7 @@ public partial class MovieDialog : Node2D
         for (var n = GetParent(); n != null; n = n.GetParent())
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
+        if (raised >= 0) stage?.SwapLayer(Player, raised);
         if (stage != null) native?.Join(stage);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
         if (!OwnMovie) Open.Add(this);
@@ -479,15 +480,32 @@ public partial class MovieDialog : Node2D
         if (released || Player == null) return;
         DepthLayer = layer;
         Player.HostLayer = layer;
-        stage?.SwapLayer(Player, layer);
+        stage?.SwapLayer(Player, raised >= 0 ? raised : layer);
         if (GetParent() is not { } parent) return;
         parent.MoveChild(this, parent.GetChildCount() - 1);
         DialogLayerOrder.Added(parent, this, LayerOf);
     }
 
+    /// <summary>
+    /// Port extension, not in the client: a large window of a touch screen covers the screen, so one of a layer under the HUD's (the
+    /// treasure map, the gamble) is drawn and hit among the dialogs of <paramref name="layer"/> while it is open; -1 puts it back.
+    /// Its own layer is kept and still says when it is shown.
+    /// </summary>
+    public void Raise(int layer)
+    {
+        if (raised == layer) return;
+        raised = layer;
+        if (released || Player == null) return;
+        stage?.SwapLayer(Player, layer >= 0 ? layer : Player.HostLayer);
+        if (GetParent() is not { } parent) return;
+        parent.MoveChild(this, parent.GetChildCount() - 1);
+        DialogLayerOrder.Added(parent, this, LayerOf);
+    }
+    int raised = -1;
+
     /// <summary>A movie's CommonDepth layer (its movie's host layer: the dialogs' and the other main.gfx movies'), a
     /// <see cref="DepthSlot"/>'s layer; -1 for every other node and the movies of the other root movies.</summary>
-    internal static int LayerOf(Node n) => n is MovieDialog d ? (d.released ? -1 : d.Player?.HostLayer ?? -1) : n is DepthSlot s ? s.Layer : -1;
+    internal static int LayerOf(Node n) => n is MovieDialog d ? (d.released ? -1 : d.raised >= 0 ? d.raised : d.Player?.HostLayer ?? -1) : n is DepthSlot s ? s.Layer : -1;
 
     public override void _Notification(int what)
     {
