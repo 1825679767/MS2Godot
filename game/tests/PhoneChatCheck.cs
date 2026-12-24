@@ -137,7 +137,7 @@ public partial class PhoneChatDriver : Node
         await Seconds(0.3);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var all = GetViewport().GetTexture().GetImage();
-        if (Arg("--out") is { } dir) all.SavePng($"{dir}/{hand.Trim(' ', ':')}-{name}.png");
+        if (name != null && Arg("--out") is { } dir) all.SavePng($"{dir}/{hand.Trim(' ', ':')}-{name}.png");
         return all;
     }
 
@@ -299,6 +299,45 @@ public partial class PhoneChatDriver : Node
         Check(Get<MovieDialog>("globalPortalMovie") == null, "the event's end leaves its entrance");
     }
 
+    /// <summary>A tab that is not looked at gets a new line: over a white floor and over a black one its corner shows the badge, at
+    /// least as different from the tab without it as text is from its ground.</summary>
+    async Task Marked()
+    {
+        var chat = Chat;
+        int other = -1;
+        for (int i = 0; i < chat.TabCount; i++) if (i != chat.SelectedTab && !chat.TabMarked(i) && chat.TabRect(i).Right <= chat.TabsRect.Right) other = i;
+        Check(other >= 0, "no tab to mark");
+        if (other < 0) return;
+        // under the chat and over the field
+        var floor = new CanvasLayer { Layer = -1 };
+        var sheet = new ColorRect { Size = GetViewport().GetVisibleRect().Size };
+        floor.AddChild(sheet);
+        AddChild(floor);
+        var r = OnScreen(chat.TabRect(other));
+        var corner = new Rect2(r.Position + r.Size * new Vector2(0.84f, 0.04f), r.Size * new Vector2(0.15f, 0.4f));
+        foreach (var color in new[] { Colors.White, Colors.Black })
+        {
+            sheet.Color = color;
+            chat.MarkTabScripted(other, false);
+            await Settled();
+            using var plain = await Shot(null);
+            chat.MarkTabScripted(other, true);
+            await Settled();
+            using var lit = await Shot($"marked-{(color == Colors.White ? "light" : "dark")}-floor");
+            int strong = 0, all = 0;
+            for (int y = (int)corner.Position.Y; y < corner.End.Y; y++)
+                for (int x = (int)corner.Position.X; x < corner.End.X; x++, all++)
+                {
+                    Color a = plain.GetPixel(x, y), b = lit.GetPixel(x, y);
+                    if (Mathf.Max(Mathf.Abs(a.R - b.R), Mathf.Max(Mathf.Abs(a.G - b.G), Mathf.Abs(a.B - b.B))) > 0.35f) strong++;
+                }
+            GD.Print($"phone chat: {hand}tab {other} marked over {color}: {100 * strong / Math.Max(1, all)}% of its corner differs strongly");
+            Check(strong * 5 > all, $"the mark of tab {other} is weak over {color}: {strong} of {all} pixels");
+        }
+        chat.MarkTabScripted(other, false);
+        floor.QueueFree();
+    }
+
     int events;
 
     void BarAway(string when) => Check(Get<MainPlayerInfoController>("playerInfo").SkillBar is Ms2.Avm2.Flash.AsDisplayObject { EffectivelyVisible: false }
@@ -364,6 +403,7 @@ public partial class PhoneChatDriver : Node
         var window = OnScreen(chat.WindowRect);
         var screen = new Rect2(Vector2.Zero, GetWindow().Size);
         Check(screen.Encloses(window), $"the window {window} leaves the screen {screen.Size}");
+        await Marked();
         await Talked();
         await Announced();
         Finger("the plus", chat.PlusRect);
