@@ -542,7 +542,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         {
             var np = list[i];
             int serial = first + i;
-            var item = Item.Create(Model.Tables.Items, np.ItemId, np.Rarity);
+            var item = Item.CreatePlain(Model.Tables.Items, np.ItemId, np.Rarity);
             if (item != null) item.Count = 1;
             var rec = new ShopProduct
             {

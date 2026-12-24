@@ -278,7 +278,7 @@ public sealed class SystemMailNotifyDialogController : UiController
     {
         DestroySlot();
         string key = TypeName + "_" + r.ItemId.ToString(CultureInfo.InvariantCulture);
-        if (Model == null || Item.Create(Model.Tables.Items, (int)r.ItemId, (int)r.Count) is not { } item) return;
+        if (Model == null || Item.CreatePlain(Model.Tables.Items, (int)r.ItemId, (int)r.Count) is not { } item) return;
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, 0x401, 0);
         slot = key;
     }

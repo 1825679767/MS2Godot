@@ -479,7 +479,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         {
             int itemId = (int)Rt.ToUint32(args[1]);
             int rank = ItemTooltip.ItemRank(Model.Tables.Items, itemId);
-            var item = Item.Create(Model.Tables.Items, itemId, rank);
+            var item = Item.CreatePlain(Model.Tables.Items, itemId, rank);
             if (item == null) return null;
             var tip = new ItemTooltip(Model, 8);
             if (!tip.Fill(item)) return null;
@@ -490,7 +490,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         {
             if (MainTabIndex() != 1) return null;
             if (Table.FirstItem(Rt.ToInt32(args[1])) is not { } first) return null;
-            var item = Item.Create(Model.Tables.Items, first.ItemId, first.Rank);
+            var item = Item.CreatePlain(Model.Tables.Items, first.ItemId, first.Rank);
             if (item == null) return null;
             var tip = new ItemTooltip(Model, 0x800);
             if (!tip.Fill(item)) return null;
@@ -1155,7 +1155,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
             return;
         }
         if (r.Scroll.ItemId == 0 && r.Rewards.Count == 0) return;
-        var item = Item.Create(Model.Tables.Items, r.Scroll.ItemId, r.Scroll.Rank);
+        var item = Item.CreatePlain(Model.Tables.Items, r.Scroll.ItemId, r.Scroll.Rank);
         if (item == null) return;
         var ingredients = r.Ingredients.Select(ing => (ing.ItemId, ItemTooltip.ItemRank(Model.Tables.Items, ing.ItemId), ing.Count)).ToList();
         var box = MessageBoxQueue.Create(0x23, Common("s_magicscroll_craft_messagebox_desc"), this, "");
@@ -1242,7 +1242,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         }
         if (r.Rewards.Count == 0) return;
         var first = r.Rewards[0];
-        var item = Item.Create(Model.Tables.Items, first.ItemId, first.Rank);
+        var item = Item.CreatePlain(Model.Tables.Items, first.ItemId, first.Rank);
         if (item == null) return;
         var ingredients = r.Ingredients.Select(ing =>
             (ing.ItemId, Model.Tables.Items.Get(ing.ItemId)?.Rank ?? 0, (int)IngredientNeed(r, ing))).ToList();
