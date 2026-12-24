@@ -5073,7 +5073,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.FieldEntrance))
                 OnFieldEntrance(Ms2.Net.Packets.FieldEntrance.Read(p.Reader()));   // OnFieldEntrance (scenestategame.cpp:2366)
             else if (game.Is(p, Inbound.Pvp))
-                OnPvp(Ms2.Net.Packets.PvpMessage.Read(p.Reader()));   // OnPvp (scenestategame.cpp:4986)
+                OnPvp(Ms2.Net.Packets.PvpMessage.Read(p.Reader(), game.Profile));   // OnPvp (scenestategame.cpp:4986)
             else if (game.Is(p, Inbound.TeamPvp))
                 OnTeamPvp(Ms2.Net.Packets.TeamPvpMessage.Read(p.Reader()));   // UIPvPGuildTeamDialog::vfunc_79 (uipvpguildteamdialog.cpp:230)
             else if (game.Is(p, Inbound.PlayerKillNotice))
