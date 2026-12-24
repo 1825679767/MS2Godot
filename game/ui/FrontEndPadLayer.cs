@@ -29,7 +29,7 @@ public partial class FrontEndPadLayer : Node
     /// <inheritdoc cref="SystemKeyboard.Path"/>
     internal static OskPath Osk => SystemKeyboard.Path;
 
-    int controlTaps;            // on the text control that has the focus
+    int controlTaps;            // presses on the text control that has the focus
     Control leftControl;        // the text control a finger was put down beside: loses the focus on the next frame
     readonly KeyboardLift lift = new();
     readonly FrontEndPad frontEnd = new();
@@ -128,7 +128,13 @@ public partial class FrontEndPadLayer : Node
     {
         if (NativeKeyboard && e is InputEventScreenTouch { Pressed: true } touch)
         {
-            FingerDown(touch.Position);
+            leftControl = FocusedTextControl() is { } ctrl && !Covers(ctrl, touch.Position) ? ctrl : null;
+            return;
+        }
+        // with large windows a finger's press comes a frame after the finger: a keyboard opened before it moved the window away from it
+        if (NativeKeyboard && e is InputEventMouseButton { Device: (int)InputEvent.DeviceIdEmulation, ButtonIndex: MouseButton.Left, Pressed: true } press)
+        {
+            if (FocusedTextControl() is { } ctrl && Covers(ctrl, press.Position)) controlTaps++;
             return;
         }
         if (e is InputEventJoypadButton { Device: 0 } jb)
@@ -162,15 +168,12 @@ public partial class FrontEndPadLayer : Node
         }
     }
 
-    /// <summary>A movie's or a native window's field hears of the press itself. A Godot text control keeps the focus when the press is
-    /// beside it, and a press on it may ask for a keyboard the player closed.</summary>
-    void FingerDown(Vector2 at)
+    /// <summary>A movie's or a native window's field hears of a press itself. A Godot text control keeps the focus when the press is
+    /// beside it (<see cref="leftControl"/>), and a press on it may ask for a keyboard the player closed (<see cref="controlTaps"/>).</summary>
+    static bool Covers(Control ctrl, Vector2 at)
     {
-        leftControl = null;
-        if (FocusedTextControl() is not { } ctrl) return;
         Control field = ctrl.GetParent() is SpinBox box ? box : ctrl;     // its arrows belong to it
-        if ((field.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, field.Size)).HasPoint(at)) controlTaps++;
-        else leftControl = ctrl;
+        return (field.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, field.Size)).HasPoint(at);
     }
 
     Control FocusedTextControl() => GetViewport()?.GuiGetFocusOwner() is Control c && c is LineEdit or TextEdit ? c : null;

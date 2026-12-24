@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Ui;
 using Ms2.Ui.Phone;
 
 namespace Ms2Godot.Ui.Native;
@@ -374,14 +375,16 @@ public sealed partial class OwnWindow : CanvasLayer
     void Cover()
     {
         int by = 0;
-        if (field != null && field.HasFocus() && DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard))
+        if (field != null && field.HasFocus())
         {
             var w = GetWindow();
-            float keys = DisplayServer.VirtualKeyboardGetHeight() / Math.Max(0.01f, w.GetFinalTransform().Scale.Y);
+            float keys = TouchDisplay.Keyboard(w);
             if (keys > 0)
             {
-                float high = ScreenMode.PixelSize(w).Y, low = MathF.Round((high - view.Box.H) / 2) + view.Field.Bottom + metrics.Gap;
-                by = (int)Math.Max(0, low - (high - keys));
+                // clear by what the whole picture's lift would ask for, or that would add its rest
+                float high = ScreenMode.PixelSize(w).Y, low = MathF.Round((high - view.Box.H) / 2)
+                    + Math.Max(view.Field.Bottom + metrics.Gap, field.Position.Y + field.Size.Y + (float)KeyboardLift.Margin);
+                by = (int)MathF.Ceiling(Math.Max(0, low - (high - keys)));
             }
         }
         if (by == covered) return;
