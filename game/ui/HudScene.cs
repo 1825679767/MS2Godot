@@ -186,6 +186,8 @@ public partial class HudScene : Node, IUiStageHost
         PrepareGroupChatArt();
         PreparePhoneChatArt();
         PrepareMinimapArt();
+        PreparePartyArt();
+        PrepareQuestGuideArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -1724,6 +1726,8 @@ public partial class HudScene : Node, IUiStageHost
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
             FoldedMenuPos = TouchFoldedMenuPos,
+            OneMenuArrow = TouchHudFolds,
+            TargetAway = TouchGuideTargetAway,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
             TouchSlotPos = GuideTouchSlotPos,
@@ -3743,8 +3747,8 @@ public partial class HudScene : Node, IUiStageHost
         questGuideSide.StopTracking += id => RequestQuestTracking(questGuideSide.State, id, false);
         questGuideSide.OpenQuest += LinkOpenQuestLog;
         questGuideSide.OpenFieldMission += () => { if (WorldMapOpen) worldMapSide.SetFieldMissionMode(); else OpenWorldMap(fieldMission: true); };
-        var model = NewModel();
-        questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
+        questGuideModel = NewModel();
+        questGuide = NewQuestGuideWindow(questGuideSide);
         ui.AddChild(questGuide);
         WatchQuestGuide(questGuideSide);
         WaitQuestNavigation();
@@ -8230,6 +8234,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15
         StoryTalkTick();                     // CQuestManager::UpdateQuests: FUN_1416d3430, the remote complete talk, each second
+        compactPanel.Hidden = !touchUp;      // the controls are up while the field is played: not behind a cover or in a scene
         questGuideSide?.Tick();              // UIQuestGuideDialog::vfunc_15: the queued removals and additions, a rebuild
         minimapSide?.Process(Time.GetTicksMsec());
         upperHudSide?.Process(Time.GetTicksMsec());

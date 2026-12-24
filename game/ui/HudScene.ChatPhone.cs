@@ -77,6 +77,7 @@ public partial class HudScene
             if (chat != phoneChat || groupMessenger is not { } m || !IsInstanceValid(m)) return;
             m.SwapDepthLayer(Ms2.Ui.CommonDepth.Dialog);
             if (touchOpen != TouchOpen.None) SetTouchOpen(TouchOpen.None);      // one of them is open at a time
+            if (compactOn) compactPanel.OpenList(false);
         };
         return chat;
     }
@@ -143,7 +144,7 @@ public partial class HudScene
         if (phoneChatRevision != Settings.TouchRevision) ShowChat();
         if (phoneChatOpen != (phoneChat?.IsOpen == true))
         {
-            phoneChatOpen = !phoneChatOpen;
+            compactPanel.Chat = phoneChatOpen = !phoneChatOpen;
             FoldTouchMovies();      // the quest guide and the side popup stand where the window opens
         }
         if (phoneChat == null || !IsInstanceValid(groupMessenger) || groupMessenger.View is not { } view) return;

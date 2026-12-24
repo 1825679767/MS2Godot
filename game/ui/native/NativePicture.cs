@@ -207,7 +207,7 @@ public sealed partial class NativePictures
     }
 
     IEnumerable<NativePicture> AllPictures() =>
-        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.Select(q => q.Picture)));
+        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.SelectMany(q => q.Pictures)));
 
     /// <summary>The files of the pages the pictures hold now.</summary>
     internal List<string> HeldFiles() => pages.Keys.ToList();
@@ -283,6 +283,21 @@ public sealed partial class NativePictures
             foreach (var mv in k.Moves)
                 if (mv.Frame <= frame && mv.Place is { } to) xf = to;
             return NativeArt.Matrix(xf);
+        }
+        return null;
+    }
+
+    /// <summary>The colour a frame of the symbol (from 0) gives a child, null when that frame has none of that name.</summary>
+    public Color? ColorAt(string symbol, string child, int frame)
+    {
+        if (Read(symbol) is not { } sym) return null;
+        foreach (var k in sym.Children)
+        {
+            if (k.Name != child || k.First > frame || k.Last < frame) continue;
+            var color = k.Color;
+            foreach (var mv in k.Moves)
+                if (mv.Frame <= frame && mv.Color is { } to) color = to;
+            return NativeArt.Mul(color);
         }
         return null;
     }
@@ -550,7 +565,7 @@ public sealed partial class NativePictures
                 bool childAdd = add || c.Blend == 8;       // SWF blend mode 8: add
                 // an additive light painted over by one colour: the lights of the packs are white, so that colour is what is left
                 if (childAdd && col is { MulR: 0, MulG: 0, MulB: 0, AddA: 0 }) col = new(col.AddR / 255, col.AddG / 255, col.AddB / 255, col.MulA, 0, 0, 0, 0);
-                if (col.AddR != 0 || col.AddG != 0 || col.AddB != 0 || col.AddA != 0) To.Left.Add("colour offset");
+                if (col.AddR != 0 || col.AddG != 0 || col.AddB != 0 || col.AddA != 0) To.Left.Add(c.Name is { Length: > 0 } ? $"colour offset on {c.Name}" : $"colour offset at depth {c.Depth}");
                 var tint = mul * NativeArt.Mul(col);
                 var cut = clip;
                 if (masks != null)
