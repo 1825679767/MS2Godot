@@ -3544,7 +3544,7 @@ public partial class LiveSession
                 if (me.State == Player.MoveState.Hold) { hfc.ActivateCurrentAction(); await frames(60); }
                 continue;
             }
-            if (step.StartsWith("glideitem:") || step.StartsWith("glideskill:"))      // glideitem:<item id>:<frames>[:<lift>], or glideskill:<skill id>:<frames>[:<lift>] for the skill cast without an item: the item given when missing, the pc lifted <lift> (600) over where it stands, the item used from the bag (a box asked answered yes), the glide's state, height and start z each 15 frames with shots, then the item used again (the toggle) and the state after
+            if (step.StartsWith("glideitem:") || step.StartsWith("glideskill:"))      // glideitem:<item id>:<frames>[:<lift>[:<rank>]], or glideskill:<skill id>:<frames>[:<lift>] for the skill cast without an item: the item given when missing, the pc lifted <lift> (600) over where it stands, the item used from the bag (a box asked answered yes), the glide's state, height and start z each 15 frames with shots, then the item used again (the toggle) and the state after
             {
                 bool bySkill = step.StartsWith("glideskill:");
                 var gp = step[(bySkill ? 11 : 10)..].Split(':');
@@ -3553,8 +3553,17 @@ public partial class LiveSession
                 int glift = gp.Length > 2 ? int.Parse(gp[2]) : 600;      // optional third field: the lift (0 = from the ground)
                 var me = live.player;
                 if (!GodotObject.IsInstanceValid(me)) { Check($"{step}: the player", false); continue; }
-                if (!bySkill && !live.Items.All.Any(e => e.Id == gid)) { hud.SubmitChatLine($"/item {gid}"); await until(() => live.Items.All.Any(e => e.Id == gid), 60 * 5); await frames(30); }
-                if (!bySkill) Check($"{step}: item {gid} in the bag", live.Items.All.Any(e => e.Id == gid));
+                int grank = gp.Length > 3 ? int.Parse(gp[3]) : 0;        // optional fourth field: the item's rank (0 = any); a glide skill's needed item has one (3 in the global data)
+                bool InBag() => live.Items.CountById(gid, grank) > 0;
+                if (!bySkill && !InBag()) { hud.SubmitChatLine($"/item {gid}{(grank > 0 ? $" -r {grank}" : "")}"); await until(InBag, 60 * 5); await frames(30); }
+                if (!bySkill) Check($"{step}: item {gid} of rank {grank} in the bag", InBag());
+                // a stand-in for the server's skill book after a skill lesson item: an extra skill (JobSkill.Extra) the character has learnt.
+                // Only the client's book changes, so the cast itself goes to the server as any other
+                if (bySkill && live.SkillBook is { } book && !book.TryGet(gid, out _))
+                {
+                    live.SkillBook = new SkillBook { Rank = book.Rank, JobGroup = book.JobGroup, Skills = [.. book.Skills, new BookSkill(gid, 1, false, true, true)] };
+                    GD.Print($"live: combat {step}: skill {gid} put in the client's book");
+                }
                 async System.Threading.Tasks.Task<long> Use()
                 {
                     if (bySkill)
