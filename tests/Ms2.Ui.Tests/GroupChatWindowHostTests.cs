@@ -297,4 +297,22 @@ public class GroupChatWindowHostTests
         Switch(false);
         Assert.That(MovieLines(w1), Is.EqualTo(before));
     }
+
+    /// <summary>The canvas draws the name as a text that reads markup, the movie as a plain one: both show it as it is written.</summary>
+    [Test]
+    [GameData]
+    public void AMembersNameIsShownAsItIsWritten()
+    {
+        const string name = "<img src='a'>&lt;[x]";
+        OpenBar();
+        browser.Process();
+        var w1 = browser.FindWindowByGroupId(1);
+        browser.QueueTalkLog(1, name, "hi");
+        browser.Process();
+        var line = drawn[w1].Window.Log.Entries[^1];
+        Assert.That(line.Line.Name, Is.EqualTo(name));
+        Assert.That(ChatPlainText.Read(line.NameHtml).Text, Is.EqualTo(name));
+        Switch(false);
+        Assert.That(TooltipTests.TextFields(hosts[w1].Player.Root).Select(t => t.Text), Does.Contain(name));
+    }
 }

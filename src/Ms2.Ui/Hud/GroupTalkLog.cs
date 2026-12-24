@@ -7,6 +7,8 @@ public readonly record struct LaidTalk(ILaidText Text, double W, double H);
 public sealed class GroupTalkEntry
 {
     public GroupChatLine Line { get; internal set; }
+    /// <summary>The sender's name for a text that reads markup: it is shown as it is written.</summary>
+    public string NameHtml => PlayerText.Attribute(Line.Name);
     /// <summary>Null until the canvas gave its text.</summary>
     public ILaidText Text { get; internal set; }
     public double Top { get; internal set; }

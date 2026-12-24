@@ -204,7 +204,7 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
                 if (!string.IsNullOrEmpty(e.Line.Name))
                 {
                     var style = StyleOf(senderName);
-                    var name = text.Rich(style, e.Line.Name, senderName.Rect.Size.X, box);
+                    var name = text.Rich(style, e.NameHtml, senderName.Rect.Size.X, box);
                     text.Draw(cut, style, name, new Rect2(from + At(e.Name), Size(e.Name)), Vector2.Zero, style.Color, log.Pages);
                 }
             }
