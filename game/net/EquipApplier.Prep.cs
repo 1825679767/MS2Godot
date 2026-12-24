@@ -144,6 +144,8 @@ public sealed partial class EquipApplier
     bool ListTables(GearPrep p)
     {
         p.Tables.Clear();
+        // the lists of the archives ListGear looks in: the first lookup in one reads its list (6 MB for the effects')
+        Done(TableKind.Archives, 0, () => packs.Exists(ItemArchive, "") | packs.Exists(Ui.EffectNif.EffectArchive, ""));
         foreach (var item in p.Items)
         {
             if (item.Slot == EquipSlot.SK) continue;
@@ -382,7 +384,6 @@ public sealed partial class EquipApplier
                 if (m.FxXml != null)
                 {
                     m.FxParts = Effects.Get(m.FxXml);
-                    packs.Exists(Ui.EffectNif.EffectArchive, m.FxXml);   // the archive's list, read at its first lookup: not left to ListEffectNifs
                     m.Read = true;
                     continue;
                 }

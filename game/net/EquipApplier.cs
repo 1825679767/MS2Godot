@@ -137,8 +137,9 @@ public sealed partial class EquipApplier
     }
 
     /// <summary>The files the item tables are read from: an id prefix's items (KMS), one item (GMS2), an id prefix's models;
-    /// and the item data table's file of an item (read into that table, <see cref="LiveSession.ItemDataOf"/>).</summary>
-    internal enum TableKind { Items, Item, Models, Data }
+    /// and the item data table's file of an item (read into that table, <see cref="LiveSession.ItemDataOf"/>);
+    /// and the lists of the model archives the gear is looked up in.</summary>
+    internal enum TableKind { Items, Item, Models, Data, Archives }
 
     /// <summary>What the tables keep of item rows, read without touching them (a gear prep's worker, or the lookup itself).</summary>
     sealed class ItemRows
