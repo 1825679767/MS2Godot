@@ -244,6 +244,38 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_news` | Bag on a phone: "News", the menu behind Character |
 | `$s_ms2godot_bag_wedding` | Bag on a phone: "Wedding", the menu behind Character |
 | `$s_ms2godot_bag_guide` | Bag on a phone: "Guide", the menu behind Character |
+| `$s_ms2godot_server_connect` | The big button of the server page before the login: connect to the chosen server |
+| `$s_ms2godot_server_single` | Its button to play alone, without a server |
+| `$s_ms2godot_server_add` | Button: add a server to the list; also the button of the dialog that adds it |
+| `$s_ms2godot_server_add_title` | Title of the dialog that adds a server |
+| `$s_ms2godot_server_edit_title` | Title of the dialog that changes a saved server |
+| `$s_ms2godot_server_address` | Column head and field label: the internet address of a server |
+| `$s_ms2godot_server_address_hint` | What the empty address field shows: the form of an address, a host name, a colon and the port number |
+| `$s_ms2godot_server_game` | Column head: which game version a server runs, Korean or global |
+| `$s_ms2godot_server_signal` | Column head: how well a server can be reached |
+| `$s_ms2godot_server_korean` | A server of the Korean version |
+| `$s_ms2godot_server_global` | A server of the global version |
+| `$s_ms2godot_server_checking` | State of a server that has not answered yet |
+| `$s_ms2godot_server_up` | State of a server that answers |
+| `$s_ms2godot_server_down` | State of a server that does not answer |
+| `$s_ms2godot_server_ms` | The time a server took to answer, {0} is the number of milliseconds |
+| `$s_ms2godot_server_last` | Mark of the server that was used last |
+| `$s_ms2godot_server_empty` | In the middle of the empty server list |
+| `$s_ms2godot_server_empty_hint` | Under it: what to do |
+| `$s_ms2godot_server_ask_remove` | Question before a server is removed, {0} is its name |
+| `$s_ms2godot_server_ask_quit` | Question before the program ends |
+| `$s_ms2godot_server_ask_down` | Question before connecting to a server that did not answer, {0} is its name |
+| `$s_ms2godot_server_streamer` | Why a server cannot be edited: its address would show on the stream |
+| `$s_ms2godot_server_no_name` | Error in the dialog: the name is empty |
+| `$s_ms2godot_server_no_address` | Error in the dialog: the address is empty |
+| `$s_ms2godot_server_one_colon` | Error in the dialog |
+| `$s_ms2godot_server_no_host` | Error in the dialog |
+| `$s_ms2godot_server_host_spaces` | Error in the dialog |
+| `$s_ms2godot_server_bad_port` | Error in the dialog |
+| `$s_ms2godot_server_gone` | Error in the dialog |
+| `$s_ms2godot_server_not_saved` | Under the list, after a change |
+| `$s_ms2godot_server_not_read` | Under the list, after a change |
+| `$s_ms2godot_server_choose` | Under the list: a button needs a chosen server |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`) and `OwnDialogText.cs` beside it. A test checks that every
 key there is listed in this table.

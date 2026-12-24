@@ -56,7 +56,7 @@ public partial class StreamerModeDriver : Node
         Settings.StreamerMode = false;
         string storePath = ProjectSettings.GlobalizePath("user://" + Ms2.Ui.Launch.ServerList.DefaultFileName);
         var list = new Ms2.Ui.Launch.ServerList();
-        list.Add("Private World Alpha", "192.0.2.42:20001", out _);
+        list.Add("Private World Alpha", "192.0.2.42:6553", out _);
         list.Save(storePath, out _);
 
         var launcher = GD.Load<PackedScene>(GameFlow.LauncherScene).Instantiate<LauncherScene>();
