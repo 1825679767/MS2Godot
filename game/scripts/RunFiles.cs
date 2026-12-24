@@ -30,8 +30,16 @@ public static class RunFiles
         lock (gate)
         {
             if (taken) return;
-            start = ServerStart.Take(ProjectSettings.GlobalizePath(Dir), OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()), DateTime.UtcNow);
+            var args = OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()).ToArray();
+            start = ServerStart.Take(ProjectSettings.GlobalizePath(Dir), args, DateTime.UtcNow);
             folder = string.IsNullOrEmpty(start?.Folder) ? null : start.Folder;
+            // a server of the command line that stands in the list with its own files is played with them
+            if (start == null)
+            {
+                folder = LaunchRoute.LiveFiles(Ms2.Net.LauncherArgs.Parse(args), TestHooks.Env(Hook.LIVE_ACCOUNT),
+                    () => ServerList.Load(ProjectSettings.GlobalizePath("user://" + ServerList.DefaultFileName)));
+                if (folder != null) EngineCalls.Print("game files: the server of the command line has its own files");
+            }
             if (start != null) EngineCalls.Print("game files: started again for a server, with " + (folder == null ? "the common files" : "its own files"));
             WaitFor(start?.From ?? 0);
             taken = true;

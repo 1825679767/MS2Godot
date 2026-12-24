@@ -318,6 +318,10 @@ public sealed class ServerList
         if (entries[index].Files != folder) entries[index] = entries[index] with { Files = folder, AnyFiles = false };
     }
 
+    /// <summary>The folder of the server at this address, null = the one of all servers; of several entries the one used last counts.</summary>
+    public string FilesOf(string host, int port) =>
+        entries.Where(e => e.Port == port && string.Equals(e.Host, host, StringComparison.OrdinalIgnoreCase)).MaxBy(e => e.LastUsed ?? DateTime.MinValue)?.Files;
+
     /// <summary>The player connects to it with files of the other version, and is not asked again.</summary>
     public void AllowFiles(int index) => entries[index] = entries[index] with { AnyFiles = true };
 

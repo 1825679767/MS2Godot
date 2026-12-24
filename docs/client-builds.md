@@ -21,7 +21,7 @@ login of that server; `settings.cfg` keeps the common folder. The first run with
 not. `user://uigen` keeps what was made for the folder of every saved server, also while its disk is away; what was made for a folder
 no server uses any more goes 14 days after its last use. Player options, keys and window places are the same for all folders, the
 language is kept for each game version. The folder is stored in `servers.json` (`files`); an older client keeps the value and uses the
-common folder. A Flatpak cannot start itself again: it offers to close, and the next start within ten minutes goes on to the server.
+common folder. A start from the command line that connects to a saved server (`--ip=` and `--port=` with a ticket) uses that server's folder too. A Flatpak cannot start itself again: it offers to close, and the next start within ten minutes goes on to the server.
 
 After that, setup prepares the graphics once (12-17 s, about 33 s with path tracing on) behind a black screen that
 shows the time so far: it draws the start field so the GPU's pipelines are in the engine's cache before play. It runs

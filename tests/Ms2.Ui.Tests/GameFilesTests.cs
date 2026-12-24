@@ -451,6 +451,31 @@ public class GameFilesTests
         Assert.That(ServerStart.Take(dir, new[] { "--nav" }, Now)?.Folder, Is.EqualTo(Global));
     }
 
+    /// <summary>A server given on the command line is played with the files the list has for it.</summary>
+    [Test]
+    public void TheListKnowsTheFilesOfAnAddress()
+    {
+        var list = ServerList.Load(StorePath);
+        foreach (var (name, address) in new[] { ("Korean", "game.example:6553"), ("Global", "game.example:6554"), ("Old", "192.0.2.9:6553"), ("New", "192.0.2.9:6553") }) list.Add(name, address, out _);
+        list.UseFiles(1, Global);
+        list.UseFiles(2, "/games/old/Data");
+        list.UseFiles(3, Global);
+        list.Use(2, Now.AddDays(-2));
+        list.Use(3, Now);
+        Assert.That(list.FilesOf("GAME.example", 6554), Is.EqualTo(Global));
+        Assert.That(list.FilesOf("game.example", 6553), Is.Null, "the files of all servers");
+        Assert.That(list.FilesOf("game.example", 6555), Is.Null, "a server that is not in the list");
+        Assert.That(list.FilesOf("192.0.2.9", 6553), Is.EqualTo(Global), "two entries: the one used last");
+
+        // the command line: only a start that goes on to the server takes its files; an address alone opens the launcher page
+        string Files(string account, params string[] args) => LaunchRoute.LiveFiles(Ms2.Net.LauncherArgs.Parse(args), account, () => list);
+        Assert.That(Files(null, "--ip=game.example", "--port=6554", "--ticket=t"), Is.EqualTo(Global));
+        Assert.That(Files("id:pw", "--ip=game.example", "--port=6554"), Is.EqualTo(Global));
+        Assert.That(Files(null, "--ip=game.example", "--port=6554"), Is.Null, "an address alone");
+        Assert.That(Files(null, "--ip=game.example", "--port=6553", "--ticket=t"), Is.Null, "no files of its own");
+        Assert.That(Files("id:pw"), Is.Null, "no address");
+    }
+
     /// <summary>The line a Windows program gets, cut as the system cuts it (CommandLineToArgvW).</summary>
     static List<string> Cut(string line)
     {
