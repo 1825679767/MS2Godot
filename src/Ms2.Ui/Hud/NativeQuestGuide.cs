@@ -201,9 +201,9 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         foreach (var r in rows) Forget(r, all: true);
         if (traced != null) Forget(traced, all: true);
         rows.Clear();
+        picked = null;
         rooms.Clear();
         leasts.Clear();
-        picked = null;
         traced = null;
         if (compact != null) Remember();
         else if (Shows.Traced is { } q) traced = NewRow(q, top: true);
@@ -376,9 +376,6 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         row.Height = (q.Navigated ? Math.Max(120, back) : back) + 2;
     }
 
-    /// <summary>The page's quests take their places. <paramref name="come"/> slides in; the others glide when
-    /// <paramref name="glide"/>. A row that goes keeps its place, and with it the room of one quest.</summary>
-    void Arrange(QuestFrameItem come, bool glide)
     /// <summary>The row's go-to buttons by the quest's names. Those that stay are the same objects, so one that is held down or has the
     /// mouse over it goes on being that when the server tells of the quest.</summary>
     void KeepButtons(Row row)
@@ -393,6 +390,9 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         foreach (var b in old) if (Array.IndexOf(row.Goto, b) < 0) Forget(b);
     }
 
+    /// <summary>The page's quests take their places. <paramref name="come"/> slides in; the others glide when
+    /// <paramref name="glide"/>. A row that goes keeps its place, and with it the room of one quest.</summary>
+    void Arrange(QuestFrameItem come, bool glide)
     {
         if (compact != null) { ArrangeCompact(); return; }
         var m = Shows.Mission;
