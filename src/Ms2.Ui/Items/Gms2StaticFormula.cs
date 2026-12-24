@@ -4,10 +4,11 @@ namespace Ms2.Ui.Items;
 
 /// <summary>
 /// The ranges of an item's static options that the GMS2 client computes in its Lua chunk (CLua::CalcOptionRange, GMS2_64 @0x1403d85f0): the
-/// functions static_value_wapmax, _addwap, _ndd, _addndd, _hp, _par, _mar and _map of the global data's precompiled chunk, ported by hand for
+/// functions static_value_wapmax and static_value_ndd (with their additions _addwap and _addndd), static_value_hp, static_value_par,
+/// static_value_mar and static_value_map of the global data's precompiled chunk, ported by hand for
 /// a locale that is not KR (the KR branches keep the attack and defence of a level 60 item without the addition). The arguments are the
 /// item's optionRandom, equip subtype, recommended job, option level factor, rarity and level limit. The ends are cut to whole numbers, as
-/// the caller does. Only the stats a main row can show are here: static_value_pap and static_rate_abp are not.
+/// the caller does. Only the stats a main row can show are here: the values of _pap and the rates of _abp are not.
 /// </summary>
 static class Gms2StaticFormula
 {
