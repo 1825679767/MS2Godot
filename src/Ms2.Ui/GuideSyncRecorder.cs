@@ -13,10 +13,12 @@ namespace Ms2.Ui;
 /// current record goes out first (vfunc_0, :510-526). A record carries the state, the point, the rotation, the move input
 /// (zero while the guide is busy at the edge of the build cells, :446-447), no speed (m_pos48 ZERO, :438), the camera mode
 /// type, the target yaw, the server tick it was made at and m_nA0 unset.
-/// Deviation: in the client a busy guide's record holds no input and so never equals the held one: a move key pressed while
-/// the guide is already at the edge makes a record each tick and the last one goes out (vfunc_126, :446-447 with vfunc_0);
-/// with no frame cap that is a GuideObjectSync per frame. Here a busy guide whose current record already holds the zeroed input keeps that record: the guide does not
-/// move, so the dropped records carried nothing new. Every other record is made as the client makes it.
+/// Two deviations, both at the edge, where the client compares the held record with m_pos98 and not with the input the record
+/// carries (vfunc_126, :426-428 against :446-447). A guide that flies against the edge with the key still pressed makes no record
+/// there, so on the other clients it flies on by 350 a second until the key is let go, then jumps back; here the guide's halt is a
+/// record as any other (no input, the point it stands at). And a move key pressed while the guide is already at the edge makes a
+/// record each tick, with no frame cap a GuideObjectSync per frame; here the record that holds the zeroed input is kept, as
+/// the guide does not move. Every other record is made as the client makes it.
 /// Two records, reused; no allocation per tick.
 /// </summary>
 public sealed class GuideSyncRecorder
@@ -55,8 +57,7 @@ public sealed class GuideSyncRecorder
             if (!sent[current] && (int)(times[current] * 1000f) >= TrafficLimitMs) send = Flush(out recordTick);
         }
         var input = busy ? Vector3.Zero : moveInput;
-        if (current >= 0 && records[current].State == state
-            && (inputs[current] == moveInput || busy && inputs[current] == input)) return send;   // busy: see the deviation above
+        if (current >= 0 && records[current].State == state && inputs[current] == input) return send;   // busy: see the deviations above
         if (current >= 0 && !sent[current]) send = Flush(out recordTick);
         int next = current == 0 ? 1 : 0;
         var r = records[next];

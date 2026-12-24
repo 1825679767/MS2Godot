@@ -4,6 +4,7 @@ game/net/DropLayer.cs	group + "/" + name	-	game data
 game/net/EquipApplier.cs	m.FileName ?? m.Name	-	game data
 game/net/EquipApplier.cs	part.WornName	-	game data
 game/net/LiveNameTags.cs	t.PetOwner	1	not drawn: the owner's object id
+game/net/LiveNameTags.cs	t.Row.Name	-	game data
 game/net/LiveSession.Combat.cs	"/debug packet " + live.OwnTriggerEmotionBytes(new[] { name ?? "" })	1	not drawn: a test command
 game/net/LiveSession.Guide.cs	name	-	game data
 game/net/LiveSession.Interact.cs	name	4	masked where it is drawn: the guild flag's tooltip masks its caption; the others are object names

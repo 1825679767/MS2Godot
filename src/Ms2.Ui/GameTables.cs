@@ -390,6 +390,7 @@ public sealed partial class GameTables
         PetNameLengthMin = k.Int("PetNameLengthMin", PetNameLengthMin);
         PetNameLengthMax = k.Int("PetNameLengthMax", PetNameLengthMax);
         UgcNameLengthMin = k.Int("UgcNameLengthMin", UgcNameLengthMin);
+        PeriodOfMaidEmployment = k.Int("PeriodOfMaidEmployment", PeriodOfMaidEmployment);
         MaidNameLengthMin = k.Int("MaidNameLengthMin", MaidNameLengthMin);
         MaidDescLengthMin = k.Int("MaidDescLengthMin", MaidDescLengthMin);
         PetTrapAreaDistanceEasy = k.Float("PetTrapAreaDistanceEasy", PetTrapAreaDistanceEasy);

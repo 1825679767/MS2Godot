@@ -1305,7 +1305,7 @@ public partial class LiveSession : Node
     /// HideVibrate 0x76, ShowVibrate 0x77).</summary>
     public readonly Ms2.Ui.FieldVibrates Vibrates = new();
     /// <summary>The own pc's cube mode and craft (PC::m_nCubeModeFFC, m_pCubeCraft).</summary>
-    public readonly Ms2.Ui.CubeCraftState CubeCraft = new();
+    public readonly Ms2.Ui.CubeCraftState CubeCraft = new() { UiHidden = static () => Ms2Godot.Ui.MovieLayerHost.Layers.HudHidden };
     CubeCraftOwner cubeCraftOwner;
     /// <summary>A Fishing packet that changed <see cref="FishingBook"/>, for the open fishing book (it fills its tab again).</summary>
     public event Action<FishingMessage> FishingReceived;
@@ -4042,6 +4042,7 @@ public partial class LiveSession : Node
         if (bindPending) TryBindPlayer();
         TickGameStart();   // WorldService::FUN_141bca240 (worldservice_1.cpp:817): OnGameStart once the own pc is in
         CubeCraft.Owner ??= cubeCraftOwner ??= new CubeCraftOwner(this);
+        CubeCraft.GuideWorldBox ??= OwnGuideBox;
         if (CubeCraft.InCubeMode) FillCubeBuildContext();
         var guideMove = OwnGuideMove();
         // the own construction guide's StateFloat (statefloat.cpp:74-145): its move and rise, before the craft reads its cell
@@ -4051,7 +4052,7 @@ public partial class LiveSession : Node
         FocusOwnGuideCamera();       // CGuideObject::vfunc_127 / vfunc_128: the camera on the own guide while it exists
         CubeCraft.Update();          // MyPC::vfunc_53 (mypc.cpp:2969-2970): the craft's Update while in cube mode
         TickCubeGuideMark();
-        TickConstructionGuides();   // the guides' models (CConstructionGuideObject), every owner's
+        TickConstructionGuides(delta);   // the guides' models (CConstructionGuideObject), every owner's
         Portals?.Tick((uint)game.Session.ServerTick);
         FieldCubeCells()?.TickAway(game.Session.ServerTick);   // CubeMapInformationService::OnTick's FUN_1410c9db0 (:4852)
         TickNests();            // FunctionCubeService::OnTick (functioncubeobject.cpp:2347-2353): the nests' vfunc_3
