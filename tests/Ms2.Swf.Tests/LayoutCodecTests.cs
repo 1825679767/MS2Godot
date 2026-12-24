@@ -31,7 +31,7 @@ public class LayoutCodecTests
             .Select(Path.GetFileNameWithoutExtension).ToList();
         Assert.That(keys, Is.Not.Empty);
         var bad = new List<string>();
-        int symbols = 0;
+        int symbols = 0, librarySymbols = 0;
         foreach (var k in keys)
         {
             var m = Movie(k);
@@ -54,6 +54,16 @@ public class LayoutCodecTests
                     if (plain.IdOf(name) != want) bad.Add($"{k}: class {name} is symbol {plain.IdOf(name)}, not {want}");
                 }
             }
+            // and those of the libraries it imports, which the windows' pictures come from as well
+            foreach (var (lib, node) in built["library"] as JsonObject ?? [])
+            {
+                var got = LayoutSymbols.Of(back["library"]?[lib]?["symbols"]);
+                foreach (var (id, sym) in LayoutSymbols.Of(node["symbols"]))
+                {
+                    if ((got == null ? "no library" : PlainDiff(sym, got.Read(int.Parse(id)))) is { } d6) bad.Add($"{k} library {lib} symbol {id} as plain values: {d6}");
+                    librarySymbols++;
+                }
+            }
             // a clone is a layout of its own: decoding or changing it leaves the template as it was
             var c = (JsonObject)LayoutCodec.Clone(back);
             if (LayoutCodec.Diff(back, c) is { } d3) bad.Add($"{k} (clone): {d3}");
@@ -66,6 +76,7 @@ public class LayoutCodecTests
         }
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
         Assert.That(symbols, Is.GreaterThan(10_000), "symbols compared as plain values");
+        Assert.That(librarySymbols, Is.GreaterThan(1_000), "library symbols compared as plain values");
     }
 
     /// <summary>The first difference between a symbol's JSON tree and its plain values, null for none.</summary>
@@ -176,5 +187,64 @@ public class LayoutCodecTests
         Assert.Throws<InvalidDataException>(() => Stored(new JsonArray()).Read(7));
         Assert.Throws<InvalidDataException>(() => Stored(new JsonObject { ["frames"] = "3" }).Read(7));
         Assert.Throws<InvalidDataException>(() => Stored(new JsonObject { ["children"] = 1 }).Read(7));
+    }
+
+    /// <summary>A stored layout with a wrong byte anywhere: the symbols read as plain values, or say that the layout is damaged
+    /// (the window then opens as the movie). Never another exception, an endless read or memory for a made-up count.</summary>
+    [Test]
+    public void AnyDamagedByteReadsOrIsRejected()
+    {
+        JsonNode Matrix() => new JsonObject { ["a"] = 1.5, ["b"] = 0.25, ["c"] = -0.25, ["d"] = 1.5, ["x"] = 12.05, ["y"] = -3 };
+        JsonNode Color() => new JsonObject { ["mul"] = new JsonArray(1, 0.5, 0.25, 1), ["add"] = new JsonArray(0, 10, 20, 0) };
+        JsonNode Filters() => new JsonArray(new JsonObject { ["type"] = "colorMatrix", ["matrix"] = new JsonArray(Enumerable.Range(0, 20).Select(i => (JsonNode)(i * 0.5)).ToArray()) });
+        var layout = new JsonObject
+        {
+            ["movie"] = "probe",
+            ["symbols"] = new JsonObject
+            {
+                ["1"] = new JsonObject
+                {
+                    ["kind"] = "shape", ["bounds"] = new JsonObject { ["x"] = 1, ["y"] = 2, ["w"] = 300.5, ["h"] = 40 },
+                    ["paths"] = new JsonArray(new JsonObject { ["fill"] = "#102030", ["pts"] = new JsonArray(0, 0, 10.5, 0, 10.5, 7) }),
+                    ["bitmaps"] = new JsonArray(new JsonObject { ["id"] = 5, ["matrix"] = Matrix() }),
+                },
+                ["2"] = new JsonObject { ["kind"] = "text", ["text"] = new JsonObject { ["font"] = "f", ["size"] = 12, ["html"] = true } },
+                ["3"] = new JsonObject
+                {
+                    ["kind"] = "sprite", ["class"] = "A", ["scale9"] = new JsonObject { ["x"] = 1, ["y"] = 1, ["w"] = 8, ["h"] = 8 },
+                    ["timeline"] = new JsonObject
+                    {
+                        ["frames"] = 3, ["labels"] = new JsonArray(new JsonObject { ["name"] = "over", ["frame"] = 1 }),
+                        ["children"] = new JsonArray(new JsonObject
+                        {
+                            ["name"] = "m_a", ["class"] = "B", ["id"] = 1, ["depth"] = 2, ["first"] = 0, ["last"] = 2, ["clipDepth"] = 4, ["visible"] = false,
+                            ["blend"] = 8, ["matrix"] = Matrix(), ["color"] = Color(), ["filters"] = Filters(),
+                            ["moves"] = new JsonArray(new JsonObject { ["frame"] = 1, ["hasMatrix"] = true, ["matrix"] = Matrix(), ["color"] = Color(), ["visible"] = true, ["filters"] = Filters() }),
+                        }),
+                    },
+                },
+            },
+        };
+        var bin = LayoutCodec.Write(layout);
+        int read = 0, rejected = 0;
+        var bad = new List<string>();
+        for (int at = 0; at < bin.Length; at++)
+            for (int v = 0; v < 256; v++)
+            {
+                if (v == bin[at]) continue;
+                var damaged = (byte[])bin.Clone();
+                damaged[at] = (byte)v;
+                try
+                {
+                    var symbols = LayoutSymbols.Of(LayoutCodec.Read(damaged)["symbols"]);
+                    for (int id = 1; symbols != null && id <= 3; id++) symbols.Read(id);
+                    read++;
+                }
+                catch (InvalidDataException) { rejected++; }
+                catch (Exception e) { if (bad.Count < 20) bad.Add($"byte {at} = {v}: {e.GetType().Name} {e.Message}"); }
+            }
+        TestContext.Out.WriteLine($"{bin.Length} bytes: {read} read, {rejected} rejected");
+        Assert.That(bad, Is.Empty, string.Join("\n", bad));
+        Assert.That(rejected, Is.GreaterThan(read / 100), "damage is noticed");
     }
 }

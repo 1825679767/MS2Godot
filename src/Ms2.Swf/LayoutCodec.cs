@@ -553,7 +553,8 @@ public static partial class LayoutCodec
                 int e = (int)VarU(ref p);
                 if (e >= n) throw new InvalidDataException("layout: bad symbol index");
                 uint c = VarU(ref p), x = VarU(ref p);
-                named[i] = new LayoutSymbols.Name(int.Parse(keys[e]), c == 0 ? null : Str(c - 1), x == 0 ? null : Str(x - 1));
+                if (!int.TryParse(keys[e], out int id)) throw new InvalidDataException("layout: a symbol's id is no number");
+                named[i] = new LayoutSymbols.Name(id, c == 0 ? null : Str(c - 1), x == 0 ? null : Str(x - 1));
             }
             return new LayoutSymbols(this, keys, starts, end, named);
         }
