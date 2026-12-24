@@ -197,6 +197,64 @@ public class NativeCastBarTests
         Assert.That(rigs[1].Look(), Is.Null, "gone at the end");
     }
 
+    /// <summary>A cast whose scale is not 1 (a skill's maxGauge): its fill, a value set on its way and its end; and one that goes on in
+    /// the other form.</summary>
+    [Test, GameData]
+    public void AScaleOtherThanOneFillsAsTheMovieDoes([Values(0.5f, 2f)] float scale, [Values(0f, 0.2f, 0.45f)] float start, [Values(0, 1)] int ease)
+    {
+        var rigs = new[] { new Rig(false), new Rig(true) };
+        var p = new CastingParam { Duration = 1200, Text = "Cast", N10 = ease, Start = start, Scale = scale };
+        for (int f = 0; f < 140; f++)
+        {
+            foreach (var r in rigs) r.Frame(1000.0 / 60, f == 0 ? x => x.C.StartCasting(null, p) : f == 40 ? x => { x.C.UpdateValue(0.3f); x.C.Cancel(); } : null);
+            Exactly(rigs, f);
+        }
+        foreach (var r in rigs) { r.C.StartCasting(null, p); for (int f = 0; f < 30; f++) r.Frame(1000.0 / 60); }
+        double before = rigs[1].Look().Value.Wide;
+        rigs[1].Switch();
+        rigs[1].Frame(1000.0 / 60);
+        Assert.That(rigs[1].Look().Value.Wide, Is.EqualTo(before).Within(12), "in the other form");
+    }
+
+    /// <summary>A start value over the scale: the movie's fill runs out of the bar at its right end, ours is a full bar.</summary>
+    [Test, GameData]
+    public void AStartOverTheScaleStaysInTheBar()
+    {
+        var rigs = new[] { new Rig(false), new Rig(true) };
+        foreach (var r in rigs) r.Frame(1000.0 / 60, x => x.C.StartCasting(null, new CastingParam { Duration = 1200, Text = "Cast", Start = 0.7f, Scale = 0.5f }));
+        Assert.That(rigs[0].Look().Value.Wide, Is.GreaterThan(500));
+        Assert.That(rigs[1].Look().Value.Wide, Is.EqualTo(377));
+    }
+
+    /// <summary>A cast of over a minute writes its seconds as the movie does.</summary>
+    [Test, GameData]
+    public void ALongCastCountsItsTimeAsTheMovieDoes()
+    {
+        var rigs = new[] { new Rig(false), new Rig(true) };
+        var p = new CastingParam { Duration = 72_000, Text = "Cast", ShowTime = true };
+        for (int f = 0; f < 72 * 60 + 60; f++)
+        {
+            foreach (var r in rigs) r.Frame(1000.0 / 60, f == 0 ? x => x.C.StartCasting(null, p) : null);
+            Exactly(rigs, f, time: f % 6 != 3);
+        }
+        Assert.That(rigs[1].Look(), Is.Null);
+    }
+
+    /// <summary>Casts without a time, below zero and shorter than a frame; the caster hears of each once.</summary>
+    [Test, GameData]
+    public void ACastThatIsOverAtOnceEndsAsInTheMovie([Values(-1, 0, 1, 10, 17)] int ms, [Values("", "Done")] string end, [Values(0f, 0.5f)] float start)
+    {
+        var rigs = new[] { new Rig(false), new Rig(true) };
+        var seen = new[] { new List<Look?>(), new List<Look?>() };
+        var p = new CastingParam { Duration = ms, Text = "Cast", End = end, ShowTime = true, Start = start };
+        for (int f = 0; f < 120; f++)
+        {
+            foreach (var r in rigs) r.Frame(1000.0 / 60, f is 0 or 60 ? x => x.C.StartCasting(x.Caster, p) : null);
+            Same(rigs, seen, 377, true, f % 60, () => $"{ms} ms, frame {f}");
+        }
+        Assert.That((rigs[1].Caster.Finished, rigs[1].Caster.Cancelled), Is.EqualTo((rigs[0].Caster.Finished, rigs[0].Caster.Cancelled)));
+    }
+
     /// <summary>A skill may name a way or a colour the bar does not have: as the first cast, and after another one.</summary>
     [Test, GameData]
     public void AWayOrAColourTheBarDoesNotHaveShowsAsInTheMovie([Values("show", "nowhere")] string way, [Values("yellow", "purple")] string colour, [Values] bool first)
@@ -219,8 +277,10 @@ public class NativeCastBarTests
         var p = new CastingParam { Duration = 2000, Text = "Cast", Str20 = "green", N10 = ease, End = "Done" };
         foreach (var x in new[] { r, stays }) { x.C.StartCasting(x.Caster, p); x.C.SetCastText("Other"); for (int i = 0; i < 40; i++) x.Frame(1000.0 / 60); }
         r.Switch();
+        Assert.That(r.Look().Value.Caption, Is.EqualTo("Other"), "the text the caster gave the cast on its way");
         foreach (var x in new[] { r, stays }) x.Frame(1000.0 / 60);
         var (now, want) = (r.Look().Value, stays.Look().Value);
+        Assert.That(now.Caption, Is.EqualTo(want.Caption));
         Assert.That(now.Wide, Is.EqualTo(want.Wide).Within(4));
         Assert.That(now.Color, Is.EqualTo("green"));
         Assert.That((r.Caster.Finished, r.Caster.Cancelled, r.C.IsCasting), Is.EqualTo((0, 0, true)), "the caster hears nothing of it");

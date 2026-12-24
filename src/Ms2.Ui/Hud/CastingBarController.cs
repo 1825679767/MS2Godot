@@ -64,6 +64,7 @@ public sealed class CastingBarController : UiController
     int period;                         // +0xd0 m_timer: Timer::m_nPeriod (0 = not armed)
     long start;                         //        Timer::m_nStart
     CastingParam drawn;                 // ours: the cast the gauge shows, for a load in the other form while it runs
+    string caption;                     // ours: the caption it has now, the param's or the one set since
     bool textBound, timeBound;          // ours: text1/text2 and time1/time2 of a gauge without a movie
 
     /// <summary>The bar the engine draws in place of the movie (<see cref="UiController.PartHost"/>), null with the movie.</summary>
@@ -82,10 +83,10 @@ public sealed class CastingBarController : UiController
         if (Bar != null) { Draw(p); return; }
         double ran = Math.Clamp(NowMs() - start, 0, p.Duration), share = p.Duration <= 0 ? 1 : ran / p.Duration;
         if (p.N10 != 0) share *= share;
-        Host.Invoke("startCasting", p.Start + (float)share * (p.Scale - p.Start), p.Scale, p.Text ?? "", (int)(p.Duration - ran), p.ShowTime, p.Str18, p.Str20, p.N10);
+        Host.Invoke("startCasting", p.Start + (float)share * (p.Scale - p.Start), p.Scale, caption, (int)(p.Duration - ran), p.ShowTime, p.Str18, p.Str20, p.N10);
     }
 
-    void Draw(CastingParam p) => Bar.Start(p.Start, p.Scale, p.Text, p.Duration, p.ShowTime, p.Str18, p.Str20, p.N10 != 0, start);
+    void Draw(CastingParam p) => Bar.Start(p.Start, p.Scale, caption, p.Duration, p.ShowTime, p.Str18, p.Str20, p.N10 != 0, start);
 
     /// <summary>The middle of the bar stands this far above the screen's lower edge, measured on the running movie of each data set;
     /// the one of the western client stands higher.</summary>
@@ -178,6 +179,7 @@ public sealed class CastingBarController : UiController
     /// <summary>SetCastText (@0x1418e1400): both caption lines.</summary>
     public void SetCastText(string text)
     {
+        if (textBound || text1 != null) caption = text ?? "";
         if (Bar != null) { if (textBound) Bar.SetText(text); return; }
         if (text1 != null) Host.Set(text1, "text", text);
         if (text2 != null) Host.Set(text2, "text", text);
@@ -213,6 +215,7 @@ public sealed class CastingBarController : UiController
         if (Host?.Entity != null && p.Active)
         {
             drawn = p;
+            caption = p.Text ?? "";
             BindTextFields(p.ShowTime);
             if (Bar != null) Draw(p);
             else Host.Invoke("startCasting", p.Start, p.Scale, p.Text ?? "", p.Duration, p.ShowTime, p.Str18, p.Str20, p.N10);
