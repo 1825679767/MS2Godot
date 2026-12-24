@@ -34,6 +34,22 @@ public class WindowFitTests
         Assert.That(WindowFit.FormOf(TouchOptions.Mode.On, false, 300f), Is.EqualTo(WindowForm.Phone));
     }
 
+    /// <summary>The windows, the controls and the chat take the same screens for a phone's, up to the very edge.</summary>
+    [TestCase(3120, 1440, 512)]
+    [TestCase(1280, 720, 226)]
+    [TestCase(2560, 1600, 302)]
+    [TestCase(1600, 1000, 254)]
+    [TestCase(1600, 999, 254)]
+    [TestCase(1920, 1080, 96)]
+    public void OneTestTellsAPhone(int w, int h, int dpi)
+    {
+        float side = MathF.Min(w, h) / WindowFit.PxPerMm(w, h, dpi);
+        bool phone = WindowFit.FormOf(TouchOptions.Mode.Auto, true, side) == WindowForm.Phone;
+        Assert.That(TouchHudPlaces.IsPhone(w, h, dpi), Is.EqualTo(phone));
+        Assert.That(TouchOptions.CompactChat(TouchOptions.Mode.Auto, true, side), Is.EqualTo(phone));
+        Assert.That(phone, Is.EqualTo(h is 1440 or 720 or 999));
+    }
+
     /// <summary>A large monitor's low density does not make its windows tiny: it counts as 150 mm high.</summary>
     [Test]
     public void MillimetresComeFromTheDensity()

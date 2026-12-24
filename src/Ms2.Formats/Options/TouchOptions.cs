@@ -82,7 +82,10 @@ public static class TouchOptions
     /// <summary>A touch device whose short side is smaller than this is a phone.</summary>
     public const double PhoneShortSideMm = 100;
 
+    /// <summary>The one test for a phone's screen: the windows, the controls, the places of the display and the chat all ask it.</summary>
+    public static bool IsPhone(double shortSideMm) => shortSideMm < PhoneShortSideMm;
+
     /// <summary>Whether the chat is the phone's: only with the touch controls, and for Auto on a phone.</summary>
     public static bool CompactChat(Mode m, bool touchControls, double shortSideMm) =>
-        touchControls && Wanted(m, shortSideMm < PhoneShortSideMm);
+        touchControls && Wanted(m, IsPhone(shortSideMm));
 }

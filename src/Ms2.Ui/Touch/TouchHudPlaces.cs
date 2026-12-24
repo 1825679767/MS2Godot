@@ -1,4 +1,5 @@
 using System;
+using Ms2.Formats.Options;
 
 namespace Ms2.Ui.Touch;
 
@@ -37,7 +38,7 @@ public enum TouchHudPart : sbyte
     KillCount,
 }
 
-/// <summary>The class of screen a place is for: a phone's short side is under <see cref="TouchHudPlaces.PhoneShortMm"/>.</summary>
+/// <summary>The class of screen a place is for: a phone's short side is under <see cref="TouchOptions.PhoneShortSideMm"/>.</summary>
 public enum TouchScreen : byte { Any, Phone, Tablet }
 
 /// <summary>What the left-handed layout does with a place: nothing, or mirrors it with the stick and the buttons.</summary>
@@ -81,8 +82,6 @@ public sealed class TouchHudPlaces
 {
     public const int Parts = (int)TouchHudPart.KillCount + 1;
     public const TouchHudPart FirstPlaced = TouchHudPart.MenuRow;
-    /// <summary>A screen with a shorter side than this, in millimetres, is a phone's.</summary>
-    public const float PhoneShortMm = 100f;
     /// <summary>The room between two parts, and between a part and a button, in stage units.</summary>
     public const float Gap = 3f;
     /// <summary>The menu's row of icons and the buffs end on one line.</summary>
@@ -352,8 +351,8 @@ public sealed class TouchHudPlaces
     public float Room(TouchHudPart part) => placed[(int)part].Room;
 
     /// <summary>Whether a window laid out by <paramref name="layout"/> is a phone's.</summary>
-    public static bool IsPhone(TouchLayout layout) => MathF.Min(layout.Width, layout.Height) / layout.PxPerMm < PhoneShortMm;
-    public static bool IsPhone(float width, float height, float dpi) => MathF.Min(width, height) / TouchLayout.Density(width, height, dpi) < PhoneShortMm;
+    public static bool IsPhone(TouchLayout layout) => TouchOptions.IsPhone(MathF.Min(layout.Width, layout.Height) / layout.PxPerMm);
+    public static bool IsPhone(float width, float height, float dpi) => TouchOptions.IsPhone(MathF.Min(width, height) / TouchLayout.Density(width, height, dpi));
 
     /// <summary>The room of the open chat window, over whatever is there: from the safe edge on the stick's side to the player's
     /// character, under the row of the clock and above the experience bars.</summary>

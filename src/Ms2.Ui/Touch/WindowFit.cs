@@ -41,8 +41,6 @@ public readonly record struct FitPlace(float Scale, float X, float Y)
 /// </summary>
 public static class WindowFit
 {
-    /// <summary>A touch screen whose short side is below this is a phone.</summary>
-    public const float PhoneShortSideMm = 100f;
     /// <summary>The largest a stage unit is drawn on a phone, so a small box does not fill the screen: a slot is 7.5 mm then.</summary>
     public const float MaxMmPerUnit = 0.14f;
     /// <summary>Free space between a window and the safe area's edge, and between two windows beside each other.</summary>
@@ -56,16 +54,14 @@ public static class WindowFit
     /// each other.</summary>
     public const float FullShort = 720f, FullLong = 1024f;
 
-    /// <summary>Pixels in a millimetre, never fewer than a screen 150 mm high has (a desktop's density says nothing about how far
-    /// away it stands).</summary>
-    public static float PxPerMm(float width, float height, float dpi) =>
-        MathF.Max(MathF.Max(1f, dpi / 25.4f), MathF.Min(width, height) / 150f);
+    /// <summary>Pixels in a millimetre, as the controls count them.</summary>
+    public static float PxPerMm(float width, float height, float dpi) => TouchLayout.Density(width, height, dpi);
 
     public static WindowForm FormOf(TouchOptions.Mode mode, bool touchDevice, float shortSideMm) => mode switch
     {
         TouchOptions.Mode.Off => WindowForm.Pc,
         TouchOptions.Mode.On => WindowForm.Phone,
-        _ => !touchDevice ? WindowForm.Pc : shortSideMm < PhoneShortSideMm ? WindowForm.Phone : WindowForm.Tablet,
+        _ => !touchDevice ? WindowForm.Pc : TouchOptions.IsPhone(shortSideMm) ? WindowForm.Phone : WindowForm.Tablet,
     };
 
     /// <summary>Whether a window with a layout of its own for a phone opens in it: never while the player asks for the original
