@@ -143,7 +143,7 @@ public partial class OwnBuffsLookDriver : Node
     }
 
     /// <summary>The rest of the interface out of sight, which changes with the option too and reaches into the icons' part at a large scale.
-    /// Gives back what puts it in place again.</summary>
+    /// Gives back what puts it in place again, but for a window that closed by itself meanwhile.</summary>
     Action Alone()
     {
         Action back = () => { };
@@ -151,8 +151,8 @@ public partial class OwnBuffsLookDriver : Node
             foreach (var beside in n.GetParent()?.GetChildren() ?? [])
             {
                 if (beside == n) continue;
-                if (beside is CanvasLayer { Visible: true } layer) { layer.Visible = false; back += () => layer.Visible = true; }
-                else if (beside is CanvasItem { Modulate.A: > 0 } item) { var was = item.Modulate; item.Modulate = Colors.Transparent; back += () => item.Modulate = was; }
+                if (beside is CanvasLayer { Visible: true } layer) { layer.Visible = false; back += () => { if (IsInstanceValid(layer)) layer.Visible = true; }; }
+                else if (beside is CanvasItem { Modulate.A: > 0 } item) { var was = item.Modulate; item.Modulate = Colors.Transparent; back += () => { if (IsInstanceValid(item)) item.Modulate = was; }; }
             }
         return back;
     }
