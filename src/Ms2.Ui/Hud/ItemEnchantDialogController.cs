@@ -142,7 +142,20 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         if (FirstItem == 0 || Book == null || Host?.Entity == null || closing) return;
         long uid = FirstItem;
         FirstItem = 0;
+        picked = uid;
         Step(Book.Select(uid));
+    }
+
+    long picked;    // the item given from outside, until its info is there
+
+    /// <summary>The movie's part of a click in its list, for an item that came from outside and stands in the slot now: its tile alone is
+    /// marked and the button is at "try". Without it the first press of the button only chooses the item once more. Also for the
+    /// attribute window, which is the same movie.</summary>
+    internal static void ChooseShown(UiHost host, object ani)
+    {
+        host.Invoke(ani, "resetBag");
+        host.Invoke(ani, "setSelectSlot", host.Get(ani, "m_lastGUID"));
+        host.Invoke(ani, "setStep", host.Get(ani, "step_try"));
     }
 
     public override void Close()
@@ -321,6 +334,8 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             case ItemEnchantMessage.Info:
                 // the info packet's handler (uiitemenchantdialog.cpp:1003-1005): UpdateEnchantInfo, FUN_1419bff60, the sound
                 UpdateEnchantInfo();
+                if (picked != 0 && picked == Book.SelectedUid) ChooseShown(Host, Ani);
+                picked = 0;
                 BindIngredients();
                 PlaySystemSound?.Invoke(ItemChoiceSound);
                 BindDebugButtons();

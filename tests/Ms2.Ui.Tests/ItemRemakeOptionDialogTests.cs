@@ -154,6 +154,31 @@ public class ItemRemakeOptionDialogTests
         Assert.That((old.C.FirstItem, old.C.Cur?.Uid), Is.EqualTo((0L, 41L)));
     }
 
+    /// <summary>...and stands there as a clicked one: its tile alone is marked, and after a finished change the movie's button changes the new
+    /// item instead of choosing it once more.</summary>
+    [GameData]
+    [Test]
+    public void AnItemFromOutsideAfterAChangeIsTheOneTheButtonTakes()
+    {
+        var r = new Rig();
+        r.AddGood(41); r.AddGood(42);
+        r.C.FillBag();
+        r.Open();
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        var ani = r.Host.Child("m_enchantAni");
+        foreach (long uid in new long[] { 41, 42 })
+        {
+            r.C.Pick(uid);
+            r.Accept(uid);
+            for (int i = 0; i < 40; i++) r.Host.Player.Tick();
+            Assert.That(r.Host.Get(ani, "m_step"), Is.EqualTo("try"), $"{uid}");
+            var tile = r.Host.Invoke(ani, "getSelectedSlot");
+            Assert.That(tile, Is.Not.Null, $"{uid} has no tile");
+            Assert.That(r.Host.Invoke(tile, "getSelected"), Is.True, $"{uid}'s tile is not marked");
+            r.Host.Invoke(ani, "setStep", r.Host.Get(ani, "step_retry"));    // as after a change
+        }
+    }
+
     [GameData]
     [Test]
     public void Gms2LoadKeepsInputOnAndSendsNothing()

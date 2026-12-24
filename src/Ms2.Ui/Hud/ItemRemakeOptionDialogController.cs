@@ -165,8 +165,11 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         if (FirstItem == 0 || State is 0 or 3 || Host?.Entity == null || closing) return;
         long uid = FirstItem;
         FirstItem = 0;
+        picked = uid;
         SendChangeAttributesMode4(uid);
     }
+
+    long picked;    // the item given from outside, until it stands in the slot
 
     /// <summary>vfunc_67 (@0x14129d870, :302): the message boxes close, the bag and the slot keys go, the state is reset. Only
     /// this window's boxes: the client's FUN_14151f460(1) closes every one, also another window's or an invitation's, which
@@ -815,6 +818,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         m.Add(("guid", item.Uid.ToString(CultureInfo.InvariantCulture)));              // FUN_140719530
         m.Add(("enableLock", enableLock));
         Host.Invoke(Ani, "playEnchant", Host.Obj(m.ToArray()));
+        if (picked == item.Uid) ItemEnchantDialogController.ChooseShown(Host, Ani);
+        picked = 0;
         TalkModify?.Invoke(100);
         PlaySound?.Invoke("Enchant_ItemChoice");
         if (Host.Child("remakeOptionInfo", Ani) is { } info)

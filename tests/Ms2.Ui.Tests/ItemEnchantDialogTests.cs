@@ -138,6 +138,28 @@ public class ItemEnchantDialogTests
         Assert.That(r.C.FirstItem, Is.Zero, "it is picked once");
     }
 
+    /// <summary>...and the movie's button enchants it at the first press, its tile alone marked, also after another one was clicked.</summary>
+    [GameData]
+    [Test]
+    public void TheButtonTakesAnItemItIsOpenedForAtOnce()
+    {
+        var r = new Rig(before: x => { x.Add(5); x.Add(6); x.C.FirstItem = 5; });
+        var ani = r.Host.Child("m_enchantAni");
+        foreach (long uid in new long[] { 5, 6 })
+        {
+            if (uid == 6) r.C.Pick(uid);
+            r.Book.Apply(r.Info(uid));
+            for (int i = 0; i < 40; i++) r.Host.Player.Tick();
+            Assert.That(r.Get(ani, "m_step"), Is.EqualTo("try"), $"{uid}");
+            var tile = r.Host.Invoke(ani, "getSelectedSlot");
+            Assert.That(tile, Is.Not.Null, $"{uid} has no tile");
+            Assert.That(r.Host.Invoke(tile, "getSelected"), Is.True, $"{uid}'s tile is not marked");
+            int asked = r.Sent.OfType<ItemEnchantSelectRequest>().Count();
+            r.Host.Invoke(ani, "onEnchant", (object)null);
+            Assert.That(r.Sent.OfType<ItemEnchantSelectRequest>().Count(), Is.EqualTo(asked), $"the button chose {uid} once more");
+        }
+    }
+
     [GameData]
     [Test]
     public void LoadingBindsTheBagAndSendsMode0()
