@@ -26,7 +26,7 @@ public partial class QuestWindowMovieTests
         w.TextHeight = (story, _) => story ? 400 : 19;   // there are no fonts here
         var table = j.C.Log.Table;
         var quests = j.State.Records.Where(r => table.Quest(r.Id) != null).OrderBy(r => r.IsRewarded).ToList();
-        var items = quests.Where(q => table.Quest(q.Id).Conditions.Any(k => k.Type == 2)).Take(10);   // a goal with the item's slot
+        var items = quests.Where(q => table.Quest(q.Id).Conditions.Any(k => k.Type == 2)).Take(10).ToList();   // a goal with the item's slot: one of the two data sets has none
         quests = quests.Where(q => !q.IsRewarded).Take(60).Concat(quests.Where(q => q.IsRewarded).Take(10)).Concat(items).Distinct().ToList();
         var named = new Dictionary<string, FingerHit>();
         bool goal = false, reward = false, scrolled = false;
@@ -42,9 +42,10 @@ public partial class QuestWindowMovieTests
             double row = w.Content.Last > 0 ? QuestWindow.DetailStep : 0;
             Assert.That(At(QuestWindow.ViewX + 20, QuestWindow.ViewY + 60).Row, Is.EqualTo(row), $"quest {id}");
             scrolled |= row > 0;
-            foreach (bool first in new[] { true, false })
+            w.Wheel(QuestWindow.ViewX + 20, QuestWindow.ViewY + 60, 1000);
+            for (int seenAt = -1; seenAt != w.Content.First; w.Wheel(QuestWindow.ViewX + 20, QuestWindow.ViewY + 60, -1))
             {
-                w.Wheel(QuestWindow.ViewX + 20, QuestWindow.ViewY + 60, first ? 1000 : -1000);
+                seenAt = w.Content.First;
                 for (int i = 0; i < w.Goals.Count; i++) goal |= Slot(new(QuestSpot.Goal, i));
                 for (int i = 0; i < w.Rewards.Slots.Count; i++) reward |= Slot(new(QuestSpot.Reward, i));
             }
@@ -59,7 +60,7 @@ public partial class QuestWindowMovieTests
         }
         Assert.Multiple(() =>
         {
-            Assert.That((goal, reward, scrolled), Is.EqualTo((true, true, true)), "a goal with a slot, a reward and a detail pane that scrolls came up");
+            Assert.That((goal, reward, scrolled), Is.EqualTo((items.Count > 0, true, true)), $"a goal with a slot, a reward and a detail pane that scrolls came up in {quests.Count} quests, {items.Count} with an item");
             Assert.That(named.Keys, Does.Contain("giveup").And.Contain("gotoNpc"));
             foreach (var (name, hit) in named) Assert.That(hit, Is.EqualTo(name == "giveup" ? FingerHit.Risky : FingerHit.Target), name);
         });
@@ -78,7 +79,6 @@ public partial class QuestWindowMovieTests
         });
         Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));
 
-        double RowIn() => At(QuestWindow.ListX + 200, QuestWindow.ListY + 16).Row;
         for (int sub = 0; sub < 3 && w.List.Last == 0; sub++) { j.C.SetSubTab(sub); j.Pass(4); }
         Assert.That(w.List.Last, Is.GreaterThan(0), "a list longer than its place");
         Assert.That(At(QuestWindow.ListX + 200, QuestWindow.ListY + 16), Is.EqualTo(new WindowLook(FingerHit.Target, FingerSpot.Plain, QuestWindow.RowHeight)));
