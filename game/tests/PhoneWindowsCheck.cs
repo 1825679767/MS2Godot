@@ -559,8 +559,8 @@ public partial class PhoneWindowsDriver : Node
                 // the window reaches to the safe edges themselves. Its sizes are made for a phone twice as wide as high: on a less wide one all
                 // of them are smaller alike, the buttons too
                 float edge = Mathf.Max(screen.Insets.X, screen.Insets.Z), low = screen.Size.Y - screen.Insets.W;
-                float least = 7 * mm * (float)Math.Min(1, own.Kit.M.K * PhoneMetrics.ReferenceHeight / (unit * screen.Size.Y));
-                Note($"the phone talk's least button: {least / mm:F1} mm");
+                float least = Mathf.Min(7 * mm, own.Kit.M.Button / unit), smallest = float.MaxValue;
+                Check(own.Kit.M.Button / unit >= 6.5f * mm, $"the phone's buttons are {own.Kit.M.Button / unit / mm:F1} mm high");
                 int words = 0;
                 own.Settle();
                 foreach (var a in own.Areas.Where(a => !a.Hidden))
@@ -570,8 +570,11 @@ public partial class PhoneWindowsDriver : Node
                         if (p.Tap == null && p.Texts.Count == 0) continue;
                         var r = PartPx(a, p);
                         Check(r.Position.X >= edge - 1 && r.End.X <= screen.Size.X - edge + 1 && (a.List?.Parts.Contains(p) == true || r.End.Y <= low + 1), $"the talk's part {p.Name} is not between the safe edges: {r}");
-                        if (p.Tap != null) Check(Mathf.Min(r.Size.X, r.Size.Y) >= least - 1, $"the talk's part {p.Name} is smaller than a finger: {r}");
+                        if (p.Tap == null) continue;
+                        smallest = Mathf.Min(smallest, Mathf.Min(r.Size.X, r.Size.Y));
+                        Check(Mathf.Min(r.Size.X, r.Size.Y) >= least - 1, $"the talk's part {p.Name} is smaller than a finger: {r}");
                     }
+                Note($"the phone talk's smallest button: {smallest / mm:F1} mm");
                 Check(words > 0, "the phone's talk shows no text");
                 Shot("phone-talk");
                 yield return 1;
