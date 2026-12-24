@@ -216,7 +216,9 @@ src/Ms2.Ui/Hud/MainBarView.cs	s.Name	1	masked where it is drawn: the value is th
 src/Ms2.Ui/Hud/MaidDialogController.cs	d.OwnerName	1	free text a player wrote: the maid's profile
 src/Ms2.Ui/Hud/MaidDialogController.cs	p.OwnerName	1	free text a player wrote: the maid's profile
 src/Ms2.Ui/Hud/MailListController.cs	m.AdName	-	game data
-src/Ms2.Ui/Hud/MailListController.cs	sender	2	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/MailListController.cs	r.Sender	1	masked where it is made: the value is the shown name
+src/Ms2.Ui/Hud/MailListController.cs	sender	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/MailSendDialogController.cs	name	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/ManufactureDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/MapleSurvivalBuyBundleDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/MapleSurvivalPassDialogController.cs	Handler(name, a)	-	game data
@@ -298,6 +300,10 @@ src/Ms2.Ui/Hud/PhoneBagWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhoneChat.cs	[g.Header.Name]	2	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Hud/PhoneChat.cs	group.Member(index).Name	1	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Hud/PhoneChatPage.cs	name	1	not drawn: the name of a callback of the window
+src/Ms2.Ui/Hud/PhoneMailSendWindow.cs	name + " label"	1	not a name: the label of a field
+src/Ms2.Ui/Hud/PhoneMailWindow.cs	card.Groom + " & " + card.Bride	1	masked where it is made: the value is the shown name
+src/Ms2.Ui/Hud/PhoneMailWindow.cs	open.Sender	1	masked where it is made: the value is the shown name
+src/Ms2.Ui/Hud/PhoneMailWindow.cs	r.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
