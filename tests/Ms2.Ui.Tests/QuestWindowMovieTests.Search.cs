@@ -94,6 +94,28 @@ public partial class QuestWindowMovieTests
         Assert.That(j.C.IsClosed, Is.True);
     }
 
+    /// <summary>A chapter clicked in a search sounds and empties the detail as one of the list does, and the log's own chapters stay.</summary>
+    [Test, GameData]
+    public void AFoundChapterFoldsAsOneOfTheListDoes([Values] bool phone)
+    {
+        var j = Journal.Open(!phone, false, phone);
+        var w = StateOf(j);
+        var chapters = RowsOf(w).Where(n => n.Renderer == QuestWindowState.ChapterRow).Select(n => (n.Chapter, w.Opened(n))).ToList();
+        int quest = (int)RowsOf(w).First(n => n.Renderer == QuestWindowState.QuestRow).Id;
+        j.C.FocusQuest(quest);
+        w.SearchFocus(true);
+        j.P.TypeText("a");
+        int chapter = RowsOf(w).FindIndex(n => n.Renderer == QuestWindowState.ChapterRow);
+        j.Said.Clear();
+        w.PickRow(chapter);
+        Assert.That((j.Said.Contains("sound " + QuestDialogController.ChapterCloseSound), w.SelectedId, w.Id, w.Hint), Is.EqualTo((true, 0, 0u, true)));
+        w.PickRow(chapter);
+        Assert.That(j.Said, Does.Contain("sound " + QuestDialogController.ChapterOpenSound));
+        w.ClearSearch();
+        j.C.RefreshTab();
+        Assert.That(RowsOf(w).Where(n => n.Renderer == QuestWindowState.ChapterRow).Select(n => (n.Chapter, w.Opened(n))), Is.EqualTo(chapters));
+    }
+
     /// <summary>A quest the tracker opens the journal on shows, whatever is searched for; the shown quest stays when a search hides it.</summary>
     [Test, GameData]
     public void AQuestAskedForFromOutsideEndsTheSearch([Values] bool phone)

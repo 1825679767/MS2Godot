@@ -157,6 +157,11 @@ public sealed class QuestDialogController : UiController
                     RefreshDetail();
                 }
                 return true;
+            case "onfoldfoundchapter":     // a chapter of the native window's search (QuestWindowState.FoldCallback): as above, but the log's flags stay
+                if (args.Length == 0) return false;
+                PlaySound(Bool(0) ? ChapterOpenSound : ChapterCloseSound);
+                RefreshDetail();
+                return true;
             case "onchangetab":
                 ChangeTab(GetTab());
                 RefreshTab();

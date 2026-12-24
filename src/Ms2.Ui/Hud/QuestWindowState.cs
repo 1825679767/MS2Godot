@@ -261,14 +261,16 @@ public abstract class QuestWindowState : IQuestWindow
         var n = rows[row];
         if (n.Renderer == QuestRow) { PickQuest(row); return; }
         if (n.Renderer != ChapterRow) { Select(row); return; }     // a heading takes the mark, no more
-        if (Searching) { if (!folded.Remove(n.Chapter)) folded.Add(n.Chapter); }
-        else n.Type = IsOpen(n) ? QuestLogTree.TypeClosed : QuestLogTree.TypeOpen;
+        bool open = !Opened(n), found = Searching;
+        if (!found) n.Type = open ? QuestLogTree.TypeOpen : QuestLogTree.TypeClosed;
+        else if (open) folded.Remove(n.Chapter);
+        else folded.Add(n.Chapter);
         Fill();
         (Selected, hidden) = (row, default);
         SetHint(true);
         RowsChanged();
         // the list's own chapters stay as they were before the search
-        if (!Searching) Report?.Invoke("OnSelectChapter", new object[] { n.Chapter });
+        if (found) Report?.Invoke(FoldCallback, new object[] { open }); else Report?.Invoke("OnSelectChapter", new object[] { n.Chapter });
     }
 
     /// <summary>A click on a row's box: tracks the quest or stops that, and shows it. One more than may be tracked is told so.</summary>
@@ -299,6 +301,8 @@ public abstract class QuestWindowState : IQuestWindow
     /// <summary>Puts a text into the host's field, and gives the field the keyboard focus or takes it.</summary>
     public Action<string> SearchTextSet;
     public Action<bool> SearchFocus;
+    /// <summary>A chapter of what was found was opened (true) or shut: the log keeps its own chapters as they are.</summary>
+    public const string FoldCallback = "OnFoldFoundChapter";
     /// <summary>A quest's name alone; without it the search looks at what its row says.</summary>
     public Func<int, string> PlainName;
 

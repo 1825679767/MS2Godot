@@ -168,9 +168,9 @@ public class QuestSearchTests
         var c = new Win();
         c.Find("lost");
         c.W.PickRow(2);
-        Assert.That(Rows(c.W), Is.EqualTo("Victoria Perion x2"));
+        Assert.That((Rows(c.W), c.Take()), Is.EqualTo(("Victoria Perion x2", "OnFoldFoundChapter(False)")), "the log keeps its open chapters: it hears of no choice in its own list");
         c.W.PickRow(2);
-        Assert.That(Rows(c.W), Is.EqualTo("Victoria Perion c2 22"));
+        Assert.That((Rows(c.W), c.Take()), Is.EqualTo(("Victoria Perion c2 22", "OnFoldFoundChapter(True)")));
         c.W.PickRow(2);
         Assert.That(c.Find("the lost"), Is.EqualTo("Victoria Perion c2 22"), "another search shows all it finds");
         Assert.That(c.Take(), Is.Empty, "the log keeps its open chapters");
