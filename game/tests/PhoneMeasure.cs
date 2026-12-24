@@ -70,8 +70,9 @@ public sealed class PhoneMeasure
     static int Differ((int R, int G, int B) a, (int R, int G, int B) b) => Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
 
     /// <summary>The box of what stands out from its ground around a place: of each row, more than half of the way from the colour at
-    /// the row's left to <paramref name="color"/>, or without a colour more than <see cref="Far"/> from it.</summary>
-    (double X, double Y, double Right, double Bottom)? Drawn(double left, double top, double right, double bottom, PhoneRect within, uint? color)
+    /// the row's left to <paramref name="color"/>, or without a colour more than <see cref="Far"/> from it. <paramref name="faint"/>: half
+    /// of that is enough, for what never gets its full colour (the dots of a small text) or has nearly the ground's (a dark edge).</summary>
+    (double X, double Y, double Right, double Bottom)? Drawn(double left, double top, double right, double bottom, PhoneRect within, uint? color, bool faint = false)
     {
         int x0 = Math.Max(within.X, (int)Math.Floor(left) - Room), x1 = Math.Min(within.Right, (int)Math.Ceiling(right) + Room);
         int y0 = Math.Max(within.Y, (int)Math.Floor(top) - Room), y1 = Math.Min(within.Bottom, (int)Math.Ceiling(bottom) + Room);
@@ -87,9 +88,9 @@ public sealed class PhoneMeasure
                 {
                     int r = (int)(c >> 16 & 255) - ground.R, g = (int)(c >> 8 & 255) - ground.G, b = (int)(c & 255) - ground.B;
                     int full = r * r + g * g + b * b;
-                    on = full > 900 && 2 * ((p.R - ground.R) * r + (p.G - ground.G) * g + (p.B - ground.B) * b) > full;
+                    on = full > 900 && (faint ? 4 : 2) * ((p.R - ground.R) * r + (p.G - ground.G) * g + (p.B - ground.B) * b) > full;
                 }
-                else on = Differ(p, ground) > Far;
+                else on = Differ(p, ground) > (faint ? Far / 2 : Far);
                 if (!on) continue;
                 minX = Math.Min(minX, x); maxX = Math.Max(maxX, x); minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
             }
@@ -202,9 +203,13 @@ public sealed class PhoneMeasure
             if (seen is not { } d) { Fault(a, NameOf(p), $"its picture {i.Name} is not drawn"); continue; }
             // a dark edge is not seen on a dark ground: what is seen of the same picture on the same ground
             int from = Math.Max(room.X, at.X - Room);
-            if (art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, Far) is not { } e)
+            Rect2I? Expected(int far) => art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, far);
+            bool Beside((double X, double Y, double Right, double Bottom) d, Rect2I e) => Math.Abs(d.X - at.X - e.Position.X) > Off || Math.Abs(d.Right - at.X - e.End.X) > Off
+                || Math.Abs(d.Y - at.Y - e.Position.Y) > Off || Math.Abs(d.Bottom - at.Y - e.End.Y) > Off;
+            if (Expected(Far) is not { } e)
                 Fault(a, NameOf(p), $"nothing is seen of its picture {i.Name} on this ground");
-            else if (Math.Abs(d.X - at.X - e.Position.X) > Off || Math.Abs(d.Right - at.X - e.End.X) > Off || Math.Abs(d.Y - at.Y - e.Position.Y) > Off || Math.Abs(d.Bottom - at.Y - e.End.Y) > Off)
+            else if (Beside(d, e) && !(Drawn(at.X, at.Y, at.Right, at.Bottom, Between(s, room, at.X, at.Y, at.Right, at.Bottom), null, faint: true) is { } fd
+                && Expected(Far / 2) is { } fe && !Beside(fd, fe)))
                 Fault(a, NameOf(p), $"its picture {i.Name} is drawn at {d}, not at ({at.X + e.Position.X}, {at.Y + e.Position.Y}, {at.X + e.End.X}, {at.Y + e.End.Y})");
             Hold(at.X, at.Y, at.Right, at.Bottom, d.X, d.Right);
         }
@@ -218,10 +223,12 @@ public sealed class PhoneMeasure
             if (t.Text.Contains("$s_") || t.Text.Contains("</") || t.Text.Contains("{0}")) Fault(a, NameOf(p), $"\"{t.Text}\" is a key or markup, not a text");
             if (t.Size < m.S(20)) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
             var seen = Drawn(e.Position.X, e.Position.Y, e.End.X, e.End.Y, Between(s, room, e.Position.X, e.Position.Y, e.End.X, e.End.Y), t.Color);
+            bool Beside((double X, double Y, double Right, double Bottom) d) => Math.Abs(d.X - e.Position.X) > Thin || Math.Abs(d.Right - e.End.X) > Thin
+                || Math.Abs(d.Y - e.Position.Y) > Thin || Math.Abs(d.Bottom - e.End.Y) > Thin;
             if (seen is not { } d) Fault(a, NameOf(p), $"\"{t.Text}\" is not drawn");
             else
             {
-                if (Math.Abs(d.X - e.Position.X) > Thin || Math.Abs(d.Right - e.End.X) > Thin || Math.Abs(d.Y - e.Position.Y) > Thin || Math.Abs(d.Bottom - e.End.Y) > Thin)
+                if (Beside(d) && !(Drawn(e.Position.X, e.Position.Y, e.End.X, e.End.Y, Between(s, room, e.Position.X, e.Position.Y, e.End.X, e.End.Y), t.Color, faint: true) is { } f && !Beside(f)))
                     Fault(a, NameOf(p), $"\"{t.Text}\" is drawn at {d}, not at ({e.Position.X:0.0}, {e.Position.Y:0.0}, {e.End.X:0.0}, {e.End.Y:0.0})");
                 Hold(e.Position.X, middle - cap / 2, e.End.X, middle + cap / 2, d.X, d.Right);
             }
@@ -397,8 +404,9 @@ public sealed class PhoneMeasure
         }
         if (list.Rim == 0) return;
         var framed = shown.Where(s => s.Dy != 0 && (s.Part.Chosen || s.Part.Lit || s.Part.Marked)).Select(s => s.Box.Less(-m.Gap)).ToList();
-        foreach (var (from, to) in new[] { (view.Y - m.Gap + 2, view.Y - 1), (view.Bottom + 1, view.Bottom + m.Gap - 2) })
-            for (int y = from; y < to; y += 2)
+        int air = m.Gap > 8 ? 2 : 1;      // a small screen's gap has only a few rows
+        foreach (var (from, to) in new[] { (view.Y - m.Gap + air, view.Y - 1), (view.Bottom + 1, view.Bottom + m.Gap - air) })
+            for (int y = from; y < to; y += air)
             {
                 var ground = At(view.X - m.Rim, y);
                 for (int x = view.X; x < view.Right; x += 2)

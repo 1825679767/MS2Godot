@@ -387,9 +387,13 @@ public partial class PhoneBagDriver : Node
         Win.MouseDown(x, y); Win.MouseMove(x, from);
         await Frames(3);
         int before = list.Scroll.Offset;
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 1; i <= 100; i++) Win.MouseMove(x, from - i);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = long.MaxValue;     // down, up and down again: what the runtime makes once is not a move's
+        for (int round = 0; round < 3; round++)
+        {
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 1; i <= 100; i++) Win.MouseMove(x, round == 1 ? from - 100 + i : from - i);
+            bytes = Math.Min(bytes, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
         Check(list.Scroll.Offset - before == 100, $"the list moved {list.Scroll.Offset - before} under a finger that moved 100");
         Check(!Win.Dirty, "a swipe marks an area to be drawn again");
         Check(bytes == 0, $"{bytes} bytes in 100 moves");

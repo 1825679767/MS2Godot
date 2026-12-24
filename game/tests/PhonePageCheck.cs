@@ -244,9 +244,13 @@ public partial class PhonePageCheck : Node
         var c = await Look(null);
         double from = y - metricsSwipe();
         int before = page.Grid.List.Scroll.Offset;
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 1; i <= 100; i++) Mouse(null, x, from - i);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = long.MaxValue;     // down, up and down again: what the runtime makes once is not a move's
+        for (int round = 0; round < 3; round++)
+        {
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 1; i <= 100; i++) Mouse(null, x, round == 1 ? from - 100 + i : from - i);
+            bytes = Math.Min(bytes, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
         Check(bytes == 0, $"{bytes} bytes in 100 moves");
         Check(page.Grid.List.Scroll.Offset - before == 100, $"the list moved {page.Grid.List.Scroll.Offset - before} under a finger that moved 100");
         Check(!page.Dirty, "a swipe marks an area to be drawn again");
@@ -283,6 +287,8 @@ public partial class PhonePageCheck : Node
             ("a close button that leaves its edge", "title bar / close", a => { }),
             ("an amount out of the middle", "title bar / money", a => { }),
         };
+        var kinds = page.Kinds;
+        page.Kinds = Enumerable.Range(0, 24).Select(i => kinds[i % kinds.Length]).ToArray();     // more than a column of any screen holds
         foreach (var (name, part, put) in plants)
         {
             page.Plant = put;
@@ -300,6 +306,7 @@ public partial class PhonePageCheck : Node
         }
         // what is drawn elsewhere than the layout says
         page.Plant = null;
+        page.Kinds = kinds;
         page.Again();
         await Frames(3);
         canvas.Position += new Vector2(3, 0);
