@@ -22,6 +22,7 @@ public static class TouchOptions
     /// <summary>The settings section, and the option keys in it.</summary>
     public const string Section = "touch", ModeKey = "touch_mode", SizeKey = "touch_size", OpacityKey = "touch_opacity",
         LeftHandedKey = "touch_left_handed", KeepPageKey = "touch_keep_page", CameraDragKey = "touch_camera_drag",
+        CompactChatKey = "touch_compact_chat",
         Item1Key = "touch_item1", Item2Key = "touch_item2", ChainPlaceKey = "touch_chain_place", Chain1Key = "touch_chain1",
         Chain2Key = "touch_chain2", Chain3Key = "touch_chain3", Chain4Key = "touch_chain4";
 
@@ -70,4 +71,11 @@ public static class TouchOptions
 
     /// <summary>Whether the controls may show: the mode, and for Auto a touch device.</summary>
     public static bool Wanted(Mode m, bool touchDevice) => m == Mode.On || (m == Mode.Auto && touchDevice);
+
+    /// <summary>A screen whose shorter side is below this is a phone's, a larger one a tablet's or a monitor's, in millimetres.</summary>
+    public const float PhoneShortMm = 100f;
+
+    /// <summary>Whether the chat is the phone's: only with the touch controls, and for Auto on a phone.</summary>
+    public static bool CompactChat(Mode m, bool touchControls, float shortSideMm) =>
+        touchControls && Wanted(m, shortSideMm < PhoneShortMm);
 }

@@ -182,6 +182,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareTargetBarArt();
         PrepareChatArt();
         PrepareGroupChatArt();
+        PreparePhoneChatArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -683,6 +684,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         relayoutQueued = false;
         if (!IsInsideTree()) return;     // queued before the scene left the tree
+        phoneChatRevision = -1;          // another size may be a phone's or none
         var window = ScreenMode.PixelSize(GetWindow());
         u = UiScale.For(window);
         LayoutDungeonReviveCounter(u);
@@ -733,7 +735,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();
         resizing.Clear();
         // the chat windows do not go back to their saved places: the browser stacks them (UIMessengerBrowser::vfunc_43)
-        if (messengers.Count > 0 && messengers[0].Side.Host?.Player is { } stage)
+        if (phoneChat == null && messengers.Count > 0 && messengers[0].Side.Host?.Player is { } stage)
             ChatLog.RestackWindows((int)stage.StageW, (int)stage.StageH, StageMargins.BottomOfStage(hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature)));
         var window = ScreenMode.PixelSize(GetWindow());
         damageEffect?.Align(window);
@@ -3129,6 +3131,7 @@ public partial class HudScene : Node, IUiStageHost
             ChatLog.ChannelChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.ChannelChatRate ?? 0;   // GetChannelChatMeratCost's rate
             if (Ms2Godot.Net.LiveSession.Instance == null) ChatLog.SendPacket = OfflineChat;
             HookChatEmoticon();
+            if (PhoneChatReady()) phoneChat = NewPhoneChat();      // before the windows: they are its tabs
             var saved = Ms2.Ui.Hud.MessengerBrowser.SavedWindows(CharacterFolder.ForChosen());
             var docs = saved.Count > 0 ? saved : DefaultMessengerFiles(hudModel.Tables.DefaultMessengers);
             foreach (var (doc, file) in docs)
@@ -7983,6 +7986,7 @@ public partial class HudScene : Node, IUiStageHost
         if (CommunityPopup is { IsOpen: true }) CommunityPopup.Tick(delta);   // UICommunityPopup::vfunc_15
         foreach (var (_, c) in messengers) c.Process();      // UIMessenger::vfunc_15
         groupBrowser?.Process();                              // UIGroupMessengerBrowser::vfunc_15
+        TickPhoneChat(delta);
         if (ChatEmoticonOpen) chatEmoticon.Process();          // UIChatEmoticonDialog::vfunc_15
         if (FittingDollOpen) fittingDoll.Update();             // UIFittingDollDialog::vfunc_15 (@0x141933a90)
         if (ItemMultiOpenOpen) itemMultiOpen.Tick();                          // UIItemMultiOpenBoxDialog::vfunc_15

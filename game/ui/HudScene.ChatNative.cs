@@ -41,6 +41,7 @@ public partial class HudScene
     MovieDialog NewChatView(MessengerController c)
     {
         var window = ScreenMode.PixelSize(GetWindow());
+        if (phoneChat != null) return PhonePartView(c, new PhoneChatPart(phoneChat, c), window);
         if (ChatArt() is not { } art) return new MovieDialog(assets, c, hudModel, window);
         var native = new ChatWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, window, native: native);
@@ -55,6 +56,7 @@ public partial class HudScene
     /// <summary>Gives the chat windows to the canvas or back to the movie, by the option; tabs, lines and places stay.</summary>
     void ShowChat()
     {
+        if (ChangePhoneChat() || phoneChat != null) return;
         bool native = ChatArt() != null;
         for (int i = 0; i < messengers.Count; i++)
         {

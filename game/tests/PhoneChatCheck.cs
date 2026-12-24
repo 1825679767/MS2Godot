@@ -1,0 +1,293 @@
+using System.Reflection;
+using Godot;
+using Ms2.Ui.Hud;
+using Ms2.Formats.Options;
+using Ms2Godot.Ui;
+using Ms2Godot.World;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// The phone's chat in the running HUD (res://tests/phone_chat.tscn), used with taps through the window's own input: the closed
+/// line, the bubble, the tabs, the lists, a group chat, the typed line and the keyboard's room, for both hands, then the change to
+/// the chat windows and back. After "--": <c>--options-file F</c> (needed), <c>--size WxH</c>, <c>--safe l,t,r,b</c>,
+/// <c>--keyboard H</c> (its height in pixels), <c>--out DIR</c> for a picture per state, <c>--fault N</c> moves the drawn bubble by N pixels, which
+/// the check must find. Quits with 1 on a failure.
+/// </summary>
+public partial class PhoneChatCheck : Node
+{
+    public override void _Ready()
+    {
+        var size = new Vector2I(3120, 1440);
+        if (PhoneChatDriver.Arg("--size")?.Split('x') is { Length: 2 } wh) size = new Vector2I(wh[0].ToInt(), wh[1].ToInt());
+        if (PhoneChatDriver.Arg("--options-file") == null)
+        {
+            GD.Print("phone chat: FAIL no --options-file after \"--\": the check would write the shared user option files");
+            GetTree().Quit(2);
+            return;
+        }
+        float dpi = size.Length() / (size.X == 3120 ? 6.7f : 6.5f);
+        System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", dpi.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", PhoneChatDriver.Arg("--safe") ?? "145,0,0,0");
+        System.Environment.SetEnvironmentVariable("MS2_TOUCH_KEYBOARD", PhoneChatDriver.Arg("--keyboard") ?? (size.Y * 0.45f).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        GetTree().Root.Size = size;
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new PhoneChatDriver());
+        GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
+    }
+}
+
+public partial class PhoneChatDriver : Node
+{
+    const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    readonly ulong startMs = Time.GetTicksMsec();
+    HudScene hud;
+    int wait, failures;
+    bool started;
+    string hand = "";
+
+    internal static string Arg(string name)
+    {
+        var a = OS.GetCmdlineUserArgs();
+        int i = Array.IndexOf(a, name);
+        return i >= 0 && i + 1 < a.Length ? a[i + 1] : null;
+    }
+
+    T Get<T>(string name) => (T)typeof(HudScene).GetField(name, Private)!.GetValue(hud);
+    void Fail(string what) { failures++; GD.Print("phone chat: FAIL " + hand + what); }
+    void Check(bool ok, string what) { if (!ok) Fail(what); }
+
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+    async Task Seconds(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
+
+    public override void _Process(double delta)
+    {
+        if (Time.GetTicksMsec() - startMs > 240_000) { Fail("timed out"); GetTree().Quit(1); SetProcess(false); return; }
+        if (started || GetTree().CurrentScene is not HudScene h || !Field.LoadComplete || ++wait < 30) return;
+        hud = h;
+        started = true;
+        _ = Guarded();
+    }
+
+    async Task Guarded()
+    {
+        try { await Run(); }
+        catch (Exception e) { Fail(e.ToString()); }
+        GD.Print($"phone chat: {(failures == 0 ? "PASS" : "FAIL")} ({failures} failure(s))");
+        GetTree().Quit(failures == 0 ? 0 : 1);
+    }
+
+    PhoneChat Chat => Get<PhoneChat>("phoneChat");
+    MovieDialog Dialog => Get<MovieDialog>("groupMessenger");
+    List<(MovieDialog Movie, MessengerController Side)> Talks => Get<List<(MovieDialog Movie, MessengerController Side)>>("messengers");
+
+    /// <summary>A place of the chat in window pixels.</summary>
+    Rect2 OnScreen(ChatRect r)
+    {
+        var t = Dialog.View.GetGlobalTransformWithCanvas();
+        var from = t * new Vector2((float)r.X, (float)r.Y);
+        return new Rect2(from, t * new Vector2((float)r.Right, (float)r.Bottom) - from);
+    }
+
+    // ---- the finger
+
+    void Button(Vector2 at, bool down)
+    {
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = down });
+    }
+
+    async Task Tap(ChatRect r, double held = 0)
+    {
+        Check(r.W > 0, "a tap on a part that is not there");
+        var at = OnScreen(r).GetCenter();
+        Button(at, true);
+        await Frames(2);
+        if (held > 0) await Seconds(held);
+        Button(at, false);
+        await Frames(3);
+    }
+
+    /// <summary>The open list's row with this caption.</summary>
+    async Task TapRow(string key)
+    {
+        string label = ChatPlainText.FirstLine(Chat.Localized(key));     // some names are the first line of a tooltip
+        for (int i = 0; i < Chat.RowCount; i++)
+            if (Chat.Row(i).Label == label) { await Tap(Chat.RowRect(i)); return; }
+        Fail($"no row {key} in the list {Chat.List}");
+    }
+
+    // ---- the pictures
+
+    async Task<Image> Shot(string name)
+    {
+        await Seconds(0.3);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var all = GetViewport().GetTexture().GetImage();
+        if (Arg("--out") is { } dir) all.SavePng($"{dir}/{hand.Trim(' ', ':')}-{name}.png");
+        return all;
+    }
+
+    async Task Look(string name) => (await Shot(name)).Dispose();
+
+    /// <summary>The box of what differs between two pictures inside a part of the screen.</summary>
+    static Rect2I Differs(Image a, Image b, Rect2 within)
+    {
+        var part = new Rect2I((Vector2I)within.Position.Floor(), (Vector2I)within.Size.Ceil()).Intersection(new Rect2I(Vector2I.Zero, a.GetSize()));
+        int x0 = int.MaxValue, y0 = int.MaxValue, x1 = -1, y1 = -1;
+        for (int y = part.Position.Y; y < part.End.Y; y++)
+            for (int x = part.Position.X; x < part.End.X; x++)
+            {
+                Color p = a.GetPixel(x, y), q = b.GetPixel(x, y);
+                if (Math.Abs(p.R - q.R) + Math.Abs(p.G - q.G) + Math.Abs(p.B - q.B) < 0.12f) continue;
+                (x0, y0, x1, y1) = (Math.Min(x0, x), Math.Min(y0, y), Math.Max(x1, x), Math.Max(y1, y));
+            }
+        return x1 < 0 ? default : new Rect2I(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    }
+
+    /// <summary>The closed line's button and strip are drawn where the model has them: measured on the picture, with and without
+    /// the chat's drawing.</summary>
+    async Task Measured()
+    {
+        // a plain ground right behind the HUD: the field moves
+        var ground = new ColorRect { Color = new Color(0.2f, 0.25f, 0.3f), Position = new(-4000, -4000), Size = new(12000, 12000), MouseFilter = Control.MouseFilterEnum.Ignore };
+        await Look("closed-field");
+        Dialog.GetParent().AddChild(ground);
+        Dialog.GetParent().MoveChild(ground, 0);
+        using var with = await Shot("closed");
+        Dialog.View.Modulate = Colors.Transparent;
+        using var without = await Shot("closed-without");
+        Dialog.View.Modulate = Colors.White;
+        ground.QueueFree();
+        float fault = (Arg("--fault") ?? "0").ToFloat();
+        var bubble = OnScreen(Chat.BubbleDrawn);
+        bubble.Position += new Vector2(fault, 0);
+        var seen = Differs(with, without, bubble.Grow(6 + Math.Abs(fault)));
+        GD.Print($"phone chat: {hand}button drawn at {seen}, placed at {bubble}");
+        Check(Math.Abs(seen.GetCenter().X - bubble.GetCenter().X) <= 1.5f && Math.Abs(seen.GetCenter().Y - bubble.GetCenter().Y) <= 1.5f,
+            $"the button is drawn at {seen}, its place is {bubble}");
+        var strip = OnScreen(Chat.StripRect);
+        Check(Math.Abs(strip.GetCenter().Y - bubble.GetCenter().Y) <= 1f, $"the strip {strip} and the button {bubble} are not on one line");
+    }
+
+    void Finger(string what, ChatRect r)
+    {
+        float least = 7f / 25.4f * System.Environment.GetEnvironmentVariable("MS2_TOUCH_DPI").ToFloat() - 1f;
+        var s = OnScreen(r).Size;
+        Check(s.X >= least && s.Y >= least, $"{what} is {s.X:0}x{s.Y:0} pixels, a finger needs {least:0}");
+    }
+
+    /// <summary>Which dialogs a tap on a part would reach, the topmost last.</summary>
+    void Order(ChatRect r)
+    {
+        var at = OnScreen(r).GetCenter();
+        MovieDialog top = null;
+        foreach (var n in Dialog.GetParent().GetChildren())
+            if (n is MovieDialog { Released: false } m && MovieDialog.IsViewShown(m) && m.View.HitsShapesAt(at))
+            {
+                top = m;
+                GD.Print($"phone chat: {hand}at {at}: {m.Host?.Controller?.Movie} layer {m.Player?.HostLayer}, place {m.GetIndex()}");
+            }
+        Check(top == Dialog, "another dialog lies over the open chat");
+    }
+
+    void Lines()
+    {
+        var log = Talks[0].Side.Browser;
+        void Say(string from, string text, int type) =>
+            log.OnUserChat(new Ms2.Net.Packets.ChatMessage(0, 0, from, false, 0, text, type, false, 0, "", 0, 11000001, 0));
+        Say("Hero", "Anyone for the tower tonight?", 0);
+        Say("Mina", "I am in, give me five minutes to repair and sell what is in my bag.", 7);
+        Say("Hero", "Meet at the gate.", 7);
+        Say("Lux", "Selling two epic rings, whisper me with an offer.", 0xb);
+        Say("Mina", "On my way!", 7);
+        log.AddSystemLine("You got 1,204 mesos.", TalkKind.Meso);
+        log.AddSystemLine("You got a Wooden Sword.", TalkKind.Item);
+    }
+
+    async Task Hand(bool left)
+    {
+        hand = left ? "left: " : "right: ";
+        Settings.TouchLeftHanded = left;
+        await Seconds(0.8);
+        var chat = Chat;
+        if (chat == null) { Fail("the chat has no phone form"); return; }
+        Check(!chat.IsOpen, "open at the start");
+        Lines();
+        await Frames(4);
+        await Measured();
+        Finger("the button", chat.BubbleRect);
+
+        await Tap(chat.BubbleRect);
+        Check(chat.IsOpen, "a tap on the button did not open the chat");
+        if (!chat.IsOpen) return;
+        await Look("open");
+        var window = OnScreen(chat.WindowRect);
+        var screen = new Rect2(Vector2.Zero, GetWindow().Size);
+        Check(screen.Encloses(window), $"the window {window} leaves the screen {screen.Size}");
+        float keys = System.Environment.GetEnvironmentVariable("MS2_TOUCH_KEYBOARD").ToFloat();
+        Check(window.End.Y <= screen.End.Y - keys, $"the window ends at {window.End.Y}, the keyboard begins at {screen.End.Y - keys}");
+        Finger("the plus", chat.PlusRect);
+        Finger("the target button", chat.TargetRect);
+        Finger("the emoticon button", chat.EmoticonRect);
+        for (int i = 0; i < chat.TabCount; i++) if (chat.TabTouch(i).W > 0) Finger("tab " + i, chat.TabTouch(i));
+        Order(chat.PlusRect);
+
+        await Tap(chat.PlusRect);
+        Check(chat.List == PhoneChatList.Plus, $"the plus opened {chat.List}");
+        await Look("plus");
+        chat.CloseList();
+        await Tap(chat.TargetRect);
+        Check(chat.List == PhoneChatList.Targets, $"the target button opened {chat.List}");
+        await Look("targets");
+        chat.CloseList();
+        chat.Shown.InputHtml = "";
+        await Tap(chat.FieldRect);
+        foreach (char c in "hello all")
+        {
+            Input.ParseInputEvent(new InputEventKey { Keycode = Key.None, Unicode = c, Pressed = true });
+            await Frames(1);
+        }
+        await Frames(3);
+        Check(chat.Shown.Field.Text == "hello all", $"the typed line is \"{chat.Shown.Field.Text}\"");
+        await Look("typed");
+        int talk = chat.SelectedTab, group = -1;
+        for (int i = 0; i < chat.TabCount; i++) if (chat.IsGroupTab(i)) group = i;
+        Check(group >= 0, "the group chat has no tab");
+        if (group >= 0)
+        {
+            await Tap(chat.TabRect(group));
+            Check(chat.SelectedTab == group, "a tap on the group's tab did not show it");
+            await Look("group");
+            await Tap(chat.TabRect(group), 0.7);
+            Check(chat.List == PhoneChatList.GroupMenu, $"holding the group's tab opened {chat.List}");
+            await Look("group-menu");
+            await TapRow("$s_groupmessenger_show_userlist");
+            Check(chat.List == PhoneChatList.Members, $"the members' row opened {chat.List}");
+            await Look("members");
+            chat.CloseList();
+            await Tap(chat.TabRect(talk));
+        }
+        string before = $"tab {chat.SelectedTab} of {chat.TabCount}, list {chat.List}";
+        await Tap(chat.BubbleRect);
+        Check(!chat.IsOpen, $"a tap on the button at {OnScreen(chat.BubbleRect)} did not close the chat ({before}; now tab {chat.SelectedTab}, list {chat.List}, under it {chat.HitTest(chat.BubbleRect.X + 5, chat.BubbleRect.Y + 5)})");
+    }
+
+    async Task Run()
+    {
+        Settings.TouchCompactChat = TouchOptions.Mode.On;
+        Settings.TouchMode = TouchOptions.Mode.On;
+        await Hand(false);
+        await Hand(true);
+        hand = "switch: ";
+        var names = Talks.SelectMany(x => x.Side.Tabs.Select(t => t.Name)).ToArray();
+        Settings.TouchCompactChat = TouchOptions.Mode.Off;
+        await Seconds(0.3);
+        Check(Chat == null, "Off keeps the phone's chat");
+        Check(Talks.All(x => x.Side.Native is ChatWindow), "Off does not give the chat windows");
+        await Look("windows");
+        Settings.TouchCompactChat = TouchOptions.Mode.On;
+        await Seconds(0.3);
+        Check(Chat != null, "On does not give the phone's chat back");
+        Check(Talks.SelectMany(x => x.Side.Tabs.Select(t => t.Name)).SequenceEqual(names), "the tabs changed with the form");
+    }
+}

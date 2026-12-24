@@ -1445,6 +1445,10 @@ public partial class As3View : Node2D
 
     static readonly List<As3View> focusLosers = new();
 
+    /// <summary>Views with the same group are one window to the player (a phone's chat, whose pages each have their own typed line): a
+    /// press on one leaves the focus of the others. Null: the view stands alone.</summary>
+    public object FocusGroup;
+
     /// <summary>
     /// The one stage's one focus for a left press this view took: in the client the press moves main.gfx's focus to the
     /// top-most entity, the old focus wherever it is getting the mouseFocusChange first (MovieImpl's mouse handling,
@@ -1454,7 +1458,7 @@ public partial class As3View : Node2D
     void ClearOtherFocus()
     {
         foreach (var v in inTree)
-            if (v != this && v.Player?.Focus != null) focusLosers.Add(v);
+            if (v != this && v.Player?.Focus != null && (FocusGroup == null || v.FocusGroup != FocusGroup)) focusLosers.Add(v);
         // the change events may close a dialog (a view leaving the tree), so the list is walked after the set
         foreach (var v in focusLosers)
             if (IsInstanceValid(v) && v.Player != null) v.Player.SetFocus(null, "mouse");

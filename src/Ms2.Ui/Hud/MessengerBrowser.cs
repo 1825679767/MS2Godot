@@ -397,7 +397,13 @@ public sealed class MessengerBrowser
             logs.RemoveFirst();
             lineRenderers.RemoveFirst();
         }
+        LineAdded?.Invoke(html, kind);
     }
+
+    /// <summary>A line joined the log: its html and its kind.</summary>
+    public event Action<string, int> LineAdded;
+    /// <summary>The lines of the log were written again (<see cref="RefreshStreamerMode"/>).</summary>
+    public event Action LinesRewritten;
 
     /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> and <see cref="WebLinks"/> state and
     /// redraws open chat windows.</summary>
@@ -414,6 +420,7 @@ public sealed class MessengerBrowser
             renderNode = renderNode.Next;
         }
         RedrawAll();
+        LinesRewritten?.Invoke();
     }
 
     GameTables Tables => Model?.Tables ?? GameTables.Empty;

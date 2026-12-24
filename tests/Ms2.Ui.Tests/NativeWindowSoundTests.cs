@@ -17,6 +17,7 @@ public class NativeWindowSoundTests
         [nameof(GroupChatWindow)] = new[] { "None", "Panel", "Bar", "Log", "ScrollThumb", "ScrollTrack", "MemberThumb", "MemberTrack",
             "Resize", "Input", "Member", "Preview" },
         [nameof(GroupChatBar)] = new[] { "None", "Ground", "Grip" },
+        [nameof(PhoneChat)] = new[] { "None", "Panel", "Log", "Field", "List", "Line" },
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
     };
 

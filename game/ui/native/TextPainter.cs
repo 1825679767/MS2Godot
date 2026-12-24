@@ -57,6 +57,20 @@ public sealed class PaintStyle
         Color = color;
     }
 
+    PaintStyle(PaintStyle from, float factor, bool shadow, Color shadowColor, float blur, float strength, Vector2 offset)
+    {
+        (FontClass, Size, Color, Align, Grown) = (from.FontClass, from.Size * factor, from.Color, from.Align, from.Grown);
+        (Shadow, ShadowColor, Blur, Strength, ShadowOffset) = (shadow, shadowColor, blur, strength, offset);
+        (Leading, Multiline, Wrap) = (from.Leading * factor, from.Multiline, from.Wrap);
+    }
+
+    /// <summary>The style drawn <paramref name="factor"/> times as large, its shadow with it: text for a finger's window stays
+    /// sharp, because the glyphs are read at that size.</summary>
+    public PaintStyle Scaled(float factor) =>
+        new(this, factor, Shadow, ShadowColor, Blur * factor, Strength, ShadowOffset * factor);
+    /// <summary>The style with an even outline <paramref name="width"/> wide instead of its shadow, for text without a ground.</summary>
+    public PaintStyle Outlined(Color color, float width) => new(this, 1, true, color, 2 * width + 1, 10, Vector2.Zero);
+
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
     public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);

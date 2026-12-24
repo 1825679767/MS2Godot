@@ -37,6 +37,7 @@ public static class OptionTooltips
         ["touch_left_handed"] = "Swaps the sides: the skill buttons on the left, the stick on the right.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["touch_keep_page"] = "The skill buttons stay on the page you turned to.\n\n<FONT color='#FFD200' >Default: Off. Off = back to the first page after a cast or 3 seconds.</FONT>",
         ["touch_camera_drag"] = "A drag on a free place turns the camera around you. Two fingers zoom in and out.\n\n<FONT color='#FFD200' >Default: On. The original has a fixed direction on each map; Off keeps it.</FONT>",
+        ["touch_compact_chat"] = "The chat is one line and a button until you tap it. Group chats are tabs of it.\n\n<FONT color='#FFD200' >Default: Auto (on for a phone, off for a tablet). Off = the original's chat windows.</FONT>",
         ["touch_item1"] = "The quick slot of the first small button above the skills.\n\n<FONT color='#FFD200' >Default: Next item (the first quick slot that holds an item).</FONT>",
         ["touch_item2"] = "The quick slot of the second small button above the skills.\n\n<FONT color='#FFD200' >Default: Next item (the second quick slot that holds an item).</FONT>",
         ["touch_chain_place"] = "Turns one skill button into a chain button: each press uses the first of its slots that is ready. One press is one use.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",

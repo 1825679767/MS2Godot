@@ -2801,6 +2801,15 @@ public static class Settings
     static readonly string[] TouchItemKeys = { "touch_item1", "touch_item2" };
     static readonly int?[] touchItem = new int?[2];
 
+    /// <summary>Whether the chat is one line and a button until it is tapped ([touch] touch_compact_chat): auto (a phone), on or
+    /// off. Only with the on-screen controls.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchCompactChat
+    {
+        get => touchCompactChat ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_compact_chat"));
+        set { touchCompactChat = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchCompactChat;
+
     /// <summary>The place of the chain button ([touch] touch_chain_place): 0 none, else 1 .. 8.</summary>
     public static int TouchChainPlace
     {
@@ -2827,6 +2836,7 @@ public static class Settings
         touchLeftHanded = null;
         touchKeepPage = null;
         touchCameraDrag = null;
+        touchCompactChat = null;
         System.Array.Clear(touchItem);
         System.Array.Clear(touchChain);
         TouchRevision++;

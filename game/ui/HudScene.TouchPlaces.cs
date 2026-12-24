@@ -80,9 +80,9 @@ public partial class HudScene
         TouchHudPart.Party => partyMovie,
         TouchHudPart.Minimap => minimap,
         TouchHudPart.Navigator => TouchNavigator(),
-        TouchHudPart.Chat => messengers.Count > 0 ? messengers[0].Movie : null,
+        TouchHudPart.Chat => phoneChat == null && messengers.Count > 0 ? messengers[0].Movie : null,
         TouchHudPart.Quests => questGuide,
-        TouchHudPart.GroupChat => groupMessenger,
+        TouchHudPart.GroupChat => phoneChat == null ? groupMessenger : null,   // the phone's chat has the group chats as tabs
         TouchHudPart.Notice => notice,
         TouchHudPart.MenuIcons or TouchHudPart.Portrait => gameMenuMovie,
         TouchHudPart.CastBar => castingBar,
@@ -369,6 +369,7 @@ public partial class HudScene
     /// <summary>Whether the quests or a chat window lie under a point, and there the chat's lines.</summary>
     TouchPiece TouchPieceAt(Vector2 at)
     {
+        if (phoneChat != null && groupMessenger is { } phone && IsInstanceValid(phone) && MovieDialog.IsViewShown(phone) && phone.View.HitsShapesAt(at)) return TouchPiece.Taps;
         if (questGuide is { } quests && IsInstanceValid(quests) && MovieDialog.IsViewShown(quests) && quests.View.HitsShapesAt(at)) return TouchPiece.Taps;
         if (TouchChatAt(at) is not { } m) return TouchPiece.None;
         return TouchChatLog(m) is { } log && TouchRect(m, log).HasPoint(at) ? TouchPiece.Lines : TouchPiece.Taps;

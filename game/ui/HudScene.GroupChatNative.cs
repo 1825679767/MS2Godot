@@ -55,6 +55,7 @@ public partial class HudScene
     MovieDialog NewGroupBrowserView()
     {
         var window = ScreenMode.PixelSize(GetWindow());
+        if (phoneChat != null) return NewPhoneChatView(window);
         if (!GroupChatArtReady()) return new MovieDialog(assets, groupBrowser, hudModel, window);
         var native = new GroupChatBarHost(groupBrowser);
         var m = new MovieDialog(assets, groupBrowser, hudModel, window, native: native);
@@ -66,6 +67,7 @@ public partial class HudScene
     MovieDialog NewGroupView(GroupMessengerController w)
     {
         var window = ScreenMode.PixelSize(GetWindow());
+        if (phoneChat != null) return PhonePartView(w, new PhoneChatPart(phoneChat, groupBrowser, w), window);
         if (!GroupChatArtReady()) return new MovieDialog(assets, w, hudModel, window);
         var native = new GroupChatWindowHost(w);
         var m = new MovieDialog(assets, w, hudModel, window, native: native);

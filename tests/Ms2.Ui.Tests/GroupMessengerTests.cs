@@ -114,6 +114,21 @@ public class GroupMessengerTests
         Assert.That(none.Windows, Is.Empty);
     }
 
+    /// <summary>The browser loads again when its drawing changes while playing: an open window stays the one it is.</summary>
+    [Test]
+    public void AnotherLoadKeepsTheOpenWindows()
+    {
+        int opened = 0;
+        var b = Browser(new UiModel(null) { HasLocalPlayer = true }, _ => { opened++; return true; });
+        b.Book.AddChat(Chat(1));
+        b.Book.AddChat(Chat(2));
+        b.OpenJoinedChatWindows();
+        var before = b.Windows.ToArray();
+        b.OpenJoinedChatWindows();
+        Assert.That(b.Windows, Is.EqualTo(before));
+        Assert.That(opened, Is.EqualTo(2), "no window was opened twice");
+    }
+
     [Test]
     public void TalkLogsCountTheMinimizedLinesAndKeepFiftyOneReportLines()
     {

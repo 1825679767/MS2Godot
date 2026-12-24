@@ -84,6 +84,7 @@ In the fishing float game the whole screen is the action key: hold a finger anyw
 | Left-handed layout | `touch_left_handed` | off |
 | Stay on the skill page | `touch_keep_page` | off |
 | Drag turns the camera | `touch_camera_drag` | on |
+| Compact chat | `touch_compact_chat` (`auto`, `on`, `off`) | `auto`: on for a phone, off for a tablet |
 | Item button 1 and 2 | `touch_item1`, `touch_item2` (-1 off, 0 next item, or a slot) | 0 |
 | Chain button | `touch_chain_place` (0 off, 1 to 8), `touch_chain1` to `touch_chain4` | off |
 
@@ -104,6 +105,7 @@ without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayou
 button or on another part, and that everything goes back. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
+`MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard under the open chat.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 ## Not covered yet

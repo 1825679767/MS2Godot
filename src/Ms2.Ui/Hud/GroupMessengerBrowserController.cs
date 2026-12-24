@@ -103,7 +103,14 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
     /// <summary>GetTickCountMs2() in ms for UIGroupMessenger::vfunc_15 profile update debounce (10 s).</summary>
     public Func<long> TickMs = () => Environment.TickCount64;
-    public override AsObject FindEntity() => Native?.Open(Host) ?? base.FindEntity();
+    /// <summary>The chat that takes this movie's place on a phone (<see cref="PhoneChatHost"/>), which gives the clip; null with the movie.</summary>
+    internal Func<UiHost, AsObject> Opening;
+    /// <summary>A line was added to a chat's log (<see cref="AddTalkLog"/>), after its window got it: the chat's id.</summary>
+    public event Action<int> LineAdded;
+    /// <summary>A chat the player made has its window (<see cref="OnChatCreated"/>).</summary>
+    public event Action<GroupMessengerController> ChatOpened;
+
+    public override AsObject FindEntity() => Opening != null ? Opening(Host) : Native?.Open(Host) ?? base.FindEntity();
 
     /// <summary>The bar drawn by the engine (<see cref="GroupChatBarHost"/>) in its movie's place; null with the movie.</summary>
     public IGroupBarView Native { get; internal set; }
@@ -127,6 +134,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     /// </summary>
     public override void Layout(double stageW, double stageH)
     {
+        if (Opening != null) return;      // the phone's chat covers the stage, its places come from the screen
         Host.Align(Host.Entity, alignType, (int)offsetX, (int)offsetY);
         (alignType, offsetX, offsetY) = AlignFromPlace(Host, alignType, offsetX, offsetY);
     }
@@ -134,7 +142,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     /// <summary>The bar's place is kept for the one that is drawn after it (the movie or <see cref="GroupChatBarHost"/>).</summary>
     protected internal override void OnUnload()
     {
-        if (Host is { Player: not null, Entity: not null })
+        if (Opening == null && Host is { Player: not null, Entity: not null })
             (alignType, offsetX, offsetY) = AlignFromPlace(Host, alignType, offsetX, offsetY);
         base.OnUnload();
     }
@@ -212,7 +220,11 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     {
         logs[oid] = new TalkLogList();
         OpenChatWindow(oid, true, false);
-        if (FindWindowByGroupId(oid) is { } w) Names.MakeCurrent(w.Name);
+        if (FindWindowByGroupId(oid) is { } w)
+        {
+            Names.MakeCurrent(w.Name);
+            ChatOpened?.Invoke(w);
+        }
         PlaySound?.Invoke("button_click");
     }
 
@@ -310,6 +322,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public void RefreshWindowList()
     {
         if (!Loaded) return;
+        if (Opening != null) { ListedWindowCount = windows.Count; return; }      // each window is a tab that knows its own state
         if (Native != null)
         {
             Native.ShowWindows(windows.Values.Select(w => new GroupBarWindow((uint)GetReadLineCount(w.GroupId), ShownGroup(w.Name), w.Minimized)).ToArray());
@@ -508,6 +521,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         var now = MsTime.LocalTm(Names.ServerTime());
         log.Lines.Add(string.Format(CultureInfo.InvariantCulture, "[{0,2}:{1,2}:{2,2}][Group][{3}] {4}\n",
             now.Hour, now.Minute, now.Second, name, msg));
+        LineAdded?.Invoke(gid);
     }
 
     /// <summary>FindItemByUid (@0x141953df0, :2166): the linked item of the uid; null when there is none.</summary>
