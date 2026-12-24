@@ -2014,7 +2014,10 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     void DrainFrame()
     {
         if (spreadUntil != 0 && Time.GetTicksMsec() >= spreadUntil) spreadUntil = 0;
-        Drain(200, spreadUntil != 0 ? SpreadMs : 0);
+        dressMs = 0; dressed = 0; inFrame = true;
+        try { Drain(200, spreadUntil != 0 ? SpreadMs : 0); }
+        finally { inFrame = false; }
+        if (dressed > DressedAtOnce) DressedAtOnce = dressed;
     }
 
     void Apply(ReplayEvent ev)
@@ -2027,6 +2030,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 // ~PC drops its m_spRandomTarget12c8 (pc.cpp:738), and the new PC's starts at 1 (randomtargeteffect.cpp:149)
                 if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); LiveSession.Instance?.RandomTargetPcGone(old.ObjectId); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                 if (old != null) { DropMagicGuide(old); TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
+                long dressAt = System.Diagnostics.Stopwatch.GetTimestamp();
                 var gear = TakeGear(add);
                 Remote added;
                 SpawnCost.Enter(SpawnCost.Part.Hooks);
@@ -2046,7 +2050,10 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 AddUserBuffs(added, add.User);
                 PcShown?.Invoke(Shown(added));
                 SpawnCost.Leave();
-                if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}");
+                double took = System.Diagnostics.Stopwatch.GetElapsedTime(dressAt).TotalMilliseconds;
+                dressMs += took; dressed++;
+                if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}, dressed in {took:0.0} ms" +
+                    $" (main thread reads so far: {EquipApplier.TableMainReads} item tables, {EquipApplier.ItemDataMainReads} item data, {EquipApplier.GearMainReads} gear models, {Mount.ModelsRead} mounts)");
                 break;
             case UserRemovedEvent rem:
                 // PCBase::vfunc_14 rides a riding PC off (vfunc_121(null), pcbase.cpp:855-859), whose ride-off effect

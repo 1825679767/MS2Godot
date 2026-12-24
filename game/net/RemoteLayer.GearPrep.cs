@@ -38,7 +38,28 @@ public sealed partial class RemoteLayer
     {
         public readonly UserAddedEvent Add;
         public readonly Queue<ReplayEvent> Pending = new();
-        public HeldUser(UserAddedEvent add) => Add = add;
+        /// <summary>Counts up with each hold: the players ready in one frame are dressed as they came.</summary>
+        public readonly long Order;
+        public HeldUser(UserAddedEvent add, long order) { Add = add; Order = order; }
+    }
+
+    /// <summary>The time of one frame that goes to dressing players who came into view: past it the next ones wait for the next
+    /// frame, held as for their prep, so a crowd does not stop one frame. At least one is dressed a frame. A replayed gate run
+    /// dresses them all at once (its frames must not depend on the machine).</summary>
+    public static double DressMs = Ui.HudScene.GateTickMs == null ? 4 : double.PositiveInfinity;
+    /// <summary>The most players one frame dressed, and the players a frame left to the next (for logs and checks).</summary>
+    public static int DressedAtOnce, DressesPutOff;
+    double dressMs;        // this frame's dresses
+    int dressed;
+    bool inFrame;          // the frame's own drain: a packet that catches up to a player is not put off
+    long holds;
+
+    /// <summary>The frame has spent its dressing time (behind a loading cover nobody sees a long frame: no limit).</summary>
+    bool DressLater()
+    {
+        if (!inFrame || dressed == 0 || dressMs < DressMs || Ms2.Ui.FieldMoveCover.Up || World.FieldContents.CoverUp) return false;
+        DressesPutOff++;
+        return true;
     }
 
     readonly Dictionary<int, HeldUser> heldUsers = new();
@@ -152,8 +173,8 @@ public sealed partial class RemoteLayer
         {
             case UserAddedEvent add:
                 if (heldUsers.Remove(add.User.ObjectId, out var replaced)) DropHeld(replaced);
-                if (GearReady(add)) return false;
-                heldUsers[add.User.ObjectId] = new HeldUser(add);
+                if (add.User.User.CharacterId == selfCharacter || GearReady(add) && !DressLater()) return false;
+                heldUsers[add.User.ObjectId] = new HeldUser(add, ++holds);
                 return true;
             case UserRemovedEvent rem:
                 if (heldUsers.Remove(rem.ObjectId, out var gone)) DropHeld(gone);
@@ -218,13 +239,19 @@ public sealed partial class RemoteLayer
         if (heldUsers.Count > 0 && heldUsers.TryGetValue(objectId, out var h)) TakeHeld(h);
     }
 
-    /// <summary>Dresses the held players whose prep is done (each frame before the queue).</summary>
+    /// <summary>Dresses the held players whose prep is done, as they came, as far as the frame's time goes (each frame before
+    /// the queue).</summary>
     void TakeReadyHeld()
     {
         try
         {
             foreach (var h in heldUsers.Values) if (GearReady(h.Add)) readyHeld.Add(h);
-            foreach (var h in readyHeld) TakeHeld(h, ready: true);
+            if (readyHeld.Count > 1) readyHeld.Sort(static (a, b) => a.Order.CompareTo(b.Order));
+            foreach (var h in readyHeld)
+            {
+                if (DressLater()) break;
+                TakeHeld(h, ready: true);
+            }
         }
         finally { readyHeld.Clear(); }
     }
