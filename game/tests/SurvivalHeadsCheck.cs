@@ -29,6 +29,8 @@ namespace Ms2Godot.Tests;
 /// - a Korean session, and data without the mode: the options and the bush decide as on every field;
 /// - a survival tail has the length and the skin the server gave;
 /// - the battle mount of an enemy in a bush is as hidden as its rider, with its shadow and its bar, whichever came first;
+/// - a squad member who leaves the party on the field is an enemy from the next frame;
+/// - the event buff that lets a mount run on water does not count on a survival field, for the own and another's mount;
 /// - a frame of the tags and bars allocates no more on a survival field than on another.
 /// MS2_SHOT_DIR writes a picture of each step. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -161,6 +163,20 @@ public partial class SurvivalHeadsCheck : Node3D
         img?.SavePng(System.IO.Path.Combine(ShotDir, "mount-" + what.Replace(' ', '-') + ".png"));
     }
 
+    /// <summary>The own mount's event buff 3 (Ridee::FUN_1417075e0) in the session's field.</summary>
+    void OwnWaterBuff(string what, bool counts)
+    {
+        var own = new Player();
+        var before = session.OwnEventBuff;
+        session.OwnEventBuff = type => type == 3;
+        typeof(LiveSession).GetMethod("WireRunX", Any)!.Invoke(session, [own]);
+        Check(own.RiderEventBuff(3) == counts, $"{what}: the own mount's water buff {(counts ? "does not count" : "counts")}");
+        session.OwnEventBuff = _ => false;
+        Check(!own.RiderEventBuff(3), $"{what}: the own mount has a water buff without one");
+        session.OwnEventBuff = before;
+        own.Free();
+    }
+
     /// <summary>The enemies' battle mounts on the squad field, the bushes taken away and set again.</summary>
     async Task Mounts(PackSet packs, ModelBuilder builder, bool mode, Action<bool> bushes)
     {
@@ -170,6 +186,19 @@ public partial class SurvivalHeadsCheck : Node3D
         void On(int id) => layer.OnRide(new ResponseRide(0, id, new RideOnAction(0, row, 5000 + id, false, 0, 0, 0, 0), null, 0, 0, 0, 0, false));
         void Off(int id) => layer.OnRide(new ResponseRide(1, id, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
         On(Enemy); On(EnemyBush);
+        var rider = users[Enemy];
+        var buffsOf = rider.GetType().GetField("Buffs", Any)!;
+        var kept = buffsOf.GetValue(rider);
+        var water = new AdditionalBuffList((_, _) => new AdditionalLevelData { EventBuffType = 3 });
+        buffsOf.SetValue(rider, water);
+        var asked = ((RemotePc)Part(Enemy, "Ridee")).RiderEventBuff;
+        Check(!asked(3), "another's mount has a water buff without one");
+        water.Add(new BuffPacket(BuffPacket.Add, Enemy, 1, Enemy, 0, new BuffState(0, uint.MaxValue, 1, 1, 1, 1), 0));
+        Check(asked(3) == !mode, $"squad: the water buff of another's mount {(mode ? "counts" : "does not count")}");
+        Enter(ProtocolProfile.Kms2525, SquadMap);
+        Check(asked(3), "korean: the water buff of another's mount does not count");
+        Enter(ProtocolProfile.Gms2, SquadMap);
+        buffsOf.SetValue(rider, kept);
         await ExpectMount("in the open", Enemy, true, mode);
         await ExpectMount("got on in a bush", EnemyBush, false, false);
         bushes(false);
@@ -239,7 +268,8 @@ public partial class SurvivalHeadsCheck : Node3D
         layer.Tracker.Entered(Self);
         AddBushes(field);
         static PartyInfoMember Member(int id) => new(false, new PartyUser { CharacterId = 100 + id, Name = "r" + id });
-        session.Party.Apply(new PartyInfo(false, 9, 100 + Self, [Member(Self), Member(Mate), Member(MateBush)], false, 0), 100 + Self, false);
+        void Squad() => session.Party.Apply(new PartyInfo(false, 9, 100 + Self, [Member(Self), Member(Mate), Member(MateBush)], false, 0), 100 + Self, false);
+        Squad();
 
         var status = GameOptions.Current.StatusOption;
         void Names(bool on) => status.DisplayFriendlyName = status.DisplayEnemyName = status.DisplayPlayerSymbol = on;
@@ -249,6 +279,7 @@ public partial class SurvivalHeadsCheck : Node3D
         Enter(ProtocolProfile.Kms2525, SquadMap);
         await Spawn();
         Check(session.GlobalSurvivalKind == SurvivalFieldRules.None, "a Korean session has a survival field");
+        OwnWaterBuff("korean", true);
         Names(true); await Expect("korean, names on", [Mate, Enemy], ordinaryBars);
         long ordinary = Allocated();
         Names(false); await Expect("korean, names off", none, ordinaryBars);
@@ -256,6 +287,7 @@ public partial class SurvivalHeadsCheck : Node3D
         Enter(ProtocolProfile.Gms2, SquadMap);
         Check(session.GlobalSurvivalKind == (mode ? SurvivalFieldRules.Squad : SurvivalFieldRules.None), $"the squad field's kind is {session.GlobalSurvivalKind}");
         await Spawn();
+        OwnWaterBuff("squad", !mode);
         int[] squadTags = mode ? [Mate, MateBush] : none, squadBars = mode ? [Mate, MateBush, Enemy] : ordinaryBars;
         Names(false); await Expect("squad, names off", squadTags, squadBars);
         Names(true); await Expect("squad, names on", mode ? squadTags : [Mate, Enemy], squadBars);
@@ -264,6 +296,11 @@ public partial class SurvivalHeadsCheck : Node3D
         GD.Print($"survival heads: 200 frames allocate {ordinary} B, on a survival field {survival} B");
         status.DisplayMonsterHpGauge = false; await Expect("squad, no monster bars", mode ? squadTags : [Mate, Enemy], mode ? [Mate, MateBush] : ordinaryBars);
         status.DisplayMonsterHpGauge = true;
+        session.Party.Apply(new PartyLeave(100 + Mate, false), 100 + Self, false);
+        session.Party.Apply(new PartyLeave(100 + MateBush, false), 100 + Self, false);
+        await Expect("squad, the mates left the party", mode ? none : [Mate, Enemy], mode ? [Mate, Enemy] : ordinaryBars);
+        Squad();
+        await Expect("squad, the mates are back", mode ? squadTags : [Mate, Enemy], squadBars);
         var body = Part(Enemy, "Body");
         var set = (body?.GetType().GetField("Tails", Any)?.GetValue(body) as PcTails)?.Set;
         // the packet's count alone makes the tail, on any field; only the global FieldAddUser has one
@@ -279,6 +316,7 @@ public partial class SurvivalHeadsCheck : Node3D
         Enter(ProtocolProfile.Gms2, SoloMap);
         Check(session.GlobalSurvivalKind == (mode ? SurvivalFieldRules.Solo : SurvivalFieldRules.None), $"the solo field's kind is {session.GlobalSurvivalKind}");
         await Spawn();
+        OwnWaterBuff("solo", !mode);
         await Expect("solo", mode ? none : [Mate, Enemy], mode ? [Mate, Enemy] : ordinaryBars);
         game.Dispose();
         Set("game", null);

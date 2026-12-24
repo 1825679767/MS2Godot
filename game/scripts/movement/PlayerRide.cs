@@ -805,7 +805,7 @@ public partial class Player
     bool SwimRunX => RunX && WaterRunner;
 
     /// <summary>Ridee::FUN_1417075e0 @0x1417075e0 (ridee.cpp:1091-1103): a riding type 1 or 2, or the rider's enabled buff
-    /// of eventBuffType 3 (<see cref="RiderEventBuff"/>).</summary>
+    /// of eventBuffType 3 (<see cref="RiderEventBuff"/>, which a global survival field does not count).</summary>
     bool WaterRunner => Mount != null && (Mount.Data.Type is 1 or 2 || RiderEventBuff?.Invoke(SwimEventBuffType) == true);
 
     /// <summary>The eventBuffType FUN_1417075e0 asks the rider's buffs for.</summary>

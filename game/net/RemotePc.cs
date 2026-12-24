@@ -1161,7 +1161,7 @@ public sealed partial class RemotePc : IRemotePc
         }
     }
     /// <summary>Ridee::FUN_1417075e0 (ridee.cpp:1091-1103): a riding type 1 or 2, or the rider's enabled buff of
-    /// eventBuffType 3 (<see cref="RiderEventBuff"/>); false for a PC.</summary>
+    /// eventBuffType 3 (<see cref="RiderEventBuff"/>, which a global survival field does not count); false for a PC.</summary>
     public bool WaterRunner => Mount != null && (Mount.Data.Type is 1 or 2 || RiderEventBuff?.Invoke(3) == true);
     /// <summary>A ridee's rider's CEquipment::GetAbilityRate of a special ability; null reads 0.</summary>
     public Func<int, float> RiderAbilityRate;
