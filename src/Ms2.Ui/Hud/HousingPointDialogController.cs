@@ -240,12 +240,11 @@ public class HousingPointDialogController : HomeResizeDialogController
     public override void Refresh()
     {
         if (!HasPlayer() || Host?.Entity is not { } e) return;
-        bool shrink = FeatureEnabled(ShrinkFeature) && !Shutdown();
         Host.Invoke(e, "buildInteriorExtension", Host.Obj(
             ("place", PlaceText()),
             ("extensionArea", K("s_home_info_area", Area())),
             ("extensionHeight", K("s_home_info_height", Height())),
-            ("shrinkEnable", shrink),
+            ("shrinkEnable", ShrinkEnabled),
             ("extensionEnable", true)));
     }
 }
