@@ -273,6 +273,16 @@ public class Gms2ItemOptionTests
         Assert.That(CompareRows(m, Weapon(10), bag), Is.EqualTo(new[] { m.Tables.StatName(0x1c) + " value 15 up" }));
     }
 
+    /// <summary>The step of a pet's option: 1000 times 0.7 is 700 for a special ability, whose product is a single, and 699 for a stat's
+    /// whole number.</summary>
+    [Test]
+    public void APetsStepIsRoundedLikeTheClients()
+    {
+        Assert.That(ItemTooltip.PetStep(new OptionValue(1000, 0, true), false, 0.7f), Is.EqualTo(700));
+        Assert.That(ItemTooltip.PetStep(new OptionValue(1000, 0, true), true, 0.7f), Is.EqualTo(699));
+        Assert.That(ItemTooltip.PetStep(new OptionValue(0, 0.02f, true), false, 0.7f), Is.EqualTo(0));
+    }
+
     /// <summary>A pet's constant option without a value and a rate has no row, and no line of its growth.</summary>
     [Test, GameData("gms2")]
     public void APetsEmptyOptionHasNoRow()

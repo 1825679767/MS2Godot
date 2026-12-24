@@ -281,7 +281,7 @@ public sealed partial class ItemTooltip
                     ["type"] = 0,
                     ["text"] = Ms2.Quest.ClientFormat.Format(Common("s_word_petlevel_sizeup"), (ushort)(item.Record?.PetLevel ?? 0)),
                 };
-            // the GMS2 client's compact layout goes on for a pet of another type (@0x140538fa0)
+            // the GMS2 client's compact layout goes on for a pet of another type, past the main stat (@0x140539262)
             if (sizeUp || d.Gms2 == null || (Flags & 0x800) == 0) return;
         }
         if ((Flags & 0x800) == 0)
@@ -297,7 +297,7 @@ public sealed partial class ItemTooltip
                 return;
             }
         }
-        if (d.Gms2 != null ? SetGms2MainStat(item) : SetConstantStat(item)) return;
+        if (d.Gms2 != null ? !d.IsPetItem && SetGms2MainStat(item) : SetConstantStat(item)) return;
         if (d.IsScoreItem)
         {
             string scoreText = ScoreStatText(item);

@@ -52,7 +52,7 @@ public sealed partial class ItemTooltip
     /// The GMS2 client's main stat (FUN_1409d1d80 @0x140538520, the compact FUN_1409d26d0 @0x140538fa0): the row of the stat the item file
     /// names (<see cref="Gms2ItemRules.RepresentOption"/>), of its constant group and in the full layout its static group too. The attack
     /// (0x1b, 0x1c) is one row from the minimum to the maximum; it and stat 0x14 grow by the enchant's and the limit break's rate, and every
-    /// other stat has those rates added to its own. A rate shows as a percentage, else the value, and a stat without either has no row.
+    /// other stat has those rates added to its own. The grown number is cut, not rounded. A rate shows as a percentage, else the value, and a stat without either has no row.
     /// True when the file names a stat, which ends the block.
     /// </summary>
     bool SetGms2MainStat(Item item)
@@ -86,7 +86,7 @@ public sealed partial class ItemTooltip
             };
         return true;
 
-        static long Grown(long value, float rate) => (long)((rate + 1.0f) * (double)value + 0.5);
+        static long Grown(long value, float rate) => (long)((rate + 1.0f) * (double)value + 0.000001);
     }
 
     /// <summary>CItemStatus::GetStatValue / GetStatRate(stat, 0, group) (itemsocketsystemutil.cpp:2247): an option's value and rate.</summary>
