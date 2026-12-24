@@ -904,15 +904,22 @@ public partial class CharacterWindowDriver : Node
     /// <summary>The second slot of an item worn in two shows it in its colours at about a third of the brightness.</summary>
     async Task CheckDark(string what, int first, int second, bool edges)
     {
-        async Task<byte[]> Inner(int slot, double moved = 0)
+        async Task<byte[]> Inner(int slot, double moved = 0, double down = 0)
         {
             var (x, y) = CharacterWindow.SlotPlace(slot, false);
-            return await Pixels(x + 8 + moved, y + 8, CharacterWindow.SlotSize - 16, CharacterWindow.SlotSize - 16);
+            return await Pixels(x + 8 + moved, y + 8 + down, CharacterWindow.SlotSize - 16, CharacterWindow.SlotSize - 16);
         }
         var lit = await Inner(first);
-        var dark = await Inner(second);
-        int off = lit.Zip(dark).Count(v => Math.Abs(v.First * 0.35 - v.Second) > 12), bright = lit.Count(v => v > 60);
-        Check(lit.Length == dark.Length && bright > lit.Length / 10 && off < lit.Length / 20, $"{what} is dark in its second slot: {off} of {lit.Length} values are not ({bright} bright)");
+        // at 1280x720 the second slot is drawn a row beside where its rounded place says: the best of three rows counts
+        int off = int.MaxValue, bright = lit.Count(v => v > 60);
+        bool whole = true;
+        foreach (int row in new[] { 0, -1, 1 })
+        {
+            var dark = await Inner(second, 0, row / Pixel);
+            whole &= lit.Length == dark.Length;
+            off = Math.Min(off, lit.Zip(dark).Count(v => Math.Abs(v.First * 0.35 - v.Second) > 12));
+        }
+        Check(whole && bright > lit.Length / 10 && off < lit.Length / 20, $"{what} is dark in its second slot: {off} of {lit.Length} values are not ({bright} bright)");
         // an icon with edges (a glow has none): the same picture two pixels aside must not pass
         if (!edges) return;
         foreach (int by in new[] { -2, 2 })

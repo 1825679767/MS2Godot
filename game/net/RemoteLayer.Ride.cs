@@ -64,6 +64,7 @@ public sealed partial class RemoteLayer
         var ridee = RemotePc.CreateRidee($"Ridee{r.ObjectId}", m, gravity, r.Pc.Body.Position + Vector3.Up * 25f, r.Pc.RotationZ, faceGrids);
         ridee.Platforms = LiveSession.Instance?.Breakables;   // Ridee is a PCBase (ridee.h:39): its frame rides a moving marker too (vfunc_68)
         ridee.WorldBox = WorldBoxNow;                          // and moves in the world box
+        ridee.Gms2Data = r.Pc.Gms2Data;
         AddChild(ridee.Body);
         // Ridee::vfunc_49 (ridee.cpp:848-858): its own CObjectShadow of the PC row, the row's shadow scale, lifted 1
         FieldShadows.Character(ridee.Body, m.Visual, Ms2.Formats.Options.GraphicOptionTable.PC, m.Data.ShadowScale, 1f);
@@ -73,7 +74,7 @@ public sealed partial class RemoteLayer
             for (int s = 0; s < MoveSpeedRate.StatCount; s++) ridee.SetStat(k, s, r.Pc.Stat(k, s));
         // Ridee::GetRunSpeed's and FUN_1417075e0's rider (PC::GetEquipment, FUN_1416749a0)
         ridee.RiderAbilityRate = type => RiderAbilityRate(r, type);
-        ridee.RiderEventBuff = type => r.Buffs?.HasEnabledWithEventBuffType(type) == true;
+        ridee.RiderEventBuff = type => SurvivalKind() == 0 && r.Buffs?.HasEnabledWithEventBuffType(type) == true;   // not on a global survival field
         ridee.FixedZBuffs = r.Buffs;      // Ridee::vfunc_21 (ridee.cpp:575-584): the rider's fixed Z rotation
         // the mount sequence's effect keys (PCBase::TextKeyEvent on the Ridee, pcbase.cpp:1009-1031): at the ridee, with the
         // rider's kind 3 (Ridee::vfunc_58, ridee.cpp:539-545)
@@ -90,8 +91,11 @@ public sealed partial class RemoteLayer
         r.Pc.States.RideOn(ridee.States, r.HpCur, r.HpMax);
         if (!r.Pc.OptimalHidden) PlayRideEffect(r, CommonPath(ref rideOnPath, LiveSession.RideOnEffectKey));   // vfunc_25() == 0 (pcbase.cpp:3324-3330)
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
+        if (r.Pc.IsHidden) r.Pc.HideRidee();     // a player hidden before it got on
         tags.Ride(r.Root, m.Data);        // the tag refresh (vfunc_82()->FUN_140f48d80, pcbase.cpp:3335-3339)
         bars.Ride(r.Root, m.Data);
+        if (SurvivalKind() != 0 && m.Data.Type == Ms2.Ui.RideOff.TypeBattle)
+            r.RideeBar = bars.AddRidee(ridee.Body, () => m.EffectPoint("Eff_UI") ?? ridee.Body.GlobalPosition, r.ObjectId, m.Data.HpBarOffsetY, r.HpCur, r.HpMax);
         SyncTargetBar(r);                 // PC::vfunc_77: the mount's name for a row with showRideeNameTag
         FeedHud(r);                       // a rider is culled only with its ridee (uihudentity.cpp:200-209)
         r.NoBoarding = a.Flag;            // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343
@@ -129,9 +133,6 @@ public sealed partial class RemoteLayer
     /// An item in the slot its buffs disable adds nothing (IsItemSlotDisabled, equipment.cpp:3005); the worn part is taken
     /// again when that slot changes (the sum's equipment refresh, additionalcli_2.cpp:1111-1112).
     /// </summary>
-    /// <summary>The special ability StateGlide::GetVerticalVelocity takes the PC's rate of (FUN_141662930(0x73), stateglide.cpp:331).</summary>
-    const int GlideVerticalAbility = 0x73;
-
     float RiderAbilityRate(Remote r, int type) => Ms2.Ui.Items.WornEquipment.AbilityRate(AbilityTotal(r, type));
 
     /// <summary>CEquipment::GetAbilityTotal of another player (the sum <see cref="RiderAbilityRate"/> takes over 1000): the worn
@@ -358,6 +359,7 @@ public sealed partial class RemoteLayer
         r.RideLookMesh = null;
         if (r.Ridee == null) return;
         r.Ridee.Mount?.LoopFx.Stop(RegionFx, StopKeptEffect);
+        if (r.RideeBar != null) { bars.Remove(r.Ridee.Body); r.RideeBar = null; }
         r.Ridee.Free();
         r.Ridee = null;
         r.RideeObjectId = 0;

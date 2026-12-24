@@ -27,6 +27,19 @@ public class EffectReferRingsTests
     }
 
     [Test]
+    public void AForgottenCopyKeepsItsPlaceWithoutAName()
+    {
+        var r = new EffectReferRings<string>();
+        foreach (var p in new[] { "p0", "p1", "p2" }) Play(r, "a.nif", true, 3, p);
+        r.Forget("a.nif", true, "p1");
+        r.Forget("a.nif", false, "p0");   // another ring
+        r.Forget("b.nif", true, "p0");
+        Assert.That(r.Held("a.nif", true), Is.EqualTo(3));
+        var taken = Enumerable.Range(3, 4).Select(i => Play(r, "a.nif", true, 3, "p" + i)).ToArray();
+        Assert.That(taken, Is.EqualTo(new[] { "p0", null, "p2", "p3" }));
+    }
+
+    [Test]
     public void FilesAndCasterGroupsAreApart()
     {
         var r = new EffectReferRings<string>();

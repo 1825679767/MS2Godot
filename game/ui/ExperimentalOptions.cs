@@ -438,7 +438,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
             case TouchOptions.CompactChatKey: Settings.TouchCompactChat = (TouchOptions.Mode)value; break;
-            case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // read when a window opens (PhoneUi)
+            case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // a window reads it when it opens
             case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
             case TouchOptions.CompactKey: Settings.TouchCompact = (TouchOptions.Mode)value; break;
             case TouchOptions.CompactControlsKey: Settings.TouchCompactControls = (TouchOptions.Mode)value; break;

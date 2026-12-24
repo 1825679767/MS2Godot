@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -67,6 +68,26 @@ public sealed class QuestWindowHost : NativeWindowHost
     // the indicator options open over the window's right side; they do not reach past it
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == QuestSpot.DragBar;
     protected override bool LinkAt(double x, double y) => Window.HitTest(x, y).Part == QuestSpot.Link;
+
+    /// <summary>The list goes by its rows, the detail pane by the step of a notch. Giving a quest up is pressed only when it is hit itself.</summary>
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        double row = Window.WheelRow(x, y);
+        switch (h.Part)
+        {
+            case QuestSpot.None or QuestSpot.Panel or QuestSpot.Body or QuestSpot.DragBar or QuestSpot.Detail:
+                return new(FingerHit.None, FingerSpot.Plain, row);
+            case >= QuestSpot.ListUp and <= QuestSpot.ListTrack or >= QuestSpot.DetailUp and <= QuestSpot.DetailTrack:
+                return new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+            case QuestSpot.Goal or QuestSpot.Reward:
+                return new(FingerHit.Target, FingerSpot.Slot, row);
+            case QuestSpot.Action when WindowTargets.IsRiskyName(Window.Actions[h.Index].Name):
+                return new(FingerHit.Risky, FingerSpot.Plain);
+            default:
+                return new(FingerHit.Target, FingerSpot.Plain, row);
+        }
+    }
 
     /// <summary>A link's address is "event:" and the client's link method with its arguments, split by commas.</summary>
     internal static void Follow(QuestDialogController controller, string address)

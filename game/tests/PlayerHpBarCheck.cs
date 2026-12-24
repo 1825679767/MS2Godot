@@ -20,6 +20,7 @@ namespace Ms2Godot.Tests;
 /// <item>Runtime toggle off hides the bar on the next frame; toggle back on shows it on the next frame.</item>
 /// <item>Death hides the bar immediately; revive restores it; field move resets entity state and hides the clip.</item>
 /// <item>Mount: nameTagHide hides the bar; hpBarOffsetY shifts the bar Y by hpBarOffsetY * u; dismount restores it.</item>
+/// <item>The own tag's DisplayMyName and DisplayPlayerSymbol options, which a global Mushking Royale field does not read.</item>
 /// <item>Layout relative to PlayerNameTag: PlayerHpBar draws on CommonDepth.HpBar (over NameTag), sits
 /// (OffsetPcHpbar - OffsetPcNametag) * u below the NameTag origin, and stays fixed when guild, title, insignia or
 /// nameplate skin change; resize rescales cleanly.</item>
@@ -185,7 +186,41 @@ public partial class PlayerHpBarCheck : Node3D
             await Step();
             Check(IsDrawn(bar), "same-HP Stat after hurt spawn shows bar");
 
-            // 10. Resize keeps bar drawn
+            // 10. The own tag's options: DisplayMyName hides the name, guild and skin lines, the tag stays while DisplayPlayerSymbol
+            // is on; a global Mushking Royale field reads neither
+            var tagClip = tag.GetChildren().OfType<MovieClipNode>().First();
+            void SetNames(bool name, bool symbol)
+            {
+                var next = GameOptions.Current.StatusOption.Clone();
+                next.DisplayMyName = name;
+                next.DisplayPlayerSymbol = symbol;
+                GameOptions.Current.StatusOption = next;
+            }
+            bool Line(string clip) => tagClip.FindClip(clip) is { Visible: true };
+            async System.Threading.Tasks.Task Tag(bool name, bool symbol, bool wantTag, bool wantName, string what)
+            {
+                SetNames(name, symbol);
+                await Step();
+                Check(tagClip.Visible == wantTag, $"{what}: tag drawn {tagClip.Visible}, want {wantTag}");
+                if (!wantTag) return;
+                Check(Line("m_name") == wantName && Line("m_guild") == wantName, $"{what}: name {Line("m_name")}, guild {Line("m_guild")}, want {wantName}");
+                if (firstSkin != null) Check(Line("m_bgSkin") == wantName, $"{what}: skin {Line("m_bgSkin")}, want {wantName}");
+            }
+            await Tag(true, true, true, true, "own name and symbol on");
+            await Tag(false, true, true, false, "own name off");
+            if (firstSkin != null)
+            {
+                tag.SetSkin(firstSkin.Substring(11));
+                Check(!Line("m_bgSkin"), "a skin set while the own name is off shows");
+            }
+            await Tag(false, false, false, false, "own name and symbol off");
+            await Tag(true, false, true, true, "own name on, symbol off");
+            tag.SurvivalSquad = () => true;
+            await Tag(false, false, true, true, "own name and symbol off on a global survival field");
+            tag.SurvivalSquad = null;
+            await Tag(true, true, true, true, "the options on again");
+
+            // 11. Resize keeps bar drawn
             bar.Resize(new Vector2(1920, 1080));
             tag.Resize(new Vector2(1920, 1080));
             await Step();

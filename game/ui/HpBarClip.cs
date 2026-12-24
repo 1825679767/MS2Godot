@@ -36,8 +36,24 @@ public sealed class HpBarClip
     public void Rescale(float scale)
     {
         u = scale;
-        if (node != null) node.Scale = new Vector2(u, u);
+        if (node != null) node.Scale = u * stretch;
     }
+
+    Vector2 stretch = Vector2.One;
+    /// <summary>The clip's own scale (SetScaleFloat, <see cref="Ms2.Ui.Hud.PcHpBarRules.Scale"/>).</summary>
+    public Vector2 Stretch
+    {
+        get => stretch;
+        set
+        {
+            if (stretch == value) return;
+            stretch = value;
+            if (node != null) node.Scale = u * stretch;
+        }
+    }
+
+    /// <summary><see cref="Ms2.Ui.Hud.PcHpBarRules.Scale"/> as a vector.</summary>
+    public static Vector2 StretchOf(bool survival, bool ridee) => Ms2.Ui.Hud.PcHpBarRules.Scale(survival, ridee) is var (x, y) ? new Vector2(x, y) : default;
 
     /// <summary>Whether the next draw opens the bar (vfunc_5): never opened, or hidden since.</summary>
     public bool NeedsOpen => needsOpen;
@@ -71,7 +87,7 @@ public sealed class HpBarClip
     {
         node = pool is { Count: > 0 } ? pool.Pop() : movie.BuildClass("hpbar_entity_HPBar", u);
         if (node == null) return false;
-        node.Scale = new Vector2(u, u);
+        node.Scale = u * stretch;
         node.Visible = false;
         if (node.GetParent() == null) parent.AddChild(node);   // a pooled clip keeps its layer, the pool is per layer
         return true;

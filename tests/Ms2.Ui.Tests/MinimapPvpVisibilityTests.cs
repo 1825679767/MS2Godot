@@ -41,7 +41,9 @@ public class MinimapPvpVisibilityTests
             var r = MinimapController.EvaluateOtherPlayerVisibility(true, pk, mate, none, 0, true, 1, none, false, 0, false, kind, scan, dead);
             Assert.That((r.Visible, r.Frame), Is.EqualTo((visible, frame)), "pk mode " + pk);
         }
-        Assert.That(MinimapController.EvaluateOtherPlayerVisibility(true, 0, true, none, 0, true, 0x42, none, false, 0, false, kind, true).Visible, Is.False, "a watching player");
+        Assert.That(MinimapController.EvaluateOtherPlayerVisibility(true, 0, true, none, 0, true, 0x3f, none, false, 0, false, kind, true).Visible, Is.False, "a watching player");
+        var down = MinimapController.EvaluateOtherPlayerVisibility(true, 0, mate, none, 0, true, 0x42, none, false, 0, false, kind, scan, dead);
+        Assert.That((down.Visible, down.Frame), Is.EqualTo((visible, frame)), "a knocked-down player keeps the living player's mark");
     }
 
     [Test]

@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -54,6 +55,19 @@ public class NativePartHostTests
         host.Controller.LayoutAndClear(1000, 600);
         Assert.That((part.Entity.x, part.Entity.width, part.Entity.height), Is.EqualTo((200.0, 600.0, 50.0)));
         Assert.That(host.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    public void AFingerFindsThePartAlone()
+    {
+        var host = Load(new PartController(), out var part);
+        part.Entity.visible = true;
+        _ = new Part(host, part.Entity);
+        Assert.That(part.Look(330, 30).Hit, Is.EqualTo(FingerHit.Target));
+        foreach (var (x, y) in new[] { (310.0, 30.0), (330.0, 12.0), (690.0, 100.0), (100.0, 300.0) })
+            Assert.That(part.Look(x, y), Is.EqualTo(default(WindowLook)), $"{x},{y}: beside the part");
+        part.Entity.visible = false;
+        Assert.That(part.Look(330, 30), Is.EqualTo(default(WindowLook)), "hidden");
     }
 
     [Test]

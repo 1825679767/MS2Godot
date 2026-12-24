@@ -4,6 +4,7 @@ using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -33,6 +34,104 @@ public partial class MyInfoTests
     {
         var (x, y) = n.Window.SlotPlace(slot);
         return n.Entity.LocalToGlobal(x + 30, y + 30);
+    }
+
+    static void ClickAt(CharacterWindowHost n, double x, double y)
+    {
+        var (sx, sy) = n.Entity.LocalToGlobal(x, y);
+        n.Player.MouseMove(sx, sy);
+        n.Player.MouseButton(true);
+        n.Player.MouseButton(false);
+        n.Player.Tick();
+    }
+
+    /// <summary>The window with long lists: ten titles of which five show, and more stats than the page holds.</summary>
+    static void LongLists(CharacterWindowHost n)
+    {
+        ICharacterWindow w = n.Window;
+        if (!n.Window.Wide)
+        {
+            var (x, y, width, height) = n.Window.Box(CharacterSpot.Detail);
+            ClickAt(n, x + width / 2, y + height / 2);
+        }
+        Assert.That(n.Window.Wide, Is.True);
+        w.SetStats(new[] { 9, 24, 18 }.SelectMany((count, g) => Enumerable.Range(0, count).Select(i => new CharacterStat(g, i, "s", "1", "-"))).ToArray());
+        w.SetTitles(Enumerable.Range(0, 10).Select(i => new CharacterTitle((uint)i * 100, "t" + i)).ToArray(), 0, 5, true);
+    }
+
+    /// <summary>What a finger finds in the native character window, one's own and another player's: the buttons that work, the two
+    /// that spend or give back stat points only when hit themselves, the slots, and the lists with their rows.</summary>
+    [Test, GameData]
+    public void AFingerFindsTheNativeCharacterWindowsParts()
+    {
+        Packs();
+        foreach (bool other in new[] { false, true })
+        {
+            var (n, _, c, _) = LoadNative(other: other);
+            var w = n.Window;
+            WindowLook At(double x, double y) { var (sx, sy) = n.Entity.LocalToGlobal(x, y); return n.Look(sx, sy); }
+            int worn = Enumerable.Range(0, w.SlotCount).First(i => c.ItemIn(w.Binding(i)) != 0), empty = Enumerable.Range(0, w.SlotCount).First(i => c.ItemIn(w.Binding(i)) == 0);
+            foreach (int slot in new[] { worn, empty })
+            {
+                var (x, y) = w.SlotPlace(slot);
+                Assert.That(At(x + 30, y + 30), Is.EqualTo(new WindowLook(FingerHit.Target, FingerSpot.Slot, 0, false, slot == worn && !other)), $"slot {slot}, other {other}");
+            }
+            LongLists(n);
+            ((ICharacterWindow)w).SetStatPoint(0, "s", "1", false, true);
+            ((ICharacterWindow)w).SetStatPoint(1, "s", "1", false, false);
+            var seen = new Dictionary<CharacterHit, WindowLook>();
+            void Sweep()
+            {
+                seen.Clear();
+                for (int y = 2; y < CharacterWindow.Height; y += 4)
+                    for (int x = 2; x < w.Width; x += 4) seen.TryAdd(w.HitTest(x, y), At(x, y));
+            }
+            Sweep();
+            foreach (var (h, look) in seen.Where(s => s.Key.Part is >= CharacterSpot.Close and <= CharacterSpot.Reset))
+                Assert.That(look.Hit, Is.EqualTo(!w.Enabled(h.Part) ? FingerHit.None : h.Part == CharacterSpot.Reset ? FingerHit.Risky : FingerHit.Target), $"{h.Part}, other {other}");
+            Assert.Multiple(() =>
+            {
+                Assert.That(seen.Keys.Select(h => h.Part), Does.Contain(CharacterSpot.Close).And.Contain(CharacterSpot.Detail));
+                Assert.That(seen[new(CharacterSpot.StatPlus, 0)].Hit, Is.EqualTo(FingerHit.Risky), "a point can be added");
+                Assert.That(seen[new(CharacterSpot.StatPlus, 1)].Hit, Is.EqualTo(FingerHit.None), "none can");
+                Assert.That(seen[new(CharacterSpot.Tab, 0)].Hit, Is.EqualTo(FingerHit.Target));
+                Assert.That(seen[new(CharacterSpot.Title)].Hit, Is.EqualTo(FingerHit.Target));
+                Assert.That(seen[new(CharacterSpot.DragBar)], Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Plain)));
+                Assert.That(seen[new(CharacterSpot.Avatar)], Is.EqualTo(new WindowLook(FingerHit.None, w.AvatarShown ? FingerSpot.Turn : FingerSpot.Plain)), "a drag turns the character");
+                Assert.That(seen[new(CharacterSpot.StatLine, 0)], Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Plain, CharacterWindow.StatRow)));
+                Assert.That(seen[new(CharacterSpot.StatThumb)], Is.EqualTo(new WindowLook(FingerHit.Target, FingerSpot.Handle)));
+                Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));
+            });
+            ClickAt(n, CharacterWindow.TitleX + 20, CharacterWindow.TitleY + 10);
+            Assert.That(w.TitlesOpen, Is.True);
+            Sweep();
+            Assert.That(seen[new(CharacterSpot.TitleRow, w.FirstTitle)], Is.EqualTo(new WindowLook(FingerHit.Target, FingerSpot.Plain, CharacterWindow.ListRow)));
+            Assert.That(seen[new(CharacterSpot.TitleThumb)].Spot, Is.EqualTo(FingerSpot.Handle));
+            ((ICharacterWindow)w).SetTitles(new[] { new CharacterTitle(1, "t") }, 0, 1, false);
+            Assert.That(At(CharacterWindow.TitleX + 20, CharacterWindow.TitleY + 10).Hit, Is.EqualTo(FingerHit.None), "a title that cannot be changed");
+        }
+    }
+
+    /// <summary>A notch moves the stat list and the open title list by the lines of the scroll speed option, once and not by their square.</summary>
+    [Test, GameData]
+    public void AWheelNotchMovesTheNativeListsByTheLinesOfTheOption()
+    {
+        Packs();
+        var (n, h, _, _) = LoadNative();
+        h.Model.UiScrollSpeed = () => 3;
+        LongLists(n);
+        void Notch(double x, double y)
+        {
+            var (sx, sy) = n.Entity.LocalToGlobal(x, y);
+            n.Player.MouseMove(sx, sy); n.Player.Tick();
+            UiScrollPolicy.DispatchWheel(n.Player, -1, 3);
+            n.Player.Tick();
+        }
+        Notch(CharacterWindow.StatX + 50, CharacterWindow.StatY + 100);
+        Assert.That(n.Window.StatScroll, Is.EqualTo(3));
+        ClickAt(n, CharacterWindow.TitleX + 20, CharacterWindow.TitleY + 10);
+        Notch(CharacterWindow.ListX + 20, CharacterWindow.ListY + 10);
+        Assert.That(n.Window.FirstTitle, Is.EqualTo(3));
     }
 
     [Test, GameData]
