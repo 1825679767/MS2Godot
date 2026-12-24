@@ -2863,7 +2863,8 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
 
-    /// <summary>When windows open in their layout for a phone ([touch] touch_windows): auto (a phone), on or off (PhoneUi.Chosen).</summary>
+    /// <summary>The windows' form for fingers ([touch] touch_windows): auto (by the device and its screen), on (as on a phone) or
+    /// off (as on a PC). A window reads it when it opens.</summary>
     public static Ms2.Formats.Options.TouchOptions.Mode TouchWindows
     {
         get => touchWindows ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_windows"));

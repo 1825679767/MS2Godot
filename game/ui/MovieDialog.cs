@@ -242,7 +242,7 @@ public partial class MovieDialog : Node2D
     void Resize(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var stage = UiScale.MovieStageAt(lw, Scale(lw));
+        var stage = MovieStage(lw);
         Player.StageW = stage.X;
         Player.StageH = stage.Y;
     }
@@ -252,9 +252,8 @@ public partial class MovieDialog : Node2D
     public bool Fits(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        float scale = Scale(lw);
-        var stage = UiScale.MovieStageAt(lw, scale);
-        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == scale;
+        var stage = MovieStage(lw);
+        return Player.StageW == stage.X && Player.StageH == stage.Y && pcScale == MovieScale(lw);
     }
 
     Vector2 window;
@@ -271,8 +270,10 @@ public partial class MovieDialog : Node2D
     {
         this.window = window;
         var (lw, ox) = LayoutWindow(window);
-        view.StageScale = Scale(lw);
-        if (ox > 0f)
+        pcScale = MovieScale(lw);
+        pcOrigin = UiScale.MovieOrigin + new Vector2(ox, 0f);
+        view.StageScale = fit is { } f ? f.Scale : pcScale;
+        if (ox > 0f && fit == null)
         {
             if (clip == null)
             {
@@ -307,7 +308,7 @@ public partial class MovieDialog : Node2D
         {
             var inv = GetCanvasTransform().AffineInverse();
             if (clip != null) clip.GlobalPosition = inv * new Vector2(ox, 0f);
-            view.GlobalPosition = inv * (UiScale.MovieOrigin + new Vector2(ox, 0f));
+            view.GlobalPosition = inv * (fit is { } p ? new Vector2(p.X, p.Y) : pcOrigin);
         }
     }
 
@@ -320,8 +321,10 @@ public partial class MovieDialog : Node2D
         for (var n = GetParent(); n != null; n = n.GetParent())
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
+        if (raised >= 0) stage?.SwapLayer(Player, raised);
         if (stage != null) native?.Join(stage);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
+        if (!OwnMovie) Open.Add(this);
         if (Host?.Controller is { } c) { Live.Add(c); c.Unloaded += ControllerUnloaded; }   // CUIService's registry: in while the tree holds it
         ShowView();
         MovieLayerHost.Layers.Changed += LayerChanged;
@@ -357,6 +360,7 @@ public partial class MovieDialog : Node2D
         if (left) return;
         left = true;
         native?.Reset();
+        Open.Remove(this);
         Player.CancelDrag();             // closed mid-drag: no capture left behind
         stage?.Remove(Host);
         stage = null;
@@ -494,15 +498,32 @@ public partial class MovieDialog : Node2D
         if (released || Player == null) return;
         DepthLayer = layer;
         Player.HostLayer = layer;
-        stage?.SwapLayer(Player, layer);
+        stage?.SwapLayer(Player, raised >= 0 ? raised : layer);
         if (GetParent() is not { } parent) return;
         parent.MoveChild(this, parent.GetChildCount() - 1);
         DialogLayerOrder.Added(parent, this, LayerOf);
     }
 
+    /// <summary>
+    /// Port extension, not in the client: a large window of a touch screen covers the screen, so one of a layer under the HUD's (the
+    /// treasure map, the gamble) is drawn and hit among the dialogs of <paramref name="layer"/> while it is open; -1 puts it back.
+    /// Its own layer is kept and still says when it is shown.
+    /// </summary>
+    public void Raise(int layer)
+    {
+        if (raised == layer) return;
+        raised = layer;
+        if (released || Player == null) return;
+        stage?.SwapLayer(Player, layer >= 0 ? layer : Player.HostLayer);
+        if (GetParent() is not { } parent) return;
+        parent.MoveChild(this, parent.GetChildCount() - 1);
+        DialogLayerOrder.Added(parent, this, LayerOf);
+    }
+    int raised = -1;
+
     /// <summary>A movie's CommonDepth layer (its movie's host layer: the dialogs' and the other main.gfx movies'), a
     /// <see cref="DepthSlot"/>'s layer; -1 for every other node and the movies of the other root movies.</summary>
-    internal static int LayerOf(Node n) => n is MovieDialog d ? (d.released ? -1 : d.Player?.HostLayer ?? -1) : n is DepthSlot s ? s.Layer : -1;
+    internal static int LayerOf(Node n) => n is MovieDialog d ? (d.released ? -1 : d.raised >= 0 ? d.raised : d.Player?.HostLayer ?? -1) : n is DepthSlot s ? s.Layer : -1;
 
     public override void _Notification(int what)
     {
@@ -546,7 +567,7 @@ public partial class MovieDialog : Node2D
     void SetClientStage(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var s = lw / Scale(lw);
+        var s = lw / MovieScale(lw);
         Host.ClientStageW = s.X;
         Host.ClientStageH = s.Y;
     }
@@ -579,11 +600,11 @@ public partial class MovieDialog : Node2D
         var before = (Player.StageW, Player.StageH);
         if (released) return before;     // closed: no stage left to resize
         var from = this.window;
-        float drawn = view.StageScale;
+        float drawn = pcScale;
         Resize(window);
         Place(window);
         // SetViewport notifies a changed viewport or scale; the widest shape setting changes the stage in the same window
-        bool changed = window != from || view.StageScale != drawn || before != (Player.StageW, Player.StageH);
+        bool changed = window != from || pcScale != drawn || before != (Player.StageW, Player.StageH);
         SetClientStage(window);
         if (changed) { resizePending = true; SetProcess(true); }
         return before;

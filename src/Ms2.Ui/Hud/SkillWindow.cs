@@ -23,6 +23,8 @@ public enum SkillDirty { None = 0, Tabs = 1, Body = 2, Points = 4, Buttons = 8, 
 public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 {
     public const double Width = 940, Height = 932;
+    /// <summary>What the window's frame takes, more than the panel the stage counts; the title's icon stands above it.</summary>
+    public const double FrameWidth = 969, FrameHeight = 941;
     public const double BarWidth = 860, BarHeight = 56;
     public const double CloseX = 927, CloseY = 19, CloseWidth = 24, CloseHeight = 24;
     public const double TabX = 13, TabY = 60, TabStep = 171, TabWidth = 170, TabHeight = 32, AddWidth = 72;

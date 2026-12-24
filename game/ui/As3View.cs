@@ -1216,6 +1216,7 @@ public partial class As3View : Node2D
     /// do not block right-click camera orbit or wheel zoom.</summary>
     public static bool AnyMouseOverUi(Viewport vp)
     {
+        if (PhoneWindows.Covers) return true;       // the dark around a phone's window is the window's
         bool photoMode = Ms2.Ui.InputBlock.PhotoModeActive;
         foreach (var v in inTree)
             if (v.MouseOverUi && v.TakesMouse
@@ -1238,6 +1239,65 @@ public partial class As3View : Node2D
             if (layer > top && v.HitsShapesAt(at)) top = layer;
         }
         return top;
+    }
+
+    /// <summary>The movie a mouse at the point would reach, null for none; with <paramref name="from"/> only that one and those drawn
+    /// over it.</summary>
+    internal static As3View TopAt(Viewport vp, Vector2 at, As3View from = null)
+    {
+        bool photoMode = Ms2.Ui.InputBlock.PhotoModeActive;
+        As3View top = null;
+        foreach (var v in inTree)
+        {
+            if (!v.TakesMouse || !Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode) || v.GetViewport() != vp) continue;
+            if (from != null && v != from && !v.DrawnOver(from)) continue;
+            if ((top == null || v.DrawnOver(top)) && v.HitsShapesAt(at)) top = v;
+        }
+        return top;
+    }
+
+    internal Vector2 ToStage(Vector2 at) => StagePoint(at);
+
+    /// <summary>Pixels of the viewport one unit of the movie takes.</summary>
+    internal float PixelsPerUnit => GetGlobalTransformWithCanvas().X.Length();
+
+    /// <summary>Wheel steps at a point from a finger that moves a list: one step is one row there, whatever the wheel's own speed is
+    /// set to. The mouse does not stay: nothing lights up under a list that moves.</summary>
+    internal void FingerWheel(Vector2 at, int steps)
+    {
+        if (!TakesMouse || Blocked?.Invoke() == true) return;
+        var p = StagePoint(at);
+        mouseGate.CoveredRetested = false;
+        Player.MouseMove(p.X, p.Y);
+        for (int i = Math.Abs(steps); i > 0 && Player != null; i--) Player.Wheel(Math.Sign(steps));
+        if (Player == null) return;
+        mouseGate.MarkCovered();
+        Player.MouseMove(p.X, p.Y, covered: true);
+    }
+
+    static readonly List<As3View> beside = new();
+
+    /// <summary>A press and release beside <paramref name="from"/>'s window, given to it and to the movies over it: an open list or
+    /// popup menu closes on it. The movies under it get nothing.</summary>
+    internal static void PressBeside(Viewport vp, Vector2 at, As3View from)
+    {
+        if (from == null || beside.Count > 0) return;
+        foreach (var v in inTree)
+            if (v.TakesMouse && v.GetViewport() == vp && (v == from || v.DrawnOver(from))) beside.Add(v);
+        try
+        {
+            foreach (var v in beside)
+            {
+                if (!IsInstanceValid(v) || !v.TakesMouse || v.Blocked?.Invoke() == true) continue;
+                var p = v.StagePoint(at);
+                v.Player.MouseMove(p.X, p.Y);
+                v.Player?.MouseButton(true);
+                v.Player?.MouseButton(false);
+                v.mouseGate.MarkCovered();
+                v.Player?.MouseMove(p.X, p.Y, covered: true);
+            }
+        }
+        finally { beside.Clear(); }
     }
 
     /// <summary>The dialog a movie belongs to: its parent, or above the control that cuts the movie off (<see cref="ClipRect"/>).</summary>

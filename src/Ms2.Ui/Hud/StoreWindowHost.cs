@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -74,6 +75,29 @@ public sealed class StoreWindowHost : NativeWindowHost
 
     protected override string SlotAt(double x, double y) =>
         Window.HitTest(x, y) is { Part: StorePart.Slot } h ? controller.SlotOf(h.Index) : null;
+
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        double row = Window.Scroll.Last > 0 && y >= Window.SlotY && y < Window.SlotY + Window.SlotsHeight ? StoreWindow.SlotStep : 0;
+        switch (h.Part)
+        {
+            case StorePart.Slot:
+                // the right button takes the item out; a double click does nothing here
+                return new(FingerHit.Target, FingerSpot.Slot, row, Right: Window.ItemAt(h.Index) != 0);
+            case StorePart.Button:
+                return new(WindowTargets.IsRiskyName(Window.Buttons[h.Index].Name) ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain);
+            case StorePart.Close or StorePart.Search or StorePart.SearchGo:
+                return new(FingerHit.Target, FingerSpot.Plain);
+            case StorePart.Candidate:
+                return new(FingerHit.Target, FingerSpot.Plain, Window.List.Last > 0 ? StoreWindow.CandidateHeight : 0);
+            case StorePart.ScrollUp or StorePart.ScrollDown or StorePart.Thumb or StorePart.Track
+                or StorePart.CandidateUp or StorePart.CandidateDown or StorePart.CandidateThumb or StorePart.CandidateTrack or StorePart.Grip:
+                return new(Window.Enabled(h) && (h.Part != StorePart.Track || Window.Scroll.Last > 0) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+            default:   // the count of slots too: it only has a tooltip
+                return new(FingerHit.None, FingerSpot.Plain, row);
+        }
+    }
 
     protected override long ItemIn(string binding) => controller.StoreSlotItem(binding)?.Uid ?? 0;
 

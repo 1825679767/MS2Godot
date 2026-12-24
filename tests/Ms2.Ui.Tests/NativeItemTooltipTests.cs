@@ -319,6 +319,40 @@ public class NativeItemTooltipTests
         return (m, tips, () => changes);
     }
 
+    [GameData, DataCase("MS2_DATA"), DataCase("MS2_GMS2_DATA")]
+    public void ATooltipStaysOutOfTheStripsATouchScreenKeepsClear(string env)
+    {
+        var (m, tips, _) = Open();
+        double w = m.P.StageW;
+        foreach (double x in new[] { 0, w / 2, w - 40 })
+        {
+            var owner = new Dictionary<string, object>(Here) { ["x"] = x };
+            m.C.Sides = default;
+            m.Create(1, Item(), owner);
+            double plain = tips.Shown[0].X, wide = tips.Shown[0].Layout.Width;
+            m.C.Sides = (90, 60);
+            tips.Relay(w, m.P.StageH);
+            Assert.That(tips.Shown[0].X, Is.InRange(90, w - 60 - wide), $"the client's, owner at {x}: {plain} without strips");
+            Destroy(m, 1);
+
+            // the movie's own ones, a line of text
+            var text = AsTooltip.Text("A line of text");
+            text.SetTooltipAlign(5);
+            m.C.Sides = default;
+            m.Create(2, text, owner);
+            var at = m.Bounds(2);
+            Destroy(m, 2);
+            m.C.Sides = (90, 60);
+            m.Create(2, text, owner);
+            var clear = m.Bounds(2);
+            TestContext.WriteLine($"{env} owner at {x}: the client's {plain}, the movie's {at} -> {clear}");
+            Assert.That(clear.X, Is.EqualTo(Math.Clamp(at.X, 90, w - 60 - at.W)).Within(1), $"the movie's, owner at {x}");
+            Assert.That(clear.Y, Is.EqualTo(at.Y), "its height stays");
+            Destroy(m, 2);
+        }
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
     static void Destroy(TooltipPlacementTests.Movie m, int id) => m.C.Call("destroyTooltip", new object[] { id });
 
     [GameData, DataCase("MS2_DATA"), DataCase("MS2_GMS2_DATA")]
