@@ -59,20 +59,21 @@ public sealed class ProfilesView : SmallWindow
 
     protected override void Build()
     {
-        var grid = Row(0, GridHeight);
+        int cell = M.S(Cell), gap = M.Gap;
+        var grid = Grid(Rows, cell);
         Parts.Add(new PhonePart { Name = "list", Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = grid });
         if (profiles.Count == 0)
             Parts.Add(Kit.Text("empty", Empty, M.Text(NoteSize), PhoneKit.Quiet, grid.X + grid.W / 2, grid.Y + grid.H / 2, PhoneAlign.Middle, grid.W - 2 * M.TextMargin));
-        int cell = M.S(Cell), gap = M.Gap, wide = (grid.W - (Columns + 1) * gap) / Columns;
+        int wide = (grid.W - (Columns + 1) * gap) / Columns;
         for (int i = 0; i < profiles.Count && i < SettingsProfiles.MaxProfiles; i++)
         {
             var p = profiles[i];
             int col = i % Columns, x = col == 0 ? grid.X + gap : grid.Right - gap - wide;
             Parts.Add(Profile("profile " + i, p, new PhoneRect(x, grid.Y + gap + i / Columns * (cell + gap), wide, cell)));
         }
-        int y = GridHeight + Gap;
-        if (question is { } q) BuildQuestion(q, y); else BuildActions(y);
-        var foot = Row(y + 2 * Cell + 2 * Gap, NoteHeight);
+        PhoneRect row = Below(grid, cell), buttons = Below(row, cell);
+        if (question is { } q) BuildQuestion(q, row, buttons); else BuildActions(row, buttons);
+        var foot = Rest(buttons);
         var (text, color) = Note.Length > 0 ? note : (Hint, PhoneKit.Quiet);
         if (text.Length == 0) return;
         var line = new PhonePart { Name = "note", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = foot };
@@ -115,16 +116,15 @@ public sealed class ProfilesView : SmallWindow
         return part;
     }
 
-    void BuildActions(int y)
+    void BuildActions(PhoneRect row, PhoneRect buttons)
     {
-        var row = Row(y, Cell);
         int size = M.Text(LabelSize), save = M.S(360), check = M.S(500);
         Field = new PhoneRect(row.X, row.Y, row.W - save - check - 2 * M.Gap, row.H);
         Parts.Add(new PhonePart { Name = "name", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = Field, Row = "name", Tap = () => WantsField?.Invoke() });
         Parts.Add(Tick(new PhoneRect(Field.Right + M.Gap, row.Y, check, row.H), size));
         Parts.Add(Kit.Button("save", new PhoneRect(row.Right - save, row.Y, save, row.H), "Save", Save, size: size, row: "name"));
         string why = Chosen == null ? NoChoice : null;
-        Kit.ButtonRow(Parts, "buttons", Row(y + Cell + Gap, Cell), new PhoneKit.Cell[]
+        Kit.ButtonRow(Parts, "buttons", buttons, new PhoneKit.Cell[]
         {
             new("load", "Load", Load, why, Look: PhoneLook.Yellow), new("remove", "Remove", AskRemove, why),
         }, size);
@@ -141,11 +141,11 @@ public sealed class ProfilesView : SmallWindow
         return p;
     }
 
-    void BuildQuestion((string Text, string Yes, string No, Action OnYes, Action OnNo) q, int y)
+    void BuildQuestion((string Text, string Yes, string No, Action OnYes, Action OnNo) q, PhoneRect row, PhoneRect buttons)
     {
-        var p = new PhonePart { Name = "question", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = Row(y, Cell) };
+        var p = new PhonePart { Name = "question", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = row };
         Parts.Add(Kit.Face(p, q.Text, M.Text(LabelSize), PhoneKit.White));
-        Kit.ButtonRow(Parts, "buttons", Row(y + Cell + Gap, Cell), new PhoneKit.Cell[]
+        Kit.ButtonRow(Parts, "buttons", buttons, new PhoneKit.Cell[]
         {
             new("yes", q.Yes, () => Answer(true), Look: PhoneLook.Yellow), new("no", q.No, () => Answer(false)),
         }, M.Text(LabelSize));

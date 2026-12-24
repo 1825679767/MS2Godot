@@ -71,6 +71,13 @@ public abstract class SmallWindow
     /// <summary>A row of the window: its top at the reference size below <see cref="Inside"/>'s.</summary>
     protected PhoneRect Row(int top, int height) => new(Inside.X, Inside.Y + M.S(top), Inside.W, M.S(height));
 
+    /// <summary>The row one gap below another, its height in pixels: rows that each round their own place would stand unevenly.</summary>
+    protected PhoneRect Below(PhoneRect above, int height) => new(Inside.X, above.Bottom + M.Gap, Inside.W, height);
+    /// <summary>The box round rows of cells, with one gap on all sides and between them.</summary>
+    protected PhoneRect Grid(int rows, int cell) => new(Inside.X, Inside.Y, Inside.W, rows * cell + (rows + 1) * M.Gap);
+    /// <summary>What is left below the last row.</summary>
+    protected PhoneRect Rest(PhoneRect above) => Below(above, Inside.Bottom - above.Bottom - M.Gap);
+
     public PhonePart Find(string name)
     {
         foreach (var p in Parts) if (p.Name == name) return p;

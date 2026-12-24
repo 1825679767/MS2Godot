@@ -57,11 +57,12 @@ public sealed class PinsView : SmallWindow
 
     protected override void Build()
     {
-        var grid = Row(0, GridHeight);
+        int cell = M.S(Cell), gap = M.Gap;
+        var grid = Grid(Rows, cell);
         Parts.Add(new PhonePart { Name = "list", Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = grid });
         if (pins.Count == 0)
             Parts.Add(Kit.Text("empty", host.Refusal ?? Empty, M.Text(NoteSize), PhoneKit.Quiet, grid.X + grid.W / 2, grid.Y + grid.H / 2, PhoneAlign.Middle, grid.W - 2 * M.TextMargin));
-        int cell = M.S(Cell), gap = M.Gap, wide = (grid.W - (Columns + 1) * gap) / Columns;
+        int wide = (grid.W - (Columns + 1) * gap) / Columns;
         // one text size for all names: the longest name's
         int size = M.Text(LabelSize);
         foreach (var p in pins) size = Math.Min(size, NameOn(new PhoneRect(0, 0, wide, cell), p, size).LabelSize);
@@ -72,9 +73,9 @@ public sealed class PinsView : SmallWindow
             int x = col == 0 ? grid.X + gap : col == Columns - 1 ? grid.Right - gap - wide : grid.X + (grid.W - wide) / 2;
             Parts.Add(Pin("pin " + i, pins[i], new PhoneRect(x, grid.Y + gap + i / Columns * (cell + gap), wide, cell), size));
         }
-        int y = GridHeight + Gap;
-        if (Asking) BuildQuestion(y); else BuildActions(y);
-        var foot = Row(y + 2 * Cell + 2 * Gap, NoteHeight);
+        PhoneRect row = Below(grid, cell), buttons = Below(row, cell);
+        if (Asking) BuildQuestion(row, buttons); else BuildActions(row, buttons);
+        var foot = Rest(buttons);
         var (text, color) = Note.Length > 0 ? note : (Asking || host.Refusal != null ? "" : host.HasMouse ? HintMouse : HintTouch, PhoneKit.Quiet);
         if (text.Length == 0) return;
         Parts.Add(Kit.Face(new PhonePart { Name = "note", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = foot }, text, M.Text(NoteSize), color));
@@ -97,25 +98,24 @@ public sealed class PinsView : SmallWindow
         return part;
     }
 
-    void BuildActions(int y)
+    void BuildActions(PhoneRect row, PhoneRect buttons)
     {
-        var row = Row(y, Cell);
         int size = M.Text(LabelSize), rename = M.S(400);
         string none = host.Refusal ?? (chosen == null ? NoChoice : null);
         Field = new PhoneRect(row.X, row.Y, row.W - rename - M.Gap, row.H);
         Parts.Add(new PhonePart { Name = "name", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = Field, Row = "name", Tap = () => WantsField?.Invoke() });
         Kit.ButtonRow(Parts, "name", new PhoneRect(row.Right - rename, row.Y, rename, row.H), new PhoneKit.Cell[] { new("rename", "Rename", Rename, none) }, size);
-        Kit.ButtonRow(Parts, "buttons", Row(y + Cell + Gap, Cell), new PhoneKit.Cell[]
+        Kit.ButtonRow(Parts, "buttons", buttons, new PhoneKit.Cell[]
         {
             new("add", "Pin my place", Add, host.Refusal, Look: PhoneLook.Yellow), new("remove", "Remove", () => { Asking = true; Say(""); }, none),
         }, size);
     }
 
-    void BuildQuestion(int y)
+    void BuildQuestion(PhoneRect row, PhoneRect buttons)
     {
-        var p = new PhonePart { Name = "question", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = Row(y, Cell) };
+        var p = new PhonePart { Name = "question", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = row };
         Parts.Add(Kit.Face(p, $"Remove \"{chosen.Name}\"?", M.Text(LabelSize), PhoneKit.White));
-        Kit.ButtonRow(Parts, "buttons", Row(y + Cell + Gap, Cell), new PhoneKit.Cell[]
+        Kit.ButtonRow(Parts, "buttons", buttons, new PhoneKit.Cell[]
         {
             new("yes", "Remove", () => Answer(true), Look: PhoneLook.Yellow), new("no", "Cancel", () => Answer(false)),
         }, M.Text(LabelSize));

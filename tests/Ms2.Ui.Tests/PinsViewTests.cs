@@ -48,8 +48,16 @@ public class PinsViewTests
         if (v.Stale) v.Lay(Kit());
     }
 
+    /// <summary>The list, the rows below it and the note.</summary>
+    internal static void RowsStandOneGapApart(SmallWindow v, int gap)
+    {
+        string[] names = { "list", v.Parts.Any(p => p.Name == "question") ? "question" : "name", v.Parts.First(p => p.Row == "buttons").Name, "note" };
+        var rows = names.Select(v.Find).Where(p => p != null).ToList();
+        for (int i = 1; i < rows.Count; i++) Assert.That(rows[i].Box.Y - rows[i - 1].Box.Bottom, Is.EqualTo(gap), rows[i].Name);
+    }
+
     [Test]
-    public void PartsStandInRowsAndInsideTheFrame([Values(0, 1, 5, 12)] int count, [Values(0.22, 0.25, 0.375, 0.5, 1)] double k, [Values(1, 1.5)] double text, [Values] bool asks)
+    public void PartsStandInRowsAndInsideTheFrame([Values(0, 1, 5, 12)] int count, [Values(0.22, 0.25, 0.375, 0.42, 0.45, 0.5, 1)] double k, [Values(1, 1.5)] double text, [Values] bool asks)
     {
         var host = With(count);
         var v = Open(host, count > 0 ? host.Pins[0] : null, null, k, text);
@@ -84,7 +92,8 @@ public class PinsViewTests
             if (count < 12) return;
             Assert.That(cells[0].Box.X - grid.X, Is.EqualTo(grid.Right - cells[2].Box.Right));
             Assert.That(cells[1].Box.X - cells[0].Box.Right, Is.EqualTo(cells[2].Box.X - cells[1].Box.Right).Within(1));
-            Assert.That(cells[0].Box.Y - grid.Y, Is.EqualTo(grid.Bottom - cells[11].Box.Bottom).Within(4));
+            Assert.That(cells[0].Box.Y - grid.Y, Is.EqualTo(grid.Bottom - cells[11].Box.Bottom));
+            RowsStandOneGapApart(v, m.Gap);
         });
     }
 

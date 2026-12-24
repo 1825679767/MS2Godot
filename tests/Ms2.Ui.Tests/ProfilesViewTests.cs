@@ -58,7 +58,7 @@ public class ProfilesViewTests
     }
 
     [Test]
-    public void PartsStandInRowsAndInsideTheFrame([Values(0, 1, 5, 8)] int count, [Values(0.22, 0.25, 0.375, 0.5, 1)] double k, [Values(1, 1.5)] double text, [Values] bool asks)
+    public void PartsStandInRowsAndInsideTheFrame([Values(0, 1, 5, 8)] int count, [Values(0.22, 0.25, 0.375, 0.42, 0.45, 0.5, 1)] double k, [Values(1, 1.5)] double text, [Values] bool asks)
     {
         var v = Open(With(count), k, text);
         if (asks && count > 0) { v.Press(v.Find("profile 0")); v.Lay(Kit(k, text)); v.Press(v.Find("remove")); v.Lay(Kit(k, text)); }
@@ -93,7 +93,8 @@ public class ProfilesViewTests
             if (count == 8)
             {
                 Assert.That(cells[0].Box.X - grid.X, Is.EqualTo(grid.Right - cells[1].Box.Right));
-                Assert.That(cells[0].Box.Y - grid.Y, Is.EqualTo(grid.Bottom - cells[7].Box.Bottom).Within(4));
+                Assert.That(cells[0].Box.Y - grid.Y, Is.EqualTo(grid.Bottom - cells[7].Box.Bottom));
+                PinsViewTests.RowsStandOneGapApart(v, m.Gap);
             }
         });
     }
