@@ -149,6 +149,30 @@ public class DungeonRecordBookTests
     }
 
     [Test]
+    public void OnTheGlobalClientAnUnsetSeasonScoreIsMinusOneAndAScoreOfZeroCounts()
+    {
+        static DungeonRoomRecord Timed(uint room, ushort value, long expire) =>
+            Rec(room, cooldown: value | (expire << 16), current: (short)(expire >> 48));
+        var b = Book(x => x.Apply(Wire(ProtocolProfile.Gms2, w =>
+        {
+            w.Write((byte) 6);
+            WriteRecord(w, Rec(1, cooldown: 0, current: -1));
+        })));
+        b.Global = () => true;
+        Assert.That(b.GetRoomScore68(1), Is.EqualTo(-1), "unset");
+        Assert.That(b.GetRoomScore68(999), Is.EqualTo(-1), "no record");
+        Assert.That(b.GetScoredRecords(), Is.Empty);
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 1234, Now + 100), Now), Is.EqualTo(1234));
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 0, Now + 100), Now), Is.EqualTo(0), "a score of 0 is one");
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 1234, Now), Now), Is.EqualTo(-1), "run out");
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 1234, 0), Now), Is.EqualTo(-1), "no expiry");
+        var zero = Book(x => x.Apply(Wire(ProtocolProfile.Gms2, w => { w.Write((byte) 6); WriteRecord(w, Timed(1, 0, Now + 100)); })));
+        Assert.That(zero.GetScoredRecords(), Is.Empty, "the Korean client");
+        zero.Global = () => true;
+        Assert.That(zero.GetScoredRecords(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void AnUnsetTimedValueFromTheRecordedPacketIsZero()
     {
         // gms2 recording: the ten bytes are 00.. FFFF as written for an unset record (cooldown 0, current record -1).
