@@ -269,8 +269,40 @@ public partial class SeamlessSweepDriver : Node
                 break;
             case 9:
                 if (!Stands(0, "after its ground went with the old channel")) break;
+                RewardList();
                 Finish();
                 break;
+        }
+    }
+
+    /// <summary>The open list of the timed rewards: the new server's entry empties the session's events and sends them again, and the
+    /// list then has one card of the event, as the list a load opens.</summary>
+    void RewardList()
+    {
+        var instance = typeof(Net.LiveSession).GetProperty(nameof(Net.LiveSession.Instance));
+        var session = new Net.LiveSession();   // not in the tree
+        instance.SetValue(null, session);
+        try
+        {
+            var reward = Ms2.Net.Packets.DtRewardEvent.Build(12, "0,3600,0,20302686,1,1,0,0,0", "1,1", "1", "0");
+            var starts = new Ms2.Net.Packets.GameEventMessage(0, Array.Empty<Ms2.Net.Packets.ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+                { EventContexts = new object[] { reward } };
+            Call(hud, "WatchDtEvent");
+            session.DtRewards.Apply(starts);
+            string Cards() => Get(hud, "dtEvent") is DtEventDialogController { IsClosed: false } c ? $"{c.ActiveCount} active, {c.Binds.Count} cards" : "closed";
+            string loaded = Cards();
+            if (loaded != "1 active, 1 cards") Fail($"the reward list after a load: {loaded}");
+            Call(hud, "SeamlessChannelLeft");
+            session.DtRewards.Clear();   // TakeEntry's
+            session.DtRewards.Apply(starts);
+            Call(hud, "SeamlessChannelEntered");
+            if (Cards() is var kept && kept != loaded) Fail($"the reward list after the kept change: {kept}, after a load {loaded}");
+            ((Action)Get(hud, "unwatchDtEvent"))();
+        }
+        finally
+        {
+            instance.SetValue(null, null);
+            session.Free();
         }
     }
 
