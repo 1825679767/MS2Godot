@@ -185,7 +185,10 @@ public partial class SetupScreen : Control
         var err = Settings.Save(dataDir, showNifRow ? nifPath : null);
         if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
         if (!hadSettings)
+        {
             Settings.SaveQuickSetupState(Ms2.Ui.QuickSetupPlan.StateAfterStart(hadSettings, Settings.QuickSetupState));
+            Settings.SaveNewsSeen(Ms2.Ui.Launch.WhatsNew.Newest);   // a new install has nothing that is new to it
+        }
         if (DisplayServer.GetName() != "headless" && !Engine.IsEmbeddedInEditor())
         {
             int scr = GetWindow()?.CurrentScreen ?? -1;

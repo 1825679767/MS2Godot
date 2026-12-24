@@ -3,6 +3,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -53,6 +54,60 @@ public partial class SkillBookTreeTests
             SkillPart.Prev => (x + SkillWindow.PrevX + 16, y + SkillWindow.StepY + 18),
             _ => (x + 37, y + 40),
         };
+    }
+
+    /// <summary>What a finger finds in the window: a skill is a slot, the buttons are found when they are lit, and the two that give
+    /// back or spend all points are pressed only when they are hit themselves.</summary>
+    [Test, GameData]
+    public void AFingerFindsTheNativeSkillWindowsParts()
+    {
+        var (n, _, _, _, _) = LoadNativeBook(20);
+        var w = n.Window;
+        WindowLook At(double x, double y) { var (sx, sy) = n.Entity.LocalToGlobal(x, y); return n.Look(sx, sy); }
+        var bar = new HashSet<bool>();
+        foreach (var s in Shown(w))
+        {
+            int i = w.IndexOf(s.Id);
+            var (x, y) = On(n, s.Id);
+            var at = At(x, y);
+            Assert.That((at.Hit, at.Spot, at.Right, at.Double), Is.EqualTo((FingerHit.Target, FingerSpot.Slot, w.CanPutOnBar(i), false)), s.Id.ToString());
+            bar.Add(at.Right);
+            foreach (var (part, can) in new[] { (SkillPart.Next, s.CanNext), (SkillPart.Prev, s.CanPrev) })
+            {
+                var (px, py) = On(n, s.Id, part);
+                if (w.HitTest(px, py).Part == part) Assert.That(At(px, py).Hit, Is.EqualTo(can ? FingerHit.Target : FingerHit.None), $"{s.Id} {part}");
+            }
+        }
+        Assert.That(bar, Has.Count.EqualTo(2), "skills for the bar and others");
+        var seen = new Dictionary<SkillPart, FingerHit>();
+        // a finger on the window's own ground or on a button that is off looks for what is beside it: Raw would stop that
+        for (int y = 2; y < SkillWindow.Height; y += 5)
+            for (int x = 2; x < SkillWindow.CloseX + SkillWindow.CloseWidth; x += 5)
+                Assert.That(At(x, y).Spot, Is.Not.EqualTo(FingerSpot.Raw), $"{w.HitTest(x, y)} at {x},{y}");
+        for (int y = 2; y < SkillWindow.Height; y += 5)
+            for (int x = 2; x < SkillWindow.CloseX + SkillWindow.CloseWidth; x += 5)
+                if (w.HitTest(x, y) is var h && w.Enabled(h)) seen.TryAdd(h.Part, At(x, y).Hit);
+        foreach (var (part, can) in new[] { (SkillPart.Apply, w.CanApply), (SkillPart.Reset, w.CanReset), (SkillPart.Distribute, w.CanDistribute) })
+            Assert.That(seen.ContainsKey(part), Is.EqualTo(can), part.ToString());
+        Assert.That(seen[SkillPart.Close], Is.EqualTo(FingerHit.Target));
+        Assert.That(seen[SkillPart.Distribute], Is.EqualTo(FingerHit.Risky));
+        if (w.CanReset) Assert.That(seen[SkillPart.Reset], Is.EqualTo(FingerHit.Risky));
+        if (w.CanApply) Assert.That(seen[SkillPart.Apply], Is.EqualTo(FingerHit.Target));
+        Assert.That(seen[SkillPart.Panel], Is.EqualTo(FingerHit.None));
+        Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));
+    }
+
+    /// <summary>A touch screen puts the window in its middle by the frame it draws; the size the PC holds it on the stage by stays
+    /// the panel's and its X's.</summary>
+    [Test, GameData]
+    public void ATouchScreenIsToldTheWholeFrame()
+    {
+        var (_, c, _, _, _) = LoadNativeBook();
+        var (pc, touch) = (c.DialogBounds(), c.ShownBounds());
+        Assert.That((touch.X, touch.Y), Is.EqualTo((pc.X, pc.Y)));
+        Assert.That((touch.Width, touch.Height), Is.EqualTo(((float)SkillWindow.FrameWidth, (float)SkillWindow.FrameHeight)));
+        Assert.That(pc.Width, Is.LessThan(touch.Width));
+        Assert.That(pc.Height, Is.LessThan(touch.Height));
     }
 
     /// <summary>The tree a new tab shows is the one its button is lit for, as in the movie.</summary>

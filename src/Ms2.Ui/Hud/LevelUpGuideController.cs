@@ -137,13 +137,14 @@ public sealed class LevelUpGuideController : UiController
         return true;
     }
 
-    /// <summary>vfunc_49 (@0x140f84dc0): a "contents" row's tooltip, by its id: a boss row's or a common row's text.</summary>
+    /// <summary>vfunc_49 (@0x140f84dc0): a "contents" row's tooltip, by its id: a boss row's or a common row's text; the
+    /// global client also has one for a dungeon row.</summary>
     public override IDictionary<string, object> GetTooltip(object[] args)
     {
         if (args is not { Length: > 0 } || Rt.ToString(args[0]) != "contents") return null;
         int id = args.Length > 1 ? Rt.ToInt32(args[1]) : 0;
         if (!Rows.TryGetValue(id, out var row)) return null;
-        return row.Kind switch { 1 => BossTooltip(row), 0 => TextTooltip(row), _ => null };
+        return row.Kind switch { 1 => BossTooltip(row), 2 => DungeonTooltip(row), 0 => TextTooltip(row), _ => null };
     }
 
     /// <summary>vfunc_oa0_9 (@0x140f851f0): a level change sets the bar's player level, the level range and the contents.</summary>
@@ -402,6 +403,33 @@ public sealed class LevelUpGuideController : UiController
         tip["onDelay"] = 300;
         tip["offDelay"] = 60000;
         tip.SetTooltipAlign(1);
+        return tip;
+    }
+
+    /// <summary>
+    /// BuildDungeonTooltip of the global client (GMS2 @0x14087fef0; the Korean one has none, so only a room of the global data gets it):
+    /// with a local player and the row's room, s_field_enteracne_dungeon_boss_tooltip with the room's name, and "ranks" with one object:
+    /// the room index, the level line (…_proper from the room's level on, …_upper below it, both with the level and the party size) and
+    /// the reward preview. The WorldMapTooltip_Dungeon class, delays 300 / 60000, align 1.
+    /// </summary>
+    AsTooltip DungeonTooltip(Contents row)
+    {
+        var tables = Model.Tables;
+        if (!Model.HasLocalPlayer || tables.DungeonRooms.GetRoom((uint)row.Code) is not { IsGlobal: true } room) return null;
+        string level = tables.Common((ushort)Pc.Level >= room.LimitPlayerLevel ? "s_worldmap_dungeon_rank_level_proper" : "s_worldmap_dungeon_rank_level_upper");
+        var rank = new Dictionary<string, object>
+        {
+            ["rank"] = room.RoomIndex,
+            ["level"] = ClientFormat.Format(level ?? "", room.LimitPlayerLevel, (int)room.MaxUserCount),
+        };
+        if (NpcRewardPreview.DungeonItems(Model, room.Id) is { } items) rank["previewItems"] = items;
+        var tip = new AsTooltip();
+        tip["tooltip"] = "WorldMapTooltip_Dungeon";     // SetTooltipClass
+        tip["onDelay"] = 300;
+        tip["offDelay"] = 60000;
+        tip.SetTooltipAlign(1);
+        tip["text"] = ClientFormat.Format(tables.Common("s_field_enteracne_dungeon_boss_tooltip") ?? "", tables.FieldEnteranceName((int)room.Id) ?? "");
+        tip["ranks"] = new List<object> { rank };
         return tip;
     }
 

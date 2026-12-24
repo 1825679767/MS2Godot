@@ -195,6 +195,11 @@ public interface IGameOptionDialogHost
     /// <summary>CreateMessageBox(6, s_gameoption_input_reset_message), AddStringArg(<paramref name="padArg"/>), SetButtonPreset(2) and
     /// the callback FUN_1412523d0 (vfunc_12 @0x141251e90): the callback gets the clicked button and the string arg.</summary>
     void ResetMessageBox(string padArg, Func<int, string, bool> callback) { }
+    /// <summary>The global client with its feature 0xc2 "MouseContoller" (0xaf here) on: a key reset without a pad opens the key layout
+    /// window (<see cref="OpenKeySettingSelect"/>) and loads no file (global 0x1409c1670).</summary>
+    bool PicksKeyLayout => false;
+    /// <summary>CUIService::OpenDialog of UIKeySettingSelectDialog (0x4f65, 0x4f6b in the global client).</summary>
+    void OpenKeySettingSelect() { }
     /// <summary>DAT_143ab2914, compared with 0x32 for bNewBuild.</summary>
     int BuildNumber { get; }
     /// <summary>Our own page list entry (not the client's): the movie adds it after its own entries (and after our entries
@@ -455,7 +460,7 @@ public class OptionPage
     public bool Enabled { get; set; }
     protected GameOptionDialog Dialog { get; private set; }
     protected IGameOptionDialogHost Host => Dialog.Host;
-    protected IOptionTab Tab => tabOverride ?? Dialog.Host.Tab;
+    protected internal IOptionTab Tab => tabOverride ?? Dialog.Host.Tab;
     IOptionTab tabOverride;
     /// <summary>True while <see cref="ResetClientRow"/> runs the page's reset into a recording tab: the reset leaves the
     /// port-added rows and its side effects (the UI layout reset) alone.</summary>
@@ -1035,6 +1040,15 @@ public sealed class GameOptionDialog
         var applies = ExperimentalOptionPage.OptionApplies.Now;
         foreach (var p in pages.Values)
             if (p.Extras?.TakeSavedApplies() is { } a && a > applies) applies = a;
+        bool reload = false;
+        foreach (var p in pages.Values) reload |= p.Extras?.TakeReload() == true;
+        if (reload)
+            foreach (var p in pages.Values)
+            {
+                if (p.Extras is not { } x) continue;
+                x.ResetLoaded();
+                if (p.Active) x.FillControls(p.Tab);
+            }
         if (applies == ExperimentalOptionPage.OptionApplies.Restart) Host.Notice(0x84e);
         else if (applies == ExperimentalOptionPage.OptionApplies.NextMap) Host.TextNotice(Host.OwnText(NextMapNoticeKey));
         Host.SendBuddyMode20();
@@ -2008,7 +2022,8 @@ public sealed class InputOptionPage : OptionPage
     /// <summary>
     /// ResetKeysToDefault(nPadKind) (@0x141252200, gameoptioninputdefault.cpp:444-485): in the tab, the quick slots are snapshotted;
     /// with the game pad feature (0xb5) on, pad kind 2 loads DefaultPSKey.xml and kinds 1 and 3 DefaultXboxKey.xml through
-    /// FUN_141429e60 (sent to the server); any other kind, or the feature off, loads DefaultKey.xml with nothing sent. Then the slots
+    /// FUN_141429e60 (sent to the server); any other kind, or the feature off, loads DefaultKey.xml with nothing sent
+    /// (the global client, 0x1409c1670, opens the key layout window there: <see cref="IGameOptionDialogHost.PicksKeyLayout"/>). Then the slots
     /// refresh and the notify posts; the list refreshes when the tab is current; the edit is dropped (m_spEdit = 0).
     /// </summary>
     void ResetKeysToDefault(int padKind)
@@ -2017,6 +2032,7 @@ public sealed class InputOptionPage : OptionPage
         {
             SnapshotQuickSlots();
             if (Host.IsFeatureEnabled(0xb5) && padKind is 1 or 2 or 3) Host.Keys?.LoadDefaultPadKeys(padKind);
+            else if (Host.PicksKeyLayout) Host.OpenKeySettingSelect();
             else Host.Keys?.LoadDefaultKeyboardKeys();
             Host.QuickSlots?.Refresh();
             NotifyChanged();

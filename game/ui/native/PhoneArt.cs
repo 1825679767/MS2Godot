@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Pixels;
+using Ms2.Ui;
 using Ms2.Ui.Phone;
 
 namespace Ms2Godot.Ui.Native;
@@ -160,12 +161,14 @@ public sealed class PhoneArt
 
     public PhoneMetrics Metrics => m;
 
-    /// <summary>Makes the art for this screen on a worker. <paramref name="icons"/>: the icons the window shows beside the shared ones.</summary>
-    public static Task<PhoneArt> Start(UiAssets assets, PhoneMetrics m, IEnumerable<string> icons)
+    /// <summary>Makes the art for this screen on a worker. <paramref name="icons"/>: the icons the window shows beside the shared ones.
+    /// <paramref name="slots"/>: the window shows items.</summary>
+    public static Task<PhoneArt> Start(UiAssets assets, PhoneMetrics m, IEnumerable<string> icons, bool slots = true)
     {
-        var slots = NativeWindowArt.Start(assets, SlotMovie, AskSlots);
+        var pictures = slots ? NativeWindowArt.Start(assets, SlotMovie, AskSlots) : null;
+        if (!slots) NativeWindowArt.CountWindow();
         var names = icons.ToArray();
-        return Task.Run(() => new PhoneArt(assets, m, names) { startedSlots = slots });
+        return AheadTask.Run(() => new PhoneArt(assets, m, names) { startedSlots = pictures });
     }
 
     Task<NativeWindowArt> startedSlots;
@@ -173,8 +176,8 @@ public sealed class PhoneArt
     /// <summary>The art for the window that opens now. Main thread.</summary>
     public static PhoneArt Finish(Task<PhoneArt> started)
     {
-        var art = started.GetAwaiter().GetResult();
-        art.Slots ??= NativeWindowArt.Finish(art.startedSlots, art.assets, SlotMovie, AskSlots);
+        var art = AheadTask.Take(started);
+        if (art.startedSlots != null) art.Slots ??= NativeWindowArt.Finish(art.startedSlots, art.assets, SlotMovie, AskSlots);
         art.startedSlots = null;
         return art;
     }

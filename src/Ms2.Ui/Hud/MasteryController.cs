@@ -479,7 +479,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         {
             int itemId = (int)Rt.ToUint32(args[1]);
             int rank = ItemTooltip.ItemRank(Model.Tables.Items, itemId);
-            var item = Item.Create(Model.Tables.Items, itemId, rank);
+            var item = Item.CreatePlain(Model.Tables.Items, itemId, rank);
             if (item == null) return null;
             var tip = new ItemTooltip(Model, 8);
             if (!tip.Fill(item)) return null;
@@ -490,7 +490,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         {
             if (MainTabIndex() != 1) return null;
             if (Table.FirstItem(Rt.ToInt32(args[1])) is not { } first) return null;
-            var item = Item.Create(Model.Tables.Items, first.ItemId, first.Rank);
+            var item = Item.CreatePlain(Model.Tables.Items, first.ItemId, first.Rank);
             if (item == null) return null;
             var tip = new ItemTooltip(Model, 0x800);
             if (!tip.Fill(item)) return null;
@@ -925,7 +925,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
             // shows the rate the server rolls; the home word below keeps the client's FUN_1410d5640 (MyHome).
             bool homeField = HomeField();
             bool myHome = !homeField || RateMyHome();
-            string success = Table.SuccessDescription(r.Type, r.Id, true, Data.Gathering, Common, myHome);
+            string success = Table.SuccessDescription(r.Type, r.Id, true, Data.GatheringFor(r.Type, myHome), Common, myHome);
             if (!homeField) return success;
             // uimasterydialog.cpp:1609-1615: in a house field the text is "{0} {1}", the home word empty for the other types
             string home = r.Type is 5 or 6 ? Common(MyHome() ? "s_mastery_myhome" : "s_mastery_otherhome") : "";
@@ -1155,7 +1155,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
             return;
         }
         if (r.Scroll.ItemId == 0 && r.Rewards.Count == 0) return;
-        var item = Item.Create(Model.Tables.Items, r.Scroll.ItemId, r.Scroll.Rank);
+        var item = Item.CreatePlain(Model.Tables.Items, r.Scroll.ItemId, r.Scroll.Rank);
         if (item == null) return;
         var ingredients = r.Ingredients.Select(ing => (ing.ItemId, ItemTooltip.ItemRank(Model.Tables.Items, ing.ItemId), ing.Count)).ToList();
         var box = MessageBoxQueue.Create(0x23, Common("s_magicscroll_craft_messagebox_desc"), this, "");
@@ -1242,7 +1242,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         }
         if (r.Rewards.Count == 0) return;
         var first = r.Rewards[0];
-        var item = Item.Create(Model.Tables.Items, first.ItemId, first.Rank);
+        var item = Item.CreatePlain(Model.Tables.Items, first.ItemId, first.Rank);
         if (item == null) return;
         var ingredients = r.Ingredients.Select(ing =>
             (ing.ItemId, Model.Tables.Items.Get(ing.ItemId)?.Rank ?? 0, (int)IngredientNeed(r, ing))).ToList();

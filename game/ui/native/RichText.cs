@@ -453,7 +453,7 @@ public sealed partial class TextPainter
         var label = new Vector2(MathF.Floor(start.X + Gutter + 0.5f) - start.X,
             MathF.Floor(start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - engine + 0.5f) - start.Y);
         var to = align ?? style.Align;
-        bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
+        bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow || style.Blur > 0;
         bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left, partOfMore);
         var own = stretch ?? Vector2.One;
         var at = new Placed(ci, field.Position + (room + (label - room) * shrink + new Vector2(0, lower)) * own, shrink * own, engine, byLine, top, pages);
@@ -489,7 +489,7 @@ public sealed partial class TextPainter
     readonly record struct Placed(Rid Item, Vector2 At, Vector2 Size, float Baseline, bool ByLine, float Top, List<Texture2D> Pages);
 
     /// <summary>A line's x: to the twip as the client places it (TextNode.ClientLineX), or in whole raster pixels
-    /// (<paramref name="k"/>) as a label places the lines of a text with a shadow.</summary>
+    /// (<paramref name="k"/>) as a label places the lines of a text with a hard shadow.</summary>
     static float Slack(RichText.Line line, HorizontalAlignment align, float inner, float k)
     {
         if (align is not (HorizontalAlignment.Center or HorizontalAlignment.Right)) return 0;

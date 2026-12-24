@@ -432,6 +432,70 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.C.Phase, Is.EqualTo(5));
     }
 
+    /// <summary>The GMS2 client merges the two items the movie names (@0x140da2d40). A click on another item waits for the server's answer
+    /// before the movie shows it: until then the button still means the pair that is shown.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TheGms2ButtonMergesThePairTheMovieShows(bool merged)
+    {
+        var r = new Rig(true);
+        r.Add(1, merged: merged); r.Add(2); r.Add(3, merged: merged);
+        r.Picked(1, 2);
+        r.C.SelectItem(3);                                         // clicked, not answered
+        r.Sent.Clear();
+        r.C.OnCallback("onMerge", new object[] { "1", "2" });
+        foreach (var box in r.Boxes) box.Callback(0, box);
+        Assert.That(r.Boxes, Has.Count.EqualTo(merged ? 1 : 0));
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Merge(1, 2)) }));
+        r.Sent.Clear();
+        r.C.ShowMergeError(1);
+        r.Notices.Clear();
+        r.C.OnCallback("onMerge", new object[] { "1", "" });       // no material shown: the one of before is not taken for it
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Notices, Is.EqualTo(new[] { "s_item_merge_option_error_invalid_material" }));
+    }
+
+    /// <summary>Two presses put two questions up, one on the other. Answered with the first merge in between, the lower one would take a
+    /// second crystal: only the last question merges.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AQuestionUnderAnotherMergesNothing(bool isGms2)
+    {
+        var r = new Rig(isGms2);
+        var item = r.Add(1, merged: true); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(r.Boxes, Has.Count.EqualTo(2));
+        r.Boxes[1].Callback(0, r.Boxes[1]);
+        Assert.That(r.Sent, Has.Count.EqualTo(1));
+        r.C.ShowMergeResult(item);
+        r.Boxes[0].Callback(0, r.Boxes[0]);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the lower question");
+    }
+
+    /// <summary>The GMS2 client keeps the item and the material in the question (@0x140da2d40, answered @0x140da6b90): another pick while
+    /// it is open does not change what is merged. Its dialog has no phases, so it closes at any time.</summary>
+    [GameData]
+    [Test]
+    public void TheGms2QuestionMergesWhatItAskedAbout()
+    {
+        var r = new Rig(true);
+        r.Add(1, merged: true); r.Add(2); r.Add(3); r.Add(4);
+        r.Picked(1, 2);
+        r.C.ClickMerge();
+        var box = r.Boxes.Single();
+        Assert.That(box.Args, Is.EqualTo(new[] { "1", "2" }));
+        Assert.That((r.C.CanClose, r.C.EscapeKey()), Is.EqualTo((true, false)), "the question is open");
+        r.C.SelectItem(3); r.C.SelectMaterial(4);
+        r.Sent.Clear();
+        box.Callback(0, box);
+        Assert.That(r.Sent.Select(Hex).Single(), Is.EqualTo(Hex(ItemMergeRequest.Merge(1, 2))));
+        Assert.That((r.C.CanClose, r.C.EscapeKey()), Is.EqualTo((true, false)), "the merge is sent");
+    }
+
     [GameData]
     [Test]
     public void MaterialLookupIsInventoryOnly()
@@ -789,7 +853,7 @@ public class ItemMergeOptionDialogTests
         // Receive GMS2 mode 1 (Select: tag 101 = Onix, flat stat 4 and rate special 21)
         var proxy = new MergeOptionProxy(500, new[] { new MergeIngredient(0, 101, 20) }, Array.Empty<int>(),
             new[] { new MergeOptionRange(4, 3, 7, 0f, 0f) },
-            new[] { new MergeOptionRange(21, 0, 0, 0.01f, 0.025f) }) { Step = 1, ShowMeso = 1 };
+            new[] { new MergeOptionRange(21, 0, 0, 0.01f, 0.025f) }) { Step = 1 };
         r.C.OnPacket(new ItemMergePacket(1) { IsGms2 = true, Proxy = proxy });
 
         // GMS2 Onix tag 101 normalizes to canonical Onix tag

@@ -30,6 +30,7 @@ public partial class HudScene
         Open = OpenDungeonReward,
         IsOpen = () => DungeonRewardOpen,
         CloseWindow = CloseDungeonReward,
+        HeldBack = () => Ms2Godot.Net.LiveSession.Instance?.GameProfile?.IsGms2 == true && ClosingPhotoWindow().HoldsReward,
     };
 
     /// <summary>OnPacket (@0x140e22130, :386): close an open window, reset, then the mode's state and open.</summary>
@@ -44,6 +45,7 @@ public partial class HudScene
         return new DungeonRewardDialogController
         {
             PreloadTables = hudModel.Tables,
+            IsGms2 = live?.GameProfile?.IsGms2 == true,
             Records = live?.DungeonRecords ?? new DungeonRecordBook(),
             Send = p =>
             {

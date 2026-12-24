@@ -105,9 +105,10 @@ public partial class HudScene
         OpenDungeonRoom(null);
     }
 
-    /// <summary>The party link "dungeonRoom,&lt;room&gt;" and the level-up guide's rows: the window on that room (OpenRoom, then the open).</summary>
+    /// <summary>The party link "dungeonRoom,&lt;room&gt;" (uimessenger.cpp:2350) and the level-up guide's rows (uilevelupguidedialog.cpp:346): OpenRoom,
+    /// then the open whatever it found, so a room that is not available shows its box over the window on its first group.</summary>
     void OpenDungeonRoomOf(int room) =>
-        OpenDungeonRoom(c => { c.ResetGroup(); return c.OpenDungeonOrRoom((uint)room); });
+        OpenDungeonRoom(c => { c.ResetGroup(); c.OpenRoom((uint)room); return true; });
 
     /// <summary>
     /// OpenDialog(0x4ebd) after the opener's calls. <paramref name="prime"/> runs on the new controller before the movie loads and
@@ -118,6 +119,7 @@ public partial class HudScene
         if (GuideRefusesOpen("DungeonRoomDialog")) return;
         if (DungeonRoomOpen) dungeonRoom.Close();               // the openers close the open dialog first (:1085, :1176, :1190)
         if (dungeonRoomMovie != null) { dungeonRoomMovie.Host.Unload(); dungeonRoomMovie.QueueFree(); dungeonRoomMovie = null; }
+        dungeonRoom = null;                                     // its movie is gone, so its close tween never ends: a refused open must not leave it open
         WatchDungeonRoom();
         dungeonModel ??= NewModel(hudModel);
         var tables = dungeonModel.Tables;
@@ -125,7 +127,7 @@ public partial class HudScene
         var c = new DungeonRoomDialogController(partyBook)
         {
             PreloadTables = tables,
-            Records = live?.DungeonRecords ?? new DungeonRecordBook(),
+            Records = live?.DungeonRecords ?? new DungeonRecordBook { PlayerLevel = () => hudModel.Player.Level },
             Send = p =>
             {
                 if (live != null) live.SendParty(p);
@@ -169,6 +171,7 @@ public partial class HudScene
             c.Hooks.AchieveCompleted = id => live.Achieves.Find(id)?.IsCompleted ?? false;               // CAchieveManager::IsCompleted, :779
             c.Hooks.TimeLimitRanges = live.DungeonRoomEvents.TimeLimitRanges;                            // CGameRule::GetEventTimeLimitDungeonRanges, :727
             c.Hooks.OpenPeriod = live.DungeonRoomEvents.OpenPeriod;                                      // CGameEventValueDungeonOpenPeriod::GetPeriod, :761
+            c.Hooks.IsGms2 = () => live.GameProfile?.IsGms2 == true;
             c.Hooks.EventBoxIds = live.DungeonRoomEvents.EventBoxIds;                                    // CGameRule::FUN_14047b300, RefreshRewardPreview :976
             c.Hooks.KeyDown = KeyIdDown;                                                                 // CInputKeyHandler::IsKeyDown, RefreshRewardPreview :985
             c.Hooks.HelperBonus = () => live.DungeonRoomEvents.HelperBonus;                              // CGameEventValueDungeonHelperBonus::GetBonus, :841
@@ -242,6 +245,17 @@ public partial class HudScene
         ? "closed"
         : $"open load={dungeonRoomMovie?.Loaded} room={dungeonRoom.Room?.Id} group={dungeonRoom.CurrentGroup} rooms={dungeonRoom.Rooms.Count} " +
           $"groups={dungeonRoom.GroupIds.Count} portal={dungeonRoom.PortalId} panel={(dungeonRoom.Panel != null)}";
+
+    /// <summary>Scripted runs: which of the room panel's helper widgets show, a letter each: h find a helper, m find a member, c the
+    /// helper reward's coin, x change the expert.</summary>
+    public string DungeonRoomHelperWidgets()
+    {
+        if (!DungeonRoomOpen || dungeonRoomMovie?.Host is not { } h || h.Child("m_dungeonInfo") is not { } info) return "closed";
+        string shown = "";
+        foreach (var (letter, name) in new[] { ("h", "m_findHelperButton"), ("m", "m_findMemberButton"), ("c", "m_helpCoinInfo"), ("x", "m_changeExpertButton") })
+            if (h.Child(name, info) is { } w && Ms2.Avm2.Rt.ToBoolean(h.Get(w, "visible"))) shown += letter;
+        return shown;
+    }
 
     /// <summary>Scripted runs: the open window's list row of <paramref name="room"/> selected (m_dungeonList's selectedIndex, whose
     /// listIndexChange is a row click's), as a player picks rooms of one group in the same window; false when the room is not listed.</summary>

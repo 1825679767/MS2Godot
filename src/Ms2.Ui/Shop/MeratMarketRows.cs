@@ -107,7 +107,7 @@ public static class MeratMarketRows
         };
         if (u.SellKind == 3) row["resaleTooltip"] = "$s_meratmarketreg_tooltip_btn_free_resale";
         if (data != null && model.HasLocalPlayer)
-            row["disable"] = !(data.IsJobRecommended(model.Player.JobGroup) && data.IsGenderAllowed(model.Player.Gender));
+            row["disable"] = !env.WeaponFilter.Passes(model.Player.Gender, model.Player.JobGroup, data);
         if (myShop)
         {
             row["sellCount"] = Ms2.Quest.ClientFormat.Format(model.Tables.Common(0xa27) ?? "", u.SalesCount);
@@ -151,7 +151,7 @@ public static class MeratMarketRows
             row["iconPath"] = data.IconPath ?? "";
             row["itemName"] = model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "");
             if (model.HasLocalPlayer)
-                row["disable"] = !(data.IsJobRecommended(model.Player.JobGroup) && data.IsGenderAllowed(model.Player.Gender));
+                row["disable"] = !env.WeaponFilter.Passes(model.Player.Gender, model.Player.JobGroup, data);
             row["showRecipe"] = data.MaidId > 0;
             row["showPreview"] = string.Equals(data.FunctionName, "UGCMapPackage", StringComparison.Ordinal);
             if (data.SlotMax > 1) row["itemCount"] = m.Quantity;
@@ -296,7 +296,8 @@ public static class MeratMarketRows
     /// The home row (ASMeratMarketHomeProduct::vfunc_1 @0x1409bfd70): the limited row, productUIType by the product type (6 is
     /// 1, 7 is 2, 8 is 3, else 0), the item fields (FUN_1409c05d0 @0x1409c05d0: sn, itemGrade, iconPath, itemCount when the item
     /// stacks, itemSeason of a gacha item, ugctag false), isPreview (the event period) and, out of preview, the extra button of
-    /// m_n158: 0 the shop of the gacha box's coin, 1 the payback's, 2 the label of its address. STILL-OPEN: the job filter's disable
+    /// m_n158: 0 the shop of the gacha box's coin, 1 the payback's, 2 the label of its address; the global client
+    /// knows the payback's only. STILL-OPEN: the job filter's disable
     /// (UIMeratMarketCommon::WeaponType::FUN_140ebb780) is not set.
     /// </summary>
     public static Dictionary<string, object> Home(MeratProduct p, MeratBanner banner, MeratRowEnv env)
@@ -319,6 +320,7 @@ public static class MeratMarketRows
         if (preview) return row;
         string button = m.Value158 switch
         {
+            not 1 when env.Gms2 => null,
             0 => MeratProductRules.GachaCoinItem(m.ItemId, env.Model) != 0 ? "$s_itemgacha_dialog_coinshop_open" : null,
             1 => env.PaybackButton?.Invoke(),
             2 => !string.IsNullOrEmpty(m.Text160) && env.CanOpenPage?.Invoke(m.Text160) != false ? AddressLabel(env) : null,   // the original shows a button that does nothing
@@ -536,6 +538,10 @@ public static class MeratMarketRows
 public sealed class MeratRowEnv
 {
     public UiModel Model;
+    /// <summary>The rows of the global client.</summary>
+    public bool Gms2;
+    /// <summary>What greys a row out as not for the player.</summary>
+    public MeratWeaponFilter WeaponFilter;
     /// <summary>GetServerTime, unix seconds.</summary>
     public long Now;
     public Func<MeratPremiumProduct, long> SalePrice = MeratProductRules.DefaultSalePrice;

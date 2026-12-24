@@ -116,6 +116,32 @@ public partial class MessageBoxTests
         Assert.That(got, Is.EqualTo(new[] { 1 }), name + ": cancel is no");
     }
 
+    /// <summary>The movie draws a box on its popup canvas, beside its empty entity: what is measured, and where a finger looks for a
+    /// button, is the box.</summary>
+    [Test]
+    [GameData]
+    public void TheShownPartIsTheBoxNotTheEmptyEntity()
+    {
+        var (h, c) = Load();
+        Assert.That(c.ShownPart, Is.Null, "no box is shown");
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "Sure?", null, ""));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Assert.That(((AsDisplayObject)h.Entity).GetBounds(null).IsEmpty, "the entity stays empty");
+        var box = Touch.WindowBounds.Shown(c.ShownPart, h.Player.StageW, h.Player.StageH);
+        Assert.That(box.W, Is.GreaterThan(200.0));
+        Assert.That(box.H, Is.GreaterThan(100.0));
+        var own = c.ShownBounds();
+        Assert.That((own.Width, own.Height), Is.Not.EqualTo((0.0, 0.0)));
+        foreach (var name in new[] { "m_button0", "m_button1" })
+        {
+            var b = ((AsDisplayObject)h.Get(c.ShownPart, name)).GetBounds(null);
+            double x = b.X + b.W / 2, y = b.Y + b.H / 2;
+            Assert.That(Touch.WindowTargets.At(h.Player, c.ShownPart, c.Movie, x, y).Hit, Is.EqualTo(Touch.FingerHit.Risky), name);
+            Assert.That(x, Is.InRange(own.X, own.X + own.Width), name);
+            Assert.That(y, Is.InRange(own.Y, own.Y + own.Height), name);
+        }
+    }
+
     [Test]
     [GameData]
     public void ThePopupTimerCompleteGoesToATimerListenerWithTheExtraText()

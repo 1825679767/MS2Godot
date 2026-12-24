@@ -52,4 +52,12 @@ public class LapenshardTests {
             Is.EqualTo(new byte[] { 5, 1,0,0,0,0,0,0,0, 2,0,0,0, 3,0,0,0, 1,0,0,0, 9,0,0,0,0,0,0,0, 6,0,0,0, 7,0,0,0 }));
         Assert.That(Bytes(new LapenshardFillIngredientDebug(0x01020304, 9)), Is.EqualTo(new byte[] { 6, 4,3,2,1, 9,0,0,0 }));
     }
+
+    /// <summary>GMS2 has no upgrade sale: the upgrade ends with its list, the debug fill with the item id.</summary>
+    [Test] public void TheGms2UpgradeHasNoSaleValue() {
+        static byte[] Gms2(Ms2.Net.Wire.IProfileOutPacket p) { var w = new ByteWriter(); p.Write(w, Ms2.Net.ProtocolProfile.Gms2); return w.Buffer.AsSpan(0, w.Length).ToArray(); }
+        Assert.That(Gms2(new LapenshardUpgrade(1, 2, 3, new[] { (9L, 6) }, 7)),
+            Is.EqualTo(new byte[] { 5, 1,0,0,0,0,0,0,0, 2,0,0,0, 3,0,0,0, 1,0,0,0, 9,0,0,0,0,0,0,0, 6,0,0,0 }));
+        Assert.That(Gms2(new LapenshardFillIngredientDebug(0x01020304, 9)), Is.EqualTo(new byte[] { 6, 4,3,2,1 }));
+    }
 }

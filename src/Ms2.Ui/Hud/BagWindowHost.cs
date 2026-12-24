@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -71,6 +72,30 @@ public sealed class BagWindowHost : NativeWindowHost
 
     protected override string SlotAt(double x, double y) =>
         Window.HitTest(x, y) is { Part: BagPart.Slot } h ? InventoryController.SlotName(h.Index) : null;
+
+    /// <summary>The wheel moves the bag by a row of slots.</summary>
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        double row = Window.LastRow > 0 && y >= Window.SlotTop && y < Window.SlotTop + BagWindow.ShownRows * BagWindow.SlotStep ? BagWindow.SlotStep : 0;
+        switch (h.Part)
+        {
+            case BagPart.Slot:
+                bool item = Window.ItemAt(h.Index) != 0;
+                return new(FingerHit.Target, FingerSpot.Slot, row, item, item);
+            case BagPart.Button:
+                var b = Window.Buttons[h.Index];
+                return new(!b.Enabled ? FingerHit.None : WindowTargets.IsRiskyName(b.Name) ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain);
+            case BagPart.Close or BagPart.Tab or BagPart.Search or BagPart.SearchGo or BagPart.Count:
+                return new(FingerHit.Target, FingerSpot.Plain);
+            case BagPart.Candidate:
+                return new(FingerHit.Target, FingerSpot.Plain, BagWindow.CandidateHeight);
+            case BagPart.ScrollUp or BagPart.ScrollDown or BagPart.Thumb or BagPart.Track or BagPart.CandidateUp or BagPart.CandidateDown or BagPart.CandidateThumb or BagPart.CandidateTrack:
+                return new(FingerHit.Target, FingerSpot.Handle);
+            default:
+                return new(FingerHit.None, FingerSpot.Plain, row);
+        }
+    }
 
     protected override long ItemIn(string binding) => controller.FindSlotItem(binding)?.Uid ?? 0;
 

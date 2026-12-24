@@ -140,6 +140,8 @@ public class GameOptionDialogTests
         public int PadKind;
         public int GetPadKind() => PadKind;
         public Func<int, string, bool> ResetAnswer;
+        public bool PicksKeyLayout { get; set; }
+        public void OpenKeySettingSelect() => Log.Add("key layout window");
         public void ResetMessageBox(string padArg, Func<int, string, bool> callback) { Log.Add("resetbox " + padArg); ResetAnswer = callback; }
         public void PageMessageBox(int id, string tag, OptionPage listener) => Log.Add($"pagebox {id:x} {tag}");
         public readonly List<(string Text, int Type, string Tag, OptionPage Listener)> TextBoxes = new();
@@ -2424,6 +2426,33 @@ public class GameOptionDialogTests
         Assert.That(keys.Defaults, Is.EqualTo(0));
     }
 
+    /// <summary>Global 0x1409c1670: without a pad the reset opens the key layout window and loads nothing; with a pad its file loads as before.
+    /// The slot refresh and the notify follow either way.</summary>
+    [Test]
+    public void AGlobalKeyResetWithoutAPadOpensTheKeyLayoutWindow()
+    {
+        var (d, h, keys, slots, page) = OpenInput();
+        h.PicksKeyLayout = true;
+        h.Features.Add(0xb5);
+        slots.Calls = h.Log;
+        d.ResetPages(1);
+        Assert.That(h.Log, Does.Contain("resetbox 0").And.Not.Contain("key layout window"), "the question comes first");
+        h.Log.Clear();
+        h.ResetAnswer(0, "0");
+        Assert.That(h.Log.Take(3), Is.EqualTo(new[] { "key layout window", "refresh", "notify 9" }));
+        Assert.That((keys.Defaults, keys.PadLoads.Count), Is.EqualTo((0, 0)), "no file loads");
+        h.PadKind = 2;
+        h.Log.Clear();
+        h.ResetAnswer(0, "1");
+        Assert.That(h.Log, Does.Not.Contain("key layout window"));
+        Assert.That(keys.PadLoads, Is.EqualTo(new[] { 2 }));
+        h.Features.Remove(0xb5);
+        h.Log.Clear();
+        d.ResetPages(1);
+        Assert.That(h.Log, Does.Contain("key layout window"), "without the pad feature the window opens whatever the pad");
+        Assert.That(keys.Defaults, Is.EqualTo(0));
+    }
+
     [Test]
     public void InputPageResetBoxWithoutAPadAnswersWithTheKeyboardFile()
     {
@@ -2674,7 +2703,11 @@ public class GameOptionDialogTests
         if (gameDir == null) Assert.Ignore("source tree not found");
         string src = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, file));
         // UiScale.ClientSize asks for the window's size and its MovieScale at each use, so that both follow a change
-        Assert.That(src, Does.Contain("UiScale.MovieScale(size)").Or.Contain("UiScale.ClientSize(GetWindow())"));
+        Assert.That(src, Does.Contain("UiScale.MovieScale(size)").Or.Contain("UiScale.ClientSize(GetWindow())")
+            .Or.Contain("ClientSize = () => MovieDialog.ClientSize(GetWindow(), "));
+        // which starts from the same size and scale, and changes them only for a window with a stage scale of its own
+        string fit = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, "ui", "MovieDialog.Fit.cs"));
+        Assert.That(fit, Does.Contain("var client = UiScale.ClientSize(window);").And.Contain("of.stageScale > 0f ? 1.0 / of.stageScale : client.MovieScale"));
         Assert.That(src, Does.Not.Contain("UiScale.MovieScale(size.X)"), "must pass full size for height-aware ultrawide floor");
         Assert.That(src, Does.Not.Contain("UiScale.ViewportFactor(size.X)"), "no movie scale without the option");
     }
@@ -3425,6 +3458,7 @@ public class GameOptionDialogTests
             ["touch_opacity"] = OwnOptionTab.Touch,
             ["touch_left_handed"] = OwnOptionTab.Touch,
             ["touch_menu_side"] = OwnOptionTab.Touch,
+            ["touch_compact"] = OwnOptionTab.Touch,
             ["touch_keep_page"] = OwnOptionTab.Touch,
             ["touch_compact_controls"] = OwnOptionTab.Touch,
             ["touch_fade"] = OwnOptionTab.Touch,
@@ -3476,12 +3510,16 @@ public class GameOptionDialogTests
             ["update_check"] = OwnOptionTab.Backup,
             ["export_settings"] = OwnOptionTab.Backup,
             ["import_settings"] = OwnOptionTab.Backup,
+            ["settings_profiles"] = OwnOptionTab.Backup,
             ["bug_report_copy"] = OwnOptionTab.Backup,
             // Game > Screenshots
             ["open_screenshot_folder"] = OwnOptionTab.Screenshots,
             // Game > Backup & Support
             ["open_log_folder"] = OwnOptionTab.Backup,
             ["quick_setup"] = OwnOptionTab.Backup,
+            ["whats_new"] = OwnOptionTab.Backup,
+            // Game > Windows
+            ["map_pins"] = OwnOptionTab.Windows,
             // Game > Housing
             ["export_house_layout"] = OwnOptionTab.Housing,
             ["import_house_layout"] = OwnOptionTab.Housing,
@@ -3515,6 +3553,7 @@ public class GameOptionDialogTests
             ["chat_copy"] = OwnOptionTab.Chat,
             ["chat_log_file"] = OwnOptionTab.Chat,
             ["chat_web_links"] = OwnOptionTab.Chat,
+            ["chat_name_mark"] = OwnOptionTab.Chat,
             // Game > Notifications
             ["alert_flash"] = OwnOptionTab.Notifications,
             ["alert_desktop"] = OwnOptionTab.Notifications,
@@ -3524,6 +3563,7 @@ public class GameOptionDialogTests
             ["alert_ready_check"] = OwnOptionTab.Notifications,
             ["alert_guild_invite"] = OwnOptionTab.Notifications,
             ["alert_own_death"] = OwnOptionTab.Notifications,
+            ["alert_chat_name"] = OwnOptionTab.Notifications,
             // Game > Community
             ["trade_summary"] = OwnOptionTab.Community,
             // Game > Privacy
@@ -3542,6 +3582,8 @@ public class GameOptionDialogTests
             ["anisotropic"] = OwnOptionTab.Performance,
             ["screen_aa"] = OwnOptionTab.Performance,
             ["view_distance"] = OwnOptionTab.Performance,
+            ["handheld_preset"] = OwnOptionTab.Performance,
+            ["idle_frame_cap"] = OwnOptionTab.Performance,
             // Graphics > Lighting
             ["day_night"] = OwnOptionTab.Lighting,
             // Graphics > HDR Monitor
@@ -3651,9 +3693,9 @@ public class GameOptionDialogTests
         // Lobby (simple mode, the own pages unreachable): the settings backup is its own last section on Graphics, never
         // on two pages at once; outside the lobby it is back on Backup & Support (the screenshot folder: Screenshots).
         static string[] ButtonsOf(OwnOptionSlice s) => s.Rows.Where(r => r.Kind == OwnRowKind.Button).Select(r => r.Name).ToArray();
-        var backup = new[] { "m_exportSettings", "m_importSettings" };
+        var backup = new[] { "m_exportSettings", "m_importSettings", "m_settingsProfiles" };
         var bugReport = new[] { "m_bugReportCopy", "m_openScreenshotFolder", "m_openLogFolder" };
-        var setupButtons = new[] { "m_quickSetup" };
+        var setupButtons = new[] { "m_quickSetup", "m_whatsNew" };
         var simpleTabs = new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Lighting, OwnOptionTab.Backup, OwnOptionTab.Screenshots, OwnOptionTab.Housing };
         foreach (var tab in simpleTabs)
             d.ExtrasOf(tab).SetSimpleMode(true);
@@ -3887,7 +3929,9 @@ public class GameOptionDialogTests
         Assert.That(quickRow, Is.GreaterThan(copyRow), "the setup button follows the bug report");
         Assert.That(gfxRows.Any(r => r.Kind == OwnRowKind.Header), Is.False, "no group labels on Graphics");
         Assert.That(ExperimentalOptionPage.LobbyPass("quick_setup"), Is.EqualTo(2));
+        Assert.That(ExperimentalOptionPage.LobbyPass("whats_new"), Is.EqualTo(2));
         Assert.That(ExperimentalOptionPage.LobbyPass("import_settings"), Is.EqualTo(0));
+        Assert.That(ExperimentalOptionPage.LobbyPass("settings_profiles"), Is.EqualTo(0));
         Assert.That(ExperimentalOptionPage.LobbyPass("open_log_folder"), Is.EqualTo(1));
         lobbyDlg.Call("OnOpenTab", (int)OwnOptionTab.Graphics);
         Assert.That(lobbyDlg.Call("OnOwnAction", "m_bugReportCopy"), Is.True);

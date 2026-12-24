@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -91,6 +92,22 @@ public sealed class MessageBoxWindowHost : NativeWindowHost
     protected override bool FadesItself => Window.Layout?.Staged == true;
     /// <summary>How many times faster than the original the player wants windows to move, 0 for no movement at all.</summary>
     public double Pace => Host?.Model.EffectiveWindowAnimation switch { WindowAnimationMode.Instant => 0, WindowAnimationMode.Snappy => 1 / WindowMotionOptions.SnappyDurationScale, _ => 1 };
+
+    /// <summary>In a message box every part that takes a press belongs to a decision (<see cref="WindowTargets"/>). A box of the size
+    /// for a phone finds its parts itself.</summary>
+    protected override WindowLook? Finds(double x, double y)
+    {
+        if (Window.Phone != null) return null;
+        var h = Window.HitTest(x, y);
+        double row = Window.HasScroll && Window.Scroll.Last > 0 && Window.Laid.Message.Holds(x, y) ? Window.Laid.Line : 0;
+        return h.Part switch
+        {
+            BoxSpot.ScrollUp or BoxSpot.ScrollDown or BoxSpot.ScrollThumb or BoxSpot.ScrollTrack => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Handle),
+            BoxSpot.None or BoxSpot.Panel => new(FingerHit.None, FingerSpot.Plain, row),
+            BoxSpot.Slot or BoxSpot.Needed => new(FingerHit.None, FingerSpot.Slot),   // it only has a tooltip
+            _ => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain),
+        };
+    }
 
     protected override void Built(AsMovieClip entity)
     {

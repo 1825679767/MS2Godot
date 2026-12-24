@@ -1,4 +1,6 @@
+using Ms2.Avm2.Flash;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Phone;
 
@@ -53,6 +55,8 @@ public abstract class PhoneWindowHost : NativeWindowHost
     protected override (double X, double Y, double BarX, double BarY) Places =>
         Shown.Dims ? default : ((Shown.Touched.X - finger.X) / finger.Scale, (Shown.Touched.Y - finger.Y) / finger.Scale, 0, 0);
 
+    protected override WindowLook? Finds(double x, double y) => null;
+
     /// <summary>Where the stage's corner lies on the screen, and the pixels of a stage unit.</summary>
     public void Place(double x, double y, double scale)
     {
@@ -61,6 +65,24 @@ public abstract class PhoneWindowHost : NativeWindowHost
         Placed(finger.X, finger.Y, finger.Scale);
     }
 
+    /// <summary>What the host has on the stage follows the window's layout.</summary>
+    protected void PlaceAgain() => Placed(finger.X, finger.Y, finger.Scale);
+
     /// <summary>The window's pixels lie elsewhere on the stage: what the host has on the stage itself (a text field) follows.</summary>
     protected virtual void Placed(double x, double y, double scale) { }
+
+    /// <summary>Puts a text field where the window writes the same text, its capitals halfway down the box, with the text's size in the
+    /// window's pixels whatever the stage's scale is.</summary>
+    protected void PlaceField(AsTextField f, PhoneRect box, int size)
+    {
+        const double Margin = 2;   // of a text field around its text
+        var ink = Shown.Kit.Font;
+        string font = f.FontClass;
+        double ascent = TextMeasure.AscentRatio?.Invoke(font) is { } a and > 0 ? a : 0.9;
+        double x = box.X - ink.Ink("H", size).Left, y = box.Y + (box.H + ink.Cap(size)) / 2 - ascent * size;
+        f.scaleX = f.scaleY = 1 / finger.Scale;
+        (f.x, f.y) = ((x - Margin - finger.X) / finger.Scale, (y - Margin - finger.Y) / finger.Scale);
+        // a field's width and height are those of the box inside it, which its scale makes smaller
+        (f.width, f.height) = (box.W, Math.Max(TextMeasure.LineHeight(font, size, 0), size * 1.25) + 2 * Margin);
+    }
 }

@@ -45,6 +45,8 @@ public sealed class PartyLinks
     /// <summary>The own character's DungeonRecordManagerCli::GetRecord(room) as the server sent it; null = no record for the room
     /// (the client then reads a new zeroed one).</summary>
     public Func<int, DungeonRoomRecord> RecordOf = _ => null;
+    /// <summary>The own level (<see cref="DungeonRoomData.CanClaimHelperReward"/>).</summary>
+    public Func<int> SelfLevel = () => 0;
     /// <summary>UIDungeonRoomDialog::OpenRoom (0x4ebd); null = no host, the link does nothing.</summary>
     public Action<int> OpenRoom;
 
@@ -76,15 +78,10 @@ public sealed class PartyLinks
     /// <summary>The same for a link's text (FUN_14025a680 splits on ",").</summary>
     public void Handle(string text) => Handle((text ?? "").Split(','));
 
-    /// <summary>DungeonRecordManagerCli::CanClaimHelperReward (@0x140b223d0): a room with no row, or one whose helper clear count is 0,
-    /// has no helper reward; else the record (a new zeroed one when the player has none, so its clears are 0) needs at least that many
-    /// clears (Get5c @0x140b20820, the record's i32 after the extra counts: TotalClears) and flag bit 0 (TestFlag(0) @0x14031b940).</summary>
-    public static bool CanClaimHelperReward(DungeonRoomRecord record, DungeonRoomData room)
-    {
-        if (room == null || room.DungeonHelperRequireClearCount == 0) return false;
-        int clears = record?.TotalClears ?? 0;
-        return clears >= room.DungeonHelperRequireClearCount && ((record?.Flags ?? 0) & 1) != 0;
-    }
+    /// <summary>DungeonRecordManagerCli::CanClaimHelperReward (@0x140b223d0): a room without a row has no helper; a player without a record
+    /// counts as one with a new zeroed one.</summary>
+    bool CanHelp(DungeonRoomData room, DungeonRoomRecord record) =>
+        room != null && room.CanClaimHelperReward(record?.TotalClears ?? 0, record?.Flags ?? 0, SelfLevel());
 
     /// <summary>FUN_141a16cc0 (:2388, helper) and FUN_141a172a0 (:2407, member): no local player does nothing; the own name as the
     /// leader, a party and a dungeon enter state of 10 or more each give a notice and stop (the state through ShowEnterLimitMessage);
@@ -103,7 +100,7 @@ public sealed class PartyLinks
             if (!string.IsNullOrEmpty(text)) Notice(text);
             return;
         }
-        if (helper && !CanClaimHelperReward(RecordOf(roomId), RoomOf(roomId)))
+        if (helper && !CanHelp(RoomOf(roomId), RecordOf(roomId)))
         {
             // FUN_141a16cc0 (:2391): no room row does nothing, else the notice with the room's name and the clears it asks for
             var room = RoomOf(roomId);

@@ -5,6 +5,7 @@ using NUnit.Framework;
 
 namespace Ms2.Net.Tests;
 
+[DataFixture, NonParallelizable]
 public class FittingDollPacketTests
 {
     static byte[] BytesOf(Ms2.Net.Wire.IOutPacket p)
@@ -44,6 +45,26 @@ public class FittingDollPacketTests
         return new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
     }
 
+    // the global client's slot is a name
+    static void Slot(ByteWriter w, bool gms2, byte slot)
+    {
+        if (gms2) w.WriteUnicodeString(((EquipSlot)slot).ToString());
+        else w.WriteByte(slot);
+    }
+
+    [Test]
+    public void TheGlobalSlotIsANameInTheTakeOffAndInThePutOnRequest()
+    {
+        var r = Plain(w => { w.WriteByte(7); w.WriteLong(9001); Slot(w, true, 9); });
+        Assert.That(FittingDollMessage.Read(r, ProtocolProfile.Gms2, true), Is.EqualTo(new FittingDollMessage.Unequip(9001, 9)));
+        Assert.That(r.Available, Is.EqualTo(0));
+
+        var sent = new ByteWriter();
+        new FittingDollEquipRequest(9001, 777, 5).Write(sent, ProtocolProfile.Gms2);
+        Assert.That(sent.Buffer.AsSpan(0, sent.Length).ToArray(),
+            Is.EqualTo(Bytes(w => { w.WriteByte(2); w.WriteLong(9001); w.WriteLong(777); Slot(w, true, 5); })));
+    }
+
     [Test]
     public void OpcodesMatchTheClientAndUpstreamTables()
     {
@@ -65,7 +86,7 @@ public class FittingDollPacketTests
             w.WriteByte(0); w.WriteInt(501); w.WriteLong(9001); w.WriteInt(7);
             w.WriteFloat(1f); w.WriteFloat(2f); w.WriteFloat(3f); w.WriteFloat(0f); w.WriteFloat(0f); w.WriteFloat(90f);
             w.WriteByte(1); w.WriteInt(1);
-            w.WriteInt(11300001); w.WriteLong(777); w.WriteByte(4); w.WriteInt(1);
+            w.WriteInt(11300001); w.WriteLong(777); Slot(w, gms2, 4); w.WriteInt(1);
         });
         var m = (FittingDollMessage.Spawn)FittingDollMessage.Read(r, profile, true);
         Assert.That(m.Kind, Is.EqualTo(501));
@@ -103,7 +124,7 @@ public class FittingDollPacketTests
         var profile = gms2 ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
         var r = Reader(profile, w =>
         {
-            w.WriteByte(6); w.WriteLong(9001); w.WriteInt(11300001); w.WriteLong(778); w.WriteByte(5); w.WriteInt(2);
+            w.WriteByte(6); w.WriteLong(9001); w.WriteInt(11300001); w.WriteLong(778); Slot(w, gms2, 5); w.WriteInt(2);
         });
         var m = (FittingDollMessage.Equip)FittingDollMessage.Read(r, profile, true);
         Assert.That(m.DollUid, Is.EqualTo(9001));
@@ -166,5 +187,26 @@ public class FittingDollPacketTests
         Assert.That(BytesOf(new FittingDollPlotRequest(5005)),
             Is.EqualTo(Bytes(w => { w.WriteByte(10); w.WriteLong(5005); })));
         Assert.That(new FittingDollTransformRequest(1).Op, Is.EqualTo(Outbound.FittingDoll));
+    }
+
+    /// <summary>The recorded global dolls: each appearing doll is read to its end, with the clothes it wears.</summary>
+    [Test, GameData("gms2")]
+    public void TheRecordedDollsAreReadToTheirEnd()
+    {
+        var dolls = Gms2Sniffs.Inbound("gms2", 0x7D).Where(p => p.Data[0] == 0).ToList();
+        Assert.That(dolls, Is.Not.Empty);
+        Gms2Sniffs.WithGms2ItemData(() =>
+        {
+            int items = 0;
+            foreach (var (file, data) in dolls)
+            {
+                var r = new ByteReader(data);
+                var m = (FittingDollMessage.Spawn)FittingDollMessage.Read(r, ProtocolProfile.Gms2, true);
+                Assert.That(r.Available, Is.EqualTo(0), file);
+                foreach (var i in m.Items) Assert.That((EquipSlot)i.Slot, Is.Not.EqualTo(default(EquipSlot)), file);
+                items += m.Items.Count;
+            }
+            Assert.That(items, Is.GreaterThan(0));
+        });
     }
 }

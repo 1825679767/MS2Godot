@@ -25,7 +25,7 @@ public static class UiCanvasOrder
     public const int Touch = 8;
     /// <summary>The screen mask (ScreenMask, 10), under the HUD's movies.</summary>
     public const int ScreenMask = 9;
-    /// <summary>The HUD's stage (its dialogs from Default 0 to GuideEvent 35), the party frame and the popup talk line.</summary>
+    /// <summary>The HUD's stage (its dialogs from Default 0 to GuideEvent 35) and the popup talk line.</summary>
     public const int Hud = 10;
     /// <summary>Our own HUD texts that are not client movies (the first-run scale banner, the offline quest guide label): over
     /// the HUD's stage, under the talk, as HUD dialogs are.</summary>
@@ -47,6 +47,8 @@ public static class UiCanvasOrder
     public const int Tooltip = 21;
     /// <summary>The top layer notice (TopLayerNotify, 38): over the tooltip, under the cursor.</summary>
     public const int TopLayerNotify = 22;
+    /// <summary>The small menu of a long press (our own, <see cref="Ms2Godot.Ui.FingerMenu"/>): over the tooltip the press brought up.</summary>
+    public const int FingerMenu = 23;
     /// <summary>The loading cover: over everything above.</summary>
     public const int LoadingCover = 100;
     /// <summary>The reconnect notice while the loading cover is up: its Cancel must be seen and reached there too.</summary>

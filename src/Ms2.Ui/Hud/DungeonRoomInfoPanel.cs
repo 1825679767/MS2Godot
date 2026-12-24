@@ -62,6 +62,8 @@ public sealed class DungeonRoomHooks
     /// <summary>CGameRule::FUN_14047b300(roomId, groupType) (RefreshRewardPreview :976): the custom drop boxes of the running dungeon
     /// bonus reward events (<see cref="DungeonRoomEventValues.EventBoxIds"/>); none without the hook.</summary>
     public Func<uint, int, List<uint>> EventBoxIds;
+    /// <summary>The session's server speaks the global client's protocol: the preview's order and trade lines are that client's.</summary>
+    public Func<bool> IsGms2;
     /// <summary>CInputKeyHandler::IsKeyDown(key, true, 0) for a client key id (RefreshRewardPreview's keys 0x2a and 0x1d, :985): whether the key is held; the panel applies the debug-only gate. None held without the hook.</summary>
     public Func<int, bool> KeyDown;
     /// <summary>CGameEventValueDungeonHelperBonus::GetBonus (RefreshFindHelper :841, (unsigned) > 0, so any bonus but 0 shows m_dungeonHelpEvent;
@@ -442,6 +444,8 @@ public sealed class DungeonRoomInfoPanel
     /// RefreshFindHelper (@0x1412b0110, :799): hides the helper widgets, shows the clear count of a single-round room, then, with
     /// feature 0x93: the find helper button and status for a beginner, the change-to-expert button, the helper coin info, and the find
     /// member button of the helper room (1004) with the helper reward count, both only when the helper reward is claimable (:838-860); m_dungeonHelpEvent shows while <see cref="DungeonRoomHooks.HelperBonus"/> is not 0 (:841, an unsigned test).
+    /// <para>In a room of the global data (GMS2 @0x1409f8480) the find helper button has no tooltip, the change-to-expert button is there only
+    /// with dungeonHelperManualChange, and the find member button (with the look for room 1004) only with isUseFindMember.</para>
     /// </summary>
     void RefreshFindHelper()
     {
@@ -459,19 +463,23 @@ public sealed class DungeonRoomInfoPanel
         else if (!canClaim)
         {
             Show(findHelper, true);
-            Host.SetTooltipText(findHelper, F("s_dungeonRoom_findHelper_button_tooltip", need));   // :832
+            // :832; the global client sets none, and the movie's own text there is a key that no string table has: shown empty, not as the key
+            Host.SetTooltipText(findHelper, room.IsGlobal ? "" : F("s_dungeonRoom_findHelper_button_tooltip", need));
             SetHtml(findHelperStatus, F("s_dungeonRoom_findHelper_status_beginner"));
-            Show(changeExpert, clears >= need);
+            Show(changeExpert, clears >= need && (!room.IsGlobal || room.DungeonHelperManualChange));
         }
         else
         {
             Show(helpCoinInfo, true);
             Show(helpEvent, Hooks.HelperBonus?.Invoke() is int bonus && bonus != 0);   // (unsigned)GetBonus() > 0: any bonus but 0
             // the find member button and the helper reward count belong to the claimable branch only (:843-860)
-            var helperRoom = owner.Table.GetRoom1004();
-            if (helperRoom == null) return;
-            Show(findMember, true);
-            Host.SetTooltipText(findMember, F("s_dungeonRoom_findMember_button_tooltip", (int) helperRoom.RewardCount));   // :848
+            if (!room.IsGlobal || room.IsUseFindMember)
+            {
+                var helperRoom = owner.Table.GetRoom1004();
+                if (helperRoom == null) return;
+                Show(findMember, true);
+                Host.SetTooltipText(findMember, F("s_dungeonRoom_findMember_button_tooltip", (int) helperRoom.RewardCount));   // :848
+            }
             var rewardCount = Host.Child("rewardCount", helpCoinInfo);
             SetHtml(rewardCount, F("s_dungeonRoom_helper_reward_count", WeeklyRewardCountText(0x3eb)));
             var icon = Host.Child("m_dungeonHelperIcon", helpCoinInfo);
@@ -729,6 +737,8 @@ public sealed class DungeonRoomInfoPanel
     /// (:984-987). Each key is read with CInputKeyHandler::IsKeyDown(key, true, 0), whose bDebugOnly flag answers false while the debug mode
     /// is off (unit_14116d540_inputkeyhandler.cpp:180, <see cref="InputKeyHandler.IsKeyDown"/>), so a normal player never takes the box path. A tradable entry's item has its trade count set to 0
     /// (SetTransferCount(0), :1040; <see cref="Item.MadeTransferCount"/>), so its tooltip shows the made item's trade lines with no count left.
+    /// The global client (@0x1409f99b0) sorts nothing (the event boxes' items, then the row's) and sets no trade count; it lists nothing
+    /// for a room without a preview row, where the drop boxes are still listed here.
     /// </summary>
     void RefreshRewardPreview()
     {
@@ -737,7 +747,8 @@ public sealed class DungeonRoomInfoPanel
         if (owner.LocalPlayer() is not { } me || Room == null) return;
         var tables = Model.Tables;
         bool boxes = Hooks.KeyDown is { } down && InputKeyHandler.IsKeyDown(down(0x2a), true) && InputKeyHandler.IsKeyDown(down(0x1d), true);   // :984-987 spPreview.AssignRaw(NULL)
-        var items = PreviewItems(tables, Room, owner.LocalJobGroup(), me.Level, Hooks.EventBoxIds?.Invoke(Room.Id, Room.GroupType), boxes);
+        bool gms2 = Hooks.IsGms2?.Invoke() == true;
+        var items = PreviewItems(tables, Room, owner.LocalJobGroup(), me.Level, Hooks.EventBoxIds?.Invoke(Room.Id, Room.GroupType), boxes, sorted: !gms2);
         for (int i = 0; i < rewardItems.Length; i++)
         {
             var slot = rewardItems[i];
@@ -745,7 +756,7 @@ public sealed class DungeonRoomInfoPanel
             if (i >= items.Count) { Host.Invoke(slot, "setData", ""); continue; }
             var item = Item.Create(tables.Items, items[i].ItemId, items[i].Rank);
             if (item == null) continue;                         // FUN_14052b130 gave none: the slot stays as it was
-            if (items[i].Tradable) item.MadeTransferCount = 0;  // :1040 SetTransferCount(0)
+            if (items[i].Tradable && !gms2) item.MadeTransferCount = 0;  // :1040 SetTransferCount(0)
             if (items[i].Tag == RewardPreviewItemTag.New) item.IsNew = true;
             else if (items[i].Tag == RewardPreviewItemTag.Event) item.IsEvent = true;
             Host.SetVisible(slot, true);
@@ -759,7 +770,7 @@ public sealed class DungeonRoomInfoPanel
     /// unique items of each of <paramref name="eventBoxIds"/> (the running events' custom boxes), which carry the Event tag. The drop
     /// context's job is the job group, 10 for group 1 (:967-969), in both box paths.
     /// </summary>
-    public static List<RewardPreviewItem> PreviewItems(GameTables tables, DungeonRoomData room, int job, int level, IReadOnlyList<uint> eventBoxIds = null, bool boxesOnly = false)
+    public static List<RewardPreviewItem> PreviewItems(GameTables tables, DungeonRoomData room, int job, int level, IReadOnlyList<uint> eventBoxIds = null, bool boxesOnly = false, bool sorted = true)
     {
         var items = new List<RewardPreviewItem>();
         int dropJob = job == 1 ? 10 : job;
@@ -796,7 +807,7 @@ public sealed class DungeonRoomInfoPanel
                 foreach (var r in rewards.Items) items.Add(new RewardPreviewItem { ItemId = (int) r.ItemId, Rank = r.Rank });
             }
         }
-        SortPreview(tables.Items, items);
+        if (sorted) SortPreview(tables.Items, items);
         return items;
     }
 
@@ -1102,7 +1113,7 @@ public sealed class DungeonRoomInfoPanel
                 p.Frame(icon, DungeonRewardDialogController.RankName(r));   // GetRankName (@0x14031c9d0, dungeonroom.cpp:272)
                 p.SetText(Host.Child("highScore", summary), ScoreText(best));
             }
-            short seasonScore = (short)p.Records.GetRoomScore68(room.Id);
+            short seasonScore = p.Records.GetRoomScore68(room.Id);
             if (seasonScore >= 0) p.SetText(Host.Child("seasonScore", summary), ScoreText(seasonScore));
         }
 

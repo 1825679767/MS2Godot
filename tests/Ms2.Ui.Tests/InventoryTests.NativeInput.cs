@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -28,6 +29,57 @@ public partial class InventoryTests
     static (double X, double Y) OnStage(BagWindowHost n, double x, double y) => n.Entity.LocalToGlobal(x, y);
     static void MoveTo(BagWindowHost n, double lx, double ly) { var (x, y) = OnStage(n, lx, ly); n.Player.MouseMove(x, y); }
     static void MoveToSlot(BagWindowHost n, int shown) { var (x, y) = n.Window.SlotPlace(shown); MoveTo(n, x + 30, y + 30); }
+
+    /// <summary>What a finger finds in the native bag: an item with its double click, an empty slot without, the bar and the ground.</summary>
+    [Test, GameData]
+    public void AFingerFindsTheNativeBagsParts()
+    {
+        Packs();
+        var (n, _, _, _) = NativeDragBag(96, m => Named(m, 1) is { Length: > 0 } ids ? new[] { Bag(ids[0], 60, 0, 1) } : Array.Empty<EquipItem>());
+        WindowLook At(double x, double y) { var (sx, sy) = OnStage(n, x, y); return n.Look(sx, sy); }
+        var (ax, ay) = n.Window.SlotPlace(0);
+        var item = At(ax + 30, ay + 30);
+        Assert.That((item.Hit, item.Spot, item.Row, item.Double, item.Right), Is.EqualTo((FingerHit.Target, FingerSpot.Slot, BagWindow.SlotStep, true, true)));
+        var (bx, by) = n.Window.SlotPlace(1);
+        Assert.That((At(bx + 30, by + 30).Hit, At(bx + 30, by + 30).Double), Is.EqualTo((FingerHit.Target, false)));
+        Assert.That(At(BagWindow.ScrollX + 12, BagWindow.ScrollY + BagWindow.ArrowHeight + 5).Spot, Is.EqualTo(FingerSpot.Handle));
+        Assert.That(At(BagWindow.CloseX + 13, BagWindow.CloseY + 13).Hit, Is.EqualTo(FingerHit.Target));
+        Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));
+    }
+
+    /// <summary>A notch moves the bag by the lines of the scroll speed option, once and not by their square.</summary>
+    [Test, GameData]
+    public void AWheelNotchMovesTheNativeBagByTheLinesOfTheOption()
+    {
+        Packs();
+        var (n, _, model, _) = NativeDragBag(96, _ => Array.Empty<EquipItem>());
+        model.UiScrollSpeed = () => 3;
+        Assert.That(n.Window.LastRow, Is.GreaterThan(6));
+        MoveToSlot(n, 0); n.Player.Tick();
+        Assert.That(UiScrollPolicy.DispatchWheel(n.Player, -1, 3), Is.EqualTo(3));
+        n.Player.Tick();
+        Assert.That(n.Window.FirstRow, Is.EqualTo(3));
+        n.Player.Wheel(-1); n.Player.Tick();
+        Assert.That(n.Window.FirstRow, Is.EqualTo(4), "a finger's step");
+    }
+
+    /// <summary>The same in the client's own movie: a slot says it is one, and the list under it scrolls by its rows.</summary>
+    [Test, GameData]
+    public void AFingerFindsTheMovieBagsSlot()
+    {
+        Packs();
+        var (h, c, _) = Load();
+        AsDisplayObject Find(AsDisplayObject o)
+        {
+            if (o != h.Player.Stage && Rt.ToString(h.Get(o, "binding")) == "InventoryDialog.0") return o;
+            if (o is AsContainer k) foreach (var d in k.Children.ToList()) if (Find(d) is { } found) return found;
+            return null;
+        }
+        var b = Find((AsDisplayObject)h.Entity).GetBounds(null);
+        var look = WindowTargets.At(h.Player, (AsDisplayObject)h.Entity, c.Movie, b.X + b.W / 2, b.Y + b.H / 2);
+        Assert.That((look.Hit, look.Spot, look.Double, look.Right), Is.EqualTo((FingerHit.Target, FingerSpot.Slot, true, true)));
+        Assert.That(look.Row, Is.InRange(20, 200));
+    }
 
     [Test, GameData]
     public void ANameTypedIntoTheNativeBagIsListedPickedAndFound()

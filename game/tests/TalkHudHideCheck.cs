@@ -334,7 +334,7 @@ public partial class TalkHudHideDriver : Node
             // page's screen effect tween still runs, a 1000 ms fade on the first postbox talk's first page); after it the component's base
             // vfunc_2 (cinematiccomponent.cpp:275) ends the talk with SendNpcTalkMode0, which without an npc sends nothing (:1445) and resets
             var c = Get(talk, "side") as Ms2.Ui.Hud.TalkCinematicController;
-            bool CanNext() => c?.Host?.Entity != null && Ms2.Avm2.Rt.ToBoolean(c.Host.Invoke("canNext"));
+            bool CanNext() => c?.Host?.Entity != null && (c.Native?.CanNext ?? Ms2.Avm2.Rt.ToBoolean(c.Host.Invoke("canNext")));
             var page = Get(c, "shown") as Ms2.Ui.Hud.TalkCinematicController.TalkContent;
             bool fading = !CanNext();
             GD.Print($"talk hud hide: postbox, Esc: page screen effect {page?.ScreenEffectMovie}/{page?.ScreenEffectAction}/{page?.ScreenEffectValue}, fading {fading}");

@@ -79,6 +79,7 @@ public sealed class ClientLua
         Native("math", "abs", a => Math.Abs(N(a[0])));
         Native("math", "ceil", a => Math.Ceiling(N(a[0])));
         Native("math", "sqrt", a => Math.Sqrt(N(a[0])));
+        Native("math", "log", a => Math.Log(N(a[0])));
         Native("math", "pow", a => Math.Pow(N(a[0]), N(a[1])));
         Native("math", "max", a => a.Select(N).Aggregate((x, y) => y > x ? y : x));
         Native("math", "min", a => a.Select(N).Aggregate((x, y) => y < x ? y : x));

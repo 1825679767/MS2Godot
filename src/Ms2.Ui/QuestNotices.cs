@@ -90,6 +90,9 @@ public sealed class QuestNotices
     public Func<int, int, bool> ItemFitsJob = (_, _) => true;
     /// <summary>CGameRule::FUN_1404774a0(0x31, pcBang): the quest exp hot time ability's per mille sum; the argument is the PC bang flag.</summary>
     public Func<bool, int> HotTimeTotal = _ => 0;
+    /// <summary>The global client's hot time (@0x140be1670): the rate and the flat value a special ability (0x31 quest exp, 0x32 quest meso) adds;
+    /// null on a Korean connection, whose client adds <see cref="HotTimeTotal"/> to the exp alone.</summary>
+    public Func<int, (float Rate, float Flat)?> HotTimeAdded = _ => null;
     /// <summary>The local player has a PC bang grade above 0 (PC::FUN_141658f30).</summary>
     public Func<bool> PcBang = () => false;
     /// <summary>CGameRule::GetQuestAdditionalRewardRate(type, subtype, index): the event rate in 1/10000, 0 without an event.</summary>
@@ -243,7 +246,8 @@ public sealed class QuestNotices
                 uint bonus = AdditionalRate(type, subtype, 0);
                 if (bonus != 0) multiplier = (float)bonus / 10000.0f;
                 long extra = 0;
-                if (useBonus)
+                if (useBonus && HotTimeAdded(0x31) is { } added) extra = Added(exp, added);
+                else if (useBonus)
                 {
                     float rate = 1.0f + (float)HotTimeTotal(PcBang()) / 1000.0f;
                     extra = (long)((float)exp * rate - (float)exp);
@@ -257,8 +261,9 @@ public sealed class QuestNotices
                 float multiplier = 0;
                 uint bonus = AdditionalRate(type, subtype, 1);
                 if (bonus != 0) multiplier = (float)bonus / 10000.0f;
+                long extra = useBonus && HotTimeAdded(0x32) is { } added ? Added(money, added) : 0;
                 money = (long)((float)money * (1.0f + multiplier));
-                ShowMoneyToast(money, 0);
+                ShowMoneyToast(money, extra);
             }
             if (reward != 0)
             {
@@ -270,6 +275,9 @@ public sealed class QuestNotices
                 var rows = d.AcceptRewards;
                 for (int i = 0; i < rows.Count; i++) Row(rows[i], i, d.AcceptForEveryone, rows.Count);
             }
+
+            static long Added(long value, (float Rate, float Flat) by) =>
+                (long)((float)value * (by.Rate + 1.0f) + (float)(long)by.Flat - (float)value);
 
             // one Korean list, whose rows from the index "korean" on ask for the job; the global client's (GMS2 @0x140be1670) two lists: the
             // first for everybody, the second asks for the job and does not look at the event's item rate

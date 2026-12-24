@@ -157,10 +157,12 @@ public partial class SettingsFileCheck : Node
         {
             ("Save", () => Settings.Save(null, null)),
             ("SavePhotoModeKeys", () => Settings.SavePhotoModeKeys(1, 2)),
+            ("SaveCompactPanel", () => Settings.SaveCompactPanel(true, false)),
             ("SaveNightBrightness", () => Settings.SaveNightBrightness(50)),
             ("SaveMonitor", () => Settings.SaveMonitor(0)),
             ("SaveUiScale", () => Settings.SaveUiScale(125)),
             ("SaveQuickSetupState", () => Settings.SaveQuickSetupState("done")),
+            ("SaveNewsSeen", () => Settings.SaveNewsSeen("2026-01-01")),
             ("SaveCameraShakeStrength", () => Settings.SaveCameraShakeStrength(50)),
             ("options Save", () => options.Save([new("talk_single_click", true)])),
             ("options SaveChoices", () => options.SaveChoices([new("window_animation", 0)])),

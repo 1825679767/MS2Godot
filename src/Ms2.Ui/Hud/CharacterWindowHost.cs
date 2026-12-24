@@ -1,4 +1,5 @@
 using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -51,6 +52,36 @@ public sealed class CharacterWindowHost : NativeWindowHost
 
     protected override string SlotAt(double x, double y) =>
         Window.HitTest(x, y) is { Part: CharacterSpot.Slot or CharacterSpot.Config } h ? Window.Binding(h.Index) : null;
+
+    /// <summary>A double click on a slot does nothing here; a right click takes the item off, one's own only. A stat point is spent by
+    /// its plus, so that button wants to be hit itself.</summary>
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        double row = Window.Wide && Window.LastStatScroll > 0 && x >= CharacterWindow.StatX && x < CharacterWindow.StatX + CharacterWindow.StatWidth
+            && y >= CharacterWindow.StatY && y < CharacterWindow.StatY + CharacterWindow.StatHeight ? CharacterWindow.StatRow : 0;
+        switch (h.Part)
+        {
+            case CharacterSpot.Slot:
+                return new(FingerHit.Target, FingerSpot.Slot, Right: !controller.PcInfoDialog && Window.Binding(h.Index) is { } slot && ItemIn(slot) != 0);
+            case >= CharacterSpot.Close and <= CharacterSpot.Reset:
+                return new(!Window.Enabled(h.Part) ? FingerHit.None : h.Part == CharacterSpot.Reset ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain);
+            case CharacterSpot.Title:
+                return new(Window.TitlesEnabled ? FingerHit.Target : FingerHit.None, FingerSpot.Plain);
+            case CharacterSpot.TitleRow:
+                return new(FingerHit.Target, FingerSpot.Plain, Window.TitleBar.Last > 0 ? CharacterWindow.ListRow : 0);
+            case CharacterSpot.Tab or CharacterSpot.Config:
+                return new(FingerHit.Target, FingerSpot.Plain);
+            case CharacterSpot.StatPlus:
+                return new(Window.Point(h.Index).CanAdd ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain);
+            case CharacterSpot.TitleUp or CharacterSpot.TitleDown or CharacterSpot.TitleThumb or CharacterSpot.TitleTrack or CharacterSpot.StatThumb or CharacterSpot.StatTrack:
+                return new(FingerHit.Target, FingerSpot.Handle);
+            case CharacterSpot.Avatar when Window.AvatarShown:
+                return new(FingerHit.None, FingerSpot.Turn);
+            default:
+                return new(FingerHit.None, FingerSpot.Plain, row);
+        }
+    }
 
     protected override long ItemIn(string binding) => controller.ItemIn(binding);
 

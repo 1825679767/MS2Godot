@@ -47,7 +47,7 @@ public class DynamicActionDialogTests
         tables ??= GameTables.Shared(packs, "en");
     }
 
-    static Rig Load(Action<Rig> setup)
+    static Rig Load(Action<Rig> setup, Action<DynamicActionDialogController> more = null)
     {
         Data();
         var r = new Rig();
@@ -62,6 +62,7 @@ public class DynamicActionDialogTests
             Send = r.Sent.Add,
             ShowBox = r.Boxes.Add,
         };
+        more?.Invoke(c);
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
         var h = new UiHost(p, c, new UiModel(tables) { Keys = r.Keys });
@@ -100,6 +101,29 @@ public class DynamicActionDialogTests
         r.C.OnCallback("onSort", new object[] { true });
         Assert.That(r.C.SortFlag, Is.True);
         Assert.That(Ids(r.C), Is.EqualTo(new uint[] { 12, 13, 11, 10 }));
+    }
+
+    /// <summary>The GMS2 client's list (@0x140d3f330): the order the emotions were learnt in, isLocked for a skill the skill system refuses
+    /// now, asked anew at each list, rows of 5 with at least 15 cells.</summary>
+    [Test]
+    [GameData]
+    public void TheGms2ListKeepsTheOrderLearntAndLocksWhatCannotBeUsed()
+    {
+        var refused = new HashSet<uint> { 11 };
+        var r = Load(r =>
+        {
+            foreach (uint id in new uint[] { 10, 11, 12, 13 }) r.Skill(id);
+            r.List.Apply(new EmoteMessage.List(new[] { E(12, sort: 5), E(11, perm: true), E(13, sort: 3), E(10, perm: true) }), 0);
+        }, c => { c.IsGms2 = true; c.LockedNow = () => refused.Contains; });
+        uint[] Locked() => r.C.Actions.OfType<Dictionary<string, object>>().Where(a => (int)a["isLocked"] == 1).Select(a => (uint)a["id"]).ToArray();
+        Assert.That(Ids(r.C), Is.EqualTo(new uint[] { 12, 11, 13, 10 }));
+        Assert.That(Locked(), Is.EqualTo(new uint[] { 11 }));
+        Assert.That(Cells(r.C), Is.EqualTo(15));
+        refused.Clear(); refused.Add(13);
+        r.C.Refresh();
+        Assert.That(Locked(), Is.EqualTo(new uint[] { 13 }));
+        List<object> Padded(int n) { var l = new List<object>(new object[n]); DynamicActionDialogController.PadEntriesToGrid(l, true); return l; }
+        Assert.That(new[] { 0, 15, 16, 20, 21 }.Select(n => Padded(n).Count), Is.EqualTo(new[] { 15, 15, 20, 20, 25 }));
     }
 
     [Test]

@@ -1,0 +1,57 @@
+# What the players read in the "What's new" window after an update. The window shows the versions the player has not seen yet;
+# the options (Backup & Support) open it with all of them. How to add one: docs/client-builds.md, "The What's new window".
+#
+# Newest version first. A version begins with its date, a second one of the same day has a number behind it: [2026-12-24.2]
+# Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
+
+[2026-12-24.2]
+en: On phones the quests and the party fold to small strips. Tap them for the quest list or a member's menu. Options, Touch brings the full view back.
+ko: \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uD018\uC2A4\uD2B8\uC640 \uD30C\uD2F0\uAC00 \uC791\uAC8C \uC811\uD799\uB2C8\uB2E4. \uB204\uB974\uBA74 \uD018\uC2A4\uD2B8 \uBAA9\uB85D\uC774\uB098 \uD30C\uD2F0\uC6D0 \uBA54\uB274\uAC00 \uC5F4\uB9BD\uB2C8\uB2E4. \uC635\uC158 > \uD130\uCE58\uC5D0\uC11C \uC804\uCCB4 \uD45C\uC2DC\uB85C \uB418\uB3CC\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+en: On phones and tablets every window opens larger, a finger scrolls its lists, and the back key closes one window at a time.
+ko: \uD734\uB300\uD3F0\uACFC \uD0DC\uBE14\uB9BF\uC5D0\uC11C \uBAA8\uB4E0 \uCC3D\uC774 \uB354 \uD06C\uAC8C \uC5F4\uB9AC\uACE0, \uC190\uAC00\uB77D\uC73C\uB85C \uBAA9\uB85D\uC744 \uB118\uAE30\uBA70, \uB4A4\uB85C \uBC84\uD2BC\uC740 \uCC3D\uC744 \uD558\uB098\uC529 \uB2EB\uC2B5\uB2C8\uB2E4.
+en: The quest journal has a search field. It finds quests by name, also on phones.
+ko: \uD018\uC2A4\uD2B8 \uC77C\uC9C0\uC5D0 \uAC80\uC0C9\uB780\uC774 \uC0DD\uACBC\uC2B5\uB2C8\uB2E4. \uD734\uB300\uD3F0\uC5D0\uC11C\uB3C4 \uC774\uB984\uC73C\uB85C \uD018\uC2A4\uD2B8\uB97C \uCC3E\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+en: A link to a dungeon room that is closed says so and opens the dungeon window. The window stayed shut after that before.
+ko: \uB2EB\uD78C \uB358\uC804 \uBC29\uC758 \uB9C1\uD06C\uB97C \uB204\uB974\uBA74 \uC548\uB0B4\uC640 \uD568\uAED8 \uB358\uC804 \uCC3D\uC774 \uC5F4\uB9BD\uB2C8\uB2E4. \uC804\uC5D0\uB294 \uADF8 \uB4A4\uB85C \uCC3D\uC774 \uC5F4\uB9AC\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.
+en: New characters in a one-piece starter outfit no longer show trousers under it.
+ko: \uD55C \uBC8C\uB85C \uB41C \uC2DC\uC791 \uC758\uC0C1 \uC544\uB798\uC5D0 \uBC14\uC9C0\uAC00 \uB354 \uC774\uC0C1 \uBCF4\uC774\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
+en: Global servers: items, boxes, homes, guilds, the market and dungeon results follow the rules of the global game.
+ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uC544\uC774\uD15C, \uC0C1\uC790, \uC9D1, \uAE38\uB4DC, \uB9C8\uCF13, \uB358\uC804 \uACB0\uACFC\uAC00 \uAE00\uB85C\uBC8C \uBC84\uC804\uC758 \uADDC\uCE59\uC744 \uB530\uB985\uB2C8\uB2E4.
+
+[2026-12-24]
+en: On phones the controls are reduced: a large attack button, six skills on four pages, a small map. Options, Touch brings all of them back.
+ko: \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uC870\uC791 \uBC84\uD2BC\uC774 \uC904\uC5C8\uC2B5\uB2C8\uB2E4. \uD070 \uACF5\uACA9 \uBC84\uD2BC, \uB124 \uD398\uC774\uC9C0\uC758 \uC2A4\uD0AC \uC5EC\uC12F \uCE78, \uC791\uC740 \uBBF8\uB2C8\uB9F5\uC774 \uB098\uC635\uB2C8\uB2E4. \uC635\uC158 > \uD130\uCE58\uC5D0\uC11C \uBAA8\uB450 \uB418\uB3CC\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+en: The chat window is drawn anew and stays sharp at every size. On phones it folds to one line, with group chats as tabs.
+ko: \uCC44\uD305\uCC3D\uC744 \uC0C8\uB85C \uADF8\uB824 \uC5B4\uB5A4 \uD06C\uAE30\uC5D0\uC11C\uB3C4 \uC120\uBA85\uD569\uB2C8\uB2E4. \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uD55C \uC904\uB85C \uC811\uD788\uACE0 \uADF8\uB8F9 \uCC44\uD305\uC740 \uD0ED\uC73C\uB85C \uB098\uC635\uB2C8\uB2E4.
+en: Global servers: shops, the market, gathering and rankings follow the rules of the global game.
+ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uC0C1\uC810, \uB9C8\uCF13, \uCC44\uC9D1, \uC21C\uC704\uAC00 \uAE00\uB85C\uBC8C \uBC84\uC804\uC758 \uADDC\uCE59\uC744 \uB530\uB985\uB2C8\uB2E4.
+en: Mails on global servers show amounts of 1,000 mesos and more.
+ko: \uAE00\uB85C\uBC8C \uC11C\uBC84\uC758 \uC6B0\uD3B8\uC5D0 1,000\uBA54\uC18C \uC774\uC0C1\uC758 \uAE08\uC561\uC774 \uD45C\uC2DC\uB429\uB2C8\uB2E4.
+en: Chat: your name shows in orange when another player writes it, and the taskbar flashes if the game is behind.
+ko: \uCC44\uD305: \uB2E4\uB978 \uD50C\uB808\uC774\uC5B4\uAC00 \uB0B4 \uC774\uB984\uC744 \uC4F0\uBA74 \uC8FC\uD669\uC0C9\uC73C\uB85C \uD45C\uC2DC\uB418\uACE0, \uAC8C\uC784\uC774 \uB4A4\uC5D0 \uC788\uC73C\uBA74 \uC791\uC5C5 \uD45C\uC2DC\uC904\uC774 \uAE5C\uBC15\uC785\uB2C8\uB2E4.
+en: Options, Performance: a preset for handhelds, and a lower frame rate while you are away.
+ko: \uC635\uC158 > \uC131\uB2A5: \uD734\uB300\uC6A9 \uAE30\uAE30 \uC124\uC815\uACFC \uC790\uB9AC\uB97C \uBE44\uC6B4 \uB3D9\uC548 \uD504\uB808\uC784\uC744 \uB0AE\uCD94\uB294 \uAE30\uB2A5\uC774 \uC0DD\uACBC\uC2B5\uB2C8\uB2E4.
+en: Options, Backup & Support: save your settings as profiles and change between them.
+ko: \uC635\uC158 > \uBC31\uC5C5 \uBC0F \uC9C0\uC6D0: \uC124\uC815\uC744 \uD504\uB85C\uD544\uB85C \uC800\uC7A5\uD558\uACE0 \uBC14\uAFD4 \uC4F8 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+en: Options, Windows: set and name your own pins on the minimap, also with Shift+click on it.
+ko: \uC635\uC158 > \uCC3D: \uBBF8\uB2C8\uB9F5\uC5D0 \uB098\uB9CC\uC758 \uD540\uC744 \uB193\uACE0 \uC774\uB984\uC744 \uBD99\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uBBF8\uB2C8\uB9F5\uC744 Shift+\uD074\uB9AD\uD574\uB3C4 \uB429\uB2C8\uB2E4.
+en: This window shows what has changed after an update.
+ko: \uC5C5\uB370\uC774\uD2B8 \uD6C4 \uC774 \uCC3D\uC5D0\uC11C \uBC14\uB010 \uC810\uC744 \uBCFC \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+
+[2026-12-23]
+en: The camera pulls back near bosses and large objects.
+ko: \uBCF4\uC2A4\uB098 \uD070 \uBB3C\uCCB4 \uADFC\uCC98\uC5D0\uC11C \uCE74\uBA54\uB77C\uAC00 \uB4A4\uB85C \uBB3C\uB7EC\uB0A9\uB2C8\uB2E4.
+en: Maps, weather and skills show their full-screen effects.
+ko: \uB9F5, \uB0A0\uC528, \uC2A4\uD0AC\uC758 \uC804\uCCB4 \uD654\uBA74 \uD6A8\uACFC\uAC00 \uB098\uC635\uB2C8\uB2E4.
+en: Place hats, hair tails and makeup by dragging them on your character.
+ko: \uBAA8\uC790, \uBB36\uC740 \uBA38\uB9AC, \uD654\uC7A5\uC744 \uCE90\uB9AD\uD130 \uC704\uC5D0\uC11C \uB04C\uC5B4 \uC704\uCE58\uB97C \uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+en: Pony tails show under hats.
+ko: \uBAA8\uC790\uB97C \uC368\uB3C4 \uBB36\uC740 \uBA38\uB9AC\uAC00 \uBCF4\uC785\uB2C8\uB2E4.
+en: The character window shows your wedding ring.
+ko: \uCE90\uB9AD\uD130 \uCC3D\uC5D0 \uACB0\uD63C\uBC18\uC9C0\uAC00 \uD45C\uC2DC\uB429\uB2C8\uB2E4.
+en: The beauty shop shows tooltips and its fee.
+ko: \uBDF0\uD2F0\uC20D\uC5D0 \uB3C4\uC6C0\uB9D0\uACFC \uC694\uAE08\uC774 \uD45C\uC2DC\uB429\uB2C8\uB2E4.
+en: Item previews show their picture or film again.
+ko: \uC544\uC774\uD15C \uBBF8\uB9AC\uBCF4\uAE30\uC758 \uADF8\uB9BC\uACFC \uC601\uC0C1\uC774 \uB2E4\uC2DC \uB098\uC635\uB2C8\uB2E4.
+en: Sounds repeat and fade as they should.
+ko: \uC18C\uB9AC\uAC00 \uC81C\uB300\uB85C \uBC18\uBCF5\uB418\uACE0 \uC790\uC5F0\uC2A4\uB7FD\uAC8C \uC0AC\uB77C\uC9D1\uB2C8\uB2E4.

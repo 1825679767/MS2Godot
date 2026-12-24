@@ -1529,6 +1529,9 @@ public sealed class MessageBoxController : UiController
     /// <summary>The shown box of the form that draws it, null when none.</summary>
     public object MovieBox() => HasRoot ? form.Current : null;
 
+    /// <summary>The movie puts a box on its popup canvas (PopUpManager.showModal); its entity stays empty.</summary>
+    public override Avm2.Flash.AsDisplayObject ShownPart => MovieBox() as Avm2.Flash.AsDisplayObject;
+
     /// <summary>GetInputText @0x141a04da0: the typed text of the box the callback got; "" without an input.</summary>
     public string InputText(MessageBoxData box) => box?.MovieBox is { } shown ? form.InputText(shown) ?? "" : "";
 

@@ -46,6 +46,7 @@ src/Ms2.Ui/AchieveTexts.cs	(int)target	-	game data
 src/Ms2.Ui/ActionCaption.cs	name	-	game data
 src/Ms2.Ui/AddressTable.cs	homeName	1	masked where it is drawn: the address goes through the address mask
 src/Ms2.Ui/AddressTable.cs	name	-	game data
+src/Ms2.Ui/AddressTable.cs	name ?? ""	1	free text a player wrote: the home's name
 src/Ms2.Ui/BlindList.cs	target	-	game data
 src/Ms2.Ui/BuddyBook.cs	F(0x5ff, m.Name)	1	masked where it is drawn: F puts ShownName on it
 src/Ms2.Ui/BuddyBook.cs	F(0x600, m.Name)	1	masked where it is drawn: F puts ShownName on it
@@ -188,7 +189,7 @@ src/Ms2.Ui/Hud/ItemEnchantDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemEnchantTransformDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemEventOpenBoxController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	LockItemText(lockId, LockLevel(Target))	-	game data
-src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	Tip.RemakeOptionText(Target, 2, true, out _)	-	game data
+src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	MainRow(Target) + Tip.RemakeOptionText(Target, 2, true, out _)	-	game data
 src/Ms2.Ui/Hud/ItemRemakeScrollDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/ItemRepackingScrollDialogController.cs	Colored(Tip.Name(target), target.Rarity)	-	game data
 src/Ms2.Ui/Hud/ItemRepackingScrollDialogController.cs	name	-	game data
@@ -203,6 +204,7 @@ src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	ColoredName(target)	-	game 
 src/Ms2.Ui/Hud/ItemSocketSystemSocketTransferPage.cs	TargetName	-	game data
 src/Ms2.Ui/Hud/ItemSocketSystemSocketUnlockPage.cs	SelectedName	-	game data
 src/Ms2.Ui/Hud/ItemTreasureMapDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/KeySettingSelectController.cs	name	-	game data
 src/Ms2.Ui/Hud/KeySettingSelectController.cs	target	-	game data
 src/Ms2.Ui/Hud/LapenshardSystemController.cs	tabs[i].Name	-	game data
 src/Ms2.Ui/Hud/LapenshardUpgradePanels.cs	name	-	game data
@@ -233,7 +235,7 @@ src/Ms2.Ui/Hud/MessageBoxLayout.cs	m.Of.Name	1	the name of a place in the box, n
 src/Ms2.Ui/Hud/MessageBoxWindow.cs	name	1	the name of a callback, not of a person
 src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
-src/Ms2.Ui/Hud/MessengerBrowser.cs	name	5	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	name	6	masked where it is drawn: the line puts the sender's label on it, and the alert for the player's own name hides its detail
 src/Ms2.Ui/Hud/MessengerBrowser.cs	name ?? ""	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	target	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerController.cs	Ms2.Net.Packets.ChatStickerRequest.Send(id, Name, SelectedType())	1	stays real: the request, the menu and the reply target need the real name
@@ -404,6 +406,7 @@ src/Ms2.Ui/Items/ItemTooltip.Maid.cs	string.IsNullOrEmpty(maid.Profile?.Name) ? 
 src/Ms2.Ui/Items/ItemTooltip.Merge.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.QuestInfo.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Set.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Socket.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Socket.cs	bindName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/Items/ItemTooltip.cs	name	-	game data
 src/Ms2.Ui/Items/PetActor.cs	name	-	game data
@@ -413,6 +416,8 @@ src/Ms2.Ui/OwnStateExit.cs	name	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data
+src/Ms2.Ui/Phone/PinsView.cs	p.Name	1	the name the user typed: the map pin's
+src/Ms2.Ui/Phone/ProfilesView.cs	p.Name	1	the name the user typed: the settings profile's
 src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data
 src/Ms2.Ui/QuestUserFindAction.cs	targetName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/ServerListDialogController.cs	s.Name	-	game data

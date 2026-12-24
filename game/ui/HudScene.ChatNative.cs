@@ -11,11 +11,12 @@ public partial class HudScene
     Task<Native.NativeWindowArt> chatArtStarted;
     bool chatArtBroken;
 
-    /// <summary>The windows' pictures are flattened on a worker while the rest of the display is made.</summary>
+    /// <summary>The windows' pictures are flattened on a worker while the rest of the display is made: a part of the HUD, on the
+    /// screen with the first frame. Not beside the phone's chat, which has its own (<see cref="PreparePhoneChatArt"/>).</summary>
     void PrepareChatArt()
     {
-        if (!Settings.OriginalInventory && !chatArtBroken && chatArt == null && assets != null)
-            chatArtStarted ??= Native.NativeWindowArt.Start(assets, Native.ChatCanvas.Movie, Native.ChatCanvas.Ask);
+        if (!Settings.OriginalInventory && !chatArtBroken && chatArt == null && assets != null && !WantsPhoneChat())
+            chatArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.ChatCanvas.Movie, Native.ChatCanvas.Ask);
     }
 
     /// <summary>The windows' pictures, null when the movie is shown.</summary>

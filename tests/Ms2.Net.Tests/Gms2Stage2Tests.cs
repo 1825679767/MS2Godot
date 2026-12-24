@@ -24,7 +24,7 @@ public class Gms2Stage2Tests {
     }
 
     [Test]
-    public void FieldAddItemWithoutAReceiverIsAnyonesAndAnItemReadsItsBody() {
+    public void FieldAddItemWithoutAReceiverReadsItsBody() {
         var w = new ByteWriter();
         w.WriteInt(42); w.WriteInt(20000001); w.WriteInt(2); w.WriteBool(false);
         w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteInt(0); w.WriteInt(0); w.WriteByte(0);
@@ -32,9 +32,24 @@ public class Gms2Stage2Tests {
         Gms2CharacterListLayoutTests.WriteBody(w);
         var r = Reader(w);
         var d = FieldAddItem.Read(r, Gms);
-        Assert.That(d.OwnerType, Is.EqualTo((byte) 2));
+        Assert.That(d.OwnerType, Is.EqualTo((byte) 0));
         Assert.That(d.Item, Is.Not.Null);
         Assert.That(r.Available, Is.EqualTo(0));
+    }
+
+    /// <summary>Without an owner only type 2 is anyone's; types 0 and 1 are nobody's, so no drop is made (0x14095c410).</summary>
+    [TestCase((byte) 0, false)]
+    [TestCase((byte) 1, false)]
+    [TestCase((byte) 2, true)]
+    public void AGlobalDropWithoutAnOwnerIsAnyonesOnlyByItsType(byte type, bool allowed) {
+        var w = new ByteWriter();
+        w.WriteInt(45); w.WriteInt(90000001); w.WriteInt(20); w.WriteByte(0);
+        w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteInt(9); w.WriteInt(0); w.WriteByte(type);
+        w.WriteInt(1); w.WriteShort(0); w.WriteBool(false); w.WriteBool(false);
+        var r = Reader(w);
+        var d = FieldAddItem.Read(r, Gms);
+        Assert.That(r.Available, Is.Zero);
+        Assert.That((d.OwnerType, d.IsPickupAllowed(0x77)), Is.EqualTo((type, allowed)));
     }
 
     /// <summary>Type 2 comes with receiver uid 0 (a drop with no character), so it is anyone's; type 0 is the receiver's own.</summary>
@@ -50,6 +65,20 @@ public class Gms2Stage2Tests {
             Assert.That(d.IsPickupAllowed(0x55), Is.EqualTo(type == 2), $"type {type}: another character");
             Assert.That(d.IsPickupAllowed(0x77), Is.True, $"type {type}: the receiver");
         }
+    }
+
+    /// <summary>The first byte is the number of owners (@0x140c0f1c0), each with its uid; the drop is any of theirs and nobody else's.</summary>
+    [Test]
+    public void FieldAddItemReadsEveryOwner() {
+        var w = new ByteWriter();
+        w.WriteInt(44); w.WriteInt(90000001); w.WriteInt(20); w.WriteByte(3); w.WriteLong(0x11); w.WriteLong(0x22); w.WriteLong(0x33);
+        w.WriteFloat(1f); w.WriteFloat(2f); w.WriteFloat(3f); w.WriteInt(9); w.WriteInt(0); w.WriteByte(0);
+        w.WriteInt(4); w.WriteShort(1); w.WriteBool(false); w.WriteBool(true);
+        var r = Reader(w);
+        var d = FieldAddItem.Read(r, Gms);
+        Assert.That(r.Available, Is.Zero);
+        Assert.That((d.OwnerUid, d.Position.Z, d.SourceObjectId, d.Rarity, d.PetTrap), Is.EqualTo((0x11L, 3f, 9, 4, true)));
+        Assert.That(new[] { 0x11L, 0x22L, 0x33L, 0x44L }.Select(d.IsPickupAllowed), Is.EqualTo(new[] { true, true, true, false }));
     }
 
     [Test]
@@ -103,7 +132,7 @@ public class Gms2Stage2Tests {
         w.WriteByte(1); w.WriteInt(0); w.WriteInt(0); w.WriteInt(250); w.WriteInt(300);   // cost: type, item, tag, price, sale
         w.WriteByte(2); w.WriteInt(500); w.WriteInt(10); w.WriteInt(3); w.WriteInt(0); w.WriteString("a,b");
         w.WriteInt(0); w.WriteInt(0); w.WriteByte(0); w.WriteShort(0); w.WriteByte(0); w.WriteShort(0); w.WriteBool(false);
-        w.WriteShort(5); w.WriteByte(0); w.WriteByte(1); w.WriteString("tag"); w.WriteShort(0); w.WriteInt(0);
+        w.WriteShort(5); w.WriteByte(3); w.WriteByte(1); w.WriteString("tag"); w.WriteShort(0); w.WriteInt(0);
         w.WriteBool(true); w.WriteBool(true);                                              // wear for preview, restricted
         w.WriteBool(true); w.WriteLong(100); w.WriteLong(200); w.WriteShort(1); w.WriteInt(10); w.WriteInt(20); w.WriteByte(1); w.WriteByte(3);
         Gms2CharacterListLayoutTests.WriteBody(w);
@@ -111,7 +140,8 @@ public class Gms2Stage2Tests {
         var p = ShopPacket.Read(r, Gms);
         Assert.That(p.Products, Has.Count.EqualTo(1));
         var e = p.Products[0];
-        Assert.That((e.Serial, e.ItemId, e.Price, e.Limit, e.Bought, e.Bundle, e.Label, e.IconTag, e.Categories), Is.EqualTo((11, 20000001, 250L, 10, 3, 5, 1, "tag", "a,b")));
+        Assert.That((e.Serial, e.ItemId, e.Price, e.Limit, e.Bought, e.Bundle, e.IconTag, e.Categories), Is.EqualTo((11, 20000001, 250L, 10, 3, 5, "tag", "a,b")));
+        Assert.That((e.Label, e.SaleTag), Is.EqualTo((3, 1)), "the label, then the sale tag (CNpcShopProductBase::ReadPacket, GMS2 @0x140741ea0)");
         Assert.That(e.Period.Start, Is.EqualTo(100));
         Assert.That(e.Period.Days, Is.EqualTo(new[] { 3 }));
         Assert.That(r.Available, Is.EqualTo(0));

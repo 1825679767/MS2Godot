@@ -188,8 +188,9 @@ public static class Settings
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
     /// <summary>
-    /// The options row "Original windows": the next open of the bag, the character window and the npc talk and the next item tooltip
-    /// run the original's movie instead of the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// The options row "Original windows": the next open of the bag, the character window, the skill book, the shop, the storage,
+    /// the quest journal and the npc talk and the next item tooltip run the original's movie instead of the ones drawn without it; the chat, the minimap, the own buffs and
+    /// the target bar change at once (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
     /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory
@@ -450,8 +451,68 @@ public static class Settings
     {
         var v = System.Environment.GetEnvironmentVariable(env);
         if (!string.IsNullOrEmpty(v)) return v.Trim();
+        if (section == "render" && Ms2.Formats.Options.HandheldPreset.Holds(key) && HandheldPresetOn)
+            return CfgFileText("res://local.cfg", section, key)?.Trim() ?? HandheldText(key);
         return CfgText(section, key)?.Trim() ?? (section == "render" ? PhoneDefault(key) : null);
     }
+
+    static string HandheldText(string key)
+    {
+        int shortSide = 0;
+        if (key == "fsr") { var screen = DisplayServer.ScreenGetSize(); shortSide = System.Math.Min(screen.X, screen.Y); }
+        return Ms2.Formats.Options.HandheldPreset.TextOf(key, shortSide, CfgText("render", key)?.Trim() ?? PhoneDefault(key));
+    }
+
+    /// <summary>
+    /// The handheld preset (<see cref="Ms2.Formats.Options.HandheldPreset"/>): while it is on, the [render] keys it names read
+    /// its values instead of the player's stored ones. Off by default; [render] handheld_preset in res://local.cfg or
+    /// user://settings.cfg, MS2_HANDHELD_PRESET overrides. The options set it with <see cref="ReapplyHandheldKeys"/>.
+    /// </summary>
+    public static bool HandheldPresetOn
+    {
+        get => handheldPreset ??= RenderFlag(Ms2.Formats.Options.HandheldPreset.Key, false);
+        set => handheldPreset = value;
+    }
+    static bool? handheldPreset;
+
+    /// <summary>Reads the keys the preset names again and puts them in force: after it was switched, and after a save while it
+    /// is on. Lamp shadows and ray tracing follow on the next map, path tracing at the next start, as their own rows do.</summary>
+    public static void ReapplyHandheldKeys()
+    {
+        frameLimit = null;
+        bgFrameLimitOn = null;
+        bgFrameLimit = null;
+        fsr = null;
+        screenAa = null;
+        viewDistance = null;
+        lampShadows = null;
+        rtShadows = null;
+        rtAo = null;
+        pathTracingNext = null;
+        idleFrameCap = null;   // its default follows the preset
+        RendererSettings.ApplyFsr();
+        RendererSettings.ApplyScreenAa();
+        RendererSettings.ApplyFrameLimit();
+        Field.Active?.ApplyViewDistance();
+    }
+
+    /// <summary>
+    /// The idle frame cap's minutes (<see cref="Ms2.Formats.Options.IdleFrameCap"/>; 0 off, the default; 5 while the handheld
+    /// preset is on and nothing is stored). [render] idle_frame_cap in res://local.cfg or user://settings.cfg,
+    /// MS2_IDLE_FRAME_CAP overrides. <see cref="IdleFrameCapHost"/> reads it once a second.
+    /// </summary>
+    public static int IdleFrameCap
+    {
+        get => idleFrameCap ??= Text("MS2_IDLE_FRAME_CAP", "render", "idle_frame_cap") is { Length: > 0 } v ? ParseIdleFrameCap(v)
+            : HandheldPresetOn ? Ms2.Formats.Options.HandheldPreset.IdleMinutes : 0;
+        set => idleFrameCap = value;
+    }
+    static int ParseIdleFrameCap(string v)
+    {
+        int minutes = Ms2.Formats.Options.IdleFrameCap.Parse(v, out bool known);
+        return known ? minutes : Unknown("idle_frame_cap", v, "off, 5 or 10", "off", minutes);
+    }
+    static int? idleFrameCap;
 
     /// <summary>A phone: a setting nobody stored starts with <see cref="Ms2.Formats.Options.PhonePreset"/>'s value.</summary>
     public static readonly bool Phone = OperatingSystem.IsAndroid() || TestHooks.Env(Hook.PHONE) == "1";
@@ -1898,6 +1959,8 @@ public static class Settings
         "pad_rumble_strength" => "MS2_PAD_RUMBLE_STRENGTH",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
+        "handheld_preset" => "MS2_HANDHELD_PRESET",
+        "idle_frame_cap" => "MS2_IDLE_FRAME_CAP",
         _ => null,
     };
 
@@ -1909,6 +1972,7 @@ public static class Settings
             or "pad_dead_zone" or "pad_rumble_strength" => "game",
         "tooltip_delay" or "cursor_size" => "ui",
         "audio_device" or "audio_mono" => "sound",
+        "chat_name_mark" => "chat",
         var k when Ms2.Formats.Options.TouchOptions.IsKey(k) => Ms2.Formats.Options.TouchOptions.Section,
         _ => "render",
     };
@@ -2003,6 +2067,13 @@ public static class Settings
     }
     static bool? alertOwnDeath;
 
+    public static bool AlertChatName
+    {
+        get => alertChatName ??= CfgFlag("alerts", "alert_chat_name", true);
+        set => alertChatName = value;
+    }
+    static bool? alertChatName;
+
     // ---- [privacy]: streamer mode (Experimental options page) ------------------------------------------------------
 
     /// <summary>Raised when <see cref="StreamerMode"/> changes value so open UI and name tags update at once.</summary>
@@ -2040,7 +2111,8 @@ public static class Settings
         TradeRequest: AlertTradeRequest,
         ReadyCheck: AlertReadyCheck,
         GuildInvite: AlertGuildInvite,
-        OwnDeath: AlertOwnDeath);
+        OwnDeath: AlertOwnDeath,
+        ChatName: AlertChatName);
 
     /// <summary>
     /// Clears cached <c>user://settings.cfg</c> values after an import so subsequent reads reflect the restored file,
@@ -2065,6 +2137,8 @@ public static class Settings
         fsrSharpness = null;
         anisotropic = null;
         screenAa = null;
+        handheldPreset = null;
+        idleFrameCap = null;
         frameLimit = null;
         bgFrameLimitOn = null;
         bgFrameLimit = null;
@@ -2154,6 +2228,7 @@ public static class Settings
         alertReadyCheck = null;
         alertGuildInvite = null;
         alertOwnDeath = null;
+        alertChatName = null;
         streamerMode = null;
         updateCheck = null;
         ReloadChatOptions();
@@ -2236,6 +2311,27 @@ public static class Settings
         return file.Save();
     }
 
+    /// <summary>The newest version of the notes the player has seen (<see cref="Ms2.Ui.Launch.WhatsNew"/>): <c>[client] news_seen</c>
+    /// in <c>user://settings.cfg</c>, empty when it names none. Read from the file each time (once per launch).</summary>
+    public static string NewsSeen
+    {
+        get
+        {
+            var cfg = new ConfigFile();
+            return SettingsFile.Read(cfg, UserConfig) && cfg.HasSectionKey(Ms2.Ui.Launch.WhatsNew.Section, Ms2.Ui.Launch.WhatsNew.Key)
+                ? cfg.GetValue(Ms2.Ui.Launch.WhatsNew.Section, Ms2.Ui.Launch.WhatsNew.Key).AsString()
+                : "";
+        }
+    }
+
+    /// <summary>Writes <see cref="NewsSeen"/>.</summary>
+    public static Error SaveNewsSeen(string version)
+    {
+        var file = SettingsFile.Open();
+        file.Config.SetValue(Ms2.Ui.Launch.WhatsNew.Section, Ms2.Ui.Launch.WhatsNew.Key, version ?? "");
+        return file.Save();
+    }
+
     /// <summary>
     /// Whether a character with no option file yet starts with the game pad on (the quick setup's controls page; the
     /// client starts every new character on keyboard and mouse, defaultcharacteroption.xml, which stays the default).
@@ -2271,6 +2367,8 @@ public static class Settings
         if (!string.IsNullOrEmpty(v)) return v == "1" || v.Equals("true", System.StringComparison.OrdinalIgnoreCase);
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
+            if (path == UserConfig && section == "render" && Ms2.Formats.Options.HandheldPreset.Holds(key) && HandheldPresetOn)
+                return HandheldText(key) == "true";
             var cfg = new ConfigFile();
             if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).AsBool();
@@ -2329,6 +2427,15 @@ public static class Settings
         set => chatWebLinks = value;
     }
 
+    /// <summary>How the player's own name is marked in other players' chat lines (Ms2.Ui.Hud.ChatNameMark: off, name, line;
+    /// [chat] chat_name_mark; the name by default, off draws the lines as the client does).</summary>
+    public static int ChatNameMark
+    {
+        get => chatNameMark ??= Ms2.Ui.Hud.ChatNameMark.Parse(CfgText("chat", "chat_name_mark"));
+        set => chatNameMark = value;
+    }
+    static int? chatNameMark;
+
     /// <summary>Whether shown chat lines are logged as plain text under user://chatlogs/ ([chat] log_to_file; off by default).</summary>
     public static bool ChatLogFile
     {
@@ -2366,6 +2473,7 @@ public static class Settings
         chatCopy = null;
         chatLogFile = null;
         chatWebLinks = null;
+        chatNameMark = null;
     }
 
     /// <summary>Where a [chat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
@@ -2381,6 +2489,7 @@ public static class Settings
             "chat_copy" => local.HasSectionKey("chat", "copy") ? Source.LocalCfg : Source.Player,
             "chat_log_file" => local.HasSectionKey("chat", "log_to_file") ? Source.LocalCfg : Source.Player,
             "chat_web_links" => local.HasSectionKey("chat", "web_links") ? Source.LocalCfg : Source.Player,
+            "chat_name_mark" => local.HasSectionKey("chat", "chat_name_mark") ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [chat] option " + key),
         };
     }
@@ -2754,7 +2863,8 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
 
-    /// <summary>When windows open in their layout for a phone ([touch] touch_windows): auto (a phone), on or off (PhoneUi.Chosen).</summary>
+    /// <summary>The windows' form for fingers ([touch] touch_windows): auto (by the device and its screen), on (as on a phone) or
+    /// off (as on a PC). A window reads it when it opens.</summary>
     public static Ms2.Formats.Options.TouchOptions.Mode TouchWindows
     {
         get => touchWindows ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_windows"));
@@ -2793,6 +2903,32 @@ public static class Settings
         set { touchMenuSide = value; TouchRevision++; }
     }
     static Ms2.Formats.Options.TouchOptions.MenuSide? touchMenuSide;
+
+    /// <summary>The quest tracker and the party frames as one small panel ([touch] touch_compact): 0 on a phone, 1 always, 2 never.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchCompact
+    {
+        get => touchCompact ??= (Ms2.Formats.Options.TouchOptions.Mode)TouchNumber("touch_compact", 0, 0, 2);
+        set { touchCompact = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchCompact;
+
+    /// <summary>What the player left open in the small panel: the quest list and a mission's goals ([touch] compact_quests_open,
+    /// compact_mission_open in user://settings.cfg).</summary>
+    public static (bool List, bool Goals) ReadCompactPanel()
+    {
+        var cfg = new ConfigFile();
+        if (!SettingsFile.Read(cfg, UserConfig)) return (false, false);
+        return (cfg.GetValue("touch", "compact_quests_open", false).AsBool(), cfg.GetValue("touch", "compact_mission_open", false).AsBool());
+    }
+
+    public static void SaveCompactPanel(bool list, bool goals)
+    {
+        var file = SettingsFile.Open();
+        file.Config.SetValue("touch", "compact_quests_open", list);
+        file.Config.SetValue("touch", "compact_mission_open", goals);
+        var err = file.Save();
+        if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} compact panel not saved ({err})");
+    }
 
     /// <summary>The skill page stays after a cast instead of going back to the first ([touch] touch_keep_page).</summary>
     public static bool TouchKeepPage
@@ -2899,6 +3035,7 @@ public static class Settings
         touchChainPlace = null;
         touchLeftHanded = null;
         touchMenuSide = null;
+        touchCompact = null;
         touchKeepPage = null;
         touchCompactControls = null;
         touchFade = null;

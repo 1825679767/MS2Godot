@@ -12,6 +12,9 @@
     <ProjectReference Include="../Ms2.Quest/Ms2.Quest.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../docs/whats-new.txt" LogicalName="whats-new.txt" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Ms2.Ui.Tests" />
   </ItemGroup>
 </Project>

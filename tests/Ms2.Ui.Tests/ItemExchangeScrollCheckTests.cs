@@ -1,6 +1,7 @@
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using NUnit.Framework;
 
@@ -22,6 +23,16 @@ public class ItemExchangeScrollCheckTests
         if (tables != null) return tables;
         packs = TestData.Packs(DataSets.Dir());
         return tables = GameTables.Shared(packs, "en");
+    }
+
+    /// <summary>The count the window opens with: an exchange that costs nothing opens with the most in the KMS client (@0x140f53bb0);
+    /// the GMS2 client (@0x14085a9b0) always opens with 1.</summary>
+    [Test]
+    public void OnlyTheKmsWindowOpensWithTheMost()
+    {
+        int Count(bool gms2, bool exchange, long meso) => ItemExchangeScrollDialogController.DefaultCount(gms2, exchange, meso, 9);
+        Assert.That((Count(false, true, 0), Count(false, true, 5), Count(false, false, 0)), Is.EqualTo((9, 1, 1)));
+        Assert.That((Count(true, true, 0), Count(true, true, 5), Count(true, false, 0)), Is.EqualTo((1, 1, 1)));
     }
 
     static ItemExchangeScrollData Row(long meso = 1000, int receipeCount = 1, params MasteryRecipeTable.Ingredient[] require) =>

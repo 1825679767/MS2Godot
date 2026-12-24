@@ -1,7 +1,8 @@
 namespace Ms2.Ui;
 
-/// <summary>Who draws the windows this client has a drawing of its own for, the bag, the character window, the npc talk and the item tooltips (ours; the original client
-/// has the movies only). One choice for all of them; the names are from when the bag was the only one.</summary>
+/// <summary>Who draws the windows this client has a drawing of its own for: the bag, the character window, the skill book, the
+/// shop, the storage, the quest journal, the npc talk, the chat, the item tooltips, the minimap, the own buffs and the target bar
+/// (ours; the original client has the movies only). One choice for all of them; the names are from when the bag was the only one.</summary>
 public enum BagUiMode
 {
     /// <summary>Drawn without their movies: the default.</summary>

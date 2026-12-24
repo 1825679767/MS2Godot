@@ -131,12 +131,12 @@ public sealed class SidePopupTalkController : UiController
         Func<int, string> hallName, Func<long, string> date)
     {
         if (tickets.Count == 0) return null;
-        const int Kind = 5, Npc = 30000;
+        const int Npc = 30000;
         if (tickets.Count > 1)
-            return new SidePopupTalkParam(Kind, "", "", Npc, "", FieldWarScript, "") { Extra = new[] { ("npc", "Chloris"), ("weddingType", "2") } };
+            return new SidePopupTalkParam(WeddingKind, "", "", Npc, "", FieldWarScript, "") { Extra = new[] { ("npc", "Chloris"), ("weddingType", "2") } };
         var (id, t) = (tickets[0].Key, tickets[0].Value);
         if (halls.Find(t.PackageId, t.HallId) is not { } hall) return null;
-        return new SidePopupTalkParam(Kind, "", "", Npc, "", FieldWarScript, "")
+        return new SidePopupTalkParam(WeddingKind, "", "", Npc, "", FieldWarScript, "")
         {
             Expire = (t.Time + 15 * 60).ToString(System.Globalization.CultureInfo.InvariantCulture),
             UserValue = id.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -150,7 +150,7 @@ public sealed class SidePopupTalkController : UiController
 
     /// <summary>The script CSceneStateGame::OnFieldWar sets (DAT_143ae7a20) and its icon, kind and npc slot.</summary>
     public const string FieldWarScript = "System_FieldWar", FieldWarIcon = "Neirin_normal";
-    public const int FieldWarKind = 4, FieldWarDuration = 30000;
+    public const int FieldWarKind = 4, WeddingKind = 5, FieldWarDuration = 30000;
 
     /// <summary>
     /// CGuideActionSideNpcTalk::vfunc_3 (@0x141386360, guideaction.cpp:1379-1393): a guide event's side NPC talk as a popup of
@@ -196,6 +196,12 @@ public sealed class SidePopupTalkController : UiController
     /// <summary>ShowPopup (@0x140e879a0): without the movie the popup waits and the load is asked for, else it is added.</summary>
     public void ShowPopup(SidePopupTalkParam p)
     {
+        if (away && p.Kind is FieldWarKind or WeddingKind)
+        {
+            waiting.RemoveAll(w => w.Kind == p.Kind);
+            waiting.Add(p);
+            return;
+        }
         if (Host?.Entity == null)
         {
             pending.Add(p);
@@ -372,10 +378,30 @@ public sealed class SidePopupTalkController : UiController
     /// <summary>UIHeadUpDisplay::vfunc_3 (@0x140e878f0, uisidepopuptalk_1.cpp:189): the host unloads the movie on field leave (uiservice.cpp:890).</summary>
     public Action UnloadRequested;
 
+    bool away;
+    readonly List<SidePopupTalkParam> waiting = new();
+
+    /// <summary>Port extension: a phone put the movie away, for its menu, map or open chat. The popups run on unseen, but one with an
+    /// entry button that comes meanwhile waits: the newest of its kind shows when the movie is back, unless its time is over.</summary>
+    public bool Away
+    {
+        get => away;
+        set
+        {
+            if (away == value) return;
+            away = value;
+            if (away || waiting.Count == 0) return;
+            var back = waiting.ToArray();
+            waiting.Clear();
+            foreach (var p in back) if (!long.TryParse(p.Expire, out long expire) || expire > ServerTime()) ShowPopup(p);
+        }
+    }
+
     /// <summary>vfunc_3 (@0x140e878f0): UIHeadUpDisplay's unload, the minimap and quest guide shown, every voice stopped.</summary>
     public void Unload()
     {
         pending.Clear();
+        waiting.Clear();
         UnloadRequested?.Invoke();
         MinimapAndQuestGuideVisible?.Invoke(true);
         foreach (var e in voices.Values) StopEffect?.Invoke(e);
