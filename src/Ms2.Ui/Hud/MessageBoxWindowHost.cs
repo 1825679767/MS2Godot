@@ -27,6 +27,7 @@ public sealed class MessageBoxWindowHost : NativeWindowHost
         public override string TypeName => boxes.TypeName;
         public override bool FullViewportOverlay => true;
         public override bool KeysWhileTextFocused => true;
+        public override bool OpensKeyboard => boxes.OpensKeyboard;
         public override bool VisibleOnLoad => false;
         public override int LoadLayer => boxes.LoadLayer;
         protected override bool IsDialog => false;

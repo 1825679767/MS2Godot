@@ -3535,6 +3535,7 @@ public partial class HudScene : Node, IUiStageHost
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
             return;
         }
+        ReturnCharacter(e);
         CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
@@ -3560,6 +3561,15 @@ public partial class HudScene : Node, IUiStageHost
         bool cast = CastKeys(e);
         if (HoldAttackPress(e, holdId, holdNode)) cast = true;
         if (cast && IsInstanceValid(vp)) vp.SetInputAsHandled();   // the attack and quick slot keys (HudScene.Cast)
+    }
+
+    /// <summary>Return reaches the field with the focus as a character of its own (the window's WM_CHAR), once the windows had the key: some
+    /// take it, and a letter's text needs its line breaks. With Ctrl or Alt it is no such character.</summary>
+    static void ReturnCharacter(InputEvent e)
+    {
+        if (e is InputEventKey { Pressed: true, Keycode: Key.Enter or Key.KpEnter, CtrlPressed: false, AltPressed: false } && !UiFocus.IsTyping
+            && As3View.FocusedInputField(out _) is { multiline: true })
+            Callable.From(static () => { if (As3View.FocusedInputField(out var view) != null) view.Player.TypeReturn(); }).CallDeferred();
     }
 
     /// <summary>
