@@ -64,9 +64,12 @@ public partial class PhoneWindows
 
     // ---- the tooltips ----
 
-    /// <summary>The tooltips' movie at the windows' scale; it can be made after the screen was read.</summary>
-    void ScaleTooltips() =>
-        TooltipLayer.SetScale(Active ? WindowFit.FullScale(form, UiScale.For(screen.Size), screen.PxPerMm, screen.Size.X, screen.Size.Y) : 0f);
+    /// <summary>The tooltips' movie at the windows' scale and inside the safe sides; it can be made after the screen was read.</summary>
+    void ScaleTooltips()
+    {
+        if (Active) TooltipLayer.SetScale(WindowFit.FullScale(form, UiScale.For(screen.Size), screen.PxPerMm, screen.Size.X, screen.Size.Y), area.X, screen.Size.X - area.Right);
+        else TooltipLayer.SetScale(0f, 0f, 0f);
+    }
 
     /// <summary>A point of a movie's stage in the tooltip movie's units, wherever the two are drawn.</summary>
     static (double X, double Y) TooltipPoint(UiHost host, double x, double y)

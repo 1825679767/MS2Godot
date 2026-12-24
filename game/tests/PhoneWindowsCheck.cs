@@ -321,6 +321,14 @@ public partial class PhoneWindowsDriver : Node
             for (ulong until = Time.GetTicksMsec() + 1200; Time.GetTicksMsec() < until;) yield return 1;
             yield return 5;
             Check(TooltipLayer.Instance is { } tips && (tips.Controller.Open.Count > 0 || tips.Items.Tips.Shown.Count > 0), "a long press shows no tooltip");
+            if (TooltipLayer.Instance?.Items?.Tips.Shown is { Count: > 0 } shown)
+            {
+                var (tip, view) = (shown[0], TooltipLayer.LayerMovie.View);
+                var side = view.GetGlobalTransformWithCanvas();
+                float left = (side * new Vector2((float)tip.X, 0f)).X, right = (side * new Vector2((float)(tip.X + tip.Layout.Width), 0f)).X;
+                Note($"the ware's tooltip: {left:F0} to {right:F0} of {screen.Area.X:F0} to {screen.Area.Right:F0}");
+                Check(left >= screen.Area.X - 1f && right <= screen.Area.Right + 1f, "the ware's tooltip lies in the strip at the screen's side");
+            }
             Shot("tooltip");
             yield return 1;
             Finger(0, at, false);

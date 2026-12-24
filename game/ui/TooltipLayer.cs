@@ -224,10 +224,14 @@ public partial class TooltipLayer : CanvasLayer
         if (items?.Tips.Shown.Count > 0) Callable.From(items.Relay).CallDeferred();
     }
 
-    /// <summary>Port extension, not in the client: the tooltips' own scale on a touch screen, 0 for the client's.</summary>
-    internal static void SetScale(float scale)
+    /// <summary>Port extension, not in the client: the tooltips' own scale on a touch screen and the pixels at the screen's sides
+    /// they stay out of; 0 for the client's.</summary>
+    internal static void SetScale(float scale, float left, float right)
     {
-        if (LayerMovie is not { } m || m.StageScale == scale) return;
+        if (LayerMovie is not { } m) return;
+        var sides = scale > 0f ? ((double)left / scale, (double)right / scale) : default;
+        if (m.StageScale == scale && instance.controller.Sides == sides) return;
+        instance.controller.Sides = sides;
         m.SetStageScale(scale);
         if (instance.items?.Tips.Shown.Count > 0) Callable.From(instance.items.Relay).CallDeferred();
     }
