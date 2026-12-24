@@ -296,6 +296,11 @@ public partial class ItemDragCheck : Node3D
         (float X, float Y)? at = null;
         for (int y = 0; y <= 2200 && at == null; y += 10) if (host.PickSurface(MakeupDrag.FaceMesh, 40, -y, out _)) at = (40, -y - 30);
         if (at is not { } p) { fails.Add("makeup: the face is nowhere under the cursor"); return; }
+        bool Face(float y, float way, out ItemDragHit hit) =>
+            own.Equip.PickNamed(own.Visual, MakeupDrag.FaceMesh, new Vector3(p.X / 10, y, -p.Y / 10), new Vector3(0, way, 0), out hit);
+        // the face mesh goes round the head: from its middle only the inner sides are on the way
+        if (!Face(-300, 1, out var front) || !Face(300, -1, out var back)) fails.Add("makeup: the head is not picked from the front and the back");
+        else if (Face((float)(front.Point.Y + back.Point.Y) / 2, -1, out var inner)) fails.Add($"makeup: the face is picked from inside the head at {inner.Point}");
         host.Input.Button(true, true, p.X, p.Y); cu.UpdateEditItems();
         host.Input.Move(p.X + 10, p.Y - 10); cu.UpdateEditItems();
         host.Input.Button(true, false, p.X + 10, p.Y - 10); cu.UpdateEditItems();

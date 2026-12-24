@@ -8,7 +8,8 @@ namespace Ms2Godot.Net;
 /// <summary>
 /// What the drags of a worn part need of a dressed character (<see cref="ItemPartDrag"/>): the part under a ray, the surface of a
 /// mesh under a ray, the places of a part's models. Everything is in the body skeleton's space, as the meshes are drawn now. The
-/// client reads these from a pick render of the meshes (CItemPickingHelper, CMeshUVPicker); here the drawn triangles are tested.
+/// client reads these from a pick render of the meshes (CItemPickingHelper, CMeshUVPicker); here the drawn triangles are tested,
+/// those of a part and of a surface from the front only: the render leaves the back faces out.
 /// </summary>
 public sealed partial class EquipApplier
 {
@@ -47,18 +48,18 @@ public sealed partial class EquipApplier
         {
             var (mi, file) = part.Picks[i];
             if (!IsDrawn(mi) || !Named(file, names)) continue;
-            if (!PickMesh(part, mi, file, look.Skel, origin, dir, ref best, ref hit)) continue;
+            if (!PickMesh(part, mi, file, look.Skel, origin, dir, FaceCull.Back, ref best, ref hit)) continue;
             hit.Part = i < part.PickModel.Count ? part.PickModel[i] : 0;
             any = true;
         }
         if (!any) return false;
         hit.Pony = PonyOf(part, hit.Part);
         // CItemPickingHelper::PickMesh of a hair: the head's skin in front of the part hides it (CollectSkinRenderObjects
-        // @0x141419670, itemcustomizecontroller_4.cpp:195-203, 236-254)
+        // @0x141419670, itemcustomizecontroller_4.cpp:195-203, 236-254), by the faces it is drawn with
         if (slot == EquipSlot.HR)
         {
             ItemDragHit skin = default;
-            foreach (string name in HeadSkins) if (PickDrawn(look, name, origin, dir, ref best, ref skin)) return false;
+            foreach (string name in HeadSkins) if (PickDrawn(look, name, origin, dir, null, ref best, ref skin)) return false;
         }
         return true;
     }
@@ -81,14 +82,15 @@ public sealed partial class EquipApplier
         return default;
     }
 
-    /// <summary>The drawn meshes of one name, the body's and the worn items', nearer than <paramref name="best"/> under the ray.</summary>
-    static bool PickDrawn(BuiltLook look, string name, Vector3 origin, Vector3 dir, ref float best, ref ItemDragHit hit)
+    /// <summary>The drawn meshes of one name, the body's and the worn items', nearer than <paramref name="best"/> under the ray;
+    /// <paramref name="cull"/>: the faces left out, null for those each mesh is drawn without.</summary>
+    static bool PickDrawn(BuiltLook look, string name, Vector3 origin, Vector3 dir, FaceCull? cull, ref float best, ref ItemDragHit hit)
     {
         bool any = false;
-        if (BodyMesh(look, name) is { Node: { } own } b) any = PickMesh(null, own, b.File, look.Skel, origin, dir, ref best, ref hit);
+        if (BodyMesh(look, name) is { Node: { } own } b) any = PickMesh(null, own, b.File, look.Skel, origin, dir, cull ?? b.File.Cull, ref best, ref hit);
         foreach (var part in look.Parts.Values)
             foreach (var (mi, file) in part.Picks)
-                if (FileNameOf(file) == name && IsDrawn(mi)) any |= PickMesh(part, mi, file, look.Skel, origin, dir, ref best, ref hit);
+                if (FileNameOf(file) == name && IsDrawn(mi)) any |= PickMesh(part, mi, file, look.Skel, origin, dir, cull ?? file.Cull, ref best, ref hit);
         return any;
     }
 
@@ -99,7 +101,7 @@ public sealed partial class EquipApplier
         if (visual == null || !looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(look.Skel)) return false;
         float best = float.MaxValue;
         hit.Pony = -1;
-        return PickDrawn(look, name, origin, dir, ref best, ref hit);
+        return PickDrawn(look, name, origin, dir, FaceCull.Back, ref best, ref hit);
     }
 
     /// <summary>The character draws a mesh of this name.</summary>
@@ -249,20 +251,22 @@ public sealed partial class EquipApplier
         return false;
     }
 
-    /// <summary>The nearest triangle of one mesh under the ray, either side of it, with the point's normal and texture place
-    /// blended from the triangle's corners; false when none is nearer than <paramref name="best"/>.</summary>
-    static bool PickMesh(Part part, MeshInstance3D mi, ModelMesh file, Skeleton3D skel, Vector3 origin, Vector3 dir, ref float best, ref ItemDragHit hit)
+    /// <summary>The nearest triangle of one mesh under the ray, without the faces <paramref name="cull"/> names, with the
+    /// point's normal and texture place blended from the triangle's corners; false when none is nearer than <paramref name="best"/>.</summary>
+    static bool PickMesh(Part part, MeshInstance3D mi, ModelMesh file, Skeleton3D skel, Vector3 origin, Vector3 dir, FaceCull cull,
+        ref float best, ref ItemDragHit hit)
     {
         var m = part?.Morphed != null && part.Morphed.TryGetValue(mi, out var morphed) ? morphed : file;
         if (m.Positions == null || m.Indices == null) return false;
         var p = SkeletonPositions(mi, m, skel);
         int at = -1;
         float bu = 0, bv = 0;
+        Vec3 from = ToFile(origin), way = ToFile(dir);
         for (int i = 0; i + 2 < m.Indices.Length; i += 3)
         {
-            var a = p[m.Indices[i]];
-            if (!Crosses(origin, dir, a, p[m.Indices[i + 1]] - a, p[m.Indices[i + 2]] - a, out float t, out float u, out float v) || t >= best) continue;
-            best = t; at = i; bu = u; bv = v;
+            if (!ItemDragMath.RayTriangle(from, way, ToFile(p[m.Indices[i]]), ToFile(p[m.Indices[i + 1]]), ToFile(p[m.Indices[i + 2]]), cull,
+                out double t, out double u, out double v) || t >= best) continue;
+            best = (float)t; at = i; bu = (float)u; bv = (float)v;
         }
         if (at < 0) return false;
         int i0 = m.Indices[at], i1 = m.Indices[at + 1], i2 = m.Indices[at + 2];
@@ -284,24 +288,6 @@ public sealed partial class EquipApplier
         }
         else hit.U = hit.V = 0;
         return true;
-    }
-
-    /// <summary>A ray and a triangle, both of its sides: the length along the ray and the corner weights of b and c.</summary>
-    static bool Crosses(Vector3 origin, Vector3 dir, Vector3 a, Vector3 ab, Vector3 ac, out float t, out float u, out float v)
-    {
-        t = u = v = 0;
-        var pt = dir.Cross(ac);
-        float det = ab.Dot(pt);
-        if (MathF.Abs(det) < 1e-9f) return false;
-        float inv = 1 / det;
-        var s = origin - a;
-        u = s.Dot(pt) * inv;
-        if (u < 0 || u > 1) return false;
-        var q = s.Cross(ab);
-        v = dir.Dot(q) * inv;
-        if (v < 0 || u + v > 1) return false;
-        t = ac.Dot(q) * inv;
-        return t > 0;
     }
 
     /// <summary>One vertex' normal in the skeleton's space as drawn.</summary>

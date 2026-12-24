@@ -22,6 +22,23 @@ public class ItemDragMathTests
         }
     }
 
+    /// <summary>A triangle that faces -y, its corners counter-clockwise seen from there.</summary>
+    [TestCase(-5, 1, FaceCull.Back, true)]
+    [TestCase(5, -1, FaceCull.Back, false)]
+    [TestCase(-5, 1, FaceCull.Front, false)]
+    [TestCase(5, -1, FaceCull.Front, true)]
+    [TestCase(-5, 1, FaceCull.None, true)]
+    [TestCase(5, -1, FaceCull.None, true)]
+    [TestCase(-5, -1, FaceCull.None, false)]
+    public void ARayMeetsATriangleByItsDrawnFaces(double fromY, double alongY, FaceCull cull, bool meets)
+    {
+        Vec3 a = new(0, 0, 0), b = new(4, 0, 0), c = new(0, 0, 4);
+        bool any = ItemDragMath.RayTriangle(new Vec3(1, fromY, 2), new Vec3(0, alongY, 0), a, b, c, cull, out double t, out double u, out double v);
+        Assert.That(any, Is.EqualTo(meets));
+        if (any) Assert.That((t, u, v), Is.EqualTo((5.0, 0.25, 0.5)));
+        Assert.That(ItemDragMath.RayTriangle(new Vec3(3, fromY, 3), new Vec3(0, alongY, 0), a, b, c, cull, out _, out _, out _), Is.False, "beside it");
+    }
+
     [Test]
     public void AQuarterTurnAboutYKeepsItsMatrixWithNoZ()
     {

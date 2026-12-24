@@ -85,6 +85,28 @@ public static class ItemDragMath
     }
 
     /// <summary>
+    /// Where a ray meets a triangle whose drawn faces are the ones <paramref name="cull"/> leaves: the length along the ray and the
+    /// corner weights of b and c. The corners run counter-clockwise seen from the front, as the files' do; with
+    /// <see cref="FaceCull.Back"/> a triangle seen from behind is not met, as a pick render of the mesh leaves it out.
+    /// </summary>
+    public static bool RayTriangle(Vec3 origin, Vec3 dir, Vec3 a, Vec3 b, Vec3 c, FaceCull cull, out double t, out double u, out double v)
+    {
+        t = u = v = 0;
+        Vec3 ab = b - a, ac = c - a, pt = Cross(dir, ac);
+        double det = Dot(ab, pt);   // positive where the ray comes from the front
+        if (Math.Abs(det) < 1e-9 || cull == FaceCull.Back && det < 0 || cull == FaceCull.Front && det > 0) return false;
+        double inv = 1 / det;
+        var s = origin - a;
+        u = Dot(s, pt) * inv;
+        if (u < 0 || u > 1) return false;
+        var q = Cross(s, ab);
+        v = Dot(dir, q) * inv;
+        if (v < 0 || u + v > 1) return false;
+        t = Dot(ac, q) * inv;
+        return t > 0;
+    }
+
+    /// <summary>
     /// CCapRotationController::vfunc_31 (@0x140b00f20, :277-317), the free turn: the turn that takes the picked direction to the
     /// direction under the cursor, before the rotation the hat had, read back as x and y angles within the model's limits.
     /// The z angle stays (<paramref name="current"/>'s): the sideways drag of the right button turns it.
