@@ -89,6 +89,30 @@ public class MapPinsTests
         Assert.That(pins.Of(7).Single().Name, Is.EqualTo("A"));
     }
 
+    [Test]
+    public void AFileThatCannotBeReadIsPutAside()
+    {
+        const string cut = "<MapPins version=\"1\"><map id=\"7\"><pin name=\"Chest\" x=\"1\" y=\"2\" z=\"3\"/><pin na";
+        var folder = new Folder { Files = { [MapPins.FileName] = cut } };
+        var pins = new MapPins(folder);
+        Assert.That(pins.Of(7), Is.Empty);
+        Assert.That(folder.Files.Keys, Is.EqualTo(new[] { MapPins.FileName }), "looking writes nothing");
+        Assert.That(pins.Add(7, "A", Here), Is.Null);
+        Assert.That(pins.Add(7, "B", Here), Is.Null);
+        Assert.That(folder.Files[MapPins.UnreadName], Is.EqualTo(cut));
+    }
+
+    [Test]
+    public void ANewerFileKeepsWhatIsNotKnown()
+    {
+        var folder = new Folder { Files = { [MapPins.FileName] = "<MapPins version=\"2\"><group id=\"3\"/><map id=\"7\"><pin name=\"A\" x=\"1\" y=\"2\" z=\"3\" color=\"5\"/></map></MapPins>" } };
+        var pins = new MapPins(folder);
+        Assert.That(pins.Rename(7, pins.Of(7).Single(), "B"), Is.Null);
+        Assert.That(pins.Add(7, "C", Here), Is.Null);
+        Assert.That(folder.Files[MapPins.FileName], Does.Contain("version=\"2\"").And.Contain("<group id=\"3\" />").And.Contain("color=\"5\""));
+        Assert.That(folder.Files.Keys, Is.EqualTo(new[] { MapPins.FileName }));
+    }
+
     [TestCase("  Chest\n ", ExpectedResult = "Chest")]
     [TestCase("<b>Bold</b>", ExpectedResult = "bBold/b")]
     [TestCase("A name that is far too long", ExpectedResult = "A name that is f")]

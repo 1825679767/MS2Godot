@@ -12,10 +12,11 @@ public sealed record MapPin(string Name, Vec3 At);
 /// <summary>
 /// The marks a character set on its maps, in one file of the character's folder (<see cref="FileName"/>: one <c>map</c> per map id
 /// with a <c>pin</c> per mark). Each change reads the file again first, so two games of one character lose nothing to each other.
+/// A file that cannot be read shows no pins; the first new pin puts it aside as <see cref="UnreadName"/>.
 /// </summary>
 public sealed class MapPins
 {
-    public const string FileName = "MapPins.xml";
+    public const string FileName = "MapPins.xml", UnreadName = "MapPins.unread.xml";
     public const int MaxPerMap = 12, MaxNameLength = 16;
     public const string Full = "This map has all its 12 pins.", NoName = "Enter a name first.", Gone = "This pin is gone.", NotSaved = "The pin could not be saved.",
         NoPlace = "Pins are kept for characters in the game only.";
@@ -66,10 +67,12 @@ public sealed class MapPins
         if (folder == null) return NoPlace;
         if (CleanName(name) is not { Length: > 0 } clean) return NoName;
         if (!Real(at)) return NotSaved;
-        var root = Load() ?? new XElement("MapPins", new XAttribute("version", 1));
+        var root = Load(out string unread);
+        root ??= new XElement("MapPins", new XAttribute("version", 1));
         var m = MapOf(root, map);
         if (m == null) root.Add(m = new XElement("map", new XAttribute("id", map)));
         if (m.Elements("pin").Count(e => Pin(e) != null) >= MaxPerMap) return Full;
+        if (unread != null) folder.Write(UnreadName, unread);
         var e = new XElement("pin", new XAttribute("name", clean), new XAttribute("x", Text(at.X)), new XAttribute("y", Text(at.Y)), new XAttribute("z", Text(at.Z)));
         m.Add(e);
         return Store(root, map, Pin(e));
@@ -96,12 +99,17 @@ public sealed class MapPins
         Store(root, map, null);
     }
 
-    /// <summary>The file, null when there is none or it cannot be read.</summary>
-    XElement Load()
+    XElement Load() => Load(out _);
+
+    /// <summary>The file, null when there is none or it cannot be read; <paramref name="unread"/> is the text that cannot be.</summary>
+    XElement Load(out string unread)
     {
+        unread = null;
         if (folder?.Read(FileName) is not { Length: > 0 } text) return null;
-        try { return XElement.Parse(text) is { } root && root.Name.LocalName == "MapPins" ? root : null; }
-        catch (XmlException) { return null; }
+        try { if (XElement.Parse(text) is { Name.LocalName: "MapPins" } root) return root; }
+        catch (XmlException) { }
+        unread = text;
+        return null;
     }
 
     /// <summary>Writes the file. Returns why this mark is not in it: the folder itself only warns.</summary>
