@@ -503,13 +503,17 @@ public static class ResponseCubeContract
 /// <summary>
 /// ResponseCube 7, the home given up (scenestategame.cpp:9959-9976): u16 reason, u8 flag, i32, i32. Reason 0x75 shows
 /// system notice 0x6c1, any other 0x6f2; with a local player UIUGCEventDispatcher::vfunc_6 runs and "ugc_sellland"
-/// (DAT_143ae79b0, :1221) plays. The flag only picks returnHomeSkillMerat into a local the client never reads.
+/// (DAT_143ae79b0, :1221) plays. The flag picks returnHomeSkillMerat over returnHomeSkill into a local the Korean client never
+/// reads; the global client (GMS2 @0x140c1ab60) ends that skill's cooldown (<see cref="ReturnHomeSkill"/>).
 /// </summary>
 public sealed record ResponseCubeForfeit(ushort Reason, bool Flag, int Map, int Plot)
 {
     public const byte Mode = 7;
     public const ushort ExpiredReason = 0x75;
     public const string Sound = "ugc_sellland";
+
+    /// <summary>The client constant that names the return home skill the answer is about, and the client's own number of it.</summary>
+    public (string Constant, int Default) ReturnHomeSkill => Flag ? ("returnHomeSkillMerat", 100000013) : ("returnHomeSkill", 100000000);
 
     /// <summary>The notice the client shows: 0x6c1 for reason 0x75, else 0x6f2.</summary>
     public int Notice => Reason == ExpiredReason ? 0x6c1 : 0x6f2;
