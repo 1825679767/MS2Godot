@@ -115,11 +115,14 @@ public partial class PhoneWindows : Node
             left |= open[i].Phone is { Shown: true } p && (p.Own || p.Form != WindowForm.Pc);
         }
         Drag();
-        if (changed) Arrange();
+        // a movie thrown away on closing is in the list no more: seen now, not at the next look, which would let go of a finger that landed since
+        if (changed || Gone(front) || Gone(under)) Arrange();
         if (Active) FollowKeyboard(delta);
         else if (lifted != null) { var d = lifted; (lifted, lift) = (null, 0f); PutBack(d); }
         TickFingers();
     }
+
+    static bool Gone(MovieDialog d) => d != null && (!IsInstanceValid(d) || d.Released);
 
     /// <summary>The screen's size and the form the next window opens in.</summary>
     void ReadScreen(double delta)

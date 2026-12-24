@@ -83,7 +83,7 @@ public partial class TouchHudDriver
                         if (behind == "chat" && !chat.IsOpen) { chat.Open(); yield return Settle(300); }
                     }
                     Back();
-                    yield return Settle(900);
+                    for (int i = 0; i < 300 && (PhoneWindows.Covers || Get(movie) is MovieDialog { Released: false }); i++) yield return 1;
                     Check(!PhoneWindows.Covers && Get(movie) is not MovieDialog { Released: false }, $"{when}: the back key leaves the window");
                     Check(State() == before, $"{when}: the back key closes more than the window: {State()}, before {before}");
                     Check((bool)Get("touchUp") && (bool)Get("compactOn"), $"{when}: the back key puts the controls away");
@@ -99,9 +99,11 @@ public partial class TouchHudDriver
                     }
                     else if (Guide.Part.Strip is { } strip)
                     {
-                        foreach (int f in Tap(QuestTouch(strip).GetCenter())) yield return f;
+                        var at = QuestTouch(strip).GetCenter();
+                        // at once, and down for longer than the windows are left unlooked at (12 frames): the finger stays the strip's
+                        foreach (int f in Tap(at, 14)) yield return f;
                         yield return Settle(300);
-                        Check(Panel.Open, $"{when}: a tap on the strip does nothing once the window is gone");
+                        Check(Panel.Open, $"{when}: a tap on the strip does nothing once the window is gone ({tapMs} ms down)");
                         traced++;
                     }
                 }
