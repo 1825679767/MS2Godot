@@ -152,6 +152,14 @@ public partial class LiveSession
         }
     }
 
+    /// <summary>WorldService's world box (field axes) for the own construction guide's move; null with no own pc.</summary>
+    (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? OwnGuideBox()
+    {
+        if (player == null || !IsInstanceValid(player)) return null;
+        var (min, max) = (player.BoundsMin, player.BoundsMax);
+        return (new(min.X, min.Y, min.Z), new(max.X, max.Y, max.Z));
+    }
+
     readonly Ms2.Net.Packets.GuideObjectSyncOut constructionGuideSyncOut = new() { Kind = (short)Ms2.Net.Packets.GuideObjectMessage.TypeConstruction };
 
     /// <summary>CGuideObject::vfunc_126 (@0x1410a1340, cubecraft_1.cpp:419-447) for the own construction guide, from the scene

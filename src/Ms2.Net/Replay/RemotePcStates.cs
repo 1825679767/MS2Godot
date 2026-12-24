@@ -5051,15 +5051,7 @@ public sealed class RemotePcStates
         }
         else
         {
-            const float r = 3.1415927f / 180f;
-            float cx = MathF.Cos(CameraEuler.X * r), sx = MathF.Sin(CameraEuler.X * r);
-            float cy = MathF.Cos(CameraEuler.Y * r), sy = MathF.Sin(CameraEuler.Y * r);
-            float cz = MathF.Cos(CameraEuler.Z * r), sz = MathF.Sin(CameraEuler.Z * r);
-            // column 0 of MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z) (Gamebryo's transposed rotations)
-            a = new Vector3(cy * cz, sx * sy * cz - cx * sz, 0);
-            if (MathF.Abs(a.X) < 0.001f) a.X = 0;
-            if (MathF.Abs(a.Y) < 0.001f) a.Y = 0;
-            a = Unit(a);
+            a = CameraForward(CameraEuler);
         }
         var b = -Vector3.Cross(a, Vector3.UnitZ);
         if (CameraMode == 0x11 && CameraUpIsY?.Invoke() == true)
@@ -5068,6 +5060,29 @@ public sealed class RemotePcStates
             b = new Vector3(-1, 0, 0);
         }
         return Unit(input.Y * a + input.X * b);
+    }
+
+    /// <summary>PCBase::vfunc_67's general branch (pcbase.cpp:1310-1334) for a camera euler in degrees: the forward axis on the
+    /// ground, column 0 of MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z) (Gamebryo's transposed rotations).</summary>
+    static Vector3 CameraForward(Vector3 euler)
+    {
+        const float r = 3.1415927f / 180f;
+        float cx = MathF.Cos(euler.X * r), sx = MathF.Sin(euler.X * r);
+        float cy = MathF.Cos(euler.Y * r), sy = MathF.Sin(euler.Y * r);
+        float cz = MathF.Cos(euler.Z * r), sz = MathF.Sin(euler.Z * r);
+        var a = new Vector3(cy * cz, sx * sy * cz - cx * sz, 0);
+        if (MathF.Abs(a.X) < 0.001f) a.X = 0;
+        if (MathF.Abs(a.Y) < 0.001f) a.Y = 0;
+        return Unit(a);
+    }
+
+    /// <summary>The same function for a PCBase that keeps its own camera euler and no camera mode of its own (a skill magic
+    /// guide, cubecraft_1.cpp:356-380): the unit world direction of a move input, zero for none.</summary>
+    public static Vector3 MoveDirection(Vector2 input, Vector3 cameraEuler)
+    {
+        if (input == Vector2.Zero) return Vector3.Zero;
+        var a = CameraForward(cameraEuler);
+        return Unit(input.Y * a + input.X * -Vector3.Cross(a, Vector3.UnitZ));
     }
 
     /// <summary>

@@ -479,8 +479,13 @@ public sealed class CubeCraftState
         /// <summary>CGuideObject m_ctrl: the guide's own record controller (<see cref="GuideSyncRecorder"/>), new with the guide.</summary>
         public GuideSyncRecorder Records { get; } = new();
         /// <summary>The guide's state manager queue (CGuideObject::vfunc_114): the records received for it and not yet played
-        /// (<see cref="ApplyGuideSync"/>).</summary>
-        public SyncRecordQueue Received { get; } = new();
+        /// (<see cref="ApplyGuideSync"/>), played in the connection's time when it has a clock (<see cref="GuidePlayout"/>).</summary>
+        public GuidePlayout Received { get; } = new();
+        /// <summary>What is left of the steps the records made, drawn away over the next frames
+        /// (<see cref="NpcPlayout{T}"/> does the same for a body). Only with a clock.</summary>
+        internal SmoothOffset Smooth;
+        /// <summary>Where the guide is drawn: <see cref="Position"/> and the rest of the last record's step.</summary>
+        public Vector3 Drawn => Position + Smooth.Offset;
 
         public void UpdateBand()
         {
@@ -575,6 +580,7 @@ public sealed class CubeCraftState
             Id = guideId, OwnerUid = ownerUid, Position = new Vector3(ownerPoint.X, ownerPoint.Y, ownerPoint.Z + 50f),
             Direction = direction, ItemId = itemId, RiseSpeed = CreateRiseSpeed,
         };
+        g.Received.Speed = GuideMoveSpeed * 100f;
         g.UpdateBand();
         Guide = g;
         return g;
@@ -616,7 +622,8 @@ public sealed class CubeCraftState
     {
         var g = Guide;
         if (g == null || Owner is not { IsLocal: true }) return false;
-        PlayGuideRecord(g, (float)seconds);
+        g.Received.Begin((float)seconds);
+        while (g.Received.Take(out var r, out _, out _)) PlayGuideRecord(g, r);
         g.MoveInput = moveInput;
         var before = g.Position;
         g.Busy = false;
@@ -634,37 +641,65 @@ public sealed class CubeCraftState
     /// PCBase::vfunc_53's CStateManager::Update for it, the queued record, then StateFloat::vfunc_3 on the record's move input with
     /// the owner's axes (<see cref="GuideMoveWorld"/>), so the guide flies on until a record stops it. No edge test (m_bLocal,
     /// cubecraft_1.cpp:874). A record carries no rise speed (m_fA4 is not written, statesyncobject.cpp:107-143), so the first one
-    /// ends the rise of the create and a lift shows with the builder's next record, as in the client. Nothing is done for a guide
+    /// ends the rise of the create and a lift shows with the builder's next record, as in the client. With a clock the records play
+    /// at their own time within the frame and their steps are drawn away (<see cref="GuidePlayout"/>). Nothing is done for a guide
     /// that stands with no record left. Returns whether the guide moved or turned. No allocation.</summary>
     public bool ReplayGuide(float seconds)
     {
         var g = Guide;
-        if (g == null || g.Received.Idle && g.MoveInput == Vector3.Zero && g.RiseSpeed == 0f || Owner is { IsLocal: true }) return false;
-        bool played = PlayGuideRecord(g, seconds);
-        var move = g.MoveInput == Vector3.Zero ? Vector3.Zero : GuideMoveWorld?.Invoke(new Vector2(g.MoveInput.X, g.MoveInput.Y)) ?? Vector3.Zero;
-        return Float(g, seconds, move) || played;
+        if (g == null || Owner is { IsLocal: true }) return false;
+        bool smoothing = g.Smooth.Offset != Vector3.Zero;
+        if (g.Received.Idle && g.MoveInput == Vector3.Zero && g.RiseSpeed == 0f && !smoothing) return false;
+        g.Smooth.Step(seconds);
+        bool changed = smoothing;
+        g.Received.Begin(seconds);
+        while (g.Received.Take(out var r, out float before, out float behind))
+        {
+            Float(g, before, GuideMove(g, before));
+            var drawn = g.Drawn;
+            PlayGuideRecord(g, r);
+            if (g.Received.Clock != null)
+            {
+                Float(g, behind, GuideMove(g, behind));
+                g.Smooth.Place(drawn, g.Position);
+            }
+            changed = true;
+        }
+        float rest = g.Received.Rest;
+        return Float(g, rest, GuideMove(g, rest)) || changed;
     }
+
+    /// <summary>The world direction of another player's guide's move input for a step of <paramref name="seconds"/>.</summary>
+    Vector3 GuideMove(ConstructionGuide g, float seconds) =>
+        seconds <= 0f || g.MoveInput == Vector3.Zero ? Vector3.Zero
+        : GuideMoveWorld?.Invoke(new Vector2(g.MoveInput.X, g.MoveInput.Y)) ?? Vector3.Zero;
 
     /// <summary>PCBase::CalcMoveDirectionNoYaw of a construction guide of another player: a move input to a world direction of unit
     /// length with its owner's axes (CConstructionGuideObject::vfunc_67, cubecraft_1.cpp:848-862: the owner's vfunc_67). Set once
     /// by the host.</summary>
     public Func<Vector2, Vector3> GuideMoveWorld { get; set; }
 
-    /// <summary>CStateManager::FUN_1417db550's guide branch (statemanager.cpp:422-432) for the queue's record of this frame: the move
+    /// <summary>WorldService's world box (m_boundsMin / m_boundsMax, field axes) a guide's move reads as every PCBase's
+    /// (<see cref="Float"/>); null: none. Set once by the host.</summary>
+    public Func<(Vector3 Min, Vector3 Max)?> GuideWorldBox { get; set; }
+
+    /// <summary>CStateManager::FUN_1417db550's guide branch (statemanager.cpp:422-432) for a record of the queue: the move
     /// input, the point, the rotation and the rise speed (0, see <see cref="ReplayGuide"/>). The target yaw turns no guide.</summary>
-    static bool PlayGuideRecord(ConstructionGuide g, float seconds)
+    static void PlayGuideRecord(ConstructionGuide g, SyncRecord r)
     {
-        if (g.Received.Idle || g.Received.Next(seconds) is not { } r) return false;
         g.MoveInput = new Vector3(r.Move.X, r.Move.Y, 0f);
         g.Position = r.Position;
         g.Direction = new Vector3(0f, 0f, r.RotationZ);
         g.RiseSpeed = 0f;
-        return true;
     }
 
-    /// <summary>StateFloat::vfunc_3 with FUN_1417c85d0 (<see cref="FloatStep"/>); whether the guide's point changed.</summary>
-    static bool Float(ConstructionGuide g, double seconds, Vector3 moveWorld)
+    /// <summary>StateFloat::vfunc_3 with FUN_1417c85d0 (<see cref="FloatStep"/>), then the world box of PCBase::vfunc_68
+    /// (pcbase.cpp:1842-1862, WorldService::FUN_141bd36f0 @0x141bd36f0, worldservice_1.cpp:7072-7083): a guide left outside the
+    /// box's x or y sides, or above its top, takes the step back on those axes; the up/down part is kept while the step goes down.
+    /// Returns whether the guide's point changed.</summary>
+    bool Float(ConstructionGuide g, double seconds, Vector3 moveWorld)
     {
+        if (seconds <= 0) return false;
         var step = moveWorld * (GuideMoveSpeed * (float)seconds);
         float speed = g.RiseSpeed;
         if (MathF.Abs(speed) > 1e-4f)
@@ -682,7 +717,16 @@ public sealed class CubeCraftState
             g.RiseSpeed = speed;
         }
         if (step == Vector3.Zero) return false;
-        g.Position += step * 100f;
+        var at = g.Position;
+        var to = at + step * 100f;
+        if (GuideWorldBox?.Invoke() is { } box)
+        {
+            if (to.X < box.Min.X || !(to.X <= box.Max.X)) to.X = at.X;
+            if (to.Y < box.Min.Y || !(to.Y <= box.Max.Y)) to.Y = at.Y;
+            if (!(to.Z <= box.Max.Z) && !(step.Z < 0f)) to.Z = at.Z;
+        }
+        if (to == at) return false;
+        g.Position = to;
         return true;
     }
 

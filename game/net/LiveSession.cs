@@ -4006,6 +4006,7 @@ public partial class LiveSession : Node
         if (bindPending) TryBindPlayer();
         TickGameStart();   // WorldService::FUN_141bca240 (worldservice_1.cpp:817): OnGameStart once the own pc is in
         CubeCraft.Owner ??= cubeCraftOwner ??= new CubeCraftOwner(this);
+        CubeCraft.GuideWorldBox ??= OwnGuideBox;
         if (CubeCraft.InCubeMode) FillCubeBuildContext();
         var guideMove = OwnGuideMove();
         // the own construction guide's StateFloat (statefloat.cpp:74-145): its move and rise, before the craft reads its cell

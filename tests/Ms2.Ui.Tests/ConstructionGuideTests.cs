@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -242,6 +243,106 @@ public class ConstructionGuideTests
         Assert.That(g.Position, Is.EqualTo(new Vector3(0f, 0f, 50f)));
     }
 
+    /// <summary>A builder's flight of <paramref name="flight"/> seconds as its own client sends it (<see cref="GuideSyncRecorder"/>, 60
+    /// frames a second), its records read after <paramref name="lateness"/> (by record), on another client. Returns how far
+    /// past the flight's end the guide was drawn, the longest step back and the end's error.</summary>
+    static (float Past, float Back, float End) Flown(float flight, PlayoutClock clock, params float[] lateness)
+    {
+        const float dt = 1f / 60f;
+        var c = Remote(out var g);
+        g.Received.Clock = clock;
+        g.Position = Vector3.Zero;
+        var recorder = new GuideSyncRecorder();
+        var from = Vector3.Zero;
+        var wire = new List<(float At, StateSync Record)>();
+        float past = float.MinValue, back = 0f, last = 0f;
+        int sent = 0, lastFlying = (int)MathF.Round((0.5f + flight) / dt);
+        float end = (lastFlying - 30) * CubeCraftState.GuideMoveSpeed * 100f * dt;
+        for (int i = 0; i < 180; i++)
+        {
+            var input = i >= 30 && i < lastFlying ? Vector3.UnitX : Vector3.Zero;
+            // the state's step, then the record (LiveSession's order): a new input's record holds the point after its first step
+            from += input * (CubeCraftState.GuideMoveSpeed * 100f * dt);
+            if (recorder.Tick(dt, 0x24, input, false, from, 0f, 2, 0, out _) is { } r)
+            {
+                var copy = new StateSync { State = r.State, Animation = r.Animation, Position = r.Position, Float1 = r.Float1, Float2 = r.Float2, Unknown3 = r.Unknown3 };
+                wire.Add((i * dt + (sent < lateness.Length ? lateness[sent] : 0f), copy));
+                sent++;
+            }
+            for (int k = 0; k < wire.Count; k++)
+                if (wire[k].At <= i * dt + 1e-4f) { c.ApplyGuideSync(9, new[] { wire[k].Record }); wire.RemoveAt(k--); }
+            c.ReplayGuide(dt);
+            back = MathF.Max(back, last - g.Drawn.X);
+            last = g.Drawn.X;
+            past = MathF.Max(past, last - end);
+        }
+        Assert.That(wire, Is.Empty);
+        return (past, back, MathF.Abs(g.Drawn.X - end));
+    }
+
+    /// <summary>The client plays a record when it comes: a short flight's start goes out with its stop's record and the stop up to 100 ms after it,
+    /// so the guide runs past the end and steps back. With the connection's clock the flight lasts as long as it did.</summary>
+    [TestCase(0.05f)]
+    [TestCase(0.1f)]
+    [TestCase(0.35f)]
+    [TestCase(1f)]
+    public void AnotherPlayersGuideDoesNotRunPastItsStop(float flight)
+    {
+        var (past, back, end) = Flown(flight, new PlayoutClock());
+        Assert.That((past, back, end), Is.EqualTo((0f, 0f, 0f)).Using<(float, float, float)>((a, b) =>
+            a.Item1 < 6f && a.Item2 < 1f && a.Item3 < 1.01f ? 0 : 1), $"{past}, {back}, {end}");
+    }
+
+    [Test]
+    public void TheClientsOwnQueueRunsAShortFlightPastItsEnd()
+    {
+        var (past, back, _) = Flown(0.05f, null);
+        Assert.That(past, Is.GreaterThan(12f));
+        Assert.That(back, Is.GreaterThan(12f));
+    }
+
+    /// <summary>A stop that comes 200 ms late on a connection whose clock knows such records: played in its time.</summary>
+    [Test]
+    public void AnotherPlayersGuideStopsInTimeOnAnUnevenConnection()
+    {
+        var clock = new PlayoutClock();
+        for (int i = 0; i < 100; i++) clock.Sample(i % 10 == 0 ? 0.2 : 0);
+        for (int i = 0; i < 200; i++) clock.Tick(0.02);
+        Assert.That(clock.Delay, Is.EqualTo(0.205).Within(1e-6));
+        float[] late = { 0f, 0f, 0.2f };   // the standing guide's first record, the start, the stop
+        var (past, back, end) = Flown(0.5f, clock, late);
+        Assert.That(past < 6f && back < 1f && end < 1.01f, Is.True, $"{past}, {back}, {end}");
+        Assert.That(Flown(0.5f, null, late).Past, Is.GreaterThan(60f), "the client's queue: 200 ms at 350 a second");
+    }
+
+    /// <summary>A stop later than the clock allows for: the guide has run on, and it glides back over a few frames where
+    /// the client puts it back in one.</summary>
+    [Test]
+    public void AGuidesLateStopIsDrawnAwayNotJumped()
+    {
+        var (past, back, end) = Flown(0.5f, new PlayoutClock(), 0f, 0f, 0.2f);
+        Assert.That((past > 60f, back < 14f, end < 1.01f), Is.EqualTo((true, true, true)), $"{past}, {back}, {end}");
+    }
+
+    /// <summary>PCBase::vfunc_68's world box (pcbase.cpp:1842-1862): a guide whose stop never comes ends at the field's bounds.</summary>
+    [Test]
+    public void AGuideDoesNotLeaveTheWorldBox()
+    {
+        var c = Remote(out var g);
+        c.GuideWorldBox = () => (new Vector3(-500f, -500f, 0f), new Vector3(500f, 500f, 1000f));
+        c.ApplyGuideSync(9, new[] { Record(0, 0, 300, moveX: 0.8f, moveY: 0.6f) });
+        for (int i = 0; i < 600; i++) c.ReplayGuide(0.02f);
+        Assert.That((g.Position.X, g.Position.Y), Is.EqualTo((500f, 500f)).Using<(float, float)>((a, b) =>
+            a.Item1 is > 490f and <= 500f && a.Item2 is > 490f and <= 500f ? 0 : 1), "each side on its own: it slides");
+        Assert.That(g.Position.Z, Is.EqualTo(300f));
+        var own = new CubeCraftState { Owner = new Owner(), GuideWorldBox = c.GuideWorldBox };
+        own.NewPc();
+        own.BuildContext = new CubeBuildContext { Massive = true };
+        var mine = own.CreateGuide(9, 42L, Vector3.Zero, Vector3.Zero, 50100001);
+        for (int i = 0; i < 600; i++) own.FloatStep(0.02, Vector3.UnitX, Vector3.UnitX);
+        Assert.That(mine.Position.X, Is.InRange(490f, 500f), "the own guide's move reads the same box");
+    }
+
     /// <summary>A guide that stands costs nothing, and one that flies allocates nothing.</summary>
     [Test]
     public void AnotherPlayersGuideDoesNoWorkWhileItStandsAndAllocatesNothing()
@@ -264,6 +365,19 @@ public class ConstructionGuideTests
         for (int i = 0; i < 1000; i++) if (c.ReplayGuide(0.02f)) moved++;
         long standing = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.That((flying, standing, asked, moved), Is.EqualTo((0L, 0L, 0, 0)));
+
+        // with a clock and records on the way
+        g.Received.Clock = new PlayoutClock();
+        StateSync[] go = { Record(100, 0, 300, moveX: 1f) }, stop = { Record(170, 0, 300) };
+        for (int n = 0; n < 2; n++) { c.ApplyGuideSync(9, go); c.ApplyGuideSync(9, stop); for (int i = 0; i < 100; i++) c.ReplayGuide(0.02f); }
+        c.ApplyGuideSync(9, go);
+        c.ApplyGuideSync(9, stop);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        moved = 0;
+        for (int i = 0; i < 200; i++) if (c.ReplayGuide(0.02f)) moved++;
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(moved, Is.InRange(1, 60), "and it rests again");
+        Assert.That(g.Drawn, Is.EqualTo(new Vector3(170f, 0f, 300f)));
     }
 
     [Test]

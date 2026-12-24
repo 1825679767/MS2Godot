@@ -1,4 +1,5 @@
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 using Ms2.Ui;
 
 namespace Ms2Godot.Net;
@@ -30,8 +31,23 @@ public sealed partial class RemoteLayer
         var r = ByCharacter(ownerUid);
         if (r == null || PositionOf(r.ObjectId) is not { } at) return false;
         r.Cube.GuideMoveWorld ??= input => r.Pc?.States.MoveDirection(input) ?? default;
-        r.Cube.CreateGuide(guideId, ownerUid, at, direction, itemId);
+        r.Cube.GuideWorldBox ??= guideBox ??= GuideBoxNow;
+        r.Cube.CreateGuide(guideId, ownerUid, at, direction, itemId).Received.Clock = GuideClock;
         return true;
+    }
+
+    /// <summary>The clock other players' guides play their records by, their bodies' own (<see cref="GuidePlayout"/>); null
+    /// with the playout off: as the client.</summary>
+    public PlayoutClock GuideClock => LiveSession.NoPlayout ? null : pcPlayout;
+
+    /// <summary>The camera euler (degrees) of the player with that character id, as its last record gave it; zero for none.</summary>
+    public System.Numerics.Vector3 CameraEulerOf(long characterId) => ByCharacter(characterId)?.Pc?.States.CameraEuler ?? default;
+
+    System.Func<(System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)?> guideBox;
+    (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? GuideBoxNow()
+    {
+        var (min, max) = WorldBoxNow();
+        return (new(min.X, min.Y, min.Z), new(max.X, max.Y, max.Z));
     }
 
     /// <summary>Mode 1 (:12312-12337): the owner found (or dropped), then its guide with that id goes (vfunc_128). Another
