@@ -51,6 +51,14 @@ public partial class HudTests
             }
         }
 
+        /// <summary>One frame that took this long.</summary>
+        public void Stall(int ms)
+        {
+            now += ms;
+            C.Tick();
+            H.Player.Tick();
+        }
+
         AsDisplayObject Clip => (AsDisplayObject)H.Entity;
 
         /// <summary>A quest as the controller hands it over.</summary>

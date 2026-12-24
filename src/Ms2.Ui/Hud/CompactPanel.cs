@@ -103,10 +103,13 @@ public sealed class CompactPanel
         Arrange();
     }
 
+    /// <summary>The player does not see the panel, behind a loading screen or in a scene: what shows for a while waits.</summary>
+    public bool Hidden { get; set; }
+
     /// <summary>Time passes.</summary>
     public void Step(double ms)
     {
-        if (missionLeft <= 0) return;
+        if (missionLeft <= 0 || Hidden) return;
         missionLeft -= ms;
         if (missionLeft <= 0) Arrange();
     }

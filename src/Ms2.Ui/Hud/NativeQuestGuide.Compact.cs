@@ -144,7 +144,7 @@ public sealed partial class NativeQuestGuide
         // a quest that was cut to the room of before counts whole again
         foreach (var r in rows)
         {
-            if (r.Left == 0) continue;
+            if (!r.Cut) continue;
             Measure(r);
             r.Marked = RowMarks.All;
         }
@@ -335,8 +335,9 @@ public sealed partial class NativeQuestGuide
     void StepCompact(double ms)
     {
         Hold(ms);
+        ms = Math.Min(ms, LongStepMs);      // nothing was to be seen in a long frame
         compact.Step(ms);
-        if (newsLeft <= 0 || (newsLeft -= ms) > 0) return;
+        if (newsLeft <= 0 || compact.Hidden || (newsLeft -= ms) > 0) return;
         newsOf = null;
         ArrangeStrip();
         Mark(Marks.Strip);
@@ -455,12 +456,21 @@ public sealed partial class NativeQuestGuide
             Pick(null);
             if (!close) return true;
         }
-        if (ReferenceEquals(hit, strip)) { compactPage = 0; compact.OpenList(true); }
+        if (ReferenceEquals(hit, strip)) OpenAt(newsOf);
         else if (ReferenceEquals(hit, ListFold)) compact.OpenList(false);
         else if (ReferenceEquals(hit, Fold) || ReferenceEquals(hit, mission) && compact.Now.Mission == CompactMission.Folded) compact.TurnMission();
         else if (hit is PageButton b) { if (Enabled(b)) TurnCompact(b.Name == "next" ? 1 : -1); }
         else return false;
         return true;
+    }
+
+    /// <summary>The list opens at the quest the strip told of, else at its first page.</summary>
+    void OpenAt(QuestFrameItem news)
+    {
+        compactPage = 0;
+        compact.OpenList(true);
+        int at = news != null ? InOrder().IndexOf(news) : -1;
+        TurnCompact(pages.FindLastIndex(first => first <= at));
     }
 
     void TurnCompact(int by)

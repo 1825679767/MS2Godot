@@ -41,6 +41,7 @@ public sealed partial class NativeParty : NativeDockPart
         public RowMarks Marked { get; internal set; } = RowMarks.All;
         /// <summary>What the mouse finds on the camera.</summary>
         public object Camera { get; } = new();
+        /// <summary>The bar was drawn with the name of a member who is low on health.</summary>
         internal bool Low;
         internal bool Rests => !Leaving && Frame is ShownFrame or UpEnd;
 
@@ -92,7 +93,7 @@ public sealed partial class NativeParty : NativeDockPart
     public NativeParty(UiHost host, PartyController party, PartyFrames shows) : base(host)
     {
         (this.party, Shows) = (party, shows);
-        foreach (var m in shows.Members) rows.Add(new Row { Member = m, Y = rows.Count * RowStep, Frame = ShownFrame });
+        foreach (var m in shows.Members) rows.Add(NewRow(m, ShownFrame));
         shows.Added += Join;
         shows.Removed += Leave;
         shows.Updated += Update;
@@ -122,11 +123,13 @@ public sealed partial class NativeParty : NativeDockPart
         Mark(Marks.All);
     }
 
+    Row NewRow(PartyFrameMember m, int frame) => new() { Member = m, Y = rows.Count * RowStep, Frame = frame, Low = m.HpShare < LowHp };
+
     // ---- what the party does
 
     void Join(PartyFrameMember m)
     {
-        rows.Add(new Row { Member = m, Y = rows.Count * RowStep, Frame = 1 });
+        rows.Add(NewRow(m, 1));
         if (compact != null) { Arrange(); return; }
         Mark(Marks.Rows);
         Below();

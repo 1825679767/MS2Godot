@@ -716,10 +716,10 @@ public sealed class QuestGuideController : UiController
     /// </summary>
     void DropListed(int id)
     {
+        if (id == recommendQuest) recommendQuest = 0;
         if (Drawn) { Frames?.Remove((uint)id); return; }
         Host.Invoke("removeEntity", (uint)id);
         if (Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id))) Host.Invoke("removeEntity", (uint)id);
-        if (id == recommendQuest) recommendQuest = 0;
     }
 
     /// <summary>CanAdd (@0x141aacd70): the movie's canAdd; false without the movie.</summary>
