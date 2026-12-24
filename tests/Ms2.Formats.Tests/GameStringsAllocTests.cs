@@ -44,6 +44,35 @@ public class GameStringsAllocTests
             }
     }
 
+    /// <summary>The same for every string table of every language the data has, by every attribute its rows carry.</summary>
+    [Test, GameData]
+    public void AFewIdsReadAsInTheWholeTableInEveryLanguage()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var files = packs.List("Xml").Select(n => n.Split('/')).Where(p => p.Length == 3 && p[0].Equals("string", StringComparison.OrdinalIgnoreCase)
+            && p[2].EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).Select(p => (Lang: p[1].ToLowerInvariant(), Name: p[2][..^4].ToLowerInvariant())).Distinct().ToList();
+        int tables = 0, rows = 0;
+        var bad = new List<string>();
+        foreach (var lang in files.Select(f => f.Lang).Distinct().Order())
+        {
+            var text = new GameStrings(packs, lang);
+            foreach (var name in files.Where(f => f.Lang == lang).Select(f => f.Name))
+                foreach (var attr in new[] { "name", "value", "desc" })
+                {
+                    var whole = text.Table(name, attr);
+                    if (whole.Count == 0) continue;
+                    var ids = whole.Keys.Where((_, i) => i % 13 == 0).ToHashSet(StringComparer.Ordinal);
+                    var few = text.Table(name, attr, only: ids);
+                    tables++;
+                    rows += few.Count;
+                    if (few.Count != ids.Count || few.Any(p => !whole.TryGetValue(p.Key, out var t) || t != p.Value)) bad.Add($"{lang} {name} {attr}");
+                }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {files.Count} files, {tables} tables, {rows} rows");
+        Assert.That(tables, Is.GreaterThan(50));
+        Assert.That(bad, Is.Empty);
+    }
+
     [Test, GameData]
     public void TheFeatureLevelsAreHashedOnce()
     {
