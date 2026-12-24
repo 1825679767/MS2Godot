@@ -144,6 +144,17 @@ public sealed class TouchReader
         return TouchButton.Page;
     }
 
+    /// <summary>The upper edge's middle of what stands for a quick slot now, in pixels: its round button, else the page button or, in
+    /// the compact layout, its page's dot. Null when none shows.</summary>
+    public (float X, float Y)? TopOf(int slot)
+    {
+        var b = ButtonOf(slot);
+        if (Layout.Shown(b)) return (Layout.X(b), Layout.Y(b) - Layout.Radius(b));
+        if (b != TouchButton.Page || !Layout.IsCompact) return null;
+        var (x, y, r) = Layout.Dot(slot / Layout.PagePlaces);
+        return (x, y - r);
+    }
+
     void Send(TouchAct act, TouchButton b, int slot = -1, float x = 0f, float y = 0f)
     {
         if (count == queue.Length) return;

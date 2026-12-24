@@ -117,6 +117,22 @@ public class TouchCompactTests
         Assert.That((layout.SlotOf(6, 0), layout.SlotOf(-1, 0)), Is.EqualTo((-1, -1)), "no seventh place");
     }
 
+    /// <summary>The guide's arrow at a skill's slot: there is no page button, so a slot of another page is at that page's dot.</summary>
+    [Test]
+    public void TheArrowOfASlotIsAtItsButtonOrItsPagesDot()
+    {
+        layout.Show(TouchButton.Page, false);
+        (float, float) Top(TouchButton b) => (layout.X(b), layout.Y(b) - layout.Radius(b));
+        (float, float) Dot(int page) => (layout.Dot(page).X, layout.Dot(page).Y - layout.Dot(page).Radius);
+        Assert.That(reader.TopOf(4), Is.EqualTo(Top(TouchButton.Slot5)));
+        Assert.That(reader.TopOf(6), Is.EqualTo(Dot(1)), "the first slot of the second page");
+        Assert.That(reader.TopOf(21), Is.EqualTo(Dot(3)));
+        reader.TurnPage(1, 0);
+        Assert.That(reader.TopOf(6), Is.EqualTo(Top(TouchButton.Slot1)));
+        Assert.That(reader.TopOf(4), Is.EqualTo(Dot(0)));
+        Assert.That((reader.TopOf(-1), reader.TopOf(TouchLayout.Slots)), Is.EqualTo(((ValueTuple<float, float>?)null, (ValueTuple<float, float>?)null)));
+    }
+
     [Test]
     public void TheFullLayoutComesBackWhole()
     {
