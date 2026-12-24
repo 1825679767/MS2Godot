@@ -24,6 +24,8 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
 
     /// <summary>The field's CFieldDataCli::m_nMapType; null when the field has no field data.</summary>
     public int? MapType;
+    /// <summary>Global data (region 2): the survival map types 15 and 16 have the leave entry with their own two texts.</summary>
+    public bool Global;
     /// <summary>GetLeaveButtonText(map type) (@0x141b146a0); null when it cannot be made here (the entry stays hidden).</summary>
     public string LeaveText;
     /// <summary>FUN_1418fd280: the player is in a house of their own (no house state offline: false).</summary>
@@ -86,17 +88,20 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
     /// <summary>FUN_141924740: open and not closing (the ctor @0x141b12ad0 turns the tween on, as UiController opens).</summary>
     public bool IsOpen => open;
 
-    /// <summary>The menu's leave entry shows for these map types (FUN_1403751b0: 3, 5, 7, 8, 9, 13, 14, 17, 90).</summary>
-    public static bool HasLeaveEntry(int mapType) => mapType is 3 or 5 or 7 or 8 or 9 or 13 or 14 or 17 or 90;
+    /// <summary>The menu's leave entry shows for these map types (FUN_1403751b0: 3, 5, 7, 8, 9, 13, 14, 17, 90; the global
+    /// client's also 15 and 16).</summary>
+    public static bool HasLeaveEntry(int mapType, bool global = false) =>
+        mapType is 3 or 5 or 7 or 8 or 9 or 13 or 14 or 17 or 90 || global && mapType is 15 or 16;
 
     /// <summary>
     /// GetLeaveButtonText @0x141b146a0 from the common strings by key (the numeric ids are commonstringtable.cpp's): a home
     /// is 0xaaf s_room_exit_ugc_indoor outside the design (0xabb), blueprint (0xabc) and preview (0xabd) states; 8 and 14
     /// format 0xab1 s_room_exit_massive_event with the dungeon name (GetDungeonName, "" without one), by
-    /// <paramref name="format"/> when given, else ClientFormat over <paramref name="common"/>.
+    /// <paramref name="format"/> when given, else ClientFormat over <paramref name="common"/>. The global
+    /// client (0x140e67490) has one text for 15 and 16.
     /// </summary>
     public static string LeaveButtonText(int mapType, Func<string, string> common, int houseState = 0, string dungeonName = null,
-        Func<string, object[], string> format = null) => mapType switch
+        Func<string, object[], string> format = null, bool global = false) => mapType switch
     {
         3 => common(houseState switch
         {
@@ -111,16 +116,18 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
             : ClientFormat.Format(common("s_room_exit_massive_event") ?? "", dungeonName ?? ""),
         9 => common("s_room_exit_pvp_zone"),
         13 => common("s_room_exit_arcade"),
+        15 or 16 when global => common("s_room_exit_maple_survival"),
         _ => common("s_room_exit_name_" + mapType.ToString(System.Globalization.CultureInfo.InvariantCulture)),
     };
 
     /// <summary>
     /// GetLeaveBoxText @0x141b149d0 from the common strings: 0xab3 (3), 0xab7 (7), 0xab8 (8 and 14), 0xab9 (9) take the dungeon
     /// name; 5 is s_room_exit_msg_dungeon, or s_room_exit_msg_default_revival_limit_dungeon in a room with a default revival
-    /// limit; 13 is s_room_exit_msg_arcade; the rest s_room_exit_msg_{type}.
+    /// limit; 13 is s_room_exit_msg_arcade; the rest s_room_exit_msg_{type}. The global client (0x140e676f0) has one text
+    /// for 15 and 16, without an argument.
     /// </summary>
     public static string LeaveBoxText(int mapType, Func<int, string> byId, Func<string, string> byKey, string dungeonName,
-        bool roomHasRevivalLimit) => mapType switch
+        bool roomHasRevivalLimit, bool global = false) => mapType switch
     {
         3 => ClientFormat.Format(byId(0xab3) ?? "", dungeonName),
         5 => ClientFormat.Format(byKey(roomHasRevivalLimit ? "s_room_exit_msg_default_revival_limit_dungeon" : "s_room_exit_msg_dungeon") ?? "", dungeonName),
@@ -128,6 +135,7 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
         8 or 14 => ClientFormat.Format(byId(0xab8) ?? "", dungeonName),
         9 => ClientFormat.Format(byId(0xab9) ?? "", dungeonName),
         13 => ClientFormat.Format(byKey("s_room_exit_msg_arcade") ?? "", dungeonName),
+        15 or 16 when global => byKey("s_room_exit_msg_maple_survival") ?? "",
         _ => ClientFormat.Format(byKey("s_room_exit_msg_" + mapType.ToString(System.Globalization.CultureInfo.InvariantCulture)) ?? "", dungeonName),
     };
 
@@ -147,7 +155,7 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
             ShowLeaveWarning();
             return;
         }
-        var box = MessageBoxQueue.Create(0, LeaveBoxText(type, ById, ByKey, DungeonName(), type == 5 && RoomHasRevivalLimit()), this, "leaveInField");
+        var box = MessageBoxQueue.Create(0, LeaveBoxText(type, ById, ByKey, DungeonName(), type == 5 && RoomHasRevivalLimit(), Global), this, "leaveInField");
         box.SetButtonLabelIds(0x476, 0, 0);
         box.SetTimer(LeaveBoxSeconds(), 1, ById(0x2b8));
         ShowBox(box);
@@ -200,7 +208,7 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
     void OnLoadInit()
     {
         var exitRoom = Host.Child("m_exitRoom");
-        if (MapType is int t && HasLeaveEntry(t) && (t == 3 || !InOwnHouse))
+        if (MapType is int t && HasLeaveEntry(t, Global) && (t == 3 || !InOwnHouse))
         {
             if (LeaveText != null && exitRoom != null)
             {

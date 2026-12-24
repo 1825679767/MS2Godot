@@ -45,6 +45,16 @@ public static class PadKinds
     /// (no pad too); the layout part of the game pad key icon names.</summary>
     public static string KindName(int padKind) => padKind == Dual ? "dual" : "xbox";
 
+    /// <summary>MS2InputService::GetPadKindDisplayName (@0x140d8c750, ms2inputservice.cpp:899-909): the common string key of a pad kind's
+    /// name, null without a pad.</summary>
+    public static string DisplayNameKey(int padKind) => padKind switch
+    {
+        Dual => "s_gameoption_input_gamepad_dual",
+        XInput => "s_gameoption_input_gamepad_xbox",
+        Steam => "s_gameoption_input_gamepad_steam",
+        _ => null,
+    };
+
     /// <summary>
     /// GetInputDeviceName (@0x141900b70, uicommon.cpp:1398-1412): the pad family 1 gives "xbox", 2 "dualshock", 3 "steam" (never reached,
     /// GetPadFamily folds 3 into 1); with no pad, "mouse" when CMouseController has a mode (mouse control on), else "keyboard".

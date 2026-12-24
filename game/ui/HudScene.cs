@@ -1126,7 +1126,9 @@ public partial class HudScene : Node, IUiStageHost
         var c = new SystemMenuController
         {
             MapType = menuMapType,
-            LeaveText = menuMapType is int t ? SystemMenuController.LeaveButtonText(t, commonStrings, dungeonName: MenuDungeonName()) : null,
+            Global = LobbyFeatures.RegionOf(assets.Packs) == 2,
+            LeaveText = menuMapType is int t ? SystemMenuController.LeaveButtonText(t, commonStrings, dungeonName: MenuDungeonName(),
+                global: LobbyFeatures.RegionOf(assets.Packs) == 2) : null,
             ChannelWord = commonStrings("s_word_ch") ?? "",
             ChannelGroupName = menuGroup,
             CurrentChannel = LiveChannel(),
@@ -1284,6 +1286,7 @@ public partial class HudScene : Node, IUiStageHost
             },
             FrameRateShown = ShowPerformance,
             MouseControlApplied = on => { (field ?? FindField(this))?.SetMouseControl(on); upperHudSide?.SetMouseMode(on); },
+            KeySettingSelectAsked = () => { if (!KeySettingSelectOpen) OpenKeySettingSelect(); },
             UiLayoutReset = ResetAllUiLayouts,
             UiScaleApplied = _ => QueueRelayout(),
             IsInstrumentPlaying = () => instrumentManager is { Refs: > 0 },
@@ -2334,10 +2337,11 @@ public partial class HudScene : Node, IUiStageHost
             OwnHomeMapId = () => Ms2Godot.Net.LiveSession.Instance?.Home is { HasNoHome: false, Info: { } hi } ? hi.Field20 : null,
             HousePosition = MinimapHousePosition,
             BuddyHomeAddress = b => Ms2Godot.Net.LiveSession.Instance is { } bl
-                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName) : b.HomeName,
+                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName,
+                    b.HomeApartment, ApartmentTexts) : b.HomeName,
             MapNameOf = id => hudModel.Tables.MapName(id) ?? "",
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
-                ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
+                ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id), ApartmentTexts) : "",
             RememberState = Settings.RememberUtilityPanels,
             TabToggleMode = Settings.MinimapTabToggle,
             WheelZoom = Settings.MinimapWheelZoom,
@@ -3052,8 +3056,11 @@ public partial class HudScene : Node, IUiStageHost
         int subScene = MovieLayerHost.Layers.CurrentSubScene;
         if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
             subScene = gs;
-        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, mapName);
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
     }
+
+    /// <summary>The common strings by key for the global client's apartment addresses; null on Korean data, which has none.</summary>
+    Func<string, string> ApartmentTexts => LobbyFeatures.RegionOf(assets.Packs) == 2 ? hudModel.Tables.Common : null;
 
     /// <summary>
     /// The minimap's field name (UIMinimapDialog::BuildUIData "fieldname", CubeMapInformationService::FUN_1410c3330): a house's
@@ -4359,7 +4366,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             var home = homeLive.Home;
             worldMapSide.HomeField = home == null || home.HasNoHome ? 0 : home.Info.Field20;
-            worldMapSide.HomeAddress = AddressTable.HomeAddress(home, homeLive.UgcMaps(), id => hudModel.Tables.MapName(id));
+            worldMapSide.HomeAddress = AddressTable.HomeAddress(home, homeLive.UgcMaps(), id => hudModel.Tables.MapName(id), ApartmentTexts);
         }
         // AddPartyMemberIcons: the party's online members, the own character and the channel they are told apart by
         worldMapSide.Party = partyBook;

@@ -3,7 +3,7 @@ namespace Ms2.Ui;
 /// <summary>
 /// The game menu's home button and the leave home asks: UIGameMenuDialog's home entry handler (@0x14193b750,
 /// uigamemenudialog.cpp:1830-1880) with its own home part (@0x14193e9c0, :2463-2491), and UISystemMenuDialog::LeaveHome
-/// (@0x141b13b30, uisystemmenudialog.cpp), which the system menu's leave button and the home info panel's leave button run too.
+/// (@0x141b13b30, uisystemmenudialog.cpp), which the system menu's leave button runs too, and the home info panel's leave button on the Korean client.
 /// The decisions only; the HUD shows the notices and boxes and sends the packets.
 /// </summary>
 public static class HomeReturn
@@ -52,7 +52,7 @@ public static class HomeReturn
         Nothing,
         /// <summary>The system notice of <see cref="Answer.Notice"/>.</summary>
         Notice,
-        /// <summary>In the own home: the home info dialog's leave (FUN_1412c7600: UISystemMenuDialog::LeaveHome).</summary>
+        /// <summary>In the own home: the home info dialog's leave (FUN_1412c7600: <see cref="LeaveFromHomeInfo"/>).</summary>
         LeaveHome,
         /// <summary>In the own home in design mode: UIHomeMenuDialog::ToggleDesignMode.</summary>
         ToggleDesignMode,
@@ -131,6 +131,26 @@ public static class HomeReturn
         if (returnMap != 0) return new Leave(ConfirmPlace, null, returnMap, 3, false, false);
         return new Leave(ConfirmLastPlace, null, 0, 1, false, false);
     }
+
+    /// <summary>
+    /// UIHomeInfoDialog's own leave (@0x1412c7600), which the home info panel's leave button and the home entry in the own home run.
+    /// The Korean client hands it to <see cref="LeaveHome"/>. The global client (0x140a07cf0) always asks and always sends mode 3:
+    /// box 0x877 with f330 2, else box 0x876, both formatted with the name of the map ResponseCube 0x22 gave the dialog (+0x17c),
+    /// button preset 1; its answer (0x1412c7aa0) sends SendRequestMoveFieldMode3 for button 0 when there is a local player. It asks
+    /// nothing about design changes. The system menu's leave button keeps <see cref="LeaveHome"/> on both.
+    /// </summary>
+    public static Leave? LeaveFromHomeInfo(bool global, bool hasPlayer, int plotMode, bool designChanged, int returnMap)
+        => global ? new Leave(plotMode == 2 ? ConfirmLastPlace : ConfirmPlace, null, returnMap, 3, false, false)
+            : LeaveHome(hasPlayer, plotMode, designChanged, returnMap);
+
+    /// <summary>The text of a <see cref="Leave"/> box: a place name in the text's mark, empty for no map, as the string table gives for
+    /// map 0. The global client formats both texts so; a text without a mark stays as it is.</summary>
+    public static string BoxText(in Leave leave, System.Func<int, string> byId, System.Func<string, string> byKey, System.Func<int, string> mapName)
+    {
+        if (leave.Key != null) return byKey(leave.Key) ?? "";
+        return Ms2.Quest.ClientFormat.Format(byId(leave.TextId) ?? "", leave.PlaceMap != 0 ? mapName(leave.PlaceMap) ?? "" : "");
+    }
+
     /// <summary>
     /// ResponseCube 0x1a (scenestategame.cpp:10338-10354): the owner sent the visitors out. A type 0 box of common text 0xb10
     /// (FUN_140d73e40(0, 0xb10, MyPC, "userOutNotice")) whose button reads 0xb12, with FUN_141a02460(1), SetModaless(1) and

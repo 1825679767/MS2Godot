@@ -54,6 +54,18 @@ public class GuildDialogTests
         return c;
     }
 
+    /// <summary>The global client reads the level's capacity only with the guild feature on, which its North America data has.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheGlobalDataHasTheGuildFeatureOnAndACapacityPerLevel()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        Assert.That(LobbyFeatures.IsEnabled(packs, "GuildSystem01"), Is.True);
+        var levels = new GameTables(packs, "en").GuildProperties;
+        Assert.That(levels, Is.Not.Empty);
+        Assert.That(levels.Values.Select(l => l.Capacity), Has.All.GreaterThan(0));
+    }
+
     sealed class MemoryFolder : ICharacterFolder
     {
         public readonly Dictionary<string, string> Files = new();
@@ -935,6 +947,7 @@ public class GuildDialogTests
         me.Fd8 = now - 60;                              // attended today
         var c = Load(b);
         Assert.That(tables.GuildProperties.Values.Any(p => p.FundMax > 0 && p.DonationMax > 0), Is.True, "GuildProperty.xml fundMax / donationMax");
+        Assert.That(tables.GuildProperties.Values.All(p => p.Capacity > 0), Is.True, "GuildProperty.xml capacity");
         Assert.That(tables.GuildDonateMeso, Is.GreaterThan(0));
         var h = c.Host;
         var attend = h.Child("m_attendBG");
