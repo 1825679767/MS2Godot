@@ -25,6 +25,7 @@ public sealed partial class MinimapController
 
     protected internal override void OnUnload()
     {
+        OnTabKeyUp();       // the held key's large map is not what the next form or field begins with
         base.OnUnload();
         if (uiInitialized && !InHomeField && Host?.Entity is AsDisplayObject e && Host.Invoke("getSaveData") is AsObject save)
         {
@@ -46,7 +47,8 @@ public sealed partial class MinimapController
         native = null;
         if (switched)
         {
-            carriedPings = pings.Where(p => p.Value.Clip != null).Select(p => (p.Key, p.Value.Color, p.Value.Pos)).ToArray();
+            // none while the movie's picture is still on its way: those of the form before that stay carried
+            if (pings.Count > 0) carriedPings = pings.Where(p => p.Value.Clip != null).Select(p => (p.Key, p.Value.Color, p.Value.Pos)).ToArray();
             LetGo();
             if (carriedPlace != null)
             {
@@ -73,10 +75,10 @@ public sealed partial class MinimapController
         carriedPlace = null;
         foreach (var name in stormMarkers.Keys.ToArray())
             if (stormMarkers[name] is { Clip: null } m) { stormMarkers.Remove(name); AddStormMarker(name, m.Radius, m.Pos); }
-        if (native != null) CarryPings();
+        if (string.IsNullOrEmpty(ImageName)) CarryPings();      // else with the marks, which come with the picture
     }
 
-    /// <summary>The pings of the form before, once the marks are made.</summary>
+    /// <summary>The pings of the form before, once the marks are made (<see cref="BuildEntities"/> begins without any).</summary>
     void CarryPings()
     {
         if (carriedPings.Length == 0) return;

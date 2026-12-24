@@ -18,15 +18,17 @@ public sealed class MinimapRow
     /// <summary>The channel's number, or the layer's.</summary>
     public int Id { get; internal init; }
     /// <summary>Its place in the list, from 0.</summary>
-    public int Index { get; internal init; }
-    public string Text { get; internal init; } = "";
+    public int Index { get; internal set; }
+    public string Text { get; internal set; } = "";
     /// <summary>What the button shows once it is chosen.</summary>
-    internal string Chosen { get; init; } = "";
+    internal string Chosen { get; set; } = "";
     /// <summary>The icon list: the layer's name, the end of its icon's name and whether it shows.</summary>
     public string Layer { get; internal init; }
     public string Icon { get; internal init; }
     public bool On { get; internal set; }
     public ScrollPart Scroll { get; internal init; }
+    /// <summary>The icon list: how wide the row is, once it was measured.</summary>
+    internal double Wide = double.NaN;
 }
 
 // the row of players and the two lists
@@ -91,9 +93,14 @@ public sealed partial class NativeMinimap
     static readonly MinimapRow Between = new() { Index = -1 };
 
     /// <summary>How wide the words of a row of the icon list are drawn: each row is as wide as its words, the list as its widest row.</summary>
-    public Func<string, double> RowWordsWide { get; set; } = static _ => 116;
+    public Func<string, double> RowWordsWide
+    {
+        get => rowWordsWide;
+        set { rowWordsWide = value; foreach (var r in IconRows) r.Wide = double.NaN; }
+    }
+    Func<string, double> rowWordsWide = static _ => 116;
 
-    double IconRowWidth(MinimapRow r) => Math.Ceiling(RowWordsWide(r.Text) + IconRowLess);
+    double IconRowWidth(MinimapRow r) => double.IsNaN(r.Wide) ? r.Wide = Math.Ceiling(rowWordsWide(r.Text) + IconRowLess) : r.Wide;
 
     double IconListWidth()
     {
@@ -195,7 +202,7 @@ public sealed partial class NativeMinimap
     void Select(int row)
     {
         SelectedRow = row;
-        ChannelText = row >= 0 && row < ChannelRows.Count ? ChannelRows[row].Text : "";
+        ChannelText = row >= 0 && row < ChannelRows.Count ? ChannelRows[row].Chosen : "";
         Mark(Marks.Titles | Marks.List);
     }
 

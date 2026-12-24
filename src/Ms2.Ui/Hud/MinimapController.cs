@@ -1157,6 +1157,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         BuildReturn();      // after the taxi (BuildTaxi, BuildTelescope, BuildReturn); its own layer, so the order is not drawn
         BuildNamed();
         Host.Invoke("buildPlayers");
+        CarryPings();
     }
 
     /// <summary>UIMinimapEntity::GetText (@0x141a32500, uiminimapentity.cpp:546-559), UIMinimapEntityProxy::vfunc_5 (:718),

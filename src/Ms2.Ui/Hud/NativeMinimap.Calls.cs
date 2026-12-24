@@ -17,7 +17,7 @@ public sealed partial class NativeMinimap
         Do("initData", a => InitData((AsObject)a[0]));
         Do("removeField", _ => SetPicture(null));
         On(e, "createFieldEntity", a => CreateField(Text(a, 1)));
-        On(e, "createEntity", a => (object)Create((AsObject)a[0]) ?? null);
+        On(e, "createEntity", a => Create((AsObject)a[0]));
         On(e, "changeEntityData", a => At(a, 0) is MinimapMarker m ? Change(m, (AsObject)a[1]) : null);
         Do("changeEntityFrame", a => { if (At(a, 0) is MinimapMarker m) m.Frame = Text(a, 1); });
         Do("removeEntity", a => { if (At(a, 0) is MinimapMarker m) Remove(m); RemovePlayer(Text(a, 1)); });
@@ -124,25 +124,32 @@ public sealed partial class NativeMinimap
     /// <summary>Whether the player has the window minimized, behind a field that forces it.</summary>
     bool forcedFrom;
 
-    /// <summary>getSaveData: a large map for the held key is saved as what it goes back to.</summary>
+    /// <summary>getSaveData: a large map for the held key is saved as what it goes back to, a view from outside as the own size behind it.</summary>
     AsObject Save()
     {
-        bool own = View != null && !Large;
-        double height = Large ? keptHeight : own ? ownHeight : Height, width = Large ? keptWidth : own ? ownWidth : Width;
+        var (height, width) = View != null ? (ownHeight, ownWidth) : Large ? (keptHeight, keptWidth) : (Height, Width);
         return Host.Obj(("width", Math.Ceiling(width)), ("height", Math.Ceiling(height + PanelBelowPlayersY)), ("scale", Large ? keptZoom : Zoom), ("bgAlpha", Whole(BackAlpha)), ("mapAlpha", Whole(MapAlpha)),
             ("fullmap", Large ? keptWhole : WholeMap), ("minimize", Forced ? forcedFrom : Large ? keptMinimized : Minimized));
     }
 
     void SetChannels(AsArray rows, int selected, string group)
     {
+        // a channel keeps its row: the mouse may be on it, or have gone down on it
+        var before = ChannelRows.ToList();
         ChannelRows.Clear();
         if (rows != null)
             foreach (var o in rows.Items.OfType<AsObject>())
-                ChannelRows.Add(new MinimapRow { Id = Rt.ToInt32(o.GetDynamic("id")), Index = ChannelRows.Count, Text = group + " " + Text(o, "labelDropdown"), Chosen = Text(o, "label") });
+            {
+                int id = Rt.ToInt32(o.GetDynamic("id"));
+                var row = before.Find(r => r.Id == id) ?? new MinimapRow { Id = id };
+                before.Remove(row);
+                (row.Index, row.Text, row.Chosen) = (ChannelRows.Count, group + " " + Text(o, "labelDropdown"), Text(o, "label"));
+                ChannelRows.Add(row);
+            }
         ChannelGroup = group;
         SelectedRow = selected;
         ChannelText = selected >= 0 && selected < ChannelRows.Count ? ChannelRows[selected].Chosen : "";
-        if (Open == Channel) { PlaceScroll(); HitsChanged(); }
+        if (Open == Channel) { PlaceScroll(); HitsChanged(); hoverStale = true; }
         Mark(Marks.Titles | Marks.List);
     }
 
@@ -198,7 +205,8 @@ public sealed partial class NativeMinimap
     }
 
     /// <summary>changeEntityData: only what is given changes. Another picture is another mark at the end of its layer, as the movie
-    /// makes a new clip; one the files lack ends the mark.</summary>
+    /// makes a new clip, and so is a mark whose layer is given; else it stays between the marks it lay between. A picture the files
+    /// lack ends the mark.</summary>
     MinimapMarker Change(MinimapMarker m, AsObject d)
     {
         bool has(string key) => d.HasDynamic(key);
@@ -211,6 +219,7 @@ public sealed partial class NativeMinimap
         if (has("userFunction")) m.UserFunction = d.GetDynamic("userFunction") as AsFunction;
         if (has("x")) m.X = Number(d, "x");
         if (has("y")) m.Y = Number(d, "y");
+        int place = has("layer") ? -1 : MarksOf(m).IndexOf(m);
         Leave(m);
         if (has("mcname") && Text(d, "mcname") is var icon && icon != m.Icon)
         {
@@ -221,22 +230,26 @@ public sealed partial class NativeMinimap
             };
             (next.Frame, next.X, next.Y, next.Visible, next.Size) = (m.Frame, m.X, m.Y, m.Visible, m.Size);
             Ended(m);
-            m = next;
+            (m, place) = (next, -1);
         }
         if (has("frame")) m.Frame = Text(d, "frame");
         if (has("visible")) m.Visible = Flag(d, "visible");
         m.Rank = null;
-        Join(m, layer);
-        m.Tell(MinimapMarker.Changes.Text);
+        Join(m, layer, place);
+        m.Tell(MinimapMarker.Changes.Text | MinimapMarker.Changes.Place);
         return m;
     }
 
     string LayerNameOf(MinimapMarker m) => m.Layer >= 0 ? Layers[m.Layer] : "";
 
-    void Join(MinimapMarker m, string layer)
+    List<MinimapMarker> MarksOf(MinimapMarker m) => m.Layer >= 0 ? LayerMarks[m.Layer] : LooseMarks;
+
+    /// <summary>Puts a mark into its layer: on top of the others, or at <paramref name="place"/> among them.</summary>
+    void Join(MinimapMarker m, string layer, int place = -1)
     {
         m.Layer = Array.IndexOf(Layers, layer);
-        (m.Layer >= 0 ? LayerMarks[m.Layer] : LooseMarks).Add(m);
+        var marks = MarksOf(m);
+        marks.Insert(place < 0 ? marks.Count : place, m);
         m.Guide = !m.ShowsGuide ? MinimapGuide.None : layer switch
         {
             "portal" => MinimapGuide.Portal,
@@ -253,7 +266,7 @@ public sealed partial class NativeMinimap
 
     void Leave(MinimapMarker m)
     {
-        (m.Layer >= 0 ? LayerMarks[m.Layer] : LooseMarks).Remove(m);
+        MarksOf(m).Remove(m);
         Labels.Remove(m);
         Guides.Remove(m);
         hoverStale = true;

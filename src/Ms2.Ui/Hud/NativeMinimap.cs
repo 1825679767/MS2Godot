@@ -242,10 +242,15 @@ public sealed partial class NativeMinimap : NativeHudPart
     /// <summary>The window has another form: everything takes its place anew.</summary>
     void WindowChanged()
     {
+        // a place from outside keeps its height when the row of players comes or goes in it
+        double height = View is { Bare: false } v && !Minimized ? v.Height - PanelTop : Height;
+        bool fits = height == Height;
+        Height = height;
         ScrollPlayers(0);
         Mark(Marks.Window | Marks.Buttons | Marks.Sliders | Marks.Field | Marks.Titles | Marks.Players | Marks.List | Marks.Tip);
         hoverStale = true;
         HitsChanged();
+        if (!fits) Refit();
     }
 
     // ---- what the controller hears (the movie's callbacks)
@@ -371,8 +376,14 @@ public sealed partial class NativeMinimap : NativeHudPart
     void StageChanged()
     {
         EndLarge();
-        if (View != null || Height <= MaxHeight) return;
-        SetSize(MaxHeight, WidthOf(MaxHeight));
+        double max = MaxHeight;
+        if (View != null)
+        {
+            if (ownHeight > max) (ownHeight, ownWidth) = (max, WidthOf(max));
+            return;
+        }
+        if (Height <= max) return;
+        SetSize(max, WidthOf(max));
         Refit();
     }
 
@@ -418,6 +429,6 @@ public sealed partial class NativeMinimap : NativeHudPart
         }
         if (Tip != null && TipFrame < TipFrames) { tipMs += ms; int f = Math.Min(TipFrames, (int)(tipMs / FrameMs)); if (f != TipFrame) { TipFrame = f; Mark(Marks.Fades); } }
         if (Channels.Repeating) Channels.Advance(ms / 1000, ScrollPartUnderMouse() is ScrollPart.Up or ScrollPart.Down);
-        if (hoverStale) { hoverStale = false; if (mouseInside) Hover(); }
+        if (hoverStale) { hoverStale = false; if (mouseInside) { Hover(); TipFollows(); } }
     }
 }

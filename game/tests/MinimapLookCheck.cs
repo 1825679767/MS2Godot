@@ -3,6 +3,7 @@ using Godot;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Model;
 using Ms2.Formats.World;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
 using Ms2Godot.World;
@@ -436,6 +437,16 @@ public partial class MinimapLookDriver : Node
         await Both(new("over-in", Tria, async () => { await Mouse(100, 200); await Mouse(-20, 268); }));
         await Both(new("over-channel", Tria, () => Mouse(40, 15)));
         await Both(new("over-search", Tria, () => Mouse(-38, 15)));
+        foreach (var (what, x, y) in new[] { ("world", -58, 15), ("fold", -15, 15), ("more", -21, 54), ("grip", 8, 300) }) await Both(new("over-" + what, Tria, () => Mouse(x, y)));
+        await Both(new("over-out", Tria, async () => { await Mouse(100, 200); await Mouse(-20, 290); }));
+        // on a mount that hides the player's info: no row of players
+        var me = map.Host.Model.Player;
+        void Alone() { Tria(); (me.Riding, me.Ridee) = (true, new RideeRow(1, 1, false, false, false, false, false)); map.OnStatus(StatusEvent.Riding); }
+        await Both(new("no-players", Alone));
+        await Both(new("no-players-grip", Alone, () => Mouse(8, 250)));
+        await Both(new("no-players-fold", Alone, async () => { await Click(-15, 15); await Click(-15, 15); await Away(); }));
+        (me.Riding, me.Ridee) = (false, null);
+        map.OnStatus(StatusEvent.Riding);
         await Both(new("channels", Tria, async () => { await Click(40, 15); await Mouse(60, 73); }));
         await Both(new("channels-many", () => { Tria(); map.Model.Field.Channels = Enumerable.Range(1, 25).ToArray(); }, async () => { await Click(40, 15); await Mouse(60, 73); }, new Vector2(330, 340), 700));   // the words up to a quarter pixel aside
         await Both(new("icons", Tria, async () => { await Click(-38, 15); await Mouse(-150, 70); }));
