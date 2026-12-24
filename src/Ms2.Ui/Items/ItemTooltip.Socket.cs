@@ -61,10 +61,10 @@ public sealed partial class ItemTooltip
                 option = option.Length == 0 ? effect : option + "\n" + CommonF("s_tooltip_itemoption_socket_additional", effect);
             bool personal = !ItemTradeRules.GemLocked(gem, now) && gd.ShopSell;                         // IsGemShopSellable
             bool tradeable = !ItemTradeRules.GemBound(gem) && !ItemTradeRules.GemLocked(gem, now)
-                && (ItemTradeRules.ComputeRule(gd.TransferType) & 4) != 0;                              // IsGemTradeable
+                && ItemTradeRules.GemRuleTrades(gd);                                                   // IsGemTradeable
             string bindName = gem.HasBind ? model.ShownName(gem.BindName) : "";                     // GetBindName
-            bool bindable = gd.TransferType is 2 or 3 or 4;                                             // FUN_14053d7c0
-            string text = TradeText(item, tradeable, personal, bindable, bindName.Length != 0, ", ", 0, bindName, false);
+            bool bindable = ItemTradeRules.Binds(gd);                                                   // FUN_14053d7c0
+            string text = TradeText(item, d.Gms2 != null ? gd : d, tradeable, personal, bindable, bindName.Length != 0, ", ", 0, bindName, false);
             if (text.Length != 0) text = CommonF("s_tooltip_itemoption_socket_transfer", text);
             if (pet) rows.Append(CommonF("s_tooltip_itemoption_socket_row_stat_by_pet", option, text));
             else
@@ -107,12 +107,12 @@ public sealed partial class ItemTooltip
     /// 0x520, 0x51e or 0x51f by what is refused), then for a bindable item the bind line (0x527 with the bound name, else by
     /// the item's transfer type: s_word_item_limit_bind_get, _pet, _equip, _use or 0x526), then with feature 0xcf a
     /// move-disabled item's s_word_item_limit_moveDisable_store_in (the stored character) or s_word_item_limit_moveDisable,
-    /// each after the separator. The transfer type and move flag are the item's even when the flags are a gem's.
+    /// each after the separator. The transfer type and move flag are <paramref name="d"/>'s: for a gem the KMS client
+    /// takes the item's, the GMS2 client the gem's (@0x14054dd90, astooltip.cpp:1996); the rarity and the stored character are the item's.
     /// </summary>
-    string TradeText(Item item, bool tradeable, bool personal, bool bindable, bool bindOnGet, string separator, int count,
+    string TradeText(Item item, ItemData d, bool tradeable, bool personal, bool bindable, bool bindOnGet, string separator, int count,
         string bindName, bool remainOnly)
     {
-        var d = item.Data;
         string text = "";
         if (remainOnly) text = CommonF("s_word_item_limit_trade_count_without_sell_for_itemlock", count);
         else if (tradeable && count > 0)
@@ -124,16 +124,7 @@ public sealed partial class ItemTooltip
         if (bindable)
         {
             if (bindOnGet) text = Add(text, CommonF("s_word_item_limit_bind_format", bindName));
-            else
-            {
-                string bind = d.TransferType switch
-                {
-                    2 => Common("s_word_item_limit_bind_get"),
-                    3 or 4 => Common(d.IsPetItem ? "s_word_item_limit_bind_pet" : d.IsEquipItem ? "s_word_item_limit_bind_equip" : "s_word_item_limit_bind_use"),
-                    _ => Common("s_word_item_limit_bind"),
-                };
-                text = Add(text, bind);
-            }
+            else text = Add(text, BindText(d, item.Rarity));
         }
         if (model.IsFeatureEnabled(0xcf) && d.MoveDisable)
         {

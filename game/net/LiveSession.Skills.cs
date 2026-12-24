@@ -317,6 +317,15 @@ public partial class LiveSession
             // OnSkillResetCooldown @0x14172f1c0 (scenestategame.cpp:4231): FUN_141765de0, only with MyPC
             if (selfObject >= 0) Cooltimes.ResetAll();
         }
+        else if (game.Is(p, Ms2.Net.Inbound.SkillRechargeUses))
+        {
+            // CSceneStateGame::FUN_14173fc40 (scenestategame.cpp:8959): charges given back, only with MyPC; a malformed body is ignored
+            if (selfObject >= 0 && Ms2.Net.Packets.RechargeRefund.TryReadRechargeUses(p.Body, out var back))
+            {
+                Cooltimes.GiveBack(back);
+                if (LiveCheck) GD.Print($"live: skill {back.SkillId} gets {back.Count} charges back (floor {back.Floor})");
+            }
+        }
         else if (game.Is(p, Ms2.Net.Inbound.SkillCancel))
         {
             // OnSkillCancel @0x141718680 (scenestategame.cpp:3409): the actor's skill state of the uid is cancelled; the other

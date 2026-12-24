@@ -23,7 +23,9 @@ public sealed class MeratPurchaseQueue
         public int Premium;         // vfunc_5: a premium (shop) product
         public int PayType;         // vfunc_3
         public int State;           // m_nState
-        public int BasketIndex = -1; // CMeratMarketBuy::GetBasketIndex (@0x140d60ef0, meratmarketman.cpp:1903)
+        /// <summary>CMeratMarketBuy::GetBasketIndex (@0x140d60ef0, meratmarketman.cpp:1903). The line itself: a line removed while the
+        /// answer is out moves the others.</summary>
+        public MeratBasketEntry BasketLine;
         /// <summary>m_spItem's m_premium level limits (min, max) when the bought product is a premium one (IsPremium, kind 0);
         /// null for a UGC product. Without it a premium <see cref="Product"/> gives them.</summary>
         public (short Min, short Max)? LevelLimit;
@@ -59,7 +61,7 @@ public sealed class MeratPurchaseQueue
     public Action CloseBill = () => { };
     /// <summary>CMeratMarketMan::MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281): marks a basket line bought
     /// when a buy of kind 2 (basket) is answered.</summary>
-    public Action<int> MarkBasketLineBought = _ => { };
+    public Action<MeratBasketEntry> MarkBasketLineBought = _ => { };
     /// <summary>CMeratMarketMan::ClearPendingPurchases' basket pass (@0x140d595b0, meratmarketman.cpp:1457-1477): drops
     /// every basket line marked bought after the queue finishes or cancels.</summary>
     public Action ClearBoughtBasketLines = () => { };
@@ -122,9 +124,9 @@ public sealed class MeratPurchaseQueue
         if (index < 0 || index >= pending.Count) { Finish(true); return; }                     // not a row of this run: it ends
         if (index != sentIndex || p.Buy.PremiumId != pending[index].Buy.PremiumId) return;   // a repeat or a late answer of another row
         pending[index].State = p.Succeeded ? 0 : p.Error;
-        // OnPendingPurchaseResult (@0x140d58810, meratmarketman.cpp:1343-1349): buy type 2 (basket) marks the basket line bought.
-        if (buyType == 2 && pending[index].BasketIndex >= 0)
-            MarkBasketLineBought?.Invoke(pending[index].BasketIndex);
+        // OnPendingPurchaseResult (@0x140d58810, meratmarketman.cpp:1343-1349): buy type 2 (basket) marks the basket line bought. The client
+        // marks a refused one too and so drops it; here it stays in the basket, for another try.
+        if (buyType == 2 && p.Succeeded && pending[index].BasketLine is { } line) MarkBasketLineBought?.Invoke(line);
         if (index + 1 < pending.Count) SendRow(index + 1);
         else Finish(false);
     }

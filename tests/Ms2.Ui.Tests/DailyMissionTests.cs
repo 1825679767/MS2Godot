@@ -75,6 +75,16 @@ public class DailyMissionTests
     }
 
     [Test]
+    public void TheDailyMissionResetRefreshesTheWindowsThreePartsAndTheSceneListens()
+    {
+        var c = new DailyMissionController();
+        c.OnMissionsReset();
+        Assert.That(c.Pending, Is.EqualTo(7), "level guide, recommended list and counts (DAT_143abdf50 = 7)");
+        string watch = HudSource.Body("HudScene.DailyMission.cs", "void WatchDailyMission");
+        Assert.That(watch, Does.Contain("live.Quests.DailyMissionsReset += onMissionsReset").And.Contain("live.Quests.DailyMissionsReset -= onMissionsReset"));
+    }
+
+    [Test]
     public void TheWalksTakeTheType3RecordsInQuestIdOrderAndCountByGroup()
     {
         var t = Synthetic();

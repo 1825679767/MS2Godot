@@ -254,22 +254,11 @@ public sealed class PcInfo {
     public string GuildGrade = "";              // m_400: CGuildManager::GetGradeName of the member's grade
     public string Motto = "";                   // m_408: GetName (the proxy's motto)
     public readonly List<uint> Titles = new();  // m_aIds (MyPC: DAT_143ab3268)
-    /// <summary>The wedding state vfunc_106 and GetWeddingTooltip read (uipcinfodialog.cpp:804, :1403): 1 promised, 2 married, 3 / 4
-    /// cooling off, 0 and 5 none. With it the two partners' names, the promise time and the marriage time. MyPC::vfunc_125
-    /// (mypc.cpp:2886) fills them from the WeddingManager's proxy (<see cref="SetWedding"/>), FUN_14132c330 (uipcinfodialog.cpp:321)
-    /// from another player's record.</summary>
-    public int Wedding;
+    public int Wedding;                         // the wedding state vfunc_106 reads (MyPC fills it from WeddingManager)
+    /// <summary>GetWeddingTooltip's (@0x14132f5d0) couple names (m_str420, m_str428: the partner is the one that is not
+    /// <see cref="Name"/>), the promise's time (m_n430) and the marriage's (m_n438); 0 for a time the server did not send.</summary>
     public string WeddingName1 = "", WeddingName2 = "";
-    public long PromiseTime, MarriageTime;
-
-    /// <summary>The local player's wedding (MyPC::vfunc_125): the proxy's state, its state time (+0x28), the marriage time (+0x30) and
-    /// the groom's and the bride's name; no proxy yet is the empty one (state 0).</summary>
-    public PcInfo SetWedding(WeddingProxyState p) {
-        Wedding = p?.State ?? 0; PromiseTime = p?.N28 ?? 0; MarriageTime = p?.N30 ?? 0;
-        WeddingName1 = p?.Groom.Name ?? ""; WeddingName2 = p?.Bride.Name ?? "";
-        return this;
-    }
-
+    public long WeddingPromiseTime, WeddingMarriageTime;
     public bool CodiActive;                     // m_508: the title layer's IsActive
     public long CodiStart, CodiEnd;             // m_510 / m_520: the title layer's period (CEquipmentSlotLayerInfo m_start / m_end)
     /// <summary>m_mapEquip2's count: the shown items of equip layer 2 (PC::vfunc_126(spInfo, 2), pc.cpp:4180).</summary>
@@ -457,6 +446,7 @@ public sealed class MyCharacter {
         }
         State = 0;
         SetRevivalEndTick(u.RevivalEndTick); RevivalConfirmCount = u.RevivalCount; RevivalFlag = u.RevivalFlag;   // scenestategame.cpp:11280-11281
+        SetDungeonExpire(u.User?.DungeonExpire ?? 0);   // scenestategame.cpp:11296
         MesoRevivalsUsed = 0;   // the own FieldAddUser makes a new MyPC (scenestategame.cpp:11117-11120), whose ctor zeroes m_n1644 (mypc.cpp:880)
         Dead = u.Stats[2].Health == 0;                                  // scenestategame.cpp:11185: FUN_141670a00(4) == 0 -> FUN_14166ce50(1)
         SeenDying = false;                                              // the new MyPC's ctor (pc.cpp:640): m_nFF4 0
@@ -691,6 +681,24 @@ public sealed class MyCharacter {
     /// <summary>Raised with each revival end tick set (<see cref="SetRevivalEndTick"/>), also an unchanged one or 0.</summary>
     public Action<uint> RevivalEndTickSet;
 
+    /// <summary>CMyCharacter's m_nExpire: the server time in seconds the dungeon entry ends at; 0 none.</summary>
+    public long DungeonExpire { get; private set; }
+
+    /// <summary>CMyCharacter::SetExpireAndUpdateTimer @0x140d9f310 (notifydebugstate.cpp:166-183): m_nExpire set, then
+    /// <see cref="DungeonExpireSet"/> with it for the player info's timer buff (0x5f5e117). Run by the own FieldAddUser
+    /// (scenestategame.cpp:11296) and party mode 0x23 (<see cref="PartyExpireTimer"/>, partymanager.cpp:1349).</summary>
+    public void SetDungeonExpire(long expire) {
+        DungeonExpire = expire;
+        DungeonExpireSet?.Invoke(expire);
+    }
+
+    /// <summary>Raised with each time set (<see cref="SetDungeonExpire"/>), also an unchanged one or 0.</summary>
+    public Action<long> DungeonExpireSet;
+
+    /// <summary>CMyCharacter::ClearDungeonState @0x140d9f140 (notifydebugstate.cpp:122-129), run at a server enter: the value goes to 0
+    /// without a word to the player info; the FieldAddUser that follows sets it again.</summary>
+    public void ClearDungeonExpire() => DungeonExpire = 0;
+
     /// <summary>
     /// OnStateFallDamage (scenestategame.cpp:5815 @0x141723050) for the local player: vfunc_59(0x1f) when not dead, then the guide
     /// trigger FallDamage (0xf) with value 1 when dead, else -1. Returns that value; other objects: 0 (nothing). The damage
@@ -718,7 +726,7 @@ public sealed class MyCharacter {
     }
 
     /// <summary>The last Tombstone update for the own player (OnTombstone): kind, value and hitter; <c>TombstoneHidden</c> after kind 0.
-    /// The game's tombstone object (PC m_spFC8) and bar are built and hit outside this model.</summary>
+    /// Only the last state is kept here: the tombstone object (PC m_spFC8), its hits and its bar follow the packet in the session.</summary>
     public byte TombstoneKind, TombstoneValue; public int TombstoneHitter; public bool TombstoneHidden;
 
     public bool Apply(TombstoneUpdate t) {
@@ -1070,8 +1078,8 @@ public sealed class MyCharacter {
     }
 
     /// <summary>MyPC::vfunc_125 / PC::vfunc_125 (pc.cpp:4114) for the local player: null before the own FieldAddUser.
-    /// Not filled yet: the equipment abilities (m_3b0), the guild grade name, the home address. The wedding is the
-    /// WeddingManager's (<see cref="PcInfo.SetWedding"/>), so the window's record adds it.</summary>
+    /// Not filled yet: the equipment abilities (m_3b0), the guild grade name, the home address. The wedding fields come from
+    /// the wedding manager (Ms2.Ui.Hud.WeddingManagerState.FillRecord).</summary>
     public PcInfo ToPcInfo(long serverTime) {
         if (User == null) return null;
         var i = new PcInfo {

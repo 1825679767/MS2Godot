@@ -196,4 +196,31 @@ public class FieldAddUserRecordedTests
         var decoded = FieldAddUser.Read(new ByteReader(payload), profile);
         Assert.That((decoded.StandCell, decoded.Team), Is.EqualTo((20 << 16, (byte) 1)));
     }
+
+    /// <summary>The i64 after the death count is proxy.m_50, the dungeon entry's end, which CMyCharacter::SetExpireAndUpdateTimer takes
+    /// (scenestategame.cpp:11296); the times after it stay where they were.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TheDungeonExpireTimeReadsIntoTheRecordAndMyCharacter(bool gms) {
+        var payload = (byte[]) (gms ? Gms2FieldAddUser : KmsFieldAddUser).Clone();
+        var profile = gms ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
+        var plain = FieldAddUser.Read(new ByteReader(payload), profile);
+        Assert.That(plain.User.DungeonExpire, Is.EqualTo(0));
+        int at = 4 + 16 + 2 + 2 * plain.User.Name.Length + 2 + 12 + 12 + 4 + 8 + 8 + 2;
+        BitConverter.GetBytes(1_700_000_600L).CopyTo(payload, at);
+        var decoded = FieldAddUser.Read(new ByteReader(payload), profile);
+        Assert.That(decoded.User.DungeonExpire, Is.EqualTo(1_700_000_600L));
+        Assert.That((decoded.User.StorageCooldown, decoded.User.DeathCount, decoded.User.HpCurrent),
+            Is.EqualTo((plain.User.StorageCooldown, plain.User.DeathCount, plain.User.HpCurrent)));
+        var me = new MyCharacter();
+        var set = new System.Collections.Generic.List<long>();
+        me.DungeonExpireSet += set.Add;
+        me.Apply(decoded);
+        Assert.That((me.DungeonExpire, set.Single()), Is.EqualTo((1_700_000_600L, 1_700_000_600L)));
+        me.SetDungeonExpire(0);
+        Assert.That(set, Is.EqualTo(new[] { 1_700_000_600L, 0L }), "0 is told as well: it takes the icon away");
+        me.SetDungeonExpire(5);
+        me.ClearDungeonExpire();
+        Assert.That((me.DungeonExpire, set.Count), Is.EqualTo((0L, 3)), "the server enter's clear is silent");
+    }
 }

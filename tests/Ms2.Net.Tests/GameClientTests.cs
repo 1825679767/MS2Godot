@@ -147,7 +147,7 @@ public class GameClientTests {
         var accept = l.AcceptTcpClientAsync();
         var go = new LoginToGame(0, new byte[] { 127, 0, 0, 1 }, (ushort) port, 0xAABBCCDD11223344UL, 2000001, "");
         var machine = Enumerable.Range(1, 16).Select(i => (byte) i).ToArray();
-        var enter = GameClient.EnterAsync(go, 10000000000, machine, requestGlobalFactor: true);
+        var enter = GameClient.EnterAsync(go, 10000000000, machine, requestGlobalFactor: true, banWordVersion: 0x1122334455);
         var s = (await accept).GetStream();
         await s.WriteAsync(srv.HelloFrame);
         Assert.That((await ReadFrame(s, srv)).op, Is.EqualTo((ushort) Outbound.ResponseVersion));
@@ -168,6 +168,8 @@ public class GameClientTests {
         }));
         var (gop, gbody) = await ReadFrame(s, srv);   // OnServerEnter sends SendOp::GlobalFactor (0x82), no payload
         Assert.That(gop, Is.EqualTo((ushort) Outbound.GlobalFactor)); Assert.That(gbody, Is.Empty);
+        var (bop, bbody) = await ReadFrame(s, srv);   // then the version of the ban word list held (0x0E, i64)
+        Assert.That(bop, Is.EqualTo((ushort) Outbound.DynamicBanword)); Assert.That(bbody, Is.EqualTo(BitConverter.GetBytes(0x1122334455L)));
         await s.WriteAsync(srv.Frame(Inbound.GlobalFactor, w => { for (int t = 0; t < 6; t++) { w.WriteByte((byte) t); for (int i = 1; i <= 99; i++) w.WriteFloat(1.5f); } }));
         await s.WriteAsync(srv.Frame(Inbound.SyncNumber, w => w.WriteByte(0)));
         await s.WriteAsync(srv.Frame(Inbound.RequestFieldEnter, w => {

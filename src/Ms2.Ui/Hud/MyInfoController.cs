@@ -510,10 +510,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         RegisterMouseEvent(w);
     }
 
-    /// <summary>GetWeddingTooltip (@0x14132f5d0, uipcinfodialog.cpp:804-840): the partner is the record's second name when its own
-    /// name is the first, else the first. State 1 "s_wedding_state_promise" (partner, the promise time + 7 days,
-    /// FormatYearMonthDayHour), 2 "s_wedding_state_marriage" (partner, GetDayNumberDifference from the marriage time to now),
-    /// 3 / 4 "s_wedding_state_coolingoff" (partner), else empty; null without a local player or a record.</summary>
+    /// <summary>GetWeddingTooltip (@0x14132f5d0, uipcinfodialog.cpp:802), with a local player only: the partner (the name of the two
+    /// that is not the record's) and, promised, the promise's time plus 7 days (AddDays), married, the days since the marriage
+    /// (GetDayNumberDifference to the server time). A server that does not send that time gets no tooltip instead of a wrong date.</summary>
     public string WeddingTooltipText()
     {
         if (!Model.HasLocalPlayer || info == null) return null;
@@ -521,15 +520,15 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         string shownPartner = PlayerText.Escape(ShownName(info.Name == info.WeddingName1 ? info.WeddingName2 : info.WeddingName1));
         switch (info.Wedding)
         {
-            case 1:
-                var t = Ms2.Net.MsTime.LocalTm(info.PromiseTime + 7 * 86400L);
+            case 1 when info.WeddingPromiseTime > 0:
+                var t = Ms2.Net.MsTime.LocalTm(info.WeddingPromiseTime + 7 * 86400L);
                 return Format(Common("s_wedding_state_promise"), shownPartner,
                               Format(Common("s_common_year_month_day_hour"), t.Year, t.Month, t.Day, t.Hour));
-            case 2:
+            case 2 when info.WeddingMarriageTime > 0:
                 return Format(Common("s_wedding_state_marriage"), shownPartner,
-                              WeddingTable.DayNumberDifference(info.MarriageTime, ServerTime?.Invoke() ?? 0));
+                              WeddingTable.DayNumberDifference(info.WeddingMarriageTime, ServerTime?.Invoke() ?? 0));
             case 3 or 4: return Format(Common("s_wedding_state_coolingoff"), shownPartner);
-            default: return "";
+            default: return null;
         }
     }
 
@@ -1179,10 +1178,21 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     {
         void Changed() => MarkChanged(nowMs());
         void EquipChanged() => MarkDirty(nowMs());
+        void GemChanged(EquipItem _) => MarkDirty(nowMs());
         void OtherStats() => OtherStatsChanged(nowMs());
         void StatPoints() => StatPointsChanged(nowMs());
+        me.OwnGemPutOn += GemChanged; me.OwnGemTakenOff += GemChanged;
         me.Changed += Changed; me.StatPoints.Changed += StatPoints; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStats;
-        return () => { me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
+        return () => { me.OwnGemPutOn -= GemChanged; me.OwnGemTakenOff -= GemChanged; me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
+    }
+
+    /// <summary>Ours: the open window follows the wedding state (<see cref="WeddingManagerState.ProxyChanged"/>), so a promise, a marriage or a divorce changes the mark at once. The
+    /// client's window reads the wedding only with the next change of the character. The result unsubscribes.</summary>
+    public Action WatchWedding(WeddingManagerState wedding, Func<long> nowMs)
+    {
+        void Changed() => MarkChanged(nowMs());
+        wedding.ProxyChanged += Changed;
+        return () => wedding.ProxyChanged -= Changed;
     }
 
     // ---- vfunc_88: the equipment bag -------------------------------------------------------------------------------

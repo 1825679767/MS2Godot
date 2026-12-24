@@ -313,4 +313,65 @@ public class HouseMarkTests
         Assert.That(line.visible, Is.False, "the close ends hidden");
         Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
     }
+
+    /// <summary>A street of 100 marks asks for an apartment's contract once per mark, when its sellType changes, and not again on the
+    /// checks that follow (UpdateSaleState, :338).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AStreetOfMarksAsksForEachContractOnce(string set)
+    {
+        var (packs, src) = Data();
+        long now = 0;
+        int sell = 2;
+        var asked = new Dictionary<int, int>();
+        var c = new HouseMarkController
+        {
+            TickMs = () => now, PcPosition = () => Pc, Project = _ => (320f, 200f), IconState = _ => (0, sell),
+            SoldForMerets = g => { asked[g] = asked.GetValueOrDefault(g) + 1; return false; },
+        };
+        for (int g = 1; g <= 100; g++) c.Add(g, new Vec3(300, 0, 1000), true);
+        var (rt, p) = src.Open(c.Movie, x => x.Budget = 200_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true });
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+        for (int i = 0; i < 120; i++) { now += 500; c.Tick(); }   // one pending mark is made per tick
+        Assert.That((asked.Count, asked.Values.Max()), Is.EqualTo((100, 1)));
+        sell = 0;
+        for (int i = 0; i < 5; i++) { now += 500; c.Tick(); }
+        Assert.That((asked.Count, asked.Values.Max()), Is.EqualTo((100, 2)), "one more for the change");
+    }
+
+    /// <summary>UIHouseMarkEntity::SetApart (GMS2 @0x140d7b540, uihousemark.cpp:503-522): an apartment (sellType 2) shows the apartment
+    /// emoticon, one sold for merets the other one; a house plot, a post that hides its emoticon and the KMS version (no hook) show none.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AnApartmentsMarkShowsItsEmoticonInTheGlobalVersion(string set)
+    {
+        var (packs, src) = Data();
+        (bool Shown, string Label) Look(int sellType, bool show, Func<int, bool?> merets)
+        {
+            var c = new HouseMarkController { TickMs = () => 0, PcPosition = () => Pc, Project = _ => (320f, 200f), IconState = _ => (0, sellType), SoldForMerets = merets };
+            c.Add(5, new Vec3(300, 0, 1000), show);
+            var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
+            p.StageW = 1280; p.StageH = 720;
+            var h = new UiHost(p, c, new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true });
+            Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 10; i++) p.Tick();
+            for (int i = 0; i < 3; i++) { c.Tick(); p.Tick(); }
+            var clip = c.Marks[5].Clip;
+            Assert.That(h.Has(clip, "setApart"), Is.True);
+            Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
+            var emoticon = h.Child("m_emoticon", clip);
+            return (Rt.ToBoolean(h.Get(emoticon, "visible")), Rt.ToString(h.Get(emoticon, "currentLabel")));
+        }
+        var plain = Look(2, true, _ => false);
+        var merets = Look(2, true, _ => true);
+        Assert.That((plain.Shown, merets.Shown), Is.EqualTo((true, true)), "an apartment's emoticon");
+        Assert.That(Look(0, true, _ => true).Shown, Is.False, "a house plot");
+        Assert.That(Look(2, false, _ => true).Shown, Is.False, "the post hides its emoticon");
+        var kms = Look(2, true, null);
+        Assert.That(Look(2, true, _ => null), Is.EqualTo(kms), "no group row: no call, as in the KMS version");
+        TestContext.Out.WriteLine($"plain {plain} merets {merets} kms {kms}");
+    }
 }

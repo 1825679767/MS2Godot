@@ -90,11 +90,27 @@ public sealed class VideoPlayback : IDisposable
             {
                 if (shown != null) free.Enqueue(shown);
                 shown = next;
+                drained = ready.Count == 0;
                 Monitor.PulseAll(gate);
             }
             else if (decoderDone && ready.Count == 0) Finished = true;
             return next;
         }
+    }
+
+    bool drained;       // the last new frame was the last one decoded by then
+
+    /// <summary>How far a loop's picture may fall behind its clock, in seconds.</summary>
+    public const double MaxLag = 0.5;
+
+    /// <summary>
+    /// The time a loop's clock goes on from: <paramref name="seconds"/>, or the shown frame's own time when the decoder has fallen
+    /// more than <see cref="MaxLag"/> behind. The queue holds a few frames only, so at a low frame rate (the window in the
+    /// background) a loop loses ground with every call, and would then run through all it missed at the decoder's speed.
+    /// </summary>
+    public double Settle(double seconds)
+    {
+        lock (gate) return Loop && shown != null && drained && seconds - shown.Time > MaxLag ? shown.Time : seconds;
     }
 
     /// <summary>Waits (up to <paramref name="timeoutMs"/>) until the first frame is decoded; for tools and tests.</summary>
@@ -112,10 +128,17 @@ public sealed class VideoPlayback : IDisposable
         }
     }
 
-    public void Dispose()
+    /// <summary>Ends the decoding without waiting for it: the worker leaves after the frame it is on. For a movie nobody else reads.</summary>
+    public void End()
     {
         stop = true;
         lock (gate) Monitor.PulseAll(gate);
+    }
+
+    /// <summary>Ends the decoding and waits for the worker, so the movie can be read by another.</summary>
+    public void Dispose()
+    {
+        End();
         worker.Join(2000);
     }
 }

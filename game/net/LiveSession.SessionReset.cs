@@ -161,6 +161,7 @@ public partial class LiveSession
         r.Register(nameof(CharacterAbility), () => CharacterAbility.Clear());
         r.Register(nameof(Mastery), () => Mastery.Clear());
         r.Register(nameof(FishingBook), () => FishingBook.Clear());
+        r.Register(nameof(FieldRewards), () => FieldRewards.Clear());
         r.Register(nameof(Fishing), FishingFieldLeft);
         r.Register(nameof(FishingPlayerStates), () => FishingPlayerStates.Clear());
         r.Register(nameof(ClosetTabs), () => { ClosetTabs.Clear(); SkinItems.Clear(); WardrobeSent = 0; });
@@ -178,6 +179,7 @@ public partial class LiveSession
         r.Register(nameof(DungeonEnterTable), () => DungeonEnterTable.Clear());
         r.Register(nameof(Stage), () => SetStage(null));
         r.Register(nameof(Factors), () => { Factors.Reset(); DataCache.SetQuestRates(null); });
+        r.Register(nameof(BanWords), () => BanWords.Clear());
         r.Register(nameof(OwnMoveSpeed), () => OwnMoveSpeed.Reset());
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });

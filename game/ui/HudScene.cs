@@ -179,6 +179,7 @@ public partial class HudScene : Node, IUiStageHost
         if (string.IsNullOrEmpty(dataDir)) { GD.PushError("Set MS2_DATA (the client's Data folder), or fill in local.cfg."); GetTree().Quit(2); return; }
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
+        PrepareTargetBarArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -585,6 +586,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchChangeJob = null;
         unwatchFishingBook?.Invoke();
         unwatchFishingBook = null;
+        fieldRewards?.Unwatch();
         unwatchMeso?.Invoke();
         unwatchMeso = null;
         unwatchGlobalPortal?.Invoke();
@@ -1287,7 +1289,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
-            OriginalWindowsChanged = ShowBuffs,
+            OriginalWindowsChanged = ShowNativeParts,
             WorldMapZoomGlideChanged = _ => ApplyWorldMapZoomGlide(),
             MenuButtonLabelsDefault = MenuButtonLabelsDataDefault,
             CloseOptions = () => { optionDialog?.DropAllChanges(); optionDialog?.Close(); },
@@ -1542,7 +1544,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.CombatOptionsChanged += ApplyCombatOptions;
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.TargetBar = TargetBar;   // the field's npcs and players feed it
-        targetBar = new MovieDialog(assets, TargetBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        targetBar = NewTargetBar();
         ui.AddChild(targetBar);
     }
 
@@ -3124,6 +3126,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             ChatLog.Model = hudModel;
             ChatLog.Checker = CommunityChecker();      // CommonString::GetChecker: the chat masks and the whisper target check
+            ChatLog.ServerBanWords = () => Ms2Godot.Net.LiveSession.Instance?.BanWords;
             ChatLog.WorldChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.WorldChatRate ?? 0;       // GetWorldChatMeratCost's rate
             ChatLog.ChannelChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.ChannelChatRate ?? 0;   // GetChannelChatMeratCost's rate
             if (Ms2Godot.Net.LiveSession.Instance == null) ChatLog.SendPacket = OfflineChat;
@@ -4926,6 +4929,7 @@ public partial class HudScene : Node, IUiStageHost
         },
         ShowBox = MessageBoxQueue.Show,
         ChargeFeature = () => hudModel?.IsFeatureEnabled(0xc2) == true,
+        MeratMarketClosing = () => hudModel?.MeratMarketClosing == true,
         SendAnswer = (id, n1c, accept) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.SmartPushAnswer(id, n1c, accept)),
         // STILL-OPEN: the charge page (a web page) is not drawn
         ChargeRequested = _ => { },
@@ -5738,6 +5742,7 @@ public partial class HudScene : Node, IUiStageHost
         else if (def.Action == GameMenuActions.BeautyHair || def.Action == GameMenuActions.BeautySkin || def.Action == GameMenuActions.BeautyItem)
             BeautyGotoMenu(GameMenuGoto.BeautyMapType(def.Action));   // FUN_14193bf70 / bfa0 / bfd0 -> FUN_14193e2e0
         else if (def.Action == GameMenuActions.EpicRestart) EpicRestartMenu();   // FUN_14193c000, uigamemenudialog.cpp:1946
+        else if (def.Action == GameMenuActions.ToggleFieldRewards) ToggleFieldRewards();   // an extended server's entry "fieldrewards"
         else if (def.Action == GameMenuActions.SkyFortress) SkyFortressMenu();   // FUN_14193d030, uigamemenudialog.cpp:2100
     }
 
@@ -5857,7 +5862,7 @@ public partial class HudScene : Node, IUiStageHost
         if (me.ToPcInfo(now()) == null) { GD.Print("character: the live session has no own character yet"); return; }
         var c = new Ms2.Ui.Hud.MyInfoController
         {
-            Record = () => me.ToPcInfo(now())?.SetWedding(live?.Wedding.Proxy), LocalGems = () => me.Gems, StatPoints = me.StatPoints, ServerTime = now,
+            Record = () => Ms2.Ui.Hud.WeddingManagerState.FillRecord(me.ToPcInfo(now()), live?.Wedding?.Proxy), LocalGems = () => me.Gems, StatPoints = me.StatPoints, ServerTime = now,
             Inventory = live != null ? live.Inventory : OfflineInventory(),
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
@@ -5903,6 +5908,7 @@ public partial class HudScene : Node, IUiStageHost
         void OnCodiActiveChanged(bool _) => c.OnActiveCodiTabChanged();
         c.CodiAvatarRefresh = () => c.MarkDirty((long)Time.GetTicksMsec());
         var unwatchRecord = c.WatchRecord(me, () => (long)Time.GetTicksMsec());   // level / job / stats / equipment
+        var unwatchMark = live != null ? c.WatchWedding(live.Wedding, () => (long)Time.GetTicksMsec()) : null;
         if (live != null)
         {
             live.AchievesChanged += Changed; live.OwnMottoChanged += c.TodayMemoChanged;
@@ -5913,6 +5919,7 @@ public partial class HudScene : Node, IUiStageHost
         Action unwatch = () =>
         {
             unwatchRecord();
+            unwatchMark?.Invoke();
             if (live == null) return;
             live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
             live.OwnCodiTabActivated -= OnCodiActivated; live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
@@ -6984,6 +6991,7 @@ public partial class HudScene : Node, IUiStageHost
                 default: GD.Print($"inventory: {name} is not sent (display only)"); break;
             }
         };
+        c.Bank = BagBank();
         if (!string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_COMBAT_STEP))) c.Diag += text => GD.Print($"inventory: {text}");
         c.SystemNotice += SystemNotice;
         c.NoticeText += SystemNoticeText;                // FUN_141275260(id, 1, 1): the item merge shutdown, the forced talk, the function shutdown
@@ -7189,6 +7197,7 @@ public partial class HudScene : Node, IUiStageHost
         if (playerInfo == null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
         if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
+        if (live.Me.DungeonExpire != 0) playerInfo.DungeonExpireBuff(live.Me.DungeonExpire, live.ServerTime, live.ServerTick);
     }
 
     void OwnBuffs()
@@ -7286,11 +7295,15 @@ public partial class HudScene : Node, IUiStageHost
         // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); initial sync runs once playerInfoMovie binds Model
         Action<uint> onRevivalEnd = playerInfo.RevivalPenaltyBuff;
         live.Me.RevivalEndTickSet += onRevivalEnd;
+        // CMyCharacter::SetExpireAndUpdateTimer's timer icon (notifydebugstate.cpp:166-183)
+        Action<long> onDungeonExpire = v => playerInfo.DungeonExpireBuff(v, live.ServerTime, live.ServerTick);
+        live.Me.DungeonExpireSet += onDungeonExpire;
         unwatchBuffs = () =>
         {
             live.BuffReceived -= onBuff;
             live.InvincibleBuffChanged -= onInvincibleBuff;
             live.Me.RevivalEndTickSet -= onRevivalEnd;
+            live.Me.DungeonExpireSet -= onDungeonExpire;
             live.Me.EquipChanged -= onEquip;
             live.Me.Changed -= onMe;
             live.Me.PetChanged -= onPet;
@@ -8135,6 +8148,7 @@ public partial class HudScene : Node, IUiStageHost
             else GD.PushError($"{Flag.UIGEN_OPEN} {openShot}: no chapter book row with that id");
         }
         if (openShot == "fishingbook" && frames == 200) ToggleFishingBook();
+        if (openShot == "fieldrewards" && frames == 200) FieldRewardsShot();
         if (openShot == "tokenpocket" && frames == 200) ToggleTokenPocket();
         if (openShot == "changejob" && frames == 200) ToggleChangeJob();
         if (openShot == "randomcoupon" && frames == 200) OpenRandomCoupon(1, 0, 1, "coupon");    // a pick with the first coupon

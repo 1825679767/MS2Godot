@@ -77,8 +77,14 @@ public partial class HudScene
             if (live.InDungeonField || !DailyMissionController.CanOpen(hudModel) || DailyMissionOpen) return;
             OpenDailyMission();
         };
+        Action onMissionsReset = () => dailyMission?.OnMissionsReset();
         live.DailyReset += onReset;
-        unwatchDailyMission = () => live.DailyReset -= onReset;
+        live.Quests.DailyMissionsReset += onMissionsReset;
+        unwatchDailyMission = () =>
+        {
+            live.DailyReset -= onReset;
+            live.Quests.DailyMissionsReset -= onMissionsReset;
+        };
     }
 
     /// <summary>
