@@ -1192,7 +1192,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// (SwitchPostProcess), then MS2LightService::ScaleLightIntensity @0x1414c0820 (ms2lightservice.cpp:395-403), every
     /// light's stored Dimmer times 1.0 (HDR on) or 1.1. <paramref name="g"/> is the option being stored (the dialog's state).
     /// SetHdr tests the field's raw m_bHdr where this calls IsHdrEnabled; the two agree while FieldHdr.Enabled is always true
-    /// (fielddatacli.cpp:75 and :250).</summary>
+    /// (fielddatacli.cpp:75 and :250; every global field row has its hdr element).</summary>
     public void ApplyHdr(Ms2.Formats.Options.GameOption.Graphic g)
     {
         bool hdrOn = Ms2.Formats.Options.GraphicGates.IsHdrEnabled(fieldData, g);
