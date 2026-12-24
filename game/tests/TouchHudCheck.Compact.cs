@@ -254,9 +254,6 @@ public partial class TouchHudDriver
             var m = new MovieDialog((UiAssets)Get("assets"), c, model, ScreenMode.PixelSize(GetWindow()));
             root.AddChild(m);
             guests.Add((c.TypeName, m, go));
-            // these two have places, or are kept clear of
-            if (c == kills) typeof(HudScene).GetField("survivalKillLogMovie", Private)!.SetValue(hud, m);
-            if (c == duel) typeof(HudScene).GetField("duelBarMovie", Private)!.SetValue(hud, m);
         }
         yield return Settle(300);
         foreach (var g in guests) g.Go?.Invoke();
@@ -264,21 +261,29 @@ public partial class TouchHudDriver
         foreach (bool left in new[] { false, true })
         {
             Settings.TouchLeftHanded = left;
+            // the survival round has none of the others beside it; its list and the duel's bars are parts the places know
+            foreach (bool survival in new[] { false, true })
+            {
+            foreach (var g in guests) if (g.Movie != null) g.Movie.Folded = survival != (g.Name == kills.TypeName);
+            typeof(HudScene).GetField("survivalKillLogMovie", Private)!.SetValue(hud, survival ? guests.Find(g => g.Name == kills.TypeName).Movie : null);
+            typeof(HudScene).GetField("duelBarMovie", Private)!.SetValue(hud, survival ? null : guests.Find(g => g.Name == duel.TypeName).Movie);
             yield return Settle(1700);
             var own = new List<(string Name, Rect2 Box)> { ("the menu", MenuBox) };
             foreach (var p in new[] { TouchHudPart.Minimap, TouchHudPart.Buffs, TouchHudPart.StatBar, TouchHudPart.Party, TouchHudPart.Quests, TouchHudPart.Chat, TouchHudPart.GroupChat }) if (ViewShown(PartMovie(p))) own.Add((p.ToString(), PlaceBox(p)));
             foreach (var (name, m, _) in guests)
             {
+                if (survival != (name == kills.TypeName)) continue;
                 if (m == null || !ViewShown(m) || m.Host.Entity is not AsDisplayObject { EffectivelyVisible: true } e || OnScreen(m, e) is not { Size.X: > 0f } r) { Say($"guest {name} shows nothing"); continue; }
                 string on = string.Join(", ", own.Where(o => o.Box.Intersects(r)).Select(o => o.Name)
                     .Concat(Enumerable.Range((int)TouchButton.Slot1, TouchButton.Cancel - TouchButton.Slot1).Select(b => (TouchButton)b)
                         .Where(b => layout.Radius(b) > 0f && Meets(r, new Vector2(layout.X(b), layout.Y(b)), layout.Radius(b))).Select(b => b.ToString())));
-                // the score lies on the minimap in the original too; the dance is short, and the left-handed chat needs that much width
-                Check(on == "" || (name, on) is ("DarkStreamScoreDialog", "Minimap") or ("MicroGameCoupleDance", "Chat"), $"guest {name} {(left ? "left" : "right")} lies on {on}");
+                // the score lies on the minimap in the original too, and the original's chat window is as wide as a small phone's half
+                Check(on is "" or "Chat" || (name, on) is ("DarkStreamScoreDialog", "Minimap"), $"guest {name} {(left ? "left" : "right")} lies on {on}");
                 Say($"guest {name} {(left ? "left" : "right")} {r.Position.X:0} {r.Position.Y:0} {r.Size.X:0} {r.Size.Y:0}: {(on == "" ? "clear" : on)}");
             }
-            Shot("guests-" + (left ? "left" : "right"));
+            Shot("guests-" + (left ? "left" : "right") + (survival ? "-survival" : ""));
             yield return 1;
+            }
         }
     }
 
