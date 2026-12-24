@@ -552,6 +552,14 @@ public partial class HudTests
         Assert.That(Rt.ToBoolean(h3.Get(h3.Child("m_button2"), "enabled")), Is.False);
     }
 
+    [Test]
+    public void TheKeyLayoutQuestionStaysAwayFromTouchDevices()
+    {
+        Assert.That(KeySettingSelectController.AsksByItself(true, false), Is.True, "a computer");
+        Assert.That(KeySettingSelectController.AsksByItself(false, false), Is.False, "without the mouse control feature");
+        Assert.That(KeySettingSelectController.AsksByItself(true, true), Is.False, "a phone or tablet");
+    }
+
     // The global client's window after key table mode 9 (0x140682cc0, 0x140683140, 0x140683200): the choice is followed by one box for the
     // game pad, and the window closes from the box's answer
     [TestCase(PadKinds.Dual, 0, true, PadKinds.Dual)]

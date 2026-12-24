@@ -415,9 +415,11 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// <summary>A shot's pad (<c>--pad-shot</c>, a headless run has no pad): the pad kind every prompt reads, 0 = the connected pad.</summary>
     public static int ShotPadKind;
 
-    /// <summary>The HUD's opener of UIKeySettingSelectDialog, for a key reset on global data; the front end has none.</summary>
+    /// <summary>The HUD's opener of UIKeySettingSelectDialog, for a key reset on global data; the front end has none, and a
+    /// touch device resets to the keyboard's file.</summary>
     public Action KeySettingSelectAsked;
-    public bool PicksKeyLayout => KeySettingSelectAsked != null && Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2 && IsFeatureEnabled(0xaf);
+    public bool PicksKeyLayout => KeySettingSelectAsked != null && Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2
+        && Ms2.Ui.Hud.KeySettingSelectController.AsksByItself(IsFeatureEnabled(0xaf), TouchScreen.Device);
     public void OpenKeySettingSelect() => KeySettingSelectAsked?.Invoke();
 
     public void ResetMessageBox(string padArg, Func<int, string, bool> callback)

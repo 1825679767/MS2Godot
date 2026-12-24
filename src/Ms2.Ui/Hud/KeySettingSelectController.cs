@@ -21,6 +21,11 @@ public sealed class KeySettingSelectController : UiController
     /// to <see cref="UiModel.Keys"/> (FUN_140c58690, uikeysettingselectdialog.cpp:101-123).</summary>
     public event Action<bool> ModeSelected;
 
+    /// <summary>Whether the window opens by itself, for key table mode 9 and for a key reset: with feature 0xaf (MouseContoller) as in the
+    /// global client, and never on a device played by touch (ours), where neither layout has a key to press. There the server keeps no
+    /// choice, so the question comes at the next login on a computer.</summary>
+    public static bool AsksByItself(bool mouseFeature, bool touchDevice) => mouseFeature && !touchDevice;
+
     /// <summary>The global client's SetAskGamepad (set by key table mode 9 with the game pad feature on, never by the HUD button or a key
     /// reset): the next choice is followed by the question for a game pad (global 0x140682cc0).</summary>
     public bool AskGamepad;

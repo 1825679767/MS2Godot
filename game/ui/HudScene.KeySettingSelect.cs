@@ -27,7 +27,7 @@ public partial class HudScene
     void OpenAskedKeySettingSelect()
     {
         if (Ms2Godot.Net.LiveSession.Instance?.KeyTable.TakeSelectAsked() != true) return;
-        if (!hudModel.IsFeatureEnabled(0xaf)) return;
+        if (!KeySettingSelectController.AsksByItself(hudModel.IsFeatureEnabled(0xaf), TouchScreen.Device)) return;
         if (!KeySettingSelectOpen) OpenKeySettingSelect();
         if (KeySettingSelectOpen && PadFeature()) keySettingSelect.AskGamepad = true;
     }
