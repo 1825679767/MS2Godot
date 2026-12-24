@@ -19,7 +19,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected double Fps { get; }
 
     /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
-    protected sealed class Part
+    protected internal sealed class Part
     {
         public DrawLayer Layer;
         public Action<Part> Draw;
@@ -27,6 +27,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         public int Index, First, Rest, Frame;
         public double Time;
         public bool Runs;
+        /// <summary>Whose pictures it shows, null for the canvas's own.</summary>
+        public NativePictures Of;
     }
 
     readonly NativeWindowHost shell;
@@ -119,10 +121,13 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         Tell(e.Message);
     }
 
+    /// <summary>What the window's pictures lack, null for nothing.</summary>
+    protected virtual string Lacks => pics.Broken;
+
     /// <summary>A picture the data lacks was found only when it was drawn: the owner hears of it once, after this frame's work.</summary>
     void TellMissing()
     {
-        if (pics.Broken is { } what) Tell(what);
+        if (Lacks is { } what) Tell(what);
     }
 
     void Tell(string what)
@@ -196,7 +201,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     // ---- canvas items
 
     /// <summary>A layer over the ones made before it. One <paramref name="inside"/> another moves, fades and is cut with that.</summary>
-    protected DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
+    protected internal DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
     {
         var l = new DrawLayer(inside?.Id ?? GetCanvasItem(), layers.Count, additive ? add : null);
         layers.Add(l);
@@ -204,26 +209,26 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
+    protected internal DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
         var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
 
-    protected Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
+    protected internal Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
 
     // ---- states
 
     /// <summary>Shows a part in a state: the state's animation from its start when the state is new (from its end when the window
     /// is filled the first time), and the part drawn again in any case.</summary>
-    protected void Show(Part p, string state)
+    protected internal void Show(Part p, string state)
     {
         if (p.State != state)
         {
             bool first = p.State == null || !Filled;
             p.State = state;
-            (p.First, p.Rest) = pics.State(p.Symbol, state);
+            (p.First, p.Rest) = (p.Of ?? pics).State(p.Symbol, state);
             p.Frame = first ? p.Rest : p.First;
             p.Time = 0;
             if (p.Frame < p.Rest && !p.Runs) { p.Runs = true; running.Add(p); }
@@ -232,7 +237,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         p.Draw(p);
     }
 
-    protected static void Hide(Part p) { p.Layer.Clear(); p.State = null; p.Rest = p.Frame; }
+    protected internal static void Hide(Part p) { p.Layer.Clear(); p.State = null; p.Rest = p.Frame; }
 
     void Animate(double delta)
     {
@@ -307,7 +312,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>, but not smaller
     /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field.</summary>
-    protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
+    protected internal void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
     {
         var style = StyleOf(t);
         float width = string.IsNullOrEmpty(s) ? 0 : text.WholeWidth(style, s, t.Scale.Y), size = Smaller(style, width, room, t.Scale.Y);
@@ -431,14 +436,20 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
     /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
     /// down the field. <paramref name="shrinks"/>: the movie's field makes any text smaller until it fits
-    /// (TextFieldEx.setTextAutoSize "shrink").</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false)
+    /// (TextFieldEx.setTextAutoSize "shrink"). <paramref name="freely"/>: such a text breaks where its letters stay largest.</summary>
+    protected internal void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false, bool freely = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
         // the block is laid out in the field's own units
         var own = t.Rect.Size / t.Scale;
         var (block, size) = LaidOut(style, html, own.X, own - new Vector2(4, 4), shrinks);
+        for (float wide = own.X; freely && size < 1 && block.Count > 1;)
+        {
+            var (fewer, larger) = LaidOut(style, html, wide *= 1.1f, own - new Vector2(4, 4), true);
+            if (larger > size) (block, size) = (fewer, larger);
+            if (fewer.Count == 1 || wide > 8 * own.X) break;
+        }
         DrawBlock(l, t, style, block, size, at, color, middle ? null : 0);
     }
 

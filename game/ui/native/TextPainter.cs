@@ -118,7 +118,12 @@ public sealed partial class TextPainter
     public TextPainter(UiAssets assets) { this.assets = assets; }
 
     /// <summary>Screen pixels per window unit. A change of it asks for every text again.</summary>
-    public float Scale { get; private set; } = 1;
+    public float Scale => screen * Zoom;
+    float screen = 1;
+
+    /// <summary>How much larger the canvas item that is filled now is drawn than the window's own: its texts are shaped for that size.
+    /// Set back to 1 after it.</summary>
+    public float Zoom = 1;
 
     /// <summary>Glyph raster pixels per screen unit: a label gets it from the engine while it is drawn, a canvas filled outside
     /// of that gives it with every glyph.</summary>
@@ -130,8 +135,8 @@ public sealed partial class TextPainter
     {
         float scale = ScaleOf(on), over = on.IsInsideTree() ? on.GetViewport().GetOversampling() : 1;
         if (over <= 0) over = 1;
-        if (scale == Scale && over == Oversampling) return false;
-        (Scale, Oversampling) = (scale, over);
+        if (scale == screen && over == Oversampling) return false;
+        (screen, Oversampling) = (scale, over);
         return true;
     }
 
