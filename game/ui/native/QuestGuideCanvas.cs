@@ -486,7 +486,7 @@ public sealed partial class QuestGuideCanvas : NativeWindowCanvas
         if (guide.MissionFolded) return;
         DrawPicture(mission, Only(pics, MissionBox, "m_splitLine"), MissionAt);
         foreach (var line in guide.MissionLines)
-            if (line.Title != null) DrawText(mission, titleText, assets.Str("$" + line.Title), At(MissionTitleX, line.Y));
+            if (line.Title != null) DrawText(mission, titleText, assets.Str(line.Title), At(MissionTitleX, line.Y));
             else DrawGoal(mission, goalText, line.Goal.Text, At(MissionGoalX, line.Y), line.Met);
     }
 

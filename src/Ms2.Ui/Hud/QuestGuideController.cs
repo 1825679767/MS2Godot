@@ -113,8 +113,6 @@ public sealed class QuestGuideController : UiController
     /// <summary>What the tracker shows, and the tracker itself, when the engine draws it; null with the movie.</summary>
     public QuestFrames Frames { get; private set; }
     public NativeQuestGuide Part { get; private set; }
-    /// <summary>The tracker was made; the view adds its canvas.</summary>
-    public Action<NativeQuestGuide> PartMade;
 
     long stepped;           // the last frame the drawn rows moved in
 
@@ -330,7 +328,6 @@ public sealed class QuestGuideController : UiController
         if (navigation && !Drawn) Host.Set(Host.Entity, "m_funcGetNavigation", (Func<object[], object>)GetNavigation);
         loadedBarsY = Drawn ? null : BarsY();
         BuildAll();
-        if (Part != null) PartMade?.Invoke(Part);
     }
 
     /// <summary>

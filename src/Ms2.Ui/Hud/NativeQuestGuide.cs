@@ -87,7 +87,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
     }
 
     /// <summary>A line of the unfolded mission panel: a goal, or the title over a dungeon's goal and over its missions
-    /// (<see cref="Title"/>, a key of the client's texts).</summary>
+    /// (<see cref="Title"/>, a key of the movies' texts, with its "$").</summary>
     public readonly record struct MissionLine(string Title, TrackedGoal Goal, double Y, MetLine Met = default);
 
     /// <summary>What a met goal is struck through with: a line of its own on each line of the text, <see cref="Step"/> apart,
@@ -425,8 +425,8 @@ public sealed partial class NativeQuestGuide : NativeDockPart
     {
         double y = MissionHead;
         missionLines.Clear();
-        if (m.Dungeon && m.Goal != null) { Title("s_questguide_dungeon_goal"); Goal(new TrackedGoal(m.Goal, false)); }
-        if (m.Dungeon) Title("s_questguide_mission_dungeon");
+        if (m.Dungeon && m.Goal != null) { Title("$s_questguide_dungeon_goal"); Goal(new TrackedGoal(m.Goal, false)); }
+        if (m.Dungeon) Title("$s_questguide_mission_dungeon");
         foreach (var g in m.Goals) Goal(g);
         return y;
 

@@ -102,7 +102,6 @@ public sealed class PartyController : UiController
             Frames = new PartyFrames();
             RefreshAll();
             Part = new NativeParty(Host, this, Frames);
-            PartMade?.Invoke(Part);
             return;
         }
         VotePageInit();
@@ -121,8 +120,6 @@ public sealed class PartyController : UiController
     /// <summary>What the frames show, and the frames themselves, when the engine draws them; null with the movie.</summary>
     public PartyFrames Frames { get; private set; }
     public NativeParty Part { get; private set; }
-    /// <summary>The frames were made; the view adds their canvas.</summary>
-    public Action<NativeParty> PartMade;
 
     /// <summary>A click on a button below the frames.</summary>
     public void PressButton(PartyButtons which)
