@@ -14,14 +14,21 @@ public sealed class ContentShutdownState
 
     readonly bool[] flags = new bool[End];
 
-    /// <summary>A global content id as ours. The global list has three contents of its own: 0x34 (charging cash, 0x1408e0acd), 0x3b (the
-    /// homemade cube, 0x1404fe219) and 0x66 (shrinking the home, 0x14066a4a3); each moves the ids after it up by one. Seen in calls
-    /// both clients make, e.g. the word filter 0x3a / 0x3c, the lapenshard 0x5b / 0x5d, the payback 0x6f / 0x72. Those three are
-    /// <see cref="None"/>.</summary>
+    /// <summary>The highest content of the global list (CContentShutdown::Get @0x140267110 answers 1..0x75).</summary>
+    const int Gms2Last = 0x75;
+    /// <summary>The global client's own content: the homemade cubes of somebody else's home (<see cref="HomemadeCubeShutdown"/>).</summary>
+    const int Gms2HomemadeCube = 0x3b;
+
+    /// <summary>A global content id as ours. The global list has three contents of its own: 0x34 (its cash page opens in the client's own
+    /// browser window instead of outside, 0x1408e0a40), 0x3b (the homemade cube, 0x1404fe1f0) and 0x60 (its platform's cash shop,
+    /// 0x1407ccff0); each moves the ids after it up by one. The pairs of the calls both clients make: the word filter 0x3a / 0x3c, the
+    /// lapenshard 0x5b / 0x5d, shrinking the home 0x63 / 0x66, the payback 0x6f / 0x72, breaking items 0x71 / 0x74. No Korean call asks
+    /// for 0x5c-0x62, so the place of the third within 0x5e-0x65 rests on 0x60 being the only id there the global client asks for. Those
+    /// three are <see cref="None"/>, as is an id past the global list.</summary>
     public static int FromGms2(int content) => content switch
     {
-        0x34 or 0x3b or 0x66 => None,
-        > 0x66 => content - 3,
+        0x34 or Gms2HomemadeCube or 0x60 or > Gms2Last => None,
+        > 0x60 => content - 3,
         > 0x3b => content - 2,
         > 0x34 => content - 1,
         _ => content,
@@ -34,10 +41,15 @@ public sealed class ContentShutdownState
         Clear();
         for (int i = 0; i < disabledContents.Length; i++)
         {
+            if (gms2 && disabledContents[i] == Gms2HomemadeCube) HomemadeCubeShutdown = true;
             int content = gms2 ? FromGms2(disabledContents[i]) : disabledContents[i];
             if (content > None && content < End) flags[content] = true;
         }
     }
+
+    /// <summary>The global client's content 0x3b is shut down: the homemade cubes of somebody else's home are refused (HomemadeCubeAction::vfunc_2
+    /// @0x1404fe1f0). The Korean list has no such content, so a Korean session never sets it.</summary>
+    public bool HomemadeCubeShutdown { get; private set; }
 
     /// <summary>CContentShutdown::Get (@0x1402c4c90, contentshutdown.cpp:33-36): true when <paramref name="content"/> is in (0, 117) and shut down.</summary>
     public bool IsShutdown(int content) => content > None && content < End && flags[content];
@@ -61,5 +73,9 @@ public sealed class ContentShutdownState
     public const int Blueprint = 0x65, BlueprintShop = 0x66;
 
     /// <summary>CContentShutdown::Clear (@0x1402c4dc0, contentshutdown.cpp:52).</summary>
-    public void Clear() => Array.Clear(flags, 0, flags.Length);
+    public void Clear()
+    {
+        Array.Clear(flags, 0, flags.Length);
+        HomemadeCubeShutdown = false;
+    }
 }

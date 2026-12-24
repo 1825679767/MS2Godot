@@ -64,7 +64,8 @@ public class Gms2RequestModesTests {
         Assert.That(kinds, Is.EquivalentTo(new[] { PcBangBonusKind.Info, PcBangBonusKind.Status }));
     }
 
-    /// <summary>The contents the global server had closed: 0x15, the word filter (0x3c, ours 0x3a) and 0x60 (ours 0x5e).</summary>
+    /// <summary>The contents the global server had closed: 0x15, the word filter (0x3c, ours 0x3a) and 0x60. 0x15 and 0x60 are the
+    /// two its platform's cash shop asks for (0x1407ccff0); 0x60 is none of ours.</summary>
     [Test]
     public void TheRecordedClosedContentsAreReadAsOurs() {
         var closed = new HashSet<int>();
@@ -74,6 +75,6 @@ public class Gms2RequestModesTests {
                 state.Apply(e.DisabledContents, gms2: true);
                 closed.UnionWith(Enumerable.Range(1, Ms2.Ui.ContentShutdownState.End - 1).Where(state.IsShutdown));
             }
-        Assert.That(closed, Is.EquivalentTo(new[] { 0x15, 0x3a, 0x5e }));
+        Assert.That(closed, Is.EquivalentTo(new[] { 0x15, 0x3a }));
     }
 }
