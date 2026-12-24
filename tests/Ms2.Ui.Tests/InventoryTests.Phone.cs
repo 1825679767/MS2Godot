@@ -1,3 +1,4 @@
+using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -588,6 +589,31 @@ public partial class InventoryTests
         if (!typing) return;
         next.N.Player.TypeText("c");
         Assert.That(next.W.State.Search, Is.EqualTo(text + "c"), "the next letter goes behind the text");
+    }
+
+    /// <summary>The press goes through the player here: it takes the focus from the field before the window hears of it.</summary>
+    [TestCase(true), TestCase(false), GameData]
+    public void ATapOnANameTheSearchFoundGoesToItsItem(bool onName)
+    {
+        Packs();
+        var p = LoadPhone();
+        p.W.SearchFocus(true);
+        p.N.Player.TypeText("a");
+        p.W.Settle();
+        Assert.That(p.W.PopupName, Is.EqualTo("found"));
+        string name = p.W.Popup.List.Parts[0].Texts[0].Text;
+        // beside the names is a tap that closes them
+        var (x, y) = onName ? p.Middle(p.W.Popup, "found 0") : (p.W.Popup.Box.X / 2.0, p.W.Popup.Box.Y + 5.0);
+        // the stage is smaller than the phone: its corner of the window would end before the names
+        double scale = Math.Max(PhonePartsTests.Phone.Width / p.N.Player.StageW, PhonePartsTests.Phone.Height / p.N.Player.StageH);
+        p.N.Place(0, 0, scale);
+        (double sx, double sy) = ((AsDisplayObject)p.N.Entity).LocalToGlobal(x / scale, y / scale);
+        p.Now += 1;
+        p.N.Player.MouseMove(sx, sy);
+        p.N.Player.MouseButton(true);
+        p.N.Player.MouseButton(false);
+        Assert.That(p.W.PopupName, Is.Null, $"the search is \"{p.W.State.Search}\"");
+        Assert.That((p.W.State.Search, p.N.Player.Focus == p.N.Search), Is.EqualTo((onName ? name : "a", false)));
     }
 
     [Test, GameData]

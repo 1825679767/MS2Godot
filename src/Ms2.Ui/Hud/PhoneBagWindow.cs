@@ -408,11 +408,12 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         ShowSearch(searchText, SearchFocused);
     }
 
+    /// <summary>The names found stay open: a press on one of them takes the focus from the field before the window hears of it. A tap
+    /// beside them closes them, like any list of the window.</summary>
     public void SearchFocusChanged(bool on)
     {
         if (on) StopPlacing();
         ShowSearch(searchText, on);
-        if (!on && !Pressing) Found(Array.Empty<string>());
     }
 
     protected override void SearchTapped() => SearchFocus?.Invoke(true);
