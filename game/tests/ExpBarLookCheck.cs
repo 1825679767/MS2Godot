@@ -153,14 +153,16 @@ public partial class ExpBarLookDriver : Node
         {
             if (Native(k) is { } bar)
             {
-                if (!k) ((Reel)Get(bar, "edge")).Stop(light);
+                ((Reel)Get(bar, "edge")).Stop(light);
                 ((Reel)Get(bar, "pulse")).Stop(pulse);
                 bar.MarkAll();
                 continue;
             }
             var h = Dialog(k).Host;
             Dialog(k).View.AutoPlay = false;
-            if (!k) h.Invoke(h.Get(h.Entity, "m_eff"), "gotoAndStop", light + 1);
+            h.Invoke(h.Get(h.Entity, "m_eff"), "gotoAndStop", light + 1);
+            // the bubble runs once at the load and never again in the game: the new bar has none
+            if (k) ((AsDisplayObject)h.Get(h.Entity, "m_tooltipPoint")).visible = false;
             string kind = k ? "m_notPenalty" : "m_rest";
             foreach (string part in new[] { "Bg", "Bar", "Pin" }) h.Invoke(h.Get(h.Entity, kind + part), "gotoAndStop", pulse + 1);
         }

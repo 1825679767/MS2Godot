@@ -38,17 +38,17 @@ public partial class HudTests
         AsDisplayObject rest = Part(kind + "Bar"), pin = Part(kind + "Pin"), text = Part("m_point"), split = Part("m_split"), light = Part("m_eff");
         string label = text is AsTextField t ? t.text
             : ((AsContainer)text).Children.OfType<AsTextField>().First().text;
-        return Words(Width(Part("m_bar/m_mask")), split.x, light.x, prestige ? 0 : Convert.ToInt32(h.Get(light, "currentFrame")) - 1,
+        return Words(Width(Part("m_bar/m_mask")), split.x, light.x, Convert.ToInt32(h.Get(light, "currentFrame")) - 1,
             rest.visible, rest.x, Width(rest), pin.x, label, text.visible, text.x,
-            Part(kind + "Bg").scaleX, prestige ? Part("m_tooltipPoint").x : 0);
+            Part(kind + "Bg").scaleX);
     }
 
     static string Shown(NativeExpBar b) => Words(b.Fill, b.SplitX, b.EdgeX, b.EdgeFrame, b.HasRest, b.RestX, b.RestWidth, b.PinX, b.Text,
-        b.TextShown, b.TextX, b.GroundScale, b.Prestige ? b.BubbleX : 0);
+        b.TextShown, b.TextX, b.GroundScale);
 
     static string Words(double fill, double split, double light, int frame, bool hasRest, double rest, double wide, double pin, string text,
-        bool shown, double textX, double ground, double bubble) => FormattableString.Invariant(
-        $"fill {fill:0.0} line {split:0.0} light {light:0.0} frame {frame} rest {(hasRest ? $"{rest:0} wide {Math.Floor(wide)} pin {pin:0.0} ground {ground:0.00}" : "none")} '{text}' {shown} {textX:0} bubble {bubble:0}");
+        bool shown, double textX, double ground) => FormattableString.Invariant(
+        $"fill {fill:0.0} line {split:0.0} light {light:0.0} frame {frame} rest {(hasRest ? $"{rest:0} wide {Math.Floor(wide)} pin {pin:0.0} ground {ground:0.00}" : "none")} '{text}' {shown} {textX:0}");
 
     [Test, GameData]
     public void TheDrawnExpBarsShowWhatTheMoviesShow([Values] bool prestige, [Values(1280, 1920, 3840)] int wide)
@@ -84,6 +84,7 @@ public partial class HudTests
                     if (i is > 5 and < 58) continue;
                     Assert.That(Shown(bar), Is.EqualTo(Shown(movie, prestige)), $"{cur} {more} at {wide}, tick {i}");
                 }
+                if (prestige) Assert.That(((AsDisplayObject)movie.Get(movie.Entity, "m_tooltipPoint")).visible, Is.False, "the bubble the new bar leaves out");
             }
             AsDisplayObject a = (AsDisplayObject)movie.Entity, b = (AsDisplayObject)part.Entity;
             Assert.That((b.x, b.y), Is.EqualTo((a.x, a.y)), "the bar's place");

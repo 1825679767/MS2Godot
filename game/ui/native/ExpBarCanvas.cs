@@ -21,7 +21,7 @@ public sealed partial class ExpBarCanvas : NativeWindowCanvas
     static readonly Names Exp = new("expbar_entity_body", "expbar_status_split", "m_restBg", "m_restBar", "m_restPin"),
         PrestigeNames = new("adventure_expbar_entity_body", "adventure_expbar_status_split", "m_notPenaltyBg", "m_notPenaltyBar", "m_notPenaltyPin");
 
-    const string FillPart = "/m_bar/m_bg", Bubble = "/m_tooltipPoint", Edge = "/m_eff";
+    const string FillPart = "/m_bar/m_bg", Edge = "/m_eff";
     /// <summary>The fill's picture ends as far from the bar's right end as it begins from the left, and the marks' upper end.</summary>
     const float FillMargin = 8, MarksY = 2;
 
@@ -40,14 +40,14 @@ public sealed partial class ExpBarCanvas : NativeWindowCanvas
 
     readonly NativeExpBar bar;
     readonly Names names;
-    DrawLayer ground, fill, line, light, bubble, marks, label;
+    DrawLayer ground, fill, line, light, marks, label;
     Pulse restBack, rest, pin;
     Rid cut;
     Rect2 mask;
     Transform2D lightAt;
     PictureText words;
     NativePicture edge;
-    float wide = -1, lineY, bubbleY, labelY;
+    float wide = -1, lineY, labelY;
 
     public ExpBarCanvas(NativeExpBar bar, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
         : base(MovieOf(bar.Prestige), null, bar, assets, art, image, missing)
@@ -70,8 +70,7 @@ public sealed partial class ExpBarCanvas : NativeWindowCanvas
         pics.Get(n.Split, 0);
         Line(pics, n);
         Words(pics, n);
-        if (prestige) pics.Get(n.Bar + Bubble, 0);
-        for (int f = 0; f < (prestige ? 1 : pics.Timeline(n.Bar + Edge).Frames); f++) pics.Get(n.Bar + Edge, f);
+        for (int f = 0; f < pics.Timeline(n.Bar + Edge).Frames; f++) pics.Get(n.Bar + Edge, f);
     }
 
     static NativePicture Ground(NativePictures pics, Names n, float width) => pics.Stretch(n.Bar + "/m_bg", width, NativeExpBar.Height);
@@ -89,21 +88,18 @@ public sealed partial class ExpBarCanvas : NativeWindowCanvas
         light = NewLayer(true);
         rest = NewPulse(names.Rest);
         pin = NewPulse(names.Pin);
-        if (bar.Prestige) bubble = NewLayer();
         marks = NewLayer();
         label = NewLayer();
 
         DrawPicture(line, Line(pics, names), Vector2.Zero);
-        if (bubble != null) DrawPicture(bubble, pics.Get(names.Bar + Bubble, 0), Vector2.Zero);
         lightAt = pics.TransformOf(names.Bar, "m_eff") ?? Transform2D.Identity;
         // the fill shows through a box that is moved with its value; both stand in the clip m_bar
         var clip = pics.PlaceOf(names.Bar, "m_bar") ?? Vector2.Zero;
         mask = pics.BoundsOf(names.Bar + "/m_bar", "m_mask") ?? default;
         mask.Position += clip;
         lineY = pics.PlaceOf(names.Bar, "m_split")?.Y ?? 0;
-        bubbleY = pics.PlaceOf(names.Bar, "m_tooltipPoint")?.Y ?? 0;
         labelY = pics.PlaceOf(names.Bar, "m_point")?.Y ?? 0;
-        words = Words(pics, names).Texts.Find(t => t.Name == "textField");
+        words = Words(pics, names).Texts.Find(t => t.Name == "textField")?.Inside;
         RenderingServer.CanvasItemSetModulate(label.Id, new Color(1, 1, 1, pics.PlaceAt(names.Bar, "m_point", 0)?.Alpha ?? 1));
     }
 
@@ -140,7 +136,6 @@ public sealed partial class ExpBarCanvas : NativeWindowCanvas
             RenderingServer.CanvasItemSetCustomRect(cut, true, new Rect2(mask.Position, (float)bar.Fill, mask.Size.Y));
             Put(line, (float)bar.SplitX, lineY);
             RenderingServer.CanvasItemSetTransform(light.Id, new Transform2D(lightAt.X, lightAt.Y, new Vector2((float)bar.EdgeX, lightAt.Origin.Y)));
-            if (bubble != null) Put(bubble, (float)bar.BubbleX, bubbleY);
         }
         if ((what & (Marks.Width | Marks.Fill | Marks.Rest)) != 0) PlaceRest();
         if ((what & (Marks.Pulse | Marks.Rest)) != 0 && bar.HasRest) { Pulsate(restBack); Pulsate(rest); Pulsate(pin); }

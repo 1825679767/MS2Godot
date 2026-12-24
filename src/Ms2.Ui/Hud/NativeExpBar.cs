@@ -6,9 +6,10 @@ namespace Ms2.Ui.Hud;
 /// <summary>
 /// The exp bar, or the prestige bar over it, without its movie (ours): <see cref="ExpBarController"/> and
 /// <see cref="AdventureLevelExpBarController"/> say what it shows, a canvas draws it. All places, widths and times are measured on
-/// the running bars of both data sets. A new value is shown at once: the fill does not slide, only the light on its edge plays
-/// (exp bar only), and the part still to come (rest exp, or the prestige exp of a filled level) goes bright and dark for as long as
-/// it is shown. All else stands still and costs nothing.
+/// the running bars of both data sets. A new value is shown at once: the fill does not slide, only the light on its edge plays,
+/// and the part still to come (rest exp, or the prestige exp of a filled level) goes bright and dark for as long as
+/// it is shown. All else stands still and costs nothing. The prestige movie also has a bubble for the points gained; the client always
+/// sends it "0" (<see cref="AdventureLevelExpBarController"/>), with which it never shows, so it is left out here.
 /// </summary>
 public sealed class NativeExpBar : NativeHudPart
 {
@@ -32,7 +33,7 @@ public sealed class NativeExpBar : NativeHudPart
     readonly Reel edge = new(), pulse = new();
     double cur, until;
 
-    /// <summary>The prestige bar: its pictures, and no light that plays on its edge.</summary>
+    /// <summary>The prestige bar, with its own pictures and no rest exp.</summary>
     public bool Prestige { get; }
     public Marks Marked { get; private set; } = Marks.All;
     /// <summary>The bar's width: the player's stage.</summary>
@@ -56,8 +57,6 @@ public sealed class NativeExpBar : NativeHudPart
     public double PinX => full * until / 100;
     /// <summary>How far the ground under the part to come is stretched from its size in the movie.</summary>
     public double GroundScale => Width / MovieWidth;
-    /// <summary>The prestige bar's bubble at the fill's edge.</summary>
-    public double BubbleX => SplitX - 19;
     /// <summary>The mark <paramref name="i"/> of <see cref="Splits"/>, from 1.</summary>
     public double SplitMarkX(int i) => full * i / (Splits + 1);
     public double TextX => Width / 2 - 105;
@@ -81,19 +80,15 @@ public sealed class NativeExpBar : NativeHudPart
         return host;
     }
 
-    /// <summary>The exp bar's values in percent. Each call plays the edge's light, also one that changes nothing.</summary>
-    public void SetExp(double cur, double rest, string text)
-    {
-        SetValues(cur, cur + Math.Max(0, rest), text);
-        edge.Play(EdgeFirst, EdgeLast);
-        Mark(Marks.Edge);
-    }
+    /// <summary>The exp bar's values in percent.</summary>
+    public void SetExp(double cur, double rest, string text) => SetValues(cur, cur + Math.Max(0, rest), text);
 
     /// <summary>The prestige bar's values in percent; <paramref name="next"/>: how far the filled level goes.</summary>
     public void SetPoint(double cur, double next) =>
         SetValues(cur, next, Finite(cur).ToString("0.00", CultureInfo.InvariantCulture) + " %");
 
-    /// <summary>More than a full bar is a full bar: a character can hold far more exp than its level needs.</summary>
+    /// <summary>More than a full bar is a full bar: a character can hold far more exp than its level needs. Each call plays the edge's
+    /// light, also one that changes nothing.</summary>
     void SetValues(double cur, double until, string text)
     {
         cur = Math.Clamp(Finite(cur), 0, 100);
@@ -101,6 +96,8 @@ public sealed class NativeExpBar : NativeHudPart
         if (this.cur != cur) Mark(Marks.Fill | Marks.Rest);
         if (this.until != until) Mark(Marks.Rest);
         (this.cur, this.until) = (cur, until);
+        edge.Play(EdgeFirst, EdgeLast);
+        Mark(Marks.Edge);
         if (Text == text) return;
         Text = text;
         Mark(Marks.Text);
