@@ -22,7 +22,7 @@ public static class MessageBoxQueue
             var cur = Current();
             var left = Layer?.StateOfShown();
             if (ShowNow(data) == 0 || cur == null) return;
-            cur.Left = left;
+            cur.Left = cur.KeepsTyped ? left : null;
             Queue.AddLast(cur);
         }
     }
@@ -260,6 +260,7 @@ public static class MessageBoxQueue
 public sealed class MessageBoxController : UiController
 {
     public override string Movie => "uimessagebox";
+    public override bool OpensKeyboard => true;
     public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "closeCurrent";
     protected override bool IsDialog => false;
@@ -943,6 +944,7 @@ public sealed class MessageBoxController : UiController
         }
         bool close = closing;
         var box = data;
+        box.Answered = true;
         SyncCheckboxes(box, extra);
         if (box.HasCallback)
         {

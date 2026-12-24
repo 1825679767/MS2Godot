@@ -43,6 +43,10 @@ public sealed class CompactPanel
 
     /// <summary>What stands where now.</summary>
     public Places Now => now;
+    /// <summary>How far down the panel shows something now; the open list has all of the room.</summary>
+    public double Height => now.List ? room
+        : now.Strip || now.Mission != CompactMission.None ? now.QuestY + QuestHeight(now.Mission, now.StripHigh, mission)
+        : Math.Max(0, now.QuestY - Gap);
     /// <summary><see cref="Now"/> is another one.</summary>
     public event Action Changed;
     /// <summary>The player opened the list: an open chat window goes.</summary>

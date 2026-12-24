@@ -114,7 +114,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         box.EntrySet = at => { if (Box == box) ShowEntry(at); };
         ListOpen = false;
         (deaf, fresh) = (0, Phone != null ? SecondTap : 0);
-        StartTyping();
+        StartTyping(data.InputDigits);
         Remeasure(true);
         scroll.MoveTo(0);
         Opened?.Invoke();
@@ -158,6 +158,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     {
         EndTyping();
         Box = null;
+        foreach (var f in typing) f.SetText("");        // the fields stay for the next box, a password does not
         Laid = null;
         MouseGone();
         Gone?.Invoke();
@@ -268,13 +269,15 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         }
     }
 
-    void StartTyping()
+    /// <param name="digits"><see cref="MessageBoxData.InputDigits"/>.</param>
+    void StartTyping(bool digits)
     {
         last = null;
         for (int i = 0; i < Math.Min(typing.Length, Box.Entries.Count); i++)
         {
             var (f, e) = (typing[i], Box.Entries[i]);
             (f.Field.maxChars, f.Field.restrict, f.Align) = (e.MaxChars, e.Restrict, e.Align);
+            f.Field.KeyboardDigits = digits;
             f.SetText(e.Text);
         }
     }
@@ -586,7 +589,12 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public void MouseDown(double x, double y)
     {
         MouseMove(x, y);
-        if (fresh > 0) return;
+        if (fresh > 0)
+        {
+            // the press took the keys from the line the box opened with, and with them the phone's keyboard
+            if (Array.IndexOf(typing, last) is >= 0 and var at) FocusEntry(at);
+            return;
+        }
         Press(Hover);
         if (PressField(x)) return;
         // what was being composed belongs to the answer

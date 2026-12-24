@@ -21,10 +21,6 @@ public partial class HudScene
     Task<Native.NativeWindowArt> phoneArtStarted, phoneButtonArtStarted;
     bool phoneArtBroken;
 
-    /// <summary>A keyboard's height for tests at a desktop (MS2_TOUCH_KEYBOARD, in window pixels).</summary>
-    static readonly float TouchTestKeyboard =
-        float.TryParse(TestHooks.Env(Hook.TOUCH_KEYBOARD), System.Globalization.CultureInfo.InvariantCulture, out float h) && h > 0f ? h : 0f;
-
     /// <summary>The options and the screen ask for the phone's chat. The touch controls hidden by a key do not matter: the chat must
     /// not change its form for a key press.</summary>
     bool WantsPhoneChat()
@@ -160,13 +156,6 @@ public partial class HudScene
         var place = view.GetGlobalTransformWithCanvas();
         double unit = Mathf.Abs(place.Scale.X);
         if (unit <= 0 || touchLayout.Width <= 0) return;
-        phoneChat.Place(PhoneChatTable.At(touchLayout, touchPlaced ? touchPlaces : null, unit, place.Origin.X, phoneChat.IsOpen ? KeyboardHeight() : 0));
-    }
-
-    /// <summary>The height of the system's keyboard over the window, in the units of the touch layout.</summary>
-    double KeyboardHeight()
-    {
-        float height = TouchTestKeyboard > 0f ? (phoneChat.Shown?.InputFocused == true ? TouchTestKeyboard : 0f) : OS.HasFeature("mobile") ? DisplayServer.VirtualKeyboardGetHeight() : 0f;
-        return height <= 0f ? 0 : height / Mathf.Max(0.01f, GetViewport().GetFinalTransform().Scale.X);
+        phoneChat.Place(PhoneChatTable.At(touchLayout, touchPlaced ? touchPlaces : null, unit, place.Origin.X, phoneChat.IsOpen ? TouchDisplay.Keyboard(GetViewport()) : 0));
     }
 }

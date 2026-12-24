@@ -134,4 +134,31 @@ public class TextEditKeyTests
         Type(p, "c");
         Assert.That((tf.text, changes()), Is.EqualTo(("abc", 1)));
     }
+
+    [Test]
+    public void ReturnsCharacterBreaksTheLineOfAFieldWithSeveral()
+    {
+        var (p, tf) = Field("hello");
+        var changes = CountChanges(p, tf);
+        tf.setSelection(2, 2);
+        p.TypeReturn();
+        Assert.That((tf.text, changes()), Is.EqualTo(("hello", 0)), "a field of one line");
+        tf.multiline = true;
+        Press(p, 13, 13);
+        Assert.That((tf.text, changes()), Is.EqualTo(("hello", 0)), "the key is not the character");
+        p.TypeReturn();
+        Assert.That((tf.text, tf.caretIndex, changes()), Is.EqualTo(("he\rllo", 3, 1)));
+        tf.setSelection(1, 5);
+        p.TypeReturn();
+        Assert.That((tf.text, tf.caretIndex, changes()), Is.EqualTo(("h\ro", 2, 2)), "in the selection's place");
+        tf.maxChars = 3;
+        p.TypeReturn();
+        Assert.That((tf.text, changes()), Is.EqualTo(("h\ro", 2)), "a full field");
+        (tf.maxChars, tf.restrict) = (0, "a-z");
+        p.TypeReturn();
+        Assert.That((tf.text, changes()), Is.EqualTo(("h\ro", 2)), "a field that allows letters only");
+        (tf.restrict, tf.type) = (null, "dynamic");
+        p.TypeReturn();
+        Assert.That((tf.text, changes()), Is.EqualTo(("h\ro", 2)), "a read-only field");
+    }
 }

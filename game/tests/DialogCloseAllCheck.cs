@@ -641,6 +641,7 @@ public partial class DialogCloseAllDriver : Node
                     if (OpenOnly)
                     {
                         TouchRow(c, m);
+                        FieldRows(c, m);
                         seenTypes.Add(k.Bare != null ? k.Controller : c.GetType());
                         passedWindows.Add(k.Name);
                         DropWindow();

@@ -17,6 +17,8 @@ namespace Ms2Godot.Tests;
 /// </summary>
 public partial class PhoneChatCheck : Node
 {
+    internal static float KeyboardHeight;
+
     public override void _Ready()
     {
         var size = new Vector2I(3120, 1440);
@@ -30,7 +32,7 @@ public partial class PhoneChatCheck : Node
         float dpi = size.Length() / (size.X == 3120 ? 6.7f : 6.5f);
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", dpi.ToString(System.Globalization.CultureInfo.InvariantCulture));
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", PhoneChatDriver.Arg("--safe") ?? "145,0,0,0");
-        System.Environment.SetEnvironmentVariable("MS2_TOUCH_KEYBOARD", PhoneChatDriver.Arg("--keyboard") ?? (size.Y * 0.45f).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SystemKeyboard.Test(this, KeyboardHeight = PhoneChatDriver.Arg("--keyboard")?.ToFloat() ?? size.Y * 0.45f);
         GetTree().Root.Size = size;
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new PhoneChatDriver());
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
@@ -361,6 +363,9 @@ public partial class PhoneChatDriver : Node
 
     int events;
 
+    bool TipAway(string[] path, string dialog = "GameMenuDialog") => (bool)typeof(HudScene).GetMethod("TouchGuideTargetAway", Private)!.Invoke(hud,
+        new object[] { new Ms2.Ui.Guide.GuideDialogArrow(0, default, 0, 0, 0, 0, dialog, 0, path, System.Array.Empty<string>(), "", 0) });
+
     void BarAway(string when) => Check(Get<MainPlayerInfoController>("playerInfo").SkillBar is Ms2.Avm2.Flash.AsDisplayObject { EffectivelyVisible: false }
         || !Get<TouchLayout>("touchLayout").IsCompact, $"{when}: the bar of slots stands under the round buttons' place");
 
@@ -442,6 +447,7 @@ public partial class PhoneChatDriver : Node
         await Look("targets");
         chat.CloseList();
         chat.Shown.InputHtml = "";
+        Check(!TipAway(new[] { "m_menu" }), "a guide's tip at the menu is away with the controls up");
         await Tap(chat.FieldRect);
         foreach (char c in "hello all")
         {
@@ -451,8 +457,9 @@ public partial class PhoneChatDriver : Node
         await Frames(3);
         Check(chat.Shown.Field.Text == "hello all", $"the typed line is \"{chat.Shown.Field.Text}\"");
         BarAway("a line is typed");
+        Check(TipAway(new[] { "m_menu" }) && TipAway(new[] { "m_keyboardGuideButton" }, "UpperHudDialog"), "a guide's tip points at a part that went with the controls while a line is typed");
         await Look("typed");
-        float keys = System.Environment.GetEnvironmentVariable("MS2_TOUCH_KEYBOARD").ToFloat();
+        float keys = PhoneChatCheck.KeyboardHeight;
         var above = OnScreen(chat.WindowRect);
         Check(above.End.Y <= screen.End.Y - keys, $"the window ends at {above.End.Y}, the keyboard begins at {screen.End.Y - keys}");
         Check(above.End.Y < window.End.Y, "the keyboard does not make the window lower");

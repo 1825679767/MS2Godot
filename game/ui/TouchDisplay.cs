@@ -55,7 +55,7 @@ public static class TouchDisplay
 
     /// <summary>The phone's keyboard's height at the lower edge, 0 while it is closed.</summary>
     public static float Keyboard(Viewport vp) => TestKeyboard > 0f ? TestKeyboard :
-        FrontEndPadLayer.NativeKeyboard ? DisplayServer.VirtualKeyboardGetHeight() / Mathf.Max(0.01f, vp.GetFinalTransform().Scale.X) : 0f;
+        SystemKeyboard.Height is > 0f and var px ? px / Mathf.Max(0.01f, vp.GetFinalTransform().Scale.X) : 0f;
 
     public static Measure Read(Viewport vp)
     {

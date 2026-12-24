@@ -22,8 +22,8 @@ public partial class DevEndpoint
         var to = new Vector2((float)r.GetDouble("tox", at.X), (float)r.GetDouble("toy", at.Y));
         switch (what)
         {
-            case "down": Finger(finger, at, true); break;
-            case "up": Finger(finger, at, false); break;
+            case "down" or "true": Finger(finger, at, true); break;
+            case "up" or "false": Finger(finger, at, false); break;
             case "move": FingerMoves(finger, at); break;
             case "tap": Tap(finger, at, Math.Clamp(r.GetInt("ms", 80), 1, 10000)); break;
             case "drag": Drag(finger, at, to, Math.Clamp(r.GetInt("ms", 300), 1, 10000)); break;
