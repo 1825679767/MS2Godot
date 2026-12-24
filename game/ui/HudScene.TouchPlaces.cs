@@ -205,7 +205,7 @@ public partial class HudScene
             var m = TouchPartMovie(part);
             if (m == null || TouchInside(part)) continue;
             var at = touchHomes[(int)part];
-            float dx = Mathf.Round(touchPlaces.X(part) - at.X), dy = Mathf.Round(touchPlaces.Y(part) - at.Y);
+            float dx = WholeShift(touchPlaces.X(part) - at.X), dy = WholeShift(touchPlaces.Y(part) - at.Y);
             double scale = touchPlaces.Scale(part);
             if (scale < 1.0)        // made smaller about the view's corner, which its home is measured from
             {
@@ -221,6 +221,10 @@ public partial class HudScene
         if (touchPlaces.Width(TouchHudPart.Quests) > 0f && questGuideSide != null)
             questGuideSide.SetPageRoom(touchPlaces.Room(TouchHudPart.Quests) / touchUnits[(int)TouchHudPart.Quests] - questGuideSide.ListTop - QuestBar);
     }
+
+    /// <summary>Whole pixels. The home is measured less the shift the part has now, which is not exact: a half goes one way always, or
+    /// the part would stand a pixel off after another round.</summary>
+    static float WholeShift(float by) => Mathf.Floor(by + .52f);
 
     /// <summary>Where each part was measured this round, without its shift.</summary>
     readonly Vector2[] touchHomes = new Vector2[TouchParts];
@@ -608,6 +612,19 @@ public partial class HudScene
         return false;
     }
 
+    /// <summary>The open list's box in stage units, for the guide's arrows.</summary>
+    (double X, double Y, double W, double H)? TouchOpenListBox()
+    {
+        if (!touchUp || !touchPlaced || !MovieDialog.IsViewShown(gameMenuMovie)) return null;
+        foreach (ref readonly var n in CollectionsMarshal.AsSpan(touchNudges))
+            if (TouchList(n) is { } list)
+            {
+                var r = TouchRect(gameMenuMovie, list);
+                return (r.Position.X / u, r.Position.Y / u, r.Size.X / u, r.Size.Y / u);
+            }
+        return null;
+    }
+
     /// <summary>The list a menu icon has open.</summary>
     AsContainer TouchList(in TouchNudge n) => n.List == null ? null : gameMenuMovie.Host.GetSlot(n.Button, "_dropdownRef") as AsContainer;
 
@@ -718,8 +735,8 @@ public partial class HudScene
             float unit = touchUnits[(int)n.Part];
             if (touchPlaces.Moved(n.Part))
             {
-                x += Mathf.Round(touchPlaces.X(n.Part) - touchHomes[(int)n.Part].X) / unit;
-                y += Mathf.Round(touchPlaces.Y(n.Part) - touchHomes[(int)n.Part].Y) / unit;
+                x += WholeShift(touchPlaces.X(n.Part) - touchHomes[(int)n.Part].X) / unit;
+                y += WholeShift(touchPlaces.Y(n.Part) - touchHomes[(int)n.Part].Y) / unit;
             }
             MoveTouchNudge(ref n, x, y);
         }

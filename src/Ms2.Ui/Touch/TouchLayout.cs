@@ -316,6 +316,9 @@ public sealed class TouchLayout
         return dx * dx + dy * dy <= ArcReach * ArcReach;
     }
 
+    /// <summary>On the circle where the stick rests.</summary>
+    public bool OnStick(float px, float py) => (px - StickX) * (px - StickX) + (py - StickY) * (py - StickY) <= StickRadius * StickRadius;
+
     /// <summary>The third of the window where the stick appears: the side away from the arc.</summary>
     public bool InStickZone(float px) => Mirrored ? px >= Width * 2f / 3f : px < Width / 3f;
 }

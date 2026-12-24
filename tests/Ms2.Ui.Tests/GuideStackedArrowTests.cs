@@ -226,6 +226,12 @@ public class GuideStackedArrowTests
         Assert.That(c.ArrowPosition(2), Is.EqualTo((40d, 900d)), "at the icon, without the offset from an entry's corner");
         Assert.That(c.ArrowPosition(1), Is.Null);
 
+        c.FoldedMenuWords = () => "Tap menu";
+        icon = null; Shown(c, h); icon = (40, 900);
+        Assert.That(Shown(c, h), Does.StartWith("Tap menu"), "a phone's own words");
+        c.FoldedMenuWords = () => "";
+        icon = null; Shown(c, h); icon = (40, 900);
+
         c.ReleaseArrow(2);
         Assert.That(Shown(c, h), Does.StartWith(open), "the entry's arrow stands alone: first the menu has to open");
         Assert.That(c.ArrowPosition(1), Is.EqualTo((40d, 900d)));
@@ -238,7 +244,19 @@ public class GuideStackedArrowTests
         Assert.That(c.ArrowPosition(1), Is.EqualTo((220d, 223d)), "then the entry");
         Assert.That(Shown(c, h), Does.StartWith(own), "with its own words");
 
+        (double, double, double, double)? list = (200, 100, 130, 300);
+        c.OpenMenuList = () => list;
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((220d, 223d)), "an arrow to a row of the open list stays");
         c.AddArrow(MenuArrow(2, "contentsgroup"));
+        Assert.That(Shown(c, h), Is.Empty, "one to another icon would lie on the rows: it waits");
+        Assert.That(c.ArrowPosition(2), Is.Null);
+        list = null;
+        Assert.That(c.ArrowPosition(2), Is.EqualTo((80d, 100d)), "the list is closed");
+        c.FoldedMenuWords = () => "Tap menu";
+        c.ReleaseArrow(2);
+        Assert.That(Shown(c, h), Does.StartWith(own), "an entry says what it is");
+        c.AddArrow(MenuArrow(2, "contentsgroup"));
+        Assert.That(Shown(c, h), Does.StartWith("Tap menu"), "a group of the open menu is not asked for with a mouse");
         c.OneMenuArrow = null;
         c.FoldedMenuPos = null;
         Assert.That(Shown(c, h), Is.EqualTo(pc), "back on the PC layout both stand as before");

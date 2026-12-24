@@ -172,7 +172,7 @@ public partial class PhoneChatDriver : Node
         await Seconds(0.3);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var all = GetViewport().GetTexture().GetImage();
-        if (Arg("--out") is { } dir) all.SavePng($"{dir}/{hand.Trim(' ', ':')}-{name}.png");
+        if (name != null && Arg("--out") is { } dir) all.SavePng($"{dir}/{hand.Trim(' ', ':')}-{name}.png");
         return all;
     }
 
@@ -334,6 +334,67 @@ public partial class PhoneChatDriver : Node
         Check(Get<MovieDialog>("globalPortalMovie") == null, "the event's end leaves its entrance");
     }
 
+    /// <summary>"Link in chat" of the phone's bag: the bag, which fills the screen behind the see-through chat, closes, and the chat is open.</summary>
+    async Task Linked()
+    {
+        Chat.Shown.InputHtml = "";
+        var windows = Settings.TouchWindows;
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+        await Seconds(1);
+        var bag = Get<InventoryController>("inventory");
+        Check(Get<PhoneBagWindow>("phoneBag") != null, "the phone's bag did not open");
+        var item = Enumerable.Range(0, 48).Select(bag.SlotItem).FirstOrDefault(i => i != null);
+        Check(item != null, "the bag is empty");
+        bag.LinkItem(item);
+        // its closing motion goes by the frames, of which a busy machine draws few
+        for (int i = 0; i < 60 && Get<PhoneBagWindow>("phoneBag") != null; i++) await Frames(1);
+        Check(Chat.IsOpen && Chat.Shown.Field.Text.Length > 0, $"a linked item is not in the open chat's line: \"{Chat.Shown.Field.Text}\"");
+        Check(bag.IsClosed && Get<PhoneBagWindow>("phoneBag") == null, "the bag stays behind the chat that an item is linked into");
+        await Look("linked");
+        if (!bag.IsClosed) bag.Close();
+        Settings.TouchWindows = windows;
+    }
+
+    /// <summary>A tab that is not looked at gets a new line: over a white floor and over a black one its corner shows the badge, at
+    /// least as different from the tab without it as text is from its ground.</summary>
+    async Task Marked()
+    {
+        var chat = Chat;
+        int other = -1;
+        for (int i = 0; i < chat.TabCount; i++) if (i != chat.SelectedTab && !chat.TabMarked(i) && chat.TabRect(i).Right <= chat.TabsRect.Right) other = i;
+        Check(other >= 0, "no tab to mark");
+        if (other < 0) return;
+        // under the chat and over the field
+        var floor = new CanvasLayer { Layer = -1 };
+        var sheet = new ColorRect { Size = GetViewport().GetVisibleRect().Size };
+        floor.AddChild(sheet);
+        AddChild(floor);
+        var r = OnScreen(chat.TabRect(other));
+        var corner = new Rect2(r.Position + r.Size * new Vector2(0.84f, 0.04f), r.Size * new Vector2(0.15f, 0.4f));
+        foreach (var color in new[] { Colors.White, Colors.Black })
+        {
+            sheet.Color = color;
+            chat.MarkTabScripted(other, false);
+            await Settled();
+            using var plain = await Shot(null);
+            chat.MarkTabScripted(other, true);
+            await Settled();
+            using var lit = await Shot($"marked-{(color == Colors.White ? "light" : "dark")}-floor");
+            int strong = 0, all = 0;
+            for (int y = (int)corner.Position.Y; y < corner.End.Y; y++)
+                for (int x = (int)corner.Position.X; x < corner.End.X; x++, all++)
+                {
+                    Color a = plain.GetPixel(x, y), b = lit.GetPixel(x, y);
+                    if (Mathf.Max(Mathf.Abs(a.R - b.R), Mathf.Max(Mathf.Abs(a.G - b.G), Mathf.Abs(a.B - b.B))) > 0.35f) strong++;
+                }
+            GD.Print($"phone chat: {hand}tab {other} marked over {color}: {100 * strong / Math.Max(1, all)}% of its corner differs strongly");
+            Check(strong * 5 > all, $"the mark of tab {other} is weak over {color}: {strong} of {all} pixels");
+        }
+        chat.MarkTabScripted(other, false);
+        floor.QueueFree();
+    }
+
     int events;
 
     bool TipAway(string[] path, string dialog = "GameMenuDialog") => (bool)typeof(HudScene).GetMethod("TouchGuideTargetAway", Private)!.Invoke(hud,
@@ -402,6 +463,7 @@ public partial class PhoneChatDriver : Node
         var window = OnScreen(chat.WindowRect);
         var screen = new Rect2(Vector2.Zero, GetWindow().Size);
         Check(screen.Encloses(window), $"the window {window} leaves the screen {screen.Size}");
+        await Marked();
         await Talked();
         await Announced();
         Finger("the plus", chat.PlusRect);
@@ -460,6 +522,10 @@ public partial class PhoneChatDriver : Node
         string before = $"tab {chat.SelectedTab} of {chat.TabCount}, list {chat.List}";
         await Tap(chat.BubbleRect);
         Check(!chat.IsOpen, $"a tap on the button at {OnScreen(chat.BubbleRect)} did not close the chat ({before}; now tab {chat.SelectedTab}, list {chat.List}, under it {chat.HitTest(chat.BubbleRect.X + 5, chat.BubbleRect.Y + 5)})");
+        await Linked();
+        chat.Shown.InputHtml = "";
+        await Tap(chat.BubbleRect);
+        Check(!chat.IsOpen, "the chat with a linked item did not close");
     }
 
     async Task Run()

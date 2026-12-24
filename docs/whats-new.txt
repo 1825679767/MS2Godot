@@ -19,6 +19,8 @@ en: With touch, tooltips and item texts say what a finger does instead of naming
 ko: \uD130\uCE58\uB85C \uC870\uC791\uD558\uBA74 \uB3C4\uC6C0\uB9D0\uACFC \uC544\uC774\uD15C \uC124\uBA85\uC774 \uB9C8\uC6B0\uC2A4 \uB300\uC2E0 \uC190\uAC00\uB77D \uB3D9\uC791\uC744 \uC54C\uB824 \uC90D\uB2C8\uB2E4. \uB354\uD558\uAE30, \uBE7C\uAE30 \uBC84\uD2BC\uC744 \uB204\uB974\uACE0 \uC788\uC73C\uBA74 \uACC4\uC18D \uBC14\uB01D\uB2C8\uB2E4.
 en: The HP, SP and skill bar and the experience bars are drawn anew and stay sharp at every size.
 ko: HP, SP, \uC2A4\uD0AC \uBC14\uC640 \uACBD\uD5D8\uCE58 \uBC14\uB97C \uC0C8\uB85C \uADF8\uB824 \uC5B4\uB5A4 \uD06C\uAE30\uC5D0\uC11C\uB3C4 \uC120\uBA85\uD569\uB2C8\uB2E4.
+en: On phones the bag, shops, the bank, enchanting and attributes work by finger alone. Hold a finger on a player for the menu, also in a fight.
+ko: \uD734\uB300\uD3F0\uC5D0\uC11C \uAC00\uBC29, \uC0C1\uC810, \uC740\uD589, \uAC15\uD654, \uC635\uC158 \uBCC0\uACBD\uC744 \uC190\uAC00\uB77D\uB9CC\uC73C\uB85C \uC774\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2E4\uB978 \uD50C\uB808\uC774\uC5B4\uB97C \uAE38\uAC8C \uB204\uB974\uBA74 \uC804\uD22C \uC911\uC5D0\uB3C4 \uBA54\uB274\uAC00 \uC5F4\uB9BD\uB2C8\uB2E4.
 en: On phones the skill window fills the screen. Choose a skill, tap "Put in a slot" and then one of the round buttons.
 ko: \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uC2A4\uD0AC \uCC3D\uC774 \uD654\uBA74\uC744 \uCC44\uC6C1\uB2C8\uB2E4. \uC2A4\uD0AC\uC744 \uACE0\uB974\uACE0 "\uC2AC\uB86F\uC5D0 \uB123\uAE30"\uB97C \uB204\uB978 \uB2E4\uC74C \uB465\uADFC \uBC84\uD2BC \uD558\uB098\uB97C \uB204\uB974\uC138\uC694.
 en: Each saved server can have its own game files. Edit the server to choose a folder; Connect starts the game again with those files and goes straight on.

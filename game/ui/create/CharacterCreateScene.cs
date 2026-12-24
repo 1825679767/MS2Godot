@@ -110,7 +110,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     static CharacterCreateScene current;
     public override void _EnterTree()
     {
-        base._EnterTree(); LobbyLayout.UseWindowPixels(this); FrontEndPadWatch.Attach(this); current = this;
+        base._EnterTree(); LobbyLayout.UseWindowPixels(this); UiScale.SetLobby(true); FrontEndPadWatch.Attach(this); current = this;
         if (Net.LiveSession.Instance is { } session) (lobbySession = session).LobbyMap.Changed += OnLobbyMapChanged;
     }
     public override void _ExitTree()

@@ -643,7 +643,56 @@ public class TouchControlsTests
         Assert.That(Events(), Is.EqualTo(new[]
         {
             new TouchEvent(TouchAct.FieldTap, TouchButton.None, -1, 1302, 300), new TouchEvent(TouchAct.FieldTap, TouchButton.None, -1, 300, 700),
+            new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, 1300, 300),
         }));
+    }
+
+    [Test]
+    public void OnlyAStillFingerAloneHoldsOnTheField()
+    {
+        reader.Down(1, 1300, 300, 0);
+        reader.Move(1, 1300 + Mm(4), 300, 50);
+        Frames(900);
+        reader.Up(1, 1300 + Mm(4), 300, 950);
+        Assert.That(Events(), Is.Empty, "a finger that turns the camera");
+        reader.Down(1, 1300, 300, 1000);
+        reader.Down(2, 1100, 300, 1010);
+        Frames(1900);
+        reader.Up(2, 1100, 300, 1950);
+        reader.Up(1, 1300, 300, 2000);
+        Assert.That(Events(), Is.Empty, "two fingers");
+        reader.Down(1, 300, 350, 2100);
+        Frames(2900);
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, 300, 350) }), "once, on the stick's side too");
+    }
+
+    /// <summary>The menu a hold opens takes the move and skill keys: it does not open under a thumb that steers.</summary>
+    [Test]
+    public void AFingerHeldOnTheFieldWhileAnotherSteersOpensNoMenu()
+    {
+        reader.Down(1, layout.StickX, layout.StickY, 0);
+        reader.Move(1, layout.StickX + Mm(5), layout.StickY, 50);
+        reader.Down(2, 1300, 300, 100);
+        Frames(900);
+        Assert.That(reader.StickHeld, Is.True);
+        Assert.That(Events().Where(e => e.Act == TouchAct.FieldHold), Is.Empty);
+        reader.Up(1, layout.StickX + Mm(5), layout.StickY, 950);
+        Frames(1900);
+        Assert.That(Events().Where(e => e.Act == TouchAct.FieldHold), Is.Empty, "nor when the thumb lifts later");
+    }
+
+    [Test]
+    public void AThumbThatWaitsOnTheStickOpensNoMenu()
+    {
+        reader.Down(1, layout.StickX, layout.StickY, 0);
+        Frames(900);
+        Assert.That(reader.StickHeld, Is.True);
+        reader.Up(1, layout.StickX, layout.StickY, 950);
+        Assert.That(Events(), Is.Empty);
+        float beside = layout.StickRadius + 1f;
+        reader.Down(1, layout.StickX, layout.StickY - beside, 1000);
+        Frames(1900);
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, layout.StickX, layout.StickY - beside) }), "beside its circle");
     }
 
     [Test]
