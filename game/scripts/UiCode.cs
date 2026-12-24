@@ -74,7 +74,7 @@ public static class UiCode
         var dir = System.IO.Path.GetDirectoryName(path);
         // another client's folder can have the same movies and other tables: its file stays
         string version = System.IO.Path.GetFileName(path)["additional-".Length..][16..];
-        var known = Stamps.Known();
+        var known = Stamps.Known().Concat(FoldersUsed.Others(dataDir)).ToList();
         bool Other(string f) => System.IO.Path.GetFileName(f)["additional-".Length..] is { Length: > 16 } name && name[16..] == version && known.Any(h => h.StartsWith(name[..16], System.StringComparison.Ordinal));
         foreach (var f in System.IO.Directory.GetFiles(dir, "additional-*"))
             if (f != path && !Other(f)) try { System.IO.File.Delete(f); } catch (System.Exception e) { EngineCalls.Warn($"UI tables: {f}: {e.Message}"); }
@@ -166,7 +166,7 @@ public static class UiCode
         Stamps.Hash(System.IO.Path.Combine(dataDir, "Resource", "Gfx.m2d"), reread: true);
         var dll = DllPath(dataDir);
         var r = UiGenerator.Build(dataDir, dll, null, progress, Precompiled.AssemblyDirs());
-        if (r.Ok) Prune(servers);
+        if (r.Ok) Prune(dataDir, servers);
         return r;
     }
 
@@ -185,14 +185,17 @@ public static class UiCode
         return list.Lost ? null : list.Entries.Select(e => e.Files).Append(servers.Common).ToList();
     }
 
+    /// <summary>The hashes of the files a folder's preparation is made of.</summary>
+    static string[] HashesOf(string dataDir) =>
+        new[] { "Resource/Gfx.m2d", "Xml.m2d", "Xml.m2h" }.Select(f => Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, f)).Where(f => f != null).Select(f => Stamps.Hash(f)).ToArray();
+
     /// <summary>The setup step's last work (a worker): notes that the game runs with this folder, and removes what was prepared for one
     /// that no server uses any more.</summary>
     internal static void NoteUse(string dataDir, ServerFolders servers)
     {
-        var files = new[] { "Resource/Gfx.m2d", "Xml.m2d", "Xml.m2h" }.Select(f => Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, f)).Where(f => f != null);
         var used = FoldersUsed;
-        used.Note(dataDir, files.Select(f => Stamps.Hash(f)), System.DateTime.UtcNow);
-        if (used.Sort(WantedFolders(servers), System.DateTime.UtcNow).Drop.Count > 0) Prune(servers);
+        used.Note(dataDir, HashesOf(dataDir), System.DateTime.UtcNow, System.Environment.ProcessId);
+        if (used.AnyToGo(WantedFolders(servers), System.DateTime.UtcNow)) Prune(dataDir, servers);
     }
 
     /// <summary>
@@ -202,25 +205,22 @@ public static class UiCode
     /// not saved yet). The folder of a saved server keeps its own while its disk is away, and one that no server has any more loses it
     /// after <see cref="Ms2.Formats.Cache.FolderUse.Grace"/>.
     /// </summary>
-    public static void Prune(ServerFolders servers)
+    public static void Prune(string dataDir, ServerFolders servers)
     {
         if (!System.IO.Directory.Exists(RootPath)) return;
         var used = FoldersUsed;
-        var (keep, drop) = used.Sort(WantedFolders(servers), System.DateTime.UtcNow);
-        var known = Stamps.Known().Where(h => !drop.Contains(h)).Concat(keep).ToHashSet();
-        bool Known(string prefix) => known.Any(h => h.StartsWith(prefix, System.StringComparison.Ordinal));
+        var (wanted, now) = (WantedFolders(servers), System.DateTime.UtcNow);
+        var kept = used.Keep(Stamps.Known(), dataDir, HashesOf(dataDir), wanted, now);
+        bool all = true;
         foreach (var d in System.IO.Directory.GetDirectories(RootPath))
         {
             var name = System.IO.Path.GetFileName(d);
-            bool stays = UiGenerator.HashOfKey(name) is { } gfx ? Known(gfx) : DataCache.InputsOf(d) is { } inputs && inputs.All(Known);
+            bool stays = UiGenerator.HashOfKey(name) is { } gfx ? kept.Has(gfx) : DataCache.InputsOf(d) is { } inputs && inputs.All(kept.Has);
             if (!stays && !Ms2.Formats.Cache.CacheStore.RecentlyTouched(d, PruneGrace))
-                try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) { EngineCalls.Warn($"per-install files: {d}: {e.Message}"); }
+                try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) { all = false; EngineCalls.Warn($"per-install files: {d}: {e.Message}"); }
         }
-        if (drop.Count > 0)
-        {
-            Ms2.Navigation.FieldNavigation.Forget(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(RootPath), "navmesh"), inputs => drop.Any(h => inputs.Contains(h, System.StringComparison.Ordinal)));
-            used.Forget(drop);
-        }
+        Ms2.Navigation.FieldNavigation.Forget(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(RootPath), "navmesh"), inputs => !kept.HasAll(inputs));
+        if (all) used.Forget(wanted, now);      // else the rest goes at the next start
         try { System.IO.File.Delete(System.IO.Path.Combine(RootPath, "gfx-stamp.txt")); } catch (System.IO.IOException) { }   // the stamp file of the first layout
     }
 }

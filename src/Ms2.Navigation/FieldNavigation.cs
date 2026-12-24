@@ -97,14 +97,14 @@ public sealed class FieldNavigation
                 try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    /// <summary>Drops the records whose inputs are <paramref name="gone"/> (game files no server uses any more), with their navmesh files.</summary>
+    /// <summary>Drops the records whose inputs are <paramref name="gone"/> (game files of before a patch, or that no server uses any more), with their navmesh files.</summary>
     public static void Forget(string cacheDir, Func<string, bool> gone)
     {
         if (!Directory.Exists(cacheDir)) return;
         foreach (var rec in Directory.GetFiles(cacheDir, "*.inputs"))
         {
             var lines = Lines(rec);
-            if (lines.RemoveAll(l => gone(l.Key)) == 0) continue;
+            if (lines.RemoveAll(l => gone(l.Key[(l.Key.LastIndexOf(';') + 1)..])) == 0) continue;
             string xblock = Path.GetFileNameWithoutExtension(rec);
             try { if (lines.Count == 0) File.Delete(rec); else WriteLines(rec, lines); }
             catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }

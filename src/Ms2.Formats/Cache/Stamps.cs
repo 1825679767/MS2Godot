@@ -84,7 +84,7 @@ public sealed class Stamps
         lock (gate)
         {
             // a lock held past LockWait (a stuck process): the hash is right, the line is made again on the next run
-            using var held = TryLock();
+            using var held = TryLock(file);
             if (held == null) return hash;
             var lines = Load();
             lines[real] = (stamp, hash);
@@ -99,7 +99,7 @@ public sealed class Stamps
         lock (gate)
         {
             // without the lock (held past LockWait) the lines are read as they are and none is dropped
-            using var held = TryLock();
+            using var held = TryLock(file);
             var lines = Load();
             var gone = lines.Keys.Where(p => !File.Exists(p)).ToList();
             foreach (var p in gone) lines.Remove(p);
@@ -163,9 +163,9 @@ public sealed class Stamps
         catch (IOException) { }
     }
 
-    /// <summary>The lock file next to the stamp file, held open without sharing (a system lock on the file, released when the
+    /// <summary>The lock file next to a file processes share, held open without sharing (a system lock on the file, released when the
     /// process ends); waits for the process that holds it, and gives up (null) after <see cref="LockWait"/>.</summary>
-    IDisposable TryLock()
+    internal static IDisposable TryLock(string file)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file)));
         var path = file + ".lock";
