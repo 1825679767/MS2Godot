@@ -72,7 +72,7 @@ public partial class SetupScreen : Control
             else CallDeferred(nameof(PrepareUiCode), false);
             return;
         }
-        dataDir = Settings.DataDir;
+        dataDir = Settings.CommonDataDir;       // what is chosen here is for every start
         nifPath = Settings.NifXml;
         showNifRow = Settings.BundledNifXml == null || Settings.NifProblem(nifPath) != null;
 
