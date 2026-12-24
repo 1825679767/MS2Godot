@@ -196,12 +196,12 @@ public partial class MinimapLookDriver : Node
         return new Vec3((float)(1000 * ((u - u0) * d - (v - v0) * b) / det), (float)(1000 * ((v - v0) * a - (u - u0) * c) / det), 0);
     }
 
-    void Mark(string icon, string frame, string layer, string label, double u, double v, bool guide = false, bool faded = false, string tip = null)
+    void Mark(string icon, string frame, string layer, string label, double u, double v, bool guide = false, bool faded = false, string tip = null, string words = null)
     {
         var p = Ground(u, v);
         map.Marks.Add(new MinimapController.Mark
         {
-            Entity = new MinimapIcons.Entity(icon, frame, layer, label, true, faded), Position = () => p, ShowGuide = guide, GroupType = tip == null ? 1 : 4, TooltipText = tip,
+            Entity = new MinimapIcons.Entity(icon, frame, layer, label, true, faded) { Guide = words }, Position = () => p, ShowGuide = guide, GroupType = tip == null ? 1 : 4, TooltipText = tip,
         });
     }
 
@@ -253,6 +253,11 @@ public partial class MinimapLookDriver : Node
     }
 
     // ---- the cases
+
+    /// <summary>What a quest mark's words at the map's edge can be, and the line of its tooltip (NpcQuestMarks.GuideKeys).</summary>
+    static readonly (string State, string Format)[] QuestStates =
+        new[] { "ablenow", "completable" }.SelectMany(s => new[] { "epic", "world", "repeat", "event" }.Select(k => (s + "_" + k, s)))
+            .Append(("progress", "progress")).Append(("ableupper", "ableupper")).ToArray();
 
     /// <summary>The one difference on purpose: the movie cuts a field name too long for the title, ours is drawn smaller so that all of
     /// it shows (the native windows' DrawText), and is cut only when it would be too small to read.</summary>
@@ -484,6 +489,7 @@ public partial class MinimapLookDriver : Node
         await Both(new("channels", Tria, async () => { await Click(40, 15); await Mouse(60, 73); }));
         await Both(new("channels-many", () => { Tria(); map.Model.Field.Channels = Enumerable.Range(1, 25).ToArray(); }, async () => { await Click(40, 15); await Mouse(60, 73); }, new Vector2(330, 340), 700));   // the words up to a quarter pixel aside
         await Both(new("icons", Tria, async () => { await Click(-38, 15); await Mouse(-150, 70); }));
+        int page;
         const string Tip = "The house of somebody";
         void Tips(string words, double u, double v) { Tria(); Mark("friend_home", "", "home", null, u, v, tip: words); }
         async Task OverMark()
@@ -497,6 +503,20 @@ public partial class MinimapLookDriver : Node
         await Both(new("tip-short", () => Tips("A", .53, .58), OverMark));
         await Both(new("tip-edge", () => Tips(Tip + " with a long name", .62, .45), OverMark));
         await Both(new("tip-lines", () => Tips(Tip + "\nand another line\nand a third", .48, .58), OverMark, More: 650));   // the same
+        // a quest's state at the map's edge and in the tooltip is a picture that the texts name
+        string Common(string key) => map.Model.Tables.Common(key) is { Length: > 0 } s ? s : throw new InvalidOperationException("no text " + key);
+        (double U, double V)[] beside = { (.95, .4), (.4, .97), (.05, .45), (.55, .03) };
+        page = 0;
+        foreach (var some in QuestStates.Chunk(beside.Length))
+            await Both(new($"quest-guides-{++page}", () =>
+            {
+                Tria();
+                map.Marks.RemoveAll(m => m.ShowGuide);
+                foreach (var ((state, _), (u, v)) in some.Zip(beside)) Mark("quest", "quest_epic", "quest_epic", null, u, v, guide: true, words: Common("s_minimap_icon_quest_" + state));
+            }, More: 280));     // the movie leaves these icons between two pixels, ours stand on whole ones, up to one beside
+        page = 0;
+        foreach (var some in QuestStates.Chunk(5))
+            await Both(new($"quest-tip-{++page}", () => Tips(string.Join("\n", some.Select(q => Ms2.Quest.ClientFormat.Format(Common("s_minimap_tooltip_quest_" + q.Format), Common("s_minimap_icon_quest_" + q.State), 10, "A Quest"))), .48, .58), OverMark, More: 950));      // five lines of soft letters
         const string Long = "The Very Long Name Of A Field That Does Not Fit Its Place In The Title Anywhere";
         void Named(string name) { Tria(); map.Model.Field.Name = name; }
         await Both(new("name-long", () => Named(Long), More: LongName));
@@ -505,7 +525,7 @@ public partial class MinimapLookDriver : Node
         await Both(new("name-russian", () => { Named("\u041F\u043B\u043E\u0449\u0430\u0434\u044C \u0422\u0440\u0438\u0430"); Mark("portal", "", "portal", "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0435", .5, .44); }));
         await Both(new("name-german", () => { Named("Gro\u00DFer Marktplatz"); Mark("portal", "", "portal", "N\u00E4chstes Gebiet", .5, .44); }));
         await Both(new("kinds", () => Sheet(Kinds), Large, large, 3000));     // the lit ones run at their own time
-        int page = 0;
+        page = 0;
         foreach (var some in (Arg("--icons") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Chunk(128))
             await Both(new($"kinds-{++page}", () => Sheet(some), Large, large, 1500));
         async Task All(string how, int more = 0)
