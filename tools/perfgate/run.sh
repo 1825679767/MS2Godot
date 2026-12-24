@@ -15,7 +15,7 @@ set -u
 n=2; [ "${1-}" = --full ] && { n=3; shift; }
 [ $# -ge 1 ] || { echo "usage: tools/perfgate/run.sh [--full] SCRATCH [OUT.json]" >&2; exit 2; }
 scratch=$(realpath -m "$1"); out=$(realpath -m "${2-$scratch/run.json}")
-root=$(cd "$(dirname "$0")/../.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd -P)   # the real path: in a linked folder MSBuild deletes PerfGate.runtimeconfig.json
 godot=${GODOT-godot-mono}
 [ -n "${MS2_DATA-}" ] && [ -n "${MS2_NIFXML-}" ] || { echo "perfgate: set MS2_DATA and MS2_NIFXML" >&2; exit 2; }
 mkdir -p "$scratch"
