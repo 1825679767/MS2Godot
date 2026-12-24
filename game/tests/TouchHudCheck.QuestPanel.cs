@@ -7,8 +7,10 @@ using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Tests;
 
@@ -154,8 +156,22 @@ public partial class TouchHudDriver
         return null;
     }
 
-    /// <summary>A finger on the last member who is online opens its menu, which has the party's two buttons; each does what its button does.</summary>
+    /// <summary>The member menu in both forms: the movie's, and the one for fingers, which a phone shows with the large windows on.</summary>
     IEnumerator<int> MemberMenu(string when, bool leader)
+    {
+        var kept = Settings.TouchWindows;
+        foreach (bool own in new[] { false, true })
+        {
+            Settings.TouchWindows = own ? TouchOptions.Mode.On : TouchOptions.Mode.Off;     // this computer has no touch screen
+            yield return Settle(300);
+            for (var each = MemberMenu(own ? when + "-own" : when, leader, own); each.MoveNext();) yield return each.Current;
+        }
+        Settings.TouchWindows = kept;
+        yield return Settle(300);
+    }
+
+    /// <summary>A finger on the last member who is online opens its menu, which has the party's two buttons; each does what its button does.</summary>
+    IEnumerator<int> MemberMenu(string when, bool leader, bool own)
     {
         var boxes = new List<MessageBoxData>();
         int recalls = 0;
@@ -173,18 +189,24 @@ public partial class TouchHudDriver
             if (menu is not { IsClosed: false }) break;
             var movie = (MovieDialog)Get("popupMovie");
             string label = movie.Player.Translate(item == PopupMenuController.SummonParty ? "$s_party_recall_button" : "$s_party_createclub_button");
-            var entry = Texts((AsContainer)movie.Host.Entity).FirstOrDefault(t => t.text.Trim() == label && t.EffectivelyVisible);
+            var drawn = (movie.View.Native as PhoneMenuCanvas)?.Window;
+            Check(drawn != null == own, $"{when}: the menu is {(drawn != null ? "the one for fingers" : "the movie's")}");
+            drawn?.Settle();
+            var line = drawn?.Popup.Find(PhoneMenuWindow.PartOf(item));
+            var entry = drawn == null ? Texts((AsContainer)movie.Host.Entity).FirstOrDefault(t => t.text.Trim() == label && t.EffectivelyVisible) : null;
+            bool there = line?.Label == label || entry != null;
             bool wanted = item == PopupMenuController.SummonParty || leader;
-            Check(entry != null == wanted, $"{when}: the menu {(entry == null ? "lacks" : "has")} \"{label}\"");
-            if (entry == null) { menu.Close(); yield return 5; continue; }
-            var r = OnScreen(movie, entry);
+            Check(there == wanted, $"{when}: the menu {(there ? "has" : "lacks")} \"{label}\"");
+            if (!there) { menu.ClosePopup(); yield return 5; continue; }
+            // the touch controls' points are the window's units, the phone's menu counts in pixels
+            var r = line != null ? movie.View.GetGlobalTransformWithCanvas() * ((Node2D)movie.View.Native).Transform * new Rect2(line.Box.X, line.Box.Y, line.Box.W, line.Box.H) : OnScreen(movie, entry);
             Check(new Rect2(Vector2.Zero, GetTree().Root.Size).Encloses(r), $"{when}: \"{label}\" is outside the window at {Text(r)}");
             Say($"{when}: \"{label}\" at {Text(r)}");
             if (item == PopupMenuController.SummonParty && Panel.Open) { Shot(when + "-menu"); yield return 1; }
             foreach (int f in Tap(r.GetCenter())) yield return f;
             yield return 5;
             Check(item == PopupMenuController.SummonParty ? recalls == 1 : boxes.Count == 1, $"{when}: \"{label}\" does nothing ({recalls} calls, {boxes.Count} boxes)");
-            if (!menu.IsClosed) { menu.Close(); yield return 5; }
+            if (!menu.IsClosed) { menu.ClosePopup(); yield return 5; }
         }
         Side.ShowBox = box;
         Side.Recall -= Recalled;

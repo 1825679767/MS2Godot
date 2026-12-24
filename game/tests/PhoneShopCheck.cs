@@ -360,7 +360,7 @@ public partial class PhoneShopDriver : Node
         await Frames(3);
         Check(Win.Shop.Rows.Count == 0, $"the list is for the text \"{Win.Shop.SearchText}\": {Win.Shop.Rows.Count} goods");
         await Look("none-found");
-        await Tap(Win.Bar, "search clear"); await Frames(3);
+        await Tap(Win.Bar, "clear search"); await Frames(3);
         Check(Win.Shop.Rows.Count > 0, "an empty search shows all goods");
 
         await Choose(2);
