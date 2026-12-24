@@ -53,7 +53,7 @@ sealed partial class ServerPhonePage : ServerPage
         var font = assets.FontFor("$Font_SD_Neo_1", false, 0, UiAssets.HalfSubpixel(size));
         Fields.Place(0, PhonePainter.R(Window.NameField), font, size, 2 * set.Metrics.TextMargin);
         Fields.Place(1, PhonePainter.R(Window.AddressField), font, size, 2 * set.Metrics.TextMargin);
-        if (open) Fields.Focus(0);
+        if (open && !Servers.AtFiles) Fields.Focus(0);
     }
 
     internal override void StreamingChanged() => FollowFields();

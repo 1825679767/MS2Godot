@@ -13,7 +13,10 @@ public static class Settings
     public const string UserConfig = "user://settings.cfg";
     public const string DownloadedNifXml = "user://nifxml/nif.xml";
 
-    public static string DataDir => Get("MS2_DATA", "data") ?? AndroidDefault("Data");
+    /// <summary>The game files this run plays with: a server's own folder (<see cref="RunFiles"/>), else the common one.</summary>
+    public static string DataDir => RunFiles.Folder ?? CommonDataDir;
+    /// <summary>The game files of every start and of every server without its own.</summary>
+    public static string CommonDataDir => Get("MS2_DATA", "data") ?? AndroidDefault("Data");
     public static string NifXml => nifXml ??= ResolveNifXml();
 
     static string nifXml;
@@ -110,15 +113,15 @@ public static class Settings
     public static bool Ready => DataProblem(DataDir) == null && NifProblem(NifXml) == null;
 
     /// <summary>Null when the folder looks like a client Data folder, else what is missing.</summary>
-    public static string DataProblem(string dir)
+    public static string DataProblem(string dir) => Ms2.Ui.Launch.GameFolder.Problem(dir) is { } key ? Ms2.Ui.Launch.LaunchText.Of(key) : null;
+
+    /// <summary>The choice of a client's Data folder, for the setup screen and for a server's own files: the platform's own dialog where it
+    /// has one, Godot's otherwise. Android's gives no path a file can be opened by, so Godot's shows the app's own folder there.</summary>
+    internal static FileDialog DataFolderDialog()
     {
-        if (string.IsNullOrEmpty(dir)) return "No folder chosen.";
-        if (!System.IO.Directory.Exists(dir)) return "The folder does not exist.";
-        if (Ms2.Formats.Pack.PackSet.ResolveFile(dir, "Xml.m2d") == null) return "Xml.m2d is not in this folder. Choose the client's Data folder.";
-        var model = Ms2.Formats.Pack.PackSet.ResolveDirectory(dir, "Resource/Model");
-        if (model == null || System.IO.Directory.GetFiles(model, "*.m2d", new System.IO.EnumerationOptions { MatchCasing = System.IO.MatchCasing.CaseInsensitive }).Length == 0)
-            return "Resource/Model has no .m2d packs.";
-        return null;
+        var d = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = !OperatingSystem.IsAndroid(), Title = "Client Data folder" };
+        if (AndroidFilesDir() is { } dir) d.CurrentDir = dir;
+        return d;
     }
 
     public static string NifProblem(string file)

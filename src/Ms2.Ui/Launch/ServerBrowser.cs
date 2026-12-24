@@ -6,7 +6,17 @@ namespace Ms2.Ui.Launch;
 public enum ServerState { Unasked, Asking, Up, Down }
 
 /// <summary>What the page asks the player over its list.</summary>
-public enum ServerAsk { None, Add, Edit, Remove, Down, Quit }
+public enum ServerAsk
+{
+    None, Add, Edit, Remove, Down, Quit,
+    /// <summary>The server is of the other version than its game files.</summary>
+    Files,
+    /// <summary>The server needs other game files, and the game cannot start itself again.</summary>
+    Close,
+}
+
+/// <summary>What became of the wish to start again with other game files.</summary>
+public enum RestartAnswer { Goes, Cannot, Failed }
 
 /// <summary>
 /// The page before the login, without its looks: the saved servers and how they answered, the chosen one, what is asked, and what
@@ -49,6 +59,19 @@ public sealed class ServerBrowser
     /// <summary>What the system said when the list could not be written: for the log, the page has its own words.</summary>
     public Action<string> NotSaved;
 
+    // the game files: a page that knows no folders (null) connects with whatever is loaded
+    /// <summary>The folder this run plays with, and the one of all servers without their own.</summary>
+    public Func<string> LoadedFiles = () => null, CommonFiles = () => null;
+    public Func<ServerKind> LoadedGame = () => ServerKind.Unknown;
+    /// <summary>Checks a folder, on a worker: a disk can be slow or gone.</summary>
+    public Func<string, Task<FolderAnswer>> ReadFiles = dir => Task.Run(() => GameFolder.Read(dir));
+    /// <summary>Opens the choice of a folder; <see cref="ChoseFiles"/> gets the answer.</summary>
+    public Action PickFiles;
+    /// <summary>The game is to start again with this folder (null = the common one) and to go on to the server.</summary>
+    public Func<ServerEntry, string, RestartAnswer> Restart = (_, _) => RestartAnswer.Cannot;
+    /// <summary>The game ends, and its next start goes on to the server with this folder; false when that cannot be kept.</summary>
+    public Func<ServerEntry, string, bool> EndFor = (_, _) => false;
+
     void Tell() => Changed?.Invoke();
 
     // ---- the list: the last used server stands first, the others as they were added
@@ -86,7 +109,7 @@ public sealed class ServerBrowser
         int at = chosen is { } wanted ? Array.FindIndex(rows, r => list.Entries[r].Id == wanted) : -1;
         Chosen = at >= 0 ? at : Math.Min(Math.Max(Chosen, 0), Count - 1);
         // the row a question was about is gone
-        if (at < 0 && chosen != null && Question is ServerAsk.Edit or ServerAsk.Remove or ServerAsk.Down) Open(ServerAsk.None);
+        if (at < 0 && chosen != null && Question is ServerAsk.Edit or ServerAsk.Remove or ServerAsk.Down or ServerAsk.Files or ServerAsk.Close) Open(ServerAsk.None);
         return fresh;
     }
 
@@ -114,6 +137,8 @@ public sealed class ServerBrowser
     public string NameOf(int row) => Streaming() ? StreamerMode.WorldName(At(row).Name, true) + " " + (row + 1).ToString(CultureInfo.InvariantCulture) : At(row).Name;
     public string AddressOf(int row) => StreamerMode.ServerAddress(At(row).Address, Streaming());
     public string KindText(int row) => At(row).Kind switch { ServerKind.Korean => Text(LaunchText.Korean), ServerKind.Global => Text(LaunchText.Global), _ => "" };
+    /// <summary>The server's own game files, "" when it uses those of all; while streaming only that it has some.</summary>
+    public string FilesOf(int row) => At(row).Files is not { } own ? "" : Streaming() ? Text(LaunchText.FilesOwn) : GameFolder.End(own);
     public string StateText(int row) => StateOf(row) switch
     {
         ServerState.Up => Text(LaunchText.Up), ServerState.Down => Text(LaunchText.Down), ServerState.Asking => Text(LaunchText.Checking), _ => "",
@@ -128,6 +153,7 @@ public sealed class ServerBrowser
     {
         if (row < 0 || row >= Count || row == Chosen) return;
         Chosen = row;
+        going++;
         Say(null);
         Tell();
     }
@@ -146,6 +172,11 @@ public sealed class ServerBrowser
     /// <summary>What went wrong or why something cannot be done, "" for nothing.</summary>
     public string Note { get; private set; } = "";
     void Say(string key) => Note = key == null ? "" : Text(key);
+    void SayOfFiles(string problem) => Note = Filled(LaunchText.FilesOf, Text(problem));
+    string Filled(string key, string with) => string.Format(CultureInfo.InvariantCulture, Text(key), with);
+
+    /// <summary>The game started with a server's own files and could not use them: it is on the list with those of all servers.</summary>
+    public void FilesFailed(string problem) { SayOfFiles(problem); Tell(); }
 
     // ---- asking the servers
 
@@ -187,28 +218,79 @@ public sealed class ServerBrowser
     public void Close()
     {
         life.Cancel();
+        going++;
         Changed = Asked = null;
     }
 
     // ---- the buttons
 
+    /// <summary>The game starts again: nothing on the page does anything any more.</summary>
+    public bool Leaving { get; private set; }
+
     /// <summary>To the chosen server. One that did not answer may still take the player: that is asked first.</summary>
     public void Connect()
     {
+        if (Leaving) return;
         if (Chosen < 0) { Say(LaunchText.Choose); Tell(); return; }
         if (StateOf(Chosen) == ServerState.Down) Open(ServerAsk.Down); else Join();
     }
 
-    void Join()
+    /// <summary>Counts what makes a connection under way old: another choice, a question, the page's end.</summary>
+    int going;
+
+    /// <summary>
+    /// Connects, when the server's game files are the loaded ones; else the game starts again with them, once they are checked. Files of
+    /// the other version than the server's are told first: the player may still want to connect with them.
+    /// </summary>
+    async void Join()
     {
         var e = At(Chosen);
-        list.Use(rows[Chosen], Now());
-        list.Save(path, out _);         // only the mark of the last one is lost when this fails; the page goes now
-        Connecting?.Invoke(e.Host, e.Port);
+        int turn = ++going;
+        string wanted = e.Files ?? CommonFiles(), loaded = LoadedFiles();
+        bool there = loaded == null || wanted == null || GameFolder.Same(wanted, loaded);
+        ServerKind game;
+        if (there) game = LoadedGame();
+        else
+        {
+            Say(LaunchText.FilesChecking);
+            Tell();
+            var read = await ReadFiles(wanted);
+            if (turn != going) return;
+            Say(null);
+            if (read.Problem != null) { SayOfFiles(read.Problem); Tell(); return; }
+            game = read.Kind;
+        }
+        int at = list.IndexOf(e.Id);
+        if (at < 0) return;
+        e = list.Entries[at];           // the server can have told its version meanwhile
+        if (!e.AnyFiles && e.Kind != ServerKind.Unknown && game != ServerKind.Unknown && e.Kind != game) { Open(ServerAsk.Files); return; }
+        if (there)
+        {
+            Mark(at);
+            Connecting?.Invoke(e.Host, e.Port);
+            return;
+        }
+        switch (Restart(e, e.Files))
+        {
+            case RestartAnswer.Goes:
+                Mark(at);
+                Leaving = true;
+                Note = Filled(LaunchText.Restarting, NameOf(Chosen));
+                break;
+            case RestartAnswer.Cannot: Open(ServerAsk.Close); return;
+            default: Say(LaunchText.NotStarted); break;
+        }
+        Tell();
     }
 
-    public void PlaySingle() => SinglePlayer?.Invoke();
-    public void OpenOptions() => Options?.Invoke();
+    void Mark(int at)
+    {
+        list.Use(at, Now());
+        list.Save(path, out _);         // only the mark of the last one is lost when this fails; the page goes now
+    }
+
+    public void PlaySingle() { if (!Leaving) SinglePlayer?.Invoke(); }
+    public void OpenOptions() { if (!Leaving) Options?.Invoke(); }
 
     // ---- what is asked
 
@@ -221,18 +303,44 @@ public sealed class ServerBrowser
     public string Error { get; private set; } = "";
     public bool HasFields => Question is ServerAsk.Add or ServerAsk.Edit;
 
+    /// <summary>The dialog opened for the sake of its game files: the keys begin there.</summary>
+    public bool AtFiles { get; private set; }
+    /// <summary>The folder in the dialog, null = the one of all servers.</summary>
+    public string Files { get; private set; }
+    ServerKind filesGame;
+    bool checking;         // a folder is being checked
+    int filesTurn;
+
+    /// <summary>The folder as the dialog shows it: the version of its files and its end.</summary>
+    public string FilesText => checking ? Text(LaunchText.FilesChecking) : Files == null ? Text(LaunchText.FilesDefault)
+        : string.Join(" \u00b7 ", new[] { Named(filesGame), Streaming() ? Text(LaunchText.FilesOwn) : GameFolder.End(Files) }.Where(t => t.Length > 0));
+    /// <summary>The button beside it: to a folder, or back to the one of all servers.</summary>
+    public string FilesButton => Text(Files == null ? LaunchText.FilesPick : LaunchText.FilesDefault);
+    /// <summary>What a folder that was just chosen brings with it, "" for nothing to say.</summary>
+    public string Hint { get; private set; } = "";
+    string Named(ServerKind kind) => kind switch { ServerKind.Korean => Text(LaunchText.Korean), ServerKind.Global => Text(LaunchText.Global), _ => "" };
+
     public string QuestionTitle => Question switch { ServerAsk.Add => Text(LaunchText.AddTitle), ServerAsk.Edit => Text(LaunchText.EditTitle), _ => "" };
     public string QuestionText => Question switch
     {
         ServerAsk.Remove => string.Format(CultureInfo.InvariantCulture, Text(LaunchText.AskRemove), NameOf(Chosen)),
         ServerAsk.Down => string.Format(CultureInfo.InvariantCulture, Text(LaunchText.AskDown), NameOf(Chosen)),
-        ServerAsk.Quit => Text(LaunchText.AskQuit), _ => "",
+        ServerAsk.Quit => Text(LaunchText.AskQuit),
+        ServerAsk.Files => Filled(At(Chosen).Kind == ServerKind.Global ? LaunchText.AskGlobal : LaunchText.AskKorean, NameOf(Chosen)),
+        ServerAsk.Close => Filled(LaunchText.AskClose, NameOf(Chosen)), _ => "",
     };
-    public string YesText => Text(Question switch { ServerAsk.Add => LaunchText.Add, ServerAsk.Edit => LaunchText.Save, ServerAsk.Remove => LaunchText.Remove, ServerAsk.Down => LaunchText.Connect, _ => LaunchText.Quit });
+    public string YesText => Text(Question switch { ServerAsk.Add => LaunchText.Add, ServerAsk.Edit => LaunchText.Save, ServerAsk.Remove => LaunchText.Remove, ServerAsk.Down => LaunchText.Connect, ServerAsk.Files => LaunchText.Files,
+        ServerAsk.Close => LaunchText.Close, _ => LaunchText.Quit });
     public string NoText => Text(LaunchText.Cancel);
+    /// <summary>A third answer, "" when there is none: to connect with the files as they are.</summary>
+    public string AlsoText => Question == ServerAsk.Files ? Text(LaunchText.Connect) : "";
 
-    void Open(ServerAsk what, string name = "", string address = "")
+    void Open(ServerAsk what, string name = "", string address = "", string files = null, bool atFiles = false)
     {
+        if (Leaving) return;
+        going++;
+        filesTurn++;
+        (Files, filesGame, checking, Hint, AtFiles) = (files, ServerKind.Unknown, false, "", atFiles);
         (Question, NameText, AddressText, Error) = (what, name, address, "");
         NameRoom = Math.Max(NameLength, name.Length);
         Say(null);
@@ -247,7 +355,60 @@ public sealed class ServerBrowser
         if (Chosen < 0) { Say(LaunchText.Choose); Tell(); return; }
         // the dialog would show the address on a stream
         if (Streaming()) { Say(LaunchText.Streamer); Tell(); return; }
-        Open(ServerAsk.Edit, At(Chosen).Name, At(Chosen).Address);
+        EditChosen(false);
+    }
+
+    void EditChosen(bool files)
+    {
+        var e = At(Chosen);
+        Open(ServerAsk.Edit, e.Name, e.Address, e.Files, files);
+        if (e.Files != null) ReadGame(e.Files);
+    }
+
+    /// <summary>The version of the files the server has now; that they cannot be used is told when it is connected to.</summary>
+    async void ReadGame(string dir)
+    {
+        int turn = ++filesTurn;
+        var read = await ReadFiles(dir);
+        if (turn != filesTurn || life.IsCancellationRequested) return;
+        filesGame = read.Kind;
+        if (read.Problem != null) Error = Text(read.Problem);
+        Tell();
+    }
+
+    /// <summary>A press on the folder: another one is to be chosen.</summary>
+    public void ChooseFiles()
+    {
+        if (!HasFields || checking) return;
+        if (Streaming()) { Wrong(LaunchText.Streamer); return; }     // the choice shows the disk's folders
+        PickFiles?.Invoke();
+    }
+
+    /// <summary>The button beside the folder.</summary>
+    public void PressFiles()
+    {
+        if (!HasFields || checking) return;
+        if (Files == null) { ChooseFiles(); return; }
+        filesTurn++;
+        (Files, Hint, Error) = (null, "", "");
+        Tell();
+    }
+
+    /// <summary>The player chose this folder. It is checked first; one that cannot be used leaves the dialog as it was.</summary>
+    public async void ChoseFiles(string dir)
+    {
+        if (!HasFields || string.IsNullOrEmpty(dir)) return;
+        int turn = ++filesTurn;
+        (checking, Error) = (true, "");
+        Tell();
+        var read = await ReadFiles(dir);
+        if (turn != filesTurn || life.IsCancellationRequested) return;
+        checking = false;
+        if (read.Problem != null) { Wrong(read.Problem); return; }
+        // the folder of all servers is no own one
+        bool common = CommonFiles() is { } c && GameFolder.Same(c, dir);
+        (Files, filesGame, Hint) = common ? (null, ServerKind.Unknown, "") : (dir, read.Kind, Text(LaunchText.FilesHint));
+        Tell();
     }
 
     public void AskRemove()
@@ -267,17 +428,29 @@ public sealed class ServerBrowser
         Open(ServerAsk.None);
     }
 
+    /// <summary>The third answer.</summary>
+    public void Also()
+    {
+        if (Question != ServerAsk.Files) return;
+        list.AllowFiles(rows[Chosen]);
+        No();
+        Join();
+    }
+
     public void Yes()
     {
         string problem = null;
+        if (checking) return;      // the folder is not known to be one yet
         switch (Question)
         {
             case ServerAsk.Add:
                 if (!list.Add(NameText, AddressText, out problem)) { Wrong(problem); return; }
+                list.UseFiles(list.Count - 1, Files);
                 Kept(list.Entries[^1].Id);
                 break;
             case ServerAsk.Edit:
                 if (!list.Edit(rows[Chosen], NameText, AddressText, out problem)) { Wrong(problem); return; }
+                list.UseFiles(rows[Chosen], Files);
                 Kept(ChosenId);
                 break;
             case ServerAsk.Remove:
@@ -288,6 +461,17 @@ public sealed class ServerBrowser
                 No();
                 Join();
                 return;
+            case ServerAsk.Files:
+                No();
+                if (Streaming()) { Say(LaunchText.Streamer); break; }
+                EditChosen(true);
+                return;
+            case ServerAsk.Close:
+                var e = At(Chosen);
+                No();
+                Mark(rows[Chosen]);
+                if (EndFor(e, e.Files)) Leaving = true; else Say(LaunchText.NotStarted);
+                break;
             case ServerAsk.Quit:
                 No();
                 Quitting?.Invoke();
