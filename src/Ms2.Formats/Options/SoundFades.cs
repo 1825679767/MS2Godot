@@ -59,7 +59,11 @@ public sealed class SoundFades
     /// A zero-length fade keeps the volume (no ramp to start).</summary>
     public void StartFadeIn(int category, int ms)
     {
-        if (SetSlot(category, FadeIn, mix.Volume(category), ms) && ms > 0) mix.SetCategoryVolume(category, 0f);
+        if ((uint)category >= SoundMix.CategoryCount) return;
+        // a second start with no reapply between: the first one's goal stays, else the 0 it wrote would become the goal
+        var running = slots[category];
+        float goal = running.Active && running.Mode == FadeIn ? running.Volume : mix.Volume(category);
+        if (SetSlot(category, FadeIn, goal, ms)) mix.SetCategoryVolume(category, ms > 0 ? 0f : goal);
     }
 
     /// <summary>StartFadeOut @0x14177dea0 (:1755-1764): mode 2, the volume the category has now, the timer started.</summary>

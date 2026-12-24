@@ -79,6 +79,17 @@ public class SoundFadeTests
     }
 
     [Test]
+    public void AFadeInStartedAgainOnTheSameFrameKeepsItsGoal()
+    {
+        fades.StartFadeIn(2, 5000);
+        fades.StartFadeIn(2, 1000);
+        Assert.That(mix.Volume(2), Is.Zero);
+        now += 1000;
+        fades.Update();
+        Assert.That(mix.Volume(2), Is.EqualTo(0.8f), "not the 0 the first start wrote");
+    }
+
+    [Test]
     public void AFadeLeavesTheOtherCategoriesAndTheMuteAlone()
     {
         mix.SetCategoryVolume(0, 0.7f);

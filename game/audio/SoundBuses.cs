@@ -123,7 +123,6 @@ public static class SoundBuses
         Sync();
     }
 
-    /// <summary>Applies a changed <see cref="Settings.CombatVolume"/> immediately (the sounds already playing follow).</summary>
     /// <summary>The "softer low volume steps" row (<see cref="SoundCurve"/>) changed: the saved steps become volumes again on the
     /// new curve and reach the buses at once. Nothing happens when the curve is already the one chosen.</summary>
     public static void ApplySoftVolumeSteps()
@@ -134,6 +133,7 @@ public static class SoundBuses
         FieldAudio.ApplyVolumes(SoundVolumes.From(GameOptions.Current.SoundOption, FieldAudio.InstrumentPlaying(), SoundMix.Shared.AppActive));
     }
 
+    /// <summary>Applies a changed <see cref="Settings.CombatVolume"/> immediately (the sounds already playing follow).</summary>
     public static void ApplyCombatVolume()
     {
         SoundMix.Shared.SetCombatVolume(Settings.CombatVolume);
