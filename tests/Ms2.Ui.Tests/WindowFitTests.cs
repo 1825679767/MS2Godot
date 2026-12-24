@@ -91,6 +91,8 @@ public class WindowFitTests
         Assert.That(a.X, Is.EqualTo(W - a.Right).Within(0.01f));
         Assert.That(a.X, Is.GreaterThanOrEqualTo(Safe));
         Assert.That(a.Bottom, Is.LessThanOrEqualTo(H - 60f));
+        // the phone turned round
+        Assert.That(WindowFit.Area(W, H, 0f, 0f, Safe, 60f, Mm), Is.EqualTo(a));
     }
 
     [Test]

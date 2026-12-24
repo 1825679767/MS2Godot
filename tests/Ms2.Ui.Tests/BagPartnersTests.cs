@@ -33,7 +33,9 @@ public class BagPartnersTests
     [Test]
     public void TheShopIsAPartnerOfTheBagAndNoWindowIsNone()
     {
-        Assert.That(BagPartners.Has(typeof(ShopController)), Is.True);
+        // these take an item by its button or its menu, not by a drag
+        foreach (var t in new[] { typeof(ShopController), typeof(BlackMarketDialogController), typeof(PlayInstrumentDialogController) })
+            Assert.That(BagPartners.Has(t), Is.True, t.Name);
         Assert.That(BagPartners.Has(null), Is.False);
     }
 }

@@ -61,7 +61,9 @@ public class WindowTargetsTests
         var h = Open(new InventoryController());
         var button = (AsInteractiveObject)All((AsDisplayObject)h.Entity).First(o => o is AsSprite { mouseEnabled: true } && UiScrollPolicy.HasClass(o, "Button") && At(h, o).Hit != FingerHit.None
             && WindowTargets.TargetAt(h.Player, (AsDisplayObject)h.Entity, o.GetBounds(null).X + o.GetBounds(null).W / 2, o.GetBounds(null).Y + o.GetBounds(null).H / 2) == o);
+        Assert.That(WindowTargets.IsTarget(button), Is.True);
         button.mouseEnabled = false;
+        Assert.That(WindowTargets.IsTarget(button), Is.False);
         if (button is AsContainer c) c.mouseChildren = false;
         Assert.That(At(h, button).Hit, Is.EqualTo(FingerHit.None));
     }
@@ -71,7 +73,9 @@ public class WindowTargetsTests
     public void APlainButtonHasNoDoubleClick()
     {
         var h = Open(new InventoryController());
-        var looks = All((AsDisplayObject)h.Entity).Where(o => UiScrollPolicy.HasClass(o, "Button") && o.hasEventListener("doubleClick")).Select(o => At(h, o))
+        var buttons = All((AsDisplayObject)h.Entity).Where(o => UiScrollPolicy.HasClass(o, "Button") && o.hasEventListener("doubleClick")).ToList();
+        foreach (var o in buttons.SelectMany(All).OfType<AsInteractiveObject>()) o.doubleClickEnabled = true;
+        var looks = buttons.Select(o => At(h, o))
             .Where(l => l is { Hit: FingerHit.Target, Spot: FingerSpot.Plain }).ToList();
         Assert.That(looks, Is.Not.Empty);
         Assert.That(looks.Where(l => l.Double), Is.Empty);
