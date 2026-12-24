@@ -35,14 +35,10 @@ public abstract class ModalDialogController : UiController
     /// <summary>vfunc_8's visibility: vfunc_47(nVisible == 0), then the modal dialog id.</summary>
     public override void SetEntityVisible(bool visible)
     {
-        if (!visible && !tookLayer) return;
-        tookLayer = visible;
-        KeyInput.MoveAndAttack(!visible, TypeId);
-        if (visible)
-        {
-            if (ModalDialogId != TypeId) { ModalDialogId = TypeId; ModalChanged?.Invoke(); }
-        }
-        else ClearModalDialogId();
+        if (!visible) { Release(); return; }
+        tookLayer = true;
+        KeyInput.Take(this, KeyLayerHold.MoveAndAttack, TypeId);
+        if (ModalDialogId != TypeId) { ModalDialogId = TypeId; ModalChanged?.Invoke(); }
     }
 
     /// <summary>vfunc_67 (@0x141a55580): vfunc_47(1), ClearModalDialogId, then UIDialog's close.</summary>
@@ -57,9 +53,10 @@ public abstract class ModalDialogController : UiController
     {
         if (!tookLayer) return;
         tookLayer = false;
-        KeyInput.MoveAndAttack(true, TypeId);
-        ClearModalDialogId();
+        if (KeyInput.Give(this, TypeId)) ClearModalDialogId();   // a newer instance under the same id is still the modal dialog
     }
+
+    protected internal override void GiveKeys() => Release();
 
     /// <summary>ClearModalDialogId (@0x141a55670): only this dialog's own id.</summary>
     void ClearModalDialogId() { if (ModalDialogId == TypeId) { ModalDialogId = 0; ModalChanged?.Invoke(); } }

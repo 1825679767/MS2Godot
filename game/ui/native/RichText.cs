@@ -16,6 +16,7 @@ public sealed class RichText
         public float X, OffsetX, OffsetY;  // from the line's start and baseline
         public Color? Color;               // null: the field's
         public bool Underline;
+        public string Url;                 // the address of the link it is in
         public float Advance;
         public Vector2 Faux;
         public TextNode.ImageBox? Image;
@@ -45,12 +46,45 @@ public sealed class RichText
         return uneven || Formatted && (!hardShadow || Sized) || !leftAligned && Lines.Length > 1 && !hardShadow;
     }
 
+    /// <summary>How much lower than its field's font alone the first line is drawn: letters of another font (accents the first one lacks) push it down.</summary>
+    internal float Lower(PaintStyle style) =>
+        Lines.Length > 0 && ByLine(style.Shadow && style.ShadowColor.A > 0 && style.Blur <= 0, style.Align == HorizontalAlignment.Left) ? Lines[0].Drop : 0;
+
     public int Count => Lines.Length;
     /// <summary>What a text field reports for the text: its widest line, and its lines without the gutters.</summary>
     public float Width { get; internal set; }
     public float Height { get; internal set; }
     /// <summary>The height of its first line.</summary>
     public float LineHeight { get; internal set; }
+
+    /// <summary>The address of the link at a place of a left-aligned field, from the field's corner; null for none.</summary>
+    public string LinkAt(double x, double y)
+    {
+        x -= TextPainter.Gutter;
+        y -= TextPainter.Gutter;
+        foreach (var line in Lines)
+        {
+            if (y < line.Baseline || y >= line.Baseline + LineHeight) continue;
+            foreach (ref readonly var g in line.Glyphs.AsSpan())
+                if (g.Url != null && x >= g.X && x < g.X + g.Advance) return g.Url;
+        }
+        return null;
+    }
+
+    /// <summary>The links of a left-aligned field in reading order, each with the middle of its first char from the field's corner.
+    /// A link that goes on in the next line is one.</summary>
+    public List<(string Url, Vector2 At)> Links()
+    {
+        var found = new List<(string, Vector2)>();
+        string last = null;
+        foreach (var line in Lines)
+            foreach (var g in line.Glyphs)
+            {
+                if (g.Url != null && g.Url != last) found.Add((g.Url, new Vector2(TextPainter.Gutter + g.X + g.Advance / 2, TextPainter.Gutter + line.Baseline + LineHeight / 2)));
+                last = g.Url;
+            }
+        return found;
+    }
 }
 
 public sealed partial class TextPainter
@@ -274,7 +308,7 @@ public sealed partial class TextPainter
                     var f = at < formats.Length ? formats[at] : default;
                     if (g.Index == 0 && g.Count > 0 && ImageAt(at) is { } box)
                     {
-                        Put(new RichText.Glyph { X = pen, Image = box, Advance = box.Advance });
+                        Put(new RichText.Glyph { X = pen, Image = box, Advance = box.Advance, Url = f.Url });
                         shown = pen + box.W;
                         pen += box.Advance;
                         continue;
@@ -283,11 +317,11 @@ public sealed partial class TextPainter
                     int raster = size == style.Size ? ramp : (int)MathF.Max(1, MathF.Round(TextNode.CachedSize(size * Scale, false)));
                     var (face, shift) = FauxStyle.Font(font, g.FontRid, f.Bold, f.Italic, raster, (ratios.Height - ascRatio) * raster);
                     for (int r = 0; r < g.Repeat; r++, pen += g.Advance * shaped)
-                        if (g.Index != 0 || f.Underline)
+                        if (g.Index != 0 || f.Underline || f.Url != null)
                             Put(new RichText.Glyph
                             {
                                 Font = face, Index = g.Index, Raster = raster, Size = size, K = size / raster, X = pen, OffsetX = g.Offset.X * shaped,
-                                OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline,
+                                OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline, Url = f.Url,
                                 Color = f.Color is uint c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : null,
                             });
                     if (text[at] != ' ') shown = pen;
@@ -314,9 +348,10 @@ public sealed partial class TextPainter
 
     /// <summary>Draws a block into its field. <paramref name="start"/> is the field's corner in its own units, <paramref name="align"/>
     /// the field's own alignment when not given. <paramref name="shrink"/> makes the laid out lines smaller towards the corner of
-    /// the text's room, <paramref name="lower"/> moves them down.</summary>
+    /// the text's room, <paramref name="lower"/> moves them down. <paramref name="top"/> is where the item's own top is on the screen, in its
+    /// pixels, when that is not a whole one: an underline is one row of the screen.</summary>
     public void Draw(Rid ci, PaintStyle style, RichText block, Rect2 field, Vector2 start, Color color, List<Texture2D> pages,
-        HorizontalAlignment? align = null, float shrink = 1, float lower = 0)
+        HorizontalAlignment? align = null, float shrink = 1, float lower = 0, float top = 0)
     {
         if (block.Lines.Length == 0) return;
         int ramp = (int)TextNode.CachedSize(style.Size * Scale, false);
@@ -331,7 +366,7 @@ public sealed partial class TextPainter
         var to = align ?? style.Align;
         bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
         bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left);
-        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, byLine, pages);
+        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, byLine, top, pages);
         float inner = (field.Size.X - 2 * Gutter) / shrink;
         var ts = TextServerManager.GetPrimaryInterface();
         if (shadow)
@@ -346,7 +381,7 @@ public sealed partial class TextPainter
     }
 
     /// <summary>Where a block is drawn: its label's corner, how much smaller, and the first line's baseline under the corner.</summary>
-    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, bool ByLine, List<Texture2D> Pages);
+    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, bool ByLine, float Top, List<Texture2D> Pages);
 
     /// <summary>A line's x: to the twip as the client places it (TextNode.ClientLineX), or in whole raster pixels
     /// (<paramref name="k"/>) as a label places the lines of a text with a shadow.</summary>
@@ -391,12 +426,13 @@ public sealed partial class TextPainter
                 Units(to.Shrink);
                 set = 0;
                 float descent = (assets.LineRatios(style.FontClass).Height - assets.AscentRatio(style.FontClass)) * g.Size, one = 1 / (Scale * to.Shrink);
-                float under = MathF.Floor((corner.Y + (y + descent / 2) * to.Shrink) * Scale) / Scale;
+                float under = (MathF.Floor(to.Top + (corner.Y + (y + descent / 2) * to.Shrink) * Scale) - to.Top) / Scale;
                 RenderingServer.CanvasItemAddRect(ci, new Rect2(x + g.X, (under - corner.Y) / to.Shrink, g.Advance, one), ink);
             }
             if (g.Index == 0) continue;
             if (set != g.K) Units((set = g.K) * to.Shrink);
-            var at = new Vector2(OnGrid((x + g.X + g.OffsetX) / g.K), (y + g.OffsetY) / g.K);
+            // the row too: a sum that is a hair under one counts as that one
+            var at = new Vector2(OnGrid((x + g.X + g.OffsetX) / g.K), OnGrid((y + g.OffsetY) / g.K));
             if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink, Oversampling); continue; }
             var offset = style.ShadowOffset / g.K;
             if (style.Blur <= 0) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + offset + g.Faux, g.Index, ink, Oversampling); continue; }

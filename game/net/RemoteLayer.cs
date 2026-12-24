@@ -17,7 +17,7 @@ namespace Ms2Godot.Net;
 /// client's PC::vfunc_114 does (scenestategame.cpp:2509-2517), so its states, animations, steps, landings and ground material
 /// are its own; the casts are RemoteLayer.Casts.cs.
 /// </summary>
-public sealed partial class RemoteLayer : Node3D
+public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
 {
     sealed class Remote
     {

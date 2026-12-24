@@ -652,6 +652,43 @@ public class MessageBoxTests
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true)), "the returning blocking box holds the keys");
     }
 
+    [Test]
+    [GameData]
+    public void ABoxGivesItsKeysBackWhenTheBoxItWaitedOnWasTakenOutOfTheQueue()
+    {
+        var (h, c) = Load();
+        MessageBoxData Free(string tag)
+        {
+            var b = MessageBoxQueue.Create(1, tag, null, tag);
+            b.NoInputBlock = true; b.Modaless = true;
+            return b;
+        }
+        var blocking = MessageBoxQueue.Create(0x17, "one", null, "one");
+        MessageBoxQueue.Show(blocking);
+        h.Player.Tick();
+        MessageBoxQueue.Show(Free("two"));
+        h.Player.Tick();
+        MessageBoxQueue.Show(Free("three"));             // judged with "one" in the queue: the keys are held
+        h.Player.Tick();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true)));
+        MessageBoxQueue.Remove(blocking);                 // its owner takes it back (a request withdrawn, a field left)
+        for (int i = 0; i < 4 && !c.IsIdle; i++) { MessageBoxQueue.Next(); h.Player.Tick(); }
+        Assert.That(c.IsIdle, Is.True);
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((false, false)), "no box shows: no key is held");
+    }
+
+    [Test]
+    [GameData]
+    public void ABoxWhoseMovieGoesGivesItsKeysBack()
+    {
+        var (h, _) = Load();
+        MessageBoxQueue.ShowMessageBox("one", 0x17, null, "one");
+        h.Player.Tick();
+        Assert.That(KeyInput.Shared.MoveHeld, Is.True);
+        h.Unload();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((false, false)));
+    }
+
     /// <summary>The key pass over the panes (UISwfEntityManager::FUN_1422d1c20): the movie pane (layer 2) before the cinematic pane (layer 4).
     /// An opening has the cinematic's key mode on while its usm plays; Esc has to reach the movie's exit box and not only the cinematic's skip.</summary>
     [Test]

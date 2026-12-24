@@ -183,7 +183,8 @@ public sealed partial class MinimapController
         // ChangeStageSize (:2228) calls OnTabKeyUp first: a resize with the key held (vfunc_18, m_1fa still on) puts the depth layer
         // back too, not only the movie's size. On load the key is not held, so this does nothing, as vfunc_43's m_1fa reset.
         OnTabKeyUp();
-        if (Host?.Entity != null) Host.Invoke("changeStageSize");
+        // the native minimap is made with its data (OnLoadComplete), after the first layout, and reads the stage's size itself then
+        if (Host?.Entity != null && (PartHost == null || native != null)) Host.Invoke("changeStageSize");
         base.Layout(stageW, stageH);
     }
 

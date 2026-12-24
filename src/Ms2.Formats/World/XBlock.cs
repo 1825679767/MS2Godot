@@ -164,6 +164,34 @@ public sealed class FieldEntity
     /// </summary>
     public bool CastsShadow => Bool("IsCastingShadow");
 
+    /// <summary>How strongly the entity stays visible while it stands between the camera and the player: the alpha floor
+    /// BGTransparencyMgr::Apply reads as its fade starts (property 0x188f01c1, bgtransparencymgr.cpp:503-505), 0.3 when unset.
+    /// 0 and 0.0001 take the object away, 0.7 leaves it nearly solid. Kept within 0 to 1, which every map's is, as an
+    /// edited map can hold any number. Parsed at the call, nothing is kept.</summary>
+    public float FadeOutAlpha => (float)Math.Clamp(Number("TransparencyFadeOutAlpha", 0.3), 0, 1);
+
+    /// <summary>The actor stands still in one frame of its InitialSequence: the world start puts that sequence at
+    /// <see cref="PauseTime"/>, updates the scene once and pauses the actor manager (WorldService::FUN_141bcda90,
+    /// worldservice_1.cpp:6712-6752: PauseEnable 0x8e5775cc, InitialSequence 0x3ff293c8). Without a named sequence it is not
+    /// paused.</summary>
+    public bool PausesActor => Bool("PauseEnable") && !string.IsNullOrEmpty(Get("InitialSequence"));
+    /// <summary>The sequence time in seconds a paused actor stands at (0xd7df0b15).</summary>
+    public float PauseTime => (float)Number("PauseTime");
+    /// <summary>The effect xml a paused actor wears from the world start until the field is left (0x86cdf438, played on the
+    /// actor's root, worldservice_1.cpp:6741-6750), null for none.</summary>
+    public string PauseEffect => Get("PauseEffect") is { Length: > 0 } s ? s : null;
+
+    /// <summary>Every time controller of the entity's model loops, whatever its nif says (SupportBipedLoop 0xc6cacb36,
+    /// worldservice_1.cpp:10406-10413: FUN_141852050 sets each controller's cycle type to LOOP).</summary>
+    public bool LoopsControllers => Bool("SupportBipedLoop");
+
+    /// <summary>How far from the camera an EffectMesh entity is still shown (ClippingDistance 0x8ef55d4), 0 for one the
+    /// distance rule leaves alone: the rule's list takes the EffectMesh entities visible at the load whose distance is not
+    /// nearly 0 (WorldService::FUN_141bd6520, worldservice_1.cpp:7710-7737). One without the property is on the list too, at
+    /// 8000 (:7687-7689). <see cref="ClipRange"/> has the rule.</summary>
+    public float ClippingDistance =>
+        HasMixin("EffectMesh") && Bool("IsVisible", true) && Number("ClippingDistance", ClipRange.Far) is var d && Math.Abs(d) >= 1e-6 ? (float)d : 0f;
+
     public bool Bool(string key, bool def = false)
     {
         var v = Get(key);

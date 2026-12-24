@@ -39,7 +39,7 @@ public abstract class PhoneWindowHost : NativeWindowHost
         : this(movie, window, new Finger(window), stageWidth, stageHeight) { }
 
     PhoneWindowHost(string movie, PhoneWindow window, Finger finger, double stageWidth, double stageHeight)
-        : base(movie, finger, stageWidth, stageHeight) 
+        : base(movie, finger, stageWidth, stageHeight)
     {
         (Shown, this.finger) = (window, finger);
         window.TouchedChanged = Resize;

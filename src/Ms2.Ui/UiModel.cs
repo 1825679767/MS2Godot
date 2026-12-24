@@ -451,6 +451,8 @@ public static class Feature
     public const int VersionText = 0xc9;
     /// <summary>0x3d: merats (UIUpperHudDialog vfunc_46 hides m_marat without it, uiupperhuddialog.cpp:462; vfunc_oa0_14).</summary>
     public const int Merat = 0x3d;
+    /// <summary>0x95 "FameContents": the faction quests, whose category the quest journal then has.</summary>
+    public const int FameContents = 0x95;
     /// <summary>The token pocket's currencies (UIUpperHudDialog FUN_1413586c0, uiupperhuddialog.cpp:845): 0x11 honor,
     /// 0x2e karma, 0xc habi, 0x76 reverse coin, 0x91 mentor and mentee, 0xf3 meso market token.</summary>
     public const int PvPRankingDuelMode = 0x11, ItemSocketSystem = 0x2e, HabiToken = 0xc, ReverseRaid01 = 0x76,

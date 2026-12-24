@@ -44,13 +44,13 @@ public partial class LiveSession
         NoteServer(m.Address?.ToString());
         GD.Print($"live: GameToLogin to {m.Address}:{m.Port}");
         LeaveGame();
+        int ticket = NextMove(out var moveCt);   // a move under way is given up first: the return's screen is the one that stays
         World.FieldContents.LeaveForLogin(GetTree(), LoginProgressMap);
         ResetReconnect();
         var old = game;
         game = null;
         gameGeneration++;
         old?.Dispose();
-        int ticket = NextMove(out var moveCt);
         _ = ReturnAsync(m, ticket, moveCt);
     }
 
@@ -66,7 +66,7 @@ public partial class LiveSession
             NoteServer(to);
             GD.Print($"live: return connects to {GameClient.EndpointText(to, m.Port)}");
             var (o, next) = await LoginClient.ReturnWithRetriesAsync(to, m.Port, m.Token, accountId, machine,
-                onMoveResult: () => Callable.From(() => { if (!Stale()) { Session.Characters = new(); Ms2.Ui.FieldMoveCover.Lower(); ReturnedToCharacterSelect?.Invoke(); } }).CallDeferred(),
+                onMoveResult: () => Callable.From(() => { if (!Stale()) { Session.Characters = new(); World.FieldContents.LeaveEnded(); Ms2.Ui.FieldMoveCover.Lower(); ReturnedToCharacterSelect?.Invoke(); } }).CallDeferred(),
                 ct: ct,
                 onAttempt: n =>
                 {
@@ -156,6 +156,7 @@ public partial class LiveSession
         channelBody = null;
         entryHold.Clear();
         seamless.Clear();
+        World.FieldContents.LeaveEnded();
     }
 
     /// <summary>
