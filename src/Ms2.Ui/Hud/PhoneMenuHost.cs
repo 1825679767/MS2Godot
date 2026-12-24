@@ -39,7 +39,10 @@ public sealed class PhoneMenuHost : PhoneWindowHost
     void Pick(int id)
     {
         if (!controller.StillOffers(id)) return;
+        var before = MessageBoxQueue.Current();
         Send("MenuItemClick", id);
+        // the line asks first: the second tap of a double tap is not the answer
+        if (MessageBoxQueue.Current() is { } asks && asks != before) MessageBoxQueue.Layer.StartInputGrace();
     }
 
     /// <summary>The menu lies over every window already.</summary>

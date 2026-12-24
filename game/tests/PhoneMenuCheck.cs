@@ -224,6 +224,7 @@ public partial class PhoneMenuDriver : Node
         // what asks first: the box stands free, and the menu is gone
         await OpenAt(At(0.1, 0.2), OpenMember);
         await TapLine(PopupMenuController.KickFromParty);
+        Check(MessageBoxQueue.Layer is { InputGuarded: true }, "the question takes the second tap of a double tap");
         await Seconds(0.6);
         Check(MessageBoxQueue.Current() is { Type: 1, Extra: "expelMember:FixtureArcher" }, $"removing a member asks first: {MessageBoxQueue.Current()?.Extra}");
         Check(Menu.IsClosed && !Win.Open, "the menu is not over the question");
