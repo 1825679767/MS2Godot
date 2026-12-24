@@ -126,12 +126,14 @@ public sealed partial class ItemTooltip
     /// <summary>What an item counts for: each stat's and each special ability's value and rate.</summary>
     sealed class GlobalSum
     {
-        public readonly long[] Stat = new long[0x23], Special = new long[0xcf];
-        public readonly float[] StatRate = new float[0x23], SpecialRate = new float[0xcf];
+        /// <summary>The GMS2 client's special abilities are 1 to 0xb3 (KMS has more).</summary>
+        public const int Specials = 0xb4;
+        public readonly long[] Stat = new long[0x23], Special = new long[Specials];
+        public readonly float[] StatRate = new float[0x23], SpecialRate = new float[Specials];
 
         public void Add(int stat, int special, long value, float rate)
         {
-            if (stat != -1 ? (uint)stat >= 0x23 : special is < 1 or >= 0xcf) return;
+            if (stat != -1 ? (uint)stat >= 0x23 : special is < 1 or >= Specials) return;
             if (stat != -1) { Stat[stat] += value; StatRate[stat] += rate; }
             else { Special[special] += value; SpecialRate[special] += rate; }
         }
@@ -180,7 +182,7 @@ public sealed partial class ItemTooltip
                 one.Add(-1, special, v.Value, v.Rate);
             }
             for (int s = 0; s < 0x23; s++) sum.Add(s, 0, one.Stat[s], one.StatRate[s]);
-            for (int s = 1; s < 0xcf; s++) sum.Add(-1, s, one.Special[s], one.SpecialRate[s]);
+            for (int s = 1; s < GlobalSum.Specials; s++) sum.Add(-1, s, one.Special[s], one.SpecialRate[s]);
             foreach (var gem in SocketGems(rec.Socket))
                 foreach (var (stat, special, v) in Tables.ItemOptions.ConstantOptionValues(gem, gem.Rank))
                 {
@@ -216,7 +218,7 @@ public sealed partial class ItemTooltip
             }
             Rows(Tables.StatName(s), rate, value);
         }
-        for (int s = 1; s < 0xcf; s++)
+        for (int s = 1; s < GlobalSum.Specials; s++)
         {
             string name = Tables.SpecialAbilityName(s);
             if (!string.IsNullOrEmpty(name)) Rows(name, Tenths(now.SpecialRate[s], old.SpecialRate[s]), now.Special[s] - old.Special[s]);
