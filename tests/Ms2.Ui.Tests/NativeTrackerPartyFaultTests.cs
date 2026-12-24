@@ -89,4 +89,22 @@ public partial class HudTests
         t.Click(close.X + close.W / 2, close.Y + close.H / 2 + 8);
         Assert.That(t.Calls, Does.Contain("onLinkQuestDialog").And.Not.Contain("onClose"));
     }
+
+    /// <summary>A quest with one goal gives way with its texts alone, and has them back when there is room.</summary>
+    [Test, GameData]
+    public void CompactTracker_AQuestWithOneGoalIsWholeAgainInALargerRoom()
+    {
+        var (t, p) = CompactTracker(100);
+        string title = string.Concat(Enumerable.Repeat("A long title ", 9)).Trim(), goal = string.Concat(Enumerable.Repeat("a longer goal ", 14)).Trim();
+        t.Build(t.Quest(1, 1, title: title, goal: goal, period: "12 days"));
+        p.OpenList(true);
+        t.Frames(5);
+        var row = t.C.Part.Rows[0];
+        Assert.That(row.Title, Does.EndWith("…"));
+        Assert.That(row.ShowsPeriod, Is.False);
+        p.Room = 900;
+        t.Frames(5);
+        row = t.C.Part.Rows[0];
+        Assert.That((row.Title, row.GoalText.SingleOrDefault(), row.ShowsPeriod), Is.EqualTo((title, goal, true)));
+    }
 }

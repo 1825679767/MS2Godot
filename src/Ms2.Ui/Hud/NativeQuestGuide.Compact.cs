@@ -144,7 +144,7 @@ public sealed partial class NativeQuestGuide
         // a quest that was cut to the room of before counts whole again
         foreach (var r in rows)
         {
-            if (r.Left == 0) continue;
+            if (!r.Cut) continue;
             Measure(r);
             r.Marked = RowMarks.All;
         }

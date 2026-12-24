@@ -63,6 +63,8 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         public bool ShowsPeriod => Quest.Period != null && !NoPeriod;
         internal bool NoLeft, NoPeriod, ShortTitle;
         internal int GoalLines;
+        /// <summary>Something of the quest gave way to the room.</summary>
+        internal bool Cut => LeftOut.Count > 0 || NoLeft || NoPeriod || ShortTitle || GoalLines > 0;
         public double PeriodY { get; internal set; }
         /// <summary>The line through each goal's text; none while the goal is open.</summary>
         public MetLine[] GoalMet { get; internal set; } = Array.Empty<MetLine>();
