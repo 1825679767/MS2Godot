@@ -116,12 +116,23 @@ public sealed class ReservedWords
 
     /// <summary>ReplaceValueWords, with the local player's name for $MyPCName and gender (0 male, 1 female) for $male and
     /// $female (Rw_Gender: empty without a player, a null gender). A null <paramref name="playerGender"/> is the local
-    /// player's (<see cref="LocalPlayerGender"/>), as the client's Rw_Gender takes it.</summary>
-    public string ReplaceValueWords(string s, string playerName, int? playerGender = null) => Replace(s, new Dictionary<string, Word>(StringComparer.Ordinal)
+    /// player's (<see cref="LocalPlayerGender"/>), as the client's Rw_Gender takes it. Ours: a "$" of the name stays as
+    /// written; the scan reads what it put in again, so a name "$MyPCName$" would be replaced without end.</summary>
+    public string ReplaceValueWords(string s, string playerName, int? playerGender = null)
     {
-        ["$MyPCName"] = (_, _, _) => playerName ?? "",
+        string name = playerName ?? "";
+        if (!name.Contains('$')) return ValueWords(s, name, playerGender);
+        return ValueWords(s, name.Replace('$', NameDollar), playerGender).Replace(NameDollar, '$');
+    }
+
+    /// <summary>Stands for a "$" of the player's name during the scan (a private use character, in no text of the data).</summary>
+    const char NameDollar = '\uF8E4';
+
+    string ValueWords(string s, string playerName, int? playerGender) => Replace(s, new Dictionary<string, Word>(StringComparer.Ordinal)
+    {
+        ["$MyPCName"] = (_, _, _) => playerName,
         // DEPARTURE: a slip of $MyPCName in a shipped English and Portuguese world quest talk; the client's map is case sensitive and shows it raw
-        ["$MyPcName"] = (_, _, _) => playerName ?? "",
+        ["$MyPcName"] = (_, _, _) => playerName,
         ["$male"] = (t, _, _) => Gender(t, playerGender ?? LocalPlayerGender?.Invoke()),
         // DEPARTURE: a slip in one Portuguese npc talk, "$malechateado:,female:chateada$", which the client shows raw
         ["$malechateado"] = (_, _, _) => Gender("$male:chateado,female:chateada$", playerGender ?? LocalPlayerGender?.Invoke()),

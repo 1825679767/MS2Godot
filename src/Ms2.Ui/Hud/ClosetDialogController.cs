@@ -254,8 +254,9 @@ public sealed class ClosetDialogController : UiController
 
     // ---- shortcut key input (uiclosetdialog.cpp:540-620, :1078-1126, :1265-1366) ----------------------------------------
 
-    /// <summary>KeyTable priority/layout used by AssignKey (GetKeyTable()->FUN_1414319f0(), 0 = keyboard).</summary>
-    public Func<int> KeyLayout = () => 0;
+    /// <summary>The binding the shortcut is looked for, set and named by (CKeyTable::FUN_1414319f0, uiclosetdialog.cpp:827, :1093,
+    /// :1340): 0 the keyboard's, 2 the pad's with the game pad option on.</summary>
+    public Func<int> KeyLayout = static () => KeyTable.PromptPriority;
     /// <summary>CKeyTable::FUN_14142a8b0(nId): optional notification that an action's binding changed.</summary>
     public Action<long> NotifyKeyChanged;
 
@@ -548,11 +549,11 @@ public sealed class ClosetDialogController : UiController
         if (index < 0 || index >= MaxTabs) return;
         var box = MessageBoxQueue.Create(10, Str("s_closet_ask_add_tab"), null, "");
         box.Append(index);
-        box.SetInput(2, Fmt("s_closet_default_tab_name", index + 1), MaxNameLength, 0, 0);
+        box.SetInput(0, Fmt("s_closet_default_tab_name", index + 1), MaxNameLength, 0, 0);
         box.Callback = (button, b) =>
         {
             if (Host?.Entity == null || button != 0) return true;   // m_30 == 0: the window went down before the answer
-            string name = (b.ClickedTag ?? "").Trim(',');
+            string name = InputText(b) ?? "";
             if (name.Length == 0) return false;
             int i = b.ArgInt(0, -1);
             if (i < 0 || i >= MaxTabs || TabAt(i) is { HasInfo: true }) return true;
@@ -567,6 +568,10 @@ public sealed class ClosetDialogController : UiController
         ShowBox(box);
     }
 
+    /// <summary>The name typed in the add and rename boxes (CMsgBoxData::GetInputText, uimessageboxdata.cpp:321: m_textInput's text
+    /// as it is; the click's own tag has a comma before it).</summary>
+    public Func<MessageBoxData, string> InputText = box => MessageBoxQueue.Layer?.InputText(box) ?? "";
+
     /// <summary>OnTabMenu: the rename box of the selected tab.</summary>
     public void OnTabMenu()
     {
@@ -574,11 +579,11 @@ public sealed class ClosetDialogController : UiController
         if (tab == null || !tab.HasInfo) return;
         var box = MessageBoxQueue.Create(10, Str("s_closet_ask_rename_tab"), null, "");
         box.Append(tab.Index);
-        box.SetInput(2, tab.Name, MaxNameLength, 0, 0);
+        box.SetInput(0, tab.Name, MaxNameLength, 0, 0);
         box.Callback = (button, b) =>
         {
             if (Host?.Entity == null || button != 0) return true;   // m_30 == 0: the window went down before the answer
-            string name = (b.ClickedTag ?? "").Trim(',');
+            string name = InputText(b) ?? "";
             if (name.Length == 0) return false;
             if (TabAt(b.ArgInt(0, -1)) is not { HasInfo: true } t) return true;
             if (t.Name != name)

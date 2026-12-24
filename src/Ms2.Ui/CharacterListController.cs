@@ -139,11 +139,14 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     public event Action<string> GameStart;
     /// <summary>OnCreatePC (FUN_1418f1260 :1441) under the limit: the create dialog 0x4eea opens.</summary>
     public event Action CreateCharacter;
-    /// <summary>OnCreatePC at the limit: message 9 with the limit (BlockFormat(9, DAT_1439f4a84)).</summary>
-    public event Action<int> CharacterLimitReached;
-    /// <summary>The box's text at the limit: BlockFormat(9, limit) (uicharacterlistdialog.cpp:1443-1459).</summary>
-    public static string LimitText(Func<string, string> common, int limit) =>
-        Ms2.Quest.ClientFormat.Format(common(Ms2.Formats.Text.CommonStringIds.Key(9)) ?? "", limit);
+    /// <summary>OnCreatePC at a limit, ShowMessageBox(text, 0, 0, ""): common string 10 with the game event's limit
+    /// (<see cref="EventCharacterLimit"/>), 9 with the server's (DAT_1439f4a84). Arguments: the string id and the limit.</summary>
+    public event Action<int, int> CharacterLimitReached;
+    /// <summary>The character limit a running game event sets (<see cref="CharacterCountEvents.Limit"/>), asked first; null none.</summary>
+    public Func<int?> EventCharacterLimit = static () => null;
+    /// <summary>The box's text at the limit: BlockFormat(id, limit) (uicharacterlistdialog.cpp:1443-1459).</summary>
+    public static string LimitText(Func<string, string> common, int limit, int id = 9) =>
+        Ms2.Quest.ClientFormat.Format(common(Ms2.Formats.Text.CommonStringIds.Key(id)) ?? "", limit);
     /// <summary>The name the list draws for a character: its own, or its label in streamer mode. The rows keep the real name, which
     /// the saved selection, the rename check and the delete box compare with.</summary>
     public string ShownCharacterName(string name) => ShownName(name, false);
@@ -385,8 +388,9 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         }
         if (Is(name, "OnCreatePC"))
         {
-            // FUN_1418f1260 (:1441-1459); the character-count game event (message 10) is not run here
-            if (Characters.Count >= CharacterLimit) CharacterLimitReached?.Invoke(CharacterLimit);
+            // @0x1418f1260 (:1441-1461)
+            if (EventCharacterLimit() is int limit && Characters.Count >= limit) CharacterLimitReached?.Invoke(10, limit);
+            else if (Characters.Count >= CharacterLimit) CharacterLimitReached?.Invoke(9, CharacterLimit);
             else CreateCharacter?.Invoke();
             return true;
         }

@@ -72,6 +72,7 @@ public class ClosetDialogTests
         c.FindOwnedItem = uid => e.Owned.TryGetValue(uid, out var i) ? i : null;
         c.WornCount = _ => e.Worn;
         c.InBattle = () => e.Battle;
+        c.InputText = b => b.ClickedTag;     // the box's m_textInput: what the test typed
         setup?.Invoke(e);
         if (!DataMovies.Held(packs, c.Movie)) Assert.Ignore("no " + c.Movie + " in this data");
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 40_000_000);
@@ -346,6 +347,22 @@ public class ClosetDialogTests
         Assert.That(e.C.Selected, Is.EqualTo(1));
         var dp = e.Host.Get(e.Host.Child("m_tab"), "dataProvider");
         Assert.That(Rt.ToInt32(e.Host.Get(dp, "length")), Is.EqualTo(2));
+    }
+
+    /// <summary>OnTabAdd / OnTabMenu give the box input type 0, any text (uiclosetdialog.cpp:1071, :1166), and take the typed name
+    /// as it is (CMsgBoxData::GetInputText): commas at its ends stay.</summary>
+    [Test]
+    [GameData]
+    public void TheNameBoxesTakeAnyTextAndKeepIt()
+    {
+        var e = Open();
+        e.C.OnTabMenu();
+        e.C.OnTabAdd();
+        Assert.That(e.Boxes.Select(b => b.InputType), Is.EqualTo(new[] { 0, 0 }));
+        e.Sent.Clear();
+        e.Boxes[0].ClickedTag = ",a b,";
+        Assert.That(e.Boxes[0].Callback(0, e.Boxes[0]), Is.True);
+        Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { WardrobeRequest.RenameTab(0, ",a b,") }));
     }
 
     [Test]

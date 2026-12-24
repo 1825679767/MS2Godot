@@ -69,6 +69,18 @@ public class ReservedWordsTests
         Assert.That(ReservedWords.Replace("x" + Open + "$pp:A, B$", Words), Is.EqualTo("x" + Open + "pp:A, B"));
     }
 
+    /// <summary>The own name is never read as a word: before, "$MyPCName$" as a name was replaced by itself without end.</summary>
+    [TestCase("$male:x,female:y$")]
+    [TestCase("a$b")]
+    [TestCase("$MyPCName$")]
+    public void ThePlayersNameIsNotReadAsAWord(string name)
+    {
+        var rw = new ReservedWords(null, null);
+        var run = Task.Run(() => rw.ReplaceValueWords("Hi $MyPCName$, $male:Sir,female:Madam$ $MyPcName$.", name, 1));
+        Assert.That(run.Wait(5000), Is.True, "the scan ends");
+        Assert.That(run.Result, Is.EqualTo($"Hi {name}, Madam {name}."));
+    }
+
     [Test]
     public void GenderWordPicksThePlayersForm()
     {

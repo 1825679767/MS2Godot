@@ -20,6 +20,26 @@ public class LobbyMapEventsTests
     static GameEventMessage Removed(params int[] ids) =>
         new(2, Array.Empty<ShutdownInteractObjectEvent>(), ids, false);
 
+    /// <summary>GameEventCharacterCountRestricted (gameeventlobbymap.cpp:155-191): OnStart sets the limit when it is not 0, the event's
+    /// end takes it away.</summary>
+    [Test]
+    public void TheCharacterCountEventSetsTheLimitUntilItEnds()
+    {
+        var count = new CharacterCountEvents();
+        Assert.That(count.Limit, Is.Null);
+        count.Apply(Read(0, ("LobbyMap", 7, 2000270), ("CharacterCountRestricted", 8, 3)));
+        Assert.That(count.Limit, Is.EqualTo(3));
+        count.Apply(Read(1, ("CharacterCountRestricted", 9, 0)));
+        Assert.That(count.Limit, Is.EqualTo(3), "0 sets nothing");
+        count.Apply(Removed(7));
+        Assert.That(count.Limit, Is.EqualTo(3), "another event's end");
+        count.Apply(Removed(8));
+        Assert.That(count.Limit, Is.Null);
+        count.Apply(Read(1, ("CharacterCountRestricted", 8, 4)));
+        count.Clear();
+        Assert.That(count.Limit, Is.Null, "a new login");
+    }
+
     [Test]
     public void TheLobbyMapEventsMapIsReadAndTheLastStartOrStopWins()
     {
