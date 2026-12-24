@@ -1,3 +1,5 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Ui.Touch;
 
@@ -5,7 +7,8 @@ namespace Ms2.Ui.Hud;
 
 /// <summary>
 /// The quest journal drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What the window reports
-/// reaches <see cref="QuestDialogController"/> as the movie's callbacks do.
+/// reaches <see cref="QuestDialogController"/> as the movie's callbacks do. Beside the window's clip its player holds the search's text
+/// field, which keeps the runtime's editing, clipboard and input method.
 /// </summary>
 public sealed class QuestWindowHost : NativeWindowHost
 {
@@ -13,6 +16,8 @@ public sealed class QuestWindowHost : NativeWindowHost
     const string LinkScheme = "event:";
 
     public readonly QuestWindow Window;
+    /// <summary>The search field.</summary>
+    public AsTextField Search { get; private set; }
     readonly QuestDialogController controller;
 
     public QuestWindowHost(QuestDialogController controller) : this(controller, new QuestWindow()) { }
@@ -34,7 +39,21 @@ public sealed class QuestWindowHost : NativeWindowHost
         Window.WindowDrop = StopWindowDrag;
         Window.CloseAsked = () => Send("onCloseDialog");
         Window.GuideAsked = controller.OpenGuide;
+        Window.SearchTextSet = text => { if (Search != null && Search.text != text) { Search.text = text; Search.setSelection(text.Length, text.Length); } };
+        Window.SearchFocus = on => Player.SetFocus(on ? Search : null, null);
+        Window.PlainName = controller.QuestName;
         controller.Native = Window;
+    }
+
+    protected override void Built(AsMovieClip e)
+    {
+        const double Margin = 2;   // of a text field around its text
+        var f = Search = TextInput(e, "m_inputSearch", 15, QuestWindowState.SearchMaxChars);
+        (f.x, f.y) = (QuestWindow.SearchX + QuestWindow.SearchTextX - Margin, QuestWindow.SearchY + QuestWindow.SearchTextY - Margin);
+        (f.width, f.height) = (QuestWindow.SearchButtonX - f.x, QuestWindow.SearchHeight - QuestWindow.SearchTextY);
+        Listen(f, "change", _ => Window.SearchChanged(f.text));
+        Listen(f, "focusIn", _ => Window.SearchFocusChanged(true));
+        Listen(f, "focusOut", _ => Window.SearchFocusChanged(false));
     }
 
     /// <summary>Without the window the controller is as after its movie's unload: what it still sends the released host does nothing.</summary>

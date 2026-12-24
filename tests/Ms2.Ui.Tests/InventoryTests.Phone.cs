@@ -565,4 +565,19 @@ public partial class InventoryTests
         Assert.That(p.N.Look(x, y).Spot, Is.EqualTo(FingerSpot.Raw));
         Assert.That(p.N.Look(x, y).Hit, Is.EqualTo(FingerHit.None));
     }
+
+    /// <summary>The field covers its place in the title bar at any scale of the stage; the window's text size has the player's one in it.</summary>
+    [TestCase(0.75), TestCase(1.0), TestCase(1.5), GameData]
+    public void ThePhoneBagsSearchFieldFillsItsPlace(double scale)
+    {
+        Packs();
+        var p = LoadPhone(text: 1.5);
+        p.N.Place(30, 0, scale);
+        var (f, box) = (p.N.Search, p.W.SearchTextBox);
+        Assert.That((f.x + 2 / scale) * scale + 30, Is.EqualTo(box.X).Within(3), "where the text begins");
+        Assert.That(f.width * scale, Is.EqualTo(box.W).Within(0.1), "as wide as its place");
+        Assert.That((f.y + f.height / 2) * scale, Is.EqualTo(box.Y + box.H / 2.0).Within(p.W.SearchTextSize * 0.2), "about halfway down");
+        Assert.That(f.height * scale, Is.GreaterThan(p.W.SearchTextSize * 1.2), "as high as a line");
+        Assert.That(f.HasChosenSize, Is.True);
+    }
 }

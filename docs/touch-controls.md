@@ -213,6 +213,19 @@ window instead. When the window closes, a bag that was open before it covers the
 
 Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.
 
+## The quest journal on a phone
+
+With phone windows the quest journal has a layout of its own too: the quest on the left, the list, and the categories at the right edge.
+
+- **Search:** the magnifier in the title bar opens a field over the list, in place of the tracked count and the options. The open
+  list shows the quests whose name has the text, and every quest of a chapter whose name has it. Capitals do not matter, and a half
+  typed Korean syllable finds the whole one. The keyboard's Enter puts the keyboard away and keeps the search.
+- **Clearing it:** the cross at the field's end brings the list back with the chapters as they were open, and the bar as it was. The
+  way back empties the field first, then shuts it, then the window. A chosen quest stays chosen while the search hides it.
+
+The desktop's journal has the same search over its list: Esc empties the field, then leaves it. With "Original windows" on, the
+original's journal opens, which has no search.
+
 ## Trying it at a desktop
 
 Set "On-screen controls" to On. The mouse then is one finger. A key press or a game pad hides the controls, and the
@@ -240,7 +253,7 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 
 ## Not covered yet
 
-- Layouts made for a phone, but for the bag and the character window. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
+- Layouts made for a phone, but for the bag, the character window and the quest journal. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
 - The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
