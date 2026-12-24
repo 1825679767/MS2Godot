@@ -142,11 +142,28 @@ public partial class OwnBuffsLookDriver : Node
         return new Rect2I((Vector2I)a, (Vector2I)(b - a)).Intersection(new Rect2I(Vector2I.Zero, GetWindow().Size));
     }
 
+    /// <summary>The rest of the interface out of sight, which changes with the option too and reaches into the icons' part at a large scale.
+    /// Gives back what puts it in place again.</summary>
+    Action Alone()
+    {
+        Action back = () => { };
+        for (Node n = movie.View; n != null && n != hud; n = n.GetParent())
+            foreach (var beside in n.GetParent()?.GetChildren() ?? [])
+            {
+                if (beside == n) continue;
+                if (beside is CanvasLayer { Visible: true } layer) { layer.Visible = false; back += () => layer.Visible = true; }
+                else if (beside is CanvasItem { Modulate.A: > 0 } item) { var was = item.Modulate; item.Modulate = Colors.Transparent; back += () => item.Modulate = was; }
+            }
+        return back;
+    }
+
     async Task<Image> Shot()
     {
+        var back = Alone();
         await Frames(5);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var all = GetViewport().GetTexture().GetImage();
+        back();
         var part = all.GetRegion(Part());
         part.Convert(Image.Format.Rgb8);
         return part;
