@@ -64,6 +64,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         ("frame_limit", 60, 0),
         ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
+        (IdleFrameCap.Key, 10, 0),
         ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
         ("combat_volume", 40, SoundMix.DefaultCombatVolume),
         ("other_volume", 40, SoundMix.DefaultOtherPlayersVolume),
@@ -173,6 +174,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        IdleFrameCap.Key => Settings.IdleFrameCap,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
         "other_volume" => Settings.OtherVolume,
@@ -598,6 +600,7 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, "frame_limit");   // Graphics / Performance
         c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
         c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
+        c.SetSelectedIndex(Control(IdleFrameCap.Key), 2);
         c.SetSelectedIndex(Control("fsr"), 3);   // Performance
         c.SetValue(Control("fsr_sharpness"), 7f);
         c.SetSelectedIndex(Control("anisotropic"), 4);
@@ -633,6 +636,7 @@ public partial class ExperimentalOptionsDriver : Node
         await To(o, "frame_limit");   // Graphics / Performance
         Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
         Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
+        Eq(IdleFrameCap.Key, c.GetSelectedIndex(Control(IdleFrameCap.Key)), changed ? 2 : 0);
         Eq("fsr", c.GetSelectedIndex(Control("fsr")), changed ? 3 : 0);
         Eq("fsr_sharpness", (int?)System.MathF.Round(c.GetValue(Control("fsr_sharpness")) ?? -1f), changed ? 7 : RenderFilterOptions.DefaultFsrSharpnessSteps);
         Eq("anisotropic", c.GetSelectedIndex(Control("anisotropic")), changed ? 4 : 2);

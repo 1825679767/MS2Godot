@@ -28,7 +28,7 @@ public class OwnRowPlacementTests
         (OwnOptionTab.Community, "trade_summary"),
         (OwnOptionTab.Privacy, "streamer_mode discord_presence discord_hide_map"),
         (OwnOptionTab.Graphics, "frame_rate_loss monitor"),
-        (OwnOptionTab.Performance, "frame_limit bg_frame_limit_on bg_frame_limit fsr fsr_sharpness anisotropic screen_aa view_distance"),
+        (OwnOptionTab.Performance, "handheld_preset frame_limit bg_frame_limit_on bg_frame_limit idle_frame_cap fsr fsr_sharpness anisotropic screen_aa view_distance"),
         (OwnOptionTab.Lighting, "day_night rt_shadows rt_ao path_tracing pt_ray_reconstruction pt_rr_upscale pt_effect_glow"),
         (OwnOptionTab.HdrMonitor, "hdr_output hdr_peak_nits hdr_paper_white_nits"),
         (OwnOptionTab.SoundOutput, "audio_device audio_mono headphone_spatial_audio"),
@@ -51,6 +51,6 @@ public class OwnRowPlacementTests
                 if (at != tab) wrong.Add($"{key}: {at}, wants {tab}");
             }
         Assert.That(wrong, Is.Empty);
-        Assert.That(n, Is.EqualTo(148));
+        Assert.That(n, Is.EqualTo(150));
     }
 }

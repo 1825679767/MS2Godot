@@ -450,8 +450,68 @@ public static class Settings
     {
         var v = System.Environment.GetEnvironmentVariable(env);
         if (!string.IsNullOrEmpty(v)) return v.Trim();
+        if (section == "render" && Ms2.Formats.Options.HandheldPreset.Holds(key) && HandheldPresetOn)
+            return CfgFileText("res://local.cfg", section, key)?.Trim() ?? HandheldText(key);
         return CfgText(section, key)?.Trim() ?? (section == "render" ? PhoneDefault(key) : null);
     }
+
+    static string HandheldText(string key)
+    {
+        int shortSide = 0;
+        if (key == "fsr") { var screen = DisplayServer.ScreenGetSize(); shortSide = System.Math.Min(screen.X, screen.Y); }
+        return Ms2.Formats.Options.HandheldPreset.TextOf(key, shortSide, CfgText("render", key)?.Trim() ?? PhoneDefault(key));
+    }
+
+    /// <summary>
+    /// The handheld preset (<see cref="Ms2.Formats.Options.HandheldPreset"/>): while it is on, the [render] keys it names read
+    /// its values instead of the player's stored ones. Off by default; [render] handheld_preset in res://local.cfg or
+    /// user://settings.cfg, MS2_HANDHELD_PRESET overrides. The options set it with <see cref="ReapplyHandheldKeys"/>.
+    /// </summary>
+    public static bool HandheldPresetOn
+    {
+        get => handheldPreset ??= RenderFlag(Ms2.Formats.Options.HandheldPreset.Key, false);
+        set => handheldPreset = value;
+    }
+    static bool? handheldPreset;
+
+    /// <summary>Reads the keys the preset names again and puts them in force: after it was switched, and after a save while it
+    /// is on. Lamp shadows and ray tracing follow on the next map, path tracing at the next start, as their own rows do.</summary>
+    public static void ReapplyHandheldKeys()
+    {
+        frameLimit = null;
+        bgFrameLimitOn = null;
+        bgFrameLimit = null;
+        fsr = null;
+        screenAa = null;
+        viewDistance = null;
+        lampShadows = null;
+        rtShadows = null;
+        rtAo = null;
+        pathTracingNext = null;
+        idleFrameCap = null;   // its default follows the preset
+        RendererSettings.ApplyFsr();
+        RendererSettings.ApplyScreenAa();
+        RendererSettings.ApplyFrameLimit();
+        Field.Active?.ApplyViewDistance();
+    }
+
+    /// <summary>
+    /// The idle frame cap's minutes (<see cref="Ms2.Formats.Options.IdleFrameCap"/>; 0 off, the default; 5 while the handheld
+    /// preset is on and nothing is stored). [render] idle_frame_cap in res://local.cfg or user://settings.cfg,
+    /// MS2_IDLE_FRAME_CAP overrides. <see cref="IdleFrameCapHost"/> reads it once a second.
+    /// </summary>
+    public static int IdleFrameCap
+    {
+        get => idleFrameCap ??= Text("MS2_IDLE_FRAME_CAP", "render", "idle_frame_cap") is { Length: > 0 } v ? ParseIdleFrameCap(v)
+            : HandheldPresetOn ? Ms2.Formats.Options.HandheldPreset.IdleMinutes : 0;
+        set => idleFrameCap = value;
+    }
+    static int ParseIdleFrameCap(string v)
+    {
+        int minutes = Ms2.Formats.Options.IdleFrameCap.Parse(v, out bool known);
+        return known ? minutes : Unknown("idle_frame_cap", v, "off, 5 or 10", "off", minutes);
+    }
+    static int? idleFrameCap;
 
     /// <summary>A phone: a setting nobody stored starts with <see cref="Ms2.Formats.Options.PhonePreset"/>'s value.</summary>
     public static readonly bool Phone = OperatingSystem.IsAndroid() || TestHooks.Env(Hook.PHONE) == "1";
@@ -1898,6 +1958,8 @@ public static class Settings
         "pad_rumble_strength" => "MS2_PAD_RUMBLE_STRENGTH",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
+        "handheld_preset" => "MS2_HANDHELD_PRESET",
+        "idle_frame_cap" => "MS2_IDLE_FRAME_CAP",
         _ => null,
     };
 
@@ -2065,6 +2127,8 @@ public static class Settings
         fsrSharpness = null;
         anisotropic = null;
         screenAa = null;
+        handheldPreset = null;
+        idleFrameCap = null;
         frameLimit = null;
         bgFrameLimitOn = null;
         bgFrameLimit = null;
@@ -2272,6 +2336,8 @@ public static class Settings
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
             var cfg = new ConfigFile();
+            if (path == UserConfig && section == "render" && Ms2.Formats.Options.HandheldPreset.Holds(key) && HandheldPresetOn)
+                return HandheldText(key) == "true";
             if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).AsBool();
         }

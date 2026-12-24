@@ -3537,6 +3537,8 @@ public class GameOptionDialogTests
             ["anisotropic"] = OwnOptionTab.Performance,
             ["screen_aa"] = OwnOptionTab.Performance,
             ["view_distance"] = OwnOptionTab.Performance,
+            ["handheld_preset"] = OwnOptionTab.Performance,
+            ["idle_frame_cap"] = OwnOptionTab.Performance,
             // Graphics > Lighting
             ["day_night"] = OwnOptionTab.Lighting,
             // Graphics > HDR Monitor

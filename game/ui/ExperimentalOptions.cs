@@ -97,6 +97,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public bool Get(string key) => key switch
     {
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
+        HandheldPreset.Key => Settings.HandheldPresetOn,
         "night_mode" => Settings.NightMode,
         "music_short_pause" => Settings.MusicShortPause,
         "day_night" => Settings.DayNight,
@@ -197,6 +198,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        IdleFrameCap.Key => Settings.IdleFrameCap,
         "bg_volume" => Settings.BgVolume,
         "combat_volume" => Settings.CombatVolume,
         "other_volume" => Settings.OtherVolume,
@@ -232,6 +234,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         switch (key)
         {
+            case HandheldPreset.Key: Settings.HandheldPresetOn = on; break;   // Save puts its values in force once the file is written
             case "bg_frame_limit_on":
                 Settings.BgFrameLimitOn = on;
                 RendererSettings.ApplyFrameLimit();
@@ -386,6 +389,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.FrameLimit = value;
                 RendererSettings.ApplyFrameLimit();
                 break;
+            case IdleFrameCap.Key: Settings.IdleFrameCap = value; break;   // IdleFrameCapHost reads it once a second
             case "bg_frame_limit":
                 Settings.BgFrameLimit = value;
                 RendererSettings.ApplyFrameLimit();
@@ -698,6 +702,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
             case Settings.Source.LocalCfg: return "Set in local.cfg.";
         }
+        if (Settings.HandheldPresetOn && HandheldPreset.Holds(key)) return HandheldPreset.LockNote;
         return key switch
         {
             "path_tracing" when !PathTracingDevice() => "Needs an NVIDIA GPU with ray tracing.",
@@ -931,6 +936,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         if (discordChanged) DiscordPresence.ApplySettings();
         var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (HandheldPreset.In(values) || Settings.HandheldPresetOn) Settings.ReapplyHandheldKeys();
         if (chatChanged) Settings.NotifyChatOptionsChanged();
         if (combatChanged) Settings.NotifyCombatOptionsChanged();
         if (minimapChanged) Settings.NotifyMinimapOptionsChanged();
@@ -993,6 +999,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (Settings.HandheldPresetOn) Settings.ReapplyHandheldKeys();   // stored with the OK that switched the preset on
     }
 
     public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values)
@@ -1013,5 +1020,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         var err = file.Save();
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (Settings.HandheldPresetOn) Settings.ReapplyHandheldKeys();   // stored with the OK that switched the preset on
     }
 }

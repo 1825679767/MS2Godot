@@ -116,6 +116,8 @@ public static class OptionTooltips
         ["discord_presence"] = "Shows your status, level and job in Discord.\n\n<FONT color='#FFD200' >Default: Off. Needs the Discord app running.</FONT>",
         ["discord_hide_map"] = "Leaves map and dungeon names out of Discord.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["frame_rate_loss"] = "Adds packet loss to the frame rate meter: the share of sent data that had to be resent.\n\n<FONT color='#FFD200' >Default: On. Needs Display FPS.</FONT>",
+        ["handheld_preset"] = "Saves battery on a handheld: 30 FPS, 15 in the background, FSR, no lamp shadows, no ray tracing, no screen AA, normal view distance. Your own choices come back when you switch it off.\n\n<FONT color='#FFD200' >Default: Off. Lamp shadows and ray tracing change with the next map, path tracing at the next start.</FONT>",
+        ["idle_frame_cap"] = "Draws 15 frames a second after this long without any input. The next input brings the full rate back. Never in a fight, a dungeon, a trade, while fishing or while you play music.\n\n<FONT color='#FFD200' >Default: Off. 5 minutes with the handheld preset.</FONT>",
         ["frame_limit"] = "Caps the frame rate while the game is in front. Custom allows 10 to 1000.\n\n<FONT color='#FFD200' >Default: Off. A cap saves power and heat.</FONT>",
         ["bg_frame_limit_on"] = "Caps the frame rate while the game is in the background or minimized.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["bg_frame_limit"] = "The frame rate cap in the background.\n\n<FONT color='#FFD200' >Default: 30 FPS.</FONT>",

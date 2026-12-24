@@ -66,6 +66,9 @@ public partial class GameFlow : Node
     /// <summary>GFxSceneService::GetSceneId of the scene shown now (<see cref="SceneIdFor"/>); 0 before the flow starts.</summary>
     public static int CurrentSceneId => instance is { } f ? SceneIdFor(f.Current) : 0;
 
+    /// <summary>Whether a map is loading.</summary>
+    public static bool IsLoading => instance?.Current == State.Loading;
+
     public static void Start(SceneTree tree)
     {
         if (instance != null) return;
@@ -91,6 +94,7 @@ public partial class GameFlow : Node
         Ui.ScreenReaderLayer.Sync();       // the screen reader, only when its option is on (options, Interface tab, Accessibility)
         Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
         Ui.FirstRunScaleBanner.Ensure(this); // one-time banner only when a fresh 1440p/4K install picked a readable UI scale
+        IdleFrameCapHost.Ensure(this);     // the idle frame cap (options, Performance), off by default
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)
         CrashReport.ShowIfCrashed();       // port extension: the box when the previous run ended without a clean quit
         Session.GameScene = GameScene;

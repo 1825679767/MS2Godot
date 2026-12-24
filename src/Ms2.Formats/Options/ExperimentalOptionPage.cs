@@ -130,6 +130,16 @@ public sealed class OwnOptionSlice
         savedApplies = ExperimentalOptionPage.OptionApplies.Now;
         return a;
     }
+
+    bool reload;
+    /// <summary>Whether a change stored since the last call gave rows of other keys another value or lock (the handheld
+    /// preset); the next call starts over.</summary>
+    public bool TakeReload()
+    {
+        bool r = reload;
+        reload = false;
+        return r;
+    }
     readonly ExperimentalOptionPage.IntOption[] ints;
     readonly ExperimentalOptionPage.SliderOption[] sliders;
     readonly ExperimentalOptionPage.ChoiceOption[] choices;
@@ -710,8 +720,17 @@ public sealed class OwnOptionSlice
         Array.Copy(choiceStringStored, choiceStringValues, choiceStringValues.Length);
     }
 
+    /// <summary>A number row's default. The idle frame cap's follows the handheld preset as its row stands now, so a reset of
+    /// the whole tab, which switches the preset off, leaves the cap off too.</summary>
     int DefaultOf(ExperimentalOptionPage.IntOption o) =>
-        int.TryParse(store.DeviceDefault(o.Key), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : o.Default;
+        o.Key == IdleFrameCap.Key && HandheldRowOn() ? HandheldPreset.IdleMinutes
+        : int.TryParse(store.DeviceDefault(o.Key), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : o.Default;
+
+    bool HandheldRowOn()
+    {
+        for (int i = 0; i < bools.Length; i++) if (bools[i].Key == HandheldPreset.Key) return values[i];
+        return false;
+    }
 
     /// <summary>Resets every shown unlocked row on this tab back to its default (without writing to the store until Save).</summary>
     public void ResetToDefaults()
@@ -824,6 +843,7 @@ public sealed class OwnOptionSlice
                 (changedInts ??= new()).Add(new(ints[i].Key, intValues[i]));
         if (changed != null)
         {
+            reload |= HandheldPreset.In(changed);
             store.Save(changed);
             Array.Copy(values, stored, values.Length);
         }
@@ -1070,6 +1090,8 @@ public static class ExperimentalOptionPage
         // ---- Graphics: Performance, HDR Monitor, Lighting (own entries) ----
         (OwnOptionTab.Performance, "Frame rate", new[]
         {
+            B(HandheldPreset.Key, "m_handheldPreset", "Handheld preset",
+                "30 FPS, FSR, no lamp shadows. Off gives yours back."),
             Drop("frame_limit", "m_frameLimit", "Frame limit",
                 "Foreground FPS cap (Custom 10-1000). Applies at once.",
                 0, FrameLimiter.PresetLabels, FrameLimiter.Presets, "m_frameLimitCustom"),
@@ -1078,6 +1100,9 @@ public static class ExperimentalOptionPage
             Drop("bg_frame_limit", "m_bgFrameLimit", "Background limit",
                 "Background FPS cap (default 30). Applies at once.",
                 FrameLimiter.DefaultBgFps, FrameLimiter.BgPresetLabels, FrameLimiter.BgPresets),
+            Drop(IdleFrameCap.Key, "m_idleFrameCap", "Lower frame rate when idle",
+                "15 FPS until the next input. Applies at once.",
+                0, IdleFrameCap.Labels, IdleFrameCap.Minutes),
         }),
         (OwnOptionTab.Performance, "Quality", new[]
         {
