@@ -431,15 +431,15 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
     /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
     /// down the field. <paramref name="shrinks"/>: the movie's field makes any text smaller until it fits
-    /// (TextFieldEx.setTextAutoSize "shrink").</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false)
+    /// (TextFieldEx.setTextAutoSize "shrink"). <paramref name="bottom"/>: its last line stands on the field's lower edge.</summary>
+    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false, bool bottom = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
         // the block is laid out in the field's own units
         var own = t.Rect.Size / t.Scale;
         var (block, size) = LaidOut(style, html, own.X, own - new Vector2(4, 4), shrinks);
-        DrawBlock(l, t, style, block, size, at, color, middle ? null : 0);
+        DrawBlock(l, t, style, block, size, at, color, middle ? null : bottom ? Math.Max(0, own.Y - 4 - block.Height * size) : 0);
     }
 
     /// <summary>A text whose long lines go on in the next one, whatever the layout calls the field. At a larger text size it grows

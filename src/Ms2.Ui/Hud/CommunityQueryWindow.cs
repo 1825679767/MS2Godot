@@ -1,0 +1,111 @@
+namespace Ms2.Ui.Hud;
+
+public enum CommunityQueryPart { None, Panel, Bar, Name, Memo, Ok, Cancel }
+
+/// <summary>
+/// The small friend window drawn without its movie, in the original's layout (symbol buddy_dialog_msgbox): what stands where and what
+/// the mouse does (<see cref="CommunityQueryModel"/> holds the question). It has no engine reference.
+/// </summary>
+public sealed class CommunityQueryWindow : IDrawnWindow
+{
+    public static readonly ChatRect Panel = new(24, 14, 313, 206), Bar = new(24, 14, 313, 30), Ok = new(73, 176, 106, 42), Cancel = new(179, 176, 106, 42);
+    public static readonly ChatRect NameBox = new(21, 66, 318, 34), MemoBox = new(21, 104, 318, 52);
+
+    bool barTaken;
+
+    public CommunityQueryWindow(bool homeBlocks) => Model = new(homeBlocks)
+    {
+        Size = () => (Panel.X * 2 + Panel.W, Panel.Y * 2 + Panel.H),
+        Changed = MarkAll,
+    };
+
+    public CommunityQueryModel Model { get; }
+    public Action Changed { get; set; }
+    public Action WindowDrag, WindowDrop;
+    public Func<bool> Shift;
+    public CommunityQueryPart Hover { get; private set; }
+    public CommunityQueryPart Pressed { get; private set; }
+
+    public bool Dirty { get; private set; } = true;
+    public void MarkAll() { Dirty = true; Changed?.Invoke(); }
+    public bool TakeDirty() { bool was = Dirty; Dirty = false; return was; }
+    public void Wake() => MarkAll();
+
+    public bool Pressing => Pressed != CommunityQueryPart.None || barTaken || Model.NameField?.Dragging == true || Model.MemoField?.Dragging == true;
+    public bool Counting => Model.Counting;
+    public void Advance(double dt) => Model.Advance(dt);
+
+    public CommunityQueryPart HitTest(double x, double y) =>
+        Ok.Has(x, y) ? CommunityQueryPart.Ok
+        : Cancel.Has(x, y) ? CommunityQueryPart.Cancel
+        : NameBox.Has(x, y) ? CommunityQueryPart.Name
+        : MemoBox.Has(x, y) ? CommunityQueryPart.Memo
+        : Bar.Has(x, y) ? CommunityQueryPart.Bar
+        : Panel.Has(x, y) ? CommunityQueryPart.Panel : CommunityQueryPart.None;
+
+    /// <summary>The typed line inside a box.</summary>
+    public static ChatRect LineOf(in ChatRect box) => new(box.X + 6, box.Y + 5, box.W - 12, box.H - 8);
+
+    /// <summary>A button's look: 0 up, 1 over, 2 down, 3 resting.</summary>
+    public int StateOf(CommunityQueryPart p) =>
+        p == CommunityQueryPart.Ok && Model.Waiting ? 3 : Hover != p ? 0 : Pressed == p ? 2 : 1;
+
+    void Look(CommunityQueryPart hover, CommunityQueryPart pressed)
+    {
+        if (hover == Hover && pressed == Pressed) return;
+        (Hover, Pressed) = (hover, pressed);
+        MarkAll();
+    }
+
+    public void MouseMove(double x, double y)
+    {
+        if (Model.NameField is { Dragging: true } n) { n.Drag(x - LineOf(NameBox).X); return; }
+        if (Model.MemoField is { Dragging: true } m) { m.Drag(x - LineOf(MemoBox).X); return; }
+        Look(HitTest(x, y), Pressed);
+    }
+
+    public void MouseGone() { EndPress(); Look(CommunityQueryPart.None, CommunityQueryPart.None); }
+
+    void EndPress()
+    {
+        if (barTaken) { barTaken = false; WindowDrop?.Invoke(); }
+        Model.NameField?.Release();
+        Model.MemoField?.Release();
+        Look(Hover, CommunityQueryPart.None);
+    }
+
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (CommunityQueryPart.None, "no part"), (CommunityQueryPart.Panel, "the window's picture"), (CommunityQueryPart.Bar, "the title bar"),
+        (CommunityQueryPart.Name, "a text field"), (CommunityQueryPart.Memo, "a text field"));
+    public PressSounds Sounds => PartSounds;
+    public string PressSound(double x, double y) => PartSounds[(int)HitTest(x, y)];
+
+    public void MouseDown(double x, double y)
+    {
+        MouseMove(x, y);
+        Look(Hover, Hover);
+        uint now = (uint)Environment.TickCount;
+        switch (Hover)
+        {
+            case CommunityQueryPart.Bar: barTaken = true; WindowDrag?.Invoke(); break;
+            case CommunityQueryPart.Name when Model.NameTyped: Model.NameField.Press(x - LineOf(NameBox).X, Shift?.Invoke() == true, now); break;
+            case CommunityQueryPart.Memo: Model.MemoField.Press(x - LineOf(MemoBox).X, Shift?.Invoke() == true, now); break;
+        }
+    }
+
+    public void PressedOutside() => EndPress();
+
+    public void MouseUp(double x, double y, bool shift = false)
+    {
+        var from = Pressed;
+        EndPress();
+        MouseMove(x, y);
+        if (Hover != from) return;
+        if (from == CommunityQueryPart.Ok) Model.Ok();
+        else if (from == CommunityQueryPart.Cancel) Model.Cancel();
+    }
+
+    public void RightDown(double x, double y) { }
+    public void RightUp(double x, double y) { }
+    public bool Wheel(double x, double y, int steps) => false;
+}

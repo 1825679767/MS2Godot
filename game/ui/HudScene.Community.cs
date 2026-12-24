@@ -268,7 +268,7 @@ public partial class HudScene
             unwatchCommunity = live == null ? null : WatchNearby(live, c, NearbyRowOf);
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        communityMovie = new MovieDialog(assets, community, hudModel, ScreenMode.PixelSize(GetWindow()));
+        communityMovie = NewCommunityMovie(community);
         GD.Print($"community: load={communityMovie.Loaded} in {sw.ElapsedMilliseconds} ms ({book.Count} entries)");
         uiRoot.AddChild(communityMovie);
         gameMenu?.OnDialogOpened(0x4e4d);
@@ -304,7 +304,7 @@ public partial class HudScene
         if (GuideRefusesOpen("CommunityQueryDialog")) return;
         if (CommunityQueryOpen) return;
         if (communityQueryMovie != null) { communityQueryMovie.Host.Unload(); communityQueryMovie.QueueFree(); communityQueryMovie = null; }
-        communityQueryMovie = new MovieDialog(assets, communityQuery, hudModel, ScreenMode.PixelSize(GetWindow()));
+        communityQueryMovie = NewCommunityQueryMovie(communityQuery);
         GD.Print($"community: query load={communityQueryMovie.Loaded} (mode {communityQuery.Mode})");
         uiRoot.AddChild(communityQueryMovie);
     }

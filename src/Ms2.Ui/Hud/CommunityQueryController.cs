@@ -30,6 +30,23 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     public override string TypeName => "CommunityQueryDialog";
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uibuddyeventlistener.cpp:1604)
 
+    /// <summary>The drawn window in the movie's place; null while the client's own movie shows the dialog.</summary>
+    public ICommunityQueryWindow Native { get; set; }
+
+    public override Ms2.Avm2.AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
+    public override bool CoversStage => Native is { CoversStage: true };
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     public BuddyBook Book { get; }
 
     int mode;                // m_180
@@ -104,7 +121,9 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
         string text = mode == 1 ? Common(0x60a) : StoredMemo();
         // in streamer mode the player's label and no memo are drawn; OnOk puts the name and an untouched memo back
         hiddenMemo = mode is 4 or 5 && IsStreamerMode ? text : null;
-        Host.Invoke(Host.Entity, "initData", mode == BlockMemoMode && IsGms2() ? Gms2BlockMemoMode : mode, ShownName(name, false), hiddenMemo != null ? "" : text);
+        int shownMode = mode == BlockMemoMode && IsGms2() ? Gms2BlockMemoMode : mode;
+        string shownName = ShownName(name, false), shownMemo = hiddenMemo != null ? "" : text;
+        if (Native != null) Native.Init(shownMode, shownName, shownMemo); else Host.Invoke(Host.Entity, "initData", shownMode, shownName, shownMemo);
     }
 
     /// <summary>The memo modes 4 and 5 edit; "" for the others.</summary>
@@ -117,19 +136,44 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     {
         if (IsClosed || NoMovie) return;
         bool sm = IsStreamerMode;
+        if (Native != null)
+        {
+            if (!Native.NameTyped) Native.Name = ShownName(Model.StreamerNames.Real(Native.Name, false), false);
+            if (mode is 4 or 5) ShowMemo(sm, Native.Memo, memo => Native.Memo = memo);
+            return;
+        }
         if (Host.Child("m_inputID") is AsObject inputId && !Rt.ToBoolean(Host.Get(inputId, "enabled")))
         {
             string real = Model.StreamerNames.Real(Rt.ToString(Host.Get(inputId, "text")), false);
             Host.Set(inputId, "text", ShownName(real, false));
         }
         if (mode is not (4 or 5) || Host.Child("m_inputMemo") is not AsObject inputMemo) return;
-        string shown = Rt.ToString(Host.Get(inputMemo, "text")) ?? "", stored = StoredMemo();
-        if (sm && shown == stored) { hiddenMemo = stored; Host.Set(inputMemo, "text", ""); }
-        else if (!sm && hiddenMemo != null)
+        ShowMemo(sm, Rt.ToString(Host.Get(inputMemo, "text")) ?? "", memo => Host.Set(inputMemo, "text", memo));
+    }
+
+    void ShowMemo(bool hide, string shown, Action<string> show)
+    {
+        string stored = StoredMemo();
+        if (hide && shown == stored) { hiddenMemo = stored; show(""); }
+        else if (!hide && hiddenMemo != null)
         {
-            if (shown.Length == 0) Host.Set(inputMemo, "text", hiddenMemo);
+            if (shown.Length == 0) show(hiddenMemo);
             hiddenMemo = null;
         }
+    }
+
+    /// <summary>The movie's errorName: the name can be typed again.</summary>
+    void Refuse()
+    {
+        if (NoMovie) return;
+        if (Native != null) Native.Refuse(); else Host.Invoke(Host.Entity, "errorName");
+    }
+
+    /// <summary>A request of the open window: its OK rests until the answer.</summary>
+    void Ask(IOutPacket packet)
+    {
+        if (!NoMovie) Native?.Asked();
+        Send(packet);
     }
 
     /// <summary>
@@ -182,7 +226,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                     if (MemoCheck(out string banMessage))
                     {
                         memo = memo.Trim();                     // CStringW::Trim trims m_1a0 itself
-                        Send(BuddyRequest.Block(id, name, memo));
+                        Ask(BuddyRequest.Block(id, name, memo));
                     }
                     else ShowText(banMessage);
                     break;
@@ -191,6 +235,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                     if (MemoCheck(out string homeMessage))
                     {
                         memo = memo.Trim();
+                        if (!NoMovie) Native?.Asked();
                         HomeBlocks.RequestAdd(homeId, memo);
                     }
                     else ShowText(homeMessage);
@@ -198,7 +243,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                 case "delHomeBlock": HomeBlocks.RequestRemove(id); break;
             }
         }
-        else if (!NoMovie) Host.Invoke(Host.Entity, "errorName");
+        else Refuse();
         NextBox();
         return false;
     }
@@ -226,6 +271,11 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     public bool OnKey(bool enter, bool tabKey)
     {
         if (IsClosed || NoMovie) return false;
+        if (Native != null)
+        {
+            if (enter) Native.Enter(); else if (tabKey) Native.Tab();
+            return enter || tabKey;
+        }
         if (enter) { Host.Invoke(Host.Entity, "onEnterKey"); return true; }
         if (tabKey) { Host.Invoke(Host.Entity, "onTabKey"); return true; }
         return false;
@@ -240,7 +290,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     /// <summary>vfunc_79 on a HomeBlock packet (0x138): its first int 2, 3 or 5 closes the dialog.</summary>
     public void OnHomeBlockResult(int result)
     {
-        if (result is 2 or 3 or 5) Close();
+        if (result is 2 or 3 or 5) Close(); else if (!NoMovie) Native?.Answered();
     }
 
     /// <summary>OnBuddyResponse (@0x1418dba00): 0 and 10 close; any other result shows its notice (9 closes first) and runs
@@ -264,7 +314,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                 case 9: case 0xb: Notice(0x602, m.Name); break;
                 default: Notice(0x613); break;
             }
-            if (!NoMovie) Host.Invoke(Host.Entity, "errorName");
+            Refuse();
         }
         ResetQuery();
     }
@@ -285,7 +335,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                 if (Checker == null) break;
                 if (Checker.CheckInviteMessage(memo, out string message) == 0)
                 {
-                    Send(BuddyRequest.Invite(name, memo));
+                    Ask(BuddyRequest.Invite(name, memo));
                     Sound?.Invoke("PC_InviteSuccess");         // s_strPcInviteSuccess
                 }
                 else ShowText(message);
@@ -304,12 +354,14 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
             case 4:
                 if (RejectName(name)) return;
                 memo = memo.Trim();
-                if (MemoPasses(memo)) Send(BuddyRequest.EditMemo(id, name, memo));
+                if (MemoPasses(memo)) Ask(BuddyRequest.EditMemo(id, name, memo));
                 break;
             case 5:
                 if (RejectName(name)) return;
                 memo = memo.Trim();
-                if (MemoPasses(memo)) HomeBlocks.RequestMemo(id, memo);
+                if (!MemoPasses(memo)) break;
+                if (!NoMovie) Native?.Asked();
+                HomeBlocks.RequestMemo(id, memo);
                 break;
             default:
                 Close();
@@ -350,7 +402,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                 rejected = true;
             }
         }
-        if (rejected && !NoMovie) Host.Invoke(Host.Entity, "errorName");
+        if (rejected) Refuse();
         return rejected;
     }
 
@@ -374,7 +426,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
             Notice(textId, b.Name);
             rejected = true;
         }
-        if (rejected && !NoMovie) Host.Invoke(Host.Entity, "errorName");
+        if (rejected) Refuse();
         return rejected;
     }
 
@@ -388,7 +440,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
             Notice(0x620, b.Name);
             rejected = true;
         }
-        if (rejected && !NoMovie) Host.Invoke(Host.Entity, "errorName");
+        if (rejected) Refuse();
         return rejected;
     }
 }
