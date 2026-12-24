@@ -169,6 +169,7 @@ public partial class HudScene
             c.Hooks.AchieveCompleted = id => live.Achieves.Find(id)?.IsCompleted ?? false;               // CAchieveManager::IsCompleted, :779
             c.Hooks.TimeLimitRanges = live.DungeonRoomEvents.TimeLimitRanges;                            // CGameRule::GetEventTimeLimitDungeonRanges, :727
             c.Hooks.OpenPeriod = live.DungeonRoomEvents.OpenPeriod;                                      // CGameEventValueDungeonOpenPeriod::GetPeriod, :761
+            c.Hooks.IsGms2 = () => live.GameProfile?.IsGms2 == true;
             c.Hooks.EventBoxIds = live.DungeonRoomEvents.EventBoxIds;                                    // CGameRule::FUN_14047b300, RefreshRewardPreview :976
             c.Hooks.KeyDown = KeyIdDown;                                                                 // CInputKeyHandler::IsKeyDown, RefreshRewardPreview :985
             c.Hooks.HelperBonus = () => live.DungeonRoomEvents.HelperBonus;                              // CGameEventValueDungeonHelperBonus::GetBonus, :841
