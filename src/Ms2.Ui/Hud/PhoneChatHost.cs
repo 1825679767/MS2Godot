@@ -1,6 +1,7 @@
 using System;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -102,6 +103,8 @@ public sealed class PhoneChatHost : NativeWindowHost
             return (r.X, r.Y, r.X, r.Y);
         }
     }
+
+    protected override WindowLook? Finds(double x, double y) => null;
 
     protected override void Built(AsMovieClip entity)
     {

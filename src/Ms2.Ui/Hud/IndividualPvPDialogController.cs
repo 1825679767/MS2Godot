@@ -219,7 +219,7 @@ public sealed class IndividualPvPDialogController : UiController
     {
         string key = TypeName + "_" + itemId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (icons.Contains(key)) return key;
-        if (Model == null || Item.Create(Model.Tables.Items, (int)itemId, 1) is not { } item) return "";
+        if (Model == null || Item.CreatePlain(Model.Tables.Items, (int)itemId, 1) is not { } item) return "";
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, 0x401, 0);
         icons.Add(key);
         return key;

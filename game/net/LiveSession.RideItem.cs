@@ -124,7 +124,7 @@ public partial class LiveSession
             Riding = mount != null,
             MountState = mount != null ? Player.StateId(player.State) : 0,
             CanUseItem = canUse,
-            SkillUsable = RideItemUse.SkillUsable(player.OnWater, row?.EnableSwim ?? false, row?.Type ?? 0, OwnEventBuff(3), GlobalSurvivalKind != 0),
+            SkillUsable = RideItemUse.SkillUsable(player.OnWater, row?.EnableSwim ?? false, row?.Type ?? 0, MountEventBuff(3)),
             StateAllows = LiveInteractObjects.StateAllowsInteraction(InteractPlayerStateId()),
             MapAllows = RideeMapAllows(),
             HasMountAction = OwnRideAction != null,

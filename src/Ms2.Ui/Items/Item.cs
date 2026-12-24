@@ -57,6 +57,13 @@ public sealed class Item
     }
     string ownIconName;
 
+    /// <summary>CItem +0x19c, which FUN_14052b130 (<see cref="Create(ItemDataTable, int, int)"/>) sets and the plain FUN_140523c40
+    /// (<see cref="CreatePlain(ItemDataTable, int, int)"/>) leaves off: a preview of an item by its id. Reading a server record leaves it as it
+    /// is, and an item of a record is a plain one; the owner sets it on a made item it gives a record of its own. The GMS2 client shows
+    /// such an item as not tradable when wearing it would take a trade (<see cref="ItemTooltip"/>'s trade line).</summary>
+    public bool MadeFromId { get => madeFromId ?? Record == null; set => madeFromId = value; }
+    bool? madeFromId;
+
     Item(ItemData data) { Data = data; }
 
     /// <summary>The item's copy (CItem::Clone, item.cpp:2709): every field, the record shared, but not m_strName: the copy's
@@ -88,6 +95,19 @@ public sealed class Item
         var data = table.Get(itemId);
         if (data == null) return null;
         return Create(data, rarity);
+    }
+
+    /// <summary>FUN_140523c40 (:2760) alone, null for an unknown item: the same item without the preview mark
+    /// (<see cref="MadeFromId"/>).</summary>
+    public static Item CreatePlain(ItemDataTable table, int itemId, int rarity) =>
+        table.Get(itemId) is { } data ? CreatePlain(data, rarity) : null;
+
+    /// <inheritdoc cref="CreatePlain(ItemDataTable, int, int)"/>
+    public static Item CreatePlain(ItemData data, int rarity)
+    {
+        var item = Create(data, rarity);
+        item.madeFromId = false;
+        return item;
     }
 
     /// <summary>The item of loaded data, as <see cref="Create(ItemDataTable, int, int)"/> makes it.</summary>

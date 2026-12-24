@@ -18,7 +18,7 @@ public static class HarnessSteps
     static readonly string[] AmongMoves =
     {
         "combat:", "place:", "interact:", "reactable:", "telescope:", "sysshop:", "displayimage:", "trigger:", "learningauto:", "labx:", "chanx:",
-        "dismantle:", "guidesummary:", "feel:",
+        "dismantle:", "guidesummary:", "feel:rope:", "feel:void:",
         "breakrun:",
     };
 

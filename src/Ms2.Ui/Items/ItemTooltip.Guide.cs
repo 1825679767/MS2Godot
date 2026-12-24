@@ -162,6 +162,7 @@ public sealed partial class ItemTooltip
     /// order of FUN_1409e7930 (the higher rank first, then showTooltip 1), each "- name" in its rank's colour, with
     /// s_item_end_time_tooltip_expiration_prefix when it expires. <paramref name="expiring"/> is set by the rows read, also by
     /// one that is not listed. Our sorts keep the table's order of equal rows, as the client's does for the short lists.
+    /// The GMS2 client (@0x1405451a0) marks the items that have a period of their own, whatever the box's.
     /// </summary>
     string GachaContents(ItemData box, long expiry, out bool expiring)
     {
@@ -182,7 +183,8 @@ public sealed partial class ItemTooltip
             string name = Tables.ItemName(drop.ItemId);
             if (names.Contains(name)) continue;
             // the box's own period counts here (:4508), the item's in BoxHasExpiringItem
-            bool expires = drop.LifeType != 0 || box.HasPeriod || IsExpiring(follow, expiry, box.ExpirationType, drop.LifeType, data.ExpirationType);
+            bool expires = box.Gms2 != null ? data.HasPeriod
+                : drop.LifeType != 0 || box.HasPeriod || IsExpiring(follow, expiry, box.ExpirationType, drop.LifeType, data.ExpirationType);
             expiring |= expires;
             if (drop.Tooltip != 1 && picked.Count >= GachaGuideMax) continue;
             names.Add(name);
@@ -198,6 +200,7 @@ public sealed partial class ItemTooltip
     /// <summary>
     /// FUN_1409e0450 (astooltip.cpp:4562): whether a box item (type 0x19) holds an item that expires, for a local player. The
     /// box is the function's last word, or for an xml function its individualDropBoxId with isFollowEndDate.
+    /// The GMS2 client reads no isFollowEndDate.
     /// </summary>
     bool BoxHasExpiringItem(ItemData box, long expiry)
     {
@@ -205,7 +208,7 @@ public sealed partial class ItemTooltip
         bool words = box.FunctionArgs.Count > 0;
         int boxId = words ? box.FunctionArgInt(box.FunctionArgs.Count - 1, 0) : box.HasFunctionXml ? box.FunctionXmlInt("individualDropBoxId") : 0;
         if (boxId == 0) return false;
-        bool follow = !words && FollowsEndDate(box);
+        bool follow = !words && box.Gms2 == null && FollowsEndDate(box);
         var drops = new List<ItemDropEntry>();
         if (!Tables.IndividualDrops.GetBoxItems(Tables.Items, boxId, model.Player.JobGroup, model.Player.Gender, true, drops)) return false;
         foreach (var drop in drops)

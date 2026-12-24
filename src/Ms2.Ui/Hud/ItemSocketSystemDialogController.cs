@@ -369,6 +369,7 @@ public abstract class ItemSocketSystemPage
             rec.LockState = (byte)source.LockState; rec.UnlockTime = source.UnlockTime;
         }
         item.Record = rec;
+        item.MadeFromId = true;
         return item;
     }
 

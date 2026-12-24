@@ -12,9 +12,10 @@ public static class PcHpBarRules
     /// <summary>
     /// PC::vfunc_80 (pc.cpp:2758-2772): the bar is made when the status option at +0xc (DisplayPartyHpGauge) is on and the PC
     /// has a PvP point, is a party member (MyPC::FUN_1415278d0) or is hostile; else none.
+    /// On a global session's Mushking Royale field (<paramref name="survival"/>) the option alone decides (@gms 0x140b9cc60).
     /// </summary>
-    public static bool Makes(bool partyGauge, bool hasPoint, bool partyMember, bool hostile) =>
-        partyGauge && (hasPoint || partyMember || hostile);
+    public static bool Makes(bool partyGauge, bool hasPoint, bool partyMember, bool hostile, bool survival = false) =>
+        partyGauge && (survival || hasPoint || partyMember || hostile);
 
     /// <summary>
     /// FUN_1419923f0 (uihpbar.cpp:313-354), read every frame: a hostile PC's bar follows the monster option (+0xe,
@@ -38,6 +39,20 @@ public static class PcHpBarRules
         if (inBattle || hurt) return false;
         return BaseHidden(far, culled, buffHidden, observer);
     }
+
+    /// <summary>
+    /// The same branch on a global session's Mushking Royale field (@gms 0x140d7cdc0): after the hostile buff test only the hide
+    /// reasons count (<paramref name="hidden"/>, PCBase::IsHidden, whichever reason); the mount, the point, the battle stance, the
+    /// hp and the distance are not read.
+    /// </summary>
+    public static bool SurvivalHidden(bool hostile, bool buffHidden, bool hidden) => hostile && buffHidden || hidden;
+
+    /// <summary>What every head bar moves down more on a Mushking Royale field (the entity's vfunc_9, @gms 0x140d7d210).</summary>
+    public const float SurvivalRaise = 15;
+
+    /// <summary>The scale a bar's clip is made at (GetHpBarEntity's SetScaleFloat, @gms 0x140d7d450): 1.5 x 3 on a Mushking Royale
+    /// field, a mount's own bar 1 x 2 there, else 1 x 1.</summary>
+    public static (float X, float Y) Scale(bool survival, bool ridee) => !survival ? (1, 1) : ridee ? (1, 2) : (1.5f, 3);
 
     /// <summary>
     /// UIHudEntity::Entity::vfunc_8 with n 0 (uihudentity.cpp:185-213), which a PC's and an npc's head bar reach when their

@@ -98,6 +98,14 @@ public static class PadPoll
         return picker.DetectedKind(Enabled, padFeature);
     }
 
+    /// <summary>DetectGamePad with the polling just turned on (the key setting question of the global client, 0x140682cc0): the active pad's
+    /// kind whatever the pad option says. Godot lists the pads all the time, so nothing is turned on here.</summary>
+    public static int SearchKind(bool padFeature)
+    {
+        Hook();
+        return picker.DetectedKind(true, padFeature);
+    }
+
     /// <summary>Switches the active device when input arrives from another connected joypad. Returns true when
     /// <see cref="Kind"/> changed. 0 B on the hot path when <paramref name="device"/> is already active.</summary>
     public static bool NoteActivity(int device)

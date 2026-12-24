@@ -175,7 +175,7 @@ public sealed class SlotWorld
 
     /// <summary>Unk_Inventory::FUN_140a5f180 (inventory.cpp:782) with rarity 0: the amounts of the usable items of the id in
     /// its tab; 0 for id 0, no player, no item data or a tab outside the book (0-14, and the GMS2 survival tab 15).</summary>
-    public int CountById(int itemId)
+    public int CountById(int itemId, int rarity = 0)
     {
         if (itemId == 0 || !HasPc || ItemData(itemId) == null) return 0;
         int tab = TabOf(itemId);
@@ -186,18 +186,18 @@ public sealed class SlotWorld
             for (int k = 0; k < list.Count; k++)
             {
                 var i = list[k];
-                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+                if (i.Id == itemId && (rarity == 0 || i.Rarity == rarity) && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
             }
         }
         else if (Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
         {
             foreach (var i in vals)
-                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+                if (i.Id == itemId && (rarity == 0 || i.Rarity == rarity) && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
         }
         else
         {
             foreach (var i in Inventory)
-                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+                if (i.Id == itemId && (rarity == 0 || i.Rarity == rarity) && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
         }
         return sum;
     }
@@ -238,13 +238,14 @@ public static class CastGate
     }
 
     /// <summary>FUN_14176a380 (:3090): the cast's output skill's level when it differs, then the conditions and the cost, for a
-    /// request with the item <paramref name="itemUid"/> (m_n40; 0 for the quick slot's check).</summary>
-    public static int Why(SlotWorld w, SkillLevelData level, bool castAllowed, long itemUid = 0)
+    /// request with the item <paramref name="itemUid"/> (m_n40; 0 for the quick slot's check). <paramref name="showError"/> is
+    /// m_nShowError, which one GMS2 condition reads (<see cref="Condition"/>).</summary>
+    public static int Why(SlotWorld w, SkillLevelData level, bool castAllowed, long itemUid = 0, bool showError = false)
     {
         uint id = level.Skill.Id;
         uint bas = w.OutputSkill(id);
         if (bas != 0 && bas != id && w.Jobs?.LevelData(bas) is { } other) level = other;
-        int why = Condition(w, level.Skill, id, itemUid, level.Level);
+        int why = Condition(w, level.Skill, id, itemUid, level.Level, showError);
         return why != 0 ? why : Cost(w, level, castAllowed);
     }
 
@@ -274,6 +275,12 @@ public static class CastGate
         return false;
     }
 
+    /// <summary>A GMS2 condition's item is not in the bag: a refusal without a notice (skillsystem_gms2.cpp:826), ours to number.</summary>
+    public const int NeedItemMissing = 0x40;
+
+    /// <summary>The GM glide skill CheckConditions names (@gms 0x140c42c60, 0x12fa66b).</summary>
+    public const uint Gms2GmGlideSkill = 19900011;
+
     /// <summary>g_143ab2a90.FindItemByUid(uid)->GetData()->GetGlideItemId() (skillslot.cpp:3159-3164): 0 for uid 0 or an item
     /// not in the bag.</summary>
     public static int GlideItemId(SlotWorld w, long itemUid)
@@ -283,13 +290,25 @@ public static class CastGate
 
     /// <summary>
     /// FUN_14176a8c0 (:3150): the skill's conditions. <paramref name="requestSkill"/> is the request's skill (m_nSkillId), whose
-    /// learnt rank is checked; <paramref name="itemUid"/> its item (m_n40), 0 from a quick slot.
+    /// learnt rank is checked; <paramref name="itemUid"/> its item (m_n40), 0 from a quick slot. A GMS2 row's glide does not read
+    /// the request's item (CSkillSystem::CheckConditions @gms 0x140c42c60, skillsystem_gms2.cpp:498): the bag must hold the items
+    /// its level's condition names, its ground test is the level's own, and its house test runs only with
+    /// <paramref name="showError"/>.
     /// </summary>
-    public static int Condition(SlotWorld w, SkillData d, uint requestSkill, long itemUid, ushort skillLevel = 0)
+    public static int Condition(SlotWorld w, SkillData d, uint requestSkill, long itemUid, ushort skillLevel = 0, bool showError = false)
     {
         if (w.Field is not { } map) return 0xd;
         var c = skillLevel != 0 ? d.ConditionAt(skillLevel) : d.Condition;
-        if (d.ActionKind == 0x1e)
+        if (d.ActionKind == 0x1e && d.IsGms2Row)
+        {
+            // skillsystem_gms2.cpp:510-534: a GM's own glide skill (0x12fa66b) flies anywhere
+            if (w.GmLevel < 0x32 || d.Id != Gms2GmGlideSkill)
+            {
+                if (showError && map.MapType == 3 && w.CubeState(6)) return 0xf;
+                if (!map.CheckFly) return 0xf;
+            }
+        }
+        else if (d.ActionKind == 0x1e)
         {
             // :3156-3189: the glide id of the request's item (m_n40, FindItemByUid's CItemData::GetGlideItemId; a quick slot
             // request has none, so GetGlideData(0) finds no row)
@@ -323,6 +342,15 @@ public static class CastGate
             if (w.HasEnabledEffectGroup(g)) return 0x18;
         if (w.IsBattleRiding && !c.AllowBattleRidingState) return 0x19;
         if (!w.IsBattleRiding && c.OnlyBattleRidingState) return 0x1a;
+        if (d.IsGms2Row)
+        {
+            // skillsystem_gms2.cpp:806-821: the level's onGroundDisable (glide rows only), on the ground or within 100 of it
+            if (d.ActionKind == 0x1e && w.Glides.Find(0, (int)d.Id, skillLevel) is { OnGroundDisable: true }
+                && (w.Grounded() || w.GroundDistance() < 100f)) return 0xe;
+            // :822-829: every <item> of the condition in the bag, by id, rank and count; no notice
+            for (int i = 0; i < c.NeedItems.Count; i++)
+                if (w.CountById(c.NeedItems[i].Id, c.NeedItems[i].Rank) < c.NeedItems[i].Count) return NeedItemMissing;
+        }
         if (w.Hp < 1) return 5;
         long sp = w.SpCost(d.Id, c.Sp);
         if (sp > 0 && sp > w.Sp) return 0xb;

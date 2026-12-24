@@ -453,9 +453,10 @@ public sealed class UtilityPanelPersistenceTests
         string import = hud[reload..hud.IndexOf("void CollectMovies(", reload, StringComparison.Ordinal)];
         foreach (var step in new[] { "SetRememberUtilityPanels(", "c.ReloadAfterImport()", "MetersAfterImport()", "learningQuest?.LoadSeen()" })
             Assert.That(import, Does.Contain(step), "an import reads the panels, the meters and the learning quest marks again");
-        foreach (var shown in new[] { ind, chaos })
-            Assert.That(shown, Does.Match(@"SettingsBackupHost\.Applying\) return;.*\s+if \(Settings\.RememberUtilityPanels\)\s+UtilityPanelState\.WriteOpen"),
-                "the import's own apply does not write a meter's state into the imported file");
+        foreach (var (shown, allowed) in new[] { (ind, "IndividualDamageMeterAllowed"), (chaos, "ChaosDamageMeterAllowed") })
+            Assert.That(shown, Does.Match(@"SettingsBackupHost\.Applying\) return;.*\s+//.*\s+if \(Settings\.RememberUtilityPanels && GameOptions\.Current\.InterfaceOption is not \{ "
+                    + allowed + @": false \}\)\s+UtilityPanelState\.WriteOpen"),
+                "neither the import's own apply nor one on a field without the meter writes the meter's state");
         Assert.That(ind, Does.Contain("UtilityPanelState.ReadOpen"));
         Assert.That(ind, Does.Contain("UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), \"IndividualDPSDialog\", on)"));
         Assert.That(party, Does.Contain("UtilityPanelState.ReadOpen"));

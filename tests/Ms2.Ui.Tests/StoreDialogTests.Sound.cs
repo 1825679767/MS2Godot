@@ -13,6 +13,13 @@ public partial class StoreDialogTests
 
     static PressGestures.Side SoundSide(bool native, string typed, out StoreWindow window)
     {
+        var side = HostSide(native, typed, out var n);
+        window = n?.Window;
+        return side;
+    }
+
+    static PressGestures.Side HostSide(bool native, string typed, out StoreWindowHost host)
+    {
         var w = Rig(5000);
         int[] ids = ItemsWithNames(w.Model, 12);
         w.Book.Apply(new StorageMessage.Extend(36));
@@ -20,7 +27,7 @@ public partial class StoreDialogTests
         StoreWindowHost n = null;
         UiHost h;
         if (native) (h, n) = LoadNative(w.C, w.Model); else h = Load(w.C, w.Model);
-        window = n?.Window;
+        host = n;
         var p = h.Player;
         double now = 60000;
         p.Clock = () => now;

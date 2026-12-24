@@ -474,7 +474,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     public void ShowReward(int itemId, int rarity, int amount, int exp, int bonus, bool jackpot, bool merat)
     {
         if (Host?.Entity is null || !Maid(out _, out var maid) || Model?.Tables is not { } t) return;
-        if (Item.Create(t.Items, itemId, rarity) is not { } item) return;
+        if (Item.CreatePlain(t.Items, itemId, rarity) is not { } item) return;
         item.SetCountClamped(amount);
         if (Talk() is not { } talk) return;
         string expText = exp > 0 ? F(0x7c4, exp) : exp < 0 ? F(0x7c5, Math.Abs(exp)) : "";

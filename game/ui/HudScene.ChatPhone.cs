@@ -29,18 +29,17 @@ public partial class HudScene
     bool WantsPhoneChat()
     {
         if (Settings.OriginalInventory || phoneArtBroken) return false;
-        bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
+        bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
         if (!touch) return false;
-        var size = DisplayServer.WindowGetSize();
-        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, Mathf.Min(size.X, size.Y) / TouchScreen.Dpi * 25.4f);
+        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, TouchDisplay.Read(GetWindow()).ShortSideMm);
     }
 
     /// <summary>The phone's pictures are flattened on a worker while the rest of the display is made.</summary>
     void PreparePhoneChatArt()
     {
         if (assets == null || phoneArt != null || !WantsPhoneChat()) return;
-        phoneArtStarted ??= Native.NativeWindowArt.Start(assets, Native.ChatCanvas.Movie, Native.PhoneChatCanvas.Ask);
-        phoneButtonArtStarted ??= Native.NativeWindowArt.Start(assets, Native.PhoneChatCanvas.ButtonMovie, Native.PhoneChatCanvas.AskButton);
+        phoneArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.ChatCanvas.Movie, Native.PhoneChatCanvas.Ask);
+        phoneButtonArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.PhoneChatCanvas.ButtonMovie, Native.PhoneChatCanvas.AskButton);
     }
 
     /// <summary>The phone's chat is wanted and its pictures are there.</summary>

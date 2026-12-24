@@ -132,6 +132,7 @@ public partial class HudScene
         PartyOnFieldEntry();
         OpenEventWidgets();
         AdPushOnFieldEntry();
+        IndividualDpsOnEntry();
         ChaosDpsOnEntry();
         PartyDpsOnEntry();
         UpdateDiscordPresence();

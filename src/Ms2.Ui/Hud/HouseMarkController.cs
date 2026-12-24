@@ -340,14 +340,16 @@ public sealed class HouseMarkController : UiController
     /// <summary>
     /// FUN_1410c7ce0 (@0x1410c7ce0, cubemapinformationservice_3.cpp:2435-2452): "" with an owner; else common 0x7e7, 0x7e8
     /// when the sale state is 4, and 0x7e9 when the group is not salable and unowned (IsGroupSalableAndUnowned: the group
-    /// row exists and block 0 has no owner).
+    /// row exists and block 0 has no owner). The global client counts an apartment house's free rooms there, and ends with 0x7ea
+    /// when the own room is in this apartment house (<paramref name="ownApartment"/>, false on Korean data).
     /// </summary>
-    public static string AddressText(bool hasOwner, int? saleState, bool salableAndUnowned, Func<int, string> common)
+    public static string AddressText(bool hasOwner, int? saleState, bool salableAndUnowned, Func<int, string> common, bool ownApartment = false)
     {
         if (hasOwner) return "";
         string s = common(0x7e7);
         if ((saleState ?? 2) == 4) s = common(0x7e8);
         if (!salableAndUnowned) s = common(0x7e9);
+        if (ownApartment) s = common(0x7ea);
         return s;
     }
 

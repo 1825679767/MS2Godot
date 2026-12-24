@@ -105,4 +105,24 @@ public class PcHpBarRulesTests
         foreach (var c in movie.Characters.Values) if (c.Timeline != null) foreach (var l in c.Timeline.Labels) labels.Add(l.Name);
         Assert.That(labels, Does.Contain("_rank" + PcHpBarRules.PvpRank).And.Contain("_rank1").And.Contain("friendly").And.Contain("hostile"));
     }
+
+    [Test]
+    public void OnASurvivalFieldTheOptionAloneMakesABarAndOnlyAHideReasonTakesItAway()
+    {
+        Assert.That(PcHpBarRules.Makes(partyGauge: true, false, false, false, survival: true), Is.True, "a stranger has one");
+        Assert.That(PcHpBarRules.Makes(partyGauge: false, true, true, true, survival: true), Is.False, "the option off");
+        Assert.That(PcHpBarRules.SurvivalHidden(hostile: true, buffHidden: false, hidden: false), Is.False);
+        Assert.That(PcHpBarRules.SurvivalHidden(hostile: true, buffHidden: true, hidden: false), Is.True, "a hidden enemy");
+        Assert.That(PcHpBarRules.SurvivalHidden(hostile: false, buffHidden: true, hidden: false), Is.False, "a squad mate's buff");
+        Assert.That(PcHpBarRules.SurvivalHidden(hostile: false, buffHidden: false, hidden: true), Is.True, "any hide reason");
+    }
+
+    [Test]
+    public void SurvivalBarsAreLargerAndAMountsBarIsTwiceAsHigh()
+    {
+        Assert.That(PcHpBarRules.Scale(survival: false, ridee: false), Is.EqualTo((1f, 1f)));
+        Assert.That(PcHpBarRules.Scale(false, ridee: true), Is.EqualTo((1f, 1f)));
+        Assert.That(PcHpBarRules.Scale(true, false), Is.EqualTo((1.5f, 3f)));
+        Assert.That(PcHpBarRules.Scale(true, true), Is.EqualTo((1f, 2f)));
+    }
 }

@@ -4,6 +4,7 @@ config_version=5
 
 config/name="MS2Godot"
 config/icon="res://icon.svg"
+config/quit_on_go_back=false
 config/project_settings_override="user://startup_display.cfg"
 config/project_settings_override.editor=""
 run/main_scene="res://setup.tscn"
@@ -20,6 +21,7 @@ GammaGuard="*res://scripts/GammaGuard.cs"
 FrameRateClock="*res://scripts/FrameRateClock.cs"
 ServerTypeOption="*res://scripts/ServerTypeOption.cs"
 ScreenBrightness="*res://scripts/ScreenBrightness.cs"
+PhoneWindows="*res://ui/PhoneWindows.cs"
 
 [debug]
 

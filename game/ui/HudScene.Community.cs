@@ -180,8 +180,9 @@ public partial class HudScene
         var maps = live.UgcMaps();
         string MapName(int id) => hudModel.Tables.MapName(id);
         return NearbyOf(live, p, p.CharacterId == live.CharacterId
-            ? AddressTable.HomeAddress(live.Home, maps, MapName)
-            : AddressTable.ProxyAddress(false, "", live.Buddies.FindByAccount(p.CharacterId), p.HomePlotMapId, p.HomePlotNumber, p.HomeName ?? "", maps, MapName));
+            ? AddressTable.HomeAddress(live.Home, maps, MapName, ApartmentTexts)
+            : AddressTable.ProxyAddress(false, "", live.Buddies.FindByAccount(p.CharacterId), p.HomePlotMapId, p.HomePlotNumber, p.HomeName ?? "", maps, MapName,
+                p.HomeApartmentNumber, ApartmentTexts));
     }
 
     /// <summary>A player's proxy as FUN_1418d8540 reads it (uibuddyeventlistener.cpp:1327). GetTodayMemo (@0x1416c2570) gives the
@@ -236,7 +237,7 @@ public partial class HudScene
                 Common = t.Common,
                 MapName = id => t.MapName(id) ?? "",
                 Address = b => AddressTable.FormatChecked(Ms2Godot.Net.LiveSession.Instance?.UgcMaps(), id => t.MapName(id),
-                    b.HomeMapId, b.HomePlot, b.HomeName),
+                    b.HomeMapId, b.HomePlot, b.HomeName, b.HomeApartment, ApartmentTexts),
                 JobName = job => t.JobName(job),
                 ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),
                 SelfCharacterId = () => hudModel.HasLocalPlayer ? Ms2Godot.Net.LiveSession.Instance?.CharacterId : null,

@@ -36,6 +36,66 @@ public partial class MeratMarketDialogTests
         Assert.That(MeratMarketRows.Home(Home(m => m.EndDate = 0), null, env)["desc"], Is.EqualTo(""));
     }
 
+    /// <summary>The global client's weapon filter (@0x1407f05a0, @0x1407f0860) over every weapon a beginner may be shown: with a weapon
+    /// in the hand its own kind passes and another kind does not, whatever job the item is recommended for; with empty hands, for
+    /// any other job and in the Korean client the job recommendation decides. The row, the figure and the item preview agree.</summary>
+    [Test, GameData]
+    public void ABeginnersMarketAsksForTheKindOfWeaponInTheHand()
+    {
+        var (t, model) = Tables();
+        model.HasLocalPlayer = true;
+        model.Player.JobGroup = 1;
+        int gender = model.Player.Gender;
+        var weapons = ItemFunctionSweepTests.ItemIds(packs).Select(id => t.Items.Get(id))
+            .Where(d => d != null && d.EquipSubtype > 0 && Ms2.Ui.Items.WornEquipment.IsWeapon(d, t.ItemModels) && d.IsGenderAllowed(gender)).ToList();
+        var kinds = weapons.GroupBy(d => d.EquipSubtype).Select(g => g.First()).ToList();
+        Assert.That(kinds, Has.Count.GreaterThan(1));
+        int greyedBefore = 0;
+        foreach (var held in kinds)
+        {
+            var right = MeratWeaponFilter.ForGlobal(1, null, held, t.ItemModels);
+            var left = MeratWeaponFilter.ForGlobal(1, held, null, t.ItemModels);
+            foreach (var d in weapons)
+            {
+                Assert.That(right.Passes(gender, 1, d), Is.EqualTo(d.EquipSubtype == held.EquipSubtype), $"{d.Id} with {held.Id} in the right hand");
+                Assert.That(left.Passes(gender, 1, d), Is.EqualTo(d.EquipSubtype == held.EquipSubtype), $"{d.Id} with {held.Id} in the left hand");
+                if (d.EquipSubtype == held.EquipSubtype && !d.IsJobRecommended(1)) greyedBefore++;
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {weapons.Count} weapons of {kinds.Count} kinds, {greyedBefore} not recommended for a beginner");
+        Assert.That(MeratWeaponFilter.ForGlobal(1, null, null, t.ItemModels).HasCategory, Is.False, "empty hands");
+        Assert.That(MeratWeaponFilter.ForGlobal(10, kinds[0], kinds[1], t.ItemModels).HasCategory, Is.False, "another job");
+        Assert.That(MeratWeaponFilter.ForGlobal(1, kinds[0], kinds[1], t.ItemModels).Passes(gender, 1, kinds[1]), Is.True, "either hand is enough");
+        Assert.That(MeratWeaponFilter.ForGlobal(1, null, kinds[0], t.ItemModels).Passes(gender, 1, null), Is.False);
+        foreach (var d in weapons)
+            Assert.That(default(MeratWeaponFilter).Passes(gender, 1, d), Is.EqualTo(d.IsJobRecommended(1)), $"{d.Id} without a category");
+
+        // one weapon through the places that ask
+        var own = weapons.First(d => !d.IsJobRecommended(1) && d.DoNotPreview == 0 && !Ms2.Ui.Hud.ItemPackagePreview.IsPackageItem(d));
+        var filter = MeratWeaponFilter.ForGlobal(1, null, own, t.ItemModels);
+        var product = Ad(6, m => m.ItemId = own.Id);
+        Assert.That(MeratMarketRows.Product(product, new MeratRowEnv { Model = model, Now = Now })["disable"], Is.EqualTo(true));
+        Assert.That(MeratMarketRows.Product(product, new MeratRowEnv { Model = model, Now = Now, WeaponFilter = filter })["disable"], Is.EqualTo(false));
+        Assert.That(MeratMarketRows.Ugc(Listing(7, own.Id), new MeratRowEnv { Model = model, Now = Now, WeaponFilter = filter })["disable"], Is.EqualTo(false));
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs) };
+        Load(c, model);
+        Assert.That((c.AvatarIndexForItem(own), c.OpenProductSlot(own)?.Index), Is.EqualTo(((int?)1, (int?)1)));
+        c.WeaponFilter = filter;
+        Assert.That((c.AvatarIndexForItem(own), c.OpenProductSlot(own)?.Index), Is.EqualTo(((int?)0, (int?)0)));
+
+        var item = Ms2.Ui.Items.Item.Create(t.Items, own.Id, 1);
+        var other = kinds.First(d => d.EquipSubtype != own.EquipSubtype);
+        Ms2.Ui.Hud.ItemPreviewController Preview(MeratWeaponFilter f)
+        {
+            var p = new Ms2.Ui.Hud.ItemPreviewController { Notice = _ => { }, Now = () => Now, WeaponFilter = f };
+            Assert.That(p.Open(model, item, 1), Is.True);
+            return p;
+        }
+        Assert.That(Preview(filter).UseDefaultAvatar, Is.False, "the player's own figure wears it");
+        Assert.That(Preview(MeratWeaponFilter.ForGlobal(1, null, other, t.ItemModels)).UseDefaultAvatar, Is.True);
+        Assert.That(Preview(default).UseDefaultAvatar, Is.True, "without a category the recommended job decides, and this weapon is not for a beginner");
+    }
+
     [Test, GameData]
     public void AProductRowNamesItsStarPointsWhileTheEventRuns()
     {

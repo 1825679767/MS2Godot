@@ -101,9 +101,9 @@ public class ListScrollTests
         s.Release();
         s.Wheel(1);
         Assert.That(s.First, Is.EqualTo(3));
-        s.ScrollSpeed = () => 3;
+        s.ScrollSpeed = () => 3;      // the notch was already made into so many steps before it came here
         s.Wheel(-1);
-        Assert.That(s.First, Is.EqualTo(5));
+        Assert.That(s.First, Is.EqualTo(4));
     }
 
     [Test]

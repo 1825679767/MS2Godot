@@ -67,11 +67,17 @@ public class Gms2ShopTests {
         var (s, e, k) = (ItemReader.SlotOf, ItemReader.ExtraOf, ItemReader.Known);
         try {
             ItemReader.SlotOf = slots.SlotOf; ItemReader.ExtraOf = kinds.ExtraOf; ItemReader.Known = null;
+            int labelled = 0;
             foreach (var (file, d) in all) {
                 var r = new ByteReader(d);
-                ShopPacket.Read(r, ProtocolProfile.Gms2);
+                var p = ShopPacket.Read(r, ProtocolProfile.Gms2);
                 Assert.That(r.Available, Is.EqualTo(0), $"{file} mode {d[0]}: bytes left");
+                foreach (var x in p.Products ?? []) {
+                    Assert.That(x.SaleTag, Is.Zero, $"{file}: item {x.ItemId} is on no sale (the byte before is its label)");
+                    if (x.Label == 1) labelled++;
+                }
             }
+            Assert.That(labelled, Is.GreaterThan(1000));
         } finally { ItemReader.SlotOf = s; ItemReader.ExtraOf = e; ItemReader.Known = k; }
     }
 

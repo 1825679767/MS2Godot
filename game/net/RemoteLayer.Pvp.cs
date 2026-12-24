@@ -112,12 +112,13 @@ public sealed partial class RemoteLayer
     /// </summary>
     public void FillObservableProxies(System.Collections.Generic.List<Ms2.Ui.Hud.ObservableProxy> into)
     {
+        var party = LiveSession.Instance?.Party is { PartyId: not 0 } p ? p : null;
         foreach (var r in users.Values)
         {
             if (r.Root == null || !IsInstanceValid(r.Root)) continue;
             var g = r.Root.GlobalPosition;
             into.Add(new Ms2.Ui.Hud.ObservableProxy(r.CharacterId, r.ObjectId, r.Name ?? "", r.Pc?.States.Cur ?? 0,
-                new System.Numerics.Vector3(g.X, -g.Z, g.Y)));
+                new System.Numerics.Vector3(g.X, -g.Z, g.Y), party?.Find(r.CharacterId) != null));
         }
     }
 
@@ -191,14 +192,19 @@ public sealed partial class RemoteLayer
         var ownOf = live?.OwnPcRelation;
         if (ownOf == null || r.Pc == null) return false;
         int objectId = r.ObjectId;
+        if (live.GlobalSurvivalKind is var kind and not 0)
+            return Ms2.Ui.Skills.SurvivalFieldRules.Hostile(kind, live.Party is { PartyId: not 0 } party && party.Find(r.CharacterId) != null);
         bool pk = FieldPkMode() != 0;
-        // off a pk or survival field a PC without a point, hide-and-seek side or water gun team is never hostile (PvPPoint differs, or both teams
+        // off a pk field a PC without a point, hide-and-seek side or water gun team is never hostile (PvPPoint differs, or both teams
         // are 1): the name tags ask this per player per frame, so skip building the two candidates on the fields where it cannot be true
-        if (!pk && live.GlobalSurvivalKind == 0 && !live.OwnPvp.HasPoint && live.WaterGunInfos.Count == 0 && !live.HasHideAndSeekRecords) return false;
+        if (!pk && !live.OwnPvp.HasPoint && live.WaterGunInfos.Count == 0 && !live.HasHideAndSeekRecords) return false;
         var own = ownOf();
         var other = PcCandidate(objectId, r, live.Party, live);
         return Ms2.Ui.Skills.SkillHit.PcHostile(own, other, pk);
     }
+
+    /// <summary>The own field's <see cref="LiveSession.GlobalSurvivalKind"/>; none without a session.</summary>
+    static int SurvivalKind() => LiveSession.Instance?.GlobalSurvivalKind ?? 0;
 
     /// <summary>The current field's CFieldData::GetPkMode, read once per field.</summary>
     int FieldPkMode()

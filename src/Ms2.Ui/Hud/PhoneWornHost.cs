@@ -1,4 +1,5 @@
 using Ms2.Ui.Items;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -29,6 +30,7 @@ public sealed class PhoneWornHost : NativeWindowHost
     }
 
     protected override (double Width, double Height, double BarWidth, double BarHeight) Sizes => default;
+    protected override WindowLook? Finds(double x, double y) => null;
 
     public override void Release()
     {

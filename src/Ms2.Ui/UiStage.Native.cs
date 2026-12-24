@@ -15,6 +15,8 @@ public interface INativeWindowHost
     void Reset();
     /// <summary>The dialog is freed: the window lets go of the controller, which its owner may keep.</summary>
     void Release();
+    /// <summary>What a finger finds at a point of the player's stage.</summary>
+    Touch.WindowLook Look(double x, double y);
 }
 
 /// <summary>

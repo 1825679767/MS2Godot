@@ -85,6 +85,25 @@ public class FieldDataIntPropertiesSweepTests
         Assert.That(problems, Is.Empty, string.Join("\n", problems));
     }
 
+    /// <summary>What a row that leaves its drop, shadow, optimize and hdr elements out gets: the constructors' defaults, which
+    /// differ in the global client (@gms 0x14029e970, 0x14029f990). An empty map level is no number and keeps the default; an
+    /// empty drop rank is an unsigned query, which stores 0.</summary>
+    [Test, GameData]
+    public void ARowWithoutTheElementsHasTheClientsOwnDefaults()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        bool gms2 = LobbyFeatures.RegionOf(packs) == 2;
+        static XElement Row(params object[] more) => new("fieldData", new XAttribute("id", 1),
+            new XElement("environment", new XElement("xblock", new XAttribute("name", "x")), more));
+        var f = FieldData.FromEntry(packs, Row());
+        Assert.That((f.MapLevel, f.DropRank, f.SimpleShadow, f.FastShimmer), Is.EqualTo(gms2 ? (1, 1u, 1f, 0) : (0, 0u, 0.5f, 1)));
+        Assert.That((f.Hdr.Enabled, f.Hdr.Threshold, f.Hdr.Offset, f.Hdr.BloomScale), Is.EqualTo(gms2 ? (false, 0f, 0f, 0f) : (true, 0.27f, 30f, 2f)));
+        var e = FieldData.FromEntry(packs, Row(new XElement("drop", new XAttribute("maplevel", ""), new XAttribute("dropRank", "")),
+            new XElement("hdr", new XAttribute("threshold", "0.5"))));
+        Assert.That((e.MapLevel, e.DropRank), Is.EqualTo((gms2 ? 1 : 0, 0u)));
+        Assert.That((e.Hdr.Enabled, e.Hdr.Threshold), Is.EqualTo((true, 0.5f)), "<hdr> turns it on");
+    }
+
     [Test, GameData]
     public void EveryFieldsIntPropertiesReadAsTheClientReadsThem()
     {
@@ -98,6 +117,8 @@ public class FieldDataIntPropertiesSweepTests
             if ((int?)fd.Attribute("id") is int id) rows[id] = fd;
         }
         Assert.That(rows, Is.Not.Empty);
+        bool gms2 = LobbyFeatures.RegionOf(packs) == 2;   // the global ctor's map level is 1
+        var table = WorldMap.WorldMapTable.Load(packs, _ => "", _ => null);
 
         var problems = new List<string>();
         var byProp = new Dictionary<string, int>();
@@ -106,11 +127,13 @@ public class FieldDataIntPropertiesSweepTests
         {
             var env = FieldData.SelectedEnvironment(packs, fd);
             var ours = FieldData.FindById(packs, id);
+            if (table.FindField((uint)id) is { } onMap && onMap.MapLevel != ours.MapLevel)
+                problems.Add($"field {id}: the world map has level {onMap.MapLevel}, the field {ours.MapLevel}");
             foreach (var p in Props)
             {
                 var e = p.Element == "property" ? env.Element("property") ?? fd.Element("property") : env.Element(p.Element);
                 if (e?.Attribute(p.Name) != null) present++;
-                int want = Query(e, p.Name, p.Default);
+                int want = Query(e, p.Name, p.Name == "maplevel" && gms2 ? 1 : p.Default);
                 if (Bools.Contains(p.Name)) want = want != 0 ? 1 : 0;
                 int got = p.Ours(ours);
                 if (got == want) continue;

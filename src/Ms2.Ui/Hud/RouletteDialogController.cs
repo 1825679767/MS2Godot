@@ -111,7 +111,7 @@ public sealed class RouletteDialogController : UiController
         if (Host?.Entity == null || board.Items.Count != RouletteBoard.SlotCount) return;
         for (int i = 0; i < RouletteBoard.SlotCount; i++)
         {
-            var item = MakeItem(board.Items[i]);
+            var item = MakeItem(board.Items[i], Item.CreatePlain);
             if (item == null) continue;
             string bind = $"{TypeName}_{i + 1}";
             Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, i, IconType, 0);   // CreateItemInfoSlot
@@ -121,9 +121,11 @@ public sealed class RouletteDialogController : UiController
         Host.Set(Host.Entity, "selectedIndex", 1);
     }
 
-    Item MakeItem(RouletteItem r)
+    /// <summary>An item of the board, as the slots bind it (<see cref="Item.CreatePlain(ItemDataTable, int, int)"/>) or as its tooltip
+    /// makes it (<see cref="Item.Create(ItemDataTable, int, int)"/>).</summary>
+    Item MakeItem(RouletteItem r, Func<ItemDataTable, int, int, Item> make)
     {
-        var item = Item.Create(Model.Tables.Items, r.ItemId, r.Rarity);
+        var item = make(Model.Tables.Items, r.ItemId, r.Rarity);
         if (item != null) item.Count = (uint)Math.Max(r.Count, 1);
         return item;
     }
@@ -183,7 +185,7 @@ public sealed class RouletteDialogController : UiController
         var spin = board.Spins[index];
         if (board.Spins.Count == 1) RewardNotice(spin.ItemId, spin.Rarity);
         else PlayStart(MultiStartSound);
-        var item = Item.Create(Model.Tables.Items, spin.ItemId, spin.Rarity);
+        var item = Item.CreatePlain(Model.Tables.Items, spin.ItemId, spin.Rarity);
         if (item != null) item.Count = (uint)Math.Max(spin.Count, 1);
         board.SpinIndex = ++index;
         if (index < board.Spins.Count)
@@ -211,7 +213,7 @@ public sealed class RouletteDialogController : UiController
         else return null;
         int index = slot - 1;
         if ((uint)index >= (uint)board.Items.Count) return null;
-        var item = MakeItem(board.Items[index]);
+        var item = MakeItem(board.Items[index], Item.Create);
         if (item == null) return null;
         var tip = new ItemTooltip(Model, 0x800) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
         return tip.Fill(item) ? tip.Data : null;

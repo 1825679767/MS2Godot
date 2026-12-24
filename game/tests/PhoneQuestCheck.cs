@@ -242,24 +242,24 @@ public partial class PhoneQuestDriver : Node
     /// <summary>A screen that gets other safe edges with the same size: the open journal is laid out for them, and only then.</summary>
     async Task Edges()
     {
-        var (open, edges) = (Win, TouchScreen.TestSafe);
+        var (open, edges) = (Win, TouchDisplay.TestSafe);
         // a done quest of the first category: a journal that is opened on it would show another list
         if (FirstQuest() < 0) { Win.List.List.Scroll.Jump(0); Win.Mark(Win.List); await Tap(Win.List, "chapter " + Quests.Row(0).Chapter); }
         Quests.PickRow(FirstQuest());
         await Frames(2);
         var shown = (Quests.Tab, Quests.SubTab, Quests.SelectedId, Quests.Id);
         Check(shown is { Tab: 0, SubTab: 2, Id: not 0 } && shown.SelectedId == shown.Id, $"a done quest is selected before the edges change: {shown}");
-        TouchScreen.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
+        TouchDisplay.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
         await Seconds(1.2);
         Check(Win != null && Win != open && Win.M.SafeLeft > open.M.SafeLeft, "other safe edges lay the open journal out again");
         var now = (Quests.Tab, Quests.SubTab, Quests.SelectedId, Quests.Id);
         Check(now == shown, $"the journal keeps its lists and its quest: {shown} before, {now} after");
         await Look("other-edges");
         open = Win;
-        TouchScreen.TestSafe = new Vector4(TouchScreen.TestSafe.Z, 0, TouchScreen.TestSafe.X, 0);
+        TouchDisplay.TestSafe = new Vector4(TouchDisplay.TestSafe.Z, 0, TouchDisplay.TestSafe.X, 0);
         await Seconds(1.2);
         Check(Win == open, "a device turned upside down keeps the open journal");
-        TouchScreen.TestSafe = edges;
+        TouchDisplay.TestSafe = edges;
         await Seconds(1.2);
         Check(Win != null && Win != open && Win.M.SafeLeft < open.M.SafeLeft, "the first edges lay it out again");
     }
