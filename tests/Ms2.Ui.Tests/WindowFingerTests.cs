@@ -189,11 +189,12 @@ public class WindowFingerTests
     public void AFigureIsTurnedAndTwoFingersZoomIt()
     {
         var figure = new FingerPlace(FingerHit.None, FingerSpot.Turn);
-        var b = new Bench((x, y) => figure).Down(50, 60).Move(100, 60);
+        var b = new Bench((x, y) => figure).Down(50, 60).Move(100, 60).Frames(1);
         Assert.That((b.One(FingerAct.RightPress).X, b.Log.Last(e => e.Act == FingerAct.Move).X, b.Finger.Pressed), Is.EqualTo((50f, 100f, true)));
         Assert.That(b.Up(120, 60).Acts, Is.EqualTo(new[] { FingerAct.Away, FingerAct.Move, FingerAct.RightPress, FingerAct.Move, FingerAct.Move, FingerAct.RightRelease, FingerAct.Away }));
         Assert.That(new Bench((x, y) => figure).Down(50, 60).Frames(40).Move(100, 60).Count(FingerAct.RightPress), Is.EqualTo(1), "after a rest too");
-        Assert.That(new Bench((x, y) => figure).Tap(50, 60).Acts, Has.One.EqualTo(FingerAct.Press).And.No.Member(FingerAct.RightPress));
+        var tap = new Bench((x, y) => figure).Tap(50, 60);
+        Assert.That((tap.Count(FingerAct.Press), tap.Count(FingerAct.RightPress)), Is.EqualTo((1, 0)));
         var late = new Bench((x, y) => figure).Down(100, 100).Move(130, 100).Down(200, 100, 1).Move(330, 100, 1);
         Assert.That((late.Count(FingerAct.RightCancel), late.Wheel), Is.EqualTo((1, 2)));
         Assert.That(late.Up(330, 100, 1).Up(130, 100).Acts, Has.No.Member(FingerAct.RightRelease));

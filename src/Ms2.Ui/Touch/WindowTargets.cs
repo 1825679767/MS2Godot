@@ -97,13 +97,14 @@ public static class WindowTargets
         return null;
     }
 
-    /// <summary>What lies under the finger is the picture of a figure (scaleform.ms2.entity.AvatarController), not a button on it.</summary>
+    /// <summary>What lies under the finger is the picture of a figure, not a button on it: every movie with one (AvatarController) calls it
+    /// m_mouseArea and turns it with the right button.</summary>
     static bool OnFigure(AsDisplayObject hit, AsDisplayObject target, AsDisplayObject window)
     {
         for (var o = hit; o != null && o != window; o = o.Parent)
         {
-            if (UiScrollPolicy.HasClass(o, "AvatarController")) return true;
-            if (o == target && o.name != "m_mouseArea") return false;
+            if (o.name == "m_mouseArea" && Listens(o, RightEvents)) return true;
+            if (o == target) return false;
         }
         return false;
     }
