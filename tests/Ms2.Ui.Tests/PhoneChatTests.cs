@@ -11,8 +11,8 @@ namespace Ms2.Ui.Tests;
 /// <summary>The chat of a phone without a drawing, in pixels of a 3120x1440 screen of 512 dpi: two chat tabs and a group chat.</summary>
 public class PhoneChatTests
 {
-    internal static readonly PhoneChatPlaces Right = new(new(2511, 471, 605, 141), new(706, 844, 524, 212), new(150, 0, 1256, 1440), 0, true, 1);
-    static readonly PhoneChatPlaces Left = new(new(2511, 471, 605, 141), new(1890, 844, 524, 212), new(1720, 0, 1256, 1440), 0, false, 1);
+    internal static readonly PhoneChatPlaces Right = new(new(2511, 471, 605, 141), new(706, 844, 524, 212), new(150, 0, 1256, 1440), 0, true, false, 1);
+    static readonly PhoneChatPlaces Left = new(new(2511, 471, 605, 141), new(1890, 844, 524, 212), new(1720, 0, 1256, 1440), 0, false, false, 1);
 
     PhoneChat chat;
     PhoneTalkPage talk;
@@ -57,7 +57,34 @@ public class PhoneChatTests
     void OpenGroupMenu() { OpenGroup(); Tap(chat.TabRect(GroupTab)); }
     void Expect(params string[] names) => Assert.That(sent, Is.EqualTo(names));
 
+    /// <summary>Four rows need more height than the window has under its tabs while a keyboard is up: the menu goes up over the tabs.</summary>
+    [TestCase(0, 1394)]
+    [TestCase(780, 772)]
+    public void AGroupsMenuShowsAllItsRowsAboveTheKeyboard(double keyboard, double end)
+    {
+        chat.Place(Right with { Room = new(150, 72, 1260, 1322), KeyboardTop = keyboard });
+        OpenGroupMenu();
+        Assert.That(chat.RowCount, Is.EqualTo(4));
+        Assert.That(chat.ListRect.H, Is.EqualTo(4 * PhoneChatSizes.Row));
+        Assert.That(chat.ListRect.Bottom, Is.LessThanOrEqualTo(end));
+        Assert.That(chat.ListRect.Y, Is.GreaterThanOrEqualTo(72));
+    }
+
     // ---- closed and open
+
+    /// <summary>The line may stand beside the map, its button then in the middle of the left hand's room.</summary>
+    [Test]
+    public void AButtonInTheMiddleOfTheRoomIsAboveTheWindow()
+    {
+        chat.Place(Left with { Line = new(1913, 244, 605, 141) });
+        chat.Open();
+        Assert.That((chat.WindowRect.X, chat.WindowRect.Right), Is.EqualTo((1721, 2976)), "the whole room");
+        Assert.That(chat.WindowRect.Y, Is.EqualTo(chat.BubbleRect.Bottom), "under the button");
+        Assert.That(chat.WindowRect.Bottom, Is.EqualTo(952));
+        chat.Place(Left);
+        Assert.That(chat.WindowRect.Y, Is.EqualTo(260));
+        Assert.That(chat.WindowRect.Right, Is.LessThanOrEqualTo(chat.BubbleRect.X), "beside the button");
+    }
 
     [Test]
     public void ATapOnTheLineOrTheButtonOpensAndTheButtonCloses()

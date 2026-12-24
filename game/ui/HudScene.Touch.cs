@@ -527,6 +527,7 @@ public partial class HudScene
         }
         SetTouchOpen(TouchOpen.None);
         touchLayout.Resolve(size.X, size.Y, dpi, Settings.TouchSize, Settings.TouchLeftHanded, insets.X, insets.Y, insets.Z, insets.W, floor, compact);
+        touchSettle = TouchSettleSeconds;       // the map and the bars take their new size a moment later
         touchReader.ChainPlace = Math.Min(touchChainPlace, touchLayout.PagePlaces - 1);
         touchSlotWait = 0;
         for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++) touchLayout.Show(b, true);

@@ -34,9 +34,10 @@ public readonly record struct PhoneRow(string Label, string Detail = "", string 
 /// Where the phone chat may stand, in the units of the stage it is drawn on. The closed line and the fading lines have their
 /// places in the table of the touch controls; <paramref name="Room"/> is what the open window may use, <paramref name="KeyboardTop"/>
 /// the upper edge of the phone's keyboard (0 without one) and <paramref name="Scale"/> the units of one pixel of a 512 dpi screen,
-/// in which the sizes of <see cref="PhoneChatSizes"/> are given.
+/// in which the sizes of <see cref="PhoneChatSizes"/> are given. <paramref name="LineOnLeft"/>: the closed line stands in the left half
+/// of the screen, its button at the left end. A line or fading lines without a size have no room now and do not show.
 /// </summary>
-public readonly record struct PhoneChatPlaces(ChatRect Line, ChatRect Feed, ChatRect Room, double KeyboardTop, bool RightHanded, double Scale);
+public readonly record struct PhoneChatPlaces(ChatRect Line, ChatRect Feed, ChatRect Room, double KeyboardTop, bool RightHanded, bool LineOnLeft, double Scale);
 
 /// <summary>The sizes of the phone chat in pixels of a 512 dpi screen, where 141 are the 7 mm a finger needs.</summary>
 public static class PhoneChatSizes
@@ -46,7 +47,7 @@ public static class PhoneChatSizes
     public const double BubbleW = 99, BubbleH = 93, Strip = 51, StripGap = 6, StripPad = 15, LineText = 34;
     public const double FeedStep = 44, FeedText = 34;
     // open
-    public const double WindowW = 1255, Top = 260, Bottom = 952, KeyboardGap = 8, LeastH = 374;
+    public const double WindowW = 1255, WindowLeast = 900, Top = 260, Bottom = 952, KeyboardGap = 8, LeastH = 374;
     public const double Tab = 96, TabGap = 6, TabPad = 70, TabLeast = 200, TabStart = 154, TabText = 46, PlusX = 10;
     public const double LogX = 76, LogRight = 24, LogPad = 16, LogText = 40, ThumbX = 18, ThumbW = 44, ThumbLeast = 60;
     public const double Input = 120, InputGap = 4, Split = 523.6, TextPad = 24, TextH = 50, Edge = 6;
@@ -339,7 +340,7 @@ public sealed class PhoneChat : IDrawnWindow
     {
         var was = Places;
         if (was.Line == places.Line && was.Feed == places.Feed && was.Room == places.Room && was.KeyboardTop == places.KeyboardTop
-            && was.RightHanded == places.RightHanded && was.Scale == places.Scale) return;
+            && was.RightHanded == places.RightHanded && was.LineOnLeft == places.LineOnLeft && was.Scale == places.Scale) return;
         Places = places;
         double width = LogRect.W;
         bool scaled = was.Scale != places.Scale;
@@ -390,20 +391,28 @@ public sealed class PhoneChat : IDrawnWindow
         var line = Places.Line;
         double finger = Math.Min(PhoneChatSizes.Finger * s, line.H);
         LineRect = line;
-        BubbleRect = new(line.Right - finger, line.Y + (line.H - finger) / 2, finger, finger);
-        double bw = PhoneChatSizes.BubbleW * s, bh = PhoneChatSizes.BubbleH * s, sh = PhoneChatSizes.Strip * s;
-        BubbleDrawn = new(line.Right - bw, line.Y + (line.H - bh) / 2, bw, bh);
-        StripRect = new(line.X, line.Y + (line.H - sh) / 2, Math.Max(0, BubbleDrawn.X - PhoneChatSizes.StripGap * s - line.X), sh);
+        bool leftEnd = Places.LineOnLeft;      // the button is at the line's outer end
+        BubbleRect = new(leftEnd ? line.X : line.Right - finger, line.Y + (line.H - finger) / 2, finger, finger);
+        double bw = PhoneChatSizes.BubbleW * s, bh = PhoneChatSizes.BubbleH * s, sh = PhoneChatSizes.Strip * s, gap = PhoneChatSizes.StripGap * s;
+        if (line.W <= 0) bw = bh = sh = 0;
+        BubbleDrawn = new(leftEnd ? line.X : line.Right - bw, line.Y + (line.H - bh) / 2, bw, bh);
+        StripRect = new(leftEnd ? line.X + bw + gap : line.X, line.Y + (line.H - sh) / 2, Math.Max(0, line.W - bw - gap), sh);
 
         var room = Places.Room;
-        double top = PhoneChatSizes.Top * s, bottom = PhoneChatSizes.Bottom * s;
+        double top = Math.Max(room.Y, PhoneChatSizes.Top * s), bottom = PhoneChatSizes.Bottom * s;
         if (room.H > 0) bottom = Math.Min(bottom, room.Bottom);
         if (Places.KeyboardTop > 0) bottom = Math.Min(bottom, Places.KeyboardTop - PhoneChatSizes.KeyboardGap * s);
         if (bottom - top < PhoneChatSizes.LeastH * s) top = Math.Max(0, bottom - PhoneChatSizes.LeastH * s);
-        // in the left-handed layout the button that closes the window stands on the window's side: the window ends beside it
-        double right = room.Right;
-        if (!Places.RightHanded && BubbleRect.Y < bottom && BubbleRect.Bottom > top) right = Math.Min(right, BubbleRect.X);
-        double w = Math.Min(PhoneChatSizes.WindowW * s, right - room.X), x = Places.RightHanded ? room.X : right - w;
+        // the button closes the window; where it stands on the window's side (left-handed, or a line on the left) the window ends beside it
+        double left = room.X, right = room.Right;
+        if (line.W > 0 && BubbleRect.Y < bottom && BubbleRect.Bottom > top)
+        {
+            double from = leftEnd ? Math.Max(left, BubbleRect.Right) : left, to = leftEnd ? right : Math.Min(right, BubbleRect.X);
+            // a button in the middle of the window's room leaves too little beside it: the window begins under the button
+            if (to - from < PhoneChatSizes.WindowLeast * s && bottom - BubbleRect.Bottom >= PhoneChatSizes.LeastH * s) top = BubbleRect.Bottom;
+            else (left, right) = (from, to);
+        }
+        double w = Math.Min(PhoneChatSizes.WindowW * s, right - left), x = Places.RightHanded ? left : right - w;
         double row = PhoneChatSizes.Row * s, input = bottom - PhoneChatSizes.Input * s;
         WindowRect = new(x, top, w, bottom - top);
         PanelRect = new(x, top + row, w, input - PhoneChatSizes.InputGap * s - top - row);
@@ -632,7 +641,10 @@ public sealed class PhoneChat : IDrawnWindow
             default:
                 double w = Math.Min(PhoneChatSizes.MenuW * s, WindowRect.W);
                 double x = List == PhoneChatList.Plus || listTab >= strip.Length ? left : TabRect(listTab).X;
-                ListRect = new(Math.Clamp(x, left, right - w), under, w, Math.Min(h, WindowRect.Bottom - under));
+                // all its rows are seen: it may reach under the window, and up over the tabs where a keyboard is below
+                double end = Places.KeyboardTop > 0 ? Places.KeyboardTop - PhoneChatSizes.KeyboardGap * s : Math.Max(WindowRect.Bottom, Places.Room.Bottom);
+                double y = Math.Max(Math.Min(Places.Room.Y, WindowRect.Y), Math.Min(under, end - h));
+                ListRect = new(Math.Clamp(x, left, right - w), y, w, Math.Min(h, end - y));
                 break;
         }
         MoveList(0);
@@ -733,6 +745,9 @@ public sealed class PhoneChat : IDrawnWindow
     /// <summary>Time matters: a finger is held, lines fade, or a group chat's window has to follow its tab.</summary>
     public bool Counting => settleLater || membersLater || Pressing && !moved && !handled && pressed.Part is PhoneChatPiece.Tab or PhoneChatPiece.Log || feedText[^1] != null
         || Shown?.Field?.Dragging == true;
+
+    /// <summary>What became of the last press, for a test's message.</summary>
+    public string PressState => $"{pressed.Part} {pressed.Index}, held {held:0.00} s, moved {moved}, handled {handled}";
 
     public void MouseMove(double x, double y)
     {

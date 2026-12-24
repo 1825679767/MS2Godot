@@ -57,7 +57,20 @@ public partial class PhoneChatDriver : Node
     void Check(bool ok, string what) { if (!ok) Fail(what); }
 
     async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
-    async Task Seconds(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
+    /// <summary>By the clock and in whole frames: a timer would count the long frame of a picture just saved.</summary>
+    async Task Seconds(double s)
+    {
+        await Frames(2);
+        for (ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); Time.GetTicksMsec() < end;) await Frames(1);
+    }
+
+    /// <summary>The touch controls' table looks again at the parts' sizes for a while after a change.</summary>
+    async Task Settled()
+    {
+        await Frames(2);
+        while (Get<double>("touchSettle") > 0) await Frames(1);
+        await Seconds(0.2);
+    }
 
     public override void _Process(double delta)
     {
@@ -161,12 +174,26 @@ public partial class PhoneChatDriver : Node
         float fault = (Arg("--fault") ?? "0").ToFloat();
         var bubble = OnScreen(Chat.BubbleDrawn);
         bubble.Position += new Vector2(fault, 0);
-        var seen = Differs(with, without, bubble.Grow(6 + Math.Abs(fault)));
+        var strip = OnScreen(Chat.StripRect);
+        float gap = Math.Max(strip.Position.X - bubble.End.X, bubble.Position.X + fault - strip.End.X);     // the strip is not to be seen in the button's box
+        var seen = Differs(with, without, bubble.Grow(gap - 1.5f + Math.Abs(fault)));
         GD.Print($"phone chat: {hand}button drawn at {seen}, placed at {bubble}");
         Check(Math.Abs(seen.GetCenter().X - bubble.GetCenter().X) <= 1.5f && Math.Abs(seen.GetCenter().Y - bubble.GetCenter().Y) <= 1.5f,
             $"the button is drawn at {seen}, its place is {bubble}");
-        var strip = OnScreen(Chat.StripRect);
         Check(Math.Abs(strip.GetCenter().Y - bubble.GetCenter().Y) <= 1f, $"the strip {strip} and the button {bubble} are not on one line");
+    }
+
+    /// <summary>The closed line and the fading lines stand where the touch controls' table has them.</summary>
+    void Placed(bool lean)
+    {
+        var places = Get<Ms2.Ui.Touch.TouchHudPlaces>("touchPlaces");
+        foreach (var (part, r) in new[] { (Ms2.Ui.Touch.TouchHudPart.ChatLine, Chat.Places.Line), (Ms2.Ui.Touch.TouchHudPart.ChatText, Chat.Places.Feed) })
+        {
+            var want = new Rect2(places.X(part), places.Y(part), places.Width(part), places.Height(part));
+            var at = OnScreen(r);
+            GD.Print($"phone chat: {hand}{(lean ? "compact" : "full")} controls, {part} at {at.Position.X:0}..{at.End.X:0} / {at.Position.Y:0}..{at.End.Y:0}");
+            Check(want.Size.X > 0 && (at.Position - want.Position).Abs().Length() < 1.5f && (at.Size - want.Size).Abs().Length() < 1.5f, $"{part} is at {at}, its place is {want}");
+        }
     }
 
     void Finger(string what, ChatRect r)
@@ -212,8 +239,15 @@ public partial class PhoneChatDriver : Node
         var chat = Chat;
         if (chat == null) { Fail("the chat has no phone form"); return; }
         Check(!chat.IsOpen, "open at the start");
+        foreach (var mode in new[] { TouchOptions.Mode.Off, TouchOptions.Mode.On })
+        {
+            Settings.TouchCompactControls = mode;       // switched while playing
+            await Seconds(0.5);
+            Placed(mode == TouchOptions.Mode.On);
+        }
         Lines();
         await Frames(4);
+        await Settled();
         await Measured();
         Finger("the button", chat.BubbleRect);
 
@@ -224,12 +258,10 @@ public partial class PhoneChatDriver : Node
         var window = OnScreen(chat.WindowRect);
         var screen = new Rect2(Vector2.Zero, GetWindow().Size);
         Check(screen.Encloses(window), $"the window {window} leaves the screen {screen.Size}");
-        float keys = System.Environment.GetEnvironmentVariable("MS2_TOUCH_KEYBOARD").ToFloat();
-        Check(window.End.Y <= screen.End.Y - keys, $"the window ends at {window.End.Y}, the keyboard begins at {screen.End.Y - keys}");
         Finger("the plus", chat.PlusRect);
         Finger("the target button", chat.TargetRect);
         Finger("the emoticon button", chat.EmoticonRect);
-        for (int i = 0; i < chat.TabCount; i++) if (chat.TabTouch(i).W > 0) Finger("tab " + i, chat.TabTouch(i));
+        for (int i = 0; i < chat.TabCount; i++) if (chat.TabRect(i).X >= chat.TabsRect.X && chat.TabRect(i).Right <= chat.TabsRect.Right) Finger("tab " + i, chat.TabTouch(i));
         Order(chat.PlusRect);
 
         await Tap(chat.PlusRect);
@@ -250,6 +282,10 @@ public partial class PhoneChatDriver : Node
         await Frames(3);
         Check(chat.Shown.Field.Text == "hello all", $"the typed line is \"{chat.Shown.Field.Text}\"");
         await Look("typed");
+        float keys = System.Environment.GetEnvironmentVariable("MS2_TOUCH_KEYBOARD").ToFloat();
+        var above = OnScreen(chat.WindowRect);
+        Check(above.End.Y <= screen.End.Y - keys, $"the window ends at {above.End.Y}, the keyboard begins at {screen.End.Y - keys}");
+        Check(above.End.Y < window.End.Y, "the keyboard does not make the window lower");
         int talk = chat.SelectedTab, group = -1;
         for (int i = 0; i < chat.TabCount; i++) if (chat.IsGroupTab(i)) group = i;
         Check(group >= 0, "the group chat has no tab");
@@ -259,7 +295,9 @@ public partial class PhoneChatDriver : Node
             Check(chat.SelectedTab == group, "a tap on the group's tab did not show it");
             await Look("group");
             await Tap(chat.TabRect(group), 0.7);
-            Check(chat.List == PhoneChatList.GroupMenu, $"holding the group's tab opened {chat.List}");
+            Check(chat.List == PhoneChatList.GroupMenu, $"holding the group's tab opened {chat.List} ({chat.PressState})");
+            var menu = OnScreen(chat.ListRect);
+            Check(screen.Encloses(menu) && menu.Size.Y >= OnScreen(chat.RowRect(0)).Size.Y * chat.RowCount - 1, $"the group's menu {menu} does not show its {chat.RowCount} rows");
             await Look("group-menu");
             await TapRow("$s_groupmessenger_show_userlist");
             Check(chat.List == PhoneChatList.Members, $"the members' row opened {chat.List}");

@@ -90,6 +90,23 @@ Three places are kept for short forms of the quest tracker and the chat: a quest
 minimap (over the stick where the skill buttons reach up to it), and a few fading lines over the menu's icons beside the stick
 (`TouchHudPart.QuestStrip`, `ChatLine`, `ChatText`; `TouchHudPlaces.OpenChat` is the room of the opened chat window).
 
+## The chat on a phone
+
+With "Compact chat" the chat is one line under the minimap: the newest message in its channel's colour, cut where the line
+ends, and a speech bubble at the outer end. The bubble counts the unread whispers and group messages. A tap on the line or the
+bubble opens the chat window; a tap outside, or on the bubble, closes it. While it is open the quest guide is put away.
+The window takes the finger also where it lies over the small map. Typing keeps it open, and it ends above the phone's keyboard.
+Experience, mesos and loot do not take the line: they fade past as up to four lines of plain text over the menu's icons, and
+stay in the chat window's history.
+
+Group chats are tabs of the same window, so a phone has no Group Chat button. The plus button makes a new tab or a new group
+chat. Holding a tab opens its menu: for a group its members, an invitation, its settings and leaving it.
+
+The line's place comes from the table above, so it moves with the button size, the hand, the menu's place and "Compact
+controls". It is left out while the table has no room for it. The sizes are in `PhoneChatSizes` (`src/Ms2.Ui/Hud/PhoneChat.cs`),
+the places in `PhoneChatTable.cs` beside it. The window of the chat and the opened touch menu or large map close each other.
+With "Original windows" on, the chat is the original's movie and this option does nothing.
+
 These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
 notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
 
@@ -176,7 +193,9 @@ own quests and party. `--part compact` plays the compact controls (`--boss NPC` 
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
-`MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard under the open chat.
+`MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
+`res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, and
+the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 `res://tests/phone_bag.tscn` opens the phone's bag in every state and measures each picture: contents in the middle, rows
@@ -190,7 +209,6 @@ and edges in line, margins kept, nothing cut or too small for a finger.
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
   the notice's button.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
-- The on-screen keyboard for chat.
 - Moving single buttons.
 
 ## Where it is in the code

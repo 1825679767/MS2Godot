@@ -74,7 +74,9 @@ public partial class HudScene
         // the open chat lies over the HUD parts it covers, and its taps are not theirs
         chat.Opened += () =>
         {
-            if (chat == phoneChat && groupMessenger is { } m && IsInstanceValid(m)) m.SwapDepthLayer(Ms2.Ui.CommonDepth.Dialog);
+            if (chat != phoneChat || groupMessenger is not { } m || !IsInstanceValid(m)) return;
+            m.SwapDepthLayer(Ms2.Ui.CommonDepth.Dialog);
+            if (touchOpen != TouchOpen.None) SetTouchOpen(TouchOpen.None);      // one of them is open at a time
         };
         return chat;
     }
@@ -125,26 +127,37 @@ public partial class HudScene
             var (movie, side) = groupWindows[i];
             if (IsInstanceValid(movie)) groupWindows[i] = (movie.ReplacedBy(() => NewGroupView(side)), side);
         }
-        touchPlaced = false;
+        // the chat's old parts are gone, nothing is put away for them any more, and the controls are placed again
+        touchMoved[(int)TouchHudPart.Chat] = touchMoved[(int)TouchHudPart.GroupChat] = null;
+        touchAway &= ~(1u << (int)TouchHudPart.Chat | 1u << (int)TouchHudPart.GroupChat);
+        touchPlaceLayout = -1;
         return true;
     }
 
     /// <summary>Per frame: the form when an option or the window changed, and the places. Nothing is made when nothing moved.</summary>
+    /// <summary>The phone's chat window is open, as the parts under it last saw it.</summary>
+    bool phoneChatOpen;
+
     void TickPhoneChat(double delta)
     {
         if (phoneChatRevision != Settings.TouchRevision) ShowChat();
+        if (phoneChatOpen != (phoneChat?.IsOpen == true))
+        {
+            phoneChatOpen = !phoneChatOpen;
+            FoldTouchMovies();      // the quest guide stands where the window opens
+        }
         if (phoneChat == null || !IsInstanceValid(groupMessenger) || groupMessenger.View is not { } view) return;
         if (!touchUp) RefreshTouchLayout(GetViewport(), delta);     // the controls refresh it themselves while they are up
         var place = view.GetGlobalTransformWithCanvas();
         double unit = Mathf.Abs(place.Scale.X);
         if (unit <= 0 || touchLayout.Width <= 0) return;
-        phoneChat.Place(PhoneChatTable.At(touchLayout, unit, place.Origin.X, phoneChat.IsOpen ? KeyboardHeight() : 0));
+        phoneChat.Place(PhoneChatTable.At(touchLayout, touchPlaced ? touchPlaces : null, unit, place.Origin.X, phoneChat.IsOpen ? KeyboardHeight() : 0));
     }
 
     /// <summary>The height of the system's keyboard over the window, in the units of the touch layout.</summary>
     double KeyboardHeight()
     {
-        float height = TouchTestKeyboard > 0f ? TouchTestKeyboard : OS.HasFeature("mobile") ? DisplayServer.VirtualKeyboardGetHeight() : 0f;
+        float height = TouchTestKeyboard > 0f ? (phoneChat.Shown?.InputFocused == true ? TouchTestKeyboard : 0f) : OS.HasFeature("mobile") ? DisplayServer.VirtualKeyboardGetHeight() : 0f;
         return height <= 0f ? 0 : height / Mathf.Max(0.01f, GetViewport().GetFinalTransform().Scale.X);
     }
 }

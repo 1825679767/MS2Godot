@@ -19,10 +19,10 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public partial class HudScene
 {
-    /// <summary>After a field entry the HUD's movies fill at different moments: until this long after it no part keeps a place it had
+    /// <summary>After a field entry the HUD's movies fill at different moments, and after a change of the layout they change size: until this long after it no part keeps a place it had
     /// to take while another one was not there yet.</summary>
     const double TouchSettleSeconds = 3.0;
-    const double TouchPlaceSeconds = 1.5, TouchPlaceCheckSeconds = 0.1;
+    const double TouchPlaceSeconds = 1.5, TouchPlaceSettleSeconds = 0.3, TouchPlaceCheckSeconds = 0.1;
     const int TouchParts = TouchHudPlaces.Parts;
     /// <summary>Stage units: the tracker's width and page bar, one of its rows with the gap, the notices' handle, and how far down the
     /// menu's own column of icons its bottom row starts.</summary>
@@ -73,8 +73,8 @@ public partial class HudScene
     object touchBuffRows;       // what draws the buffs: a strip of our own or the movie's manager
 
     /// <summary>Each frame while the controls are up. The parts are measured again when one comes or goes, when the tracker's list
-    /// or the layout changes, and every <see cref="TouchPlaceSeconds"/> for what changes inside them. Nothing moves while a finger is on
-    /// the interface, except with the layout.</summary>
+    /// or the layout changes, and every <see cref="TouchPlaceSeconds"/> for what changes inside them (sooner while the parts settle).
+    /// Nothing moves while a finger is on the interface, except with the layout.</summary>
     void RefreshTouchPlaces(double delta)
     {
         touchPlaceWait -= delta;
@@ -92,7 +92,7 @@ public partial class HudScene
         int quests = questGuideSide == null ? 0 : (int)questGuideSide.ListTop * 100 + questGuideSide.ListedRows;
         if (!changed && shown == touchPlaceShown && quests == touchPlaceQuests && touchPlaceWait > 0) return;
         touchPlaceQuests = quests;
-        touchPlaceWait = TouchPlaceSeconds;
+        touchPlaceWait = touchSettle > 0 ? TouchPlaceSettleSeconds : TouchPlaceSeconds;
         touchPlaceLayout = touchLayout.Resolved;
         if (touchSettle > 0) touchPlaces.Forget();
         PlaceTouchParts();
@@ -175,6 +175,7 @@ public partial class HudScene
             else SetTouchMovie(m, e, part, u);
         }
         if (unit <= 0f) return;
+        if (phoneChat != null) PhoneChatTable.Ask(touchPlaces, touchLayout);
         touchPlaces.Resolve(touchLayout, unit);
         touchPlaced = true;
         if (compact) PutTouchPartsAway();
@@ -705,10 +706,13 @@ public partial class HudScene
 
     MovieDialog touchScrollMovie;   // the chat window the finger is on
 
+    /// <summary>The phone's chat lies under a point: its open window covers the small map where the line leaves it no other room.</summary>
+    bool PhoneChatAt(Vector2 at) => phoneChat != null && groupMessenger is { } m && IsInstanceValid(m) && MovieDialog.IsViewShown(m) && m.View.HitsShapesAt(at);
+
     /// <summary>Whether the quests or a chat window lie under a point, and there the chat's lines.</summary>
     TouchPiece TouchPieceAt(Vector2 at)
     {
-        if (phoneChat != null && groupMessenger is { } phone && IsInstanceValid(phone) && MovieDialog.IsViewShown(phone) && phone.View.HitsShapesAt(at)) return TouchPiece.Taps;
+        if (PhoneChatAt(at)) return TouchPiece.Taps;
         if (questGuide is { } quests && IsInstanceValid(quests) && MovieDialog.IsViewShown(quests) && quests.View.HitsShapesAt(at)) return TouchPiece.Taps;
         if (TouchBuffAt(at)) return TouchPiece.Taps;      // held, it shows its tooltip
         if (TouchChatAt(at) is not { } m) return TouchPiece.None;

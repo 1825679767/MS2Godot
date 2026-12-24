@@ -37,7 +37,7 @@ public class TouchHudPlacesTests
     };
 
     /// <summary>With the largest interface too: the client's own chat, tracker and party have no room side by side then.</summary>
-    static readonly Screen[] AlsoLarge = Screens.Prepend(new("3120x1440 at 200 %, inset left", 3120, 1440, 512, 2f, L: 145)).ToArray();
+    internal static readonly Screen[] AlsoLarge = Screens.Prepend(new("3120x1440 at 200 %, inset left", 3120, 1440, 512, 2f, L: 145)).ToArray();
 
     static readonly Screen Wide = Screens.First(s => s.Name == "1920x1080");
 
@@ -46,7 +46,7 @@ public class TouchHudPlacesTests
 
     const float Bars = 226f, Row = 105f;   // the tracker's mission panel with its bar, and one quest
 
-    static TouchLayout Layout(Screen s, bool left, bool byStick)
+    internal static TouchLayout Layout(Screen s, bool left, bool byStick)
     {
         var layout = new TouchLayout();
         layout.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(s.Unit, byStick, s.Side));
@@ -62,7 +62,7 @@ public class TouchHudPlacesTests
     }
 
     /// <summary>One placing round: every part is measured and placed again.</summary>
-    static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false)
+    internal static void Round(TouchHudPlaces p, TouchLayout layout, Screen s, bool party = true, float mission = Bars, bool boss = true, float partyH = 224f, float mapH = 311f, bool free = false, bool compact = false, bool quest = false)
     {
         float u = s.Unit, from = s.Side, to = s.W - s.Side;
         void Set(P part, float x, float y, float w, float h, float min = 0) => p.Set(part, x, y, w * u, h * u, min * u);

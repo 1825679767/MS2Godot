@@ -479,26 +479,29 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
         rows.Clear();
         if (!chat.IsOpen || chat.List == PhoneChatList.None || chat.RowCount == 0) return;
         Ground(listGround, k, ListSymbol, chat.ListRect, 0);
+        // a list with more rows than room shows a part of them
+        Rid grounds = listGround.Cut(Over(R(chat.ListRect), k)), lines = rows.Cut(R(chat.ListRect));
         float pad = RowPad * s;
         for (int i = 0; i < chat.RowCount; i++)
         {
             var row = chat.Row(i);
             var r = chat.RowRect(i);
+            if (r.Bottom <= chat.ListRect.Y || r.Y >= chat.ListRect.Bottom) continue;
             bool chosen = chat.RowChosen(i);
             int frame = !row.On ? Disabled : (chat.Down(PhoneChatPiece.Row, i) ? PressedFrame : 0) + (chosen ? SelectedFrames : 0);
-            Ground(listGround, k, RowSymbol, r, frame);
+            DrawIn(grounds, Ground(pics, RowSymbol, (float)r.W / k, (float)r.H / k, frame), new Vector2((float)r.X, (float)r.Y) / k);
             var color = !row.On ? LabelOff : ColorOf(row.Color, chosen ? ChosenColor : Colors.White);
             float x = (float)r.X + pad, y = Middle(r).Y, end = (float)r.Right - pad;
             if (chat.List == PhoneChatList.Targets)
             {
-                if (row.Icon is { Length: > 0 } sign) DrawSign($"<img src='{sign}' width='20' height='18'>", x, r);
+                if (row.Icon is { Length: > 0 } sign) DrawSign(lines, $"<img src='{sign}' width='20' height='18'>", x, r);
                 x += 26 * rowStyle.Size / PictureText;      // every name starts at one place, with a megaphone or without
                 if (row.Detail is { Length: > 0 } price)
                 {
                     float gem = 22 * rowStyle.Size / PictureText;
-                    DrawSign("<img src='export_common_icon_merat'>", end - gem, r);
+                    DrawSign(lines, "<img src='export_common_icon_merat'>", end - gem, r);
                     end -= gem + 8 * s + text.Width(rowStyle, price);
-                    Line(rows, rowStyle, price, end, y, Colors.White);
+                    Line(lines, rows, rowStyle, price, end, y, Colors.White);
                     end -= pad;
                 }
             }
@@ -509,7 +512,7 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
                     float size = (float)r.H - 2 * pad;
                     if (image(picture) is { } face)
                     {
-                        RenderingServer.CanvasItemAddTextureRect(rows.Id, new Rect2(x, y - size / 2, size, size), face.GetRid());
+                        RenderingServer.CanvasItemAddTextureRect(lines, new Rect2(x, y - size / 2, size, size), face.GetRid());
                         rows.Pages.Add(face);
                     }
                     else { late = true; lateTime = 0; }
@@ -518,19 +521,19 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
                 if (row.Detail is { Length: > 0 } detail)
                 {
                     end -= text.Width(rowStyle, detail);
-                    Line(rows, rowStyle, detail, end, y, color);
+                    Line(lines, rows, rowStyle, detail, end, y, color);
                     end -= pad;
                 }
             }
-            Line(rows, rowStyle, Within(rowStyle, row.Label, end - x), x, y, color);
+            Line(lines, rows, rowStyle, Within(rowStyle, row.Label, end - x), x, y, color);
         }
     }
 
     // one of the client's inline pictures, in the middle of its row
-    void DrawSign(string html, float x, in ChatRect row)
+    void DrawSign(Rid ci, string html, float x, in ChatRect row)
     {
         var sign = text.Rich(rowStyle, html, 0, rowBox);
-        text.Draw(rows.Id, rowStyle, sign, new Rect2(x - 2, Middle(row).Y - sign.Height / 2 - 2, sign.Width + 4, sign.Height + 4), Vector2.Zero, Colors.White, rows.Pages, HorizontalAlignment.Left);
+        text.Draw(ci, rowStyle, sign, new Rect2(x - 2, Middle(row).Y - sign.Height / 2 - 2, sign.Width + 4, sign.Height + 4), Vector2.Zero, Colors.White, rows.Pages, HorizontalAlignment.Left);
     }
 
     // ---- the emoticon that is about to be sent
