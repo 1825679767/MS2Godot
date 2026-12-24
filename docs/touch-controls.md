@@ -275,7 +275,7 @@ equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
 `res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
-announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
+announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. It needs `--groupchat-fixture`, the group chat to play with. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 `res://tests/dialog_close_all.tscn` with `MS2_DIALOG_TOUCH` (`off`, `phone` or `tablet`) opens every window once and writes its place,

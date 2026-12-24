@@ -11,7 +11,7 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// The phone's chat in the running HUD (res://tests/phone_chat.tscn), used with taps through the window's own input: the closed
 /// line, the bubble, the tabs, the lists, a group chat, the typed line and the keyboard's room, for both hands, then the change to
-/// the chat windows and back. After "--": <c>--options-file F</c> (needed), <c>--size WxH</c>, <c>--safe l,t,r,b</c>,
+/// the chat windows and back. After "--": <c>--options-file F</c> and <c>--groupchat-fixture</c> (both needed), <c>--size WxH</c>, <c>--safe l,t,r,b</c>,
 /// <c>--keyboard H</c> (its height in pixels), <c>--out DIR</c> for a picture per state, <c>--fault N</c> moves the drawn bubble by N pixels, which
 /// the check must find. Quits with 1 on a failure.
 /// </summary>
@@ -24,6 +24,12 @@ public partial class PhoneChatCheck : Node
         if (PhoneChatDriver.Arg("--options-file") == null)
         {
             GD.Print("phone chat: FAIL no --options-file after \"--\": the check would write the shared user option files");
+            GetTree().Quit(2);
+            return;
+        }
+        if (!OS.GetCmdlineUserArgs().Contains("--groupchat-fixture"))
+        {
+            GD.Print("phone chat: FAIL no --groupchat-fixture after \"--\": offline there is no group chat without it");
             GetTree().Quit(2);
             return;
         }
@@ -119,6 +125,33 @@ public partial class PhoneChatDriver : Node
         if (held > 0) await Seconds(held);
         Button(at, false);
         await Frames(3);
+    }
+
+    /// <summary>A tap on a tab. On a small screen the strip may have to be pulled along first, until the tab's middle is in sight.</summary>
+    async Task TapTab(int index, double held = 0)
+    {
+        ChatRect tabs = Chat.TabsRect, tab = Chat.TabRect(index);
+        double middle = tab.X + tab.W / 2, by = middle < tabs.X ? tabs.X - tab.X : middle > tabs.Right ? tabs.Right - tab.Right : 0;
+        if (by != 0)
+        {
+            var strip = OnScreen(tabs);
+            float way = OnScreen(new ChatRect(tabs.X, tabs.Y, Math.Abs(by), tabs.H)).Size.X * Math.Sign(by);
+            var from = new Vector2(by > 0 ? strip.Position.X + 4 : strip.End.X - 4, strip.GetCenter().Y);
+            Button(from, true);
+            await Frames(2);
+            for (int i = 1; i <= 8; i++)
+            {
+                var at = from + new Vector2(way * i / 8, 0);
+                Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at, ButtonMask = MouseButtonMask.Left });
+                await Frames(1);
+            }
+            Button(from + new Vector2(way, 0), false);
+            await Frames(3);
+            tab = Chat.TabRect(index);
+            middle = tab.X + tab.W / 2;
+            Check(middle >= tabs.X && middle <= tabs.Right, $"the strip pulled by {way:0} pixels does not show tab {index}");
+        }
+        await Tap(Chat.TabRect(index), held);
     }
 
     /// <summary>The open list's row with this caption.</summary>
@@ -295,7 +328,7 @@ public partial class PhoneChatDriver : Node
         await Frames(3);
         Check(Chat.IsOpen && !MovieDialog.IsViewShown(movie), "the event's entrance comes over the chat that opens");
         portal.OnPacket(new Ms2.Net.Packets.GlobalPortalPacket.End());
-        await Frames(3);
+        await Seconds(0.2);
         Check(Get<MovieDialog>("globalPortalMovie") == null, "the event's end leaves its entrance");
     }
 
@@ -317,7 +350,7 @@ public partial class PhoneChatDriver : Node
     /// button still takes a finger; then the controls are up again.</summary>
     async Task Invited(int group)
     {
-        await Tap(Chat.TabRect(group), 0.7);
+        await TapTab(group, 0.7);
         await TapRow("$s_invitegroup_title");
         await Seconds(0.8);
         var side = Get<InviteGroupDialogController>("groupInvite");
@@ -400,11 +433,11 @@ public partial class PhoneChatDriver : Node
         Check(group >= 0, "the group chat has no tab");
         if (group >= 0)
         {
-            await Tap(chat.TabRect(group));
+            await TapTab(group);
             Check(chat.SelectedTab == group, "a tap on the group's tab did not show it");
             float behind = Ground(await Shot("group"));
             Check(Math.Abs(behind - ground) < 0.03f, $"the ground behind the group's lines is {behind:0.000} bright, behind the chat's {ground:0.000}");
-            await Tap(chat.TabRect(group), 0.7);
+            await TapTab(group, 0.7);
             Check(chat.List == PhoneChatList.GroupMenu, $"holding the group's tab opened {chat.List} ({chat.PressState})");
             var menu = OnScreen(chat.ListRect);
             Check(screen.Encloses(menu) && menu.Size.Y >= OnScreen(chat.RowRect(0)).Size.Y * chat.RowCount - 1, $"the group's menu {menu} does not show its {chat.RowCount} rows");
@@ -414,7 +447,8 @@ public partial class PhoneChatDriver : Node
             await Look("members");
             chat.CloseList();
             await Invited(group);
-            await Tap(chat.TabRect(talk));
+            await TapTab(talk);
+            Check(chat.SelectedTab == talk, "a tap on the chat's tab did not show it again");
         }
         string before = $"tab {chat.SelectedTab} of {chat.TabCount}, list {chat.List}";
         await Tap(chat.BubbleRect);
