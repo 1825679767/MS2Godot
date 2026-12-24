@@ -28,7 +28,7 @@ public partial class WorldMapTests
         public AsDisplayObject Entity => (AsDisplayObject)H.Entity;
         long now;
 
-        public static Atlas Open(bool native, Action<WorldMapController> setup, uint fieldId = Tria, UiModel model = null)
+        public static Atlas Open(bool native, Action<WorldMapController> setup, uint fieldId = Tria, UiModel model = null, double width = 1920, double height = 1080)
         {
             Packs();
             var a = new Atlas
@@ -43,7 +43,7 @@ public partial class WorldMapTests
                 a.W.Clock = () => a.now;
             }
             else (_, a.P) = src.Open(a.C.Movie, r => r.Budget = 200_000_000);
-            (a.P.StageW, a.P.StageH) = (1920, 1080);
+            (a.P.StageW, a.P.StageH) = (width, height);
             a.H = new UiHost(a.P, a.C, model ?? HudShapedModel(50, 45));
             Assert.That(a.H.Load(), Is.True);
             a.Drain();
@@ -86,7 +86,7 @@ public partial class WorldMapTests
 
         // ---- the mouse, in the window's own places
 
-        (double X, double Y) On(double x, double y) => (Entity.x + x, Entity.y + y);
+        (double X, double Y) On(double x, double y) => (Entity.x + x * Entity.scaleX, Entity.y + y * Entity.scaleY);
         public void To(double x, double y) { var (gx, gy) = On(x, y); P.MouseMove(gx, gy); Pass(1); }
         public void Move(double x, double y) { To(x - 1, y); To(x, y); }
         /// <summary>A click where the mouse has rested: the movie's air taxi sign takes none while it still comes in.</summary>
@@ -438,6 +438,44 @@ public partial class WorldMapTests
         a.P.MouseButton(false); a.Pass(4);
         Assert.That(rig.Boxes, Is.Empty);
         Assert.That(a.Said.Where(s => s.StartsWith("on")), Is.Empty);
+    }
+
+    /// <summary>A stage smaller than the window: the interface at 150 and 200 % of a full HD screen, at 150 % of 2560x1440, and one that
+    /// is too narrow alone. The window is whole on it, its parts take the mouse where they are drawn, and it comes back to its size.</summary>
+    [GameData]
+    [TestCase(1280, 720)]
+    [TestCase(960, 540)]
+    [TestCase(2560 / 1.5, 960)]
+    [TestCase(1200, 1080)]
+    [TestCase(1920, 1080)]
+    public void ASmallStageHoldsTheWholeWindow(double width, double height)
+    {
+        void Whole(Atlas a, string when)
+        {
+            var (l, t) = a.Entity.LocalToGlobal(0, -10);
+            var (r, b) = a.Entity.LocalToGlobal(WorldMapWindow.Width, WorldMapWindow.Height);
+            Assert.That(l >= 0 && t >= 0 && r <= a.P.StageW && b <= a.P.StageH, Is.True, $"{when}: {l:F1},{t:F1} to {r:F1},{b:F1} on {a.P.StageW}x{a.P.StageH}");
+        }
+        void Size(Atlas a, double w, double h) { (double ow, double oh) = (a.P.StageW, a.P.StageH); (a.P.StageW, a.P.StageH) = (w, h); a.C.Resize(ow, oh, w, h); a.Pass(2); }
+
+        var a = Atlas.Open(true, null, width: width, height: height);
+        bool fits = width >= WorldMapWindow.Width + 8 && height >= WorldMapWindow.Height + 19;
+        Assert.That(a.W.Fit, fits ? Is.EqualTo(1) : Is.LessThan(1));
+        Whole(a, "opened");
+        var (x, y, w, h) = a.W.Box(new WorldMapHit(WorldMapSpot.Settings));
+        a.Hover(x + w / 2, y + h / 2); a.Pass(40);
+        Assert.That(a.W.Hover.Part, Is.EqualTo(WorldMapSpot.Settings));
+
+        a.Entity.x = a.Entity.y = 5000;
+        a.C.Layout(width, height);
+        if (!fits) Whole(a, "left at a corner");
+        Size(a, 1920, 1080);
+        Assert.That(a.W.Fit, Is.EqualTo(1));
+        Whole(a, "on the larger stage");
+        Size(a, 1280, 720);
+        Whole(a, "on the smaller stage");
+        a.Click(WorldMapWindow.CloseX + 14, WorldMapWindow.CloseY + 14);
+        Assert.That(a.C.IsClosed, Is.True, "its close button is where it is drawn");
     }
 
     /// <summary>The map goes on with the mouse beside the window, and its cursor stays over whatever else lies there.</summary>

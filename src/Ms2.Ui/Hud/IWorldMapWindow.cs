@@ -13,6 +13,12 @@ public interface IWorldMapWindow
     (double Width, double Height) CentredSize { get; }
     /// <summary>The window covers the whole screen and stays at its corner.</summary>
     bool CoversStage => false;
+    /// <summary>The stage the window stands on, before it is placed: one that is larger than the stage is drawn smaller.</summary>
+    void FitTo(double stageW, double stageH);
+    /// <summary>How much smaller it is drawn, 1 for its own size.</summary>
+    double Fit { get; }
+    /// <summary>The place nearest to another at which the whole window is on the stage.</summary>
+    (double X, double Y) Inside(double x, double y, double stageW, double stageH);
 
     /// <summary>The islands there are, and the one the world button goes back to; the window keeps the latter while it is open.</summary>
     void SetIslands(bool second, int island);

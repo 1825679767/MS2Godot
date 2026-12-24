@@ -5,7 +5,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Accessibility;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Tests;
 
@@ -16,7 +18,7 @@ public partial class WorldMapWindowDriver
 {
     int Fault => (int)Math.Ceiling(3 * Math.Max(1, Unit));
     /// <summary>How far a part may stand from its place, in units, and pixels at a scale below 1: letters are not as wide or high as their boxes by a part of one.</summary>
-    const double Loose = 1.4;
+    const double Loose = 1.45;   // two whole pixels from 1.38 pixels per unit on
 
     /// <summary>A part to measure: its box in the window, what of its ink counts, and where that has to be (null: not looked at, NaN: where
     /// its column is). The heights of a text are those of its first letter, a capital: what hangs under the line depends on the words.</summary>
@@ -36,6 +38,8 @@ public partial class WorldMapWindowDriver
             GD.Print($"world map window align: {screen.X}x{screen.Y}, corner {corner}, end {end}, a unit is {Unit:F3} pixels");
             Check(((corner + end) / 2 - screen / 2).Abs().X <= 1.5f, $"text {size}: the window opens in the middle of the screen, not at {(corner + end) / 2}");
             Check(corner.X >= 0 && corner.Y >= 0 && end.X <= screen.X && end.Y <= screen.Y, $"text {size}: the whole window is on the screen");
+            int letters = ((WorldMapCanvas)Movie.View.Native).TextPercent;
+            Check(letters * Unit >= 100 * WorldMapCanvas.LeastLetters - 1e-3 || letters == TextSizePolicy.MaxPercent, $"text {size}: the letters stay readable, {letters} % at {Unit:F3} pixels a unit");
             await Away(); await Seconds(0.5);
             await Measure($"window-{size}", Spots().ToList(), size == 100);
             await Click(On(WorldMapSpot.Settings)); await Away(); await Seconds(0.6);

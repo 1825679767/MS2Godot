@@ -37,9 +37,25 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         if (Native == null) return base.AlignEntity(stageW, stageH);
         if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
-        Host.Set(Host.Entity, "x", (stageW - w) / 2);
-        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        Place((stageW - w * Native.Fit) / 2, (stageH - h * Native.Fit) / 2);
         return true;
+    }
+
+    void Place(double x, double y)
+    {
+        Host.Set(Host.Entity, "x", x);
+        Host.Set(Host.Entity, "y", y);
+    }
+
+    /// <summary>A native window that is drawn smaller to fit the stage stays whole on it, also where the player left it.</summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        Native?.FitTo(stageW, stageH);
+        base.Layout(stageW, stageH);
+        if (Native is not { Fit: < 1 } || Host.Entity == null) return;
+        var (x, y) = Position();
+        var (nx, ny) = Native.Inside(x, y, stageW, stageH);
+        if (nx != x || ny != y) Place(nx, ny);
     }
 
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uiworldmapdialog.cpp:262)

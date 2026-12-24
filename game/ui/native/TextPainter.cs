@@ -129,6 +129,8 @@ public sealed partial class TextPainter
     /// <summary>Glyph raster pixels per screen unit: a label gets it from the engine while it is drawn, a canvas filled outside
     /// of that gives it with every glyph.</summary>
     public float Oversampling { get; private set; } = 1;
+    /// <summary>Screen pixels per unit.</summary>
+    public float Unit => screen;
 
     /// <summary>Takes the scale and the viewport's font oversampling <paramref name="on"/> is drawn with. True when one of them
     /// changed: the texts drawn so far are to be drawn again.</summary>

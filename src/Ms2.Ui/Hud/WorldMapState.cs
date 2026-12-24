@@ -60,6 +60,9 @@ public class WorldMapState : IWorldMapWindow
     public AsObject Open(UiHost host) => Opening?.Invoke(host);
     public virtual (double Width, double Height) CentredSize => default;
     public virtual bool CoversStage => false;
+    public virtual double Fit => 1;
+    public virtual void FitTo(double stageW, double stageH) { }
+    public virtual (double X, double Y) Inside(double x, double y, double stageW, double stageH) => (x, y);
 
     // ---- the worlds
 

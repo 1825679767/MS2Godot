@@ -155,6 +155,11 @@ public sealed partial class WorldMapCanvas : NativeWindowCanvas
         return NewPart(symbol, (int)spot, p => DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), At(x, y)));
     }
 
+    // a fifteen unit letter, the smallest but a few, stays about thirteen pixels high
+    internal const float LeastLetters = .85f;
+    protected override float LeastUnit => LeastLetters;
+    protected override void LettersGrown(float by) => host.GrowSearch(by);
+
     protected override void Fill()
     {
         var d = win.TakeDirty();

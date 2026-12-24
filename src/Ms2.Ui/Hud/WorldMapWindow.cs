@@ -57,7 +57,30 @@ public sealed class WorldMapWindow : WorldMapState, IDrawnWindow
     public Func<long> Clock = static () => Environment.TickCount64;
 
     /// <summary>The title's sign stands ten units over the window, and the original counts it.</summary>
-    public override (double Width, double Height) CentredSize => (1699.09, 1003.06);
+    public override (double Width, double Height) CentredSize => (1699.09, Height + SignHeight);
+    const double SignHeight = 10.06;
+
+    /// <summary>Ours: the original's window is larger than the stage of a small screen or a large interface, which hides its close
+    /// button. This one is drawn smaller there, with a little of the stage around it.</summary>
+    public override double Fit => fit;
+    double fit = 1;
+    const double FitMargin = 4;
+    /// <summary><see cref="Fit"/> is another one.</summary>
+    public Action Fitted;
+
+    public override void FitTo(double stageW, double stageH)
+    {
+        double now = FitOn(stageW, stageH);
+        if (now == fit) return;
+        fit = now;
+        Fitted?.Invoke();
+    }
+
+    public static double FitOn(double stageW, double stageH) =>
+        stageW > 0 && stageH > 0 ? Math.Min(1, Math.Min(stageW / (Width + 2 * FitMargin), stageH / (Height + SignHeight + 2 * FitMargin))) : 1;
+
+    public override (double X, double Y) Inside(double x, double y, double stageW, double stageH) =>
+        (Math.Clamp(x, 0, Math.Max(0, stageW - Width * Fit)), Math.Clamp(y, SignHeight * Fit, Math.Max(SignHeight * Fit, stageH - Height * Fit)));
 
     public readonly ListScroll List = new() { MinThumb = ListThumb, MaxThumb = ListThumb };
 

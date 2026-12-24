@@ -397,6 +397,9 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected void Tooltip(object what, double x, double y, double width, double height)
     {
         var (gx, gy) = Entity.LocalToGlobal(x, y);
+        // a window that is drawn smaller has smaller parts on the stage
+        var (ex, ey) = Entity.LocalToGlobal(x + width, y + height);
+        (width, height) = (ex - gx, ey - gy);
         tooltipShown = true;
         Player.External?.Invoke("Tooltip", new[] { "createTooltip", TooltipId, what, Host.Obj(("x", gx), ("y", gy), ("width", width), ("height", height)) });
     }

@@ -34,16 +34,39 @@ public sealed class WorldMapWindowHost : NativeWindowHost
         Window.SearchTextSet = text => { if (Search != null && Search.text != text) { Search.text = text; Search.setSelection(text.Length, text.Length); } };
         Window.SearchFocus = on => { if (on != Window.SearchFocused) Player.SetFocus(on ? Search : null, null); };
         Window.View.DragChanged = on => Host?.Cursor?.TakePart(on);
+        Window.Fitted = TakeFit;
         controller.Native = Window;
     }
 
     /// <summary>The colour of a search that nobody types in.</summary>
     const uint SearchRest = 0xaaaaaa;
 
+    const double SearchLetters = 15;
+    double searchGrown = 1;
+
+    void TakeFit()
+    {
+        if (Entity != null) Entity.scaleX = Entity.scaleY = Window.Fit;
+    }
+
+    // what the window is dragged and kept on the stage by
+    protected override (double Width, double Height)? OuterSize => (WorldMapWindow.Width * Window.Fit, WorldMapWindow.Height * Window.Fit);
+
+    /// <summary>The letters typed into the search are as much larger as the canvas makes the others.</summary>
+    public void GrowSearch(double by)
+    {
+        if (Search == null || by == searchGrown || Search.defaultTextFormat is not AsTextFormat f) return;
+        searchGrown = by;
+        f.size = SearchLetters * by;
+        Search.defaultTextFormat = f;
+        Search.setTextFormat(f);
+    }
+
     protected override void Built(AsMovieClip e)
     {
+        TakeFit();
         const double Margin = 2;   // of a text field around its text
-        var f = Search = TextInput(e, "m_inputSearch", 15, WorldMapState.SearchMaxChars);
+        var f = Search = TextInput(e, "m_inputSearch", SearchLetters, WorldMapState.SearchMaxChars);
         (f.x, f.y) = (WorldMapWindow.SearchTextX + 3 - Margin, WorldMapWindow.SearchTextY + 2 - Margin);
         (f.width, f.height) = (WorldMapWindow.SearchTextWidth - 3 + 2 * Margin, WorldMapWindow.SearchHeight - 7);
         f.textColor = SearchRest;

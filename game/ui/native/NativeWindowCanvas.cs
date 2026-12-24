@@ -99,8 +99,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         Make();
         drawn.Changed = Wake;
         SetNotifyTransform(true);
-        textPercent = Settings.TextSize;
-        text.Follow(this);
+        Follow();
         drawn.MarkAll();
         Flush();
         Filled = true;
@@ -137,10 +136,34 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         Callable.From(() => tell(what)).CallDeferred();
     }
 
+    /// <summary>The screen pixels per unit under which the letters are made larger, up to the most the text size option gives, so
+    /// that a window drawn smaller than its own size stays readable; 0: they shrink with the window.</summary>
+    protected virtual float LeastUnit => 0;
+    /// <summary>How much larger than their own size the letters are to be, in percent; an option or a small window asks for it.</summary>
+    internal int TextPercent => textPercent;
+    /// <summary>The canvas is drawn at another size: its letters are <paramref name="by"/> times larger for <see cref="LeastUnit"/>.</summary>
+    protected virtual void LettersGrown(float by) { }
+
+    bool Follow()
+    {
+        bool changed = text.Follow(this);
+        int percent = Settings.TextSize;
+        if (LeastUnit > 0)
+        {
+            int least = Math.Clamp((int)Math.Ceiling(100 * LeastUnit / text.Unit), 100, TextSizePolicy.MaxPercent);
+            LettersGrown(least / 100f);
+            percent = Math.Max(percent, least);
+        }
+        if (percent == textPercent) return changed;
+        textPercent = percent;
+        grown.Clear();
+        return true;
+    }
+
     public override void _Notification(int what)
     {
         // drawn again by the engine: also when the screen pixels per unit change without the canvas moving
-        if (what == NotificationTransformChanged || what == NotificationDraw) { if (Filled && text.Follow(this)) drawn.MarkAll(); }
+        if (what == NotificationTransformChanged || what == NotificationDraw) { if (Filled && Follow()) drawn.MarkAll(); }
         else if (what == NotificationVisibilityChanged) { if (Filled && IsVisibleInTree()) Wake(); }
         else if (what == NotificationPredelete) Free_();
     }
@@ -163,9 +186,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     public void TextChanged()
     {
         if (!Filled) return;
-        textPercent = Settings.TextSize;
         grown.Clear();
-        text.Follow(this);
+        Follow();
         drawn.MarkAll();
     }
 
