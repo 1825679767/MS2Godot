@@ -81,6 +81,7 @@ public sealed partial class TextPainter
     {
         public ShapedGlyphs.Glyph[] Glyphs;
         public float Width, Baseline;     // the baseline under the top of the engine's line
+        public float Lower;               // how much lower the line stands for the glyphs it has from another face of the chain
         public bool Shadowed;     // its shadow glyphs were put in the font atlas together
     }
 
@@ -137,7 +138,11 @@ public sealed partial class TextPainter
         using (var line = new TextLine())
         {
             line.AddString(text, font, ramp);
-            run.Glyphs = ShapedGlyphs.Read(TextServerManager.GetPrimaryInterface(), line.GetRid()).ToArray();
+            var ts = TextServerManager.GetPrimaryInterface();
+            run.Glyphs = ShapedGlyphs.Read(ts, line.GetRid()).ToArray();
+            // the engine's label stands on the ascent of the line it has shaped: glyphs of another face of the chain lower it
+            float asc = (float)ts.ShapedTextGetAscent(line.GetRid()), desc = (float)ts.ShapedTextGetDescent(line.GetRid());
+            run.Lower = asc + MathF.Floor(Math.Max(0, font.GetHeight(ramp) - asc - desc) / 2) - run.Baseline;
         }
         foreach (var g in run.Glyphs) run.Width += g.Advance * g.Repeat;
         kept++;
@@ -172,7 +177,7 @@ public sealed partial class TextPainter
         x += Math.Max(0, MathF.Round(slack / scale.X * 20) / 20 * scale.X);
         float baseline = run.Baseline * k / shrink;
         float top = start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - baseline / scale.Y;
-        float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline;
+        float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline + run.Lower * k / shrink;
         // a text made smaller again shrinks towards the corner its field's text starts at
         y = field.Position.Y + Gutter * scale.Y + (y - Gutter * scale.Y) * shrink;
         var ts = TextServerManager.GetPrimaryInterface();
