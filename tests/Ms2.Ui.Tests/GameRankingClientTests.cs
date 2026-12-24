@@ -294,6 +294,12 @@ public class GameRankingClientTests
         Assert.That(cli.OwnerId(5), Is.EqualTo(777L));
         Assert.That(cli.OwnerId(6), Is.EqualTo(55L));
         Assert.That(cli.OwnerId(2), Is.EqualTo(99L));
+        Assert.That(cli.OwnerId(0xd), Is.EqualTo(99L));
+
+        // the global client: board 0xd by the account, the others as before
+        cli.IsGms2 = () => true;
+        Assert.That(Enumerable.Range(0, 0x12).Where(b => cli.OwnerId(b) == 55L), Is.EqualTo(new[] { 6, 0xd }));
+        Assert.That((cli.OwnerId(1), cli.OwnerId(5), cli.OwnerId(2), cli.OwnerId(0xe)), Is.EqualTo((777L, 777L, 99L, 99L)));
     }
 
     /// <summary>Request dedup, ReceiveWeb caching, pagination, search negative caching, OnPacket lifetimes, and Update delivery.</summary>

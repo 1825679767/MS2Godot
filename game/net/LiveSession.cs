@@ -1576,6 +1576,7 @@ public partial class LiveSession : Node
     public Ms2.Ui.GameRankingClient GameRanking => gameRanking ??= new Ms2.Ui.GameRankingClient
     {
         FeatureEnabled = id => id == Ms2.Ui.GameRankingClient.Feature && GameRankingFeature(),
+        IsGms2 = () => GameProfile?.IsGms2 == true,
         ContentShutdown = () => this.ContentShutdown.IsShutdown(Ms2.Ui.Hud.GameRankingDialogController.ShutdownContent),   // content 0x32 (gamerankingcli.cpp:704)
         Now = () => GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
         ZoneOffset = () => Ms2.Net.MsTime.CalcZoneOffset,
