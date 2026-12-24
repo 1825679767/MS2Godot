@@ -153,7 +153,7 @@ public sealed partial class PlayerNameTag : CanvasLayer
             NpcPresence.SetLabel(nameClip, displayName, null, color);
             Shown = displayName;
             TextWidthCeil = NameTextWidth(nameClip);
-            if (skinId.Length > 0) skin.Set(node, movie, u, skinId);
+            if (skinId.Length > 0) SetSkinLine();
         }
     }
 
@@ -165,7 +165,35 @@ public sealed partial class PlayerNameTag : CanvasLayer
     public void SetSkin(string gemId)
     {
         skinId = gemId ?? "";
+        SetSkinLine();
+    }
+
+    /// <summary>setSkin (uinametag.gfx): the skin built, then m_bgSkin.visible = visibleName.</summary>
+    void SetSkinLine()
+    {
         skin.Set(node, movie, u, skinId);
+        if (!nameOn) node?.SetNamedVisible("m_bgSkin", false);
+    }
+
+    bool nameOn = true;
+
+    /// <summary>
+    /// UINameTag::Entity::FUN_141a60920 for the MyPC (uinametag.cpp:554-579): the name, guild and skin lines follow DisplayMyName
+    /// (<see cref="Ms2.Ui.Hud.PcNameTagRules.NameShown"/>; setData's visibleName, set on a change alone) and the tag stays while the
+    /// name or DisplayPlayerSymbol is on. A global session's Mushking Royale field reads neither (@gms 0x140dfd520).
+    /// </summary>
+    bool ShownByOptions(bool survival)
+    {
+        var status = survival ? null : GameOptions.Current?.StatusOption;
+        bool name = status == null || Ms2.Ui.Hud.PcNameTagRules.NameShown(self: true, hostile: false, status);
+        if (nameOn != name)
+        {
+            nameOn = name;
+            node.SetNamedVisible("m_name", name);
+            node.SetNamedVisible("m_guild", name);
+            node.SetNamedVisible("m_bgSkin", name && skinId.Length > 0);
+        }
+        return status == null || Ms2.Ui.Hud.PcNameTagRules.TagShown(self: true, hostile: false, status);
     }
 
     /// <summary>The skin id the tag shows (the test's view).</summary>
@@ -252,13 +280,14 @@ public sealed partial class PlayerNameTag : CanvasLayer
         var anchor = DummyAnchor.Point(dummies, "Eff_UI", model, player.RootName) ?? player.GlobalPosition;
         Anchor = anchor;
         var ride = Ride;
-        bool on = !arcadeHidden && !camera.IsPositionBehind(anchor) && (SurvivalSquad?.Invoke() is { } squad
+        var survivalSquad = SurvivalSquad?.Invoke();
+        bool on = !arcadeHidden && !camera.IsPositionBehind(anchor) && (survivalSquad is { } squad
             ? Ms2.Ui.Hud.PcNameTagRules.SurvivalShown(player.ClientStateId, ride is { NameTagHide: true }, squad,
                 player.HasHideReason(Ms2.Ui.FieldSightBand.HideReason), hostile: false)
             : ride is not { NameTagHide: true }   // vfunc_8 (uinametag.cpp:327-333)
                 && !player.HidesNameTag);         // :320-334, uihudentity.cpp:195-213
-        node.Visible = on;
-        if (!on) return;
+        node.Visible = ShownByOptions(survivalSquad != null) && on;
+        if (!on) return;   // a tag the options hide keeps its place: the EP gauge stands on it
         var p = camera.UnprojectPosition(anchor);
         // vfunc_6 works in stage units: screen point / u, then the shifts; m_f170 is the emotion states' offsetNameTag, and
         // vfunc_9 = PCBase::vfunc_89 adds the mount's default rider nameTagOffsetY (Ridee::vfunc_89, pcbase.cpp:2339-2346)
