@@ -71,6 +71,9 @@ public partial class FrontEndPadLazyCheck : Node
         return launcher;
     }
 
+    /// <summary>Where the pad stands on the page: its look draws its own buttons, none of the engine's has the focus.</summary>
+    string PageFocus() => (GetTree().CurrentScene as LauncherScene)?.Page.FocusName;
+
     async Task UnmountLauncher(LauncherScene launcher)
     {
         GetTree().CurrentScene = this;
@@ -84,6 +87,10 @@ public partial class FrontEndPadLazyCheck : Node
         System.IO.Directory.CreateDirectory(tempOptDir);
         string prevOptOverride = GameOptions.FilePathOverride;
         GameOptions.FilePathOverride = System.IO.Path.Combine(tempOptDir, "GameOption.xml");
+        // the page starts on Single player with an empty list only: a list another run left is put aside
+        string listPath = ProjectSettings.GlobalizePath("user://" + Ms2.Ui.Launch.ServerList.DefaultFileName);
+        byte[] prevList = System.IO.File.Exists(listPath) ? System.IO.File.ReadAllBytes(listPath) : null;
+        if (prevList != null) System.IO.File.Delete(listPath);
         var root = GetTree().Root;
         bool prevPadUse = GameOptions.GamePad.Use;
         bool prevFocused = MoveInput.WindowFocused;
@@ -117,55 +124,55 @@ public partial class FrontEndPadLazyCheck : Node
             FrontEndPadWatch.Attach(launcher2);
             Check(FrontEndPadWatch.IsWatching && FrontEndPadLayer.Instance == null,
                 "re-attached FrontEndPadWatch with no layer");
-            var beforeFocusA = GetViewport().GuiGetFocusOwner();
-            Check(beforeFocusA is Button { Text: "Single player" }, $"initial Launcher focus is Single player ({beforeFocusA?.Name})");
+            var beforeFocusA = PageFocus();
+            Check(beforeFocusA == "Single", $"initial Launcher focus is Single player ({beforeFocusA})");
             FrontEndPadWatch.OnJoyConnection(0, true);
             Check(FrontEndPadLayer.Instance != null && !FrontEndPadLayer.InTree && !FrontEndPadWatch.IsWatching,
                 "JoyConnectionChanged queued Ensure (Instance != null, InTree == false) and unhooked watch");
             // Same-frame press+release dispatched synchronously while CallDeferred(AddChild) is still pending
-            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadDown, Pressed = true });
-            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadDown, Pressed = false });
+            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadUp, Pressed = true });
+            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadUp, Pressed = false });
             Input.FlushBufferedEvents();
             Check(!FrontEndPadLayer.InTree && FrontEndPadLayer.PadSeenInFrontEnd,
                 "synchronous same-frame tap while CallDeferred pending latched PadSeenInFrontEnd before InTree");
             await Frames(3);
-            var afterFocusA = GetViewport().GuiGetFocusOwner();
+            var afterFocusA = PageFocus();
             Check(FrontEndPadLayer.InTree && FrontEndPadLayer.PadSeenInFrontEnd,
                 "same-frame press+release after JoyConnectionChanged activated PadSeenInFrontEnd");
             Check(afterFocusA != null && afterFocusA != beforeFocusA,
-                $"same-frame press+release while CallDeferred pending moved Launcher focus ({(beforeFocusA as Button)?.Text ?? beforeFocusA?.Name} -> {(afterFocusA as Button)?.Text ?? afterFocusA?.Name})");
+                $"same-frame press+release while CallDeferred pending moved Launcher focus ({beforeFocusA} -> {afterFocusA})");
 
             // 3b. Buffered same-frame press+release arriving in FrontEndPadLayer._Input right after CallDeferred(AddChild)
             await DropLayer();
             await UnmountLauncher(launcher2);
             var launcher2b = await MountLauncher();
-            var beforeFocusA2 = GetViewport().GuiGetFocusOwner();
+            var beforeFocusA2 = PageFocus();
             FrontEndPadWatch.OnJoyConnection(0, true);
-            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadDown, Pressed = true });
-            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadDown, Pressed = false });
+            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadUp, Pressed = true });
+            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadUp, Pressed = false });
             await Frames(3);
-            var afterFocusA2 = GetViewport().GuiGetFocusOwner();
+            var afterFocusA2 = PageFocus();
             Check(afterFocusA2 != null && afterFocusA2 != beforeFocusA2,
-                $"buffered same-frame press+release after JoyConnectionChanged moved Launcher focus ({(beforeFocusA2 as Button)?.Text ?? beforeFocusA2?.Name} -> {(afterFocusA2 as Button)?.Text ?? afterFocusA2?.Name})");
+                $"buffered same-frame press+release after JoyConnectionChanged moved Launcher focus ({beforeFocusA2} -> {afterFocusA2})");
 
             // 4. Same-frame press+release tap directly from idle
             await DropLayer();
             await UnmountLauncher(launcher2b);
             var launcher3 = await MountLauncher();
-            var beforeFocusB = GetViewport().GuiGetFocusOwner();
-            Check(beforeFocusB is Button { Text: "Single player" } && FrontEndPadLayer.Instance == null,
+            var beforeFocusB = PageFocus();
+            Check(beforeFocusB == "Single" && FrontEndPadLayer.Instance == null,
                 "fresh LauncherScene starts with Single player focused and no FrontEndPadLayer");
-            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadDown, Pressed = true });
-            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadDown, Pressed = false });
+            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadUp, Pressed = true });
+            Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = JoyButton.DpadUp, Pressed = false });
             Input.FlushBufferedEvents();
             Check(FrontEndPadLayer.Instance != null && !FrontEndPadLayer.InTree && FrontEndPadLayer.PadSeenInFrontEnd && !FrontEndPadWatch.IsWatching,
                 "same-frame tap from idle queued Ensure, latched PadSeenInFrontEnd before InTree, and unhooked watch");
             await Frames(3);
-            var afterFocusB = GetViewport().GuiGetFocusOwner();
+            var afterFocusB = PageFocus();
             Check(FrontEndPadLayer.InTree && FrontEndPadLayer.PadSeenInFrontEnd,
                 "same-frame tap from idle entered tree with PadSeenInFrontEnd set");
             Check(afterFocusB != null && afterFocusB != beforeFocusB,
-                $"same-frame tap from idle moved Launcher focus instead of dropping the press ({(beforeFocusB as Button)?.Text ?? beforeFocusB?.Name} -> {(afterFocusB as Button)?.Text ?? afterFocusB?.Name})");
+                $"same-frame tap from idle moved Launcher focus instead of dropping the press ({beforeFocusB} -> {afterFocusB})");
 
             await DropLayer();
             await UnmountLauncher(launcher3);
@@ -221,6 +228,7 @@ public partial class FrontEndPadLazyCheck : Node
         }
         finally
         {
+            if (prevList != null) System.IO.File.WriteAllBytes(listPath, prevList);
             GameOptions.GamePad.Use = prevPadUse;
             MoveInput.WindowFocused = prevFocused;
             GameOptions.FilePathOverride = prevOptOverride;

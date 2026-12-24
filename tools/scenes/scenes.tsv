@@ -99,3 +99,4 @@ phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 -
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 talk_phone	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@ ;; --size 3120x1440 --sweep		--fixed-fps 60
+server_list	-		--options-file @OPTS@ --size 1280x720 ;; --options-file @OPTS@ --size 1280x720 --text 150 ;; --options-file @OPTS@ --size 3120x1440 --touch		

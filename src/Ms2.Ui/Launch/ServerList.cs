@@ -9,9 +9,17 @@ namespace Ms2.Ui.Launch;
 /// </summary>
 public sealed record ServerEntry(string Name, string Host, int Port)
 {
+    /// <summary>Which game the server runs, as its last answer said; the list learns it from the server, the player never sets it.</summary>
+    public ServerKind Kind { get; init; }
+    /// <summary>When the player last connected to it (UTC), null = never.</summary>
+    public DateTime? LastUsed { get; init; }
+
     /// <summary>The address as the list shows it and the store saves it.</summary>
     public string Address => Host + ":" + Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
+
+/// <summary>Which game a login server runs: the Korean one or the global one.</summary>
+public enum ServerKind { Unknown, Korean, Global }
 
 /// <summary>
 /// A login server address, "host:port", for the launcher's text fields. The host is a host name or an IPv4 literal;
@@ -22,7 +30,7 @@ public static class ServerAddress
     public const int MinPort = 1, MaxPort = 65535;
 
     /// <summary>
-    /// Parses <paramref name="text"/>. False with a message for the field on the caller's screen when the text is not a
+    /// Parses <paramref name="text"/>. False with the key of a text (<see cref="LaunchText"/>) for the field on the caller's screen when the text is not a
     /// usable address; nothing is guessed.
     /// </summary>
     public static bool TryParse(string text, out string host, out int port, out string problem)
@@ -33,31 +41,31 @@ public static class ServerAddress
         string t = (text ?? "").Trim();
         if (t.Length == 0)
         {
-            problem = "Enter the address as host:port.";
+            problem = LaunchText.NoAddress;
             return false;
         }
         int colon = t.LastIndexOf(':');
         if (colon < 0 || t.IndexOf(':') != colon)
         {
-            problem = "Use host:port, with one colon.";
+            problem = LaunchText.OneColon;
             return false;
         }
         string h = t[..colon].Trim();
         string p = t[(colon + 1)..].Trim();
         if (h.Length == 0)
         {
-            problem = "The host is empty.";
+            problem = LaunchText.NoHost;
             return false;
         }
         if (h.Any(char.IsWhiteSpace))
         {
-            problem = "The host cannot contain spaces.";
+            problem = LaunchText.HostSpaces;
             return false;
         }
         if (!int.TryParse(p, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int value)
             || value < MinPort || value > MaxPort)
         {
-            problem = "The port must be a whole number from 1 to 65535.";
+            problem = LaunchText.BadPort;
             return false;
         }
         host = h;
@@ -69,7 +77,7 @@ public static class ServerAddress
     public static bool TryName(string text, out string name, out string problem)
     {
         name = (text ?? "").Trim();
-        problem = name.Length == 0 ? "Enter a name." : null;
+        problem = name.Length == 0 ? LaunchText.NoName : null;
         return problem == null;
     }
 }
@@ -93,6 +101,8 @@ public sealed class ServerList
     {
         [JsonPropertyName("name")] public string Name { get; set; }
         [JsonPropertyName("address")] public string Address { get; set; }
+        [JsonPropertyName("game"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Game { get; set; }
+        [JsonPropertyName("last_used"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string LastUsed { get; set; }
     }
 
     static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
@@ -105,6 +115,9 @@ public sealed class ServerList
     string damagedPath;
     /// <summary>The file is there and could not be read: <see cref="Save"/> does not write over it.</summary>
     string unreadPath;
+
+    /// <summary>What the system said about the last <see cref="Save"/> that failed.</summary>
+    public string SaveError { get; private set; }
 
     /// <summary>Reads the list at <paramref name="path"/>; every failure gives an empty list.</summary>
     public static ServerList Load(string path)
@@ -123,7 +136,7 @@ public sealed class ServerList
                     list.damagedPath = path;   // the row is not shown, and the next save writes only the rows that are
                     continue;
                 }
-                list.entries.Add(new ServerEntry(name, host, port));
+                list.entries.Add(new ServerEntry(name, host, port) { Kind = KindOf(row.Game), LastUsed = TimeOf(row.LastUsed) });
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { list.unreadPath = path; }
@@ -136,8 +149,8 @@ public sealed class ServerList
         return list;
     }
 
-    /// <summary>Writes the list, whole or not at all; a file that did not read whole is copied beside it first. False with a
-    /// message when the file cannot be written, or was there and could not be read (the caller shows it).</summary>
+    /// <summary>Writes the list, whole or not at all; a file that did not read whole is copied beside it first. False with the
+    /// key of a text when the file cannot be written, or was there and could not be read (the caller shows it).</summary>
     public bool Save(string path, out string problem)
     {
         problem = null;
@@ -145,12 +158,16 @@ public sealed class ServerList
         {
             if (path == unreadPath)
             {
-                problem = "Could not save the server list: the saved one could not be read, and saving would replace it.";
+                problem = LaunchText.NotRead;
                 return false;
             }
             var file = new FileFormat
             {
-                Servers = entries.Select(e => new FileEntry { Name = e.Name, Address = e.Address }).ToList(),
+                Servers = entries.Select(e => new FileEntry
+                {
+                    Name = e.Name, Address = e.Address, Game = GameOf(e.Kind),
+                    LastUsed = e.LastUsed?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
+                }).ToList(),
             };
             if (path == damagedPath && File.Exists(path)) Ms2.Formats.Options.AtomicFile.KeepDamaged(path);
             Ms2.Formats.Options.AtomicFile.Write(path, JsonSerializer.Serialize(file, WriteOptions));
@@ -159,12 +176,40 @@ public sealed class ServerList
         }
         catch (Exception e)
         {
-            problem = "Could not save the server list: " + e.Message;
+            problem = LaunchText.NotSaved;
+            SaveError = e.Message;
             return false;
         }
     }
 
-    /// <summary>Appends a checked entry. False with a message when the name or the address is not usable.</summary>
+    static string GameOf(ServerKind kind) => kind switch { ServerKind.Korean => "korean", ServerKind.Global => "global", _ => null };
+    static ServerKind KindOf(string game) => game switch { "korean" => ServerKind.Korean, "global" => ServerKind.Global, _ => ServerKind.Unknown };
+    static DateTime? TimeOf(string text) => DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+
+    /// <summary>The entry the player connected to last, -1 when there is none.</summary>
+    public int LastUsed
+    {
+        get
+        {
+            int last = -1;
+            for (int i = 0; i < entries.Count; i++)
+                if (entries[i].LastUsed is { } t && (last < 0 || t > entries[last].LastUsed)) last = i;
+            return last;
+        }
+    }
+
+    public void Use(int index, DateTime utc) => entries[index] = entries[index] with { LastUsed = utc };
+
+    /// <summary>Whether the entry's kind is new.</summary>
+    public bool Learn(int index, ServerKind kind)
+    {
+        if (kind == ServerKind.Unknown || entries[index].Kind == kind) return false;
+        entries[index] = entries[index] with { Kind = kind };
+        return true;
+    }
+
+    /// <summary>Appends a checked entry. False with the key of a text (<see cref="LaunchText"/>) when the name or the address is not usable.</summary>
     public bool Add(string name, string address, out string problem)
     {
         if (!TryEntry(name, address, out var entry, out problem)) return false;
@@ -176,9 +221,11 @@ public sealed class ServerList
     public bool Edit(int index, string name, string address, out string problem)
     {
         problem = null;
-        if (index < 0 || index >= entries.Count) { problem = "That server is no longer in the list."; return false; }
+        if (index < 0 || index >= entries.Count) { problem = LaunchText.Gone; return false; }
         if (!TryEntry(name, address, out var entry, out problem)) return false;
-        entries[index] = entry;
+        // another address is another server: what was known of the old one goes
+        var old = entries[index];
+        entries[index] = old.Host == entry.Host && old.Port == entry.Port ? old with { Name = entry.Name } : entry;
         return true;
     }
 
