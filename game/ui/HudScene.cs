@@ -182,6 +182,7 @@ public partial class HudScene : Node, IUiStageHost
         DataCache.BuildTablesOnce(assets.Packs);   // before the first table is read; nothing after a setup step or a start through the login
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareKillCastArt();
         PrepareChatArt();
         PrepareGroupChatArt();
         PreparePhoneChatArt();
@@ -1584,7 +1585,7 @@ public partial class HudScene : Node, IUiStageHost
             },
         };
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.KillCount = KillCount;
-        killCount = new MovieDialog(assets, KillCount, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        killCount = NewKillCount();
         ui.AddChild(killCount);
     }
 
@@ -1686,7 +1687,7 @@ public partial class HudScene : Node, IUiStageHost
     void CastingGauge(Control ui)
     {
         CastingBar = new Ms2.Ui.Hud.CastingBarController { UnloadMovie = UnloadCastingBar };
-        castingBar = new MovieDialog(assets, CastingBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        castingBar = NewCastBar();
         ui.AddChild(castingBar);
     }
 

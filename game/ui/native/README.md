@@ -25,18 +25,24 @@ Screens:
 
 These scenes do not touch the Flash UI path (`LoginScene`, `HudScene`).
 
-## Parts of the live HUD
+## Parts of the main display
 
-The own buffs, the target bar, the minimap, the exp bars, the main bar, the quest tracker and the party frames are drawn natively in
-the game itself. They follow the option "Original windows" while the game runs, and the original's part is shown when the player's
-files lack a piece.
+These are in the game itself and take the place of a whole movie: the own buffs, the target bar, the minimap, the exp bars, the main
+bar, the cast bar, the kill counter, the quest tracker and the party frames. The option "Original windows" shows the movies again,
+also while playing. A part whose pictures are not in the player's files falls back to its movie by itself.
 
-- State: `src/Ms2.Ui/Hud/Native*.cs`, without Godot. A `Reel` holds the frame a clip of the movie would show; the places, sizes and
-  alphas of that frame are read from the player's movie file (`PartTrack`). The controller is the same for both forms.
-- Drawing: the canvases in this folder. `MainInfoCanvas` (HP, SP, EP, mount, message line), `SlotRow` (any set of slots, also without
-  the bar), `MainBarCanvas` (buttons and page), `PadCanvas` (the gamepad's pictures), `DragIcon`.
-- Check: `res://tests/main_bar_look.tscn` puts both forms into the same state and compares the pictures
-  (`--only a,b`, `--out DIR`, `--allow N`).
+- What is shown is worked out without Godot in `src/Ms2.Ui/Hud/Native*.cs`, by the client's own controller, which is the same for
+  both forms. A part steps by the 60 frames a second the movie runs at. In the main bar a `Reel` holds the frame a clip of the movie
+  would show; the places, sizes and alphas of that frame are read from the player's movie file (`PartTrack`).
+- `NativePartHost` stands in for the movie's player: one empty clip the controller places and shows. A part takes the mouse only
+  where it says so; the cast bar and the kill counter take none.
+- Pictures, their places, moves and text formats are read from the player's own movie when the display is made (`NativeArt`), on a
+  worker. Loops that never change are played by the renderer (`NativeSweep`) and cost no frame time here.
+- The canvases are in this folder: `BuffIconCanvas`, `TargetBarCanvas`, `CastBarCanvas`, `KillCountCanvas`, `ExpBarCanvas`, and for
+  the main bar `MainInfoCanvas` (HP, SP, EP, mount, message line), `SlotRow` (any set of slots, also without the bar), `MainBarCanvas`
+  (buttons and page), `PadCanvas` (the gamepad's pictures) and `DragIcon`.
+- `tests/kill_cast_look.tscn` and `tests/target_bar_look.tscn` step a movie and its canvas by one clock and compare the pixels.
+  `tests/main_bar_look.tscn` puts both forms into the same state and compares the pictures (`--only a,b`, `--out DIR`, `--allow N`).
 
 ## The pictures of a window
 
@@ -51,8 +57,9 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
 - A part of the HUD is on the screen with the first frame, or can be: main bar, experience bars, own buffs, target bar, minimap, quest tracker, chat, the group
   chats' bar, and the phone's chat with its button in place of these two. The group chats' windows and the party frames are one only
   when the player is in a group chat or a party as the HUD is built. It starts its art with `NativeWindowArt.StartPart` when the HUD is built.
+- The kill counter and the cast bar are such parts too: their dialogs are made with the HUD, and the first kill or cast shows them at once.
 - A new one is a part of the HUD only if the player can see it in the first frame of a field without doing anything. All else is
-  a window: what opens by a key, a click or a message (a message box, a cast bar, a counter that comes with a kill) starts from
+  a window: what opens by a key, a click or a message (a message box) starts from
   `PrepareWindowArts`. `window_arts` cannot see a `StartPart`, so each one stands with its reason in `NativeArtSiteTests`; the test
   fails for a part that is not there, for pictures flattened outside `NativeWindowArt`, and for an `Ask` without the two rows below.
 - Work that nobody has begun when it is needed is done on the spot (`AheadTask`): a wait would sit behind the whole queue.

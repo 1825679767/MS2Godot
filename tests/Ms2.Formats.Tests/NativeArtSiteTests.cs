@@ -16,6 +16,8 @@ public class NativeArtSiteTests
     {
         ["BuffStripCanvas.Ask"] = "the buffs a character enters the field with",
         ["TargetBarCanvas.Ask"] = "a monster beside the place the character enters at is its target at once",
+        ["KillCountCanvas.Ask"] = "its dialog is made with the HUD, and the first kill shows it at once",
+        ["CastBarCanvas.Ask"] = "its dialog is made with the HUD, and the first cast shows it at once",
         ["MinimapCanvas.Ask"] = "always shown",
         ["MainBarCanvas.AskBar"] = "always shown: values, slots and buttons",
         ["ExpBarCanvas.AskExp"] = "always shown",
