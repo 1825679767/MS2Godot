@@ -130,14 +130,22 @@ public partial class LiveSession
         string labelKey = NurturingState.CastLabelKey(sub);
         string label = string.IsNullOrEmpty(labelKey) ? "" : CaptionTables().Common(labelKey) ?? "";
         CastingBar?.StartCastingText(p.Nurturing, label, durationMs, showTime: false, activeBar: true, endText: "");
-        if (game != null) Send(new FunctionCubeHomemadeRequest(FunctionCubeHomemadeRequest.Begin, new List<string>(mode4Ids)));
+        if (game != null && !game.Profile.IsGms2)   // GMS2 StateNurturing::vfunc_4 (@0x14059af10) sends nothing on enter
+            Send(new FunctionCubeHomemadeRequest(FunctionCubeHomemadeRequest.Begin, new List<string>(mode4Ids)));
     }
 
     void OnNurturingCompleted(Player p)
     {
-        if (!p.Nurturing.TryComplete(c => CanUseNurturingCube(c, emitNotice: false), out var mode5Ids)) return;
+        IReadOnlyList<string> ids;
+        if (game?.Profile.IsGms2 == true)
+        {
+            var g = p.GlobalPosition;
+            if (!p.Nurturing.TryCompleteGms2(new System.Numerics.Vector3(g.X, -g.Z, g.Y), Constants()?.Float("MasteryObjectInteractionDistance", 300f) ?? 300f,
+                FieldCubeCells()?.Functions, c => CanUseNurturingCube(c, emitNotice: false), out ids)) return;
+        }
+        else if (!p.Nurturing.TryComplete(c => CanUseNurturingCube(c, emitNotice: false), out ids)) return;
         CastingBar?.Cancel();
-        if (game != null) Send(new FunctionCubeHomemadeRequest(FunctionCubeHomemadeRequest.End, new List<string>(mode5Ids)));
+        if (game != null) FunctionCubeHomemadeRequest.SendEnd(ids, game.Profile, Send);
     }
 
     /// <summary>
