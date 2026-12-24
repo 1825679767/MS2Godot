@@ -332,7 +332,8 @@ public partial class HudScene
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {
-            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old
+            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; As3View.FingerMouse = null; Input.EmulateMouseFromTouch = true; }
             if (!touchOn && touchDown == 0) FreeTouch();
             if (!allowed || touchDown != 0 || Input.IsMouseButtonPressed(MouseButton.Left)) return;
             StartTouch();
