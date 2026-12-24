@@ -345,6 +345,21 @@ public partial class ItemPartDragTests
         r.At(0, -14);
     }
 
+    [Test]
+    public void AnItemPutInTheSlotByTheServerIsNotTheOneToDrag()
+    {
+        var r = new Rig(TurnHat);
+        r.At(0, 0);
+        Assert.That(r.C.IsDragging, Is.True);
+        r.Me.Items[0] = new EquipItem { Id = Hat, Uid = 9, Slot = EquipSlot.CP, Appearance = new float[13] };
+        r.At(1, 0);
+        Assert.That((r.C.IsDragging, r.S.Marked, r.C.Drag?.IsOver(0, 0) ?? false), Is.EqualTo((false, ItemDragMark.None, false)), "the camera is free again");
+        r.In.Scroll(1);
+        r.Down(true, 0, 0).At(0, -10).Up(true).Down(false, 0, 0).At(-40, 0).Up(false);
+        Assert.That(r.S.Told, Is.Empty);
+        Assert.That(r.Me.Items[0].Appearance, Is.All.EqualTo(0f));
+    }
+
     // ---- both buttons and the wheel ------------------------------------------------------------------------------------
 
     [Test]

@@ -210,7 +210,11 @@ public abstract class ItemPartDrag
     protected EquipSlot Slot => slot;
 
     /// <summary>A press at a screen point would take the part (the scripted live run looks for such a point).</summary>
-    public bool IsOver(float x, float y) => !closed && Available && Pick(x, y, out _);
+    public bool IsOver(float x, float y) => !closed && Worn && Available && Pick(x, y, out _);
+
+    /// <summary>The item this controller was made for is still worn: the server may have taken it off or put another in its slot,
+    /// which the pick by slot would find.</summary>
+    bool Worn => Customize.EditItemUid == uid && Customize.WornEditItem() != null;
 
     protected virtual bool Pick(float x, float y, out ItemDragHit hit) => Host.PickPart(slot, PartNames, x, y, out hit);
     /// <summary>vfunc_30: a left drag begins at the picked point. False: there is nothing to drag.</summary>
@@ -256,7 +260,7 @@ public abstract class ItemPartDrag
         var i = Host.Input;
         if (moving || turning)
         {
-            if (Customize.EditItemUid != uid || Customize.WornEditItem() == null) { Stop(); return; }
+            if (!Worn) { Stop(); return; }
             if (Host.BoxUp) Stop();   // vfunc_38 (:352-357): a box up ends the drag
         }
         int view = Host.ViewStamp;
@@ -294,7 +298,7 @@ public abstract class ItemPartDrag
         if (!moving && (!turning || i.LeftPressed || i.Wheel != 0))
         {
             Picks++;
-            on = Available && Pick(x, y, out hit);
+            on = Worn && Available && Pick(x, y, out hit);
         }
         if (!moving && !turning) hover = on;
         if (i.Wheel != 0 && (on || moving)) Wheel(hit, i.Wheel);
