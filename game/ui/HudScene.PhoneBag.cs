@@ -144,12 +144,15 @@ public partial class HudScene
         // the edges can change while the size stays: a device turned from one side to the other, a bar that comes or goes
         if ((phoneScreenWait -= delta) > 0) return;
         phoneScreenWait = PhoneScreenSeconds;
+        WatchPhoneMenu();
         var quests = PhoneQuests;
-        if (phoneBag == null && quests == null && PhoneMail == null && PhoneMailSend == null) return;
+        var skills = PhoneSkills;
+        if (phoneBag == null && quests == null && skills == null && PhoneMail == null && PhoneMailSend == null) return;
         var screen = PhoneUi.ScreenOf(GetWindow());
         var layout = screen.Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
         if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
+        if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
         RelayoutPhoneMail(screen);
     }
 

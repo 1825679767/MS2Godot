@@ -725,7 +725,8 @@ public partial class HudScene
             if (n.List == null) return;
             (n.ListLeft, n.ListBottom) = (Rt.ToNumber(host.Get(n.List, "left")), Rt.ToNumber(host.Get(n.List, "bottom")));
         }
-        object data = host.Get(n.Button, "dataProvider");
+        // the script's own variable: asking its getter is a call into the script, for each icon in every round
+        object data = host.GetSlot(n.Button, "_dataProvider") ?? host.Get(n.Button, "dataProvider");
         int rows = data is AsArray a ? a.Length : data != null ? (int)Rt.ToNumber(host.Get(data, "length")) : 0;
         if (n.ListFor == n.Middle.X && n.ListScale == scale && n.ListRows == rows) return;
         (n.ListFor, n.ListScale, n.ListRows) = (n.Middle.X, scale, rows);
