@@ -87,16 +87,17 @@ public class ItemMergeDismantleTests {
         var r = Reader(w); var p = ItemMergePacket.Read(r, ProtocolProfile.Gms2);
         Assert.That((p.IsGms2, p.IsMaterials, p.Materials, r.Available), Is.EqualTo((true, true, new long[] { 10, 11 }, 0)));
 
-        // GMS2 mode 1 = Select (step, meso, showMeso, ingredients, values, normal + special ranges with 2x f32 rates)
+        // GMS2 mode 1 = Select (a list of steps, each: meso, step, ingredients, values, normal + special ranges with 2x f32 rates)
         w = new ByteWriter(); w.WriteByte(1);
-        w.WriteInt(1); w.WriteLong(125000); w.WriteInt(1);
+        w.WriteInt(1);   // the list's count
+        w.WriteLong(125000); w.WriteInt(1);
         w.WriteByte(1); w.WriteInt(0); w.WriteInt(101); w.WriteInt(50);
         w.WriteInt(0);
         w.WriteInt(1); w.WriteShort(4); w.WriteInt(3); w.WriteInt(7); w.WriteFloat(0f); w.WriteFloat(0f);
         w.WriteInt(1); w.WriteShort(21); w.WriteInt(0); w.WriteInt(0); w.WriteFloat(0.01f); w.WriteFloat(0.025f);
         r = Reader(w); p = ItemMergePacket.Read(r, ProtocolProfile.Gms2);
         Assert.That((p.IsPreview, r.Available), Is.EqualTo((true, 0)));
-        Assert.That((p.Proxy.Step, p.Proxy.Meso, p.Proxy.ShowMeso), Is.EqualTo((1, 125000L, 1)));
+        Assert.That((p.Proxy.Step, p.Proxy.Meso), Is.EqualTo((1, 125000L)));
         Assert.That(p.Proxy.Ingredients, Is.EqualTo(new[] { new MergeIngredient(0, 101, 50) }));
         Assert.That(p.Proxy.Normal, Is.EqualTo(new[] { new MergeOptionRange(4, 3, 7, 0f, 0f) }));
         Assert.That(p.Proxy.Special, Is.EqualTo(new[] { new MergeOptionRange(21, 0, 0, 0.01f, 0.025f) }));
@@ -111,6 +112,23 @@ public class ItemMergeDismantleTests {
         w = new ByteWriter(); w.WriteByte(4); w.WriteLong(42);
         r = Reader(w); p = ItemMergePacket.Read(r, ProtocolProfile.Gms2);
         Assert.That((p.IsRevert, p.Uid, r.Available), Is.EqualTo((true, 42L, 0)));
+    }
+
+    /// <summary>GMS2_64 @0x140da4610: the preview is a list with an entry per merge step; price, ingredients and ranges shown
+    /// are those of step 1.</summary>
+    [Test] public void TheGms2PreviewOfSeveralStepsShowsTheFirstStep() {
+        var w = new ByteWriter(); w.WriteByte(1); w.WriteInt(2);
+        for (int step = 2; step >= 1; step--) {
+            w.WriteLong(1000 * step); w.WriteInt(step);
+            w.WriteByte(1); w.WriteInt(40100000 + step); w.WriteInt(0); w.WriteInt(step);
+            w.WriteInt(1); w.WriteInt(step);
+            w.WriteInt(1); w.WriteShort(4); w.WriteInt(step); w.WriteInt(9); w.WriteFloat(0f); w.WriteFloat(0f);
+            w.WriteInt(0);
+        }
+        var r = Reader(w); var p = ItemMergePacket.Read(r, ProtocolProfile.Gms2);
+        Assert.That((r.Available, p.Proxy.Step, p.Proxy.Meso), Is.EqualTo((0, 1, 1000L)));
+        Assert.That(p.Proxy.Ingredients, Is.EqualTo(new[] { new MergeIngredient(40100001, 0, 1) }));
+        Assert.That(p.Proxy.Normal, Is.EqualTo(new[] { new MergeOptionRange(4, 1, 9) }));
     }
 
     [Test] public void Gms2MergeRequestsShiftModesAndSkipInfoAndChoice() {
@@ -129,6 +147,10 @@ public class ItemMergeDismantleTests {
         Assert.That(WriteProfile(ItemMergeRequest.Preview(5, 6), ProtocolProfile.Gms2), Is.EqualTo(w.ToArray()));
         w = new ByteWriter(); w.WriteByte(2); w.WriteLong(5); w.WriteLong(6);
         Assert.That(WriteProfile(ItemMergeRequest.Merge(5, 6), ProtocolProfile.Gms2), Is.EqualTo(w.ToArray()));
+        w = new ByteWriter(); w.WriteByte(4); w.WriteLong(5); w.WriteLong(6);
+        Assert.That(WriteProfile(ItemMergeRequest.Revert(5, 6), ProtocolProfile.Gms2), Is.EqualTo(w.ToArray()));
+        w = new ByteWriter(); w.WriteByte(5); w.WriteLong(5); w.WriteLong(6);
+        Assert.That(WriteProfile(ItemMergeRequest.Material(5, 6), ProtocolProfile.Gms2), Is.EqualTo(w.ToArray()));
     }
 
     [Test] public void DismantleSlotModesRead() {

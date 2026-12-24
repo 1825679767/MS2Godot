@@ -44,7 +44,7 @@ public sealed partial class NativeMinimap : NativeHudPart
     public static readonly string[] Layers =
     {
         "watchtower", "portal", "apartment", "home", "myhome", "enemy", "friendly", "taming_pet", "telescope", "pc", "buddy", "guild", "party",
-        "interact", "npc", "shop", "taxi", "triggerobject", "text", "quest_epic", "quest_world", "quest_repeat", "quest_event", "quest_target", "player",
+        "interact", "npc", "shop", "taxi", "triggerobject", "text", "quest_epic", "quest_world", "quest_repeat", "quest_event", "quest_target", MinimapController.PinIcon, "player",
     };
     public static readonly int TextLayer = Array.IndexOf(Layers, "text");
 

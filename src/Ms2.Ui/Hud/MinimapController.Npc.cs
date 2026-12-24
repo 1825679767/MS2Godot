@@ -89,6 +89,8 @@ public sealed partial class MinimapController
     public Func<int, bool> QuestTargetObject = _ => false;
     /// <summary>A client constant colour by key (NameTagColorFriendly, NameTagColorBoss, ...), 0 when unset.</summary>
     public Func<string, uint> ColorConstant = _ => 0;
+    /// <summary>The session's server speaks the global client's protocol (the colour of npc class 2).</summary>
+    public Func<bool> IsGms2 = () => false;
     /// <summary>m_minimapCell: the overlap pass's cell in pixels.</summary>
     public int OverlapCell = 50;
     /// <summary>FUN_1418fd2f0: the field is a house (map type 3); no named objects then.</summary>
@@ -288,7 +290,7 @@ public sealed partial class MinimapController
         string name = tables.NpcNameWithTitle(r.Id) ?? "";
         if (tables.NpcFunctionName(r.Id) is { Length: > 0 } fn)
         {
-            string key = r.Friendly > 0 ? "NameTagColorFriendly" : r.ClassColorKey;
+            string key = r.Friendly > 0 ? "NameTagColorFriendly" : r.ClassColorKey(IsGms2());
             uint color = key == null ? 0 : ColorConstant(key);
             string colored = $"<FONT color='#{color:x}'>{fn}</FONT>";
             return ClientFormat.Format(tables.Common(multiRow ? "s_minimap_tooltip_function_npc" : "s_minimap_tooltip_function_npc_1row"),

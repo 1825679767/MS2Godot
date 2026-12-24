@@ -15,6 +15,19 @@ public class Gms2ItemPutOnTests {
         }
     }
 
+    /// <summary>ItemPutOnOrOff mode 5 on GMS2 (@0x140c0feb0): the new slot is its name, then the layer byte.</summary>
+    [Test]
+    public void TheWornItemMoveNamesItsSlot() {
+        ItemPutOnOrOff Rd(string slot) {
+            var w = new ByteWriter(); w.WriteByte(5); w.WriteInt(9); w.WriteLong(79); w.WriteUnicodeString(slot); w.WriteByte(1);
+            var r = new ByteReader(w.ToArray()); var p = ItemPutOnOrOff.Read(r, ProtocolProfile.Gms2);
+            Assert.That(r.Available, Is.Zero);
+            return p;
+        }
+        Assert.That(Rd("LH"), Is.EqualTo(new ItemPutOnOrOff.MoveWorn(9, 79, (byte) EquipSlot.LH, 1)));
+        Assert.That(Rd("??"), Is.EqualTo(new ItemPutOnOrOff.MoveWorn(9, 79, (byte) EquipSlot.Unknown, 1)), "an unknown name is no slot");
+    }
+
     [Test]
     public void KmsReaderStillReadsKmsRecordings() {
         foreach (var (file, data) in Gms2Sniffs.Inbound("kms2", ProtocolProfile.Kms2525.Number(Inbound.ItemPutOn)))

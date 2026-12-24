@@ -15,6 +15,7 @@ public partial class HudScene
     PcBangDialogController pcBangDialog;
     MovieDialog pcBangMovie;
     Godot.Timer pcBangReceivableTimer;
+    Godot.Timer pcBangClaimTimer;       // the global client's (5000 ms), on a GMS2 connection only
     bool pcBangWatched;
     Action unwatchPcBang;
     readonly PcBangState offlinePcBang = new();
@@ -70,6 +71,13 @@ public partial class HudScene
                 pcBangReceivableTimer.Stop();
                 pcBangReceivableTimer.QueueFree();
                 pcBangReceivableTimer = null;
+            }
+            if (pcBangClaimTimer != null)
+            {
+                pcBangClaimTimer.Timeout -= OnPcBangClaimTimeout;
+                pcBangClaimTimer.Stop();
+                pcBangClaimTimer.QueueFree();
+                pcBangClaimTimer = null;
             }
             pcBangWatched = false;
             unwatchPcBang = null;
@@ -145,11 +153,29 @@ public partial class HudScene
                 AddChild(pcBangReceivableTimer);
             }
             if (pcBangReceivableTimer.IsStopped()) pcBangReceivableTimer.Start();
+            if (Ms2Godot.Net.LiveSession.Instance?.GameProfile.IsGms2 != true) return;
+            if (pcBangClaimTimer == null)
+            {
+                pcBangClaimTimer = new Godot.Timer { WaitTime = 5.0, OneShot = false };
+                pcBangClaimTimer.Timeout += OnPcBangClaimTimeout;
+                AddChild(pcBangClaimTimer);
+            }
+            if (pcBangClaimTimer.IsStopped()) pcBangClaimTimer.Start();
         }
         else if (pcBangReceivableTimer != null && !pcBangReceivableTimer.IsStopped())
         {
             pcBangReceivableTimer.Stop();
         }
+    }
+
+    /// <summary>The global client asks for the next reached play bonus by itself (<see cref="PcBangState.NextClaim"/>).</summary>
+    void OnPcBangClaimTimeout()
+    {
+        if (!IsInstanceValid(this)) return;
+        if (!ActivePcBangState.IsPcBang) { pcBangClaimTimer?.Stop(); return; }
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        int tier = ActivePcBangState.NextClaim((uint)Math.Max(0, live.ServerTick));
+        if (tier >= 0) live.SendPcBangBonus(PcBangBonusRequest.ClaimPlayBonus((byte)tier));
     }
 
     void OnPcBangReceivableTimeout()

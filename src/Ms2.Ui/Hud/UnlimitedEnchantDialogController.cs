@@ -128,7 +128,8 @@ public sealed class UnlimitedEnchantDialogController : UiController
         if (Model == null || closing) return;
         items.Clear();
         foreach (var i in BagItems(0)) if (i != null && CheckItem(i) == Ok) items.Add(i);
-        foreach (var i in WornItems()) if (i != null && CheckItem(i) == Ok) items.Add(i);
+        if (Profile?.IsGms2 != true)   // the GMS2 window (@0x1408a0640) lists the inventory only
+            foreach (var i in WornItems()) if (i != null && CheckItem(i) == Ok) items.Add(i);
         DestroyBag();
         for (int i = 0; i < items.Count; i++)
         {
@@ -260,7 +261,8 @@ public sealed class UnlimitedEnchantDialogController : UiController
     /// <summary>
     /// FUN_140fb6310: the held target (none: nothing); a new item of its id and rarity read from the stream (unknown: nothing);
     /// the binder cleared; setData with both bindings and names, the ingredients (each a new item of its id, else its tag's item, at its rank and count
-    /// with the have/need text of its tag) and the fee (the missing meso-tag units times 1000, s_itemenchant_fee).
+    /// with the have/need text of its tag) and the fee (the missing meso-tag units times 1000, s_itemenchant_fee; on GMS2 the packet's
+    /// own price, s_unlimited_enchant_fee, @0x14089fce0).
     /// </summary>
     void OnPreview(LimitBreakPacket p, ByteReader r)
     {
@@ -272,7 +274,7 @@ public sealed class UnlimitedEnchantDialogController : UiController
         if (result == null) return;
         binder.Clear();
         var tip = new ItemTooltip(Model, 0);
-        long fee = 0;
+        long fee = p.Fee ?? 0;
         var list = new List<object>();
         bool isGms2 = Profile?.IsGms2 == true;
         foreach (var ing in p.Ingredients)
@@ -297,7 +299,7 @@ public sealed class UnlimitedEnchantDialogController : UiController
             ("targetItemName", tip.Name(target)),
             ("resultItemName", tip.Name(result)),
             ("ingredient", list),
-            ("fee", Fmt("s_itemenchant_fee", fee.ToString("N0", CultureInfo.InvariantCulture))));   // FUN_1409404f0
+            ("fee", Fmt(isGms2 ? "s_unlimited_enchant_fee" : "s_itemenchant_fee", fee.ToString("N0", CultureInfo.InvariantCulture))));   // FUN_1409404f0
         Host.Invoke("setData", data);
     }
 

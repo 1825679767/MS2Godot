@@ -192,6 +192,20 @@ public class PvpEndModeTests
     }
 
     [Test]
+    public void TheGlobalRankingHasOneOrderForEveryMode()
+    {
+        foreach (int? mode in new int?[] { 0, 5, null })
+        {
+            var r = Ranking(mode, (1, "a"), (2, "b"));
+            r.OneOrder = () => true;
+            r.SetScore(3, 900, 9, 0, 0);
+            r.SetScore(1, 0, 0, 0, 0);
+            r.SetScore(2, 100, 1, 0, 0);
+            Assert.That((r.RankOf(2), r.RankOf(1), r.RankOf(3)), Is.EqualTo((1, 2, 3)), $"mode {mode}: the score, a player out of the field last");
+        }
+    }
+
+    [Test]
     public void DamageOfANewCharacterStartsAZeroRow()
     {
         var r = Ranking(2, (4, "d"));

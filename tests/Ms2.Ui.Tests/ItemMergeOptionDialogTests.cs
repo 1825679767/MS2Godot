@@ -789,7 +789,7 @@ public class ItemMergeOptionDialogTests
         // Receive GMS2 mode 1 (Select: tag 101 = Onix, flat stat 4 and rate special 21)
         var proxy = new MergeOptionProxy(500, new[] { new MergeIngredient(0, 101, 20) }, Array.Empty<int>(),
             new[] { new MergeOptionRange(4, 3, 7, 0f, 0f) },
-            new[] { new MergeOptionRange(21, 0, 0, 0.01f, 0.025f) }) { Step = 1, ShowMeso = 1 };
+            new[] { new MergeOptionRange(21, 0, 0, 0.01f, 0.025f) }) { Step = 1 };
         r.C.OnPacket(new ItemMergePacket(1) { IsGms2 = true, Proxy = proxy });
 
         // GMS2 Onix tag 101 normalizes to canonical Onix tag
