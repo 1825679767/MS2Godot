@@ -325,7 +325,7 @@ public partial class MovieDialog : Node2D
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
         if (!OwnMovie) Open.Add(this);
         if (Host?.Controller is { } c) { Live.Add(c); c.Unloaded += ControllerUnloaded; }   // CUIService's registry: in while the tree holds it
-        view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
+        ShowView();
         MovieLayerHost.Layers.Changed += LayerChanged;
         view.Hidden += ViewHidden;
         if (fits) return;
@@ -449,15 +449,33 @@ public partial class MovieDialog : Node2D
     public int DepthLayer
     {
         get => depthLayer;
-        set { depthLayer = value; if (IsInsideTree()) view.Visible = MovieLayerHost.Layers.IsVisible(value); }
+        set { depthLayer = value; if (IsInsideTree()) ShowView(); }
     }
+
+    bool folded;
+
+    /// <summary>Port extension: put away by the compact touch controls. The movie runs on, but is not drawn and not hit; who hides
+    /// and shows the dialog otherwise knows nothing of it.</summary>
+    public bool Folded
+    {
+        get => folded;
+        set { if (folded == value) return; folded = value; if (IsInsideTree() && !released) ShowView(); }
+    }
+
+    void ShowView() => view.Visible = !folded && MovieLayerHost.Layers.IsVisible(depthLayer);
+
+    /// <summary>The movie would show if it were not <see cref="Folded"/>.</summary>
+    public static bool IsShownOrFolded(MovieDialog m) => IsViewShown(m) || m is { folded: true } && IsInstanceValid(m) && m.ShowsUnfolded;
+
+    // the view of a folded one is off by itself, so it is asked of what holds the view
+    bool ShowsUnfolded => !released && Loaded && IsVisibleInTree() && MovieLayerHost.Layers.IsVisible(depthLayer);
 
     /// <summary>The layer for a finger's owner (<see cref="Ms2.Ui.Touch.TouchRoute.LayerOf"/>).</summary>
     public int TouchLayer => Ms2.Ui.Touch.TouchRoute.LayerOf(depthLayer, stageController.AlwaysOn && stageController.ReopenedAtFieldEnter, stageController.IsHudPiece);
 
     void LayerChanged(int layer, bool on)
     {
-        if (layer == depthLayer) view.Visible = on;
+        if (layer == depthLayer) ShowView();
     }
 
     /// <summary>

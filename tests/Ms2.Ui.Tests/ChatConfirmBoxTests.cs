@@ -69,10 +69,13 @@ public class ChatConfirmBoxTests
             var r = NewRig();
             r.Browser.WorldChatRate = () => 4000;      // 5 * 0.6 = 3
             r.Browser.ChannelChatRate = () => 10000;   // 2 * 0 = 0
-            object Cell(string frame, string key) =>
-                r.Win.SubjectRows().Single(row => row.Any(c => c.Key == "frame" && (string)c.Value == frame)).Single(c => c.Key == key).Value;
-            Assert.That((Cell("world", "price"), Cell("world", "originPrice")), Is.EqualTo((3u, 5u)));
-            Assert.That((Cell("channel", "price"), Cell("channel", "originPrice")), Is.EqualTo((0u, 2u)));
+            (bool, uint, uint) Price(string frame)
+            {
+                var row = r.Win.SubjectRows().Single(row => row.Frame == frame);
+                return (row.Priced, row.Price, row.FullPrice);
+            }
+            Assert.That(Price("world"), Is.EqualTo((true, 3u, 5u)));
+            Assert.That(Price("channel"), Is.EqualTo((true, 0u, 2u)));
 
             Assert.That(r.Win.AskBeforeSend(MessengerController.World, "hello"), Is.True);
             Assert.That(r.Boxes[^1].Msg, Is.EqualTo("cost=3"));

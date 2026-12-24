@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Ms2.Ui.Guide;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
 
@@ -84,11 +85,18 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     /// <summary>GetMinimapMarkerPosition (@0x14195eee0, uiguideeventarrow.cpp:796-816): kind 7 player, kind 8 portal id.</summary>
     (double X, double Y)? GuideMinimapMarkerPos(int kind, int portalId) => minimapSide?.GuideMarkerPosition(kind, portalId);
 
-    /// <summary>Ours: a quick slot's round button while the touch controls are up (the page button while another page shows), for
-    /// the arrow at a skill's slot: the upper edge's middle, in stage units.</summary>
+    /// <summary>Ours: a quick slot's round button while the touch controls are up (while another page shows the page button, or
+    /// with the compact controls that page's dot), for the arrow at a skill's slot: the upper edge's middle, in stage units.</summary>
     (double X, double Y)? GuideTouchSlotPos(int slot)
     {
-        if (!touchUp || touchReader.ButtonOf(slot) is var b && !touchLayout.Shown(b)) return null;
+        if (!touchUp) return null;
+        var b = touchReader.ButtonOf(slot);
+        if (b == TouchButton.None && touchLayout.IsCompact && slot is >= 0 and < TouchLayout.Slots)
+        {
+            var (x, y, r) = touchLayout.Dot(slot / touchLayout.PagePlaces);
+            return (x / u, (y - r) / u);
+        }
+        if (!touchLayout.Shown(b)) return null;
         return (touchLayout.X(b) / u, (touchLayout.Y(b) - touchLayout.Radius(b)) / u);
     }
 

@@ -197,6 +197,15 @@ public sealed class InstrumentDialogFeatureTests
         Assert.That(invRt.Errors, Is.Empty, string.Join("; ", invRt.Errors));
         Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
         Assert.That(c.Scores[0]?.Uid, Is.EqualTo(901), "Cross-movie drag from InventoryDialog must fill PlayInstrumentDialog slot 1");
+
+        // over no movie the drag ends on the slot that is drawn outside the stage there, if any
+        var free = new UiStage();
+        free.Add(invP, () => (0, 0), () => 0);
+        invP.Call(bag, "dispatchEvent", new object[] { sEv });
+        Assert.That(dragged.dropTarget, Is.Null);
+        free.OutsideSlot = () => MainPlayerInfoController.SlotNameOf(7);
+        invP.Call(bag, "dispatchEvent", new object[] { sEv });
+        Assert.That(Rt.ToString(((AsObject)dragged.dropTarget).GetDynamic("binding")), Is.EqualTo("SlotInfo.skill.7"));
     }
 
     [Test, GameData]
