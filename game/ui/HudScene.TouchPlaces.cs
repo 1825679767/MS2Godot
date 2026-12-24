@@ -716,7 +716,7 @@ public partial class HudScene
         if (questGuide is { } quests && IsInstanceValid(quests) && MovieDialog.IsViewShown(quests) && quests.View.HitsShapesAt(at)) return TouchPiece.Taps;
         if (TouchBuffAt(at)) return TouchPiece.Taps;      // held, it shows its tooltip
         if (TouchChatAt(at) is not { } m) return TouchPiece.None;
-        return TouchChatLog(m) is { } log && TouchRect(m, log).HasPoint(at) ? TouchPiece.Lines : TouchPiece.Taps;
+        return TouchChatLines(m).HasPoint(at) ? TouchPiece.Lines : TouchPiece.Taps;
     }
 
     bool TouchBuffAt(Vector2 at) => touchPlaced && (TouchPlaceBox(TouchHudPart.Buffs).HasPoint(at) || TouchPlaceBox(TouchHudPart.Debuffs).HasPoint(at));
@@ -731,19 +731,48 @@ public partial class HudScene
         return null;
     }
 
-    static AsTextField TouchChatLog(MovieDialog m) =>
+    AsTextField TouchChatLog(MovieDialog m) =>
         m.Host?.Child("m_textOutput") is { } output ? m.Host.Get(output, "textField") as AsTextField : null;
+
+    /// <summary>The native window of a chat dialog, null for the movie's.</summary>
+    ChatWindow TouchChatWindow(MovieDialog m)
+    {
+        foreach (var (movie, side) in messengers) if (movie == m) return side.Native as ChatWindow;
+        return null;
+    }
+
+    /// <summary>Where a chat dialog's lines are, in window pixels; empty when it shows none.</summary>
+    Rect2 TouchChatLines(MovieDialog m)
+    {
+        if (TouchChatWindow(m) is not { } window) return TouchChatLog(m) is { } log ? TouchRect(m, log) : default;
+        var at = window.LogRect;
+        return m.Host?.Entity is AsDisplayObject panel ? TouchRect(m, panel, new RectD(at.X, at.Y, at.W, at.H)) : default;
+    }
 
     /// <summary>The lines follow the finger.</summary>
     void ScrollTouchChat(float y)
     {
-        if (touchScrollMovie is not { } m || !IsInstanceValid(m) || m.Released || !MovieDialog.IsViewShown(m) || TouchChatLog(m) is not { } log) return;
+        if (touchScrollMovie is not { } m || !IsInstanceValid(m) || m.Released || !MovieDialog.IsViewShown(m)) return;
+        if (TouchChatWindow(m) is { } window)
+        {
+            var scroll = window.Log.Scroll;
+            int rows = TouchRows(y, TouchChatLines(m).Size.Y / scroll.ShownRows);
+            if (rows != 0) scroll.MoveTo(scroll.First - rows);
+            return;
+        }
+        if (TouchChatLog(m) is not { } log) return;
         float line = TouchRect(m, log).Size.Y / Math.Max(1, log.bottomScrollV - log.scrollV + 1);
-        if (line <= 0f) return;
-        float moved = (y - touchScrollY) / line;
-        int lines = (int)(moved + MathF.CopySign(0.01f, moved));    // a finger back where it was gives every line back: no rounding error may hold one
-        if (lines == 0) return;
-        touchScrollY += lines * line;
-        log.scrollV = Math.Clamp(log.scrollV - lines, 1, Math.Max(1, log.maxScrollV));
+        int lines = TouchRows(y, line);
+        if (lines != 0) log.scrollV = Math.Clamp(log.scrollV - lines, 1, Math.Max(1, log.maxScrollV));
+    }
+
+    /// <summary>How many whole rows the finger went down since the last ones were taken.</summary>
+    int TouchRows(float y, float row)
+    {
+        if (row <= 0f) return 0;
+        float moved = (y - touchScrollY) / row;
+        int rows = (int)(moved + MathF.CopySign(0.01f, moved));    // a finger back where it was gives every row back: no rounding error may hold one
+        touchScrollY += rows * row;
+        return rows;
     }
 }
