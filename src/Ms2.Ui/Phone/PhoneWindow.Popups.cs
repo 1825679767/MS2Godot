@@ -81,7 +81,7 @@ public abstract partial class PhoneWindow
                 var act = c.Tap;
                 var box = list ? new PhoneRect(0, i * pitch, inside.W, M.Button) : new PhoneRect(inside.X, inside.Y + i * pitch, inside.W, M.Button);
                 var p = Kit.Button(c.Name, box, c.Label, () => { ClosePopup(); act?.Invoke(); }, c.Look, c.Why, M.Big, c.Icon, M.S(44), row: null);
-                (p.Key, p.Again) = (c.Key, c.Again);
+                (p.Key, p.Again, p.Hold) = (c.Key, c.Again, c.Hold);
                 to.Add(p);
                 if (c.Lined) lined.Add(p);
             }

@@ -111,7 +111,7 @@ public abstract partial class PhoneWindow
         string row = a.Name + " foot";
         void Add(in PhoneKit.Cell c, PhonePart p)
         {
-            (p.Key, p.Again) = (c.Key, c.Again);
+            (p.Key, p.Again, p.Hold) = (c.Key, c.Again, c.Hold);
             a.Parts.Add(p);
         }
         if (sheet.Main is { } m)

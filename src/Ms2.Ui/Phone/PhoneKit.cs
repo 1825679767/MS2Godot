@@ -59,17 +59,19 @@ public sealed class PhoneKit
         return best;
     }
 
-    public string Cut(string s, int size, double width)
+    /// <summary>A text as much of which is left as the room allows.</summary>
+    /// <param name="tail">What stands behind the text and is never cut.</param>
+    public string Cut(string s, int size, double width, string tail = "")
     {
-        if (Width(s, size) <= width) return s;
+        if (Width(s + tail, size) <= width) return s + tail;
         int low = 0, high = s.Length;
         while (low < high)
         {
             int mid = (low + high + 1) / 2;
-            if (Width(s[..mid].TrimEnd() + "\u2026", size) <= width) low = mid; else high = mid - 1;
+            if (Width(s[..mid].TrimEnd() + "\u2026" + tail, size) <= width) low = mid; else high = mid - 1;
         }
         if (low > 0 && char.IsHighSurrogate(s[low - 1])) low--;
-        return s[..low].TrimEnd() + "\u2026";
+        return s[..low].TrimEnd() + "\u2026" + tail;
     }
 
     public static int LinePitch(int size) => Round(size * 1.18);
@@ -150,7 +152,7 @@ public sealed class PhoneKit
 
     /// <summary>What a button of a row is made of.</summary>
     public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey,
-        bool Lined = false, string Key = null, bool Again = false);
+        bool Lined = false, string Key = null, bool Again = false, Action Hold = null);
 
     /// <summary>The contents of buttons one over the other begin at the same place, the widest one in the middle of its button: their
     /// boxes to tick stand in a column.</summary>
@@ -189,7 +191,7 @@ public sealed class PhoneKit
                 var c = cells[i];
                 var look = kind == PhoneKind.Tab ? i == active ? PhoneLook.CellOn : PhoneLook.Cell : c.Look;
                 var p = Button(c.Name, new PhoneRect(box.X + a, box.Y, b - a, box.H), c.Label, c.Tap, look, c.Why, least, c.Icon, iconHeight, column, row, kind);
-                (p.Key, p.Again) = (c.Key, c.Again);
+                (p.Key, p.Again, p.Hold) = (c.Key, c.Again, c.Hold);
                 into.Add(p);
                 if (p.LabelSize > 0) seen = Math.Min(seen, p.LabelSize);
             }
