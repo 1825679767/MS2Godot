@@ -15,7 +15,11 @@ public class KeyboardAskTests
     public void Start() => ask.Clear();
 
     /// <summary>A frame, 16 ms long where nothing else is said.</summary>
-    object Tick(object focused, FieldPress press, bool opens, uint frame = 16) => ask.Tick(focused, press, opens, now += frame);
+    object Tick(object focused, FieldPress press, bool opens, uint frame = 16)
+    {
+        ask.Look(focused, now += frame);
+        return ask.Tick(focused, press, opens && ask.IsNew(focused));       // the caller asks the window of a new field only
+    }
 
     object Wait(object focused, int frames, uint frame = 16)
     {
@@ -93,6 +97,17 @@ public class KeyboardAskTests
         Assert.That(Wait(id, 1), Is.Null);
         Assert.That(Tick(id, FieldPress.On, false), Is.SameAs(id));
         Assert.That(Wait(id, 100), Is.SameAs(id));
+    }
+
+    /// <summary>A closed keyboard takes the focus along, and the next tap gives it back. A box for one text opens the keyboard again,
+    /// however long the focus was away.</summary>
+    [Test]
+    public void AFieldThatNeedsNoTapNeedsNoneWhenItComesBack([Range(1, 12)] int away, [Values(16u, 27u, 40u, 120u)] uint frame)
+    {
+        Tick(id, FieldPress.None, true);
+        for (int i = 0; i < away; i++) Tick(null, FieldPress.None, false, frame);
+        Assert.That(Tick(id, FieldPress.None, true, frame), Is.SameAs(id));
+        Assert.That(Wait(id, 20), Is.SameAs(id));
     }
 
     /// <summary>A chat empties its line and is shown the keyboard again.</summary>

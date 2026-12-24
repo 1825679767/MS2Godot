@@ -7,6 +7,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 using Ms2Godot.Ui;
 using Ms2Godot.Ui.Launch;
 using Kind = Godot.DisplayServer.VirtualKeyboardType;
@@ -81,8 +82,10 @@ public partial class TextEntryTouchDriver : Node
     {
         var p = GetViewport().GetFinalTransform() * at;
         Input.ParseInputEvent(new InputEventScreenTouch { Position = p, Pressed = true });
+        ulong down = Time.GetTicksMsec();
         await Seconds(0.1);     // a movie takes the press at the mouse sample
-        await Frames(4);        // the same on a slow computer
+        // the same on a slow computer, and no long press there
+        for (int i = 0; i < 4 && Time.GetTicksMsec() - down < WindowFinger.LongMs * 0.7; i++) await Frames(1);
         Input.ParseInputEvent(new InputEventScreenTouch { Position = p, Pressed = false });
         await Seconds(0.15);
         await Frames(6);
@@ -365,6 +368,7 @@ public partial class TextEntryTouchDriver : Node
             GD.Print($"text entry touch: {name}: allowed '{tf.restrict}'");
             await Until(() => KeyboardUp, $"{name}: the keyboard before a tap", 10);
             await Field(name, Place(tf), () => tf.text, kind, max, typed, null);
+            if (mode == 0) await BoxAgain(name, Place(tf));
             Press(Key.Enter, '\r');
             await Seconds(0.5);
             Check(MessageBoxLayer.Instance?.Shown != true, $"{name}: Enter left the box open");
@@ -402,6 +406,29 @@ public partial class TextEntryTouchDriver : Node
         await Seconds(0.5);
         Check(letter.text.Length == before + 1 && letter.text[^1] == '\r', $"Enter in the letter made {letter.text.Length - before} characters");
         Check(KeyboardUp, "Enter in the letter closed the keyboard");
+    }
+
+    /// <summary>The player closes the keyboard of a box and taps its field again: before, while and after the field loses the focus with it.
+    /// Then the same after a real keyboard was there.</summary>
+    async Task BoxAgain(string name, Func<Rect2> place)
+    {
+        for (int wait = 0; wait <= 440; wait += 40)
+        {
+            SystemKeyboard.CloseByPlayer();
+            await Seconds(wait / 1000.0);
+            await Tap(place().GetCenter());
+            await Seconds(0.2);
+            Check(KeyboardUp, $"{name}: a tap {wait} ms after the keyboard was closed opened none");
+        }
+        SystemKeyboard.CloseByPlayer();
+        await Seconds(0.6);
+        SystemKeyboard.TestHardwareKeyboard = true;
+        await Tap(place().GetCenter());
+        Check(!KeyboardUp, $"{name}: a keyboard beside a real one");
+        SystemKeyboard.TestHardwareKeyboard = false;
+        await Tap(place().GetCenter());
+        await Seconds(0.2);
+        Check(KeyboardUp, $"{name}: a tap opened no keyboard once the real one was gone");
     }
 
     static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o)

@@ -158,7 +158,8 @@ public partial class FrontEndPadLayer : Node
 
     void NotePress(Vector2 at)
     {
-        if (MessageBoxLayer.Instance?.Shown == true) return;    // for the box, not for the field behind it
+        // for the box, not for the field behind it
+        if (MessageBoxLayer.Instance?.Shown == true && As3View.FocusedInputField(out var view) != null && view != MessageBoxLayer.LayerMovie?.View) return;
         (pressAt, pressLift, pressFrame, pressMs) = (at, PhoneWindows.LiftNow, Engine.GetProcessFrames(), Time.GetTicksMsec());
     }
 
@@ -381,9 +382,10 @@ public partial class FrontEndPadLayer : Node
             object focused = ReadFocusOwner();
             // before the focus is looked at: Enter may have moved it already, and the next field's entry is a new one
             if (osk.Shown && !shownLines && Input.IsActionJustPressed(Submit)) ask.Enter();
+            ask.Look(focused, Time.GetTicksMsec());
             bool opens = ask.IsNew(focused) && (padInUse || oskView?.GetParent() is MovieDialog { Host.Controller.OpensKeyboard: true });
-            var owner = ask.Tick(focused, focused == null ? FieldPress.None : PressOn(focused), opens, Time.GetTicksMsec());
-            if (owner != null && !osk.Shown && SystemKeyboard.HardwareKeyboard)
+            var owner = ask.Tick(focused, focused == null ? FieldPress.None : PressOn(focused), opens);
+            if (owner != null && (!osk.Shown || SystemKeyboard.Height <= 0f) && SystemKeyboard.HardwareKeyboard)     // one the player closed counts as away
             {
                 ask.Quiet();
                 owner = null;

@@ -28,6 +28,16 @@ public sealed class KeyboardAsk
     int away, entered;
     ulong left;
 
+    /// <summary>Once a frame before anything is asked about <paramref name="focused"/>, the field with the focus or null: forgets the last one
+    /// when the focus was nowhere for too long. <paramref name="ms"/>: the time now.</summary>
+    public void Look(object focused, ulong ms)
+    {
+        if (focused == null && field != null && ++away == 1) left = ms;
+        // the first frame it has the focus again counts to the time without
+        if (away > CarryFrames && ms - left > CarryMs) Clear();
+        if (focused != null) away = 0;
+    }
+
     /// <summary>Whether <paramref name="focused"/> has just got the focus: <see cref="Tick"/> reads its "opens" for such a field only.</summary>
     public bool IsNew(object focused) => focused != null && !ReferenceEquals(focused, field);
 
@@ -37,20 +47,10 @@ public sealed class KeyboardAsk
         frames > PressFrames && ms > PressMs ? FieldPress.None
         : where == FieldPress.On && !IsNew(focused) && (frames < TakenFrames || ms < TakenMs) ? FieldPress.None : where;
 
-    /// <summary>Once a frame: the field that has the keyboard now, or null. <paramref name="opens"/>: this one needs no tap.
-    /// <paramref name="ms"/>: the time now.</summary>
-    public object Tick(object focused, FieldPress press, bool opens, ulong ms)
+    /// <summary>Once a frame after <see cref="Look"/>: the field that has the keyboard now, or null. <paramref name="opens"/>: this one needs no tap.</summary>
+    public object Tick(object focused, FieldPress press, bool opens)
     {
-        if (focused == null)
-        {
-            if (field == null) return null;
-            if (++away == 1) left = ms;
-            if (away > CarryFrames && ms - left > CarryMs) Clear();
-            return null;
-        }
-        // the first frame it has the focus again counts to the time without
-        if (away > CarryFrames && ms - left > CarryMs) Clear();
-        away = 0;
+        if (focused == null) return null;
         if (IsNew(focused))
         {
             asked = opens || press == FieldPress.On || asked && press == FieldPress.None;
