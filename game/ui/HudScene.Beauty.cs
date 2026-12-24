@@ -407,6 +407,7 @@ public partial class HudScene
             Sales = live.BeautySales,
             PlayerLevel = () => live.Me.User?.Level ?? 0,
             ItemName = id => hudModel.Tables.ItemName(id),
+            Language = () => GameOptions.Language,   // GetLanguage
             ItemInfo = BuildBeautyItemInfo,
             CloneWorn = uid => (live.Me.Outfit2?.FirstOrDefault(e => e.Uid == uid) ?? live.Me.Equips?.FirstOrDefault(e => e.Uid == uid))?.Clone(),
             CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)

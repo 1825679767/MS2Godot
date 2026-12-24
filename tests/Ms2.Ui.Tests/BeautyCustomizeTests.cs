@@ -10,7 +10,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class BeautyCustomizeTests
 {
-    sealed class Avatar : IBeautyAvatar
+    internal sealed class Avatar : IBeautyAvatar
     {
         public readonly List<EquipItem> Items = new();
         public readonly HashSet<long> Real = new();

@@ -38,7 +38,7 @@ public class ItemEditDialogTests
         public bool IsDragging { get; set; }
         public List<string> Calls = new();
         public void UpdateEditItems() => Calls.Add("update");
-        public void CommitSlot(int s) => Calls.Add("commit" + s);
+        public bool CommitSlot(int s) { Calls.Add("commit" + s); return true; }
         public void RestoreSlot(int s) => Calls.Add("restore" + s);
         public void SelectSlot(int s) => Calls.Add("select" + s);
         public void StopDrag() => Stops++;

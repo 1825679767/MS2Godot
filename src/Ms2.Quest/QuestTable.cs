@@ -679,7 +679,7 @@ public sealed partial class QuestTable
     };
 
     /// <summary>Parse_140217a00 (commonenum.cpp:187), case-insensitive: the guide type.</summary>
-    static int ParseGuideType(string s) => (s ?? "").ToLowerInvariant() switch
+    internal static int ParseGuideType(string s) => (s ?? "").ToLowerInvariant() switch
     {
         "level" => 1, "level_boost" => 2, "mission_point" => 5, "daily_pick_once" => 3, "daily_pick_repeat" => 4, _ => 0,
     };

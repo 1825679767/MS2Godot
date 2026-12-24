@@ -431,7 +431,7 @@ public sealed record RequestTaxiCash(int CallType, int FieldId) : IOutPacket {
 }
 
 /// <summary>Outbound 0x48 mode 5 (CAutoFindTaxiStation::SendRequestTaxiMode5 @0x1409f1890, autofindtaxistation.cpp:294-302, and the
-/// escape branch :379-381): u8 5. The auto find that sends it is not ported.</summary>
+/// escape branch :379-381): u8 5. Ms2.Ui.AutoFindTaxiStation sends it.</summary>
 public sealed record RequestTaxiAutoFind : IOutPacket {
     public Outbound Op => Outbound.RequestTaxi;
     public void Write(ByteWriter w) => w.WriteByte(5);

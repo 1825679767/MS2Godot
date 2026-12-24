@@ -824,6 +824,8 @@ public partial class LiveSession : Node
     /// <summary>The field properties 0xCA sets (FieldProperties); a new field clears them.</summary>
     public readonly Ms2.Ui.Hud.FieldProperties FieldProperties = new();
     public readonly GlobalFactor Factors = new();   // CGloabalFactor: exp/meso rates of OnGlobalFactor
+    /// <summary>CDynamicBanWordManager: the server's own ban words, for the chat lines it sends.</summary>
+    public readonly Ms2.Ui.Hud.DynamicBanWords BanWords = new();
     /// <summary>CKeyTable's server side: the key bindings and quick slot pages (current page included) of OnKeyTable; live only.</summary>
     public readonly ServerKeyTable KeyTable = new();
     /// <summary>Raised after a KeyTable packet was applied (its mode: 0 load, 7 pages).</summary>
@@ -2678,7 +2680,7 @@ public partial class LiveSession : Node
     static Ms2.Quest.QuestKinds.Background questKinds;
     static string questKindsDir;
 
-    /// <summary>The quest table columns for QuestBook (questType, repeatable, groupID), read once per data folder from the quest
+    /// <summary>The quest table columns for QuestBook (questType, repeatable, groupID, guideType), read once per data folder from the quest
     /// XML on a pool thread, started here (entering the game server, behind the loading screen); no lookup when the data is missing.</summary>
     static Func<int, QuestBook.QuestInfoRow?> QuestTable() {
         string dir = Settings.DataDir;
@@ -2692,7 +2694,7 @@ public partial class LiveSession : Node
                 e => GD.Print($"live: quest table unavailable ({e.Message})"));
         }
         var kinds = questKinds;
-        return id => kinds.Get(id) is { } r ? new QuestBook.QuestInfoRow(r.Type, r.Repeatable, r.GroupId) : null;
+        return id => kinds.Get(id) is { } r ? new QuestBook.QuestInfoRow(r.Type, r.Repeatable, r.GroupId, r.GuideType) : null;
     }
 
     /// <summary>
@@ -2726,7 +2728,7 @@ public partial class LiveSession : Node
             leavingLogin = true;   // the login server ends this session now
             NoteServer(GameClient.HostOf(go.Address, host));
             GD.Print($"live: game entry connects to {GameClient.EndpointText(GameClient.HostOf(go.Address, host), go.Port)}");
-            try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied); }
+            try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version); }
             catch (System.Net.Sockets.SocketException e)
             {
                 GD.PushWarning($"live: game connect failed, socket error {(int)e.SocketErrorCode}: {e.Message}");
@@ -2742,6 +2744,7 @@ public partial class LiveSession : Node
             NoteGameEndpoint(GameClient.HostOf(go.Address, host), go.Port);
             AttachGameReconnect(game);
             Quests.QuestInfo = QuestTable();
+            Quests.NextWeekdayStart = (weekday, t) => Ms2.Quest.QuestTime.NextWeekdayStart(weekday, t, MsTime.CalcZoneOffset);
             TrophyData();
             WireQuestRecount();
             ItemReader.SlotOf ??= ItemSlotTable();
@@ -2867,6 +2870,7 @@ public partial class LiveSession : Node
             AutoEquip.ResetAutoEquip();   // OnServerEnter's FUN_14092f420 (scenestategame.cpp:2070): Unk_Inventory::Clear, inventory.cpp:407
             Furnishing.Clear();           // OnServerEnter's FUN_14092f420 (unit_14092f420_accountsessionstate.cpp:300-301): DAT_143ab2e20 & DAT_143ab2e50
             StoredFurnishing.Clear();
+            Me.ClearDungeonExpire();      // the same FUN_14092f420: CMyCharacter::ClearDungeonState (notifydebugstate.cpp:122-129)
             ClearStageAtServerEnter();    // the same FUN_14092f420: CMyCharacter::ClearDungeonState -> ClearStage (notifydebugstate.cpp:121-129)
             Adventure.ServerEnter();
             StubHudData.Instance.Wallet = entry.Enter?.Wallet;
@@ -4497,6 +4501,7 @@ public partial class LiveSession : Node
             {
                 var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
                 Party.Apply(m, CharacterId, PartyWindowOpen());
+                if (m is PartyExpireTimer expire) Me.SetDungeonExpire(expire.Value);   // FUN_14162ee10 (partymanager.cpp:1349)
                 remote?.RefreshPartyOpacity();
                 if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
                     && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Ms2Godot.Ui.StreamerView.ShownName) != null)
@@ -4646,6 +4651,16 @@ public partial class LiveSession : Node
                 OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
             else if (game.Is(p, Inbound.WaterGunSkill))
                 OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
+            else if (game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator))
+            {
+                // the client reads both for its debug tools only and shows the player nothing: FUN_141720c60 (scenestategame.cpp:7677,
+                // a debug range shape) and OnItemOptionSimulator (:4937); known, so no unknown packet line
+            }
+            else if (game.Is(p, Inbound.DynamicBanword))
+            {
+                BanWords.Apply(DynamicBanwordMessage.Read(p.Reader()));   // CDynamicBanWordManager::Read (@0x14034a2c0)
+                if (LiveCheck) GD.Print($"live: ban word list version {BanWords.Version}, {BanWords.Count} word(s)");
+            }
             else if (game.Is(p, Inbound.TermTag))
             {
                 var t = Ms2.Net.Packets.TermTagMessage.Read(p.Reader());   // TermTagManagerCli::OnPacket (@0x140ad5f00)

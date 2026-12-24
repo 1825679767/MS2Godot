@@ -51,6 +51,7 @@ public sealed class MarketBillParam
     public int SourceKind;              // m_nSourceKind
     public string Extra = "";           // m_str70: additionalInfoDescText
     public Ms2.Net.Packets.MeratProduct FixedProduct;   // TMeratMarketBillDataParam::m_spE8 (uimeratmarketcommon.cpp:603, 771)
+    public Ms2.Net.Packets.MeratProduct RandomSaleProduct, RandomCouponProduct;   // m_spF8 (type 6), m_sp108 (type 7 / 8): the buy click's product (uimeratmarketcommon.cpp:554, :572)
     public string MovieName = "";       // TMeratMarketBillDataParam::m_strMovie (uiadpushlimiteddialog.cpp:471)
     public readonly List<MarketBillRow> Rows = new();
     /// <summary>m_dgBuy(param, price map), m_dgGift(param, price map, name, message), m_dgCancel(param), m_dgTooltip(args, param).</summary>
