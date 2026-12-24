@@ -2719,6 +2719,23 @@ public class RemotePcStatesTests {
         }
     }
 
+    [Test] public void TheObserverStateTellsWhomItWatches() {
+        var sm = new RemotePcStates(new Body());
+        sm.Spawn(); Run(sm, 0.5f);
+        Assert.That(sm.ObservedCharacterId, Is.Zero);
+        void Watch(string who) { sm.Push(Rec(RemotePcStates.StateObserver, 0, Vector3.Zero, Vector2.Zero, 0f, anim: who)); Run(sm, 0.1f); }
+        Watch("2534274790395921");
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateObserver));
+        Assert.That(sm.ObservedCharacterId, Is.EqualTo(2534274790395921));
+        Watch("77");
+        Assert.That(sm.ObservedCharacterId, Is.EqualTo(77), "the next watched player, in the same state");
+        Watch("");
+        Assert.That(sm.ObservedCharacterId, Is.Zero);
+        Watch("77");
+        sm.Push(Rec(RemotePcStates.StateIdle, 1, Vector3.Zero, Vector2.Zero, 0f)); Run(sm, 0.1f);
+        if (sm.Cur != RemotePcStates.StateObserver) Assert.That(sm.ObservedCharacterId, Is.Zero, "only while it watches");
+    }
+
     [Test] public void TheBannerStateShowsAndTakesDownTheRecordsBanner() {
         // StateBannerData::vfunc_2 (@0x140b7ef00): m_nBanner = atoi of the record's animation string; StateBanner::vfunc_4
         // (@0x140b7f080) gives it to PCBase::FUN_1416700b0 (the UIBanner type), vfunc_2 (@0x140b7eff0) shows it again on sub

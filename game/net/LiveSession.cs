@@ -3395,6 +3395,7 @@ public partial class LiveSession : Node
             if (LogPackets) GD.Print($"live: drop auto request {d.ObjectId} item {d.ItemId} kind 0x{d.DropKind:x}");
             DropAutoRequest?.Invoke(d.ObjectId);
         };
+        dropLayer.SurvivalField = () => GlobalSurvivalKind != 0;
         dropLayer.Level = () => player != null && IsInstanceValid(player) && Me.User is { } u ? u.Level : null;
         dropLayer.ActionBlocked = a => Blocks.FindBlockedAction(a) != null;
         dropLayer.BlockedText = a => Blocks.BlockedMessage(a, 0x20);

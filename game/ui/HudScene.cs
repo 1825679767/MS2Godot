@@ -1542,6 +1542,7 @@ public partial class HudScene : Node, IUiStageHost
             HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
             BlockingDialogOpen = () => PvpObserver != null || GuildTeamDialog != null,   // 0x4e96, 0x4ec4 (uiupperhpbar.cpp:293)
+            OnSurvivalField = OnGlobalSurvivalField,
         };
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.CombatOptionsChanged += ApplyCombatOptions;
@@ -2077,6 +2078,8 @@ public partial class HudScene : Node, IUiStageHost
             return tip;
         };
         ChatLog.FieldChatLimited = () => live.FieldHasLimitContent(0x100);     // the field data's HasLimitContent(0x100)
+        ChatLog.SurvivalField = () => live.GlobalSurvivalKind;
+        ChatLog.OutOfGame = () => live.Me.Dead || SurvivalLocalObserving();
         // ShowChatBalloon (:2940): the line over its speaker, through the live field's balloon layer
         ChatLog.ChatBalloon = (name, text, type) => Ms2Godot.World.NpcEmoticons.Live?.Speakers?.Show(name, text, type);
         ChatLog.ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -2444,7 +2447,8 @@ public partial class HudScene : Node, IUiStageHost
         bool isParty = hasLocal && live.Party.PartyId != 0 && live.Party.Find(characterId) != null;
         var ownPvp = hasLocal ? live.OwnPvp : default;
         int hsTeam = hasLocal ? (live.OwnHideAndSeek?.Team ?? 0) : 0;
-        var (found, stateId, otherPvp, buffHidden) = live != null ? live.MinimapPcInfo(objectId) : default;
+        var (found, stateId, otherPvp, buffHidden, dead) = live != null ? live.MinimapPcInfo(objectId) : default;
+        int survival = hasLocal ? live.GlobalSurvivalKind : 0;
         int rank = 0;
         bool hasRank = false;
         if (hasLocal && found && (ownPvp.IsMode2 || ownPvp.IsOnePunchMode))
@@ -2453,7 +2457,8 @@ public partial class HudScene : Node, IUiStageHost
             if (rank > 0) hasRank = live.PvpRanking.At(rank)?.HasRank == true;
         }
         return MinimapController.EvaluateOtherPlayerVisibility(
-            hasLocal, pkMode, isParty, ownPvp, hsTeam, found, stateId, otherPvp, buffHidden, rank, hasRank);
+            hasLocal, pkMode, isParty, ownPvp, hsTeam, found, stateId, otherPvp, buffHidden, rank, hasRank,
+            survival, survival != 0 && live.SurvivalScan, dead);
     }
 
     /// <summary>
@@ -5839,8 +5844,8 @@ public partial class HudScene : Node, IUiStageHost
         else if (id == ManufactureStatusController.UiId) ToggleManufactureStatus();   // key row 400019
         else if (id == VipDialogController.UiId) ToggleVip();   // entry 23 "vip", key row 400026
         else if (id == CashShopDialogController.UiId) ToggleCashShop();   // entry 16 "cashshop", key row 400017
-        else if (id == MapleSurvivalDialogController.UiId) ToggleMapleSurvival();   // entry 50 "survival"
-        else if (id == MapleSurvivalPassDialogController.UiId) ToggleMapleSurvivalPass();   // entry 50 with the pass mode feature 160
+        else if (id == MapleSurvivalDialogController.UiId) { if (!MapleSurvivalMenuClosed(MapleSurvivalLobby != null)) ToggleMapleSurvival(); }   // entry 50 "survival"
+        else if (id == MapleSurvivalPassDialogController.UiId) { if (!MapleSurvivalMenuClosed(MapleSurvivalPass != null)) ToggleMapleSurvivalPass(); }   // entry 50 with the pass mode feature 160
         else if (unhandledMenuIds.Add(id))   // a dialog this HUD does not have: said once, no fallback
             GD.Print($"game menu: 0x{id:x} not handled ({(GameMenuBindings.KeyOnlyNotPorted.TryGetValue(id, out var why) ? why : "not listed")})");
     }
@@ -5913,6 +5918,7 @@ public partial class HudScene : Node, IUiStageHost
             InBattle = () => live?.SelfInBattle ?? false,
             FieldKnown = () => live?.FieldDataKnown ?? false,
             FieldLimitsStatPoints = () => live?.FieldHasLimitContent(0x10) ?? false,    // uimyinfodialog.cpp:896
+            OnSurvivalField = OnGlobalSurvivalField,
             UseOpenAnim = () => live?.MyInfoUseOpenAnim ?? 0,
         };
         if (live != null) c.Send = live.SendAttributePoint;   // the stat points, the motto and the title (MyInfo)
@@ -6995,6 +7001,7 @@ public partial class HudScene : Node, IUiStageHost
             PreviewItem = item => OpenItemPreview(item, 0),
             SlotWorld = QuickSlotWorld,
             FunctionShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ShutdownItems.IsFunctionShutdown(id) == true,
+            SurvivalRefused = SurvivalItemRefused,
             MergeShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x39) == true,   // uiinventorydialog.cpp:922
             OpenBoxShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(Ms2.Ui.Hud.InventoryController.OpenBoxShutdownContent) == true,   // itemfunctiondispatch.cpp:694
             LinkItem = ChatLog.LinkItem,                  // InvenSlot::vfunc_15: Shift+click links the item into the chat input
@@ -7569,6 +7576,11 @@ public partial class HudScene : Node, IUiStageHost
                 UseEPSkill = fd.UseEPSkill, UsePet = fd.UsePet, SkillUseDisableMask = fd.SkillUseDisableMask, PkMode = fd.PkMode,
             };
         }
+        if (slotField != null)
+        {
+            slotField.GlobalSurvival = OnGlobalSurvivalField();
+            slotField.SurvivalRules = slotField.GlobalSurvival && hudModel.Tables.Skills.Skills.IsGms2;   // only the global rows say which skills may be cast
+        }
         var p = hudModel.Player;
         // PC::GetWeaponAction: the action PC::UpdateWeaponAction (pc.cpp:2838) picks for the own hands, offline the fixture
         // character's. Its hands are the layer 5 item, else FUN_141655ee0(slot, 1), the layer 0 item for a PC with no clone;
@@ -7732,6 +7744,8 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void OpenSkillBook()
     {
+        // vfunc_73 (uiskillbookautodistributedialog.cpp:543-556): with SurvivalContents01 the window does not open on a survival field
+        if (hudModel.IsFeatureEnabled(158) && OnGlobalSurvivalField()) return;
         if (GuideRefusesOpen(hudModel.IsFeatureEnabled(0xca) ? "SkillBookTreeDialog_jobchange01" : "SkillBookTreeDialog")) return;
         if (skillBookMovie != null) { skillBookMovie.Host.Unload(); skillBookMovie.QueueFree(); skillBookMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;

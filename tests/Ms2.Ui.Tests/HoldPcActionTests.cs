@@ -113,4 +113,13 @@ public class HoldPcActionTests
         Assert.That(p.InActiveMap(cubeMode: true), Is.False, "not in the cube-mode map");
         Assert.That(p.InActiveMap(cubeMode: false), Is.True);
     }
+
+    [Test]
+    public void ThePickUpPromptIsTheLastKeyOfTheNormalMap()
+    {
+        Assert.That(ActionKeyPoll.Pick(false, false, false, false, false, pickUp: true), Is.EqualTo(ActionKeyTarget.PickUp));
+        Assert.That(ActionKeyPoll.Pick(false, false, false, false, false, treeWatering: true, pickUp: true), Is.EqualTo(ActionKeyTarget.TreeWatering));
+        Assert.That(ActionKeyPoll.Pick(false, true, false, false, false, pickUp: true), Is.EqualTo(ActionKeyTarget.Portal));
+        Assert.That(ActionKeyPoll.RegistUgcReached(ActionKeyTarget.PickUp), Is.True, "key 0x10 comes before 0x1d");
+    }
 }

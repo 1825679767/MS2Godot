@@ -2066,6 +2066,10 @@ public partial class HudTests
         // a hit by someone else does not bring a new target up
         c.Hit(mob, 2);
         Assert.That(c.Shown, Is.EqualTo(0));
+        c.OnSurvivalField = () => true;
+        c.Hit(mob, 1);
+        Assert.That(c.Shown, Is.EqualTo(0), "no target bar on a survival field");
+        c.OnSurvivalField = () => false;
         c.Hit(mob, 1);
         Assert.That(h.RT.Errors, Is.Empty);
         Assert.That(c.Shown, Is.EqualTo(7));

@@ -25,6 +25,7 @@ public partial class LiveSession
     MapleSurvivalManager NewMapleSurvival() => new()
     {
         Send = Send,
+        Gms2 = () => GameProfile?.IsGms2 == true,
         LocalCharacterId = () => Me.User?.CharacterId ?? 0,
         OwnStateId = () => Me.User != null && selfObject >= 0 && player != null ? OwnCurStateIdNow : null,
         SetSymbol = SetSurvivalSymbol,
