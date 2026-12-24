@@ -31,7 +31,7 @@ public partial class HudScene
         if (attendWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         attendWatched = true;
         sinks.Own(v => Ms2Godot.Net.LiveSession.EventStringOf = v, () => Ms2Godot.Net.LiveSession.EventStringOf,
-            key => hudModel.Tables.GameEventStrings.GetString(key));
+            key => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, key, hudModel.ShownSelfName));
         var state = live.AttendDialog;
         state.AttachUi(() => OpenAttendGift(), key => SystemNoticeText(hudModel.Tables.Common(key) ?? ""));
         var attend = live.Attend;

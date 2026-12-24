@@ -101,6 +101,27 @@ public class CharacterListTests
         Assert.That(got[0], Is.EqualTo(expected));
     }
 
+    /// <summary>UICharacterListDialog::OnCreatePC (@0x1418f1260, uicharacterlistdialog.cpp:1441): a game event's limit first (message
+    /// 10), then the server's (message 9), else the create dialog.</summary>
+    [Test]
+    [GameData]
+    public void CreateAsksTheEventsLimitBeforeTheServers()
+    {
+        int? limit = null;
+        var got = new List<string>();
+        var (_, c) = Load(x =>
+        {
+            x.CharacterLimit = 3; x.EventCharacterLimit = () => limit;
+            x.CharacterLimitReached += (id, n) => got.Add(id + ":" + n); x.CreateCharacter += () => got.Add("create");
+        }, Row("A", "11", "d.png"), Row("B", "12", "d.png"));
+        void Create() => c.OnCallback("OnCreatePC", Array.Empty<object>());
+        Create();
+        limit = 2; Create();
+        limit = 5; Create();
+        c.CharacterLimit = 2; Create();
+        Assert.That(got, Is.EqualTo(new[] { "create", "10:2", "create", "9:2" }));
+    }
+
     [Test]
     [GameData]
     public void LobbyButtonsFadeInWithThePopup()

@@ -1229,7 +1229,7 @@ public sealed class ModelBuilder
     /// NiFloatKey::GenInterp evaluates it (NiFloatKey.cpp:60-90). The shader takes UvCtlMax slots (12, the most one
     /// texturing property has in the KR data); a controller that no longer fits keeps the static value.
     /// </summary>
-    static void SetUvTransforms(ShaderMaterial sm, ModelMesh m)
+    static void SetUvTransforms(ShaderMaterial sm, ModelMesh m, bool atStart = false)
     {
         var tt = new Vector4[2 * UvMaps.Length];
         var method = new int[UvMaps.Length];
@@ -1261,7 +1261,7 @@ public sealed class ModelBuilder
                     }
                 }
             }
-            var t = m.DrawnTransform(UvMaps[map], moved);
+            var t = m.DrawnTransform(UvMaps[map], moved, atStart);
             if (t == null) continue;
             any = true;
             method[map] = t.Method + 1;
@@ -1611,6 +1611,30 @@ public sealed class ModelBuilder
         for (int s = 0; s < mesh.GetSurfaceCount(); s++)
             for (var m = mesh.SurfaceGetMaterial(s) as ShaderMaterial; m != null; m = m.NextPass as ShaderMaterial)
                 m.SetShaderParameter(ShaderParam.FrozenTime, t);
+    }
+
+    /// <summary>
+    /// The controllers of a trigger mesh's own material stopped at time 0, or running on the scene time again
+    /// (world/TriggerMeshAnimation): NiTimeController::StopAnimations after SetPhase(0) and one update (nifanimationcontroller.cpp:175-190),
+    /// so a clamped controller stands at its first value. The material (and its next passes) must be the stopped mesh's own.
+    /// </summary>
+    public static void SetStopped(ShaderMaterial sm, ModelMesh m, bool stopped)
+    {
+        for (; sm != null; sm = sm.NextPass as ShaderMaterial)
+        {
+            sm.SetShaderParameter(ShaderParam.FrozenTime, stopped ? 0f : -1f);
+            if (m.AlphaHeld) sm.SetShaderParameter(ShaderParam.MatAlpha, stopped ? m.AlphaAtStart : m.MaterialAlpha);
+            if (m.UvHolds.Count > 0) SetUvTransforms(sm, m, stopped);
+        }
+    }
+
+    /// <summary>A copy of <paramref name="src"/> and its next passes with <see cref="SetStopped"/> on it.</summary>
+    public static ShaderMaterial StoppedCopy(ShaderMaterial src, ModelMesh m)
+    {
+        var copy = MaterialCopy.Of(src);
+        for (var c = copy; c.NextPass is ShaderMaterial next; c = (ShaderMaterial)c.NextPass) c.NextPass = MaterialCopy.Of(next);
+        SetStopped(copy, m, true);
+        return copy;
     }
 
     /// <summary>
