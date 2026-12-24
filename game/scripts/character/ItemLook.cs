@@ -128,16 +128,15 @@ public static class StarterLook
         }
 
         // CItemData::FUN_14053d2b0: the equip subtype 0x16, the kind of the item ids 122xxxxx in both data sets
-        bool gms2 = Ms2.Ui.LobbyFeatures.LocaleOf(packs) == "NA";
         bool IsOverall(int id) => Ms2.Ui.Items.ItemData.Gms2EquipSubtype(id, 1, 0) == 0x16;
 
         EquipColor ColorOf(int id, string slot) => DefaultColor(files, palettes, id, slot, colorRows);
 
         foreach (var slot in Slots)
         {
-            // an overall in CL is in the PA list too (TDefaultItems::AddSlotItem) and is worn alone (CItemDefaultData::GetCreateItems, itemdefaultdata.cpp).
-            // STILL-OPEN: the KMS client does the same (@0x1405859f0, @0x140584ff0); on KMS data the trousers still come with it here.
-            if (gms2 && slot == "PA" && items.Exists(i => i.Slot == EquipSlot.CL && IsOverall(i.Id))) continue;
+            // an overall in CL is in the PA list too (TDefaultItems::AddSlotItem @0x1405859f0, itemdefaultdata.cpp:384) and is worn alone
+            // (CItemDefaultData::GetCreateItems @0x140584ff0, itemdefaultdata.cpp:266); the GMS2 client the same
+            if (slot == "PA" && items.Exists(i => i.Slot == EquipSlot.CL && IsOverall(i.Id))) continue;
             IEnumerable<XElement> Candidates(int job) => doc.Root.Elements("key")
                 .Where(k => (string)k.Attribute("jobCode") == job.ToString())
                 .SelectMany(k => k.Elements("slot")).Where(s => (string)s.Attribute("name") == slot)
