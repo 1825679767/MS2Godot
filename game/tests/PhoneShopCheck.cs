@@ -269,7 +269,7 @@ public partial class PhoneShopDriver : Node
         Sends("", "a tap on a product");
         await Choose(1); await Look("sale-price");
         await Tap(Win.Details, "main", 3);
-        GD.Print($"phone shop: taps at {Win.LastTap}, main {Win.Details.Find("main")?.Box}, count {Win.Count}, row {Win.ChosenRow}, waits {!Win.Shop.Enabled}, question {Win.PopupName}, sent {sent.Count}");
+        GD.Print($"phone shop: main {Win.Details.Find("main")?.Box}, count {Win.Count}, row {Win.ChosenRow}, waits {!Win.Shop.Enabled}, question {Win.PopupName}, sent {sent.Count}");
         Sends("buy 1x1", "three taps on the button");
         await Look("waiting");
         await Answer();
