@@ -509,7 +509,7 @@ public sealed class TouchHudPlaces
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
         var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
         if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close, OverStick(part, close)))) return false;
-        if (layout.IsCompact && MayGoAway(part) && OnPlayer(at)) return false;
+        if (layout.IsCompact && MayGoAway(part) && (Overlap(at, Player) || part == TouchHudPart.GroupChat && Overlap(at, Gauge))) return false;
         if (part == TouchHudPart.Portrait && layout.IsCompact && (row.When & TouchWhen.Held) == 0 && OnName(at)) return false;
         was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };
         if (p.MinH > 0f)
@@ -604,9 +604,8 @@ public sealed class TouchHudPlaces
 
     /// <summary>The player's character with its name, in the middle of the window: the compact controls rather put a part away.</summary>
     Box Player => new() { X = layout.Width * .5f - layout.Height * .035f, Y = layout.Height * .42f, W = layout.Height * .07f, H = layout.Height * .15f, Shown = layout.IsCompact };
-    /// <summary>The gauge of a stance or a held skill, which comes under the character.</summary>
-    Box Gauge => new() { X = layout.Width * .5f - 110f * unit, Y = layout.Height * .5f + 85f * unit, W = 240f * unit, H = 72f * unit, Shown = layout.IsCompact };
-    bool OnPlayer(in Box at) => Overlap(at, Player) || Overlap(at, Gauge);
+    /// <summary>The gauge of a stance or a held skill, at its height over the window's bottom.</summary>
+    Box Gauge => new() { X = layout.Width * .5f - 110f * unit, Y = layout.Height - 394f * unit, W = 240f * unit, H = 72f * unit };
     static bool Overlap(in Box a, in Box b) => a.X < b.Right && a.Right > b.X && a.Y < b.Bottom && a.Bottom > b.Y;
 
     /// <summary>The line of the level and the name under the health globe is wider than the globe.</summary>
@@ -656,7 +655,6 @@ public sealed class TouchHudPlaces
         for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++) if (layout.Radius(i) > 0f) Under(at, Round(i), gap, ref end);
         Under(at, box[(int)TouchHudPart.Stick], gap, ref end);
         Under(at, Player, gap, ref end);
-        Under(at, Gauge, gap, ref end);
         Under(at, outer, gap, ref end);
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++) Under(at, box[(int)i], gap, ref end);
         return end - at.Y;

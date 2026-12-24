@@ -553,8 +553,8 @@ public class TouchHudPlacesTests
             float x0 = s.W / 2 - s.H * .035f, x1 = s.W / 2 + s.H * .035f, y0 = s.H * .42f, y1 = s.H * .57f;
             foreach (var part in new[] { P.Chat, P.Quests, P.GroupChat })
             {
-                // the gauge of a stance is under the character
-                Assert.That(!p.HasPlace(part) || p.X(part) >= s.W / 2 + 130 * u || p.X(part) + p.Width(part) <= s.W / 2 - 110 * u || p.Y(part) >= s.H / 2 + 157 * u || p.Y(part) + p.Height(part) <= s.H / 2 + 85 * u,
+                // the gauge of a stance, under the character on a high window
+                Assert.That(part != P.GroupChat || !p.HasPlace(part) || p.X(part) >= s.W / 2 + 130 * u || p.X(part) + p.Width(part) <= s.W / 2 - 110 * u || p.Y(part) >= s.H - 322 * u || p.Y(part) + p.Height(part) <= s.H - 394 * u,
                     $"{part} on the gauge, boss {fight}: {p.X(part)}, {p.Y(part)}, {p.Width(part)} x {p.Height(part)}");
                 Assert.That(!p.HasPlace(part) || p.X(part) >= x1 || p.X(part) + p.Width(part) <= x0 || p.Y(part) >= y1 || p.Y(part) + p.Height(part) <= y0,
                     $"{part}, boss {fight}: {p.X(part)}, {p.Y(part)}, {p.Width(part)} x {p.Height(part)}");
