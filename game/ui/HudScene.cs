@@ -1718,6 +1718,9 @@ public partial class HudScene : Node, IUiStageHost
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
             FoldedMenuPos = TouchFoldedMenuPos,
+            OneMenuArrow = TouchHudFolds,
+            TargetAway = TouchGuideTargetAway,
+            SkillSlotMoved = TouchSkillSlotPos,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
             // the inventory's own state the kind 2-6 arrows ask

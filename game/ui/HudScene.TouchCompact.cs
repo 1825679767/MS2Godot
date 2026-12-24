@@ -152,9 +152,14 @@ public partial class HudScene
         FoldTouchMovies();
     }
 
-    static void FoldTouchMovie(MovieDialog m, bool folded)
+    readonly List<MovieDialog> touchFolded = new();
+
+    void FoldTouchMovie(MovieDialog m, bool folded)
     {
-        if (m != null && m.Folded != folded && IsInstanceValid(m) && !m.Released) m.Folded = folded;
+        if (m == null || m.Folded == folded || !IsInstanceValid(m) || m.Released) return;
+        m.Folded = folded;
+        touchFolded.RemoveAll(static f => !IsInstanceValid(f) || f.Released || !f.Folded);
+        if (folded) touchFolded.Add(m);
     }
 
     /// <summary>The small map, with its bar while the menu is open, or the large one. It stands in its stage's corner; the table of
@@ -251,6 +256,32 @@ public partial class HudScene
     /// <summary>Where a guide's arrow to a menu entry points while the menu is folded: the menu's icon, in stage units.</summary>
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
+
+    /// <summary>The touch controls are up in a layout that puts parts of the HUD away.</summary>
+    bool TouchHudFolds() => touchUp && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
+
+    /// <summary>A guide's arrow points at nothing the player can see: a movie that is put away (the menu's own arrows go to its
+    /// icon instead), or the help for a keyboard.</summary>
+    bool TouchGuideTargetAway(Ms2.Ui.Guide.GuideDialogArrow arrow)
+    {
+        if (!TouchHudFolds() || string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return false;
+        if (arrow.ChildPath is { Count: > 0 } path && path[path.Count - 1] == "m_keyboardGuideButton") return true;
+        if (touchFolded.Count == 0 || Ms2.Ui.Hud.DialogGates.FindOpen(MovieDialog.Live, arrow.DialogName) is not { } dialog) return false;
+        foreach (var m in touchFolded)
+            if (IsInstanceValid(m) && m.Folded && m.Host?.Controller == dialog) return true;
+        return false;
+    }
+
+    /// <summary>Where a guide's arrow to a quick slot points while the round buttons stand for the bar: the upper edge of the slot's
+    /// button, in stage units; nowhere while another page shows.</summary>
+    Ms2.Ui.Guide.GuideMenuMoved? TouchSkillSlotPos(int slot)
+    {
+        if (!touchUp || touchHidBar == null) return null;
+        for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++)
+            if (touchLayout.Shown(b) && touchLayout.SlotOf((int)b, touchReader.Page) == slot)
+                return new(false, touchLayout.X(b) / u, (touchLayout.Y(b) - touchLayout.Radius(b)) / u, 0);
+        return new(true, 0, 0, 0);
+    }
 
     /// <summary>The place in the bar of slots a drag out of a window ends on: the round button under it, on the page that shows.</summary>
     string TouchDropSlot()
