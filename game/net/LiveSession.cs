@@ -2609,6 +2609,12 @@ public partial class LiveSession : Node
     /// not once per reader.</summary>
     static Ms2.Ui.Items.ItemDataTable SharedItemTable() =>
         Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).Items;
+    /// <summary>The table <see cref="ItemDataOf"/> reads, for a worker that reads items ahead of it (its reads are for any
+    /// thread); null when the item data is missing. Main thread.</summary>
+    internal static Ms2.Ui.Items.ItemDataTable ItemTable() {
+        try { return itemData ??= SharedItemTable(); }
+        catch (Exception) { return null; }   // ItemDataOf says so at the lookup
+    }
     /// <summary>The worn layer of an item (ItemDataTable.WornLayer); null when the item data is missing.</summary>
     public static int? WornLayer(int itemId) {
         try { return (itemData ??= SharedItemTable()).WornLayer(itemId); }

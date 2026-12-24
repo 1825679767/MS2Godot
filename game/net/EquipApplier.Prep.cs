@@ -47,6 +47,11 @@ public sealed partial class EquipApplier
         /// <summary>An effect nif of the effect archive, read ahead of its first build (<see cref="Ui.EffectNif.ReadOff"/>).</summary>
         public string FxEntry;
         public Ui.EffectNif.Ahead Fx;
+        /// <summary>The riding row a player comes in on, for a rider of <see cref="MountGender"/>: its model and first sequences
+        /// (<see cref="Mount.ReadOff"/>); 0 for a model that is none.</summary>
+        public int RideId, MountGender;
+        public Mount.Ahead Mount;
+        public IReadOnlyDictionary<string, string> MountActions;
         /// <summary>The read ran to its end (a model the read never reached, its batch failing, is left to the dress).</summary>
         public volatile bool Read;
     }
@@ -61,8 +66,16 @@ public sealed partial class EquipApplier
 
     public sealed class GearPrep
     {
-        /// <summary>0 the models listed, 1 their reads started, 2 the textures' decodes started; past 2 done.</summary>
-        internal int Stage;
+        /// <summary>-1 the item tables' reads started, 0 the models listed, 1 their reads started, 2 the textures' decodes
+        /// started; past 2 done.</summary>
+        internal int Stage = -1;
+        /// <summary>The player's worn items and how they are worn, for the listing that follows the tables.</summary>
+        internal List<EquipItem> Items;
+        internal int Gender, RideId;
+        internal Ms2.Ui.Hud.PcItemUse.WornRule Rule;
+        internal bool InBattle;
+        /// <summary>The item table files this prep waits for (<see cref="ListTables"/>).</summary>
+        internal readonly List<Task> Tables = new();
         internal readonly List<GearModel> Models = new();
         internal readonly List<GearTexture> Textures = new();
         internal readonly HashSet<string> Listed = new(StringComparer.OrdinalIgnoreCase);
@@ -77,7 +90,7 @@ public sealed partial class EquipApplier
         internal readonly long Started = Stopwatch.GetTimestamp();
         /// <summary>The main thread's time since the prep started.</summary>
         public double Ms => Stopwatch.GetElapsedTime(Started).TotalMilliseconds;
-        public bool Empty => Models.Count == 0;
+        public bool Empty => Stage >= 0 && Models.Count == 0;
     }
 
     /// <summary>Gear models workers read and textures workers decoded for a dress; gear models <see cref="Nif"/> read on
@@ -112,19 +125,75 @@ public sealed partial class EquipApplier
     /// <summary>
     /// Lists the models <see cref="Apply"/> would read first for <paramref name="items"/> on a <paramref name="gender"/> body
     /// under <paramref name="rule"/> (the drawn items, their gender's assets, the first model's cap variant, the pony kfms, as
-    /// <see cref="AddPart"/> takes them) and starts the worker on the ones no other prep reads (main thread: the item tables
-    /// are not shared). The effects the dress starts with them are listed too: the items' idle effects out of the battle
+    /// <see cref="AddPart"/> takes them) and starts the worker on the ones no other prep reads (main thread). The item table
+    /// files the items need and nobody read yet are read by the workers first. The effects the dress starts with them are listed too: the items' idle effects out of the battle
     /// stance, and with <paramref name="inBattle"/> also those in it (the player's stance is set right after its dress), and the
-    /// weapons' enchant glows.
+    /// weapons' enchant glows, and the model of the mount <paramref name="rideId"/> the player rides.
     /// </summary>
-    public GearPrep Prepare(IEnumerable<EquipItem> items, int gender, Ms2.Ui.Hud.PcItemUse.WornRule rule, bool inBattle = false)
+    public GearPrep Prepare(IEnumerable<EquipItem> items, int gender, Ms2.Ui.Hud.PcItemUse.WornRule rule, bool inBattle = false,
+        int rideId = 0)
     {
-        var p = new GearPrep();
-        var look = new BuiltLook { Gender = gender, Rule = rule };
+        var p = new GearPrep { RideId = rideId, Items = items as List<EquipItem> ?? items.ToList(), Gender = gender, Rule = rule, InBattle = inBattle };
+        Advance(p, false);
+        return p;
+    }
+
+    /// <summary>Starts the reads of the item table files <see cref="FindItem"/> of the prep's items would read (the items' rows
+    /// and models; a row that names another item's model needs that one's file, found once the row is read). False when the
+    /// tables have them all.</summary>
+    bool ListTables(GearPrep p)
+    {
+        p.Tables.Clear();
+        foreach (var item in p.Items)
+        {
+            if (item.Slot == EquipSlot.SK) continue;
+            int id = item.Id, prefix = id / 100000, model = id;
+            bool file = packs.Exists("Xml", $"itemdata/{prefix}.xml");
+            if (!file || presets.ContainsKey(prefix) || Done(TableKind.Items, prefix, () => ReadItems(packs, prefix)))
+            {
+                var byItem = RowsOf(prefix);
+                if (!file && !shared.RowsRead.Contains(id) && Done(TableKind.Item, id, () => ReadItem(packs, shared, id))) OwnRow(id, byItem);
+                if (byItem.TryGetValue(id, out int preset)) model = preset;
+            }
+            int models = model / 100000;
+            if (!docs.ContainsKey(models) && Done(TableKind.Models, models, () => ReadModels(packs, models))) ModelsOf(models);
+        }
+        // the item's own data, which the wear rule and the name tag's enchant symbol ask for
+        if (p.Rule != null && LiveSession.ItemTable() is { } data)
+            foreach (var item in p.Items)
+            {
+                int id = item.Id, key = packs.Exists("Xml", $"itemdata/{id / 100000}.xml") ? id / 100000 : id;
+                if (data.HasLoaded(id)) shared.Reads.Remove((TableKind.Data, key));
+                else Done(TableKind.Data, key, () => data.Get(id));   // one that failed stays: the lookup says why
+            }
+        return p.Tables.Count > 0;
+
+        // whether the file's read ended; started, or waited for with the prep that started it
+        bool Done<T>(TableKind kind, int id, Func<T> read)
+        {
+            if (!shared.Reads.TryGetValue((kind, id), out var t)) { shared.Reads[(kind, id)] = t = Task.Run(read); TableReadsOff++; }
+            if (t.IsCompleted) return true;
+            if (!p.Tables.Contains(t)) p.Tables.Add(t);
+            return false;
+        }
+    }
+
+    /// <summary>Lists the prep's models and effects (the tables have its items' rows).</summary>
+    void ListGear(GearPrep p)
+    {
+        IEnumerable<EquipItem> items = p.Items;
+        if (p.Rule != null && LiveSession.ItemTable() is { } data)
+            foreach (var item in p.Items)
+                if (!data.HasLoaded(item.Id) && !shared.Reads.ContainsKey((TableKind.Data, item.Id)) && !shared.Reads.ContainsKey((TableKind.Data, item.Id / 100000)))
+                    ItemDataMainReads++;   // one read without a result stays in the reads: an id without data
+        int gender = p.Gender;
+        bool inBattle = p.InBattle;
+        var look = new BuiltLook { Gender = gender, Rule = p.Rule };
         items = WithHeld(look, items, null);
         look.Shown = Drawn(items, look);
         (look.FoldCap, look.HairCap) = FoldCapOf(items, null, look);
         look.Worn = items as List<EquipItem> ?? items.ToList();
+        if (p.RideId != 0) ListMount(p);
         bool glows = EnchantGlow && EnchantEffectShown();
         foreach (var item in look.Shown)
         {
@@ -152,9 +221,6 @@ public sealed partial class EquipApplier
                     if (a != asset && (string)a.Attribute("pony") == "1" && ForGender(a, gender)) ListKfm(p, (string)a.Attribute("name") ?? "");
             }
         }
-        if (p.Empty) p.Stage = 3;
-        else Advance(p, false);
-        return p;
     }
 
     void ListNif(GearPrep p, string name)
@@ -175,6 +241,16 @@ public sealed partial class EquipApplier
         if (kfmEntry == null || !p.Listed.Add(kfmEntry)) return;
         string key = "kfm:" + kfmEntry;
         if (!gearModels.TryGetValue(key, out var m)) gearModels[key] = m = new GearModel { Archive = ItemArchive, KfmEntry = kfmEntry };
+        Ref(p, m);
+    }
+
+    void ListMount(GearPrep p)
+    {
+        if (mb.Keeps || Mount.Kept(packs, p.RideId, p.Gender)) return;
+        string key = $"mount:{p.RideId}:{p.Gender}";
+        if (!p.Listed.Add(key)) return;
+        if (!gearModels.TryGetValue(key, out var m))
+            gearModels[key] = m = new GearModel { Key = key, RideId = p.RideId, MountGender = p.Gender, MountActions = Mount.ActionTable(packs) };
         Ref(p, m);
     }
 
@@ -220,6 +296,17 @@ public sealed partial class EquipApplier
         {
             switch (p.Stage)
             {
+                case -1:
+                    foreach (var t in p.Tables)
+                    {
+                        if (t.IsCompleted) continue;
+                        if (!wait) return false;
+                        try { t.Wait(); } catch (AggregateException) { }   // read again by the lookup, which throws
+                    }
+                    if (ListTables(p)) continue;
+                    ListGear(p);
+                    p.Stage = p.Models.Count == 0 ? 3 : 0;
+                    continue;
                 case 0:
                     // the models no worker reads yet are this prep's batch
                     p.Stage = 1;
@@ -292,11 +379,24 @@ public sealed partial class EquipApplier
             if (m.Dropped) continue;
             try
             {
-                if (m.FxXml != null) { m.FxParts = Effects.Get(m.FxXml); m.Read = true; continue; }
+                if (m.FxXml != null)
+                {
+                    m.FxParts = Effects.Get(m.FxXml);
+                    packs.Exists(Ui.EffectNif.EffectArchive, m.FxXml);   // the archive's list, read at its first lookup: not left to ListEffectNifs
+                    m.Read = true;
+                    continue;
+                }
                 if (m.FxEntry != null)
                 {
                     m.Fx = Ui.EffectNif.ReadOff(mb, packs, m.FxEntry);
                     m.Textures = m.Fx.Textures;
+                    m.Read = true;
+                    continue;
+                }
+                if (m.RideId != 0)
+                {
+                    m.Mount = Mount.ReadOff(mb, packs, m.MountActions, m.RideId, m.MountGender);
+                    m.Textures = m.Mount.Textures;
                     m.Read = true;
                     continue;
                 }
@@ -322,7 +422,7 @@ public sealed partial class EquipApplier
                 m.Textures = textures;
                 m.Read = true;
             }
-            catch (Exception ex) { m.Error = ex.Message; m.Data = null; m.Kfm = null; m.Fx = null; m.Read = true; }
+            catch (Exception ex) { m.Error = ex.Message; m.Data = null; m.Kfm = null; m.Fx = null; m.Mount = null; m.Read = true; }
         }
     }
 
@@ -366,7 +466,8 @@ public sealed partial class EquipApplier
             // a model the worker failed on or never reached, or a kfm it could not read, is left to the dress's own read
             // (which warns)
             if (m.Fx != null) { if (!Ui.EffectNif.Kept(packs, m.FxEntry)) { Ui.EffectNif.Adopt(packs, m.FxEntry, m.Fx); GearFxReadOff++; } }
-            else if (m.Read && m.Error == null && m.Key != null && m.FxXml == null)
+            else if (m.Mount != null) { if (!Mount.Kept(packs, m.RideId, m.MountGender)) Mount.Adopt(packs, m.RideId, m.MountGender, m.Mount); }
+            else if (m.Read && m.Error == null && m.Key != null && m.FxXml == null && m.RideId == 0)
             {
                 if (m.Kfm != null) { preppedKfms[m.KfmEntry] = m.Kfm; p.Kfms.Add(m.KfmEntry); }
                 if (!nifs.ContainsKey(m.Key))

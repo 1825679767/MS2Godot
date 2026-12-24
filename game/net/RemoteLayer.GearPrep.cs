@@ -112,7 +112,8 @@ public sealed partial class RemoteLayer
     {
         if (GearPrepOff || e.User.User.CharacterId == selfCharacter || gearPreps.ContainsKey(e) || !IsInsideTree()) return;
         SpawnCost.Enter(SpawnCost.Part.Prep);
-        gearPreps[e] = equip.Prepare(WornOf(e.User), e.User.User.Gender, RuleOf(e.User, out _), e.User.InBattle);
+        gearPreps[e] = equip.Prepare(WornOf(e.User), e.User.User.Gender, RuleOf(e.User, out _), e.User.InBattle,
+            e.User.Ride?.RideId ?? 0);
         SpawnCost.Leave();
     }
 
@@ -122,7 +123,10 @@ public sealed partial class RemoteLayer
         if (GearPrepOff || e.User.User.CharacterId == selfCharacter) return true;
         if (!gearPreps.TryGetValue(e, out var p)) { StartGearPrep(e); if (!gearPreps.TryGetValue(e, out p)) return true; }
         if (GearPrepPaused) return false;
-        if (equip.Advance(p, false)) return true;
+        SpawnCost.Enter(SpawnCost.Part.Prep);
+        bool done = equip.Advance(p, false);
+        SpawnCost.Leave();
+        if (done) return true;
         if (p.Ms < GearHoldMs) return false;
         GearHoldTimeouts++;
         return true;
