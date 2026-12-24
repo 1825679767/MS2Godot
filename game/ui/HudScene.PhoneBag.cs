@@ -146,11 +146,13 @@ public partial class HudScene
         phoneScreenWait = PhoneScreenSeconds;
         var quests = PhoneQuests;
         var skills = PhoneSkills;
-        if (phoneBag == null && quests == null && skills == null) return;
+        var goods = PhoneShop;
+        if (phoneBag == null && quests == null && skills == null && goods == null) return;
         var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
         if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
         if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
+        if (goods != null && layout != goods.M.Screen.Layout) RelayoutPhoneShop();
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>

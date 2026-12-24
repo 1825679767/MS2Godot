@@ -6,6 +6,7 @@ using Godot;
 using Ms2.Formats.Options;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Shop;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui.Native;
 
@@ -30,7 +31,8 @@ static class PhoneUi
     static readonly (int Width, string[] Pictures)[] Windows =
     {
         (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
-        (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
+        (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures), (PhoneShopWindow.LayoutWidth, PhoneShopWindow.Pictures),
+        (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
