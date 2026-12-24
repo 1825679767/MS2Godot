@@ -13,10 +13,13 @@ public sealed record RoomDungeonEntryRequest(uint RoomId, bool Party, uint Porta
     public void Write(ByteWriter w) { w.WriteByte(2); w.WriteInt((int) RoomId); w.WriteBool(Party); w.WriteInt((int) PortalId); w.WriteBool(UseTicket); }
 }
 
-/// <summary>UIDungeonRoomInfo::OnUseExtraRewardItem @0x1412b5410 (:1497), the yes of the extra reward box: RoomDungeon u8 8, u32 room id.</summary>
-public sealed record RoomDungeonUseExtraRewardRequest(uint RoomId) : IOutPacket {
+/// <summary>UIDungeonRoomInfo::OnUseExtraRewardItem @0x1412b5410 (:1497), the yes of the extra reward box: RoomDungeon u8 8, u32 room id. The
+/// global version (GMS2 uidungeonroomdialog.cpp:1553-1575) also writes i64 the uid of the coupon item its check box chose, 0 with the box
+/// unchecked or no coupon.</summary>
+public sealed record RoomDungeonUseExtraRewardRequest(uint RoomId, long CouponUid = 0) : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
     public void Write(ByteWriter w) { w.WriteByte(8); w.WriteInt((int) RoomId); }
+    public void Write(ByteWriter w, ProtocolProfile profile) { Write(w); if (profile.IsGms2) w.WriteLong(CouponUid); }
 }
 
 /// <summary>UIDungeonRoomInfo::RequestFindHelper @0x1412b5610 (:1556): RoomDungeon u8 0xf, u32 room id.</summary>

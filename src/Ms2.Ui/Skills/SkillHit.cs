@@ -634,10 +634,9 @@ public static class SkillHit
     /// a magic's pick whose m_n534 is set (magicdata.cpp:1774, :1900, :2426). CMagicModel::Init sets it for a bServer mode 0
     /// (FUN_14171c1d0, scenestategame.cpp:5584/5594), a mode 8 create (FUN_14171e9a0, :7171) and a guide's magics
     /// (CSkillMagicControlGuide::vfunc_127, cubecraft_1.cpp:1343); an own attack's magics take 0 (stateskill.cpp:1354/1365).
-    /// The picks run only for a lock-on owner (CMagic::FUN_141464410, magicdata.cpp:2294-2302), the local player
-    /// (OwnTagMagics.Fill), and the guide makes its magics only when it is not the local player's (!m_bLocal, :1338), so the
-    /// two that reach a pick with m_n534 set are the local player's bServer echo and its mode 8 create, neither of which makes
-    /// magics here yet (RemoteLayer.OnRemoteMagics and SkillDamage's mode 8 notes); those rows are read once they do.
+    /// The region fill's pick runs only with CMagic::FUN_141464410 (magicdata.cpp:2294-2302), which is 0 for every magic from
+    /// a packet, and the arrow fill's (:1900) sends nothing for one: its hits only find a PC to bounce off, and a PC has no
+    /// such boxes. So no pick's result depends on those rows here (<see cref="Ms2.Ui.Hud.OwnTagMagics.AddServer"/>).
     /// A row's box whose node the model lacks is never posed in the client (vfunc_50 :2169, its NxBox unset) and is left out
     /// here.
     /// </summary>

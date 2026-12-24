@@ -164,9 +164,14 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     readonly TargetCameraZoom zoom = new();   // CTargetCameraMode's distance, angle and passes
     readonly HomeCameraMode homeCamera = new();   // CHomeCameraMode (mode 17), which replaces the follow mode on a home after ApplyHomeCamera
     float extraDistanceConst = Ms2.Formats.World.TargetCameraZoom.DefaultExtraDistance;   // the constants' CameraExtraDistance
+    float pullNpcScale = 3f, pullPropScale = 0.5f;   // CameraExtraMoveScaleByMonster / ByMap, the code's values (unit_1402ab440_constantsblocks.cpp:811-812); the tables have 3 and 2
     float guideCamDistance = 1500f, guideCamZoomVelocity = 70f;   // the constants' ConstructionGuideCamDistance / ZoomVelocity
     /// <summary>The own pc's cube mode (PC::IsInCubeMode), for GetPlayerHeight; set by the live session.</summary>
     public Func<bool> InCubeMode;
+    /// <summary>The field's npcs that pull the camera back while the own player is near them; set by the live session.</summary>
+    public CameraExtraSources CameraNpcs;
+    /// <summary>The field's placed props that do (WorldService m_6d8).</summary>
+    public readonly CameraExtraSources CameraProps = new();
     /// <summary>An object's place in MS2 axes, or null when it is not in the field (WorldService::FindObjectById).</summary>
     public Func<int, System.Numerics.Vector3?> ObjectPosition;
     World.FieldWeather fieldWeather;
@@ -593,6 +598,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // the portals the server spawns have no xblock entity: their template entity's model, drawn on its own
             spawnedPortals = new World.SpawnedPortalDraws(packs, builder, flats, assets, this);
             spawnedPortals.Bind(Net.LiveSession.Instance?.Portals);
+            liveContents = contents;   // what a channel switch that keeps the field binds again (BindServerObjects)
         }
         else if (contents.Portals != null)
             foreach (var p in contents.Portals.All)
@@ -604,11 +610,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Interacts.SpawnWith(contents.Actors, contents.ActorParent, fb);   // mode 9 chests & billboard balloons
             PlotMarks = new World.PlotBoundaryMarkDraws(fb, contents.Props, packs);   // the own plot boundary marks
             AddChild(BuildGuides = new World.PlotBuildGuideDraws(fb));   // the build guide lines
-            Interacts.Bind(lsInteract.InteractObjects, contents.InteractActors);
-            BindInteracts(lsInteract, Interacts);
-            RankingBoards.Bind(lsInteract.DisplayRanking, lsInteract.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
-            RankingBoards.BindPosters(lsInteract.GuildPosters, lsInteract.InteractObjects?.All);   // the guild house posters (UpdatePoster)
-            BannerPictures.Bind(lsInteract.BannerPictures);   // the banners' pictures (the HUD binds them when it opens later)
+            BindInteractObjects(lsInteract, contents);
         }
         devBreakables?.AttachField(map.Entities);
         DevBreakableStates();
@@ -638,6 +640,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Player.CancelSwingKeyIsDown = k.Int("CancelSwing_KeyIsDown", 0);   // StateSkill::FUN_1417ed7f0 (stateskill.cpp:1523)
             shimmerRadius = k.Float("FastShimmerRadius", shimmerRadius);
             extraDistanceConst = k.Float("CameraExtraDistance", extraDistanceConst);
+            pullNpcScale = k.Float("CameraExtraMoveScaleByMonster", pullNpcScale);
+            pullPropScale = k.Float("CameraExtraMoveScaleByMap", pullPropScale);
             portalCamVelocity = k.Float("CameraVelocityInPortalMove", portalCamVelocity);   // unit_1402ab440_constantsblocks.cpp:836 (default 600, table 6000)
             guideCamDistance = k.Float("ConstructionGuideCamDistance", guideCamDistance);
             guideCamZoomVelocity = k.Float("ConstructionGuideCamZoomVelocity", guideCamZoomVelocity);
@@ -693,6 +697,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Net.CameraShakes.Effects.Emptied = TriggerCamera.StopEffects;   // FUN_140af1de0: the shake list run empty is FUN_140af1a90 (camera.cpp:1700-1702)
         Triggers.Bind(TriggerCamera, packs, builder?.Spec);   // the camera trigger objects' steps
         cameraMoveSpec = builder?.Spec;
+        CameraProps.AddProps(map.Entities, extraDistanceConst);
         // WorldService::FUN_141bbd640 (worldservice_1.cpp:10223-10253): the field's local cameras into CameraMgr
         TriggerCamera.Setups.AddRange(Ms2.Ui.LocalCameraSetup.All(map.Entities));
         // WorldService (worldservice_1.cpp:6951-6952): with useFileSetting, LoadMapLocalTargetCamera reads the field's camera
@@ -957,6 +962,69 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // the root viewport outlives the field: a size change during the scene change (the HUD scene restoring the window's
         // content scale mode as it leaves) must not reach a field that is no longer in the tree
         if (rasterSource != null) { rasterSource.SizeChanged -= RasterOrigin; rasterSource = null; }
+    }
+
+    World.FieldContents liveContents;   // a live field's contents, for BindServerObjects; null offline and before the build's end
+
+    void BindInteractObjects(Net.LiveSession ls, World.FieldContents contents)
+    {
+        Interacts.Bind(ls.InteractObjects, contents.InteractActors);
+        BindInteracts(ls, Interacts);
+        RankingBoards.Bind(ls.DisplayRanking, ls.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
+        RankingBoards.BindPosters(ls.GuildPosters, ls.InteractObjects?.All);   // the guild house posters (UpdatePoster)
+        BannerPictures.Bind(ls.BannerPictures);   // the banners' pictures (the HUD binds them when it opens later)
+    }
+
+    /// <summary>What keeps this field from staying for another channel of its map, null when it can: it is loaded live, and everything
+    /// the server changed in it can be put back as the load left it. A lift the server took away, another backdrop and a trigger's
+    /// camera cannot.</summary>
+    internal string ChannelKeepRefusal()
+    {
+        if (!IsLoaded || liveContents == null) return "the field is not loaded";
+        if (serverBackdrop) return "a backdrop of the server";
+        if (PlacedCubes is { Count: > 0 }) return "placed cubes";
+        if (Liftables is not { RemovedAny: false }) return "a lift the server took away";
+        if (PhotoModeOn || FreeCameraOn) return "the photo or the free camera";
+        return TriggerCamera is null or { AllowsMove: true, RunsModeSetting: false, MoveOn: false, HasNpcTarget: false, PendingMode: 0 }
+            ? null : "a trigger's camera";
+    }
+
+    /// <summary>The field stays for another channel of its map: what the old channel's server put into it goes, and what it
+    /// changed is as the load left it. The new channel's objects then come in with <see cref="BindServerObjects"/>.</summary>
+    internal void ResetForChannel()
+    {
+        if (Net.LiveSession.Instance is { } ls) UnbindInteracts(ls, Interacts);
+        Interacts.Detach();
+        RankingBoards.Detach();
+        BannerPictures.Detach();
+        portalDraws?.Detach();
+        spawnedPortals?.Detach();
+        Triggers.ResetToLoad();
+        Breakables.ResetToLoad();
+        Liftables.ResetToLoad();
+        Vibrates.ResetToLoad();
+        LiftMarkers.ResetToLoad();
+        effectService.ResetForChannel();
+        // the camera's shakes and a trigger's camera effects end with the field in _ExitTree
+        Net.CameraShakes.Effects.Clear();
+        TriggerCamera?.StopEffects();
+        // the old channel's weather: the session forgot the property without a field to take it off (LeaveField)
+        if (weatherProperty != 0) ApplyWeatherProperty(0);
+        // what the own body stands on may have been the old channel's (an npc's box, a lift, a broken prop): it falls by itself
+        // instead of holding where it stood
+        Movement.SceneChange.Report();
+    }
+
+    /// <summary>The new channel's registries on this field's draws, once the session attached the field's entities to them: the
+    /// binds the load ends with.</summary>
+    internal void BindServerObjects()
+    {
+        if (Net.LiveSession.Instance is not { } ls || liveContents == null) return;
+        Triggers.Bind(liveContents.TriggerActors);
+        portalDraws?.Bind(ls.Portals);
+        spawnedPortals?.Bind(ls.Portals);
+        Breakables.BindActors(liveContents.BreakableActors);
+        BindInteractObjects(ls, liveContents);
     }
 
     /// <summary>The session's interact object and map weapon hooks to this field's draws (<see cref="UnbindInteracts"/> takes
@@ -1608,10 +1676,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public void ApplyExperimentalCamera()
     {
         float zoomScale = Settings.CameraZoomMax / 100f;
+        bool rangeChanged = zoom.ZoomOutScale != zoomScale;
         zoom.ZoomOutScale = zoomScale;
         homeCamera.ZoomOutScale = zoomScale;
         float maxAllowed = (zoomScale > 1f ? zoom.MaxZoom * zoomScale : zoom.MaxZoom) + zoom.ExtraDistance;
-        if (zoom.Distance > maxAllowed) zoom.SetView(maxAllowed, zoom.Pitch);
+        // only a smaller range cuts the zoom: with the range unchanged, a camera beyond it is gliding back (CameraPull)
+        if (rangeChanged && zoom.Distance > maxAllowed) zoom.SetView(maxAllowed, zoom.Pitch);
         if (homeCameraOn) homeCamera.ClampDistance();
         ApplyCameraOption(GameOptions.Current.CameraOption);
     }
@@ -1996,6 +2066,30 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// <summary>WorldService::GetPlayerHeight as a camera mode is made or re-targeted (<see cref="Ms2.Formats.World.TargetCameraZoom.ExtraDistanceOf"/>).</summary>
     float ExtraDistance() => Ms2.Formats.World.TargetCameraZoom.ExtraDistanceOf(extraDistanceConst, fieldData, InCubeMode?.Invoke() ?? false);
 
+    /// <summary>
+    /// The world update's end (worldservice_1.cpp:9690-9870), after the camera's own update: the largest extra distance over the
+    /// npcs and then the placed props whose range the own player is in (also while the camera follows someone else), the player
+    /// height without one or without an own player, goes to the follow or the look-center camera while that one runs. Under
+    /// any other mode it waits: the next follow frame takes it.
+    /// </summary>
+    void PullCameraBack()
+    {
+        int mode = CameraModeType;
+        var look = mode == World.TriggerCamera.LookCenter ? TriggerCamera.LookCenterMode : null;
+        if (look == null && mode != World.TriggerCamera.Target) return;
+        if (photoModeOn || photoModePending || freeCameraPending || homeCameraPending != null) return;
+        float height = ExtraDistance(), best = height, scale = pullPropScale;
+        if ((CameraNpcs is { Count: > 0 } || CameraProps.Count > 0) && player != null && player.IsInsideTree())
+        {
+            var p = player.GlobalPosition;
+            float held = look?.ExtraDistance ?? zoom.ExtraDistance;
+            if (CameraNpcs != null && CameraNpcs.Best(p.X, p.Z, held, ref best)) scale = pullNpcScale;
+            if (CameraProps.Best(p.X, p.Z, held, ref best)) scale = pullPropScale;
+        }
+        if (look != null) look.SetExtra(best, height, scale);
+        else zoom.SetExtra(best, height, scale);
+    }
+
     /// <summary>CBossTargetCamera::FUN_140a38550: the boss npc the boss camera looks at, while it runs (each caller checks
     /// GetModeType() == 0x12).</summary>
     public void BossTargeted(int objectId)
@@ -2316,7 +2410,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         if (followPass && !mountGlide.Idle)
         {   // the mount_glide_camera option: drawn only; the facing and the sync record above keep the placed camera
-            mountGlide.Apply(at, placed - at, zoom.FarthestZoom, out var fl, out var fe);
+            mountGlide.Apply(at, placed - at, zoom.FramingFarthest(ExtraDistance()), out var fl, out var fe);
             look = new Vector3(fl.X, fl.Y, fl.Z);
             e = new Vector3(fe.X, fe.Y, fe.Z);
         }
@@ -3325,6 +3419,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 if (triggerCameraShown) { camera.Fov = modeFov; RasterOrigin(); triggerCameraShown = false; }
                 UpdateCamera(delta);
             }
+            PullCameraBack();
             if (TriggerCamera?.MoveOn == true) MoveCamera((float)delta);
             else if (cameraMoveShown) MoveFovBack();
             if (triggerCameraYaw && modeShown is { } shownBasis)

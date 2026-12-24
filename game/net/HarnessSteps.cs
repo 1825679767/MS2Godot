@@ -17,8 +17,9 @@ public static class HarnessSteps
     /// act on the field the player stands in. "combat:a,b" runs any combat steps in a row.</summary>
     static readonly string[] AmongMoves =
     {
-        "combat:", "place:", "interact:", "reactable:", "telescope:", "sysshop:", "displayimage:", "trigger:", "learningauto:", "labx:",
+        "combat:", "place:", "interact:", "reactable:", "telescope:", "sysshop:", "displayimage:", "trigger:", "learningauto:", "labx:", "chanx:",
         "dismantle:", "guidesummary:", "feel:",
+        "breakrun:",
     };
 
     /// <summary>The combat steps among the moves that are a bare word or the word with ":" arguments (a longer word is another step).</summary>

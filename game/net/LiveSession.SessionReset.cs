@@ -29,6 +29,12 @@ public partial class LiveSession
 
         // 1. In-flight moves, reconnect state, sockets, and timers
         r.Register("pendingMove", () => { CancelPendingMove(); Migrating = false; });
+        r.Register(nameof(seamless), () => { seamless.Clear(); keptMap = 0; });   // a channel change on a kept field
+        r.Register(nameof(channelBody), () => channelBody = null);
+        r.Register(nameof(entryHold), () => entryHold.Clear());
+        r.Register(nameof(oldLayers), () => FreeOldLayers(all: true));
+        r.Register(nameof(attachedField), () => attachedField = default);
+        r.Register(nameof(channelLayers), () => channelLayers.Clear());
         r.Register("reconnect", ResetReconnect);
         r.Register("musicReadAhead", FieldAudio.ResetSession);   // a read ahead of the left session's next cue is not kept
         r.Register(nameof(autoFind), () => AutoFindFieldLeave());
@@ -155,6 +161,7 @@ public partial class LiveSession
         r.Register(nameof(CharacterAbility), () => CharacterAbility.Clear());
         r.Register(nameof(Mastery), () => Mastery.Clear());
         r.Register(nameof(FishingBook), () => FishingBook.Clear());
+        r.Register(nameof(FieldRewards), () => FieldRewards.Clear());
         r.Register(nameof(Fishing), FishingFieldLeft);
         r.Register(nameof(FishingPlayerStates), () => FishingPlayerStates.Clear());
         r.Register(nameof(ClosetTabs), () => { ClosetTabs.Clear(); SkinItems.Clear(); WardrobeSent = 0; });
@@ -172,6 +179,7 @@ public partial class LiveSession
         r.Register(nameof(DungeonEnterTable), () => DungeonEnterTable.Clear());
         r.Register(nameof(Stage), () => SetStage(null));
         r.Register(nameof(Factors), () => { Factors.Reset(); DataCache.SetQuestRates(null); });
+        r.Register(nameof(BanWords), () => BanWords.Clear());
         r.Register(nameof(OwnMoveSpeed), () => OwnMoveSpeed.Reset());
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });
@@ -277,6 +285,7 @@ public partial class LiveSession
 
         // 7. Field/character transient caches, dialogs, and global UI state
         r.Register(nameof(playerProxies), () => playerProxies.Clear());
+        r.Register(nameof(petProxies), () => petProxies.Clear());
         r.Register(nameof(pendingTriggers), () => pendingTriggers.Clear());
         r.Register(nameof(pendingBuffs), () => pendingBuffs.Clear());
         r.Register(nameof(OneTimeEffectLog), () => OneTimeEffectLog.Clear());

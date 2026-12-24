@@ -228,6 +228,7 @@ public class SessionResetTests
         // Process-lifetime infrastructure & log redaction
         ["machine"] = "process-lifetime machine id bytes",
         ["exitCts"] = "node lifetime cancellation token source (cancelled on _ExitTree)",
+        ["leavesTree"] = "the last built field's own handler: it runs when that field leaves the tree and is taken off when the field is built again",
         ["moveCts"] = "cancelled and disposed inside CancelPendingMove() at top of ResetSessionCaches()",
         ["sessionResets"] = "the session reset registry itself",
         ["serverAddresses"] = "process-lifetime log redaction set for bug reports",
@@ -665,5 +666,16 @@ public partial class LiveSession
             }
         }
         return sb.ToString();
+    }
+
+    /// <summary>The client reads NpcSkillSpread and ItemOptionSimulator for its debug tools only: the session knows both and says nothing
+    /// about them, so they never reach the unknown packet list.</summary>
+    [Test]
+    public void TheDebugToolPacketsAreReadSilently()
+    {
+        string live = HudSource.File(System.IO.Path.Combine("..", "net", "LiveSession.cs"));
+        int known = live.IndexOf("game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator)", System.StringComparison.Ordinal);
+        Assert.That(known, Is.GreaterThan(0));
+        Assert.That(known, Is.LessThan(live.IndexOf("UnhandledOpcodes?.Add(p.Opcode)", System.StringComparison.Ordinal)));
     }
 }

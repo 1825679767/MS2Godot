@@ -60,6 +60,25 @@ public partial class RemotePacketOrderCheck : Node3D
         layer.SetSymbol(43, 2, true);
         Check(layer.Tracker.Events.IsEmpty, "Insignia did not apply the player's add before it");
 
+        // a new channel's objects on a field that stays: a frame stops at its time, the order stays, a packet still finds its object,
+        // and nothing waits longer than the limit
+        var frame = typeof(RemoteLayer).GetMethod("DrainFrame", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        void Burst(int first) { for (int i = 0; i < 6; i++) AddNpc(first + i); }
+        layer.NpcAdded = _ => System.Threading.Thread.Sleep(5);   // an npc that costs more than one frame's share
+        layer.SpreadAdds(60_000);
+        Burst(200);
+        frame?.Invoke(layer, null);
+        Check(layer.Tracker.Events.Count == 5, $"a spread frame made {6 - layer.Tracker.Events.Count} npcs that cost 5 ms each (want 1)");
+        frame?.Invoke(layer, null);
+        Check(layer.Tracker.Events.TryPeek(out var next) && next is NpcAddedEvent { Npc.ObjectId: 202 }, "the spread frames do not keep the order");
+        layer.CatchUp(204, npc: true);
+        Check(layer.FollowPoseOf(204) != null && layer.Tracker.Events.Count == 1, "a packet does not find an npc whose turn has not come");
+        frame?.Invoke(layer, null);
+        layer.SpreadAdds(0);
+        Burst(300);
+        frame?.Invoke(layer, null);
+        Check(layer.Tracker.Events.IsEmpty, "after the limit the frames still hold npcs back");
+
         GD.Print($"remote packet order: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }

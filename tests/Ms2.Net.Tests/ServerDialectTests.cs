@@ -173,6 +173,20 @@ public class ServerDialectTests {
         Assert.That(RechargeRefund.TryRead(ReadOnlySpan<byte>.Empty, out _), Is.False);
     }
 
+    // KMS 0x139 (scenestategame.cpp:8959-8963): skill, floor, count - not the order of 0xE009
+    [Test] public void TheChargesGivenBackReadTheFloorBeforeTheCount() {
+        Assert.That(RechargeRefund.TryReadRechargeUses(Refund(10600181, 0, 2), out var r), Is.True);
+        Assert.That(r, Is.EqualTo(new RechargeRefund(10600181, Count: 2, Floor: 0)));
+        Assert.That(r.UsedAfter(3), Is.EqualTo(1));
+        Assert.That(RechargeRefund.TryReadRechargeUses(Refund(10600181, 1, 5), out r) ? r.UsedAfter(3) : -1, Is.EqualTo(1), "not below the floor");
+        Assert.That(RechargeRefund.TryReadRechargeUses(Refund(1, 0, 2).Concat(new byte[3]).ToArray(), out _), Is.True, "bytes past the fields are left");
+        Assert.That(RechargeRefund.TryReadRechargeUses(Refund(1, 0, 2).AsSpan(0, 11), out _), Is.False, "short");
+        Assert.That(RechargeRefund.TryReadRechargeUses(ReadOnlySpan<byte>.Empty, out _), Is.False, "empty");
+        Assert.That(RechargeRefund.TryReadRechargeUses(Refund(0, 0, 2), out _), Is.False, "skill 0");
+        Assert.That(RechargeRefund.TryReadRechargeUses(Refund(1, -1, 2), out _), Is.False, "negative floor");
+        Assert.That(RechargeRefund.TryReadRechargeUses(Refund(1, 0, -1), out _), Is.False, "negative count");
+    }
+
     [Test] public void TheRefundDropsTheUsedCountNotBelowItsFloor() {
         Assert.That(new RechargeRefund(1, 1, 0).UsedAfter(3), Is.EqualTo(2));
         Assert.That(new RechargeRefund(1, 5, 0).UsedAfter(3), Is.EqualTo(0));

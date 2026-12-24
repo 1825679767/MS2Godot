@@ -313,7 +313,8 @@ public sealed record PartyDungeonMatchRegister(int Group, bool Registered, bool 
 /// formatted "%I64u" in a string member of the box (+0x228, not the KMS box's extra at +0x58). STILL-OPEN: what the GMS2 box shows
 /// with it; <see cref="LimitTime"/> is only kept.</summary>
 public sealed record PartyDungeonMatchConfirm(long LimitTime = 0) : PartyMessage(0x1f);
-/// <summary>Mode 0x23, FUN_14162ee10 @0x14162ee10 (partymanager.cpp:1349): i64 that CMyCharacter::SetExpireAndUpdateTimer takes.</summary>
+/// <summary>Mode 0x23, FUN_14162ee10 @0x14162ee10 (partymanager.cpp:1349): i64 that CMyCharacter::SetExpireAndUpdateTimer takes: the server
+/// time in seconds the dungeon entry ends at (<see cref="MyCharacter.SetDungeonExpire"/>).</summary>
 public sealed record PartyExpireTimer(long Value) : PartyMessage(0x23);
 /// <summary>Mode 0x25, FUN_14162ee70 @0x14162ee70 (partymanager.cpp:1357): i64 sender id, the sender's name, a string-id text; a chat
 /// line unless the sender is blocked or a buddy.</summary>

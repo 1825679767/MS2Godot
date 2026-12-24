@@ -34,6 +34,7 @@ public partial class LiftCollisionCheck : Node
     const int Moves = 40;           // 200 down
 
     readonly LiftableObjects lifts = new();
+    FieldLiftables liftables;
     FieldInteractDraws interacts;
     readonly List<(string Name, Vector3 At, Vec3 Ms2At)> probes = new();
     // each lift's own body by name, when the tree has one (FieldBuilder.LiftableColliders): a ray's top counts only on it
@@ -80,7 +81,7 @@ public partial class LiftCollisionCheck : Node
                     bodies[cid.ToLowerInvariant()] = tc.Body.GetInstanceId();
                     rids[cid.ToLowerInvariant()] = tc.Body.Rid;
                 }
-        var liftables = (FieldLiftables)ctor.Invoke(args);
+        liftables = (FieldLiftables)ctor.Invoke(args);
         AddChild(liftables.Fader);
 
         var cam = new Camera3D();
@@ -189,6 +190,17 @@ public partial class LiftCollisionCheck : Node
         GD.Print($"lift collision check: poll at {first} ({at.X:F0} {at.Y:F0} {at.Z:F0}) found={found}, highlighted={l.Highlighted}, outline copies {before} -> {on} -> {off} after the use");
         if (!found || on <= before) fails.Add($"the polled lift {first} has no outline ({before} -> {on} copies)");
         if (off != before) fails.Add($"the used lift {first} keeps its outline ({off} copies)");
+
+        // the field stays for another channel: a lift someone carried there is back at its place; one that was destroyed is
+        // gone for good, and the field says so
+        if (tops.Count == 0) return;
+        lifts.Apply(State(first, 1));
+        liftables.ResetToLoad();
+        float reset = Drop(tops[0].Top);
+        if (reset <= tops[0].Top.Y - 3f) fails.Add($"lift {first}: top {tops[0].Top.Y:F1}, feet {reset:F1} after the reset to the load");
+        if (liftables.RemovedAny) fails.Add("a lift counts as destroyed before any was");
+        lifts.Apply(new LiftableUpdate(LiftableUpdate.ModeRemove, Array.Empty<LiftableEntry>(), first));
+        if (!liftables.RemovedAny) fails.Add($"the destroyed lift {first} does not mark the field");
     }
 
     /// <summary>

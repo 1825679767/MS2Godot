@@ -26,7 +26,8 @@ public interface IBeautyCustomize
     bool IsEditItemAppearanceChanged => false;
     bool IsDragging { get; }
     void UpdateEditItems();
-    void CommitSlot(int slot);
+    /// <summary>Customize::CommitSlot; true when a change of the slot (or the skin colour) was sent.</summary>
+    bool CommitSlot(int slot);
     void RestoreSlot(int slot);
     /// <summary>Customize::SelectSlot: the slot's worn item becomes the edit item (the item edit dialog selects slot 6 at its load).</summary>
     void SelectSlot(int slot) { }
@@ -637,24 +638,28 @@ public sealed class BeautyShopDialogController : UiController
     /// <summary>@0x1418c7ab0: the save / reset buttons and the fee row of the page.</summary>
     public void RefreshButtons()
     {
-        var c = Customize;
-        if (c == null) return;
-        bool state = c.HasChanges, save = state, reset = state;
-        if (Page == PageSpecial) save = reset = state = true;
-        else if (picked != null)
-        {
-            // @0x1418c7ab0 :1417-1429: the picked row (m_278) is locked by the player's level or its achieve, or the picked colour is locked
-            bool locked = RowLocked(picked, PlayerLevel())
-                || (PickedColor.Palette > 0 && IsPaletteColorLocked?.Invoke((int)PickedColor.Palette, (int)PickedColor.Color) == true);
-            if (locked) { state = save = false; reset = true; }
-        }
+        if (Customize == null) return;
+        var (save, reset) = ButtonStates();
         if (Host?.Entity != null)
         {
             if (Host.Child("m_save") is { } s) Host.Set(s, "enabled", save);
             if (Host.Child("m_reset") is { } r) Host.Set(r, "enabled", reset);
         }
         var fee = GetFee(out uint price);
-        if (state || price > 0) UpdateFee(fee, price); else UpdateFee(null, 0);
+        if (save || price > 0) UpdateFee(fee, price); else UpdateFee(null, 0);
+    }
+
+    /// <summary>The save and reset buttons of FUN_1418c7ab0 (:1401-1430): both are on when the edit item or the skin colour was changed
+    /// (Customize::FUN_140cd2a00) and always on the special page; a locked pick turns the save off and the reset on.</summary>
+    (bool Save, bool Reset) ButtonStates()
+    {
+        if (Customize is not { } c) return (false, false);
+        if (Page == PageSpecial) return (true, true);
+        // :1417-1429: the picked row (m_278) is locked by the player's level or its achieve, or the picked colour is locked
+        if (picked != null && (RowLocked(picked, PlayerLevel())
+            || (PickedColor.Palette > 0 && IsPaletteColorLocked?.Invoke((int)PickedColor.Palette, (int)PickedColor.Color) == true))) return (false, true);
+        bool changed = c.HasChanges;
+        return (changed, changed);
     }
 
     /// <summary>FUN_140f02860 (@0x140f02860, uibeautyshopstyledialog.cpp:709-725): checks level and achieve requirements;
@@ -762,6 +767,67 @@ public sealed class BeautyShopDialogController : UiController
         return new BeautyBill(category, detail, cost, price);
     }
 
+    // ---- tooltips (vfunc_45 @0x1418c5410, uibeautyshopdialog.cpp:853-893) ----------------------------------------------------
+
+    /// <summary>
+    /// vfunc_45 (@0x1418c5410), the movie's getUserData; nothing without a Customize. "getTooltipFee": the bill rows (BuildBillRows)
+    /// under the fee; "getTooltip"(idx): the price of a list row; "getTooltipColor"(r, g, b, index, {paletteID, colorSN}): a colour
+    /// of the palette.
+    /// </summary>
+    public override object GetUserValue(string name, object[] args)
+    {
+        if (Customize == null || Host?.RT == null) return null;
+        if (string.Equals(name, "getTooltipFee", StringComparison.OrdinalIgnoreCase)) return FeeTooltip(Host, BuildBill());
+        if (string.Equals(name, "getTooltip", StringComparison.OrdinalIgnoreCase)) return RowTooltip(args);
+        if (string.Equals(name, "getTooltipColor", StringComparison.OrdinalIgnoreCase)) return ColorTooltip(args);
+        return null;
+    }
+
+    /// <summary>The object of the fee tooltip: "category" and "list", an array of {detail, strPrice}; empty without a bill.</summary>
+    internal static object FeeTooltip(UiHost host, BeautyBill bill) => bill == null ? host.Obj()
+        : host.Obj(("category", bill.Category),
+            ("list", new AsArray(host.RT, new List<object>(1) { host.Obj(("detail", bill.Detail), ("strPrice", bill.PriceText)) })));
+
+    /// <summary>"getTooltip" (:868-885): the row of <see cref="Items"/>; the special page charges the shop's own payment.</summary>
+    AsTooltip RowTooltip(object[] args)
+    {
+        if (!Model.HasLocalPlayer || args is not { Length: >= 1 }) return null;
+        int index = Rt.ToInt32(args[0]);
+        if ((uint)index >= (uint)Items.Count || Items[index] is not { } row) return null;
+        var fee = Page == PageSpecial ? Shop?.Payment : row.Payment;
+        return fee == null || FeePriceText == null ? null : PriceTooltip(row, FeePriceText(fee, fee.Amount));
+    }
+
+    /// <summary>FUN_140f01eb0 (@0x140f01eb0, uibeautyshopstyledialog.cpp:604-629): the item's name and price; a locked row
+    /// (<see cref="RowLocked"/>) names the level it needs, or else the trophy.</summary>
+    AsTooltip PriceTooltip(BeautyShopItem row, string price)
+    {
+        string text = null, item = ItemName(row.ItemId);
+        if (RowLocked(row, PlayerLevel()))
+        {
+            if (row.RequireLevel > 0)
+                text = ClientFormat.Format(Model.Tables.Common("s_beauty_tooltip_price_with_requirelevel") ?? "", item, row.RequireLevel, price);
+            else if (row.AchieveId > 0)
+                text = ClientFormat.Format(Model.Tables.Common("s_beauty_tooltip_price_with_achieve") ?? "", item,
+                    Model.RequireAchieveText?.Invoke(row.AchieveId, row.AchieveGrade) ?? "", price);
+        }
+        if (string.IsNullOrEmpty(text)) text = ClientFormat.Format(Model.Tables.Common(0x274) ?? "", item, price);
+        var tip = AsTooltip.Text(text);
+        tip?.SetTooltipAlign(5);
+        return tip;
+    }
+
+    /// <summary>"getTooltipColor" (:886-892) -> FUN_140f01670 (@0x140f01670, uibeautyshopstyledialog.cpp:535-548), as the dye workshop's.</summary>
+    AsTooltip ColorTooltip(object[] args)
+    {
+        if (args is not { Length: >= 5 }) return null;
+        object data = args[4];
+        int palette = data != null ? (int)Rt.ToUint32(Host.Get(data, "paletteID")) : 0;
+        int sn = data != null ? (int)Rt.ToUint32(Host.Get(data, "colorSN")) : 0;
+        return ItemColoringPayload.BuildColorTooltip(Model.Tables, Model.Tables?.ColorPalettes, Rt.ToUint32(args[0]), Rt.ToUint32(args[1]), Rt.ToUint32(args[2]),
+            palette, sn, IsFeatureEnabled, AchieveLocked, (p, s) => IsPaletteColorLocked?.Invoke((int)p, (int)s) == true, Model.RequireAchieveText);
+    }
+
     /// <summary>The bill title's coupon line (@0x1418cb920): the shop's coupon item, else the common string of the shop kind.</summary>
     public string BillCouponLine(int kind, int mode)
     {
@@ -800,6 +866,8 @@ public sealed class BeautyShopDialogController : UiController
     public void ClickSave()
     {
         if (OpenBill == null) return;
+        // a button that is off gives no click (SetSaveButtonEnabled, :1431); one still lit though the change is gone goes off with it
+        if (!ButtonStates().Save) { RefreshButtons(); return; }
         var bill = BuildBill();
         if (bill == null) return;
         int kind = ShopKind;
@@ -843,6 +911,9 @@ public sealed class BeautyShopDialogController : UiController
         if (fee == null) return false;
         uint pay = Sales.DiscountedPrice(ev, price, PlayerLevel());
         bool coupon = IsCouponSaleActive(couponChecked);
+        // Ours: the bill named the coupon and the bag no longer holds it. The client sends the buy all the same when the fee can be paid;
+        // a server without the item then answers with a notice only, or takes the money the bill did not show. Said here, nothing is sent.
+        if (couponChecked && !coupon) { EmitNotice(Model?.Tables.Common("s_err_invalid_item") ?? "", SystemTextController.Warning, true); return false; }
         if (!CanPay(fee, pay) && !coupon) { NotEnough?.Invoke(fee); return false; }
         int slot = WornSlot();
         if (Page == PageSpecial)
@@ -851,7 +922,9 @@ public sealed class BeautyShopDialogController : UiController
             if (WornItemId?.Invoke(slot) is { } worn) OldItemId = worn;   // m_2b8 (:1840), after the restore
             Send(new BeautyBuyRequest(ev, couponChecked, Context));
         }
-        else c.CommitSlot(slot);
+        // Ours: a commit with nothing to send (the item event of a server update can put the slot back while the bill is open) gets no
+        // answer, so the shop stays open to input. The client locks it here all the same and never opens it again.
+        else if (!c.CommitSlot(slot)) { RefreshButtons(); return false; }
         InputOff = true;   // FUN_1412761e0(m_30, 0) (:1860)
         Waiting = true;
         return true;

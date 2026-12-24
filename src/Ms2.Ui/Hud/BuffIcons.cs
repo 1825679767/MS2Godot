@@ -231,15 +231,17 @@ public sealed class BuffIconRow
 /// </summary>
 public sealed class BuffStrip : NativeHudPart
 {
-    protected override int TooltipId => -1;
+    protected override int TooltipId { get; }
 
     public BuffIconRow Buffs { get; }
     public BuffIconRow Debuffs { get; }
     /// <summary>Icons moved, came or went since the hit area was drawn.</summary>
     bool placed;
 
-    public BuffStrip(UiHost host, object clip) : base(host, clip)
+    /// <param name="tooltipId">Its tooltip's number, another one for every strip that is shown beside others.</param>
+    public BuffStrip(UiHost host, object clip, int tooltipId = -1) : base(host, clip)
     {
+        TooltipId = tooltipId;
         Buffs = new BuffIconRow(this, debuffs: false);
         Debuffs = new BuffIconRow(this, debuffs: true);
     }

@@ -25,6 +25,7 @@ public sealed class CharacterWindowHost : NativeWindowHost
         Window.SlotMembers = controller.SlotMembers;
         Window.ItemAt = controller.ItemIn;
         Window.PointTooltip = controller.StatPointTooltipText;
+        Window.WeddingTooltip = controller.WeddingTooltipText;
         Window.Hovered = OnHover;
         Window.Translate = Localize;
         Window.SlotDrag = StartSlotDrag;

@@ -58,6 +58,13 @@ public sealed partial class BuffStripCanvas : NativeWindowCanvas
         Border(pics, "yellow");
     }
 
+    /// <summary>The font of an icon's texts, null when the player's files name none.</summary>
+    public static string FontOf(NativePictures pics)
+    {
+        foreach (var t in pics.Get(Icon, 0).Texts) if (t.Name == TimeField) return t.Style.FontClass;
+        return null;
+    }
+
     /// <summary>The half disc over the used time. The cooldown clip only lends it its colour: it turns two of them behind masks.</summary>
     static NativePicture RingOf(NativePictures pics)
     {
