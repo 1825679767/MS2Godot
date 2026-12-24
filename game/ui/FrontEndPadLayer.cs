@@ -150,8 +150,8 @@ public partial class FrontEndPadLayer : Node
     }
 
     /// <summary>The player asked to type into the field that has the focus: a press on the frame around it, or a button for it.</summary>
-    public static void AskKeyboard() { if (NativeKeyboard && instance is { } layer) layer.askFrame = Engine.GetProcessFrames(); }
-    ulong askFrame;
+    public static void AskKeyboard() { if (NativeKeyboard && instance is { } layer) (layer.askFrame, layer.askMs) = (Engine.GetProcessFrames(), Time.GetTicksMsec()); }
+    ulong askFrame, askMs;
 
     /// <summary>The game changed the text of the Godot control being typed in: the keyboard's copy is old.</summary>
     public static void ControlTextChanged() { if (instance is { } layer) layer.controlVersion++; }
@@ -165,7 +165,7 @@ public partial class FrontEndPadLayer : Node
     FieldPress PressOn(object field)
     {
         ulong now = Engine.GetProcessFrames();
-        if (askFrame != 0 && now - askFrame <= KeyboardAsk.PressFrames) return FieldPress.On;
+        if (askFrame != 0 && (now - askFrame <= KeyboardAsk.CarryFrames || Time.GetTicksMsec() - askMs <= KeyboardAsk.PressMs)) return FieldPress.On;
         if (pressFrame == 0) return FieldPress.None;
         ulong ms = Time.GetTicksMsec() - pressMs;
         if (ask.Press(field, FieldPress.Beside, now - pressFrame, ms) == FieldPress.None) return FieldPress.None;     // long over
@@ -382,7 +382,7 @@ public partial class FrontEndPadLayer : Node
             // before the focus is looked at: Enter may have moved it already, and the next field's entry is a new one
             if (osk.Shown && !shownLines && Input.IsActionJustPressed(Submit)) ask.Enter();
             bool opens = ask.IsNew(focused) && (padInUse || oskView?.GetParent() is MovieDialog { Host.Controller.OpensKeyboard: true });
-            var owner = ask.Tick(focused, focused == null ? FieldPress.None : PressOn(focused), opens);
+            var owner = ask.Tick(focused, focused == null ? FieldPress.None : PressOn(focused), opens, Time.GetTicksMsec());
             if (owner != null && !osk.Shown && SystemKeyboard.HardwareKeyboard)
             {
                 ask.Quiet();

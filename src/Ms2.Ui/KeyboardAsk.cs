@@ -11,8 +11,9 @@ public enum FieldPress { None, On, Beside }
 /// </summary>
 public sealed class KeyboardAsk
 {
-    /// <summary>Frames the focus may be nowhere on its way from one field to the next.</summary>
-    public const int CarryFrames = 6;
+    /// <summary>The focus may be nowhere for this time on its way from one field to the next, and for these frames where they are long. Later it
+    /// is another window's, which gave its field the focus itself.</summary>
+    public const int CarryMs = 100, CarryFrames = 3;
     /// <summary>Frames after Enter in which the window can close, move the focus or empty the field.</summary>
     public const int EnterFrames = 10;
 
@@ -25,6 +26,7 @@ public sealed class KeyboardAsk
     object field;
     bool asked;
     int away, entered;
+    ulong left;
 
     /// <summary>Whether <paramref name="focused"/> has just got the focus: <see cref="Tick"/> reads its "opens" for such a field only.</summary>
     public bool IsNew(object focused) => focused != null && !ReferenceEquals(focused, field);
@@ -35,14 +37,19 @@ public sealed class KeyboardAsk
         frames > PressFrames && ms > PressMs ? FieldPress.None
         : where == FieldPress.On && !IsNew(focused) && (frames < TakenFrames || ms < TakenMs) ? FieldPress.None : where;
 
-    /// <summary>Once a frame: the field that has the keyboard now, or null. <paramref name="opens"/>: this one needs no tap.</summary>
-    public object Tick(object focused, FieldPress press, bool opens)
+    /// <summary>Once a frame: the field that has the keyboard now, or null. <paramref name="opens"/>: this one needs no tap.
+    /// <paramref name="ms"/>: the time now.</summary>
+    public object Tick(object focused, FieldPress press, bool opens, ulong ms)
     {
         if (focused == null)
         {
-            if (field != null && ++away > CarryFrames) Clear();
+            if (field == null) return null;
+            if (++away == 1) left = ms;
+            if (away > CarryFrames && ms - left > CarryMs) Clear();
             return null;
         }
+        // the first frame it has the focus again counts to the time without
+        if (away > CarryFrames && ms - left > CarryMs) Clear();
         away = 0;
         if (IsNew(focused))
         {

@@ -9,13 +9,18 @@ public class KeyboardAskTests
     readonly object id = new(), password = new();
     readonly KeyboardAsk ask = new();
 
+    ulong now;
+
     [SetUp]
     public void Start() => ask.Clear();
 
-    object Wait(object focused, int frames)
+    /// <summary>A frame, 16 ms long where nothing else is said.</summary>
+    object Tick(object focused, FieldPress press, bool opens, uint frame = 16) => ask.Tick(focused, press, opens, now += frame);
+
+    object Wait(object focused, int frames, uint frame = 16)
     {
         object last = null;
-        for (int i = 0; i < frames; i++) last = ask.Tick(focused, FieldPress.None, false);
+        for (int i = 0; i < frames; i++) last = Tick(focused, FieldPress.None, false, frame);
         return last;
     }
 
@@ -23,22 +28,22 @@ public class KeyboardAskTests
     public void AFieldAWindowGaveTheFocusIsQuietUntilItIsTapped()
     {
         Assert.That(Wait(id, 100), Is.Null);
-        Assert.That(ask.Tick(id, FieldPress.Beside, false), Is.Null);
-        Assert.That(ask.Tick(id, FieldPress.On, false), Is.SameAs(id));
+        Assert.That(Tick(id, FieldPress.Beside, false), Is.Null);
+        Assert.That(Tick(id, FieldPress.On, false), Is.SameAs(id));
         Assert.That(Wait(id, 100), Is.SameAs(id));
     }
 
     [Test]
     public void AWindowForOneTextNeedsNoTap()
     {
-        Assert.That(ask.Tick(id, FieldPress.Beside, true), Is.SameAs(id));
+        Assert.That(Tick(id, FieldPress.Beside, true), Is.SameAs(id));
         Assert.That(Wait(id, 100), Is.SameAs(id));
     }
 
     [Test]
-    public void TheKeyboardGoesAlongFromFieldToField([Values(0, 1, KeyboardAsk.CarryFrames)] int between)
+    public void TheKeyboardGoesAlongFromFieldToField([Values(0, 1, 6)] int between)
     {
-        ask.Tick(id, FieldPress.On, false);
+        Tick(id, FieldPress.On, false);
         Wait(null, between);
         Assert.That(Wait(password, 1), Is.SameAs(password));
     }
@@ -46,9 +51,21 @@ public class KeyboardAskTests
     [Test]
     public void AFieldThatComesLaterIsQuiet()
     {
-        ask.Tick(id, FieldPress.On, false);
-        Wait(null, KeyboardAsk.CarryFrames + 1);
+        Tick(id, FieldPress.On, false);
+        Wait(null, KeyboardAsk.CarryMs / 16 + 2);
         Assert.That(Wait(id, 1), Is.Null);
+    }
+
+    /// <summary>With long frames a few of them are a moment, a few more are another window's time; with short ones the time counts.</summary>
+    [TestCase(KeyboardAsk.CarryFrames, 150u, true)]
+    [TestCase(KeyboardAsk.CarryFrames + 1, 150u, false)]
+    [TestCase(20, 4u, true)]
+    [TestCase(40, 4u, false)]
+    public void TheWayFromFieldToFieldIsShortAtEverySpeed(int between, uint frame, bool goesAlong)
+    {
+        Tick(id, FieldPress.On, false);
+        Wait(null, between, frame);
+        Assert.That(Wait(password, 1, frame), goesAlong ? Is.SameAs(password) : Is.Null);
     }
 
     /// <summary>A quiet field hands no keyboard on.</summary>
@@ -63,18 +80,18 @@ public class KeyboardAskTests
     [Test]
     public void APressedButtonsWindowIsQuiet()
     {
-        ask.Tick(id, FieldPress.On, false);
-        Assert.That(ask.Tick(password, FieldPress.Beside, false), Is.Null);
+        Tick(id, FieldPress.On, false);
+        Assert.That(Tick(password, FieldPress.Beside, false), Is.Null);
     }
 
     [Test]
     public void EnterEndsTheEntryOfAFieldThatStays()
     {
-        ask.Tick(id, FieldPress.On, false);
+        Tick(id, FieldPress.On, false);
         ask.Enter();
         Assert.That(Wait(id, KeyboardAsk.EnterFrames - 1), Is.SameAs(id));
         Assert.That(Wait(id, 1), Is.Null);
-        Assert.That(ask.Tick(id, FieldPress.On, false), Is.SameAs(id));
+        Assert.That(Tick(id, FieldPress.On, false), Is.SameAs(id));
         Assert.That(Wait(id, 100), Is.SameAs(id));
     }
 
@@ -82,7 +99,7 @@ public class KeyboardAskTests
     [Test]
     public void EnterInAChatKeepsTheKeyboard()
     {
-        ask.Tick(id, FieldPress.None, true);
+        Tick(id, FieldPress.None, true);
         ask.Enter();
         Wait(id, 3);
         ask.Shown();
@@ -92,7 +109,7 @@ public class KeyboardAskTests
     [Test]
     public void EnterThatMovesTheFocusTakesTheKeyboardAlong()
     {
-        ask.Tick(id, FieldPress.On, false);
+        Tick(id, FieldPress.On, false);
         ask.Enter();
         Wait(id, 2);
         Assert.That(Wait(password, 100), Is.SameAs(password));
@@ -101,7 +118,7 @@ public class KeyboardAskTests
     [Test]
     public void OnRealKeysTheFieldStaysQuiet()
     {
-        ask.Tick(id, FieldPress.On, false);
+        Tick(id, FieldPress.On, false);
         ask.Quiet();
         Assert.That(Wait(id, 100), Is.Null);
     }
@@ -131,9 +148,9 @@ public class KeyboardAskTests
     [Test]
     public void AFrameAllocatesNothing()
     {
-        ask.Tick(id, FieldPress.On, false);
+        Tick(id, FieldPress.On, false);
         long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) ask.Tick(id, FieldPress.None, false);
+        for (int i = 0; i < 1000; i++) Tick(id, FieldPress.None, false);
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero);
     }
 }
