@@ -121,11 +121,12 @@ public static class PlayerLook
     /// the player takes the rebuilt weapon rig, and a changed face item gives the face its new emotion group (the face item
     /// test of PC::vfunc_69, pc.cpp:3096-3101). <paramref name="held"/> is the held item worn on layer 5 (HeldItem.WornEquip,
     /// PC::vfunc_127 from FUN_14165f1f0). <paramref name="tagged"/>: the worn items a Customize tag hides, left out of
-    /// <paramref name="items"/> (EquipApplier.Reapply). False when this body was not built here.
+    /// <paramref name="items"/> (EquipApplier.Reapply). <paramref name="reshaped"/>: an item was only moved, turned or sized.
+    /// False when this body was not built here.
     /// </summary>
     public static bool Redress(Player player, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null,
-        IReadOnlyList<EquipItem> tagged = null) =>
-        Dress(player, items, force, held, true, tagged) >= 0;
+        IReadOnlyList<EquipItem> tagged = null, bool reshaped = false) =>
+        Dress(player, items, force, held, true, tagged, reshaped) >= 0;
 
     /// <summary>A window avatar's body (built by <see cref="Build"/>) dressed in <paramref name="items"/> with <paramref name="held"/>
     /// on layer 5, or back without it for null: PC::vfunc_127 / vfunc_128 of StatePlayInstrument's item (pc.cpp:1400-1426,
@@ -174,12 +175,12 @@ public static class PlayerLook
     /// <summary>Reapply on the body <see cref="Build"/> dressed, then the new rig and face (<paramref name="always"/>: even when no
     /// slot was rebuilt). The slots rebuilt, -1 when this body was not built here.</summary>
     static int Dress(Player player, IEnumerable<EquipItem> items, EquipSlot? force, EquipItem held, bool always,
-        IReadOnlyList<EquipItem> tagged = null)
+        IReadOnlyList<EquipItem> tagged = null, bool reshaped = false)
     {
         var visual = player?.Visual;
         if (visual == null || !GodotObject.IsInstanceValid(visual) || items == null || !dressers.TryGetValue(visual, out var d)) return -1;
         int faceBefore = d.Equip.FaceItem(visual);
-        if (!d.Equip.Reapply(visual, items, force, held, tagged)) return -1;
+        if (!d.Equip.Reapply(visual, items, force, held, tagged, reshaped)) return -1;
         int rebuilt = d.Equip.SlotsRebuilt;
         if (rebuilt == 0 && !always) return 0;
         player.SetWeapons(EquipApplier.RigOf(visual));

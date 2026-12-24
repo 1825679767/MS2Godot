@@ -1219,13 +1219,13 @@ public partial class LiveSession : Node
     void ReshapeOwn()
     {
         OwnLookReshaped?.Invoke();
-        RedressBody(null);
+        RedressBody(null, reshaped: true);
     }
 
-    void RedressBody(EquipSlot? force)
+    void RedressBody(EquipSlot? force, bool reshaped = false)
     {
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
-        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged());
+        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged(), reshaped);
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
         OwnVisualRedressed?.Invoke();
     }

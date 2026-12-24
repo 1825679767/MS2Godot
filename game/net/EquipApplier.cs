@@ -543,9 +543,12 @@ public sealed partial class EquipApplier
     /// rebuilds the merged model; here the other slots keep their nodes). The old nodes are freed (QueueFree), the body
     /// is not rebuilt, and the hidden body and item meshes are worked out again from the parts that remain.
     /// <see cref="SlotsRebuilt"/> holds the number of slots rebuilt; false when the character was not applied by this applier.
+    /// <paramref name="reshaped"/>: a worn item was only moved, turned or sized by its controller, which places the cap again and
+    /// nothing else (CCapRotationController::vfunc_33 @0x140b01870, caprotationcontroller.cpp:387-396: FUN_1411e5c10 without
+    /// FUN_1411ed270), so a pony part stays hidden or drawn as it is until the item's update comes (equipitem.cpp:483-495).
     /// </summary>
     public bool Reapply(Node3D visual, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null,
-        IReadOnlyList<EquipItem> tagged = null)
+        IReadOnlyList<EquipItem> tagged = null, bool reshaped = false)
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
@@ -574,7 +577,7 @@ public sealed partial class EquipApplier
             // (equipitem.cpp:455-460), the cap placement CEquipment::FUN_1411e5c10 again, so an m_f58 or pos/rot edit
             // redraws the "Editable Mesh" morph (equipment.cpp:2829-2834) and moves the cap
             PlaceCap(look);
-            HidePony(look);
+            if (!reshaped) HidePony(look);
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
             ApplyUgcLooks(look);            // the kept item's look may have come or changed (ApplyUgcImage on OnItemUpdate)

@@ -22,6 +22,7 @@ namespace Ms2Godot.Tests;
 /// <item>the six hairs with loose pony parts: the control map of the hair is there and lets a part be put somewhere, the dragged
 /// part's root is at the point of the hair, the second part follows on the other side, a size and a preset are drawn, and a
 /// second body dressed with the dragged hair draws the parts at the same places;</item>
+/// <item>a hat dragged onto a pony tail or off it leaves the tail as it is until the item's update;</item>
 /// <item>a makeup: the face's skin gives the place under the cursor and the drawn decal has the dragged values, on the second
 /// body too.</item>
 /// </list>
@@ -48,6 +49,7 @@ public partial class ItemDragCheck : Node3D
         public IReadOnlyList<EquipItem> Worn => Items;
         public EquipItem Clone(EquipItem i) => i.Clone();
         void IBeautyAvatar.Equip(EquipItem i) { Items = Items.Where(w => w.Uid != i.Uid && w.Slot != i.Slot).Append(i).ToList(); Equip.Reapply(Visual, Items); }
+        void IBeautyAvatar.Reshape(EquipItem i) { Items = Items.Where(w => w.Uid != i.Uid).Append(i).ToList(); Equip.Reapply(Visual, Items, reshaped: true); }
         public void Unequip(EquipItem i) { Items = Items.Where(w => w.Uid != i.Uid).ToList(); Equip.Reapply(Visual, Items); }
         public bool IsRealItem(EquipItem i) => true;
         public int GetSkinColor(int n) => 0;
@@ -205,6 +207,7 @@ public partial class ItemDragCheck : Node3D
             own.Visual.Free();
         }
         await Ponies(fails, models, start, Dress);
+        await HatOnTail(fails, start, Dress);
         await Makeup(fails, models, start, Dress);
     }
 
@@ -282,6 +285,42 @@ public partial class ItemDragCheck : Node3D
             cu.StopDrag();
             own.Visual.Free();
         }
+    }
+
+    /// <summary>A hat that a drag puts onto a pony tail hides it, and one taken off it gives it back, only with the item's update
+    /// (CEquipment::FUN_1411e5c10 alone in a drag, FUN_1411e6ab0 with the update).</summary>
+    async System.Threading.Tasks.Task HatOnTail(List<string> fails, List<EquipItem> start, Func<IEnumerable<EquipItem>, string, Body> dress)
+    {
+        // a hat of the free kind whose model has collision volumes; most of them have none and hide no tail
+        var hat = new EquipItem { Id = 11300291, Uid = 9401, Slot = EquipSlot.CP, Appearance = new float[13] };
+        var hair = new EquipItem { Id = 10200055, Uid = 9402, Slot = EquipSlot.HR, Appearance = Array.Empty<float>() };
+        var b = dress(start.Where(i => i.Slot != EquipSlot.HR).Append(hair).Append(hat), "HatOnTail");
+        await Settle();
+        if (!b.Equip.RootOrigin(b.Visual, EquipSlot.HR, 1, out var tail) || !b.Equip.AttachSpace(b.Visual, EquipSlot.CP, 0, out var attach)) { fails.Add("hat on tail: no tail or hat"); b.Visual.Free(); return; }
+        bool Hidden() => b.Equip.PonyOf(b.Visual).Any(p => p.Hidden || !p.Drawn);
+        void Put(Vector3 at)
+        {
+            var local = attach.AffineInverse() * at;
+            var moved = hat.Clone();
+            moved.Appearance = new float[13];
+            (moved.Appearance[6], moved.Appearance[7], moved.Appearance[8], moved.Appearance[12]) = (local.X, local.Y, local.Z, 1);
+            ((IBeautyAvatar)b).Reshape(moved);
+        }
+        void Step(string what, Vector3 at, bool dragged, bool updated)
+        {
+            Put(at);
+            bool inDrag = Hidden();
+            b.Equip.Reapply(b.Visual, b.Items);
+            bool after = Hidden();
+            GD.Print($"item drag hat {what} the tail: hidden {inDrag} in the drag, {after} with the update");
+            if (inDrag != dragged || after != updated) fails.Add($"hat {what} the tail: hidden {inDrag} in the drag and {after} with the update, want {dragged} and {updated}");
+        }
+        var far = tail + new Vector3(0, 0, 500);
+        Put(far);
+        b.Equip.Reapply(b.Visual, b.Items);
+        Step("onto", tail, false, true);
+        Step("off", far, true, false);
+        b.Visual.Free();
     }
 
     async System.Threading.Tasks.Task Makeup(List<string> fails, ItemModelTable models, List<EquipItem> start, Func<IEnumerable<EquipItem>, string, Body> dress)
