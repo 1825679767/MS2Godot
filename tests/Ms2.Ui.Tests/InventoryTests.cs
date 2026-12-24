@@ -2011,6 +2011,30 @@ public partial class InventoryTests
         finally { d.FunctionArgs.Clear(); d.FunctionArgs.AddRange(saved); }
     }
 
+    /// <summary>OpenItemBoxContents @0x140d1d3f0: the KMS client counts the stacks like the clicked one and starts at all of them, the GMS2
+    /// client counts every box of the id and starts at one.</summary>
+    [Test]
+    [GameData]
+    public void TheBoxCountQuestionStartsAsEachClientDoes()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        bool global = model.Tables.Items.Get(20300327).Gms2 != null;
+        var book = new ItemBook { TabOf = id => id / 10000000, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(2, new[]
+        {
+            new EquipItem { Id = 20300327, Uid = 30, InventorySlot = 0, Amount = 5, Rarity = 1 },
+            new EquipItem { Id = 20300327, Uid = 31, InventorySlot = 1, Amount = 2, Rarity = 1 },
+            new EquipItem { Id = 20300327, Uid = 32, InventorySlot = 2, Amount = 3, Rarity = 2 },
+        }));
+        var (_, c, _) = Load(model, book);
+        var boxes = new List<MessageBoxData>(); c.ShowBox = boxes.Add;
+        c.OpenItemBoxContents(c.FindItem(31), "");
+        Assert.That((boxes.Count, boxes[0].Type), Is.EqualTo((1, 0x29)));
+        Assert.That((boxes[0].ItemEntry.Count, boxes[0].ItemEntry.Max), Is.EqualTo(global ? (1, 10) : (4, 4)));
+    }
+
     [Test]
     [GameData]
     public void ASelectItemBoxOpensItsDialogOnce()

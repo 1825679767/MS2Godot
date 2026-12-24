@@ -270,19 +270,21 @@ public sealed partial class InventoryController
 
     /// <summary>OpenItemBoxContents @0x140d1d3f0: nMultiOpen = arg 4 (default 1); the count of the same id and rarity clamped
     /// to 0..<see cref="GameTables.ItemBoxMultiOpenLimitCount"/>; with nMultiOpen 1 and more than one, box 0x29 asks how many (OnOpenItemBoxMulti);
-    /// else the plain use with the arguments.</summary>
+    /// else the plain use with the arguments. The GMS2 client counts every box of the id, whatever the rarity (FUN_140a5f180), and
+    /// its box starts at one, not at all of them.</summary>
     public void OpenItemBoxContents(Item item, string strArgs)
     {
         if (OpenBoxShutdown()) { RequestUseItem(item, strArgs ?? ""); return; }   // :694: content 0x6e shut down: no count box
         int multi = item.Data.FunctionArgInt(4, 1);
-        int count = Math.Clamp(BagCountSameRarity(item), 0, Model.Tables.ItemBoxMultiOpenLimitCount);
-        if ((uint)(item.Record?.GachaDismantleId ?? 0) > 0) count = 1;   // unit_140d1ae30_itemfunctiondispatch.cpp:700: a dismantle gacha item opens one at a time
+        bool global = item.Data.Gms2 != null;
+        int count = Math.Clamp(global ? BagCount(item.ItemId) : BagCountSameRarity(item), 0, Model.Tables.ItemBoxMultiOpenLimitCount);
+        if (!global && (uint)(item.Record?.GachaDismantleId ?? 0) > 0) count = 1;   // unit_140d1ae30_itemfunctiondispatch.cpp:700: a dismantle gacha item opens one at a time
         if (multi == 1 && count > 1)
         {
             var box = MessageBoxQueue.Create(0x29, Model.Tables.Common(OpenBoxMultiOpenMsgKey) ?? "", null, "");
             box.Title = Model.Tables.Common(OpenBoxMultiOpenTitleKey) ?? "";
             box.SetButtonLabels(Model.Tables.Common(OpenBoxMultiOpenOkKey) ?? "", Model.Tables.Common(CancelWordKey) ?? "", "");
-            box.SetItemEntry(item, ItemName(item), 1, count, count, -1, 1, Model.Tables.Items.TextColor);
+            box.SetItemEntry(item, ItemName(item), 1, global ? 1 : count, count, -1, 1, Model.Tables.Items.TextColor);
             box.Args.Add(strArgs ?? "");
             box.ItemUid = item.Uid;
             box.Callback = (button, b) => OnOpenItemBoxMulti(button, b);
