@@ -219,6 +219,12 @@ public sealed class PhoneMeasure
             if (string.IsNullOrWhiteSpace(t.Text)) continue;
             Texts++;
             var (e, middle) = ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy });
+            if (s.Dx != 0 || s.Dy != 0)
+            {
+                // a list cuts what hangs under the letters of its last line
+                float from = Math.Max(e.Position.Y, a.List.View.Y), to = Math.Min(e.End.Y, a.List.View.Bottom);
+                e = new Rect2(e.Position.X, from, e.Size.X, Math.Max(0, to - from));
+            }
             cap = ink.Cap(t.Size);
             if (t.Text.Contains("$s_") || t.Text.Contains("</") || t.Text.Contains("{0}")) Fault(a, NameOf(p), $"\"{t.Text}\" is a key or markup, not a text");
             if (t.Size < m.S(20)) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
