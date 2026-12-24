@@ -93,7 +93,7 @@ public partial class MeratMarketDialogTests
         }
         Assert.That(Preview(filter).UseDefaultAvatar, Is.False, "the player's own figure wears it");
         Assert.That(Preview(MeratWeaponFilter.ForGlobal(1, null, other, t.ItemModels)).UseDefaultAvatar, Is.True);
-        Assert.That(Preview(default).UseDefaultAvatar, Is.EqualTo(!own.IsJobAllowed(1)));
+        Assert.That(Preview(default).UseDefaultAvatar, Is.True, "without a category the recommended job decides, and this weapon is not for a beginner");
     }
 
     [Test, GameData]

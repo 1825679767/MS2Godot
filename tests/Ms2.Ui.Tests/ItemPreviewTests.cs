@@ -599,6 +599,39 @@ public class ItemPreviewTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>FUN_140d3e450 (itempreview.cpp:529-545) over the items that get a PC avatar, equipment and the rest: the player's own
+    /// figure shows an item of the player's gender that is recommended for the job, the default figure any other. The job limit, which
+    /// many weapons of another class do not have, is not asked.</summary>
+    [Test]
+    [GameData]
+    public void TheOwnFigureShowsWhatIsRecommendedForTheJob()
+    {
+        var r = new Rig();
+        var t = r.Model.Tables;
+        var shown = ItemFunctionSweepTests.ItemIds(packs).Select(id => t.Items.Get(id))
+            .Where(d => d is { DoNotPreview: 0 } && !ItemPreviewController.IsPackageItem(d) && d.FunctionName != "ItemChangeBeauty"
+                && !(d.IsGemItem && d.GemSubtype == ItemPreviewController.GemPetSkinType)).ToList();
+        int byLimit = 0, others = 0;
+        foreach (int job in new[] { 1, 10, 50, 90 })
+            foreach (int gender in new[] { 0, 1 })
+            {
+                r.Model.Player.JobGroup = job;
+                r.Model.Player.Gender = gender;
+                foreach (var d in shown.GroupBy(d => (d.Type, d.GenderLimit, d.IsJobRecommended(job), d.IsJobAllowed(job))).SelectMany(g => g.Take(3)))
+                {
+                    var c = new ItemPreviewController();
+                    if (!c.Open(r.Model, Item.Create(t.Items, d.Id, 1), 1) || c.Avatar != ItemPreviewController.AvatarKind.Pc) continue;
+                    bool own = d.IsJobRecommended(job) && d.IsGenderAllowed(gender);
+                    Assert.That(c.UseDefaultAvatar, Is.EqualTo(!own), $"item {d.Id} (type {d.Type}) for job {job}, gender {gender}");
+                    Assert.That(c.AvatarGender, Is.EqualTo(d.IsGenderAllowed(gender) ? gender : 1 - gender), $"item {d.Id}");
+                    if (own != (d.IsJobAllowed(job) && d.IsGenderAllowed(gender))) byLimit++;
+                    if (!own && !d.IsEquip) others++;
+                }
+            }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {byLimit} shown items where the job limit says otherwise, {others} on the default figure that are no equipment");
+        Assert.That(byLimit, Is.GreaterThan(0), "the data has items the job limit and the recommendation disagree on");
+    }
+
     [Test]
     [GameData]
     public void OppositeGenderEquipUsesDefaultOppositeGenderAvatar()
