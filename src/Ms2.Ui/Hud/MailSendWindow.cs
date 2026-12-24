@@ -43,8 +43,6 @@ public abstract class MailSendState : IMailSendWindow
     /// <summary>Puts html into a field, as its plain text.</summary>
     public Action<MailField, string> WriteHtml = static (_, _) => { };
     public Action FrontAsked;
-    /// <summary>A new line where the letter's caret stands.</summary>
-    public Action NewLine = static () => { };
 
     Ms2.Avm2.AsObject IMailSendWindow.Open(UiHost host) => Opening(host);
     public abstract (double Width, double Height) CentredSize { get; }
@@ -149,12 +147,11 @@ public abstract class MailSendState : IMailSendWindow
 
     // ---- the keys and the button
 
-    /// <summary>Enter takes the marked name, goes from the receiver and the title to the next text, and is a new line in the letter.</summary>
+    /// <summary>Enter takes the marked name, goes from the receiver and the title to the next text, and is the field's own new line in the letter.</summary>
     public void EnterKey()
     {
         if (ReceiverFocused && Marked >= 0) { PickName(Marked); return; }
-        if (Focused == MailField.Content) NewLine();
-        else if (Focused != MailField.None) TabKey();
+        if (Focused is MailField.Receiver or MailField.Title) TabKey();
     }
 
     public void TabKey()

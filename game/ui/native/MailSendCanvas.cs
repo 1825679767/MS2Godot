@@ -139,7 +139,13 @@ public sealed partial class MailSendCanvas : NativeWindowCanvas
         Label(SubjectText, MailSendWindow.TitleY, MailSendWindow.BoxHeight);
         Label(LetterText, MailSendWindow.ContentY + MailSendWindow.TextRim, host.LetterLine);
 
-        void Label(string label, double y, double height) => DrawFitted(back, Beside(Labelled(pic, label), y, height), assets.Str(label), Vector2.Zero);
+        void Label(string label, double y, double height)
+        {
+            var t = Beside(Labelled(pic, label), y, height);
+            // the field ends as far under that line as it begins over it: a label made smaller stays halfway down as well
+            float half = (float)(y + height / 2) - t.Rect.Position.Y;
+            DrawFitted(back, t with { Rect = new Rect2(t.Rect.Position, new Vector2(t.Rect.Size.X, 2 * half)) }, assets.Str(label), Vector2.Zero);
+        }
     }
 
     void DrawFitted(DrawLayer l, PictureText t, string s, Vector2 at)

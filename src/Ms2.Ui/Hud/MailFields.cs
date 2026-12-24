@@ -27,7 +27,6 @@ public sealed class MailFields
         state.Write = (f, text) => { if (fields[(int)f] is { } field) { field.text = text; Told(f); } };
         // a reply's texts come as html, its quote in gray
         state.WriteHtml = (f, html) => { if (fields[(int)f] is { } field) { field.htmlText = html; Told(f); } };
-        state.NewLine = () => { if (Content is { } field) player.TypeInto(field, "\r"); };
         state.Focus = (f, all) =>
         {
             if (fields[(int)f] is not { } field) return;
