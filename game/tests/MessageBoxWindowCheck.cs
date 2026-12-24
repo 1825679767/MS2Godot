@@ -19,10 +19,10 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Display check (res://tests/message_box_window.tscn; args after `--`: --size WxH, --phone, --dpi N, --side N (safe edge left and
 /// right), --text N (text size in percent), --only name[,name], --shot-dir DIR, --classic (the original's boxes, pictures only),
-/// --texts (every string of every language of the data instead of the sample boxes), --strings kr,jp (only these languages)):
-/// every message box the new window draws, opened through the queue as in the game. The places are checked by their numbers, the captions
-/// by their drawn pixels; a box at rest does nothing, and a press on its first button is answered once. At the end faults are put into
-/// what was measured, which must all be found. Quits with 0 when every step holds, else 1.
+/// --cost (only what a box costs, printed), --texts (every string of every language of the data instead of the sample boxes),
+/// --strings kr,jp (only these languages)): every message box the new window draws, opened through the queue as in the game. The
+/// places are checked by their numbers, the captions by their drawn pixels; a box at rest does nothing, and a press on its first button
+/// is answered once. At the end faults are put into what was measured, which must all be found. Quits with 0 when every step holds, else 1.
 /// </summary>
 public partial class MessageBoxWindowCheck : Node
 {
@@ -341,6 +341,7 @@ public partial class MessageBoxWindowCheck : Node
 
         double unit = UiScale.For(new Vector2(size.X, size.Y));
         if (args.Contains("--texts")) { await Texts(packs, unit); return; }
+        if (args.Contains("--cost")) { await Cost(); return; }
         string[] only = Arg("--only", null)?.Split(',');
         (Image Image, List<Part> Parts, double K) kept = default;
         int measured = 0;
@@ -397,6 +398,57 @@ public partial class MessageBoxWindowCheck : Node
         if (kept.Image != null) Plant(kept.Image, kept.Parts, kept.K);
         GD.Print($"message box window: {measured} boxes measured");
         Check(classic || measured > 0, "nothing was measured");
+    }
+
+    // ---- what a box costs
+
+    /// <summary>Prints what the boxes cost in this drawing: from the call to the first drawn frame, for the first box of the program
+    /// and the later ones, and a frame's time and bytes with a box at rest beside a frame without one.</summary>
+    async Task Cost()
+    {
+        const int Rest = 600;
+        static double Ms(long from) => System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+        async Task<(double Ms, double Bytes)> Resting()
+        {
+            await Frames(120);
+            var times = new double[Rest];
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < Rest; i++)
+            {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                times[i] = Ms(t);
+            }
+            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            Array.Sort(times);
+            return (times[Rest / 2], (double)bytes / Rest);
+        }
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        var none = await Resting();
+        GD.Print($"cost: no box {none.Ms:0.000} ms, {none.Bytes:0} B a frame (this check's own wait included)");
+        foreach (string name in new[] { "01", "0c", "12", "2a", "01" })
+        {
+            var make = Boxes().First(b => b.Name == name).Make;
+            var opened = new List<string>();
+            for (int i = 0; i < 6; i++)
+            {
+                var data = make();
+                long bytes = GC.GetAllocatedBytesForCurrentThread(), t = System.Diagnostics.Stopwatch.GetTimestamp();
+                MessageBoxQueue.Show(data);
+                double call = Ms(t);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                opened.Add($"{call:0.0}+{Ms(t) - call:0.0} ms {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} kB");
+                if (i == 5) break;
+                await Frames(40);
+                MessageBoxQueue.Clear(1);
+                await Frames(40);
+            }
+            var rest = await Resting();
+            GD.Print($"cost: box {name} ({(MessageBoxLayer.Instance.Controller.DrawnNative ? "new window" : "original")}) opens in {string.Join(", ", opened)}; "
+                + $"at rest {rest.Ms - none.Ms:+0.000;-0.000} ms, {rest.Bytes - none.Bytes:+0;-0} B a frame");
+            MessageBoxQueue.Clear(1);
+            await Frames(40);
+        }
     }
 
     // ---- the texts of the data
