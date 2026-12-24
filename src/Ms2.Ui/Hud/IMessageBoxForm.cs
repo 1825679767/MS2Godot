@@ -1,5 +1,9 @@
 namespace Ms2.Ui.Hud;
 
+/// <summary>What the player did in a box that waits for its answer: every line that was typed into, the two check boxes (null for one
+/// that is not there), the chosen row (-1 for a box without a list) and the error that is written in it.</summary>
+public readonly record struct BoxState(string[] Texts, bool?[] Checks, int Row, string Error);
+
 /// <summary>
 /// What draws the message boxes for <see cref="MessageBoxController"/>: the original movie (<see cref="MessageBoxMovieForm"/>) or the
 /// engine's own window. The controller keeps the queue, the keys and what an answer does; a form shows one box, says what was
@@ -36,4 +40,8 @@ public interface IMessageBoxForm
     bool? Checked(object box, int n);
     /// <summary>The chosen row of the list with this name, "" for none and null for a box without the list.</summary>
     string Choice(object box, string list);
+
+    BoxState StateOf(object box);
+    /// <summary>Puts a state into the same box, opened anew.</summary>
+    void Restore(object box, BoxState state);
 }

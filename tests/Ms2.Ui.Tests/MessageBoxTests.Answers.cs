@@ -110,4 +110,109 @@ public partial class MessageBoxTests
         c.ProcessKey("enter");
         Assert.That(l.Answers, Has.Count.EqualTo(1));
     }
+
+    static readonly (string Name, int Type, Action<MessageBoxData> More)[] Changing =
+    {
+        ("question", 1, null),
+        ("name", 5, b => b.SetInput(0, "abc", 20, 0, 0)),
+        ("emptied name", 5, b => b.SetInput(0, "abc", 20, 0, 0)),
+        ("money", 7, b => b.SetInput(1, "1200", 9, 0, 0)),
+        ("fund", 8, b => b.SetInput(1, "", 13, 0, 0)),
+        ("error", 0xa, b => b.SetInput(0, "abc", 20, 0, 0)),
+        ("room", 0xc, b => b.SetInput(1, "", 3, 0, 0)),
+        ("delete", 0xe, b => { b.SetInput(2, "Solo", 0, 0, 0); b.SetCheckbox0("Delete", false); }),
+        ("checks", 0x19, b => { b.SetCheckbox0("First", false); b.SetCheckbox1("Second", true); }),
+        ("terms", 0x1b, b => b.SetCheckbox0("I agree", false)),
+        ("list", 0x16, b => b.SetChoices("Bob", new[] { "New chat", "Chat 1", "Chat 2" })),
+        ("packages", 0x24, b => { b.SetButtonPreset(1); Packages(b, (60, 100, 0), (0, 55, 0), (1445, 12345, 0)); b.SetCheckbox0("Extend it", false); }),
+        ("trade", 0x12, b => b.SetItem(Potion())),
+        ("craft", 0x23, b => b.SetItem(Potion())),
+        ("many", 0x29, b => b.SetItem(Potion())),
+    };
+    static IEnumerable<string> ChangingNames => Changing.Select(c => c.Name);
+
+    /// <summary>The option of the original windows, and the screen reader's, are changed while a box is up: it is the same box in the other
+    /// drawing, with what the player did in it, and answers once as it would have.</summary>
+    [Test]
+    [GameData]
+    public void ABoxChangesItsDrawingAtOnceAndKeepsWhatWasDoneInIt([ValueSource(nameof(ChangingNames))] string name, [Values] bool toMovie)
+    {
+        var (_, type, more) = Changing.Single(c => c.Name == name);
+        var s = Drawn();
+        bool original = !toMovie;
+        s.Window.CanDraw = () => !original;
+        int sounds = 0;
+        s.Boxes.PlaySound = _ => sounds++;
+        var l = Ask(type, "Sure?", b => { b.Title = "Title"; more?.Invoke(b); });
+        s.Run(0.8);
+        Assert.That(s.Boxes.DrawnNative, Is.EqualTo(toMovie));
+
+        IMessageBoxForm Form() => s.Boxes.DrawnNative ? s.Window : new MessageBoxMovieForm(() => s.Movie);
+        var before = Form().StateOf(Form().Current);
+        string Other(string text) => name switch { "emptied name" => "", "money" or "fund" => "3,400", "room" or "trade" or "craft" or "many" => "12", _ => "Other" };
+        var done = new BoxState(before.Texts.Select(Other).ToArray(), before.Checks.Select(c => !c).ToArray(), before.Row < 0 ? -1 : 1, "");
+        Form().Restore(Form().Current, done);
+        if (name == "error") { s.Boxes.UpdateErrorMessage("Taken."); done = done with { Error = "Taken." }; }
+        string Said(BoxState b) => $"{string.Join("|", b.Texts)} {string.Join(",", b.Checks)} {b.Row} {b.Error}";
+        Assert.That(Said(Form().StateOf(Form().Current)), Is.EqualTo(Said(done)));
+
+        sounds = 0;
+        original = toMovie;
+        s.Boxes.ChooseForm();
+        Assert.That(s.Boxes.DrawnNative, Is.EqualTo(!toMovie));
+        Assert.That(Said(Form().StateOf(Form().Current)), Is.EqualTo(Said(done)));
+        Assert.That((s.Window.Box != null, Rt.ToInt32(s.Movie.Get(s.Movie.Get(s.Movie.Entity, "m_msgBoxArray"), "length"))), Is.EqualTo((!toMovie, toMovie ? 1 : 0)), "one box");
+        Assert.That((l.Answers.Count, sounds), Is.EqualTo((0, 0)));
+        s.Boxes.ChooseForm();       // nothing changed: nothing opens anew
+        s.Run(0.8);
+        if (toMovie) Click(s.Movie, "m_button0"); else s.Click(BoxItem.Button);
+        string tag = name switch
+        {
+            "name" or "error" or "delete" => "tag,Other", "emptied name" => "tag,", "money" => "tag,3400", "fund" => "3,400:3,400", "room" => "tag,12,12", "checks" => "tag,true,false",
+            "terms" => "tag,checkbox0:true", "packages" => "true,2", "trade" or "craft" or "many" => "tag,12", _ => "tag",
+        };
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, tag) }));
+        s.Run(0.6);
+        Assert.That(s.Boxes.IsIdle, Is.True);
+    }
+
+    [Test]
+    [GameData]
+    public void TheSecondsGoOnWhenABoxChangesItsDrawing([Values] bool toMovie, [Values(0, 1)] int shown)
+    {
+        var s = Drawn();
+        bool original = !toMovie;
+        s.Window.CanDraw = () => !original;
+        var l = Ask(1, "invite", b => b.SetTimer(20, shown, "<{0}>"));
+        void Seconds(int n) { for (int i = 0; i < n * 60; i++) { s.Movie.Player.AdvanceTime(1000 / 60.0); s.Shell.Advance(1 / 60.0); } }
+        Seconds(12);
+        original = toMovie;
+        s.Boxes.ChooseForm();
+        Seconds(6);
+        Assert.That(l.Answers, Is.Empty);
+        Seconds(4);
+        Assert.That(l.Answers, Has.Count.EqualTo(1), "not from the start again");
+    }
+
+    /// <summary>The drawing changes at any moment around the end of the box's time: one answer.</summary>
+    [Test]
+    [GameData]
+    public void ABoxWhoseTimeIsUpAsItChangesAnswersOnce([Values(0, 1)] int shown, [Values] bool toMovie)
+    {
+        var s = Drawn();
+        bool original = false;
+        s.Window.CanDraw = () => !original;
+        void Frame() { s.Movie.Player.AdvanceTime(1000 / 60.0); s.Shell.Advance(1 / 60.0); }
+        for (int at = 110; at < 200; at += 3)
+        {
+            original = !toMovie;
+            var l = Ask(1, "invite", b => { b.Extra = "invite" + at; b.SetTimer(2, shown, "<{0}>"); });
+            for (int i = 0; i < at; i++) Frame();
+            original = toMovie;
+            s.Boxes.ChooseForm();
+            for (int i = 0; i < 90; i++) Frame();
+            Assert.That(l.Answers, Has.Count.EqualTo(1), $"changed in frame {at}");
+            Assert.That(s.Boxes.IsIdle, Is.True);
+        }
+    }
 }

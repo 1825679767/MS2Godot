@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 
 namespace Ms2.Ui.Hud;
 
@@ -62,6 +63,53 @@ public sealed class MessageBoxMovieForm : IMessageBoxForm
         if (index < 0 || Rt.IsNullish(rows) || index >= Rt.ToInt32(Host.Get(rows, "length"))) return "";
         var row = Host.Get(rows, index.ToString(CultureInfo.InvariantCulture));
         return Rt.IsNullish(row) ? "" : Host.Get(row, "label") as string ?? "";
+    }
+
+    // the box with two lines numbers them from one
+    static readonly string[] Lines = { "m_textInput", "m_textInput1", "m_textInput2" };
+
+    IEnumerable<object> LinesOf(object box)
+    {
+        foreach (string name in Lines) if (Member(box, name) is { } line) yield return line;
+    }
+
+    /// <summary>A check box; the box of the packages has one without a number.</summary>
+    object CheckOf(object box, int n) => Member(box, "m_checkbox" + n) ?? (n == 0 ? Member(box, "m_checkbox") : null);
+    /// <summary>A row of the packages: the box makes them itself, in their order, and gives them no names.</summary>
+    static AsDisplayObject RadioOf(object box, int row)
+    {
+        if (box is AsContainer parts)
+            foreach (var part in parts.Children)
+                if (IsRadio(part.Class) && row-- == 0) return part;
+        return null;
+    }
+    static bool IsRadio(AsClass c)
+    {
+        for (; c != null; c = c.Super) if (c.LocalName == "RadioButton") return true;
+        return false;
+    }
+    bool On(object part) => Rt.ToBoolean(Host.Get(part, "selected"));
+
+    public BoxState StateOf(object box)
+    {
+        var texts = new List<string>();
+        foreach (var line in LinesOf(box)) texts.Add(Rt.ToString(Host.Get(line, "text")) ?? "");
+        int row = Member(box, "m_dropdown") is { } list ? Rt.ToInt32(Host.Get(list, "selectedIndex")) : -1;
+        for (int i = 0; row < 0 && RadioOf(box, i) is { } radio; i++) if (On(radio)) row = i;
+        var checks = new bool?[2];
+        for (int n = 0; n < 2; n++) if (CheckOf(box, n) is { } check) checks[n] = On(check);
+        return new(texts.ToArray(), checks, row, Member(box, "m_errorMsg") is { } error ? Rt.ToString(Host.Get(error, "text")) ?? "" : "");
+    }
+
+    public void Restore(object box, BoxState state)
+    {
+        int at = 0;
+        foreach (var line in LinesOf(box)) if (at < state.Texts.Length) Host.Set(line, "text", state.Texts[at++]);
+        for (int n = 0; n < 2; n++)
+            if (state.Checks[n] is { } on && CheckOf(box, n) is { } check && On(check) != on) Host.Set(check, "selected", on);
+        if (state.Row >= 0 && Member(box, "m_dropdown") is { } list) Host.Set(list, "selectedIndex", state.Row);
+        else if (state.Row >= 0 && RadioOf(box, state.Row) is { } radio) Host.Set(radio, "selected", true);
+        if (state.Error.Length > 0) SetError(state.Error);       // last: another text takes it away
     }
 
     // ---- key hints on the buttons

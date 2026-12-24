@@ -439,10 +439,58 @@ public partial class MessageBoxWindowCheck : Node
     {
         var sheet = MessageBoxLayer.NativeLayer.View.FindChildren("*", "Node2D", true, false).OfType<Ms2Godot.Ui.Native.MessageBoxCanvas.SheetNode>().FirstOrDefault();
         Check(sheet != null, $"{name}: no sheet under the box");
+        if (!classic && (only == null || only.Contains("switch"))) await Switched(layer);
         if (sheet == null) return;
         bool dark = sheet.IsVisibleInTree() && sheet.Modulate.A > 0.99f;
         Check(dark == name.StartsWith("17"), $"{name}: the stage behind it is {(dark ? "dark" : $"not dark ({sheet.Visible}, {sheet.Modulate.A:0.00})")}");
         if (!dark) return;
+    /// <summary>The options that choose the drawing, changed while a box is up: it is there in the other drawing in the next frame, alone, with
+    /// what was typed. And the kinds that only the original draws: none of the drawn boxes stands behind them.</summary>
+    async Task Switched(MessageBoxLayer layer)
+    {
+        answers.Clear();
+        var boxes = layer.Controller;
+        async Task Is(bool drawn, string what)
+        {
+            await Frames(2);
+            var w = MessageBoxLayer.NativeWindow;
+            Check(boxes.DrawnNative == drawn, $"{what}: the {(drawn ? "original" : "new")} window has the box");
+            Check(w != null && (w.Box != null) == drawn, $"{what}: {(drawn ? "no drawn box" : "a drawn box is still there")}");
+            Check(boxes.CurrentBox != null && answers.Count == 0, $"{what}: the box is answered ({string.Join(", ", answers)})");
+            if (shotDir == null) return;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = GetViewport().GetTexture().GetImage();
+            image.SavePng(Path.Combine(shotDir, what + ".png"));
+        }
+        var room = Box(0xd, "How many?");
+        room.SetInput(1, "45", 3, 0, 0);
+        MessageBoxQueue.Show(room);
+        await ToSignal(GetTree().CreateTimer(0.45), SceneTreeTimer.SignalName.Timeout);
+        boxes.SetInputText(room, "7");
+        await Is(true, "switch-0");
+        for (int i = 1; i < 5; i++)
+        {
+            bool original = i % 2 == 1;
+            if (i < 3) Settings.OriginalInventory = original; else Settings.ScreenReader = original;
+            MessageBoxLayer.DrawingChanged();
+            await Is(!original, "switch-" + i);
+        }
+        boxes.ProcessKey("enter");
+        await Frames(2);
+        Check(answers.Count == 1 && answers[0].Contains(",7"), $"the box that changed its drawing answered {string.Join(", ", answers)}");
+        MessageBoxQueue.Clear(1);
+        await Frames(20);
+        foreach (int type in new[] { 0xb, 0x15 })
+        {
+            answers.Clear();
+            MessageBoxQueue.Show(Box(type, "Sure?"));
+            await Frames(20);
+            await Is(false, $"original-{type:x}");
+            MessageBoxQueue.Clear(1);
+            await Frames(20);
+        }
+    }
+
         var covers = sheet.GetGlobalTransformWithCanvas() * sheet.Bounds;
         Check(covers.Encloses(new Rect2(Vector2.Zero, size)), $"{name}: the dark picture covers {covers} of {size}");
     }

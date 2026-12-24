@@ -227,6 +227,18 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     NativeTextField[] typing = [];
     /// <summary>The field that had the keys last: a press takes them from it before this window hears of it.</summary>
     NativeTextField last;
+    public BoxState StateOf(object box) => box is MessageBoxContent b
+        ? new(b.Entries.ConvertAll(static e => e.Text).ToArray(), Array.ConvertAll(b.Checks, static c => c?.On), b.Chosen, b.Error)
+        : new([], new bool?[2], -1, "");
+    public void Restore(object box, BoxState state)
+    {
+        if (box != Box || Box is not { Open: true } shown) return;
+        for (int i = 0; i < Math.Min(state.Texts.Length, shown.Entries.Count); i++) { shown.Put(i, shown.Typed(i, state.Texts[i]).Text); ShowEntry(i); }
+        for (int n = 0; n < 2; n++) if (state.Checks[n] is { } on && shown.Checks[n] is { } check && check.On != on) shown.Toggle(n);
+        shown.Choose(state.Row);
+        if (state.Error.Length > 0) SetError(state.Error);
+    }
+
     /// <summary>The fields the boxes type into, the first entry's first.</summary>
     public IReadOnlyList<NativeTextField> Fields => typing;
     /// <summary>What is being composed in a field becomes text.</summary>

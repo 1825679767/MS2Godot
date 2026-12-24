@@ -40,6 +40,17 @@ public partial class MessageBoxLayer
             artStarted ??= NativeWindowArt.Start(layerAssets, MessageBoxCanvas.Movie, MessageBoxCanvas.Ask);
     }
 
+    /// <summary>The window can be made without waiting for its pictures.</summary>
+    bool ArtThere => native != null || art != null || artStarted is { IsCompleted: true };
+
+    /// <summary>The player changed what draws the boxes: the one that is up changes over at once, to the original always, to the new window
+    /// when that is ready. The boxes after it ask themselves.</summary>
+    public static void DrawingChanged()
+    {
+        if (instance == null || !IsInstanceValid(instance) || instance.controller == null) return;
+        if (instance.controller.DrawnNative || instance.ArtThere) instance.controller.ChooseForm();
+    }
+
     MessageBoxWindow.PhoneSize PhoneSizes()
     {
         if (layerRoot == null || !PhoneUi.Chosen(layerRoot)) return null;
@@ -47,7 +58,7 @@ public partial class MessageBoxLayer
         return MessageBoxWindow.PhoneSize.For(screen, UiScale.For(new Vector2(screen.Width, screen.Height)));
     }
 
-    /// <summary>Read for each box, so the option works from the next one on. The screen reader reads the fields and buttons of a
+    /// <summary>Read for each box and when one of the options changes (<see cref="DrawingChanged"/>). The screen reader reads the fields and buttons of a
     /// movie, so with it on the boxes stay the movie's.</summary>
     bool NativeReady()
     {

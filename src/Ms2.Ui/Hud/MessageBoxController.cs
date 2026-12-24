@@ -335,6 +335,7 @@ public sealed class MessageBoxController : UiController
     bool graceArmed;        // the box shown now came without the player asking for it
     int playerInput;        // > 0 while a key or click runs on the shown box
     long? answeredMs;       // when a box was answered last
+    int? secondsLeft;       // what the shown box's countdown said last
     /// <summary>The host's word that the player's own key, click or pad button came in just now (this frame or the one
     /// before), anywhere in the UI: a box that opens then is the player's (a confirm from a dialog's button while an
     /// invite is up) and gets no grace. Null: a box that opens with none up counts as the player's.</summary>
@@ -635,20 +636,49 @@ public sealed class MessageBoxController : UiController
         form = next;
     }
 
+    IMessageBoxForm FormFor(MessageBoxData box) => Native?.Takes(box) == true ? Native : movie;
+
     /// <summary>The engine's window is given up: the movie draws from now on. A box that waits for its answer opens again there, unless
     /// the window goes with the whole layer.</summary>
     public void DropNative(bool openAgain = true)
     {
-        bool waits = DrawnNative && form.Current != null && data != null;
-        string typed = waits ? form.InputText(form.Current) : null;
-        if (waits) form.Close(data.Id, 1);      // without an answer; its line gives the keys back
-        if (DrawnNative) TakeForm(movie);
         Native = null;
-        if (!waits || !openAgain || !HasRoot) return;
-        form.Open(data, FieldsOf(data), KeyHints);
-        form.SetVisible(true);
-        if (typed is { Length: > 0 }) form.SetInputText(form.Current, typed);
+        if (DrawnNative) Redraw(movie, openAgain);
     }
+
+    /// <summary>What decides which form draws a box was changed (an option of the player): the box that is up changes over at once.</summary>
+    public void ChooseForm()
+    {
+        if (data != null && HasRoot && FormFor(data) is var next && next != form) Redraw(next, true);
+    }
+
+    /// <summary>The shown box goes from its form to another as it is: what was typed, checked and chosen in it, and the seconds it has
+    /// left. It is the same box, so there is no answer, no sound and no change of the keys.</summary>
+    void Redraw(IMessageBoxForm next, bool openAgain)
+    {
+        var state = StateOfShown();
+        if (state != null)
+        {
+            endCloseSeen = false;
+            inCloseCall = true;
+            try { form.Close(data.Id, 1); }      // without an answer; its line gives the keys back
+            finally { inCloseCall = false; }
+        }
+        TakeForm(next);
+        if (state is not { } kept || !openAgain) return;
+        // the countdown goes on from the second it showed; the box itself keeps its times
+        var box = data;
+        var (seconds, armed) = (box.Timer.Sec, box.Timer.Armed);
+        if (secondsLeft is { } left) (box.Timer.Sec, box.Timer.Armed) = (left, -1);
+        form.Open(box, FieldsOf(box), KeyHints);
+        (box.Timer.Sec, box.Timer.Armed) = (seconds, armed);
+        if (data != box) return;        // its time was up as it opened
+        form.SetVisible(true);
+        form.Restore(form.Current, kept);
+    }
+
+    /// <summary>What the player did in the shown box so far, null without one.</summary>
+    internal BoxState? StateOfShown() => data != null && HasRoot && form.Current is { } shown ? form.StateOf(shown) : null;
 
     Dictionary<string, object> FieldsOf(MessageBoxData box) =>
         box.FillObj(MessageBoxQueue.AllModaless(), RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);
@@ -719,6 +749,7 @@ public sealed class MessageBoxController : UiController
         count = 1;
         data = box;
         graceArmed = false;
+        secondsLeft = null;
         if (Unasked(tookOver)) StartInputGrace();
         EndFade(false);       // a box that opens in the fade takes the layer as it is (drawn)
         if (box.Sound.Length > 0) PlaySound(box.Sound);
@@ -729,7 +760,7 @@ public sealed class MessageBoxController : UiController
         shownModal = !(data.Modaless && allModaless);
         UpdateDrawLayer();
         var obj = FieldsOf(data);
-        TakeForm(Native?.Takes(data) == true ? Native : movie);
+        TakeForm(FormFor(data));
         form.Open(data, obj, KeyHints);
         SetShown(true);
         if (graceArmed) StartInputGrace();     // from when the box stands there: a slow open would use the time up, and the presses made in it come after it
@@ -844,7 +875,10 @@ public sealed class MessageBoxController : UiController
         if (string.Equals(name, "OnChangeTime", StringComparison.OrdinalIgnoreCase))
         {
             if (data != null && args.Length >= 1)
-                data.OnChangeTime(HasRoot, (int)Avm2.Rt.ToNumber(args[0]), form.SetMessage);
+            {
+                secondsLeft = (int)Avm2.Rt.ToNumber(args[0]);
+                data.OnChangeTime(HasRoot, secondsLeft.Value, form.SetMessage);
+            }
             return true;
         }
         if (string.Equals(name, "onHyperLinkClick", StringComparison.OrdinalIgnoreCase))
