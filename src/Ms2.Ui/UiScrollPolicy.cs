@@ -132,6 +132,12 @@ public static class UiScrollPolicy
         return IsScrollExempt(target) ? 1 : linesPerNotch;
     }
 
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AsDisplayObject, Func<bool>> zooming = new();
+
+    /// <summary>A window drawn by the game is one object for its lists and what zooms: <paramref name="zooms"/> says whether the wheel zooms
+    /// where the mouse is, which keeps 1 step per notch.</summary>
+    public static void ZoomsWhere(AsDisplayObject window, Func<bool> zooms) => zooming.AddOrUpdate(window, zooms);
+
     static readonly Name IconMapName = Name.Public("m_iconmap");
     static readonly Name ImageContainerName = Name.Public("m_imageContainer");
     static readonly Name MouseAreaName = Name.Public("m_mouseArea");
@@ -168,6 +174,7 @@ public static class UiScrollPolicy
 
     static bool IsExemptNode(Runtime rt, AsDisplayObject node)
     {
+        if (zooming.TryGetValue(node, out var zooms) && zooms()) return true;
         string n = node.name;
         if (n is "m_iconmap" or "m_maxpanel" or "m_imageContainer" or "m_mouseArea")
             return true;
