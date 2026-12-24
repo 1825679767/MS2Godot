@@ -435,9 +435,19 @@ public partial class Player : CharacterBody3D
         (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
 
+    /// <summary>
+    /// PCBase::FUN_14166d8e0 (@0x14166d8e0, pcbase.cpp:1437-1444): the facing and the target yaw to <paramref name="dir"/> at once. The
+    /// Korean client keeps the target yaw it had for a zero direction (UpdateTargetYawFromLook, pcbase.cpp:1418-1430); the global
+    /// client takes the angle of the zero look too (UpdateTargetYaw, @gms pcbase.cpp:1651-1669), which is that of the forward
+    /// input, so the pc faces away from the camera.
+    /// </summary>
     public void Face(Vector3 dir)
     {
-        if (dir.LengthSquared() < 1e-6f) return;
+        if (dir.LengthSquared() < 1e-6f)
+        {
+            if (!Gms2Data) return;
+            dir = WorldDir(new Vector2(0, 1));
+        }
         yawDeg = FixRotZ(targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z)));
         (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
