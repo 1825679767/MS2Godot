@@ -355,6 +355,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         (pressedName, pressedBox, pressedKey, pressedOff) = (p.Name, p.Box, p.Key, p.Off);
         if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
         if (!inList) Show(true);
+        Wake();      // the press counts from now on: a window at rest would never see it held
     }
 
     /// <summary>The window opened by a tap on something else: a quick second one there is not for the window.</summary>
