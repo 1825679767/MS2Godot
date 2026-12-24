@@ -21,29 +21,28 @@ public readonly record struct EnchantHit(EnchantPart Part, int Index = 0)
 /// <summary>Where the panel's lines stand under the item's name, which follows what there is to tell.</summary>
 public readonly record struct EnchantRows(double Prop, double Slots, int Ingredients, double Fee, double Options, double OptionStep, int OptionCount, double Success, double Sale)
 {
-    /// <summary>A line of the chance; its second one names a rate event.</summary>
-    const double PropLine = 26;
     public const int MostOptions = 3;
 
-    public static EnchantRows Of(EnchantInfo i)
+    /// <summary><paramref name="chance"/>: how high the text of the chance stands; an event's rate is a second line of it.</summary>
+    public static EnchantRows Of(EnchantInfo i, double chance)
     {
         bool gauge = i?.Frame == EnchantInfo.GaugeFrame, stack = i?.Frame == EnchantInfo.FailStackFrame;
-        double slots = gauge ? 72 : (stack ? 122 : 55) + (i?.Prop?.Contains('\n') == true ? PropLine : 0);
+        double prop = stack || gauge ? 26 : 27, slots = gauge ? 72 : prop + chance + ChanceGap + (stack ? StackHeight : 0);
         double y = slots + 112, fee = y;
         if (!string.IsNullOrEmpty(i?.Fee)) y += 24;
         int count = Math.Min(MostOptions, i?.Options?.Count ?? 0);
         // the KMS row says the value in the name and is a line lower
         double step = count > 0 && i.Options[0].Before != null ? 41 : 31;
         double success = y + count * step;
-        return new(stack || gauge ? 26 : 27, slots, i?.Ingredients?.Count ?? 0, fee, y, step, count, success, success + 23);
+        return new(prop, slots, i?.Ingredients?.Count ?? 0, fee, y, step, count, success, success + 23);
     }
 
-    public const double SlotStep = 80;
+    public const double SlotStep = 80, StackHeight = 68, ChanceGap = 10;
     /// <summary>The slots stand in the middle, the equipment's first.</summary>
     public double EquipX => 152 - SlotStep / 2 * Ingredients;
     public double IngredientX(int i) => EquipX + SlotStep * (i + 1);
     /// <summary>The charges' row over the slots.</summary>
-    public double Stack => Slots - 68;
+    public double Stack => Slots - StackHeight;
 }
 
 /// <summary>
@@ -59,14 +58,16 @@ public sealed class EnchantWindow : EnchantWindowState, IDrawnWindow
     public const double ButtonX = 184, ButtonY = 604, ButtonWidth = 168, ButtonHeight = 54;
     public const int Columns = 4, ShownRows = 4, ShownSlots = Columns * ShownRows;
     public const double SlotSize = 60, SlotStep = 63, BagX = 478, ItemsY = 92, CatalystsY = 407;
-    public const double ScrollX = 729, ScrollWidth = 24, ArrowHeight = 25, TrackHeight = 200, ThumbSize = 26;
-    public const double TitleX = 478, TitleY = 368, BagInfoX = 731.6, BagInfoY = 367, InfoSize = 22;
+    public const double ScrollX = 729, ScrollWidth = 24, ArrowHeight = 25, TrackHeight = 200;
+    public const double TitleX = 478, TitleY = 368, BagInfoY = 367, InfoSize = 22;
     /// <summary>In the row of the charges.</summary>
-    public const double StackX = 55.35, StackInfoX = 25.1, StackDownX = 67, StackUpX = 193, StackButtonY = 30, StackButtonSize = 28;
+    public const double StackX = 55.35, StackDownX = 67, StackUpX = 193, StackButtonY = 30, StackButtonSize = 28;
+    /// <summary>The marks of the two tooltips stand beside their texts: behind the catalysts' title, before the charges' line.</summary>
+    public double BagInfoX = 731.6, StackInfoX = 25.1;
     const double BagsX = 477, BagsWidth = 276, BagHeight = 250;
 
-    public readonly ListScroll ItemScroll = new() { MinThumb = ThumbSize, MaxThumb = ThumbSize };
-    public readonly ListScroll CatalystScroll = new() { MinThumb = ThumbSize, MaxThumb = ThumbSize };
+    public readonly ListScroll ItemScroll = new();
+    public readonly ListScroll CatalystScroll = new();
 
     // what the window asks of its host
     public Action<EnchantHit, EnchantHit> Hovered;
@@ -101,13 +102,20 @@ public sealed class EnchantWindow : EnchantWindowState, IDrawnWindow
     public bool Counting => Runs || ItemScroll.Repeating || CatalystScroll.Repeating;
 
     /// <summary>The lines' places for what is shown; a new item or update gives new ones.</summary>
-    public EnchantRows Rows { get; private set; } = EnchantRows.Of(null);
+    public EnchantRows Rows { get; private set; } = EnchantRows.Of(null, 0);
+    double chanceHeight;
+    /// <summary>How high the text of the chance is as it is drawn: the lines below follow it.</summary>
+    public double ChanceHeight
+    {
+        get => chanceHeight;
+        set { if (chanceHeight != value) Rows = EnchantRows.Of(Shown, chanceHeight = value); }
+    }
 
     // ---- what is to be drawn again
 
     protected override void Mark(EnchantDirty what)
     {
-        if ((what & (EnchantDirty.Info | EnchantDirty.Values)) != 0) Rows = EnchantRows.Of(Shown);
+        if ((what & (EnchantDirty.Info | EnchantDirty.Values)) != 0) Rows = EnchantRows.Of(Shown, chanceHeight);
         bool first = !Dirty;
         dirty |= what;
         if (first && Dirty) Changed?.Invoke();

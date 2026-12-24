@@ -29,6 +29,7 @@ public class EnchantWindowTests
             W.WaitEnded = () => Ended++;
             W.ItemAt = EnchantWindowState.UidOf;
             W.SlotMembers = (_, m) => { m.Add(("iconPath", "x")); return true; };
+            W.ChanceHeight = 15;   // one line, as the window's drawing measures it
             W.Start(0);
             W.SetItems(Enumerable.Range(1, items).Select(i => ItemEnchantDialogController.BagName(i)).ToList());
             W.SetIngredients(Enumerable.Range(101, catalysts).Select(i => ItemEnchantDialogController.EquipName(i)).ToList());
@@ -44,7 +45,7 @@ public class EnchantWindowTests
             double sx = EnchantWindow.ListX + EnchantWindow.StackX, sy = EnchantWindow.ListY + W.Rows.Stack;
             if (part == EnchantPart.StackUp) return (sx + EnchantWindow.StackUpX + 9, sy + EnchantWindow.StackButtonY + 9);
             if (part == EnchantPart.StackDown) return (sx + EnchantWindow.StackDownX + 9, sy + EnchantWindow.StackButtonY + 9);
-            if (part == EnchantPart.StackInfo) return (sx + EnchantWindow.StackInfoX + 9, sy + 9);
+            if (part == EnchantPart.StackInfo) return (sx + W.StackInfoX + 9, sy + 9);
             var (x, y) = W.PlaceOf(new(part, index));
             return (x + 30, y + 30);
         }
@@ -82,24 +83,24 @@ public class EnchantWindowTests
         Assert.That(r.W.HitTest(465, 30).Part, Is.EqualTo(EnchantPart.None), "beside the panel");
     }
 
-    [TestCase(EnchantInfo.PlainFrame, "45%", 2, 0, 27, 55, 72)]
-    [TestCase(EnchantInfo.PlainFrame, "45%\nevent", 0, 0, 27, 81, 152)]
-    [TestCase(EnchantInfo.FailStackFrame, "45%", 3, 0, 26, 122, 32)]
-    [TestCase(EnchantInfo.FailStackFrame, "45%\nevent", 1, 0, 26, 148, 112)]
+    [TestCase(EnchantInfo.PlainFrame, "45%", 2, 18, 27, 55, 72)]
+    [TestCase(EnchantInfo.PlainFrame, "45%\nevent", 0, 44, 27, 81, 152)]
+    [TestCase(EnchantInfo.FailStackFrame, "45%", 3, 18, 26, 122, 32)]
+    [TestCase(EnchantInfo.FailStackFrame, "45%\nevent", 1, 44, 26, 148, 112)]
     [TestCase(EnchantInfo.GaugeFrame, "", 1, 0, 26, 72, 112)]
-    public void TheLinesFollowWhatThereIsToTell(string frame, string prop, int ingredients, int _, double propY, double slots, double equip)
+    public void TheLinesFollowWhatThereIsToTell(string frame, string prop, int ingredients, double chance, double propY, double slots, double equip)
     {
         var i = Rig.Info(1, ingredients, frame, prop);
         i.Options = new() { new("a", "1", "2"), new("b", "1", "2") };
-        var rows = EnchantRows.Of(i);
+        var rows = EnchantRows.Of(i, chance);
         Assert.That((rows.Prop, rows.Slots, rows.EquipX), Is.EqualTo((propY, slots, equip)));
         Assert.That((rows.Success, rows.Sale), Is.EqualTo((slots + 112 + 82, slots + 112 + 105)), "a row of two values is 41 high");
         i.Options = new() { new("a", null, "2"), new("b", null, "2") };
         i.Fee = "100";
-        rows = EnchantRows.Of(i);
+        rows = EnchantRows.Of(i, chance);
         Assert.That((rows.Fee, rows.Options, rows.Success), Is.EqualTo((slots + 112, slots + 136, slots + 198)));
         i.Options = Enumerable.Repeat(new EnchantOptionLine("a", null, "2"), 5).ToList();
-        Assert.That(EnchantRows.Of(i).OptionCount, Is.EqualTo(3));
+        Assert.That(EnchantRows.Of(i, chance).OptionCount, Is.EqualTo(3));
     }
 
     [Test]

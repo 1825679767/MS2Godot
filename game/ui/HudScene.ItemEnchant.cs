@@ -96,7 +96,15 @@ public partial class HudScene
             itemEnchantMovie?.Host.Unload(); itemEnchantMovie?.QueueFree(); itemEnchantMovie = null;
         };
         itemEnchant = c;
-        itemEnchantMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        itemEnchantMovie = NewEnchantView(c, ReopenItemEnchant);
+        reopenItemEnchant = () =>
+        {
+            if (itemEnchant != c || itemEnchantMovie == null) return;
+            c.Closed -= closed;      // the talk goes on
+            long chosen = c.FirstItem != 0 ? c.FirstItem : book.SelectedUid;
+            ShowItemEnchant(book, bag, countByTag, now, closed, worn, isGms2, saleRate, eventRate);
+            if (chosen != 0) itemEnchant.Pick(chosen);
+        };
         GD.Print($"item enchant: load={itemEnchantMovie.Loaded}");
         uiRoot.AddChild(itemEnchantMovie);
     }

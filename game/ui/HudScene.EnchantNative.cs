@@ -1,0 +1,65 @@
+using Godot;
+using Ms2.Ui.Hud;
+
+namespace Ms2Godot.Ui;
+
+/// <summary>The enchant window's own drawing (<see cref="Native.EnchantCanvas"/>) and when the movie's window opens instead: with the
+/// option "Original windows", or when the player's UI packs lack a part.</summary>
+public partial class HudScene
+{
+    Native.NativeWindowArt enchantArt;
+    Task<Native.NativeWindowArt> enchantArtStarted;
+    bool enchantArtBroken;
+
+    /// <summary>The pictures are flattened on a worker, so the first open only draws.</summary>
+    void PrepareEnchantArt()
+    {
+        if (!Settings.OriginalInventory && !enchantArtBroken && assets != null)
+            enchantArtStarted = Native.NativeWindowArt.Start(assets, Native.EnchantCanvas.Movie, Native.EnchantCanvas.Ask);
+    }
+
+    Native.NativeWindowArt EnchantArt()
+    {
+        if (Settings.OriginalInventory || enchantArtBroken) return null;
+        try { enchantArt ??= Native.NativeWindowArt.Finish(enchantArtStarted, assets, Native.EnchantCanvas.Movie, Native.EnchantCanvas.Ask); }
+        catch (Exception e) { RefuseEnchantArt(e.Message); }
+        enchantArtStarted = null;
+        if (enchantArt?.Pictures.Broken is { } what) RefuseEnchantArt(what);
+        return enchantArt;
+    }
+
+    void RefuseEnchantArt(string what)
+    {
+        GD.PushWarning($"enchant: the original window opens, the UI packs lack a part of the new one ({what})");
+        enchantArt?.EndReads();
+        enchantArt = null;
+        enchantArtBroken = true;
+    }
+
+    /// <summary>The window's view: drawn natively, else the movie. <paramref name="again"/> opens it once more when a part turns out to be
+    /// missing while it is drawn.</summary>
+    MovieDialog NewEnchantView(ItemEnchantDialogController c, Action again)
+    {
+        c.Native = null;
+        var art = EnchantArt();
+        var native = art != null ? new EnchantWindowHost(c) : null;
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
+        if (native != null)
+            m.View.ShowNative(new Native.EnchantCanvas(native, assets, art, m.View.ResolveImage, what =>
+            {
+                RefuseEnchantArt(what);
+                if (itemEnchantMovie == m && IsInsideTree()) again();
+            }));
+        return m;
+    }
+
+    /// <summary>Opens the open window once more, drawn the way that is chosen now.</summary>
+    Action reopenItemEnchant;
+    void ReopenItemEnchant() => reopenItemEnchant?.Invoke();
+
+    /// <summary>"Original windows" was switched: an open window changes at once.</summary>
+    void ShowEnchantWindow()
+    {
+        if (itemEnchantMovie != null && itemEnchant != null && (itemEnchant.Native != null) == Settings.OriginalInventory) ReopenItemEnchant();
+    }
+}
