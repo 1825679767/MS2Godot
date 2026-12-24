@@ -173,6 +173,49 @@ public class ItemTooltipLinesTests
         TestContext.Out.WriteLine($"{books.Count} books");
     }
 
+    /// <summary>
+    /// The drop box of every box with a key and every box sold in a limited quantity. The GMS2 client (@0x140cfdff0) reads the
+    /// function's last word, the xml individualDropBoxId without one; the KMS client param1, the sixth word without it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ABoxWithAKeyShowsTheBoxItOpens()
+    {
+        var m = NewModel();
+        int other = 0, limited = 0, gms2 = 0;
+        var empty = new List<int>();
+        var rows = new List<(ItemDropEntry, bool)>();
+        foreach (var d in AllItems())
+        {
+            if (d.Gms2 != null) gms2++;
+            int box = ItemTooltip.BoxId(d, m.Tables);
+            if (d.FunctionName == "OpenItemBoxWithKey")
+            {
+                int first = d.FunctionParam1, last = d.FunctionArgs.Count > 5 && int.TryParse(d.FunctionArgs[5], out int b) ? b : 0;
+                Assert.That(box, Is.EqualTo(d.Gms2 != null ? last : first != 0 ? first : last), d.Id.ToString());
+                if (int.TryParse(d.FunctionArgs[0], out int word) && word != 0 && last != 0 && word != last) other++;
+            }
+            else if (d.FunctionName == "OpenItemBoxLimitedQuantity")
+            {
+                Assert.That(d.FunctionXmlInt("individualDropBoxId"), Is.Not.Zero, d.Id.ToString());
+                Assert.That(box, Is.EqualTo(d.Gms2 != null ? d.FunctionXmlInt("individualDropBoxId") : 0), d.Id.ToString());
+                limited++;
+            }
+            else continue;
+            if (box == 0) continue;
+            rows.Clear();
+            m.Tables.IndividualDrops.GetBoxItems(box, rows);
+            if (rows.Count == 0) empty.Add(d.Id);
+        }
+        TestContext.Out.WriteLine($"{other} with another list in the first word, {limited} of a limited quantity, no rows: {string.Join(" ", empty)}");
+        if (gms2 > 0) Assert.That(other, Is.Positive);
+        // the global files have the limited boxes for one locale only, so the rule is also checked on a made item
+        var made = new ItemData { FunctionName = "OpenItemBoxLimitedQuantity", FunctionParameter = "<xmlData individualDropBoxId=\"340000326\" cooldownTime=\"3\" />" };
+        Assert.That(ItemTooltip.BoxId(made, m.Tables), Is.Zero, "the KMS client reads no box of that function");
+        made.Gms2 = AllItems().Select(d => d.Gms2).FirstOrDefault(g => g != null) ?? new();
+        Assert.That(ItemTooltip.BoxId(made, m.Tables), Is.EqualTo(340000326));
+    }
+
     /// <summary>FUN_1409e0450 (:4562): a box with an item that expires says so; the notice follows an item life of the drop
     /// row, a period of the item and the box's end date.</summary>
     [Test]

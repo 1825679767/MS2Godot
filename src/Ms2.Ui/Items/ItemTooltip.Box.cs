@@ -23,12 +23,16 @@ public sealed partial class ItemTooltip
 
     /// <summary>ItemFunction::GetBoxId (itemdatastruct.cpp:1821): OpenItemBox's first word (<see cref="ItemData.OpenItemBoxId"/>); OpenItemBoxWithKey's first word,
     /// else its sixth; OpenItemBoxLullu(Simple)'s xml commonBoxId; SelectItemBox's xml individualDropBoxId, else its second
-    /// word; OpenGachaBox's gacha box (first word) individualDropBoxID; else 0.</summary>
+    /// word; OpenGachaBox's gacha box (first word) individualDropBoxID; else 0. The GMS2 client (@0x140cfdff0) takes the function's
+    /// last number, else its xml individualDropBoxId: OpenItemBoxWithKey's sixth word is its box and the first word another list, and
+    /// OpenItemBoxLimitedQuantity names its box in the xml (0 on KMS, whose GetBoxId has no such case).</summary>
     internal static int BoxId(ItemData d, GameTables tables)
     {
         switch (d.FunctionName)
         {
             case "OpenItemBox": return d.OpenItemBoxId;
+            case "OpenItemBoxWithKey" when d.Gms2 != null: return d.FunctionArgInt(5, 0);
+            case "OpenItemBoxLimitedQuantity" when d.Gms2 != null: return d.FunctionXmlInt("individualDropBoxId");
             case "OpenItemBoxWithKey": return d.FunctionParam1 != 0 ? d.FunctionParam1 : d.FunctionArgInt(5, 0);
             case "OpenItemBoxLullu" or "OpenItemBoxLulluSimple" when d.HasFunctionXml: return d.FunctionXmlInt("commonBoxId");
             case "SelectItemBox": return d.SelectItemBoxDropBoxId;
