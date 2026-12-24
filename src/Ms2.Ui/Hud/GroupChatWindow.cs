@@ -177,13 +177,19 @@ public sealed class GroupChatWindow : IGroupChatView, IDrawnWindow
 
     public void ShowHeader(in GroupChatHeader header)
     {
-        if (header == Header) return;
-        bool form = header.Members != Header.Members || header.Minimized != Header.Minimized;
-        Header = header;
-        Mark(GroupDirty.All);
-        if (!form) return;
-        if (header.Minimized) { CloseEmoticonPreview(); EndPress(); }
-        Resized?.Invoke();
+        if (header != Header)
+        {
+            bool form = header.Members != Header.Members || header.Minimized != Header.Minimized;
+            Header = header;
+            Mark(GroupDirty.All);
+            if (form)
+            {
+                if (header.Minimized) { CloseEmoticonPreview(); EndPress(); }
+                Resized?.Invoke();
+            }
+        }
+        // the controller sends the header when a member joins, leaves, comes online or goes offline: the rows follow
+        if (header.Members && !header.Minimized) Send("OnBuildScrollingList");
     }
 
     public void SetProfile(string name, string icon)
@@ -396,9 +402,7 @@ public sealed class GroupChatWindow : IGroupChatView, IDrawnWindow
             case GroupPart.Close: Send("OnLeaveGroupMessenger"); break;
             case GroupPart.Minimize: Send("OnHideDialog"); break;
             case GroupPart.List:
-                if (Header.Members) { Send("OnHideUserList"); break; }
-                Send("OnShowUserList");
-                Send("OnBuildScrollingList");
+                Send(Header.Members ? "OnHideUserList" : "OnShowUserList");
                 break;
             case GroupPart.Config: Send("OnShowConfigDialog"); break;
             case GroupPart.Invite: Send("OnShowInviteDialog"); break;

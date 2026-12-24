@@ -137,6 +137,36 @@ public class GroupChatWindowHostTests
         Assert.That(window.Header.Members, Is.False);
     }
 
+    /// <summary>With the member list open a member who leaves, comes back, or goes offline changes the rows at once.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void TheOpenMemberListFollowsTheChat(bool own)
+    {
+        ours = own;
+        OpenBar();
+        browser.Process();
+        var w = browser.FindWindowByGroupId(1);
+        var host = hosts[w];
+        w.OnCallback("OnShowUserList", Array.Empty<object>());
+        if (!own) w.OnCallback("OnBuildScrollingList", Array.Empty<object>());
+        int Rows() => own ? drawn[w].Window.Members.Count
+            : (int)Rt.ToNumber(host.Get(host.Get(host.Child("m_userList"), "dataProvider"), "length"));
+        Assert.That(Rows(), Is.EqualTo(3));
+
+        var left = browser.Book.FindChat(1).FindMemberByName("FixtureArcher");
+        browser.Book.Apply(new GroupChatMemberRemove(1, 0, "FixtureArcher"));
+        host.Player.Tick();
+        Assert.That(Rows(), Is.EqualTo(2), "a member left");
+        browser.Book.Apply(new GroupChatMemberAdd(1, "Me", left));
+        host.Player.Tick();
+        Assert.That(Rows(), Is.EqualTo(3), "a member joined");
+        if (!own) return;
+        int joined = drawn[w].Window.Members.Count(m => m.Joined);
+        browser.Book.Apply(new GroupChatMemberOffline(1, "FixtureArcher"));
+        Assert.That(drawn[w].Window.Members.Count(m => m.Joined), Is.EqualTo(joined - 1), "the count stays, the row turns grey");
+    }
+
     [Test]
     [GameData]
     public void TheBarListsTheWindowsAndTogglesThem()

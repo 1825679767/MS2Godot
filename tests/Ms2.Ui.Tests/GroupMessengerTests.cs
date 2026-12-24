@@ -545,6 +545,23 @@ public class GroupMessengerTests
     }
 
     [Test]
+    [GameData]
+    public void TheInviteDialogsCloseButtonClosesIt()
+    {
+        var m = Model();
+        var (b, d) = Invite(m);
+        UiHost h = null;
+        b.OpenDialog = id => { opened.Add(id); h = Load(d, m); };
+        b.FindWindowByGroupId(1).OnCallback("OnShowInviteDialog", Array.Empty<object>());
+        var x = (AsDisplayObject)h.Child("m_close");
+        var (px, py) = x.LocalToGlobal(x.width / 2, x.height / 2);
+        h.Player.Click(px, py);
+        for (int i = 0; i < 60; i++) h.Player.Tick();
+        Assert.That(d.IsClosed, Is.True);
+        Assert.That(d.GroupId, Is.EqualTo(0), "closed: the chat is forgotten");
+    }
+
+    [Test]
     public void TheWindowOpensTheInviteDialogForItsChatWhichListsThePartyThenFriendsNotInIt()
     {
         var (b, d) = Invite(new UiModel(null) { HasLocalPlayer = true });
