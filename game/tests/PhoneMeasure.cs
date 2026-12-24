@@ -508,7 +508,7 @@ public sealed class PhoneMeasure
             if (box.Meets(view) && !view.Has(box)) Fault(a, NameOf(p), $"cut by its list: {box} in {view}");
         }
         if (list.Rim == 0) return;
-        var framed = shown.Where(s => s.Dy != 0 && (s.Part.Chosen || s.Part.Lit || s.Part.Marked)).Select(s => s.Box.Less(-m.Gap)).ToList();
+        var framed = list.Parts.Where(p => p.Chosen || p.Lit || p.Marked).Select(p => p.Box.Moved(view.X, view.Y - list.Scroll.Offset).Less(-m.Gap)).ToList();      // also one under the note
         int air = m.Gap > 8 ? 2 : 1;      // a small screen's gap has only a few rows
         foreach (var (from, to) in new[] { (view.Y - m.Gap + air, view.Y - 1), (view.Bottom + 1, view.Bottom + m.Gap - air) })
             for (int y = from; y < to; y += air)
