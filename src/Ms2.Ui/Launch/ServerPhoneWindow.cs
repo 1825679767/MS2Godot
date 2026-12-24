@@ -98,7 +98,7 @@ public sealed class ServerPhoneWindow : PhoneWindow
         var p = new PhonePart
         {
             Name = "server " + row, Kind = PhoneKind.Field, Look = on ? PhoneLook.CardOn : PhoneLook.Card, Box = box, Key = Servers.NameOf(row), Row = null, Again = true,
-            Tap = () => { if (row == Servers.Chosen) Servers.Connect(); else Servers.Choose(row); },
+            Tap = () => Tapped(row),
         };
         int left = box.X + 2 * M.Gap, right = box.Right - 2 * M.Gap;
         // the signal at the end, the words before it, the name with its address in front
@@ -120,6 +120,17 @@ public sealed class ServerPhoneWindow : PhoneWindow
             Put(p, T(LaunchText.LastPlayed), sub, PhoneKit.Gold, left + (int)after + 3 * M.Gap, lower, room - after - 3 * M.Gap);
         p.Label = Servers.NameOf(row);
         return p;
+    }
+
+    /// <summary>The server of the last tap; another one can stand in its row since.</summary>
+    int tapped = -1;
+    /// <summary>The first tap on a row chooses it, also on the one that is chosen from the start; the second one connects.</summary>
+    void Tapped(int row)
+    {
+        int server = Servers.IdOf(row);
+        bool again = tapped == server && row == Servers.Chosen;
+        tapped = server;
+        if (again) Servers.Connect(); else Servers.Choose(row);
     }
 
     /// <summary>A text in a row, made smaller or cut to its room; how wide it is.</summary>
@@ -309,7 +320,10 @@ public sealed class ServerPhoneWindow : PhoneWindow
         {
             if (p.Name != focus) continue;
             Click?.Invoke();
-            p.Tap();
+            // the keys chose the row when they came to it: no second press
+            if (!focus.StartsWith("server ", StringComparison.Ordinal)) { p.Tap(); return; }
+            Servers.Choose(int.Parse(focus.AsSpan("server ".Length), System.Globalization.CultureInfo.InvariantCulture));
+            Servers.Connect();
             return;
         }
     }
