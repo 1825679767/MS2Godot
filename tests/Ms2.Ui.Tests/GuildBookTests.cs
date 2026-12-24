@@ -432,6 +432,19 @@ public class GuildBookTests {
     }
 
     [Test]
+    public void TheMemberLimitIsTheLargerOfTheLevelsCapacityAndTheServersLimit() {
+        var b = InGuild(new List<IOutPacket>(), new List<string>());
+        int server = b.Info.MaxMembers;
+        b.LevelByExp = _ => 2;
+        Assert.That(b.Capacity, Is.EqualTo(server), "no property row");
+        b.Property = level => new GuildProperty(0, 0, server + level * 10);
+        Assert.That(b.Capacity, Is.EqualTo(server + 20), "the level's capacity");
+        b.Property = _ => new GuildProperty(0, 0, server - 1);
+        Assert.That(b.Capacity, Is.EqualTo(server), "the server's limit");
+        Assert.That(new GuildBook { Property = _ => new GuildProperty(0, 0, 60) }.Capacity, Is.EqualTo(0), "outside a guild");
+    }
+
+    [Test]
     public void DonateChecksTheDailyMaxTheFundMaxAndTheMeso() {
         var sent = new List<IOutPacket>(); var lines = new List<string>(); var notices = new List<string>();
         var b = InGuild(sent, lines);
