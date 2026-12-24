@@ -158,12 +158,21 @@ public class WindowFitTests
     [TestCase(3f, -2f)]
     public void ASizeToldBesideTheWindowIsTheFrameWhereItIsDrawn(float dx, float dy)
     {
-        FitBox shown = new(300f, 100f, 400f, 300f), told = new(300f + dx, 100f + dy, 402f, 299f);
+        FitBox shown = new(300f, 100f, 400f, 300f), told = new(300f + dx, 100f + dy, 400.5f, 299.5f);
         var frame = WindowFit.Frame(told, shown);
         Assert.That((frame.X, frame.W), Is.EqualTo((shown.X, shown.W)));
         var at = WindowFit.One(shown, frame, Phone, 2f).Of(shown);
         Assert.That(at.X + at.Right, Is.EqualTo(Phone.X + Phone.Right).Within(1.01f));
         Assert.That(at.Y + at.Bottom, Is.EqualTo(Phone.Y + Phone.Bottom).Within(2.01f));
+    }
+
+    /// <summary>An emblem over the upper edge and a told size that ends a little below the drawn one (the options) are no window that is
+    /// drawn elsewhere: the emblem stays out of the frame.</summary>
+    [Test]
+    public void AnEmblemOverTheEdgeIsNoWindowBesideItsSize()
+    {
+        FitBox told = new(0f, 0f, 686f, 686f), shown = new(0f, -15f, 686f, 696f);
+        Assert.That(WindowFit.Frame(told, shown), Is.EqualTo(new FitBox(0f, 0f, 686f, 681f)));
     }
 
     /// <summary>A size the movie tells wrongly (a screen's width for a box in its middle, or an origin in the middle) is not the frame.</summary>

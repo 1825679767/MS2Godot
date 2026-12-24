@@ -124,10 +124,10 @@ public static class WindowFit
         return frame;
     }
 
-    // both ends lie off to the same side, and the length is the same
+    // both ends lie off to the same side, and the length is the same: an ornament over one edge makes it another
     static bool Beside(float from, float to, float shownFrom, float shownTo) =>
-        (from - shownFrom) * (to - shownTo) > 0f && MathF.Abs(to - from - (shownTo - shownFrom)) <= SameLength * (shownTo - shownFrom);
-    const float SameLength = 0.02f;
+        (from - shownFrom) * (to - shownTo) > 0f && MathF.Abs(to - from - (shownTo - shownFrom)) <= SameLength;
+    const float SameLength = 1f;
     const float FramePart = 0.7f;
 
     /// <summary>A window alone, with its frame in the middle of the area and all it shows inside it: an ornament over one edge
