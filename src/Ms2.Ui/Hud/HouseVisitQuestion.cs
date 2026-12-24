@@ -94,6 +94,7 @@ public sealed class HouseVisitQuestion
         {
             var box = MessageBoxQueue.Create(10, host.CommonText("s_personal_infomaion_agreement_visit_myhome_input_password"), null, "");
             box.SetInput(2, "", 6, 0, 0);
+            box.InputDigits = true;
             box.Callback = OnPassword;
             Show(box);
             return true;

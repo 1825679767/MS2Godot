@@ -281,6 +281,8 @@ public partial class MessageBoxLayer : CanvasLayer
 
     /// <summary>The view of what draws the shown box, or drew the last one.</summary>
     As3View BoxView => controller?.DrawnNative == true ? nativeView : view;
+    /// <summary>The message boxes are drawn in this view.</summary>
+    internal static bool Draws(As3View v) => v != null && instance != null && IsInstanceValid(instance) && (v == instance.view || v == instance.nativeView);
     bool ViewShown => BoxView is { } v && IsInstanceValid(v) && v.IsVisibleInTree();
 
     /// <summary>A box is shown and its view is drawn (its layer visible).</summary>

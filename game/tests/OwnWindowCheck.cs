@@ -100,7 +100,8 @@ public partial class OwnWindowCheck : Node
     {
         open = window;
         Check(open != null, "no window opened");
-        for (int i = 0; i < 600 && !open.Shown; i++) await Frames(1);
+        // the pictures are read beside the frames, which have no limit here
+        for (ulong end = Time.GetTicksMsec() + 60_000; !open.Shown && Time.GetTicksMsec() < end;) await Frames(1);
         Check(open.Shown, "the window does not show");
         Check(open.Pictures != null, "the window is drawn without the client's pictures");
         await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);

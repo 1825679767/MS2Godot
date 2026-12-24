@@ -17,6 +17,7 @@ public sealed class MessageBoxMovieForm : IMessageBoxForm
     {
         Host.Invoke(Host.Entity, "open", fields);
         if (keyHints) FitKeyHints(box);
+        if (box.InputDigits && Member(Current, "m_textInput") is { } input && Host.Get(input, "textField") is AsTextField field) field.KeyboardDigits = true;
     }
 
     /// <summary>closeCurrent(id, 0) runs the box's close tween (closeTarget(box, true)); any other result, or a box that is not the

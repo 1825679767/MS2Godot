@@ -278,8 +278,8 @@ public partial class HudScene
     {
         for (var part = TouchHudPart.StatBar; (int)part < TouchParts; part++)
         {
-            // a cast is short, and the kill combo is a fight's: their places are kept while they show nothing
-            if (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && TouchPlaceBox(part).Intersects(r) && MovieDialog.IsViewShown(TouchPartMovie(part))) return false;
+            // a cast is short, the kill combo is a fight's, and an entrance is measured before it shows: their places are kept while they show nothing
+            if (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount or TouchHudPart.EventEntrance) && TouchPlaceBox(part).Intersects(r) && MovieDialog.IsViewShown(TouchPartMovie(part))) return false;
         }
         for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
             if (touchLayout.Radius(b) is > 0f and var radius && r.Grow(radius).HasPoint(new Vector2(touchLayout.X(b), touchLayout.Y(b)))) return false;
@@ -305,14 +305,15 @@ public partial class HudScene
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
 
-    /// <summary>The touch controls are up in a layout that puts parts of the HUD away.</summary>
-    bool TouchHudFolds() => touchUp && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
+    /// <summary>The touch controls are up, or pause while a text is typed, in a layout that puts parts of the HUD away.</summary>
+    bool TouchHudFolds() => (touchUp || TouchPlays && InputBlock.TextFieldFocused()) && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
 
     /// <summary>A guide's arrow points at nothing the player can see: a movie that is put away (the menu's own arrows go to its
-    /// icon instead), or the help for a keyboard.</summary>
+    /// icon instead, which goes with the controls while a text is typed), or the help for a keyboard.</summary>
     bool TouchGuideTargetAway(Ms2.Ui.Guide.GuideDialogArrow arrow)
     {
-        if (!TouchHudFolds() || string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!TouchHudFolds()) return false;
+        if (string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return !touchUp;
         if (arrow.ChildPath is { Count: > 0 } path && path[path.Count - 1] == "m_keyboardGuideButton") return true;
         if (touchFolded.Count == 0 || Ms2.Ui.Hud.DialogGates.FindOpen(MovieDialog.Live, arrow.DialogName) is not { } dialog) return false;
         foreach (var m in touchFolded)

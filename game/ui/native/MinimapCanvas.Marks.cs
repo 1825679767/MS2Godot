@@ -369,9 +369,12 @@ public sealed partial class MinimapCanvas
         int guide = (int)m.Guide;
         DrawPicture(look.GuideArrow, pics.Get(GuideArrows, pics.FrameOf(GuideArrows, ArrowFrames[guide])), Vector2.Zero);
         if (TextIn(pics.Get(GuideWords, pics.FrameOf(GuideWords, WordFrames[guide])), "textField") is not { } t) return;
-        look.GuideWidth = MovieWidth(t, m.GuideText);
-        float wide = (float)NativeMinimap.GuideTextWidth(look.GuideWidth);
-        DrawText(look.GuideText, t with { Rect = new Rect2(0, 0, wide, (float)NativeMinimap.GuideTextHeight) }, m.GuideText, Vector2.Zero, whole: true);
+        // createGuideArrow gives the words to the label as html: a quest's are its sign (s_minimap_icon_quest_*), a picture
+        var words = m.GuideText.AsSpan().IndexOfAny('<', '&') >= 0 ? LayOut(t, m.GuideText) : null;
+        look.GuideWidth = words?.Width ?? MovieWidth(t, m.GuideText);
+        var field = new Rect2(0, 0, (float)NativeMinimap.GuideTextWidth(look.GuideWidth), (float)NativeMinimap.GuideTextHeight);
+        if (words != null) DrawText(look.GuideText, t, words, field);
+        else DrawText(look.GuideText, t with { Rect = field }, m.GuideText, Vector2.Zero, whole: true);
     }
 
     void DrawCentred(DrawLayer l, PictureText t, string s, float x, float y)
