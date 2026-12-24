@@ -57,6 +57,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public override string TypeName => "PopUpMenu";                // GetTypeName (:1809)
     protected override bool IsDialog => false;                     // a UISwfEntity, loaded once (vfunc_2, :1815)
     public override int LoadLayer => CommonDepth.PopupMenu;   // m_2c = 0x1d (uipartydialog.cpp:1804)
+    /// <summary>What stands in for the movie: a menu drawn by the game, which takes the same "open" and sends the same "MenuItemClick".
+    /// Null with the movie.</summary>
+    public Func<UiHost, Avm2.AsObject> Opening;
+    public override Avm2.AsObject FindEntity() => Opening != null ? Opening(Host) : base.FindEntity();
     /// <summary>m_58 = 0 in the UIPopUpMenu ctor (uipartydialog.cpp:1803): hidden at load (vfunc_8(m_58)).</summary>
     public override bool VisibleOnLoad => false;
 
@@ -75,6 +79,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public const int HomeSmite = 600, HomeRevive = 0x259, HomeKick = 0x25a;
     /// <summary>UIPopUpMenu::AddProposeMenu (uipartydialog.cpp:2447,3090): 0x321 Propose.</summary>
     public const int Propose = 0x321;
+    /// <summary>The items that end or take away something. A menu for fingers keeps them from under the finger that opened it.</summary>
+    public static bool IsDanger(int id) => id is LeaveParty or KickFromParty or MakePartyLeader or VoteToKick or Unfriend or Block or HomeBlockAdd or HomeSmite or HomeKick;
     /// <summary>The pet items: 0x1f9 the pet window (SendRequestPet), 0x1fa the unsummon (FUN_141a86b80).</summary>
     public const int ViewPet = 0x1f9, UnsummonPet = 0x1fa;
 
