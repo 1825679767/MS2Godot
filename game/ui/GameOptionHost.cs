@@ -401,6 +401,9 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// active joypad chosen by <see cref="Ms2Godot.Movement.PadPoll"/> so HUD icons and button reads always agree.</summary>
     public static int DetectPadKind(bool padFeature) => ShotPadKind != 0 ? ShotPadKind : Ms2Godot.Movement.PadPoll.DetectedKind(padFeature);
 
+    /// <summary><see cref="DetectPadKind"/> with the pad option not counted (<see cref="Ms2Godot.Movement.PadPoll.SearchKind"/>).</summary>
+    public static int SearchPadKind(bool padFeature) => ShotPadKind != 0 ? ShotPadKind : Ms2Godot.Movement.PadPoll.SearchKind(padFeature);
+
     /// <summary>GetInputDeviceName (@0x141900b70, uicommon.cpp:1398) now: the pad family the prompts show, else the mouse mode
     /// (<see cref="Ms2.Ui.PadKinds.InputDeviceName"/>).</summary>
     public static string InputDeviceName(Ms2.Formats.Pack.PackSet packs)
