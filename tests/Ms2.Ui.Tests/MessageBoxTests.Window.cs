@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -964,5 +965,68 @@ public partial class MessageBoxTests
         s.Window.Scroll.MoveTo(1000);
         var m = s.Window.Laid.Message;
         Assert.That(s.Window.Offset + m.Height, Is.GreaterThanOrEqualTo(MessageBoxLayout.TextTop + m.Content));
+    }
+
+    static IEnumerable<TestCaseData> FingerCases() => Shapes().Select(c => new TestCaseData(c.Type, c.More).SetArgDisplayNames(c.Name));
+
+    /// <summary>A finger finds in the middle of each part of a drawn box what it finds in the movie's.</summary>
+    [TestCaseSource(nameof(FingerCases))]
+    [GameData]
+    public void AFingerFindsInADrawnBoxWhatItFindsInTheMovies(int type, Action<MessageBoxData> more)
+    {
+        var s = Drawn();
+        void Open(bool drawn)
+        {
+            s.Boxes.Native = drawn ? s.Window : null;
+            var b = Sample(type, "Sure?");
+            more?.Invoke(b);
+            MessageBoxQueue.Show(b);
+            Assert.That(s.Boxes.DrawnNative, Is.EqualTo(drawn));
+            s.Run(MessageBoxLayout.Of(type) is { Staged: true } ? 3 : 1);     // the scene's buttons come in with it
+        }
+        Open(true);
+        var wrong = new List<string>();
+        var ours = new List<(string What, double X, double Y, WindowLook Look)>();
+        foreach (var p in s.Window.Laid.Places)
+        {
+            double x = p.X + p.Width / 2, y = p.Y + p.Height / 2;
+            if (s.Window.HitTest(x, y) is not { Part: not (BoxSpot.None or BoxSpot.Panel) } hit) continue;
+            var (sx, sy) = s.At(x, y);
+            var look = s.Shell.Look(sx, sy);
+            // an item in a box has a tooltip and nothing else. The movie's has the menu of every slot, whose double and right click no box answers
+            if (hit.Part is BoxSpot.Slot or BoxSpot.Needed)
+            {
+                if (look != new WindowLook(FingerHit.None, FingerSpot.Slot)) wrong.Add($"{hit.Part} {hit.Index}: {look}");
+                continue;
+            }
+            ours.Add(($"{hit.Part} {hit.Index}", x, y, look));
+        }
+        ours.Add(("ground", 6, s.Window.Laid.Height / 2, s.Shell.Look(s.At(6, 0).X, s.At(0, s.Window.Laid.Height / 2).Y)));
+        MessageBoxQueue.Clear(1);
+        s.Run(1);
+        Open(false);
+        var box = (AsDisplayObject)Box(s.Movie);
+        foreach (var (what, x, y, look) in ours)
+        {
+            // the movie's scene is 1920 wide, the drawn one is its middle part
+            var (mx, my) = box.LocalToGlobal(x + (MessageBoxLayout.Of(type) is { Staged: true } ? (1920 - 1024) / 2 : 0), y);
+            var theirs = WindowTargets.At(s.Movie.Player, box, s.Boxes.Movie, mx, my);
+            string line = $"{what} at {x:0},{y:0}: original {theirs}, native {look}";
+            TestContext.WriteLine(line);
+            if (theirs with { Row = 0 } != look with { Row = 0 }) wrong.Add(line);
+        }
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
+    }
+
+    /// <summary>A box of the size for a phone is not looked at for a finger: it takes the finger as the mouse and finds the part itself.</summary>
+    [Test]
+    [GameData]
+    public void ABoxForAPhoneTakesTheFingerItself()
+    {
+        var s = Drawn(Pixel);
+        Ask();
+        s.Run(0.6);
+        var (x, y) = s.Middle(BoxItem.Button);
+        Assert.That(s.Shell.Look(x, y), Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Raw)));
     }
 }

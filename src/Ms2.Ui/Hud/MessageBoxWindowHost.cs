@@ -33,6 +33,13 @@ public sealed class MessageBoxWindowHost : NativeWindowHost
         protected override string EntityMethod => "startOpen";
         public override AsObject FindEntity() => Shell?.Build(Host);
         public override void Layout(double stageW, double stageH) => Shell?.StageChanged();
+        /// <summary>A box of the size for a phone is drawn larger than it is laid out.</summary>
+        public override DialogRect ShownBounds()
+        {
+            var b = base.ShownBounds();
+            float scale = (float)(Shell?.Window.Scale ?? 1);
+            return new DialogRect(b.X, b.Y, b.Width * scale, b.Height * scale);
+        }
 
         public override bool OnCallback(string name, object[] args)
         {

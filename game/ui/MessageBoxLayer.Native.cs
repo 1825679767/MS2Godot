@@ -31,7 +31,13 @@ public partial class MessageBoxLayer
             Refused = type => GD.Print($"message box: type 0x{type:x} opens in the original window, the new one does not draw it"),
         };
         controller.Native = window;
-        if (!Settings.OriginalInventory) artStarted = NativeWindowArt.Start(layerAssets, MessageBoxCanvas.Movie, MessageBoxCanvas.Ask);
+    }
+
+    /// <summary>The boxes' pictures, on a worker once a field is drawn. A box before that makes them as it opens.</summary>
+    public void PrepareArt()
+    {
+        if (art == null && window != null && !Settings.OriginalInventory)
+            artStarted ??= NativeWindowArt.Start(layerAssets, MessageBoxCanvas.Movie, MessageBoxCanvas.Ask);
     }
 
     MessageBoxWindow.PhoneSize PhoneSizes()
