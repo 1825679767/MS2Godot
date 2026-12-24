@@ -10,7 +10,7 @@ namespace Ms2.Ui.Hud;
 /// A field player proxy as StateObserver inspects it (CProxyGameObject in WorldService::FUN_141bc9fb0,
 /// stateobserver.cpp:154-207): other players of kind 0, with their current state (m_cc) and client-space position.
 /// </summary>
-public readonly record struct ObservableProxy(long CharacterId, int ObjectId, string Name, int StateId, Vector3 Position);
+public readonly record struct ObservableProxy(long CharacterId, int ObjectId, string Name, int StateId, Vector3 Position, bool PartyMember = false);
 
 /// <summary>
 /// StateObserver (state 0x3f, client/ms2/stateobserver.cpp:135-568): the spectator actor state entered by
@@ -298,15 +298,23 @@ public sealed class StateObserverController
         ObserveOtherFromLoaded();
     }
 
+    /// <summary>The own field is a global session's Mushking Royale squad field; not when null.</summary>
+    public Func<bool> SquadField;
+    /// <summary>A character id is among the last Mushking Royale round's winners (CMapleSurvivalManager::GetWinners, global client only);
+    /// not when null.</summary>
+    public Func<long, bool> IsWinner;
+
+    /// <summary>The nearest one; on a squad field only the own party's members (FindNearestObservableId, @gms 0x14059de00).</summary>
     void ObserveOtherFromLoaded()
     {
+        bool squad = SquadField?.Invoke() == true;
         Vector3 ownerPos = GetOwnerPosition != null ? GetOwnerPosition() : Vector3.Zero;
         float bestDistSq = float.MaxValue;
         long bestId = 0;
         for (int i = 0; i < proxyScratch.Count; i++)
         {
             var p = proxyScratch[i];
-            if (p.StateId == StateId || p.CharacterId == TargetId || p.CharacterId == 0) continue;
+            if (p.StateId == StateId || p.CharacterId == TargetId || p.CharacterId == 0 || squad && !p.PartyMember) continue;
             float dSq = Vector3.DistanceSquared(ownerPos, p.Position);
             if (dSq < bestDistSq)
             {
@@ -317,7 +325,8 @@ public sealed class StateObserverController
         if (bestId != 0) SwitchTo(bestId);
     }
 
-    /// <summary>StateObserver::FUN_140ac4c90 (@0x140ac4c90, stateobserver.cpp:499-519): throttled target switch sending SpectateMushtopia mode 2.</summary>
+    /// <summary>StateObserver::FUN_140ac4c90 (@0x140ac4c90, stateobserver.cpp:499-519): throttled target switch sending SpectateMushtopia
+    /// mode 2. In the global client (@gms 0x14059d8a0) a target among the round's winners also gets the final scene's camera.</summary>
     public bool SwitchTo(long targetId)
     {
         if (targetId == 0 || TargetId == targetId) return false;
@@ -327,17 +336,19 @@ public sealed class StateObserverController
         Send?.Invoke(new SpectateMushtopiaRequest(targetId));
         TargetId = targetId;
         SwitchTickMs = now;
+        if (IsWinner?.Invoke(targetId) == true) PendingCameraTargetId = targetId;
         return true;
     }
 
-    /// <summary>StateObserver::FUN_140ac4dc0 (@0x140ac4dc0, stateobserver.cpp:522-550): NotifyKillPlayer handler.</summary>
+    /// <summary>StateObserver::FUN_140ac4dc0 (@0x140ac4dc0, stateobserver.cpp:522-550): NotifyKillPlayer handler. On a squad
+    /// field the killer is not watched, another squad mate is (@gms 0x14059da60).</summary>
     public void OnKillPlayer(string killerName, string victimName)
     {
         if (!Active || string.IsNullOrEmpty(victimName)) return;
         RefreshProxies();
         int victimIdx = FindProxyByName(victimName);
         if (victimIdx < 0 || proxyScratch[victimIdx].CharacterId != TargetId) return;
-        if (string.Equals(victimName, killerName, StringComparison.Ordinal))
+        if (string.Equals(victimName, killerName, StringComparison.Ordinal) || SquadField?.Invoke() == true)
         {
             ObserveOtherFromLoaded();
             return;

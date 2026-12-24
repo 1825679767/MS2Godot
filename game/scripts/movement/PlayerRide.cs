@@ -41,17 +41,25 @@ public sealed class Mount
     public void SetHidden(bool on) => SetHideReason(1, on);
 
     /// <summary>PCBase::AddHideReason / RemoveHideReason on the ridee (pcbase.cpp:1154-1186): nothing when the bit already is
-    /// so, else ApplyHideReasons (:1188-1203) when the hidden state changes: its body hidden and its simple shadow off while
-    /// any reason is set, or both back.</summary>
+    /// so, else ApplyHideReasons (:1188-1203): its body hidden and its simple shadow off while any reason is set, or both back.</summary>
     public void SetHideReason(int reason, bool on)
     {
         int bit = 1 << reason, next = on ? hideReasons | bit : hideReasons & ~bit;
         if (next == hideReasons) return;
-        bool was = hideReasons != 0;
         hideReasons = next;
-        if (Visual == null || was == (next != 0)) return;
-        Visual.Visible = next == 0;
-        FieldShadows.SetShadowVisible(Visual, next == 0);
+        SetShown(next == 0);
+        if (Visual != null) FieldShadows.SetShadowVisible(Visual, next == 0);
+    }
+
+    /// <summary>GameObject::FUN_14123c660 of the ridee, negated: the last of its own and its rider's vfunc_23.</summary>
+    public bool Shown { get; private set; } = true;
+
+    /// <summary>GameObject::vfunc_23(!shown) on the ridee, from its own reasons or passed on by its rider (PCBase::vfunc_23,
+    /// pcbase.cpp:1052-1057); the last call holds. The shadow under the visual goes with it.</summary>
+    public void SetShown(bool shown)
+    {
+        Shown = shown;
+        if (Visual != null) Visual.Visible = shown;
     }
 
     /// <summary>The ridee's SetScaleAC: the row's scale it is built at (ridee.cpp:434).</summary>
@@ -797,7 +805,7 @@ public partial class Player
     bool SwimRunX => RunX && WaterRunner;
 
     /// <summary>Ridee::FUN_1417075e0 @0x1417075e0 (ridee.cpp:1091-1103): a riding type 1 or 2, or the rider's enabled buff
-    /// of eventBuffType 3 (<see cref="RiderEventBuff"/>).</summary>
+    /// of eventBuffType 3 (<see cref="RiderEventBuff"/>, which a global survival field does not count).</summary>
     bool WaterRunner => Mount != null && (Mount.Data.Type is 1 or 2 || RiderEventBuff?.Invoke(SwimEventBuffType) == true);
 
     /// <summary>The eventBuffType FUN_1417075e0 asks the rider's buffs for.</summary>

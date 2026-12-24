@@ -124,6 +124,8 @@ public sealed class UiModel
     /// <summary>The own skill system's skill sets (CSkillSystem m_lstSkillSets / m_spSkillSet): a mount's skillSetID while it
     /// is ridden.</summary>
     public Skills.SkillSetList SkillSets = new();
+    /// <summary>The own PC's Mushking Royale skins (a global session's), which stand in for two items on the quick slots.</summary>
+    public Skills.SurvivalSkins SurvivalSkins = new();
     /// <summary>The own PC's CSkillTierOptionManager (PC m_spSkillTier1110): the skill levels its item tier options give.</summary>
     public readonly Skills.SkillTierOptionManager SkillTiers = new();
     /// <summary>The client's feature switches (CFeatureManager::IsFeatureEnabled id) the HUD code tests.</summary>

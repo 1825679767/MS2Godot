@@ -27,6 +27,7 @@ public partial class HudScene
     /// <summary>The game scene's open list (uiservice.cpp:751-754): the meter on and in a party, with opt-in saved state.</summary>
     void ChaosDpsOnEntry()
     {
+        AllowDamageMeters();
         if (partyBook?.IsInParty != true) return;
         if (Settings.RememberUtilityPanels
             && UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog") is bool savedOpen)
@@ -69,7 +70,8 @@ public partial class HudScene
     void ShowChaosDps(bool on)
     {
         if (SettingsBackupHost.Applying) return;       // MetersAfterImport
-        if (Settings.RememberUtilityPanels)
+        // a field that does not allow the meter says nothing about the player's own choice
+        if (Settings.RememberUtilityPanels && GameOptions.Current.InterfaceOption is not { ChaosDamageMeterAllowed: false })
             UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog", on);
         if (on) { if (partyBook?.IsInParty == true) OpenChaosDps(); }
         else if (ChaosDpsOpen) chaosDps.CloseKeepingTheGroup();

@@ -39,6 +39,7 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
         public NpcHpBar Npc; public NpcRow Row;          // npcs
         public PcHpBar Pc; public long CharId; public int ObjectId;   // players
         public Movement.RideData Ride;                   // players: the mount's row while riding
+        public bool Ridee;                               // a battle mount's own bar (its rider's ids)
         public float Extra;                              // players: PCBase m_f174 (FUN_141670360)
     }
 
@@ -64,6 +65,13 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     public Func<int, bool> Culled;
     /// <summary>The player of an object id is in StateObserver (action state 0x3f, uihudentity.cpp:195-198); not when null.</summary>
     public Func<int, bool> Observer;
+    /// <summary>The field's <see cref="Ms2.Ui.Skills.SurvivalFieldRules.Kind"/>; none when null.</summary>
+    public Func<int> SurvivalKind;
+    /// <summary>PCBase::IsHidden (any hide reason) of a player of an object id; not hidden when null.</summary>
+    public Func<int, bool> AnyHidden;
+    /// <summary>The mount of the player of an object id has a hide reason; not when null.</summary>
+    public Func<int, bool> RideeHidden;
+    bool Survival => SurvivalKind?.Invoke() is not (null or 0);
     /// <summary>The same for an npc of an object id: culled while it has any hide reason; not culled when null.</summary>
     public Func<int, bool> NpcCulled;
     /// <summary>The buff list's IsHidden of an npc of an object id; not hidden when null.</summary>
@@ -120,7 +128,7 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     {
         Remove(npc.Root);
         if (movie == null || !Ms2.Ui.Hud.NpcHpBarRules.HeadBar(npc.Row)) return null;
-        var bar = new NpcHpBar(npc, movie, u, this, spawnCur, spawnMax, pool);
+        var bar = new NpcHpBar(npc, movie, u, this, spawnCur, spawnMax, pool) { Stretch = HpBarClip.StretchOf(Survival, false) };
         bars[npc.Root] = new Entry { Root = npc.Root, Anchor = anchor, Offset = npcOffset, Npc = bar, Row = npc.Row };
         return bar;
     }
@@ -131,8 +139,23 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     {
         Remove(root);
         if (movie == null) return null;
-        var bar = new PcHpBar(movie, u, this, pool);
+        var bar = new PcHpBar(movie, u, this, pool) { Stretch = HpBarClip.StretchOf(Survival, false) };
         bars[root] = new Entry { Root = root, Anchor = anchor, Offset = pcOffset, Pc = bar, CharId = characterId, ObjectId = objectId };
+        return bar;
+    }
+
+    /// <summary>
+    /// A battle mount's own bar on a global session's Mushking Royale field (the end of Ridee::vfunc_12): active and shown from
+    /// the start at its rider's hp, at the mount's point moved by the default rider's hpBarOffsetY. Ridee::vfunc_80 (@gms
+    /// 0x140c043b0) makes none while DisplayPartyHpGauge is off. It carries its rider's object id, whose relation it shows.
+    /// </summary>
+    public PcHpBar AddRidee(Node3D root, Func<Vector3> anchor, int riderObjectId, float offsetY, long cur, long max)
+    {
+        Remove(root);
+        if (movie == null || !PartyGauge) return null;
+        var bar = new PcHpBar(movie, u, this, pool) { Ridee = true, Stretch = HpBarClip.StretchOf(true, true) };
+        bar.SpawnShown(cur, max, false);
+        bars[root] = new Entry { Root = root, Anchor = anchor, Extra = offsetY, Pc = bar, ObjectId = riderObjectId, Ridee = true };
         return bar;
     }
 
@@ -175,7 +198,8 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     /// or hit; a hostile PC's follows the monster option). A friendly-2 npc row shares the party option (CNpc::vfunc_116's
     /// value).</summary>
     bool Shown(Entry e, bool hostile) =>
-        e.Pc != null ? Ms2.Ui.Hud.PcHpBarRules.Gate(PartyGauge, MonsterGauge, InParty?.Invoke(e.CharId) ?? true, hostile)
+        e.Ridee ? true
+        : e.Pc != null ? Ms2.Ui.Hud.PcHpBarRules.Gate(PartyGauge, MonsterGauge, InParty?.Invoke(e.CharId) ?? true, hostile)
                      : e.Row != null && (e.Row.Friendly == 2 ? PartyGauge : MonsterGauge);
 
     public override void _Process(double delta)
@@ -185,6 +209,8 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
         field ??= GetTree().GetFirstNodeInGroup(Field.Group) as Field;
         var eye = field?.CameraEye ?? camera.GlobalPosition;      // the camera mode's eye: the distance is measured from it
         bool layer = MovieLayerHost.Layers.IsVisible(Ms2.Ui.CommonDepth.HpBar);
+        bool survival = Survival;
+        float raise = survival ? Ms2.Ui.Hud.PcHpBarRules.SurvivalRaise : 0;
         List<Node3D> gone = null;
         foreach (var e in bars.Values)
         {
@@ -195,14 +221,14 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
             bool far = true;
             // the relation is asked once per bar per frame, as FUN_1419923f0 / vfunc_8 / FUN_141992580 each re-read it
             bool hostile = e.Pc != null && Hostile != null && Hostile(e.ObjectId);
-            if (layer && Shown(e, hostile) && e.Ride is not { NameTagHide: true })
+            if (layer && Shown(e, hostile) && (survival || e.Ride is not { NameTagHide: true }))
             {
                 var a = e.Anchor();
                 if (!camera.IsPositionBehind(a))
                 {
                     far = eye.DistanceTo(e.Root.GlobalPosition) > Ms2.Formats.Options.ViewDistanceOptions.ScaleOverlayDistance(distance, Settings.ViewDistance);   // Entity::vfunc_8: FUN_140f48e20() > m_54
                     var s = camera.UnprojectPosition(a);
-                    s.Y += (e.Offset + e.Extra + (e.Ride?.HpBarOffsetY ?? 0) + (field == null ? 0 : PlayerNameTag.PitchShift(field, a))) * u;
+                    s.Y += (e.Offset + e.Extra + raise + (e.Ride?.HpBarOffsetY ?? 0) + (field == null ? 0 : PlayerNameTag.PitchShift(field, a))) * u;
                     p = s;
                 }
             }
@@ -210,6 +236,13 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
             {
                 int id = e.Npc.Npc.ObjectId;
                 e.Npc.Update(p, far, NpcCulled != null && NpcCulled(id), NpcBuffHidden != null && NpcBuffHidden(id));
+            }
+            if (e.Ridee) { e.Pc.Update(p, far, hostile, culled: RideeHidden != null && RideeHidden(e.ObjectId)); continue; }
+            if (survival && e.Pc != null)
+            {
+                e.Pc.UpdateSurvival(p, hostile, HasPvpPoint != null && HasPvpPoint(e.ObjectId), BuffHidden != null && BuffHidden(e.ObjectId),
+                    AnyHidden != null && AnyHidden(e.ObjectId));
+                continue;
             }
             e.Pc?.Update(p, far, hostile, e.Pc != null && HasPvpPoint != null && HasPvpPoint(e.ObjectId),
                 e.Pc != null && BuffHidden != null && BuffHidden(e.ObjectId), e.Pc != null && Culled != null && Culled(e.ObjectId), e.Pc != null && Observer != null && Observer(e.ObjectId));
@@ -238,12 +271,28 @@ public sealed class PcHpBar
     /// <summary>The viewport scale after a resize (<see cref="IMovieLayer"/>).</summary>
     public void Rescale(float u) => clip.Rescale(u);
 
+    /// <summary><see cref="HpBarClip.Stretch"/>.</summary>
+    public Vector2 Stretch { get => clip.Stretch; set => clip.Stretch = value; }
+
+    /// <summary>The bar of a battle mount, no PC: vfunc_8 goes straight to its base (<see cref="Ms2.Ui.Hud.PcHpBarRules.BaseHidden"/>).</summary>
+    public bool Ridee;
+
     /// <summary>The spawn: PC::vfunc_10 activates a hurt spawn's bar, and OnAddUser applies the packet's emotion byte
     /// with SetEmotion (scenestategame.cpp:11188, a change from the ctor's 0), which runs UpdateHpBar. Not shown.</summary>
     public void Spawn(long cur, long max, bool inBattle)
     {
         InBattle = inBattle;
         if (cur != max || inBattle) Activate(cur, max);
+    }
+
+    /// <summary>The spawn on a global session's Mushking Royale field: PC::vfunc_12 (@gms 0x140b988a0) runs UpdateHpBar(true), so the
+    /// bar is active and shown at once, at full HP too; a dead one's stays off.</summary>
+    public void SpawnShown(long cur, long max, bool inBattle)
+    {
+        InBattle = inBattle;
+        if (cur <= 0) return;
+        Activate(cur, max);
+        Shown = true;
     }
 
     /// <summary>PCBase::UpdateHpBar(false) on a stance change (SetEmotion -> the battle state, pc.cpp:1253): the hp pair
@@ -294,8 +343,19 @@ public sealed class PcHpBar
         bool culled = false, bool observer = false)
     {
         if (!Active) return;
-        if (Hidden || Ms2.Ui.Hud.PcHpBarRules.Hidden(hostile, buffHidden, false, hasPoint, InBattle, cur != max, far, culled, observer)) { clip.Hide(); return; }
-        if (screen == null) { clip.Hide(); return; }
+        Draw(screen, hostile, hasPoint, Hidden || (Ridee ? Ms2.Ui.Hud.PcHpBarRules.BaseHidden(far, culled, buffHidden, observer)
+            : Ms2.Ui.Hud.PcHpBarRules.Hidden(hostile, buffHidden, false, hasPoint, InBattle, cur != max, far, culled, observer)));
+    }
+
+    /// <summary>The frame on a global session's Mushking Royale field (<see cref="Ms2.Ui.Hud.PcHpBarRules.SurvivalHidden"/>).</summary>
+    public void UpdateSurvival(Vector2? screen, bool hostile, bool hasPoint, bool buffHidden, bool hidden)
+    {
+        if (Active) Draw(screen, hostile, hasPoint, Hidden || Ms2.Ui.Hud.PcHpBarRules.SurvivalHidden(hostile, buffHidden, hidden));
+    }
+
+    void Draw(Vector2? screen, bool hostile, bool hasPoint, bool hide)
+    {
+        if (hide || screen == null) { clip.Hide(); return; }
         if (clip.NeedsOpen) Rank = Ms2.Ui.Hud.PcHpBarRules.Rank(hasPoint);
         Friendly = Ms2.Ui.Hud.PcHpBarRules.Friendly(false, hostile);
         clip.Draw(screen.Value, Rank, Friendly, cur, max, ref dirty);

@@ -187,6 +187,26 @@ public partial class PlayerHoldCheck : Node3D
         Expect(!pc.CancelRefusedState(0x20), "a second refusal after the hold ended");
         Steps(30);
 
+        // the glider item used as the hold ends (the global client): no jump when it was used, asked with the held npc
+        target = new HoldTarget { Kind = HoldKind.Npc, NpcId = Ms2.Ui.Skills.SurvivalSkins.GliderNpc, HasNode = true, NodePosition = new System.Numerics.Vector3(0f, 0f, 600f) };
+        PlayerGrabCheck.Rows(Basis.Identity, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);
+        var asked = new System.Collections.Generic.List<(int, bool)>();
+        bool used = true;
+        pc.HoldItemUse = (npc, own) => { asked.Add((npc, own)); return used; };
+        pc.HoldOn(Owner, Node);
+        Steps(2);
+        Expect(asked.Count == 0, $"no item is used while the hold goes on: {asked.Count}");
+        pc.HoldLetGo();
+        Expect(pc.ClientStateId == 0x20 && asked.Count == 1 && asked[0] == (Ms2.Ui.Skills.SurvivalSkins.GliderNpc, false), $"the action key with the glider: state {pc.ClientStateId:x}, asked {string.Join(" ", asked)}");
+        target.HasNode = false;
+        Steps(1);
+        Expect(pc.ClientStateId == 0x20 && asked.Count == 2 && asked[1].Item2, $"a lost node with the glider: state {pc.ClientStateId:x}, asked {string.Join(" ", asked)}");
+        used = false;
+        Steps(1);
+        Expect(pc.ClientStateId != 0x20, $"a lost node without the glider: state {pc.ClientStateId:x}");
+        pc.HoldItemUse = null;
+        Steps(90);
+
         // the glide's start height (m_fStartZ): -150 while no entity was stood on (the plain floor has none), then the cell z of
         // the box's entity, kept off it; the skill key's exit (FUN_1417df370) falls once
         Expect(pc.GlideStartZ == -150f, $"start z before any entity: {pc.GlideStartZ}");

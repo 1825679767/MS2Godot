@@ -1001,13 +1001,17 @@ public sealed partial class RemotePc : IRemotePc
 
     /// <summary>PC::vfunc_23(!shown): the character root hidden or shown (StateDead::vfunc_5 shows it, statedead.cpp:181).
     /// GameObject::vfunc_23 (gameobject.cpp:531-544) keeps m_unk_b0 and leaves the model hidden while the optimizer hides it
-    /// in mode 0 (<see cref="ApplyOptimal"/>).</summary>
+    /// in mode 0 (<see cref="ApplyOptimal"/>). PCBase::vfunc_23 (pcbase.cpp:1052-1057) passes it on to the ridee.</summary>
     public void SetBodyShown(bool shown)
     {
         bodyShown = shown;
         SetModelShown(shown && !(OptimalHidden && optimalModel));
         BodyShownSet?.Invoke(shown);
+        Ridee?.SetBodyShown(shown);
     }
+
+    /// <summary>GameObject::FUN_14123c660, negated: the last vfunc_23 showed the body, whatever the optimizer does to the model.</summary>
+    public bool BodyShown => bodyShown;
 
     /// <summary>The model's shown state as the equipment tags leave it: CEquipment::FUN_1411e8eb0 / FUN_1411e9020
     /// (equipment.cpp:1865-1896) tag the shown items for vfunc_23's hide (s_strDefault, pc.cpp:4637-4639) and for the
@@ -1069,9 +1073,9 @@ public sealed partial class RemotePc : IRemotePc
     public bool BarCulled => hideReasons != 0 && !(Ridee != null && hideReasons == 1 << HideReasonRide);
 
     /// <summary>PCBase::AddHideReason (@0x14166ca20) / RemoveHideReason (@0x14166ca80): nothing when the bit already has that
-    /// value, else ApplyHideReasons (@0x14166cb30): vfunc_23(1) while any reason is set, vfunc_23(0) when none is. Its
-    /// re-show of the ridee for reason 2 alone is the port's already: the rider's visual does not carry the mount. The
-    /// simple shadow follows: SetShadowVisible(false) while hidden, (true) when shown (pcbase.cpp:1188-1203).</summary>
+    /// value, else ApplyHideReasons (@0x14166cb30): vfunc_23(1) while any reason is set, vfunc_23(0) when none is, the ridee
+    /// with it (<see cref="SetBodyShown"/>) unless reason 2 is the only one (<see cref="HideRidee"/>). The simple shadow
+    /// follows: SetShadowVisible(false) while hidden, (true) when shown (pcbase.cpp:1188-1203).</summary>
     public void SetHideReason(int reason, bool on)
     {
         int bit = 1 << reason;
@@ -1079,7 +1083,20 @@ public sealed partial class RemotePc : IRemotePc
         hideReasons = on ? hideReasons | bit : hideReasons & ~bit;
         SetBodyShown(hideReasons == 0);
         FieldShadows.SetShadowVisible(Body, hideReasons == 0);
+        HideRidee();
         HideChanged?.Invoke();
+    }
+
+    /// <summary>The ridee hidden while its rider has a hide reason other than the hideRider mount's own (ApplyHideReasons,
+    /// pcbase.cpp:1193-1196), so a player in a bush or in stealth is not given away by its mount. Two things are not the
+    /// original's: it leaves the ridee's simple shadow on the ground, and shows the mount of a player that gets on while it is
+    /// hidden already (RemoteLayer's ride on calls this too).</summary>
+    public void HideRidee()
+    {
+        if (Ridee == null) return;
+        bool shown = (hideReasons & ~(1 << HideReasonRide)) == 0;
+        Ridee.SetBodyShown(shown);
+        FieldShadows.SetShadowVisible(Ridee.Body, shown);
     }
 
     /// <summary>Called when the hide reasons changed (<see cref="IsHidden"/>, <see cref="BarCulled"/>): the HUD entity parts'
@@ -1144,7 +1161,7 @@ public sealed partial class RemotePc : IRemotePc
         }
     }
     /// <summary>Ridee::FUN_1417075e0 (ridee.cpp:1091-1103): a riding type 1 or 2, or the rider's enabled buff of
-    /// eventBuffType 3 (<see cref="RiderEventBuff"/>); false for a PC.</summary>
+    /// eventBuffType 3 (<see cref="RiderEventBuff"/>, which a global survival field does not count); false for a PC.</summary>
     public bool WaterRunner => Mount != null && (Mount.Data.Type is 1 or 2 || RiderEventBuff?.Invoke(3) == true);
     /// <summary>A ridee's rider's CEquipment::GetAbilityRate of a special ability; null reads 0.</summary>
     public Func<int, float> RiderAbilityRate;

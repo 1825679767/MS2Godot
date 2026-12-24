@@ -213,6 +213,26 @@ public class MessengerDungeonHelpTests
         Assert.That(Selected(h1), Is.Not.EqualTo(1), "the current window takes the default target");
     }
 
+    [Test]
+    [GameData]
+    public void OnlyASquadFieldThatLosesTheOwnPlayerTakesTheWindowToTheParty()
+    {
+        int Row(int kind)
+        {
+            var m = Model();
+            var browser = new MessengerBrowser { Model = m, SurvivalField = () => kind };
+            var (c, h) = Window(m, browser, 0);
+            h.Set(Subject(h), "selectedIndex", 0);
+            c.OnCallback("eventChangeTalkTarget", Array.Empty<object>());
+            browser.MakeCurrent(c.Name);
+            browser.OwnPcRemoved();
+            Assert.That(h.RT.Errors, Is.Empty);
+            return Selected(h);
+        }
+        Assert.That((Row(0), Row(1)), Is.EqualTo((0, 0)), "another field, and one played alone");
+        Assert.That(Row(2), Is.Not.EqualTo(0), "a squad field");
+    }
+
     // ---- the reset of the UI positions
 
     [Test]
