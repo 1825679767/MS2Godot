@@ -105,7 +105,7 @@ character key both open it. With "Original windows" on, the original's own bag, 
   allow. The lock and "More" are beside it; the buttons that change an item stand above, only where the item allows them.
 - **Hold an item, then tap a place:** moves it. "Quick slot" works the same way: choose it, then tap a slot.
 - **A grey button** says why it cannot be used when it is tapped.
-- **Under the slots:** expand, sort, dismantle, and "More" for the rest.
+- **Under the slots:** expand, sort, dismantle, and "More" for the rest. On a screen with room for three columns only, dismantle is in "More".
 - **"Character"** shows attribute points, stats, title and motto in the place of the item.
 
 Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.

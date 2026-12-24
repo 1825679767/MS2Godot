@@ -273,7 +273,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
             // a name as long as a sentence takes the title's place, where it would be small print beside it
             var title = Plain(reward.Title);
             double beside = right - Math.Min((right - left) / 2, Kit.Advance(title, M.S(StateSize))) - 2 * g - left;
-            titled = Kit.Fit(name, M.S(NameSize), beside, nameHeight).Size >= M.S(LeastSize);
+            titled = string.Join(' ', Kit.Fit(name, M.S(NameSize), beside, nameHeight).Lines) == name;
         }
         if (titled)
         {

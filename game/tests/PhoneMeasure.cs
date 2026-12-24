@@ -221,7 +221,7 @@ public sealed class PhoneMeasure
             var (e, middle) = ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy });
             cap = ink.Cap(t.Size);
             if (t.Text.Contains("$s_") || t.Text.Contains("</") || t.Text.Contains("{0}")) Fault(a, NameOf(p), $"\"{t.Text}\" is a key or markup, not a text");
-            if (t.Size < m.S(20)) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
+            if (t.Size < m.Least) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
             var seen = Drawn(e.Position.X, e.Position.Y, e.End.X, e.End.Y, Between(s, room, e.Position.X, e.Position.Y, e.End.X, e.End.Y), t.Color);
             bool Beside((double X, double Y, double Right, double Bottom) d) => Math.Abs(d.X - e.Position.X) > Thin || Math.Abs(d.Right - e.End.X) > Thin
                 || Math.Abs(d.Y - e.Position.Y) > Thin || Math.Abs(d.Bottom - e.End.Y) > Thin;

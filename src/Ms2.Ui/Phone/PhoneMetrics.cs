@@ -75,6 +75,8 @@ public sealed class PhoneMetrics
     /// <summary>The two text sizes of buttons.</summary>
     public int Big => S(48);
     public int Small => S(34);
+    /// <summary>What a text may shrink to so that no word of it is cut, 1.6 mm. No text is smaller: what does not fit then is cut.</summary>
+    public int Least => S(32);
     /// <summary>The smallest margin of a text in its button.</summary>
     public int TextMargin => S(20);
     /// <summary>The lines of the tab bars: between cells side by side, and between cells one over the other.</summary>
