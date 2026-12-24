@@ -764,6 +764,40 @@ public partial class PhoneWindowsDriver : Node
         }
         TouchDisplay.TestDevice = false;
 
+        // the engine's own button and text field (the setup, a notice, a file dialog): one tap, one press, with the large windows and with
+        // the touch controls alone
+        foreach (var large in new[] { TouchOptions.Mode.On, TouchOptions.Mode.Off })
+        {
+            Settings.TouchWindows = large;
+            yield return Settle;
+            Check(PhoneWindows.Active == (large == TouchOptions.Mode.On), "the large windows did not follow the option");
+            string with = large == TouchOptions.Mode.On ? "with the large windows" : "with the touch controls alone";
+            int pressed = 0;
+            var over = new CanvasLayer { Layer = 100 };
+            var button = new Button { Position = screen.Size / 2 - new Vector2(20, 5) * mm, Size = new Vector2(40, 10) * mm };
+            var entry = new LineEdit { Position = button.Position + new Vector2(0, 14 * mm), Size = button.Size };
+            button.Pressed += () => pressed++;
+            over.AddChild(button);
+            over.AddChild(entry);
+            GetTree().Root.AddChild(over);
+            yield return Settle;
+            for (int i = 1; i <= 2; i++)
+            {
+                Finger(0, button.GetGlobalRect().GetCenter(), true);
+                yield return 3;
+                Finger(0, button.GetGlobalRect().GetCenter(), false);
+                yield return Settle;
+                Check(pressed == i, $"{with}: {i} taps on a button pressed it {pressed} times");
+            }
+            Finger(0, entry.GetGlobalRect().GetCenter(), true);
+            yield return 3;
+            Finger(0, entry.GetGlobalRect().GetCenter(), false);
+            yield return Settle;
+            Check(GetViewport().GuiGetFocusOwner() == entry, $"{with}: a tap on a text field did not focus it");
+            over.QueueFree();
+            yield return Settle;
+        }
+
         // turned off with a large window open: it stays as it is and closes as one, and nothing of it is left for the next
         Settings.TouchWindows = TouchOptions.Mode.On;
         yield return Settle;

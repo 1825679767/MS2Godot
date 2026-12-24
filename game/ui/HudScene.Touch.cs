@@ -50,6 +50,7 @@ public partial class HudScene
     object touchBarSlot;                    // its first slot then
     uint touchDown;                         // the fingers on the screen
     int touchUiFinger = -1;                 // the finger that is the mouse now
+    bool touchUiControl;                    // it landed on one of the engine's controls, whose buttons take the touch itself and not that mouse
     Vector2 touchClickAt;
     bool touchRests;                        // the mouse rests on an icon with no finger on it
     bool touchListTap;                      // the finger that is the mouse went down on an icon with a list: a tap, no press
@@ -152,12 +153,14 @@ public partial class HudScene
                 {
                     EndTouchClick(vp);
                     touchUiFinger = f;
+                    touchUiControl = MouseMove.ControlTakesMouse(vp, at);
                     touchListTap = touchUp && TouchListIcon(vp, at) >= 0;
                     if (touchListTap) break;
                     if (!TouchListAt(at)) TouchMouseAway(vp);
                     at = TouchClickSpot(vp, at);
                     SendTouchMouse(vp, at, MouseButtonMask.Left);
                     SendTouchButton(vp, at, true);
+                    if (touchUiControl) return true;
                 }
                 break;
             case TouchOwner.Own:
@@ -196,7 +199,11 @@ public partial class HudScene
                 break;
             case TouchOwner.Ui:
                 if (f == TouchMouse) return false;
-                if (f == touchUiFinger && !touchListTap) SendTouchMouse(vp, at, MouseButtonMask.Left);
+                if (f == touchUiFinger && !touchListTap)
+                {
+                    SendTouchMouse(vp, at, MouseButtonMask.Left);
+                    if (touchUiControl) return true;
+                }
                 break;
             case TouchOwner.Scroll:
                 if (f != touchScrollFinger) break;
@@ -237,6 +244,7 @@ public partial class HudScene
                     break;
                 }
                 SendTouchButton(vp, TouchClickSpot(vp, lost ? touchFrom[f] : at), false, lost);
+                if (touchUiControl) return true;
                 if (!TouchBuffAt(touchFrom[f])) break;
                 touchRests = true;      // a buff's tooltip goes with the finger
                 TouchMouseAway(vp);

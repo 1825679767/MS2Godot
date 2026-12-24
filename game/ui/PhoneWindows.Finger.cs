@@ -55,7 +55,8 @@ public partial class PhoneWindows
     /// <summary>Each frame: takes the touches over, or gives them back to the engine, and sends what the fingers did.</summary>
     void TickFingers()
     {
-        if (!Active)
+        // before the first movie (the setup, the server list) there are only the engine's own controls, and the engine knows a finger on them
+        if (!Active || !As3View.AnyInTree)
         {
             if (!fingersOn) return;
             fingersOn = byFinger = false;
@@ -128,9 +129,12 @@ public partial class PhoneWindows
         double now = Time.GetTicksMsec();
         switch (e)
         {
+            // a finger on one of the engine's controls goes on to it too, as with the engine's own mouse from touch: a button takes the
+            // touch alone and leaves a mouse that stands for one unread, a text field the other way round
             case InputEventScreenTouch t:
                 if (menu is { Visible: true })
                 {
+                    onControl = false;
                     if (t.Pressed) menu.Press(t.Index, t.Position);
                     else if (menu.Lift(t.Index, t.Position, t.Canceled) is var pick and > 0)
                     {
@@ -147,9 +151,12 @@ public partial class PhoneWindows
                     finger.Down(t.Index, t.Position.X, t.Position.Y, now);
                 }
                 else finger.Up(t.Index, t.Position.X, t.Position.Y, now, t.Canceled);
+                if (onControl) return;
                 break;
             case InputEventScreenDrag d:
-                if (menu is not { Visible: true }) finger.Move(d.Index, d.Position.X, d.Position.Y, now);
+                if (menu is { Visible: true }) break;
+                finger.Move(d.Index, d.Position.X, d.Position.Y, now);
+                if (onControl) return;
                 break;
             case InputEventMouse { Device: not (int)InputEvent.DeviceIdEmulation } m when byFinger && m is not InputEventMouseButton:
                 byFinger = false;
