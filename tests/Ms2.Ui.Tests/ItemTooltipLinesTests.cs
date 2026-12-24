@@ -216,6 +216,32 @@ public class ItemTooltipLinesTests
         Assert.That(ItemTooltip.BoxId(made, m.Tables), Is.EqualTo(340000326));
     }
 
+    /// <summary>
+    /// The tooltip of a GMS2 box with a key (@0x14053b480): the contents below it for subtype 17 (type 0x19 here), nothing for
+    /// subtype 18 (0x1a). The KMS side is <see cref="ABoxWithAKeyShowsTheBoxItOpens"/>.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void OnlyABoxOfSubtype17ListsItsContents()
+    {
+        var m = NewModel();
+        m.Player.JobGroup = 10;
+        int listed = 0, none = 0;
+        foreach (var d in AllItems().Where(d => d.FunctionName == "OpenItemBoxWithKey").ToList())
+        {
+            var drops = new List<ItemDropEntry>();
+            m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, d.FunctionArgInt(5, 0), 10, m.Player.Gender, true, drops);
+            var data = Tip(m, Item.Create(d, 1));
+            bool list = d.Type == 0x19 && drops.Count > 0;
+            Assert.That(data.ContainsKey("itemPackageList"), Is.EqualTo(list), $"{d.Id} type {d.Type}");
+            if (list) { listed++; Assert.That((List<object>)data["itemPackageList"], Has.Count.EqualTo(drops.Count(r => m.Tables.Items.Get(r.ItemId) != null)), d.Id.ToString()); }
+            else if (drops.Count > 0) none++;
+        }
+        TestContext.Out.WriteLine($"{listed} with a list, {none} of the other kind without");
+        Assert.That(listed, Is.Positive);
+        Assert.That(none, Is.Positive);
+    }
+
     /// <summary>FUN_1409e0450 (:4562): a box with an item that expires says so; the notice follows an item life of the drop
     /// row, a period of the item and the box's end date.</summary>
     [Test]
