@@ -468,5 +468,13 @@ public partial class PhoneBagDriver : Node
         await Edges();
         Call("ToggleMyInfo"); await Until(Closed);
         Check(Closed(), "the character key closes it" + Halves());
+        // with the bag open at its items the key turns to the character, and what was searched for stays
+        Call("OpenInventory"); await Until(() => Win != null); await Seconds(0.6);
+        var shown = Win;
+        Win.SearchChanged("a");
+        Call("ToggleMyInfo"); await Seconds(0.3);
+        Check(Win == shown && Win is { ShowsCharacter: true, State.Search: "a" }, "the character key turns the open bag to the character's page" + Halves());
+        Call("ToggleMyInfo"); await Until(Closed);
+        Check(Closed(), "the character key closes it from that page" + Halves());
     }
 }

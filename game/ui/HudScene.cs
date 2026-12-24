@@ -5964,6 +5964,7 @@ public partial class HudScene : Node, IUiStageHost
     void ToggleMyInfo()
     {
         if (myInfo == null || myInfo.IsClosed) OpenMyInfo();
+        else if (phoneBag is { ShowsCharacter: false }) phoneBag.ShowCharacter();       // the phone's window for both is up, at an item
         else myInfo.Close();
     }
 
