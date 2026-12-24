@@ -164,6 +164,17 @@ public partial class SkillBookTreeTests
         Assert.That(f.Book.OfType<JobCloseRequest>().Count(), Is.EqualTo(1), "one close");
     }
 
+    [Test, GameData, NonParallelizable]
+    public void OnAPhoneAnOpenWindowThatNothingChangesCostsNothing()
+    {
+        var f = new Finger();
+        void Frames(int n) { for (int i = 0; i < n; i++) { f.W.Watch(); f.W.Advance(0.016); f.W.Settle(); } }
+        Frames(200);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Frames(200);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
     [Test, GameData]
     public void OnAPhoneTheNeededSkillsAreMarkedAsTheyAreNow()
     {
