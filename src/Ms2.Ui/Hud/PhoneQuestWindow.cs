@@ -41,15 +41,16 @@ public sealed class PhoneQuestWindow : PhoneWindow
     const string OwnKey = "$s_ms2godot_quest_";
     string Own(string name) => T(OwnKey + name);
 
-    sealed class Journal(PhoneQuestWindow w) : QuestWindowState
+    sealed class Journal(PhoneQuestWindow w) : QuestWindowState, IQuestWindow
     {
         public override (double Width, double Height) CentredSize => (w.M.Screen.Width, w.M.Screen.Height);
         public override bool CoversStage => true;
         protected override void Mark(QuestDirty what) => w.Changes(what);
-        protected override void RowsChanged() { w.Resize(); w.Refresh(); }
+        protected override void RowsChanged() { w.Resize(); w.Refresh(); w.Mark(w.detail); }     // its sign is the row's
         protected override void RowChanged(int row) => w.Refresh();
         protected override void ScrollTo(int row) => w.ToRow(row);
         protected override void DetailChanged() { w.detail.List.Scroll.Jump(0); w.Mark(w.detail); }
+        void IQuestWindow.Progressed(int quest) => w.Progressed(quest);
     }
 
     readonly PhoneArea detail, list, categories;
@@ -97,6 +98,13 @@ public sealed class PhoneQuestWindow : PhoneWindow
 
     /// <summary>The number of tracked quests, or a goal's count, changed.</summary>
     public void Refresh() { Mark(Bar); Mark(list); }
+
+    /// <summary>A quest's goals moved on: its row and, when it is the shown one, its goals say so, where they stand.</summary>
+    void Progressed(int quest)
+    {
+        Mark(list);
+        if (quest == (int)Quests.Id) Mark(detail);
+    }
 
     protected override void Build(PhoneArea area)
     {
@@ -233,8 +241,10 @@ public sealed class PhoneQuestWindow : PhoneWindow
                 p.Clicks = true;      // a chapter does not: it opens and shuts with a sound of its own
                 p.Chosen = chosen;
                 p.Dot = QuestWindowState.HasNew(n);
-                int x = side + Picture(p, StatePicture(QuestWindowState.StateOf(n)), side, M.S(90), M.S(90)) + side, room = w - side - x, middle = y + M.Foot / 2;
-                var (note, ready) = NoteOf(n);
+                int x = side + Picture(p, StatePicture(SignOf(n)), side, M.S(90), M.S(90)) + side, room = w - side - x, middle = y + M.Foot / 2;
+                var (note, count, ready) = NoteOf(n);
+                // a long goal is cut, not its count
+                if (count.Length > 0) note = note.Length == 0 ? count : Kit.Cut(note, M.S(38), room, Dot + count);
                 Put(p, n.Label, M.S(46), PhoneKit.White, x, note.Length == 0 ? middle : middle - M.S(34), p.Dot ? room - M.S(24) : room);     // clear of the dot
                 Put(p, note, M.S(38), ready ? Good : Soft, x, middle + M.S(32), room, cut: true);
                 into.Add(p);
@@ -250,18 +260,21 @@ public sealed class PhoneQuestWindow : PhoneWindow
 
     const string Dot = " \u00b7 ";
 
-    /// <summary>What stands under a quest's name: its level, unless the name ends with it, and the goal it is at.</summary>
-    (string Text, bool Ready) NoteOf(QuestLogNode n)
+    /// <summary>The sign of a quest's state as it is now: the row is as old as the list.</summary>
+    string SignOf(QuestLogNode n) => n.Progress && Notes?.Sign((int)n.Id) is { } sign ? sign : QuestWindowState.StateOf(n);
+
+    /// <summary>What stands under a quest's name: its level, unless the name ends with it, and the goal it is at with its count.</summary>
+    (string Text, string Count, bool Ready) NoteOf(QuestLogNode n)
     {
-        if (Notes == null) return ("", false);
+        if (Notes == null) return ("", "", false);
         int id = (int)n.Id;
         var (level, ready, next) = Notes.Of(id);
-        string text = level > 0 && !Says(n.Label, level) ? "Lv. " + level : "";
-        if (ready) return (Join(text, Own("ready")), true);
-        if (next < 0) return (text, false);
+        string text = level > 0 && !Says(n.Label, level) ? PhoneMarkup.Text(Notes.LevelText(level)) : "";
+        if (ready) return (Join(text, Own("ready")), "", true);
+        if (next < 0) return (text, "", false);
         var g = Notes.Goal(id, next);
         text = Join(text, PhoneMarkup.Text(g.Text).Replace('\n', ' '));
-        return (g.Counted ? Join(text, Share(g.Count, g.Goal)) : text, false);
+        return (text, g.Counted ? Share(g.Count, g.Goal) : "", false);
     }
     /// <summary>Whether a name has the level in brackets at its end, as the client writes it.</summary>
     static bool Says(string name, int level) =>
@@ -336,8 +349,9 @@ public sealed class PhoneQuestWindow : PhoneWindow
         int middle = box.Y + box.H / 2, picture = M.S(112), x = box.X + box.H + M.Gap, w = box.Right - M.Gap - x;
         var p = new PhonePart { Name = "state picture", Kind = PhoneKind.Picture, Box = new PhoneRect(box.X, box.Y, box.H, box.H) };
         var shown = Shown;
-        bool ready = shown.Progress && shown.Icon is { } sign && sign.StartsWith("satisfied", StringComparison.Ordinal);
-        string icon = StatePicture(QuestWindowState.StateOf(shown)) ?? TabPictures[Quests.Tab];
+        string sign = SignOf(shown);
+        bool ready = shown.Progress && sign != null && sign.StartsWith("satisfied", StringComparison.Ordinal);
+        string icon = StatePicture(sign) ?? TabPictures[Quests.Tab];
         double shape = Kit.Font.Shape(icon);
         if (shape > 0)
         {
@@ -355,7 +369,16 @@ public sealed class PhoneQuestWindow : PhoneWindow
 
     const string DoneLabel = "$s_quest_tab_complete";
     static readonly QuestLogNode None = new() { Icon = "", Progress = true };
-    QuestLogNode Shown => Quests.RowOf((int)Quests.Id) is >= 0 and var row ? Quests.Row(row) : None;
+    QuestLogNode lastShown = None;
+    /// <summary>The row of the shown quest; the one it had when a filter or a shut chapter hides it.</summary>
+    QuestLogNode Shown
+    {
+        get
+        {
+            if (Quests.RowOf((int)Quests.Id) is >= 0 and var row) lastShown = Quests.Row(row);
+            return lastShown.Id == Quests.Id ? lastShown : None;
+        }
+    }
 
     /// <summary>The story with its links as buttons, the goals, the rewards; all of it swipes when it is more than fits.</summary>
     void BuildText(PhoneList l)

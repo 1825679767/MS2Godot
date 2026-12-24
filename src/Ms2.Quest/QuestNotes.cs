@@ -16,11 +16,22 @@ public sealed class QuestNotes(QuestLog log)
         if (d == null || (uint)index >= (uint)d.Conditions.Count) return new("", 0, 0, false, false);
         string text = log.Table.ConditionText(id, index, null);
         var q = log.State?.Get(id);
-        long goal = d.Conditions[index].Goal, count = q == null ? 0 : q.IsRewarded ? goal : q.Progress != null && index < q.Progress.Length ? q.Progress[index] : 0;
-        count = Math.Clamp(count, 0, Math.Max(0, goal));
-        bool done = q != null && (q.IsRewarded || q.Complete || goal > 0 && count >= goal);
+        var (count, goal, done) = At(d, q, index);
         return new(text, count, goal, log.Table.ConditionText(id, index, log.State) != text, done);
     }
+
+    static (long Count, long Goal, bool Done) At(QuestData d, QuestRecord q, int index)
+    {
+        long goal = d.Conditions[index].Goal, count = q == null ? 0 : q.IsRewarded ? goal : q.Progress != null && index < q.Progress.Length ? q.Progress[index] : 0;
+        count = Math.Clamp(count, 0, Math.Max(0, goal));
+        return (count, goal, q != null && (q.IsRewarded || q.Complete || goal > 0 && count >= goal));
+    }
+
+    /// <summary>The sign of a quest's state as it is now (<see cref="QuestLog.QuestStateName"/>); null without a record of it.</summary>
+    public string Sign(int id) => log.State?.Get(id) is { } q ? log.QuestStateName(q) : null;
+
+    /// <summary>A level as the journal writes a quest's.</summary>
+    public string LevelText(int level) => ClientFormat.Format(log.Table.Common("s_quest_standard_level"), level);
 
     /// <summary>The quest's level, 0 for one without data; whether every goal is met and only its end is left; and the first goal
     /// that is not met, -1 for none.</summary>
@@ -29,7 +40,7 @@ public sealed class QuestNotes(QuestLog log)
         if (log.Table.Quest(id) is not { } d) return (0, false, -1);
         if (log.State?.Get(id) is not { IsActive: true } q) return (d.Level, false, -1);
         if (q.Complete) return (d.Level, true, -1);
-        for (int i = 0; i < d.Conditions.Count; i++) if (!Goal(id, i).Done) return (d.Level, false, i);
+        for (int i = 0; i < d.Conditions.Count; i++) if (!At(d, q, i).Done) return (d.Level, false, i);
         return (d.Level, false, -1);
     }
 

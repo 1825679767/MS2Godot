@@ -37,9 +37,9 @@ public class PhoneQuestWindowTests
         public double Now;
         public int Wakes;
 
-        public Win(int quests = 30, PhoneScreen? screen = null)
+        public Win(int quests = 30, PhoneScreen? screen = null, double text = 1)
         {
-            W = new PhoneQuestWindow(new PhoneKit(new PhoneMetrics(screen ?? PhonePartsTests.Phone, PhoneQuestWindow.LayoutWidth), new PhonePartsTests.Letters())) { Clock = () => Now };
+            W = new PhoneQuestWindow(new PhoneKit(new PhoneMetrics(screen ?? PhonePartsTests.Phone, PhoneQuestWindow.LayoutWidth, text), new PhonePartsTests.Letters())) { Clock = () => Now };
             var q = W.Quests;
             q.Report = (name, args) => Sent.Add(name + "(" + string.Join(",", args) + ")");
             q.CanTrack = () => { Sent.Add("CanAdd"); return Room; };
@@ -311,6 +311,29 @@ public class PhoneQuestWindowTests
         Assert.That(bytes, Is.Zero);
         c.Tap(c.W.List, "quest 3");
         Assert.That(c.Drawn(), Is.EqualTo("title bar list"), "the row's frame");
+    }
+
+    /// <summary>A shut chapter hides the chosen quest's row; the sign over its story stays.</summary>
+    [Test]
+    public void TheChosenQuestKeepsItsSignWithoutItsRow()
+    {
+        var c = new Win(3);
+        string Sign() { c.W.Settle(); return c.W.Detail.Parts.Concat(c.W.Detail.List.Parts).First(p => p.Name == "state picture").Icons.Single().Name; }
+        void Rows(bool open)
+        {
+            var q = Quest(7);
+            q.Icon = "satisfied_epic";
+            c.W.Quests.SetList(new QuestLogNode { Type = QuestLogTree.TypeOpen, Nodes = new() { Chapter(1, open, q) } });
+        }
+        Rows(true);
+        c.W.Quests.SetDetail(Detail(7));
+        string sign = Sign();
+        Rows(false);
+        Assert.That(c.W.Quests.RowOf(7), Is.LessThan(0));
+        c.W.Quests.SetDetail(Detail(7));     // the client fills it in again
+        Assert.That(Sign(), Is.EqualTo(sign));
+        c.W.Quests.SetDetail(Detail(8));
+        Assert.That(Sign(), Is.Not.EqualTo(sign), "another quest does not take it over");
     }
 
     /// <summary>Every part lies in its area, whatever the screen is; the rows of a chapter's quests are as wide as the chapter.</summary>

@@ -276,10 +276,17 @@ public sealed class QuestDialogController : UiController
     public int GetSelectedID() => Native != null ? Native.SelectedId : Rt.ToInt32(Host.Invoke("getSelectedID"));
 
     /// <summary>vfunc_o178_6 @0x141a9ada0 (:630): a quest's tracking changed; RefreshTab when open. vfunc_o178_3 (progress)
-    /// is empty.</summary>
+    /// is empty: <see cref="OnQuestProgress"/>.</summary>
     public void OnQuestTracking()
     {
         if (Open) RefreshTab();
+    }
+
+    /// <summary>A quest's goals moved on. The client's log does nothing (vfunc_o178_3); a window of ours that shows the counts is
+    /// told (port extension).</summary>
+    public void OnQuestProgress(int id)
+    {
+        if (Open) Native?.Progressed(id);
     }
 
     void RefreshAll()

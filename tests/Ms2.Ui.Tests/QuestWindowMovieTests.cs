@@ -429,6 +429,80 @@ public partial class QuestWindowMovieTests
         }
     }
 
+    /// <summary>A player whose one quest can move on.</summary>
+    sealed class Moving(IQuestState all, int id) : IQuestState
+    {
+        public QuestRecord Now = all.Get(id);
+        public IReadOnlyList<QuestRecord> Records => all.Records.Select(q => q.Id == id ? Now : q).ToList();
+        public QuestRecord Get(int questId) => questId == id ? Now : all.Get(questId);
+        public bool CanStart(int questId) => all.CanStart(questId);
+        public int PlayerLevel => all.PlayerLevel;
+        public long CharacterId => all.CharacterId;
+        public bool NpcFieldOpen(int npcId, int fieldId) => all.NpcFieldOpen(npcId, fieldId);
+    }
+
+    /// <summary>A goal's count goes on while the phone's journal shows its quest: the row and the goal say so, the place in the texts
+    /// stays, and with the last one the quest has the sign of a ready one. Nothing is asked of the client for it.</summary>
+    [Test, GameData]
+    public void AGoalsCountGoesOnInThePhonesJournal()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        var table = j.C.Log.Table;
+        var q = j.State.Records.First(q => q.IsActive && !q.Complete && table.Quest(q.Id).Type == 0 && table.Quest(q.Id).Conditions is { Count: > 0 } c && c[0].Goal > 1);
+        var state = new Moving(j.State, q.Id);
+        j.C.Log.State = state;
+        var (goals, w) = (table.Quest(q.Id).Conditions, j.Phone.Window);
+        j.C.SelectQuest(q.Id);
+        j.Pass(30);
+        Assert.That(w.Quests.Id, Is.EqualTo((uint)q.Id));
+        string Row() { w.Settle(); return w.List.Find("quest " + q.Id).Texts[1].Text; }
+        string Count() { w.Settle(); return w.Detail.Find("count 0").Label; }
+        string Sign() { w.Settle(); return string.Join(" ", w.Detail.Parts.Concat(w.Detail.List.Parts).First(p => p.Name == "state picture").Icons.Select(i => i.Name)); }
+        var listeners = new QuestEventListeners { QuestLog = () => j.C, Data = table.Quest };
+        Assert.That(Count(), Is.EqualTo("0/" + goals[0].Goal));
+        string sign = Sign();
+        j.Take();
+
+        var counts = new long[goals.Count];
+        counts[0] = 1;
+        state.Now = q with { Progress = counts };
+        listeners.Progress(q.Id);
+        j.Pass(2);
+        Assert.That(Count(), Is.EqualTo("1/" + goals[0].Goal));
+        Assert.That(Row(), Does.EndWith("1 of " + goals[0].Goal));
+        Assert.That(Sign(), Is.EqualTo(sign));
+
+        state.Now = q with { Progress = goals.Select(g => (long)g.Goal).ToArray(), Complete = true };
+        listeners.Progress(q.Id);
+        j.Pass(2);
+        Assert.That(Sign(), Is.Not.EqualTo(sign));
+        Assert.That(j.Take(), Is.Empty);
+    }
+
+    /// <summary>However long the goal's text is, the row says how far it is.</summary>
+    [Test, GameData]
+    public void ALongGoalKeepsItsCountInTheRow()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        j.Pass(30);
+        var w = j.Phone.Window;
+        int cut = 0, seen = 0;
+        for (int i = 0; i < w.Quests.RowCount; i++)
+        {
+            w.List.List.Scroll.Jump(w.List.List.Content / w.Quests.RowCount * i); w.Mark(w.List); w.Settle();
+            if (w.Quests.Row(i) is not { Id: > 0 } n || w.List.Find("quest " + n.Id) is not { Texts.Count: > 1 } p) continue;
+            var (_, ready, next) = w.Notes.Of((int)n.Id);
+            if (ready || next < 0 || w.Notes.Goal((int)n.Id, next) is not { Counted: true } g) continue;
+            seen++;
+            var note = p.Texts[1];
+            if (note.Text.Contains('\u2026')) cut++;
+            Assert.That(note.Text, Does.EndWith($"{g.Count} of {g.Goal}"));
+            Assert.That(note.X + w.Kit.Width(note.Text, note.Size), Is.LessThanOrEqualTo(p.Box.Right));
+        }
+        TestContext.Out.WriteLine($"rows with a count {seen}, cut {cut}");
+        Assert.That(cut, Is.Positive);
+    }
+
     [Test, GameData]
     public void TheFactionQuestsHaveTheirCategoryAsInTheMovie()
     {

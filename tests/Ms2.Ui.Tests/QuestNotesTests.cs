@@ -1,5 +1,6 @@
 using Ms2.Quest;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -58,6 +59,9 @@ public class QuestNotesTests
         var q = table.Quests.First(q => q.Conditions.Count > 0 && q.Level > 9);
         var w = new PhoneQuestWindowTests.Win().W;
         w.Notes = Of(new QuestShotState(table, 45, new[] { q.Id })).Notes;
+        string level = PhoneMarkup.Text(w.Notes.LevelText(q.Level));
+        TestContext.Out.WriteLine($"level {q.Level}: '{level}'");
+        Assert.That(level, Does.Contain(q.Level.ToString()).And.Not.Contain("{").And.Not.Contain("$"));
         string Under(string name)
         {
             var row = PhoneQuestWindowTests.Quest((uint)q.Id);
@@ -66,9 +70,9 @@ public class QuestNotesTests
             w.Settle();
             return w.Areas.First(a => a.Name == "list").List.Parts.First(p => p.Name == "quest " + q.Id).Texts[1].Text;
         }
-        Assert.That(Under("a name"), Does.StartWith("Lv. " + q.Level));
-        Assert.That(Under($"a name (Lv. {q.Level})"), Does.Not.Contain("Lv."));
-        Assert.That(Under("a name (2)"), Does.StartWith("Lv. " + q.Level));
+        Assert.That(Under("a name"), Does.StartWith(level));
+        Assert.That(Under($"a name (Lv. {q.Level})"), Does.Not.Contain(level));
+        Assert.That(Under("a name (2)"), Does.StartWith(level));
     }
 
     /// <summary>In a long-played character's journal each chapter counts its finished quests, a quest with every goal met is ready, and
@@ -91,6 +95,29 @@ public class QuestNotesTests
         }
         Assert.That(state.Records.Count(q => q.Complete && q.IsActive), Is.GreaterThan(0));
         Assert.That(notes.Tracked(), Is.EqualTo(state.Records.Count(q => q.IsActive && log.TrackingState(q) != 0)).And.GreaterThan(0));
+    }
+
+    /// <summary>The sign of a quest is its state's now; one that was never taken has none.</summary>
+    [Test, GameData]
+    public void ASignIsTheStateOfNow()
+    {
+        var state = QuestShotState.Played(Table, 45);
+        var (notes, log) = Of(state);
+        foreach (var q in state.Records) Assert.That(notes.Sign(q.Id), Is.EqualTo(log.QuestStateName(q)));
+        Assert.That(state.Records.Where(q => q.IsActive).Select(q => notes.Sign(q.Id)).Distinct().Count(), Is.GreaterThan(1));
+        Assert.That(notes.Sign(-5), Is.Null);
+    }
+
+    /// <summary>The line under a name asks for the goal a quest is at with every row that is made: that writes no text.</summary>
+    [Test, GameData]
+    public void WhereAQuestIsMakesNothing()
+    {
+        var ids = Table.Quests.Where(q => q.Conditions.Count > 1).Select(q => q.Id).Take(50).ToArray();
+        var notes = Of(new QuestShotState(Table, 45, ids)).Notes;
+        foreach (int id in ids) notes.Of(id);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) foreach (int id in ids) notes.Of(id);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero);
     }
 
     /// <summary>A quest the client has no data of has no goal and no level.</summary>

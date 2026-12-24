@@ -612,7 +612,7 @@ public sealed class QuestLog
     /// QuestStateName: "fail" when expired; when complete "satisfied_epic" (epic), "satisfied_event" (event),
     /// "satisfied_repeat" (a repeatable world or type 6 quest) or "satisfied"; "complete" when rewarded; else "progress".
     /// </summary>
-    string QuestStateName(QuestRecord q)
+    public string QuestStateName(QuestRecord q)
     {
         if (q.Expired) return "fail";
         if (q.Complete)
