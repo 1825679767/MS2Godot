@@ -128,3 +128,23 @@ The wider side inset counts on both sides, so the buttons keep their place when 
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
 - `game/scripts/Field.cs` (`TouchLook`): the camera drag.
+
+## Text entry with the phone's keyboard
+
+A native window's text line is a `NativeTextField` (`src/Ms2.Ui/Hud/NativeTextField.cs`) drawn by a `NativeFieldView`. The
+same line takes a desktop keyboard, a desktop input method and the phone's keyboard. A phone needs these beyond a desktop:
+
+- **Asking for the keyboard.** It opens when a field gets the focus and touch is played with, and closes when the focus goes.
+- **The keyboard's own copy.** Android's keyboard edits a copy of the text and sends the difference as key events: deletes,
+  then characters. A corrected word or a changed Korean syllable comes as that too, so the line always holds finished text
+  and has nothing to underline there. When the text changes in any other way (sent, history, a link put in, the caret moved
+  with a finger) the copy is old, so the keyboard is shown again with the new text (`PadVirtualKeyboard.Follow`).
+- **No false selection.** Any selection end given to Android counts as a selection, also an empty one; it then sends one
+  delete for a whole replaced word. Without a selection the end is -1.
+- **The room it takes.** The window ends above the keyboard, whose height only the phone knows.
+
+On a desktop the syllable being composed is in the line, underlined; a button that uses the text finishes it first, and the
+characters the system then sends for it are not typed twice.
+
+Only a phone can show: how suggestions and corrections arrive from each keyboard, Korean and Japanese keyboards, the
+keyboard's real height and when it reports it, the back key, and showing the keyboard again in the middle of a syllable.

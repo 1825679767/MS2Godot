@@ -215,6 +215,40 @@ public sealed partial class TextPainter
         return font == null ? 0 : Shape(text, style.FontClass, ramp, font).Width * style.Size * scaleY / ramp;
     }
 
+    /// <summary>Where the pen stands before each character of a line and behind its last, in the units <see cref="Width"/> has.
+    /// The characters of one glyph all but the first have the place behind it.</summary>
+    public double[] Pens(PaintStyle style, string text, float scaleY = 1)
+    {
+        var at = new double[(text?.Length ?? 0) + 1];
+        if (at.Length == 1 || style == null) return at;
+        int ramp = (int)TextNode.CachedSize(style.Size * scaleY * Scale, false);
+        var font = assets.FontFor(style.FontClass, false, 0, UiAssets.HalfSubpixel(ramp));
+        if (font == null) return at;
+        double k = style.Size * scaleY / ramp, pen = 0;
+        // a glyph names its characters by code point; a character of two halves is one there and two here
+        int point = 0, i = 0;
+        foreach (ref readonly var g in Shape(text, style.FontClass, ramp, font).Glyphs.AsSpan())
+        {
+            for (; point < g.End && i < text.Length; point++)
+            {
+                at[i] = point <= g.Start ? pen : pen + g.Advance * g.Repeat * k;
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { i++; at[i] = pen + g.Advance * g.Repeat * k; }
+                i++;
+            }
+            pen += g.Advance * g.Repeat * k;
+        }
+        for (; i <= text.Length; i++) at[i] = pen;
+        return at;
+    }
+
+    /// <summary><see cref="Width"/> up to whole raster pixels, as a movie's field measures a line it makes smaller to fit
+    /// (<see cref="TextNode.TextAutoSizeScale"/>).</summary>
+    public float WholeWidth(PaintStyle style, string text, float scaleY = 1)
+    {
+        float raster = style.Size * scaleY / (int)TextNode.CachedSize(style.Size * scaleY * Scale, false);
+        return MathF.Ceiling(Width(style, text, scaleY) / raster - 1e-3f) * raster;
+    }
+
     void Face(TextServer ts, Rid ci, Run run, int ramp, Vector2 offset, Color color)
     {
         float pen = 0;

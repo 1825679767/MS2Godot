@@ -216,7 +216,8 @@ public partial class FrontEndPadLayer : Node
             if (padInUse && !shared.CursorMode && !hud.PadKeysTakenBeforeTyping
                 && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
                 ReopenSteamKeyboard();
-            SyncVirtualKeyboard(padInUse);
+            // a finger that plays has no keys either; once its keyboard is up it stays with the field
+            SyncVirtualKeyboard(padInUse || Osk == OskPath.Native && (hud.TouchPlays || osk.Shown));
             return;
         }
         bool isFrontEnd = IsFrontEndScene(scene);
@@ -275,6 +276,7 @@ public partial class FrontEndPadLayer : Node
         if (!padInUse && !osk.Shown) return;
         object focusOwner = padInUse ? ReadFocusOwner() : null;
         osk.Sync(padInUse, focusOwner, readOskTarget);
+        if (Osk == OskPath.Native) osk.Follow(focusOwner, Ms2.Ui.Hud.NativeTextField.Of(focusOwner)?.KeyboardVersion ?? 0, readOskTarget);
         oskView = null;
         oskControl = null;
     }
@@ -320,7 +322,7 @@ public partial class FrontEndPadLayer : Node
         if (oskControl is LineEdit le)
             return new PadVirtualKeyboard.Target(le, le.Text ?? "", le.Secret, false, le.MaxLength > 0 ? le.MaxLength : -1,
                 le.HasSelection() ? le.GetSelectionFromColumn() : le.CaretColumn,
-                le.HasSelection() ? le.GetSelectionToColumn() : le.CaretColumn);
+                le.HasSelection() ? le.GetSelectionToColumn() : -1);
         if (oskControl is TextEdit te)
             return new PadVirtualKeyboard.Target(te, te.Text ?? "", false, true, -1, -1, -1);
         return default;
@@ -343,6 +345,7 @@ public partial class FrontEndPadLayer : Node
             return;
         }
         var kind = target.Password ? DisplayServer.VirtualKeyboardType.Password
+            : target.Numeric ? DisplayServer.VirtualKeyboardType.Number
             : target.Multiline ? DisplayServer.VirtualKeyboardType.Multiline
             : DisplayServer.VirtualKeyboardType.Default;
         DisplayServer.VirtualKeyboardShow(target.Text, rect, kind, target.MaxLength, target.SelectionStart, target.SelectionEnd);

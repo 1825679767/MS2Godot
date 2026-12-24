@@ -42,6 +42,26 @@ public class PadVirtualKeyboardTests
     }
 
     [Test]
+    public void AKeyboardWithACopyOfTheTextIsShownAgainWhenTheTextChangedWithoutIt()
+    {
+        var shown = new List<PadVirtualKeyboard.Target>();
+        var osk = new PadVirtualKeyboard(t => shown.Add(t), () => { });
+        var p = Movie();
+        var f = Field(p, "one");
+        PadVirtualKeyboard.Target Read() => PadVirtualKeyboard.ForTextField(f);
+        void Frame(int version) { osk.Sync(true, f, Read); osk.Follow(f, version, Read); }
+        Frame(4); Frame(4);
+        Assert.That(shown.Count, Is.EqualTo(1), "just shown with the text as it is");
+        f.text = "two";
+        Frame(5); Frame(5);
+        Assert.That((shown.Count, shown[^1].Text), Is.EqualTo((2, "two")));
+        osk.Sync(true, null, Read);
+        osk.Follow(null, 0, Read);
+        Frame(9);
+        Assert.That(shown.Count, Is.EqualTo(3), "shown anew once, not twice");
+    }
+
+    [Test]
     public void ShowsOnFocusWithPadHidesOnBlurAndDoesNothingWithoutPad()
     {
         var shown = new List<PadVirtualKeyboard.Target>();
