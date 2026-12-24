@@ -289,6 +289,11 @@ public partial class TrackerPartyLookDriver : Node
         if (Arg("--part") != "tracker") await Members(setting + "-party", () => { }, new Vector2(150, 55));
     }
 
+    /// <summary>The dialogs of a parent in the order they are drawn. One that was replaced keeps its slot until its nodes are freed, so a
+    /// dialog's own index moves while a neighbour changes too.</summary>
+    static string Order(Node parent) => string.Join(" ", parent.GetChildren().OfType<MovieDialog>().Where(d => !d.Released && !d.IsQueuedForDeletion())
+        .Select(d => d.Host?.Controller?.Movie));
+
     /// <summary>Changed back and forth while they run, the parts keep their place among the HUD's and still take the mouse.</summary>
     async Task Switches()
     {
@@ -296,12 +301,12 @@ public partial class TrackerPartyLookDriver : Node
         foreach (var dialog in new Func<MovieDialog>[] { () => Tracker, () => Party })
         {
             var parent = dialog().GetParent();
-            int slot = dialog().GetIndex();
+            string order = Order(parent);
             for (int turn = 0; turn < 6; turn++)
             {
                 Mode(turn % 2 == 0);
                 await Frames(4);
-                if (dialog().GetParent() != parent || dialog().GetIndex() != slot) Fail($"switch {turn}: {dialog().Name} stands at {dialog().GetIndex()}, not {slot}");
+                if (dialog().GetParent() != parent || Order(parent) != order) Fail($"switch {turn}: the dialogs stand in the order {Order(parent)}, not {order}");
                 var o = (AsDisplayObject)dialog().Host.Entity;
                 var (x, y) = o.LocalToGlobal(150, 60);
                 if (dialog().Player.MouseTarget(x, y) is not AsDisplayObject under || under is AsStage) Fail($"switch {turn}: {dialog().Name} does not take the mouse");
