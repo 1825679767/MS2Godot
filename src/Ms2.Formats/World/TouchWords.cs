@@ -44,7 +44,7 @@ public static partial class TouchWords
     /// <summary>What no finger does: a click with Shift, Control or another key held, a pad's stick, and the right click on
     /// somebody's character in the field.</summary>
     static readonly Regex NoFinger = Rx(@"(?<![a-z])(?:shift|ctrl|strg)(?![a-z])|gamepad|umschalt|回车|组合键|快捷键与|hold the .{1,24} key and (?:right|left|double)[- ]?click"
-        + "|\\]~(?:\u30AD\u30FC|\u952E) \\+|\\]~\uD0A4 \\+ \uB9C8\uC6B0\uC2A4|\uC2A4\uD2F1 \uB354\uBE14"
+        + "|\\]~(?:\u30AD\u30FC|\u952E) \\+|\\]~\uD0A4 \\+ \uB9C8\uC6B0\uC2A4|\uC2A4\uD2F1\uC744? \uB354\uBE14|\uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8"
         + @"|right[- ]?click(?:ing)?(?: on)?(?: a| the| their)?(?: different)? characters?\b|rechts auf seinen charakter|em cima do personagem|キャラクターを~右クリック|右键~点击想要"
         + "|\uCE90\uB9AD\uD130\uB97C \uC6B0\uD074\uB9AD");
 
@@ -110,6 +110,17 @@ public static partial class TouchWords
         (@"マウス(?:カーソル|ポインター?)?を~(?:合わせれば|乗せれば|のせれば)", "長押しすれば"),
         (@"マウスでドラッグ", "ドラッグ"),
         // Korean
+        ("(?<=\uD0A4\uB97C )\uB354\uBE14~\uD074\uB9AD~\uD558\uAC70\uB098", "\uB450 \uBC88 \uB204\uB974\uAC70\uB098"),
+        ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uB610\uB294~(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uC73C\uB85C", "\uAE38\uAC8C \uB20C\uB7EC"),
+        ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uB610\uB294", "\uAE38\uAC8C \uB204\uB974\uAC70\uB098"),
+        ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~(?:\uD55C~)?\uD6C4", "\uAE38\uAC8C \uB204\uB978 \uD6C4"),
+        ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uD558\uACE0", "\uAE38\uAC8C \uB204\uB974\uACE0"),
+        ("\uB9C8\uC6B0\uC2A4 \uC62C\uB824(?= )", "\uB20C\uB7EC\uC11C"),
+        ("(?<=\uC544\uC774\uCF58)\uC5D0 \uB9C8\uC6B0\uC2A4 \uCEE4\uC11C\uB97C \uC62C\uB9AC\uBA74", "\uC744 \uAE38\uAC8C \uB204\uB974\uBA74"),
+        ("(?:\uB9C8\uC6B0\uC2A4 (?:\uC88C~)?|\uC88C~)\uD074\uB9AD~\uC73C\uB85C", "\uB20C\uB7EC"),
+        ("(?:\uB9C8\uC6B0\uC2A4 )?\uC88C~\uD074\uB9AD \uD6C4", "\uB204\uB978 \uD6C4"),
+        ("\uB9C8\uC6B0\uC2A4\uB85C \uB4DC\uB798\uADF8", "\uB4DC\uB798\uADF8"),
+        ("\uB9C8\uC6B0\uC2A4~\uD720\uC744 \uC870\uC815\uD558\uBA74", "\uB450 \uC190\uAC00\uB77D\uC73C\uB85C \uC870\uC815\uD558\uBA74"),
         ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uB9CC~\uD558\uBA74", "\uAE38\uAC8C \uB204\uB974\uAE30\uB9CC \uD558\uBA74"),
         ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uD558\uC2DC\uBA74", "\uAE38\uAC8C \uB204\uB974\uC2DC\uBA74"),
         ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uD558\uBA74", "\uAE38\uAC8C \uB204\uB974\uBA74"),

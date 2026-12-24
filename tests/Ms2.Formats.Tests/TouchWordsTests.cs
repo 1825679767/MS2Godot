@@ -18,6 +18,16 @@ public class TouchWordsTests
     [TestCase("Clique duas vezes para abrir.", "Mantenha o dedo para abrir.")]
     [TestCase("ダブルクリックで開きます。", "長押しで開きます。")]
     [TestCase("双击打开", "长按打开")]
+    [TestCase("\uB9C8\uC6B0\uC2A4 \uC62C\uB824 \uBA54\uB274 \uD3BC\uCE58\uAE30", "\uB20C\uB7EC\uC11C \uBA54\uB274 \uD3BC\uCE58\uAE30")]
+    [TestCase("\uC6B0\uD074\uB9AD \uB610\uB294 \uB4DC\uB798\uADF8\uD574\uC11C\\n\uBB34\uAE30 \uC2AC\uB86F\uC5D0 \uC7A5\uCC29\uD558\uAE30", "\uAE38\uAC8C \uB204\uB974\uAC70\uB098 \uB4DC\uB798\uADF8\uD574\uC11C\\n\uBB34\uAE30 \uC2AC\uB86F\uC5D0 \uC7A5\uCC29\uD558\uAE30")]
+    [TestCase("\uC544\uC774\uD15C\uC744 \uB354\uBE14\uD074\uB9AD \uD6C4, \uC120\uD0DD\uD55C\uB2E4", "\uC544\uC774\uD15C\uC744 \uAE38\uAC8C \uB204\uB978 \uD6C4, \uC120\uD0DD\uD55C\uB2E4")]
+    [TestCase("\uC544\uC774\uD15C\uC744 \uB354\uBE14\uD074\uB9AD\uD55C \uD6C4, \uC120\uD0DD\uD55C\uB2E4", "\uC544\uC774\uD15C\uC744 \uAE38\uAC8C \uB204\uB978 \uD6C4, \uC120\uD0DD\uD55C\uB2E4")]
+    [TestCase("\uC544\uC774\uD15C\uC744 \uB354\uBE14\uD074\uB9AD\uD558\uACE0 \uC120\uD0DD\uD558\uBA74", "\uC544\uC774\uD15C\uC744 \uAE38\uAC8C \uB204\uB974\uACE0 \uC120\uD0DD\uD558\uBA74")]
+    [TestCase("\uC77C\uBC18 \uACF5\uACA9 \uD0A4\uB97C \uB354\uBE14\uD074\uB9AD\uD558\uAC70\uB098, \uB204\uB978 \uC0C1\uD0DC\uC5D0\uC11C", "\uC77C\uBC18 \uACF5\uACA9 \uD0A4\uB97C \uB450 \uBC88 \uB204\uB974\uAC70\uB098, \uB204\uB978 \uC0C1\uD0DC\uC5D0\uC11C")]
+    [TestCase("\uC544\uC774\uCF58\uC5D0 \uB9C8\uC6B0\uC2A4 \uCEE4\uC11C\uB97C \uC62C\uB9AC\uBA74", "\uC544\uC774\uCF58\uC744 \uAE38\uAC8C \uB204\uB974\uBA74")]
+    [TestCase("\uB9C8\uC6B0\uC2A4 \uC88C\uD074\uB9AD \uD6C4 \uB4DC\uB798\uADF8\uD558\uBA74", "\uB204\uB978 \uD6C4 \uB4DC\uB798\uADF8\uD558\uBA74")]
+    [TestCase("\uB9C8\uC6B0\uC2A4\uB85C \uB4DC\uB798\uADF8\uD574\uC11C \\n\uC544\uC774\uD15C \uC62C\uB9AC\uAE30", "\uB4DC\uB798\uADF8\uD574\uC11C \\n\uC544\uC774\uD15C \uC62C\uB9AC\uAE30")]
+    [TestCase("\uB9C8\uC6B0\uC2A4\uD720\uC744 \uC870\uC815\uD558\uBA74", "\uB450 \uC190\uAC00\uB77D\uC73C\uB85C \uC870\uC815\uD558\uBA74")]
     public void MouseWordsBecomeAFingers(string text, string want) => Assert.That(TouchWords.Swapped(text), Is.EqualTo(want));
 
     /// <summary>Texts without a mouse word, and those that ask for what no finger does, are the same string: never half swapped.</summary>
@@ -25,6 +35,8 @@ public class TouchWordsTests
     [TestCase("A mouse lives in this wheel house.")]
     [TestCase("Shift + left-click to link the item, right-click to use it.")]
     [TestCase("Right-click on a character to trade.")]
+    [TestCase("\uC88C\uCE21 \uC2A4\uD2F1\uC744 \uB354\uBE14\uD074\uB9AD")]
+    [TestCase("\uC7A5\uCC29 \uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8 \uC6B0\uD074\uB9AD\uD558\uBA74")]
     public void OtherTextsStay(string text) => Assert.That(TouchWords.Swapped(text), Is.SameAs(text));
 
     [TestCase("$s_tooltip_minimap_worldmap", "<FONT size='15' >World Map [M]</FONT>\\nView it.", "<FONT size='15' >World Map</FONT>\\nView it.")]
