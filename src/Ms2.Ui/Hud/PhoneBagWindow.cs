@@ -24,7 +24,7 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     public const string ClosedPicture = KindMark + "lock";
 
     /// <summary>The picture of a category, null for one that has a name only.</summary>
-    static string CategoryPicture(int tab) => tab >= 0 && tab < CategoryFrames.Length && CategoryFrames[tab] is >= 0 and var f ? Menu + f : null;
+    internal static string CategoryPicture(int tab) => tab >= 0 && tab < CategoryFrames.Length && CategoryFrames[tab] is >= 0 and var f ? Menu + f : null;
 
     /// <summary>Of each tab of the bag, the frame of the menu's pictures.</summary>
     static readonly int[] CategoryFrames = CategoryFramesOf();
