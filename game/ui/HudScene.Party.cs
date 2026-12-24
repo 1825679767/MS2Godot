@@ -185,6 +185,7 @@ public partial class HudScene
             AchieveName = id => live != null ? AchieveTextsFor(live.Achieves).Name(id) : "",
             EffectName = id => tables.AdditionalDescription(id, 1, "name") ?? "",
             RecordOf = id => live?.DungeonRecordOf((uint)id),
+            SelfLevel = () => hudModel.Player.Level,
             DungeonName = id => tables.FieldEnteranceName(id),
             Key = k => tables.Common(k) ?? "",
             Common = id => tables.Common(id) ?? "",

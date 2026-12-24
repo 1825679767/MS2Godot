@@ -125,7 +125,7 @@ public partial class HudScene
         var c = new DungeonRoomDialogController(partyBook)
         {
             PreloadTables = tables,
-            Records = live?.DungeonRecords ?? new DungeonRecordBook(),
+            Records = live?.DungeonRecords ?? new DungeonRecordBook { PlayerLevel = () => hudModel.Player.Level },
             Send = p =>
             {
                 if (live != null) live.SendParty(p);
@@ -243,6 +243,17 @@ public partial class HudScene
         ? "closed"
         : $"open load={dungeonRoomMovie?.Loaded} room={dungeonRoom.Room?.Id} group={dungeonRoom.CurrentGroup} rooms={dungeonRoom.Rooms.Count} " +
           $"groups={dungeonRoom.GroupIds.Count} portal={dungeonRoom.PortalId} panel={(dungeonRoom.Panel != null)}";
+
+    /// <summary>Scripted runs: which of the room panel's helper widgets show, a letter each: h find a helper, m find a member, c the
+    /// helper reward's coin, x change the expert.</summary>
+    public string DungeonRoomHelperWidgets()
+    {
+        if (!DungeonRoomOpen || dungeonRoomMovie?.Host is not { } h || h.Child("m_dungeonInfo") is not { } info) return "closed";
+        string shown = "";
+        foreach (var (letter, name) in new[] { ("h", "m_findHelperButton"), ("m", "m_findMemberButton"), ("c", "m_helpCoinInfo"), ("x", "m_changeExpertButton") })
+            if (h.Child(name, info) is { } w && Ms2.Avm2.Rt.ToBoolean(h.Get(w, "visible"))) shown += letter;
+        return shown;
+    }
 
     /// <summary>Scripted runs: the open window's list row of <paramref name="room"/> selected (m_dungeonList's selectedIndex, whose
     /// listIndexChange is a row click's), as a player picks rooms of one group in the same window; false when the room is not listed.</summary>
