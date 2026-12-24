@@ -361,8 +361,11 @@ public sealed class GuildBook
     /// <summary>GetGuildName.</summary>
     public string GuildName => Info?.Name ?? "";
     /// <summary>GetCapacity (guilddef_1.cpp:1136): the larger of the guild level's capacity and the server's limit (f50); the
-    /// server's alone without a property row.</summary>
-    public int Capacity => Info == null ? 0 : Math.Max(Property?.Invoke(GuildLevel)?.Capacity ?? 0, Info.MaxMembers);
+    /// server's alone without a property row, and on the global client without its guild levels (<see cref="LevelCapacity"/>).</summary>
+    public int Capacity => Info == null ? 0 : Math.Max(LevelCapacity ? Property?.Invoke(GuildLevel)?.Capacity ?? 0 : 0, Info.MaxMembers);
+    /// <summary>The guild level's capacity counts: always on the Korean client, with feature GuildSystem01 (0x80) on the global one
+    /// (0x1404cd1c0 there).</summary>
+    public bool LevelCapacity = true;
     /// <summary>GetMemberCount.</summary>
     public int MemberCount => Info?.Members.Count ?? 0;
 
