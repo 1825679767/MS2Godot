@@ -54,7 +54,7 @@ public class ItemEnchantDialogTests
         /// <summary>The boxes the window took back.</summary>
         public readonly List<MessageBoxData> Taken = new();
 
-        public Rig(byte expMode = 1)
+        public Rig(byte expMode = 1, Action<Rig> before = null)
         {
             Packs();
             Model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -71,6 +71,7 @@ public class ItemEnchantDialogTests
             C.CloseBox = Taken.Add;
             C.BoxText += OkBoxes.Add;
             C.Closed += () => Closed++;
+            before?.Invoke(this);
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
@@ -117,6 +118,24 @@ public class ItemEnchantDialogTests
                 resultId == 0 ? RealId() : resultId, 1, resultCount);
 
         public object Get(object o, string k) => Host.Get(o, k);
+    }
+
+    /// <summary>An item given from outside is picked as a click on it in the window's list picks it, before the load and while the
+    /// window is open.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPicked()
+    {
+        var r = new Rig(before: x => { x.Add(5); x.Add(6); x.C.FirstItem = 5; });
+        Assert.That(r.Sent.OfType<ItemEnchantLoadRequest>().Count(), Is.EqualTo(1));
+        int first = r.Sent.Count;
+        var click = new Rig(before: x => { x.Add(5); x.Add(6); });
+        click.Book.Select(5);
+        Assert.That(first, Is.EqualTo(click.Sent.Count), "once, and nothing else");
+        Assert.That(r.Sent[^1].GetType(), Is.EqualTo(click.Sent[^1].GetType()));
+        r.C.Pick(6);
+        Assert.That(r.Sent, Has.Count.EqualTo(first + 2), "the item and what the smith says to it");
+        Assert.That(r.C.FirstItem, Is.Zero, "it is picked once");
     }
 
     [GameData]

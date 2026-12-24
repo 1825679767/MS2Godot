@@ -89,7 +89,7 @@ public partial class PhonePageCheck : Node
             else if (a == Side)
             {
                 var v = new PhoneRect(a.Box.X + M.CellGap, a.Box.Y + M.CellGap, a.Box.W - 2 * M.CellGap, a.Box.H - 2 * M.CellGap);
-                Kit.Column(a.List, "kinds", v, M.S(204), Kinds.Select((k, i) => new PhoneKit.Cell("kind " + i, k, () => { Category = i; Mark(Side); }, Icon: "component_v1#export_common_mainmanu@0")).ToList(), Category);
+                Kit.Column(a, "kinds", v, M.S(204), Kinds.Select((k, i) => new PhoneKit.Cell("kind " + i, k, () => { Category = i; Mark(Side); }, Icon: "component_v1#export_common_mainmanu@0")).ToList(), Category);
             }
             else
             {
@@ -212,8 +212,10 @@ public partial class PhonePageCheck : Node
             page.Fill();
         });
         await State("written", () => page.Write("a word"), () => page.Write(""));
-        await State("swiped", () => { page.Grid.List.Scroll.Jump(137); page.Sheet.List.Scroll.Jump(91); page.Side.List.Scroll.Jump(150); page.Again(); },
-            () => { foreach (var a in new[] { page.Grid, page.Sheet, page.Side }) a.List.Scroll.Jump(0); page.Again(); });
+        // a finger holds the lists, so they may stand between two rows
+        void Hold(PhoneArea a, int at) { a.List.Scroll.Jump(at); a.List.Scroll.Press(0, 0); }
+        await State("swiped", () => { Hold(page.Grid, 137); Hold(page.Sheet, 91); Hold(page.Side, 150); page.Again(); },
+            () => { foreach (var a in new[] { page.Grid, page.Sheet, page.Side }) { a.List.Scroll.Cancel(); a.List.Scroll.Jump(0); } page.Again(); });
         await State("placing", page.Place, page.Back);
         await State("menu", page.OpenMenu, page.ClosePopup);
         await State("amounts", page.OpenAmounts, page.ClosePopup);
@@ -242,9 +244,14 @@ public partial class PhonePageCheck : Node
         var c = await Look(null);
         double from = y - metricsSwipe();
         int before = page.Grid.List.Scroll.Offset;
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 1; i <= 100; i++) Mouse(null, x, from - i);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = long.MaxValue;     // down, up and down again: what the runtime makes once is not a move's
+        for (int round = 0; round < 3; round++)
+        {
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 1; i <= 100; i++) Mouse(null, x, round == 1 ? from - 100 + i : from - i);
+            bytes = Math.Min(bytes, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
+        Check(bytes == 0, $"{bytes} bytes in 100 moves");
         Check(page.Grid.List.Scroll.Offset - before == 100, $"the list moved {page.Grid.List.Scroll.Offset - before} under a finger that moved 100");
         Check(!page.Dirty, "a swipe marks an area to be drawn again");
         GD.Print($"phone page swipe: {bytes} bytes in 100 moves");
@@ -270,9 +277,18 @@ public partial class PhonePageCheck : Node
             ("a button too small for a finger", "details / lock", a => { if (a.Find("lock") is { } p) p.Box = p.Box.Less(20); }),
             ("a text over a button", "details / details name", a => { if (a.Parts.FirstOrDefault(p => p.Kind == PhoneKind.Text) is { } p && a.Name == "details") { p.Name = "details name"; p.Texts[0] = p.Texts[0] with { Y = page.FootMiddle }; } }),
             ("a frame cut at the edge of its list", "grid / ", a => { if (a.Name == "grid") a.List.Rim = 0; }),
+            ("the frame of a slot under the edge of its list", "grid / list", a =>
+            {
+                if (a.Name != "grid") return;
+                a.List.Rim = page.M.Gap;
+                foreach (var p in a.List.Parts) p.Chosen = p.Box.Y == a.List.View.H + page.M.Gap;
+            }),
+            ("a cell cut at the end of its column", "kind", a => { if (a.Find("kinds next") != null) { a.List.View = a.List.View with { H = a.List.View.H - 20 }; a.List.Sized(); } }),
             ("a close button that leaves its edge", "title bar / close", a => { }),
             ("an amount out of the middle", "title bar / money", a => { }),
         };
+        var kinds = page.Kinds;
+        page.Kinds = Enumerable.Range(0, 24).Select(i => kinds[i % kinds.Length]).ToArray();     // more than a column of any screen holds
         foreach (var (name, part, put) in plants)
         {
             page.Plant = put;
@@ -290,6 +306,7 @@ public partial class PhonePageCheck : Node
         }
         // what is drawn elsewhere than the layout says
         page.Plant = null;
+        page.Kinds = kinds;
         page.Again();
         await Frames(3);
         canvas.Position += new Vector2(3, 0);

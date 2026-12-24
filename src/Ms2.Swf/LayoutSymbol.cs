@@ -44,7 +44,7 @@ public sealed class LayoutSymbol
     }
 
     /// <summary>What a frame of the timeline changes in a child; null for what it leaves.</summary>
-    public readonly record struct Move(int Frame, Matrix? Place, Tint? Color, bool? Visible);
+    public readonly record struct Move(int Frame, Matrix? Place, Tint? Color, bool? Visible, bool? Grey);
 
     /// <summary>A path's fill colour (as the layout spells it) and its points, x and y in turn.</summary>
     public readonly record struct Path(string Fill, float[] Points);
@@ -71,6 +71,8 @@ public sealed class LayoutSymbol
         public Matrix Place { get; internal set; } = Matrix.Identity;
         public Tint Color { get; internal set; } = Tint.None;
         public JsonNode Filters { get; internal set; }
+        /// <summary>Whether a colour matrix is among the filters that gives red, green and blue the same.</summary>
+        public bool Grey { get; internal set; }
         public Move[] Moves { get; internal set; } = [];
     }
 }

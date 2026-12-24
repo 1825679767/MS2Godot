@@ -20,6 +20,8 @@ public interface IItemColoringCustomize
     long EditItemUid { get; }
     /// <summary>Customize::GetEditItemId.</summary>
     int EditItemId { get; }
+    /// <summary>GetRarity of Customize::GetEditItem.</summary>
+    int EditItemRarity => 1;
     /// <summary>Customize::FUN_140cd2a00: anything of the edit item was changed.</summary>
     bool HasChanges { get; }
     bool IsEditItemColorChanged { get; }
@@ -543,7 +545,9 @@ public sealed class ItemColoringDialogController : UiController
     {
         var c = Customize;
         if (c == null || !c.IsEditItemColorChanged) return false;
-        string name = ItemName(c.EditItemId);
+        // :1339-1342: the edit item's name in its rarity's colour (CItem::FUN_140527b10, FUN_14183e930), empty without one
+        string name = c.HasEditItem
+            ? $"<FONT color='#{Model.Tables.Items.TextColor(c.EditItemRarity):x}'>{ItemName(c.EditItemId)}</FONT>" : "";
         ShowData(MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Model.Tables.Common(0x278), name), 1,
             (button, _) => { OnChangeItemAnswer(button, uid, index, next); return true; }));
         return true;

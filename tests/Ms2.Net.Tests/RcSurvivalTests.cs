@@ -151,6 +151,45 @@ public class RcSurvivalTests {
         Assert.That(ProtocolProfile.Gms2.Number(Outbound.MapleSurvival), Is.EqualTo((ushort) 0xAC));
     }
 
+    static byte[] Bytes(IOutPacket p, ProtocolProfile profile) {
+        var w = new ByteWriter();
+        if (p is IProfileOutPacket byProfile) byProfile.Write(w, profile); else p.Write(w);
+        return w.Buffer.AsSpan(0, w.Length).ToArray();
+    }
+
+    /// <summary>Every request's number on both wires. The global x64 client writes 1 to leave the queue (@0x140581d8d), 2 to accept the
+    /// match (@0x140581e94) and 5 to leave as a squad (@0x140582325); the Korean version 2, 1 and 2. The other numbers are shared.</summary>
+    [Test] public void RequestNumbersFollowTheProtocolOfTheSession() {
+        var kms = ProtocolProfile.Kms2525; var gms = ProtocolProfile.Gms2;
+        (byte Mode, byte Korean, byte Global)[] table = {
+            (MapleSurvivalRequest.Match, 0, 0), (MapleSurvivalRequest.Accept, 1, 2), (MapleSurvivalRequest.Cancel, 2, 1),
+            (MapleSurvivalRequest.SquadMatch, 4, 4), (MapleSurvivalRequest.Rejoin, 6, 6), (MapleSurvivalRequest.Refresh, 0x12, 0x12),
+        };
+        Assert.Multiple(() => {
+            foreach (var (mode, korean, global) in table) {
+                Assert.That(Bytes(new MapleSurvivalRequest(mode), kms), Is.EqualTo(new[] { korean }), $"Korean {mode}");
+                Assert.That(Bytes(new MapleSurvivalRequest(mode), gms), Is.EqualTo(new[] { global }), $"global {mode}");
+            }
+            Assert.That(Bytes(new MapleSurvivalSquadCancel(), kms), Is.EqualTo(new byte[] { 2 }));
+            Assert.That(Bytes(new MapleSurvivalSquadCancel(), gms), Is.EqualTo(new byte[] { 5 }));
+            Assert.That(Bytes(new MapleSurvivalRefuse(0), gms), Is.EqualTo(new byte[] { 3, 0 }));
+        });
+        // 5 is the global client's squad cancel, so the Korean version's season record request never goes there
+        IProfileOutPacket record = new MapleSurvivalRequest(MapleSurvivalRequest.SeasonRecord);
+        Assert.That((record.SentOn(kms), record.SentOn(gms)), Is.EqualTo((true, false)));
+        Assert.That(Bytes(new MapleSurvivalRequest(MapleSurvivalRequest.SeasonRecord), kms), Is.EqualTo(new byte[] { 5 }));
+    }
+
+    /// <summary>The pass window's box buys with the flag off on the global client (@0x140698958) and on in the Korean version; the bundle
+    /// window's two buttons are the same in both.</summary>
+    [Test] public void ThePassBuyFlagFollowsTheProtocolOfTheSession() {
+        byte Flag(MapleSurvivalBuyPass p, ProtocolProfile profile) { var b = Bytes(p, profile); Assert.That((b.Length, b[0], b[2]), Is.EqualTo((10, (byte)0x22, (byte)80))); return b[1]; }
+        var box = new MapleSurvivalBuyPass(true, 80) { PassBox = true };
+        Assert.That((Flag(box, ProtocolProfile.Kms2525), Flag(box, ProtocolProfile.Gms2)), Is.EqualTo(((byte)1, (byte)0)));
+        foreach (bool bundle in new[] { false, true })
+            Assert.That((Flag(new(bundle, 80), ProtocolProfile.Kms2525), Flag(new(bundle, 80), ProtocolProfile.Gms2)), Is.EqualTo(((byte)(bundle ? 1 : 0), (byte)(bundle ? 1 : 0))));
+    }
+
     [Test] public void UnknownModeReadsNothingMore() =>
         Assert.That(SurvivalPacket.Read(Hex("63 0102")).Mode, Is.EqualTo(0x63));
 

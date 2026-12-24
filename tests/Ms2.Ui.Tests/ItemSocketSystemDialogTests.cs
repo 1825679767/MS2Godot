@@ -121,6 +121,22 @@ public class ItemSocketSystemDialogTests
 
     static string[] Hexes(IEnumerable<IOutPacket> ps) => ps.Select(Hex).ToArray();
 
+    /// <summary>An item given from outside is picked on the page its sockets are on: the gemstones, or the unlocking while none is open.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPickedOnItsPage()
+    {
+        var r = new Rig(0);
+        var open = r.Equip(1); var shut = r.Equip(2, open: 0);
+        void Pick(long uid) { r.C.Pick(uid); for (int i = 0; i < 10; i++) r.Player.Tick(); }
+        Pick(1);
+        Assert.That((r.C.Page, (r.C.Page as GemStoneManagePage)?.Selected), Is.EqualTo((r.C.Pages[1], open)));
+        Pick(2);
+        Assert.That(r.C.Page, Is.SameAs(r.C.Pages[2]));
+        Assert.That(r.Sent.OfType<ItemSocketStageUnlockRequest>().Select(q => q.ItemUid), Is.EqualTo(new[] { shut.Uid }), "the server answers with the sockets to open");
+        Assert.That(r.C.FirstItem, Is.Zero);
+    }
+
     [GameData]
     [Test]
     public void EveryTabTurnsWithItsFeatureAndNothingIsSent()

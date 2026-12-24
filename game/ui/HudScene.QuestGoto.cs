@@ -84,7 +84,7 @@ public partial class HudScene
         i.DungeonClearMarked = dungeonClear.Marked;
         i.HomeConvenience = Ms2Godot.Net.LiveSession.Instance?.OwnsHome == true;     // FUN_1418fd280
         i.DirectQuestFindParty = Ms2.Ui.LobbyFeatures.IsEnabled(assets.Packs, Ms2.Ui.FeatureTable.Names[0xdc - 1]);
-        if (i.FieldExists == null || questInputsField != field) { questInputsField = field; i.FieldExists = f => f == field; }
+        if (i.FieldExists == null || questInputsField != field) { questInputsField = field; i.FieldExists = f => f == field && !OnGlobalSurvivalField(); }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var entry = live?.CurrentEntry;
         i.ServiceType = entry?.FieldType ?? 0;

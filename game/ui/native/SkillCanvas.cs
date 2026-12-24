@@ -103,8 +103,8 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
 
     // ---- states
 
-    string StateOf(SkillWindowHit hit, bool enabled = true) => !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
-    string SelectedStateOf(SkillWindowHit hit) => win.Hover != hit ? "selected_up" : win.Pressed == hit ? "selected_down" : "selected_over";
+    string StateOf(SkillWindowHit hit, bool enabled = true) => !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
+    string SelectedStateOf(SkillWindowHit hit) => win.Hover != hit ? "selected_up" : win.Down == hit ? "selected_down" : "selected_over";
 
     protected override void Move(double delta)
     {
@@ -430,6 +430,6 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
     {
         if (!ReferenceEquals(o, host.DragSprite) || host.DragSkill == 0 || win.IndexOf(host.DragSkill) is not (>= 0 and var i)) return null;
         if (win.Look(i).Icon is not { } path || image(path) is not { } icon) return null;
-        return new Sprite2D { Texture = icon, Centered = false, Scale = new Vector2((float)SkillWindow.IconSize, (float)SkillWindow.IconSize) / icon.GetSize() };
+        return new Sprite2D { Texture = icon, Scale = new Vector2((float)SkillWindow.IconSize, (float)SkillWindow.IconSize) / icon.GetSize() };
     }
 }

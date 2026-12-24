@@ -100,14 +100,15 @@ public class LayoutCodecTests
                 ?? Say(at + "last", (int?)c["last"] ?? int.MaxValue, k.Last) ?? Say(at + "clip", (int?)c["clipDepth"] ?? -1, k.Clip)
                 ?? Say(at + "visible", (bool?)c["visible"] != false, k.Visible) ?? Say(at + "blend", (int?)c["blend"] ?? 0, k.Blend)
                 ?? Say(at + "matrix", MatrixOf(c["matrix"]), k.Place) ?? Say(at + "color", TintOf(c["color"]) ?? LayoutSymbol.Tint.None, k.Color)
-                ?? Same(at + "filters", c["filters"], k.Filters);
+                ?? Same(at + "filters", c["filters"], k.Filters)
+                ?? Say(at + "grey", Greys(c["filters"]) == true, k.Grey);
             if (d != null) return d;
             var moves = List(c["moves"]);
             if (moves.Length != k.Moves.Length) return at + "move count";
             for (int m = 0; m < moves.Length; m++)
             {
                 var v = moves[m];
-                var want = new LayoutSymbol.Move((int)v["frame"], (bool?)v["hasMatrix"] == true ? MatrixOf(v["matrix"]) : null, TintOf(v["color"]), (bool?)v["visible"]);
+                var want = new LayoutSymbol.Move((int)v["frame"], (bool?)v["hasMatrix"] == true ? MatrixOf(v["matrix"]) : null, TintOf(v["color"]), (bool?)v["visible"], Greys(v["filters"]));
                 if (Say($"{at}move {m}", want, k.Moves[m]) is { } md) return md;
             }
         }
@@ -128,6 +129,9 @@ public class LayoutCodecTests
         static JsonNode[] List(JsonNode n) => (n as JsonArray)?.ToArray() ?? [];
         // through its text, whatever number type a built layout's value has
         static float Num(JsonNode n, float none) => n == null ? none : (float)double.Parse(n.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+        // a colour matrix among the filters whose rows for red, green and blue are the same
+        static bool? Greys(JsonNode n) => n == null ? null : List(n).Any(f => (string)f["type"] == "colorMatrix"
+            && List(f["matrix"]).Select(v => Num(v, 0)).ToArray() is { Length: 20 } m && m[..5].SequenceEqual(m[5..10]) && m[..5].SequenceEqual(m[10..15]));
         static LayoutSymbol.Box? BoxOf(JsonNode n) => n == null ? null : new(Num(n["x"], 0), Num(n["y"], 0), Num(n["w"], 0), Num(n["h"], 0));
         static LayoutSymbol.Matrix MatrixOf(JsonNode n) => n == null ? LayoutSymbol.Matrix.Identity
             : new(Num(n["a"], 1), Num(n["b"], 0), Num(n["c"], 0), Num(n["d"], 1), Num(n["x"], 0), Num(n["y"], 0));

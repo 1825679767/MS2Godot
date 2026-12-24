@@ -38,6 +38,13 @@ public class AutoLootTests
         Assert.That(a.Pet, Is.True, "no isEnablePet: the reset's true stays");
     }
 
+    [Test] public void ASurvivalFieldTakesNothing() {
+        var a = Loaded(Default);
+        Assert.That(a.Takes(20000001, 2, 1, false, 10), Is.True, "a consumable elsewhere");
+        Assert.That(a.Takes(20000001, 2, 1, false, 10, survivalField: true), Is.False);
+        Assert.That(a.Takes(90000001, 0, 1, false, 10, survivalField: true), Is.False, "a special id neither");
+    }
+
     [Test] public void TheFeaturesAndTheRegionGateTheirSwitches() {
         var a = Loaded(Default, cn: true, gem: false, pet: false);
         Assert.That(a.Merat, Is.False, "the CN region reads no merat switch, so the reset's false stays");

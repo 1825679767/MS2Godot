@@ -63,7 +63,7 @@ public sealed record SurvivalPacket(byte Mode)
     public IReadOnlyList<SurvivalResultItem> ResultItems { get; init; } = Array.Empty<SurvivalResultItem>();
     /// <summary>Modes 0x12 and 0x15: m_1a, the level the next level reward is for minus one.</summary>
     public int RewardLevel { get; init; }
-    /// <summary>Mode 0x14: the game ended for the queue (SetState(0)), and the finished character ids.</summary>
+    /// <summary>Mode 0x14: the flag (Korean version: the queue is idle again; global: watch the winner), and the finished character ids.</summary>
     public bool End { get; init; }
     public IReadOnlyList<long> Finished { get; init; } = Array.Empty<long>();
     /// <summary>Mode 0x16.</summary>
@@ -226,12 +226,35 @@ public sealed record SurvivalPacket(byte Mode)
 /// Outbound MapleSurvival (KMS 0xC2, restore maplesurvival.h:16; GMS2 0xAC): u8 mode. The restored CMapleSurvivalManager's sends
 /// (maplesurvival.cpp:100-460): 0 RequestMatch, 1 AcceptMatch, 2 CancelMatch, 5 RequestSeasonRecord, 6 AcceptRejoin and 0x12
 /// RequestRefresh carry nothing more, as does 4 RequestSquadMatch (the party chief registers its party); 3 RefuseMatch carries a u8 reason (<see cref="MapleSurvivalRefuse"/>).
+/// <para>The global x64 client numbers three of them otherwise (its maplesurvival.cpp:573-655): CancelMatch 1 (@0x140581d40), AcceptMatch 2
+/// (@0x140581de0) and CancelSquadMatch 5 (@0x1405822c0, <see cref="MapleSurvivalSquadCancel"/>), the number the Korean version's season
+/// record request has, which that client does not send. <see cref="Mode"/> holds the Korean number; the wire follows the session's profile.</para>
 /// </summary>
-public sealed record MapleSurvivalRequest(byte Mode) : IOutPacket
+public sealed record MapleSurvivalRequest(byte Mode) : IProfileOutPacket
 {
     public const byte Match = 0x00, Accept = 0x01, Cancel = 0x02, SquadMatch = 0x04, SeasonRecord = 0x05, Rejoin = 0x06, Refresh = 0x12;
+    public const byte GlobalCancel = 0x01, GlobalAccept = 0x02;
     public Outbound Op => Outbound.MapleSurvival;
+    public bool SentOn(ProtocolProfile profile) => !profile.IsGms2 || Mode != SeasonRecord;
+    /// <summary>The request's number on the profile's wire.</summary>
+    public byte WireMode(ProtocolProfile profile) => profile?.IsGms2 != true ? Mode : Mode switch
+    {
+        Accept => GlobalAccept,
+        Cancel => GlobalCancel,
+        _ => Mode,
+    };
+    public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(WireMode(profile));
     public void Write(ByteWriter w) => w.WriteByte(Mode);
+}
+
+/// <summary>The squad's leave of the queue: u8 5 on the global client (CancelSquadMatch @0x1405822c0). The Korean version has no request
+/// of its own for it: its window sends the solo cancel 2 in both modes.</summary>
+public sealed record MapleSurvivalSquadCancel : IProfileOutPacket
+{
+    public const byte GlobalMode = 0x05;
+    public Outbound Op => Outbound.MapleSurvival;
+    public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(profile?.IsGms2 == true ? GlobalMode : MapleSurvivalRequest.Cancel);
+    public void Write(ByteWriter w) => w.WriteByte(MapleSurvivalRequest.Cancel);
 }
 
 /// <summary>RefuseMatch (maplesurvival.cpp:393-399): u8 3, u8 reason (the match box's cancel sends 0).</summary>
@@ -242,12 +265,19 @@ public sealed record MapleSurvivalRefuse(byte Reason) : IOutPacket
     public void Write(ByteWriter w) { w.WriteByte(Mode); w.WriteByte(Reason); }
 }
 
-/// <summary>BuyPass (maplesurvival.cpp:447-453): u8 0x22, bool paid pass, i64 price; throttled 1000 ms under key 0x22.</summary>
-public sealed record MapleSurvivalBuyPass(bool Paid, long Price) : IOutPacket
+/// <summary>BuyPass (maplesurvival.cpp:447-453): u8 0x22, bool paid pass, i64 price; throttled 1000 ms under key 0x22. The bundle
+/// window's two buttons send false (the plain price) and true (the bundle price) in both versions; the pass window's own box
+/// (<see cref="PassBox"/>) sends true in the Korean version and false in the global one (OnBuyBox, call @0x140698958), where the
+/// flag says "the bundle".</summary>
+public sealed record MapleSurvivalBuyPass(bool Paid, long Price) : IProfileOutPacket
 {
     public const byte Mode = 0x22;
+    /// <summary>The buy of the pass window's box, not of the bundle window.</summary>
+    public bool PassBox { get; init; }
     public Outbound Op => Outbound.MapleSurvival;
-    public void Write(ByteWriter w) { w.WriteByte(Mode); w.WriteBool(Paid); w.WriteLong(Price); }
+    public void Write(ByteWriter w, ProtocolProfile profile) => Write(w, Paid && !(PassBox && profile?.IsGms2 == true));
+    public void Write(ByteWriter w) => Write(w, Paid);
+    void Write(ByteWriter w, bool flag) { w.WriteByte(Mode); w.WriteBool(flag); w.WriteLong(Price); }
 }
 
 /// <summary>EquipSkin (maplesurvival.cpp:432-439): u8 8, u8 slot (0 tail, 1 riding, 2 gliding), i32 skin id (0 takes the slot's

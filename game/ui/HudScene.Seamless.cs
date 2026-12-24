@@ -112,6 +112,8 @@ public partial class HudScene
         dungeonRewardWindow?.OnSceneLeft();
         CloseGuildTeamDialogs();
         CloseMarketAndClearAds();
+        // as at the scene's leave: the new server sends its events again, and each start on an open list adds a second card
+        if (DtEventOpen) dtEvent.CloseAtOnce();
         ownTagMagics.Clear();   // as without an own PC (TickOwnTagMagics): their hits would name the old channel's objects to the new server
         if (minimap?.Host.Controller is MinimapController c) c.ChannelLeft();
         minimapInteracts.Clear();   // the list itself is read from the session at each refresh

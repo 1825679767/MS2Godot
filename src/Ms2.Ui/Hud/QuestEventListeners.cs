@@ -78,7 +78,13 @@ public sealed class QuestEventListeners
         QuestLog()?.OnQuestTracking();
     }
 
-    public void Result(int id, int result) => Minimap()?.OnQuestResult();
+    /// <summary>A result of 0 took the quest out of the book (OnQuest mode 5). The client's log does not override slot 7 and goes on
+    /// listing the quest, with buttons that do nothing; here it leaves the open log as a quest given up does.</summary>
+    public void Result(int id, int result)
+    {
+        if (result == 0 && Data(id) != null) QuestLog()?.OnQuestRemoved();
+        Minimap()?.OnQuestResult();
+    }
 
     /// <summary>
     /// CloseQuestDialogs (@0x1416d37c0, questmanager_2.cpp:2270-2281) but for the tracker's rebuild, which the tracker hears

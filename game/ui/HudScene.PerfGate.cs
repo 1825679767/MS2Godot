@@ -76,17 +76,22 @@ public partial class HudScene
 
     /// <summary>The counters a measured window starts from.</summary>
     readonly record struct GateMark(long Main, long Total, int Gc0, int Gc1, int Gc2, double Objects, double Nodes, long Ticks,
-        long FxBytes, long FxInstances, long FxTicks, long Jit, long JitTicks, long JitAll, long WrapGodot, long WrapOther, int AtlasMainReads, int AtlasMainUnnamed)
+        long FxBytes, long FxInstances, long FxTicks, long Jit, long JitTicks, long JitAll, long WrapGodot, long WrapOther, int AtlasMainReads, int AtlasMainUnnamed, int CacheParses)
     {
         public static GateMark Now() => new(GC.GetAllocatedBytesForCurrentThread(), GC.GetTotalAllocatedBytes(true),
             GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2),
             Performance.GetMonitor(Performance.Monitor.ObjectCount), Performance.GetMonitor(Performance.Monitor.ObjectNodeCount),
             System.Diagnostics.Stopwatch.GetTimestamp(), EffectInstance.CountBytes, EffectInstance.CountInstances, EffectInstance.CountTicks,
             System.Runtime.JitInfo.GetCompiledMethodCount(true), System.Runtime.JitInfo.GetCompilationTime(true).Ticks,
-            System.Runtime.JitInfo.GetCompiledMethodCount(false), GateWrap(0), GateWrap(1), UiAssets.AtlasMainReads, UiAssets.AtlasMainUnnamed);
+            System.Runtime.JitInfo.GetCompiledMethodCount(false), GateWrap(0), GateWrap(1), UiAssets.AtlasMainReads, UiAssets.AtlasMainUnnamed,
+            Ms2.Formats.Cache.CacheStore.FirstUseBuilds);
 
         public static double Ms(long from, long to) => (to - from) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
+
+    /// <summary>The names of the tables parsed on first use since a mark (<see cref="Ms2.Formats.Cache.CacheStore.FirstUsePieces"/>), "" for none.</summary>
+    static string FirstUseNames(GateMark from) =>
+        Ms2.Formats.Cache.CacheStore.FirstUsePieces(from.CacheParses) is { Length: > 0 } p ? ": " + string.Join(", ", p) : "";
 
     static JsonObject GateDelta(GateMark a, GateMark b) => new()
     {
@@ -94,6 +99,8 @@ public partial class HudScene
         // the atlases the main thread read itself (no reader had got to a named one, or none was named): a broken read-ahead shows here
         ["atlas_main_reads"] = b.AtlasMainReads - a.AtlasMainReads,
         ["atlas_main_unnamed"] = b.AtlasMainUnnamed - a.AtlasMainUnnamed,
+        // the tables parsed and written on first use, on any thread: the setup step builds them all, so the gate allows none
+        ["cache_parses"] = b.CacheParses - a.CacheParses,
         ["total_bytes"] = b.Total - a.Total,
         ["gc0"] = b.Gc0 - a.Gc0, ["gc1"] = b.Gc1 - a.Gc1, ["gc2"] = b.Gc2 - a.Gc2,
         ["objects"] = (long)(b.Objects - a.Objects),
@@ -235,11 +242,13 @@ public partial class HudScene
             int k = s / 100, r = s % 100;   // k = 0: the first open; 1..GateRepeats: repeats; each 100 frames: open, close at 50
             // each open starts GateQuiet frames after a collection (the previous open's kept-objects one, or the idle's):
             // the engine objects that collection's finalizers queued are freed by then, outside the window
-            if (r == 0) { gateOpen = GateMark.Now(); PerfToggle(d, true); }
+            if (r == 0) { GateDumpOpen(); gateOpen = GateMark.Now(); PerfToggle(d, true); }
             else if (r == GateOpenFrames)
             {
                 var end = GateMark.Now();
                 var o = GateDelta(gateOpen, end);
+                GateDumpOpened(o, d);
+                if (FirstUseNames(gateOpen) is { Length: > 0 } parsed) GD.Print($"perf gate: {d}: tables parsed on first use{parsed}");
                 // the engine objects the open left alive: counted after a collection, so the wrappers a collection in
                 // the window happened to finalize (or not) do not move the count
                 GateCollect();

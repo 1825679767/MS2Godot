@@ -28,6 +28,18 @@ public class DialogSettingsTests
     public void FloatsAreWrittenAsPrintfG(double v, string expected) => Assert.That(DialogSettings.FormatG(v), Is.EqualTo(expected));
 
     [Test]
+    public void AnItemUidKeepsAllItsDigits()
+    {
+        var s = new DialogSettings("MapleSurvivalPassDialog");
+        s.Set("Items", "firework", 0x7123456789abcdefL);
+        long uid = 0, missing = -1;
+        var back = DialogSettings.Parse("MapleSurvivalPassDialog", s.ToString());
+        back.Get("Items", "firework", ref uid);
+        back.Get("Items", "other", ref missing);
+        Assert.That((uid, missing), Is.EqualTo((0x7123456789abcdefL, -1L)));
+    }
+
+    [Test]
     public void ChildAttributesReuseTheFirstChild()
     {
         var s = new DialogSettings("QuestDialog");

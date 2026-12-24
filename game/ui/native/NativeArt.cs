@@ -88,6 +88,8 @@ public sealed class NativeArt
 
     /// <summary>In a symbol's path: the first part without a name that is a clip with frames of its own.</summary>
     public const string Running = "*";
+    /// <summary>In a symbol's path: the first part without a name that is a clip.</summary>
+    public const string Unnamed = "~";
 
     /// <summary>Finds a symbol: by class in the movie (and its libraries), then in the shared movies.</summary>
     public (UiScope Scope, int Id)? Find(string movie, string symbol)
@@ -99,10 +101,11 @@ public sealed class NativeArt
         var (scope, id) = head.Value;
         for (int i = 1; i < parts.Length; i++)
         {
+            int least = parts[i] == Running ? 2 : parts[i] == Unnamed ? 1 : 0;
             LayoutSymbol.Child child = null;
             foreach (var c in scope.Read(id)?.Children ?? [])
                 if ((child == null || c.Order < child.Order)
-                    && (parts[i] == Running ? c.Name == null && c.Id >= 0 && scope.Read(c.Id)?.Frames > 1 : c.Name == parts[i])) child = c;
+                    && (least > 0 ? c.Name == null && c.Id >= 0 && scope.Read(c.Id) is { Kind: LayoutSymbol.Kinds.Sprite } clip && clip.Frames >= least : c.Name == parts[i])) child = c;
             if (child == null) return null;
             if (child.Id >= 0) id = child.Id;
             else if (FindClass(movie, child.Class) is { } r) (scope, id) = r;
@@ -139,6 +142,9 @@ public sealed class NativeArt
     /// that is a root itself (the tooltip) that is the movie's own header, not the header of the movie the symbol comes from.</summary>
     public double Fps(string movie, string symbol) =>
         Ms2.Ui.UiController.MovieFrameRate(movie, ScopesOf(movie) is { Count: > 0 } own ? (double?)own[0].Layout["fps"] ?? 30 : 30);
+
+    /// <summary>The rate of everything on the stage of a window of this movie.</summary>
+    public double Fps(string movie) => Fps(movie, null);
 
     /// <summary>Frame labels of a symbol (name -> first frame) and its frame count.</summary>
     public (Dictionary<string, int> Labels, int Frames) Timeline(string movie, string symbol)

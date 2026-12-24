@@ -246,7 +246,11 @@ public static partial class LayoutCodec
                         case "blend": c.Blend = I(ref p, 0); break;
                         case "matrix": c.Place = Matrix(ref p) ?? LayoutSymbol.Matrix.Identity; break;
                         case "color": c.Color = Tint(ref p) ?? LayoutSymbol.Tint.None; break;
-                        case "filters": c.Filters = Node(ref p); break;
+                        case "filters":
+                            int same = p;
+                            c.Grey = Greys(ref same) == true;
+                            c.Filters = Node(ref p);
+                            break;
                         case "moves": c.Moves = Items(ref p, static (Reader r, ref int at) => r.Move(ref at)); break;
                         default: Skip(ref p); break;
                     }
@@ -259,7 +263,7 @@ public static partial class LayoutCodec
             bool placed = false;
             LayoutSymbol.Matrix? place = null;
             LayoutSymbol.Tint? color = null;
-            bool? visible = null;
+            bool? visible = null, grey = null;
             if (Open(ref p, out int n))
                 while (n-- > 0)
                     switch (Key(ref p))
@@ -269,10 +273,34 @@ public static partial class LayoutCodec
                         case "matrix": place = Matrix(ref p); break;
                         case "color": color = Tint(ref p); break;
                         case "visible": visible = Flag(ref p); break;
+                        case "filters": grey = Greys(ref p); break;
                         default: Skip(ref p); break;
                     }
             // an identity matrix is written as null
-            return new(frame, placed ? place ?? LayoutSymbol.Matrix.Identity : null, color, visible);
+            return new(frame, placed ? place ?? LayoutSymbol.Matrix.Identity : null, color, visible, grey);
+        }
+
+        /// <summary>Whether a colour matrix is among the filters that gives red, green and blue the same; null when there are none.</summary>
+        bool? Greys(ref int p)
+        {
+            int at = p;
+            if (TagAt(ref at) == Tag.Null) { p = at; return null; }
+            return Array.IndexOf(Items(ref p, static (Reader r, ref int at) => r.Grey(ref at)), true) >= 0;
+        }
+
+        bool Grey(ref int p)
+        {
+            string type = null;
+            float[] m = [];
+            if (Open(ref p, out int n))
+                while (n-- > 0)
+                    switch (Key(ref p))
+                    {
+                        case "type": type = Text(ref p); break;
+                        case "matrix": m = Items(ref p, static (Reader r, ref int at) => r.F(ref at, 0)); break;
+                        default: Skip(ref p); break;
+                    }
+            return type == "colorMatrix" && m.Length == 20 && m.AsSpan(0, 5).SequenceEqual(m.AsSpan(5, 5)) && m.AsSpan(0, 5).SequenceEqual(m.AsSpan(10, 5));
         }
 
         /// <summary>Goes past a node without making it.</summary>

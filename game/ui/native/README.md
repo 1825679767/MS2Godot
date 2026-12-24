@@ -32,7 +32,9 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
 
 - A window starts its art in `HudScene.PrepareWindowArts` with `NativeWindowArt.Start`. That runs from the second frame of the first
   field on, never during the field load. The perf gate's `field.*.window_arts` counts what started earlier; its limit is 0.
-- A part of the HUD is on the screen with the first frame. It starts its art with `NativeWindowArt.StartPart` when the HUD is built.
+- The quest journal and the cube storage make theirs when they are opened: few sessions need them.
+- A part of the HUD (own buffs, target bar, minimap) is on the screen with the first frame, or can be. It starts its art with
+  `NativeWindowArt.StartPart` when the HUD is built.
 - The canvas's `Ask` names every picture the window can need, so no open makes one on the main thread.
 - The atlases themselves are loaded at the first open.
 

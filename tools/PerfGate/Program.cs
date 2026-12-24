@@ -260,6 +260,7 @@ static (double Rel, double Abs) CountTolerance(string name) =>
     : name.EndsWith(".draw_calls") || name.EndsWith(".objects_drawn") ? (0.01, 8)   // exact in the 10 baseline runs
     : name.EndsWith(".primitives") ? (0.01, 4096)
     : name.EndsWith("_mem_mb") ? (0.02, 4)
+    : name.EndsWith(".cache_parses") ? (0, 0)
     : (0, 2);   // collections
 
 static JsonObject Baseline(List<JsonObject> runFiles)
@@ -385,7 +386,17 @@ static int Compare(JsonObject baseline, JsonObject runFile)
         }
     }
     foreach (var name in run.Keys.Where(k => !bm0.ContainsKey(k)).OrderBy(x => x, StringComparer.Ordinal))
+    {
+        // the tables parsed and written on first use: run.sh runs the setup step first, which builds them all, so the limit
+        // is 0 in every window whatever the baseline holds
+        if (name.EndsWith(".cache_parses"))
+        {
+            checkedN++;
+            if (run[name].Max() > 0) { Console.WriteLine($"FAIL {name}: {run[name].Max():0} tables parsed on first use, limit 0 (the session's log names them)"); fails++; }
+            continue;
+        }
         notes.Add($"note {name}: not in the baseline");
+    }
     if (gpuSkipped > 0) notes.Add($"note: {gpuWhy}, {gpuSkipped} gpu.* rows not checked");
     foreach (var n in notes) Console.WriteLine(n);
     if (Environment.GetEnvironmentVariable("PERFGATE_TIMES") == "1") foreach (var t in times) Console.WriteLine(t);

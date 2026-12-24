@@ -300,7 +300,7 @@ public class QuizDialogsTests
         Setup();
         var t = new ServerKeyTable();
         t.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0,
-            new IReadOnlyList<(int, QuickSlotEntry)>[] { new[] { (3, new QuickSlotEntry(10500001, 0, 0)) } })));
+            new IReadOnlyList<(int, QuickSlotEntry)>[] { new[] { (3, new QuickSlotEntry(10500001, 0, 0)) }, Array.Empty<(int, QuickSlotEntry)>() })));
         var m = new UiModel(tables) { HasLocalPlayer = true, ServerKeys = t };
         var sent = new List<Ms2.Net.Wire.IOutPacket>();
         var modes = new List<bool>();
@@ -325,11 +325,20 @@ public class QuizDialogsTests
             Assert.That(t.Entry(0, 8 + k), Is.EqualTo(new QuickSlotEntry(0, expected[k], 0)), $"page entry {8 + k}");
         }
 
+        // the page arrows and keys keep the host's items on the slots: the other pages are empty
+        var pages = new List<int>();
+        info.QuickSlotPageChanged += pages.Add;
+        info.OnCallback("onNextPage", Array.Empty<object>());
+        info.OnCallback("onPrevPage", Array.Empty<object>());
+        Assert.That(pages, Is.Empty);
+        Assert.That((t.CurrentPage, info.ShownEntry(8).ItemId), Is.EqualTo((0, expected[0])));
+
         // SendKeyTableMode7 (keytable.cpp:2021-2034): unlocks, clears slots, sends KeyTableUnlockRequest
         info.ReleaseSkillSet();
         Assert.That((t.Locked, m.Keys.Locked), Is.EqualTo((false, false)));
         Assert.That(modes, Is.EqualTo(new[] { true, false }));
         Assert.That(info.ShownEntry(8), Is.EqualTo(default(QuickSlotEntry)));
+        Assert.That(info.ShownEntry(3), Is.EqualTo(new QuickSlotEntry(10500001, 0, 0)), "the host's own slot, before any answer");
         Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new KeyTableUnlockRequest() }));
 
         // the server's mode 7 pages are read again once unlocked (keytable.cpp:355-356) and fill the quick slots
@@ -355,6 +364,7 @@ public class QuizDialogsTests
 
         sets.Drop(Ms2.Ui.Skills.SkillSetTable.Load(System.Xml.Linq.XDocument.Parse("<ms2/>"), _ => true), keys, () => applied++);
         Assert.That((keys.Locked, applied), Is.EqualTo((false, 1)));
+        Assert.That(keys.Entry(0, 3).SkillId, Is.EqualTo(10500001), "the own pages come back with the lock's end");
         keys.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(7, false, null, 0, page)));
         Assert.That(keys.Entry(0, 3).SkillId, Is.EqualTo(10500001), "the next field's pages fill the quick slots");
     }

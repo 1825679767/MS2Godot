@@ -188,6 +188,7 @@ public partial class LiveSession
             oldLayers.Enqueue(layer);
         }
         channelLayers.Clear();
+        World.NpcEmoticons.Live?.ResetForChannel();
     }
 
     /// <summary>The old channel's layers, out of the tree and freed over the next frames.</summary>
@@ -291,6 +292,7 @@ public partial class LiveSession
         if (FieldProperties.HidesMyPC) OnHideMyPC(true);
         if (FieldProperties.LocksMyPC) OnLockMyPC(true);
         InitOwnSkillSets();
+        ownBuffSkillSets?.Flush();   // the list decoded while the body was not bound yet, as at the first bind
         OwnLookChanged?.Invoke();
         if (HeldItem.Held || ownCostume.Items.Count > 0) RedressOwn();
         body.WalkRecordByAge = game?.Profile.IsGms2 ?? false;

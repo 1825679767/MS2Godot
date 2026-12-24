@@ -223,6 +223,21 @@ public partial class BagWindowDriver : Node
         return part.GetData();
     }
 
+    /// <summary>The look of the button in this box of the window while it is held, left and met again.</summary>
+    async Task Held(string what, double x, double y, double w, double h)
+    {
+        var part = new Rect2(At(x, y), At(x + w, y + h) - At(x, y));
+        var player = Field<MovieDialog>("inventoryMovie").Host.Player;
+        var to = player.External;
+        int tooltips = 0;
+        player.External = (name, args) => { if (name == "Tooltip" && args[0] is "createTooltip") tooltips++; return to(name, args); };
+        var wrong = await HeldLight.Wrong(this, what, part, At(300, 20),
+            (p, held) => Move(p, held ? MouseButtonMask.Left : 0), down => Button(MouseButton.Left, down));
+        player.External = to;
+        GD.Print($"   held {what}: {tooltips} tooltips");
+        Check(wrong == null, wrong);
+    }
+
     /// <summary>The native window redraws its texts when the interface font or the text size changes: while it is open with the
     /// mouse away (nothing else wakes it), and at the next open when it was closed.</summary>
     async Task CheckFontChange()
@@ -296,6 +311,27 @@ public partial class BagWindowDriver : Node
         Field<InventoryController>("inventory").CloseAtOnce(); await Frames(3);
     }
 
+    /// <summary>A tab with something new shows its mark, and the window stays the native one.</summary>
+    async Task CheckNewTab()
+    {
+        typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+        Move(new Vector2(5, 5));
+        await Seconds(1);
+        var canvas = typeof(As3View).GetField("NativeContent", Private)!.GetValue(Field<MovieDialog>("inventoryMovie").View);
+        IBagWindow win = (BagWindow)canvas!.GetType().GetField("win", Private)!.GetValue(canvas)!;
+        Task<byte[]> Tab(double x, double w) => Pixels(BagWindow.TabX + x, BagWindow.TabY + 2 * BagWindow.TabStep, w, BagWindow.TabStep);
+        const double Mark = 104;    // where the mark starts in the stretched tab
+        win.SetTabNew(2, false);
+        byte[] plain = await Tab(Mark, BagWindow.TabWidth - Mark), past = await Tab(BagWindow.TabWidth, 6);
+        win.SetTabNew(2, true); await Seconds(0.3);
+        await Shot("new-tab");
+        Check(Field<InventoryController>("inventory").Native != null, "a new item in a tab keeps the native window");
+        byte[] marked = await Tab(Mark, BagWindow.TabWidth - Mark), beside = await Tab(BagWindow.TabWidth, 6);
+        Check(!plain.SequenceEqual(marked), "the tab shows its mark");
+        Check(past.SequenceEqual(beside), "the mark ends inside its tab");
+        Field<InventoryController>("inventory").CloseAtOnce(); await Frames(3);
+    }
+
     /// <summary>UI packs that lack a part of the native window (a player's own or damaged ones): the original window opens, never
     /// an empty one.</summary>
     async Task CheckDamagedPack()
@@ -308,7 +344,10 @@ public partial class BagWindowDriver : Node
         async Task Opens(string what)
         {
             typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+            var first = Field<InventoryController>("inventory");
+            if (first.Native != null) first.TakePlace((20, 100));    // as beside a storage: the window that replaces it stands there too
             await Seconds(0.6); await Shot("damaged");
+            if (first != Field<InventoryController>("inventory")) Check(Entity.x == 20 && Entity.y == 100, $"{what}: the original window stands where the native one stood ({Entity.x},{Entity.y})");
             Check(Field<InventoryController>("inventory") is { } c && c.Native == null && Field<MovieDialog>("inventoryMovie") is { Loaded: true }, what + ": the original window opens");
             Field<InventoryController>("inventory")?.CloseAtOnce(); await Frames(3);
         }
@@ -470,7 +509,15 @@ public partial class BagWindowDriver : Node
         Button(MouseButton.Left, true); await Seconds(0.2); await Shot("press-button");
         Move(At(300, 20), MouseButtonMask.Left); await Frames(2); Button(MouseButton.Left, false); await Seconds(0.2);
         await Shot("released-outside");
+        await Held("close", BagWindow.CloseX, BagWindow.CloseY, BagWindow.CloseWidth, BagWindow.CloseHeight);
+        await Held("tab", BagWindow.TabX, BagWindow.TabY + 3 * BagWindow.TabStep, BagWindow.TabWidth, BagWindow.TabStep - 2);
+        await Held("button", 23, BagWindow.ButtonY, BagWindow.ButtonWidth, BagWindow.ButtonHeight);
+        await Held("search button", BagWindow.GoX, BagWindow.GoY, BagWindow.GoWidth, BagWindow.GoHeight);
         Move(At(BagWindow.CloseX + 8, BagWindow.CloseY + 8)); await Seconds(0.3); await Shot("hover-close");
+
+        var hangs = await DraggedPicture.Wrong(this, "item", At(SlotAt(0).X, SlotAt(0).Y), At(215, 628), At(1, 0).X - At(0, 0).X,
+            (p, held) => Move(p, held ? MouseButtonMask.Left : 0), down => Button(MouseButton.Left, down));
+        Check(hangs == null, hangs);
 
         // drag of slot 0 to the first free slot of the tab
         Move(At(SlotAt(0).X, SlotAt(0).Y)); await Frames(3);
@@ -519,7 +566,7 @@ public partial class BagWindowDriver : Node
         Check(Field<MovieDialog>("inventoryMovie") == null, "the close button closes the window");
         GD.Print("bag window: asked " + string.Join(", ", asked));
 
-        if (!Settings.OriginalInventory) { await CheckLongName(); await CheckFontChange(); await CheckDamagedPack(); }
+        if (!Settings.OriginalInventory) { await CheckLongName(); await CheckNewTab(); await CheckFontChange(); await CheckDamagedPack(); }
 
         // the option row "Original windows" counts from the next open, either way round
         bool original = Settings.OriginalInventory;

@@ -34,6 +34,8 @@ public sealed class InventoryEquip
     public Action<Item> ItemSound = _ => { };
     /// <summary>The message box layer's show.</summary>
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
+    /// <summary>FUN_140a661e0 of an item id (<see cref="SurvivalItemRule"/>): refused, its notice shown.</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
 
     bool Feature(int id) => Model()?.IsFeatureEnabled(id) == true;
 
@@ -101,6 +103,7 @@ public sealed class InventoryEquip
             ShowBox(box);
             return 1;
         }
+        if (SurvivalRefused(d.Id)) return 0;                     // FUN_140a661e0, inventory.cpp:1483
         byte mode = layer switch { 1 => 1, 2 => Feature(142) ? (byte)2 : (byte)1, _ => 0 };
         view.RequestEquip?.Invoke(item.Uid, (byte)selected, mode);
         ItemSound(item);      // "ms2sound/sound/item" + GetMaterialSoundName, inventory.cpp:1270-1274

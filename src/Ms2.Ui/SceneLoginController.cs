@@ -75,6 +75,11 @@ public sealed class SceneLoginController : UiController
     /// <summary>CNetworkService::IsConnected for the passport start's check (uiscenelogin.cpp:205-208); null is not connected.</summary>
     public Func<bool> Connected;
 
+    /// <summary>Ours: the ticket start (<see cref="Passport"/>) already connected from an earlier build of this scene, which a language
+    /// switch then replaced. A ticket is good for one login, so the scene does not connect by itself again: it comes up as the
+    /// refused connect left it (<see cref="FailConnect"/>).</summary>
+    public bool PassportTried;
+
     int progress;          // m_nProgress
     bool progressDirty;    // m_nProgressDirty
     bool shown;            // m_nShown: the login dialogs were opened
@@ -91,7 +96,7 @@ public sealed class SceneLoginController : UiController
     {
         titleDone = false;
         shown = false;
-        progress = Passport ? 0 : 0x4000;
+        progress = Passport && !PassportTried ? 0 : 0x4000;
     }
 
     /// <summary>
@@ -146,9 +151,10 @@ public sealed class SceneLoginController : UiController
         if (progress == 0xffff)
         {
             if (!Passport) { if (RegionListUsed) OpenRegionList?.Invoke(); OpenLoginDialogs?.Invoke(); }
-            else if (Connected?.Invoke() != true) RegionListOrHide();
+            else if (!PassportTried && Connected?.Invoke() != true) RegionListOrHide();
             shown = true;
             exitFlag = 1;
+            if (Passport && PassportTried) FailConnect();
         }
     }
 
@@ -253,7 +259,13 @@ public sealed class SceneLoginController : UiController
         if (Is(name, "OnGameExit")) { GameExit?.Invoke(); return true; }
         if (Is(name, "OnGameOption")) { GameOption?.Invoke(); return true; }
         if (Is(name, "OnPrev")) { Prev?.Invoke(); return true; }
-        if (Is(name, "OnEndPopdown")) { if (!RegionListUsed) EndPopdown?.Invoke(); return true; }
+        if (Is(name, "OnEndPopdown"))
+        {
+            if (RegionListUsed) return true;
+            PassportTried |= Passport;
+            EndPopdown?.Invoke();
+            return true;
+        }
         return false;
     }
 

@@ -21,7 +21,7 @@ public class TableFormTests
     // ---- layouts: Ms2.Swf but the AS3 translator, decompiler and font writer (it names no other library of ours), keyed by
     // Ms2.Swf.LayoutCodec.Version ----
     const int LayoutRecordedVersion = 4;
-    const string LayoutRecordedHash = "d7a8fae253206e62";
+    const string LayoutRecordedHash = "f6e0800e345f5dc7";
     const string LayoutCacheFile = "game/scripts/LayoutCache.cs";
     const string SwfFolder = "src/Ms2.Swf";
 

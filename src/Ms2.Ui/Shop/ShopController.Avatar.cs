@@ -51,15 +51,19 @@ public sealed partial class ShopController
         Preview.Changed += OnPreviewChanged;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         Preview.CameraReset += Avatar.ResetCamera;
-        Host.Invoke(shop, "loadRenderTarget");
+        if (Native != null) Native.ShowAvatar(true); else Host.Invoke(shop, "loadRenderTarget");
         InitAvatarData(null);
     }
 
     /// <summary>vfunc_o178_1's initAvatarData: showActionList of the preview's data (<see cref="ShopAvatarPreview.PreviewData"/>,
     /// <see cref="ItemPreviewController.ShowsActionList"/>), true without data. The client sends it when a new avatar has loaded
     /// (UIAvatarBase::vfunc_0, uiavatarbase.cpp:603): InitWithItems, InitWithItem and the rebuild of FUN_140d3fac0, not TryOnItem.</summary>
-    void InitAvatarData(ItemData shown) =>
-        Host.Invoke(shop, "initAvatarData", Host.Obj(("showActionList", shown == null || ItemPreviewController.ShowsActionList(shown))));
+    void InitAvatarData(ItemData shown)
+    {
+        bool poses = shown == null || ItemPreviewController.ShowsActionList(shown);
+        if (Native != null) Native.SetPoses(poses);
+        else Host.Invoke(shop, "initAvatarData", Host.Obj(("showActionList", poses)));
+    }
 
     /// <summary>vfunc_16 / vfunc_26 / vfunc_67: UnloadRenderTarget, the preview dropped. The host calls it too when it takes the shop's movie
     /// away without a Close (a second shop open), after it has freed the avatar's view.</summary>
@@ -94,7 +98,8 @@ public sealed partial class ShopController
     void UnEquipAllIcons()
     {
         previewIcons.Clear();
-        if (shop != null && Host.Get(shop, "m_equipContainer") is { } clip && clip is not Undefined)
+        if (Native != null) Native.ClearWorn();
+        else if (shop != null && Host.Get(shop, "m_equipContainer") is { } clip && clip is not Undefined)
             Host.Invoke(clip, "unEquipAll");
     }
 
@@ -115,7 +120,9 @@ public sealed partial class ShopController
     /// </summary>
     void AddPreviewIcon(Item item)
     {
-        if (item?.Data == null || shop == null || Host.Get(shop, "m_equipContainer") is not { } clip || clip is Undefined) return;
+        if (item?.Data == null || shop == null) return;
+        object clip = Native ?? Host.Get(shop, "m_equipContainer");
+        if (Rt.IsNullish(clip)) return;
         var slotData = new List<(string, object)>();
         ItemSlot.Build(slotData, item, Model.HasLocalPlayer, ItemPreviewController.EquipSlotFlags, Model);
         int slot = item.Slot;
@@ -126,6 +133,12 @@ public sealed partial class ShopController
             if (hand != 0) slot = hand;      // the icon's slot only: the item (m_items) keeps its own (PreviewGachaItem passes the product)
         }
         if (slot == 0) slot = IconClass(item.Data);
+        if (Native != null)
+        {
+            Native.SetWorn(slot, slotData, () => PreviewIconTooltip(item));
+            previewIcons[slot] = (item, Native);
+            return;
+        }
         var value = Host.Obj(slotData.ToArray());
         object icon;
         if (previewIcons.TryGetValue(slot, out var old) && old.Icon != null)
@@ -226,6 +239,11 @@ public sealed partial class ShopController
     {
         if (Preview == null) return;
         if (Preview.Unequip((long)uid, out bool newAvatar) && newAvatar) InitAvatarData(Preview.PreviewData);
+        if (Native != null)
+        {
+            if (previewIcons.Remove(slot)) Native.RemoveWorn(slot);
+            return;
+        }
         if (previewIcons.TryGetValue(slot, out var icon) && shop != null && Host.Get(shop, "m_equipContainer") is { } clip && clip is not Undefined)
         {
             Host.Invoke(clip, "unEquipItem", icon.Icon);

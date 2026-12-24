@@ -239,7 +239,8 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     {
         if (!Stage.ButtonsShown) return;
         var cells = new List<PhoneKit.Cell>(2);
-        if (Stage.NextText != null) cells.Add(new("next", LabelOf(Stage.NextText), Next, Look: PhoneLook.Yellow));
+        if (Stage.NextText != null)     // quick taps go through the pages, but none answers one unread
+            cells.Add(new("next", LabelOf(Stage.NextText), Next, Look: PhoneLook.Yellow, Again: Stage.Turns));
         if (Stage.EndText != null) cells.Add(new("end", LabelOf(Stage.EndText), End, Look: cells.Count == 0 ? PhoneLook.Yellow : PhoneLook.Grey));
         if (cells.Count > 0) Kit.ButtonRow(a.Parts, "foot", FootOf(Side), cells, M.Big);
     }
@@ -272,7 +273,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
             // a name as long as a sentence takes the title's place, where it would be small print beside it
             var title = Plain(reward.Title);
             double beside = right - Math.Min((right - left) / 2, Kit.Advance(title, M.S(StateSize))) - 2 * g - left;
-            titled = Kit.Fit(name, M.S(NameSize), beside, nameHeight).Size >= M.S(LeastSize);
+            titled = string.Join(' ', Kit.Fit(name, M.S(NameSize), beside, nameHeight).Lines) == name;
         }
         if (titled)
         {
@@ -286,6 +287,9 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         if (name.Length > 0)
         {
             var (lines, size) = Kit.Fit(name, M.S(NameSize), nameRight - left, nameHeight);
+            // the few that two lines do not hold take three
+            if (string.Join(' ', lines) != name && Kit.Wrap(new[] { new PhoneRun(name, PhoneKit.White) }, size, nameRight - left) is { Count: 3 } three)
+                lines = three.Select(static l => string.Concat(l.Select(static r => r.Text)).Trim()).ToArray();
             int pitch = PhoneKit.LinePitch(size), at = first - (reward == null ? 0 : (lines.Length - 1) * pitch / 2);
             for (int i = 0; i < lines.Length; i++) Side.Parts.Add(Kit.Text("quest " + i, lines[i], size, PhoneKit.White, left, y = at + i * pitch));
         }
@@ -419,7 +423,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         var list = Cards.List;
         var box = Cards.Box;
         list.View = box.Less(g);
-        list.Rim = M.S(PhoneKit.Rim);
+        list.Rim = M.Rim;
         int w = (list.View.W - (CardColumns - 1) * g) / CardColumns, h = (list.View.H - (CardRows - 1) * g) / CardRows, icon = M.S(108);
         list.Row = h + g;
         for (int i = 0; i < Stage.Choices.Count; i++)

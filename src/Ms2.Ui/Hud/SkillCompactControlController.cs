@@ -116,6 +116,9 @@ public sealed class SkillCompactControlController : UiController, IMessageBoxLis
         loaded = false;
     }
 
+    /// <summary>The dialog goes without its close: the capture's state flag comes off the own pc.</summary>
+    protected internal override void GiveKeys() { if (!IsClosed) HotKeyCapture?.Invoke(false); }
+
     /// <summary>vfunc_65 @0x140f9e380: m_cur.Clear().</summary>
     public void ClearKeyEdit() => cur.Clear();
 
