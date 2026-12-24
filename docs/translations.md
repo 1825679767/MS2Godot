@@ -301,6 +301,24 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_not_saved` | Under the list, after a change |
 | `$s_ms2godot_server_not_read` | Under the list, after a change |
 | `$s_ms2godot_server_choose` | Under the list: a button needs a chosen server |
+| `$s_ms2godot_server_files` | Field label in the dialog of a server: which folder of game files it is played with |
+| `$s_ms2godot_server_files_default` | The value there for the folder all servers use, and the button back to it |
+| `$s_ms2godot_server_files_pick` | The button there that opens the choice of a folder |
+| `$s_ms2godot_server_files_own` | In the list while streaming, instead of the folder: the server has its own game files |
+| `$s_ms2godot_server_files_hint` | In the dialog after a folder was chosen |
+| `$s_ms2godot_server_files_checking` | Under the list and in the dialog, while a folder is read |
+| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next five texts: why the folder of a server cannot be used |
+| `$s_ms2godot_server_files_none` | Why a folder of game files cannot be used; the setup screen says it too |
+| `$s_ms2godot_server_files_gone` | The same |
+| `$s_ms2godot_server_files_no_xml` | The same |
+| `$s_ms2godot_server_files_no_model` | The same |
+| `$s_ms2godot_server_files_unread` | The same |
+| `$s_ms2godot_server_ask_global` | Question before connecting with game files of the other version, {0} is the server's name |
+| `$s_ms2godot_server_ask_korean` | The same |
+| `$s_ms2godot_server_restarting` | Under the list, while the game starts itself again, {0} is the server's name |
+| `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
+| `$s_ms2godot_server_close` | The button of that question that ends the program |
+| `$s_ms2godot_server_not_started` | Under the list |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`) and `OwnDialogText.cs` beside it. A test checks that every
 key there is listed in this table.

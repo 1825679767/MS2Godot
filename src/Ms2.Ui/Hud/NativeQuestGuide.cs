@@ -127,7 +127,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
     public double BarY { get; private set; }
     public double ListY { get; private set; }
 
-    protected override int TooltipId => -6;
+    protected override int TooltipId => -9;
     protected override double KeptHeight
     {
         get

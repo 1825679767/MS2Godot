@@ -243,12 +243,13 @@ public sealed partial class NativePictures
         return p;
     }
 
-    /// <summary>Walks the symbol into the walker's picture, whose list is then as long as its pieces.</summary>
-    void Walk(Walker w, UiScope scope, int id, int frame, Transform2D place)
+    /// <summary>Walks the symbol into the walker's picture, whose list is then as long as its pieces.
+    /// <paramref name="own"/> is the scale the symbol's grid works by, <paramref name="place"/>'s when null.</summary>
+    void Walk(Walker w, UiScope scope, int id, int frame, Transform2D place, Transform2D? own = null)
     {
         Flattened++;
         pieces.Clear();
-        w.Symbol(scope, id, frame, place, place, Colors.White, false, null, null, 0);
+        w.Symbol(scope, id, frame, place, own ?? place, Colors.White, false, null, null, 0);
         w.To.Quads.AddRange(pieces);
     }
 
@@ -274,15 +275,40 @@ public sealed partial class NativePictures
     }
 
     /// <summary>How a frame of the symbol (from 0) places a child, null when that frame has none of that name.</summary>
-    public Transform2D? TransformAt(string symbol, string child, int frame)
+    public Transform2D? TransformAt(string symbol, string child, int frame) => PlaceAt(symbol, child, frame)?.At;
+
+    /// <summary>How a frame of the symbol (from 0) places a child and how much of it shows (0 to 1), null when that frame has none of
+    /// that name. Of several with one name, or with none (null), <paramref name="index"/> counts from the bottom.</summary>
+    public (Transform2D At, float Alpha)? PlaceAt(string symbol, string child, int frame, int index = 0)
     {
         foreach (var k in Read(symbol)?.Children ?? [])
         {
-            if (k.Name != child || k.First > frame || k.Last < frame) continue;
-            var xf = k.Place;
+            if (k.Name != child || k.First > frame || k.Last < frame || index-- > 0) continue;
+            var (xf, alpha, visible) = (k.Place, k.Color.MulA, k.Visible);
             foreach (var mv in k.Moves)
-                if (mv.Frame <= frame && mv.Place is { } to) xf = to;
-            return NativeArt.Matrix(xf);
+            {
+                if (mv.Frame > frame) break;
+                if (mv.Place is { } to) xf = to;
+                if (mv.Color is { } color) alpha = color.MulA;
+                if (mv.Visible is { } shown) visible = shown;
+            }
+            return (NativeArt.Matrix(xf), visible ? alpha : 0);
+        }
+        return null;
+    }
+
+    /// <summary>The outline of the first shape that masks other children of the symbol, in the symbol's coordinates; null without one.
+    /// A mask that is a sprite (a fill's sliding box) does not count.</summary>
+    public Vector2[] MaskOf(string symbol)
+    {
+        if (Found(symbol) is not { } f) return null;
+        foreach (var k in f.Scope.Read(f.Id)?.Children ?? [])
+        {
+            if (k.Clip < 0 || k.Id < 0 || f.Scope.Read(k.Id) is not { Kind: LayoutSymbol.Kinds.Shape, Paths.Length: > 0 } mask) continue;
+            var pts = Points(mask.Paths[0]);
+            var xf = NativeArt.Matrix(k.Place);
+            for (int i = 0; i < pts.Length; i++) pts[i] = xf * pts[i];
+            return pts;
         }
         return null;
     }
@@ -559,13 +585,14 @@ public sealed partial class NativePictures
                 }
                 var placed = c.Place;
                 var col = c.Color;
-                bool visible = c.Visible, takes = c.Grey, before = grey;
+                bool visible = c.Visible, lights = c.Blend == 8, takes = c.Grey, before = grey;
                 foreach (var mv in c.Moves)
                 {
                     if (mv.Frame > frame) break;
                     if (mv.Place is { } mx) placed = mx;
                     if (mv.Color is { } mc) col = mc;
                     if (mv.Visible is { } v) visible = v;
+                    if (mv.Blend is { } a) lights = a == 8;
                     if (mv.Grey is { } g) takes = g;
                 }
                 var m = NativeArt.Matrix(placed);
@@ -596,7 +623,7 @@ public sealed partial class NativePictures
                     continue;
                 }
                 if (!visible || col.MulA <= 0) continue;
-                bool childAdd = add || c.Blend == 8;       // SWF blend mode 8: add
+                bool childAdd = add || lights;       // SWF blend mode 8: add
                 // an additive light painted over by one colour: the lights of the packs are white, so that colour is what is left
                 if (childAdd && col is { MulR: 0, MulG: 0, MulB: 0, AddA: 0 }) col = new(col.AddR / 255, col.AddG / 255, col.AddB / 255, col.MulA, 0, 0, 0, 0);
                 if (col.AddR != 0 || col.AddG != 0 || col.AddB != 0 || col.AddA != 0) To.Left.Add(c.Name is { Length: > 0 } ? $"colour offset on {c.Name}" : $"colour offset at depth {c.Depth}");

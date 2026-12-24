@@ -96,8 +96,7 @@ public sealed partial class NativeMinimap : NativeHudPart
 
     readonly MinimapController owner;
 
-    /// <summary>The tooltips of the target bar and the buffs take the numbers above.</summary>
-    protected override int TooltipId => -5;
+    protected override int TooltipId => -8;
 
     internal NativeMinimap(UiHost host, MinimapController owner) : base(host, host.Entity)
     {

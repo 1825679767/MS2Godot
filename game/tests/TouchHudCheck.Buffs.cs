@@ -82,6 +82,12 @@ public partial class TouchHudDriver
     Rect2 NameBox()
     {
         var m = PartMovie(TouchHudPart.Buffs);
+        if (PlayerInfo.Native is { } bar)
+        {
+            var (at, letters) = (m.View.GetGlobalTransformWithCanvas(), bar.Info.TagLetters);
+            var (x, y) = bar.Info.Root.LocalToGlobal(letters.X, letters.Y);
+            return new Rect2(at * new Vector2((float)x, (float)y), new Vector2((float)letters.W, (float)letters.H) * at.Scale);
+        }
         if (m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") is not Ms2.Avm2.Flash.AsTextField tag) return default;
         var box = OnScreen(m, tag);
         float w = (float)(tag.textWidth / tag.width) * box.Size.X;

@@ -8,7 +8,7 @@ namespace Ms2Godot;
 /// where MS2_TESTHOOKS is defined (every configuration except ExportRelease, see game/MS2Godot.csproj); in the release
 /// export every read here returns nothing and the names below are null constants, so the export carries none of the
 /// strings. A setting a player or a packager may set (MS2_DATA, MS2_NIFXML, MS2_ANIM_BAKE, MS2_R2R, MS2_GC_LATENCY,
-/// MS2_GC_COMPACT_ON_LOAD, MS2_UICACHE, MS2_LAMP_SHADOWS, --options-file, --language, the launcher's --ticket/--ip/--port) is read
+/// MS2_GC_COMPACT_ON_LOAD, MS2_UICACHE, MS2_LAMP_SHADOWS, --options-file, --language, the launcher's --ticket/--ip/--port, --server-start) is read
 /// directly, not through here. tools/hooks/check-test-hooks.py fails a read of the environment or the command line
 /// outside this class, an #if MS2_TESTHOOKS block and that list.
 /// </summary>
