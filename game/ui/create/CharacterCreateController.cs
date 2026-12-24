@@ -1,6 +1,8 @@
 using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 
 namespace Ms2Godot.Ui.Create;
 
@@ -8,11 +10,12 @@ namespace Ms2Godot.Ui.Create;
 /// The customize page's C++ side (UICharacterCreateDialog, uicameraeditdialog.cpp:1243-2448) for uicharactercreatedialog,
 /// which runs as the client's own movie. The lobby actor is <see cref="Look"/> (the create mode preview PC); the
 /// Customize object's edit item is the item the open category last selected (Customize::SelectSlot / SelectId).
-/// Not ported: the camera edit dialog's per-category camera (m_pCamera, FUN_1418de980), the actor's emotes (0x4d, 0x52,
-/// 0x54), the 3D drag handles of the customize controllers (vfunc_1..3) and the mouse guide dialog (0x4ea7), which the
-/// host gets as <see cref="GuideAsked"/>.
+/// The edit item's part is dragged, turned and sized on the character by the controller the beauty shop uses
+/// (<see cref="ItemPartDrag"/>); the page's sliders follow it (vfunc_1..3).
+/// Not ported: the camera edit dialog's per-category camera (m_pCamera, FUN_1418de980), the weapon emote 0x54 (the page lists no
+/// weapons) and the mouse guide dialog (0x4ea7), which the host gets as <see cref="GuideAsked"/>.
 /// </summary>
-public sealed class CharacterCreateController : UiController
+public sealed class CharacterCreateController : UiController, IItemDragEdit, IItemDragListener
 {
     public override string Movie => "uicharactercreatedialog";
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uicameraeditdialog.cpp:1248)
@@ -55,6 +58,17 @@ public sealed class CharacterCreateController : UiController
     /// keeps the character, and the way it was turned.
     /// </summary>
     public event Action ActorReplaced;
+    /// <summary>The worn edit item was moved, turned or sized, on the character or by the page: only its place on the drawn body changes.</summary>
+    public event Action Reshaped;
+    /// <summary>
+    /// The character is to stand in the fitting state (PC state 0xe) in the given sub-state (<see cref="WaitingSelectState"/>);
+    /// 0: only to be in the state, whose entry starts 0x4d.
+    /// </summary>
+    public event Action<int> PoseAsked;
+    /// <summary>The character is to face the spawn point's way again (UICameraEditDialog::FUN_1418de980, uicameraeditdialog.cpp:529).</summary>
+    public event Action FaceAsked;
+    /// <summary>The drawn character and the mouse for the drags of a part; null: nothing is dragged.</summary>
+    public IItemDragHost DragHost;
     /// <summary>OnCreate: the name box (FUN_140d73e40(10, 1), input up to 12 characters); its OK goes to <see cref="SubmitName"/>.</summary>
     public event Action NameAsked;
     /// <summary>UIMessageBox::UpdateErrorMessage on the open name box.</summary>
@@ -78,6 +92,7 @@ public sealed class CharacterCreateController : UiController
     {
         customize = true;
         Array.Clear(loaded);
+        PoseAsked?.Invoke(0);   // the state 0xe is entered here (uicameraeditdialog.cpp:1277), before the page is filled
         changedMask |= 1 << Look.Gender;
         var init = Server is { } s ? Host.Obj(("name", s.Name ?? ""), ("iconPath", s.IconPath ?? "")) : Host.Obj();
         Host.Invoke(Host.Entity, "initData", Look.Gender, init);
@@ -118,10 +133,12 @@ public sealed class CharacterCreateController : UiController
         return false;
     }
 
-    /// <summary>vfunc_15, each frame: an item changed this frame is kept (m_nCurItemId).</summary>
+    /// <summary>vfunc_15 (@0x1418e2e90, uicameraeditdialog.cpp:1420), each frame: the edit item's drag, then an item changed this
+    /// frame is kept (m_nCurItemId).</summary>
     public void Update()
     {
         if (!customize) return;
+        drag?.Update();
         if (curItemId > 0) { Keep(curItemId); curItemId = 0; }
     }
 
@@ -139,7 +156,11 @@ public sealed class CharacterCreateController : UiController
         Popdown();
     }
 
-    void Popdown() { if (Host.Entity != null) Host.Invoke(Host.Entity, "popdown"); }
+    void Popdown()
+    {
+        StopDrag();
+        if (Host.Entity != null) Host.Invoke(Host.Entity, "popdown");
+    }
 
     void OnCreate()
     {
@@ -160,6 +181,7 @@ public sealed class CharacterCreateController : UiController
         var name = (text ?? "").Trim(',');
         if (name.Length == 0) { NameError?.Invoke(Common("s_char_err_input") ?? ""); return false; }
         if (CheckName(name) is { } error) { NameError?.Invoke(error); return false; }
+        drag?.Stop();   // the request and the character's picture take the look as it is
         var packet = Look.Packet(name, (int)elapsed);
         CreateRequested?.Invoke(packet);
         state = 3;
@@ -184,6 +206,7 @@ public sealed class CharacterCreateController : UiController
     void OnRandom(int gender)
     {
         if (!customize || gender is < 0 or >= 2 || state != 1) return;
+        StopDrag();
         // CSceneStateMulti::FUN_14174ec40(gender, false): a new actor, every slot random
         Look.Create(gender, Look.JobCode, false);
         customize = false;
@@ -193,6 +216,7 @@ public sealed class CharacterCreateController : UiController
     void OnChangeGender(int gender)
     {
         if (!customize || gender is < 0 or >= 2 || state != 1) return;
+        StopDrag();
         var old = backUp;
         backUp = Look.Snapshot();
         int bit = 1 << gender;
@@ -228,16 +252,22 @@ public sealed class CharacterCreateController : UiController
         items.Clear();
     }
 
+    /// <summary>OnChangeTab (@0x1418e6b20, uicameraeditdialog.cpp:2259).</summary>
     void OnChangeTab(int t)
     {
         if (Host.Entity == null) return;
         if (!currentBuilt) BuildCurrentItems();
+        else if (t == -1) return;
+        else PoseAsked?.Invoke(WaitingSelectState.SubMantle);
         tabChanged = true;
     }
 
+    /// <summary>OnChangeCategory (@0x1418e6bf0, uicameraeditdialog.cpp:2282): a category opened by its tab keeps the tab's pose.</summary>
     void OnChangeCategory(int t, int c)
     {
         if (Host.Entity == null || !customize || t == -1 || c == -1) return;
+        PoseAsked?.Invoke(tabChanged ? 0 : WaitingSelectState.SubIdle);
+        FaceAsked?.Invoke();
         if (c >= 0 && c < Categories && !loaded[c])
         {
             CollectRows(t, c);
@@ -256,6 +286,83 @@ public sealed class CharacterCreateController : UiController
         var slot = (EquipSlot)kind;
         if (kind != 0 && Look.Items.TryGetValue(slot, out int id)) { editItem = id; editSlot = slot; }
         else { editItem = 0; editSlot = null; }
+        StartDrag();
+    }
+
+    // ---- the edit item's drag on the character -------------------------------------------------------------------------
+
+    ItemPartDrag drag;                 // EditItems::m_pController
+    ItemCustomizeModel dragModel;
+    /// <summary>The edit item's controller on the character, null when nothing of the item is dragged.</summary>
+    public ItemPartDrag Drag => drag;
+    /// <summary>GetDragging: the cursor is on the part or moves it; the character is not turned then (vfunc_15).</summary>
+    public bool PartDragging => drag?.Dragging == true;
+    /// <summary>The drags' speeds, from the client's constants.</summary>
+    public ItemDragSpeeds DragSpeeds { get; set; } = new();
+    IItemDragListener IItemDragEdit.DragListener => this;
+
+    /// <summary>The slot the edit item is worn in; none for the skin colour item and for an item no longer worn.</summary>
+    EquipSlot? WornSlot => editItem is not (0 or CreateLook.SkinItem) && editSlot is { } s && Look.Items.TryGetValue(s, out int id) && id == editItem ? s : null;
+
+    long IItemDragEdit.EditItemUid => WornSlot != null ? editItem : 0;   // the preview's items have no uid; one item of an id is worn
+    EquipItem IItemDragEdit.WornEditItem() =>
+        WornSlot is { } s ? new EquipItem { Id = editItem, Uid = editItem, Slot = s, Appearance = Look.ValuesOf(editItem).Appearance(s) } : null;
+    bool IItemDragEdit.CapShows => Look.Items.ContainsKey(EquipSlot.CP);
+
+    /// <summary>The controller's set on the worn item: its customize values, which the request carries.</summary>
+    bool IItemDragEdit.ReshapeEditItem(Func<float[], bool> edit)
+    {
+        if (WornSlot is not { } s) return false;
+        var values = Look.ValuesOf(editItem);
+        var app = values.Appearance(s);
+        if (!edit(app)) return false;
+        values.Take(app, s, dragModel);
+        Reshaped?.Invoke();
+        return true;
+    }
+
+    /// <summary>The edit item changed: its own controller (FUN_1414131e0, customize.cpp:369), or none.</summary>
+    void StartDrag()
+    {
+        StopDrag();
+        if (DragHost == null || WornSlot == null) return;
+        dragModel = Look.DragModel(editItem);
+        drag = ItemPartDrag.Of(this, DragHost, dragModel);
+        drag?.Open();
+    }
+
+    /// <summary>The edit item's controller goes: a running drag ends where it is, the mark and the held pose are let go.</summary>
+    public void StopDrag()
+    {
+        var d = drag;
+        drag = null;
+        d?.Close();
+    }
+
+    bool PartIsEdited(int itemId) => Host?.Entity != null && itemId != 0 && itemId == editItem;
+
+    /// <summary>vfunc_1 (@0x1418e33e0): the page's preset choice is cleared (the call's spelling is the movie's).</summary>
+    void IItemDragListener.OnPartDragStarted(int itemId)
+    {
+        if (PartIsEdited(itemId)) Host.Invoke(Host.Entity, "startChangeCutomPosition");
+    }
+
+    /// <summary>vfunc_2 (@0x1418e34c0): the slider follows a size, shown from the other end for a reversed range.</summary>
+    void IItemDragListener.OnPartSized(int itemId, float value, int index)
+    {
+        if (!PartIsEdited(itemId)) return;
+        var c = Look.Customize(itemId);
+        Host.Invoke(Host.Entity, "changeCustomSize", (double)c.RangeAt(index).Display(value), Math.Max(0, c.SliderCount - index - 1));
+    }
+
+    /// <summary>vfunc_3 (@0x1418e36b0): the page's angle follows a turn, 0 to 359 degrees. The page's slider sends it back, so the item
+    /// keeps whole degrees of one turn.</summary>
+    void IItemDragListener.OnPartTurned(int itemId, float degrees)
+    {
+        if (!PartIsEdited(itemId)) return;
+        int d = (int)degrees;
+        if (d < 0) d += 360;
+        Host.Invoke(Host.Entity, "changeCustomDegree", d % 360);
     }
 
     /// <summary>GetItemTabAndCategory: the category of an item (-1 for none).</summary>
@@ -374,12 +481,17 @@ public sealed class CharacterCreateController : UiController
         {
             // Customize::EquipItemId of the avatar colour item changes nothing; SelectId makes it the edit item
             editItem = id; editSlot = null;
+            StopDrag();
         }
         else
         {
             var slot = items.TryGetValue(id, out var kept) ? Look.Equip(id, kept.Row, kept.Values) : Look.Equip(id);
+            StopDrag();
             editItem = id; editSlot = slot;
             LookChanged?.Invoke();
+            StartDrag();
+            // vfunc_26 (@0x1418e3280), the equip event of MyPC::vfunc_127: the avatar colour item is not put on, so it has none
+            if (!tabChanged && tab != -1 && category != -1) PoseAsked?.Invoke(WaitingSelectState.SubIdle);
         }
         BuildColors(id);
         BuildCustom(id);
@@ -473,11 +585,23 @@ public sealed class CharacterCreateController : UiController
 
     ItemCustomize EditPart => editItem != 0 && editItem != CreateLook.SkinItem && Look.Customize(editItem) is { HasController: true } c ? c : null;
 
+    /// <summary>
+    /// vfunc_8, vfunc_9 and vfunc_10 of the edit item's controller (makeupcontroller.cpp:291-311): a slider or a place of the page
+    /// changes the item on the drawn body, not the body. The page also answers every size and angle a drag shows it with
+    /// OnChangeSize and OnChangeDegree (CustomOption's slider events), so this runs on each step of a turn. An item without a
+    /// controller on the character is drawn with the whole look.
+    /// </summary>
+    void PartChanged()
+    {
+        if (drag != null) Reshaped?.Invoke();
+        else LookChanged?.Invoke();
+    }
+
     void OnChangePosition(int n)
     {
         if (!customize || EditPart is not { } c) return;
         Look.ValuesOf(editItem).SetPosition(c, n);
-        LookChanged?.Invoke();
+        PartChanged();
         curItemId = editItem;
     }
 
@@ -487,7 +611,7 @@ public sealed class CharacterCreateController : UiController
         var r = c.RangeAt(index);
         if (r.Reverse) size = r.Max - size + r.Min;
         Look.ValuesOf(editItem).SetSize(c, index, size);
-        LookChanged?.Invoke();
+        PartChanged();
         curItemId = editItem;
     }
 
@@ -495,7 +619,7 @@ public sealed class CharacterCreateController : UiController
     {
         if (!customize || EditPart is null) return;
         Look.ValuesOf(editItem).SetDegree(degree);
-        LookChanged?.Invoke();
+        PartChanged();
         curItemId = editItem;
     }
 

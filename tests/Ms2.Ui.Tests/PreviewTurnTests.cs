@@ -22,6 +22,32 @@ public class PreviewTurnTests
     public void TheRateIs180DegreesPer256Pixels() => Assert.That(PreviewTurn.DegreesPerPixel, Is.EqualTo(180f / 256f));
 
     [Test]
+    public void TheLostFocusEndsADragAndPutsTheCursorBack()
+    {
+        var cursors = new List<int>();
+        var t = new PreviewTurn { SetCursor = cursors.Add };
+        t.Drop();
+        Assert.That(cursors, Is.Empty, "no drag, nothing to end");
+        t.Button(PreviewTurn.RightButton, true, 500);
+        t.Move(600);
+        t.Drop();
+        Assert.That((t.Dragging, t.Move(900)), Is.EqualTo((false, 100 * Rate)));
+        Assert.That(cursors, Is.EqualTo(new[] { PreviewTurn.CursorRotate, PreviewTurn.CursorNormal }));
+    }
+
+    /// <summary>UICameraEditDialog::FUN_1418de980 sets the target's rotation, not the drag's.</summary>
+    [Test]
+    public void FacingTheSpawnWayLeavesAHeldDragItsPress()
+    {
+        var t = new PreviewTurn();
+        t.Button(PreviewTurn.RightButton, true, 500);
+        t.Move(600);
+        t.Face();
+        Assert.That((t.Yaw, t.Dragging), Is.EqualTo((0f, true)));
+        Assert.That(t.Move(601), Is.EqualTo(101 * Rate).Within(1e-3));
+    }
+
+    [Test]
     public void ARightDragOf100PixelsTurnsTheFaceTowardTheDragByTheClientRate()
     {
         var t = new PreviewTurn();
