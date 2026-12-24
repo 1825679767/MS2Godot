@@ -159,6 +159,22 @@ public class LuaPortSweepTests
         StaticRange("static_value_par", 0x19),
         StaticRange("static_value_mar", 0x1a),
         StaticRange("static_value_map", 0x18),
+        StaticRange("static_value_pap", 0x17),
+        new("static_rate_abp", Grid(Of(0, 1, 50, 91, 100), Span(-1, 99)),
+            (a, _) => Gms2StaticFormula.RateRange(0x15, new Ms2.Formats.Tables.ItemOptionFormula.Item(I(a[1]), 0, 0, 1, false), I(a[0])),
+            (lua, a) => lua.Call("static_rate_abp", a[0], 1.0, 40.0, 0.0, a[1], 4.0, 50.0, 0.0) is { Failed: false } r ? ((float)r.Num(1), (float)r.Num(2)) : (0f, 0f), OnlyGms2: true),
+        ConstantValue("constant_value_wapmin", 0x1b),
+        ConstantValue("constant_value_wapmax", 0x1c),
+        ConstantValue("constant_value_ndd", 0x14),
+        ConstantValue("constant_value_hp", 4),
+        ConstantValue("constant_value_cap", 0x11),
+        ConstantValue("constant_value_str", 0),
+        ConstantValue("constant_value_dex", 1),
+        ConstantValue("constant_value_int", 2),
+        ConstantValue("constant_value_luk", 3),
+        ConstantValue("constant_value_map", 0x18),
+        ConstantValue("constant_value_par", 0x19),
+        ConstantValue("constant_value_mar", 0x1a),
         Ints("calcUnlimitedEnchantItemLevel", Grid(Span(0, 40), Of(0, 10, 15, 20), Subtypes), (a, _) => ItemLevels.UnlimitedEnchantLevel(I(a[0]), I(a[1]), I(a[2]))),
         Ints("calcItemSocketMaxCount", Grid(Subtypes, Ranks, Levels, Span(0, 3)), (a, _) => ItemSocketTable.LuaMaxCount(I(a[0]), I(a[1]), W(a[2]), I(a[3]))),
         Ints("calcItemMergeRevertMeso", Grid(Ranks, Subtypes), (a, _) => ItemMergeRevertDialogController.CalcRevertMeso(I(a[0]), I(a[1]))),
@@ -241,6 +257,23 @@ public class LuaPortSweepTests
             Of(0, 10, 40, 110), Of(1, 30, 49, 50, 56, 70, 92), Span(1, 6), Of(40, 50, 60, 70, 80, 90)),
         (a, _) => Gms2StaticFormula.Range(stat, new Ms2.Formats.Tables.ItemOptionFormula.Item(I(a[3]), I(a[1]), I(a[2]), 1, false), I(a[0]), I(a[4]), I(a[5])),
         (lua, a) => lua.Call(function, a[0], 1.0, a[1], a[2], a[3], a[4], a[5], 0.0) is { Failed: false } r ? (r.Int(1), r.Int(2)) : (0L, 0L), OnlyGms2: true);
+
+    static double[] ConstantSlots => Of(12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 30, 31, 32, 33, 34, 40, 41, 50, 51, 52, 53, 54, 55, 56);
+    static double[] Jobs => Of(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110);
+
+    /// <summary>A constant option of a pick row, the first number of the same call: optionRandom, the row's formula number, equip subtype, job,
+    /// level factor, rarity, level limit, more than one job.</summary>
+    static Row ConstantValue(string function, int stat) => new(function,
+        (stat switch        // each axis only where the function reads it: a main stat no level factor and no rarity, only the attack and the defence the others
+        {
+            0 or 1 or 2 or 3 => Grid(Of(0), Of(1), Of(12, 14, 22, 30, 54), Jobs, Of(56), Of(4), Of(1, 19, 20, 21, 35, 50, 51, 52, 60, 70, 90), Of(0, 1)),
+            0x14 => Grid(Of(0, 91), Of(1, 2), ConstantSlots[..12], Jobs, Of(0, 49, 92), Of(1, 4, 5, 6), Of(40, 50, 60, 70, 80, 90), Of(0)),
+            0x1b or 0x1c => Grid(Of(0, 91), Of(1, 2), ConstantSlots[10..], Of(0), Of(0, 1, 30, 49, 50, 70, 92), Span(1, 6), Of(40, 50, 60, 70, 80, 90), Of(0)),
+            _ => Grid(Of(0), Of(1), ConstantSlots, Of(0), Of(0, 1, 5, 6, 49, 50, 51, 57, 58, 70, 92), Span(1, 6), Of(50, 60, 70), Of(0)),
+        })
+            .Where(a => a[7] == 0 || a[3] == 100),
+        (a, _) => Gms2ConstantFormula.Value(stat, (uint)a[1], new Ms2.Formats.Tables.ItemOptionFormula.Item(I(a[4]), I(a[2]), I(a[3]), 1, a[7] != 0), I(a[0]), I(a[5]), I(a[6])),
+        (lua, a) => lua.Call(function, Push(a)) is { Failed: false } r ? r.Int(1) : 0L, OnlyGms2: true);
 
     /// <summary>Functions the source names without a port of its own.</summary>
     static readonly Dictionary<string, string> NotPorts = new(StringComparer.Ordinal)

@@ -471,7 +471,6 @@ public sealed partial class ItemOptionTables
     {
         foreach (var e in Gms2Rows("itemoption/option/random/"))
         {
-            if (!FeatureOn(e)) continue;
             int code = Int(e, "code");
             if (code == 0) continue;
             var values = Gms2RandomValues(e);
@@ -486,22 +485,25 @@ public sealed partial class ItemOptionTables
         return into;
     }
 
-    /// <summary>The &lt;option&gt; rows of the GMS2 per-kind option files under <paramref name="folder"/>, the files in name order.</summary>
+    /// <summary>The &lt;option&gt; rows of the GMS2 per-kind option files under <paramref name="folder"/>, the files in name order, without
+    /// those of another locale or a feature that is off (FUN_14028fd90, commonutil.cpp:2131). The five rows with a locale (KR, of a pet's
+    /// constant options) follow the ones they replace there.</summary>
     IEnumerable<XElement> Gms2Rows(string folder)
     {
         if (packs == null) yield break;
         foreach (var name in packs.List("Xml").Where(n => n.StartsWith(folder, StringComparison.Ordinal) && n.EndsWith(".xml", StringComparison.Ordinal))
                      .OrderBy(n => n, StringComparer.Ordinal))
             if (Root(name) is { } root)
-                foreach (var e in root.Elements("option")) yield return e;
+                foreach (var e in root.Elements("option"))
+                    if (FeatureElements.IsAvailable(packs, e)) yield return e;
     }
 
     /// <summary>
     /// The values of a GMS2 option row, in attribute order: &lt;name&gt;_value_base, and &lt;name&gt;_rate_base read in the KMS rows' unit
     /// (thousandths: GMS2's parpen_rate_base 0.054 is the KMS rows' parpen 54), rounded. OtherKind says that the attribute is not of the
     /// option's valueType (78 wapmin/wapmax_rate_base and 6 pvpdamage*_rate_base rows): a GMS2 option has a value and a rate. A name that is
-    /// neither a stat nor a special ability (the GMS2-only calibration factors and hidden adds) and a value of 0 are dropped. INFERRED from the data (the GMS2 client's reader is not in
-    /// the restored source). GMS2 has no specialabilitystringtable.xml, so a special is found in the stand-in rows
+    /// neither a stat nor a special ability (the calibration factors and hidden additions, <see cref="AddHidden(int, long, int, int)"/>) and a
+    /// value of 0 are dropped. GMS2 has no specialabilitystringtable.xml, so a special is found in the stand-in rows
     /// (<see cref="Specials"/>).
     /// </summary>
     internal List<(int Stat, int Special, int Value, bool OtherKind)> Gms2Values(XElement e)
@@ -550,6 +552,8 @@ public sealed partial class ItemOptionTables
             if (ResolveGms2Option(name, rate, out int s, out int sp, out bool otherKind))
                 values.Add(new RandomValue(s, sp, 0, Min: value, Max: value, OtherKind: otherKind));
         }
+        // the client's reader asks for the stats and then the specials in the order of their numbers (GMS2_64 @0x14038aaa0)
+        values.Sort((x, y) => (x.Stat == -1, x.Stat, x.Special).CompareTo((y.Stat == -1, y.Stat, y.Special)));
         return values;
     }
 
@@ -670,6 +674,9 @@ public sealed partial class ItemOptionTables
 
     static readonly int[] ExclusiveStats = { 0x17, 0x18, 0, 2, 3, 1, 0xf, 0xd, 0x1f };
     static readonly int[] ExclusiveSpecials = { 0x1b, 0x1a, 9, 0xb, 0xc, 0x23 };
+    /// <summary>One more special of the GMS2 client's exclusive group (CItemOptionTable, itemoptiontable_gms2.cpp:145).</summary>
+    const int Gms2ExclusiveSpecial = 10;
+    bool Gms2Exclusive => packs != null && packs.Exists("Xml", "table/itemoptionpick.xml");
     /// <summary>g_mapSAAbilityList (specialability.cpp:117-164, FUN_14081d830 :327): the 12 special abilities that share one random-roll slot.</summary>
     static readonly HashSet<int> SpecialAbilityGroup = new() { 0x18, 0x19, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 7, 9, 0xb, 0xc };
 
@@ -739,7 +746,7 @@ public sealed partial class ItemOptionTables
         if (!IsExclusiveOptionName(name)) return false;
         foreach (int s in ExclusiveStats) if (stats.ContainsKey(s)) return true;
         foreach (int s in ExclusiveSpecials) if (specials.ContainsKey(s)) return true;
-        return false;
+        return Gms2Exclusive && specials.ContainsKey(Gms2ExclusiveSpecial);
     }
 
     static bool HasSpecialAbilityInGroup(Dictionary<int, int> specials, int special)
@@ -754,7 +761,7 @@ public sealed partial class ItemOptionTables
     /// (@0x1405f4ff0, itemoptiondata_3.cpp:342) -> ItemOptionRandom::RollOptions (@0x1405d3f70, itemoptiondata_2.cpp:1760):
     /// seeds Unk_Random(<paramref name="seed"/>), picks the random option rows (FUN_1405d7bf0, :2283) with at most one
     /// exclusive armor option (statGroup == 2) and one special ability group entry, and rolls each variation value
-    /// (AddRandomValue, :2649) for option group 2. Empty on GMS2 data (no KMS variation table / statID).
+    /// (AddRandomValue, :2649) for option group 2. Empty on GMS2 data, which <see cref="Gms2MadeOptions"/> is for.
     /// </summary>
     public (Dictionary<int, int> Stat, Dictionary<int, int> Special) RollRandomOptions(ItemData d, int rank, int seed = 0)
     {
@@ -811,6 +818,7 @@ public sealed partial class ItemOptionTables
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (int s in ExclusiveStats) names.Add(StatOptionName(s));
         foreach (int s in ExclusiveSpecials) names.Add(SpecialOption(s));
+        if (Gms2Exclusive) names.Add(SpecialOption(Gms2ExclusiveSpecial));
         return names;
     }
 
@@ -1009,7 +1017,7 @@ public sealed partial class ItemOptionTables
             foreach (var e in Gms2Rows("itemoption/constant/").Concat(Gms2Rows("itemoption/rank/")))
             {
                 int c = Int(e, "code"), g = Int(e, "grade");
-                if (c == 0 || !FeatureOn(e)) continue;
+                if (c == 0) continue;
                 grades[c] = !grades.TryGetValue(c, out int had) || had == g ? g : -1;   // -1: several grades
             }
         return grades;
@@ -1018,16 +1026,11 @@ public sealed partial class ItemOptionTables
     Rows<List<Constant>> Constants() => constants.Value;
 
     /// <summary>
-    /// GMS2 table/itemoptionpick.xml, the constant side: one row per optionPickID (the item file's &lt;option optionID&gt;) and
-    /// itemGrade whose constant_value lists "name,luaIndex" pairs, the same pair the KMS createType 3 rows hold (<c>&lt;v name
-    /// luaIndex&gt;</c>), so each is a formula reference (<see cref="ItemOptionConstantFormula"/>) with no stored value. Read only
-    /// for an item whose constantMakeType is 2 and whose constant code has no row of itemoption/constant/ (<see cref="ConstantOptions"/>).
-    /// constant_rate is empty in all 222 rows, so it is not read. Empty on KMS.
-    /// The GMS2 client reads this table at 0x14038c7b0 (file "itemOptionPick.xml": optionPickID at +0x18, itemGrade at +0x1c, randomPick,
-    /// constant_value/constant_rate, static_value/static_rate, random_value/random_rate; value fields parsed at 0x14038db10; rows in a hash
-    /// map by optionPickID; called at 0x140388b5d from the loader 0x1403888f0), and the item side at 0x140353f10 (see <see cref="ItemData.OptionId"/>).
-    /// INFERRED, not read from the client: that the constant rows win over a pick row, that only constantMakeType 2 uses the pick (the rule of
-    /// the upstream server), and that the formula is the createType 3 one. STILL-OPEN: the client code that consumes the table.
+    /// GMS2 table/itemoptionpick.xml, the constant side (and the static one, <see cref="StaticFormulas"/>): one row per optionPickID (the item file's &lt;option optionID&gt;) and
+    /// itemGrade whose constant_value lists "name,luaIndex" pairs (Option::AddRefs, GMS2_64 @0x14038db10), each a formula of the client's Lua
+    /// chunk (<see cref="Gms2ConstantFormula"/>) with no stored value. An item whose constantMakeType is 2 has these options and never a row of
+    /// itemoption/constant/ (ItemOptionData::FUN_1403540c0, @0x1403540c0). constant_rate is empty in all 222 rows, so it is not read. Empty on
+    /// KMS. The client reads the table at 0x14038c7b0 (CItemOptionTable::LoadPick).
     /// </summary>
     Dictionary<int, List<Constant>> ParsePicks()
     {
@@ -1047,6 +1050,7 @@ public sealed partial class ItemOptionTables
             }
             if (!picks.TryGetValue(id, out var list)) picks[id] = list = new();
             list.Add(new Constant(Int(e, "itemGrade"), values));
+            staticFormulas.TryAdd((id, Int(e, "itemGrade")), ReadStaticFormulas(e));
         }
         return picks;
     }
@@ -1063,6 +1067,11 @@ public sealed partial class ItemOptionTables
         Stats();
         Specials();
         Limits();
+        if (!Gms2Exclusive) return;
+        // a made item's static group reads these on the GMS2 data
+        _ = picks.Value;
+        StaticPicksOf();
+        StaticRows();
     }
 
     Rows<List<Constant>> LoadConstants() =>
@@ -1075,14 +1084,21 @@ public sealed partial class ItemOptionTables
         if (root == null)
         {
             // GMS2 has no Table/ItemOptionConstant.xml: itemoption/constant/itemoptionconstant_<x>.xml holds one <option code grade>
-            // per code and grade, its values as attributes (Gms2Values), each row one rank of the code. The files the Maple2
-            // server's ItemOptionParser reads are the nine of that folder; itemoption/rank/ (other values for the same codes) is
-            // read by neither. INFERRED from the data and that reader; STILL-OPEN: the GMS2 client's reader is not in the restored source.
+            // per code and grade, its values as attributes (Gms2Values), each row one rank of the code (CItemOptionTable::GetFiles and
+            // LoadOptions, GMS2_64 @0x14038d1e0, @0x14038aaa0; itemoption/rank/ is no option file). The hidden additions, which the client
+            // makes each time it makes the option, are in the stored value.
             foreach (var e in Gms2Rows("itemoption/constant/"))
             {
-                if (!FeatureOn(e)) continue;
                 int code = Int(e, "code");
-                if (code != 0) Add(code, new Constant(Int(e, "grade"), Gms2Values(e).Select(v => new ConstantValue(v.Stat, v.Special, v.Value, OtherKind: v.OtherKind)).ToList()));
+                if (code == 0) continue;
+                var values = new List<ConstantValue>();
+                foreach (var v in Gms2Values(e))
+                {
+                    bool rate = v.Stat == -1 || IsStatRate(v.Stat) != v.OtherKind;
+                    var (add, factor) = rate ? (0, 0) : Hidden(e, v.Stat);
+                    values.Add(new ConstantValue(v.Stat, v.Special, rate ? v.Value : (int)AddHidden(v.Stat, v.Value, add, factor), OtherKind: v.OtherKind));
+                }
+                Add(code, new Constant(Int(e, "grade"), values));
             }
             return constants;
         }
@@ -1143,17 +1159,17 @@ public sealed partial class ItemOptionTables
     /// <summary>True when the item's optionID has pick rows, whatever its constantMakeType (the tests).</summary>
     internal bool HasPickRowIgnoringMakeType(ItemData d) => d.OptionId != 0 && picks.Value.ContainsKey(d.OptionId);
 
-    /// <summary>True when the item's constant code has rows (<see cref="ConstantOptions"/>), or, on GMS2, its optionID has pick rows
-    /// (<see cref="ParsePicks"/>) and its constantMakeType is 2: the items for which a constant option can resolve at all. The rest (GMS2 weapons whose code is 1,
-    /// 3 or 4, or whose optionID has no pick row, or whose constantMakeType is not 2) have no data to resolve from.</summary>
+    /// <summary>True when the item's constant code has rows (<see cref="ConstantOptions"/>) or, for a GMS2 item whose constantMakeType is 2, its
+    /// optionID has pick rows (<see cref="ParsePicks"/>): the items for which a constant option can resolve at all. The rest (GMS2 weapons
+    /// whose code is 1, 3 or 4 and whose constantMakeType is not 2) have no data to resolve from.</summary>
     public bool HasConstantSource(ItemData d) =>
-        d != null && (Constants().TryGetValue(d.ConstantId, out _) || HasPickRow(d));
+        d != null && (d.IsGms2File && d.ConstantMakeType == 2 ? HasPickRow(d) : Constants().TryGetValue(d.ConstantId, out _));
 
     /// <summary>
     /// ApplyConstantOptions (itemoptiondata_3.cpp:413) on a fresh option: the values FindConstantOption (:485) picks for
     /// the item's constantId at <paramref name="rank"/>, the last rank of the code whose grade is not above it, as
     /// FUN_1405d2e70 (itemoptiondata_2.cpp:1536) sets them in option group 0: a value above 0, the last of a stat or
-    /// special winning (SetAt). Empty without a rank. One number per option, so without a GMS2 row's options of the other kind
+    /// special winning (SetAt). Empty without a rank. A GMS2 item has only the row of just this rank. One number per option, so without a GMS2 row's options of the other kind
     /// (<see cref="ConstantOptionValues"/> has them).
     /// </summary>
     public (Dictionary<int, int> Stat, Dictionary<int, int> Special)? ConstantOptions(ItemData d, int rank)
@@ -1188,11 +1204,29 @@ public sealed partial class ItemOptionTables
         return list;
     }
 
-    /// <summary>The values above 0 of the constant row an item gets at a rank (<see cref="ConstantOptions"/>), in file order.</summary>
-    IEnumerable<(ConstantValue Row, int Value)> PickedConstants(ItemData d, int rank)
+    /// <summary>The values of the constant row an item gets at a rank (<see cref="ConstantOptions"/>) that are set, in file order.</summary>
+    IEnumerable<(ConstantValue Row, int Value)> PickedConstants(ItemData d, int rank) =>
+        d is { IsGms2File: true } ? Gms2PickedConstants(d, rank) : KmsPickedConstants(d, rank);
+
+    /// <summary>CItemOptionTable::MakeGroup (GMS2_64 @0x14038d490): the row of the code FUN_1403540c0 (@0x1403540c0) gives, of just this grade.</summary>
+    IEnumerable<(ConstantValue Row, int Value)> Gms2PickedConstants(ItemData d, int rank)
+    {
+        if (d.ConstantMakeType == 2 ? !picks.Value.TryGetValue(d.OptionId, out var rows) : !Constants().TryGetValue(d.ConstantId, out rows)) yield break;
+        Constant row = null;
+        foreach (var c in rows)
+            if (c.Grade == rank) row = c;
+        if (row == null) yield break;
+        foreach (var cv in row.Values)
+        {
+            long value = cv.IsRef ? Gms2ConstantFormula.Value(cv.Stat, cv.LuaIndex, ItemOptionConstantFormula.Of(d), d.OptionRandom, rank, (ushort)d.LevelLimit) : cv.Value;
+            if (value > 0) yield return (cv, (int)value);      // CItemOption::TrySetStatOption (@0x14037b4a0): not one of 0 or below
+        }
+    }
+
+    IEnumerable<(ConstantValue Row, int Value)> KmsPickedConstants(ItemData d, int rank)
     {
         if (d == null) yield break;
-        if (!Constants().TryGetValue(d.ConstantId, out var list) && !(d.OptionId != 0 && d.ConstantMakeType == 2 && picks.Value.TryGetValue(d.OptionId, out list))) yield break;
+        if (!Constants().TryGetValue(d.ConstantId, out var list)) yield break;
         Constant pick = null;
         int best = 0;
         foreach (var c in list)

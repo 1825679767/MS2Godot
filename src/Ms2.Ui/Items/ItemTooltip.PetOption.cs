@@ -28,7 +28,7 @@ public sealed partial class ItemTooltip
         var o = Tables.ItemOptions;
         bool pet = d.IsPetItem;
         var petRow = pet ? Tables.Pets.Find((uint)d.PetId) : null;
-        int petLevel = item.Record?.PetLevel ?? 0;
+        int petLevel = item.PetLevel;
         var kinds = new StringBuilder[5];
         for (int i = 0; i < 5; i++)
         {

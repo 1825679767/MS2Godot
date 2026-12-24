@@ -61,11 +61,11 @@ public sealed partial class ItemTooltip
     /// table (<see cref="ItemOptionTables.Gms2PetOrder"/>). The client keys those by their place and so drops all but one of the options the
     /// table has no row for; here they all follow at the end.
     /// </summary>
-    List<(int Stat, int Special, OptionValue Value)> ShownOptions(Item item, Ms2.Net.Packets.ItemOptions options, int group)
+    IEnumerable<(int Stat, int Special, OptionValue Value)> ShownOptions(Item item, Ms2.Net.Packets.ItemOptions options, int group)
     {
         var rows = ItemOptionReader.Group(options, group);
-        return (item.Data.IsPetItem && group == ItemOptionReader.Random
-            ? rows.OrderBy(r => Tables.ItemOptions.Gms2PetOrder(r.Stat, r.Special, r.Value)) : rows).ToList();
+        return item.Data.IsPetItem && group == ItemOptionReader.Random
+            ? rows.OrderBy(r => Tables.ItemOptions.Gms2PetOrder(r.Stat, r.Special, r.Value)) : rows;
     }
 
     /// <summary>
@@ -109,13 +109,23 @@ public sealed partial class ItemTooltip
         return text.ToString();
     }
 
-    /// <summary>A pet's constant option: it grows by a step per pet level (the option times the pet row's constantOptionFactor, rounded
-    /// down), and a second line has the base, the most and the step, for a rate as percentages.</summary>
+    /// <summary>What a pet's constant option grows by per pet level on the GMS2 client: the option times the pet row's constantOptionFactor,
+    /// rounded down (@0x14054a0b8, @0x14054a23d, @0x14054acae). A rate and a special ability are multiplied in single precision, a stat's whole
+    /// number in double.</summary>
+    internal static float PetStep(OptionValue v, bool stat, float factor)
+    {
+        if (stat && !v.HasRate) return (long)((double)v.Value * factor + 0.000001);
+        float product = v.Amount * factor;
+        return MathF.Floor((float)(product + 0.000001));
+    }
+
+    /// <summary>A pet's constant option: it grows by <see cref="PetStep"/> per pet level, and a second line has the base, the most and the
+    /// step, for a rate as percentages. (For a special ability's value the client writes its rate as the base, which is 0; here it is the value.)</summary>
     void PetConstantRow(StringBuilder into, Item item, int stat, int special, OptionValue v, float factor)
     {
         if (!v.IsSet) return;
-        int levels = (item.Record?.PetLevel ?? 0) - 1, all = (int)Tables.PetMaxLevel - 1;
-        float step = (float)Math.Floor(v.Amount * (double)factor + 0.000001), max = v.Amount + step * all, shown = v.Amount + step * levels;
+        int levels = item.PetLevel - 1, all = (int)Tables.PetMaxLevel - 1;
+        float step = PetStep(v, stat != -1, factor), max = v.Amount + step * all, shown = v.Amount + step * levels;
         string text = OptionText(stat, special, v.HasRate ? v with { Rate = shown } : v with { Value = (int)shown }, item.Data);
         string Number(float n) => v.HasRate ? RatePercent(n) : stat != -1 ? IntText((int)n) : ClientFormat.Format("{0:0.1f}", n);
         into.Append(OptionRow(item, ItemOptionReader.Constant, stat, special, v, text));
@@ -156,8 +166,7 @@ public sealed partial class ItemTooltip
         var sum = new GlobalSum();
         foreach (var it in items)
         {
-            var rec = it.Record;
-            if (rec == null) continue;
+            var rec = RecordOf(it);
             var one = new GlobalSum();
             for (int group = 0; group < rec.Options.Stat.Length; group++)
             {
