@@ -194,7 +194,7 @@ public sealed partial class EquipApplier
         items = WithHeld(look, items, null);
         look.Shown = Drawn(items, look);
         (look.FoldCap, look.HairCap) = FoldCapOf(items, null, look);
-        look.Worn = items as List<EquipItem> ?? items.ToList();
+        look.Worn = items as List<EquipItem> ?? items.ToList();   // perf-ok: once per player who comes into view, only when it is no list yet
         if (p.RideId != 0) ListMount(p);
         bool glows = EnchantGlow && EnchantEffectShown();
         foreach (var item in look.Shown)
