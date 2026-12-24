@@ -65,7 +65,7 @@ public sealed class PetEvolutionPage : PetSystemTab
     bool HasPlayer => Model?.HasLocalPlayer == true;
     uint MaxLevel => Tables?.PetMaxLevel ?? 50;
     Item PetItem => c.FindItem(uidPet);
-    static ushort Level(Item i) => (ushort)(i.Record?.PetLevel ?? 1);
+    static ushort Level(Item i) => i.PetLevel;
     static uint Point(Item i) => (uint)(i.Record?.PetEvolutionPoint ?? 0);
     uint Need(Item pet) => Tables?.PetEvolution(pet.Data?.LevelLimit ?? 1, pet.Rarity) ?? 0;
 

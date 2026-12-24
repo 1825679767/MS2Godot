@@ -124,7 +124,7 @@ public sealed partial class ItemTooltip
     void PetConstantRow(StringBuilder into, Item item, int stat, int special, OptionValue v, float factor)
     {
         if (!v.IsSet) return;
-        int levels = (item.Record?.PetLevel ?? 0) - 1, all = (int)Tables.PetMaxLevel - 1;
+        int levels = item.PetLevel - 1, all = (int)Tables.PetMaxLevel - 1;
         float step = PetStep(v, stat != -1, factor), max = v.Amount + step * all, shown = v.Amount + step * levels;
         string text = OptionText(stat, special, v.HasRate ? v with { Rate = shown } : v with { Value = (int)shown }, item.Data);
         string Number(float n) => v.HasRate ? RatePercent(n) : stat != -1 ? IntText((int)n) : ClientFormat.Format("{0:0.1f}", n);

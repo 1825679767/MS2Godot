@@ -60,7 +60,7 @@ public sealed partial class ItemTooltip
             foreach (var effect in VisibleAdditionalEffectNames(gd))
                 option = option.Length == 0 ? effect : option + "\n" + CommonF("s_tooltip_itemoption_socket_additional", effect);
             if (pet && d.Gms2 != null && model.IsFeatureEnabled(PetSkillStudyFeature))
-                foreach (var effect in PetStudyOptions(gd, (ushort)(item.Record?.PetLevel ?? 0)))
+                foreach (var effect in PetStudyOptions(gd, item.PetLevel))
                     option = option.Length == 0 ? effect : option + "\n" + CommonF("s_tooltip_itemoption_socket_additional", effect);
             bool personal = !ItemTradeRules.GemLocked(gem, now) && gd.ShopSell;                         // IsGemShopSellable
             bool tradeable = !ItemTradeRules.GemBound(gem) && !ItemTradeRules.GemLocked(gem, now)

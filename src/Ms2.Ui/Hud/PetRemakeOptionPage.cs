@@ -72,7 +72,7 @@ public sealed class PetRemakeOptionPage : PetSystemTab
     bool HasIngredientPart => Model?.IsFeatureEnabled(LockFeature) == true;
     ItemTooltip Tip => new(Model, 0);
     string Fmt(string key, params object[] a) => ClientFormat.Format(c.T(key), a);
-    static ushort Level(Item i) => (ushort)(i.Record?.PetLevel ?? 1);
+    static ushort Level(Item i) => i.PetLevel;
     static int RemakeCount(Item i) => i.Record?.RemakeCount ?? 0;
     static int MaxLockOf(Item ingredient) => ingredient?.Data?.FunctionArgInt(0, 0) ?? 0;
 

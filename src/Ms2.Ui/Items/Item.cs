@@ -39,6 +39,10 @@ public sealed class Item
     /// <summary>m_dc (CItem::FUN_140529640, item.cpp:504): the gacha whose coin breaking the item gives.</summary>
     public int GachaDismantleId => Record?.GachaDismantleId ?? MadeGachaId;
 
+    /// <summary>m_cc (CItem::GetPetLevel @0x140528c20, item.cpp:504): the level of a pet item, 1 from the constructor (@0x140523983) until a
+    /// record is read.</summary>
+    public ushort PetLevel => Record == null ? (ushort)1 : (ushort)Record.PetLevel;
+
     /// <summary>m_flags (HasFlags, item.cpp:1336): bit 2 is the lapenshard panels' "selected" mark (UILapenshardSystemDialog).</summary>
     public int Flags;
     /// <summary>A worn item (the slot's itemEquip mark, LapenshardSlot::vfunc_8 lapenshardslot.cpp:348): set on items the

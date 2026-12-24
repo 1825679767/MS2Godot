@@ -49,6 +49,37 @@ public class MadeItemTooltipTests
     }
 
     /// <summary>
+    /// A made pet has level 1 (m_cc of the CItem constructor @0x140523983), so its constant options show what they are: at level 1 the step
+    /// per level counts no time. Every pet item whose tooltip lists a constant option, against the same pet with a record of level 1 and of 2.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void AMadePetsConstantOptionsAreThoseOfLevelOne()
+    {
+        var t = Tables();
+        var model = new UiModel(t);
+        int pets = 0, grow = 0;
+        foreach (var id in t.Pets.Ids)
+        {
+            if (t.Pets.Find(id) is not { } row || t.Items.Get((int)row.GetItemId()) is not { IsPetItem: true } d) continue;
+            var made = Item.Create(d, 4);
+            if (t.ItemOptions.ConstantOptionValues(d, made.Rarity).Count == 0) continue;
+            string At(int level)
+            {
+                var it = Item.Create(d, 4);
+                it.Record = new ItemTooltip(model, 0).MadeRecord(it);
+                it.Record.PetLevel = level;
+                return new ItemTooltip(model, 0).OptionDescription(it);
+            }
+            Assert.That(new ItemTooltip(model, 0).OptionDescription(made), Is.EqualTo(At(1)), "pet item " + d.Id);
+            pets++;
+            if (At(2) != At(1)) grow++;
+        }
+        TestContext.Out.WriteLine($"{pets} pets, {grow} of them with an option that grows");
+        Assert.That(grow, Is.GreaterThan(0));
+    }
+
+    /// <summary>
     /// createType 3 constant option values (ItemOptionConstant::LoadLuaValues @0x1405d3490, ItemOptionValueRef::FUN_1405ce670
     /// @0x1405ce670, itemoptiondata_2.cpp:339-1366): Featherlight Runic Blade (15400068, rank 4, subtype 0x36, optionLevel 30,
     /// recommendJobs 90, constantID 154010201) computes wapmin=285, wapmax=488, hp=38, map=6 from the client formulas, and

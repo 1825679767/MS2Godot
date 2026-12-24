@@ -273,13 +273,13 @@ public sealed partial class ItemTooltip
         if (main.Length > 0) { Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = main }; return; }
         if (d.IsPetItem)
         {
-            // CPetData m_nType 1: the size-up row (CItem::GetPetLevel, item.cpp:455, returns 0 when unset); any pet stops here in the full layout (the compact one stops after the row too)
+            // CPetData m_nType 1: the size-up row (<see cref="Item.PetLevel"/>); any pet stops here in the full layout (the compact one stops after the row too)
             bool sizeUp = Tables.Pets.Find((uint)d.PetId) is { Type: 1 };
             if (sizeUp)
                 Data["statDescription"] = new Dictionary<string, object>
                 {
                     ["type"] = 0,
-                    ["text"] = Ms2.Quest.ClientFormat.Format(Common("s_word_petlevel_sizeup"), (ushort)(item.Record?.PetLevel ?? 0)),
+                    ["text"] = Ms2.Quest.ClientFormat.Format(Common("s_word_petlevel_sizeup"), item.PetLevel),
                 };
             // the GMS2 client's compact layout goes on for a pet of another type, past the main stat (@0x140539262)
             if (sizeUp || d.Gms2 == null || (Flags & 0x800) == 0) return;

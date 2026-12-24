@@ -266,11 +266,11 @@ public sealed partial class ItemTooltip
         if (petRow is not { Type: 1 }) return;
         var rec = item.Record;
         long exp = rec?.PetExp ?? 0;
-        long need = Tables.PetExp.Need((ushort)(rec?.PetLevel ?? 0), item.Rarity, (ushort)item.Data.LevelLimit);
+        long need = Tables.PetExp.Need(item.PetLevel, item.Rarity, (ushort)item.Data.LevelLimit);
         int percent = need > 0 ? (int)(exp * 100 / need) : 0;
         if (text.Length != 0) text.Append(separator);
         text.Append(ClientFormat.Format(Common("s_pet_tooltip_exp"))).Append("gauge:\n\n");
-        if ((rec?.PetLevel ?? 0) < Tables.PetMaxLevel)
+        if (item.PetLevel < Tables.PetMaxLevel)
         {
             Data["itemEnchantExpString"] = ClientFormat.Format(Common("s_common_cur_max_ingredient"), NumberText.Group(exp.ToString(System.Globalization.CultureInfo.InvariantCulture)), NumberText.Group(need.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             Data["itemEnchantExpPercent"] = percent;
