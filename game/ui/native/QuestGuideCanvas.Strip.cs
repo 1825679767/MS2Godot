@@ -28,7 +28,7 @@ public sealed partial class QuestGuideCanvas
         for (int i = 0; i < StripSteps + 2; i++)
         {
             float x = StripShare(i) * (float)CompactPanel.Width;
-            (points[2 * i], points[2 * i + 1]) = (new Vector2(x, 0), new Vector2(x, (float)CompactPanel.StripHeight));
+            points[2 * i] = points[2 * i + 1] = new Vector2(x, 0);
         }
         return points;
     }
@@ -53,8 +53,10 @@ public sealed partial class QuestGuideCanvas
     {
         strip.Clear();
         if (guide.Strip is not { } s) return;
+        float high = (float)guide.StripHigh;
+        for (int i = 1; i < stripPoints.Length; i += 2) stripPoints[i].Y = high;
         RenderingServer.CanvasItemAddTriangleArray(strip.Id, stripCorners, stripPoints, stripColors);
-        RenderingServer.CanvasItemAddRect(strip.Id, new Rect2(0, 0, (float)NativeQuestGuide.AccentWidth, (float)CompactPanel.StripHeight), Accent);
+        RenderingServer.CanvasItemAddRect(strip.Id, new Rect2(0, 0, (float)NativeQuestGuide.AccentWidth, high), Accent);
         DrawGrowing(strip, Narrow(titleText, (float)NativeQuestGuide.StripTextWidth), s.Title, At(NativeQuestGuide.StripTextX, s.TitleY));
         if (s.Goal != null) DrawGrowing(strip, Narrow(goalText, (float)NativeQuestGuide.StripTextWidth), s.Goal, At(NativeQuestGuide.StripTextX, s.GoalY));
     }

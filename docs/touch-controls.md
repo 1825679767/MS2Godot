@@ -117,7 +117,8 @@ Where a large interface has the boss bar reach into that corner, they stand unde
 - A party of up to four keeps the original's rows. A larger one, and any party beside the open list, has health bars; the names of
   members who are low on health, dead or offline stay, and a long press shows all of them.
 - A tap on a member opens the menu of a right click. "Summon Party" and "Create Club" are in it, under the rules of their buttons.
-- The goals of a mission or a dungeon show for 8 seconds, then only their head. Its button shows them again. Where the place is too small for both, the quest gives way to them.
+- The goals of a mission or a dungeon show for 8 seconds, then only their head. Its button shows them again. Where the place is too small for both, the quest
+  strip gets lower, down to what a finger needs, then gives way to them.
 
 Opening the list closes the compact controls' menu and buffs, and opening one of those closes the list. The large map puts the
 panel away until it closes.

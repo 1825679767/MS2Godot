@@ -62,6 +62,7 @@ public partial class HudScene
     void SetTouchOpen(TouchOpen open)
     {
         if (open == touchOpen) return;
+        touchRests |= open == TouchOpen.Menu;       // an icon that comes up under the last tap's mouse would open its list
         TouchMouseAway(GetViewport());      // an icon's list goes with the menu
         if (open == TouchOpen.Menu) gameMenu?.EntriesSeen();
         (touchOpen, touchMapLarge, touchPlaceLayout) = (open, null, -1);    // the parts are placed again

@@ -105,9 +105,9 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Across, A(TouchHudPart.MenuRow, 1f, 1f), TouchWhen.Held),
 
         // the compact quests and party: the top left corner, under the row of the clock; under the boss bar where a large interface
-        // has that reach into the corner
+        // has that reach into the corner, with room for the list's page buttons, which take a touch from above the panel's top on
         new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
-        new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 151f)),
         // the line of chat: under the minimap; with the menu under the skill buttons these reach up to that, so it is over the stick;
         // a large interface has room for it at the minimap's side only
         new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 1f, 1f, -3f), A(TouchHudPart.Minimap, 1f, 0f, 3f)),

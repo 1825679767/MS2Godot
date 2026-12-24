@@ -209,6 +209,7 @@ public partial class TouchHudDriver
         Panel.OpenList(false);
         yield return Settle();
         var at = (Vector2)Get("compactAt");
+        bool strips = Panel.Now.Strip;      // the members may leave no room for it
         foreach (string open in new[] { "Menu", "Buffs", "Map" })
         {
             string when = $"{hand}-{open.ToLowerInvariant()}";
@@ -225,15 +226,19 @@ public partial class TouchHudDriver
             yield return 1;
             if (open == "Map") SetOpen("None");
             else if (Guide.Part.Strip is { } strip) foreach (int f in Tap(QuestTouch(strip).GetCenter())) yield return f;
-            else Check(false, $"{when}: no strip to tap");
+            else { Check(!strips, $"{when}: no strip to tap"); SetOpen("None"); }
             yield return Settle(600);
             Check(Open == "None", $"{when}: the list opens beside it");
-            Check(Panel.Open == (open != "Map") && PanelBoxes().Count == 2, $"{when}: the panel does not come back, or its list is wrong ({Panel.Open}, {PanelBoxes().Count} parts)");
+            Check(Panel.Open == (open != "Map" && strips) && PanelBoxes().Count == (strips ? 2 : 1), $"{when}: the panel does not come back, or its list is wrong ({Panel.Open}, {PanelBoxes().Count} parts)");
             Panel.OpenList(false);
             yield return Settle(300);
             Check((Vector2)Get("compactAt") == at, $"{when}: the panel moved from {at} to {Get("compactAt")}");
         }
     }
+
+    /// <summary>The skill buttons come so far up beside the panel that four members and the lowest strip do not fit above them.</summary>
+    bool TightCorner => Settings.TouchLeftHanded && Panel.Room < CompactPanel.HeightOf(4, CompactMembers.Bars, CompactPanel.MostColumns) + CompactPanel.Gap + CompactPanel.StripLow
+        && layout.Width < 2000f;
 
     IEnumerator<int> QuestPanel(string home)
     {
@@ -267,8 +272,9 @@ public partial class TouchHudDriver
                     Panel.OpenList(false);
                     yield return Settle();
                     // where the members leave no room for it, the strip gives way
-                    Check(Panel.Now.Strip == (members == 0 || Panel.Room >= CompactPanel.HeightOf(members, CompactMembers.Bars, CompactPanel.MostColumns) + CompactPanel.Gap + CompactPanel.StripHeight), $"{when}: the strip {(Panel.Now.Strip ? "shows" : "is missing")} in a room of {Panel.Room:0}");
-                    if (members <= 4) Check(Panel.Now.Strip, $"{when}: no quest line beside {members} members, the room is {Panel.Room:0}");
+                    Check(Panel.Now.Strip == (members == 0 || Panel.Room >= CompactPanel.HeightOf(members, CompactMembers.Bars, CompactPanel.MostColumns) + CompactPanel.Gap + CompactPanel.StripLow), $"{when}: the strip {(Panel.Now.Strip ? "shows" : "is missing")} in a room of {Panel.Room:0}");
+                    // only the largest interface on the smallest screen, with the menu above the skill buttons too, has less room than that
+                    if (members <= 4 && (side == TouchOptions.MenuSide.Stick || !TightCorner)) Check(Panel.Now.Strip, $"{when}: no quest line beside {members} members, the room is {Panel.Room:0}");
                     CheckPanel(when + "-folded");
                     Shot(when + "-folded");
                     yield return 1;

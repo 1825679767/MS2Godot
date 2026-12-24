@@ -44,7 +44,7 @@ public partial class HudTests
             else if (n.Strip || n.Mission != CompactMission.None)
             {
                 if (n.QuestY < y) wrong.Add("the quest covers the party: " + what);
-                y = n.QuestY + CompactPanel.QuestHeight(n.Mission, n.Strip, mission);
+                y = n.QuestY + CompactPanel.QuestHeight(n.Mission, n.StripHigh, mission);
             }
             if (y > room) wrong.Add($"ends at {y}: " + what);
             if (vote <= 0 && members > 0 && n.Members == CompactMembers.None) wrong.Add("no members: " + what);
@@ -94,9 +94,9 @@ public partial class HudTests
         Assert.That((p.Now.Mission, p.MissionOpen), Is.EqualTo((CompactMission.Folded, false)));
     }
 
-    /// <summary>The smallest places: a mission's goals and the strip do not fit there together.</summary>
+    /// <summary>The smallest places: a mission's goals and the strip do not fit there together, its head and the lower strip may.</summary>
     [Test]
-    public void CompactPanel_InASmallPlaceTheStripGivesWayToTheMission([Values(129.4, 99.9)] double room)
+    public void CompactPanel_InASmallPlaceTheStripGivesWayToTheMission([Values(133, 129.4, 99.9)] double room)
     {
         var p = new CompactPanel { Room = room, HasQuest = true };
         Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((true, CompactMission.None)));
@@ -104,11 +104,27 @@ public partial class HudTests
         p.MissionStarts();
         Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((false, CompactMission.Open)));
         p.Step(8100);
-        Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((false, CompactMission.Folded)));
+        Assert.That((p.Now.StripHigh, p.Now.Mission), Is.EqualTo((room >= 2 * NativeQuestGuide.Touch ? CompactPanel.StripLow : 0, CompactMission.Folded)));
         p.TurnMission();
         Assert.That((p.Now.Mission, p.MissionOpen), Is.EqualTo((CompactMission.Open, true)), "its button opens it");
         p.Mission = 0;
         Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((true, CompactMission.None)));
+    }
+
+    /// <summary>Under a party the strip gets lower before it goes, and never lower than a finger needs.</summary>
+    [Test]
+    public void CompactPanel_TheStripGetsLowerBeforeItGoes([Values(1, 4, 5, 8, 9)] int members)
+    {
+        var p = new CompactPanel { HasQuest = true, Members = members };
+        bool low = false;
+        for (double room = 400; room >= 100; room -= 0.5)
+        {
+            p.Room = room;
+            double full = NativeQuestGuide.Touch + CompactPanel.Gap + CompactPanel.StripHeight, least = NativeQuestGuide.Touch + CompactPanel.Gap + CompactPanel.StripLow;
+            Assert.That(p.Now.StripHigh, Is.EqualTo(room >= full ? CompactPanel.StripHeight : room >= least ? CompactPanel.StripLow : 0), $"a room of {room}");
+            low |= p.Now.StripHigh == CompactPanel.StripLow;
+        }
+        Assert.That(low, Is.True);
     }
 
     /// <summary>A field change takes the quests and the party away and brings them back; a restart reads the choice from the file.</summary>
@@ -283,22 +299,38 @@ public partial class HudTests
         t.Build(t.Mission(2), false, t.Quest(1, 1, navi: true), t.Quest(2, 2, go: new[] { "gotoDungeon", "partyFind", "gotoReEntry" }), t.Quest(3, 3, goals: 3, period: "1 day", go: "gotoNpc"));
         p.OpenList(open);
         t.Frames(20);
+        AreasAreGood(t, "a large room");
+        if (open) return;
+        // the mission's head and the strip share what is between them in every room, also with the lower strip
+        bool low = false;
+        for (double room = 400; room >= 100; room -= 1)
+        {
+            p.Room = room;
+            t.Frames(1);
+            low |= p.Now is { StripHigh: CompactPanel.StripLow, Mission: not CompactMission.None };
+            AreasAreGood(t, $"a room of {room}");
+        }
+        Assert.That(low, Is.True, "no room gave the lower strip with a mission");
+    }
+
+    static void AreasAreGood(TrackerRig t, string when)
+    {
         var part = t.C.Part;
         var all = part.Touches().ToArray();
         Assert.That(all, Is.Not.Empty);
         foreach (var (name, hit) in all)
         {
             var a = part.TouchOf(hit);
-            Assert.That(a.W >= NativeQuestGuide.Touch && a.H >= NativeQuestGuide.Touch, $"{name} {a}");
+            Assert.That(a.W >= NativeQuestGuide.Touch && a.H >= NativeQuestGuide.Touch, $"{when}: {name} {a}");
             // the middle belongs to it
             t.To(a.X + a.W / 2, a.Y + a.H / 2);
-            if (name != "quest" && name != "mission") Assert.That(part.Hover, Is.SameAs(hit), name);
+            if (name != "quest" && name != "mission") Assert.That(part.Hover, Is.SameAs(hit), $"{when}: {name}");
         }
         var small = all.Where(h => h.Name is not ("quest" or "mission")).Select(h => (h.Name, At: part.TouchOf(h.Hit))).ToArray();
         foreach (var (name, a) in small)
             foreach (var (other, b) in small)
                 if (name != other)
-                    Assert.That(a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H, Is.False, $"{name} {a} and {other} {b}");
+                    Assert.That(a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H, Is.False, $"{when}: {name} {a} and {other} {b}");
     }
 
     [Test, GameData]
@@ -332,6 +364,21 @@ public partial class HudTests
         Assert.That(s.Title, Does.EndWith("…"));
         Assert.That(s.Goal, Does.EndWith("… (3/20)"));
         Assert.That(s.TitleY, Is.GreaterThanOrEqualTo(2));
+    }
+
+    /// <summary>The same goal on the lower strip: one line of it if two do not fit, still with its count.</summary>
+    [Test, GameData]
+    public void CompactTracker_ALongGoalStaysOnTheLowerStrip()
+    {
+        var (t, p) = CompactTracker(141, 4);
+        t.Build(t.Quest(1, 1, title: "A quest", goal: string.Concat(Enumerable.Repeat("a longer goal ", 14)) + "(3/20)"));
+        t.Frames(300);
+        var s = t.C.Part.Strip;
+        Assert.That(p.Now.StripHigh, Is.EqualTo(CompactPanel.StripLow));
+        Assert.That(s.Goal, Does.EndWith("… (3/20)"));
+        t.C.Part.Lines(s.Goal, NativeQuestGuide.StripTextWidth, out double high);
+        Assert.That(s.GoalY + high, Is.EqualTo(CompactPanel.StripLow - s.TitleY).Within(1.01), "centred");
+        Assert.That(s.TitleY, Is.GreaterThanOrEqualTo(0));
     }
 
     /// <summary>The quest that needs the most room, beside parties of every size and in the smallest place.</summary>

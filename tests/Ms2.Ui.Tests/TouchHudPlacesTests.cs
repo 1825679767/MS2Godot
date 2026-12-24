@@ -183,13 +183,18 @@ public class TouchHudPlacesTests
         var s = Wide with { Unit = 1.5f };
         var layout = Layout(s, left, true);
         var p = new TouchHudPlaces();
-        foreach (bool boss in new[] { true, false, true })
+        string At(P part) => $"{p.X(part):0},{p.Y(part):0} {p.Width(part):0}x{p.Height(part):0}";
+        bool seen = false;      // it goes down for the first boss and stays there: it does not jump up when the bar goes
+        foreach (bool boss in new[] { false, true, false, true })
         {
+            seen |= boss;
             Round(p, layout, s, boss: boss, free: true, compact: true, strip: 31f);
             Assert.That(p.Width(P.QuestStrip), Is.EqualTo(31f * layout.PxPerMm).Within(1f));
             Assert.That(p.Height(P.QuestStrip), Is.GreaterThanOrEqualTo(8f * layout.PxPerMm));
-            Assert.That(p.Y(P.QuestStrip), boss ? Is.GreaterThanOrEqualTo(140f * s.Unit) : Is.LessThan(80f * s.Unit));
-            foreach (var o in Moves.Append(P.BossBar).Where(o => o != P.QuestStrip)) Assert.That(Overlap(p, P.QuestStrip, o), Is.False, $"lies on {o}");
+            // the open list's page buttons take a touch from 10 units, 1.06 mm, above it on
+            Assert.That(p.Y(P.QuestStrip), seen ? Is.GreaterThanOrEqualTo(140.4f * s.Unit + 1.06f * layout.PxPerMm) : Is.LessThan(80f * s.Unit));
+            // the client puts away what found no place
+            foreach (var o in Moves.Where(o => o != P.QuestStrip && p.HasPlace(o)).Append(P.BossBar)) Assert.That(Overlap(p, P.QuestStrip, o), Is.False, $"{At(P.QuestStrip)} lies on {o} {At(o)}");
             for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.QuestStrip, layout, b), Is.False, $"meets {b}");
         }
     }

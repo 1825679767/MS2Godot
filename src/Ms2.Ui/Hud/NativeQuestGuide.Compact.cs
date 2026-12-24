@@ -21,7 +21,9 @@ public sealed partial class NativeQuestGuide
     public const double CompactPageX = -52;
     const double BarAbove = CompactPanel.ListGap, GotoAbove = 23, GotoFoot = 12, SwipeLeast = 40, TapMost = 12;
     /// <summary>How far above its head a finger still finds the mission, over the strip's foot.</summary>
-    internal const double MissionAbove = 15;
+    const double MissionAbove = 15;
+    /// <summary>From where on a finger finds the mission under a strip: the strip keeps what a finger needs.</summary>
+    internal static double MissionTouchTop(double missionY) => Math.Max(missionY - MissionAbove, Touch);
     const double CompactButtonStep = 98, CompactButtonWidth = 95, CompactPrevX = 6, CompactNextX = 147, ListFoldY = 4, MoreRoom = 8,
         BesideTrace = 86;
 
@@ -134,7 +136,7 @@ public sealed partial class NativeQuestGuide
 
         var now = compact.Now;
         MissionHeight = now.Mission switch { CompactMission.Open => whole, CompactMission.Folded => MissionHead, _ => 0 };
-        MissionY = now.Strip ? CompactPanel.StripHeight + CompactPanel.Gap : 0;
+        MissionY = now.Strip ? now.StripHigh + CompactPanel.Gap : 0;
         BarY = now.List && MissionHeight > 0 ? MissionHeight + BarGap : 0;
         ListY = BarY + ListGap;
         ArrangeStrip();
@@ -170,7 +172,7 @@ public sealed partial class NativeQuestGuide
         else
         {
             rows.Clear();
-            laidOut = Math.Max(MissionHeight > 0 ? MissionY + MissionHeight : 0, now.Strip ? CompactPanel.StripHeight : 0);
+            laidOut = Math.Max(MissionHeight > 0 ? MissionY + MissionHeight : 0, now.StripHigh);
         }
         foreach (var r in old)
         {
@@ -251,6 +253,9 @@ public sealed partial class NativeQuestGuide
 
     // ---- the strip
 
+    /// <summary>The strip's height, lower in a small room.</summary>
+    public double StripHigh => compact.Now is { Strip: true } now ? now.StripHigh : CompactPanel.StripHeight;
+
     void ArrangeStrip()
     {
         if (newsOf != null && Shows.Find(newsOf.Id) != newsOf) (newsOf, newsLeft) = (null, 0);
@@ -267,9 +272,14 @@ public sealed partial class NativeQuestGuide
         {
             strip.Goal = Cut(q.Goals[at].Text, StripGoalLines);
             Lines(strip.Goal, StripTextWidth, out double goal);
+            if (line + LabelGap + goal > StripHigh)
+            {
+                strip.Goal = Cut(q.Goals[at].Text, 1);
+                goal = line;
+            }
             high += LabelGap + goal;
         }
-        strip.TitleY = Math.Round((CompactPanel.StripHeight - high) / 2);
+        strip.TitleY = Math.Round((StripHigh - high) / 2);
         strip.GoalY = strip.TitleY + line + LabelGap;
     }
 
@@ -384,8 +394,8 @@ public sealed partial class NativeQuestGuide
 
     RectD ListBlock => new(0, -(MissionHeight > 0 ? 0 : BarAbove), Width, laidOut + (MissionHeight > 0 ? 0 : BarAbove));
     RectD MissionTouch => new(0, MissionTop, Width, Math.Max(MissionY + MissionHeight - MissionTop, Touch));
-    double MissionTop => Strip != null ? MissionY - MissionAbove : 0;
-    RectD StripTouch => new(0, 0, Width, MissionHeight > 0 ? MissionTop : CompactPanel.StripHeight);
+    double MissionTop => Strip != null ? MissionTouchTop(MissionY) : 0;
+    RectD StripTouch => new(0, 0, Width, MissionHeight > 0 ? MissionTop : StripHigh);
 
     /// <summary>Whether a page button is there in the panel, too.</summary>
     public static bool InCompact(PageButton b) => b.Name is "prev" or "next";

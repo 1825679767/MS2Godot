@@ -299,7 +299,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
     // ---- places
 
     /// <summary>The lines a text takes in a label of this width.</summary>
-    int Lines(string html, double width, out double height)
+    internal int Lines(string html, double width, out double height)
     {
         ruler.width = width;
         ruler.htmlText = html ?? "";
@@ -552,7 +552,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         _ when ReferenceEquals(hit, Fold) => FoldBox with { Y = MissionY + FoldBox.Y },
         _ when ReferenceEquals(hit, ListFold) => FoldBox with { Y = BarY + ListFoldY },
         _ when ReferenceEquals(hit, mission) => new RectD(-2, MissionY, 298, MissionHeight),
-        _ when ReferenceEquals(hit, strip) => new RectD(0, 0, Width, CompactPanel.StripHeight),
+        _ when ReferenceEquals(hit, strip) => new RectD(0, 0, Width, StripHigh),
         _ => new RectD(0, BarY, Width, BarHeight),
     };
 
