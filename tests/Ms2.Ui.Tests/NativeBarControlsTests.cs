@@ -276,6 +276,32 @@ public partial class HudTests
         pair.Judge();
     }
 
+    /// <summary>The bar was hidden while the button was down, and the button came up elsewhere: neither a drag nor a click is left of it.</summary>
+    [Test, GameData]
+    public void AHiddenBarForgetsThePressedButton([Values] bool right)
+    {
+        var b = Bar(true);
+        for (int i = 0; i < 90; i++) { b.H.Player.Tick(); b.C.Native.Step(1000 / 60.0); }
+        var (x, y) = ((AsDisplayObject)b.C.SlotObject(3)).LocalToGlobal(20, 20);
+        b.H.Player.MouseMove(x, y);
+        b.H.Player.MouseButton(true, right ? 1 : 0);
+        ((NativePartHost)b.C.PartHost).Reset();
+        b.Said.Clear();
+        b.H.Player.MouseMove(x + 10, y);
+        Assert.That(b.H.Player.Dragging, Is.False);
+        b.H.Player.MouseButton(false, right ? 1 : 0);
+        Assert.That(b.Said, Is.Empty);
+        var next = b.C.Native.Controls.Next.Place;
+        (x, y) = ((AsDisplayObject)b.H.Child("m_slot")).LocalToGlobal(next.X + 13, next.Y + 13);
+        b.H.Player.MouseMove(x, y);
+        b.H.Player.MouseButton(true);
+        int down = b.C.Native.Controls.Next.Frame;
+        ((NativePartHost)b.C.PartHost).Reset();
+        Assert.That(b.C.Native.Controls.Next.Frame, Is.Not.EqualTo(down), "no picture of a pressed button is left either");
+        b.H.Player.MouseButton(false);
+        Assert.That(b.H.RT.Errors, Is.Empty);
+    }
+
     /// <summary>The gamepad's pictures: which are seen, and the frame each stands in.</summary>
     static string PadState(BarRun b)
     {

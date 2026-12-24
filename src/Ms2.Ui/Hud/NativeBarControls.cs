@@ -250,6 +250,13 @@ public sealed class NativeBarControls : NativeHudPart
         TipFollows();
     }
 
+    /// <summary>The bar is hidden or goes: the buttons that are down will come up elsewhere.</summary>
+    internal void LetGo()
+    {
+        pressed = held = taken = clicked = pressedRight = null;
+        Light();
+    }
+
     /// <summary>The mouse button came up anywhere on the stage.</summary>
     internal void Released()
     {

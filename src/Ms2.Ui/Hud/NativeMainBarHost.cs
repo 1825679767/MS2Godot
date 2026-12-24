@@ -162,11 +162,15 @@ public sealed class NativeMainBarHost : NativePartHost
         if (drop) stage.EndNativeDrag(Player, sprite); else stage.CancelNativeDrag(Player);
     }
 
-    public override void Reset() => EndDrag(false);
+    public override void Reset()
+    {
+        EndDrag(false);
+        bar?.Controls.LetGo();
+    }
 
     public override void Release()
     {
-        EndDrag(false);
+        Reset();
         base.Release();
     }
 
