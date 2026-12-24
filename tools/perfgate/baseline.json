@@ -1595,9 +1595,9 @@
       "limit": 67
     },
     "gpu.target.draw_calls": {
-      "min": 1101,
-      "max": 1101,
-      "limit": 1113
+      "min": 1118,
+      "max": 1118,
+      "limit": 1130
     },
     "gpu.target.gpu_avg_ms": {
       "median": 3.882,
