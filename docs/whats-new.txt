@@ -11,6 +11,8 @@ en: Sound: a limiter stops loud scenes from clipping, music no longer pops after
 ko: \uC18C\uB9AC: \uC2DC\uB044\uB7EC\uC6B4 \uC7A5\uBA74\uC5D0\uC11C \uC18C\uB9AC\uAC00 \uAE68\uC9C0\uC9C0 \uC54A\uB3C4\uB85D \uC81C\uD55C\uAE30\uAC00 \uCD94\uAC00\uB418\uC5C8\uACE0, \uCEF7\uC2E0\uC774 \uB05D\uB09C \uB4A4 \uC74C\uC545\uC774 \uD280\uC9C0 \uC54A\uC73C\uBA70, \uC635\uC158\uC758 \uC18C\uB9AC\uC5D0 \uB354 \uBD80\uB4DC\uB7EC\uC6B4 \uB0AE\uC740 \uC74C\uB7C9 \uB2E8\uACC4\uAC00 \uC0DD\uACBC\uC2B5\uB2C8\uB2E4.
 en: Global servers: items in shops, boxes and previews show all their values and are compared with what you wear.
 ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uC0C1\uC810, \uC0C1\uC790, \uBBF8\uB9AC\uBCF4\uAE30\uC758 \uC544\uC774\uD15C\uC774 \uBAA8\uB4E0 \uB2A5\uB825\uCE58\uB97C \uD45C\uC2DC\uD558\uACE0 \uCC29\uC6A9 \uC911\uC778 \uC7A5\uBE44\uC640 \uBE44\uAD50\uD569\uB2C8\uB2E4.
+en: On phones the menu of a player, from the party, friends, guild, chat or the world, has large lines for a finger and opens beside it.
+ko: \uD734\uB300\uD3F0\uC5D0\uC11C \uB2E4\uB978 \uD50C\uB808\uC774\uC5B4\uB97C \uB204\uB974\uBA74 \uC5F4\uB9AC\uB294 \uBA54\uB274\uAC00 \uC190\uAC00\uB77D\uC5D0 \uB9DE\uB294 \uD070 \uC904\uB85C \uB098\uC624\uACE0, \uB204\uB978 \uACF3 \uC606\uC5D0 \uC5F4\uB9BD\uB2C8\uB2E4.
 
 [2026-12-24.2]
 en: On phones the quests and the party fold to small strips. Tap them for the quest list or a member's menu. Options, Touch brings the full view back.
