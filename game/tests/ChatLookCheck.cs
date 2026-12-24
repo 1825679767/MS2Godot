@@ -302,13 +302,26 @@ public partial class ChatLookDriver : Node
         }, async () => { await Click(200, 100); await Click(28 + 30, 12); });
         await Case("typed", async () => { await Click(250, h - 18); First.Movie.Player.TypeText("Typed words"); });
         await Case("over-tab", async () => { At(28 + 63 + 30, 12); await Frames(3); });
+        await Case("over-grip", async () => { At(w - 10, 33); await Frames(3); });
+        await Case("over-menu", async () =>
+        {
+            await Click(28 + 63 + 30, 12);
+            At(28 + 63 + 30, 12);
+            First.Movie.Player.MouseButton(true, Ms2.Avm2.Flash.Player.RightButton);
+            First.Movie.Player.MouseButton(false, Ms2.Avm2.Flash.Player.RightButton);
+            await Frames(3);
+            // the menu opens over the pointer; this is its lower row
+            At(28 + 63 + 30 + 30, 12 - 3 - ChatWindow.MenuRowHeight / 2);
+            await Frames(3);
+        }, async () => { await Click(200, 100); await Click(28 + 30, 12); });
         await Case("over-subject", async () => { At(70, h - 18); await Frames(3); });
         await Case("over-emotion", async () => { At(w - 16, h - 18); await Frames(3); });
         await GroupCases();
         await Mode(true);
     }
 
-    /// <summary>With --groupchat-fixture: a group chat's window, alone and with its members, and the bar.</summary>
+    /// <summary>With --groupchat-fixture: a group chat's window, alone and with its members, and the bar. The messages are one line long:
+    /// of a longer one the movie's balloon shows only the first line, ours grows with it.</summary>
     async Task GroupCases()
     {
         await Mode(false);

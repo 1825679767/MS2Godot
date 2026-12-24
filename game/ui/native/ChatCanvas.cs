@@ -20,6 +20,7 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
     const string Preview = "chat_emoticon_preview", Favorite = "chat_emoticon_preview_favorite_button", Push = "btn_push_chat_emoticon";
     const string Effect = "SuperChatEff", Blink = "export_messenger_alime";
     static readonly string[] MenuRowSymbols = { "gamemenu_listrenderer_top", "gamemenu_listrenderer_bottom" };
+    static readonly string[] States = { "up", "over", "down" };
     static readonly string[] MenuKeys = { "$messenger_tab_setting", "$messenger_tab_delete" };
 
     /// <summary>The frames of a state; a chosen tab's or row's start 40 later.</summary>
@@ -35,7 +36,9 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
     readonly ChatWindow win;
     readonly Func<HtmlImage, TextNode.ImageBox> box;
 
-    DrawLayer panel, log, scroll, resize, tabs, blink, input, subject, effect, buttons, preview, previewImage, targets, menu, held;
+    DrawLayer panel, log, scroll, tabs, blink, input, subject, effect, buttons, preview, previewImage, targets, menu, held;
+    readonly Part[] menuRows = new Part[ChatWindow.MenuRows];
+    Part grip;
     NativeFieldView field;
     PictureText logText, inputText;
     PaintStyle logStyle;
@@ -57,8 +60,14 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
     public static void Ask(NativePictures pics)
     {
         pics.Fitted(Dialog, "m_panel", 0, PanelSize(ChatWindow.BaseWidth, ChatWindow.BaseHeight));
-        foreach (string symbol in new[] { ScrollUp, ScrollDown, ScrollThumb, Resize, Emotion, Emoticon, Plus, Push, Subject, Tab, MenuRowSymbols[0], MenuRowSymbols[1] })
+        foreach (string symbol in new[] { ScrollUp, ScrollDown, ScrollThumb, Emotion, Emoticon, Plus, Push, Subject, Tab })
             for (int state = 0; state < 3; state++) pics.Get(symbol, state * StateStep);
+        foreach (string symbol in new[] { Resize, MenuRowSymbols[0], MenuRowSymbols[1] })
+            foreach (string state in States)
+            {
+                var (first, end) = pics.State(symbol, state);
+                for (int f = first; f <= end; f++) pics.Get(symbol, f);
+            }
         for (int state = 0; state < 3; state++) RowPicture(pics, state * StateStep);
         for (int frame = SelectedFrames; frame < 80; frame += StateStep)
         {
@@ -93,7 +102,7 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
         panel = NewLayer();
         log = NewLayer();
         scroll = NewLayer();
-        resize = NewLayer();
+        grip = NewPart(Resize, 0, p => DrawPicture(p.Layer, pics.Get(Resize, p.Frame), At(win.ResizeRect)));
         tabs = NewLayer();
         blink = NewLayer();
         input = NewLayer();
@@ -105,6 +114,7 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
         previewImage = NewLayer();
         targets = NewLayer();
         menu = NewLayer();
+        for (int i = 0; i < menuRows.Length; i++) menuRows[i] = NewPart(MenuRowSymbols[i], i, DrawMenuRow);
         held = NewLayer();
 
         win.Log.Lay = html => text.Rich(logStyle ??= StyleOf(logText), html, (float)win.LogRect.W, box);
@@ -130,7 +140,7 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
     {
         var dirty = win.TakeDirty();
         if (dirty == ChatDirty.All) Styles();
-        if ((dirty & ChatDirty.Frame) != 0) { DrawPanel(); DrawResize(); }
+        if ((dirty & ChatDirty.Frame) != 0) { DrawPanel(); Show(grip, States[win.StateOf(ChatPart.Resize)]); }
         if ((dirty & ChatDirty.Alpha) != 0) RenderingServer.CanvasItemSetModulate(panel.Id, new Color(1, 1, 1, (float)win.Alpha));
         if ((dirty & ChatDirty.Tabs) != 0) DrawTabs();
         if ((dirty & ChatDirty.Log) != 0) DrawLog();
@@ -173,12 +183,6 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
         // the window's darkness replaces the one the picture is placed with
         float own = ground.Quads.Count > 0 && ground.Quads[0].Mul.A > 0 ? ground.Quads[0].Mul.A : 1;
         ground.Draw(panel.Id, At(win.Panel), new Color(1, 1, 1, 1 / own));
-    }
-
-    void DrawResize()
-    {
-        resize.Clear();
-        DrawPicture(resize, pics.Get(Resize, Frame(ChatPart.Resize)), At(win.ResizeRect));
     }
 
     PictureText TabText(int frame)
@@ -329,15 +333,16 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
     void DrawMenu()
     {
         menu.Clear();
-        if (win.MenuTab < 0) return;
+        if (win.MenuTab < 0) { foreach (var row in menuRows) Hide(row); return; }
         Ground(menu, List, win.MenuRect, 0);
-        for (int i = 0; i < ChatWindow.MenuRows; i++)
-        {
-            var r = win.MenuRowRect(i);
-            int frame = Frame(ChatPart.MenuRow, i);
-            Ground(menu, MenuRowSymbols[i], r, frame);
-            if (pics.Get(MenuRowSymbols[i], frame).Texts is { Count: > 0 } texts) DrawText(menu, Across(texts[0], r), win.Translate(MenuKeys[i]), Vector2.Zero);
-        }
+        for (int i = 0; i < menuRows.Length; i++) Show(menuRows[i], States[win.StateOf(ChatPart.MenuRow, i)]);
+    }
+
+    void DrawMenuRow(Part p)
+    {
+        var r = win.MenuRowRect(p.Index);
+        Ground(p.Layer, p.Symbol, r, p.Frame);
+        if (pics.Get(p.Symbol, p.Frame).Texts is { Count: > 0 } texts) DrawText(p.Layer, Across(texts[0], r), win.Translate(MenuKeys[p.Index]), Vector2.Zero);
     }
 
     // ---- the emoticon that is about to be sent
