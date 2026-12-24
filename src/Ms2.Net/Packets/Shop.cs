@@ -81,7 +81,10 @@ public sealed record ShopBuyPeriod {
     public bool HasPart;
     /// <summary>(start, end) seconds of the day.</summary>
     public List<(int Start, int End)> PartTimes = new();
+    /// <summary>1 Sunday .. 7 Saturday.</summary>
     public List<int> Days = new();
+    /// <summary>HasSchedule (@0x1406dda70, npcshopdata.cpp:613): part times or days.</summary>
+    public bool HasSchedule => PartTimes.Count > 0 || Days.Count > 0;
 
     public static ShopBuyPeriod Read(ByteReader r) {
         var period = new ShopBuyPeriod();
@@ -201,9 +204,9 @@ public sealed record ShopProduct {
             period.Start = r.ReadLong(); period.End = r.ReadLong();
             int ranges = (ushort) r.ReadShort();
             for (int i = 0; i < ranges; i++) period.PartTimes.Add((r.ReadInt(), r.ReadInt()));
-            period.HasPart = ranges > 0;
             int days = r.ReadByte();
             for (int i = 0; i < days; i++) period.Days.Add(r.ReadByte());
+            period.HasPart = period.HasSchedule;
             p.Period = period;
         }
         p.Item = new EquipItem { Id = p.ItemId, Rarity = p.Rarity, Slot = ItemReader.SlotOf?.Invoke(p.ItemId) ?? EquipSlot.Unknown };

@@ -16,7 +16,8 @@ namespace Ms2Godot.Tests;
 /// - 83000002, whose six MS2TriggerSound objects are of kind AMB: the field load gives none of them an ambient sound
 ///   (worldservice_1.cpp:10336-10350 skips trigger objects) while its other sound entities get theirs; an on event creates
 ///   and plays the object's sound, an off event stops it and an on event plays it again (CSoundEventMgr::FUN_14177ce30,
-///   soundeventmgr.cpp:1412-1460); an off event for an object without a sound creates none.
+///   soundeventmgr.cpp:1412-1460); an off event for an object without a sound creates none. The six are an arena's cheers,
+///   whose events do not loop: each plays on a voice of the field, once for each on.
 /// - 02020051, whose objects 60001 and 60002 are of kind BGM with cues 172 and 166 (soundEventID): an on event plays the
 ///   cue and keeps it as the handle, an off event goes back to the previous cue and clears it (PlayMusic, soundeventmgr.cpp:
 ///   1151-1203), and the music played follows the current cue.
@@ -60,6 +61,8 @@ public partial class TriggerSoundCheck : Node
         audio.Ambient = new AmbientSounds(audio.Library);
         audio.AddChild(audio.Ambient);
         audio.Ambient.Build(map);
+        // a sound that does not loop starts for the listener where the client's would: here, at the first of them
+        audio.Viewer = () => FieldBuilder.ToGodotPoint(ambObjects[AmbOn[0]].Position);
         amb = new FieldTriggers(map.Entities, new Dictionary<FieldEntity, List<(MultiMesh, int)>>());
         amb.Bind(audio);
         foreach (var e in map.Entities)
@@ -67,8 +70,8 @@ public partial class TriggerSoundCheck : Node
         foreach (int id in AmbOn.Append(AmbUntouched))
             if (!ambObjects.TryGetValue(id, out var e)) fails.Add($"no trigger sound {id} on {AmbField}");
             else if (e.Get("SoundType") != "AMB") fails.Add($"trigger sound {id} is not AMB");
-        int loaded = ambObjects.Values.Count(e => audio.Ambient.PlayerOf(e) != null);
-        int others = map.Entities.Count(e => e.HasMixin("MS2Sound") && !e.HasMixin("MS2TriggerObject") && audio.Ambient.PlayerOf(e) != null);
+        int loaded = ambObjects.Values.Count(e => audio.Ambient.SoundOn(e) != null);
+        int others = map.Entities.Count(e => e.HasMixin("MS2Sound") && !e.HasMixin("MS2TriggerObject") && audio.Ambient.SoundOn(e) != null);
         if (loaded != 0) fails.Add($"load: {loaded} of {ambObjects.Count} trigger sounds got an ambient sound");
         if (others == 0) fails.Add("load: no other sound entity got an ambient sound");
         notes.Add($"{ambObjects.Count} trigger sounds, {loaded} at load, {others} other ambient sounds");
@@ -92,7 +95,8 @@ public partial class TriggerSoundCheck : Node
         return new Maple2.PacketLib.Tools.ByteReader(ms.ToArray());
     }
 
-    AudioStreamPlayer3D Player(int id) => audio.Ambient.PlayerOf(ambObjects[id]);
+    bool Plays(int id) => audio.VoicePlaying(audio.Ambient.VoiceOf(ambObjects[id]));
+    int again = -1, waited;
 
     public override void _Process(double delta)
     {
@@ -110,7 +114,13 @@ public partial class TriggerSoundCheck : Node
             {
                 case 0: Step0(); step++; frame = 0; break;
                 case 1:   // the clips decode on a worker thread and start deferred
-                    if (AmbOn.All(id => Player(id)?.Stream != null) || frame > 600) { Step1(); step++; }
+                    if (AmbOn.All(Plays) || frame > 600) { Step1(); step++; }
+                    break;
+                case 2:   // the one put on again starts at the next frame
+                    if (!Plays(again) && ++waited < 60) break;
+                    if (!Plays(again)) fails.Add($"amb on again: {again} not playing");
+                    notes.Add($"on again after {waited + 1} frames");
+                    step++;
                     break;
                 default: Bgm(); Done(); break;
             }
@@ -122,27 +132,26 @@ public partial class TriggerSoundCheck : Node
     {
         int applied = amb.Apply(Packet(AmbOn, true));
         if (applied != AmbOn.Length) fails.Add($"amb on: {applied} of {AmbOn.Length} events applied");
-        int created = AmbOn.Count(id => Player(id) != null && audio.Ambient.SoundOn(ambObjects[id]) == true);
+        int created = AmbOn.Count(id => audio.Ambient.SoundOn(ambObjects[id]) == true);
         if (created != AmbOn.Length) fails.Add($"amb on: {AmbOn.Length - created} of {AmbOn.Length} sounds not created on");
         amb.Apply(Packet(new[] { AmbUntouched }, false));
-        if (Player(AmbUntouched) != null) fails.Add("amb off: a sound was created for an object without one");
+        if (audio.Ambient.SoundOn(ambObjects[AmbUntouched]) != null) fails.Add("amb off: a sound was created for an object without one");
         notes.Add($"on {applied} events, {created} created");
     }
 
     void Step1()
     {
-        int playing = AmbOn.Count(id => Player(id) is { Playing: true });
+        int playing = AmbOn.Count(Plays);
         if (playing != AmbOn.Length) fails.Add($"amb on: {AmbOn.Length - playing} of {AmbOn.Length} sounds not playing once decoded");
         int first = AmbOn[0], second = AmbOn[1];
         amb.Apply(Packet(new[] { first }, false));
-        bool stopped = !Player(first).Playing && audio.Ambient.SoundOn(ambObjects[first]) == false;
-        bool kept = Player(second).Playing;
+        bool stopped = !Plays(first) && audio.Ambient.SoundOn(ambObjects[first]) == false;
+        bool kept = Plays(second);
         if (!stopped) fails.Add($"amb off: {first} still playing");
         if (!kept) fails.Add($"amb off: {second}, not named, stopped");
         amb.Apply(Packet(new[] { first }, true));
-        bool again = Player(first).Playing && audio.Ambient.SoundOn(ambObjects[first]) == true;
-        if (!again) fails.Add($"amb on again: {first} not playing");
-        notes.Add($"{playing} playing; off: stopped {stopped}, other kept {kept}; on again {again}");
+        again = first;
+        notes.Add($"{playing} playing; off: stopped {stopped}, other kept {kept}");
     }
 
     void Bgm()

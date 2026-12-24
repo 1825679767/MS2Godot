@@ -139,7 +139,7 @@ public sealed class MassiveEventController : UiController
     string TextOf(StringIdText t) => t == null || Text == null ? "" : Text(t) ?? "";
 
     /// <summary>CServerString's trigger group GetString (FUN_140a87690): a "$key$" text's string, any other text as it is.</summary>
-    string ServerString(string key) => Model.Tables.TriggerStrings.GetString(key);
+    string ServerString(string key) => Model.Tables.ServerText(Model.Tables.TriggerStrings, key, Model.ShownSelfName);
 
     /// <summary>
     /// ShowMessage (@0x1419f6810, :308): the panel (<see cref="SetPanel"/>), then the type's sounds: 0 and 1 fail; 2 the

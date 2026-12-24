@@ -149,6 +149,11 @@ public class TouchKeysTests
         Assert.That(TouchOptions.Wanted(TouchOptions.Mode.Auto, true), Is.True);
         Assert.That(TouchOptions.Wanted(TouchOptions.Mode.On, false), Is.True);
         Assert.That(TouchOptions.Wanted(TouchOptions.Mode.Off, true), Is.False);
+        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Auto, true, 1440, 512), Is.True, "a phone: 71 mm");
+        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Auto, true, 1600, 299), Is.False, "a tablet: 136 mm");
+        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Auto, false, 720, 512), Is.False, "a desktop, whatever its screen");
+        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.On, false, 2160, 96), Is.True);
+        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Off, true, 1440, 512), Is.False);
         Assert.That(TouchOptions.ParseNumber("999", 100, 90, 150), Is.EqualTo(150));
         Assert.That(TouchOptions.ParseNumber("x", 100, 90, 150), Is.EqualTo(100));
         Assert.That(TouchOptions.Snap(104, 90, 150, 10), Is.EqualTo(100));

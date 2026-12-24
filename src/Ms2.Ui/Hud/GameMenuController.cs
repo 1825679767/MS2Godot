@@ -54,7 +54,7 @@ public sealed class GameMenuController : UiController
             Rt.ToNumber(node.Host.Get(o, "width")) / 2);
     }
     /// <summary>CGameMenuItem::IsVisible for an item with a filter (@0x140cf0bf0): a running game event by id or type, the
-    /// attendance dialogs' active events, the current season. None of these exist here, so a filtered item is hidden.</summary>
+    /// attendance dialogs' active events, the current season. The HUD sets it; without it a filtered item is hidden.</summary>
     public Func<GameMenuItem, bool> FilterPasses = _ => false;
 
     /// <summary>The season filter of CGameMenuItem::IsVisible (gameeventmanagercli.cpp:357-360): CSeasonDataTable::GetCurrent of the
@@ -85,6 +85,9 @@ public sealed class GameMenuController : UiController
 
     /// <summary>DAT_1439f8ccc / DAT_1439f8cd0: the two bottom bars' heights (as <see cref="MainPlayerInfoController"/>).</summary>
     public int BottomBarHeight = 21, AdventureBarHeight = 21;
+
+    /// <summary>CGuideManager::AddTrigger(SelectGameMenu 0x1f, entry id, 0), set by the owner (uigamemenudialog.cpp:918).</summary>
+    public Action<int> SelectTrigger;
 
     /// <summary>An entry's m_onClick (the UIGameMenuDialog method <see cref="GameMenuDef.Action"/> names).</summary>
     public event Action<GameMenuDef> MenuAction;
@@ -608,12 +611,13 @@ public sealed class GameMenuController : UiController
     /// reset): the quest button (UpdateQuestMenu).</summary>
     public void OnDailyReset() => UpdateQuestMenu();
 
-    /// <summary>OnNotifyGameEventChanged @0x14193a020 (uigamemenudialog.cpp:1566), its "QuestTag" branch: the quest button
+    /// <summary>OnNotifyGameEventChanged @0x14193a020 (uigamemenudialog.cpp:1566): an event that shows or hides an entry of the
+    /// game set (<see cref="GameMenuTable.IsAffectedBy"/>) marks the menu dirty; its "QuestTag" branch: the quest button
     /// (UpdateQuestMenu), whose postbox quests read the running quest tags, and its "SurvivalKillExp" / "SurvivalTimeExp" branch
-    /// (FUN_14193a120 @0x14193a120: <see cref="UpdateEventPopups"/>). Returns whether one ran.
-    /// STILL-OPEN: its IsAffectedBy dirty mark.</summary>
-    public bool OnGameEventChanged(string name)
+    /// (FUN_14193a120 @0x14193a120: <see cref="UpdateEventPopups"/>). Returns whether one of the two branches ran.</summary>
+    public bool OnGameEventChanged(int id, string name)
     {
+        if (Table?.IsAffectedBy(id, name) == true) MarkDirty();
         if (name == "QuestTag")
         {
             UpdateQuestMenu();
@@ -763,7 +767,8 @@ public sealed class GameMenuController : UiController
 
     /// <summary>
     /// vfunc_28 @0x141936e30: the movie's buttons, else an entry's name (its "_event" cut off): the definition's m_onClick
-    /// or, without one, ToggleDialog(m_nUiId). (Entries below 0x41 also send guide trigger 0x1f; the guide is not here.)
+    /// or, without one, ToggleDialog(m_nUiId). An entry below 0x41 then raises the guide's
+    /// SelectGameMenu trigger with its id, also when it has neither (uigamemenudialog.cpp:905-920).
     /// </summary>
     public override bool OnCallback(string name, object[] args)
     {
@@ -781,6 +786,7 @@ public sealed class GameMenuController : UiController
         if (def == null) return false;
         if (def.Action != null) MenuAction?.Invoke(def);
         else if (def.UiId != 0) ToggleDialog?.Invoke(def.UiId);
+        if (def.Id < 0x41) SelectTrigger?.Invoke(def.Id);
         return true;
     }
 }

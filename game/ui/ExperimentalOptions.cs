@@ -216,6 +216,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tooltip_delay" => Settings.TooltipDelay,
         TouchOptions.ModeKey => (int)Settings.TouchMode,
         TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
+        TouchOptions.WindowsKey => (int)Settings.TouchWindows,
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
         TouchOptions.ChainPlaceKey => Settings.TouchChainPlace,
@@ -307,7 +308,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "original_inventory":
                 Settings.OriginalInventory = on;
-                TooltipLayer.OriginalWindowsChanged();   // the next open of the bag and the next tooltip read it
+                TooltipLayer.OriginalWindowsChanged();   // the next open of a window and the next tooltip read it
                 OriginalWindowsChanged?.Invoke();
                 break;
             case "world_map_zoom_glide":
@@ -423,6 +424,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
             case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
+            case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // read when a window opens (PhoneUi)
             case TouchOptions.SizeKey: Settings.TouchSize = value; break;
             case TouchOptions.OpacityKey: Settings.TouchOpacity = value; break;
             case TouchOptions.ChainPlaceKey: Settings.TouchChainPlace = value; break;
@@ -1006,7 +1008,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             else if (key == "anisotropic") cfg.SetValue(section, key, RenderFilterOptions.AnisotropicConfigText(value));
             else if (key == "screen_aa") cfg.SetValue(section, key, RenderFilterOptions.ScreenAaConfigName(value));
             else if (key == "fsr_sharpness") cfg.SetValue(section, key, RenderFilterOptions.FsrSharpnessConfigText(value));
-            else if (key == TouchOptions.ModeKey) cfg.SetValue(section, key, TouchOptions.ModeValue((TouchOptions.Mode)value));
+            else if (key is TouchOptions.ModeKey or TouchOptions.WindowsKey) cfg.SetValue(section, key, TouchOptions.ModeValue((TouchOptions.Mode)value));
             else cfg.SetValue(section, key, value);
             SetInt(key, value);
             GD.Print($"options: experimental {key} {value}");

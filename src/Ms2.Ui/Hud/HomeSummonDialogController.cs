@@ -129,6 +129,8 @@ public sealed class HomeSummonDialogController : UiController, IMessageBoxListen
         Close();
     }
 
+    protected internal override void GiveKeys() => ReleaseKeys();
+
     /// <summary>vfunc_26 (@0x141299ab0): UIDialog's unload, then FUN_141901390(1, 0x4ede).</summary>
     void ReleaseKeys()
     {

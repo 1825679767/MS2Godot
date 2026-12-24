@@ -1929,7 +1929,7 @@ public class GameOptionTests
                 if (path == null && id is not ("button_click" or UiController.OpenSound or UiController.CloseSound)) continue;   // the client's table plays nothing for it either
                 Assert.That(path, Is.Not.Null, $"{id}: a systemsound.xml row with a sound");
                 if (library == null) continue;
-                var clip = library.ResolveEvent(path);
+                var clip = library.ResolveEventClips(path)?[0];
                 Assert.That(clip, Is.Not.Null, $"{id}: {path} is a bank event");
                 TestContext.WriteLine($"{id}: {path} category {clip.Category}");
                 Assert.That(clip.Category, Is.EqualTo(Ms2.Audio.SoundCategories.UiSound), $"{id}: the UISound category");

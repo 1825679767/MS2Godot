@@ -32,6 +32,11 @@ public static class ItemBrowserModel
         var item = Item.Create(data, EffectiveRarity(data, s.Rarity));
         if (item == null) return null;
         var rec = new EquipItem { Id = itemId, Rarity = item.Rarity, Slot = EquipSlot.Unknown };
+        // the GMS2 data's records have rates beside the values
+        var options = model.Tables.ItemOptions;
+        if (data.IsGms2File || ItemOptionReader.IsGlobal(server?.Options)) rec.Options = ItemOptions.ForGms2();
+        void Set(int group, int stat, int special, int units) =>
+            ItemOptionReader.Set(rec.Options, group, stat, special, units, stat != -1 ? options.IsStatRate(stat) : options.IsSpecialRate(special));
         item.Record = rec;
         item.EnchantLevel = Math.Max(0, s.Enchant);
         item.UnlimitedEnchantLevel = Math.Max(0, s.LimitBreak);
@@ -45,6 +50,7 @@ public static class ItemBrowserModel
             rec.Enchant.Version = server.Enchant.Version;
             rec.Enchant.Charge = server.Enchant.Charge;
             foreach (var (id, v) in server.Enchant.Options) rec.Enchant.Options[id] = v;
+            foreach (var (id, v) in server.Enchant.OptionRates) rec.Enchant.OptionRates[id] = v;
         }
         else if (item.EnchantLevel > 0)
         {
@@ -56,6 +62,8 @@ public static class ItemBrowserModel
             rec.LimitBreak.Level = item.UnlimitedEnchantLevel;
             foreach (var (id, v) in server.LimitBreak.Stat) rec.LimitBreak.Stat[id] = v;
             foreach (var (id, v) in server.LimitBreak.Special) rec.LimitBreak.Special[id] = v;
+            foreach (var (id, v) in server.LimitBreak.StatRate) rec.LimitBreak.StatRate[id] = v;
+            foreach (var (id, v) in server.LimitBreak.SpecialRate) rec.LimitBreak.SpecialRate[id] = v;
         }
         else if (item.UnlimitedEnchantLevel > 0)
         {
@@ -76,22 +84,14 @@ public static class ItemBrowserModel
         // skips a kind 0 stat the item data already gives, so an extra one is harmless.
         if (server != null)
         {
-            for (int kind = 0; kind <= 1; kind++)
-            {
-                foreach (var (id, v) in server.Options.Stat[kind]) rec.Options.Stat[kind][id] = v;
-                foreach (var (id, v) in server.Options.Special[kind]) rec.Options.Special[kind][id] = v;
-            }
+            for (int kind = 0; kind <= 1; kind++) ItemOptionReader.CopyGroup(server.Options, rec.Options, kind);
         }
-        else if (model.Tables.ItemOptions.ConstantOptions(data, item.Rarity) is { } constant)
+        else
         {
-            foreach (var (id, v) in constant.Stat) rec.Options.Stat[0][id] = v;
-            foreach (var (id, v) in constant.Special) rec.Options.Special[0][id] = v;
+            foreach (var (stat, special, v) in model.Tables.ItemOptions.ConstantOptionValues(data, item.Rarity)) ItemOptionReader.Put(rec.Options, 0, stat, special, v);
         }
         foreach (var b in s.BonusLines)
-        {
-            if (b.Special) rec.Options.Special[2][b.Id] = b.Value;
-            else rec.Options.Stat[2][b.Id] = b.Value;
-        }
+            Set(2, b.Special ? -1 : b.Id, b.Special ? b.Id : 0, b.Value);
 
         var tip = new ItemTooltip(model, 0x80) { Localize = k => k };
         if (!tip.FillCompare(null, item)) return null;

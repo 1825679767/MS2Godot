@@ -48,7 +48,7 @@ public sealed class RemoteDeath
         if (inPlace) return;
         if (Tomb != null && GodotObject.IsInstanceValid(Tomb)) Tomb.QueueFree();
         Tomb = PlayerTombstone.Build(parent, packs, builder, pc.Body, () => pc.States.Cur == Ms2.Net.Replay.RemotePcStates.StateDead, RevivalBlocked,
-            SeenDying, gem);
+            SeenDying, gem, cubes: LiveSession.Instance?.FieldCubeCells());
         if (Bar != null) return;
         Bar = new Ui.TombGaugeBar(World.FieldContents.Ui(packs), World.FieldContents.Constants(packs), () => anchor(),
             parent.GetViewport().GetVisibleRect().Size)

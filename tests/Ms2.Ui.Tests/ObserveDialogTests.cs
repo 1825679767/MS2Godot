@@ -152,6 +152,7 @@ public class PartyObservingTests
 
 /// <summary>UIObserveDialog (uiobservedialog.cpp) on its movie (needs the game data): the name it shows, the keys it holds and
 /// its Esc.</summary>
+[NonParallelizable]   // KeyInput.Shared is process-wide
 [DataFixture]
 public class ObserveDialogTests
 {
@@ -194,9 +195,19 @@ public class ObserveDialogTests
         var (h, c) = Load(new ObserveDialogController { State = state });
         Assert.That(Shown(h), Is.EqualTo("Archer"));
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.SkillBlocked, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        Assert.That(KeyInput.WheelHeld, Is.False, "the one who watches can zoom");
         state.SetPlayerName("Priest");          // SetPlayerName (:102): ChangePlayerName on the loaded movie
         Assert.That(Shown(h), Is.EqualTo("Priest"));
         c.Close();                              // vfunc_67 (:90-94): the keys given back
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.SkillBlocked), Is.EqualTo((false, false)));
+    }
+
+    [Test, GameData]
+    public void AMovieThatGoesWithoutACloseGivesTheKeysBack()
+    {
+        var (h, _) = Load(new ObserveDialogController());
+        Assert.That(KeyInput.Shared.MoveHeld, Is.True);
+        h.Unload();                             // a field change frees the movie; no vfunc_67 ran
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.SkillBlocked), Is.EqualTo((false, false)));
     }
 

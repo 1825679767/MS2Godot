@@ -40,10 +40,22 @@ public sealed class ItemCustomizeModel
     public IReadOnlyList<Preset> Positions { get; private init; } = Array.Empty<Preset>();
     /// <summary>The &lt;custom&gt; lists of a hair's pony assets, in asset order (the parts a position applies to).</summary>
     public IReadOnlyList<IReadOnlyList<Preset>> PonyCustoms { get; private init; } = Array.Empty<IReadOnlyList<Preset>>();
+    /// <summary>A hair's pony part (ModelPart +0x28 and +0x50): how a drag turns it (&lt;asset zalign&gt;: 1 it looks along the
+    /// surface's normal, 2 the first of the two parts is turned half a turn, else it stands on the surface) and the least value of
+    /// the hair's control map it can be put on (&lt;asset placeable&gt;, 0..255).</summary>
+    public sealed record PonyPart(int ZAlign, int Placeable, int Presets);
+    /// <summary>The pony parts of the wearer's drags, in asset order.</summary>
+    public IReadOnlyList<PonyPart> Ponies { get; private init; } = Array.Empty<PonyPart>();
     /// <summary>A cap's first asset: its &lt;custom&gt; list and its rotation defaults (ModelPart::Load, itemdatastruct.cpp:310-361:
     /// the points the &lt;userrotation axis default&gt; lists make).</summary>
     public IReadOnlyList<Preset> CapCustoms { get; private init; } = Array.Empty<Preset>();
     public IReadOnlyList<Vector3> CapPoints { get; private init; } = Array.Empty<Vector3>();
+    /// <summary>A cap's turn limits in degrees per axis, the first asset's &lt;userrotation axis min max&gt; (ModelPart m_kMin and
+    /// m_kMax, read by CCapRotationController::InitPart, caprotationcontroller.cpp:437-471); 0 for an axis without them.</summary>
+    public Vector3 TurnMin { get; private init; }
+    public Vector3 TurnMax { get; private init; }
+    /// <summary>A cap that sits on the hair (ItemModelHead::IsCapAttach: customize@capAttach, GMS2 customize/CP@attach).</summary>
+    public bool CapAttach { get; private init; }
 
     public static readonly ItemCustomizeModel None = new();
 
@@ -71,19 +83,27 @@ public sealed class ItemCustomizeModel
         var assets = slot.Elements("asset").ToList();
         bool morph = false;
         var pony = new List<IReadOnlyList<Preset>>();
+        var ponies = new List<PonyPart>();
         if (type == Kind.Hair)
         {
             morph = assets.Count > 0 && ((string)assets[^1].Attribute("replace") ?? "0") != "0";
-            foreach (var a in assets.Where(a => (string)a.Attribute("pony") == "1")) pony.Add(Presets(a));
+            foreach (var a in assets.Where(a => (string)a.Attribute("pony") == "1"))
+            {
+                pony.Add(Presets(a));
+                ponies.Add(new PonyPart((int)F(a, "zalign", 0), (int)F(a, "placeable", 0), pony[^1].Count));
+            }
         }
         var positions = type == Kind.Decal ? Presets(slot.Element("decal")) : assets.Count > 1 ? Presets(assets[1]) : new List<Preset>();
         var (scale, rotation, translation) = Flags(cust, type);
         bool cap = type == Kind.Cap && assets.Count > 0;
+        var (turnMin, turnMax) = cap ? Limits(assets[0]) : default;
         return new ItemCustomizeModel
         {
             Type = type, Scale = scale, Rotation = rotation, Translation = translation,
-            Morph = morph, Ranges = ranges, Positions = positions, PonyCustoms = pony,
+            Morph = morph, Ranges = ranges, Positions = positions, PonyCustoms = pony, Ponies = ponies,
             CapCustoms = cap ? Presets(assets[0]) : new List<Preset>(), CapPoints = cap ? Points(assets[0]) : new List<Vector3>(),
+            TurnMin = turnMin, TurnMax = turnMax,
+            CapAttach = type == Kind.Cap && ((string)cust?.Attribute("capAttach") == "1" || (string)cust?.Element("CP")?.Attribute("attach") == "1"),
         };
     }
 
@@ -213,6 +233,13 @@ public sealed class ItemCustomizeModel
         }
     }
 
+    /// <summary>The size of slider <paramref name="index"/> set to the kept value (not the slider's side of a reversed range), clamped.</summary>
+    public bool SetRawSize(float[] app, int index, float value)
+    {
+        var r = RangeAt(index);
+        return SetSize(app, index, r.Reverse ? r.Max - value + r.Min : value);
+    }
+
     /// <summary>vfunc_18: the makeup angle in degrees (0 for any other controller).</summary>
     public float Degree(float[] app) => Type == Kind.Decal ? At(app, 3) * (180f / MathF.PI) : 0;
 
@@ -295,6 +322,22 @@ public sealed class ItemCustomizeModel
             }
         }
         return pts;
+    }
+
+    static (Vector3 Min, Vector3 Max) Limits(XElement asset)
+    {
+        Vector3 min = default, max = default;
+        foreach (var r in asset.Elements("userrotation"))
+        {
+            float lo = F(r, "min", 0), hi = F(r, "max", 0);
+            switch (((string)r.Attribute("axis") ?? "").ToLowerInvariant())
+            {
+                case "x": min.X = lo; max.X = hi; break;
+                case "y": min.Y = lo; max.Y = hi; break;
+                case "z": min.Z = lo; max.Z = hi; break;
+            }
+        }
+        return (min, max);
     }
 
     static float[] Floats(string s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

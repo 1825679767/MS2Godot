@@ -18,8 +18,10 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class RcG15ItemCustomizeTests
 {
+    /// <summary>The model row: a preset file of its own in GMS2, a row of itemmodel/NNN.xml in KMS.</summary>
     static XElement Model(PackSet packs, int preset) =>
-        PerFileTable.ItemModels(packs, preset / 100000)?.Root.Elements("ItemModel")
+        (PerFileTable.ItemModels(packs, preset / 100000) ?? GameStrings.Parse(packs.Read("Xml", $"itemmodel/{preset / 100000}.xml")))
+            .Root.Elements("ItemModel")
             .FirstOrDefault(e => (string)e.Attribute("id") == preset.ToString());
 
     [Test]
@@ -56,5 +58,22 @@ public class RcG15ItemCustomizeTests
         Assert.That(ItemCustomizeModel.Flags(cust, ItemCustomizeModel.Kind.Cap), Is.EqualTo((false, false, false)));
         var scale = model.Element("slots")?.Elements("slot").First(s => (string)s.Attribute("name") == "HR")?.Element("scale");
         Assert.That((string)scale?.Attribute("value"), Is.EqualTo("0.200000,0.400000,0.600000,0.800000,1.000000"));
+    }
+
+    /// <summary>The turn limits (userrotation min and max) and the hair attach flag of the hats, both data sets.</summary>
+    [Test]
+    [GameData]
+    public void TheHatsCarryTheirTurnLimitsAndAttachFlag()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var turn = ItemCustomizeModel.Read(Model(packs, 11300002));
+        Assert.That((turn.Type, turn.Rotation, turn.CapAttach), Is.EqualTo((ItemCustomizeModel.Kind.Cap, true, false)));
+        Assert.That(turn.TurnMin, Is.EqualTo(new System.Numerics.Vector3(-15, -15, -180)));
+        Assert.That(turn.TurnMax, Is.EqualTo(new System.Numerics.Vector3(15, 15, 180)));
+        var hair = ItemCustomizeModel.Read(Model(packs, 11300000));
+        Assert.That((hair.Rotation, hair.CapAttach), Is.EqualTo((true, true)));
+        Assert.That((hair.TurnMin, hair.TurnMax), Is.EqualTo((new System.Numerics.Vector3(0, 0, -180), new System.Numerics.Vector3(0, 0, 180))));
+        var plain = ItemCustomizeModel.Read(Model(packs, 10200001));
+        Assert.That((plain.CapAttach, plain.TurnMin, plain.TurnMax), Is.EqualTo((false, default(System.Numerics.Vector3), default(System.Numerics.Vector3))));
     }
 }

@@ -122,9 +122,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     readonly Dictionary<Ms2.Formats.World.FieldEntity, Node3D> portalEffects = new();
     Ms2.Ui.PortalDraws portalDraws;
     World.SpawnedPortalDraws spawnedPortals;
-    /// <summary>The live check: whether a portal entity's effect is drawn; null when the entity has none.</summary>
+    /// <summary>The live check: whether a portal entity's effect is shown (when in its range); null when the entity has none.</summary>
     public bool? PortalDrawn(Ms2.Formats.World.FieldEntity e) =>
-        e != null && portalEffects.TryGetValue(e, out var fx) && IsInstanceValid(fx) ? fx.Visible : null;
+        e != null && portalEffects.TryGetValue(e, out var fx) && IsInstanceValid(fx) ? World.FieldEffects.Shown(fx) : null;
     /// <summary>The lift target boxes' quest markers (CLiftableTarget's effect).</summary>
     public World.LiftTargetMarkers LiftMarkers { get; private set; }
     Ms2.Ui.BreakableObjects devBreakables;    // offline only, with MS2_BREAKABLE_STATE
@@ -222,7 +222,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             World.FieldContents.AbandonLoad(this, loadMove);
             FieldAudio.DropReadAhead(bgmReadAhead);   // nor its music's read ahead (the next cue start reads its own)
             DropUnbuiltPlayer();
-            if (IsInstanceValid(this) && !IsLoaded) EndLoad();   // what was built is shown, as when the build ran in one frame
+            if (IsInstanceValid(this) && !IsLoaded)
+            {
+                EndLoad();   // what was built is shown, as when the build ran in one frame
+                World.FieldContents.LoadFailed(this);
+            }
         }
     }
 
@@ -440,6 +444,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(Fade);
         Triggers = new World.FieldTriggers(map.Entities, fb.TriggerMeshDraws, fb.TriggerColliders, fb.TriggerFadeDraws) { FieldName = fieldName };
         AddChild(Triggers.Fader);
+        Triggers.Still = new World.TriggerMeshAnimation(fb.AnimatedTriggerDraws, fb.AlphaEntries, m => builder.BuildMesh(m, skin: false, instanceColor: true)) { CameraFade = Fade };
+        if (Net.LiveSession.Instance is { } flagSession) Triggers.MeshFlags = flagSession.MeshFlags;
         Triggers.CubeVisible += TriggerCubeVisible;
         Breakables = new World.FieldBreakables(Net.LiveSession.Instance?.Breakables ?? DevBreakables(), fb.BreakableMeshDraws, fb.BreakableFadeDraws, fb.Colliders);
         AddChild(Breakables.Fader);
@@ -477,7 +483,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
         contents.Props.Traced.UnionWith(fb.TracedEntities);   // a traced lamp drawn as a prop leaves its lit parts off the bounces
         contents.Props.TracedParts = fb.TracedParts;
-        AddChild(World.FieldEffects.Build(packs, builder, fb.EffectEntities, portalEffects, dayNightHere ? timeShown : null));
+        var rangedEffects = new Dictionary<FieldEntity, Node3D>();
+        AddChild(World.FieldEffects.Build(packs, builder, fb.EffectEntities, portalEffects, dayNightHere ? timeShown : null, rangedEffects));
         if (timeShown.Count > 0) GD.Print($"MS2Godot time shown effects: {timeShown.Count(t => t.kind == TimeShowKind.Night)} night, {timeShown.Count(t => t.kind == TimeShowKind.Day)} day");
         var attachedEffects = new Dictionary<FieldEntity, List<Node3D>>();
         AddChild(World.FieldEffects.BuildAttached(packs, builder, fb.AttachedEffects, attachedEffects));
@@ -489,6 +496,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Triggers.BindInstancedParticles(particleCopies);
         var particlesByEntity = new Dictionary<FieldEntity, Node3D>();
         AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies), particlesByEntity));
+        AddClip(fb, contents.Props, rangedEffects, attachedEffects, particlesByEntity);
+        Triggers.BindParticles(particlesByEntity);
         weatherPacks = packs;
         weatherBuilder = builder;
         rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
@@ -1000,6 +1009,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         portalDraws?.Detach();
         spawnedPortals?.Detach();
         Triggers.ResetToLoad();
+        Audio?.Ambient?.ResetForChannel();   // after the triggers put theirs off
         Breakables.ResetToLoad();
         Liftables.ResetToLoad();
         Vibrates.ResetToLoad();
@@ -1584,6 +1594,34 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CurrentModeFov != fov) SetCurrentModeFov(fov, baseFov);
     }
 
+    /// <summary>For the perf gate: turns the camera round the player by <paramref name="radians"/>.</summary>
+    internal void TurnCamera(float radians) => camYaw += radians;
+
+    /// <summary>The effect entities shown up to a distance only.</summary>
+    public World.FieldClip Clip { get; private set; }
+
+    /// <summary>Puts the field's effect entities with a ClippingDistance under the distance rule: their effects, attached
+    /// effects, particle systems and animated props.</summary>
+    void AddClip(FieldBuilder fb, World.FieldProps props, Dictionary<FieldEntity, Node3D> effects, Dictionary<FieldEntity, List<Node3D>> attached,
+        Dictionary<FieldEntity, Node3D> particles)
+    {
+        var clip = new World.FieldClip(props, () => camera, () => CurrentModeFov, () => player?.MoveStateId ?? 0);
+        var drawn = new List<Node3D>();
+        void Add(FieldEntity e, bool prop)
+        {
+            drawn.Clear();
+            if (effects.TryGetValue(e, out var fx)) drawn.Add(fx);
+            if (attached.TryGetValue(e, out var list)) drawn.AddRange(list);
+            if (particles.TryGetValue(e, out var ps)) drawn.Add(ps);
+            clip.Add(e, drawn, prop);
+        }
+        foreach (var e in effects.Keys) Add(e, false);
+        foreach (var e in fb.DrawnElsewhere) if (e.ClippingDistance > 0) Add(e, true);
+        Clip = clip;
+        AddChild(clip);
+        if (clip.Count > 0) GD.Print($"field effects shown up to a distance: {clip.Count}");
+    }
+
     /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local, boss target or look-center mode's, or the lock, fly-by or
     /// action mode's while it runs.</summary>
     float CurrentModeFov => TriggerCamera switch
@@ -1760,6 +1798,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 if (IsInstanceValid(staticShadowNodes[i])) staticShadowNodes[i].Visible = mapObjects;
         fieldProps?.ApplyShadowLevel(mapObjects);
         PlacedCubes?.ApplyShadowLevel(mapObjects);
+        Fade?.CastersChanged();
         bool wantSunShadow = sunCasts && mapObjects;
         if (PathTraced)
         {
@@ -3267,9 +3306,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // CameraMgr::FUN_140aea7f0 (camera.cpp:1912-1915) skips every mode's vfunc_9, where the camera reads the wheel, while a text field
             // has the focus (FUN_14116d7a0(0xb)); a wheel turn keeps the focus (only a left press moves it), so it zooms nothing then
             if (Ms2.Ui.InputBlock.TextFieldFocused()) return;
-            // GetMouseDelta gives the wheel as 0 while the UI service holds it (CUIService::FUN_141adbd10): the build
-            // palette's mode 1 does that each frame, so there the wheel moves the construction cursor only
-            if (Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return;
+            // GetMouseDelta gives the wheel as 0 while the UI service holds it (CUIService::FUN_141adbd10): a window with the
+            // skill channel (bank, trade, black market, ...), or the build palette's mode 1, where the wheel moves the
+            // construction cursor only
+            if (Ms2.Ui.InputBlock.WheelHeld(Net.LiveSession.Instance?.CubeKeys)) return;
             // Unk_PCMove::IsActionKeyDown: wheel forward reads as zoom in (300008), back as zoom out (300009), for the one
             // frame whose mouse delta holds it; zoom in wins when both come in one frame. Each notch is counted, so a fast
             // turn at a low frame rate zooms as far as at 60 fps (WheelNotches)
