@@ -44,6 +44,7 @@ public partial class HudScene
             EmptySlotCount = tab => live?.Inventory?.Cells(tab).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
+            SurvivalRefused = SurvivalItemRefused,
             FindInventorySlotItem = key => inventory?.FindSlotItem(key),
             SellInventoryItem = item => inventory?.TrySellItem(item),
             Wearer = () => live != null ? live.Me.ToPcInfo(Now()) : OfflineMe().ToPcInfo(Now()),
@@ -58,6 +59,8 @@ public partial class HudScene
             },
             SystemNotice = SystemNoticeText,
             IsPreviewHudOn = () => itemPreviewHudOn,
+            GuildNpcName = (kind, level) => WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage).Npcs.Get(kind, level) is { } npc
+                ? hudModel.Tables.StringTableText(0x3f, npc.StringKey) : null,
             PreviewItem = item => OpenItemPreview(item, 1),    // ItemPreviewMgr::OpenPreview(item, 1) (uishopdialog.cpp:2603)
             // UIShopDialog::ReadPurchaseResult (@0x141afa2f0, uishopdialog.cpp:1850): FUN_1412751b0(text, 0x14) chat line only
             NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),
@@ -162,7 +165,7 @@ public partial class HudScene
         if (GuideRefusesOpen("ShopDialog") || liveShop == null) return;
         if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         BindBoxAnswers();
-        var m = new MovieDialog(assets, liveShop, hudModel, ScreenMode.PixelSize(GetWindow()));
+        var m = NewShopView(liveShop, OpenLiveShop);
         // CItemBreakManager::ForwardPacketToDialog (itembreakmanager.cpp:360): a dismantle result refreshes the open shop's coin count
         var unfollow = Ms2Godot.Net.LiveSession.Instance is { } session ? liveShop.FollowItemBreak(session.BreakManager) : null;
         liveShop.Unloaded += OnLiveShopUnloaded;
@@ -199,12 +202,18 @@ public partial class HudScene
     void OpenShop()
     {
         if (GuideRefusesOpen("ShopDialog")) return;
-        if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         long Now() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var (info, products) = UiFixture.GearShop(Now());
+        ShowShop(info, products);
+    }
+
+    /// <summary>Opens a shop without a session: this header and these products.</summary>
+    void ShowShop(Ms2.Net.Packets.ShopInfo info, Ms2.Net.Packets.ShopProduct[] products)
+    {
+        if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         var c = CreateShopController(null);
         c.ReadShopInfo(info);
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        var m = NewShopView(c, () => ShowShop(info, products));
         c.ReadProducts(products);
         // the movie goes when the close tween ends (OnEndClose -> Unload), as the other dialogs' movies do
         c.Unloaded += () =>
@@ -305,12 +314,18 @@ public partial class HudScene
     {
         if (shopMovie == null || shop?.ShopView == null) return;
         var h = shopMovie.Host;
-        if (view == "buyback") { h.Set(h.Get(shop.ShopView, "m_tab"), "selectedIndex", 1); return; }
+        var native = NativeShop;
+        if (view == "buyback")
+        {
+            if (native != null) native.PickTab(1); else h.Set(h.Get(shop.ShopView, "m_tab"), "selectedIndex", 1);
+            return;
+        }
         // shopcategory.xml category 5: the Weapons and Armor tabs' name ids
         int nameId = view switch { "weapons" => 2017, "armor" => 2018, _ => 0 };
         if (nameId == 0) return;
         int row = shop.Tabs(0).ToList().FindIndex(r => r.Tab.NameId == nameId);
-        if (row >= 0) h.Set(h.Get(shop.ShopView, "m_categoryList"), "selectedIndex", row);
+        if (row < 0) return;
+        if (native != null) native.PickCategory(row); else h.Set(h.Get(shop.ShopView, "m_categoryList"), "selectedIndex", row);
     }
 
     /// <summary>Scripted runs: a window point on the first shown star item row (productType 1, the rows whose getTooltip is
@@ -318,6 +333,7 @@ public partial class HudScene
     public Vector2? ShopStarRowPointScripted()
     {
         if (!ShopOpen || shopMovie?.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject root) return null;
+        if (NativeShop is { } native) return NativeShopPoint(native, 1);
         return StarRow(root) is { } row ? WindowPoint(shopMovie, row) : null;
     }
 
@@ -335,6 +351,7 @@ public partial class HudScene
     public string ShopRowKindsScripted()
     {
         if (!ShopOpen || shopMovie?.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject root) return "";
+        if (NativeShop is { } native) return NativeShopKinds(native);
         var kinds = new List<string>();
         void Walk(Ms2.Avm2.Flash.AsDisplayObject o, string at)
         {

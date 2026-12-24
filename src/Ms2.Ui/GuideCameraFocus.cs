@@ -10,8 +10,8 @@ namespace Ms2.Ui;
 /// happens; a guide replaced by another goes first, the new one is focused on the next frame.
 /// Each step also moves the farthest zoom (<see cref="Zoom"/>): out to ConstructionGuideCamDistance for the guide, back to
 /// the field camera's distance for the pc, with ConstructionGuideCamZoomVelocity as the follow mode's zoom velocity.
-/// STILL-OPEN: the follow mode's m_bc (FUN_14183cc80), the fly-by back to the pc (duration = the pc to guide distance /
-/// ConstructionGuideCamVelocity) and WorldService m_ae0 (FUN_141bdb5a0).
+/// In the follow mode the camera then flies back to the pc in <see cref="FlyBackSeconds"/>.
+/// STILL-OPEN: the follow mode's m_bc (FUN_14183cc80) and WorldService m_ae0 (FUN_141bdb5a0).
 /// </summary>
 public sealed class GuideCameraFocus
 {
@@ -24,6 +24,15 @@ public sealed class GuideCameraFocus
     public float GuideDistance = 1500f;
     /// <summary>Client::Constants ConstructionGuideCamZoomVelocity: the zoom velocity's size for both steps (client default 70).</summary>
     public float GuideZoomVelocity = 70f;
+
+    /// <summary>Client::Constants ConstructionGuideCamVelocity: the fly-back's speed, units a second (client default 1500).</summary>
+    public float GuideVelocity = 1500f;
+
+    /// <summary>MyPC::FUN_14152a700's fly-by (@0x14152a700, mypc.cpp:3837-3850): after the target is the own pc again, in the follow
+    /// mode only, a fly-by of kind 1 from the mode's setting to the new follow place, as long as the pc's distance to the guide takes at
+    /// <see cref="GuideVelocity"/>. 0 for no fly-by: another step or mode, or no way to go.</summary>
+    public float FlyBackSeconds(Step step, bool followActive, System.Numerics.Vector3 pc, System.Numerics.Vector3 guide) =>
+        step == Step.Return && followActive && GuideVelocity > 0f ? (pc - guide).Length() / GuideVelocity : 0f;
 
     /// <summary>
     /// The step's farthest zoom (CameraMgr::FUN_140af9b40, the mode's vfunc_16) and the follow mode's zoom velocity

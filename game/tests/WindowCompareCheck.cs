@@ -117,25 +117,32 @@ public partial class WindowCompareDriver : Node
     static double Clock(int id) { clock_gettime(id, ts); return ts[0] * 1e3 + ts[1] / 1e6; }
     static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
 
-    /// <summary>The CPU time in ms of the process's other threads: the pool's, the JIT's and the rest (render, audio, GC).</summary>
-    static (double Pool, double Jit, double Others) Threads()
+    /// <summary>The name and CPU time in ms of each of the process's other threads.</summary>
+    static Dictionary<string, (string Name, double Ms)> Threads()
     {
-        double pool = 0, jit = 0, rest = 0;
+        var all = new Dictionary<string, (string, double)>();
         string main = System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
         foreach (var d in Directory.GetDirectories("/proc/self/task"))
         {
             if (Path.GetFileName(d) == main) continue;
             try
             {
-                string name = File.ReadAllText(d + "/comm").Trim();
-                double ms = long.Parse(File.ReadAllText(d + "/schedstat").Split(' ')[0], CultureInfo.InvariantCulture) / 1e6;
-                if (name.StartsWith(".NET TP", StringComparison.Ordinal)) pool += ms;
-                else if (name.StartsWith(".NET Tiered", StringComparison.Ordinal)) jit += ms;
-                else rest += ms;
+                all[Path.GetFileName(d)] = (File.ReadAllText(d + "/comm").Trim(),
+                    long.Parse(File.ReadAllText(d + "/schedstat").Split(' ')[0], CultureInfo.InvariantCulture) / 1e6);
             }
             catch (IOException) { }     // the thread ended meanwhile
         }
-        return (pool, jit, rest);
+        return all;
+    }
+
+    /// <summary>What the threads whose names begin with <paramref name="kind"/> worked between two looks, thread by thread: the past of one that
+    /// ended in between (a pool worker does after a while without work) is not taken off the sum.</summary>
+    static double Worked(Dictionary<string, (string Name, double Ms)> from, Dictionary<string, (string Name, double Ms)> to, string kind)
+    {
+        double sum = 0;
+        foreach (var (id, t) in to)
+            if (t.Name.StartsWith(kind, StringComparison.Ordinal)) sum += Math.Max(0, t.Ms - (from.TryGetValue(id, out var was) ? was.Ms : 0));
+        return sum;
     }
 
     static double Load() => double.Parse(File.ReadAllText("/proc/loadavg").Split(' ')[0], CultureInfo.InvariantCulture);
@@ -367,12 +374,12 @@ public partial class WindowCompareDriver : Node
         int late = Decodes;
         await Frames(5);
         var t1 = Threads(); double span = Ms(key, Stopwatch.GetTimestamp());
-        double Above(double a, double b, double x, double y) => Math.Max(0, b - a - (y - x) * span / idleWall);
+        double Above(string kind) => Math.Max(0, Worked(t0, t1, kind) - Worked(idle0, idle1, kind) * span / idleWall);
         var o = new Dictionary<string, object>
         {
             ["mode"] = mode, ["kind"] = kind, ["load"] = load, ["open_call_cpu_ms"] = call,
             ["main_cpu_5_frames_above_idle_ms"] = cpu[n + 5] - c0 - idleMain * 5,
-            ["pool_cpu_ms"] = Above(t0.Pool, t1.Pool, idle0.Pool, idle1.Pool), ["jit_cpu_ms"] = Above(t0.Jit, t1.Jit, idle0.Jit, idle1.Jit),
+            ["pool_cpu_ms"] = Above(".NET TP"), ["jit_cpu_ms"] = Above(".NET Tiered"),
             ["idle_frame_ms"] = idleWall / (i1 - i0), ["idle_frame_cpu_ms"] = idleMain,
             ["images_decoded"] = late - decodes,
         };

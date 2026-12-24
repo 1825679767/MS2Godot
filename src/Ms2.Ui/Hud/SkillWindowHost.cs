@@ -43,6 +43,13 @@ public sealed class SkillWindowHost : NativeWindowHost
     protected override (double Width, double Height, double BarWidth, double BarHeight) Sizes =>
         (SkillWindow.Width, SkillWindow.Height, SkillWindow.BarWidth, SkillWindow.BarHeight);
 
+    /// <summary>The close button reaches past the panel, which is all the stage knows of the window.</summary>
+    protected override void Built(AsMovieClip entity)
+    {
+        var close = Box(entity, "m_closeButton", SkillWindow.CloseWidth, SkillWindow.CloseHeight);
+        (close.x, close.y) = (SkillWindow.CloseX, SkillWindow.CloseY);
+    }
+
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == SkillPart.DragBar;
 
     protected override string SlotAt(double x, double y) =>

@@ -107,6 +107,7 @@ public partial class TalkWindowCheck : Node
             await Mouse(t, 1380, 1170); await Shot(t, "over next");
             await Mouse(t, 1200, 1170); await Shot(t, "over end");
         });
+        yield return new("name of two lines", 4, Page(Words), async t => { await Frames(30); await Shot(t, "rest"); }, c => c.NpcName = _ => "The keeper of\nthe lighthouse");
         yield return new("rich", 4, Page("A <b>bold</b> word, a <font color='#ff8000'>coloured</font> one,\n<font size='40'>a large</font> one and <i>others</i>\nEin gro\u00dfes \u00dcbel, \u00e7a va, \u0417\u0430\u0439\u043a\u0430"), async t => { await Frames(30); await Shot(t, "rest"); });
         // the longest name, text and choices of the data, and its text with the most colours
         // (a letter our fonts lack stands lower in the movie's view: the engine's label moves such a line down)

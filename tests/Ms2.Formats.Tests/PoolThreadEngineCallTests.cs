@@ -79,8 +79,14 @@ public class PoolThreadEngineCallTests
         new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
+        new("scripts/DataCache.cs", "BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null, failed, wanted)", null,
+            "PrepareLanguage, a chosen language's table files: src tables; the cache folder (UiCode.RootPath) is read on the main thread " +
+            "first and the log lines go through EngineCalls"),
         new("scripts/world/FieldContents.cs", "Npcs(packs); Regions(packs);", null,
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
+        new("scripts/DataCache.cs", "BuildTablesOnce(packs, tables)", null,
+            "TablesOnce, the table files when no setup step built them: src tables, as the setup's own build; the options and the cache folder " +
+            "(UiCode.RootPath) are read on the main thread first and the log lines go through EngineCalls"),
         new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,
             "staged field load off-thread parse: UiCode.RootPath is initialized on the main thread first; AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
         new("scripts/Field.cs", "_ = DateTime.Now", null,
@@ -95,7 +101,7 @@ public class PoolThreadEngineCallTests
             "hands the marks to the page (ApplyHistoryGuildMarks)"),
         new("ui/WindowTables.cs", "WorldMap(packs, language)", null,
             "Prefetch, the window tables read ahead in the field's loading step: WorldMapTable, FieldMissionTable, the guild " +
-            "tables, SeasonDataTable, BanTextChecker, MailTexts, GameTables and QuestMapGraph (Ms2.Ui/Ms2.Quest/Ms2.Formats, " +
+            "tables, SeasonDataTable, BanTextChecker, MailTexts, GameTables (ReadWindowTables) and QuestMapGraph (Ms2.Ui/Ms2.Quest/Ms2.Formats, " +
             "PackSet reads: no engine), published through Lazy entries; the string language (an options read) is taken on the " +
             "main thread first (Field), a failed build is dropped and built again at the window's open, and the warnings go " +
             "through EngineCalls"),

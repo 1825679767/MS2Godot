@@ -715,10 +715,12 @@ public sealed class WriteMusicDialogController : UiController
         noteClips.Clear();
     }
 
-    /// <summary>The tooltip of a note (GetNoteTooltip): tab, octave, note name and number.</summary>
+    /// <summary>The tooltip of a note (GetNoteTooltip @0x140ff5be0, uiwritemusicdialog.cpp:1693-1706): tab, octave, note name and
+    /// number. The part's name is $s_writemusic_tab_N, N from 0, through the movie's Localize.</summary>
     public string NoteTooltip(int tab, int pitch)
     {
-        string tabText = Common("s_writemusic_tab_" + (tab + 1));
+        string key = "$s_writemusic_tab_" + tab;
+        string tabText = Host.Player.Translate?.Invoke(key) ?? key;
         string color = TabColors[Math.Clamp(tab, 0, MaxTabs - 1)].ToString("x");
         return ClientFormat.Format(Common("s_writemusic_playroll_note_tooltip"), color, tabText, pitch / 12 - 1, NoteNames[pitch % 12], pitch - 12);
     }

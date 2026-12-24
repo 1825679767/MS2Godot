@@ -37,6 +37,15 @@ public partial class HudScene
         live.TalkDialogOpen += OnTalkDialogOpen;
         live.TalkOver -= CloseTalkDialogs;
         live.TalkOver += CloseTalkDialogs;
+        live.CubeCraft.Entered -= CloseCubeModeDialogs;
+        live.CubeCraft.Entered += CloseCubeModeDialogs;
+    }
+
+    /// <summary>The own pc enters the cube mode: CUIService::FUN_141adc190 (<see cref="DialogGates.CloseCubeModeDialogs"/>).</summary>
+    void CloseCubeModeDialogs()
+    {
+        int n = DialogGates.CloseCubeModeDialogs(MovieDialog.Live);
+        if (n > 0) GD.Print($"cube mode: closed {n} window(s)");
     }
 
     /// <summary>UITalkManager::ResetTalk's CUIService::FUN_141adc2c0 (uitalkcinematic.cpp:1530, uiservice.cpp:1545): every talk
@@ -44,6 +53,7 @@ public partial class HudScene
     /// way our talk ends: the player's Esc or end button, the server's NpcTalk 0, the npc gone or out of reach, the field left.</summary>
     void CloseTalkDialogs()
     {
+        itemToChange = 0;
         int n = DialogGates.CloseTalkDialogs(MovieDialog.Live);
         if (n > 0) GD.Print($"talk over: closed {n} talk dialog(s)");
     }
@@ -53,6 +63,7 @@ public partial class HudScene
         var queue = live.TalkDialogs;
         live.TalkDialogOpen -= OnTalkDialogOpen;
         live.TalkOver -= CloseTalkDialogs;
+        live.CubeCraft.Entered -= CloseCubeModeDialogs;
         live.RouletteReceived -= OnRoulettePacket;
         live.Roulette.Unbind(this);     // the board reads "closed" until the next HUD binds its own hook
         if (roulette != null && rouletteMovie != null) roulette.CloseAtOnce();     // the binders and the spin sound go with the scene

@@ -17,7 +17,7 @@ namespace Ms2Godot.Net;
 /// client's PC::vfunc_114 does (scenestategame.cpp:2509-2517), so its states, animations, steps, landings and ground material
 /// are its own; the casts are RemoteLayer.Casts.cs.
 /// </summary>
-public sealed partial class RemoteLayer : Node3D
+public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
 {
     sealed class Remote
     {
@@ -1332,7 +1332,7 @@ public sealed partial class RemoteLayer : Node3D
                 ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, r.Ridee.Position, r.Ridee.RotationZ, mount.BodyScale, r.Ridee.SequenceLift)
                 : Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ, r.Pc.BuffRatio, r.Pc.SequenceLift),
             Kind = Ms2.Ui.Skills.HitKind.Pc, Team = team, PvPPoint = r.Pvp.HasPoint, Hp = r.HpCur, HpMax = r.HpMax,
-            Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId,
+            Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId, Survival = live?.GlobalSurvivalKind ?? 0,
             PvpOnOff = r.Buffs.IsPvpOnOff,
             ForceApplyTarget = r.Buffs.ForceApplyTarget,
             Hidden = r.Buffs.IsHidden || r.Pc.HasHideReason(Ms2.Ui.AutoHideZones.HideReason) || r.Pc.HasHideReason(Ms2.Ui.FieldSightBand.HideReason),
@@ -1983,7 +1983,7 @@ public sealed partial class RemoteLayer : Node3D
                 // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220);
                 // ~PC drops its m_spRandomTarget12c8 (pc.cpp:738), and the new PC's starts at 1 (randomtargeteffect.cpp:149)
                 if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); LiveSession.Instance?.RandomTargetPcGone(old.ObjectId); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
-                if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
+                if (old != null) { DropMagicGuide(old); TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                 var gear = TakeGear(add);
                 Remote added;
                 try { added = users[add.User.ObjectId] = Spawn(add.User); }
@@ -2019,6 +2019,7 @@ public sealed partial class RemoteLayer : Node3D
                     Hud?.Remove(gone.ObjectId);
                     if (gone.Pvp.HasPoint) PvpPcLeft?.Invoke(gone.CharacterId);   // ~PC, pc.cpp:759-761
                     gone.Body?.Tails?.Set.Clear();           // ~PC's tail loop (pc.cpp:785-789)
+                    DropMagicGuide(gone);
                     remoteMagics.Remove(rem.ObjectId);
                     hitEffects.Remove(rem.ObjectId);
                     tags.Remove(gone.Root); bars.Remove(gone.Root); banners?.Remove(gone.ObjectId); gone.Death.Free(); FreeRidee(gone); gone.Pc.Free();

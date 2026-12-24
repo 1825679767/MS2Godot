@@ -56,7 +56,7 @@ public partial class RideItemGateCheck : Node
         t.GetMethod("OwnRideOn", Any).Invoke(live, new object[] { a });
         Check(ReferenceEquals(live.OwnRideAction, a), $"the own ride on kept {live.OwnRideAction}, not its action");
         Check(live.ReleasePc.Poll(new HeldWorld(), heldId: 7) && live.ReleasePc.Target == 7, "the release action kept no held player");
-        t.GetMethod("DropOwnPc", Any).Invoke(live, null);
+        t.GetMethod("DropOwnPc", Any).Invoke(live, new object[] { false });
         Check(live.OwnRideAction == null, "the own pc went and its ride-on action stayed");
         Check(live.ReleasePc.Target == 0, "the own pc went and the release action kept its held player");
 

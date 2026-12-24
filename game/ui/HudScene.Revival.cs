@@ -52,7 +52,7 @@ public partial class HudScene
     {
         var live = revivalLive;
         if (live == null) return;
-        if (!RevivalWiring.OpensDialog(RevivalFieldData(live))) return;
+        if (!RevivalWiring.OpensDialog(RevivalFieldData(live), live.GlobalSurvivalKind != 0)) return;
         ClosePopupMenuOnDeath();
         if (!RevivalOpen)
         {

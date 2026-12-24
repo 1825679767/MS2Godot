@@ -82,6 +82,10 @@ public class EffectCasterKindSiteTests
         // the skin window's avatar (AvatarPC, vfunc_58 1, avatarpc.cpp:743-747): its requests set kind 0 themselves
         new("ui/AvatarView.SkinPreview.cs", "m.LoopFx.Start(m.Data.LoopEffect, fx, path => fx.SpawnOn(path, m.Visual,", "CasterSystem",
             "0: the window avatar's mount loopEffect, AvatarRidee::vfunc_12 @0x1409f98e0 with kind 0 and the ridee as the actor (avatarpc.cpp:1365-1371)"),
+        new("ui/RideeAvatarView.cs", "mount.LoopFx.Start(loop, fx, path => fx.SpawnOn(path, mount.Visual,", "CasterSystem",
+            "0: the mount portrait's loopEffect, the same AvatarRidee::vfunc_12 @0x1409f98e0 (avatarpc.cpp:1365-1371)"),
+        new("ui/PetAvatarView.cs", "keepEffect = Effects.SpawnOn(npc.KeepEffect, mount.Visual, npc.IsBoss ?", "CasterBoss : Caster.CasterNpc",
+            "6 or 5: a pet window's keepEffect with the npc's kind, a boss's 6, else 5, and the pet's model as the actor (AvatarPet::FUN_1409f8e10 @0x1409f8e10, avatarpc.cpp:1225-1245)"),
         new("ui/AvatarView.SkinPreview.cs", "glideEffect = EffectLayer().SpawnOn(row.EffectIdle, copy,", "CasterSystem",
             "0: the window avatar's glide idle effect, StateGlide's request with kind 0 and the owner as the actor (stateglide.cpp:144-149), entered by AvatarPC::FUN_1409f42a0"),
         new("ui/AvatarView.cs", "EffectLayer().SpawnOn(path, copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",

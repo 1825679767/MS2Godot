@@ -40,7 +40,7 @@ public partial class LiveSession
     };
     Look.CarriedModel.GuideModels guideModels;
 
-    void TickConstructionGuides()
+    void TickConstructionGuides(double delta)
     {
         if (constructionGuides == null)
         {
@@ -65,7 +65,7 @@ public partial class LiveSession
         if (CubeCraft.Guide == null && constructionGuides.Count == 0 && remote == null) return;
         constructionGuides.Begin();
         if (CubeCraft.Guide != null) constructionGuides.Show(CubeCraft, SelfObjectId);
-        remote?.EachConstructionGuide(showConstructionGuide);
+        remote?.EachConstructionGuide(showConstructionGuide, (float)delta);
         constructionGuides.End();
     }
 
@@ -127,6 +127,7 @@ public partial class LiveSession
         if (f == null || !IsInstanceValid(f)) return;
         var guide = CubeCraft.Owner is { IsLocal: true } ? CubeCraft.Guide : null;
         bool onGuide = guideCameraTarget != null && ReferenceEquals(f.CameraTargetOther, guideCameraTarget);
+        var left = guideCameraFocus.Focused as CubeCraftState.ConstructionGuide;
         switch (guideCameraFocus.Tick(guide, onGuide, f.CameraModeType, out bool snap))
         {
             case Ms2.Ui.GuideCameraFocus.Step.Focus:
@@ -144,9 +145,19 @@ public partial class LiveSession
                 guideCameraTarget = null;
                 f.GuideCameraZoom(guideCameraFocus, Ms2.Ui.GuideCameraFocus.Step.Return);
                 f.SetCameraTarget(null, snap);
-                if (LiveCheck) GD.Print($"live: camera back on the own pc (snap {snap}, farthest zoom {f.CameraFarthest})");
+                float fly = left != null && OwnMs2Position() is { } pc
+                    ? f.GuideCameraFlyBack(guideCameraFocus, Ms2.Ui.GuideCameraFocus.Step.Return, pc, left.Position) : 0f;
+                if (LiveCheck) GD.Print($"live: camera back on the own pc (snap {snap}, farthest zoom {f.CameraFarthest}, fly-by {fly:F2} s)");
                 break;
         }
+    }
+
+    /// <summary>WorldService's world box (field axes) for the own construction guide's move; null with no own pc.</summary>
+    (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? OwnGuideBox()
+    {
+        if (player == null || !IsInstanceValid(player)) return null;
+        var (min, max) = (player.BoundsMin, player.BoundsMax);
+        return (new(min.X, min.Y, min.Z), new(max.X, max.Y, max.Z));
     }
 
     readonly Ms2.Net.Packets.GuideObjectSyncOut constructionGuideSyncOut = new() { Kind = (short)Ms2.Net.Packets.GuideObjectMessage.TypeConstruction };
@@ -184,7 +195,7 @@ public partial class LiveSession
     /// key state (WasKeyReleased) and takes nothing from the other key readers, so the event is only looked at here.</summary>
     public override void _Input(InputEvent e)
     {
-        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
+        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.RequestsHeld) return;
         if (e is not InputEventKey { Pressed: false, Echo: false } k || PaletteHotKey == null) return;
         int dik = k.PhysicalKeycode switch { Key.F1 => UgcKeyController.KeyPlain, Key.F2 => UgcKeyController.KeyPick, Key.F3 => UgcKeyController.KeyPickAll, _ => 0 };
         if (dik != 0 && CubeKeys.KeyReleased(dik, CubeCraft.InCubeMode))
@@ -207,7 +218,7 @@ public partial class LiveSession
     /// state's switch from there to the slots is not recovered.</summary>
     public override void _UnhandledInput(InputEvent e)
     {
-        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
+        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.RequestsHeld) return;
         if (e is not InputEventMouseButton mb || !CubeCraft.InCubeMode) return;
         bool wheel = mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown;
         if (wheel && Ms2Godot.Ui.HudScene.PadWheelSending) return;

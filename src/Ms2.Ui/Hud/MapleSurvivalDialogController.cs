@@ -48,6 +48,9 @@ public sealed class MapleSurvivalDialogController : UiController
     /// <summary>FUN_1418fe1c0: the address opened in the browser.</summary>
     public Action<string> OpenUrl;
 
+    /// <summary>The running season of the season table (SeasonData_MapleSurvival); the global client's texts, rating and grade follow it.</summary>
+    public Func<SeasonDataTable.Season> CurrentSeason = () => null;
+
     object mainPage, register, unregister, rewardInfo, levelReward, showGrade, levelText, levelExpText, ratingText, gauge, rewardMovie, rewardMaxMovie;
     readonly object[] slots = new object[3], effects = new object[3];
     readonly int[] itemIds = new int[3], ranks = new int[3];
@@ -113,6 +116,12 @@ public sealed class MapleSurvivalDialogController : UiController
     /// <summary>OnRegister (GMS 0x79c4f0): while queued the "cant now" notice, else the manager's match request.</summary>
     public void OnRegister()
     {
+        // the global client's lobby: the manager's refusal is a message box
+        if (Survival.Gms2())
+        {
+            if (!Survival.RequestMatch()) Survival.ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_maple_survival_ui_cant_now"), null, ""));
+            return;
+        }
         if (Survival.State == 1) { SystemNotice(CommonByKey("s_maple_survival_ui_cant_now")); return; }
         Survival.RequestMatch();
     }
@@ -192,9 +201,44 @@ public sealed class MapleSurvivalDialogController : UiController
 
     bool InSeason => Survival.SeasonId != 0 && Table() is { } t && t.Periods.ContainsKey(Survival.SeasonId);
 
-    /// <summary>UpdateRating (GMS 0x79d320).</summary>
-    void UpdateRating() =>
-        SetText(ratingText, InSeason ? Fmt("s_maple_survival_ui_rating", Survival.SeasonValue) : CommonByKey("s_maple_survival_ui_not_season_rating"));
+    /// <summary>UpdateRating (GMS 0x79d320). The global client asks its season table, sets the rating to 0 when the record is of another
+    /// season, and puts m_rankMarkMovie on the grade's frame.</summary>
+    void UpdateRating()
+    {
+        if (!Survival.Gms2())
+        {
+            SetText(ratingText, InSeason ? Fmt("s_maple_survival_ui_rating", Survival.SeasonValue) : CommonByKey("s_maple_survival_ui_not_season_rating"));
+            return;
+        }
+        var season = CurrentSeason();
+        int value = season != null && season.Id == Survival.SeasonId ? Survival.SeasonValue : 0;
+        SetText(ratingText, season != null ? Fmt("s_maple_survival_ui_rating", value) : CommonByKey("s_maple_survival_ui_not_season_rating"));
+        if (Host.Child("m_rankMarkMovie", mainPage) is { } mark) Host.Invoke(mark, "gotoAndStop", "_" + RatingGrade(season, value));
+    }
+
+    /// <summary>The rating's grade 1..7 (CSeasonData::GetGrade + 1: the last grade whose rating is reached), 0 without a rating.</summary>
+    public static int RatingGrade(SeasonDataTable.Season season, int value)
+    {
+        if (season == null || value <= 0) return 0;
+        for (int i = 1; i < season.Grades.Length; i++)
+            if (season.Grades[i] > value) return i;
+        return season.Grades.Length;
+    }
+
+    /// <summary>The grade mark's tooltip (global vfunc_45 @0x1406911b0, "m_gradeTooltip"): the seven grades' names (string table 0x22)
+    /// and ratings of the running season, as the PvP ranking's.</summary>
+    public override IDictionary<string, object> GetTooltip(object[] args)
+    {
+        if (!Survival.Gms2() || args is not { Length: > 0 } || Rt.ToString(args[0]) != "m_gradeTooltip" || CurrentSeason() is not { } season) return null;
+        var t = new AsTooltip { ["tooltip"] = "guild_champion_ship_tooltip" };
+        t.SetTooltipAlign(7);
+        for (int i = 1; i <= season.Grades.Length; i++)
+        {
+            t["rankName" + i] = Model?.Tables.StringTableText(0x22, i) ?? "";
+            t["score" + i] = Fmt("s_guild_ui_championship_member_grade_score", season.Grades[i - 1]);
+        }
+        return t;
+    }
 
     /// <summary>UpdateReward (GMS 0x79d4b0): the reward row of the next reward level; none shows the max clip. The caption under the
     /// reward clip (else the page); each slot set when its id is not 0 and shown by that; each effect shown once the level is reached.</summary>
@@ -212,6 +256,7 @@ public sealed class MapleSurvivalDialogController : UiController
         SetText(caption, Fmt("s_maple_survival_ui_reward_gain_level", next));
         if (rewardMaxMovie != null) Host.SetVisible(rewardMaxMovie, false);
         bool gained = next <= Survival.Level;
+        if (levelReward != null && Survival.Gms2()) Host.Set(levelReward, "enabled", gained);
         for (int i = 0; i < 3; i++)
         {
             var (id, rank, count) = i < row.Items.Count ? row.Items[i] : (0, 0, 0);
@@ -229,7 +274,8 @@ public sealed class MapleSurvivalDialogController : UiController
     void UpdateSeason()
     {
         string title, period;
-        if (Survival.SeasonId == 0 || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var p))
+        if (Survival.Gms2()) (title, period) = GlobalSeasonTexts(CurrentSeason(), CommonByKey);
+        else if (Survival.SeasonId == 0 || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var p))
         {
             title = CommonByKey("s_maple_survival_ui_free_season_title");
             period = CommonByKey("s_maple_survival_ui_free_season_period");
@@ -246,6 +292,17 @@ public sealed class MapleSurvivalDialogController : UiController
     /// <summary>FormatMapleSurvivalSeasonPeriod: the ten time parts in the {n:fmt} format.</summary>
     public static string SeasonPeriod(string format, string start, string end) =>
         ClientFormat.Format(format, MapleSurvivalTable.PeriodParts(start, end).Cast<object>().ToArray());
+
+    /// <summary>The global client's season name and period: the running season of its season table, the free season texts without one.</summary>
+    public static (string Title, string Period) GlobalSeasonTexts(SeasonDataTable.Season season, Func<string, string> common)
+    {
+        if (season == null) return (common("s_maple_survival_ui_free_season_title"), common("s_maple_survival_ui_free_season_period"));
+        var s = DateTimeOffset.FromUnixTimeSeconds(season.LocalStart);
+        var e = DateTimeOffset.FromUnixTimeSeconds(season.LocalEnd);
+        return (SeasonDataTable.DisplayName(season, id => ClientFormat.Format(common("s_gameranking_tab_season"), id)),
+            ClientFormat.Format(common("s_maple_survival_ui_season_period"),
+                s.Year, s.Month, s.Day, s.Hour, s.Minute, e.Year, e.Month, e.Day, e.Hour, e.Minute));
+    }
 
     /// <summary>ASItemSlot::SetItem(id, rank, count).</summary>
     void SetItem(int i, int itemId, int rank, int count)

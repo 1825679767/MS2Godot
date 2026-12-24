@@ -306,7 +306,7 @@ public class KeyInputTests
     public void TheTaxiWorldMapHoldsMoveAndSkillButNotAttack()
     {
         // UIWorldMapDialog has no vfunc_47 override: UIObject's FUN_141901420 (move + skill), called by SetTaxiMode(n) as vfunc_47(m_194 == 0)
-        var c = (WorldMapController)RuntimeHelpers.GetUninitializedObject(typeof(WorldMapController));
+        var c = new WorldMapController();
         c.SetTaxiMode(1);
         c.SetTaxiMode(2);   // the same layer again holds once
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.SkillBlocked, KeyInput.Shared.AttackHeld, flags), Is.EqualTo((true, true, false, 0x20u)));

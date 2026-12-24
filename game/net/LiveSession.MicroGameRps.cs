@@ -41,6 +41,9 @@ public partial class LiveSession
     public int? FieldObjectOfCharacter(long characterId) =>
         OwnFieldCharacterId == characterId ? selfObject : remote?.ObjectOfCharacter(characterId);
 
+    /// <summary>The other players of the field who watch this character (state 0x3f with it as the target).</summary>
+    public int ObserversOf(long characterId) => remote?.ObserversOf(characterId) ?? 0;
+
     /// <summary>The own PC's feet in the client's z-up coordinates; null without the player.</summary>
     public System.Numerics.Vector3? OwnClientPosition => ClientPositionOf(player);
 

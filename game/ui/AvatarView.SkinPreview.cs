@@ -114,7 +114,7 @@ public sealed partial class AvatarView
         m.PlaySequence("Idle_A");
         var fx = EffectLayer();
         // kind 0: AvatarRidee::vfunc_12 plays the loopEffect with kind 0 and the ridee as the actor (avatarpc.cpp:1365-1371)
-        m.LoopFx.Start(m.Data.LoopEffect, fx, path => fx.SpawnOn(path, m.Visual, Caster.CasterSystem), h => fx.FadeOut(h, 0));
+        m.LoopFx.Start(m.Data.LoopEffect, fx, path => fx.SpawnOn(path, m.Visual, Caster.CasterSystem, sound: true), h => fx.FadeOut(h, 0));
         Turn();   // the mount at the avatar's place and turn (ShowRidee's SetPosition / SetDirection)
         ApplyRider();
     }

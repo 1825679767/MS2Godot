@@ -19,6 +19,23 @@ public class GuideCameraFocusTests
     }
 
     [Test]
+    public void TheCameraFliesBackFromTheGuideOnlyInTheFollowMode()
+    {
+        // mypc.cpp:3837-3850: (the pc's place - the guide's).Length() / ConstructionGuideCamVelocity
+        var f = new GuideCameraFocus();
+        var pc = new System.Numerics.Vector3(100f, 200f, 300f);
+        var guide = pc + new System.Numerics.Vector3(900f, 0f, 1200f);
+        Assert.That(f.FlyBackSeconds(GuideCameraFocus.Step.Return, true, pc, guide), Is.EqualTo(1f).Within(1e-5f), "1500 units at 1500");
+        f.GuideVelocity = 500f;
+        Assert.That(f.FlyBackSeconds(GuideCameraFocus.Step.Return, true, pc, guide), Is.EqualTo(3f).Within(1e-5f));
+        Assert.That(f.FlyBackSeconds(GuideCameraFocus.Step.Return, false, pc, guide), Is.Zero, "the other modes are snapped");
+        Assert.That(f.FlyBackSeconds(GuideCameraFocus.Step.Focus, true, pc, guide), Is.Zero, "FocusConstructionGuideCamera has no fly-by");
+        Assert.That(f.FlyBackSeconds(GuideCameraFocus.Step.Return, true, pc, pc), Is.Zero);
+        f.GuideVelocity = 0f;
+        Assert.That(f.FlyBackSeconds(GuideCameraFocus.Step.Return, true, pc, guide), Is.Zero);
+    }
+
+    [Test]
     public void InTheHomeCameraTheGuideIsSnappedTo()
     {
         var f = new GuideCameraFocus();

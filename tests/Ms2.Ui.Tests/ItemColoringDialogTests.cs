@@ -34,6 +34,7 @@ public class ItemColoringDialogTests
         public bool HasEditItem { get; set; } = true;
         public long EditItemUid { get; set; } = 900;
         public int EditItemId { get; set; } = 11100000;
+        public int EditItemRarity { get; set; } = 1;
         public bool HasChanges { get; set; }
         public bool IsEditItemColorChanged { get; set; }
         public bool IsDragging { get; set; }
@@ -1047,5 +1048,26 @@ public class ItemColoringDialogTests
         cam.Clear();
         r.C.Tick();
         Assert.That(cam, Is.Empty, "closed dialog does not drive CameraEnable");
+    }
+
+    /// <summary>uiitemcoloringdialog.cpp:1339-1342: the question about an unsaved colour names the edit item in its rarity's colour.</summary>
+    [Test]
+    [GameData]
+    public void TheUnsavedColourQuestionShowsTheItemInItsRarityColour()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open());
+        r.Cu.IsEditItemColorChanged = true;
+        var colours = new List<string>();
+        foreach (int rarity in new[] { 1, 4 })
+        {
+            r.Cu.EditItemRarity = rarity;
+            r.Boxes.Clear();
+            r.C.AskChangeItem(901, 0, "");
+            string colour = r.Model.Tables.Items.TextColor(rarity).ToString("x");
+            colours.Add(colour);
+            Assert.That(r.Boxes.Single().Msg, Does.Contain($"<FONT color='#{colour}'>item11100000</FONT>"));
+        }
+        Assert.That(colours, Is.Unique);
     }
 }

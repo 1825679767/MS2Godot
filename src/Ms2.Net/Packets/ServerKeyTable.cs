@@ -23,12 +23,33 @@ public readonly record struct QuickSlotEntry(int SkillId, int ItemId, long ItemU
 /// i64 itemUid } (FUN_1414323f0 stores each at its slot). Other modes are ignored like the client does.
 /// </summary>
 public sealed class ServerKeyTable {
-    readonly List<Dictionary<int, QuickSlotEntry>> pages = new();
+    List<Dictionary<int, QuickSlotEntry>> pages = new();
+    // the player's own pages and page while the table is locked (null when it is not)
+    List<Dictionary<int, QuickSlotEntry>> ownPages;
+    int ownPage;
+    bool locked;
 
     /// <summary>True once a mode 0 packet was taken (m_nLoaded).</summary>
     public bool Loaded { get; private set; }
-    /// <summary>m_nLocked (CKeyTable::GetLocked): when true, mode 7 recv and outbound key sends are ignored (keytable.cpp:355,380,405).</summary>
-    public bool Locked { get; set; }
+    /// <summary>m_nLocked (CKeyTable::GetLocked): when true, mode 7 recv and outbound key sends are ignored (keytable.cpp:355,380,405).
+    /// <para>Ours: the player's own pages are kept while a skill set or an item list has the slots, with what a mode 7 sends
+    /// meanwhile, and come back with the unlock. The client empties the slots there and waits for the answer to its mode 7
+    /// request (CKeyTable::SendKeyTableMode7), which not every server sends: the slots stayed empty until the next field.</para></summary>
+    public bool Locked {
+        get => locked;
+        set {
+            if (value == locked) return;
+            locked = value;
+            if (value) KeepOwnPages();
+            else if (ownPages != null) { pages = ownPages; CurrentPage = ownPage; ownPages = null; }
+        }
+    }
+
+    void KeepOwnPages() {
+        ownPages = new(pages.Count);
+        foreach (var p in pages) ownPages.Add(new(p));
+        ownPage = CurrentPage;
+    }
     /// <summary>True when the bindings are the client's DefaultKey.xml (useDefault 1, or a binding count of 0).</summary>
     public bool UsesDefaultKeys { get; private set; }
     /// <summary>The bindings of the last mode 0 packet (empty when <see cref="UsesDefaultKeys"/>).</summary>
@@ -49,6 +70,7 @@ public sealed class ServerKeyTable {
     public bool SetCurrentPage(int page) {
         if (page < 0 || page >= pages.Count) return false;
         CurrentPage = page;
+        if (locked && ownPages != null && page < ownPages.Count) ownPage = page;
         return true;
     }
 
@@ -74,8 +96,9 @@ public sealed class ServerKeyTable {
     /// </summary>
     public void Reset() {
         pages.Clear();
+        ownPages = null;
         Loaded = false;
-        Locked = false;
+        locked = false;
         UsesDefaultKeys = false;
         Bindings = Array.Empty<KeyBinding>();
         PageNotified = false;
@@ -126,16 +149,28 @@ public sealed class ServerKeyTable {
                 }
                 UsesDefaultKeys = count == 0; Bindings = list;
                 ReadPages(r);
+                if (locked) KeepOwnPages();
             }
             Loaded = true;
         } else if (mode == 7) {
-            if (Locked) return mode;   // keytable.cpp:355-356: GetLocked() skips mode 7
+            if (locked) {              // keytable.cpp:355-356: GetLocked() skips mode 7; the player's own pages take it
+                ownPages ??= new();
+                int own = ReadPages(r, ownPages);
+                if (own < ownPages.Count) ownPage = own;
+                return mode;
+            }
             ReadPages(r);
         }
         return mode;
     }
 
     void ReadPages(ByteReader r) {
+        int page = ReadPages(r, pages);
+        // SetQuickSlotPage(page, 0) asserts and keeps the old page, with no notify, when it is out of range
+        if (page < pages.Count) { CurrentPage = page; PageNotified = true; }
+    }
+
+    static int ReadPages(ByteReader r, List<Dictionary<int, QuickSlotEntry>> pages) {
         int page = r.ReadUShort();
         int count = r.ReadUShort();
         pages.Clear();
@@ -149,8 +184,7 @@ public sealed class ServerKeyTable {
                 p[slot] = new QuickSlotEntry(skill, item, uid);
             }
         }
-        // SetQuickSlotPage(page, 0) asserts and keeps the old page, with no notify, when it is out of range
-        if (page >= 0 && page < pages.Count) { CurrentPage = page; PageNotified = true; }
+        return page;
     }
 
     /// <summary>Writes a packet body of this layout (tests and offline fixtures).</summary>

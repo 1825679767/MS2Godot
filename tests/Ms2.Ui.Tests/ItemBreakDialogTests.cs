@@ -773,6 +773,7 @@ public class ItemBreakDialogTests
         r.C.Layout(1280, 720);
         double width = Math.Ceiling(Rt.ToNumber(r.Host.Get(r.Host.Entity, "width")));
         Assert.That(width, Is.GreaterThan(0));
+        for (int i = 0; i < 60; i++) r.Host.Player.Tick();   // the opening comes to rest where the dialog was docked
         var (x, y) = At(r);
         Assert.That(x, Is.EqualTo(700 - width).Within(0.01));
         Assert.That(y, Is.EqualTo(90).Within(0.01));

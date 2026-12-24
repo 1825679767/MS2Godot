@@ -107,6 +107,14 @@ public sealed partial class RemoteLayer
             if (free.Count < Keep) free.Enqueue((node, Engine.GetProcessFrames()));
             else node.QueueFree();
         }
+
+        /// <summary>Frees the holders given back: their layer goes and the effect service stays.</summary>
+        public void Free()
+        {
+            foreach (var (node, _) in free)
+                if (GodotObject.IsInstanceValid(node)) node.QueueFree();
+            free.Clear();
+        }
     }
 
     /// <summary>
@@ -165,6 +173,14 @@ public sealed partial class RemoteLayer
             Now.Clear();
         }
 
+        /// <summary>All of them stopped, their holders gone.</summary>
+        public void End(World.RegionSkills fx)
+        {
+            Now.Clear();
+            Sync(fx);
+            holders.Free();
+        }
+
         static int IndexOf(List<MagicSceneEffect> list, int key)
         {
             for (int i = 0; i < list.Count; i++) if (list[i].Key == key) return i;
@@ -206,6 +222,13 @@ public sealed partial class RemoteLayer
                 shown.Add((e.Key, h));
             }
             Now.Clear();
+        }
+
+        /// <summary>All of them stopped.</summary>
+        public void End(World.RegionSkills fx)
+        {
+            Now.Clear();
+            Sync(fx, null);
         }
     }
 
@@ -269,6 +292,14 @@ public sealed partial class RemoteLayer
             Now.Clear();
         }
 
+        /// <summary>All of them stopped, their holders gone.</summary>
+        public void End(World.RegionSkills fx)
+        {
+            Now.Clear();
+            Sync(fx);
+            holders.Free();
+        }
+
         static int IndexOf(List<MagicRaySegment> list, long key)
         {
             for (int i = 0; i < list.Count; i++) if (KeyOf(list[i]) == key) return i;
@@ -295,6 +326,22 @@ public sealed partial class RemoteLayer
         own.RaySegments(ownRayEffects.Now);
         if (ownRayEffects.Now.Count != 0 || ownRayEffects.Count != 0) ownRayEffects.Sync(RegionFx);
     }
+
+    /// <summary>The effects of the magics in flight, of every owner (<see cref="IKeepsFieldEffects"/>).</summary>
+    public void EndFieldEffects()
+    {
+        var fx = RegionFx;
+        ownSceneEffects.End(fx);
+        remoteSceneEffects.End(fx);
+        ownTargetKeepEffects.End(fx);
+        remoteTargetKeepEffects.End(fx);
+        ownRayEffects.End(fx);
+        remoteRayEffects.End(fx);
+        foreach (var rays in linkRayEffects.Values) rays.End(fx);
+        foreach (var (scene, rays) in npcMagicEffects.Values) { scene.End(fx); rays.End(fx); }
+        foreach (var keep in npcTargetKeepEffects.Values) keep.End(fx);
+    }
+
     HitEffectThrottle hitEffects = new();
     readonly List<DamageHitEffect> damageHitEffects = new();
     DamageHitFind findHitObject;
@@ -545,6 +592,12 @@ public sealed partial class RemoteLayer
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return true;
         return HeldOfCharacter(characterId) != null;
+    }
+
+    /// <summary>A leaving PC's magic guide goes with it and ends its magics (PC::vfunc_14, <see cref="SkillMagicGuides.OwnerLeft"/>).</summary>
+    void DropMagicGuide(Remote gone)
+    {
+        if (MagicGuides.OwnerLeft(gone.CharacterId) is { } g) RemoveMagicCaster(g.TagId);
     }
 
     /// <summary>The skill guide remove's RemoveCasterModels(tag, 1, 1) on the other players' magics.</summary>
@@ -843,7 +896,7 @@ public sealed partial class RemoteLayer
         float above = OwnGroundDistance();
         var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = magicPlayer.HitBody(pos),
             Ground = above == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, above), Kind = HitKind.Pc, Team = ownTeam, PvPPoint = own.HasPoint,
-            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
+            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName, Survival = live?.GlobalSurvivalKind ?? 0,
             Lift = magicPlayer.SequenceLift, Riding = magicPlayer.Riding, RideeHeight = magicPlayer.Mount?.Data?.Height ?? 0f };
         var stat = Ms2Godot.Ui.StubHudData.Instance.Player;   // the own Stat's hp pair (LiveSession.ApplyStat)
         SkillHit.OwnPcStats(ref me, stat.HpCurrent, stat.HpMax, live?.OwnBuffList, live?.OwnCurStateIdNow ?? 0, live?.Me.Dead ?? false);
