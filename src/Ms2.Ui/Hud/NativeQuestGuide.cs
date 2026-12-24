@@ -83,7 +83,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
     {
         public Row Of { get; internal set; }
         public string Name { get; internal init; }
-        public RectD Place { get; internal init; }
+        public RectD Place { get; internal set; }
     }
 
     /// <summary>A line of the unfolded mission panel: a goal, or the title over a dungeon's goal and over its missions
@@ -359,8 +359,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         row.PeriodY = y;
         if (row.ShowsPeriod) y += PeriodHeight + LabelGap;
         double bottom = y - LabelGap;
-        foreach (var b in row.Goto) Forget(b);
-        row.Goto = new Button[q.Buttons.Count];
+        KeepButtons(row);
         // a finger needs one button beside the trace button, more of them below it, and three of them inside the row
         bool beside = compact != null && q.Navigated && row.Goto.Length == 1;
         if (compact != null && row.Goto.Length > 0 && q.Navigated) bottom = Math.Max(bottom, beside ? BesideTrace - ButtonGap : TraceBox.Y + TraceBox.H);
@@ -368,7 +367,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         double step = tight ? CompactButtonStep : ButtonStep, wide = tight ? CompactButtonWidth : ButtonBox.W;
         double x = beside ? Width - ButtonBox.W - 14 : ButtonMiddle - ((q.Buttons.Count - 1) * step + wide) / 2;
         for (int i = 0; i < row.Goto.Length; i++)
-            row.Goto[i] = new Button { Of = row, Name = q.Buttons[i], Place = ButtonBox with { X = x + i * step, Y = bottom + ButtonGap, W = wide } };
+            row.Goto[i].Place = ButtonBox with { X = x + i * step, Y = bottom + ButtonGap, W = wide };
         if (row.Goto.Length > 0) bottom += ButtonGap + ButtonBox.H + (compact != null ? GotoFoot : 0);
         double back = bottom - LineTop + 40;
         row.Height = (q.Navigated ? Math.Max(120, back) : back) + 2;
@@ -377,6 +376,20 @@ public sealed partial class NativeQuestGuide : NativeDockPart
     /// <summary>The page's quests take their places. <paramref name="come"/> slides in; the others glide when
     /// <paramref name="glide"/>. A row that goes keeps its place, and with it the room of one quest.</summary>
     void Arrange(QuestFrameItem come, bool glide)
+    /// <summary>The row's go-to buttons by the quest's names. Those that stay are the same objects, so one that is held down or has the
+    /// mouse over it goes on being that when the server tells of the quest.</summary>
+    void KeepButtons(Row row)
+    {
+        var names = row.Quest.Buttons;
+        bool same = row.Goto.Length == names.Count;
+        for (int i = 0; same && i < names.Count; i++) same = row.Goto[i].Name == names[i];
+        if (same) return;
+        var old = row.Goto;
+        row.Goto = new Button[names.Count];
+        for (int i = 0; i < names.Count; i++) row.Goto[i] = Array.Find(old, b => b.Name == names[i]) ?? new Button { Of = row, Name = names[i] };
+        foreach (var b in old) if (Array.IndexOf(row.Goto, b) < 0) Forget(b);
+    }
+
     {
         if (compact != null) { ArrangeCompact(); return; }
         var m = Shows.Mission;

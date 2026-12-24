@@ -30,4 +30,40 @@ public partial class HudTests
         Assert.That(c.Frames.Find(11), Is.Not.Null, "another epic quest is gone");
         Assert.That(h.RT.Errors, Is.Empty);
     }
+
+    /// <summary>The server's word on a quest comes between the press and the release: it is still a click.</summary>
+    [Test, GameData]
+    public void NativeTracker_AButtonThatIsHeldStaysWhenItsQuestChanges()
+    {
+        var t = new TrackerRig(true);
+        t.Build(t.Quest(1, 1, go: "gotoNpc"));
+        t.Frames(40);
+        var at = t.C.Part.PlaceOf(t.C.Part.Rows[0].Goto[0]);
+        t.To(at.X + at.W / 2, at.Y + at.H / 2);
+        t.Down();
+        t.Update(t.Quest(1, 1, goal: "Goal (1/3)", go: "gotoNpc"));
+        t.Let();
+        Assert.That(t.Calls, Does.Contain("onMoveField"));
+        t.Down();
+        t.Update(t.Quest(1, 1, go: "gotoDungeon"));
+        t.Let();
+        Assert.That(t.Calls, Does.Not.Contain("onMove"), "it is another button now");
+    }
+
+    [Test, GameData]
+    public void CompactTracker_AButtonOfAQuestCutToItsRoomStaysWhenAnotherQuestChanges()
+    {
+        var (t, p) = CompactTracker(230);
+        t.Build(t.Quest(1, 9, goals: 9, go: "gotoNpc"), t.Quest(2, 2));
+        p.OpenList(true);
+        t.Frames(20);
+        var row = t.C.Part.Rows[0];
+        Assert.That(row.Left, Is.GreaterThan(0));
+        var at = t.C.Part.TouchOf(row.Goto[0]);
+        t.To(at.X + at.W / 2, at.Y + at.H / 2);
+        t.Down();
+        t.Update(t.Quest(2, 2, goal: "Goal (1/3)"));
+        t.Let();
+        Assert.That(t.Calls, Does.Contain("onMoveField"));
+    }
 }
