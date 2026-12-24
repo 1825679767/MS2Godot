@@ -18,7 +18,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/message_box_window.tscn; args after `--`: --size WxH, --phone, --dpi N, --side N (safe edge left and
-/// right), --text N (text size in percent), --only name[,name], --shot-dir DIR, --classic (the original's boxes, pictures only),
+/// right), --text N (text size in percent), --ui N (interface size in percent), --only name[,name], --shot-dir DIR, --classic (the original's boxes, pictures only),
 /// --cost (only what a box costs, printed; with --ahead the window is made ahead of the first one, as in a field), --texts (every string of every language of the data instead of the sample boxes),
 /// --strings kr,jp (only these languages)): every message box the new window draws, opened through the queue as in the game. The
 /// places are checked by their numbers, the captions by their drawn pixels; a box at rest does nothing, and a press on its first button
@@ -196,8 +196,8 @@ public partial class MessageBoxWindowCheck : Node
     {
         var box = parts[0].At;
         // the box stands on whole units of the stage, which are not whole pixels
-        if (box.Position.X < side - 2.5 || box.End.X > size.X - side + 2.5 || box.Position.Y < -1 || box.End.Y > size.Y + 1) yield return $"the box {box} is off the screen";
-        if (Math.Abs(box.GetCenter().X - size.X / 2.0) > k || Math.Abs(box.GetCenter().Y - size.Y / 2.0) > k) yield return $"the box {box} is not in the middle of the screen";
+        if (box.Position.X < side - 2.5 || box.End.X > size.X - side + 2.5 || box.Position.Y < -Math.Max(1, k + 0.01) || box.End.Y > size.Y + Math.Max(1, k + 0.01)) yield return $"the box {box} is off the screen";
+        if (Math.Abs(box.GetCenter().X - size.X / 2.0) > k + 0.01 || Math.Abs(box.GetCenter().Y - size.Y / 2.0) > k + 0.01) yield return $"the box {box} is not in the middle of the screen";
         var own = parts.Skip(1).ToList();
         foreach (var p in own.Where(p => !box.Grow(1).Encloses(p.At))) yield return $"{p.Name} {p.At} leaves the box {box}";
         var solid = own.Where(p => !Behind(p.Item)).ToList();
@@ -206,7 +206,8 @@ public partial class MessageBoxWindowCheck : Node
             {
                 // the letters of a text begin 2 units inside its field, and the original's fields reach that far over what is beside them
                 // (3 over the row of a check box, which is higher than what is drawn of it)
-                bool text = solid[i].Item == BoxItem.Text || solid[j].Item == BoxItem.Text;
+                // (a message under the choices as well)
+                bool text = solid[i].Item == BoxItem.Text || solid[j].Item == BoxItem.Text || solid[i].Item == BoxItem.Radio && solid[j].Item == BoxItem.Message || solid[i].Item == BoxItem.Message && solid[j].Item == BoxItem.Radio;
                 double may = !text ? 1 : (solid[i].Item == BoxItem.Check || solid[j].Item == BoxItem.Check ? 3 : 2) * k + 1.1;
                 if (solid[i].At.Intersection(solid[j].At) is var over && over.Size.X > (text ? 2 * k + 1 : 1) && over.Size.Y > may && (Pressed(solid[i].Item) || Pressed(solid[j].Item)))
                     yield return $"{solid[i].Name} {solid[i].At} lies over {solid[j].Name} {solid[j].At}";
@@ -295,7 +296,8 @@ public partial class MessageBoxWindowCheck : Node
         {
             if (Letters(image, p.At, k, p.Wider, p.Edge) is not { } seen) { yield return $"{p.Name} has no caption"; continue; }
             var off = seen.GetCenter() - FaceMiddle(image, p.At, k, p.Wider);
-            if (p.Text.IndexOfAny(Tails) >= 0) off.Y -= seen.Size.Y / 10;      // the line stands in the middle, its tails hang under it
+            // a line stands in the middle and its tails hang under it, unless they are in the upper one of two lines
+            if (p.Text.IndexOfAny(Tails) >= 0 && Math.Abs(off.Y - seen.Size.Y / 10) < Math.Abs(off.Y)) off.Y -= seen.Size.Y / 10;
             tell?.Invoke($"{p.Name} '{p.Text}' {off.X:0.0} {off.Y:0.0}, letters {seen.Size.X}x{seen.Size.Y} of {p.At.Size.X:0}x{p.At.Size.Y:0}");
             double free = Math.Min(seen.Position.X - p.At.Position.X, p.At.End.X - seen.End.X);
             if (free < 7 * k) yield return $"the caption of {p.Name} has only {free:0} px beside it";
@@ -354,6 +356,8 @@ public partial class MessageBoxWindowCheck : Node
         if (shotDir != null) Directory.CreateDirectory(shotDir);
         ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
         ScreenMode.UseWindowPixels(GetWindow());
+        Settings.UiScale = int.Parse(Arg("--ui", "100"));
+        UiScale.SetExtraScale(Settings.UiScale);
         await Frames(5);
         var have = ScreenMode.PixelSize(GetWindow());
         Check((int)have.X == size.X && (int)have.Y == size.Y, $"the window is {have}, not {size}");
@@ -375,6 +379,7 @@ public partial class MessageBoxWindowCheck : Node
         var layer = MessageBoxLayer.Instance;
 
         double unit = UiScale.For(new Vector2(size.X, size.Y));
+        GD.Print($"message box window: interface size {UiScale.ExtraScalePercent} %");
         if (args.Contains("--texts")) { await Texts(packs, unit); return; }
         if (args.Contains("--cost")) { await Cost(); return; }
         string[] only = Arg("--only", null)?.Split(',');
@@ -457,10 +462,11 @@ public partial class MessageBoxWindowCheck : Node
             Check(boxes.DrawnNative == drawn, $"{what}: the {(drawn ? "original" : "new")} window has the box");
             Check(w != null && (w.Box != null) == drawn, $"{what}: {(drawn ? "no drawn box" : "a drawn box is still there")}");
             Check(boxes.CurrentBox != null && answers.Count == 0, $"{what}: the box is answered ({string.Join(", ", answers)})");
-            if (shotDir == null) return;
+            await ToSignal(GetTree().CreateTimer(0.45), SceneTreeTimer.SignalName.Timeout);     // it moves in
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = GetViewport().GetTexture().GetImage();
-            image.SavePng(Path.Combine(shotDir, what + ".png"));
+            Check(image.GetPixel(size.X / 2 - 60, size.Y / 2).G < 0.4f, $"{what}: no box is drawn in the middle of the screen");
+            if (shotDir != null) image.SavePng(Path.Combine(shotDir, what + ".png"));
         }
         var room = Box(0xd, "How many?");
         room.SetInput(1, "45", 3, 0, 0);

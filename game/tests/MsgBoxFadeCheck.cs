@@ -146,12 +146,12 @@ public partial class MsgBoxFadeDriver : Node
                 if (Now - at < 300) return;
                 if (ctl.InputGuarded) { Finish(false, "the box is still guarded 300 ms on"); return; }
                 Enter();
-                frames = 0; stage = 4;
+                at = Now; frames = 0; stage = 4;
                 return;
             case 4:
                 if (++frames < 3) return;
                 if (!ReferenceEquals(ctl.CurrentBox, first)) { Finish(false, $"the Enter after the grace did not answer the box that took over (box {(ReferenceEquals(ctl.CurrentBox, second) ? "second" : ReferenceEquals(ctl.CurrentBox, first) ? "first" : "other")})"); return; }
-                if (!ctl.InputGuarded && !NoGrace) { Finish(false, "the box that came back takes a second Enter"); return; }
+                if (!ctl.InputGuarded && !NoGrace && Now - at < MessageBoxController.DefaultInputGraceMs) { Finish(false, "the box that came back takes a second Enter"); return; }
                 at = Now; stage = 5; states.Clear();
                 Sample(layer);
                 return;
