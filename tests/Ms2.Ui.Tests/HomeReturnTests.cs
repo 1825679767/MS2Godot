@@ -130,10 +130,12 @@ public class HomeReturnTests
     [Test]
     public void TheLeaveBoxNamesThePlace()
     {
-        string Text(Leave l) => BoxText(l, id => id == 0x876 ? "back to {0}?" : "back?", key => key, id => "map " + id);
+        string Text(Leave l, string last = "back?") => BoxText(l, id => id == 0x876 ? "back to {0}?" : last, key => key, id => "map " + id);
         Assert.That(Text(new Leave(0x876, null, 5, 3, false, false)), Is.EqualTo("back to map 5?"));
         Assert.That(Text(new Leave(0x876, null, 0, 3, false, false)), Is.EqualTo("back to ?"), "no place: the empty name, never the raw mark");
         Assert.That(Text(new Leave(0x877, null, 0, 1, false, false)), Is.EqualTo("back?"));
+        Assert.That(Text(new Leave(0x877, null, 5, 3, false, false), "off to {0}?"), Is.EqualTo("off to map 5?"));
+        Assert.That(Text(new Leave(0x877, null, 0, 3, false, false), "off to {0}?"), Is.EqualTo("off to ?"), "the second text's mark neither");
         Assert.That(Text(new Leave(0, "k", 0, 3, false, true)), Is.EqualTo("k"));
     }
 

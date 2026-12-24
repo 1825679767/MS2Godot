@@ -143,14 +143,12 @@ public static class HomeReturn
         => global ? new Leave(plotMode == 2 ? ConfirmLastPlace : ConfirmPlace, null, returnMap, 3, false, false)
             : LeaveHome(hasPlayer, plotMode, designChanged, returnMap);
 
-    /// <summary>The text of a <see cref="Leave"/> box: <see cref="ConfirmPlace"/> always takes a place name (empty for no map, as the
-    /// string table gives for map 0), <see cref="ConfirmLastPlace"/> only when the leave names a map.</summary>
+    /// <summary>The text of a <see cref="Leave"/> box: a place name in the text's mark, empty for no map, as the string table gives for
+    /// map 0. The global client formats both texts so; a text without a mark stays as it is.</summary>
     public static string BoxText(in Leave leave, System.Func<int, string> byId, System.Func<string, string> byKey, System.Func<int, string> mapName)
     {
         if (leave.Key != null) return byKey(leave.Key) ?? "";
-        string text = byId(leave.TextId) ?? "";
-        if (leave.PlaceMap == 0 && leave.TextId != ConfirmPlace) return text;
-        return Ms2.Quest.ClientFormat.Format(text, leave.PlaceMap != 0 ? mapName(leave.PlaceMap) ?? "" : "");
+        return Ms2.Quest.ClientFormat.Format(byId(leave.TextId) ?? "", leave.PlaceMap != 0 ? mapName(leave.PlaceMap) ?? "" : "");
     }
 
     /// <summary>
