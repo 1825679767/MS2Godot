@@ -14,7 +14,7 @@ namespace Ms2Godot.Tests;
 /// (uisidepopuptalk) plays it in m_contents.m_videoPlayer, over the popup's frame, and the stream's NetStream.Play.Stop hides
 /// the popup again (onMovieStatus -> onTimeout) so the minimap and the quest guide, hidden for the popup of kind 1
 /// (uisidepopuptalk_1.cpp, SetMinimapAndQuestGuideVisible @0x140e886f0), come back. On the offline HUD it shows that popup and
-/// checks that the video is read and playing at the movie's volume, that it is placed over the frame, that the minimap is hidden
+/// checks that the video is read and playing at the movie's volume, that it is drawn at the video's own place in the popup's display list, at the frame's size, that the minimap is hidden
 /// meanwhile, and that the stop of the stream ends the video, hides the popup and shows the minimap again. Needs MS2_DATA
 /// (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
@@ -80,9 +80,9 @@ public partial class SidePopupVideoDriver : Node
             // the gap the black backdrop of the popup's frame shows: from the popup's start to the movie's first picture
             GD.Print($"side popup video: first frame {Time.GetTicksMsec() - shownMs} ms after the popup");
             if (!video.Visible) Fail("the video is not drawn over the popup's frame");
-            // the movie sets the video to its 570x354 frame; the drawn size is the video's bounds under the dialog's matrix
-            float ui = UiScale.For(GetViewport().GetVisibleRect().Size);
-            var drawn = new Vector2(video.Player.Size.X * video.Transform.X.Length(), video.Player.Size.Y * video.Transform.Y.Length()) / ui;
+            if (!video.DrawnInPlace) Fail("the video is not drawn at its own place in the popup's display list");
+            // the movie sets the video to its 570x354 frame
+            var drawn = video.WindowBox.Size / UiScale.For(GetViewport().GetVisibleRect().Size);
             if (Mathf.Abs(drawn.X - 570f) > 2f || Mathf.Abs(drawn.Y - 354f) > 2f) Fail($"the video is drawn {drawn} stage units, not the popup frame's 570x354");
             if (video.Player.SoundVolume <= 0f) Fail("the video's volume is 0 (the movie volume was not followed)");
             if (MinimapShown()) Fail("the minimap is shown while the video popup is");

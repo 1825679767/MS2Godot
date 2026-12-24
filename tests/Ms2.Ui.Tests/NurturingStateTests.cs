@@ -140,6 +140,21 @@ public class NurturingStateTests
         Assert.That(ids, Is.EqualTo(new[] { right.Id }));
     }
 
+    /// <summary>The GMS2 cast end (@0x14059b490) reads its own constant, not the one of the key and the cast's start.</summary>
+    [Test]
+    public void AGms2CastEndHasItsOwnReach()
+    {
+        static ClientConstants Of(params (string Key, string Value)[] rows)
+        {
+            var d = new Dictionary<string, string>();
+            foreach (var (k, v) in rows) d[k] = v;
+            return new ClientConstants(d);
+        }
+        Assert.That(NurturingState.Gms2CastEndDistance(Of(("MasteryObjectInteractionDistance", "200"), ("NurturingInteractionDistance", "120"))), Is.EqualTo(120f));
+        Assert.That(NurturingState.Gms2CastEndDistance(Of(("MasteryObjectInteractionDistance", "200"))), Is.EqualTo(150f), "the client's own number without a row");
+        Assert.That(NurturingState.Gms2CastEndDistance(null), Is.EqualTo(150f));
+    }
+
     [Test]
     public void ActionSubAndCanUseFollowGiftEatPlayPriority()
     {

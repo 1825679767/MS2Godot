@@ -710,4 +710,36 @@ public partial class GameMenuTests
         public long CharacterId => 1;
         public bool NpcFieldOpen(int npcId, int fieldId) => false;
     }
+
+    /// <summary>The folded menu's sign: on with a badge of any entry but the bag's, off again with it.</summary>
+    [Test]
+    [GameData]
+    public void TheMenuWantsALookForItsBadgesButNotForNewItemsInTheBag()
+    {
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        int counted = 0;
+        var (h, c) = Load(model, enabledBy: _ => true);
+        c.FilterPasses = _ => true;
+        c.HomeNotifyCount = () => 0;
+        c.NotifyCount = id => id == counted ? 3 : 0;
+        c.RefreshMenu();
+        c.EntriesSeen();
+        Assert.That(c.WantsLook, Is.False);
+        foreach (int id in new[] { 0x4f1e, 0x4f18, 0x4e4d })
+        {
+            counted = id;
+            c.UpdateNotifyCount(id);
+            Assert.That(c.WantsLook, Is.True, id.ToString("x"));
+            c.RefreshMenu();
+            Assert.That(c.WantsLook, Is.True, "after the menu is made again");
+            counted = 0;
+            c.UpdateNotifyCount(id);
+            Assert.That(c.WantsLook, Is.False, id.ToString("x"));
+        }
+        counted = 0x4e2d;
+        c.UpdateNotifyCount(counted);
+        Assert.That(ButtonNotifyCount(h, TopButton(h, c, c.Table.FindIdByUiId(counted))).Count, Is.EqualTo(3));
+        Assert.That(c.WantsLook, Is.False, "every fight brings new items");
+    }
 }

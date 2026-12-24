@@ -867,8 +867,8 @@ public partial class TextNode : Node2D
         // lower or higher by the fraction, so the last line leaves the text rect the client fits it in; LineFace draws the
         // lines at the layout's exact advance (ExactPitch)
         exactLines = ls != null && Ms2.Ui.LabelLines.FaceByLine(ls.OutlineSize, ls.ShadowSize, ls.ShadowColor.A, all.Count, ls.LineSpacing, ls.ParagraphSpacing);
-        // the label's own wrap breaks the text elsewhere than the layout (a hanging space moved a break, or the line counts
-        // differ): its face shows lines the layout (and the shadow drawn from it) does not have, so the face is drawn from the
+        // the label's own wrap breaks the text elsewhere than the layout (a hanging space, a Korean word kept whole, or
+        // the line counts differ): its face shows lines the layout (and the shadow drawn from it) does not have, so the face is drawn from the
         // layout as well
         if (!exactLines && ls != null && Label.IsInsideTree())
             exactLines = Ms2.Ui.LabelLines.FaceByLayout(ls.OutlineSize, ls.ShadowSize, ls.ShadowColor.A, Label.AutowrapMode != TextServer.AutowrapMode.Off,

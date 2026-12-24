@@ -117,7 +117,7 @@ void fragment() {
         {
             var nif = GlowWeights.Load(mb.Spec, packs, EffectArchive, entry);
             bool particles = nif.Blocks.Any(b => b.Type.StartsWith("NiPS", StringComparison.Ordinal));
-            m = (ModelBuilder.Read(nif, EffectArchive + "/" + entry), particles);
+            m = (ModelBuilder.Read(nif, EffectArchive + "/" + entry, started: true), particles);
         }
         catch (Exception ex) { GD.PushWarning($"effect {entry}: {ex.Message}"); EffectsFailed++; models[entry] = default; return null; }
         models[entry] = m;

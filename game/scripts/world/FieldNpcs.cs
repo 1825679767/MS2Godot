@@ -151,7 +151,7 @@ public sealed class FieldNpcs
                 {
                     var psNif = NifFile.Load(builder.Spec, raw);
                     GlowWeights.Apply(psNif, packs, archive, nif);
-                    ps = EffectScene.LoadParticlesOnly(psNif);
+                    ps = EffectScene.LoadParticlesOnly(psNif, started: false);
                     if (ps != null && Array.IndexOf(builder.TextureArchives, EffectArchive) < 0)
                         builder.TextureArchives = [.. builder.TextureArchives, EffectArchive];
                 }
