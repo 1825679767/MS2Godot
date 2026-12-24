@@ -237,6 +237,12 @@ public partial class PhoneQuestDriver : Node
         await Tap(Win.Bar, "close");
         await Seconds(0.6);
         Check(Movie == null, "the close button closes it");
+
+        await Open();
+        Settings.OriginalInventory = true;
+        Call("OpenQuestLog", 0); await Seconds(1);
+        Check(Log is { Native: null, IsClosed: false } && Movie?.Host.Child("m_questList") != null, "the original opens over the phone window's journal");
+        Settings.OriginalInventory = false;
     }
 
     /// <summary>A screen that gets other safe edges with the same size: the open journal is laid out for them, and only then.</summary>
