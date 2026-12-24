@@ -4,6 +4,10 @@
 # Newest version first. A version begins with its date, a second one of the same day has a number behind it: [2026-12-24.2]
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
+[2026-12-24.2]
+en: On phones the quests and the party fold to small strips. Tap them for the quest list or a member's menu. Options, Touch brings the full view back.
+ko: \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uD018\uC2A4\uD2B8\uC640 \uD30C\uD2F0\uAC00 \uC791\uAC8C \uC811\uD799\uB2C8\uB2E4. \uB204\uB974\uBA74 \uD018\uC2A4\uD2B8 \uBAA9\uB85D\uC774\uB098 \uD30C\uD2F0\uC6D0 \uBA54\uB274\uAC00 \uC5F4\uB9BD\uB2C8\uB2E4. \uC635\uC158 > \uD130\uCE58\uC5D0\uC11C \uC804\uCCB4 \uD45C\uC2DC\uB85C \uB418\uB3CC\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+
 [2026-12-24]
 en: On phones the controls are reduced: a large attack button, six skills on four pages, a small map. Options, Touch brings all of them back.
 ko: \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uC870\uC791 \uBC84\uD2BC\uC774 \uC904\uC5C8\uC2B5\uB2C8\uB2E4. \uD070 \uACF5\uACA9 \uBC84\uD2BC, \uB124 \uD398\uC774\uC9C0\uC758 \uC2A4\uD0AC \uC5EC\uC12F \uCE78, \uC791\uC740 \uBBF8\uB2C8\uB9F5\uC774 \uB098\uC635\uB2C8\uB2E4. \uC635\uC158 > \uD130\uCE58\uC5D0\uC11C \uBAA8\uB450 \uB418\uB3CC\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
