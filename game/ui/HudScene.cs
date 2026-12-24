@@ -2600,7 +2600,7 @@ public partial class HudScene : Node, IUiStageHost
     (Vec3, float, bool) LocalMinimapPlayer()
     {
         if (player == null) player = FindPlayer(this);
-        if (player == null) return (default, 0, false);
+        if (player == null || !player.IsInsideTree()) return (default, 0, false);      // the HUD may go with its field
         float heading = 0;
         field ??= player.GetParent() as Field ?? FindField(this);
         // UIMinimapDialog::GetPlayerHeading (@0x141a45920, uiminimapentity.cpp:2675-2693) uses PCBase::vfunc_67 (active camera
