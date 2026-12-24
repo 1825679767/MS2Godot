@@ -236,6 +236,32 @@ public class MapleSurvivalSkinDialogTests
         Assert.That(r.C.GetTooltip(new object[] { null }), Is.Null);
     }
 
+    [Test]
+    [GameData]
+    public void TheLastSecondIsNotYetExpiredOnTheGlobalClient()
+    {
+        var r = Open(0);
+        int id = r.Model.Tables.MapleSurvival.Skins.Keys.DefaultIfEmpty(20900001).Min();
+        string expired = "\n" + FillAt(r, NowUnix);
+        if (r.Common("s_item_end_time") == r.Common("s_item_end_time_expired")) Assert.Ignore("one text for both");
+        Assert.That(r.C.TooltipText(id, NowUnix), Does.EndWith(expired));
+        r.M.Gms2 = () => true;
+        Assert.That(r.C.TooltipText(id, NowUnix), Does.Not.EndWith(expired));
+        Assert.That(r.C.TooltipText(id, NowUnix - 1), Does.EndWith("\n" + FillAt(r, NowUnix - 1)));
+    }
+
+    [Test]
+    [GameData]
+    public void TheGlobalWindowForgetsItsCategoryAndClosesWithoutItsParts([Values] bool gms2)
+    {
+        var r = Open(2);
+        r.M.Gms2 = () => gms2;
+        r.Host.Set(r.Host.Entity, "m_okButton", null);
+        Assert.That(r.Find("m_okButton"), Is.Null);
+        r.C.OnLoadComplete();
+        Assert.That((r.C.IsClosed, r.C.Slot), Is.EqualTo((gms2, gms2 ? 0 : 2)));
+    }
+
     static string FillAt(Rig r, long unix)
     {
         var d = UgcReserveDate.FromUnixSeconds(unix, 0);
