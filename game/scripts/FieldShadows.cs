@@ -236,10 +236,11 @@ public static class FieldShadows
 
     /// <summary>What takes a mesh's sun-shadow cast away: its model's casters cleared for the level (<see cref="ModelCasters"/>
     /// below it, <see cref="CastersOff"/>), its owner's shadow disabled (<see cref="SetShadowEnabled"/>), a fade on its tree
-    /// (NodeFade). Each is a bit on the mesh: the first one taken records the mesh's own setting, and that setting comes back
-    /// only when the last bit is given back, so no holder gives back a cast another still holds, in any order.</summary>
+    /// (NodeFade), an effect's blended mesh whose material alpha is not 1 now (EffectInstance.CastByAlpha). Each is a bit on the
+    /// mesh: the first one taken records the mesh's own setting, and that setting comes back only when the last bit is given
+    /// back, so no holder gives back a cast another still holds, in any order.</summary>
     [System.Flags]
-    internal enum CastHold { Level = 1, Disabled = 2, Fade = 4 }
+    internal enum CastHold { Level = 1, Disabled = 2, Fade = 4, Blend = 8 }
     static readonly StringName OwnCastMeta = "ms2_own_cast";
     static readonly StringName CastHoldMeta = "ms2_cast_hold";
 

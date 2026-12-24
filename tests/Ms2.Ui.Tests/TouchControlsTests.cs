@@ -100,13 +100,53 @@ public class TouchControlsTests
     [Test]
     public void TheButtonsStayAboveTheMenusBottomIcons([Values(320, 420, 512)] int dpi, [Values(90, 100, 120, 150)] int size, [Values] bool mirrored)
     {
-        const float Row = 106f * 1.5f;
-        layout.Resolve(3120, 1440, dpi, size, mirrored, 145, 0, 0, 0, Row);
+        layout.Resolve(3120, 1440, dpi, size, mirrored, 145, 0, 0, 0, new TouchFloor(1.5f));
+        float row = TouchMenu.Top(1.5f, layout.PxPerMm, row: true, above: false);
         float gap = TouchLayout.GapMm * layout.PxPerMm * layout.Scale;
         for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
         {
-            Assert.That(layout.Y(b) + layout.Radius(b), Is.LessThanOrEqualTo(1440f - Row - gap + 0.01f), $"{b} bottom");
+            Assert.That(layout.Y(b) + layout.Radius(b), Is.LessThanOrEqualTo(1440f - row - gap + 0.01f), $"{b} bottom");
             Assert.That(layout.Y(b) - layout.Radius(b), Is.GreaterThanOrEqualTo(-1.5f), $"{b} top");
+        }
+    }
+
+    /// <summary>With the menu's icons in the stick's corner the large button is nearer to its own one, as far from the side as from the
+    /// experience bars, and nothing else about the ring changes; the stick rests over the icons.</summary>
+    [TestCase(3120, 1440, 512, 100, 1.5f, 145)]
+    [TestCase(3120, 1440, 512, 150, 1.5f, 145)]
+    [TestCase(3120, 1440, 512, 100, 1f, 0)]
+    [TestCase(2400, 1080, 405, 100, 1f, 0)]
+    [TestCase(1920, 1080, 339, 100, 1f, 0)]
+    [TestCase(1280, 720, 226, 100, .697f, 0)]
+    [TestCase(1280, 720, 226, 150, .697f, 0)]
+    [TestCase(2560, 1600, 302, 100, 1f, 0)]
+    public void AFreeCornerTakesTheLargeButton(int w, int h, int dpi, int size, float unit, int inset)
+    {
+        foreach (bool mirrored in new[] { false, true })
+        {
+            layout.Resolve(w, h, dpi, size, mirrored, inset, 0, 0, 0, new TouchFloor(unit));
+            var (stickX, stickR, x, y) = (layout.StickX, layout.StickRadius, layout.PivotPxX, layout.PivotPxY);
+            layout.Resolve(w, h, dpi, size, mirrored, inset, 0, 0, 0, new TouchFloor(unit, ByStick: true));
+            Assert.That((layout.StickX, layout.StickRadius), Is.EqualTo((stickX, stickR)), "the stick");
+            Assert.That(layout.PivotPxY, Is.GreaterThan(y), "further down");
+            float side = mirrored ? layout.PivotPxX - inset : w - inset - layout.PivotPxX, was = mirrored ? x - inset : w - inset - x;
+            Assert.That(side, Is.LessThan(was), "further out");
+            float mm = layout.PxPerMm * layout.Scale, r = layout.Radius(TouchButton.Slot1);
+            Assert.That(side - r, Is.EqualTo(3.5f * mm).Within(1f), "from the side");
+            Assert.That(h - layout.PivotPxY - r, Is.EqualTo(MathF.Max(3.5f * mm, 31f * unit + TouchLayout.GapMm * mm)).Within(1.01f), "from the bottom");
+            for (var a = TouchButton.Slot1; a <= TouchButton.Cancel; a++)
+            {
+                Assert.That(layout.X(a) - layout.Radius(a), Is.GreaterThanOrEqualTo((float)inset), $"{a} left");
+                Assert.That(layout.X(a) + layout.Radius(a), Is.LessThanOrEqualTo(w - inset + .01f), $"{a} right");
+                Assert.That(layout.Y(a) - layout.Radius(a), Is.GreaterThanOrEqualTo(-1.5f), $"{a} top");
+                if (a == TouchButton.Cancel) continue;
+                Assert.That(layout.InStickZone(layout.X(a)), Is.False, $"{a} in the stick's third");
+                for (var b = a + 1; b < TouchButton.Cancel; b++)
+                {
+                    float dx = layout.X(a) - layout.X(b), dy = layout.Y(a) - layout.Y(b);
+                    Assert.That(MathF.Sqrt(dx * dx + dy * dy) - layout.Radius(a) - layout.Radius(b), Is.GreaterThanOrEqualTo(TouchLayout.GapMm * mm - 2f), $"{a} and {b}");
+                }
+            }
         }
     }
 
@@ -115,7 +155,7 @@ public class TouchControlsTests
     {
         layout.Resolve(3120, 1440, 512, 150, false);
         float y = layout.PivotPxY, scale = layout.Scale;
-        layout.Resolve(3120, 1440, 512, 150, false, menuRow: 106f);
+        layout.Resolve(3120, 1440, 512, 150, false, floor: new TouchFloor(.25f));
         Assert.That((layout.PivotPxY, layout.Scale), Is.EqualTo((y, scale)));
     }
 

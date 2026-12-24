@@ -131,12 +131,12 @@ public class TouchKeysTests
     static bool OnPhone(TouchOptions.Mode m, bool device, double shortPx, double dpi, bool original = false) =>
         WindowFit.OwnLayout(m, device, (float)(shortPx * 25.4 / dpi), original);
 
-    /// <summary>The fishing float fills the screen in the windows' layer and is played with the action key alone.</summary>
+    /// <summary>The fishing float fills the screen in the popups' layer and is played with the action key alone.</summary>
     [Test]
     public void AFingerAnywhereIsTheActionKeyOfAGameThatNeedsOnlyThat()
     {
         foreach (bool button in new[] { false, true })
-            foreach (int layer in new[] { -1, 5, CommonDepth.Dialog, CommonDepth.HeadUpDisplay })
+            foreach (int layer in new[] { -1, 5, CommonDepth.Dialog, CommonDepth.HeadUpDisplay, new Ms2.Ui.Hud.FishingFloatDialogController().LoadLayer })
                 Assert.That(TouchRoute.Of(layer, false, button, true, TouchPiece.Lines, true), Is.EqualTo(TouchOwner.Action), $"layer {layer}, button {button}");
         Assert.That(TouchRoute.Of(CommonDepth.PopupModal, false, false, false, TouchPiece.None, true), Is.EqualTo(TouchOwner.Ui), "a message box over the game");
         Assert.That(TouchRoute.Of(-1, true, false, false, TouchPiece.None, true), Is.EqualTo(TouchOwner.Ui), "an engine control over the game");
