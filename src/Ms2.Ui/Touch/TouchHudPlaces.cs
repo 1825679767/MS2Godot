@@ -86,6 +86,9 @@ public sealed class TouchHudPlaces
     public const TouchHudPart FirstPlaced = TouchHudPart.MenuRow;
     /// <summary>The room between two parts, and between a part and a button, in stage units.</summary>
     public const float Gap = 3f;
+    /// <summary>The side popup's button reaches this far out of the screen at home; its box starts at the edge. Away from the edge
+    /// that piece shows, so its row leaves room for it.</summary>
+    public const float SidePopupOutside = 22f;
     /// <summary>The menu's row of icons and the buffs end on one line.</summary>
     const float FootLine = TouchMenu.Foot;
 
@@ -230,8 +233,8 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 1f, -4f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buttons, 0f, 0f)),
         new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Screen, 0f, 0f, 48f)),
-        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
-        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.QuestStrip, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Quests, 1f, 0f, SidePopupOutside + 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.SidePopup, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.QuestStrip, 1f, 0f, SidePopupOutside + 4f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
 
         // the survival round's list: at home, or clear of the left-handed buttons
         new(TouchHudPart.KillLog, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),

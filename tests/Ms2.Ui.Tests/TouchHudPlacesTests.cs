@@ -205,6 +205,8 @@ public class TouchHudPlacesTests
         Assert.That(p.HasPlace(P.SidePopup), "no place");
         foreach (var o in Moves.Where(o => o != P.SidePopup && p.HasPlace(o)).Append(P.BossBar)) Assert.That(Overlap(p, P.SidePopup, o), Is.False, $"on {o}");
         for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.SidePopup, layout, b), Is.False, $"under {b}");
+        // away from the edge the piece that lies outside the screen at home shows too
+        if (p.X(P.SidePopup) > Wide.Side + 1f) Assert.That(p.X(P.SidePopup) - TouchHudPlaces.SidePopupOutside * Wide.Unit, Is.GreaterThanOrEqualTo(p.X(P.QuestStrip) + p.Width(P.QuestStrip)), "its outer piece on the panel");
     }
 
     /// <summary>A large interface on a short screen leaves the quests' panel no width beside the boss bar: it goes under it, and
@@ -366,7 +368,7 @@ public class TouchHudPlacesTests
     {
         var (l, p) = Place(s, left, partyH > 0, partyH: partyH, byStick: byStick, free: true);
         // the tracker without a party over it and the buttons under it leave nothing at the edge there: it is beside the tracker
-        if (s.Side > 0f && left && !byStick && partyH == 0) Assert.That(p.X(P.SidePopup), Is.EqualTo(p.X(P.Quests) + p.Width(P.Quests) + 4f * s.Unit).Within(.01f));
+        if (s.Side > 0f && left && !byStick && partyH == 0) Assert.That(p.X(P.SidePopup), Is.EqualTo(p.X(P.Quests) + p.Width(P.Quests) + (TouchHudPlaces.SidePopupOutside + 4f) * s.Unit).Within(.01f));
         else Assert.That((p.X(P.SidePopup), p.Width(P.SidePopup)), Is.EqualTo((s.Side, 66f * s.Unit)));
         Assert.That(p.Y(P.SidePopup), Is.GreaterThan(0f));
         if (left) Assert.That(p.Y(P.SidePopup) + p.Height(P.SidePopup), Is.LessThan(s.H - 40f * s.Unit));
