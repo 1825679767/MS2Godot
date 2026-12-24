@@ -299,4 +299,23 @@ public class OwnHpBarStateTests
         Assert.That(labels, Does.Contain("_rank1").And.Contain("_rank100").And.Contain("friendly").And.Contain("hostile"));
         Assert.That(swf.Exports.Values.Concat(swf.SymbolClasses.Values), Does.Contain("hpbar_entity_HPBar"));
     }
+
+    [Test]
+    public void OnASurvivalFieldTheOwnBarShowsAtFullHpUntilAHideReason()
+    {
+        var other = new OwnHpBarState();
+        other.Spawn(1000, 1000, inBattle: false, isDead: false, displayMyHpGauge: true);
+        Assert.That(other.ShouldDraw(0.016, displayMyHpGauge: true), Is.False, "another field: none at full HP out of battle");
+
+        var s = new OwnHpBarState();
+        s.Spawn(1000, 1000, false, false, true, survival: true);
+        Assert.That(s.ActorHp, Is.EqualTo((1000L, 1000L)));
+        Assert.That(s.ShouldDraw(0.016, true, survivalHidden: false), Is.True);
+        Assert.That(s.ShouldDraw(5, true, survivalHidden: false), Is.True, "it does not time out");
+        Assert.That(s.ShouldDraw(0.016, true, survivalHidden: true), Is.False);
+
+        var off = new OwnHpBarState();
+        off.Spawn(1000, 1000, false, false, displayMyHpGauge: false, survival: true);
+        Assert.That(off.ShouldDraw(0.016, false, survivalHidden: false), Is.False, "the option off");
+    }
 }

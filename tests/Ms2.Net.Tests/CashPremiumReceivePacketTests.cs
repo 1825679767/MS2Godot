@@ -37,6 +37,15 @@ public class CashPremiumReceivePacketTests
         Assert.Throws<PacketLayoutException>(() => SetPcBang.Read(Hex("34120000 02 00")));
     }
 
+    /// <summary>The global platform's kinds (GMS2 @0x1406a2dc0): kind 0 has the two numbers right after the kind, no bool.</summary>
+    [Test]
+    public void TheGlobalCashMessageReadsTheBalanceAndItsChange()
+    {
+        Assert.That(NexonCashMessage.Read(Hex("00 E803000000000000 CEFFFFFFFFFFFFFF")), Is.EqualTo(new NexonCashMessage(0, 1000, -50)));
+        Assert.That(NexonCashMessage.Read(Hex("04")), Is.EqualTo(new NexonCashMessage(4)));
+        Assert.That(NexonCashMessage.Read(Hex("03 0100000000000000 0200000000000000")), Is.EqualTo(new NexonCashMessage(3)), "the checkout's numbers are not the wallet's");
+    }
+
     [Test]
     public void SteamCashShopReadsAllClientModes()
     {

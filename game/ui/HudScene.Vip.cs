@@ -101,7 +101,7 @@ public partial class HudScene
     {
         var box = MessageBoxQueue.Create(0x11, tables.Common("s_vip_dialog_get_benefit_item") ?? "", null, "");
         if (box == null) return;
-        var item = Ms2.Ui.Items.Item.Create(tables.Items, benefit.ItemId, benefit.ItemRank);
+        var item = Ms2.Ui.Items.Item.CreatePlain(tables.Items, benefit.ItemId, benefit.ItemRank);
         if (item == null) return;
         item.Count = (uint)Math.Max(1, benefit.ItemCount);
         box.SetItemEntry(item, tables.ItemName(benefit.ItemId) ?? "", 1, 0, -1, -1, 1, tables.Items.TextColor);

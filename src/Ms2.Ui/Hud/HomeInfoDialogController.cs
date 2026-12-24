@@ -363,11 +363,12 @@ public class HomeInfoDialogController : UiController
         if (PanelChild("m_recommend") is { } b) Host.Set(b, "enabled", !host.VoteDoneToday);
     }
 
-    /// <summary>UpdateAddressText (@0x1412c5f00): m_address gets GetAddressText (@0x1412c7140).</summary>
+    /// <summary>UpdateAddressText (@0x1412c5f00): m_address gets GetAddressText (@0x1412c7140), nothing in streamer mode: it has the home's
+    /// name, which is often the owner's.</summary>
     public void UpdateAddressText()
     {
         if (ClosedNow) return;
-        if (PanelChild("m_address") is { } t) Host.Set(t, "text", host.AddressText ?? "");
+        if (PanelChild("m_address") is { } t) Host.Set(t, "text", ShownAddress(host.AddressText));
     }
 
     /// <summary>FUN_1412c6070 (@0x1412c6070): the vote button, then m_constructScore of common 0x25 with the current and the full
@@ -436,10 +437,11 @@ public class HomeInfoDialogController : UiController
         return rows;
     }
 
-    /// <summary>Streamer mode switched: the helpers and the design's creator again.</summary>
+    /// <summary>Streamer mode switched: the address, the helpers and the design's creator again.</summary>
     public override void OnStreamerModeChanged()
     {
         if (IsClosed || Host?.Entity == null) return;
+        UpdateAddressText();
         UpdateHelpers();
         SetItemInfo(shownItem.Name, shownItem.Creator);
     }

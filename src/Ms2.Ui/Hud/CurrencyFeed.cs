@@ -40,6 +40,17 @@ public sealed class CurrencyFeed(UiModel model)
         model.Notify(StatusEvent.Merat, m.Delta);
     }
 
+    /// <summary>The global client's merat balance (GMS2 @0x1406a2dc0 kind 0): the whole balance is the first wallet kind, the status event
+    /// comes first and without the change; then the sound, the line (0x2c7 / 0x2d9, s_msg_take_merat_blue /
+    /// s_msg_chatting_consume_merat_blue) and the reward notice.</summary>
+    public void OnCashBalance(long balance, long delta)
+    {
+        Pc.MeratWallet[0] = balance; Pc.MeratWallet[1] = Pc.MeratWallet[2] = Pc.MeratWallet[3] = 0;
+        Pc.Merats = balance;
+        model.Notify(StatusEvent.Merat);
+        Spend(delta, 0x2c7, 0x2d9, MeratNotice);
+    }
+
     /// <summary>SetRedMeratBalance; the same shape with strings 0x2c8 and 0x2da and the red notice; status event 0xd.</summary>
     public void OnMeretUse(MeretUseUpdate m)
     {

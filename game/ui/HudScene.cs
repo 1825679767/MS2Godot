@@ -182,6 +182,7 @@ public partial class HudScene : Node, IUiStageHost
         DataCache.BuildTablesOnce(assets.Packs);   // before the first table is read; nothing after a setup step or a start through the login
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareKillCastArt();
         PrepareChatArt();
         PrepareGroupChatArt();
         PreparePhoneChatArt();
@@ -1126,7 +1127,9 @@ public partial class HudScene : Node, IUiStageHost
         var c = new SystemMenuController
         {
             MapType = menuMapType,
-            LeaveText = menuMapType is int t ? SystemMenuController.LeaveButtonText(t, commonStrings, dungeonName: MenuDungeonName()) : null,
+            Global = LobbyFeatures.RegionOf(assets.Packs) == 2,
+            LeaveText = menuMapType is int t ? SystemMenuController.LeaveButtonText(t, commonStrings, dungeonName: MenuDungeonName(),
+                global: LobbyFeatures.RegionOf(assets.Packs) == 2) : null,
             ChannelWord = commonStrings("s_word_ch") ?? "",
             ChannelGroupName = menuGroup,
             CurrentChannel = LiveChannel(),
@@ -1284,6 +1287,7 @@ public partial class HudScene : Node, IUiStageHost
             },
             FrameRateShown = ShowPerformance,
             MouseControlApplied = on => { (field ?? FindField(this))?.SetMouseControl(on); upperHudSide?.SetMouseMode(on); },
+            KeySettingSelectAsked = () => { if (!KeySettingSelectOpen) OpenKeySettingSelect(); },
             UiLayoutReset = ResetAllUiLayouts,
             UiScaleApplied = _ => QueueRelayout(),
             IsInstrumentPlaying = () => instrumentManager is { Refs: > 0 },
@@ -1579,7 +1583,7 @@ public partial class HudScene : Node, IUiStageHost
             },
         };
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.KillCount = KillCount;
-        killCount = new MovieDialog(assets, KillCount, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        killCount = NewKillCount();
         ui.AddChild(killCount);
     }
 
@@ -1681,7 +1685,7 @@ public partial class HudScene : Node, IUiStageHost
     void CastingGauge(Control ui)
     {
         CastingBar = new Ms2.Ui.Hud.CastingBarController { UnloadMovie = UnloadCastingBar };
-        castingBar = new MovieDialog(assets, CastingBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        castingBar = NewCastBar();
         ui.AddChild(castingBar);
     }
 
@@ -2026,9 +2030,10 @@ public partial class HudScene : Node, IUiStageHost
             live.UserChatItemLink += onLinks;
             Action<Ms2.Net.Packets.MessengerBrowserStamp> onStamp = ChatLog.OnStamp;
             live.MessengerBrowserStamped += onStamp;
+            live.OwnPcRemoved += ChatLog.OwnPcRemoved;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.Wedding = null; ChatLog.WeddingFacts = null; ChatLog.EnterWeddingHall = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; live.OwnPcRemoved -= ChatLog.OwnPcRemoved; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.Wedding = null; ChatLog.WeddingFacts = null; ChatLog.EnterWeddingHall = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;
@@ -2334,10 +2339,11 @@ public partial class HudScene : Node, IUiStageHost
             OwnHomeMapId = () => Ms2Godot.Net.LiveSession.Instance?.Home is { HasNoHome: false, Info: { } hi } ? hi.Field20 : null,
             HousePosition = MinimapHousePosition,
             BuddyHomeAddress = b => Ms2Godot.Net.LiveSession.Instance is { } bl
-                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName) : b.HomeName,
+                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName,
+                    b.HomeApartment, ApartmentTexts) : b.HomeName,
             MapNameOf = id => hudModel.Tables.MapName(id) ?? "",
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
-                ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
+                ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id), ApartmentTexts) : "",
             RememberState = Settings.RememberUtilityPanels,
             TabToggleMode = Settings.MinimapTabToggle,
             WheelZoom = Settings.MinimapWheelZoom,
@@ -2670,6 +2676,7 @@ public partial class HudScene : Node, IUiStageHost
                 HasPlayer = () => true,
                 IsRiding = () => player?.Mount != null,                                  // MyPC::IsRiding
                 RideeType = () => player?.Mount?.Data.Type ?? 0,
+                SurvivalField = () => (Ms2Godot.Net.LiveSession.Instance?.GlobalSurvivalKind ?? 0) != 0,
                 EventBuff = t => ownBuffs?.HasEnabledWithEventBuffType(t) == true,       // additionalcli_2.cpp:407
                 AdventureReached = () => AdventureLevelTable().IsReached((uint)hudModel.Player.AdventureLevel),   // vfunc_141 = m_n1208, the prestige level
                 FishingAllowed = () => Ms2Godot.Net.LiveSession.Instance?.Fishing.Fishing == true,                // CFishingManager::FUN_140954150
@@ -2985,6 +2992,7 @@ public partial class HudScene : Node, IUiStageHost
         OpenSnowman();              // the open list's 0x4f5d while the event is held (uiservice.cpp:775)
         OpenEventWidgets();         // UIEventWidgetDialog::FUN_140c59350 at every field entry (uiservice.cpp:777)
         AdPushOnFieldEntry();       // UIAdPushDialog (0x4f34) opens and asks for the offers at every field entry (uiservice.cpp:776)
+        IndividualDpsOnEntry();     // the open list's 0x4edf at every field entry (uiservice.cpp:749): a squad field closed the meter
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
         PartyDpsOnEntry();          // opt-in remember utility panel state
         UpdateDiscordPresence();
@@ -3052,8 +3060,11 @@ public partial class HudScene : Node, IUiStageHost
         int subScene = MovieLayerHost.Layers.CurrentSubScene;
         if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
             subScene = gs;
-        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, mapName);
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
     }
+
+    /// <summary>The common strings by key for the global client's apartment addresses; null on Korean data, which has none.</summary>
+    Func<string, string> ApartmentTexts => LobbyFeatures.RegionOf(assets.Packs) == 2 ? hudModel.Tables.Common : null;
 
     /// <summary>
     /// The minimap's field name (UIMinimapDialog::BuildUIData "fieldname", CubeMapInformationService::FUN_1410c3330): a house's
@@ -4359,7 +4370,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             var home = homeLive.Home;
             worldMapSide.HomeField = home == null || home.HasNoHome ? 0 : home.Info.Field20;
-            worldMapSide.HomeAddress = AddressTable.HomeAddress(home, homeLive.UgcMaps(), id => hudModel.Tables.MapName(id));
+            worldMapSide.HomeAddress = AddressTable.HomeAddress(home, homeLive.UgcMaps(), id => hudModel.Tables.MapName(id), ApartmentTexts);
         }
         // AddPartyMemberIcons: the party's online members, the own character and the channel they are told apart by
         worldMapSide.Party = partyBook;
@@ -5042,6 +5053,7 @@ public partial class HudScene : Node, IUiStageHost
         live.BossKillNoticed += onBossKill; live.BossAssistNoticed += onBossAssist;
         currencyFeed = MakeCurrencyFeed();
         Action<Ms2.Net.Packets.MeretUpdate> onMeret = m => { currencyFeed.OnMeret(m); MirrorMerat(false, m.Delta); };
+        Action<long, long> onCashBalance = (balance, delta) => { currencyFeed.OnCashBalance(balance, delta); MirrorMerat(false); };
         Action<Ms2.Net.Packets.MeretUseUpdate> onMeretUse = m => { currencyFeed.OnMeretUse(m); MirrorMerat(true); };
         Action<Ms2.Net.Packets.CurrencyTokenUpdate> onToken = m => { currencyFeed.OnCurrencyToken(m); MirrorTokens(m.Delta); };
         Action<Ms2.Net.Packets.SystemSound> onSound = m => { if (m.Key.Length > 0) FieldAudio.Instance?.PlayUi(m.Key); };
@@ -5049,7 +5061,7 @@ public partial class HudScene : Node, IUiStageHost
         // NotifyLearnEmotion (scenestategame.cpp:2561) reaches UIRewardNotify::OnNotifyLearnEmotion
         Action<int> onEmotion = id => EnsureRewardNotify().OnLearnEmotion(id);
         live.Emotions.Learned += onEmotion;
-        live.MeretReceived += onMeret; live.MeretUseReceived += onMeretUse; live.CurrencyTokenReceived += onToken;
+        live.MeretReceived += onMeret; live.CashBalanceReceived += onCashBalance; live.MeretUseReceived += onMeretUse; live.CurrencyTokenReceived += onToken;
         live.SystemSoundReceived += onSound; live.SmartPushReceived += onPush;
         var news = MakeNewsRouterFor();
         Action<Ms2.Net.Packets.NewsNotification> onNews = news.Handle;
@@ -5062,7 +5074,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchMeso = () =>
         {
             live.MesoChanged -= onMeso; live.ItemDropNoticed -= onDrop; live.BossKillNoticed -= onBossKill; live.BossAssistNoticed -= onBossAssist; live.Emotions.Learned -= onEmotion;
-            live.MeretReceived -= onMeret; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
+            live.MeretReceived -= onMeret; live.CashBalanceReceived -= onCashBalance; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
             live.SystemSoundReceived -= onSound; live.SmartPushReceived -= onPush;
             live.NewsNotificationReceived -= onNews; live.NoticeDialogReceived -= onNotice;
             live.WebOpenReceived -= onWebOpen;
@@ -5205,8 +5217,8 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>UIObject::vfunc_45 "dungeon" (uiobject.cpp:175-183): the dungeon room window on the room (OpenRoom, the id
-    /// of the link), closed and reopened when open. The party and level-up guide links use OpenDungeonOrRoom instead.</summary>
-    void LinkOpenDungeonRoom(int room) => OpenDungeonRoom(c => c.OpenRoom(unchecked((uint)room)));
+    /// of the link), closed and reopened when open; an id without a room opens it on its first group.</summary>
+    void LinkOpenDungeonRoom(int room) => OpenDungeonRoom(c => { c.OpenRoom(unchecked((uint)room)); return true; });
 
 
     /// <summary>The inputs of the reserved words that read the game state (reservedwordtable.cpp: Rw_Quest, Rw_Key, Rw_MyPCHp,
@@ -5336,7 +5348,7 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
         SettingsBackupHost.ConsumePendingKeybinds(hudModel.Keys);
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
-        if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
+        if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) (hudModel.SkillSets, hudModel.SurvivalSkins) = (setOwner.OwnSkillSets, setOwner.OwnSkins);
         var p = hudModel.Player;
         p.Name = data.Player.Name; p.Level = data.Player.Level;
         SeedWallet(p);
@@ -5490,7 +5502,14 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (objectId == live.SelfObjectId) playerBar?.Stance(emotion != 0);
         }
-        if (playerBar != null) playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+        if (playerBar != null)
+        {
+            playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+            playerBar.SurvivalKind = () => live.GlobalSurvivalKind;
+        }
+        if (playerNameTag != null)
+            playerNameTag.SurvivalSquad = () => live.GlobalSurvivalKind is var kind and not 0
+                ? Ms2.Ui.Skills.SurvivalFieldRules.SquadMate(kind, live.Party is { PartyId: not 0 }) : null;
         if (live.SelfObjectId >= 0) OnOwnPcSpawn();
         live.OwnPcCreated += OnOwnPcSpawn;
         live.OwnStatReceived += OnOwnStat;
@@ -5500,7 +5519,8 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnPcCreated -= OnOwnPcSpawn;
             live.OwnStatReceived -= OnOwnStat;
             live.BattleStanceChanged -= OnOwnBattleStance;
-            if (playerBar != null) playerBar.HasPvpPoint = null;
+            if (playerBar != null) { playerBar.HasPvpPoint = null; playerBar.SurvivalKind = null; }
+            if (playerNameTag != null) playerNameTag.SurvivalSquad = null;
         };
     }
 
@@ -6975,7 +6995,27 @@ public partial class HudScene : Node, IUiStageHost
             bagArtStarted = Native.NativeWindowArt.Start(assets, InventoryController.MovieName, Native.BagCanvas.Ask);
     }
 
-    bool tooltipArtAsked;
+    bool fieldDrawn, tooltipArtAsked;
+    int phoneArtIn = 60;      // frames: the phone windows' pictures, the longest work, come behind the others
+
+    /// <summary>The one place that starts the art of the windows nobody has opened yet, each once: from the second frame of the
+    /// first field on. The first one is the longest of the session (the whole field appears) and needs the cores itself. A part
+    /// of the HUD is not started here: its art is on the screen with that first frame (<see cref="PrepareBuffArt"/>).</summary>
+    void PrepareWindowArts()
+    {
+        if (!fieldDrawn) { fieldDrawn = true; return; }
+        if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
+        if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
+        if (shopArt == null && shopArtStarted == null) PrepareShopArt();
+        PrepareStoreArt();
+        PrepareGroupWindowArt();
+        PreparePartyWindowArt();
+        World.NpcTalk.PrepareArt(assets);
+        if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());
+        if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
+    }
+
     bool bagArtBroken;      // the player's UI packs lack a part of the native bag
 
     /// <summary>The native bag's art; null when the movie's window is to open, because the player chose it or because their UI
@@ -7122,7 +7162,7 @@ public partial class HudScene : Node, IUiStageHost
         c.RevertOpen = OpenItemRevert;
         c.BlackMarketRegisterPageSelected = () => BlackMarketOpen && blackMarket.IsRegisterPageSelected;
         c.BlackMarketRegister = (item, slot) => { if (BlackMarketOpen) blackMarket.RegisterFromBag(item, slot); };
-        c.UseItemSkill = CastItemSkill;
+        c.UseItemSkill = item => CastItemSkill(item);
         // invenslot.cpp:859-866: an item with a shop id asks the server for its system shop (the answer opens it, HudScene.Shop.cs)
         if (live != null)
         {
@@ -8206,13 +8246,7 @@ public partial class HudScene : Node, IUiStageHost
             inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
-        if (bagArt == null && bagArtStarted == null) PrepareBagArt();
-        if (shopArt == null && shopArtStarted == null) PrepareShopArt();
-        PrepareStoreArt();
-        if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
-        if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
-        World.NpcTalk.PrepareArt(assets);
-        if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
+        PrepareWindowArts();
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();

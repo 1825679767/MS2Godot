@@ -499,7 +499,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected float DrawnWidth(PictureText t, string s)
     {
         float width = TextWidth(t, s);
-        return width * TextPainter.Shrink(StyleOf(t), width, t.Rect, t.Scale);
+        return width <= 0 ? 0 : width * TextPainter.Shrink(StyleOf(t), text.WholeWidth(StyleOf(t), s, t.Scale.Y), t.Rect, t.Scale);
     }
 
     static readonly Vector4 Grays = new(0.3086f, 0.6094f, 0.082f, 0);

@@ -3544,18 +3544,33 @@ public partial class LiveSession
                 if (me.State == Player.MoveState.Hold) { hfc.ActivateCurrentAction(); await frames(60); }
                 continue;
             }
-            if (step.StartsWith("glideitem:"))      // glideitem:<item id>:<frames>[:<lift>]: the item given when missing, the pc lifted <lift> (600) over where it stands, the item used from the bag (a box asked answered yes), the glide's state, height and start z each 15 frames with shots, then the item used again (the toggle) and the state after
+            if (step.StartsWith("glideitem:") || step.StartsWith("glideskill:"))      // glideitem:<item id>:<frames>[:<lift>[:<rank>]], or glideskill:<skill id>:<frames>[:<lift>] for the skill cast without an item: the item given when missing, the pc lifted <lift> (600) over where it stands, the item used from the bag (a box asked answered yes), the glide's state, height and start z each 15 frames with shots, then the item used again (the toggle) and the state after
             {
-                var gp = step[10..].Split(':');
+                bool bySkill = step.StartsWith("glideskill:");
+                var gp = step[(bySkill ? 11 : 10)..].Split(':');
                 int gid = int.Parse(gp[0]);
                 int gfr = gp.Length > 1 ? int.Parse(gp[1]) : 180;
                 int glift = gp.Length > 2 ? int.Parse(gp[2]) : 600;      // optional third field: the lift (0 = from the ground)
                 var me = live.player;
                 if (!GodotObject.IsInstanceValid(me)) { Check($"{step}: the player", false); continue; }
-                if (!live.Items.All.Any(e => e.Id == gid)) { hud.SubmitChatLine($"/item {gid}"); await until(() => live.Items.All.Any(e => e.Id == gid), 60 * 5); await frames(30); }
-                Check($"{step}: item {gid} in the bag", live.Items.All.Any(e => e.Id == gid));
+                int grank = gp.Length > 3 ? int.Parse(gp[3]) : 0;        // optional fourth field: the item's rank (0 = any); a glide skill's needed item has one (3 in the global data)
+                bool InBag() => live.Items.CountById(gid, grank) > 0;
+                if (!bySkill && !InBag()) { hud.SubmitChatLine($"/item {gid}{(grank > 0 ? $" -r {grank}" : "")}"); await until(InBag, 60 * 5); await frames(30); }
+                if (!bySkill) Check($"{step}: item {gid} of rank {grank} in the bag", InBag());
+                // a stand-in for the server's skill book after a skill lesson item: an extra skill (JobSkill.Extra) the character has learnt.
+                // Only the client's book changes, so the cast itself goes to the server as any other
+                if (bySkill && live.SkillBook is { } book && !book.TryGet(gid, out _))
+                {
+                    live.SkillBook = new SkillBook { Rank = book.Rank, JobGroup = book.JobGroup, Skills = [.. book.Skills, new BookSkill(gid, 1, false, true, true)] };
+                    GD.Print($"live: combat {step}: skill {gid} put in the client's book");
+                }
                 async System.Threading.Tasks.Task<long> Use()
                 {
+                    if (bySkill)
+                    {
+                        GD.Print($"live: combat {step}: {(hud.CastSkillScripted((uint)gid) ? "cast" : "refused")}, stamina {Ui.StubHudData.Instance.EpCurrent}");
+                        return 0;
+                    }
                     long uid = 0;
                     for (int t = 0; t < 20 && (uid = hud.UseItemScripted(gid)) < 0; t++) await frames(10);
                     await frames(10);
@@ -3575,7 +3590,7 @@ public partial class LiveSession
                 for (int f = 1; f <= gfr && me.IsGliding; f++)
                 {
                     await frames(1);
-                    if (f % 15 == 0) GD.Print($"live: combat {step}: frame {f}: state {me.State} z {me.GlobalPosition.Y:0} ({me.GlobalPosition.Y - groundY:0} over the start ground), start z {me.Glide.StartZ}, too high {me.Glide.TooHigh}");
+                    if (f % 15 == 0) GD.Print($"live: combat {step}: frame {f}: state {me.State} z {me.GlobalPosition.Y:0} ({me.GlobalPosition.Y - groundY:0} over the start ground), start z {me.Glide.StartZ}, too high {me.Glide.TooHigh}, stamina {Ui.StubHudData.Instance.EpCurrent}");
                     if (f is 10 or 60 or 150) Shot($"glide_{gid}_f{f}.png");
                 }
                 if (me.IsGliding) await Use();

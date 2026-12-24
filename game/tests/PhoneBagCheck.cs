@@ -229,10 +229,16 @@ public partial class PhoneBagDriver : Node
     {
         await Frames(3);
         for (int i = 0; i < 1200 && (hud = GetTree().CurrentScene as HudScene) == null; i++) await Frames(1);
-        for (int i = 0; i < 1200 && Field<UiModel>("hudModel")?.ItemSlotSources == null; i++) await Frames(1);
-        await Seconds(1);
+        bool early = false;
+        for (int i = 0; i < 1200 && (Field<UiModel>("hudModel")?.ItemSlotSources == null || !Ms2Godot.Field.LoadComplete); i++)
+        {
+            early |= PhoneUi.Made;
+            await Frames(1);
+        }
         var model = Field<UiModel>("hudModel");
-        Check(!PhoneUi.Made, "the field load makes nothing of the phone windows");
+        Check(!early && !PhoneUi.Made, "the field load makes nothing of the phone windows");
+        for (int i = 0; i < 1200 && (!PhoneUi.Made || PhoneUi.Working); i++) await Frames(1);
+        Check(PhoneUi.Made && !PhoneUi.Working, "the pictures of the phone windows are made once the field is in, before one opens");
         ulong began = Time.GetTicksUsec();
         var set = PhoneUi.For(Field<UiAssets>("assets"), GetWindow(), PhoneBagWindow.LayoutWidth);
         GD.Print($"phone bag: the pictures of the first open {(Time.GetTicksUsec() - began) / 1000.0:F2} ms");

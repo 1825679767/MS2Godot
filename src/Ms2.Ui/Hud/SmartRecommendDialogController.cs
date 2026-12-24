@@ -63,7 +63,7 @@ public sealed class SmartRecommendNotifyDialogController : UiController
         base.OnLoadComplete();
         if (item == null) return;
         if (Model.Tables.Items.Get(item.ItemId) == null) return;
-        var preview = Items.Item.Create(Model.Tables.Items, item.ItemId, item.ItemRank);
+        var preview = Items.Item.CreatePlain(Model.Tables.Items, item.ItemId, item.ItemRank);
         if (preview == null) return;
         preview.Count = (uint)Math.Max(1, item.ItemCount);
         boundSlotKey = TypeName;
@@ -169,7 +169,7 @@ public sealed class SmartRecommendBillingDialogController : UiController
         base.OnLoadComplete();
         if (item == null) return;
         if (Model.Tables.Items.Get(item.ItemId) == null) return;
-        var preview = Items.Item.Create(Model.Tables.Items, item.ItemId, item.ItemRank);
+        var preview = Items.Item.CreatePlain(Model.Tables.Items, item.ItemId, item.ItemRank);
         if (preview == null) return;
         preview.Count = (uint)Math.Max(1, item.ItemCount);
         boundSlotKey = TypeName;

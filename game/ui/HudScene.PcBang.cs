@@ -114,7 +114,7 @@ public partial class HudScene
             {
                 var box = MessageBoxQueue.Create(0x11, tables.Common(0xad4) ?? "", null, "");
                 if (box == null) return;
-                var item = Ms2.Ui.Items.Item.Create(tables.Items, gift.ItemId, gift.Rank);
+                var item = Ms2.Ui.Items.Item.CreatePlain(tables.Items, gift.ItemId, gift.Rank);
                 if (item == null) return;
                 item.Count = (uint)Math.Max(1, gift.Count);
                 box.SetItemEntry(item, tables.ItemName(gift.ItemId) ?? "", 1, 0, -1, -1, 1, tables.Items.TextColor);

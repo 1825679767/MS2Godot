@@ -94,6 +94,14 @@ public class WiringGuardTests
         Assert.That(s, Does.Not.Match(@"holderNames\[name\] = sn = "), "no unconditional store");
     }
 
+    /// <summary>Both openers that no click asks for test the device: the server's question and the key reset.</summary>
+    [Test]
+    public void TheKeyLayoutQuestionTestsTheDevice()
+    {
+        foreach (string file in new[] { "game/ui/HudScene.KeySettingSelect.cs", "game/ui/GameOptionHost.cs" })
+            Assert.That(Source(file), Does.Match(@"AsksByItself\((hudModel\.)?IsFeatureEnabled\(0xaf\), TouchDisplay\.Device\)"), file);
+    }
+
     [Test]
     public void HudFeedsFieldNameBannerOnFieldEntry()
     {

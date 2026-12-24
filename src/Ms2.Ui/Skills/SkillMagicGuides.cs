@@ -229,6 +229,19 @@ public sealed class SkillMagicGuides
         return false;
     }
 
+    /// <summary>
+    /// The global client's guide of a magic (CMagic::FUN_1414607e0 @gms 0x140aeef00): not the one registered for its tag but
+    /// the one in its owner's slot 2 now, null for none. The owner is the owner of the tag's guide, kept in
+    /// <paramref name="ownerUid"/> (0 until that guide was there), so a newer guide of the same owner takes the magic over.
+    /// No allocation.
+    /// </summary>
+    public SkillMagicGuide SlotOf(long tagId, ref long ownerUid)
+    {
+        for (int i = live.Count - 1; i >= 0 && ownerUid == 0 && tagId != 0; i--)
+            if (live[i].TagId == tagId) ownerUid = live[i].OwnerUid;
+        return ownerUid == 0 ? null : Current(ownerUid);
+    }
+
     /// <summary>The guide with id <paramref name="guideId"/> owned by <paramref name="ownerUid"/>, null for none.</summary>
     public SkillMagicGuide Get(int guideId, long ownerUid)
     {
@@ -287,8 +300,15 @@ public sealed class SkillMagicGuides
 
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:556-561), run on every exit of a skill state with a record: a skill with
     /// magicControl enable != 0 releases the own current guide whose tag id is its cast id (<see cref="ReleaseCast(long)"/>).
-    /// No check of the state that follows: the exit releases even when the next motion goes on. Returns it, null for none.</summary>
-    public SkillMagicGuide ReleaseCast(SkillData skill, long castId) => skill is { MagicControlEnable: not 0 } ? ReleaseCast(castId) : null;
+    /// No check of the state that follows: the exit releases even when the next motion goes on. The global client's exit
+    /// (@gms 0x140c7b830) removes that guide instead (<see cref="Remove"/>); the caller then drops the tag's caster models.
+    /// Returns it, null for none.</summary>
+    public SkillMagicGuide ReleaseCast(SkillData skill, long castId)
+    {
+        if (skill is not { MagicControlEnable: not 0 } || ReleaseCast(castId) is not { } g) return null;
+        if (skill.IsGms2Row) Remove(g.GuideId, g.OwnerUid);
+        return g;
+    }
 
     /// <summary>The field's end: the world's objects go with it, their bodies too.</summary>
     public void Clear()

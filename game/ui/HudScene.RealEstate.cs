@@ -126,6 +126,8 @@ public partial class HudScene
             Maps = live.UgcMaps,
             Plots = () => live.FieldPlots,
             CubeMapId = () => live.FieldId ?? 0,
+            Apartment = ApartmentTexts,
+            Global = ApartmentTexts != null,
             MapText = id => tables.MapName(id) ?? "",     // CAddressTable::GetText = string table 3 (addresstable.cpp:192-196)
             ItemName = tables.ItemName,
             ItemIcon = id => (slotKinds ??= new Net.ItemKinds(assets.Packs)).IconPath(id),

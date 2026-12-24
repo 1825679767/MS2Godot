@@ -179,7 +179,8 @@ public partial class Player
     /// (StateDead::vfunc_5, statedead.cpp:181: vfunc_23(0)), for the revival and any other next state. The equipment is
     /// tagged with the default reason on the hide (CEquipment::FUN_1411e8eb0) and untagged on the show (FUN_1411e9020,
     /// pc.cpp:4633-4638), so the worn item effects stop and start again from their start
-    /// (<see cref="Look.PlayerLook.SetItemEffectsShown"/>), as for the other players' bodies.</summary>
+    /// (<see cref="Look.PlayerLook.SetItemEffectsShown"/>), as for the other players' bodies. PCBase::vfunc_23
+    /// (pcbase.cpp:1052-1057) passes it on to the ridee.</summary>
     void SetBodyShown(bool shown)
     {
         if (Visual != null && Visual.Visible != shown)
@@ -188,6 +189,7 @@ public partial class Player
             Look.PlayerLook.SetItemEffectsShown(this, shown);
         }
         BodyShownSet?.Invoke(shown);
+        Mount?.SetShown(shown);
     }
 
     /// <summary>The rest of PC::vfunc_23(!shown) (pc.cpp:4640-4653): the tails shown or hidden.</summary>
@@ -202,15 +204,16 @@ public partial class Player
     public bool IsHidden => hideReasons != 0;
 
     /// <summary>PCBase::AddHideReason (@0x14166ca20) / RemoveHideReason (@0x14166ca80): nothing when the bit already has that
-    /// value, else ApplyHideReasons (@0x14166cb30): vfunc_23(1) while any reason is set, vfunc_23(0) when none is. Its
-    /// re-show of the ridee for reason 2 alone is the port's already: the rider's visual does not carry the mount. The
-    /// simple shadow follows: SetShadowVisible(false) while hidden, (true) when shown (pcbase.cpp:1188-1203).</summary>
+    /// value, else ApplyHideReasons (@0x14166cb30): vfunc_23(1) while any reason is set, vfunc_23(0) when none is, the ridee
+    /// with it, which reason 2 alone shows again. The simple shadow follows: SetShadowVisible(false) while hidden, (true) when
+    /// shown (pcbase.cpp:1188-1203).</summary>
     public void SetHideReason(int reason, bool on)
     {
         int bit = 1 << reason;
         if (((hideReasons & bit) != 0) == on) return;
         hideReasons = on ? hideReasons | bit : hideReasons & ~bit;
         SetBodyShown(hideReasons == 0);
+        if (hideReasons == 1 << HideReasonRide) Mount?.SetShown(true);
         FieldShadows.SetShadowVisible(this, hideReasons == 0);
     }
 

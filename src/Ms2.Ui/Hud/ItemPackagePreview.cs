@@ -12,8 +12,8 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 public sealed class ItemPackagePreview
 {
-    /// <summary>m_packageItems: the equipment items the avatar wears (the player's gender and job's when any match, else the
-    /// others).</summary>
+    /// <summary>m_packageItems: the equipment items the avatar wears (the ones that match the player when any does,
+    /// <see cref="SplitEquips"/>, else the others).</summary>
     public List<ItemData> Items { get; } = new();
     /// <summary>*pspData: the first of <see cref="Items"/>, or the previewable non-equipment item that replaces it.</summary>
     public ItemData Data { get; private set; }
@@ -29,8 +29,9 @@ public sealed class ItemPackagePreview
     public static bool IsActionItem(ItemData d) =>
         d != null && (d.IsEmotionItem || d.IsSkillItem || ItemPreviewCamera.IsInstrumentItem(d) || d.IsRideItem);
 
-    /// <summary>ResolvePackage: null when the package drops nothing (the caller clears its package data then).</summary>
-    public static ItemPackagePreview Resolve(GameTables tables, ItemData data, int gender, int job)
+    /// <summary>ResolvePackage: null when the package drops nothing (the caller clears its package data then). Without a filter of
+    /// the caller's the client makes a new WeaponType of the player here; <paramref name="filter"/> is that one.</summary>
+    public static ItemPackagePreview Resolve(GameTables tables, ItemData data, int gender, int job, Shop.MeratWeaponFilter filter)
     {
         if (tables == null || data == null) return null;
         var equips = new List<ItemData>();
@@ -41,8 +42,7 @@ public sealed class ItemPackagePreview
         var r = new ItemPackagePreview();
         var matched = new List<ItemData>();
         var unmatched = new List<ItemData>();
-        foreach (var e in equips)
-            (e.IsGenderAllowed(gender) && e.IsJobAllowed(job) ? matched : unmatched).Add(e);
+        SplitEquips(data, equips, matched, unmatched, gender, job, filter);
         if (matched.Count > 0 || unmatched.Count > 0)
         {
             r.UseDefault = matched.Count == 0;
@@ -61,6 +61,44 @@ public sealed class ItemPackagePreview
             r.Data = pkg;
         }
         return r;
+    }
+
+    /// <summary>
+    /// FUN_141b48a20 (uiugcitemeditdialog.cpp:2348): the equips of a package or limit set split into the ones the player's figure
+    /// shows (<paramref name="matched"/>) and the rest. A box (<paramref name="data"/>) with a job limit (ItemLimit::HasJobLimit) is
+    /// the player's when it passes the filter, one with a gender limit when that is the player's gender. With neither, or no data, the
+    /// items decide: they are the player's when one that passes the filter has the player's gender, when none before it fails the
+    /// filter, or when every item looked at allows both genders. An item that passes the filter matches when it has the player's
+    /// gender or the box is the player's.
+    /// </summary>
+    public static void SplitEquips(ItemData data, List<ItemData> items, List<ItemData> matched, List<ItemData> others, int gender, int job, Shop.MeratWeaponFilter filter)
+    {
+        int other = gender == 0 ? 1 : 0;
+        int side = 2;
+        bool match;
+        if (data != null && (data.HasJobLimit || data.GenderLimit != 2))
+        {
+            side = data.HasJobLimit ? (filter.Passes(gender, job, data) ? gender : other) : data.GenderLimit;
+            match = side == gender;
+        }
+        else
+        {
+            bool allAny = true;
+            foreach (var d in items)
+            {
+                if (d == null) continue;
+                if (d.GenderLimit != 2) allAny = false;
+                if (filter.Passes(gender, job, d)) { if (gender == d.GenderLimit) { side = gender; break; } }
+                else side = other;
+            }
+            match = side != other || allAny;
+        }
+        foreach (var d in items)
+        {
+            if (d == null) continue;
+            if (filter.Passes(gender, job, d) && (gender == d.GenderLimit || match)) matched.Add(d);
+            else others.Add(d);
+        }
     }
 
     /// <summary>FUN_1418bf430 / FUN_1418bf500 (uiavatarbase.cpp:2199-2243): a package item's drop box walked (to depth 3)

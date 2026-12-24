@@ -466,6 +466,24 @@ public class DamageHitEffectTests
         Assert.That(Run(Damage(hits: 0), Attack(), new HitEffectThrottle(), switches: on), Is.Empty, "a record without hits");
     }
 
+    /// <summary>The global client's CMagicService holds the branch without the throttle only (@gms 0x140af54c0, 0x140af5a00), so
+    /// there each hit of a crowd on one target plays; the Korean one keeps the object's 150 ms and the key's 300 ms.</summary>
+    [TestCase(false, 2)]
+    [TestCase(true, 20)]
+    public void ACrowdsHitsOnOneTargetAllPlayInTheGlobalClientOnly(bool gms2, int played)
+    {
+        var sw = new HitEffectSwitches(Shutdown: DamageHitEffects.WithoutThrottle(false, gms2));
+        var t = new HitEffectThrottle();
+        int n = 0;
+        for (uint i = 0; i < 20; i++) n += Run(Damage(), Attack(remain: ""), t, now: 5000 + i * 16, switches: sw).Count;
+        Assert.That(n, Is.EqualTo(played), "20 hits of one skill in 304 ms");
+        Assert.That(DamageHitEffects.WithoutThrottle(true, false), Is.True, "content 0x73 shut down: both clients");
+        var s = new HitEffectThrottle();
+        int splash = 0;
+        for (uint i = 0; i < 20; i++) splash += RunSplash(Splash(5), Attack(remain: ""), s, now: 5000 + i * 16, switches: sw).Count;
+        Assert.That(splash, Is.EqualTo(played), "the splash records likewise");
+    }
+
     [Test]
     public void AnOwnerTheOptimizerHidesPlaysNeitherEffectAndLeavesTheThrottle()
     {

@@ -348,4 +348,83 @@ public class TailEffectTests
             Assert.That(row.Distance, Is.GreaterThan(0f), $"tail {id} spacing");
         }
     }
+
+    static readonly TailEffectData Skin = new() { Id = 105, EffectPath = "skin.xml", EndEffectPath = "end.xml", Distance = 30f, Speed = 0.5f };
+    static readonly TailEffectData DefaultRow = new() { Id = SurvivalSkins.DefaultTail, EffectPath = "plain.xml", EndEffectPath = "end.xml", Distance = 30f, Speed = 0.5f };
+
+    static BuffTailSet OwnTailSet(Links links) => new(links, id => id == 105 ? Skin : id == SurvivalSkins.DefaultTail ? DefaultRow : id == 1001 ? Row : null);
+    static SyncValueMessage TailValue(int id) => new(0, 9, [(SurvivalSkins.Tail, $"{id}")]);
+
+    /// <summary>PC::ReadTailCount (@gms 0x140ba8020) and ApplySkin (0x140ba8f50): the player's own tail has the length and the row
+    /// the server gives, beside the tails of its buffs; without a row of its own it is the default tail.</summary>
+    [Test]
+    public void APlayersOwnTailTakesItsLengthAndItsSkin()
+    {
+        var links = new Links();
+        var set = OwnTailSet(links);
+        var skins = new SurvivalSkins();
+        void Give(int count) { skins.TailCount = count; set.SetOwn(skins); set.Update(At(0, 0)); }
+        skins.Apply(TailValue(7));
+        Give(0);
+        Assert.That(set.Own, Is.Null, "no length, no tail");
+        Assert.That(set.Any, Is.False);
+        Give(2);
+        Assert.That((set.Own.LinkCount, set.Own.Data.EffectPath), Is.EqualTo((2, "plain.xml")), "an id without a row");
+        Assert.That((set.Count, set.Any), Is.EqualTo((0, true)), "it is no buff's tail, but one to update");
+        skins.Apply(TailValue(105));
+        Give(3);
+        Assert.That((set.Own.LinkCount, set.Own.Data.EffectPath), Is.EqualTo((3, "skin.xml")));
+        Assert.That(links.Log.Count(l => l.StartsWith("spawn skin.xml")), Is.EqualTo(3));
+        Give(1);
+        Assert.That(set.Own.LinkCount, Is.EqualTo(1));
+        set.Clear();
+        Assert.That(set.Own, Is.Null);
+    }
+
+    /// <summary>ApplySkin gives the row again (FUN_140ad0120 @gms 0x140ad0120 removes and makes every link); a length alone does not, and a
+    /// table without a tail leaves the row.</summary>
+    [Test]
+    public void TheOwnTailIsMadeAgainOnlyWhenARowIsGiven()
+    {
+        var links = new Links();
+        var set = OwnTailSet(links);
+        var skins = new SurvivalSkins();
+        int Spawned()
+        {
+            int before = links.Log.Count(l => l.StartsWith("spawn"));
+            set.SetOwn(skins);
+            set.Update(At(0, 0));
+            return links.Log.Count(l => l.StartsWith("spawn")) - before;
+        }
+        skins.Apply(TailValue(105));
+        skins.TailCount = 2;
+        Assert.That(Spawned(), Is.EqualTo(2));
+        Assert.That(Spawned(), Is.EqualTo(0), "nothing new");
+        skins.TailCount = 3;
+        Assert.That(Spawned(), Is.EqualTo(1), "one link longer");
+        skins.Apply(TailValue(105));
+        Assert.That(Spawned(), Is.EqualTo(3), "the same row given again");
+        skins.Apply(new SyncValueMessage(1, 9, []));
+        Assert.That((Spawned(), set.Own.Data.EffectPath), Is.EqualTo((0, "skin.xml")), "a table without a tail");
+    }
+
+    /// <summary>CTailEffectObject::vfunc_1 (@0x140ad0250) is the owner's IsDead: its own tail goes while it is dead, with the end effects;
+    /// a buff's tail (false, @0x140ad5eb0) stays.</summary>
+    [Test]
+    public void ADeadPlayerLosesItsOwnTailUntilItLivesAgain()
+    {
+        var links = new Links();
+        var set = OwnTailSet(links);
+        set.SetOwn(new SurvivalSkins { TailCount = 2 });
+        set.Add(5, 1001, 1);
+        set.Update(At(0, 0));
+        Assert.That((set.Own.LinkCount, set.Of(5).LinkCount), Is.EqualTo((2, 1)));
+        links.Log.Clear();
+        set.Update(At(0, 0) with { Dead = true });
+        set.Update(At(0, 0) with { Dead = true });
+        Assert.That((set.Own.LinkCount, set.Of(5).LinkCount), Is.EqualTo((0, 1)));
+        Assert.That(links.Log.Count(l => l.StartsWith("insert end.xml")), Is.EqualTo(2));
+        set.Update(At(0, 0));
+        Assert.That((set.Own.LinkCount, set.Of(5).LinkCount), Is.EqualTo((2, 1)), "alive again");
+    }
 }

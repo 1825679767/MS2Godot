@@ -378,8 +378,10 @@ public class QuizDialogsTests
         int clears = 0;
         var cameraSteps = new List<(int Id, bool Start)>();
 
-        // Real host quick-slot items (0x1c9c703..0x1c9c707) from data: every UGCMapOX-tagged item executes via "ugcevent".
-        int[] hostItems = { 0x1c9c703, 0x1c9c704, 0x1c9c705, 0x1c9c706, 0x1c9c707 };
+        // Real host quick-slot items (0x1c9c703..0x1c9c707) from data: every UGCMapOX-tagged item executes via "ugcevent". The global data
+        // has ten and marks them by the function "Client", not by the tag (GMS2 @0x140ad5c60).
+        bool global = tables.Locale == "NA";
+        int[] hostItems = Enumerable.Range(0x1c9c703, global ? 10 : 5).ToArray();
         int tagged = 0, executed = 0;
         foreach (int id in hostItems)
         {
@@ -392,7 +394,16 @@ public class QuizDialogsTests
                 executed++;
         }
         Assert.That(executed, Is.EqualTo(tagged));
-        if (tables.Locale == "KR") Assert.That(tagged, Is.EqualTo(hostItems.Length));
+        if (global || tables.Locale == "KR") Assert.That(tagged, Is.EqualTo(hostItems.Length));
+
+        // the slot of one that is not in the bag is not locked, and its key runs the command
+        var world = new Ms2.Ui.Skills.SlotWorld { HasPc = true, ItemData = tables.Items.Get, Inventory = Array.Empty<EquipItem>() };
+        foreach (int id in hostItems.Where(i => tables.Items.Get(i) is { IsUgcMapOX: true }))
+        {
+            Assert.That(Ms2.Ui.Skills.SkillSlotState.DisableReasonOf(world, 0, id, 0, 0), Is.EqualTo(Ms2.Ui.Skills.SlotDisableReason.None), $"item {id}");
+            Assert.That(Ms2.Ui.Skills.QuickSlotEdit.ResolveQuickSlotItemKey(world, id, 0, out _, out _),
+                Is.EqualTo(Ms2.Ui.Skills.QuickSlotEdit.QuickSlotItemKeyOutcome.UgcOxEvent), $"item {id}");
+        }
 
         // Non-UGCMapOX item is ignored by TryExecuteQuickSlotItem even if args start with "ugcevent".
         var nonOx = new Ms2.Ui.Items.ItemData { StringTag = "Other" };

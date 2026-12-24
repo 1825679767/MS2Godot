@@ -105,7 +105,7 @@ public partial class HudScene
             case InputEventMouseMotion mm when touchMouseMode && mm.Device != InputEvent.DeviceIdEmulation:
                 return (touchDown & 1u << TouchMouse) != 0 && TouchMove(TouchMouse, mm.Position, vp);
             case InputEventKey { Pressed: true, Echo: false } k when touchUp && k.Keycode is not (Key.None or Key.Back or Key.Volumedown
-                or Key.Volumeup or Key.Volumemute) && !TouchTyping:
+                or Key.Volumeup or Key.Volumemute) && k.Device != InputEvent.DeviceIdEmulation && !TouchTyping:
             case InputEventJoypadButton { Pressed: true } when touchUp:
                 touchHidden = true;
                 break;

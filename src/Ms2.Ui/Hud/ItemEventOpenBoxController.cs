@@ -114,7 +114,7 @@ public sealed class ItemEventOpenBoxController : UiController
     {
         UnbindBoxItem();
         if (Model == null) return;
-        var item = Item.Create(Model.Tables.Items, itemId, ItemTooltip.ItemRank(Model.Tables.Items, itemId));
+        var item = Item.CreatePlain(Model.Tables.Items, itemId, ItemTooltip.ItemRank(Model.Tables.Items, itemId));
         if (item == null) return;
         boundSlot = $"{TypeName}_{itemId}";
         Model.ItemSlots[boundSlot] = new ItemInfoSlot(boundSlot, item, 0, 0, 0);
