@@ -287,6 +287,39 @@ public partial class TalkWindowTests
         }
     }
 
+    /// <summary>Where finger-sized items leave little room over them, a long name takes that room and no more.</summary>
+    [TestCase(1280, 720, 267, 0)]
+    [TestCase(1280, 720, 267, 5)]
+    [TestCase(2400, 1080, 440, 0)]
+    [TestCase(2400, 1080, 440, 5)]
+    [TestCase(2400, 1080, 393, 5)]
+    [TestCase(3120, 1440, 512, 5)]
+    public void ALongNameStaysBetweenTheEdgeAndTheItems(int width, int height, int dpi, int items)
+    {
+        var (w, kit) = NewPhone(new(width, height, dpi, Left: width > 1280 ? 80 : 0, Right: width > 1280 ? 80 : 0));
+        foreach (string name in new[] { "The Light on the Rocks", "Mushroom Researcher Rolling Rolling and the Girl", "The Guardian of the Forgotten Sanctuary and the Three Lost Letters of the Queen" })
+        {
+            var reward = new TalkPageReward { Title = "Quest Reward" };
+            for (int i = 0; i < Math.Max(1, items); i++) reward.Items.Add("item" + i);
+            reward.Gain(TalkGain.Exp, "5,438,652 Experience");
+            reward.Gain(TalkGain.Meso, "6,400");
+            w.SetPage(new() { Script = "One", Button = "Next", Quest = new(name, TalkQuestState.Complete, "Complete/Lv. 5"), Reward = reward });
+            for (int i = 0; i < 200; i++) w.Advance(1 / 60.0);
+            w.Settle();
+            int under = w.Side.Find("item 0").Box.Y;
+            var amounts = w.Side.Parts.Where(static p => p.Name.StartsWith("amount ")).ToArray();
+            var lines = w.Side.Parts.Where(static p => p.Name.StartsWith("quest ")).ToArray();
+            Assert.That(string.Join(' ', lines.Select(static p => p.Label)), Is.EqualTo(name), "no word is cut");
+            Assert.That(lines[0].Box.Y, Is.GreaterThanOrEqualTo(w.Inside.Y), name);
+            foreach (var l in lines) Assert.That((l.LabelSize >= kit.M.Least, l.Box.Bottom <= under - kit.M.Rim), Is.EqualTo((true, true)), name);
+            foreach (var a in amounts)
+            {
+                Assert.That(a.LabelSize, Is.GreaterThanOrEqualTo(kit.M.Least), name + ": " + a.Name);
+                if (a.Box.Y < under) Assert.That((a.Box.Y > lines[^1].Box.Bottom, a.Box.Bottom < under), Is.EqualTo((true, true)), name + ": " + a.Name);
+            }
+        }
+    }
+
     /// <summary>A finger that lies on a button when the page changes does not press the new page's button.</summary>
     [Test]
     public void APageThatComesUnderTheFingerIsNotAnswered()
