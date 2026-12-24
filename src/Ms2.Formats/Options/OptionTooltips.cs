@@ -42,6 +42,7 @@ public static class OptionTooltips
         ["touch_fade"] = "The skill buttons of the compact controls go faint 3 seconds after a fight. A touch on one works at once.\n\n<FONT color='#FFD200' >Default: On. Off = always shown.</FONT>",
         ["touch_page_return"] = "The compact controls go back to the first skill page 5 seconds after the last skill.\n\n<FONT color='#FFD200' >Default: Off. Off = the page you turned to stays.</FONT>",
         ["touch_camera_drag"] = "A drag on a free place turns the camera around you. Two fingers zoom in and out.\n\n<FONT color='#FFD200' >Default: On. The original has a fixed direction on each map; Off keeps it.</FONT>",
+        ["touch_compact_chat"] = "The chat is one line and a button until you tap it. Group chats are tabs of it.\n\n<FONT color='#FFD200' >Default: Auto (on for a phone, off for a tablet). Off = the original's chat windows.</FONT>",
         ["touch_item1"] = "The quick slot of the first small button above the skills.\n\n<FONT color='#FFD200' >Default: Next item (the first quick slot that holds an item).</FONT>",
         ["touch_item2"] = "The quick slot of the second small button above the skills.\n\n<FONT color='#FFD200' >Default: Next item (the second quick slot that holds an item).</FONT>",
         ["touch_chain_place"] = "Turns one skill button into a chain button: each press uses the first of its slots that is ready. One press is one use.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",

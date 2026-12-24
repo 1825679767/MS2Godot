@@ -63,6 +63,7 @@ public partial class HudScene
     {
         if (open == touchOpen) return;
         TouchMouseAway(GetViewport());      // an icon's list goes with the menu
+        if (open != TouchOpen.None) phoneChat?.Close();    // one of them is open at a time
         if (open == TouchOpen.Menu) gameMenu?.EntriesSeen();
         (touchOpen, touchMapLarge, touchPlaceLayout) = (open, null, -1);    // the parts are placed again
     }
@@ -70,7 +71,7 @@ public partial class HudScene
     /// <summary>What of the compact controls' own lies under a finger; buttons and windows were asked before.</summary>
     CompactSpot TouchSpotAt(Vector2 at)
     {
-        if (!touchPlaced || !touchLayout.IsCompact || TouchListAt(at)) return CompactSpot.None;
+        if (!touchPlaced || !touchLayout.IsCompact || TouchListAt(at) || PhoneChatAt(at)) return CompactSpot.None;
         if (touchHelpBox.HasPoint(at)) return CompactSpot.Help;
         if (touchMenuBox.HasPoint(at)) return CompactSpot.Menu;
         if (minimapSide?.Native is { Forced: false } map && MovieDialog.IsViewShown(minimap))
@@ -108,9 +109,9 @@ public partial class HudScene
     void FoldTouchMovies()
     {
         bool compact = touchPlaced && touchLayout.IsCompact;
-        if (!compact && !touchFolding) return;
+        if (!compact && !phoneChatOpen && !touchFolding) return;
         if (!compact) touchAway = 0;
-        touchFolding = compact;
+        touchFolding = compact || phoneChatOpen;
         bool menu = compact && touchOpen != TouchOpen.Menu, map = compact && touchOpen == TouchOpen.Map;
         FoldTouchMovie(gameMenuMovie, menu);
         FoldTouchMovie(upperHud, menu);
@@ -122,7 +123,7 @@ public partial class HudScene
         FoldTouchMovie(killCount, map);
         FoldTouchMovie(survivalKillLogMovie, map);
         FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
-        FoldTouchMovie(questGuide, map || TouchAway(TouchHudPart.Quests));
+        FoldTouchMovie(questGuide, map || phoneChatOpen || TouchAway(TouchHudPart.Quests));
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }

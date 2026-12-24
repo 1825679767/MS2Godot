@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Ms2.Ui.Guide;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
 

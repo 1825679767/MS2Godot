@@ -22,7 +22,7 @@ public partial class TouchHudDriver
 
     int Tips() => TooltipLayer.Instance?.Controller?.Open.Count ?? 0;
 
-    IEnumerator<int> TapList(Vector2 at)
+    IEnumerator<int> TapIcon(Vector2 at)
     {
         Finger(0, at, true);
         yield return 3;
@@ -35,7 +35,7 @@ public partial class TouchHudDriver
     IEnumerator<int> ListAfter(string what, Action change, Action back)
     {
         Check(OpenLists() == 0, $"{what}: a list is open before");
-        for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+        for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
         Check(OpenLists() == 1, $"{what}: a tap opens {OpenLists()} lists");
         change();
         yield return Settle();
@@ -50,7 +50,7 @@ public partial class TouchHudDriver
         yield return 1;
         for (int open = left, i = 0; i < 3 && (i < 2 || open != 0); i++)
         {
-            for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+            for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
             Check(OpenLists() == 1 - open, $"{what}: {open} lists, and {OpenLists()} after a tap");
             open = OpenLists();
         }
@@ -99,12 +99,12 @@ public partial class TouchHudDriver
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return Settle();
         int before = OpenLists();
-        for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+        for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
         int after = OpenLists();
-        for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+        for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
         Say($"a list of the mouse: {before}, after a tap {after}, after a second {OpenLists()}");
         Check(OpenLists() == (after == 0 ? 1 : 0), $"a list of the mouse: {before}, after a tap {after}, after a second {OpenLists()}");
-        if (OpenLists() == 1) for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+        if (OpenLists() == 1) for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
         Check(OpenLists() == 0, "a list stays open after the taps");
 
         for (var each = Leaves(); each.MoveNext();) yield return each.Current;
@@ -136,7 +136,7 @@ public partial class TouchHudDriver
         };
         foreach (var (what, away, back) in ways)
         {
-            for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+            for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
             Check(OpenLists() == 1, $"{what}: a tap opens {OpenLists()} lists");
             var at = Rows()[0];
             Check(OwnerAt(at) == TouchOwner.Ui, $"{what}: a finger on a quest is {OwnerAt(at)}");
@@ -158,9 +158,9 @@ public partial class TouchHudDriver
             yield return Settle();
             Check((bool)Get("touchUp") && (uint)Get("touchDown") == 0, $"{what}: the controls are not up again");
             Check(OpenLists() == 0, $"{what}: {OpenLists()} lists afterwards");
-            for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+            for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
             Check(OpenLists() == 1, $"{what}: a tap afterwards opens {OpenLists()} lists");
-            for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+            for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
             Check(OpenLists() == 0, $"{what}: a second tap afterwards leaves {OpenLists()} lists");
         }
     }
@@ -201,9 +201,9 @@ public partial class TouchHudDriver
                     int layer = As3View.TopLayerAt(vp, MenuMiddle(button));
                     Check(layer >= 0 && !TouchRoute.IsWindow(layer), $"{when}: {name} is in layer {layer}");
                 }
-                for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+                for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
                 Check(OpenLists() == 1, $"{when}: a tap opens {OpenLists()} lists");
-                for (var each = TapList(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
+                for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
                 Check(OpenLists() == 0, $"{when}: a second tap leaves {OpenLists()} lists");
                 Say($"{when}: {free} buttons, the stick {stick}, the menu cut off {cut == 1}");
             }

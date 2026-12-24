@@ -134,24 +134,27 @@ public partial class HudTests
         var n = r.C.Native;
         var moved = NativeMinimap.Marks.None;
         int changed = 0;
+        long used = 0;   // of the minimap's own calls: the test's loop around them may allocate, by how it is compiled
         void Go(int frames)
         {
             for (int i = 0; i < frames; i++)
             {
                 step = r.Now / 40 % 100 * 2;
                 r.Now += 40;
+                long before = GC.GetAllocatedBytesForCurrentThread();
                 r.C.Process(r.Now);
-                moved |= n.TakeMarks();
-                changed += n.ChangedMarks.Count;
+                var taken = n.TakeMarks();
+                int count = n.ChangedMarks.Count;
                 foreach (var m in n.ChangedMarks) m.TakeChanges();
                 n.ChangesTaken();
+                used += GC.GetAllocatedBytesForCurrentThread() - before;
+                moved |= taken;
+                changed += count;
             }
         }
         Go(200);
-        (moved, changed) = (default, 0);
-        long before = GC.GetAllocatedBytesForCurrentThread();
+        (moved, changed, used) = (default, 0, 0);
         Go(50);
-        long used = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.That(changed, Is.EqualTo(25 * 60), "every mark and every player at each refresh");
         Assert.That(moved & ~(NativeMinimap.Marks.Field | NativeMinimap.Marks.Single), Is.EqualTo(NativeMinimap.Marks.None), "no frame, button, text or picture");
         Assert.That(used, Is.Zero);

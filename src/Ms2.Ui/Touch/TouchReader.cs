@@ -152,13 +152,13 @@ public sealed class TouchReader
     }
 
     /// <summary>The button a quick slot is behind now: its place on the page shown, else the page button (the first step to it);
-    /// None for no slot.</summary>
+    /// None for no slot, and for another page's in the compact layout, which has a dot for each page instead (<see cref="TouchLayout.Dot"/>).</summary>
     public TouchButton ButtonOf(int slot)
     {
         if (slot < 0 || slot >= TouchLayout.Slots) return TouchButton.None;
-        for (int place = 0; place < TouchLayout.Places; place++)
+        for (int place = 0; place < Layout.PagePlaces; place++)
             if (Layout.SlotOf(place, Page) == slot) return (TouchButton)place;
-        return TouchButton.Page;
+        return Layout.IsCompact ? TouchButton.None : TouchButton.Page;
     }
 
     /// <summary>The upper edge's middle of what stands for a quick slot now, in pixels: its round button, else the page button or, in
@@ -167,7 +167,7 @@ public sealed class TouchReader
     {
         var b = ButtonOf(slot);
         if (Layout.Shown(b)) return (Layout.X(b), Layout.Y(b) - Layout.Radius(b));
-        if (b != TouchButton.Page || !Layout.IsCompact) return null;
+        if (b != TouchButton.None || !Layout.IsCompact || slot < 0 || slot >= TouchLayout.Slots) return null;
         var (x, y, r) = Layout.Dot(slot / Layout.PagePlaces);
         return (x, y - r);
     }

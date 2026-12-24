@@ -107,7 +107,7 @@ public sealed partial class NativeMinimap : NativeHudPart
         ListenToMouse();
         Channels.ScrollSpeed = () => Host.Model.EffectiveUiScrollSpeed;
         Channels.Moved = () => Mark(Marks.List);
-        host.Cursor?.Watch(() => Hovered == FieldName, () => false);
+        host.Cursor?.Watch(() => Hovered == FieldName ? CursorDelegate.Move : CursorDelegate.Hand, () => false);
     }
 
     // ---- state

@@ -91,6 +91,23 @@ Three places are kept for short forms of the quest tracker and the chat: a quest
 minimap (over the stick where the skill buttons reach up to it), and a few fading lines over the menu's icons beside the stick
 (`TouchHudPart.QuestStrip`, `ChatLine`, `ChatText`; `TouchHudPlaces.OpenChat` is the room of the opened chat window).
 
+## The chat on a phone
+
+With "Compact chat" the chat is one line under the minimap: the newest message in its channel's colour, cut where the line
+ends, and a speech bubble at the outer end. The bubble counts the unread whispers and group messages. A tap on the line or the
+bubble opens the chat window; a tap outside, or on the bubble, closes it. While it is open the quest guide is put away.
+The window takes the finger also where it lies over the small map. Typing keeps it open, and it ends above the phone's keyboard.
+Experience, mesos and loot do not take the line: they fade past as up to four lines of plain text over the menu's icons, and
+stay in the chat window's history.
+
+Group chats are tabs of the same window, so a phone has no Group Chat button. The plus button makes a new tab or a new group
+chat. Holding a tab opens its menu: for a group its members, an invitation, its settings and leaving it.
+
+The line's place comes from the table above, so it moves with the button size, the hand, the menu's place and "Compact
+controls". It is left out while the table has no room for it. The sizes are in `PhoneChatSizes` (`src/Ms2.Ui/Hud/PhoneChat.cs`),
+the places in `PhoneChatTable.cs` beside it. The window of the chat and the opened touch menu or large map close each other.
+With "Original windows" on, the chat is the original's movie and this option does nothing.
+
 These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
 notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
 
@@ -137,6 +154,7 @@ In the fishing float game the whole screen is the action key: hold a finger anyw
 | Fade skills after a fight | `touch_fade` | on |
 | Return to page 1 | `touch_page_return` | off |
 | Drag turns the camera | `touch_camera_drag` | on |
+| Compact chat | `touch_compact_chat` (`auto`, `on`, `off`) | `auto`: on for a phone, off for a tablet |
 | Item button 1 and 2 | `touch_item1`, `touch_item2` (-1 off, 0 next item, or a slot) | 0 |
 | Chain button | `touch_chain_place` (0 off, 1 to 8), `touch_chain1` to `touch_chain4` | off |
 
@@ -176,6 +194,9 @@ own quests and party. `--part compact` plays the compact controls (`--boss NPC` 
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
+`MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
+`res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, and
+the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 `res://tests/phone_bag.tscn` opens the phone's bag in every state and measures each picture: contents in the middle, rows
@@ -189,7 +210,6 @@ and edges in line, margins kept, nothing cut or too small for a finger.
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
   the notice's button.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
-- The on-screen keyboard for chat.
 - Moving single buttons.
 
 ## Where it is in the code
@@ -204,3 +224,23 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
 - `game/scripts/Field.cs` (`TouchLook`): the camera drag.
+
+## Text entry with the phone's keyboard
+
+A native window's text line is a `NativeTextField` (`src/Ms2.Ui/Hud/NativeTextField.cs`) drawn by a `NativeFieldView`. The
+same line takes a desktop keyboard, a desktop input method and the phone's keyboard. A phone needs these beyond a desktop:
+
+- **Asking for the keyboard.** It opens when a field gets the focus and touch is played with, and closes when the focus goes.
+- **The keyboard's own copy.** Android's keyboard edits a copy of the text and sends the difference as key events: deletes,
+  then characters. A corrected word or a changed Korean syllable comes as that too, so the line always holds finished text
+  and has nothing to underline there. When the text changes in any other way (sent, history, a link put in, the caret moved
+  with a finger) the copy is old, so the keyboard is shown again with the new text (`PadVirtualKeyboard.Follow`).
+- **No false selection.** Any selection end given to Android counts as a selection, also an empty one; it then sends one
+  delete for a whole replaced word. Without a selection the end is -1.
+- **The room it takes.** The window ends above the keyboard, whose height only the phone knows.
+
+On a desktop the syllable being composed is in the line, underlined; a button that uses the text finishes it first, and the
+characters the system then sends for it are not typed twice.
+
+Only a phone can show: how suggestions and corrections arrive from each keyboard, Korean and Japanese keyboards, the
+keyboard's real height and when it reports it, the back key, and showing the keyboard again in the middle of a syllable.

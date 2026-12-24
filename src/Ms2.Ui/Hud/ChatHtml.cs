@@ -18,6 +18,16 @@ public static class ChatHtml
         IconMoveToHouse = "export_common_icon_movetohouse", IconOxQuiz = "export_common_icon_ox_quiz",
         IconReturn = "export_common_icon_return", IconSystem = "export_common_icon_system", IconWhisper = "export_common_icon_whisper";
 
+    /// <summary>The megaphone picture of a row of the talk target list, null for a channel without one.</summary>
+    public static string MegaphoneOf(string frame) => frame switch
+    {
+        null => null,
+        "world" => IconMegaphone3,
+        "channel" => IconMegaphone2,
+        "guildMegaphone" => IconMegaphone5,
+        _ => IconMegaphone6,
+    };
+
     /// <summary>CFeatureManager ids FUN_14183f310 tests: 0xde picks the chat formats without the gender argument.</summary>
     public const int ChatFormatFeature = 0xde;
 
