@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
+using Ms2.Ui.Accessibility;
 using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui.Native;
@@ -116,14 +117,15 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     readonly Dictionary<PaintStyle, PaintStyle> own = new();
     int ownPercent;
     /// <summary>The box makes room for its texts, so they take the whole of the text size option, and break where they once ran out
-    /// of their field. The captions of the buttons keep the rule of the other windows.</summary>
+    /// of their field. The captions of the buttons keep the rule of the other windows. The first box is measured before the canvas has
+    /// drawn anything, so the option itself is asked.</summary>
     protected override PaintStyle StyleOf(PictureText t)
     {
         if (t.Style == null || t.Name == Text || t.Name == "m_price") return base.StyleOf(t);
         int percent = Settings.TextSize;
         if (percent != ownPercent) { own.Clear(); ownPercent = percent; }
         if (own.TryGetValue(t.Style, out var s)) return s;
-        s = LargeText ? t.Style.Sized(percent / 100f) : t.Style;
+        s = percent > TextSizePolicy.DefaultPercent ? t.Style.Sized(percent / 100f) : t.Style;
         return own[t.Style] = s.Wrap ? s : s.Wrapped();
     }
 
