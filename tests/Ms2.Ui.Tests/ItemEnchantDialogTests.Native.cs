@@ -1,0 +1,111 @@
+using Ms2.Avm2.Flash;
+using Ms2.Net.Packets;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The same dialog with the window the engine draws in the place of its movie (<see cref="EnchantWindowHost"/>).</summary>
+public partial class ItemEnchantDialogTests
+{
+    static void Ticks(Rig r, int n) { for (int i = 0; i < n; i++) { r.N.Player.Tick(); r.N.Advance(1 / 60.0); } }
+    static void ClickOn(Rig r, EnchantPart part, int index = 0)
+    {
+        var (x, y) = part == EnchantPart.Enchant ? (EnchantWindow.ButtonX + 9, EnchantWindow.ButtonY + 9) : r.N.Window.PlaceOf(new(part, index));
+        r.N.Window.MouseDown(x + 5, y + 5);
+        r.N.Window.MouseUp(x + 5, y + 5, false);
+    }
+
+    [GameData]
+    [Test]
+    public void NativeWindow_StandsWhereTheMovieStands()
+    {
+        var (n, m) = (new Rig(native: true), new Rig());
+        var (a, b) = ((AsDisplayObject)n.Host.Entity, (AsDisplayObject)m.Host.Entity);
+        Assert.That(a.LocalToGlobal(0, 0), Is.EqualTo(b.LocalToGlobal(0, 0)));
+    }
+
+    [GameData]
+    [Test]
+    public void NativeWindow_AnEnchantFromTheChoiceToTheNextOne([Values] bool good)
+    {
+        var r = new Rig(before: x => { x.Add(5, 3); x.Add(6, 3); }, native: true);
+        var w = r.N.Window;
+        Assert.That(w.Items, Has.Count.EqualTo(2));
+        long uid = EnchantWindowState.UidOf(w.Items[0]);
+        r.Sent.Clear();
+        ClickOn(r, EnchantPart.Item);
+        ClickOn(r, EnchantPart.Item);
+        Assert.That(r.Sent.OfType<ItemEnchantSelectRequest>().Count(), Is.EqualTo(1));
+        Assert.That((w.Phase, w.Marked), Is.EqualTo((EnchantPhase.Empty, uid)));
+        r.Book.Apply(r.Info(uid));
+        Ticks(r, 60);
+        Assert.That((w.Phase, w.Shown.Uid, w.Read(w.Shown.EnchantItem, new()).Empty), Is.EqualTo((EnchantPhase.Chosen, (long?)uid, false)));
+        r.Sent.Clear();
+        ClickOn(r, EnchantPart.Enchant);
+        ClickOn(r, EnchantPart.Enchant);
+        Ticks(r, 30);
+        ClickOn(r, EnchantPart.Enchant);
+        Assert.That(r.Sent.OfType<ItemEnchantRequest>().Count(), Is.EqualTo(1), "a second click never pays twice");
+        Assert.That(w.Film, Is.EqualTo(-1), "no result before the answer");
+        r.Book.Apply(good ? new ItemEnchantMessage.Success(uid, r.Inv[uid].Record, new Dictionary<int, int> { [1] = 100 }) : new ItemEnchantMessage.Failure(uid, r.Inv[uid].Record, 0, 0, 0, 0));
+        Assert.That((w.Filming, w.Outcome.Success), Is.EqualTo((true, good)));
+        Ticks(r, 40);
+        ClickOn(r, EnchantPart.Enchant);
+        ClickOn(r, EnchantPart.Item);
+        Assert.That(r.Sent.OfType<ItemEnchantRequest>().Count() + r.Sent.OfType<ItemEnchantSelectRequest>().Count(), Is.EqualTo(1));
+        Ticks(r, 60);
+        Assert.That(w.Phase, Is.EqualTo(EnchantPhase.Done));
+        Assert.That(r.Sent.OfType<ItemEnchantStepRequest>().Count(s => s.Type == 3), Is.EqualTo(1));
+        r.Sent.Clear();
+        ClickOn(r, EnchantPart.Enchant);
+        Assert.That((r.Sent.OfType<ItemEnchantSelectRequest>().Count(), r.Sent.OfType<ItemEnchantRequest>().Count()), Is.EqualTo((1, 0)));
+        r.Book.Apply(r.Info(uid));
+        Assert.That((w.Phase, w.Outcome), Is.EqualTo((EnchantPhase.Chosen, (EnchantResult)null)));
+    }
+
+    [GameData]
+    [Test]
+    public void NativeWindow_ARefusalGivesTheButtonBack()
+    {
+        var r = new Rig(before: x => x.Add(5, 3), native: true);
+        r.Book.Select(5);
+        r.Book.Apply(r.Info(5));
+        Ticks(r, 60);
+        ClickOn(r, EnchantPart.Enchant);
+        Assert.That(r.N.Window.ButtonOn, Is.False);
+        r.Book.Apply(new ItemEnchantMessage.Error(3));
+        Ticks(r, 2);
+        Assert.That((r.N.Window.ButtonOn, r.N.Window.Film), Is.EqualTo((true, -1)));
+    }
+
+    [GameData]
+    [Test]
+    public void NativeWindow_TakesOverABagChange()
+    {
+        var r = new Rig(before: x => { x.Add(5, 3); x.Add(6, 3); }, native: true);
+        r.Inv.Remove(6);
+        r.C.BagChanged();
+        Assert.That(r.N.Window.Items, Is.EqualTo(new[] { ItemEnchantDialogController.BagName(5) }));
+        r.Book.Select(5);
+        r.Book.Apply(r.Info(5));
+        Ticks(r, 60);
+        ClickOn(r, EnchantPart.Enchant);
+        r.Add(7, 1);
+        r.C.BagChanged();
+        Assert.That(r.N.Window.Items, Has.Count.EqualTo(1), "not while the enchant is out");
+        r.Book.Apply(new ItemEnchantMessage.Error(3));
+        Ticks(r, 2);
+        Assert.That(r.N.Window.Items, Has.Count.EqualTo(2));
+    }
+
+    [GameData]
+    [Test]
+    public void NativeWindow_ReleasedGivesTheMovieBack()
+    {
+        var r = new Rig(native: true);
+        r.N.Release();
+        Assert.That(r.C.Native, Is.Null);
+    }
+}

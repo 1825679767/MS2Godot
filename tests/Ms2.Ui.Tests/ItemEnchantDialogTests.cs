@@ -14,7 +14,7 @@ namespace Ms2.Ui.Tests;
 /// packets and the close. Texts are not compared, so no language's strings.</summary>
 [NonParallelizable]   // a test sets MessageBoxQueue.Layer
 [DataFixture]
-public class ItemEnchantDialogTests
+public partial class ItemEnchantDialogTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -50,11 +50,13 @@ public class ItemEnchantDialogTests
         public Dictionary<long, Ms2.Ui.Items.Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
+        /// <summary>The window the engine draws, null with the movie.</summary>
+        public EnchantWindowHost N;
         public int Closed;
         /// <summary>The boxes the window took back.</summary>
         public readonly List<MessageBoxData> Taken = new();
 
-        public Rig(byte expMode = 1, Action<Rig> before = null)
+        public Rig(byte expMode = 1, Action<Rig> before = null, bool native = false)
         {
             Packs();
             Model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -72,7 +74,9 @@ public class ItemEnchantDialogTests
             C.BoxText += OkBoxes.Add;
             C.Closed += () => Closed++;
             before?.Invoke(this);
-            var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
+            if (native) N = new EnchantWindowHost(C);
+            var p = N?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
+            var rt = p.RT;
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
             Host = new UiHost(p, C, Model);

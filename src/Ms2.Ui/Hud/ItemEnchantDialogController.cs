@@ -293,6 +293,12 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         if (!filming && Book.Waits != EnchantWait.Enchant) TakeBag();
     }
 
+    /// <summary>The answer came or will not come: what changed in the bag while it was awaited is shown now.</summary>
+    public void WaitEnded()
+    {
+        if (bagMoved && Book != null && Host?.Entity != null && !closing) BagChanged();
+    }
+
     void TakeBag()
     {
         bagMoved = false;
@@ -362,6 +368,14 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             return slot.Value(Host, Model, Model.ItemSlotSources);
         return base.GetBinding(name);
     }
+
+    /// <summary>The members of a slot's object for a window the engine draws; false for an empty slot.</summary>
+    public bool SlotMembers(string name, List<(string, object)> members) =>
+        name != null && Model != null && bound.Contains(name) && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Members(members, Model, Model.ItemSlotSources);
+
+    /// <summary>The uid of the item in a slot, 0 for none.</summary>
+    public long ItemIn(string name) =>
+        name != null && Model != null && bound.Contains(name) && Model.ItemSlots.TryGetValue(name, out var slot) ? slot.Item?.Uid ?? 0 : 0;
 
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
