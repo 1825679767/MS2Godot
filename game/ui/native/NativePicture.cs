@@ -203,7 +203,7 @@ public sealed partial class NativePictures
     }
 
     IEnumerable<NativePicture> AllPictures() =>
-        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.Select(q => q.Picture)));
+        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.SelectMany(q => q.Pictures)));
 
     /// <summary>The files of the pages the pictures hold now.</summary>
     internal List<string> HeldFiles() => pages.Keys.ToList();
@@ -265,6 +265,21 @@ public sealed partial class NativePictures
             foreach (var mv in k.Moves ?? [])
                 if (mv.Frame <= frame && mv.Xf is { } to) xf = to;
             return xf;
+        }
+        return null;
+    }
+
+    /// <summary>The colour a frame of the symbol (from 0) gives a child, null when that frame has none of that name.</summary>
+    public Color? ColorAt(string symbol, string child, int frame)
+    {
+        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
+        foreach (var k in Kids(sym))
+        {
+            if (k.Name != child || k.First > frame || k.Last < frame) continue;
+            var color = k.Color.Mul;
+            foreach (var mv in k.Moves ?? [])
+                if (mv.Frame <= frame && mv.Color is { } to) color = to.Mul;
+            return color;
         }
         return null;
     }
@@ -566,7 +581,7 @@ public sealed partial class NativePictures
                 if (!visible || col.Mul.A <= 0) continue;
                 // an additive light painted over by one colour: the lights of the packs are white, so that colour is what is left
                 if ((add || c.Add) && col.Mul is { R: 0, G: 0, B: 0 } && col.Add.A == 0) { col.Mul = new Color(col.Add, col.Mul.A); col.Add = new Color(0, 0, 0, 0); }
-                if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add("colour offset");
+                if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add(c.Name is { Length: > 0 } ? $"colour offset on {c.Name}" : $"colour offset at depth {c.Depth}");
                 var cut = clip;
                 if (masks != null)
                     foreach (var (until, rect) in masks)

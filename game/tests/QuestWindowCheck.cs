@@ -16,7 +16,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/quest_window.tscn; args after `--`: --size WxH, --shot-dir DIR, --only TEXT for the steps whose name
-/// has it, --part align,texts,life for one or more of the checks of the native window alone): the quest journal of a HudScene without a session, opened natively and as the original's movie one after the other and
+/// has it, --part align,texts,life,search,cost for one or more of the checks of the native window alone): the quest journal of a HudScene without a session, opened natively and as the original's movie one after the other and
 /// taken through the same steps with real mouse events. After each step both windows are compared pixel by pixel; the parts that
 /// differ are listed with their places, and more than <see cref="Allowed"/> of a window's pixels fail the step (<see cref="Meant"/>: more). Quits with 0 when
 /// every step holds.
@@ -54,7 +54,8 @@ public partial class QuestWindowDriver : Node
     /// places are left out, --part align measures them.</summary>
     static IEnumerable<Rect2> Labels(string step)
     {
-        yield return new((float)QuestWindow.FilterTextX, (float)QuestWindow.FilterY, (float)(QuestWindow.FilterX - QuestWindow.FilterTextX - 2), (float)QuestWindow.FilterSize);
+        // the search field in front of the filter is not in the movie either
+        yield return new((float)QuestWindow.SearchX - 1, (float)QuestWindow.SearchY - 1, (float)(QuestWindow.FilterX - QuestWindow.SearchX - 1), (float)QuestWindow.SearchHeight + 2);
         if (step is "options" or "options-box")
             yield return new((float)QuestWindow.BoxX + 24, (float)(QuestWindow.BoxY + QuestWindow.BoxInset), (float)QuestWindow.BoxWidth - 24, (float)(QuestWindow.BoxStep * QuestWindowState.Settings));
     }
@@ -276,6 +277,8 @@ public partial class QuestWindowDriver : Node
                     case "align": await CheckAlign(); break;
                     case "texts": await CheckTexts(); break;
                     case "life": await CheckLife(); break;
+                    case "search": await CheckSearch(); break;
+                    case "cost": await CheckCost(); break;
                     default: Check(false, "no part " + p); break;
                 }
                 GD.Print($"quest window: part {p} took {(Time.GetTicksMsec() - from) / 1000.0:F0} s");
