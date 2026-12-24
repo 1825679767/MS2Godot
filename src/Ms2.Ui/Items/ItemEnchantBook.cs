@@ -5,7 +5,10 @@ namespace Ms2.Ui.Items;
 
 /// <summary>What the dialog does about a request: <see cref="Sent"/> went out; an Ask needs the player's box answer (then the
 /// matching Confirm method); the rest are refusals that send nothing.</summary>
-public enum EnchantStep { Sent, NoItem, AskRefund, Reset, AskOverEnchantedIngredient, AskEnchantedIngredient, AskBindingCharacter, AskProtector, AskPayback, NotReady }
+public enum EnchantStep { Sent, NoItem, AskRefund, Reset, AskOverEnchantedIngredient, AskEnchantedIngredient, AskBindingCharacter, AskProtector, AskPayback, NotReady, Waiting }
+
+/// <summary>What the server has been asked and has not answered yet: an item to change, a catalyst or a charge, the enchant itself.</summary>
+public enum EnchantWait { None, Select, Material, Enchant }
 
 /// <summary>
 /// UIItemEnchantDialog's model and the client's checks before each send (client ms2/uiitemenchantdialog.cpp; UI id 0x4e92).
@@ -116,6 +119,71 @@ public sealed class ItemEnchantBook
 
     void Out(IOutPacket p) => Send?.Invoke(p);
 
+    // ---- the answer that is still out --------------------------------------------------------------------------------
+    // The client's movie only locks its button for about 20 frames, so a second click on a slow line is a second enchant. Here
+    // nothing that costs, and nothing that changes what an enchant would cost, is sent before the last request is answered.
+    // A server may refuse a request without a word: a time sync request sent behind it is answered in order, so once that answer
+    // is here and the request's is not, there is none to come.
+
+    /// <summary>How long an answer may take before the server is asked whether it has passed the request, in ms.</summary>
+    public const int AnswerMs = 1000;
+    /// <summary>The time between the server's sign and the end of the wait: what came before the sign is still taken in, in ms.</summary>
+    public const int SettleMs = 250;
+    /// <summary>A sign that does not come (a lost line) is asked for again, in ms.</summary>
+    public const int SignMs = 10000;
+
+    /// <summary>The time in ms the waits are measured by.</summary>
+    public Func<long> Clock { get; set; } = () => Environment.TickCount64;
+    /// <summary>Asks the server for a sign of life behind everything sent so far; the result tells whether it has come. Null: a wait ends
+    /// with an answer only.</summary>
+    public Func<Func<bool>> AskSign { get; set; }
+
+    EnchantWait waits;
+    long waitUid, askedAt, signAt;
+    int answersOut;      // of the materials: each one put in or taken out gets its own answer
+    Func<bool> sign;
+
+    /// <summary>What is out now.</summary>
+    public EnchantWait Waits { get { CheckSign(); return waits; } }
+
+    void Wait(EnchantWait what, long uid)
+    {
+        answersOut = what == EnchantWait.Material && waits == what ? answersOut + 1 : 1;
+        waits = what; waitUid = uid; askedAt = Clock(); sign = null; signAt = -1;
+    }
+    void EndWait() { waits = EnchantWait.None; waitUid = 0; sign = null; signAt = -1; }
+
+    void CheckSign()
+    {
+        if (waits == EnchantWait.None || AskSign == null) return;
+        long now = Clock();
+        if (sign == null)
+        {
+            if (now - askedAt < AnswerMs) return;
+            sign = AskSign();
+            askedAt = now;
+        }
+        else if (signAt >= 0) { if (now - signAt >= SettleMs) EndWait(); }
+        else if (sign()) signAt = now;
+        else if (now - askedAt >= SignMs) sign = null;
+    }
+
+    /// <summary>An answer has come: the wait it ends.</summary>
+    void Answered(ItemEnchantMessage m)
+    {
+        if (waits == EnchantWait.Material && m is ItemEnchantMessage.FailStackInfo or ItemEnchantMessage.FailStackList && --answersOut > 0) return;
+        switch (m)
+        {
+            case ItemEnchantMessage.FailStackInfo or ItemEnchantMessage.FailStackList when waits == EnchantWait.Material:
+            case ItemEnchantMessage.Info x when waits == EnchantWait.Material || waits == EnchantWait.Select && (waitUid == 0 || waitUid == x.Uid):
+            case ItemEnchantMessage.Refunded when waits == EnchantWait.Select:
+            case ItemEnchantMessage.Success or ItemEnchantMessage.Failure or ItemEnchantMessage.ChargeChanged when waits == EnchantWait.Enchant:
+            case ItemEnchantMessage.Error:
+                EndWait();
+                break;
+        }
+    }
+
     /// <summary>vfunc_85(type) (@0x1419bfca0): the NpcTalk step report.</summary>
     public void Step(short type)
     {
@@ -140,8 +208,9 @@ public sealed class ItemEnchantBook
 
     /// <summary>A request sent: step 2, and the last result's state cleared (the ophelia send's m_state = 0,
     /// uiitemenchantdialog.cpp:702, on every send path) so no result is played twice.</summary>
-    void Sent()
+    void Sent(long uid)
     {
+        Wait(EnchantWait.Enchant, uid);
         Step(2);
         State = 0;
     }
@@ -153,18 +222,19 @@ public sealed class ItemEnchantBook
     public static bool NeedsRefund(Ms2.Net.Packets.EquipItem r) => r.Enchant is { } e && e.Version != ChargeVersion && e.Charge != 0;
 
     /// <summary>OnLoadComplete: mode 0.</summary>
-    public void Load() => Out(new ItemEnchantLoadRequest());
+    public void Load() { EndWait(); Out(new ItemEnchantLoadRequest()); }
 
     /// <summary>OnSelectItem (@0x1419c0d40).</summary>
     public EnchantStep Select(long uid)
     {
+        if (Waits == EnchantWait.Enchant) return EnchantStep.Waiting;
         var item = Find(uid);
         if (item == null) return EnchantStep.NoItem;
         if (NeedsRefund(item)) { refundUid = uid; return EnchantStep.AskRefund; }
         if (item.Record?.Enchant == null) return EnchantStep.NoItem;
         EnchantStep r;
         // CItem::FUN_140527030 -> CItemEnchantInfo::FUN_14058c8a0 always returns 0 (itemenchantinfo.cpp:138).
-        if (CanEnchantItem(item)) { Out(new ItemEnchantSelectRequest(ExpMode, item.Uid)); r = EnchantStep.Sent; }
+        if (CanEnchantItem(item)) { Out(new ItemEnchantSelectRequest(ExpMode, item.Uid)); Wait(EnchantWait.Select, item.Uid); r = EnchantStep.Sent; }
         else { SlotReset?.Invoke(); r = EnchantStep.Reset; }
         var (withoutNpc, npc) = Talk();
         Out(new ItemEnchantTalkRequest(withoutNpc, npc, TalkConstant, item.Uid));
@@ -172,7 +242,11 @@ public sealed class ItemEnchantBook
     }
 
     /// <summary>The refund box's Yes (SendRequestItemEnchant, uicommon.cpp:1993).</summary>
-    public void ConfirmRefund() { if (refundUid != 0) Out(new ItemEnchantRefundRequest(refundUid)); refundUid = 0; }
+    public void ConfirmRefund()
+    {
+        if (refundUid != 0 && Waits == EnchantWait.None) { Out(new ItemEnchantRefundRequest(refundUid)); Wait(EnchantWait.Select, 0); }
+        refundUid = 0;
+    }
 
     /// <summary>FUN_1419c1d60: the answer is for this mode and a result item is set.</summary>
     public bool Ready => infoRead && ResultItemId != 0;
@@ -270,6 +344,7 @@ public sealed class ItemEnchantBook
     public EnchantStep SelectIngredient(long uid, byte flag)
     {
         if (!Ready) return EnchantStep.NotReady;
+        if (Waits is EnchantWait.Select or EnchantWait.Enchant || waits == EnchantWait.Material && waitUid == uid) return EnchantStep.Waiting;
         var held = Find(SelectedUid);
         var item = Find(uid);
         if (held == null || item == null) return EnchantStep.NoItem;
@@ -286,7 +361,14 @@ public sealed class ItemEnchantBook
         var item = Find(uid);
         if (item == null) return EnchantStep.NoItem;
         if (flag != 0 && item.EnchantLevel > 0) { pendingIngredient = uid; return EnchantStep.AskEnchantedIngredient; }
+        return SendIngredient(uid, flag);
+    }
+
+    EnchantStep SendIngredient(long uid, byte flag)
+    {
+        if (Waits is EnchantWait.Select or EnchantWait.Enchant) return EnchantStep.Waiting;
         Out(new ItemEnchantIngredientRequest(uid, flag));
+        Wait(EnchantWait.Material, uid);
         return EnchantStep.Sent;
     }
 
@@ -300,16 +382,22 @@ public sealed class ItemEnchantBook
         return uid != 0 ? SelectIngredientAfterOverCheck(uid, 1) : EnchantStep.NoItem;
     }
     /// <summary>The enchanted ingredient box's Yes: mode 2 with flag 1.</summary>
-    public void ConfirmEnchantedIngredient() { if (pendingIngredient != 0) Out(new ItemEnchantIngredientRequest(pendingIngredient, 1)); pendingIngredient = 0; }
+    public void ConfirmEnchantedIngredient() { if (pendingIngredient != 0) SendIngredient(pendingIngredient, 1); pendingIngredient = 0; }
 
     /// <summary>OnClickFailStackUp / Down (@0x1419c15c0, @0x1419c1630): mode 3 with the stack +- 1, sent unconditionally; the
     /// movie bounds its buttons (STILL-OPEN, see the class note).</summary>
-    public void ChangeFailStack(int delta) => Out(new ItemEnchantFailStackRequest(FailStack + delta));
+    public void ChangeFailStack(int delta)
+    {
+        if (Waits != EnchantWait.None) return;
+        Out(new ItemEnchantFailStackRequest(FailStack + delta));
+        Wait(EnchantWait.Material, 0);
+    }
 
     /// <summary>onEnchant (@0x1419c0440): the item must exist and need no refund; the peachy path sends mode 6 (after its binding
     /// box); the ophelia path with a protection rate asks which protector, without one sends mode 4 with none.</summary>
     public EnchantStep Enchant()
     {
+        if (Waits != EnchantWait.None) return EnchantStep.Waiting;
         var item = Find(SelectedUid);
         if (item == null) return EnchantStep.NoItem;
         if (NeedsRefund(item)) { refundUid = item.Uid; return EnchantStep.AskRefund; }
@@ -317,7 +405,7 @@ public sealed class ItemEnchantBook
         {
             if (NeedsBindingBox(item)) return EnchantStep.AskBindingCharacter;
             Out(new ItemEnchantExpRequest(item.Uid));
-            Sent();
+            Sent(item.Uid);
             return EnchantStep.Sent;
         }
         if (!(MathF.Abs(Rates.Protect) < 1e-6f)) return EnchantStep.AskProtector;   // !IsNearlyEqual(m_230, 0) (commonutil.cpp:668)
@@ -325,31 +413,33 @@ public sealed class ItemEnchantBook
     }
 
     /// <summary>The binding box's Yes: mode 6 (SendRequestItemEnchantMode6 @0x1419c0c70 sends only for an existing item).</summary>
-    public void ConfirmBinding() { if (Find(SelectedUid) != null) { Out(new ItemEnchantExpRequest(SelectedUid)); Sent(); } }
+    public void ConfirmBinding() { if (Waits == EnchantWait.None && Find(SelectedUid) != null) { Out(new ItemEnchantExpRequest(SelectedUid)); Sent(SelectedUid); } }
 
     long paybackProtector;
     /// <summary>FUN_1419c7a30(uid, v) (@0x1419c7a30): no item, nothing; a charge above 0 asks the payback box first
     /// (<see cref="ConfirmPayback"/>), else mode 4 (v 1 uses the first protector, 2 the second, 0 none).</summary>
     public EnchantStep ConfirmProtector(int v)
     {
+        if (Waits != EnchantWait.None) return EnchantStep.Waiting;
         var item = Find(SelectedUid);
         if (item == null) return EnchantStep.NoItem;
         paybackProtector = v == 1 ? Protector0 : v == 2 ? Protector1 : 0;
         if (item.Record?.Enchant?.Charge > 0) return EnchantStep.AskPayback;
         Out(new ItemEnchantRequest(item.Uid, paybackProtector));
-        Sent();
+        Sent(item.Uid);
         return EnchantStep.Sent;
     }
 
     /// <summary>The payback box's Yes (OnConfirmEnchantMode4MsgBox): SendRequestItemEnchantMode4 (@0x1419c7ce0).</summary>
     public void ConfirmPayback()
     {
-        if (Find(SelectedUid) is { } item) { Out(new ItemEnchantRequest(item.Uid, paybackProtector)); Sent(); }
+        if (Waits == EnchantWait.None && Find(SelectedUid) is { } item) { Out(new ItemEnchantRequest(item.Uid, paybackProtector)); Sent(item.Uid); }
     }
 
     /// <summary>OnItemEnchant's modes (scenestategame.cpp:6101).</summary>
     public void Apply(ItemEnchantMessage m)
     {
+        Answered(m);
         Dispatch(m);
         Applied?.Invoke(m);
     }
@@ -383,7 +473,7 @@ public sealed class ItemEnchantBook
                 break;
             case ItemEnchantMessage.Refunded:
                 ShowNotice(0, 0);
-                if (IsOpen) Out(new ItemEnchantSelectRequest(ExpMode, SelectedUid));
+                if (IsOpen) { Out(new ItemEnchantSelectRequest(ExpMode, SelectedUid)); Wait(EnchantWait.Select, SelectedUid); }
                 break;
             case ItemEnchantMessage.Success x:
                 if (x.Item == null) return;
@@ -436,7 +526,7 @@ public sealed class ItemEnchantBook
 
     /// <summary>Clears cached enchant selection and state, the open dialog included, without sending a packet (the session's or the
     /// character's leave): an <see cref="IsOpen"/> left on would keep the next results from the inventory.</summary>
-    public void Clear() { IsOpen = false; Shown = null; Reset(); }
+    public void Clear() { IsOpen = false; Shown = null; EndWait(); Reset(); }
 
     void Reset()
     {

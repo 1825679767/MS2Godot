@@ -74,14 +74,14 @@ public class ItemEnchantBookTests {
         var t = Selected(1, out _);
         Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
         Assert.That(t.Sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new ItemEnchantRequest(5, 0), new ItemEnchantStepRequest(false, 0, 0, 2) }));
-        t.Sent.Clear();
+        t.B.Apply(Refused); t.Sent.Clear();
         t.B.Apply(new ItemEnchantMessage.FailStackInfo(0, 0, new long[0], new EnchantRates(40, 0, 25, 0, 0)));
         Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.AskProtector)); Assert.That(t.Sent, Is.Empty);
         Assert.That(t.B.ConfirmProtector(2), Is.EqualTo(EnchantStep.Sent));
         Assert.That(t.Sent[0], Is.EqualTo(new ItemEnchantRequest(5, 32)));
-        t.B.ConfirmProtector(1);
+        t.B.Apply(Refused); t.B.ConfirmProtector(1);
         Assert.That(t.Sent[2], Is.EqualTo(new ItemEnchantRequest(5, 31)));
-        t.Inv.Remove(5); Assert.That(t.B.ConfirmProtector(1), Is.EqualTo(EnchantStep.NoItem)); Assert.That(t.Sent, Has.Count.EqualTo(4));
+        t.B.Apply(Refused); t.Inv.Remove(5); Assert.That(t.B.ConfirmProtector(1), Is.EqualTo(EnchantStep.NoItem)); Assert.That(t.Sent, Has.Count.EqualTo(4));
     }
 
     /// <summary>OnEnchantInfoPacket (uiitemenchantdialog.cpp:982-991): a protector uid the inventory does not hold is not kept
@@ -128,7 +128,7 @@ public class ItemEnchantBookTests {
         var t = Selected(2, out _);
         Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
         Assert.That(t.Sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new ItemEnchantExpRequest(5), new ItemEnchantStepRequest(false, 0, 0, 2) }));
-        t.Sent.Clear(); t.B.NeedsBindingBox = _ => true;
+        t.B.Apply(Refused); t.Sent.Clear(); t.B.NeedsBindingBox = _ => true;
         Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.AskBindingCharacter)); Assert.That(t.Sent, Is.Empty);
         t.B.ConfirmBinding(); Assert.That(t.Sent, Has.Count.EqualTo(2));
     }
@@ -148,10 +148,77 @@ public class ItemEnchantBookTests {
         t.Add(8);
         Assert.That(t.B.SelectIngredient(8, 1), Is.EqualTo(EnchantStep.Sent));
         Assert.That(t.B.SelectIngredient(7, 0), Is.EqualTo(EnchantStep.Sent));          // flag 0: no question
+        t.B.Apply(List()); t.B.Apply(List());
         Assert.That(t.B.SelectIngredient(7, 1), Is.EqualTo(EnchantStep.AskEnchantedIngredient));
         t.Sent.Clear(); t.B.ConfirmEnchantedIngredient();
         Assert.That(t.Sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new ItemEnchantIngredientRequest(7, 1) }));
         Assert.That(t.B.SelectIngredient(99, 0), Is.EqualTo(EnchantStep.NoItem));
+    }
+
+    static ItemEnchantMessage Refused => new ItemEnchantMessage.Error(3);
+    static ItemEnchantMessage.FailStackList List(params long[] uids) => new(uids.Length, uids);
+
+    [Test] public void ASecondEnchantIsNotSentBeforeTheFirstIsAnswered() {
+        var t = Selected(1, out _);
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
+        int sent = t.Sent.Count;
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Waiting));
+        t.Add(8);
+        Assert.That((t.B.Select(8), t.B.SelectIngredient(8, 1)), Is.EqualTo((EnchantStep.Waiting, EnchantStep.Waiting)));
+        t.B.ChangeFailStack(1); t.B.ConfirmPayback(); t.B.ConfirmRefund(); t.B.ConfirmBinding(); t.B.ConfirmEnchantedIngredient();
+        Assert.That(t.Sent, Has.Count.EqualTo(sent), "nothing while the answer is out");
+        t.B.Apply(List(8));
+        Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Enchant), "a late answer to a catalyst is not this one's");
+        t.B.Apply(new ItemEnchantMessage.Failure(5, new EquipItem { Id = 5, Uid = 5 }, 0, 0, 0, 0));
+        Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None));
+    }
+
+    [Test] public void AnErrorOrAChargeEndsTheEnchantsWait() {
+        foreach (var answer in new ItemEnchantMessage[] { new ItemEnchantMessage.Error(3), new ItemEnchantMessage.ChargeChanged(5, 2000) }) {
+            var t = Selected(1, out _);
+            t.B.Enchant(); t.B.Apply(answer);
+            Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None), answer.GetType().Name);
+        }
+    }
+
+    [Test] public void AnEnchantWaitsForEveryCatalystAsked() {
+        var t = Selected(1, out _); t.Add(8); t.Add(9);
+        Assert.That((t.B.SelectIngredient(8, 1), t.B.SelectIngredient(9, 1)), Is.EqualTo((EnchantStep.Sent, EnchantStep.Sent)));
+        Assert.That(t.B.SelectIngredient(9, 1), Is.EqualTo(EnchantStep.Waiting), "the same one again");
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Waiting));
+        t.B.Apply(List(8));
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Waiting), "the second is still on its way");
+        t.B.Apply(List(8, 9));
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
+    }
+
+    [Test] public void AnEnchantWaitsForTheItemAskedFor() {
+        var t = Selected(1, out _); t.Add(8);
+        t.B.Select(8);
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Waiting), "the window still shows the item before");
+        t.B.Apply(new ItemEnchantMessage.Info(1, 8, new EnchantIngredient[0], 0, new Dictionary<int, int>(), new EnchantRates(40, 0, 0, 0, 0), 0, 0, 0, 555, 3, 1));
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
+    }
+
+    [Test] public void ARequestRefusedWithoutAWordIsOverWithTheSignSentBehindIt() {
+        var t = Selected(1, out _); long now = 0; bool came = false; int asked = 0;
+        t.B.Clock = () => now; t.B.AskSign = () => { asked++; return () => came; };
+        t.B.Enchant();
+        now = ItemEnchantBook.AnswerMs - 1; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 0)));
+        now = ItemEnchantBook.AnswerMs; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 1)));
+        now += 5000; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 1)), "a slow line is no refusal");
+        came = true; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Enchant));
+        now += ItemEnchantBook.SettleMs; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None));
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
+    }
+
+    [Test] public void ALostSignIsAskedForAgain() {
+        var t = Selected(1, out _); long now = 0; int asked = 0;
+        t.B.Clock = () => now; t.B.AskSign = () => { asked++; return () => false; };
+        t.B.Enchant();
+        for (now = 0; now < ItemEnchantBook.AnswerMs * 2 + ItemEnchantBook.SignMs; now += 100) _ = t.B.Waits;
+        Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 2)));
+        t.B.Load(); Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None), "a window opened anew waits for nothing");
     }
 
     [Test] public void LockedItemsAreNotIngredients() {
@@ -170,7 +237,7 @@ public class ItemEnchantBookTests {
 
     [Test] public void FailStackSendsThePlusOrMinusOneUnconditionally() {
         var t = Selected(1, out _);
-        t.B.ChangeFailStack(-1); t.B.ChangeFailStack(1);
+        t.B.ChangeFailStack(-1); t.B.Apply(new ItemEnchantMessage.FailStackInfo(0, 0, new long[0], default)); t.B.ChangeFailStack(1);
         Assert.That(t.Sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new ItemEnchantFailStackRequest(-1), new ItemEnchantFailStackRequest(1) }));
         t.B.Apply(new ItemEnchantMessage.FailStackInfo(4, 0, new long[0], default)); t.Sent.Clear();
         t.B.ChangeFailStack(1);
