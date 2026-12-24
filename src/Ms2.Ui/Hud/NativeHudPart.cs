@@ -38,7 +38,8 @@ public abstract class NativeHudPart : IDrawn
         Listen("click", () => { if (UnderMouse() is { } hit) Clicked(hit); });
     }
 
-    void Listen(string type, Action then) =>
+    /// <summary>Calls <paramref name="then"/> with each of the sprite's events of that name.</summary>
+    protected void Listen(string type, Action then) =>
         Host.Invoke(Root, "addEventListener", type, new AsPlainFunction(Host.RT, new NativeMethod(type, (_, _) => { then(); return Rt.Undef; })));
 
     /// <summary>Takes the part off the stage.</summary>
@@ -72,6 +73,9 @@ public abstract class NativeHudPart : IDrawn
 
     /// <summary>The mouse clicked on <paramref name="hit"/>; a part whose press can begin on something else looks at that first.</summary>
     protected virtual void Clicked(object hit) => Press(hit);
+
+    /// <summary>The mouse came onto <paramref name="hit"/>, or left all of the part's things (null), for a button that lights up.</summary>
+    protected virtual void Pointed(object hit) { }
 
     /// <summary>The tooltip the mouse shows over <paramref name="hit"/>, null for none; a view without a mouse shows it its own way.</summary>
     public abstract AsTooltip TooltipOf(object hit);
@@ -114,6 +118,7 @@ public abstract class NativeHudPart : IDrawn
         HideTip();
         if (at == null) return;
         tipOf = at;
+        Pointed(at);
         if (TooltipOf(at) is not { } tip) return;
         var of = TooltipPlaceOf(at);
         var (gx, gy) = Root.LocalToGlobal(of.X, of.Y);
@@ -137,6 +142,7 @@ public abstract class NativeHudPart : IDrawn
     {
         if (tipOf == null) return;
         tipOf = null;
+        Pointed(null);
         Host.Player.External?.Invoke("Tooltip", new[] { "destroyTooltip", Rt.Box(TooltipId) });
     }
 }
