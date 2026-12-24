@@ -54,7 +54,7 @@ public partial class MainBarLookDriver : Node
 
     public override void _Process(double delta)
     {
-        if (Time.GetTicksMsec() - startMs > 240_000) { Fail("timed out"); GetTree().Quit(1); SetProcess(false); return; }
+        if (Time.GetTicksMsec() - startMs > 900_000) { Fail("timed out"); GetTree().Quit(1); SetProcess(false); return; }
         if (started || GetTree().CurrentScene is not HudScene h || !Field.LoadComplete || ++wait < 30) return;
         hud = h;
         started = true;
@@ -363,12 +363,16 @@ public partial class MainBarLookDriver : Node
         await Frames(10);
         await All("scale150");
         Scale(scale);
-        foreach (var size in new[] { new Vector2I(1920, 1080), new Vector2I(3840, 2160) })
+        foreach (var size in new[] { new Vector2I(1024, 768), new Vector2I(960, 1080), new Vector2I(1920, 1080), new Vector2I(3840, 2160) })
         {
             GetWindow().Size = size;
             await Frames(10);
-            await All($"window{size.Y}");
+            await All(size.X < 1280 ? $"window{size.X}" : $"window{size.Y}");
         }
+        Scale(200);
+        await Frames(10);
+        await All("scale200");
+        Scale(scale);
         Fill(false);
         await Mode(original);
     }
