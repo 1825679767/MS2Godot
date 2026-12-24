@@ -448,6 +448,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>Ours: where the one icon is that the whole game menu is folded into (a phone's compact controls), the upper edge's
     /// middle in stage units; null while the menu shows. An arrow to one of its entries points there until the menu is open.</summary>
     public Func<(double X, double Y)?> FoldedMenuPos;
+    /// <summary>Ours: the words on the arrow to the folded menu for a finger, "" or null for the client's own, which are a mouse's.</summary>
+    public Func<string> FoldedMenuWords;
+    /// <summary>Ours: the box of the list a menu icon has open under a finger, in stage units; null for none. An arrow at another icon would
+    /// lie on its rows, so it waits until the list is closed.</summary>
+    public Func<(double X, double Y, double W, double H)?> OpenMenuList;
     /// <summary>Ours: a phone's layout is up, so the menu's arrows show one at a time (<see cref="ChooseMenuArrow"/>).</summary>
     public Func<bool> OneMenuArrow;
     /// <summary>Ours: what a dialog arrow points at is put away (a phone's compact controls), so the arrow hides.</summary>
@@ -549,6 +554,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     PaneDialogArrow menuArrow;
     (double X, double Y)? menuPlace, foldedMenu;
     bool oneMenuArrow;
+    /// <summary>An entry's arrow stands beside the list, this far at most.</summary>
+    const double ListSide = 40;
     /// <summary>The guide's own words for an arrow to the folded menu: "Click menu", in some data "Mouse over and open the menu" alone.</summary>
     const uint ClickMenuText = 600, OpenMenuText = 5;
 
@@ -567,9 +574,23 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         {
             if (a is not PaneDialogArrow { AtMenu: true } d) continue;
             if (d.OpensMenu && foldedMenu == null) Reword(d);
+            if (d.ForFinger && !oneMenuArrow) Say(d, GetGuideText((uint)d.Arrow.TextId), false);
             if (oneMenuArrow && (menuArrow == null || d.IsBefore(menuArrow)) && d.OwnPosition() is { } place) (menuArrow, menuPlace) = (d, place);
         }
         if (foldedMenu != null && menuArrow is { OpensMenu: false }) Reword(menuArrow);
+        else if (menuArrow is { OpensMenu: false } shown && shown.Arrow.TextId is (int)ClickMenuText or (int)OpenMenuText && !shown.ForFinger && FoldedMenuWords?.Invoke() is { Length: > 0 } words)
+            Say(shown, words, true);      // the arrow at a group of the open menu
+        if (foldedMenu == null && oneMenuArrow && menuPlace is { } at && OpenMenuList?.Invoke() is { } list
+            && !(at.X > list.X - ListSide && at.X < list.X + list.W + ListSide && at.Y >= list.Y && at.Y <= list.Y + list.H)) (menuArrow, menuPlace) = (null, null);
+    }
+
+    void Say(PaneArrow a, string text, bool finger)
+    {
+        if (!Loaded) return;
+        (a.ForFinger, a.Flipped) = (finger, false);
+        Host.Invoke("removeArrow", (uint)a.Id);
+        a.Info = InfoOf(a, text);
+        DrawArrow(a);
     }
 
     /// <summary>The balloon is built again with the words for the folded menu, or with its own.</summary>
@@ -577,8 +598,9 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     {
         if (!Loaded) return;
         a.OpensMenu = !a.OpensMenu;
-        a.Flipped = false;
-        var text = GetGuideText(ClickMenuText);
+        a.Flipped = a.ForFinger = false;
+        var text = FoldedMenuWords?.Invoke() ?? "";
+        if (text.Length == 0) text = GetGuideText(ClickMenuText);
         if (text.Length == 0) text = GetGuideText(OpenMenuText);
         if (!a.OpensMenu || text.Length == 0) text = GetGuideText((uint)a.Arrow.TextId);
         Host.Invoke("removeArrow", (uint)a.Id);
@@ -898,6 +920,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         public double OwnOff, OwnLen;
         /// <summary>The arrow stands over the folded menu's icon and says to open it (<see cref="ChooseMenuArrow"/>).</summary>
         public bool OpensMenu;
+        /// <summary>It stands at the open menu with a finger's words in place of the mouse's.</summary>
+        public bool ForFinger;
         /// <summary>The number of the add that made the arrow.</summary>
         public int Order;
         int OwnDirection => OpensMenu ? 2 : Arrow.Direction;

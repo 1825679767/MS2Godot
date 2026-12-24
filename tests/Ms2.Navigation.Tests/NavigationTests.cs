@@ -138,6 +138,17 @@ public class NavigationTests
             Assert.That(FieldNavigation.Prepare(packs, assets, spec, flats, Tria, dir, "a"), Is.False);
             Assert.That(FieldNavigation.Current(Tria, dir, "a"), Is.True, "recorded with its inputs");
             Assert.That(FieldNavigation.Current(Tria, dir, "b"), Is.False, "other inputs (a patched archive)");
+
+            // other game files with a field of the same name: each keeps its own, and neither is built again at the next change
+            var others = Path.Combine(dir, $"{Tria}.v{NavConfig.Version}.1111111111111111.navmesh");
+            File.Copy(exact, others);
+            var record = Path.Combine(dir, Tria + ".inputs");
+            File.AppendAllText(record, File.ReadAllLines(record)[0].Split('\t')[0] + "-other\t" + Path.GetFileName(others) + "\n");
+            Assert.That(FieldNavigation.Prepare(packs, assets, spec, flats, Tria, dir, "b"), Is.False);
+            Assert.That(new[] { "a", "b", "a-other" }.Select(i => FieldNavigation.Current(Tria, dir, i)), Is.All.True);
+            FieldNavigation.Forget(dir, inputs => inputs.EndsWith("-other", StringComparison.Ordinal));
+            Assert.That((File.Exists(others), File.Exists(exact), FieldNavigation.Current(Tria, dir, "a")), Is.EqualTo((false, true, true)), "files no server uses any more go");
+
             File.Delete(exact);
             Assert.That(FieldNavigation.Current(Tria, dir, "a"), Is.False, "the file it named is gone");
         }

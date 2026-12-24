@@ -41,6 +41,7 @@ public partial class LoginScene : Control, ILanguageScene
     {
         LobbyLayout.UseWindowPixels(this);
         UiScale.SetOptionScale(1f);
+        UiScale.SetLobby(false);
     }
 
     public override void _Ready()

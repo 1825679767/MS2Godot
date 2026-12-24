@@ -13,6 +13,9 @@ public sealed class BottomCenterAlignManager
     public HighlightGameMenuController Menu;
     public RecallScrollNotifyController Recall;
 
+    /// <summary>The height all active ones take together.</summary>
+    public int Height => (Menu is { IsActive: true } ? Step : 0) + (Recall is { IsActive: true } ? Step : 0);
+
     /// <summary>
     /// FUN_140bc1730 (@0x140bc1730, :51): the offset starts at 0; an active menu takes <see cref="Step"/>; an active recall
     /// dialog gets the offset (SetOffset), is laid out again (vfunc_43), and takes <see cref="Step"/>. An inactive recall

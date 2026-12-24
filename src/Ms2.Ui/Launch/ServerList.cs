@@ -13,6 +13,10 @@ public sealed record ServerEntry(string Name, string Host, int Port)
     public ServerKind Kind { get; init; }
     /// <summary>When the player last connected to it (UTC), null = never.</summary>
     public DateTime? LastUsed { get; init; }
+    /// <summary>The folder of game files it is played with, null = the one every server uses.</summary>
+    public string Files { get; init; }
+    /// <summary>The player connects although the game files are of the other version.</summary>
+    public bool AnyFiles { get; init; }
     /// <summary>What the file says of it that this version does not know: written back as it was. Null = nothing.</summary>
     internal Dictionary<string, JsonElement> Unknown { get; init; }
     /// <summary>What the file says of the game and the last connection when this version cannot read that; written back as well.</summary>
@@ -115,8 +119,13 @@ public sealed class ServerList
         [JsonPropertyName("address")] public string Address { get; set; }
         [JsonPropertyName("game"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Game { get; set; }
         [JsonPropertyName("last_used"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string LastUsed { get; set; }
+        // an older client keeps these two as they are, and uses the folder of all servers; a newer one's other form of them stays too
+        [JsonPropertyName(FilesName), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Files { get; set; }
+        [JsonPropertyName(AnyFilesName), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? AnyFiles { get; set; }
         [JsonExtensionData] public Dictionary<string, JsonElement> Unknown { get; set; }
     }
+
+    const string FilesName = "files", AnyFilesName = "any_files";
 
     static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
@@ -175,9 +184,14 @@ public sealed class ServerList
                 unread.Add(given);
                 continue;
             }
+            string files = null;
+            if (row.Files is { ValueKind: JsonValueKind.String } own) files = string.IsNullOrWhiteSpace(own.GetString()) ? null : own.GetString();
+            else if (row.Files is { } form) (row.Unknown ??= new())[FilesName] = form;
+            if (row.AnyFiles is { ValueKind: not (JsonValueKind.True or JsonValueKind.False) } any) (row.Unknown ??= new())[AnyFilesName] = any;
             entries.Add(new ServerEntry(name, host, port)
             {
                 Kind = KindOf(row.Game), GameText = row.Game, LastUsed = TimeOf(row.LastUsed), LastUsedText = row.LastUsed, Unknown = row.Unknown, Id = ids++,
+                Files = files, AnyFiles = row.AnyFiles is { ValueKind: JsonValueKind.True },
             });
         }
         return true;
@@ -219,9 +233,14 @@ public sealed class ServerList
 
     static FileEntry RowOf(ServerEntry e) => new()
     {
-        Name = e.Name, Address = e.Address, Game = GameOf(e.Kind) ?? e.GameText, Unknown = e.Unknown,
+        Name = e.Name, Address = e.Address, Game = GameOf(e.Kind) ?? e.GameText, Unknown = Without(Without(e.Unknown, FilesName, e.Files != null), AnyFilesName, e.AnyFiles),
+        Files = e.Files == null ? null : JsonSerializer.SerializeToElement(e.Files), AnyFiles = e.AnyFiles ? JsonSerializer.SerializeToElement(true) : null,
         LastUsed = e.LastUsed?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture) ?? e.LastUsedText,
     };
+
+    /// <summary>The unknown values without one this version writes itself now.</summary>
+    static Dictionary<string, JsonElement> Without(Dictionary<string, JsonElement> values, string name, bool written) =>
+        written && values?.ContainsKey(name) == true ? values.Where(v => v.Key != name).ToDictionary(v => v.Key, v => v.Value) : values;
 
     /// <summary>
     /// The file holds another list than this one read or wrote: another client changed it. What was changed here stays, everything else is
@@ -244,13 +263,14 @@ public sealed class ServerList
             int at = entries.FindIndex(e => e.Id == was.Id);
             if (at < 0) continue;       // removed here
             var mine = entries[at];
-            bool changed = mine.Name != was.Name || !SameServer(mine, was);
+            bool changed = mine.Name != was.Name || !SameServer(mine, was), files = mine.Files != was.Files || mine.AnyFiles != was.AnyFiles;
             if (!same.TryGetValue(was.Id, out var their))
             {
-                if (!changed && mine.LastUsed == was.LastUsed) entries.RemoveAt(at);
+                if (!changed && !files && mine.LastUsed == was.LastUsed) entries.RemoveAt(at);
                 continue;
             }
             var joined = changed ? mine with { Unknown = their.Unknown } : their with { Id = mine.Id };
+            joined = files ? joined with { Files = mine.Files, AnyFiles = mine.AnyFiles } : joined with { Files = their.Files, AnyFiles = their.AnyFiles };
             // what was learned belongs to the address
             if (!changed && SameServer(mine, their) && mine.Kind != was.Kind) joined = joined with { Kind = mine.Kind };
             if (SameServer(mine, their) && Later(mine.LastUsed, their.LastUsed) is { } used) joined = joined with { LastUsed = used };
@@ -288,9 +308,25 @@ public sealed class ServerList
     public bool Learn(int index, ServerKind kind)
     {
         if (kind == ServerKind.Unknown || entries[index].Kind == kind) return false;
-        entries[index] = entries[index] with { Kind = kind };
+        entries[index] = entries[index] with { Kind = kind, AnyFiles = false };
         return true;
     }
+
+    /// <summary>Gives the entry its own folder of game files, null = the one of all servers.</summary>
+    public void UseFiles(int index, string folder)
+    {
+        if (entries[index].Files != folder) entries[index] = entries[index] with { Files = folder, AnyFiles = false };
+    }
+
+    /// <summary>The folder of the server at this address, null = the one of all servers; of several entries the one used last counts.</summary>
+    public string FilesOf(string host, int port) =>
+        entries.Where(e => e.Port == port && string.Equals(e.Host, host, StringComparison.OrdinalIgnoreCase)).MaxBy(e => e.LastUsed ?? DateTime.MinValue)?.Files;
+
+    /// <summary>The player connects to it with files of the other version, and is not asked again.</summary>
+    public void AllowFiles(int index) => entries[index] = entries[index] with { AnyFiles = true };
+
+    /// <summary>The file could not be read, or not as a list: its servers are not known here.</summary>
+    public bool Lost => damagedPath != null || unreadPath != null;
 
     /// <summary>Appends a checked entry. False with the key of a text (<see cref="LaunchText"/>) when the name or the address is not usable.</summary>
     public bool Add(string name, string address, out string problem)
@@ -308,7 +344,7 @@ public sealed class ServerList
         if (!TryEntry(name, address, out var entry, out problem)) return false;
         // another address is another server: what was learned of the old one goes
         var old = entries[index];
-        entries[index] = old.Host == entry.Host && old.Port == entry.Port ? old with { Name = entry.Name } : entry with { Unknown = old.Unknown, Id = old.Id };
+        entries[index] = old.Host == entry.Host && old.Port == entry.Port ? old with { Name = entry.Name } : entry with { Unknown = old.Unknown, Id = old.Id, Files = old.Files };
         return true;
     }
 

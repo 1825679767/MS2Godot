@@ -119,7 +119,7 @@ public class LayoutCodecTests
             for (int m = 0; m < moves.Length; m++)
             {
                 var v = moves[m];
-                var want = new LayoutSymbol.Move((int)v["frame"], (bool?)v["hasMatrix"] == true ? MatrixOf(v["matrix"]) : null, TintOf(v["color"]), (bool?)v["visible"], Greys(v["filters"]));
+                var want = new LayoutSymbol.Move((int)v["frame"], (bool?)v["hasMatrix"] == true ? MatrixOf(v["matrix"]) : null, TintOf(v["color"]), (bool?)v["visible"], Greys(v["filters"]), (int?)v["blend"]);
                 if (Say($"{at}move {m}", want, k.Moves[m]) is { } md) return md;
             }
         }
@@ -219,7 +219,7 @@ public class LayoutCodecTests
                         {
                             ["name"] = "m_a", ["class"] = "B", ["id"] = 1, ["depth"] = 2, ["first"] = 0, ["last"] = 2, ["clipDepth"] = 4, ["visible"] = false,
                             ["blend"] = 8, ["matrix"] = Matrix(), ["color"] = Color(), ["filters"] = Filters(),
-                            ["moves"] = new JsonArray(new JsonObject { ["frame"] = 1, ["hasMatrix"] = true, ["matrix"] = Matrix(), ["color"] = Color(), ["visible"] = true, ["filters"] = Filters() }),
+                            ["moves"] = new JsonArray(new JsonObject { ["frame"] = 1, ["hasMatrix"] = true, ["matrix"] = Matrix(), ["color"] = Color(), ["visible"] = true, ["blend"] = 1, ["filters"] = Filters() }),
                         }),
                     },
                 },

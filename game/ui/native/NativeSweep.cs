@@ -24,6 +24,9 @@ public sealed class NativeSweep
         public NativePicture At(int frame) => Pictures[Pictures.Length == 1 ? 0 : Math.Max(0, frame - First) % Pictures.Length];
         public bool Add;
         public (Transform2D Xf, Color Mul)[] Frames;
+        /// <summary>What each frame adds to the picture's colours, null when none does. <see cref="Draw"/> has no use for it: a canvas
+        /// item's colour only multiplies.</summary>
+        public Color[] Adds;
     }
 
     public readonly List<Part> Parts = new();
@@ -104,7 +107,7 @@ public sealed partial class NativePictures
 {
     readonly Dictionary<string, NativeSweep> sweeps = new();
 
-    /// <summary>The symbol's moving pictures, those under a mask with its shape. A mask is taken as its outline's hull. With
+    /// <summary>The symbol's moving pictures, those under a mask with its shape (<see cref="Outline"/>). With
     /// <paramref name="added"/> every part must be an added one: the caller draws them all into one additive layer.</summary>
     public NativeSweep Sweep(string symbol, bool added = false)
     {
@@ -139,31 +142,37 @@ public sealed partial class NativePictures
             for (int i = 0; i < count; i++)
             {
                 var picture = pictures[i] = new NativePicture();
-                Walk(new Walker { Owner = this, To = picture }, scope, id, i, Transform2D.Identity);
+                // its own scale goes along for a picture with a grid, whose corners that scale leaves as they are
+                Walk(new Walker { Owner = this, To = picture }, scope, id, i, Transform2D.Identity, NativeArt.Matrix(c.Place));
                 if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
             }
-            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = FramesOf(c, s.Frames) });
+            var (frames, adds) = FramesOf(c, s.Frames);
+            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = frames, Adds = adds });
         }
         return s;
     }
 
-    /// <summary>The place and the colour a child has in each frame, up to its last.</summary>
-    static (Transform2D, Color)[] FramesOf(LayoutSymbol.Child c, int count)
+    /// <summary>The place and the colour a child has in each frame, up to its last, and what each adds to the colours
+    /// (<see cref="NativeSweep.Part.Adds"/>).</summary>
+    static ((Transform2D, Color)[] Frames, Color[] Adds) FramesOf(LayoutSymbol.Child c, int count)
     {
         var frames = new (Transform2D, Color)[Math.Min(count - 1, c.Last) + 1];
-        var (xf, col, shown) = (NativeArt.Matrix(c.Place), NativeArt.Mul(c.Color), c.Visible);
+        Color[] adds = null;
+        var none = new Color(0, 0, 0, 0);
+        var (xf, col, plus, shown) = (NativeArt.Matrix(c.Place), NativeArt.Mul(c.Color), NativeArt.Plus(c.Color), c.Visible);
         int next = 0;
         for (int i = 0; i < frames.Length; i++)
         {
             for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
             {
                 if (c.Moves[next].Place is { } mx) xf = NativeArt.Matrix(mx);
-                if (c.Moves[next].Color is { } mc) col = NativeArt.Mul(mc);
+                if (c.Moves[next].Color is { } mc) (col, plus) = (NativeArt.Mul(mc), NativeArt.Plus(mc));
                 if (c.Moves[next].Visible is { } v) shown = v;
             }
             frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
+            if (plus != none) (adds ??= new Color[frames.Length])[i] = plus;
         }
-        return frames;
+        return (frames, adds);
     }
 
     readonly Dictionary<string, NativeSweep> tracks = new();
@@ -197,17 +206,33 @@ public sealed partial class NativePictures
                 if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
                 pictures = new[] { picture };
             }
-            s.Parts.Add(new NativeSweep.Part { Name = string.IsNullOrEmpty(c.Name) ? null : c.Name, Depth = c.Depth, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = FramesOf(c, s.Frames) });
+            var (frames, adds) = FramesOf(c, s.Frames);
+            s.Parts.Add(new NativeSweep.Part { Name = string.IsNullOrEmpty(c.Name) ? null : c.Name, Depth = c.Depth, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = frames, Adds = adds });
         }
         return s;
     }
 
+    /// <summary>A mask's shape: the hull of its outline, which has far fewer corners than the outline's pixel steps. A single outline
+    /// that leaves much of its hull free (the plus of a pad's cross button) is taken as it is.</summary>
     static Vector2[] Outline(LayoutSymbol shape, Transform2D xf)
     {
         var all = new List<Vector2>();
-        foreach (var p in shape?.Paths ?? [])
+        var paths = shape?.Paths ?? [];
+        foreach (var p in paths)
             foreach (var at in Points(p)) all.Add(xf * at);
-        var hull = Geometry2D.ConvexHull(all.ToArray());        // closed: its first point is its last again
-        return hull.Length > 1 && hull[0] == hull[^1] ? hull[..^1] : hull;
+        var hull = Open(Geometry2D.ConvexHull(all.ToArray()));
+        if (paths.Length != 1) return hull;
+        var own = Open(all.ToArray());
+        return Area(own) < Area(hull) * 0.85f ? own : hull;
+
+        // closed: its first point is its last again
+        static Vector2[] Open(Vector2[] line) => line.Length > 1 && line[0] == line[^1] ? line[..^1] : line;
+
+        static float Area(Vector2[] line)
+        {
+            float sum = 0;
+            for (int i = 0; i < line.Length; i++) sum += line[i].Cross(line[(i + 1) % line.Length]);
+            return Math.Abs(sum) / 2;
+        }
     }
 }

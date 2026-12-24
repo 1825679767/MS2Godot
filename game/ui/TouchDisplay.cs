@@ -18,7 +18,14 @@ public static class TouchDisplay
     public static bool TestDevice;
 
     /// <summary>The on-screen controls are possible here: a phone or tablet with a touch screen.</summary>
-    public static bool Device => TestDevice || (OS.HasFeature("mobile") && DisplayServer.IsTouchscreenAvailable());
+    public static bool Device => TestDevice || TestRun.Device || (OS.HasFeature("mobile") && DisplayServer.IsTouchscreenAvailable());
+
+    /// <summary>Apart from the others, for it is asked before a check has set those.</summary>
+    static class TestRun
+    {
+        /// <summary>A desktop stands in for a phone or a tablet through a whole run (MS2_TOUCH_DEVICE=1).</summary>
+        internal static readonly bool Device = TestHooks.Env(Hook.TOUCH_DEVICE) == "1";
+    }
 
     /// <summary>Read when first asked for: a check sets the variables in its own start.</summary>
     static class Test

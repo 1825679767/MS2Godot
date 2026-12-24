@@ -115,6 +115,15 @@ public class TouchKeysTests
     }
 
     [Test]
+    public void AHeldFingerMeansThePlayerATapMeans()
+    {
+        Assert.That(TouchRoute.Held(met: 7, tapped: 9), Is.EqualTo(9), "the ray meets the player behind the one that a tap means");
+        Assert.That(TouchRoute.Held(met: 0, tapped: 9), Is.EqualTo(9), "the ray meets one's own figure");
+        Assert.That(TouchRoute.Held(met: 7, tapped: 0), Is.EqualTo(7), "a tablet, where a tap means nobody");
+        Assert.That(TouchRoute.Held(met: 0, tapped: 0), Is.Zero);
+    }
+
+    [Test]
     public void WindowsGetAFingerBeforeTheControls()
     {
         Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, true, true), Is.EqualTo(TouchOwner.Ui));

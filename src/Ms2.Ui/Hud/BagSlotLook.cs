@@ -140,11 +140,11 @@ public sealed class BagSlotLook
     internal static int Int(List<(string, object)> members, string name) => Find(members, name, out var v) && v is not (null or string) ? Convert.ToInt32(v) : 0;
     internal static string Text(List<(string, object)> members, string name) => Find(members, name, out var v) ? v as string : null;
 
-    /// <summary>The cooldown's text: whole seconds, tenths under one second, else whole minutes, hours or days.</summary>
+    /// <summary>The cooldown's text: whole seconds, tenths under one second (a bare 0 at the last), else whole minutes, hours or days.</summary>
     public string CooldownText(float remain) => remain switch
     {
         <= 0 => "",
-        < 1 => (Math.Floor(remain * 10) / 10).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture),
+        < 1 => (Math.Floor(remain * 10) / 10).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
         < 60 => (int)remain + Sec,
         < 3600 => (int)(remain / 60) + Min,
         < 86400 => (int)(remain / 3600) + Hour,

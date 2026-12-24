@@ -91,7 +91,8 @@ public partial class GameFlow : Node
         ReadAheadLoginBgm();   // every start reaches the login screen: its music's first read overlaps the UI layers' load below
         string liveLogin = Net.LiveSession.CommandLineLogin;
         string firstScene = GetTree().CurrentScene?.SceneFilePath;
-        var start = LaunchRoute.Decide(firstScene, liveLogin, shotDir != null, null);
+        var start = LaunchRoute.Decide(firstScene, liveLogin, shotDir != null, RunFiles.TakeServer());
+        if (start.Server is { } own) Net.LiveSession.UseServer(own.Host, own.Port);     // chosen before the game started again with its files
         if (start.Mode == LaunchMode.Launcher) { ChooseNextBackdrop(); Ui.LauncherScene.Prepare(); }   // read while the UI layers load
         Ui.MessageBoxLayer.Ensure(this);   // CUIService::CreateAllDialogs registers the one message box layer (uiservice.cpp:2345)
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)

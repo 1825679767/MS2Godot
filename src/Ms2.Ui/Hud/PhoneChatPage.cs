@@ -108,6 +108,7 @@ public abstract class PhoneChatPage : ITalkView
     public abstract string ShownLabel(int tab);
     /// <summary>Something new waits in the tab.</summary>
     public abstract bool Marked(int tab);
+    internal abstract void MarkScripted(int tab, bool on);
     public abstract int ChosenTab { get; }
     public abstract void Choose(int tab);
 }
@@ -131,6 +132,7 @@ public sealed class PhoneTalkPage(PhoneChat chat) : PhoneChatPage(chat), IChatVi
     public string TabLabel(int index) => index >= 0 && index < tabs.Length ? tabs[index] : "";
     public override string ShownLabel(int tab) => TabLabel(tab) is var label && label.StartsWith('$') ? Chat.Localized(label) : label;
     public override bool Marked(int tab) => tab >= 0 && tab < blinks.Length && blinks[tab];
+    internal override void MarkScripted(int tab, bool on) => blinks[tab] = on;
     public override int ChosenTab => selectedTab;
     /// <summary>The player may delete the tab.</summary>
     public bool Closes(int tab) => tab >= 0 && tab < closes.Length && closes[tab];
@@ -262,6 +264,7 @@ public sealed class PhoneGroupPage(PhoneChat chat) : PhoneChatPage(chat), IGroup
     public override int TabCount => 1;
     public override string ShownLabel(int tab) => Header.Name ?? "";
     public override bool Marked(int tab) => Unread > 0;
+    internal override void MarkScripted(int tab, bool on) => Unread = on ? 3 : 0;
     public override int ChosenTab => 0;
     public override void Choose(int tab) { }
 
