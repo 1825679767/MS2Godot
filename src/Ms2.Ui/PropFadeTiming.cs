@@ -49,6 +49,13 @@ public static class PropFadeTiming
 
     /// <summary>UpdateFadeOut's alpha: 1 - ratio, kept within [floor, 1].</summary>
     public static float OutAlpha(float ratio, float floor) => Math.Clamp(1f - ratio, floor, 1f);
+    /// <summary>Whether a fade-out whose timer has run out still shows more than its floor, so one last step sets the floor
+    /// (the original leaves what the last running frame set, <see cref="OutAlpha"/> one frame before the end; a hitch can also
+    /// pass the quick fade's whole timer).</summary>
+    public static bool EndOut(float shown, float floor) => shown > floor;
+    /// <summary>Whether anything of a prop at this alpha is seen: below half a step of an 8-bit colour it draws nothing (the
+    /// props whose floor is 0 or 0.0001).</summary>
+    public static bool Drawn(float alpha) => alpha >= 0.5f / 255f;
     /// <summary>UpdateFadeIn's alpha: the ratio, kept within [floor, 1].</summary>
     public static float InAlpha(float ratio, float floor) => Math.Clamp(ratio, floor, 1f);
 

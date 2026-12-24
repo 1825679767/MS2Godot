@@ -49,7 +49,7 @@ public class TwoDEventSoundTests
             Assert.That(resolved, Is.GreaterThan(korean), "the region's voice language resolves the voice parts");
         }
         var aura = effects.Get("ch/quest/eff_quest_fullaura_gray_start.xml").First(p => p.Type == "soundEvent");
-        var auraClip = lib.ResolveEvent(aura.SoundGroup == null ? aura.SoundEvent : aura.SoundGroup + "/" + aura.SoundEvent);
+        var auraClip = AudioData.AnyClip(lib, aura.SoundGroup == null ? aura.SoundEvent : aura.SoundGroup + "/" + aura.SoundEvent);
         Assert.That(auraClip.Is2D, Is.True);
         Assert.That(auraClip.AudibilityAt(1, 5000), Is.EqualTo(1f));
     }
@@ -72,7 +72,7 @@ public class TwoDEventSoundTests
         var sounds = (new EffectTable(packs).Get(name) ?? []).Where(p => p.Type == "soundEvent").ToList();
         Assert.That(sounds, Has.Count.EqualTo(1), env);
         Assert.That(sounds[0].AttachToNode, Is.False, env);
-        var clip = lib.ResolveEvent(sounds[0].SoundGroup == null ? sounds[0].SoundEvent : sounds[0].SoundGroup + "/" + sounds[0].SoundEvent);
+        var clip = AudioData.AnyClip(lib, sounds[0].SoundGroup == null ? sounds[0].SoundEvent : sounds[0].SoundGroup + "/" + sounds[0].SoundEvent);
         Assert.That(clip, Is.Not.Null, env);
         Assert.That(clip.Is2D, Is.True, env);
         Assert.That(clip.AudibilityAt(1, 20000), Is.EqualTo(1f), env);
@@ -83,7 +83,7 @@ public class TwoDEventSoundTests
         int resolved = 0, twoD = 0, withCurve = 0;
         foreach (var ev in events)
         {
-            var clip = lib.ResolveEvent(ev);
+            var clip = AudioData.AnyClip(lib, ev);
             if (clip == null) continue;
             resolved++;
             if (!clip.Is2D) continue;

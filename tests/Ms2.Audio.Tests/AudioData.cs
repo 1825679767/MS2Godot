@@ -24,4 +24,15 @@ static class AudioData
     }
 
     public static bool IsKr() => IsKr(DataPacks());
+
+    /// <summary>The data's sound library with the voices it has: Korean ones, or the English ones of the GMS2 data.</summary>
+    public static SoundLibrary Library()
+    {
+        string sound = Path.Combine(DataSets.Dir(), "Sound");
+        if (!File.Exists(Path.Combine(sound, "MS2Sound.fev"))) NUnit.Framework.Assert.Ignore($"no Sound/MS2Sound.fev under {DataSets.Var}");
+        return new SoundLibrary(sound, File.Exists(Path.Combine(sound, "MS2Sound_Voice_Kor_def.fsb")) ? 0 : 2);
+    }
+
+    /// <summary>A clip of the event at its own volume, whatever a play of it would pick; null when it has no sound.</summary>
+    public static SoundClip AnyClip(SoundLibrary lib, string path) => lib.ResolveEventClips(path)?.FirstOrDefault(c => c != null);
 }

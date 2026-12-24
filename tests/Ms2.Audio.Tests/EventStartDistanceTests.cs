@@ -25,7 +25,7 @@ public class EventStartDistanceTests
         return new SoundLibrary(soundDir, AudioData.IsKr(AudioData.Packs(d)) ? 0 : 2);
     }
 
-    static SoundClip Clip(SoundLibrary lib, string path) => lib.ResolveEvent(path) ?? throw new AssertionException($"{path} plays nothing");
+    static SoundClip Clip(SoundLibrary lib, string path) => AudioData.AnyClip(lib, path) ?? throw new AssertionException($"{path} plays nothing");
 
     /// <summary>What a started sound is heard at: its own volume, its category's slider, its curve; 0 when it does not start
     /// there.</summary>

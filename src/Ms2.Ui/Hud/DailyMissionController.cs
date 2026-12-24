@@ -160,6 +160,10 @@ public sealed class DailyMissionController : UiController
         }
     }
 
+    /// <summary>The daily missions' reset (OnQuest mode 0x19 sets DAT_143abdf50 to 7, questmanager_2.cpp:1107): the next frame
+    /// refills the point bar, the list and the counts.</summary>
+    public void OnMissionsReset() => Pending = 7;
+
     /// <summary>
     /// SendQuest (@0x140c00070): a quest the character has, complete, with data: Quest 0x18 with it.
     /// </summary>

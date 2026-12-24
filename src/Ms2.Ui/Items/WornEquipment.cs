@@ -222,6 +222,16 @@ public sealed partial class WornEquipment
         if (d.EquipSubtype == 0x16) return At(8, layer) ?? At(9, layer);
         return At(models.Get(d.ItemPreset)?.FirstSlotType ?? 0, layer);             // GetModelOrEmpty: no model, no groups
     }
+
+    /// <summary>The worn item a shop shows beside <paramref name="item"/> (FUN_141349210, unit_141347b10.cpp:393-418), in its layer:
+    /// subtype 0x1f / 0x22 the right hand, with Shift the left one; else its own slot only (CItem::FUN_140527a20), without
+    /// <see cref="ForCompare"/>'s second slots. The equipment has to be made with the models, so that an item is at every slot it covers.</summary>
+    public Item InSlotOf(Item item, ItemModelTable models, bool shiftHeld)
+    {
+        if (item == null) return null;
+        int slot = item.Data.EquipSubtype is 0x1f or 0x22 ? (shiftHeld ? 4 : 5) : models.Get(item.Data.ItemPreset)?.FirstSlotType ?? 0;
+        return At(slot, item.Data.HasSkinType ? 1 : 0);
+    }
     /// <summary>
     /// The worn items' part of CEquipment::GetAbilityTotal (equipment.cpp:740), the record's m_3b0: the m_abilities sum of
     /// CEquipment::FUN_1411e76c0 (equipment.cpp:2921). Per item of layers 0 and 1 (layer 2 only counts set items there) the
@@ -272,8 +282,7 @@ public sealed partial class WornEquipment
             if (slotDisabled != null && slotDisabled(ItemSlot(it.Data, e.Slot, models))) continue;
             if ((e.Slot == EquipSlot.PA && it.Data.EquipSubtype == 0x16) || (e.Slot == EquipSlot.LH && IsTwoHanded(it.Data, models)))
                 continue;
-            foreach (var g in e.Options.Special) foreach (var (k, v) in g) Add(k, v);
-            if (!pvpField) foreach (var (k, v) in e.LimitBreak.Special) Add(k, v);
+            AddSpecials(e, !pvpField, Add);
         }
         // CSetItemManager::Refresh (@0x1407b0750, setiteminfo_2.cpp:225-270) + GetSpecialAbility (@0x1407b0cb0, :313)
         if (setCounts != null && setCounts.Count > 0)
@@ -316,13 +325,26 @@ public sealed partial class WornEquipment
     {
         var item = pet.Item;
         if (item == null) return;
-        foreach (var g in item.Options.Special) foreach (var (k, v) in g) add(k, v);
-        foreach (var (k, v) in item.LimitBreak.Special) add(k, v);
+        AddSpecials(item, true, add);
         int levels = (ushort)item.PetLevel - 1;
-        var first = item.Options.Special.Length > 0 ? item.Options.Special[0] : null;
-        if (first == null) return;
-        foreach (var (k, v) in first)
-            if (v != 0) add(k, (int)(v * (double)pet.Factor + 1e-06) * levels);
+        if (item.Options.Special.Length == 0) return;
+        foreach (int k in item.Options.Special[0].Keys)
+        {
+            var v = ItemOptionReader.Special(item.Options, 0, k).Value;
+            // a GMS2 rate grows by a whole step of the fraction, which is 0 (ItemTooltip.PetConstantRow)
+            if (v.IsSet) add(k, (int)(v.Amount * (double)pet.Factor + 1e-06) * levels * (v.HasRate ? 1000 : 1));
+        }
+    }
+
+    /// <summary>CItemOption::SumSpecialValue of an item's counting groups and, when asked, its limit break's special options; a GMS2 record's
+    /// rate in thousandths, as the sum's other terms are.</summary>
+    static void AddSpecials(EquipItem item, bool limitBreak, Action<int, int> add)
+    {
+        for (int group = 0; group < item.Options.Special.Length; group++)
+            if (ItemOptionReader.Counts(item.Options, group))
+                foreach (int k in item.Options.Special[group].Keys) add(k, ItemOptionReader.Special(item.Options, group, k).Value.Units);
+        if (limitBreak)
+            foreach (int k in item.LimitBreak.Special.Keys) add(k, ItemOptionReader.LimitBreakSpecial(item, k).Units);
     }
 
     /// <summary>CSetItemManager::GetSpecialAbility (@0x1407b0cb0, setiteminfo_2.cpp:313): computes only the active

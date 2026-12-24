@@ -229,6 +229,8 @@ public sealed class ItemData
     /// <summary>CItemData::GetOptionLevelFactor (@0x14053f0a0, commonfiles/itemdata.cpp:1663): optionLevelFactor when non-zero, else optionLevel.</summary>
     public int EffectiveOptionLevelFactor => OptionLevelFactor == 0 ? OptionLevel : OptionLevelFactor;
     public string VariationTable = "";
+    /// <summary>GMS2 item files only: &lt;option static&gt;, the code of the static group's rows (itemoption/option/static/), 0 for none.</summary>
+    public int StaticId;
     /// <summary>The name of the first &lt;slots&gt;/&lt;slot&gt; of the item itself (GMS2 data names the model slot in the item file): HR, FD, CP, or empty.</summary>
     public string FirstSlot = "";
     /// <summary>The score's &lt;MusicScore isCustomNote&gt;: the item's table/musicscore.xml row, else the item file's own (<see cref="LoadMusicScore"/>).</summary>
@@ -377,6 +379,7 @@ public sealed class ItemData
             Int(opt, "optionLevelFactor", ref d.OptionLevelFactor);
             Int(opt, "optionID", ref d.OptionId);
             Int(opt, "constantMakeType", ref d.ConstantMakeType);
+            Int(opt, "static", ref d.StaticId);
         }
         if (env.Element("AdditionalEffect") is { } ae)
         {
@@ -578,6 +581,14 @@ public sealed class ItemData
     /// <summary>The item was read from a GMS2 per-item file (<see cref="FillGms2File"/>): the GMS2 client's rules hold for it.</summary>
     public bool IsGms2File => gms2File != null;
 
+    /// <summary>The trade and main stat rules of a GMS2 item file; null on the KMS data (<see cref="LoadGms2Rules"/>).</summary>
+    public Gms2ItemRules Gms2;
+
+    /// <summary>Reads <see cref="Gms2"/> from the item's environment, with the transfer type's NA form
+    /// (<see cref="Gms2ItemRules.Load"/>); only on the GMS2 per-item path.</summary>
+    internal void LoadGms2Rules(XElement env, bool globalTransferType, bool globalTransferTypeNA) =>
+        Gms2 = Gms2ItemRules.Load(env, globalTransferType, globalTransferTypeNA, ref TransferType);
+
     /// <summary>property@survival (the GMS2 &lt;property&gt; reader @0x140351a8d keeps it at +0x38 of the block, data+0x320).</summary>
     public int Survival;
     /// <summary>property@skin (the GMS2 reader @0x1403519a9 keeps it at +0x18 of the block, data+0x300; skinType is the next field,
@@ -774,9 +785,11 @@ public sealed class ItemData
     /// CItemData::HasStat (itemdata.cpp:1849): the stat is the part's own base stat, which the tooltip's constant rows
     /// leave out: 0x1b and 0x1c for a weapon (FUN_14053d760 :999, equip subtype 0x1e-0x22 or 0x32-0x38), else the
     /// subtype's one (FUN_14053f7c0): 0xc / 0x14 0x1a, 0x12 / 0x13 0x19, 0xd-0x11 / 0x15 / 0x16 / 0x29 0x14, 0x28 0x18.
+    /// A GMS2 item's is the one its file names (<see cref="Gms2ItemRules.IsMainStat"/>).
     /// </summary>
     public bool HasStat(int stat)
     {
+        if (Gms2 != null) return Gms2.IsMainStat(stat);
         int sub = EquipSubtype;
         if ((stat == 0x1b || stat == 0x1c) && Type == 1 && (sub >= 0x1e && sub <= 0x22 || sub >= 0x32 && sub <= 0x38)) return true;
         int own = sub switch
@@ -1100,15 +1113,20 @@ public sealed class ItemDataTable
 
     /// <summary>LobbyFeatures GlobalTransferType (feature 0x84), asked once: 0 not asked yet, 1 off, 2 on. An int, so a thread
     /// never reads half of another's write.</summary>
-    int globalTransferType;
+    int globalTransferType, globalTransferTypeNA;
 
-    bool GlobalTransferType()
+    bool GlobalTransferType() => FeatureOnce(ref globalTransferType, "GlobalTransferType");
+
+    /// <summary>The GMS2 table's GlobalTransferTypeNA (its feature 0x93; the KMS table has no such name).</summary>
+    bool GlobalTransferTypeNA() => FeatureOnce(ref globalTransferTypeNA, "GlobalTransferTypeNA");
+
+    bool FeatureOnce(ref int kept, string name)
     {
-        int v = System.Threading.Volatile.Read(ref globalTransferType);
+        int v = System.Threading.Volatile.Read(ref kept);
         if (v == 0)
         {
-            v = LobbyFeatures.IsEnabled(packs, "GlobalTransferType") ? 2 : 1;
-            System.Threading.Volatile.Write(ref globalTransferType, v);
+            v = LobbyFeatures.IsEnabled(packs, name) ? 2 : 1;
+            System.Threading.Volatile.Write(ref kept, v);
         }
         return v == 2;
     }
@@ -1125,7 +1143,10 @@ public sealed class ItemDataTable
         if (perItemRows.TryGetValue(id, out var d)) return d;
         if (GameStrings.Parse(packs.Read("Xml", entry))?.Root is { } root
             && FeatureElements.SelectEnvironment(packs, root) is { } env)
+        {
             d = ItemData.Load(id, env, GlobalTransferType());
+            d.LoadGms2Rules(env, GlobalTransferType(), GlobalTransferTypeNA());
+        }
         d?.FillGms2File();
         d?.FillEquipSubtype();
         d?.FillBoxType();

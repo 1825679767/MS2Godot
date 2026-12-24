@@ -190,7 +190,8 @@ public sealed class NpcRow
     /// m_strRankIcon is in the recovered client source.</summary>
     public string RankIcon = "";
     /// <summary>The environment's checkCameraDistance and extraCameraDistance (CNpcData m_fCheckCameraDistance / m_fExtraCameraDistance,
-    /// npcdata.cpp:1468-1469, floats; 0 when absent, the ctor's :652). No reader is in the recovered client source.</summary>
+    /// npcdata.cpp:1468-1469, floats; 0 when absent, the ctor's :652). The world update reads both (worldservice_1.cpp:9690-9780):
+    /// an own player within the check distance of the npc gives the camera the extra distance (<see cref="CameraExtraSources"/>).</summary>
     public float CheckCameraDistance, ExtraCameraDistance;
     /// <summary>The environment's bossNotify (CNpcData m_bBossNotify, npcdata.cpp:1491, false when absent): CSceneStateGame::OnWorldShareInfo
     /// (scenestategame.cpp:9766) drops a special npc's world share info unless it is set; the rest of that handler (the world map tile, the visited

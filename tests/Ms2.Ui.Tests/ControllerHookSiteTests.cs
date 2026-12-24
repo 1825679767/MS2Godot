@@ -83,6 +83,7 @@ public class ControllerHookSiteTests
         ("Its own way when unset: the hook replaces the class's answer, the game uses the class's.",
             "BreakableObjects.Pick MicrogameManager.WithinDistance SmartPushField.Interaction WorldMapQuests.QuestName"),
         ("The answer is the same without it: the item lock is tested beside it.", "ItemBreakManager.TransferLocked"),
+        (InWorkPhone, "PhoneWindow.CloseAsked PhonePart.Hold"),
         ("Read only while the character list is open, where the session gives no name.", "MentoringBook.CharacterName"),
         ("Not reached in play: the client has no caller for it either, or the class is never made.",
             "PopupProfileImageMan.InParty IntroMovie.GoToScene"),
@@ -90,8 +91,6 @@ public class ControllerHookSiteTests
         ("A platform, a region or a device this client does not run as.",
             "CashMarketState.PickedUp KeyTable.ActionKeyMapsRebuilt NewsNotificationRouter.TokenRequested UgcManager.IsRegionCn"),
         ("Not ported: a vibrating entity keeps the field's model.", "FieldVibrates.ModelSet"),
-        ("Not ported: the basket's bill for a product with choices; the product goes into the basket at once.", "MarketBillParam.Cancel"),
-        (InWorkPhone, "PhoneWindow.CloseAsked PhonePart.Hold"),
     };
 
     /// <summary>In work elsewhere; may be set already: take the hook out of the list then.</summary>

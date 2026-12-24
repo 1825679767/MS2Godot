@@ -133,6 +133,10 @@ public sealed class JobData
     public uint StartField = 2000001;
     /// <summary>m_defaultWeaponSlot (+0x20, ctor @:140 = 1; "defaultWeaponSlot", :149): the magic scroll tab's first weapon slot.</summary>
     public int DefaultWeaponSlot = 1;
+    /// <summary>m_characterBGM (+0x44, "characterBGM", jobtable.cpp:148) and m_characterVoice (+0x18, "characterVoice", :151): the
+    /// music cue and the spoken line of the job on the job page of character creation; 0 and "" for none.</summary>
+    public int CharacterBgm;
+    public string CharacterVoice = "";
     /// <summary>m_skills / m_subSkills: std::map by skill id (insert keeps the first).</summary>
     readonly SortedDictionary<uint, JobSkillData> skills = new(), subSkills = new();
 
@@ -147,6 +151,7 @@ public sealed class JobData
         };
         if (e.Attribute("startField") != null) j.StartField = Xml.UInt(e, "startField");
         if (e.Attribute("defaultWeaponSlot") != null) j.DefaultWeaponSlot = Xml.Int(e, "defaultWeaponSlot");
+        j.LoadCharacterSound(e);
         if (e.Element("skills") is { } s)
             foreach (var v in s.Elements("v"))
             {
@@ -167,6 +172,7 @@ public sealed class JobData
     {
         var j = new JobData { JobGroupId = Xml.Int(e, "code") };
         if (subJobs != null && subJobs.TryGetValue(j.JobGroupId, out var sj)) { j.SubJob1 = sj[0]; j.SubJob2 = sj[1]; }
+        j.LoadCharacterSound(e);
         if (e.Attribute("startField") != null) j.StartField = Xml.UInt(e, "startField");
         // <learn level="N"><skill id>: every row is learnt with the rank. The KMS table has the same set as isLearn="1" (job 1:
         // 10000001, 10000011, 10000041 are learnt at the start, UsedPoint 0), and the fork's base skills are every learn row;
@@ -184,6 +190,12 @@ public sealed class JobData
                 maxLevels[d.SkillId] = (ushort)Xml.Int(v, "maxLevel");
             }
         return j;
+    }
+
+    void LoadCharacterSound(XElement e)
+    {
+        CharacterBgm = Xml.Int(e, "characterBGM");
+        CharacterVoice = (string)e.Attribute("characterVoice") ?? "";
     }
 
     /// <summary>GetSubJob @0x140643e60 (:181): 1 or 2, else none (0).</summary>

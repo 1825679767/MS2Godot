@@ -16,15 +16,6 @@ namespace Ms2.Ui.Items;
 /// </summary>
 public sealed partial class ItemTooltip
 {
-    /// <summary>s_wsKindLabel (FUN_1409e5480): kinds 0, 2 and 4 have a label; 1 and 3 are empty.</summary>
-    string KindLabel(int kind) => kind switch
-    {
-        0 => Common("s_tooltip_itemoption_kinds_constant"),                // 0xbf3
-        2 => Common("s_tooltip_itemoption_kinds_random"),                  // 0xbf4
-        4 => Common("s_tooltip_itemoption_kinds_merge_1step"),
-        _ => "",
-    };
-
     /// <summary>StringFormat(s_wsText0xbf8, value): one option row.</summary>
     string StatusRow(string value) => ClientFormat.Format(Common("s_tooltip_itemoption_stat_row"), value);
 
@@ -32,7 +23,8 @@ public sealed partial class ItemTooltip
     /// FUN_1409c7cc0 (astooltip.cpp:871), "itemMovie": without flag 0x40, the item data's movie, set even when empty. A UGC
     /// item (type 0x16) with a design shows the design's picture instead: the default blueprint picture while the file is
     /// being downloaded (CUgcManager::FUN_1418859f0, <see cref="UiModel.UgcBlueprintImage"/>), else the local file
-    /// (GetDownloadFilePath(9)); without a design the member is left out.
+    /// (GetDownloadFilePath(9)); without a design the member is left out. Ours: "" for a film or picture the packs lack
+    /// (<see cref="GameTables.TooltipMovie"/>), so no box stays empty.
     /// </summary>
     void SetItemMovie(Item item)
     {
@@ -45,7 +37,7 @@ public sealed partial class ItemTooltip
                 ? Tables.CommonResource("DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH") ?? "" : file ?? "";
             return;
         }
-        Data["itemMovie"] = item.Data.Movie;
+        Data["itemMovie"] = Tables.TooltipMovie(item.Data);
     }
 
     /// <summary>
@@ -67,7 +59,7 @@ public sealed partial class ItemTooltip
     {
         var o = Tables.ItemOptions;
         if (kind != 2)
-            return StatusRow(kind == 4 ? ClientFormat.Format(KindLabel(kind), text) : text);   // FUN_1409e5450: kind == 4
+            return StatusRow(kind == 4 ? ClientFormat.Format(Common(ItemOptionReader.LabelKey(false, kind, false)), text) : text);   // FUN_1409e5450: kind == 4
         var range = o.RandomOptionRange(item.Data, item.Rarity, stat, special);
         if (range.Last == value)
             return ClientFormat.Format(Common("s_tooltip_itemoption_stat_row_best"), ClientFormat.Format(Common("s_word_stat_max"), text));   // 0x48d
@@ -77,11 +69,12 @@ public sealed partial class ItemTooltip
     }
 
     /// <summary>FUN_140631600 (itemsocketsystemutil.cpp:2203): a stat value in its value text; a rate stat
-    /// (IsStatKindTwo) in tenths (FUN_1409e0bf0), else the int (FUN_1409e0970).</summary>
+    /// (IsStatKindTwo) in tenths (FUN_1409e0bf0), else the int (FUN_1409e0970). A KMS record's number, or one of our tables on either
+    /// data set, whose rate texts are their own on GMS2.</summary>
     internal string StatValue(int stat, int value)
     {
         var o = Tables.ItemOptions;
-        return o.IsStatRate(stat) ? ClientFormat.Format(o.StatValueText(stat), value / 10.0f) : ClientFormat.Format(o.StatValueText(stat), value);
+        return o.IsStatRate(stat) ? ClientFormat.Format(o.StatRateText(stat), value / 10.0f) : ClientFormat.Format(o.StatValueText(stat), value);
     }
 
     /// <summary>FUN_140631830 (itemsocketsystemutil.cpp:2227): a special value in its value text; a rate special
@@ -90,7 +83,7 @@ public sealed partial class ItemTooltip
     internal string SpecialValue(int special, int value, ItemData data)
     {
         var o = Tables.ItemOptions;
-        if (o.IsSpecialRate(special)) return ClientFormat.Format(o.SpecialValueText(special), value / 10.0f);
+        if (o.IsSpecialRate(special)) return ClientFormat.Format(o.SpecialRateText(special), value / 10.0f);
         if (Skills.SkillTierOptionTable.IsTierAbility(special)) return SkillTierText(special, value, data);
         return ClientFormat.Format(o.SpecialValueText(special), value);
     }
@@ -104,9 +97,9 @@ public sealed partial class ItemTooltip
     /// first line starts with the ability's name (GetSATypeName), each line then a newline, "   -" and s_item_opt_sa_skill_levelup_tier_v
     /// with the job's name (string table 6 of GetSubJob1), its skill names (table 4) joined by ", " (FUN_1406334d0 strips the
     /// leading comma, the space stays) and the value as an unsigned short; the player's own job group's line in
-    /// s_item_opt_sa_skill_levelup_tier_v_active.
+    /// s_item_opt_sa_skill_levelup_tier_v_active. A GMS2 option with a <paramref name="rate"/> takes the _r twins of the two texts.
     /// </summary>
-    internal string SkillTierText(int special, int value, ItemData data)
+    internal string SkillTierText(int special, int value, ItemData data, bool rate = false)
     {
         if (!model.HasLocalPlayer) return "";
         var result = new StringBuilder();
@@ -126,8 +119,8 @@ public sealed partial class ItemTooltip
             if (list.Length > 0 && list[0] == ',') list.Remove(0, 1);
             if (list.Length > 0 && list[^1] == ',') list.Remove(list.Length - 1, 1);
             if (result.Length == 0) result.Append(Tables.SpecialAbilityName(special));
-            string line = (result.Length != 0 ? "\n   -" : "") + CommonF("s_item_opt_sa_skill_levelup_tier_v", jobName, list.ToString(), (ushort)value);
-            if (mine) line = CommonF("s_item_opt_sa_skill_levelup_tier_v_active", line);
+            string line = (result.Length != 0 ? "\n   -" : "") + CommonF(rate ? "s_item_opt_sa_skill_levelup_tier_r" : "s_item_opt_sa_skill_levelup_tier_v", jobName, list.ToString(), (ushort)value);
+            if (mine) line = CommonF(rate ? "s_item_opt_sa_skill_levelup_tier_r_active" : "s_item_opt_sa_skill_levelup_tier_v_active", line);
             result.Append(line);
         }
         return result.ToString();
@@ -139,16 +132,17 @@ public sealed partial class ItemTooltip
     /// and multiplies by the float BasicOption.Rate (falling back to flat value when rate is 0). A zero truncated result formats
     /// s_word_stat_increase_near_zero (KMS 0x48c, GMS2 0x49f) with the stat's common text, else the int in its value text.
     /// </summary>
-    string EnchantStatText(Item item, int stat, int value, float rate = 0f)
+    string EnchantStatText(Item item, int stat, OptionValue option)
     {
         var opts = item.Record?.Options;
-        if (opts != null && opts.Stat.Length > 5)
+        int value = option.Value;
+        if (option.Global)
         {
-            if (MathF.Abs(rate) >= 1e-6f)
+            if (option.HasRate)
             {
-                int gb = (opts.Stat[0].TryGetValue(stat, out var v0) ? v0 : 0)
-                       + (opts.Stat[1].TryGetValue(stat, out var v1) ? v1 : 0);
-                long gextra = (long)((float)gb * rate);
+                int gb = (ItemOptionReader.Stat(opts, ItemOptionReader.Constant, stat)?.Value ?? 0)
+                       + (ItemOptionReader.Stat(opts, ItemOptionReader.Static, stat)?.Value ?? 0);
+                long gextra = (long)((float)gb * option.Rate);
                 if (gextra == 0) return ClientFormat.Format(Common("s_word_stat_increase_near_zero"), Tables.StatName(stat));
                 return ClientFormat.Format(Tables.ItemOptions.StatValueText(stat), (int)gextra);
             }
@@ -198,10 +192,7 @@ public sealed partial class ItemTooltip
         {
             var rows = new StringBuilder();
             foreach (int s in AtlMapOrder(enchantOptions.Keys))
-            {
-                float er = enchant != null && enchant.OptionRates.TryGetValue(s, out var r) ? r : 0f;
-                rows.Append(StatusRow(EnchantStatText(item, s, enchantOptions[s], er)));
-            }
+                rows.Append(StatusRow(EnchantStatText(item, s, ItemOptionReader.Enchant(rec, s))));
             if (rows.Length != 0)
             {
                 if (text.Length != 0) text.Append(separator);
@@ -232,24 +223,31 @@ public sealed partial class ItemTooltip
         var limit = rec?.LimitBreak;
         if (limit != null && limit.Level > 0)
         {
-            var rows = new StringBuilder();
-            foreach (var (s, v) in limit.Stat.OrderBy(p => p.Key))    // std::map: by key
-            {
-                float lr = limit.StatRate.TryGetValue(s, out var r) ? r : 0f;
-                rows.Append(StatusRow(s == 0x1c || s == 0x1b || s == 0x14 ? EnchantStatText(item, s, v, lr) : StatValue(s, v)));
-            }
-            foreach (var (s, v) in limit.Special.OrderBy(p => p.Key))
-            {
-                rows.Append(StatusRow(SpecialValue(s, v, d)));
-            }
+            string rows = LimitBreakRows(item, rec, d);
             if (rows.Length != 0)
             {
                 if (text.Length != 0) text.Append(separator);
-                text.Append(ClientFormat.Format(Common("s_tooltip_itemoption_unlimited"), limit.Level, rows.ToString()));
+                text.Append(ClientFormat.Format(Common("s_tooltip_itemoption_unlimited"), limit.Level, rows));
             }
         }
         if (d.IsPetItem) AppendPetExpGauge(item, text, separator);   // :1388-1431
         Data["itemStatus"] = text.ToString();
+    }
+
+    /// <summary>The rows of the limit break block. The global English text file has no string for the block itself, so these
+    /// rows are only seen where the text file has one.</summary>
+    internal string LimitBreakRows(Item item, Ms2.Net.Packets.EquipItem rec, ItemData d)
+    {
+        var limit = rec.LimitBreak;
+        var rows = new StringBuilder();
+        foreach (int s in limit.Stat.Keys.Order())    // std::map: by key
+        {
+            var v = ItemOptionReader.LimitBreak(rec, s);
+            rows.Append(StatusRow(IsRatioStat(s) ? EnchantStatText(item, s, v) : OptionText(s, 0, v, d)));
+        }
+        foreach (int s in limit.Special.Keys.Order())
+            rows.Append(StatusRow(OptionText(-1, s, ItemOptionReader.LimitBreakSpecial(rec, s), d)));
+        return rows.ToString();
     }
 
     /// <summary>
@@ -311,6 +309,8 @@ public sealed partial class ItemTooltip
     /// the data has (2 for stats 0x1b / 0x1c, else 1; the last such key wins), plus the random option pick count
     /// CItem::FUN_14052a060, plus the shown additional effects) as s_maid_recipe_item_option (0x7a8), and the socket max count
     /// (s_itemsocketsystem_socket_maxcount) unless flag 0x4000 is set, each in white.
+    /// The GMS2 client leaves out the main row's stat instead (<see cref="ItemData.HasStat"/>) and adds the static option pick count;
+    /// it has a "from - to" text for a count that is not fixed, which no row of the data needs.
     /// </summary>
     void SetItemStatusCount(Item item)
     {
@@ -321,7 +321,7 @@ public sealed partial class ItemTooltip
         int skip = 0;
         foreach (int s in AtlMapOrder(stats.Keys))
             if (d.HasStat(s)) skip = s == 0x1b || s == 0x1c ? 2 : 1;
-        int picks = Tables.ItemOptions.PickCount(d, item.Rarity) ?? 0;
+        int picks = (Tables.ItemOptions.PickCount(d, item.Rarity) ?? 0) + Tables.ItemOptions.StaticPickCount(d, item.Rarity);
         int additional = VisibleAdditionalEffectNames(d).Count;                 // :1526-1541
         uint total = (uint)(stats.Count + specials - skip + picks + additional);
         const string white = "<font color='#ffffff'>{0}</font>";

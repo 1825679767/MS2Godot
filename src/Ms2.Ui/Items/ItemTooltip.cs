@@ -197,12 +197,15 @@ public sealed partial class ItemTooltip
     public string UgcItemName(Ms2.Net.Packets.UgcLook look, string fallback) => UgcItemName(Tables, look, fallback);
 
     /// <inheritdoc cref="UgcItemName(Ms2.Net.Packets.UgcLook, string)"/>
-    public static string UgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback)
-    {
-        if (look.State == 2) return tables.Common(0xf4);
-        bool localPath = look.Flag30 != 0 && (look.Url.Contains("item/", StringComparison.Ordinal) || look.Url.Contains("blueprint/", StringComparison.Ordinal));
-        return localPath ? PlayerText.Escape(look.ItemName) : fallback;
-    }
+    public static string UgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback) =>
+        look.State != 2 && HasLocalPath(look) ? PlayerText.Escape(look.ItemName) : PlainUgcItemName(tables, look, fallback);
+
+    /// <summary><see cref="UgcItemName(Ms2.Net.Packets.UgcLook, string)"/> as its maker typed it, for a field that reads no markup.</summary>
+    public static string PlainUgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback) =>
+        look.State == 2 ? tables.Common(0xf4) : HasLocalPath(look) ? look.ItemName ?? "" : fallback;
+
+    static bool HasLocalPath(Ms2.Net.Packets.UgcLook look) =>
+        look.Flag30 != 0 && (look.Url.Contains("item/", StringComparison.Ordinal) || look.Url.Contains("blueprint/", StringComparison.Ordinal));
 
     /// <summary>
     /// CItem::GetMusicTitle (@0x1405296c0, item.cpp:2393): a custom score with its music block (FUN_140525680, m_spMusic)
@@ -258,10 +261,10 @@ public sealed partial class ItemTooltip
     /// (the full layout stops for any pet, the compact one after the size-up row of a type 1 pet); the full layout then
     /// stops for a ChatEmoticonAdd item (<see cref="ChatEmoticonStatText"/>, FUN_1409daff0) and a QuestStart item
     /// (CItemData::HasQuestStartFunction, itemdata.cpp:1093); both then take the constant-stat rows
-    /// (<see cref="SetConstantStat"/>) and last a score item's text (<see cref="ScoreStatText"/>, FUN_1409da1c0).
+    /// (<see cref="SetConstantStat"/>; a GMS2 item the stat its file names, <see cref="SetGms2MainStat"/>) and last a score item's text (<see cref="ScoreStatText"/>, FUN_1409da1c0).
     /// A type 1 (taming) pet's row is s_word_petlevel_sizeup with the pet level (FUN_1409d1d80 :2398-2410, FUN_1409d26d0 :2466-2480).
     /// A QuestStart item's row is the name of the quest its first argument names, set even when empty; an argument of 0
-    /// (FUN_1408d1fd0) goes on.
+    /// (FUN_1408d1fd0) goes on. The GMS2 client has no such row (@0x140538520).
     /// </summary>
     public void SetStatDescription(Item item)
     {
@@ -271,13 +274,15 @@ public sealed partial class ItemTooltip
         if (d.IsPetItem)
         {
             // CPetData m_nType 1: the size-up row (CItem::GetPetLevel, item.cpp:455, returns 0 when unset); any pet stops here in the full layout (the compact one stops after the row too)
-            if (Tables.Pets.Find((uint)d.PetId) is { Type: 1 })
+            bool sizeUp = Tables.Pets.Find((uint)d.PetId) is { Type: 1 };
+            if (sizeUp)
                 Data["statDescription"] = new Dictionary<string, object>
                 {
                     ["type"] = 0,
                     ["text"] = Ms2.Quest.ClientFormat.Format(Common("s_word_petlevel_sizeup"), (ushort)(item.Record?.PetLevel ?? 0)),
                 };
-            return;
+            // the GMS2 client's compact layout goes on for a pet of another type (@0x140538fa0)
+            if (sizeUp || d.Gms2 == null || (Flags & 0x800) == 0) return;
         }
         if ((Flags & 0x800) == 0)
         {
@@ -286,13 +291,13 @@ public sealed partial class ItemTooltip
                 Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = ChatEmoticonStatText(d) };
                 return;
             }
-            if (d.FunctionName == "QuestStart" && d.FunctionArgInt(0, 0) is var quest && quest != 0)
+            if (d.Gms2 == null && d.FunctionName == "QuestStart" && d.FunctionArgInt(0, 0) is var quest && quest != 0)
             {
                 Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = model.Quests?.QuestName(quest) ?? "" };
                 return;
             }
         }
-        if (SetConstantStat(item)) return;
+        if (d.Gms2 != null ? SetGms2MainStat(item) : SetConstantStat(item)) return;
         if (d.IsScoreItem)
         {
             string scoreText = ScoreStatText(item);
@@ -353,6 +358,7 @@ public sealed partial class ItemTooltip
         void Row(string title, string min, string max) => Data["statDescription"] = new Dictionary<string, object>
             { ["type"] = 2, ["title"] = title, ["extraup"] = 0, ["min"] = min, ["max"] = max };
         string Value(bool rate, long v) => rate ? RatePercent(v / 1000.0f) : IntText((int)v);
+        string Option(bool rate, OptionValue v) => v.Global ? v.HasRate ? RatePercent(v.Rate) : IntText(v.Value) : Value(rate, v.Value);
         if (d.Type == 1 && d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38)
         {
             if (d.ConstantId == 0) return true;
@@ -363,14 +369,14 @@ public sealed partial class ItemTooltip
         {
             if (d.ConstantId == 0) return true;
             var group = RecordOf(item).Options;
-            if (group != null && FirstOption(group.Special[0]) is (int sp, int spv) && sp != 0)
+            if (group != null && FirstOption(group.Special[0]) is (int sp, _) && sp != 0)
             {
-                string v = Value(o.IsSpecialRate(sp), spv);
+                string v = Option(o.IsSpecialRate(sp), ItemOptionReader.Special(group, 0, sp).Value);
                 Row(Tables.SpecialAbilityName(sp), v, v);
             }
-            if (group != null && FirstOption(group.Stat[0]) is (int st, int stv) && st != -1)
+            if (group != null && FirstOption(group.Stat[0]) is (int st, _) && st != -1)
             {
-                string v = Value(o.IsStatRate(st), stv);
+                string v = Option(o.IsStatRate(st), ItemOptionReader.Stat(group, 0, st).Value);
                 Row(Tables.StatName(st), v, v);
             }
         }
@@ -683,7 +689,7 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772), the "notExchange" part, set for every item but an install item
-    /// without a housing row (the client returns before it): with flag 0x2000 clear the trade, bind and move lines
+    /// without a housing row (the KMS client returns before it): with flag 0x2000 clear the trade, bind and move lines
     /// (<see cref="TradeText"/>, FUN_1409e6120), a skin item's dismantle line (FUN_1409d98a0, :3553: feature 0x3a and
     /// CItemBreakManager::CanBreakItem, <see cref="UiModel.CanBreakItem"/>) and its socket transfer line (feature 0xa7
     /// ItemSocketTransfer01); then the pet compose line (feature 0x8d, a type 0 pet of CPetDataTable) and the couple partner,
@@ -693,7 +699,7 @@ public sealed partial class ItemTooltip
     public void SetNotExchange(Item item)
     {
         var d = item.Data;
-        if (d.IsInstallItem && Tables.Housing?.Get(d.Id) == null) return;
+        if (d.IsInstallItem && d.Gms2 == null && Tables.Housing?.Get(d.Id) == null) return;
         var r = RecordOf(item);
         string text = "";
         if ((Flags & 0x2000) == 0)
@@ -701,22 +707,23 @@ public sealed partial class ItemTooltip
             var t = r.Transfer;
             bool locked = IsLocked(item);
             bool gems = ItemTradeRules.GemsTradeable(r.Socket, id => Tables.Items.Get(id), new DateTimeOffset(model.Now).ToUnixTimeSeconds());
-            // CanTradeItem (FUN_140633e40): the transfer's FUN_140635590, the gems, the enchant's IsEnabled
-            bool tradeable = ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
+            bool wornTakesTrade = Gms2WornTakesTrade(item);
+            // CanTradeItem (FUN_140633e40): the GMS2 client's worn item test, the transfer's FUN_140635590, the gems, the enchant's IsEnabled
+            bool tradeable = !wornTakesTrade && ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
             // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
             bool personal = d.ShopSell && !locked;
             // FUN_1409dfa50: the bind rule, the binding and its owner's name
             bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
             string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
             // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
-            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0;
-            text = TradeText(item, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
+            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0 && !wornTakesTrade;
+            text = TradeText(item, d, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
             if (model.IsFeatureEnabled(0x3a) && d.HasSkinType && model.CanBreakItem?.Invoke(item) != true)
                 text = Join(text, Common("s_invalid_break_skinitem"));                // 0xc44
-            // CanTransferSocket: m_b42 (read) and m_b41 (InitFromItem: CItemSocketTable::FUN_14062d980 with the rarity);
-            // the line is appended after a line break even to an empty text
-            if (model.IsFeatureEnabled(0xa7) && d.HasSkinType
-                && !(t.SocketTransferEnabled && Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled)))
+            // CanTransferSocket: m_b42 (read) and m_b41 (InitFromItem, NewSocketTransfer); the line is appended after a line break
+            // even to an empty text. The GMS2 client asks it of every item (@0x1405356e7), the KMS client of a skin item.
+            if (model.IsFeatureEnabled(0xa7) && (d.HasSkinType || d.Gms2 != null)
+                && !(t.SocketTransferEnabled && NewSocketTransfer(d, item.Rarity)))
                 text += "\n" + Common("s_word_item_limit_socket_transfer");
         }
         if (model.IsFeatureEnabled(0x8d) && d.IsPetItem && Tables.Pets.TypeOf((uint)d.PetId) == 0)
@@ -968,36 +975,34 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
-    /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18), a count of 1 for the counted types
-    /// (3 and 5, FUN_14053d800) unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
-    /// (FUN_14062d980, m_b41 = m_b42), the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter) and the gacha of
+    /// transfer type (<see cref="ItemTradeRules.RuleOf"/>) with <see cref="Item.MadeTransferRule"/>, the trades of a new item (<see cref="ItemTradeRules.NewTradeCount"/>)
+    /// unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), the socket flag
+    /// (<see cref="NewSocketTransfer"/>, m_b41 = m_b42), the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter) and the gacha of
     /// <see cref="Item.MadeGachaId"/> (CItem::SetGachaId). The other blocks are the constructor's (no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
     public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
     {
         var d = item.Data;
-        int rule = d.TransferType switch { 0 => 4, 1 => 0, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };
-        int count = item.MadeTransferCount is { } set ? (int)set : d.TransferType is 3 or 5 ? 1 : 0;
+        int rule = item.MadeTransferRule | ItemTradeRules.RuleOf(d, item.Rarity);
+        int count = item.MadeTransferCount is { } set ? (int)set : ItemTradeRules.NewTradeCount(d);
         var made = new Ms2.Net.Packets.EquipItem
         {
             Id = d.Id, Rarity = item.Rarity, GachaDismantleId = item.MadeGachaId,
-            Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
+            Transfer = { Rule = rule, Count = count, SocketTransferEnabled = NewSocketTransfer(d, item.Rarity) },
         };
         if (item.MadeBinding is { } bind)
         {
             made.Transfer.HasBinding = true; made.Transfer.BindingId = bind.Id; made.Transfer.BindingName = bind.Name ?? "";
         }
         // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption (itemoptiondata_3.cpp:342):
-        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2.
-        if (Tables.ItemOptions.ConstantOptions(d, item.Rarity) is var (stat, special))
-        {
-            foreach (var (k, v) in stat) made.Options.Stat[0][k] = v;
-            foreach (var (k, v) in special) made.Options.Special[0][k] = v;
-        }
-        var (rStat, rSpecial) = Tables.ItemOptions.RollRandomOptions(d, item.Rarity, item.MadeSeed);
-        foreach (var (k, v) in rStat) made.Options.Stat[2][k] = v;
-        foreach (var (k, v) in rSpecial) made.Options.Special[2][k] = v;
+        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2. A GMS2 item's record has the GMS2 shape.
+        var o = Tables.ItemOptions;
+        if (d.IsGms2File) made.Options = Ms2.Net.Packets.ItemOptions.ForGms2();
+        foreach (var (stat, special, v) in o.ConstantOptionValues(d, item.Rarity)) ItemOptionReader.Put(made.Options, ItemOptionReader.Constant, stat, special, v);
+        var (rStat, rSpecial) = o.RollRandomOptions(d, item.Rarity, item.MadeSeed);
+        foreach (var (k, v) in rStat) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, k, 0, v, o.IsStatRate(k));
+        foreach (var (k, v) in rSpecial) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, -1, k, v, o.IsSpecialRate(k));
         return made;
     }
 

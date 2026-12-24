@@ -140,6 +140,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     public void MoveFocus(int step)
     {
         if (ChoiceCount > 0) { keys = true; FocusChoice(Math.Clamp(focus + step, 0, ChoiceCount - 1)); Reframe(Cards); return; }
+        Settle();   // the text's height may be new
         var list = Words.List;
         // the choices another text has hidden: as on the PC the down key only scrolls a text that is too long for its place
         if (PickCount > 0 && (step < 0 ? focus > 0 : list.Scroll.Max == 0)) { FocusChoice(Math.Clamp(focus + step, 0, PickCount - 1)); return; }
@@ -166,6 +167,8 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     void Next()
     {
         if (!Stage.Ready || !Stage.ButtonsShown) return;
+        // as on the PC the button picks from hidden choices without the sound of the key
+        if (PickCount > 0) { PickFocused(); return; }
         Stage.Skip();
         Send("onNext");
     }

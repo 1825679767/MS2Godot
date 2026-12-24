@@ -22,6 +22,7 @@ namespace Ms2Godot.Tests;
 /// AddUser's CreatePortraitPC); its <see cref="LiveSession.OwnLookChanged"/> dresses the copy again, once;</item>
 /// <item>a second session in its place (a relog) is subscribed in turn and marks once; the first session's change no longer
 /// dresses the copy, the second's does.</item>
+/// <item>a worn part dragged in an edit page dresses it once, when the page is left.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -114,6 +115,7 @@ public partial class PortraitRefreshCheck : Node
             await Frames(2);
             if (pv.Recopies != n + 1) fails.Add($"relog: the new session's change gave {pv.Recopies - n} copies, expected 1");
             if (Look.PlayerLook.BuiltItemOn(copy, EquipSlot.CP) != 0) fails.Add("relog: the new session's change left the cap on");
+            await Reshaped(fails, pv, second, cap);
             await Face(fails, packs, pv, second);
         }
         finally
@@ -123,6 +125,37 @@ public partial class PortraitRefreshCheck : Node
             first.Free();
             second.Free();
         }
+    }
+
+    /// <summary>A worn part dragged in an edit page dresses the portrait only when the page is left.</summary>
+    async System.Threading.Tasks.Task Reshaped(List<string> fails, PortraitView pv, LiveSession live, int cap)
+    {
+        var hat = new EquipItem { Id = cap, Uid = 9002, Slot = EquipSlot.CP, Appearance = new float[13] };
+        live.Me.ReplaceWorn(new[] { hat }, null);
+        await Frames(2);
+        var edit = new Ms2.Ui.Hud.BeautyCustomize(new Ms2.Ui.Hud.BeautyOwnAvatar(live.Me, _ => 0));
+        edit.SelectUid(hat.Uid);
+        int n = pv.Recopies, told = 0;
+        live.OwnLookReshaped += () => told++;
+        for (int i = 1; i <= 3; i++)
+        {
+            float turn = i * 10;
+            if (!edit.ReshapeEditItem(a => { a[11] = turn; return true; })) { fails.Add("reshape: the hat is not worn"); return; }
+            await Frames(2);
+        }
+        if (told != 3) fails.Add($"reshape: the body was told {told} times, expected 3");
+        if (pv.Recopies != n) fails.Add($"reshape: the portrait was dressed {pv.Recopies - n} times during the drag, expected 0");
+        live.OwnEditPageLeft();
+        await Frames(2);
+        if (pv.Recopies != n + 1) fails.Add($"reshape: the page left gave {pv.Recopies - n} copies, expected 1");
+        double With(bool copy)
+        {
+            long t = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int i = 0; i < 20; i++) { if (copy) pv.MarkDirty(); pv._Process(0); }
+            return System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMicroseconds / 20;
+        }
+        With(true);
+        GD.Print($"portrait refresh: a frame {With(false):0} us, with a copy {With(true):0} us");
     }
 
     /// <summary>The portrait's face takes the own pc's emotion (ClonePC::FUN_141087850, clonepc.cpp:507-519), again after its models

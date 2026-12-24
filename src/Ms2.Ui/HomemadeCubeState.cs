@@ -54,6 +54,7 @@ public sealed class HomemadeCubeActionState
     public bool Poll(FunctionCubes cubes, Vector3 playerPos, float interactionDistance, long accountId,
         bool designMode, Func<int, uint> masteryExpOf, Func<int, uint> requiredMasteryOf, Action<int, bool> highlight = null)
     {
+        cubes?.SwitchOffGone(usable, highlight);
         usable.Clear();
         CurrentId = "";
         Current = null;

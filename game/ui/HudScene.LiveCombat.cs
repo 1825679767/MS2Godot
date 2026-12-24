@@ -417,12 +417,13 @@ public partial class HudScene
     /// <summary>The guide's running events and held limits, for the log.</summary>
     public string GuideStateText() => Ms2.Ui.Guide.GuideManager.Current?.DescribeState() ?? "no guide manager";
 
-    /// <summary>The worn item <paramref name="itemId"/> taken off: the inventory view's unequip request, as the character window's
+    /// <summary>The worn item <paramref name="itemId"/>, gear first and then the outfit, taken off: the inventory view's unequip request, as the character window's
     /// take-off sends it. False when it is not worn.</summary>
     public bool UnequipScripted(int itemId)
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
-        if (live?.Me.Equips?.FirstOrDefault(e => e.Id == itemId) is not { } worn || live.Inventory?.RequestUnequip == null) return false;
+        if ((live?.Me.Equips?.FirstOrDefault(e => e.Id == itemId) ?? live?.Me.Outfit2?.FirstOrDefault(e => e.Id == itemId)) is not { } worn
+            || live.Inventory?.RequestUnequip == null) return false;
         live.Inventory.RequestUnequip(worn.Uid);
         return true;
     }
