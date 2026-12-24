@@ -478,6 +478,7 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
             // m_1e8, the list's EndList flag, and CBanTextChecker::FUN_140225210(name, reason, 1) for the start's rename check
             CheckNames = Net.LiveSession.Instance?.CheckNames ?? false,
         };
+        (c.RegionListEnabled, c.ServerListEnabled) = CharacterListController.ListButtonsFor(LobbyFeatures.RegionOf(features), LobbyFeatures.IsEnabled(features, "Develop"));
         Ms2.Formats.Text.BanTextChecker names = null;
         c.CheckName = name => (names ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language)).CheckCharacterName(name, out _, true);
         int lang = Array.IndexOf(new[] { "KR", "JP", "EN", "CN", "FR", "DE", "PT", "ES" }, (assets.Language ?? "").ToUpperInvariant());
