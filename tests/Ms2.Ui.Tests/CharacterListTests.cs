@@ -17,7 +17,7 @@ public class CharacterListTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static dynamic lastPlayer;
+    [ThreadStatic] static dynamic lastPlayer;
     static (UiHost, CharacterListController) Load(params LobbyCharacterRow[] rows) => Load(null, rows);
 
     static (UiHost, CharacterListController) Load(Action<CharacterListController> setup, params LobbyCharacterRow[] rows)
