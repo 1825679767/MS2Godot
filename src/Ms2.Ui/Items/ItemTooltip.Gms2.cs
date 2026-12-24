@@ -4,6 +4,34 @@ namespace Ms2.Ui.Items;
 /// preview's trade line and the main stat. A KMS item (<see cref="ItemData.Gms2"/> null) keeps the KMS client's.</summary>
 public sealed partial class ItemTooltip
 {
+    /// <summary>The tooltip class of an item beside the skill it teaches.</summary>
+    public const string CompareSkill = "export_common_tooltip_tooltipCompareSkill";
+
+    /// <summary>
+    /// ASTooltip::FUN_1409e1ff0 (@0x1409e1ff0, @gms 0x140547db0, astooltip.cpp:6568) for a GMS2 skill book: the item as "lhsTooltip" and the
+    /// skill it teaches as "rhsTooltip", at the player's level of it, else level 1 (FUN_1409e1b80), both with this tooltip's flags.
+    /// <paramref name="caption"/> is the item side's "enablePuton", with an empty one on the skill side (SetEnablePutonBoth).
+    /// The client also sets "skillMovie", which is empty for every skill of the data. False for any other item.
+    /// </summary>
+    public bool FillSkillBook(Item item, string caption = null)
+    {
+        if (item?.Data is not { IsGms2SkillBook: true } d) return false;
+        Data["tooltip"] = CompareSkill;
+        var l = Side(Flags);
+        if (l.Fill(item)) { Data["lhsTooltip"] = l.Data; lhs = l; }
+        uint skill = (uint)d.SkillId;
+        if (model.SkillTooltipPlayer?.Invoke() is { } player
+            && Skills.SkillTooltip.Build(model.Tables, player, skill, player.Jobs?.LevelData(skill)?.Level ?? 1, Flags, false) is { } side)
+        {
+            var r = Side(Flags);
+            foreach (var (key, value) in side) r.Data[key] = value;
+            Data["rhsTooltip"] = r.Data;
+            rhs = r;
+        }
+        if (caption != null) SetEnablePutonBoth(caption, "");
+        return true;
+    }
+
     /// <summary>
     /// The bind line of an item that is not bound yet, by its transfer type. KMS (FUN_1409e6120, astooltip.cpp:5398): 2 on pickup, 3 and
     /// 4 by what the item is. GMS2 (@0x14054dd90, astooltip.cpp:6239): 3 when worn, 4 when used, 5 when traded and 7 as a pet, the last only
@@ -52,7 +80,7 @@ public sealed partial class ItemTooltip
     /// The GMS2 client's main stat (FUN_1409d1d80 @0x140538520, the compact FUN_1409d26d0 @0x140538fa0): the row of the stat the item file
     /// names (<see cref="Gms2ItemRules.RepresentOption"/>), of its constant group and in the full layout its static group too. The attack
     /// (0x1b, 0x1c) is one row from the minimum to the maximum; it and stat 0x14 grow by the enchant's and the limit break's rate, and every
-    /// other stat has those rates added to its own. A rate shows as a percentage, else the value, and a stat without either has no row.
+    /// other stat has those rates added to its own. The grown number is cut, not rounded. A rate shows as a percentage, else the value, and a stat without either has no row.
     /// True when the file names a stat, which ends the block.
     /// </summary>
     bool SetGms2MainStat(Item item)
@@ -86,7 +114,7 @@ public sealed partial class ItemTooltip
             };
         return true;
 
-        static long Grown(long value, float rate) => (long)((rate + 1.0f) * (double)value + 0.5);
+        static long Grown(long value, float rate) => (long)((rate + 1.0f) * (double)value + 0.000001);
     }
 
     /// <summary>CItemStatus::GetStatValue / GetStatRate(stat, 0, group) (itemsocketsystemutil.cpp:2247): an option's value and rate.</summary>

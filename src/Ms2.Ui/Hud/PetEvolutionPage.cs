@@ -65,7 +65,7 @@ public sealed class PetEvolutionPage : PetSystemTab
     bool HasPlayer => Model?.HasLocalPlayer == true;
     uint MaxLevel => Tables?.PetMaxLevel ?? 50;
     Item PetItem => c.FindItem(uidPet);
-    static ushort Level(Item i) => (ushort)(i.Record?.PetLevel ?? 1);
+    static ushort Level(Item i) => i.PetLevel;
     static uint Point(Item i) => (uint)(i.Record?.PetEvolutionPoint ?? 0);
     uint Need(Item pet) => Tables?.PetEvolution(pet.Data?.LevelLimit ?? 1, pet.Rarity) ?? 0;
 
@@ -450,7 +450,7 @@ public sealed class PetEvolutionPage : PetSystemTab
         c.SystemSound(ClickSound);
     }
 
-    /// <summary>FUN_140ac9e20: the pet with its record; the next rarity's item (CalcPetEvolutionResultLevel 0: none) with the pet's
+    /// <summary>FUN_140ac9e20: the pet with its record; the next rarity's item (CalcPetEvolutionResultLevel 0: none) with its made options, the pet's
     /// name, transfer, the result level and the option group 2 copied; on m_evolutionSlot.m_slot the result slot is made again
     /// (CreateItemInfoSlot flags 0x10800) and set; its name goes to itemName2.</summary>
     public Item Preview(object part, Item pet)
@@ -465,6 +465,12 @@ public sealed class PetEvolutionPage : PetSystemTab
         r.Transfer = src.Transfer.Copy();                     // CopyTransferFrom
         r.PetLevel = grade;                                   // SetPetLevel
         r.Options = ItemOptionReader.SameShape(src.Options);
+        // FUN_14052b130 makes the constant options of the next rarity (on GMS2 the static ones too); the random ones are the pet's own
+        if (Tables?.ItemOptions.MadeOptions(preview) is { } made)
+        {
+            ItemOptionReader.CopyGroup(made, r.Options, ItemOptionReader.Constant);
+            ItemOptionReader.CopyGroup(made, r.Options, ItemOptionReader.Static);
+        }
         ItemOptionReader.CopyGroup(src.Options, r.Options, ItemOptionReader.Random);   // CopyGroup2From
         preview.Record = r;
         preview.MadeFromId = true;

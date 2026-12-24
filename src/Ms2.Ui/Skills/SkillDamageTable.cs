@@ -265,7 +265,8 @@ internal sealed class AttributeValues
 /// as <see cref="SkillDataTable"/> (a skill without &lt;basic&gt; has no levels, the &lt;level&gt; rows by FUN_14028faa0,
 /// a level below 1 ends the skill's rows, a later skill with the same id replacing). Read on first use; read only.
 /// The files are read with a forward-only reader that keeps the &lt;damage&gt; attributes and the level rows' keys, not a
-/// document per file: the field entry reads every skilldata file.
+/// document per file. Where the skill table reads skill by skill (<see cref="Ms2.Formats.World.ISkillRowSource"/>), so does
+/// this one, with it, and the files are not read.
 /// </summary>
 public sealed class SkillDamageTable
 {
@@ -292,6 +293,11 @@ public sealed class SkillDamageTable
 
     Loaded skills;
     readonly object loadLock = new();
+
+    readonly Ms2.Formats.World.ISkillRowSource source;
+    // the levels given one skill at a time (AddOne) while the source reads so
+    readonly System.Collections.Concurrent.ConcurrentDictionary<long, SkillAttackDamage[][]> given = new();
+    Feed one;
 
     public static readonly SkillDamageTable Empty = new(() => Array.Empty<TextReader>(), rows => rows);
 
@@ -331,9 +337,12 @@ public sealed class SkillDamageTable
     /// <param name="pick">FUN_14028faa0 over a skill's &lt;level&gt; rows, in the elements' order.</param>
     /// <param name="whole">The i-th file's text by the whole-entry read, for a file whose streamed read failed (the pack
     /// read that falls back to the package's reader); null for none.</param>
+    /// <param name="source">The skill table that gives each skill it reads to <see cref="AddOne"/> when it reads skill by
+    /// skill; null for a table that reads <paramref name="files"/>.</param>
     public SkillDamageTable(Func<IEnumerable<TextReader>> files, Func<List<LevelRow>, IEnumerable<LevelRow>> pick,
-        Func<int, TextReader> whole = null)
+        Func<int, TextReader> whole = null, Ms2.Formats.World.ISkillRowSource source = null)
     {
+        this.source = source;
         this.files = files;
         this.pick = pick;
         this.whole = whole;
@@ -341,7 +350,32 @@ public sealed class SkillDamageTable
 
     /// <summary>Reads the files now (on the calling thread), so the first <see cref="Get"/> finds them read; the field entry
     /// runs it on a worker thread. A reader that comes while it runs waits for it instead of reading them a second time.</summary>
-    public void Load() => All();
+    public void Load()
+    {
+        if (ById) source.Load();
+        else All();
+    }
+
+    bool ById => source is { ById: true };
+
+    /// <summary>The motions of a skill's level; null for an unknown skill or level.</summary>
+    SkillAttackDamage[][] Motions(int skillId, int level)
+    {
+        if (skillId == 0 || level < 0 || level > ushort.MaxValue) return null;
+        long key = Key((uint)skillId, (ushort)level);
+        if (!ById) return All().Levels.GetValueOrDefault(key);
+        if (given.TryGetValue(key, out var motions)) return motions;
+        // read already, or none in the files: the level is not there
+        return source.Read((uint)skillId) && given.TryGetValue(key, out motions) ? motions : null;
+    }
+
+    /// <summary>A &lt;skill&gt; element the <see cref="source"/> reads by itself; one caller at a time (its lock). A walk that
+    /// throws leaves the skill without damage rows, as a file that cannot be read does.</summary>
+    public void AddOne(System.Xml.Linq.XElement skill)
+    {
+        one ??= new Feed(this);
+        one.Give(skill, given);
+    }
 
     static readonly XmlReaderSettings Settings = new()
     {
@@ -502,6 +536,17 @@ public sealed class SkillDamageTable
             catch (Exception) { broken = true; }
         }
 
+        /// <summary>One element's levels, into <paramref name="to"/>.</summary>
+        internal void Give(System.Xml.Linq.XElement skill, System.Collections.Concurrent.ConcurrentDictionary<long, SkillAttackDamage[][]> to)
+        {
+            Add(skill);
+            if (!broken)
+                foreach (var (key, levels) in d.Levels) to[key] = levels;
+            broken = false;
+            d.Levels.Clear();
+            d.Skills.Clear();
+        }
+
         /// <summary>Every file given: the table takes the read unless it holds one already.</summary>
         public void End()
         {
@@ -533,30 +578,27 @@ public sealed class SkillDamageTable
     /// </summary>
     public SkillAttackDamage Get(int skillId, int level, int motion, int attack)
     {
-        if (skillId == 0 || level < 0 || level > ushort.MaxValue || motion < 0 || attack < 0) return null;
-        if (!All().Levels.TryGetValue(Key((uint)skillId, (ushort)level), out var motions)) return null;
+        if (motion < 0 || attack < 0 || Motions(skillId, level) is not { } motions) return null;
         if (motion >= motions.Length || attack >= motions[motion].Length) return null;
         return motions[motion][attack];
     }
 
     /// <summary>
     /// Adds the attackMaterial of every attack of every motion of the skill's level to <paramref name="into"/> (the hit sound's
-    /// material, <see cref="NpcHitSound.AttackMaterial"/>); nothing for an unknown skill or level. It reads the whole table the
-    /// first time (<see cref="Get"/>'s), so the sound reader calls it on a pool thread.
+    /// material, <see cref="NpcHitSound.AttackMaterial"/>); nothing for an unknown skill or level. It may read the skill, or the
+    /// whole table, the first time (<see cref="Get"/>'s), so the sound reader calls it on a pool thread.
     /// </summary>
     public void AttackMaterials(int skillId, int level, ICollection<int> into)
     {
-        if (skillId == 0 || level < 0 || level > ushort.MaxValue) return;
-        if (!All().Levels.TryGetValue(Key((uint)skillId, (ushort)level), out var motions)) return;
+        if (Motions(skillId, level) is not { } motions) return;
         foreach (var motion in motions)
             foreach (var attack in motion)
                 if (attack != null && !into.Contains(attack.AttackMaterial)) into.Add(attack.AttackMaterial);
     }
 
     /// <summary>The skill ids read.</summary>
-    public IEnumerable<uint> SkillIds => All().Skills.Keys;
+    public IEnumerable<uint> SkillIds => ById ? source.Ids : All().Skills.Keys;
 
     /// <summary>CDamageRecord::Init's test (@0x14175a610, skillrecord.cpp:465): the skill and its level exist.</summary>
-    public bool HasLevel(int skillId, int level) =>
-        skillId != 0 && level is >= 0 and <= ushort.MaxValue && All().Levels.ContainsKey(Key((uint)skillId, (ushort)level));
+    public bool HasLevel(int skillId, int level) => Motions(skillId, level) != null;
 }

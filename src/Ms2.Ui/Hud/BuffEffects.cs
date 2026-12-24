@@ -372,7 +372,9 @@ public sealed class BuffEffect
     }
 
     /// <summary>SpecialAbility IDs (1-based rows of table/specialAbilityStringTable.xml / Gms2SpecialAbilities.DefaultRows)
-    /// that affect the whole party's damage or survival against a boss.</summary>
+    /// that affect the whole party's damage or survival against a boss. The GMS2 rows have some of them under other numbers
+    /// (Gms2SpecialAbilities: 224 and up); their 171, 175 and 176 (socket unlock chance, survival experience) are abilities no
+    /// visible debuff of that data has.</summary>
     static bool IsRaidSpecialAbility(int id) => id is
         17 or                               // receivedhealincrease (healing reduction)
         28 or 29 or 30 or 31 or 32 or 33 or // elemental damage reduce / vulnerability
@@ -384,6 +386,9 @@ public sealed class BuffEffect
         125 or 126 or 195 or 196 or         // papRate, mapRate, pap, map (boss physical/magical attack)
         127 or 128 or 197 or 198 or         // parRate, marRate, par, mar (physical/magical resistance)
         171 or 175 or 176 or                // defensive_damageV, defensive_physicaldamage, defensive_magicaldamage (Decay, Smiting Aura, ...)
+        224 or 225 or 227 or 228 or         // GMS2 rows: atpRate, evpRate, carRate, nddRate
+        230 or 231 or 232 or 233 or         // GMS2 rows: papRate, mapRate, parRate, marRate
+        238 or 239 or 240 or                // GMS2 rows: defensive_damageV, defensive_physicaldamage, defensive_magicaldamage
         177 or 178;                         // offensive_physicaldamage, offensive_magicaldamage
 
     /// <summary>GetTooltip @0x1409b3950: ASTooltip(2).FUN_1409e2750(level, m_e0, GetRemainTicks).</summary>

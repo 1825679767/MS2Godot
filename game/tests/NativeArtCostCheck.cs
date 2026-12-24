@@ -50,6 +50,8 @@ public partial class NativeArtCostCheck : Node
         ("group chat bar", GroupChatBarCanvas.Movie, GroupChatBarCanvas.Ask, 100),
         ("phone chat", ChatCanvas.Movie, PhoneChatCanvas.Ask, 800),
         ("phone chat button", PhoneChatCanvas.ButtonMovie, PhoneChatCanvas.AskButton, 20),
+        ("server list", ServerCanvas.Movie, ServerCanvas.Ask, 920),
+        ("server list boxes", ServerCanvas.BoxMovie, ServerCanvas.AskBoxes, 30),
     };
 
     public override void _Ready()

@@ -103,9 +103,12 @@ public sealed class TextureStore
             Interlocked.Add(ref held, Head + n);
         }
         finally { ArrayPool<byte>.Shared.Return(buf); }
-        if (Interlocked.Read(ref held) <= limit || !Monitor.TryEnter(trimming)) return;   // another thread trims
-        try { Trim(); }
-        finally { Monitor.Exit(trimming); }
+        // looked at again after each trim: other threads wrote meanwhile and left it to this one
+        while (Interlocked.Read(ref held) > limit && Monitor.TryEnter(trimming))
+        {
+            try { Trim(); }
+            finally { Monitor.Exit(trimming); }
+        }
     }
 
     static Texture? Unpack(ReadOnlySpan<byte> body)
@@ -129,7 +132,7 @@ public sealed class TextureStore
             Interlocked.Exchange(ref held, 0);
             long removed = Trim(out long left);
             // files that cannot be removed do not make every later write look through the folder again
-            Interlocked.Add(ref held, Math.Min(left, limit / 10 * 9));
+            Interlocked.Add(ref held, left <= limit ? left : limit / 10 * 9);
             return removed;
         }
     }

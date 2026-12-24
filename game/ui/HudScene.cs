@@ -218,6 +218,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             livePortals.SystemNoticeSink = SystemNoticeText;
+            livePortals.OwnClimbLearnt = OwnClimbLearnt;
             livePortals.SystemNoticeTypedSink = SystemNoticeText;
             livePortals.LackMeratAskSink = LackMeratAsk;
             livePortals.ChannelNoticeSink = ChannelNotice;
@@ -401,6 +402,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             if (livePortals.SystemNoticeSink == (Action<string>)SystemNoticeText) livePortals.SystemNoticeSink = null;
+            if (livePortals.OwnClimbLearnt == (Func<bool>)OwnClimbLearnt) livePortals.OwnClimbLearnt = null;
             if (livePortals.SystemNoticeTypedSink == (Action<string, int>)SystemNoticeText) livePortals.SystemNoticeTypedSink = null;
             if (livePortals.LackMeratAskSink == (Action)LackMeratAsk) livePortals.LackMeratAskSink = null;
             if (livePortals.CastingBar == CastingBar) livePortals.CastingBar = null;
@@ -5275,6 +5277,7 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.ContentShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(id) == true;
         hudModel.CanBreakItem = it => Ms2Godot.Net.LiveSession.Instance is { } l && WireBreakManager(l).CanBreakItem(it);   // CItemBreakManager::CanBreakItem
         hudModel.ItemIdInQuests = id => questTable == null || questTable.QuestIdsByKey((uint)id, 0).Count != 0 || questTable.QuestIdsByKey((uint)id, 1).Count != 0;
+        hudModel.SkillTooltipPlayer = () => { QuickSlotWorld(); return SkillTooltipPlayer(slotJobs); };   // a skill book's skill side
         hudModel.QuestItemLinks = ItemQuestLinks;    // CQuestManager::GetQuestItemLinks, an item tooltip's quest line
         // an install item's guide lines: the own housing grade, CAchieveManager::IsGradeCleared, GetRequireAchieveText
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;
@@ -5323,6 +5326,7 @@ public partial class HudScene : Node, IUiStageHost
             DynamicActionListed = id => id > 0 && hudModel.Tables.DynamicActionReserved((uint)id) != null,
             ShortcutsRestricted = () => Ms2.Ui.Guide.GuideManager.Current?.IsRestricted(Ms2.Ui.Guide.GuideLimit.ItemUse) == true,
             ShortcutsRestrictedNotice = () => SystemNotice("s_tutorial_shortcutkey_limit"),
+            WeaponSkill = id => castKeyWorld != null ? (int)castKeyWorld.WeaponSkill((uint)id) : id,
             // GetKeyName's game pad icons: feature 0xb5 and GetPadKindName's pad kind
             PadFeature = PadFeature,
             PadKind = () => GameOptionHost.DetectPadKind(PadFeature()),
@@ -7201,7 +7205,7 @@ public partial class HudScene : Node, IUiStageHost
         c.SelectSuperChat = id => { if (live != null) live.SendSuperWorldChat(Ms2.Net.Packets.SuperWorldChatRequest.Select(id)); else GD.Print($"inventory: super chat item {id} not sent (offline)"); };   // perf-ok: the packet factory, not LINQ
         // the skill book item (GMS2 subtype 8): the job system's check and RequestSkill (Job mode 7)
         c.JobGroup = () => EnsureSlotJobs().JobGroupId;
-        c.SkillLearned = id => EnsureSlotJobs().IsLearnedGms2(id);   // the GMS2 vfunc_2 @0x14057cc50
+        c.SkillLearned = id => EnsureSlotJobs().IsLearned(id);
         c.PlayerItemUse = () => itemUse;
         c.SendSkillLearn = req =>
             {
@@ -7662,6 +7666,7 @@ public partial class HudScene : Node, IUiStageHost
             slotJobs = new Ms2.Ui.Skills.JobSystem(tables)
             {
                 IsFeatureEnabled = hudModel.IsFeatureEnabled, SkillSet = () => hudModel.SkillSets.Current, TierLevel = hudModel.SkillTiers.GetSkillLevel,
+                NormalAttackSkill = () => hudModel.NormalAttackSkill,
             };
             slotJobs.Read(live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10));
             (slotJobsBook, slotJobsSubJob) = (book, subJob);
@@ -7746,6 +7751,9 @@ public partial class HudScene : Node, IUiStageHost
         world.Weapon = weaponActions.HeldAction(right, left, hudModel.Tables.Items.Get, world.CanUse) is { } action
             ? (action.RightHand, action.LeftHand) : null;
         world.RightHandSkill = right != null ? hudModel.Tables.Items.Get(right.Id)?.ObjectWeaponSkillId ?? 0 : 0;
+        world.NormalAttackSkill = Ms2.Ui.Skills.SkillCast.NormalAttackSkillId(
+            world.Weapon is { } hands ? weaponActions.FindAction(hands.Right, hands.Left) : null, weaponActions, world.RightHandSkill);
+        hudModel.NormalAttackSkill = world.NormalAttackSkill;
         // WorldService::FUN_141bdb660 -> CubeMapInformationService::FUN_1410c3cd0: the home's rows of the kind, for the own account and party
         if (live != null) world.CubeState = kind => live.CubeMap.PermissionApplies(kind, live.OwnAccountId, hudModel.HasLocalPlayer, live.Party.IsMemberByAccountId);
         world.IsFeatureEnabled = hudModel.IsFeatureEnabled;
@@ -7763,6 +7771,9 @@ public partial class HudScene : Node, IUiStageHost
         world.LapenshardEquipMask = id => (int)(hudModel.Tables.Lapenshards.Mask(id) ?? 0);
         // Unk_SsBuffs::FUN_140970bf0 and IsSkillUseDisabled (skillslot.cpp:1370-1380, :3311-3325): the own buffs' silence
         world.BuffSkillMask = ownBuffs?.SkillUseDisableMask ?? 0;
+        // the global rows' trophies and target (CSkillSystem::CheckConditions, skillsystem_gms2.cpp:499)
+        world.AchieveCleared = slotAchieveCleared ??= SlotAchieveCleared;
+        world.HasTarget = slotHasTarget ??= OwnCastHasTarget;
         world.SkillUseDisabled = slotSkillUseDisabled ??= id => ownBuffs?.IsSkillUseDisabled(id) == true;
         world.ItemSlotDisabled = slotItemSlotDisabled ??= slot => ownBuffs?.IsItemSlotDisabled(slot) == true;   // Unk_SsBuffs::IsItemSlotDisabled (skillslot.cpp:3285, :3293)
         SlotCooldowns(world);
@@ -7778,6 +7789,14 @@ public partial class HudScene : Node, IUiStageHost
         world.GameMode = live?.CurrentEntry?.InstanceType ?? 0;
         world.PetNearby = live != null && Ms2Godot.Net.LiveTamingBars.Live?.TamingPetInTrapArea() == true;
     }
+
+    Func<int, int, bool> slotAchieveCleared;
+    Func<Ms2.Ui.Skills.SkillLevelData, bool> slotHasTarget;
+
+    /// <summary>CAchieveManager::IsGradeCleared for a skill that needs a trophy; grade 0 is the trophy's highest one, a trophy
+    /// without data is never cleared.</summary>
+    static bool SlotAchieveCleared(int id, int grade) => Ms2Godot.Net.LiveSession.Instance?.Achieves is not { } book
+        || book.Find(id) is { } a && book.IsGradeCleared(id, grade != 0 ? grade : a.Data.MaxGrade);
 
     Func<uint, bool> slotSkillUseDisabled;     // the slot worlds' own-buff checks, made once (they read ownBuffs at the call)
     Func<int, bool> slotItemSlotDisabled;
@@ -7849,6 +7868,13 @@ public partial class HudScene : Node, IUiStageHost
         {
             Jobs = jobs,
             Level = hudModel.Player.Level,
+            JobGroup = hudModel.Player.JobGroup,
+            MissingAchieveText = (id, grade) =>
+            {
+                if (live?.Achieves is not { } book || book.DataOf(id) is not { } trophy) return "";
+                int need = grade != 0 ? grade : trophy.MaxGrade;
+                return book.IsGradeCleared(id, need) ? "" : hudModel.RequireAchieveText(id, need);
+            },
             IsQuestRewarded = id => live?.Quests.Get((int)id)?.State == 2,
             QuestName = id => questTable?.QuestName((int)id) ?? "",
             QuickSlotOf = id => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid((int)id, 0) ?? -1,

@@ -1462,7 +1462,7 @@ public sealed class NxController
     /// </summary>
     public sealed class FaceGrids
     {
-        readonly System.Collections.Generic.Dictionary<(Rid, int), FaceGrid> grids = new();
+        readonly System.Collections.Generic.Dictionary<(Rid, int), FaceGrid> grids = new(128);   // room for a field's shapes, so it does not grow as the controllers walk
 
         public void Clear() => grids.Clear();
 

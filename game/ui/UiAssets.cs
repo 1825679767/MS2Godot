@@ -100,6 +100,8 @@ public sealed class UiAssets
         /// <summary>Per class: the FontFile that holds the TTF, never drawn with (null: not in gfxfontlib).</summary>
         public readonly Dictionary<string, FontFile> Bases = new();
         public SystemFont Fallback;
+        /// <summary>The same, being made on a worker (<see cref="ReadTextFonts"/>).</summary>
+        public Task<SystemFont> FallbackSoon;
         public FontFile ReadableBase;
         public bool ReadableLoaded;
     }
@@ -108,7 +110,38 @@ public sealed class UiAssets
     FontSet Fonts => fontSet ??= fontSets.GetOrCreateValue(Packs);
 
     /// <summary>System font used where the game font has no glyph (and when gfxfontlib is missing).</summary>
-    public SystemFont Fallback => Fonts.Fallback ??= new SystemFont { FontNames = new[] { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" }, Antialiasing = TextServer.FontAntialiasing.Gray };
+    public SystemFont Fallback
+    {
+        get
+        {
+            var set = Fonts;
+            if (set.FallbackSoon is { } soon) { set.FallbackSoon = null; set.Fallback ??= soon.GetAwaiter().GetResult(); }
+            return set.Fallback ??= MakeFallback();
+        }
+    }
+
+    static SystemFont MakeFallback() => new() { FontNames = new[] { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" }, Antialiasing = TextServer.FontAntialiasing.Gray };
+
+    /// <summary>
+    /// Reads the text fonts on a worker for a screen that shows soon. The system font's file is found and opened when its first line
+    /// is measured (about 50 ms): the worker measures one, under the gate that keeps it out of the engine's end, and nothing else has
+    /// that font before it is done. Main thread.
+    /// </summary>
+    internal void ReadTextFonts()
+    {
+        var set = Fonts;
+        if (set.Fallback == null) set.FallbackSoon ??= Task.Run(() =>
+        {
+            lock (EngineCalls.Gate)
+            {
+                if (EngineCalls.Closed) return null;
+                var f = MakeFallback();
+                f.GetHeight(16);
+                return f;
+            }
+        });
+        Task.Run(() => { foreach (var f in FontCache.TextFonts) PrefetchFont(f); });
+    }
 
     /// <summary>The game's UI font for a flash font class such as "$Font_SD_Neo_3", built from the glyph outlines in gfxfontlib. Falls back to a system font.</summary>
     public Font FontFor(string fontClass) => FontFor(fontClass, false);
@@ -470,17 +503,20 @@ public sealed class UiAssets
     public (string File, Rect2 Region)? ExportedImageRegion(string movie, string root, string name)
     {
         if (string.IsNullOrEmpty(name)) return null;
-        var key = (movie ?? "", root ?? "", name);
-        if (!exportedImages.TryGetValue(key, out var found))
-        {
-            // a Kenney pad glyph (PadPrompts): a project file imported once at build, drawn without its transparent margin
-            if (Ms2.Ui.PadPrompts.KenneyResource(name) is { } glyphFile)
-                found = (glyphFile, new Rect2(Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyDrawn, Ms2.Ui.PadPrompts.KenneyDrawn));
-            else found = Exported(movie, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            if (found == null && !string.IsNullOrEmpty(root) && !string.Equals(root, movie, StringComparison.OrdinalIgnoreCase))
-                found = Exported(root, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            exportedImages[key] = found;
-        }
+        movie ??= "";
+        root ??= "";
+        exportedImages.TryGetValue(name, out var known);
+        for (var k = known; k != null; k = k.Next)
+            if (k.Movie == movie && k.Root == root) return k.Found;
+        (string, Rect2)? found;
+        // a Kenney pad glyph (PadPrompts): a project file imported once at build, drawn without its transparent margin
+        if (Ms2.Ui.PadPrompts.KenneyResource(name) is { } glyphFile)
+            found = (glyphFile, new Rect2(Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyDrawn, Ms2.Ui.PadPrompts.KenneyDrawn));
+        else found = Exported(movie, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        if (found == null && root != "" && !string.Equals(root, movie, StringComparison.OrdinalIgnoreCase))
+            found = Exported(root, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        // (of two threads that add under one name at once one entry is lost, and is looked up again when it is next asked for)
+        exportedImages[name] = new ImagePlace { Movie = movie, Root = root, Found = found, Next = known };
         return found;
     }
 
@@ -490,7 +526,16 @@ public sealed class UiAssets
 
     // the atlas file, not its texture: the lookup must not keep an atlas no node draws (see Atlas)
     // (a native window's pictures are prepared on a worker, which asks here too)
-    readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, ImagePlace> exportedImages = new();
+
+    /// <summary>Where an image is for a movie and its root, and the next of the same name for others. By name alone the dictionary is
+    /// one the runtime has compiled already, which one keyed by all three is not.</summary>
+    sealed class ImagePlace
+    {
+        public string Movie, Root;
+        public (string File, Rect2 Region)? Found;
+        public ImagePlace Next;
+    }
 
     (string, Rect2)? Exported(string movie, string name, HashSet<string> seen)
     {

@@ -1192,6 +1192,10 @@ public static class ExperimentalOptionPage
                 SoundMix.DefaultOtherPlayersVolume, SoundMix.MinOtherPlayersVolume, SoundMix.MaxOtherPlayersVolume, 5, "%"),
             B(NightModeOptions.Key, "m_nightMode", "Night mode",
                 "Softens loud hits so speech stays clear. Applies at once."),
+            B(MasterLimiterOptions.Key, "m_masterLimiter", "Loud sound limiter",
+                "Catches peaks before they crackle. Applies at once.", def: true),
+            B(SoundCurve.Key, "m_softVolumeSteps", "Softer low volume steps",
+                "Low steps play quieter, step 10 is unchanged. Applies at once."),
         }),
         (OwnOptionTab.Sound, "Music", new[]
         {

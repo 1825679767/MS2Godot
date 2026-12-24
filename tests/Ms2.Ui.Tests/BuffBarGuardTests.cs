@@ -668,6 +668,7 @@ public partial class BuffBarGuardTests
         Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(40005011, caster: 100, owner: 100), id => id == 2), Is.True, "boss self-cast mechanic kept");
 
         // Whole-table census of visible debuffs on this dataset (first visible level of each unique additional effect)
+        bool gms2 = DataSets.Name == "gms2";
         int totalVisibleDebuffs = 0, raidKept = 0, personalFiltered = 0, sa171Kept = 0, confuseKept = 0, silenceKept = 0;
         var seen = new HashSet<uint>();
         foreach (var lv in Levels())
@@ -677,7 +678,9 @@ public partial class BuffBarGuardTests
             var b = Make(lv.Parent.Id, caster: 2, owner: 100, lv.Level);
             bool kept = BuffEffect.IsRaidOrSharedDebuff(b, id => id == 2);
             if (kept) raidKept++; else personalFiltered++;
-            if (lv.SpecialAbilities?.ContainsKey(171) == true)
+            // defensive_damageV: 171 of the KMS table, 238 of the GMS2 rows (171, 175 and 176 are other abilities there)
+            if (gms2) Assert.That(new[] { 171, 175, 176 }.Any(x => lv.SpecialAbilities?.ContainsKey(x) == true), Is.False, $"debuff {lv.Parent.Id}");
+            if (lv.SpecialAbilities?.ContainsKey(gms2 ? 238 : 171) == true)
             {
                 Assert.That(kept, Is.True, $"defensive_damageV (171) debuff {lv.Parent.Id} must be kept");
                 sa171Kept++;

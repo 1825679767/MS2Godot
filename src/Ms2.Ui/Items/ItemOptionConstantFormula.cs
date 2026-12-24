@@ -19,9 +19,9 @@ static class ItemOptionConstantFormula
     public static int Compute(ItemData item, int stat, uint luaIndex, int rank) =>
         item == null ? 0 : Ms2.Formats.Tables.ItemOptionFormula.Compute(Of(item), stat, luaIndex, rank);
 
-    /// <summary>The inputs the formulas read of <paramref name="item"/>.</summary>
+    /// <summary>The inputs the formulas read of <paramref name="item"/>. The GMS2 client passes the level factor as the file has it.</summary>
     public static Ms2.Formats.Tables.ItemOptionFormula.Item Of(ItemData item) =>
-        new(item.EffectiveOptionLevelFactor, item.EquipSubtype, GetRecommendedJob(item), item.OptionLevel, item.RecommendJobs.Count > 1);
+        new(item.IsGms2File ? item.OptionLevelFactor : item.EffectiveOptionLevelFactor, item.EquipSubtype, GetRecommendedJob(item), item.OptionLevel, item.RecommendJobs.Count > 1);
 
     // @0x1405d2410 (itemoptiondata_2.cpp:1355)
     static int GetRecommendedJob(ItemData item)

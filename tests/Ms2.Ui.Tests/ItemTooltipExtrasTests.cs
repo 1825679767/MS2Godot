@@ -856,8 +856,9 @@ public class ItemTooltipExtrasTests
         Assert.That(status, Does.Contain(plus10));
         Assert.That(status, Does.Not.Contain(nearZero));
         var desc = (Dictionary<string, object>)tip.Data["statDescription"];
-        Assert.That((string)desc["min"], Is.EqualTo("210"));             // the static group is in the row too (@0x140538520)
-        Assert.That((string)desc["max"], Is.EqualTo("210"));
+        // the static group is in the row too (@0x140538520). 1.05 is just below itself as a single, and the client cuts 209.99999 to 209
+        Assert.That((string)desc["min"], Is.EqualTo("209"));
+        Assert.That((string)desc["max"], Is.EqualTo("209"));
 
         // Limit break with float StatRate also scales (Stat[0] + Stat[1]) * rate in headline stat
         rec.LimitBreak.Level = 1;

@@ -152,6 +152,8 @@ public sealed class SkillCooltimes
         {
             float reduce = 0f;
             if (s.CooldownGroupId != 0) reduce = GroupReduceRate(s.CooldownGroupId);
+            // GMS2 also takes special ability 0x23's flat values off here (gms2 skill.md, "cooldown"); its item option tables only
+            // have rates (skillcooldown_rate_base), so there is none to take.
             float flat = 0f, rate = reduce;
             if (!s.IgnoreReduceCooldown)
             {
@@ -233,7 +235,9 @@ public sealed class SkillCooltimes
         }
         if (NearlyZero(cool) && comboTime > 0f)
         {
-            cool = comboTime;
+            // GMS2 (@gms 0x140b4fc30, features 0xf8 and 0x10b on): only the combo mark. The cooldown stays 0, so Start keeps the
+            // whole combo time and the time already played does not come off.
+            if (!d.IsGms2Row) cool = comboTime;
             comboFlag = true;
         }
         cool = cool - elapsed < 0f ? 0f : cool - elapsed;

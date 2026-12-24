@@ -85,6 +85,16 @@ public sealed class UiMovie
             }, assets) { MovieKey = k, RootKey = name };
     }
 
+    /// <summary>The atlases its pictures lie in, to be read ahead.</summary>
+    public List<string> AtlasFiles()
+    {
+        var files = new HashSet<string>();
+        foreach (var sc in library.Values.Prepend(Scope))
+            foreach (int id in sc.SubImages.Keys.Concat(sc.Images.Keys))
+                if (sc.AtlasFile(id) is { Length: > 0 } f) files.Add(f);
+        return files.ToList();
+    }
+
     readonly Dictionary<string, UiMovie> externals = new();
 
     /// <summary>Another movie of the pack loaded whole, for symbols a dialog looks up by name at run time (getDefinitionByName).</summary>

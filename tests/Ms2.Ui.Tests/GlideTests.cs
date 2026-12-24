@@ -207,7 +207,7 @@ public class GlideCastGateTests
     {
         var (w, _) = World("1");
         var row = SkillData.Load(XElement.Parse($"<skill id=\"{skill}\"><basic><kinds type=\"1\" subType=\"6\" state=\"gosGlide\"/></basic>"
-            + $"<level value=\"1\"><beginCondition allowBattleRidingState=\"1\">{condition}</beginCondition></level></skill>"), Levels, gms2Row: true);
+            + $"<level value=\"1\"><beginCondition allowBattleRidingState=\"1\">{condition}</beginCondition><glideProperty onGroundDisable=\"{onGround}\"/></level></skill>"), Levels, gms2Row: true);
         w.Glides = GlideDataTable.OfLevels((int)skill, 1, GlideData.LoadGms2((int)skill, null, XElement.Parse($"<glideProperty onGroundDisable=\"{onGround}\"/>")));
         return (w, row.GetLevelData(1));
     }
@@ -259,14 +259,14 @@ public class GlideCastGateTests
         var (w, lv) = Gms2World(condition: $"<item id=\"{GlideItem}\" count=\"2\" rank=\"3\"/>");
         EquipItem Of(int rarity, int amount, int id = GlideItem) => new() { Id = id, Uid = 30 + rarity, Rarity = rarity, Amount = amount };
         int Why(params EquipItem[] bag) { w.Inventory = bag; return CastGate.Why(w, lv, true); }
-        Assert.That(Why(), Is.EqualTo(CastGate.NeedItemMissing));
-        Assert.That(Why(Of(3, 1)), Is.EqualTo(CastGate.NeedItemMissing), "one of two");
-        Assert.That(Why(Of(4, 2)), Is.EqualTo(CastGate.NeedItemMissing), "another rank");
-        Assert.That(Why(Of(3, 2, PlainItem)), Is.EqualTo(CastGate.NeedItemMissing), "another item");
+        Assert.That(Why(), Is.EqualTo(CastGate.NeedItem));
+        Assert.That(Why(Of(3, 1)), Is.EqualTo(CastGate.NeedItem), "one of two");
+        Assert.That(Why(Of(4, 2)), Is.EqualTo(CastGate.NeedItem), "another rank");
+        Assert.That(Why(Of(3, 2, PlainItem)), Is.EqualTo(CastGate.NeedItem), "another item");
         Assert.That(Why(Of(3, 1), Of(3, 1)), Is.EqualTo(0));
-        Assert.That(CastNotice.Of(CastGate.NeedItemMissing).Shows, Is.False);
+        Assert.That(CastNotice.Of(CastGate.NeedItem).Shows, Is.False);
         w.CanUseItem = _ => false;
-        Assert.That(Why(Of(3, 2)), Is.EqualTo(CastGate.NeedItemMissing), "not usable");
+        Assert.That(Why(Of(3, 2)), Is.EqualTo(CastGate.NeedItem), "not usable");
     }
 }
 
@@ -420,7 +420,7 @@ public class GlideDataTests
         }
         Assert.That(bad, Is.Empty);
         Assert.That((perSkill.Count, perSkill.Values.Sum()), Is.EqualTo(DataSets.IsLaterGms2Build(p) ? (207, 215) : (168, 176)));
-        var free = perSkill.Keys.Where(k => skills.GetSkillLevelData((uint)k, 1).Skill.ConditionAt(1).NeedItems.Count == 0).Order();
+        var free = perSkill.Keys.Where(k => skills.GetSkillLevelData((uint)k, 1).Skill.ConditionAt(1).Items.Count == 0).Order();
         Assert.That(free, Is.EqualTo(new[] { 19900011, 20000021, 20000041, 20000051, 20000071, 20000081, 20000091, 20000101, 20000111,
             20000121, 20000131, 20000141, 20000151, 20000161, 20000171 }), "the glides without an item");
         Assert.That(glides.LevelRows.Where(r => r.Row.OnGroundDisable).Select(r => r.Skill).Distinct().Order(),
@@ -509,6 +509,9 @@ public class GlideDataTests
         Assert.That(eagleSkill, Is.EqualTo(80010002));
         Assert.That(CastGate.Why(w, CastGate.LevelData(w, (uint)balloonSkill), true, 101), Is.EqualTo(0));
         Assert.That(CastGate.Why(w, CastGate.LevelData(w, (uint)eagleSkill), true, 102), Is.EqualTo(0));
+        // <item id="40400001" count="1" rank="3"/>: the items are counted by their rank (skillsystem_gms2.cpp:826)
+        w.Inventory = new[] { new EquipItem { Id = 40400001, Uid = 101, Amount = 1, Rarity = 2 } };
+        Assert.That(CastGate.Why(w, CastGate.LevelData(w, (uint)balloonSkill), true, 101), Is.EqualTo(CastGate.NeedItem), "another rank");
     }
 }
 

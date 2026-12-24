@@ -840,8 +840,22 @@ public static class SkillHit
     }
 
     /// <summary>
+    /// CSkillSystem::FUN_141769410, the number of targets of the own player's attack. KMS (@0x141769410): the row's count. GMS2
+    /// (@gms 0x140c34a70, skillslot.cpp:3481): the count without the value and the rate of the running effects' option 57
+    /// (<see cref="AdditionalTable.TargetCountOption"/>) for the skill. The callers pass the caster, and only a PC has the
+    /// option; any other caster takes the row's count.
+    /// </summary>
+    public static int TargetCount(SkillAttackData attack, uint skillId, uint skillGroupId, AdditionalBuffList buffs)
+    {
+        int count = attack.TargetCount;
+        if (!attack.Gms2Row || buffs == null) return count;
+        long less = buffs.SkillInvokeOption(AdditionalTable.TargetCountOption, skillId, skillGroupId, out float rate);
+        return (int)((float)(count - less) - count * rate);
+    }
+
+    /// <summary>
     /// StateSkill::PickAttackTargets @0x1417f3180 (stateskill.cpp:2565) after the area pick: the first targetCount hits
-    /// (CSkillSystem::FUN_141769410 @0x141769410), with arrow overlap the rest of the count filled by random repeats; each gets a
+    /// (<paramref name="targetCount"/>, <see cref="TargetCount"/>; none, the row's), with arrow overlap the rest of the count filled by random repeats; each gets a
     /// record with a new serial (GameObject::GenerateSerialId @0x14123cec0) and the next hit index. Then target-less records:
     /// up to the count when <paramref name="arrowRecord"/> (CSkillRecord::FUN_141759f70 @0x141759f70, skillrecord.cpp:346:
     /// <see cref="SkillAttackData.ArrowRecord"/> of the record's m_nAttackIndex attack), else one for a nonTarget 1 arrow.
@@ -850,10 +864,10 @@ public static class SkillHit
     /// (<see cref="Chain"/>) over <paramref name="objects"/>, so the links take their serials in that order.
     /// </summary>
     public static void PickTargets(SkillAttackData attack, bool arrowRecord, IReadOnlyList<int> hits, Func<int> rand, Func<long> serial,
-        List<SkillDamageTarget> tags, ReadOnlySpan<HitCandidate> objects = default, bool pkMode = false)
+        List<SkillDamageTarget> tags, ReadOnlySpan<HitCandidate> objects = default, bool pkMode = false, int? targetCount = null)
     {
         tags.Clear();
-        int limit = attack.TargetCount;
+        int limit = targetCount ?? attack.TargetCount;
         int hitCount = hits?.Count ?? 0;
         int count = limit < hitCount ? limit : hitCount;
         int used = 0;

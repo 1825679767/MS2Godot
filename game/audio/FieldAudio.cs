@@ -39,7 +39,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         // the reader stops before its next list or clip; what waits for it or for the main thread is dropped now, not with the node
         toPredecode.Clear();
         predecoded.Clear();
-        playedFirst.Clear();
+        lock (playedFirst) playedFirst.Clear();
         PlayDecodes.Report("field leave");
         CarryMusic();
         musicSink.Close();
@@ -191,6 +191,10 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         Fades.Reapply(v);   // a running fade of 1 and 2 drops, unless a cut scene holds them out (SoundFades.HoldOut)
         VolumesApplied();
     }
+
+    /// <summary>A fade in just started (<see cref="Ms2.Formats.Options.SoundFades.StartFadeIn"/> wrote its first frame, volume 0):
+    /// the buses and the playing music take it in the same call, so the category is not heard at its full volume first.</summary>
+    public static void FadeStarted() => VolumesApplied();
 
     static void VolumesApplied()
     {
@@ -2402,7 +2406,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     int predecodeRunning;
     /// <summary>The clips a play decoded on the main thread first (<see cref="PlayClipVoice"/>, the steps), which
     /// <see cref="PredecodeWork"/> no longer reads.</summary>
-    readonly System.Collections.Concurrent.ConcurrentDictionary<(string, int, bool), byte> playedFirst = new();
+    readonly HashSet<(string, int, bool)> playedFirst = new();     // under its own lock
+    bool WasPlayedFirst((string, int, bool) key) { lock (playedFirst) return playedFirst.Contains(key); }
+    void AddPlayedFirst((string, int, bool) key) { lock (playedFirst) playedFirst.Add(key); }
     // PredecodeWork's own state: its thread only (one reader at a time, predecodeRunning)
     readonly List<string> predecodeList = new();
     readonly HashSet<string> predecodePaths = new(StringComparer.OrdinalIgnoreCase);
@@ -2477,7 +2483,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             {
                 if (clip == null) continue;
                 var key = (clip.Name, clip.Event?.FadeIn ?? 0, clip.Loops);
-                if (playedFirst.ContainsKey(key) || predecodeKeys.Contains(key)) continue;
+                if (WasPlayedFirst(key) || predecodeKeys.Contains(key)) continue;
                 long bytes = (long)(clip.Seconds * clip.Frequency * Math.Max(1, clip.Channels) * 2);
                 if (predecodeKeys.Count >= PredecodeBudgetClips || predecodeBytes + bytes > PredecodeBudgetBytes) { SoundsOverBudget++; continue; }
                 predecodeKeys.Add(key);
@@ -2491,7 +2497,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
     void PredecodeOne(SoundClip clip, (string, int, bool) key)
     {
-        if (playedFirst.ContainsKey(key)) return;
+        if (WasPlayedFirst(key)) return;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var pcm = SafeDecode.Decode(clip, out var failure);
         if (failure != null) EngineCalls.Warn(failure);
@@ -2525,7 +2531,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
     /// <summary>A clip a play decoded on the main thread before <see cref="PredecodeWork"/> came to it: the reader skips it
     /// (the main thread keeps the play's own stream).</summary>
-    internal void PlayedFirst(SoundClip clip, int fadeIn, bool loops) => playedFirst.TryAdd((clip.Name, fadeIn, loops), 0);
+    internal void PlayedFirst(SoundClip clip, int fadeIn, bool loops) => AddPlayedFirst((clip.Name, fadeIn, loops));
 
     /// <summary><paramref name="clip"/>'s decoded sound, with <paramref name="keep"/> kept for the clip's next play.</summary>
     (AudioStreamWav Wav, StereoChannels Stereo) EventSound(SoundClip clip, bool keep)
@@ -2534,7 +2540,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (keep && decoded.TryGetValue(key, out var sound)) return sound;
         var pcm = PlayDecodes.Decode(clip, keep ? "3d" : "3d once");
         sound = pcm == null ? default : (EventStream(pcm, clip), Player3DOutput.Channels(pcm));   // a looping event loops until stopped
-        if (keep) { decoded[key] = sound; playedFirst.TryAdd(key, 0); }
+        if (keep) { decoded[key] = sound; AddPlayedFirst(key); }
         return sound;
     }
 

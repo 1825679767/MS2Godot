@@ -51,9 +51,13 @@ public static class SkillTagEffects
     /// The effect files of one skill motion that StateSkill plays on the caster besides the tag effects (SkillMotionData::Load,
     /// skillleveldata.cpp:1166-1172; GetMotionEffect's kinds 2, 3 and 4, :886-901): <see cref="Motion"/> "motionEffect",
     /// <see cref="Loop"/> "loopEffect", <see cref="End"/> "endEffect", <see cref="LoopKeep"/> "loopKeepEffect" and
-    /// <see cref="LoopEnd"/> "loopEndEffect". Null or empty for none.
+    /// <see cref="LoopEnd"/> "loopEndEffect". Null or empty for none. <see cref="IgnoreHide"/> is the motion's
+    /// IgnoreOptimalHideCastEffect, the effect request's m_b31 for the motion, loop keep and loop end effects
+    /// (stateskill.cpp:759, :2369, :2385); <see cref="EndIgnoreHide"/> the end effect's (:543, @gms 0x140c36130). The loop
+    /// and tag effects' requests never set it (:823-832, :846-859).
     /// </summary>
-    public readonly record struct MotionEffects(string Motion, string Loop, string End, string LoopKeep, string LoopEnd)
+    public readonly record struct MotionEffects(string Motion, string Loop, string End, string LoopKeep, string LoopEnd,
+        bool IgnoreHide = false, bool EndIgnoreHide = false)
     {
         public bool Any => !string.IsNullOrEmpty(Motion) || !string.IsNullOrEmpty(Loop) || !string.IsNullOrEmpty(End)
             || !string.IsNullOrEmpty(LoopKeep) || !string.IsNullOrEmpty(LoopEnd);

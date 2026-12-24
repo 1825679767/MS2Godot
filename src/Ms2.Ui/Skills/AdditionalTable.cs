@@ -641,7 +641,34 @@ public sealed class AdditionalTable
     internal const string Gms2CooldownOptionType = "1";
 
     /// <summary>
-    /// FromGms2's &lt;InvokeEffect&gt; types: <see cref="Gms2SpCostOptionType"/> as 1003, <see cref="Gms2CooldownOptionType"/> as
+    /// The GMS2 InvokeEffectProperty type of the KMS skill option 1004. FUN_14081d8a0 @gms 0x140476980 names the skill options
+    /// 1, 2, 0x38 and 0x39 (KMS: 0x3e9-0x3ec), every other type but 0 is an effect option (FUN_14081d8e0 @gms 0x1404769a0).
+    /// The client reads it for the damage log only, as KMS does 1004; the server adds the damage.
+    /// </summary>
+    internal const string Gms2DamageOptionType = "2";
+
+    /// <summary>
+    /// The GMS2 InvokeEffectProperty type 0x39 (57), fewer targets of a skill: CSkillSystem::FUN_141769410 @gms 0x140c34a70
+    /// (<see cref="SkillHit.TargetCount"/>). KMS has no such option, so it gets the number behind the KMS ones,
+    /// <see cref="TargetCountOption"/>, that no KMS row holds.
+    /// </summary>
+    internal const string Gms2TargetCountOptionType = "57";
+
+    /// <summary>Our option number of <see cref="Gms2TargetCountOptionType"/> (1005).</summary>
+    public const int TargetCountOption = 0x3ed;
+
+    /// <summary>The kept number of a GMS2 invoke type that is no cooldown (<see cref="Gms2InvokeTypes"/>).</summary>
+    static string Gms2InvokeType(string t) => t switch
+    {
+        Gms2SpCostOptionType => "1003",
+        Gms2DamageOptionType => "1004",
+        Gms2TargetCountOptionType => "1005",
+        _ => t,
+    };
+
+    /// <summary>
+    /// FromGms2's &lt;InvokeEffect&gt; types: <see cref="Gms2SpCostOptionType"/> as 1003, <see cref="Gms2DamageOptionType"/> as 1004,
+    /// <see cref="Gms2TargetCountOptionType"/> as 1005, <see cref="Gms2CooldownOptionType"/> as
     /// 1001 with its rate and 1002 with its value (both when the entry has both, 1002 with zeros when it has neither); the other
     /// types are kept. The values and rates are rewritten in step with the types.
     /// </summary>
@@ -652,7 +679,7 @@ public sealed class AdditionalTable
         string[] rates = ((string)e.Attribute("rates") ?? "").Split(',');
         if (!types.Any(t => t.Trim() == Gms2CooldownOptionType))
         {
-            e.SetAttributeValue("types", string.Join(",", types.Select(t => t.Trim() == Gms2SpCostOptionType ? "1003" : t.Trim())));
+            e.SetAttributeValue("types", string.Join(",", types.Select(t => Gms2InvokeType(t.Trim()))));
             return;
         }
         var nt = new List<string>(); var nv = new List<string>(); var nr = new List<string>();
@@ -663,7 +690,7 @@ public sealed class AdditionalTable
             string r = i < rates.Length && rates[i].Trim().Length > 0 ? rates[i].Trim() : "0";
             if (t != Gms2CooldownOptionType)
             {
-                nt.Add(t == Gms2SpCostOptionType ? "1003" : t); nv.Add(v); nr.Add(r);
+                nt.Add(Gms2InvokeType(t)); nv.Add(v); nr.Add(r);
                 continue;
             }
             bool hasRate = double.TryParse(r, NumberStyles.Float, CultureInfo.InvariantCulture, out double rf) && rf != 0;

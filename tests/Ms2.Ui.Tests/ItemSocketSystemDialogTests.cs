@@ -181,6 +181,11 @@ public class ItemSocketSystemDialogTests
         r.C.OnPacket(new ItemSocketSystemPacket(ItemSocketSystemOp.EquipGemResult) { Uid = 41, Slot = 0, Gem = new SocketGem { GemId = r.GemId } });
         Assert.That(page.Sockets[0].Gem?.ItemId, Is.EqualTo(r.GemId));
         Assert.That(page.Sockets[1].Gem, Is.Null);
+        // the gem of a socket is made by its id, so its tooltip has the gem's constant option
+        var gem = page.Sockets[0].Gem;
+        var shown = r.Model.Tables.ItemOptions.ConstantOptionValues(gem.Data, gem.Rarity);
+        Assert.That(shown, Is.Not.Empty, "the gem has no constant option to show");
+        Assert.That(ItemOptionReader.Group(gem.Record.Options, ItemOptionReader.Constant), Is.EqualTo(shown));
     }
 
     [GameData]
@@ -226,6 +231,32 @@ public class ItemSocketSystemDialogTests
         Assert.That(page.SourceItems.Select(i => i.Uid), Is.EqualTo(new long[] { 41 }));
         r.Call(SocketUnlockPage.SelectSourceCall, 0);
         Assert.That(Hexes(r.Sent), Is.EqualTo(Hexes(new[] { new ItemSocketStageUnlockRequest(41) })));
+    }
+
+    /// <summary>With the two piece cost the slot beside the bag shows an item made by the picked one's id and rarity: with the options of such an
+    /// item, not with those the picked one has.</summary>
+    [GameData]
+    [Test]
+    public void TheItemTheUnlockingAsksForHasItsMadeOptions()
+    {
+        const int Weapon = 15000001;
+        var r = new Rig(2, 0xfd);
+        var own = r.Equip(41, max: 3, open: 1);
+        var it = Item.Create(r.Model.Tables.Items, Weapon, 2);
+        it.Uid = own.Uid;
+        it.Record = own.Record;
+        it.Record.Options = ItemOptionReader.SameShape(new ItemTooltip(r.Model, 0).MadeRecord(it).Options);
+        ItemOptionReader.Set(it.Record.Options, ItemOptionReader.Random, 0, 0, 77, false);
+        r.Items[41] = it; r.Bags[0].Clear(); r.Bags[0].Add(it);
+        r.Show(2);
+        r.Call(SocketUnlockPage.SelectSourceCall, 0);
+        r.C.OnPacket(new ItemSocketSystemPacket(ItemSocketSystemOp.StageUnlockResult) { ItemUid = 41 });
+        // the slot's tooltip is that of any item made by the id and rarity: its attack, and not the picked one's 77
+        var want = new ItemTooltip(r.Model, 0x6800);
+        want.Fill(Item.Create(r.Model.Tables.Items, Weapon, 2));
+        var shown = ((SocketUnlockPage)r.C.Page).GetSlotTooltip(SocketUnlockPage.IngredientEquipName);
+        Assert.That(shown["statDescription"], Is.EqualTo(want.Data["statDescription"]));
+        Assert.That(shown.TryGetValue("itemStatus", out var status) ? status : null, Is.EqualTo(want.Data.TryGetValue("itemStatus", out var made) ? made : null));
     }
 
     sealed class CountProbe : ItemSocketSystemPage
