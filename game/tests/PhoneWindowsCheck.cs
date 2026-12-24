@@ -7,6 +7,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2.Ui.Shop;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui;
@@ -24,7 +25,8 @@ namespace Ms2Godot.Tests;
 /// - two windows that belong together stand side by side;
 /// - a tapped text field stands over the keyboard, and loses the focus with it;
 /// - the back key closes the windows one by one, then opens the game menu and closes that;
-/// - an npc's talk covers the screen with its text and buttons between the safe edges, and taps on its buttons take it to its end;
+/// - an npc's talk covers the screen with its text and buttons between the safe edges, and taps on its buttons take it to its end, in the
+///   original's window and in the one made for a phone, which the back key ends too;
 /// - on a tablet the two stand side by side too, and one is moved without the other;
 /// - an open window's idle frame allocates nothing here; turned off again, the engine's mouse from touch is back.
 /// <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2
@@ -471,16 +473,19 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         Check(Of<GameOptionController>() == null && !PhoneWindows.Covers, "the back key left the options open after the message box");
 
-        // an npc's talk covers the screen, its text and buttons between the safe edges, nothing dark over the npc, and its buttons take a finger
+        // an npc's talk covers the screen, its text and buttons between the safe edges, nothing dark over the npc, and its buttons take a finger:
+        // the original's window for a player who chose it, then the one made for a phone
         var npc = (NpcTalk.Current?.GetType().GetField("npcs", Private)?.GetValue(NpcTalk.Current) as List<FieldNpcs.Placed>)?.FirstOrDefault(n => n.Row != null && !n.Mob);
+        Settings.OriginalInventory = true;
         Check(npc != null && NpcTalk.Current.Start(npc), "no npc to talk to");
+        Settings.OriginalInventory = false;
         MovieDialog Talk() => MovieDialog.Open.LastOrDefault(d => d.Host?.Controller is TalkCinematicController && !d.Released);
         AsDisplayObject Answer(MovieDialog d) => All((AsDisplayObject)d.Host.Entity).OfType<AsContainer>()
             .LastOrDefault(o => Px(d, o).Size is { X: > 0 } s && s.X < screen.Size.X / 2 && IsButton(d, o));
         for (int i = 0; i < 40 && (Talk() is not { } t || !As3View.Shows(t.Host.Entity) || Answer(t) == null); i++) yield return 10;
         yield return Settle;
-        Check(Talk() != null, "the talk has no window");
-        if (Talk() is { } talk)
+        Check(Talk() is { IsNative: false }, "the talk has no window of the original's");
+        if (Talk() is { IsNative: false } talk)
         {
             var stage = Px(talk, 0, 0, talk.Player.StageW, talk.Player.StageH);
             Note($"the talk: a stage of {talk.Player.StageW}x{talk.Player.StageH} at {talk.View.PixelsPerUnit:F2}, on a desktop {UiScale.For(screen.Size):F2}");
@@ -515,6 +520,71 @@ public partial class PhoneWindowsDriver : Node
                 yield return Settle;
             }
             Check(Talk() == null, "taps on the talk's buttons do not end it");
+        }
+        TalkPhoneWindow OwnTalk() => Talk()?.Host.Controller is TalkCinematicController { Native: TalkPhoneWindow w } ? w : null;
+        // a part's box in the units a finger is given in: the window counts the screen's own pixels
+        float unit = (float)(ScreenMode.PixelSize(GetWindow()).X / GetViewport().GetVisibleRect().Size.X);
+        Rect2 PartPx(PhoneArea a, PhonePart p)
+        {
+            bool listed = a.List != null && a.List.Parts.Contains(p);
+            var at = new Vector2(p.Box.X + (listed ? a.List.View.X : 0), p.Box.Y + (listed ? a.List.View.Y - (float)a.List.Scroll.Offset : 0));
+            return new Rect2(at / unit, new Vector2(p.Box.W, p.Box.H) / unit);
+        }
+        (PhoneArea Area, PhonePart Part)? Forward(TalkPhoneWindow w)
+        {
+            w.Settle();
+            var shown = w.Areas.Where(a => !a.Hidden).ToList();
+            foreach (var name in new[] { "end", "next" })
+                foreach (var a in shown)
+                    if (a.Find(name) is { Tap: not null } p) return (a, p);
+            return w.Cards is { Hidden: false, List.Parts.Count: > 0 } cards ? (cards, cards.List.Parts[0]) : null;
+        }
+        foreach (bool byBack in new[] { false, true })
+        {
+            string how = byBack ? "the back key" : "taps on its buttons";
+            for (int i = 0; i < 60 && NpcTalk.Current is { TalkIntervalElapsed: false }; i++) yield return 10;   // no talk right after another
+            Check(npc != null && NpcTalk.Current.Start(npc), $"the talk does not start for {how}");
+            for (int i = 0; i < 40 && (OwnTalk() is not { } o || Forward(o) == null); i++) yield return 10;
+            yield return Settle;
+            Check(OwnTalk() != null, "the talk is not in the window made for a phone");
+            if (OwnTalk() is not { } own) continue;
+            Check(Talk() is { Dimmed: false, Fitted: null }, "the phone's talk is enlarged or darkens the npc");
+            if (byBack)
+            {
+                for (int i = 0; i < 30 && Talk() != null; i++) { Back(); yield return Settle; }
+                Check(Of<SystemMenuController>() == null, "the game menu came with the talk's end");
+            }
+            else
+            {
+                var area = screen.Area;
+                int words = 0;
+                own.Settle();
+                foreach (var a in own.Areas.Where(a => !a.Hidden))
+                    foreach (var p in a.Parts.Concat(a.List?.Parts ?? Enumerable.Empty<PhonePart>()))
+                    {
+                        words += p.Texts.Count(t => !string.IsNullOrWhiteSpace(t.Text));
+                        if (p.Tap == null && p.Texts.Count == 0) continue;
+                        var r = PartPx(a, p);
+                        Check(r.Position.X >= area.X - 1 && r.End.X <= area.Right + 1 && (a.List?.Parts.Contains(p) == true || r.End.Y <= area.Bottom + 1), $"the talk's part {p.Name} is not between the safe edges: {r}");
+                        if (p.Tap != null) Check(Mathf.Min(r.Size.X, r.Size.Y) >= 7 * mm - 1, $"the talk's part {p.Name} is smaller than a finger: {r}");
+                    }
+                Check(words > 0, "the phone's talk shows no text");
+                Shot("phone-talk");
+                yield return 1;
+                for (int i = 0; i < 30 && OwnTalk() is { } w; i++)
+                {
+                    if (Forward(w) is { } go)
+                    {
+                        var r = PartPx(go.Area, go.Part);
+                        if (i == 0) Note($"the phone talk's button {go.Part.Name}: {r}, {Mathf.Min(r.Size.X, r.Size.Y) / mm:F1} mm");
+                        Finger(0, r.GetCenter(), true);
+                        yield return 2;
+                        Finger(0, r.GetCenter(), false);
+                    }
+                    yield return Settle;
+                }
+            }
+            Check(Talk() == null, $"{how} do not end the phone's talk");
         }
 
         // a tablet, told by its size: the two stand beside each other and can be moved
