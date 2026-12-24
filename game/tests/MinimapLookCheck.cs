@@ -282,6 +282,39 @@ public partial class MinimapLookDriver : Node
         foreach (var p in seen) p.Dispose();
     }
 
+    /// <summary>The player's own pins, which only our map has: a pin's body stands above its place, as wide to the left as to the right.</summary>
+    async Task Pins()
+    {
+        if (!Asked("pins")) return;
+        Place(Town, "Tria");
+        Busy();
+        MapPin[] pins = { new("Chest", Ground(.47, .57)), new("The way to the boss", Ground(.56, .45)) };
+        map.Pins = () => pins;
+        await Fresh(false);
+        var marks = map.Native.LayerMarks.SelectMany(l => l).Where(m => m.Icon == MinimapController.PinIcon).ToArray();
+        if (marks.Length != pins.Length) Fail($"pins: {marks.Length} on the map");
+        Vector2 Spot(MinimapMarker m) => new((float)(map.Native.FieldX + m.X * map.Native.Scale), (float)(map.Native.PanelTop + map.Native.FieldY + m.Y * map.Native.Scale));
+        var size = new Vector2(320, 330);
+        using (var seen = await Drawn(size))
+            foreach (var m in marks)
+            {
+                var spot = Spot(m);
+                var p = Dialog.View.GetGlobalTransformWithCanvas() * (new Vector2((float)Clip.x, (float)Clip.y) + spot) - Part(size).Position;
+                int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
+                for (int y = (int)(p.Y - 26 * Unit); y < p.Y + 4 * Unit; y++)
+                    for (int x = (int)(p.X - 12 * Unit); x < p.X + 12 * Unit; x++)
+                        if (seen.GetPixel(x, y) is { R: > .9f, G: < .45f, B: > .5f and < .75f })
+                            (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x + 1), Math.Min(top, y), Math.Max(bottom, y + 1));
+                string where = $"pins: body {left}-{right}, {top}-{bottom} for the place {p.X:0.#},{p.Y:0.#}";
+                GD.Print("minimap look: " + where);
+                if (right < 0 || Math.Abs((left + right) / 2f - p.X) > 1 || Math.Abs(top - (p.Y - 22 * Unit)) > 1.5f || bottom > p.Y || bottom < p.Y - 6 * Unit) Fail(where);
+            }
+        await Mouse(Spot(marks[1]).X, Spot(marks[1]).Y - 14);
+        using (var seen = await Drawn(size)) if (Arg("--out") is { } dir) seen.SavePng(dir + "/pins.png");
+        map.Pins = null;
+        await Away();
+    }
+
     /// <summary>The movie's shown texts whose path has a part of a name: where each is and how big its words are.</summary>
     void Fields(AsDisplayObject d, string path, string part)
     {
@@ -414,6 +447,7 @@ public partial class MinimapLookDriver : Node
         Vector2 large = new(860, 890);
 
         await Switch();
+        await Pins();
         await Both(new("town", Tria));
         await Both(new("field", () => { Place(Open, "A Field"); Busy(); }));
         await Both(new("indoor", () => { Place(Indoor, "A House"); Busy(); }));

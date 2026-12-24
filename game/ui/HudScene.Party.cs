@@ -18,7 +18,6 @@ public partial class HudScene
     PartyBook partyBook;
     PartyController party;              // its C++ side while the movie is loaded
     MovieDialog partyMovie;             // the movie, from open until OnEndClose
-    CanvasLayer partyLayer;
     Action unwatchParty;
     PopupMenuController popupMenu;      // UIPopUpMenu (0x4e39), loaded on the first slot menu and kept, as the client keeps it
     MovieDialog popupMovie;
@@ -294,7 +293,6 @@ public partial class HudScene
             partyNameChecker ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language);
             return partyNameChecker.CheckClubName(name, out var message) == 0 ? null : message;
         };
-        if (partyLayer == null) AddChild(partyLayer = new CanvasLayer { Layer = UiCanvasOrder.Hud });
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
         // OnLoadComplete's RegisterHandler(0x100) (uipartydialog.cpp:600), dropped by vfunc_26 at the unload (:617).
         Action<Maple2.PacketLib.Tools.ByteReader> missionHandler = c.OnDungeonMissionPacket;
@@ -309,7 +307,7 @@ public partial class HudScene
             if (partyMovie == m) { partyMovie = null; party = null; }
         };
         party = c; partyMovie = m;
-        partyLayer.AddChild(m);
+        uiRoot.AddChild(m);     // its layer (Party, 17) is under the windows' (Dialog, 25)
     }
 
     Vector2 partyMenuPoint;             // the shot's window point on the slot
