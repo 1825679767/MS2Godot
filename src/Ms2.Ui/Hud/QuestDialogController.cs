@@ -21,6 +21,15 @@ public sealed class QuestDialogController : UiController
     /// <summary>The window drawn by the engine instead of the movie (<see cref="QuestWindowHost"/>), null with the movie.</summary>
     public IQuestWindow Native { get; set; }
 
+    /// <summary>The native window's search field asks for its own Escape (<see cref="EscapeKey"/>); the movie has no text field.</summary>
+    public override bool KeysWhileTextFocused => Native is { SearchFocused: true };
+    /// <summary>Escape empties the search and leaves its field before it closes the journal.</summary>
+    public override bool EscapeKey() => !IsClosed && Native?.LeaveSearch() == true || base.EscapeKey();
+    /// <summary>Enter ends the typing in the native window's search field. True = the key was the field's.</summary>
+    public bool EnterKey() => Native?.EndSearch() == true;
+    /// <summary>A quest's name without its level; null before the log is there.</summary>
+    public string QuestName(int id) => Log?.QuestTitle(id);
+
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
     protected override bool CoversStage => Native is { CoversStage: true };
@@ -376,6 +385,12 @@ public sealed class QuestDialogController : UiController
     {
         if (Native == null && Host.Child("m_questList") == null) return;
         int index = Native != null ? Native.RowOf(id) : Rt.ToInt32(Host.Invoke("getIndex", (uint)id));
+        if (index == -1 && id != 0 && Native != null)
+        {
+            // the search may hide it
+            Native.ClearSearch();
+            index = Native.RowOf(id);
+        }
         if (index != -1) SelectListIndex(index);
     }
 

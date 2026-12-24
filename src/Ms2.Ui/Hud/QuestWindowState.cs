@@ -1,3 +1,4 @@
+using Ms2.Formats.Text;
 using Ms2.Quest;
 
 namespace Ms2.Ui.Hud;
@@ -7,7 +8,7 @@ namespace Ms2.Ui.Hud;
 public enum QuestDirty
 {
     None = 0, Back = 1, Buttons = 2, Tabs = 4, SubTabs = 8, Filter = 16, ListBar = 32, Paper = 64, Head = 128, Detail = 256, DetailPlace = 512,
-    Actions = 1024, Panel = 2048, Motion = 4096, All = 8191,
+    Actions = 1024, Panel = 2048, Motion = 4096, Search = 8192, All = 16383,
 }
 
 /// <summary>One goal of the shown quest: its text (html), and the binding of its item's slot or an empty text.</summary>
@@ -101,7 +102,7 @@ public abstract class QuestWindowState : IQuestWindow
 
     void OtherList()
     {
-        Selected = -1;
+        (Selected, hidden) = (-1, default);
         hint = true;
         Mark(QuestDirty.Tabs | QuestDirty.SubTabs | QuestDirty.Filter | QuestDirty.Paper);
         ScrollTo(0);
@@ -164,9 +165,12 @@ public abstract class QuestWindowState : IQuestWindow
     public QuestLogNode Row(int row) => rows[row];
     /// <summary>The selected row, -1 for none.</summary>
     public int Selected { get; private set; } = -1;
-    public int SelectedId => (uint)Selected < (uint)rows.Count ? (int)rows[Selected].Id : 0;
+    /// <summary>The selected quest, also while the search hides its row; 0 for none.</summary>
+    public int SelectedId => (int)Chosen.Quest;
 
-    public static bool IsOpen(QuestLogNode n) => n.Type == QuestLogTree.TypeOpen;
+    static bool IsOpen(QuestLogNode n) => n.Type == QuestLogTree.TypeOpen;
+    /// <summary>The chapter shows its quests: what a search found is open whatever the list's chapters are.</summary>
+    public bool Opened(QuestLogNode n) => Searching ? !folded.Contains(n.Chapter) : IsOpen(n);
     /// <summary>The row has a box that turns its tracking on and off.</summary>
     public static bool HasCheck(QuestLogNode n) => n.Renderer == QuestRow && n.Progress;
     public static bool CanCheck(QuestLogNode n) => HasCheck(n) && n.ForceRegist == 0;
@@ -178,20 +182,42 @@ public abstract class QuestWindowState : IQuestWindow
 
     public void SetList(QuestLogNode list)
     {
-        bool had = Selected >= 0 && Selected < rows.Count;
-        var (quest, chapter) = had ? (rows[Selected].Id, rows[Selected].Chapter) : (0u, 0);
+        var chosen = Chosen;
         root = list;
         Fill();
-        // the selection goes with its quest or chapter, not with the place it had
-        Selected = !had || quest == 0 && chapter == 0 ? -1 : rows.FindIndex(n => n.Id == quest && n.Chapter == chapter);
+        Choose(chosen);
         RowsChanged();
         if (hint) Mark(QuestDirty.Paper);     // it says so when there is nothing to pick
+    }
+
+    /// <summary>What the selection stands for: a quest or a chapter, nothing for a heading.</summary>
+    (uint Quest, int Chapter) Chosen => (uint)Selected < (uint)rows.Count ? (rows[Selected].Id, rows[Selected].Chapter) : hidden;
+    /// <summary>The selected quest or chapter whose row the search hides.</summary>
+    (uint Quest, int Chapter) hidden;
+
+    /// <summary>The selection goes with its quest or chapter, not with the place it had. One that the search hides comes back with its row.</summary>
+    void Choose((uint Quest, int Chapter) what)
+    {
+        Selected = what == default ? -1 : rows.FindIndex(n => n.Id == what.Quest && n.Chapter == what.Chapter);
+        hidden = Selected < 0 && Searching && InList(what) ? what : default;
+    }
+
+    bool InList((uint Quest, int Chapter) what)
+    {
+        if (what == default || root?.Nodes == null) return false;
+        foreach (var n in root.Nodes)
+        {
+            if (n.Id == what.Quest && n.Chapter == what.Chapter) return true;
+            if (what.Chapter == 0 && n.Nodes != null) foreach (var q in n.Nodes) if (q.Id == what.Quest) return true;
+        }
+        return false;
     }
 
     void Fill()
     {
         rows.Clear();
         if (root?.Nodes == null) return;
+        if (Searching) { FillFound(); return; }
         foreach (var n in root.Nodes)
         {
             rows.Add(n);
@@ -203,6 +229,7 @@ public abstract class QuestWindowState : IQuestWindow
 
     void Select(int row)
     {
+        hidden = default;
         if (row == Selected) return;
         int before = Selected;
         Selected = row;
@@ -234,12 +261,14 @@ public abstract class QuestWindowState : IQuestWindow
         var n = rows[row];
         if (n.Renderer == QuestRow) { PickQuest(row); return; }
         if (n.Renderer != ChapterRow) { Select(row); return; }     // a heading takes the mark, no more
-        n.Type = IsOpen(n) ? QuestLogTree.TypeClosed : QuestLogTree.TypeOpen;
+        if (Searching) { if (!folded.Remove(n.Chapter)) folded.Add(n.Chapter); }
+        else n.Type = IsOpen(n) ? QuestLogTree.TypeClosed : QuestLogTree.TypeOpen;
         Fill();
-        Selected = row;
+        (Selected, hidden) = (row, default);
         SetHint(true);
         RowsChanged();
-        Report?.Invoke("OnSelectChapter", new object[] { n.Chapter });
+        // the list's own chapters stay as they were before the search
+        if (!Searching) Report?.Invoke("OnSelectChapter", new object[] { n.Chapter });
     }
 
     /// <summary>A click on a row's box: tracks the quest or stops that, and shows it. One more than may be tracked is told so.</summary>
@@ -260,6 +289,109 @@ public abstract class QuestWindowState : IQuestWindow
         // the answer may have come at once, with other rows
         int at = RowOf((int)n.Id);
         if (at >= 0) PickQuest(at);
+    }
+
+    // ---- the search
+
+    public const string SearchHint = "$s_achieve_search", NothingFoundText = "$s_gamedictionary_notice_no_result";
+    public const int SearchMaxChars = 31;
+
+    /// <summary>Puts a text into the host's field, and gives the field the keyboard focus or takes it.</summary>
+    public Action<string> SearchTextSet;
+    public Action<bool> SearchFocus;
+    /// <summary>A quest's name alone; without it the search looks at what its row says.</summary>
+    public Func<int, string> QuestName;
+
+    public string SearchText { get; private set; } = "";
+    public bool SearchFocused { get; private set; }
+    /// <summary>The list shows only what the search finds.</summary>
+    public bool Searching => find.Length > 0;
+    public bool NothingFound => Searching && rows.Count == 0;
+
+    string find = "";                                 // the search's form
+    readonly HashSet<int> folded = new();             // the chapters shut in what was found
+    // the names' forms, each made when a search first looks at it
+    readonly Dictionary<uint, string> questForms = new();
+    readonly Dictionary<int, string> chapterForms = new();
+
+    /// <summary>What names and the search are compared in: no case, and letters instead of syllables, so a half typed one finds its name.</summary>
+    static string FormOf(string text) => JamoSearchText.Lower(JamoSearchText.Of(text));
+
+    bool Finds(QuestLogNode quest)
+    {
+        if (!questForms.TryGetValue(quest.Id, out string form)) questForms[quest.Id] = form = FormOf(QuestName?.Invoke((int)quest.Id) ?? quest.Label);
+        return form.Contains(find, StringComparison.Ordinal);
+    }
+
+    bool FindsChapter(QuestLogNode chapter)
+    {
+        if (!chapterForms.TryGetValue(chapter.Chapter, out string form)) chapterForms[chapter.Chapter] = form = FormOf(chapter.Label);
+        return form.Contains(find, StringComparison.Ordinal);
+    }
+
+    /// <summary>The found quests under their chapters, and all quests of a found chapter. A heading shows when something under it does.</summary>
+    void FillFound()
+    {
+        QuestLogNode continent = null, region = null;     // the headings nothing was found under yet
+        foreach (var n in root.Nodes)
+        {
+            if (n.Renderer == ContinentRow) { (continent, region) = (n, null); continue; }
+            if (n.Renderer == RegionRow) { region = n; continue; }
+            if (n.Renderer != ChapterRow) continue;       // a chapter without a text has nothing to find or to show
+            bool whole = FindsChapter(n);
+            if (!whole && (n.Nodes == null || !n.Nodes.Exists(Finds))) continue;
+            if (continent != null) rows.Add(continent);
+            if (region != null) rows.Add(region);
+            (continent, region) = (null, null);
+            rows.Add(n);
+            if (!Opened(n) || n.Nodes == null) continue;
+            foreach (var q in n.Nodes) if (whole || Finds(q)) rows.Add(q);
+        }
+    }
+
+    /// <summary>The field's text and focus, as the host's text field has them.</summary>
+    public void SearchChanged(string text)
+    {
+        text ??= "";
+        if (text == SearchText) return;
+        // the field itself draws what is typed; the window draws its hint and the button that empties it
+        if (!SearchFocused || text.Length == 0 || SearchText.Length == 0) Mark(QuestDirty.Search);
+        SearchText = text;
+        string form = FormOf(text.Trim());
+        if (form == find) return;
+        var chosen = Chosen;
+        find = form;
+        folded.Clear();
+        Fill();
+        Choose(chosen);
+        RowsChanged();
+        ScrollTo(Searching ? 0 : Math.Max(0, Selected));
+    }
+
+    public void SearchFocusChanged(bool on)
+    {
+        if (on == SearchFocused) return;
+        SearchFocused = on;
+        Mark(QuestDirty.Search);
+    }
+
+    public void SetSearch(string text) { SearchTextSet?.Invoke(text); SearchChanged(text); }
+    public void ClearSearch() => SetSearch("");
+
+    /// <summary>Escape: empties the field that has the focus, then leaves it. False when the key is not the search's.</summary>
+    public virtual bool LeaveSearch()
+    {
+        if (!SearchFocused) return false;
+        if (SearchText.Length > 0) ClearSearch(); else SearchFocus?.Invoke(false);
+        return true;
+    }
+
+    /// <summary>Enter: the search stands, the keys are the game's again.</summary>
+    public virtual bool EndSearch()
+    {
+        if (!SearchFocused) return false;
+        SearchFocus?.Invoke(false);
+        return true;
     }
 
     // ---- the detail pane
@@ -325,7 +457,7 @@ public abstract class QuestWindowState : IQuestWindow
     bool hint = true;
     /// <summary>The pane asks for a quest to be picked.</summary>
     public bool Hint => hint && Id == 0;
-    public string HintText => (SubTab, rows.Count > 0) switch
+    public string HintText => (SubTab, root?.Nodes is { Count: > 0 }) switch
     {
         (0, true) => "$s_quest_select_beginable",
         (0, false) => "$s_quest_select_no_beginable",

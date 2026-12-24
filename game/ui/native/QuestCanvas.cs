@@ -13,6 +13,10 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
 {
     public const string Movie = "uiquestdialog";
     const string Dialog = "qd_dialog_body", Tab = "export_btn_tab", SubTab = "export_renderer_category", CheckBox = "export_checkbox", WhiteBox = "export_checkbox_white";
+    // the movie has no search: the field of the other windows, from the movie all share
+    const string SearchField = "export_input_text_for_rbtn", Magnifier = "export_btn_search", Cross = "export_btn_cancel_s";
+    const double SearchFieldWidth = 90;
+    const int PulseFrames = 80;
     const string QuestRow = QuestWindowState.QuestRow, ChapterRow = QuestWindowState.ChapterRow, ContinentRow = QuestWindowState.ContinentRow, RegionRow = QuestWindowState.RegionRow;
     const string State = QuestRow + "/m_stateIcon", Name_ = QuestRow + "/m_name", New = "quest_new_icon", Opener = ChapterRow + "/icon";
     const string Info = "qd_entity_info", Content = Info + "/m_container", Goals = Content + "/summary", Rewards = Content + "/reward", Ground = "bg", GoalLabel = "qd_label_condition";
@@ -38,8 +42,8 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     readonly DrawLayer[] actionLights = new DrawLayer[MaxActions];
     readonly List<DrawLayer> slots = new();
     readonly List<BagSlotLook> looks = new();
-    DrawLayer back, light, lightSweep, front, paper, head, view, moved, content, detailTrack, filterText, settingText, panel;
-    Part listUp, listDown, listThumb, detailUp, detailDown, detailThumb, filter, ok;
+    DrawLayer back, light, lightSweep, front, paper, head, view, moved, content, detailTrack, filterText, search, searchAdd, nothing, settingText, panel;
+    Part listUp, listDown, listThumb, detailUp, detailDown, detailThumb, filter, searchButton, ok;
     PictureText goalField;
     RewardPainter rewards;
 
@@ -73,7 +77,8 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     static NativePicture TabFace(NativePictures p, int frame, Transform2D place) => p.Part(Tab, "tab", static (n, _) => n is null or "textField", frame, place);
     static NativePicture BlockHead(NativePictures p, string block) => p.Part(block, "head", Unnamed, 0, Transform2D.Identity);
     static NativePicture PanelBack(NativePictures p) => p.Part(Panel, "back", Unnamed, 0, Transform2D.Identity);
-    static readonly Transform2D TabPlace = Scaled(QuestWindow.TabWidth / 72, 1), BoxPlace = Scaled(QuestWindow.BoxWidth / 120, 1);
+    static readonly Transform2D TabPlace = Scaled(QuestWindow.TabWidth / 72, 1), BoxPlace = Scaled(QuestWindow.BoxWidth / 120, 1),
+        SearchPlace = Scaled(QuestWindow.SearchWidth / SearchFieldWidth, 1);
     static readonly Vector2 ListTrackSize = At(QuestWindow.ListBarWidth, QuestWindow.ListTrack);
     static readonly string[] PaperStates = { "normal", "progress", "complete" }, WindowTexts = { "textField", "m_properLevelTf", "m_progressOnlyTf", "m_settingTxt" };
     static readonly string[] HeadTexts = { "m_title", "m_standardLevel", "m_date", "m_mainquest" };
@@ -90,7 +95,9 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         Rests(p, FaceOf(QuestSpot.WebGuide).Symbol, f => p.Get(FaceOf(QuestSpot.WebGuide).Symbol, f, guide));
         Rests(p, Tab, f => { TabFace(p, f, TabPlace); TabFace(p, f, Transform2D.Identity); });
         Rests(p, WhiteBox, f => { p.Get(WhiteBox, f); p.Get(WhiteBox, f, BoxPlace); });
-        foreach (string s in new[] { SubTab, CheckBox, Up, Down, Thumb, InfoUp, InfoDown, InfoThumb, Action }) Rests(p, s);
+        Rests(p, SearchField, f => p.Get(SearchField, f, SearchPlace));
+        p.Get(SearchField);
+        foreach (string s in new[] { Magnifier, Cross, SubTab, CheckBox, Up, Down, Thumb, InfoUp, InfoDown, InfoThumb, Action }) Rests(p, s);
         foreach (string s in new[] { QuestRow, ChapterRow, ContinentRow, RegionRow }) Rests(p, s, f => { RowFace(p, s, f); if (s != QuestRow) RowTexts(p, s, f); });
         foreach (string s in new[] { State, Opener }) foreach (int f in p.Timeline(s).Labels.Values) p.Get(s, f);
         foreach (string s in new[] { Name_, GoalLabel, Slot, New, "export_label_title" }) p.Get(s);
@@ -133,6 +140,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         paper = NewLayer();
         for (int i = 0; i < tabs.Length; i++) tabs[i] = NewPart(Tab, i, DrawTab);
         for (int i = 0; i < rows.Length; i++) rows[i] = NewPart(QuestRow, i, DrawRow);
+        nothing = NewLayer();
         for (int i = 0; i < checks.Length; i++)
             checks[i] = NewPart(CheckBox, i, static p => { });
         foreach (var c in checks) c.Draw = p => DrawPicture(p.Layer, pics.Get(CheckBox, p.Frame), At(QuestWindow.ListX + QuestWindow.CheckX, QuestWindow.ListY + p.Index * QuestWindow.RowHeight + QuestWindow.CheckY));
@@ -158,6 +166,9 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         for (int i = 0; i < subs.Length; i++) subs[i] = NewPart(SubTab, i, DrawSubTab);
         filterText = NewLayer();
         filter = NewPart(CheckBox, 0, p => DrawPicture(p.Layer, pics.Get(CheckBox, p.Frame), At(QuestWindow.FilterX, QuestWindow.FilterY)));
+        search = NewLayer();
+        searchAdd = NewLayer(true);
+        searchButton = NewPart(Magnifier, 0, p => DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), SearchButtonAt(p.Symbol)));
         settingText = NewLayer();
         for (int i = 0; i < buttons.Length; i++) buttons[i] = NewPart(FaceOf(QuestSpot.Close + i).Symbol, (int)QuestSpot.Close + i, DrawButton);
         panel = NewLayer();
@@ -177,8 +188,9 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         if ((d & QuestDirty.Tabs) != 0) DrawTabs();
         if ((d & QuestDirty.SubTabs) != 0) DrawSubTabs();
         if ((d & QuestDirty.Filter) != 0) DrawFilter();
+        if ((d & QuestDirty.Search) != 0) DrawSearch();
         if (changed != 0) DrawRows(changed);
-        if ((d & QuestDirty.ListBar) != 0) DrawListBar();
+        if ((d & QuestDirty.ListBar) != 0) { DrawListBar(); DrawNothing(); }
         if ((d & QuestDirty.Head) != 0) DrawHead();
         if ((d & QuestDirty.Detail) != 0) DrawDetail();
         if ((d & (QuestDirty.Detail | QuestDirty.DetailPlace)) != 0) PlaceDetail();
@@ -267,8 +279,53 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     void DrawFilter()
     {
         filterText.Clear();
-        DrawText(filterText, Beside(Field(Dialog, win.ProgressOnlyShown ? "m_progressOnlyTf" : "m_properLevelTf"), QuestWindow.FilterY, QuestWindow.FilterSize), assets.Str(win.FilterLabel), Vector2.Zero);
+        var t = Beside(Field(Dialog, win.ProgressOnlyShown ? "m_progressOnlyTf" : "m_properLevelTf"), QuestWindow.FilterY, QuestWindow.FilterSize);
+        // the search stands left of it
+        t = Within(t, QuestWindow.FilterTextX, t.Rect.Position.Y, QuestWindow.FilterTextEnd - QuestWindow.FilterTextX);
+        DrawFitted(filterText, t, assets.Str(win.FilterLabel), Vector2.Zero, t.Rect.Size.X - 4);
         Show(filter, StateOf(new QuestHit(QuestSpot.Filter), win.FilterOn, win.FilterEnabled));
+    }
+
+    // ---- the search
+
+    static readonly Vector2 SearchCorner = At(QuestWindow.SearchX, QuestWindow.SearchY);
+    static readonly Color SearchHintColor = Color.Color8(0xaa, 0xaa, 0xaa);
+
+    /// <summary>The cross is smaller than the magnifier and stands in its middle.</summary>
+    Vector2 SearchButtonAt(string symbol) => At(QuestWindow.SearchButtonX, QuestWindow.SearchButtonY)
+        + (symbol == Magnifier ? Vector2.Zero : ((At(QuestWindow.SearchButtonWidth, QuestWindow.SearchButtonHeight) - pics.Get(symbol).Bounds.Size) / 2).Round());
+
+    void DrawSearch()
+    {
+        search.Clear(); searchAdd.Clear();
+        if (win.SearchFocused)
+        {
+            // the renderer plays the light's frames, nothing is drawn again for them
+            int frame = pics.State(SearchField, "focused").End;
+            for (int f = 0; f < PulseFrames; f++)
+            {
+                var pic = pics.Get(SearchField, frame, SearchPlace, f);
+                RenderingServer.CanvasItemAddAnimationSlice(search.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
+                pic.Draw(search.Id, SearchCorner, Colors.White);
+                if (!pic.HasAdd) continue;
+                RenderingServer.CanvasItemAddAnimationSlice(searchAdd.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
+                pic.Draw(searchAdd.Id, SearchCorner, Colors.White, true);
+            }
+        }
+        else
+        {
+            DrawPicture(search, pics.Get(SearchField, pics.State(SearchField, win.Hover.Part == QuestSpot.Search ? "over" : "default").End, SearchPlace), SearchCorner);
+            // the hint begins where a typed text does
+            if (win.SearchText.Length == 0)
+            {
+                var t = Named(pics.Get(SearchField), "textField");
+                float left = t.Rect.Position.X, room = (float)(QuestWindow.SearchButtonX - QuestWindow.SearchX) - left;
+                DrawTextWithin(search, t with { Rect = new Rect2(t.Rect.Position, new Vector2(room, t.Rect.Size.Y)) }, assets.Str(QuestWindowState.SearchHint), SearchCorner, room - 4, SearchHintColor, true);
+            }
+        }
+        string symbol = win.SearchText.Length > 0 ? Cross : Magnifier;
+        if (searchButton.Symbol != symbol) (searchButton.Symbol, searchButton.State) = (symbol, null);
+        Show(searchButton, StateOf(new QuestHit(QuestSpot.SearchButton)));
     }
 
     // ---- the list
@@ -329,7 +386,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
             case ChapterRow:
                 // the texts and the sign go down together with the pressed row
                 float down = texts.Texts[0].Rect.Position.Y - RowTexts(pics, ChapterRow, 0).Texts[0].Rect.Position.Y;
-                DrawPicture(l, pics.Get(Opener, pics.FrameOf(Opener, QuestWindowState.IsOpen(n) ? "collapse" : "expand")), at + (pics.PlaceOf(ChapterRow, "icon") ?? default) + new Vector2(0, down));
+                DrawPicture(l, pics.Get(Opener, pics.FrameOf(Opener, win.Opened(n) ? "collapse" : "expand")), at + (pics.PlaceOf(ChapterRow, "icon") ?? default) + new Vector2(0, down));
                 DrawText(l, Named(texts, "textField"), n.Label, at);
                 DrawText(l, Named(texts, "m_level"), n.Level, at);
                 break;
@@ -349,6 +406,17 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         Show(listUp, StateOf(new QuestHit(QuestSpot.ListUp), bar.First > 0));
         Show(listDown, StateOf(new QuestHit(QuestSpot.ListDown), bar.First < bar.Last));
         if (bar.Last == 0) Hide(listThumb); else Show(listThumb, ThumbState(QuestSpot.ListThumb));
+    }
+
+    /// <summary>In the first row's place, in the middle, when the search finds nothing.</summary>
+    void DrawNothing()
+    {
+        nothing.Clear();
+        if (!win.NothingFound) return;
+        var name = Beside(Named(pics.Get(Name_), "textField"), QuestWindow.ListY, QuestWindow.RowHeight);
+        string s = assets.Str(QuestWindowState.NothingFoundText);
+        float room = (float)QuestWindow.RowWidth - 8, width = Math.Min(room, TextWidth(name, s) + 4);
+        DrawFitted(nothing, Within(name, QuestWindow.ListX + (QuestWindow.RowWidth - width) / 2, name.Rect.Position.Y, width), s, Vector2.Zero, room - 4);
     }
 
     // ---- the shown quest

@@ -51,6 +51,13 @@ public sealed class PhoneQuestWindow : PhoneWindow
         protected override void ScrollTo(int row) => w.ToRow(row);
         protected override void DetailChanged() { w.detail.List.Scroll.Jump(0); w.Mark(w.detail); w.LeaveItem(); }
         void IQuestWindow.Progressed(int quest) => w.Progressed(quest);
+        public override bool LeaveSearch() => w.LeaveSearch();
+        public override bool EndSearch()
+        {
+            if (!base.EndSearch()) return false;
+            if (SearchText.Length == 0) w.OpenSearch(false);
+            return true;
+        }
     }
 
     readonly PhoneArea detail, list, categories;
@@ -76,6 +83,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         categories = AddArea("categories", Inside.Right - right, right, true);
         CloseEdges = categories.Box;
         OwnEdges = list.Box;
+        SearchShuts = true;
         Quests = new Journal(this);
         pitch = M.Foot + g;
     }
@@ -83,7 +91,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
     string T(string key) => Quests.Translate(key);
 
     /// <summary>The words that wait for the translator.</summary>
-    public void Start() { SetTitle(T("$s_quest_information"), TitlePicture); MarkAll(); }
+    public void Start() { SetTitle(T("$s_quest_information"), TitlePicture); SearchHint = T(QuestWindowState.SearchHint); MarkAll(); }
 
     /// <summary>The window is gone from its stage.</summary>
     public void Closed() => Rest();
@@ -95,6 +103,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         if ((what & (QuestDirty.Head | QuestDirty.Detail | QuestDirty.Actions | QuestDirty.Paper)) != 0) Mark(detail);
         if ((what & (QuestDirty.Buttons | QuestDirty.Back)) != 0) Mark(Bar);
         if ((what & QuestDirty.Panel) != 0) ShowOptions();
+        if ((what & QuestDirty.Search) != 0) SearchMoved();
     }
 
     /// <summary>The number of tracked quests, or a goal's count, changed.</summary>
@@ -214,6 +223,8 @@ public sealed class PhoneQuestWindow : PhoneWindow
             while (next < made.Length && made[next].Box.Y < (i + 1) * pitch) l.Parts.Add(made[next++]);
             if (next == from) BuildRow(i, i * pitch, l.View.W);
         }
+        if (Quests.NothingFound)
+            l.Parts.Add(Kit.Text("nothing found", PhoneMarkup.Text(T(QuestWindowState.NothingFoundText)), M.S(46), Soft, l.View.W / 2, M.Foot / 2, PhoneAlign.Middle, l.View.W - 2 * M.Gap));
         l.Bar = l.Content > l.View.H ? new PhoneRect(list.Box.Right - M.S(11), l.View.Y, M.S(6), l.View.H) : default;
     }
 
@@ -245,7 +256,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
             case QuestWindowState.ChapterRow:
             {
                 var p = Card("chapter " + n.Chapter, new PhoneRect(0, y, width, M.Foot), () => Quests.PickRow(row), PhoneLook.CardHead);
-                int x = side + Picture(p, QuestWindowState.IsOpen(n) ? OpenPicture : ShutPicture, side, M.S(40), M.S(52)) + side;
+                int x = side + Picture(p, Quests.Opened(n) ? OpenPicture : ShutPicture, side, M.S(40), M.S(52)) + side;
                 string right = n.Level ?? "";
                 if (Notes?.Chapter(n.Chapter) is { All: > 0 } c) right = (right.Length > 0 ? right + Dot : "") + ClientFormat.Format(Own("chapter"), c.Done, c.All);
                 int end = width - side;
@@ -620,10 +631,57 @@ public sealed class PhoneQuestWindow : PhoneWindow
     }
     const string Options = "options";
 
+    // ---- the search
+
+    /// <summary>The size of the typed text.</summary>
+    public int SearchTextSize => M.S(42);
+    /// <summary>The search field stands over the list, in place of the bar's buttons.</summary>
+    public bool SearchOpen => !SearchEdges.Empty;
+
+    /// <summary>Opens the field or shuts it. Only its cross, Enter in an empty field and the back gesture shut it: under a finger that taps
+    /// elsewhere the bar stays as it is.</summary>
+    public void OpenSearch(bool on)
+    {
+        if (on == SearchOpen) return;
+        SearchEdges = on ? list.Box : default;
+        Mark(Bar);
+    }
+
+    void SearchMoved()
+    {
+        if (Quests.SearchText.Length > 0 || Quests.SearchFocused) OpenSearch(true);
+        ShowSearch(Quests.SearchText, Quests.SearchFocused);
+    }
+
+    protected override void SearchTapped()
+    {
+        OpenSearch(true);
+        Quests.SearchFocus?.Invoke(true);
+    }
+
+    protected override void SearchCleared()
+    {
+        Quests.ClearSearch();
+        if (Quests.SearchFocused) Quests.SearchFocus?.Invoke(false);
+        OpenSearch(false);
+    }
+
+    /// <summary>The way back: an empty field, then the bar as it was.</summary>
+    protected override bool LeaveSearch()
+    {
+        if (!SearchOpen) return false;
+        if (Quests.SearchText.Length > 0) Quests.ClearSearch(); else SearchCleared();
+        return true;
+    }
+
     // ---- the title bar
 
     protected override void BuildOwn(PhoneRect box)
     {
+        if (SearchOpen) return;
+        var find = new PhoneRect(box.Right - M.Button, box.Y, M.Button, box.H);
+        Bar.Parts.Add(Kit.Button("open search", find, null, SearchTapped, icon: "search", iconHeight: M.S(56), row: "title bar"));
+        box = box with { W = box.W - find.W - M.Gap };
         int half = (box.W - M.Gap) / 2, middle = box.Y + box.H / 2, size = M.S(40), most = MostTracked();
         var field = new PhonePart { Name = "tracked", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = box with { W = box.W - M.Gap - half }, Row = "title bar" };     // the odd pixel is here, not in the gap
         Bar.Parts.Add(field);

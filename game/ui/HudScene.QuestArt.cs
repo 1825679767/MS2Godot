@@ -56,6 +56,11 @@ public partial class HudScene
         return m;
     }
 
+    /// <summary>Enter while the native journal's search field has the focus ends the typing; it would open the chat else.</summary>
+    bool QuestSearchEnterKey(InputEvent e) =>
+        e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.KpEnter } && !UiFocus.IsTyping
+        && questLog != null && questLogSide is { IsClosed: false } side && ViewShown(questLog) && side.EnterKey();
+
     bool questPhoneBroken;               // the journal for fingers lacked a picture: the desktop's window opens instead
 
     bool QuestPhoneChosen => !questPhoneBroken && PhoneUi.Chosen(GetWindow());
@@ -88,12 +93,14 @@ public partial class HudScene
         var quests = open.Quests;
         (questLogSide.OpenTab, questLogSide.OpenSubTab) = (quests.Tab, quests.SubTab);
         int row = quests.SelectedId, shown = (int)quests.Id;
+        string search = quests.SearchText;
         DropQuestLog();
         PrepareQuestArt();
         ShowQuestLog();
         // not as the quest to open on: that one chooses its own lists
         if (row != 0) questLogSide.ScrollToQuest(row);
-        if (shown != 0 && shown != row) questLogSide.SelectQuest(shown);      // its chapter is closed
+        if (shown != 0 && shown != questLogSide.GetSelectedID()) questLogSide.SelectQuest(shown);      // its chapter is closed
+        if (search.Length > 0) PhoneQuests?.Quests.SetSearch(search);
     }
 
     /// <summary>A point of the native quest journal (its own coordinates) on its stage.</summary>
