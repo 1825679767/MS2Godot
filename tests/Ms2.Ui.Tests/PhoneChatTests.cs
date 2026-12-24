@@ -238,6 +238,21 @@ public class PhoneChatTests
         Assert.That(chat.List, Is.EqualTo(PhoneChatList.TabMenu));
     }
 
+    /// <summary>A finger that stays on a line asks for the copy menu; null is "no link here", as the window tells it on a monitor.</summary>
+    [TestCase("plain", null)]
+    [TestCase("<a href='event:itemTooltip,1'>x</a>", "itemTooltip,1")]
+    public void AHeldLineTellsItsLink(string html, string link)
+    {
+        var told = new List<string>();
+        talk.LogRightClicked = (_, _, l) => told.Add(l);
+        talk.ShowLines([.. Enumerable.Range(0, 30).Select(_ => new ChatViewLine(html, 0))], 17, true);
+        chat.Open();
+        chat.Advance(0);
+        chat.MouseDown(chat.LogRect.X + 5, chat.LogRect.Y + chat.LogRect.H / 2);
+        chat.Advance(0.6);
+        Assert.That(told, Is.EqualTo(new[] { link }));
+    }
+
     [Test]
     public void ManyTabsAreMovedByAFingerWhichChoosesNone()
     {

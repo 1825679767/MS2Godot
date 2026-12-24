@@ -877,7 +877,7 @@ public sealed class PhoneChat : IDrawnWindow
         switch (hit.Part)
         {
             case PhoneChatPiece.Tab: OpenTabMenu(hit.Index); break;
-            case PhoneChatPiece.Log when Shown is PhoneTalkPage talk: talk.LogRightClicked?.Invoke(x, y, LinkAt(x, y) ?? ""); break;
+            case PhoneChatPiece.Log when Shown is PhoneTalkPage talk: talk.LogRightClicked?.Invoke(x, y, LinkAt(x, y)); break;
         }
     }
 
