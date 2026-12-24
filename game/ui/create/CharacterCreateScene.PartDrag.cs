@@ -116,7 +116,8 @@ public partial class CharacterCreateScene
     public static System.Threading.Tasks.Task DragPartsScripted(string dir)
     {
         if (current is not { create: not null } c) return System.Threading.Tasks.Task.CompletedTask;
-        (c.shotDir, c.dragShots, c.frame, c.dragsDone) = (dir, true, DragStart - 1, new());
+        if (gender != 1) c.create.OnCallback("onChangeGender", new object[] { 1.0 });   // the hairs with tails are hers
+        (c.shotDir, c.dragShots, c.frame, c.dragsDone) = (dir, true, 0, new());
         return c.dragsDone.Task;
     }
 
