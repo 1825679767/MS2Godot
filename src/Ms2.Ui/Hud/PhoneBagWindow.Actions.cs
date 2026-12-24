@@ -215,6 +215,12 @@ public sealed partial class PhoneBagWindow
 
     // ---- the character's page
 
+    /// <summary>The window is opened for the character: its page stands where the chosen item does.</summary>
+    public void ShowCharacter()
+    {
+        if (!page) ShowPage();
+    }
+
     void ShowPage()
     {
         page = !page;

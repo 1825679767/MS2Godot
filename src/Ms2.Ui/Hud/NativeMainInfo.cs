@@ -316,6 +316,19 @@ public sealed class NativeMainInfo : NativeHudPart
         Mark(Marks.Message | Marks.Lines);
     }
 
+    /// <summary>Stage units the message line stands above its place (<see cref="MainPlayerInfoController.MessageLift"/>).</summary>
+    public double MessageLift
+    {
+        get => messageLift;
+        set
+        {
+            if (value == messageLift) return;
+            messageLift = value;
+            Mark(Marks.Message);
+        }
+    }
+    double messageLift;
+
     /// <summary>Lets <paramref name="ms"/> pass, also while the bar is hidden.</summary>
     public void Step(double ms)
     {

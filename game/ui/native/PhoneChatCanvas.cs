@@ -57,7 +57,7 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
     readonly Dictionary<string, float> capitals = [];
     readonly DrawLayer[] feed = new DrawLayer[PhoneChat.FeedLines];
 
-    DrawLayer strip, line, panel, log, thumb, tabs, news, plus, labels, input, arrow, fields, target, buttons;
+    DrawLayer strip, line, panel, log, thumb, tabs, news, plus, labels, marks, counts, input, arrow, fields, target, buttons;
     DrawLayer preview, previewImage, listGround, rows, button, bubble, badge, number;
     PageField[] pageFields = [];
     PaintStyle lineStyle, feedStyle, logStyle, tabStyle, fieldStyle, rowStyle, numberStyle;
@@ -158,6 +158,8 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
         news = NewLayer();
         plus = NewLayer();
         labels = NewLayer();
+        marks = NewLayer();
+        counts = NewLayer();
         input = NewLayer();
         arrow = NewLayer();
         fields = NewLayer();
@@ -201,7 +203,7 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
         ScaleLayer(input, (float)PhoneChatSizes.Input / InputHeight * s);
         ScaleLayer(thumb, ThumbK * s);
         foreach (var l in (DrawLayer[])[strip, button]) ScaleLayer(l, ClosedK * s);
-        foreach (var l in (DrawLayer[])[bubble, badge]) ScaleLayer(l, BubbleK * s);
+        foreach (var l in (DrawLayer[])[bubble, badge, marks]) ScaleLayer(l, BubbleK * s);
     }
 
     // a movie's text at a size of the plan, larger when the player asks for larger texts
@@ -334,8 +336,10 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
         float size = IconSize * BubbleK * s;
         var middle = new Vector2((float)r.X - 0.35f * size + size / 2, (float)r.Y - 0.2f * size + size / 2);
         Centred(badge, BubbleK * s, ground, middle);
-        CentredLine(number.Id, number, numberStyle, chat.Unread > 99 ? "99" : chat.Unread.ToString(), middle, size, Colors.White);
+        CentredLine(number.Id, number, numberStyle, Count(chat.Unread), middle, size, Colors.White);
     }
+
+    static string Count(int unread) => unread > 99 ? "99" : unread.ToString();
 
     void DrawFeed()
     {
@@ -373,6 +377,8 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
         news.Clear();
         plus.Clear();
         labels.Clear();
+        marks.Clear();
+        counts.Clear();
         if (!chat.IsOpen) return;
         var row = chat.TabsRect;
         float height = (float)PhoneChatSizes.Tab * s, inset = NewInset * s;
@@ -382,7 +388,7 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
         Centred(plus, k, PlusSign(pics, down), Middle(add));
 
         var cut = Over(R(row), k);
-        Rid grounds = default, lights = default, names = labels.Cut(R(row));
+        Rid grounds = default, lights = default, badges = default, numbers = default, names = labels.Cut(R(row));
         grounds = tabs.Cut(cut);
         for (int i = 0; i < chat.TabCount; i++)
         {
@@ -396,6 +402,13 @@ public sealed partial class PhoneChatCanvas : NativeWindowCanvas
                 if (!lights.IsValid) lights = news.Cut(cut);
                 DrawIn(lights, pics.Stretch(Blink, ((float)r.W - 2 * inset) / k, ((float)r.H - 2 * inset) / k, "", null, blinkBright),
                     new Vector2((float)r.X + inset, (float)r.Y + inset) / k);
+                // the light alone is lost over a light floor: the closed button's badge in the tab's corner, with a group's count
+                float by = BubbleK * s, size = IconSize * by;
+                var ground = NumberGround(group);
+                var middle = new Vector2((float)r.Right - inset - size / 2, (float)r.Y + inset + size / 2);
+                if (!badges.IsValid) (badges, numbers) = (marks.Cut(Over(R(row), by)), counts.Cut(R(row)));
+                DrawIn(badges, ground, middle / by - ground.Bounds.GetCenter());
+                if (chat.TabUnread(i) is > 0 and var unread) CentredLine(numbers, counts, numberStyle, Count(unread), middle, size, Colors.White);
             }
             CentredLine(names, labels, tabStyle, chat.TabLabel(i), Middle(r), (float)r.W - 2 * inset, chosen || marked ? Colors.White : LabelOff);
         }

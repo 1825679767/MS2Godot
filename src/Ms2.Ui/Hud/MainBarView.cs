@@ -21,6 +21,8 @@ interface IMainBarView
     bool HasSlots { get; }
 
     void AppendMessage(string message, string type);
+    /// <summary>Ours: the message line stands this many stage units above its place.</summary>
+    void LiftMessage(double by);
     /// <summary>The two extra rows' fold buttons can be used.</summary>
     void EnableRowToggles(bool on);
     void FoldRows(bool skills, bool common);
@@ -64,6 +66,17 @@ sealed class MovieMainBar(UiHost host) : IMainBarView
     public bool HasSlots => Slots != null;
 
     public void AppendMessage(string message, string type) => host.Invoke(host.Entity, "appendMessage", message, type);
+
+    object message;         // the clip whose own place is messageY; another load brings another one
+    double messageY;
+
+    public void LiftMessage(double by)
+    {
+        if (host.Child("m_message") is not { } line) return;
+        if (line != message) (message, messageY) = (line, Ms2.Avm2.Rt.ToNumber(host.Get(line, "y")));
+        host.Set(line, "y", messageY - by);
+    }
+
     public void EnableRowToggles(bool on) => host.Invoke("enabledExpansionSlotToggle", on);
     public void FoldRows(bool skills, bool common) => host.Invoke("expansionSlotActive", skills, common);
     public void EnablePages(bool on) => host.Invoke("enablePageButton", on);

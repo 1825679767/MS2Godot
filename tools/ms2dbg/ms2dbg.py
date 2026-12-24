@@ -38,10 +38,11 @@ COMMANDS = {
         "file": ("s", "plain file name, e.g. door.png")}),
     "monitors": ("Godot Performance monitors plus managed GC counts and bytes.", {
         "names": ("l", "monitor enum names; none = all")}),
-    "input": ("Send a key, mouse, action or game pad event (changes the game, like interact).", {
+    "input": ("Send a key, mouse, finger, action or game pad event (changes the game, like interact).", {
         "key": ("s", "key name, e.g. Space, Enter, A"), "text": ("s", "typed characters (each a key press and release carrying its character, as a keyboard sends them)"), "mouse": ("s", "move|left|right|middle|wheel_up|wheel_down"),
-        "touch": ("b", "a finger at x, y: true puts it down, false takes it away"),
-        "action": ("s", "InputMap action"), "x": ("n", "mouse x"), "y": ("n", "mouse y"),
+        "touch": ("s", "tap|drag|down|move|up: a finger on a touch screen at x, y"), "finger": ("i", "which finger, 0 to 9 (default 0)"),
+        "ms": ("i", "how long a tap holds (80) or a drag takes (300)"), "tox": ("n", "where a drag ends, x"), "toy": ("n", "where a drag ends, y"),
+        "action": ("s", "InputMap action"), "x": ("n", "mouse or finger x"), "y": ("n", "mouse or finger y"),
         "pad": ("s", "game pad 0: a JoyAxis name (LeftX, LeftY, RightX, RightY, TriggerLeft, TriggerRight) set to value, or a JoyButton name (A, B, X, Y, DpadUp, LeftShoulder, Back, ...)"),
         "value": ("n", "pad axis value, -1..1"),
         "pressed": ("b", "omit = press and release / click"), "strength": ("n", "action strength"),
