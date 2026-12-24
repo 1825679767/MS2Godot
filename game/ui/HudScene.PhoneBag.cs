@@ -180,9 +180,14 @@ public partial class HudScene
         return m;
     }
 
-    /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one.</summary>
+    /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one, at the same
+    /// place and with the same search.</summary>
     void RelayoutPhoneBag()
     {
-        if (phoneBag != null && inventory is { IsClosed: false }) ShowInventory();
+        if (phoneBag == null || inventory is not { IsClosed: false }) return;
+        var state = phoneBag.State;
+        ShowInventory();
+        if (phoneBag != null) phoneBag.State = state;
+        else if (inventory is { IsClosed: false } c) c.ShowTab(state.Tab);      // the desktop's stands in for it now
     }
 }

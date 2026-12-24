@@ -422,6 +422,32 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         SearchChanged("");
     }
 
+    /// <summary>What the player had before them, for the same window laid out again: the tab, the chosen item, how far down the list
+    /// is (of its length), the search and whether somebody types.</summary>
+    public readonly record struct Place(int Tab, int Slot, string Worn, bool Character, double Down, string Search, bool Typing);
+
+    public Place State
+    {
+        get => new(tab, slot, binding, page, Grid.List.Scroll.Max > 0 ? Grid.List.Scroll.Offset / (double)Grid.List.Scroll.Max : 0, searchText, SearchFocused);
+        set
+        {
+            Open(value.Tab);
+            Settle();
+            if (value.Slot >= 0) ChooseSlot(value.Slot);
+            else if (value.Worn != null) ChooseWorn(value.Worn);
+            else if (value.Character) ShowPage();
+            Grid.List.Scroll.Jump((int)Math.Round(value.Down * Grid.List.Scroll.Max));
+            Mark(Grid);
+            ListMoved?.Invoke(Grid);
+            if (value.Search.Length > 0)
+            {
+                SearchTextSet?.Invoke(value.Search);
+                SearchChanged(value.Search);
+            }
+            if (value.Typing) SearchFocus?.Invoke(true);
+        }
+    }
+
     void Found(IReadOnlyList<string> names)
     {
         found = names;

@@ -566,6 +566,45 @@ public partial class InventoryTests
         Assert.That(p.N.Look(x, y).Hit, Is.EqualTo(FingerHit.None));
     }
 
+    /// <summary>The window is laid out again when the screen changes, as when the device is turned: everything stays where it was.</summary>
+    [TestCase("", true), TestCase("", false), TestCase("ab", true), TestCase("ab", false), GameData]
+    public void ThePhonesBagLaidOutAgainKeepsItsPlace(string text, bool typing)
+    {
+        Packs();
+        var (p, next) = (LoadPhone(), LoadPhone(screen: PhonePartsTests.Phone with { Left = 300 }));
+        p.Tap(p.W.Kinds, p.W.Kinds.List.Parts[1].Name);
+        p.Tap(p.W.Kinds, p.W.Kinds.List.Parts[0].Name);
+        p.W.ChooseSlot(0);
+        p.W.Grid.List.Scroll.Jump(p.W.Grid.List.Scroll.Max);
+        p.W.SearchFocus(true);
+        if (text.Length > 0) p.N.Player.TypeText(text);
+        if (!typing) p.W.SearchFocus(false);
+        Assert.That(p.W.ChosenSlot, Is.Zero, "a place with an item");
+        next.W.State = p.W.State;
+        next.W.Settle();
+        Assert.That((next.W.Tab, next.W.ChosenSlot), Is.EqualTo((p.W.Tab, 0)));
+        Assert.That(next.W.Grid.List.Scroll.Offset, Is.EqualTo(next.W.Grid.List.Scroll.Max), "at the end of the list");
+        Assert.That((next.W.State.Search, next.N.Player.Focus == next.N.Search), Is.EqualTo((text, typing)));
+        if (!typing) return;
+        next.N.Player.TypeText("c");
+        Assert.That(next.W.State.Search, Is.EqualTo(text + "c"), "the next letter goes behind the text");
+    }
+
+    [Test, GameData]
+    public void ThePhonesBagLaidOutAgainKeepsItsTabAndPage()
+    {
+        Packs();
+        var (p, next) = (LoadPhone(), LoadPhone());
+        p.Tap(p.W.Kinds, p.W.Kinds.List.Parts[2].Name);
+        p.Tap(p.W.Middle, "character");
+        next.W.State = p.W.State;
+        Assert.That((next.W.Tab, next.W.ShowsCharacter), Is.EqualTo((2, true)));
+        var place = p.Info;
+        p.Tap(p.W.Middle, p.W.Middle.Parts.First(q => q.Tap != null && q.Binding is { } b && place.ItemIn(b) != 0).Name);
+        next.W.State = p.W.State;
+        Assert.That(next.W.ChosenWorn, Is.EqualTo(p.W.ChosenWorn).And.Not.Null);
+    }
+
     /// <summary>The field covers its place in the title bar at any scale of the stage; the window's text size has the player's one in it.</summary>
     [TestCase(0.75), TestCase(1.0), TestCase(1.5), GameData]
     public void ThePhoneBagsSearchFieldFillsItsPlace(double scale)
