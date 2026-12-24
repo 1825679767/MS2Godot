@@ -92,6 +92,8 @@ public sealed partial class RemoteLayer
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
         tags.Ride(r.Root, m.Data);        // the tag refresh (vfunc_82()->FUN_140f48d80, pcbase.cpp:3335-3339)
         bars.Ride(r.Root, m.Data);
+        if (SurvivalKind() != 0 && m.Data.Type == Ms2.Ui.RideOff.TypeBattle)
+            r.RideeBar = bars.AddRidee(ridee.Body, () => m.EffectPoint("Eff_UI") ?? ridee.Body.GlobalPosition, r.ObjectId, m.Data.HpBarOffsetY, r.HpCur, r.HpMax);
         SyncTargetBar(r);                 // PC::vfunc_77: the mount's name for a row with showRideeNameTag
         FeedHud(r);                       // a rider is culled only with its ridee (uihudentity.cpp:200-209)
         r.NoBoarding = a.Flag;            // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343
@@ -358,6 +360,7 @@ public sealed partial class RemoteLayer
         r.RideLookMesh = null;
         if (r.Ridee == null) return;
         r.Ridee.Mount?.LoopFx.Stop(RegionFx, StopKeptEffect);
+        if (r.RideeBar != null) { bars.Remove(r.Ridee.Body); r.RideeBar = null; }
         r.Ridee.Free();
         r.Ridee = null;
         r.RideeObjectId = 0;

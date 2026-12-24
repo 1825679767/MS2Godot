@@ -193,6 +193,7 @@ public class FieldSightBandTests
         Assert.That(AutoHideZones.HidesOther(0, 251, true, 0, false), Is.False, "its mount disables it");
         Assert.That(AutoHideZones.HidesOther(0, 251, false, AutoHideZones.StateNoFade, false), Is.False, "state 0x10");
         Assert.That(AutoHideZones.HidesOther(0, 251, false, 0, true), Is.False, "hit within the visible tick");
+        Assert.That(AutoHideZones.HidesOther(0, 251, false, 0, false, squadMate: true), Is.False, "a squad mate");
     }
 
     [Test]

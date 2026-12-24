@@ -55,6 +55,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         public PcHpBar Bar;
         public byte Gender;
         /// <summary>FieldAddUser's skin colour (the user block's), which the model was built with.</summary>
+        public PcHpBar RideeBar;   // a battle mount's own bar on a Mushking Royale field
         public Ms2.Net.Packets.SkinColor Skin;
         /// <summary>PC's invincible time (m_n1054/m_n1058/m_n105c, the effect m_n1060), from OnRevival.</summary>
         public readonly RemoteInvincible Invincible = new();
@@ -967,6 +968,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 ? Ms2.Ui.Hud.PcNameTagRules.Hidden(pc.States.Cur, pc.States.Dead, pc.BarCulled, buffHidden) : buffHidden,
         });
         npcs.Tags = tags;
+            SurvivalKind = SurvivalKind,
+            PcSight = id => users.TryGetValue(id, out var u) && u.Pc is { } pc ? (pc.States.Cur, pc.HasHideReason(Ms2.Ui.FieldSightBand.HideReason)) : default,
         field.AddChild(bars = new LiveHpBars(packs)
         {
             // FUN_1419923f0 re-reads the party per frame for a player's bar; the same lookup the client's IsMemberByCharId does
@@ -978,6 +981,9 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
             Observer = id => users.TryGetValue(id, out var u) && u.Pc is { } pc && pc.States.Cur == Ms2.Ui.FieldSightBand.StateObserver,
             NpcCulled = npcs.IsHidden,
             NpcBuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
+            SurvivalKind = SurvivalKind,
+            AnyHidden = id => users.TryGetValue(id, out var u) && u.Pc is { IsHidden: true },
+            RideeHidden = id => users.TryGetValue(id, out var u) && u.Ridee is { } ridee && (ridee.IsHidden || ridee.Mount is { Hidden: true }),
         });
         npcs.Bars = bars;
         // UIBuffBalloon (0x4ea4): each actor's balloon, asked for by its buff list (PC::vfunc_84, CNpc::vfunc_84)
@@ -1806,7 +1812,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         pc.Spawn();
         // PC::vfunc_10 (a hurt spawn) and OnAddUser's SetEmotion of the packet's emotion byte (scenestategame.cpp:11188,
         // a change from the ctor's 0): either runs UpdateHpBar, so a member's bar is made active at once (not shown)
-        if (r.HpCur != r.HpMax || r.InBattle) EnsureBar(r)?.Spawn(r.HpCur, r.HpMax, r.InBattle);
+        if (SurvivalKind() != 0) EnsureBar(r)?.SpawnShown(r.HpCur, r.HpMax, r.InBattle);
+        else if (r.HpCur != r.HpMax || r.InBattle) EnsureBar(r)?.Spawn(r.HpCur, r.HpMax, r.InBattle);
         return r;
     }
 
@@ -1922,7 +1929,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     /// hostile to the local player.</summary>
     bool CanPcBar(Remote r) =>
         Ms2.Ui.Hud.PcHpBarRules.Makes(bars.PartyGauge, r.Pvp.HasPoint,
-            LiveSession.Instance?.Party is { PartyId: not 0 } p && p.Find(r.CharacterId) != null, PcHostileToOwn(r));
+            LiveSession.Instance?.Party is { PartyId: not 0 } p && p.Find(r.CharacterId) != null, PcHostileToOwn(r),
+            SurvivalKind() != 0);
 
     /// <summary>The player's bar, made on demand (PC::vfunc_80 is called from UpdateHpBar, OnStat and a hit, so the
     /// entity is made at the first of those, not at the spawn).</summary>
@@ -2061,6 +2069,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 EnsureBar(su)?.Stat(su.HpCur, su.HpMax);
                 SyncTargetBar(su);
                 break;
+                su.RideeBar?.Stat(su.HpCur, su.HpMax);   // the global client's OnStat (@gms 0x140c12720): the battle mount shows its rider's hp
             case UserBattleEvent bat:
                 // OnUserBattle -> SetEmotion, skipped in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276):
                 // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. The ridee's emotion (spRidee) shows

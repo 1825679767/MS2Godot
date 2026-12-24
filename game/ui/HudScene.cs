@@ -5475,7 +5475,14 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (objectId == live.SelfObjectId) playerBar?.Stance(emotion != 0);
         }
-        if (playerBar != null) playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+        if (playerBar != null)
+        {
+            playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+            playerBar.SurvivalKind = () => live.GlobalSurvivalKind;
+        }
+        if (playerNameTag != null)
+            playerNameTag.SurvivalSquad = () => live.GlobalSurvivalKind is var kind and not 0
+                ? Ms2.Ui.Skills.SurvivalFieldRules.SquadMate(kind, live.Party is { PartyId: not 0 }) : null;
         if (live.SelfObjectId >= 0) OnOwnPcSpawn();
         live.OwnPcCreated += OnOwnPcSpawn;
         live.OwnStatReceived += OnOwnStat;
@@ -5485,7 +5492,8 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnPcCreated -= OnOwnPcSpawn;
             live.OwnStatReceived -= OnOwnStat;
             live.BattleStanceChanged -= OnOwnBattleStance;
-            if (playerBar != null) playerBar.HasPvpPoint = null;
+            if (playerBar != null) { playerBar.HasPvpPoint = null; playerBar.SurvivalKind = null; }
+            if (playerNameTag != null) playerNameTag.SurvivalSquad = null;
         };
     }
 
