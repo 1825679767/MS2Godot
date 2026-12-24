@@ -297,14 +297,23 @@ public sealed class MasteryRecipeTable
     /// When <paramref name="myHome"/> is false (another player's house), scales high and normal by 0.2 to match server
     /// MasteryManager.GatherSuccessRate (homeField.OwnerId == session.AccountId ? 1 : 0); original client
     /// CLua::CalcGatheringObjectgSuccessProp (luautil.cpp:1116) always passes 1.
+    /// The GMS2 client (0x1403ce820, <see cref="locale"/> NA) knows another player's house for breeding and farming only, and there
+    /// compares the chance with the own house's chance at the two limits: 0 from the one at high on, 1 from the one at normal on, else 2.
     /// </summary>
     public int LimitState(int id, IReadOnlyDictionary<int, int> gathered, bool myHome = true)
     {
         var r = Find(id);
         if (r == null) return 3;
+        bool gms2 = locale == "NA";
+        if (gms2 && r.Type is not (5 or 6)) myHome = true;
         int held = gathered != null && gathered.TryGetValue(id, out int h) ? h : 0;
         double p = LuaGatheringSuccessProp((uint)held, r.HighPropLimit, r.NormalPropLimit, locale, myHome ? 1 : 0);
         if (Math.Abs((float)p - 0.0f) < 1e-06f) return 3;              // IsNearlyEqual
+        if (gms2 && !myHome)
+        {
+            double Own(int count) => LuaGatheringSuccessProp((uint)count, r.HighPropLimit, r.NormalPropLimit, locale);
+            return p >= Own((int)r.HighPropLimit) ? 0 : p >= Own((int)r.NormalPropLimit) ? 1 : 2;
+        }
         double high = myHome ? r.HighPropLimit : r.HighPropLimit * 0.2;
         double normal = myHome ? r.NormalPropLimit : r.NormalPropLimit * 0.2;
         if (held < high) return 0;

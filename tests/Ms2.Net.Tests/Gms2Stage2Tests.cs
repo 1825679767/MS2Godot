@@ -24,7 +24,7 @@ public class Gms2Stage2Tests {
     }
 
     [Test]
-    public void FieldAddItemWithoutAReceiverIsAnyonesAndAnItemReadsItsBody() {
+    public void FieldAddItemWithoutAReceiverReadsItsBody() {
         var w = new ByteWriter();
         w.WriteInt(42); w.WriteInt(20000001); w.WriteInt(2); w.WriteBool(false);
         w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteInt(0); w.WriteInt(0); w.WriteByte(0);
@@ -32,9 +32,24 @@ public class Gms2Stage2Tests {
         Gms2CharacterListLayoutTests.WriteBody(w);
         var r = Reader(w);
         var d = FieldAddItem.Read(r, Gms);
-        Assert.That(d.OwnerType, Is.EqualTo((byte) 2));
+        Assert.That(d.OwnerType, Is.EqualTo((byte) 0));
         Assert.That(d.Item, Is.Not.Null);
         Assert.That(r.Available, Is.EqualTo(0));
+    }
+
+    /// <summary>Without an owner only type 2 is anyone's; types 0 and 1 are nobody's, so no drop is made (0x14095c410).</summary>
+    [TestCase((byte) 0, false)]
+    [TestCase((byte) 1, false)]
+    [TestCase((byte) 2, true)]
+    public void AGlobalDropWithoutAnOwnerIsAnyonesOnlyByItsType(byte type, bool allowed) {
+        var w = new ByteWriter();
+        w.WriteInt(45); w.WriteInt(90000001); w.WriteInt(20); w.WriteByte(0);
+        w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(0); w.WriteInt(9); w.WriteInt(0); w.WriteByte(type);
+        w.WriteInt(1); w.WriteShort(0); w.WriteBool(false); w.WriteBool(false);
+        var r = Reader(w);
+        var d = FieldAddItem.Read(r, Gms);
+        Assert.That(r.Available, Is.Zero);
+        Assert.That((d.OwnerType, d.IsPickupAllowed(0x77)), Is.EqualTo((type, allowed)));
     }
 
     /// <summary>Type 2 comes with receiver uid 0 (a drop with no character), so it is anyone's; type 0 is the receiver's own.</summary>

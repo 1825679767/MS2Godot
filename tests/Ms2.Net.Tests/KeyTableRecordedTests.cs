@@ -116,5 +116,8 @@ public class KeyTableRecordedTests
         Assert.That(table.TakeSelectAsked(), Is.False);
         table.Apply(new ByteReader(Gms2Mode9), gms2: true);
         Assert.That((table.TakeSelectAsked(), table.TakeSelectAsked()), Is.EqualTo((true, false)));
+        table.Apply(new ByteReader(Gms2Mode9), gms2: true);
+        table.Reset();
+        Assert.That(table.TakeSelectAsked(), Is.False, "the next session's player is not asked");
     }
 }

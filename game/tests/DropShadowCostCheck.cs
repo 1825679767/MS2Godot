@@ -16,7 +16,7 @@ namespace Ms2Godot.Tests;
 /// the renderer has is the same, also after the shared draw grew and freed places were used again; the cost of 50, 100 and 200 of
 /// them that bob at rest: the time and the bytes of a frame, and (with a renderer) the draw calls, one for all; and drops of a
 /// real drop layer, thrown as far as an interact object's row says between walls and on a narrow ledge: where they land, with their
-/// shadow while the option shows the simple one. Quits with 0 when all hold, else 1.
+/// shadow while the option shows the simple one, and that a pet's drop moves and theirs do not. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class DropShadowCostCheck : Node3D
 {
@@ -156,7 +156,7 @@ public partial class DropShadowCostCheck : Node3D
         return n / (float)(w * h);
     }
 
-    const int Thrown = 12, Wall = 100, RowDistance = 300, Interact = 0x21;
+    const int Thrown = 12, Wall = 100, RowDistance = 300, Interact = 0x21, PetItem = 20000002;
     static readonly Vector3 Room = new(5000, 0, 0), Ledge = new(8000, 0, 0);
     DropLayer layer;
     bool landed;
@@ -178,7 +178,7 @@ public partial class DropShadowCostCheck : Node3D
         Box(Ledge + new Vector3(0, -405, 0), new Vector3(2000, 10, 2000));
         var field = new FieldStub(packs);
         AddChild(field);
-        layer = new DropLayer(field, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs), 1, _ => true, _ => false, _ => null)
+        layer = new DropLayer(field, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs), 1, _ => true, id => id == PetItem, _ => null)
         {
             InteractAt = _ => new InteractObjectRow { DropDistance = RowDistance },
         };
@@ -198,6 +198,8 @@ public partial class DropShadowCostCheck : Node3D
     };
 
     int Shadows() => layer.ShadowCount;
+
+    bool Moves(int id) => layer.GetNodeOrNull($"Drop{id}")?.FindChild("AnimationPlayer", true, false) is AnimationPlayer p && p.IsPlaying();
 
     // true once the drops lie and all was tested
     bool Landed()
@@ -235,6 +237,12 @@ public partial class DropShadowCostCheck : Node3D
         }
         layer.Remove(100);
         Want(Shadows() == 2 * Thrown - 1, $"{Shadows()} shadows after one drop went");
+        // a pet's drop runs its model's animations, any other stands (dropitem.cpp:301-327)
+        var pet = Drop(300, Room);
+        pet.ItemId = PetItem;
+        layer.Add(pet);
+        Want(Moves(300), "the model of a pet's drop stands still");
+        Want(!Moves(101), "the model of an item's drop moves");
         return true;
     }
 

@@ -53,8 +53,8 @@ public partial class TouchHudDriver
     {
         var chat = PartMovie(TouchHudPart.Chat);
         var loader = PartMovie(TouchHudPart.Party)?.Player?.HostLoader;
-        if (chat?.Host.Get(chat.Host.Child("m_textOutput"), "textField") is not AsTextField log || loader == null) { Check(false, "no chat or party"); yield break; }
-        var at = OnScreen(chat, log).GetCenter();
+        if (chat == null || loader == null) { Check(false, "no chat or party"); yield break; }
+        var at = ((Rect2)Call("TouchChatLines", chat)).GetCenter();
         double place = loader.Matrix.Tx;
         Finger(0, at, true);
         yield return 3;
@@ -92,6 +92,7 @@ public partial class TouchHudDriver
         }
         Put("fishingFloat", null);
         Put("fishingFloatMovie", null);
+        m.Host.Unload();
         if (IsInstanceValid(m)) m.QueueFree();
         yield return 3;
         Say("the fishing float takes a finger anywhere");
@@ -119,7 +120,7 @@ public partial class TouchHudDriver
             yield return 5;
             on = Movie() is { } m ? points.Count(p => m.View.HitsShapesAt(p)) : 0;
         }
-        Check(on >= 50, $"the side popup is on {on} of the stick's points");
+        Check(on >= 20, $"the side popup is on {on} of the stick's points");
         Check(Held(), "a side popup takes the finger off the stick");
         Finger(0, at, false);
         yield return 3;

@@ -61,7 +61,9 @@ public class Gms2MeretMarketBrowseTests {
         w.WriteByte(0); w.WriteByte(2); w.WriteInt(wire);
         w.WriteInt(1); w.WriteLong(2); w.WriteLong(3); w.WriteByte(0);
         byte[] body = w.Buffer.AsSpan(0, w.Length).ToArray();
-        Assert.That(MeretMarketBrowse.Read(new ByteReader(body), ProtocolProfile.Gms2).Error.Code, Is.EqualTo(code));
+        var error = MeretMarketBrowse.Read(new ByteReader(body), ProtocolProfile.Gms2).Error;
+        Assert.That(error.Code, Is.EqualTo(code));
+        Assert.That(error.ShownCode, Is.EqualTo(wire), "a text shows the server's own number");
         Assert.That(MeretMarketBrowse.Read(new ByteReader(body), ProtocolProfile.Kms2525).Error.Code, Is.EqualTo(wire));
     }
 

@@ -44,7 +44,7 @@ public class ItemIdleParticleSweepTests
                         if (raw.AsSpan().IndexOf("NiPSParticleSystem"u8) < 0 && raw.AsSpan().IndexOf("NiPSMeshParticleSystem"u8) < 0) s = (0, null);
                         else
                         {
-                            try { s = (EffectScene.LoadParticlesOnly(NifFile.Load(spec, raw))?.Systems.Count ?? -1, null); }
+                            try { s = (EffectScene.LoadParticlesOnly(NifFile.Load(spec, raw), started: true)?.Systems.Count ?? -1, null); }
                             catch (Exception ex) { s = (-1, ex.Message); }
                         }
                         scenes[entry] = s;
@@ -146,7 +146,7 @@ public class ItemIdleParticleSweepTests
                         var md = ModelData.Load(GlowWeights.Load(spec, packs, archive, entry));
                         int systems = 0;
                         if (raw.AsSpan().IndexOf("NiPSParticleSystem"u8) >= 0 || raw.AsSpan().IndexOf("NiPSMeshParticleSystem"u8) >= 0)
-                            systems = EffectScene.LoadParticlesOnly(NifFile.Load(spec, raw))?.Systems.Count ?? -1;
+                            systems = EffectScene.LoadParticlesOnly(NifFile.Load(spec, raw), started: true)?.Systems.Count ?? -1;
                         b = (md.Meshes.Count, systems, systems < 0 ? "particle blocks but no emitting system" : null);
                     }
                     catch (Exception ex) { b = (0, 0, ex.GetType().Name + ": " + ex.Message); }

@@ -94,6 +94,7 @@ public class DungeonRoomRewardSlotTests
         foreach (var r in Rooms().RoomList.Where(r => r.GroupType > 0 && r.MaxUserCount > 0))
             foreach (var x in DungeonRoomInfoPanel.PreviewItems(Tables(), r, 0, 60, null, true))
             {
+                if (x.Rank == 0) continue;                                    // a global drop row without PackageUIShowGrade: no rank, no trade rule of one
                 var d = Tables().Items.Get(x.ItemId);
                 if (d == null || d.IsPetItem || d.TransferType is not (3 or 5) || !seen.Add(x.ItemId)) continue;
                 counted++;

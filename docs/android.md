@@ -6,7 +6,7 @@ numbers here as a guide.
 
 What works: login, character select, towns and fields, windows, touch controls ([touch-controls.md](touch-controls.md)), the
 keyboard and a game pad. What does not yet: small windows are not made for a finger (a tap is a mouse click there), and the
-mobile keyboard is not looked at.
+mobile keyboard is only looked at for the chat.
 
 ## What the phone needs
 

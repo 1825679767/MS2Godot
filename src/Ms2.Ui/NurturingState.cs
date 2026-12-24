@@ -126,6 +126,11 @@ public sealed class NurturingState : ICastingEventListener
         return true;
     }
 
+    /// <summary>The reach of the GMS2 cast end (@0x14059b490, constants +0x9e00): NurturingInteractionDistance (Define default 150), not
+    /// the MasteryObjectInteractionDistance of the key and of the cast's start.</summary>
+    public static float Gms2CastEndDistance(Ms2.Formats.World.ClientConstants constants) =>
+        constants?.Float("NurturingInteractionDistance", 150f) ?? 150f;
+
     /// <summary>
     /// GMS2 StateNurturing::vfunc_3 (@0x14059b490): at cast completion every nest of the field is collected again; those that
     /// pass <paramref name="canUse"/>, stand within <paramref name="interactionDistance"/> and on the player's layer

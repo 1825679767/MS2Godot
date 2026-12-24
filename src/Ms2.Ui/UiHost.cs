@@ -584,6 +584,18 @@ public sealed class UiHost
         return types != null && index >= 0 && index < types.Length ? m.Ctx.TypeNameAt(types[index]) : null;
     }
 
+    /// <summary><see cref="ParamType"/> for a class of the movie (its qualified name) whose instance the movie makes itself; the
+    /// method may be a private one.</summary>
+    public string ClassParamType(string className, string method, int index)
+    {
+        AbcMethod m = null;
+        foreach (var b in RT?.GetClass(className)?.InstanceTraits.All ?? [])
+            if (b.Local == method && b.Method is AbcMethod found) m = found;
+        if (m == null) return null;
+        var types = m.Info.ParamTypes;
+        return types != null && index >= 0 && index < types.Length ? m.Ctx.TypeNameAt(types[index]) : null;
+    }
+
     /// <summary>GetChild&lt;T&gt;("m_x"): a member of the entity (the instance names the movie declares).</summary>
     public object Child(string name, object parent = null)
     {

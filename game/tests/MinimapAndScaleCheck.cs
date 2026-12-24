@@ -62,6 +62,7 @@ public partial class MinimapAndScaleDriver : Node
 
     public override void _Ready()
     {
+        Settings.OriginalInventory = true;      // the link step reads the chat movie's own text field
         var args = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < args.Length; i++)
         {

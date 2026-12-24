@@ -220,8 +220,17 @@ public sealed record MeratBookMark(long Value18, long Id, string Name, string Ur
 /// <summary>CMeratMarketPacket::ErrorPacket::Read (meratmarketbasketinfo.cpp:2817, mode 0x00): u8 the request mode that failed, i32 the
 /// error, the product key, i64 a value, u8 m_n30 (OnErrorReply opens the blueprint dialog's message when it is set).</summary>
 public sealed record MeratMarketError(byte Kind, int Code, MeratKey Key, long Value, byte BlueprintDialog) {
-    public static MeratMarketError Read(ByteReader r, ProtocolProfile profile) =>
-        new(r.ReadByte(), CodeFromWire(r.ReadInt(), profile), MeratKey.Read(r), r.ReadLong(), r.ReadByte());
+    /// <summary>The number as the server sent it when it is not <see cref="Code"/>'s.</summary>
+    public int? WireCode { get; init; }
+
+    /// <summary>The number a text shows: the server's own.</summary>
+    public int ShownCode => WireCode ?? Code;
+
+    public static MeratMarketError Read(ByteReader r, ProtocolProfile profile) {
+        byte kind = r.ReadByte();
+        int wire = r.ReadInt(), code = CodeFromWire(wire, profile);
+        return new(kind, code, MeratKey.Read(r), r.ReadLong(), r.ReadByte()) { WireCode = wire != code ? wire : null };
+    }
 
     /// <summary>The KMS2 number of a market error, of this answer and of a refused purchase. The GMS2 client (@0x14072ae70, @0x1407272e0)
     /// has no 0x8c (forbidden word in the tags), 0xa1 (changeable product sold out), 0xa2 and 0xa3 (random payback, random coupon), so its

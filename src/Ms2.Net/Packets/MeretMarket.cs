@@ -209,6 +209,7 @@ public sealed class MeretMarketPacket {
     public MeretMarketBuy Buy;
     public int BuyCount, SoldCount, Ugc3c, Ugc40;   // mode 0x1e
     public int Error;                                // mode 0x1f
+    public int WireError;                            // mode 0x1f: the number as sent, which a text shows
 
     public bool Succeeded => Mode == 0x1e;
 
@@ -224,7 +225,7 @@ public sealed class MeretMarketPacket {
     internal static MeretMarketPacket ReadBody(byte mode, ByteReader r, ProtocolProfile profile) {
         var p = new MeretMarketPacket { Mode = mode, Buy = MeretMarketBuy.Read(r, profile) };
         if (mode == 0x1e) { p.BuyCount = r.ReadInt(); p.SoldCount = r.ReadInt(); p.Ugc3c = r.ReadInt(); p.Ugc40 = r.ReadInt(); }
-        else p.Error = MeratMarketError.CodeFromWire(r.ReadInt(), profile);
+        else { p.WireError = r.ReadInt(); p.Error = MeratMarketError.CodeFromWire(p.WireError, profile); }
         return p;
     }
 

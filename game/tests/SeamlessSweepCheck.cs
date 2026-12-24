@@ -58,6 +58,7 @@ public partial class SeamlessSweepDriver : Node
         ["RegionSkills.Spawned"] = "a counter for the checks",
         ["RegionSkills.playParts"] = "the list of the parts of the last play, filled anew by each",
         ["Minimap.npcs"] = "the server sends the new channel's; this field without a server had its map's own",
+        ["Minimap.refreshKind"] = "the turn of the marks, 1 to 4 and round: three reads can meet the same one",
         ["DamageText.entryPool"] = "the used clips wait there for the next number",
     };
 
