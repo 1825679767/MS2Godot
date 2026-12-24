@@ -45,6 +45,10 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     readonly Part[] buttons = new Part[CharacterWindow.ButtonCount], tabs = new Part[CharacterWindow.MaxTabs];
     readonly Part[] configs = new Part[CharacterWindow.MaxSlots], plus = new Part[CharacterWindow.PointRows], rows = new Part[5];
     readonly DrawLayer[] slots = new DrawLayer[CharacterWindow.MaxSlots];
+    readonly DrawLayer[] litGrounds = new DrawLayer[2], litLights = new DrawLayer[2];
+    readonly int[] lit = { -1, -1 };
+    int litFrame = -1;
+    double litTime;
     DrawLayer back, avatar, hints, grounds, clocks, period, points, scores, lightStill, lightSweep, front, picture, line, profile, stats, statTrack, list;
     Part title, statThumb, listUp, listDown, listThumb;
     bool pictureLate;
@@ -112,6 +116,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         foreach (string s in OwnParts) Only(p, Dialog, s);
         foreach (string s in MyInfoController.SlotKinds) p.Get(Ground + s);
         p.Get(Ground + "empty"); p.Get(Ground + "lock");
+        LitLight(p);
         p.Get(Clock, 1);
         p.Get(StatBox, 9);
     }
@@ -150,9 +155,11 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         avatar = NewLayer();
         hints = NewLayer();
         grounds = NewLayer();
+        for (int i = 0; i < litGrounds.Length; i++) litGrounds[i] = NewLayer();
         for (int i = 0; i < slots.Length; i++) slots[i] = NewLayer();
         clocks = NewLayer();
         MakeGlow();
+        for (int i = 0; i < litLights.Length; i++) litLights[i] = NewLayer();
         for (int i = 0; i < configs.Length; i++) configs[i] = NewPart(Config, i, DrawConfig);
         period = NewLayer();
         Button(CharacterSpot.Reset);
@@ -200,8 +207,9 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         if ((d & CharacterDirty.Back) != 0) { back.Clear(); DrawPicture(back, BackOf(pics, win.Wide), Vector2.Zero); }
         if ((d & CharacterDirty.Avatar) != 0) DrawAvatar();
         if ((d & CharacterDirty.Tabs) != 0) DrawTabs();
-        if (changed != 0) DrawSlots(changed);
-        if (changed != 0 || (d & CharacterDirty.Clocks) != 0) DrawClocks();
+        bool relit = (changed != 0 || (d & (CharacterDirty.Lit | CharacterDirty.Motion)) != 0) && FindLit();
+        if (changed != 0 || relit) DrawSlots(changed);
+        if (changed != 0 || relit || (d & CharacterDirty.Clocks) != 0) DrawClocks();
         if ((d & CharacterDirty.Period) != 0) DrawPeriod();
         if ((d & CharacterDirty.Points) != 0) DrawPoints();
         if ((d & CharacterDirty.Scores) != 0) DrawScores();
@@ -288,9 +296,14 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     }
 
     // a portrait that is still on its way is looked for twice a second
-    protected override bool Moves => pictureLate;
+    protected override bool Moves => pictureLate || litFrame >= 0;
     protected override void Move(double delta)
     {
+        if (litFrame >= 0)
+        {
+            int f = (int)((litTime += delta) * Fps) % CharacterWindow.LitFrames;
+            if (f != litFrame) SizeLit(f);
+        }
         if (!pictureLate || (pictureWait += delta) < 0.5) return;
         pictureWait = 0;
         if (image(win.PicturePath) != null) DrawPortrait();
@@ -383,13 +396,66 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
             if (i >= win.SlotCount) { slots[i].Clear(); continue; }
             var look = win.LookOf(i);
             var (x, y) = win.SlotPlace(i);
-            DrawPicture(grounds, pics.Get(Ground + (look.Lock ? "lock" : look.Item.Empty ? win.Kind(i) : "empty")), At(x, y));
+            int l = Array.IndexOf(lit, i);
+            var ground = pics.Get(Ground + (look.Lock ? "lock" : look.Item.Empty ? win.Kind(i) : "empty"));
+            if (l >= 0) { litGrounds[l].Clear(); DrawPicture(litGrounds[l], ground, Vector2.Zero); }
+            else
+            {
+                DrawPicture(grounds, ground, At(x, y));
+                RenderingServer.CanvasItemSetTransform(slots[i].Id, new Transform2D(0, At(x + CharacterWindow.IconInset, y + CharacterWindow.IconInset)));
+            }
             if ((changed & 1ul << i) == 0) continue;
-            RenderingServer.CanvasItemSetTransform(slots[i].Id, new Transform2D(0, At(x + CharacterWindow.IconInset, y + CharacterWindow.IconInset)));
             DrawSlot(i);
             SetDark(slots[i], look.Dark);
         }
+        if (litFrame >= 0) SizeLit(litFrame);
     }
+
+    // ---- the slots a dragged bag item goes into: they grow and shrink with a light on them
+
+    static NativePicture LitLight(NativePictures p) => p.Part("myinfo_slot_equip", "light", static (n, _) => n == null, 80, Transform2D.Identity);
+
+    /// <summary>Whether other slots are lit than before; their light starts then.</summary>
+    bool FindLit()
+    {
+        int a = -1, b = -1;
+        for (int i = 0; i < win.SlotCount; i++) if (win.Lit(i)) { if (a < 0) a = i; else if (b < 0) b = i; }
+        if (a == lit[0] && b == lit[1]) return false;
+        (lit[0], lit[1]) = (a, b);
+        for (int l = 0; l < lit.Length; l++)
+        {
+            litGrounds[l].Clear(); litLights[l].Clear();
+            if (lit[l] >= 0) DrawPicture(litLights[l], LitLight(pics), Vector2.Zero);
+        }
+        litFrame = a >= 0 ? 0 : -1;
+        litTime = 0;
+        return true;
+    }
+
+    void SizeLit(int f)
+    {
+        litFrame = f;
+        var (slot, light) = CharacterWindow.LitSize(f);
+        for (int l = 0; l < lit.Length; l++)
+        {
+            if (lit[l] < 0) continue;
+            var (x, y) = win.SlotPlace(lit[l]);
+            Size(litGrounds[l], x, y, 0, slot);
+            Size(slots[lit[l]], x, y, CharacterWindow.IconInset, slot);
+            Size(litLights[l], x, y, 0, light);        // the picture has the light where the slot has it
+        }
+        // about the slot's middle
+        static void Size(DrawLayer layer, double x, double y, double inset, double k)
+        {
+            const double half = CharacterWindow.SlotSize / 2;
+            var place = Scaled(k, k);
+            place.Origin = At(x + half - (half - inset) * k, y + half - (half - inset) * k);
+            RenderingServer.CanvasItemSetTransform(layer.Id, place);
+        }
+    }
+
+    /// <summary>What a lit slot's three pictures are drawn at now, for the scene check.</summary>
+    public (int Slot, int Frame)[] LitNow => lit.Where(i => i >= 0).Select(i => (i, litFrame)).ToArray();
 
     protected override void DrawSlot(int shown) => DrawSlotLook(slots[shown], shown, win.LookOf(shown).Item, shown == win.DraggedSlot);
     protected override BagSlotLook ShownLook(int shown) => shown < win.SlotCount ? win.LookOf(shown).Item : null;
@@ -403,7 +469,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         for (int i = 0; i < win.SlotCount; i++)
         {
             var (remain, total) = win.Cooldown(i);
-            if (total <= 0) continue;
+            if (total <= 0 || Array.IndexOf(lit, i) >= 0) continue;       // a lit slot shows no clock
             var (x, y) = win.SlotPlace(i);
             DrawClock(clocks, At(x + CharacterWindow.IconInset, y + CharacterWindow.IconInset), win.LookOf(i).Item, remain, total);
         }

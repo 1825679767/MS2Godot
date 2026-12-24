@@ -155,7 +155,11 @@ public partial class HudScene
     QuizOxCreateDialogController EnsureQuizCreate()
     {
         if (quizCreate != null) return quizCreate;
-        var c = new QuizOxCreateDialogController { Send = SendUgcOx };
+        var c = new QuizOxCreateDialogController
+        {
+            Send = SendUgcOx, SystemNotice = SystemNoticeText,
+            CreateShutdown = () => Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x3d) == true,
+        };
         c.Unloaded += () => FreeMovie(ref quizCreateMovie);
         return quizCreate = c;
     }
@@ -222,6 +226,7 @@ public partial class HudScene
     void OnUgcOxFees(UgcOxFees f)
     {
         var c = EnsureQuizCreate();
+        if (c.RefuseOpen(hudModel)) return;
         QuizOpen(c, ref quizCreateMovie);
         c.SetFees(f.Fees);
     }

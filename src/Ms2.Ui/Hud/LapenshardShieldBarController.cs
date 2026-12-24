@@ -213,12 +213,7 @@ public sealed class LapenshardShieldBarController : UiController, ILapenshardShi
         Host.Align(root, 1, 0, 0);
         Host.SetVisible(root, true);
         int offset = 0x96;
-        if (UpperHpBar?.Host?.Entity is { } upper)
-        {
-            float y = (float)Rt.ToNumber(UpperHpBar.Host.Get(upper, "y"));
-            int h = (int)Math.Ceiling(Rt.ToNumber(UpperHpBar.Host.Get(upper, "height")));
-            offset = (int)(y + (float)h + 30.0f);
-        }
+        if (UpperHpBar?.Host?.Entity != null) offset = (int)(UpperHpBar.Bottom + 30.0f);
         Host.Align(root, 1, 0, offset);
         int x1 = (int)Rt.ToNumber(Host.Get(root, "x")), y1 = (int)Rt.ToNumber(Host.Get(root, "y"));
         if (Host.Has(root, "alignmentWithHpBarOffsetY"))      // the GMS2 movie has none: the client's Invoke does nothing there

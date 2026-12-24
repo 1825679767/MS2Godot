@@ -94,6 +94,12 @@ public sealed class GachaBoxTable
     public (int ItemId, int Count)? Coin(int boxId) => Boxes().TryGetValue(boxId, out var b) ? (b.CoinItemId, b.CoinAmount) : null;
     /// <summary>GetBox(boxId)->m_nIndividualDropBoxID, 0 for no box (ItemFunction::GetBoxId, itemdatastruct.cpp:1845).</summary>
     public int IndividualDropBoxId(int boxId) => Boxes().TryGetValue(boxId, out var b) ? b.IndividualDropBoxId : 0;
+    /// <summary>GetSeasonByCoinOrBoxItemId (@0x14059ed00, :252): the season of the first box (by id) with this id or this coin item, else 0.</summary>
+    public int SeasonOf(int boxOrCoinId)
+    {
+        foreach (var b in Boxes().Values) if (b.Id == boxOrCoinId || b.CoinItemId == boxOrCoinId) return b.Season;
+        return 0;
+    }
     /// <summary>IsSeasonNumberOnIcon (:297).</summary>
     public bool IsSeasonNumberOnIcon(int boxId) => Boxes().TryGetValue(boxId, out var b) && b.SeasonNumberOnIcon;
 

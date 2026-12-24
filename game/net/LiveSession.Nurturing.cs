@@ -15,8 +15,8 @@ namespace Ms2Godot.Net;
 /// </summary>
 public partial class LiveSession
 {
-    string polledNurturingCubeId;
-    bool polledNurturingGiftReady;
+    readonly NurturingCubeActionState nurturingCubeAction = new();
+    Func<FunctionCubes.Cube, bool> nurturingCanUse;
     Player nurturingPlayer;
 
     /// <summary>Hooks StateNurturing's enter, complete, and exit events onto the local player once per Player instance.</summary>
@@ -32,8 +32,7 @@ public partial class LiveSession
     /// <summary>Clears any in-progress nurturing state and casting bar on field leave, disconnect, or relogin.</summary>
     internal void ResetNurturingOnLeave()
     {
-        polledNurturingCubeId = null;
-        polledNurturingGiftReady = false;
+        ClearNurturingPoll();
         if (nurturingPlayer != null && IsInstanceValid(nurturingPlayer) && nurturingPlayer.State == Player.MoveState.Nurturing)
             nurturingPlayer.LeaveNurturing();
         else if (nurturingPlayer != null && IsInstanceValid(nurturingPlayer) && nurturingPlayer.Nurturing.Active)
@@ -68,40 +67,30 @@ public partial class LiveSession
         return ok;
     }
 
-    /// <summary>NurturingCubeAction::vfunc_1 (@0x14095e4d0, actionkeyobject.cpp:2690-2723): polls usable nurturing cubes
-    /// within MasteryObjectInteractionDistance on the same cube Z layer and keeps the nearest cube id and gift flag.</summary>
+    /// <summary>Forgets the polled nest and switches the nests' outlines off: another action took the key, or the field is left.</summary>
+    public void ClearNurturingPoll() => nurturingCubeAction.Clear(FunctionCubeHighlight);
+
+    /// <summary>NurturingCubeAction::vfunc_1 (@0x14095e4d0, actionkeyobject.cpp:2690-2720): polls the nests within
+    /// MasteryObjectInteractionDistance (<see cref="NurturingCubeActionState.Poll"/>).</summary>
     public bool PollNurturing(Vec3 playerMs2)
     {
-        polledNurturingCubeId = null;
-        polledNurturingGiftReady = false;
-        if (selfObject < 0 || OwnPlayer == null || Me.Dead) return false;
         var cubes = FieldCubeCells()?.Functions;
-        if (cubes == null || cubes.Count == 0) return false;
-        float range = Constants()?.Float("MasteryObjectInteractionDistance", 300f) ?? 300f;
-        var pos = new System.Numerics.Vector3((float)playerMs2.X, (float)playerMs2.Y, (float)playerMs2.Z);
-        bool ownHome = CubeMap.Owner == OwnAccountId;
-        float best = float.MaxValue;
-        FunctionCubes.Cube nearest = null;
-        foreach (var c in cubes.All)
+        if (selfObject < 0 || OwnPlayer == null || Me.Dead || cubes == null || cubes.Nests.Count == 0)
         {
-            if (c.Kind != 0xd || c.Nurture == null) continue;
-            float dist = System.Numerics.Vector3.Distance(pos, c.Position);
-            if (dist >= range || !FunctionCubes.SameCubeLayer(pos, c.Position)) continue;
-            if (!CanUseNurturingCube(c, emitNotice: true)) continue;
-            if (dist < best) { best = dist; nearest = c; }
+            ClearNurturingPoll();
+            return false;
         }
-        if (nearest == null) return false;
-        polledNurturingCubeId = nearest.Id;
-        polledNurturingGiftReady = FunctionCubes.IsGiftReady(nearest, ownHome);
-        return true;
+        return nurturingCubeAction.Poll(cubes, new System.Numerics.Vector3((float)playerMs2.X, (float)playerMs2.Y, (float)playerMs2.Z),
+            HomemadeInteractionDistance, CubeMap.Owner == OwnAccountId, nurturingCanUse ??= c => CanUseNurturingCube(c, emitNotice: true),
+            FunctionCubeHighlight);
     }
 
     /// <summary>NurturingCubeAction::vfunc_6 (@0x14095e870, actionkeyobject.cpp:2731-2744): caption for the tooltip.</summary>
     string NurturingCaption()
     {
-        if (string.IsNullOrEmpty(polledNurturingCubeId)) return "";
+        if (string.IsNullOrEmpty(nurturingCubeAction.CurrentId)) return "";
         var tables = CaptionTables();
-        string key = NurturingState.ActionCaptionKey(polledNurturingGiftReady, CubeMap.Owner == OwnAccountId);
+        string key = NurturingState.ActionCaptionKey(nurturingCubeAction.GiftReady, CubeMap.Owner == OwnAccountId);
         return ActionCaption.Interact(tables.Common(0x634) ?? "", tables.Common(key) ?? "");
     }
 
@@ -109,14 +98,17 @@ public partial class LiveSession
     /// dismounts if riding, otherwise enters StateNurturing (0x40) with sub 0xa7/0xa5/0xa6.</summary>
     public bool UseNurturing(string cubeId = null)
     {
-        string id = cubeId ?? polledNurturingCubeId;
+        string id = cubeId ?? nurturingCubeAction.CurrentId;
         if (string.IsNullOrEmpty(id) || player == null || !IsInstanceValid(player) || Me.Dead) return false;
         var cubes = FieldCubeCells()?.Functions;
         if (cubes?.Find(id) is not { Kind: 0xd, Nurture: not null } c) return false;
         if (!CanUseNurturingCube(c, emitNotice: true)) return false;
         if (player.Mount != null)
         {
-            if (game != null) Send(new RideOffSkillRequest(new RideOffNurturing(0, id, 0)));
+            var ride = player.Mount.Data;
+            if (game != null && NurturingCubeActionState.RequestRideOff(id, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false, Send)
+                == RideOff.Outcome.CantRide)
+                SystemNoticeSink?.Invoke(MessageBoxData.Common(RideOff.CantRideNoticeId));
             return false;
         }
         int sub = FunctionCubes.NurturingActionSub(c, CubeMap.Owner == OwnAccountId);

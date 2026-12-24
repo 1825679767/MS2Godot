@@ -253,6 +253,22 @@ public class QuizDialogsTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>FUN_140e00250 (unit_140dfef30_ugcoxevent.cpp:449): with the content shut down the fees' answer gives only the notice.</summary>
+    [Test, GameData]
+    public void TheCreateWindowStaysClosedWhileTheContentIsShutDown()
+    {
+        Setup();
+        var notices = new List<string>();
+        bool shutdown = true;
+        var c = new QuizOxCreateDialogController { SystemNotice = notices.Add, CreateShutdown = () => shutdown };
+        var model = new UiModel(tables);
+        Assert.That(c.RefuseOpen(model), Is.True);
+        Assert.That(notices, Is.EqualTo(new[] { tables.Common("s_ugcox_create_fail_shutdown") ?? "" }));
+        shutdown = false;
+        Assert.That(c.RefuseOpen(model), Is.False);
+        Assert.That(notices, Has.Count.EqualTo(1));
+    }
+
     [Test, GameData]
     public void TheQuizButtonsPromoteAndCreate()
     {
@@ -271,6 +287,10 @@ public class QuizDialogsTests
         Assert.That(sent, Has.Count.EqualTo(2));
         Assert.That(notices, Has.Count.EqualTo(1));
         c.UpdatePromoteState(new UgcOxPromoteState(1, 30000, 5, 60000));
+        Assert.That(c.LastCooltime, Is.EqualTo((30f, 60f)));
+        // UpdatePromoteState (unit_140dfef30_ugcoxevent.cpp:750): none left, the cool time that runs stays
+        c.UpdatePromoteState(new UgcOxPromoteState(5, 7000, 5, 8000));
+        Assert.That(c.LastCooltime, Is.EqualTo((30f, 60f)));
         Assert.That(rt.Errors, Is.Empty);
     }
 

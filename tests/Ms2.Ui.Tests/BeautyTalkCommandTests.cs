@@ -16,7 +16,7 @@ public class BeautyTalkCommandTests
         public bool IsEditItemColorChanged { get; set; }
         public bool IsDragging { get; set; }
         public void UpdateEditItems() { }
-        public void CommitSlot(int s) { }
+        public bool CommitSlot(int s) => false;
         public void RestoreSlot(int s) { }
     }
 
@@ -57,6 +57,20 @@ public class BeautyTalkCommandTests
         Assert.That(r.Cmd.Run("beautyshopdialog", "hair"), Is.True);
         Assert.That(r.ShopShown, Is.EqualTo(1));
         Assert.That(r.Sent, Is.EqualTo(new[] { new BeautyEnterRequest(77, 1) }));
+    }
+
+    /// <summary>UIBeautyShopDialog::SetPalette (uitalkcinematic.cpp:1366-1375, uibeautyshopdialog.cpp:1784): the shop takes the talking
+    /// npc's id as its palette, whatever its kind; a shop opened outside a talk has none.</summary>
+    [TestCase("skin")]
+    [TestCase("hair")]
+    public void TheShopTakesTheTalkingNpcAsItsPalette(string kind)
+    {
+        var r = new Rig();
+        r.Cmd.Run("BeautyShopDialog", kind);
+        Assert.That(r.Cmd.Shop.Current.NpcPalette, Is.EqualTo(77));
+        var direct = new Rig();
+        Assert.That(direct.Cmd.Shop.Open(), Is.True);
+        Assert.That(direct.Cmd.Shop.Current.NpcPalette, Is.EqualTo(0));
     }
 
     [Test]

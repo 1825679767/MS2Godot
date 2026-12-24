@@ -424,8 +424,8 @@ public sealed class AchieveBook
     /// <summary>
     /// OnPacket (@0x140936a50). True when the client refreshes the character window and the game menu's count (mode 2 on a
     /// trophy the player has whose type is not 8: UIMyInfoDialog::FUN_141a5a560, UIGameMenuDialog::FUN_141937ea0). Mode 2
-    /// marks the id in <see cref="Pending"/> and sends its <see cref="Notices"/>. STILL-OPEN: NotifyClear's
-    /// CMeratMarketMan::PushAdProducts (the merat market's ad products) is not ported.
+    /// marks the id in <see cref="Pending"/> and sends its <see cref="Notices"/>. NotifyClear's
+    /// CMeratMarketMan::PushAdProducts is <see cref="AchieveNotices.PushAdProducts"/>.
     /// </summary>
     public bool Apply(AchieveMessage m)
     {

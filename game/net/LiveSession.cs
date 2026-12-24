@@ -209,6 +209,8 @@ public partial class LiveSession : Node
     /// <summary>The lobby map (CGameRule m_lobbyMap and CSceneStateMulti m_nServerTime): the GameEvent packets of the login connection,
     /// fed like <see cref="LoginNotice"/>, and the SyncWorld time the lobby pump reads. The select and create scenes take its map.</summary>
     public readonly Ms2.Ui.LobbyMapEvents LobbyMap = new();
+    /// <summary>The character limit of a running game event, fed like <see cref="LoginNotice"/>; the list's Create button asks it.</summary>
+    public readonly Ms2.Ui.CharacterCountEvents CharacterCount = new();
     /// <summary>CTrafficOptimizer: the record limits a TrafficOptimizer game event sets (the own pc, mount and guide syncs).</summary>
     public readonly Ms2.Ui.TrafficOptimizerEvents TrafficOptimizer = new();
     /// <summary>GameEventConstructShowItem: the cube palette boxes (menus) the events hold.</summary>
@@ -823,6 +825,8 @@ public partial class LiveSession : Node
     /// <summary>The field properties 0xCA sets (FieldProperties); a new field clears them.</summary>
     public readonly Ms2.Ui.Hud.FieldProperties FieldProperties = new();
     public readonly GlobalFactor Factors = new();   // CGloabalFactor: exp/meso rates of OnGlobalFactor
+    /// <summary>CDynamicBanWordManager: the server's own ban words, for the chat lines it sends.</summary>
+    public readonly Ms2.Ui.Hud.DynamicBanWords BanWords = new();
     /// <summary>CKeyTable's server side: the key bindings and quick slot pages (current page included) of OnKeyTable; live only.</summary>
     public readonly ServerKeyTable KeyTable = new();
     /// <summary>Raised after a KeyTable packet was applied (its mode: 0 load, 7 pages).</summary>
@@ -1096,6 +1100,9 @@ public partial class LiveSession : Node
     public event Action<byte[]> BeautyPacketReceived;
     /// <summary>The wire profile of the game session (KMS until one is connected); the beauty readers differ by profile.</summary>
     public ProtocolProfile GameProfile => game?.Profile ?? ProtocolProfile.Kms2525;
+    /// <summary>The game connection is to a server of the extended dialect; false on any other server and with no game connection. Between
+    /// two servers (<see cref="Migrating"/>) it is the left one's answer, so a menu made again in that time keeps its entry.</summary>
+    public bool ExtendedServer => game is { } g ? g.Profile.ExtendedValues : Migrating && leftExtendedServer;
     /// <summary>The adventure data the client keeps in globals (DAT_143ab2958..3318): session-lived, so a field change keeps
     /// the exp, the filled level, the claimed levels and the missions.</summary>
     public readonly Ms2.Ui.AdventureData Adventure = new();
@@ -1264,6 +1271,8 @@ public partial class LiveSession : Node
     /// <summary>The fishing book's catch records (the Fishing packets, 0xC4, modes 7 and 8; scenestategame.cpp, FUN_140cd9840);
     /// session-lived, so a field change keeps them.</summary>
     public readonly Ms2.Ui.FishingBookData FishingBook = new();
+    /// <summary>The fields with extra drops of an extended server (0xE004), for the field rewards window; gone with the game connection.</summary>
+    public readonly Ms2.Ui.Hud.FieldRewardBook FieldRewards = new();
     /// <summary>The breakable objects' and liftable cubes' server states (RecvOp Breakable 0x4F, Liftable 0x73).</summary>
     public readonly Ms2.Ui.BreakableObjects Breakables = new();
     public readonly Ms2.Ui.LiftableObjects Liftables = new();
@@ -2357,6 +2366,8 @@ public partial class LiveSession : Node
             foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
             LobbyMap.Clear();
             foreach (var ge in o.GameEvents) LobbyMap.Apply(ge);
+            CharacterCount.Clear();
+            foreach (var ge in o.GameEvents) CharacterCount.Apply(ge);
             ApplyLobbyBurning(o);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
@@ -2651,7 +2662,7 @@ public partial class LiveSession : Node
     static Ms2.Quest.QuestKinds.Background questKinds;
     static string questKindsDir;
 
-    /// <summary>The quest table columns for QuestBook (questType, repeatable, groupID), read once per data folder from the quest
+    /// <summary>The quest table columns for QuestBook (questType, repeatable, groupID, guideType), read once per data folder from the quest
     /// XML on a pool thread, started here (entering the game server, behind the loading screen); no lookup when the data is missing.</summary>
     static Func<int, QuestBook.QuestInfoRow?> QuestTable() {
         string dir = Settings.DataDir;
@@ -2665,7 +2676,7 @@ public partial class LiveSession : Node
                 e => GD.Print($"live: quest table unavailable ({e.Message})"));
         }
         var kinds = questKinds;
-        return id => kinds.Get(id) is { } r ? new QuestBook.QuestInfoRow(r.Type, r.Repeatable, r.GroupId) : null;
+        return id => kinds.Get(id) is { } r ? new QuestBook.QuestInfoRow(r.Type, r.Repeatable, r.GroupId, r.GuideType) : null;
     }
 
     /// <summary>
@@ -2699,7 +2710,7 @@ public partial class LiveSession : Node
             leavingLogin = true;   // the login server ends this session now
             NoteServer(GameClient.HostOf(go.Address, host));
             GD.Print($"live: game entry connects to {GameClient.EndpointText(GameClient.HostOf(go.Address, host), go.Port)}");
-            try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied); }
+            try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version); }
             catch (System.Net.Sockets.SocketException e)
             {
                 GD.PushWarning($"live: game connect failed, socket error {(int)e.SocketErrorCode}: {e.Message}");
@@ -2715,6 +2726,7 @@ public partial class LiveSession : Node
             NoteGameEndpoint(GameClient.HostOf(go.Address, host), go.Port);
             AttachGameReconnect(game);
             Quests.QuestInfo = QuestTable();
+            Quests.NextWeekdayStart = (weekday, t) => Ms2.Quest.QuestTime.NextWeekdayStart(weekday, t, MsTime.CalcZoneOffset);
             TrophyData();
             WireQuestRecount();
             ItemReader.SlotOf ??= ItemSlotTable();
@@ -2840,6 +2852,7 @@ public partial class LiveSession : Node
             AutoEquip.ResetAutoEquip();   // OnServerEnter's FUN_14092f420 (scenestategame.cpp:2070): Unk_Inventory::Clear, inventory.cpp:407
             Furnishing.Clear();           // OnServerEnter's FUN_14092f420 (unit_14092f420_accountsessionstate.cpp:300-301): DAT_143ab2e20 & DAT_143ab2e50
             StoredFurnishing.Clear();
+            Me.ClearDungeonExpire();      // the same FUN_14092f420: CMyCharacter::ClearDungeonState (notifydebugstate.cpp:122-129)
             ClearStageAtServerEnter();    // the same FUN_14092f420: CMyCharacter::ClearDungeonState -> ClearStage (notifydebugstate.cpp:121-129)
             Adventure.ServerEnter();
             StubHudData.Instance.Wallet = entry.Enter?.Wallet;
@@ -2876,6 +2889,8 @@ public partial class LiveSession : Node
     }
 
     Field triggerField;                                  // the field the Trigger packets apply to
+    /// <summary>Whether this connection's mesh trigger records carry the original's animation flag; its fields read it.</summary>
+    public readonly TriggerMeshFlags MeshFlags = new();
     readonly List<byte[]> pendingTriggers = new();       // Trigger packets that came before the field was built
     /// <summary>WorldService m_848: the field's trigger effect nifs by object id (Trigger types 0x10-0x12).</summary>
     public readonly Ms2.Ui.FieldEffectNifs EffectNifs = new();
@@ -2933,6 +2948,7 @@ public partial class LiveSession : Node
             if (TriggerObjects.NotPorted(ct)) TriggerNotApplied(ct, 0);     // the client applies it; this port does not (logged once)
             return;                                                          // a type without a client case does nothing
         }
+        MeshFlags.From(game.Session?.Offered ?? default);
         if (triggerField != null && GodotObject.IsInstanceValid(triggerField) && triggerField.Triggers != null) ApplyTrigger(triggerField, body, game.Profile);
         else pendingTriggers.Add(body);
     }
@@ -3254,6 +3270,7 @@ public partial class LiveSession : Node
         PcHud.Clear();
         if (LiveCheck) PcHud.Changed ??= (id, s) => GD.Print($"live: pc hud {id}: state 0x3f {s.StateHidden}, hidden {s.Hidden}, dead {s.Dead} -> parts {(s.HidesPart ? "hidden" : "shown")}");
         var layer = remote = new RemoteLayer(field, builder, entry.Enter.CharacterId) { Hud = PcHud, Feature8e = CodiFeature, ServerNow = () => ServerTime, HotTimes = HotTimes, ItemExists = id => ItemExists?.Invoke(id) ?? true, HitEffects = HitEffects, SightRange = () => FieldProperties.SightRange, SightBand = () => FieldProperties.SightBand, OwnStateId = () => player?.ClientStateId ?? 0, OwnGroundDistance = () => player?.GroundDistance ?? 0f, FieldBoundsMaxZ = () => player?.BoundsMax.Z ?? float.MaxValue, FieldWorldBox = () => player != null ? (player.BoundsMin, player.BoundsMax) : null, NpcTalking = () => IsTalking(), OwnPosition = () => ClientPositionOf(player), PortalSummonTarget = PortalSummonTargetPosition, FurnitureBone = FurnitureBoneOf, FurnitureCubeTime = FurnitureSequenceTimeOf };
+        field.CameraNpcs = remote.CameraNpcs;   // the npcs that pull the camera back
         remote.Tracker.Profile = game.Profile;
         remote.Tracker.Entered(entry.Enter.ObjectId);   // the ServerEnter the entry took: the own damage records' owner
         remote.BounceEffectShutdown = () => ContentShutdown.IsShutdown(0x73);
@@ -4021,7 +4038,7 @@ public partial class LiveSession : Node
         inGame ??= () => player != null && player.Live && channelBody == null;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;
         // the read loop queues its last packet and then closes: with one left (or the warning of one that did not read), it is handled in the next frame and the close after it
-        if (game.IsDrained) { StopCombatEffects(); autoInteraction?.Cancel(); InteractObjects?.CancelCast(); ReleasePc.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
+        if (game.IsDrained) { StopCombatEffects(); autoInteraction?.Cancel(); InteractObjects?.CancelCast(); ReleasePc.Clear(); FieldRewards.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
@@ -4471,6 +4488,7 @@ public partial class LiveSession : Node
             {
                 var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
                 Party.Apply(m, CharacterId, PartyWindowOpen());
+                if (m is PartyExpireTimer expire) Me.SetDungeonExpire(expire.Value);   // FUN_14162ee10 (partymanager.cpp:1349)
                 remote?.RefreshPartyOpacity();
                 if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
                     && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Ms2Godot.Ui.StreamerView.ShownName) != null)
@@ -4620,6 +4638,16 @@ public partial class LiveSession : Node
                 OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
             else if (game.Is(p, Inbound.WaterGunSkill))
                 OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
+            else if (game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator))
+            {
+                // the client reads both for its debug tools only and shows the player nothing: FUN_141720c60 (scenestategame.cpp:7677,
+                // a debug range shape) and OnItemOptionSimulator (:4937); known, so no unknown packet line
+            }
+            else if (game.Is(p, Inbound.DynamicBanword))
+            {
+                BanWords.Apply(DynamicBanwordMessage.Read(p.Reader()));   // CDynamicBanWordManager::Read (@0x14034a2c0)
+                if (LiveCheck) GD.Print($"live: ban word list version {BanWords.Version}, {BanWords.Count} word(s)");
+            }
             else if (game.Is(p, Inbound.TermTag))
             {
                 var t = Ms2.Net.Packets.TermTagMessage.Read(p.Reader());   // TermTagManagerCli::OnPacket (@0x140ad5f00)
@@ -5372,6 +5400,10 @@ public partial class LiveSession : Node
                 // the extended dialect's recharge refund; a malformed body is ignored (the other 0xE000-0xE00E packets fall to the quiet branch below)
                 if (Ms2.Net.Packets.RechargeRefund.TryRead(p.Body, out var refund)) Cooltimes.Refund(refund);
             }
+            else if (p.Opcode == Ms2.Net.Packets.DialectExtension.FieldRewardsOp && game.Profile.ExtendedValues)
+            {
+                if (Ms2.Net.Packets.FieldRewardMessage.TryRead(p.Body, out var rewards)) FieldRewards.Apply(rewards);
+            }
             else
             {
                 UnhandledOpcodes?.Add(p.Opcode);
@@ -5466,6 +5498,7 @@ public partial class LiveSession : Node
                     LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
                     BurningLevelups.Apply(ge);
                     LobbyMap.Apply(ge);   // GameEventLobbyMap::OnStart / vfunc_6, then OnGameEventChanged
+                    CharacterCount.Apply(ge);
                 }
                 continue;
             }
@@ -5869,17 +5902,20 @@ public partial class LiveSession : Node
             // (UICharacterListDialog::OnMessage), which follows the list's own selection and not Session.SelectedIndex
             bool ListTakesInput() => tree.CurrentScene is Ui.CharacterListScene { ListReady: true } && Ms2.Ui.Hud.MessageBoxQueue.IsIdle;
             await Until(ListTakesInput, 1800);
-            if (tree.CurrentScene is not Ui.CharacterListScene chars) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
-            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            // asked anew each time: a row whose character stands in another select field loads that field, with a new list scene
+            int MovieRow() => (tree.CurrentScene as Ui.CharacterListScene)?.ListIndex ?? -1;
+            void ClickRow(int row) => (tree.CurrentScene as Ui.CharacterListScene)?.SelectRow(row);
+            if (tree.CurrentScene is not Ui.CharacterListScene) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
+            if (MovieRow() != at || Session.SelectedIndex != at)
             {
-                if (chars.ListIndex == at) { chars.SelectRow(-1); await Frames(5); }
-                chars.SelectRow(at);
+                if (MovieRow() == at) { ClickRow(-1); await Frames(5); }
+                ClickRow(at);
                 await Frames(10);
                 await Until(ListTakesInput, 1800);
             }
-            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            if (MovieRow() != at || Session.SelectedIndex != at)
             {
-                GD.Print($"live: delete run failed: row {at} was not selected (movie row {chars.ListIndex}, dialog row {Session.SelectedIndex})");
+                GD.Print($"live: delete run failed: row {at} was not selected (movie row {MovieRow()}, dialog row {Session.SelectedIndex})");
                 tree.Quit(1); return;
             }
             UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnDeletePC);

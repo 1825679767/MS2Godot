@@ -74,7 +74,7 @@ public class StreamerModeModelTests
         (Passing, "SurveyState SurvivalKillLogDialogController TradeBook WeddingFlowController WeddingReservationRequests"),
         (Passing, "WhisperNotifyController"),
         (Hover, "ItemTooltip PopupMenuController"),
-        (Words, "BingoEventDialogController ChapterBookController GuideEventController ItemEventOpenBoxController RewardNotifyController"),
+        (Words, "BingoEventDialogController ChapterBookController GuideEventController ItemEventOpenBoxController MassiveEventController RewardNotifyController"),
         (Words, "ShopController SystemTextController UgcItemEditDialogController"),
         ("the options cannot be opened in the character list", "CharacterListController"),
         ("DungeonRoomDialogController draws its panel again", "DungeonRoomInfoPanel"),

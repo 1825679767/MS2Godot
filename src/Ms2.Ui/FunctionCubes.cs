@@ -99,8 +99,8 @@ public sealed class FunctionCubes
         public bool OwnerOnlyUse => Data != null && Data.StateChangePermission == 1;
         /// <summary>CHomemadeCubeObject::m_nB0 (FUN_141228fb0 @0x141228fb0, :1348): server time of the last harvest result.</summary>
         public long HarvestTime { get; internal set; }
-        /// <summary>CFunctionCubeObject::m_bAlt (FUN_1412277d0 @0x1412277d0 :884-893; FUN_140967140): whether HomemadeCubeAction
-        /// currently highlights this cube's entity.</summary>
+        /// <summary>CFunctionCubeObject::m_bAlt (FUN_1412277d0 @0x1412277d0 :884-893; FUN_140967140): whether HomemadeCubeAction or
+        /// NurturingCubeAction currently highlights this cube's entity.</summary>
         public bool Highlighted { get; internal set; }
         /// <summary>FUN_14122e6d0 (@0x14122e6d0): state 2 or its move 5, the only states OpenSubKindDialog opens in.</summary>
         public bool InSecondState => State is 2 or 5;
@@ -178,6 +178,8 @@ public sealed class FunctionCubes
     readonly Dictionary<string, Cube> pending = new(StringComparer.Ordinal);
     /// <summary>The nests among <see cref="cubes"/>, so the per-frame near check walks only them.</summary>
     readonly List<Cube> nests = new();
+    /// <summary>CFunctionCubeService::CollectNurturingCubes: the field's nests.</summary>
+    public IReadOnlyList<Cube> Nests => nests;
     /// <summary>Kind 7 (Breeding) and kind 8 (Farming) cubes among <see cref="cubes"/>, so CollectHomemade is O(homemade count).</summary>
     readonly List<Cube> homemade = new();
 
@@ -237,6 +239,24 @@ public sealed class FunctionCubes
     public static string Key(int objCode, int cellKey) => $"{objCode}_{cellKey}";
 
     public Cube Find(string id) => id != null && cubes.TryGetValue(id, out var c) ? c : null;
+
+    /// <summary>
+    /// Switches off and forgets the outlined cubes of <paramref name="lit"/> that have left the table. In the client the outline is
+    /// on the cube's own entity, which goes with the cube (RemoveCube @0x141230df0); here it is kept by the cell, over a cube
+    /// placed again in it, so the new cube starts without one and its next poll says whether it gets it. No allocation.
+    /// </summary>
+    internal void SwitchOffGone(List<Cube> lit, Action<int, bool> highlight)
+    {
+        for (int i = lit.Count - 1; i >= 0; i--)
+        {
+            var c = lit[i];
+            if (ReferenceEquals(Find(c.Id), c)) continue;
+            lit.RemoveAt(i);
+            c.Highlighted = false;
+            highlight?.Invoke(c.CellKey, false);
+        }
+    }
+
     public Cube FindPending(string id) => id != null && pending.TryGetValue(id, out var c) ? c : null;
 
     /// <summary>

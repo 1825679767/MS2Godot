@@ -462,6 +462,10 @@ public sealed record LobbyMapEvent(int Id, int MapId);
 /// <summary>One GameEventItemBuff (commonfiles/gameevent.cpp:961): the event id and the user value type (m_d0) its xml names.</summary>
 public sealed record ItemBuffEvent(int Id, int ValueType);
 
+/// <summary>One GameEventCharacterCountRestricted (commonfiles/gameeventlobbymap.cpp:155-191): the event id and the number of
+/// characters (m_limit) OnStart hands to the lobby.</summary>
+public sealed record CharacterCountEvent(int Id, int Limit);
+
 /// <summary>GameEventTrafficOptimizerCli (gameeventcli.cpp:665-695): the event's id and its m_values, the 7 parts of the
 /// CTrafficOptimizer map (0 guide object, 1-2 mount idle / moving, 3-4 pc field part, 5-6 pc idle / moving).</summary>
 public sealed record TrafficOptimizerEvent(int Id, IReadOnlyList<int> Values);
@@ -910,7 +914,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
 
-            // id, I: LobbyMap (gameeventlobbymap.cpp:86), CharacterCountRestricted (:148), ItemBuff (gameevent.cpp:961),
+            // id, I: LobbyMap (gameeventlobbymap.cpp:86), CharacterCountRestricted (:178), ItemBuff (gameevent.cpp:961),
             // UGCMapSaleCoupon (:1359), the types read as GameEventSale
             // (:1952),
             // GuildCoin (:3410), UGCMapContractSale (:3648), UGCMapExtensionSale (:3694),
@@ -958,7 +962,13 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new ItemBuffEvent(id, type));
                 return true;
             }
-            case "CharacterCountRestricted": case "UGCMapSaleCoupon":
+            case "CharacterCountRestricted":
+            {
+                int id = r.ReadInt(), limit = r.ReadInt();
+                contexts?.Add(new CharacterCountEvent(id, limit));
+                return true;
+            }
+            case "UGCMapSaleCoupon":
             case "GuildCoin":
             case "PetBattleExp":
             case "SalePetCrystal":

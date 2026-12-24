@@ -301,7 +301,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         info = null;
         if (Requests != null) Requests.Info = null;           // UIPCInfoDialog::vfunc_67: m_spInfo = 0
         tab = 0;
-        dirty = false; bagDirty = false; statsDueMs = -1;
+        dirty = false; bagDirty = false; statsDueMs = -1; codiWaitMs = 0;
         avatarBuffsDirty = false;   // (uimyinfodialog.cpp:261)
         pendingPoints = 0; heldPointsSent = false;   // m_250, m_254 (uimyinfodialog.cpp:266-267)
         holdRefused = false;
@@ -342,6 +342,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             }
             statsDueMs = -1;
         }
+        TickCodiPeriod(nowMs);
     }
 
     /// <summary>FUN_141a5a640 (@0x141a5a640, uimyinfodialog.cpp:670-682), the NotifyChangeBuff listener (registered at :309): once
@@ -486,7 +487,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>vfunc_106 (@0x141334550): the wedding state's frame (1 promise, 2 marriage, 3 / 4 coolingoff), shown; 0 and 5
-    /// hide it. (Its tooltip, GetWeddingTooltip, is not here.)</summary>
+    /// hide it. Its tooltip is <see cref="WeddingTooltipText"/>. Ours: none when the text is empty, where the client draws an empty
+    /// box; the GMS2 tables have the feature on without its sentences.</summary>
     void Wedding()
     {
         int s = info.Wedding;
@@ -503,6 +505,31 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         string frame = s switch { 1 => "promise", 2 => "marriage", 3 or 4 => "coolingoff", _ => null };
         if (frame != null) Host.Invoke(w, "gotoAndStop", frame);
         Host.SetVisible(w, true);
+        if (!registered.Add(w)) return;                                     // the tooltip reads the record at the time it shows
+        SetExternalTooltipFunction(w, () => WeddingTooltipText() is { Length: > 0 } text ? TextTooltip(text) : null);
+        RegisterMouseEvent(w);
+    }
+
+    /// <summary>GetWeddingTooltip (@0x14132f5d0, uipcinfodialog.cpp:802), with a local player only: the partner (the name of the two
+    /// that is not the record's) and, promised, the promise's time plus 7 days (AddDays), married, the days since the marriage
+    /// (GetDayNumberDifference to the server time). A server that does not send that time gets no tooltip instead of a wrong date.</summary>
+    public string WeddingTooltipText()
+    {
+        if (!Model.HasLocalPlayer || info == null) return null;
+        // the tooltip is html: the name is shown as typed
+        string shownPartner = PlayerText.Escape(ShownName(info.Name == info.WeddingName1 ? info.WeddingName2 : info.WeddingName1));
+        switch (info.Wedding)
+        {
+            case 1 when info.WeddingPromiseTime > 0:
+                var t = Ms2.Net.MsTime.LocalTm(info.WeddingPromiseTime + 7 * 86400L);
+                return Format(Common("s_wedding_state_promise"), shownPartner,
+                              Format(Common("s_common_year_month_day_hour"), t.Year, t.Month, t.Day, t.Hour));
+            case 2 when info.WeddingMarriageTime > 0:
+                return Format(Common("s_wedding_state_marriage"), shownPartner,
+                              WeddingTable.DayNumberDifference(info.WeddingMarriageTime, ServerTime?.Invoke() ?? 0));
+            case 3 or 4: return Format(Common("s_wedding_state_coolingoff"), shownPartner);
+            default: return null;
+        }
     }
 
     /// <summary>vfunc_96 (@0x141333420): the titles sorted by name (qsort CompareTitleNames, wcscmp); the local player's
@@ -1151,10 +1178,21 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     {
         void Changed() => MarkChanged(nowMs());
         void EquipChanged() => MarkDirty(nowMs());
+        void GemChanged(EquipItem _) => MarkDirty(nowMs());
         void OtherStats() => OtherStatsChanged(nowMs());
         void StatPoints() => StatPointsChanged(nowMs());
+        me.OwnGemPutOn += GemChanged; me.OwnGemTakenOff += GemChanged;
         me.Changed += Changed; me.StatPoints.Changed += StatPoints; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStats;
-        return () => { me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
+        return () => { me.OwnGemPutOn -= GemChanged; me.OwnGemTakenOff -= GemChanged; me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
+    }
+
+    /// <summary>Ours: the open window follows the wedding state (<see cref="WeddingManagerState.ProxyChanged"/>), so a promise, a marriage or a divorce changes the mark at once. The
+    /// client's window reads the wedding only with the next change of the character. The result unsubscribes.</summary>
+    public Action WatchWedding(WeddingManagerState wedding, Func<long> nowMs)
+    {
+        void Changed() => MarkChanged(nowMs());
+        wedding.ProxyChanged += Changed;
+        return () => wedding.ProxyChanged -= Changed;
     }
 
     // ---- vfunc_88: the equipment bag -------------------------------------------------------------------------------
@@ -1533,12 +1571,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     /// <summary>FUN_141a5b6c0 (@0x141a5b6c0) for the codi tab: state 1 "s_char_info_codi_tab_period_fmt" of the time left
     /// (days / hours / minutes, or "s_item_word_s_shortly"), state 3 "s_char_info_codi_tab_expired", else empty, as
-    /// m_equip.m_period's html text. (The refresh timer m_268 / m_274 is not here.)</summary>
+    /// m_equip.m_period's html text. In state 1 it is written again when the shown unit runs out (m_268 / m_274,
+    /// <see cref="CodiPeriodWait"/>).</summary>
     void CodiPeriod()
     {
         if (Host.Entity == null || tab != 3 || info == null) return;
         long now = ServerTime?.Invoke() ?? 0;
         string text = "";
+        codiWaitMs = 0; codiSinceMs = -1;
         switch (info.GetCodiPeriodState(Feature(0x8e), now))
         {
             case 1:
@@ -1550,11 +1590,60 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
                         : left.Minutes > 0 ? Format(Common("s_item_word_m"), left.Minutes)
                         : Common("s_item_word_s_shortly");
                     text = Format(Common("s_char_info_codi_tab_period_fmt"), remain);
+                    codiWaitMs = CodiPeriodWait(left);
                 }
                 break;
             case 3: text = Common("s_char_info_codi_tab_expired"); break;
         }
         PeriodText(text, true);
+    }
+
+    /// <summary>m_274 and m_268: the wait until the period text is written again (0 none) and the tick it runs from (-1: the next
+    /// <see cref="Process"/>).</summary>
+    long codiWaitMs, codiSinceMs = -1;
+
+    /// <summary>FUN_141a5b6c0's m_274 (uimyinfodialog.cpp:941-967) in ms: the part of the time left below the shown unit, but only its
+    /// largest unit: days shown, the hours, else the minutes, else the seconds; hours shown, the minutes, else the seconds; else the
+    /// seconds; a second when that is 0.</summary>
+    public static long CodiPeriodWait(TimeSpan left)
+    {
+        long s = left.Days > 0 && left.Hours > 0 ? left.Hours * 3600L
+            : (left.Days > 0 || left.Hours > 0) && left.Minutes > 0 ? left.Minutes * 60L
+            : left.Seconds;
+        return s == 0 ? 1000 : s * 1000;
+    }
+
+    /// <summary>UIMyInfoDialog::vfunc_15 (uimyinfodialog.cpp:367): the wait is over, FUN_141a5b6c0 again.</summary>
+    void TickCodiPeriod(long nowMs)
+    {
+        if (codiWaitMs == 0) return;
+        if (codiSinceMs < 0) codiSinceMs = nowMs;
+        else if (nowMs - codiSinceMs >= codiWaitMs) CodiPeriod();
+    }
+
+    /// <summary>UIMyInfoDialog::vfunc_dl_3 (@0x141a5a320, uimyinfodialog.cpp:614-636): a bag item starts dragging; the movie's
+    /// onDragStart gets "gem" for a gem (type 7), else the name of the item model's first slot, and lights the slots it fits.
+    /// Only the own window listens (:307).</summary>
+    public void OnInventoryDragStart(Items.Item item)
+    {
+        if (DragKind(item) is not { } kind) return;
+        if (Native != null) Native.SetDragKind(kind); else Host.Invoke(Host.Entity, "onDragStart", kind);
+    }
+
+    /// <summary>The kind <see cref="OnInventoryDragStart"/> gives the movie; null when nothing listens or no item is held.</summary>
+    public string DragKind(Items.Item item)
+    {
+        if (PcInfoDialog || IsClosed || Host?.Entity == null || item?.Data == null) return null;
+        return item.Data.IsGemItem ? "gem"
+            : Items.ItemModelTable.SlotName(Model.Tables.ItemModels.Get(item.Data.ItemPreset)?.FirstSlotType ?? 0);
+    }
+
+    /// <summary>UIMyInfoDialog::vfunc_dl_4 (@0x141a5a4e0, uimyinfodialog.cpp:639-644): the drag's end, onDragEnd.</summary>
+    public void OnInventoryDragEnd()
+    {
+        if (Native != null) { Native.SetDragKind(null); return; }           // also when it closed during the drag
+        if (PcInfoDialog || IsClosed || Host?.Entity == null) return;
+        Host.Invoke(Host.Entity, "onDragEnd");
     }
 
     /// <summary>m_258: m_equip's m_period (SetTextHTMLW for the period, SetTextW("") on another tab).</summary>
@@ -2097,10 +2186,6 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         return dp;
     }
 
-    /// <summary>StringFormat: "{n}" replaced by the n-th argument.</summary>
-    static string Format(string f, params object[] args)
-    {
-        for (int i = 0; i < args.Length; i++) f = f.Replace("{" + i + "}", Convert.ToString(args[i], CultureInfo.InvariantCulture));
-        return f;
-    }
+    /// <summary>StringFormat (Ms2.Quest.ClientFormat: "{n}" and its number formats, as "{3:02d}").</summary>
+    static string Format(string f, params object[] args) => Ms2.Quest.ClientFormat.Format(f, args);
 }

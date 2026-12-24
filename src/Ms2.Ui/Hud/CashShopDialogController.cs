@@ -104,6 +104,8 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     public Action<IOutPacket> Send = _ => { };
     /// <summary>Shows a client message box by string common id (e.g. 0xa69 closed, 0xa5e lack balance).</summary>
     public Action<int> ShowBoxId = _ => { };
+    /// <summary>"s_cashshop_buy_success".</summary>
+    public const int BuySuccessStringId = 0xa60;
     /// <summary>Current server time (Unix seconds) for filtering expired sale products.</summary>
     public Func<long> ServerTime = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     /// <summary>FUN_140d73c60: shows a built message box.</summary>
@@ -476,6 +478,8 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
 
     void OnBuySucceeded(IReadOnlyList<int> productIds)
     {
+        // FUN_140b07490 (cashinventorybag.cpp:665-673): KR, no other product of the bill waits (FUN_1410356a0): "s_cashshop_buy_success"
+        if (state.Region() == 0 && waiting.Count == 0) ShowBoxId(BuySuccessStringId);
         if (Loaded) RefreshBasket();     // the state has taken the bought products out
         if (!Loaded || CloseAsked)
         {
@@ -776,7 +780,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
             int pending = state.PendingCode(id, ServerTime());
             if (pending != 0)
             {
-                state.ShowCommonError(pending);
+                state.ShowCommonError(2, pending);
                 return;
             }
             if (first == 0) first = id;
@@ -821,7 +825,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
             int pending = state.PendingCode(row.SerialId, ServerTime());
             if (pending != 0)
             {
-                state.ShowCommonError(pending);
+                state.ShowCommonError(3, pending);
                 return;
             }
             gift ??= product;
@@ -875,7 +879,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         int pending = state.PendingCode(productId, ServerTime());
         if (pending != 0)
         {
-            state.ShowCommonError(pending);
+            state.ShowCommonError(2, pending);
             return false;
         }
         state.Basket.Add(productId);
@@ -892,7 +896,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         int pending = state.PendingCode(productId, ServerTime());
         if (pending != 0)
         {
-            state.ShowCommonError(pending);
+            state.ShowCommonError(2, pending);
             return false;
         }
         waiting.Clear();

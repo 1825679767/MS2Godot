@@ -87,13 +87,13 @@ public sealed class OxQuizDialogController : UiController
     }
 
     /// <summary>UpdatePromoteState @0x140e01480: the counters stored; the promote button enabled while promoted &lt; total with its tooltip;
-    /// then SetQuizPromoteCooltime(cooltime / 1000, full cooltime / 1000).</summary>
+    /// with promotions left also SetQuizPromoteCooltime(cooltime / 1000, full cooltime / 1000) (:750), else the running one stays.</summary>
     public void UpdatePromoteState(UgcOxPromoteState s)
     {
         State = s;
         HasState = true;
         Apply();
-        SetQuizPromoteCooltime(s.Cooltime / 1000.0f, s.FullCooltime / 1000.0f);
+        if (s.Promoted < s.Total) SetQuizPromoteCooltime(s.Cooltime / 1000.0f, s.FullCooltime / 1000.0f);
     }
 
     void Apply()

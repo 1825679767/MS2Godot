@@ -117,7 +117,7 @@ public class CashShopReplayTests
         rig.State.Region = () => rig.RegionValue;
         rig.State.Send = p => rig.StateSent.Add(p);
         rig.State.ErrorBoxId += rig.ErrorBoxes.Add;
-        rig.State.ErrorNoticeId += rig.Notices.Add;
+        rig.State.ErrorNotice += (id, _) => rig.Notices.Add(id);
         rig.State.ResultBoxId += rig.ResultBoxes.Add;
         rig.State.GiftSent += rig.Gifts.Add;
         rig.State.PickedUp += rig.Picked.Add;

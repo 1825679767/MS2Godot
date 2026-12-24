@@ -27,8 +27,13 @@ public partial class HudScene
         if (cashShopWatched) return;
         cashShopWatched = true;
         var state = ActiveCashMarket;
-        Action<int> onBox = id => MessageBoxQueue.ShowMessageBox(hudModel.Tables.Common(id) ?? "", 0, null, "");
-        Action<int> onNotice = id => SystemNoticeText(hudModel.Tables.Common(id) ?? "");
+        Action<int> onBox = id =>
+        {
+            var (type, tag) = CashMarketState.BoxShape(id);
+            MessageBoxQueue.ShowMessageBox(hudModel.Tables.Common(id) ?? "", type, null, tag);
+        };
+        Action<int, int[]> onNotice = (id, numbers) => SystemNoticeText(
+            Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(id) ?? "", System.Array.ConvertAll(numbers, n => (object)n)));
         // CCashMarketMan::FUN_140b07cb0 (cashinventorybag.cpp:740-746): the gift's box FormatStringId(0xa63, name) whose
         // answer (FUN_140b08fe0, :964) closes the bill dialog the cash shop opened.
         Action<string> onGift = name => MessageBoxQueue.ShowWithCallback(
@@ -44,7 +49,7 @@ public partial class HudScene
             hudModel.Tables.Items.Get(id) is { } d && Ms2.Ui.Items.ItemTags.ByName(d.StringTag) == CashMarketState.FigureAddressStringTag;
         state.FigureAddressPageUrl = () => figureAddressUrl;
         state.ErrorBoxId += onBox;
-        state.ErrorNoticeId += onNotice;
+        state.ErrorNotice += onNotice;
         state.ResultBoxId += onBox;
         state.GiftSent += onGift;
         state.PlaySound += onSound;
@@ -52,7 +57,7 @@ public partial class HudScene
         unwatchCashShop = () =>
         {
             state.ErrorBoxId -= onBox;
-            state.ErrorNoticeId -= onNotice;
+            state.ErrorNotice -= onNotice;
             state.ResultBoxId -= onBox;
             state.GiftSent -= onGift;
             state.PlaySound -= onSound;
