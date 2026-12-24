@@ -110,7 +110,6 @@ public static partial class TouchWords
         (@"マウス(?:カーソル|ポインター?)?を~(?:合わせれば|乗せれば|のせれば)", "長押しすれば"),
         (@"マウスでドラッグ", "ドラッグ"),
         // Korean
-        ("(?<=\uD0A4\uB97C )\uB354\uBE14~\uD074\uB9AD~\uD558\uAC70\uB098", "\uB450 \uBC88 \uB204\uB974\uAC70\uB098"),
         ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uB610\uB294~(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uC73C\uB85C", "\uAE38\uAC8C \uB20C\uB7EC"),
         ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~\uB610\uB294", "\uAE38\uAC8C \uB204\uB974\uAC70\uB098"),
         ("(?:\uB9C8\uC6B0\uC2A4 )?(?:\uB354\uBE14~\uD074\uB9AD|\uC6B0~\uD074\uB9AD)~(?:\uD55C~)?\uD6C4", "\uAE38\uAC8C \uB204\uB978 \uD6C4"),
