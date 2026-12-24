@@ -432,6 +432,35 @@ public partial class ExperimentalOptionsDriver : Node
         if (LanguageTablesLine.Instance?.Text != text || text.StartsWith('$')) Fail($"{where}: the line is '{LanguageTablesLine.Instance?.Text}', not '{text}'");
     }
 
+    /// <summary>The line at 100 and at 150 percent text, and at 150 with a text of three times its length: inside the window, under the
+    /// banners, and larger with the larger text. Saves <paramref name="shot"/>_100, _150 and _long.</summary>
+    async System.Threading.Tasks.Task CheckLineFits(string where, string shot)
+    {
+        int was = Settings.TextSize;
+        float before = 0;
+        try
+        {
+            foreach (var (percent, times, name) in new[] { (100, 1, "100"), (150, 1, "150"), (150, 3, "long") })
+            {
+                Settings.TextSize = percent;
+                if (LanguageTablesLine.Instance is not { } line) { Fail($"{where}: the line went before its sizes were looked at"); return; }
+                if (times > 1) line.Say(string.Join(" ", Enumerable.Repeat(line.Text, times)));
+                await Frames(4);
+                if (LanguageTablesLine.Instance != line) { Fail($"{where}: the line went before its sizes were looked at"); return; }
+                Rect2 box = line.Box, window = GetTree().Root.GetVisibleRect();
+                float over = Mathf.Max(FirstRunScaleBanner.Bottom, UpdateNoticeBanner.Bottom);
+                GD.Print($"experimental options: line {where} {name}: {box} in {window.Size}, banners end at {over}");
+                if (!window.Encloses(box)) Fail($"{where}: the line at {name} is outside the window: {box} in {window}");
+                if (box.Position.Y < over) Fail($"{where}: the line at {name} is over a banner: {box.Position.Y} < {over}");
+                if (Mathf.Abs(box.GetCenter().X - window.GetCenter().X) > 1) Fail($"{where}: the line at {name} is not centred: {box} in {window}");
+                if (box.Size.Y <= before) Fail($"{where}: the line at {name} did not grow: {box.Size.Y} after {before}");
+                before = times == 1 && percent == 100 ? box.Size.Y : 0;
+                Shot($"{shot}_{name}.png");
+            }
+        }
+        finally { Settings.TextSize = was; }
+    }
+
     /// <summary>--eo-lang-goes-on &lt;code&gt;,&lt;code&gt;: the player does not wait. The first language is chosen on the login screen and
     /// the login follows at once: character select comes up in it. The second is chosen there and the game started at once: the field
     /// comes up in it.</summary>
@@ -477,7 +506,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (!list.LanguageReloadHeld) Fail("character select could be built again under the start");
         if (!await UntilSeconds(() => Flow.Current == GameFlow.State.Loading, 30)) { Done($"the game was not started: {State()}"); return; }
         CheckLine("loading screen", more);
-        Shot($"goes_on_loading_{second}.png");
+        await CheckLineFits("loading screen", $"goes_on_loading_{second}");
         bool early = false;
         if (!await UntilSeconds(() => { early |= GetTree().CurrentScene is HudScene && !InUse(second); return Flow.Current == GameFlow.State.Game; }, 600))
         { Done("the game was not reached: " + State()); return; }

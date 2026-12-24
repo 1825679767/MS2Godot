@@ -98,5 +98,16 @@ public class LanguageWaitSiteTests
         InOrder("the list's rebuild", Block(Source("ui", "CharacterListScene.cs"), "void CrossfadeReload(bool hold)"), "GameFlow.Transition", "GameFlow.Transition", "Reload()");
     }
 
+    /// <summary>The line is read at every text size: it grows with the player's, takes more lines in a narrow window and stays under
+    /// the banners at the top. The pictures and the boxes themselves: the option check's --eo-lang-goes-on.</summary>
+    [Test]
+    public void TheLineFollowsTheTextSizeAndTheBanners()
+    {
+        var line = Source("ui", "LanguageTablesLine.cs");
+        InOrder("Fit", Block(line, "void Fit("), "Settings.TextSize", "AutowrapMode.WordSmart", "Place();");
+        Assert.That(Block(line, "void Place()"), Does.Contain("FirstRunScaleBanner.Bottom").And.Contain("UpdateNoticeBanner.Bottom"));
+        Assert.That(Block(line, "public override void _Process("), Does.Contain("FitsNow()"));
+    }
+
     }
 }
