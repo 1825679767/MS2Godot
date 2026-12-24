@@ -24,7 +24,8 @@ public static class WindowTargets
     /// <summary>The classes that read the right button themselves (Main.useRClickEvent's list, <see cref="Player"/>).</summary>
     static readonly string[] RightClasses =
         { "RClickDropdown", "ButtonBar", "SkillRenderer", "ComponentRenderer", "GroupMessengerUserRenderer", "CubeRenderer" };
-    static readonly Name RowHeight = Name.Public("rowHeight");
+    static readonly Name RowHeight = Name.Public("rowHeight"), Container = Name.Public("container"),
+        WheelMoveSize = Name.Public("wheelMoveSize");
 
     /// <summary>The object takes a press.</summary>
     public static bool IsTarget(AsDisplayObject o)
@@ -143,13 +144,40 @@ public static class WindowTargets
             }
             else if (UiScrollPolicy.HasClass(o, "CoreList"))
             {
+                if (RowsApart(p, o) is > 0 and var apart) return apart;
                 double h = Rt.ToNumber(p.RT.GetProperty(o, RowHeight));
                 return High(o, h > 1 && h < 1000 ? h : PanelRow);
             }
-            else if (UiScrollPolicy.IsScrollableControl(o) || o.hasEventListener("mouseWheel")) return High(o, PanelRow);
+            else if (UiScrollPolicy.IsScrollableControl(o) || o.hasEventListener("mouseWheel")) return High(o, PanelStep(p, o));
             if (o == window) break;
         }
         return 0;
+    }
+
+    /// <summary>The wheel step a panel names itself: ScrollPanel.wheelMoveSize, and TalkScript's own m_lineHeight for the talk, whose
+    /// inner container takes the wheel.</summary>
+    static double PanelStep(Player p, AsDisplayObject panel)
+    {
+        double step = 0;
+        if (UiScrollPolicy.HasClass(panel, "ScrollPanel")) step = Rt.ToNumber(p.RT.GetProperty(panel, WheelMoveSize));
+        else if (panel.Parent is { } script && UiScrollPolicy.HasClass(script, "TalkScript")
+            && UiController.TryFindSlot(script, "m_lineHeight", out var line)) step = Rt.ToNumber(p.RT.GetProperty(script, line));
+        return step > 1 && step < 1000 ? step : PanelRow;
+    }
+
+    /// <summary>The distance between two drawn rows of a list, 0 when it shows fewer than two. The rows stand in a container that takes the
+    /// list's own scale back, so the list's rowHeight under its matrix is not how far they are apart.</summary>
+    static double RowsApart(Player p, AsDisplayObject list)
+    {
+        if (p.RT.GetProperty(list, Container) is not AsContainer { Children.Count: > 1 } rows) return 0;
+        var tops = new List<double>(rows.Children.Count);
+        foreach (var row in rows.Children)
+            if (row.visible) tops.Add(row.ToGlobalMatrix().Apply(0, 0).Item2);
+        tops.Sort();
+        double apart = 0;
+        for (int i = 1; i < tops.Count; i++)
+            if (tops[i] - tops[i - 1] is > 1 and var gap && (apart == 0 || gap < apart)) apart = gap;
+        return apart;
     }
 
     static double High(AsDisplayObject o, double height)

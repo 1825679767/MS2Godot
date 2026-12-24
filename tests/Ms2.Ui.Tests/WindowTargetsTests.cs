@@ -54,6 +54,23 @@ public class WindowTargetsTests
         Assert.That(At(h, scroll).Spot, Is.EqualTo(FingerSpot.Handle));
     }
 
+    /// <summary>A panel says how far one wheel step moves it, and a finger that drags it goes by that: 32 in the fame board's log.</summary>
+    [Test, GameData]
+    public void APanelMovesByTheStepItNames()
+    {
+        var h = Open(new FamePointBoardController());
+        var panel = All((AsDisplayObject)h.Entity).First(o => o.name == "m_fameLog");
+        double step = Convert.ToDouble(h.Get(panel, "wheelMoveSize"));
+        Assert.That(step, Is.EqualTo(32));
+        var b = panel.GetBounds(null);
+        var rows = new HashSet<double>();
+        for (double y = b.Y + 2; y < b.Y + b.H; y += 8)
+            for (double x = b.X + 2; x < b.X + b.W; x += 8)
+                rows.Add(Math.Round(WindowTargets.At(h.Player, (AsDisplayObject)h.Entity, h.Controller.Movie, x, y).Row, 3));
+        var m = panel.ToGlobalMatrix();
+        Assert.That(rows, Does.Contain(Math.Round(m.Apply(0, step).Item2 - m.Apply(0, 0).Item2, 3)), string.Join(", ", rows));
+    }
+
     /// <summary>A button of the bag is found in its middle; with its mouse off, as a disabled one has it, nothing is pressed there.</summary>
     [Test, GameData]
     public void ADisabledButtonIsNothing()
