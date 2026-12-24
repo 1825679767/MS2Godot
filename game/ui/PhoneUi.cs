@@ -19,8 +19,8 @@ sealed record PhoneSet(PhoneMetrics Metrics, PhoneArt Art, PhoneInk Ink)
 
 /// <summary>
 /// The one place that says whether a window opens in its layout for a phone, and gives what every such window needs. The frames and
-/// icons are made once for a size of the parts, at the first open of a phone window and not in the field load, which must stay small;
-/// then they stay: no window makes its own.
+/// icons are made once for a size of the parts, on workers some frames after the first field is in (<see cref="Prepare"/>), so that
+/// the field load stays small and no open waits; then they stay: no window makes its own.
 /// Main thread.
 /// </summary>
 static class PhoneUi
@@ -30,8 +30,12 @@ static class PhoneUi
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
     static readonly Dictionary<double, (PhoneArt Art, PhoneInk Ink)> ready = new();
-    /// <summary>Whether the pictures of any size are made or being made. For the check.</summary>
+    /// <summary>The widths those windows need at the reference height.</summary>
+    static readonly int[] Widths = { PhoneBagWindow.LayoutWidth, TalkPhoneWindow.ReferenceWidth };
+
+    /// <summary>Whether the pictures of any size are made or being made, and whether a worker still makes some. For the check.</summary>
     internal static bool Made => started.Count > 0 || ready.Count > 0;
+    internal static bool Working => started.Values.Any(t => !t.IsCompleted);
     static PhoneScreen screen;
     static UiAssets source;
 
@@ -60,6 +64,14 @@ static class PhoneUi
 
     /// <summary>The sizes of a window that needs <paramref name="width"/> at the reference height, on the screen as it is now.</summary>
     public static PhoneMetrics MetricsFor(Window window, int width) => new(ScreenOf(window), width, Settings.TextSize / 100.0);
+
+    /// <summary>Starts the pictures of every phone window on workers, when these windows are the chosen ones. What is chosen or
+    /// changes later (the option, the text size, the screen) is made at the next open.</summary>
+    public static void Prepare(UiAssets assets, Window window)
+    {
+        if (assets == null || !Chosen(window)) return;
+        foreach (int width in Widths) Begin(assets, MetricsFor(window, width));
+    }
 
     static void Begin(UiAssets assets, PhoneMetrics m)
     {

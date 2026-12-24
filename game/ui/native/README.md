@@ -32,6 +32,8 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
 
 - A window starts its art in `HudScene.PrepareWindowArts` with `NativeWindowArt.Start`. That runs from the second frame of the first
   field on, never during the field load. The perf gate's `field.*.window_arts` counts what started earlier; its limit is 0.
+- The phone windows' own pictures (`PhoneUi.Prepare`) start 60 frames later, so they do not run beside the windows' ones. A phone
+  window opened before they are done waits for them.
 - The quest journal and the cube storage make theirs when they are opened: few sessions need them.
 - A part of the HUD (own buffs, target bar, minimap) is on the screen with the first frame, or can be. It starts its art with
   `NativeWindowArt.StartPart` when the HUD is built.

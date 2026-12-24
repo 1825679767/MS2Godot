@@ -6937,6 +6937,7 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     bool fieldDrawn, tooltipArtAsked;
+    int phoneArtIn = 60;      // frames: the phone windows' pictures, the longest work, come behind the others
 
     /// <summary>The one place that starts the art of the windows nobody has opened yet, each once: from the second frame of the
     /// first field on. The first one is the longest of the session (the whole field appears) and needs the cores itself. A part
@@ -6950,6 +6951,7 @@ public partial class HudScene : Node, IUiStageHost
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
         PrepareStoreArt();
         World.NpcTalk.PrepareArt(assets);
+        if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
     }
 
