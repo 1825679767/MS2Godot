@@ -2284,6 +2284,7 @@ public partial class HudScene : Node, IUiStageHost
             InHomeField = false,
             Viewport = info,
             CharacterId = selfId,
+            Gms2 = LobbyFeatures.RegionOf(assets.Packs) == 2,
             QuestDisplay = static () => GameOptions.Etc,
             // FUN_141028be0(id, picture, 1): the downloaded picture, else (none, or not downloaded yet) the default image
             PlayerImage = Ms2Godot.Net.ProfileImageService.Images.Path(selfId, live?.Me?.User?.Picture ?? "", true),

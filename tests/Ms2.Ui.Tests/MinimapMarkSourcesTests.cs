@@ -190,6 +190,29 @@ public sealed class MinimapMarkSourcesTests
         Assert.That(host.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The Korean client hides the mark of a dead monster that is no boss; the global one (its 0x140df46c0) leaves it
+    /// until the monster is gone.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void ADeadMonstersMarkStaysOnlyInTheGlobalClient(bool global)
+    {
+        var row = new NpcTable(Data().Packs, "en").Rows.First(r => MinimapIcons.Npc(r) is { Visible: true, Icon: not ("boss" or "elite_boss" or "event_boss") });
+        var c = New();
+        c.Gms2 = global;
+        var (host, _) = Open(c);
+        bool dead = false;
+        c.AddNpc(new MinimapController.Npc { ObjectId = 5, Row = row, Position = () => default, Dead = () => dead });
+        ulong now = 1000;
+        void Round() { for (int i = 0; i < 120; i++) { c.Process(now); host.Player.Tick(); now += 60; } }
+        Round();
+        Assert.That(c.Npcs[0].Visible, Is.True);
+        dead = true;
+        Round();
+        Assert.That(c.Npcs[0].Visible, Is.EqualTo(global));
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
+
     /// <summary>Every building of a town whose npcs have a minimap icon: the tooltip has the building's name and one function text for
     /// each of its npcs, the drawn one first.</summary>
     [Test]
