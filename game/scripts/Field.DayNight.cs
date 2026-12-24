@@ -262,7 +262,7 @@ public partial class Field
             int ns = 0, n = 0, ds = 0, d = 0;
             foreach (var (kind, fx) in timeShown)
             {
-                bool shown = IsInstanceValid(fx) && fx.Visible;
+                bool shown = World.FieldEffects.Shown(fx);
                 if (kind == TimeShowKind.Night) { n++; if (shown) ns++; }
                 else { d++; if (shown) ds++; }
             }

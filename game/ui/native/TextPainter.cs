@@ -47,9 +47,9 @@ public sealed class PaintStyle
         ShadowOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * UiBuilder.F(shadow["distance"], 0);
     }
 
-    PaintStyle(PaintStyle from, Color color, float grown, bool wrap = false)
+    PaintStyle(PaintStyle from, Color color, float grown, bool wrap = false, float? own = null)
     {
-        float size = from.Size / from.Grown * grown;
+        float size = own ?? from.Size / from.Grown * grown;
         Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
@@ -60,6 +60,8 @@ public sealed class PaintStyle
     public PaintStyle With(Color color) => new(this, color, Grown);
     /// <summary>The style with its text <paramref name="grown"/> times as large as the movie's.</summary>
     public PaintStyle Sized(float grown) => new(this, Color, grown, Wrap);
+    /// <summary>The style with another size of its own: a text the movie sets to a size its field does not have.</summary>
+    public PaintStyle OfSize(float size) => new(this, Color, 1, Wrap, size);
     /// <summary>The style with long lines broken at the field's width.</summary>
     public PaintStyle Wrapped() => new(this, Color, Grown, true);
 }

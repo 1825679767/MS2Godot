@@ -23,7 +23,7 @@ public static class TouchOptions
     public const int ItemOff = -1, ItemAuto = 0;
 
     /// <summary>The settings section, and the option keys in it.</summary>
-    public const string Section = "touch", ModeKey = "touch_mode", SizeKey = "touch_size", OpacityKey = "touch_opacity",
+    public const string Section = "touch", ModeKey = "touch_mode", WindowsKey = "touch_windows", SizeKey = "touch_size", OpacityKey = "touch_opacity",
         LeftHandedKey = "touch_left_handed", MenuSideKey = "touch_menu_side", KeepPageKey = "touch_keep_page",
         CompactControlsKey = "touch_compact_controls", FadeKey = "touch_fade", PageReturnKey = "touch_page_return", CameraDragKey = "touch_camera_drag",
         Item1Key = "touch_item1", Item2Key = "touch_item2", ChainPlaceKey = "touch_chain_place", Chain1Key = "touch_chain1",
@@ -78,4 +78,12 @@ public static class TouchOptions
 
     /// <summary>Whether the controls may show: the mode, and for Auto a touch device.</summary>
     public static bool Wanted(Mode m, bool touchDevice) => m == Mode.On || (m == Mode.Auto && touchDevice);
+
+    /// <summary>A touch device whose short side is smaller than this gets the phone windows; a tablet shows the desktop's well.</summary>
+    public const double PhoneShortSideMm = 100;
+
+    /// <summary>Whether windows open in their layout for a phone: the option, and for Auto a touch device of a phone's size.</summary>
+    /// <param name="shortSidePx">The shorter side of the window in pixels of a screen with <paramref name="dpi"/> of them per inch.</param>
+    public static bool PhoneWindows(Mode m, bool touchDevice, double shortSidePx, double dpi) =>
+        m == Mode.On || (m == Mode.Auto && touchDevice && dpi > 0 && shortSidePx * 25.4 / dpi < PhoneShortSideMm);
 }

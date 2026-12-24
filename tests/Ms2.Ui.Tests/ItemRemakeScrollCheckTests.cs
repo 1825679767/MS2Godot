@@ -459,7 +459,7 @@ public class ItemRemakeScrollCheckTests
                             int outside = Enumerable.Range(0, 0x23).First(s => !pool.Stats.ContainsKey(s));
                             Assert.That(ItemRemakeScroll.Check(With(d, rank, (valid, 1)), scroll, o), Is.EqualTo(ItemRemakeScroll.Ok), $"GMS2 non-pet {d.Id} rank {rank} valid stat");
                             Assert.That(ItemRemakeScroll.Check(With(d, rank, (outside, 1)), scroll, o), Is.EqualTo(ItemRemakeScroll.NoOption), $"GMS2 non-pet {d.Id} rank {rank} outside stat");
-                            if (first.Value.HasRange)
+                            if (first.Value.HasRange && d.RandomMakeType != 1)   // a make type 1 item rolls by its slots' table
                                 Assert.That(o.RandomOptionRange(d, rank, valid, 0), Is.EqualTo((first.Value.Min, first.Value.Max)), $"GMS2 non-pet {d.Id} rank {rank} manual range");
                         }
                         else
@@ -469,7 +469,7 @@ public class ItemRemakeScrollCheckTests
                             var it = With(d, rank);
                             it.Record.Options.Special[2][validSp] = 1;
                             Assert.That(ItemRemakeScroll.Check(it, scroll, o), Is.EqualTo(ItemRemakeScroll.Ok), $"GMS2 non-pet {d.Id} rank {rank} valid special");
-                            if (firstSp.Value.HasRange)
+                            if (firstSp.Value.HasRange && d.RandomMakeType != 1)
                                 Assert.That(o.RandomOptionRange(d, rank, -1, validSp), Is.EqualTo((firstSp.Value.Min, firstSp.Value.Max)), $"GMS2 non-pet {d.Id} rank {rank} manual special range");
                         }
                     }
@@ -497,7 +497,7 @@ public class ItemRemakeScrollCheckTests
     /// - Scroll 10000025 (rank 6, weapon 13160153): Ok for str (stat 0), pen (stat 31) and parpen (special 26), NoOption for
     ///   evp (stat 16).
     /// - Ranges, IsHighRoll and tooltip text (ItemTooltip.Fill and RemakeOptionText) for manual rows show the row's explicit
-    ///   min..max (both bounds, not one) and mark MAX rolls while keeping IsHighRoll false.
+    ///   min..max (both bounds, not one), and only the top of it is a MAX and a high roll.
     /// </summary>
     [Test, GameData("gms2")]
     public void Gms2ManualOptionRowsResolveForAscendantScrollsAndTooltips()
@@ -576,19 +576,21 @@ public class ItemRemakeScrollCheckTests
         Assert.That(o.RandomOptionRange(w, 6, pen, 0), Is.EqualTo((11, 16)));
         Assert.That(o.RandomOptionRange(w, 6, -1, parpen), Is.EqualTo((38, 56)));
 
-        // Shared random code on a randomMakeType 1 item (11300135) at grade 6 also reads the manual row's min..max.
+        // A randomMakeType 1 item (11300135) with the same random code rolls by its slots' table times the row's multiply_factor
+        // instead: the same evp, but pen only up to 1.6 %.
         var sharedArmor = t.Items.Get(11300135);
         Assert.That(sharedArmor, Is.Not.Null);
         Assert.That(sharedArmor.RandomMakeType, Is.EqualTo(1));
         Assert.That(o.RandomOptionRange(sharedArmor, 6, evp, 0), Is.EqualTo((2, 6)));
-        Assert.That(o.RandomOptionRange(sharedArmor, 6, pen, 0), Is.EqualTo((3, 34)));
+        Assert.That(o.RandomOptionRange(sharedArmor, 6, pen, 0), Is.EqualTo((3, 16)));
 
-        // IsHighRoll and tooltip text (full tooltip + remake range text) for manual row 11360135 rank 6.
+        // IsHighRoll and tooltip text (full tooltip + remake range text) for manual row 11360135 rank 6: only the top of the
+        // row's range is a high roll.
         var hat = t.Items.Get(11360135);
         Assert.That(hat, Is.Not.Null);
-        Assert.That(o.IsHighRoll(hat, 6, evp, 0, 6), Is.False, "GMS2 manual rows have no highStat");
-        Assert.That(o.IsHighRoll(hat, 6, pen, 0, 34), Is.False, "GMS2 manual rows have no highStat");
-        Assert.That(o.IsHighRoll(hat, 6, -1, near, 26), Is.False, "GMS2 manual rows have no highStat");
+        Assert.That((o.IsHighRoll(hat, 6, evp, 0, 5), o.IsHighRoll(hat, 6, evp, 0, 6)), Is.EqualTo((false, true)));
+        Assert.That((o.IsHighRoll(hat, 6, pen, 0, 33), o.IsHighRoll(hat, 6, pen, 0, 34)), Is.EqualTo((false, true)));
+        Assert.That((o.IsHighRoll(hat, 6, -1, near, 25), o.IsHighRoll(hat, 6, -1, near, 26)), Is.EqualTo((false, true)));
 
         var model = new UiModel(t) { HasLocalPlayer = true };
         var tip = new ItemTooltip(model, 0);
@@ -610,8 +612,8 @@ public class ItemRemakeScrollCheckTests
         maxIt.Record.Options.Special[2][near] = 26;
         string maxRemake = tip.RemakeOptionText(maxIt, 2, final: true, out int maxCount);
         string evpMaxVal = ClientFormat.Format(t.Common("s_word_stat_max"), ClientFormat.Format(o.StatValueText(evp), 6));
-        string penMaxVal = ClientFormat.Format(t.Common("s_word_stat_max"), ClientFormat.Format(o.StatValueText(pen), 34 / 10.0f));
-        string nearMaxVal = ClientFormat.Format(t.Common("s_word_stat_max"), ClientFormat.Format(o.SpecialValueText(near), 26 / 10.0f));
+        string penMaxVal = ClientFormat.Format(t.Common("s_word_stat_max"), ClientFormat.Format(o.StatRateText(pen), 34 / 10.0f));
+        string nearMaxVal = ClientFormat.Format(t.Common("s_word_stat_max"), ClientFormat.Format(o.SpecialRateText(near), 26 / 10.0f));
         Assert.That(maxCount, Is.EqualTo(3));
         Assert.That(maxRemake, Does.Contain(ClientFormat.Format(t.Common("s_tooltip_itemoption_stat_row_best"),
             ClientFormat.Format(t.Common("s_itemremake_option_with_range"), evpMaxVal, 2, 6))));
@@ -628,7 +630,7 @@ public class ItemRemakeScrollCheckTests
 
     /// <summary>Whole-list non-circular GMS2 check across all 9 manual remake scrolls (10000022..10000030): every listed
     /// item at every rank of its scroll resolves a non-empty pool, accepts every stat and special in its XML manual row with
-    /// the exact min..max range from the row, and rejects an outside stat with NoOption.</summary>
+    /// the exact min..max range from the row (a randomMakeType 1 item has its slots' table instead: Gms2ItemFileTests), and rejects an outside stat with NoOption.</summary>
     [Test, GameData("gms2")]
     public void EveryGms2ManualScroll10000022To10000030ItemResolvesNonEmptyPoolAndRanges()
     {
@@ -636,7 +638,7 @@ public class ItemRemakeScrollCheckTests
         var o = t.ItemOptions;
         var (_, gms2Pools) = LoadRandomPools(packs, o);
 
-        int scrolls = 0, pairs = 0, statsChecked = 0, specialsChecked = 0;
+        int scrolls = 0, pairs = 0, statsChecked = 0, specialsChecked = 0, byTable = 0;
         for (int sid = 10000022; sid <= 10000030; sid++)
         {
             var sr = t.RemakeScroll(sid);
@@ -661,7 +663,8 @@ public class ItemRemakeScrollCheckTests
                         Assert.That(r.HasRange, Is.True, $"scroll {sid} item {iid} stat {st} manual range");
                         Assert.That(ItemRemakeScroll.Check(With(d, rank, (st, r.Min)), sr, o), Is.EqualTo(ItemRemakeScroll.Ok),
                             $"scroll {sid} item {iid} rank {rank} stat {st}");
-                        Assert.That(o.RandomOptionRange(d, rank, st, 0), Is.EqualTo((r.Min, r.Max)),
+                        if (d.RandomMakeType == 1) byTable++;
+                        else Assert.That(o.RandomOptionRange(d, rank, st, 0), Is.EqualTo((r.Min, r.Max)),
                             $"scroll {sid} item {iid} rank {rank} stat {st} range");
                         statsChecked++;
                     }
@@ -672,7 +675,8 @@ public class ItemRemakeScrollCheckTests
                         it.Record.Options.Special[2][sp] = r.Min;
                         Assert.That(ItemRemakeScroll.Check(it, sr, o), Is.EqualTo(ItemRemakeScroll.Ok),
                             $"scroll {sid} item {iid} rank {rank} special {sp}");
-                        Assert.That(o.RandomOptionRange(d, rank, -1, sp), Is.EqualTo((r.Min, r.Max)),
+                        if (d.RandomMakeType == 1) byTable++;
+                        else Assert.That(o.RandomOptionRange(d, rank, -1, sp), Is.EqualTo((r.Min, r.Max)),
                             $"scroll {sid} item {iid} rank {rank} special {sp} range");
                         specialsChecked++;
                     }
@@ -682,7 +686,7 @@ public class ItemRemakeScrollCheckTests
                 }
             }
         }
-        TestContext.Out.WriteLine($"GMS2 manual scrolls 10000022..10000030: {scrolls} scrolls, {pairs} item-rank pairs, {statsChecked} stats, {specialsChecked} specials");
+        TestContext.Out.WriteLine($"GMS2 manual scrolls 10000022..10000030: {scrolls} scrolls, {pairs} item-rank pairs, {statsChecked} stats, {specialsChecked} specials, {byTable} by their slots' table");
         Assert.That(scrolls, Is.EqualTo(9));
         Assert.That(pairs, Is.EqualTo(204));
         Assert.That(statsChecked, Is.GreaterThan(800));

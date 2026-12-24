@@ -15,7 +15,7 @@ namespace Ms2Godot.World;
 /// Nothing runs per frame unless a fade does (the fader's process is off otherwise).
 /// An actor breakable (the Actor mixin, m_bHasAnim; FieldNpcs.BreakableActors, any archive) plays the sequence its state asks
 /// for (<see cref="BreakableObjects.Marker.Play"/>: state 2 the idle forced, 3 a revive entry not forced; Unk_BoAnimService::
-/// PlayAnimation) and is shown at once or hidden once the hide's 500 ms have run.
+/// PlayAnimation) and is shown at once or faded out (<see cref="ActorFades"/>).
 /// The physics box (MakeNxBoxController @0x140ae0210, breakableobject.cpp:656-705; <see cref="BreakableObjects.Marker.HasBox"/>):
 /// one static box of the marker's ShapeDimensions at its position, its bottom at the position's z, turned by the rotation's
 /// z, on its PropCollisionGroup's layer (bit n = group n, as the field's colliders); a broken or hidden marker's box goes
@@ -30,7 +30,7 @@ namespace Ms2Godot.World;
 /// skips a shape whose groups mask is all zero, and the NIF's shapes keep the zero mask they load with (Gamebryo
 /// PropService::SetCollisionGroup, PropService.cpp:1471-1499, sets the group only; the masks come from CPhysXHelper at run time).
 /// A fade running meanwhile moves its copies (<see cref="TriggerFade.Moved"/>).
-/// STILL-OPEN: the camera fade's copies (world/FieldFade) of a moving instance stay where they began; an actor's 500 ms alpha fade (FUN_140ae1e80 on its root: it stays opaque until hidden); the dead effect
+/// STILL-OPEN: the camera fade's copies (world/FieldFade) of a moving instance stay where they began; the dead effect
 /// (<see cref="BreakableObjects.Marker.Effect"/>, FUN_140ae0a90 on the entity's root node, kind 1).
 /// </summary>
 public sealed class FieldBreakables
@@ -45,6 +45,9 @@ public sealed class FieldBreakables
     /// <summary>The node that runs the hide fades, in the tree with the field.</summary>
     public readonly TriggerFade Fader = new() { Name = "BreakableFade" };
 
+    /// <summary>The hide fades of the actors, under <see cref="Fader"/>.</summary>
+    readonly ActorFades actorFades = new() { Name = "ActorFades" };
+
     public int Count => targets.Count;
 
     /// <summary>The boxes up now.</summary>
@@ -55,6 +58,7 @@ public sealed class FieldBreakables
     {
         this.markers = markers;
         this.colliders = colliders;
+        Fader.AddChild(actorFades);
         int id = 0;
         foreach (var (e, draws) in meshDraws)
         {
@@ -203,14 +207,8 @@ public sealed class FieldBreakables
     void OnActorState(BreakableObjects.Marker m, FieldNpcs.TriggerActor a, int state)
     {
         if (m.Play != null) { a.PlayAnimation(m.Play, m.PlayForce); m.Played(); }
-        if (state is 2 or 3 or 5 or 6) { a.Visible = true; return; }
-        if (state != 4 || !Fader.IsInsideTree()) return;
-        // FUN_140ae07d0(0): the fade timer's 500 ms, then IsVisible false (Update), unless another state came in between
-        TreeTimers.After(Fader.GetTree(), 0.5, () =>
-        {
-            // (a marker the field gave up for a new one of its name, ResetToLoad, keeps its last state)
-            if (GodotObject.IsInstanceValid(a.Root) && m.State == 4 && markers.Find(m.Name) == m) a.Visible = false;
-        });
+        if (state is 2 or 3 or 5 or 6) actorFades.Show(a);
+        else if (state == 4) actorFades.Hide(a);
     }
 
     /// <summary>
@@ -237,7 +235,7 @@ public sealed class FieldBreakables
         foreach (var (id, t) in targets.Values) Fader.Stop(id, t, true);
         foreach (var (e, a) in actors)
         {
-            a.Visible = true;
+            actorFades.Show(a);   // a fade still running would hide it again at its end
             a.Pose(e.Position, e.RotationDeg.Z);
             string idle = e.Get("InitialSequence");
             if (!string.IsNullOrEmpty(idle) && a.Sequence != idle) a.PlayAnimation(idle, true);

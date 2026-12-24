@@ -102,7 +102,7 @@ public partial class Player
 
     string stateSequence;
     int stateSequencePlays;
-    bool animationPaused;
+    AnimationPause animationPaused;
 
     /// <summary>
     /// The sequence a server-set state plays on the body (PCBase::PlayAnimation from its enter, frame or EndOfSequence): held
@@ -152,13 +152,21 @@ public partial class Player
     /// <summary>A server-set state's sequence holds the body's animation.</summary>
     bool StateSequenceHolds => stateSequence != null;
 
-    /// <summary>GameObject::FUN_14123d7a0("stun", 1 / 0) (gameobject.cpp:902-909): the body's animation paused while any
-    /// key is set (StateStun sub 0x41).</summary>
-    public void SetAnimationPaused(bool paused)
+    /// <summary>The keys the body's animation is paused by.</summary>
+    [System.Flags]
+    public enum AnimationPause { None = 0, Stun = 1, PartDrag = 2 }
+
+    /// <summary>GameObject::FUN_14123d7a0(key, 1 / 0) (gameobject.cpp:902-909): the body's animation paused while any key is
+    /// set ("stun": StateStun sub 0x41; "TailController": a hair's pony part is dragged, ponytailphysxhelper.cpp:537).</summary>
+    public void SetAnimationPaused(bool paused, AnimationPause key = AnimationPause.Stun)
     {
-        if (paused == animationPaused || Anim == null) return;
-        animationPaused = paused;
-        if (paused) Anim.Pause();
+        if (Anim == null) return;
+        var now = paused ? animationPaused | key : animationPaused & ~key;
+        if (now == animationPaused) return;
+        bool was = animationPaused != 0;
+        animationPaused = now;
+        if (was == (now != 0)) return;
+        if (now != 0) Anim.Pause();
         else Anim.Play();
     }
 

@@ -163,6 +163,7 @@ public partial class HudScene
             skillCompact?.ClearHeldPrefix();
             ClearHeldActionKeys();
             ReleaseFishingKey();
+            itemDragInput.Release();        // the button's release goes to the other window
             Ms2Godot.Movement.PadPoll.StopRumble();
             TriggerEditorDialog?.UnfoldDialog();
             minimapSide?.TabKeyPoll(false, false, false, false);

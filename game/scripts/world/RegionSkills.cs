@@ -52,6 +52,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     // each kept effect's attach type 1 nif parts hung on its actor: the parts CNifEffect::vfunc_11 moves to the world on a
     // skill state's release (ReleaseFromState)
     readonly Dictionary<int, List<EffectInstance>> onNode = new();
+    // the actor of each effect kept on one (EndEffectsOn)
+    readonly Dictionary<int, Node3D> keptOn = new();
 
     /// <summary>An effect xml's light part (CLightEffect, lighteffectparam.cpp:363-377): it adds its light at its start delay
     /// and the effect's end destroys it (FieldLights.Start / End), as CombatLayer's lights. The light entity is added at Init
@@ -415,6 +417,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
+        keptOn[h] = actor;
         return h;
     }
 
@@ -433,6 +436,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         actor.AddChild(fx);
         int h = nextHandle++;
         kept[h] = new List<Node3D> { fx };
+        keptOn[h] = actor;
         Spawned++;
         return h;
     }
@@ -440,8 +444,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>A model nif of any archive (<paramref name="archive"/>, its lower case <paramref name="entry"/>) placed
     /// under the field's world effect root (CEffectService::GetLeastLoadedRoot) at <paramref name="worldPos"/> (Godot
     /// world space) turned by <paramref name="yawDeg"/> (MS2 z-yaw in degrees), kept until <see cref="FadeOut"/>:
-    /// StateFishing::EquipRod's chair nif (statefishingdata.cpp:502-527).</summary>
-    public int SpawnWorldModel(string archive, string entry, Vector3 worldPos, float yawDeg)
+    /// StateFishing::EquipRod's chair nif (statefishingdata.cpp:502-527). It ends with its <paramref name="owner"/>'s other
+    /// effects (<see cref="EndEffectsOn"/>).</summary>
+    public int SpawnWorldModel(string archive, string entry, Vector3 worldPos, float yawDeg, Node3D owner = null)
     {
         if (string.IsNullOrEmpty(archive) || string.IsNullOrEmpty(entry) || !IsInsideTree()) return 0;
         var sc = string.Equals(archive, EffectArchive, StringComparison.OrdinalIgnoreCase) ? Scene(entry) : ModelScene(archive, entry);
@@ -455,6 +460,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         AddChild(fx);
         int h = nextHandle++;
         kept[h] = new List<Node3D> { fx };
+        if (owner != null) keptOn[h] = owner;
         Spawned++;
         return h;
     }
@@ -542,6 +548,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             foreach (var n in made) screen.TakeBack(n);
         if (looping.Contains(handle)) { FadeOut(handle, 0); return; }
         kept.Remove(handle);
+        keptOn.Remove(handle);
         keptOpacityOwners.Remove(handle);
         keptSounds.Remove(handle);
         onNode.Remove(handle);
@@ -565,6 +572,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 if (IsInstanceValid(fx) && !fx.Finished && fx.IsInsideTree() && fx.GetParent() is { } host && host != this)
                     fx.MoveUnder(this);   // its world place kept; an onGround root's snap goes on from there
         kept.Remove(handle);
+        keptOn.Remove(handle);
         keptOpacityOwners.Remove(handle);
         keptSounds.Remove(handle);
     }
@@ -604,6 +612,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         looping.Remove(handle);
         loopingScreen.Remove(handle);
         onNode.Remove(handle);
+        keptOn.Remove(handle);
         keptOpacityOwners.Remove(handle);
         if (keptSounds.Remove(handle, out var sounds))
             foreach (var (voice, doNotStop) in sounds) FieldAudio.Instance?.StopEffectSound(voice, doNotStop);
@@ -636,6 +645,23 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (n is EffectInstance fxi) { fxi.StartFadeOut(seconds); continue; }
             if (n is EffectObjectNode eoi) { eoi.StartFadeOut(seconds); continue; }
             n.QueueFree();
+        }
+    }
+
+    /// <summary>Ends every effect kept on <paramref name="layer"/> or a node under it, as the field's end does: its sounds, lights and
+    /// all its parts, those it has in the world too (attach type 0, <c>notForceStop</c>). For a layer that leaves a field that stays.</summary>
+    public void EndEffectsOn(Node layer)
+    {
+        var ending = new List<int>();
+        foreach (var (h, actor) in keptOn)
+            if (!IsInstanceValid(actor) || actor == layer || layer.IsAncestorOf(actor)) ending.Add(h);
+        foreach (int h in ending)
+        {
+            var nodes = kept.GetValueOrDefault(h);
+            FadeOut(h, 0);
+            if (nodes == null) continue;
+            foreach (var n in nodes)
+                if (IsInstanceValid(n) && n is EffectInstance or EffectObjectNode && !n.IsQueuedForDeletion()) n.QueueFree();
         }
     }
 

@@ -34,6 +34,10 @@ public interface IBeautyCustomize
     /// <summary>The item controller's set on the edit item (FUN_1418c79f0, FUN_1418c7830, SetPartSize): <paramref name="edit"/> changes
     /// the worn edit item's appearance floats and answers whether it set one. False without an edit item worn.</summary>
     bool ReshapeEditItem(Func<float[], bool> edit) => false;
+    /// <summary>The window's close: a drag on the avatar ends and its mark goes.</summary>
+    void StopDrag() { }
+    /// <summary>The window a drag on the avatar tells of (Customize's IItemCustomizeEventListener).</summary>
+    IItemDragListener DragListener { get => null; set { } }
 }
 
 /// <summary>
@@ -46,13 +50,11 @@ public interface IBeautyCustomize
 /// HasEnoughCurrency) and the "not enough" box (FUN_14134a2e0) belong to the shop host, so <see cref="FeePriceText"/>,
 /// <see cref="CanPay"/> and <see cref="NotEnough"/> are set by it and a path that needs one does nothing without it.
 /// The per-frame state (vfunc_15) is <see cref="Tick"/>, and the camera dialog 0x4ef2 is <see cref="CameraEditDialogController"/>.
-/// STILL-OPEN (a separate subsystem, not a small leftover): the avatar drag of the item controllers (Customize::IsDragging @0x140cd27f0,
-/// UpdateEditItems @0x140cd1bf0 -> EditItems::Update): the 3D pick and drag of a hair part, a face decal and a cap on the avatar
-/// (itemcustomizecontroller_1/_1b/_3, makeupcontroller, caprotationcontroller, about 2700 lines of the client). Until it is ported
-/// <see cref="IBeautyCustomize.IsDragging"/> is never true, so the camera dialog is always enabled. The "[debug] shopId" suffix of the
+/// The drags of a part on the avatar (Customize::UpdateEditItems @0x140cd1bf0) are <see cref="ItemPartDrag"/>; this window follows
+/// them as an <see cref="IItemDragListener"/> (:926-1023). The "[debug] shopId" suffix of the
 /// title (uibeautyshopdialog.cpp:1661-1672) only shows while the client's debug mode is on, so it is not ported.</para>
 /// </summary>
-public sealed class BeautyShopDialogController : UiController
+public sealed class BeautyShopDialogController : UiController, IItemDragListener
 {
     public override string Movie => "uibeautyshopdialog";
     /// <summary>The CommonDepth layer of the movie: UIBeautyShopDialog's ctor sets m_2c to 0xc (uibeautyshopdialog.cpp:508).</summary>
@@ -145,20 +147,27 @@ public sealed class BeautyShopDialogController : UiController
     /// callback and the host blocks its view until the answer turns it on (FUN_1418ca380 :1885, on a result other than 0) or an item event does (<see cref="OnItemEvent"/>).
     /// The host feeds vfunc_21, vfunc_24 and vfunc_25 (the own skin colour, inbound 0x30; KMS2 only, STILL-OPEN: the GMS2 number).</summary>
     public bool InputOff;
-    /// <summary>m_2b8: the id of the item worn in the shop's slot, kept before the mode-7 send (uibeautyshopdialog.cpp:1840, FUN_141655e10
-    /// of FUN_140f01070(kind)); 0 = none. <see cref="WornItemId"/> reads it; unchanged when the local player is absent (null answer).</summary>
-    public int OldItemId;
-    /// <summary>m_2c8: the item the server put on (the item event listener vfunc_21 @0x1418c57b0, kept on the special page only); 0 = none.</summary>
-    public int NewItemId;
-    /// <summary>FUN_141655e10(FUN_140f01070(kind)): the id of the item worn in a slot (0 = none); null = no local player, m_2b8 stays.</summary>
-    public Func<int, int?> WornItemId;
+    /// <summary>m_2b8: the item worn in the shop's slot, kept before the mode-7 send (uibeautyshopdialog.cpp:1849, FUN_141655e10
+    /// of FUN_140f01070(kind)), as a copy with its colours and lengths; null = none. <see cref="WornItem"/> reads it; unchanged when
+    /// that answers null.</summary>
+    public Ms2.Net.Packets.EquipItem OldItem;
+    /// <summary>m_2c8: a copy of the item the server put on (the item event listener vfunc_21 @0x1418c57b0, kept on the special page
+    /// only); null = none.</summary>
+    public Ms2.Net.Packets.EquipItem NewItem;
+    /// <summary>The ids of the kept items; 0 = none.</summary>
+    public int OldItemId => OldItem?.Id ?? 0;
+    public int NewItemId => NewItem?.Id ?? 0;
+    /// <summary>FUN_141655e10(FUN_140f01070(kind)): the item worn in a slot; null = no local player, m_2b8 stays.</summary>
+    public Func<int, Ms2.Net.Packets.EquipItem> WornItem;
     /// <summary>WriteItemInfo (@0x140f324f0) of an item id: the movie members of its row (icon, flags), from the item data. Host-set;
     /// unset = the item data is not reachable and the style select dialog does not open.</summary>
     public Func<int, IReadOnlyList<(string Name, object Value)>> ItemInfo;
     /// <summary>FUN_14053f870: the item data of an id exists (the return coupon's line needs it). Host-set; unset = no item data.</summary>
     public Func<int, bool> HasItemData = _ => false;
-    /// <summary>Customize::EquipItem (@0x140cd1c90) of an item id: the preview equip of the kept item. Host-set; unset = nothing is equipped.</summary>
+    /// <summary>The preview equip of a listed item's id. Host-set; unset = nothing is equipped.</summary>
     public Action<int> EquipPreview;
+    /// <summary>Customize::EquipItem (@0x140cd1c90) of a kept item, as it is. Host-set; unset = nothing is equipped.</summary>
+    public Action<Ms2.Net.Packets.EquipItem> EquipKept;
     /// <summary>CEquipment::FUN_1411e0c30 (equipment.cpp:653, "HasItem"): an item of the id is among the player's shown items. Host-set; unset =
     /// no local player (FUN_1418caf20 returns 0 at once).</summary>
     public Func<int, bool> IsItemShown;
@@ -265,8 +274,8 @@ public sealed class BeautyShopDialogController : UiController
     void ChangeSelectedIndex(int index)
     {
         if (Host?.Entity == null || index == -1) return;
-        int id = index == 0 ? OldItemId : NewItemId;
-        EquipPreview?.Invoke(id);
+        // a copy goes on: what the avatar wears may be written to, the kept item stays as it was
+        if ((index == 0 ? OldItem : NewItem) is { } item) EquipKept?.Invoke(item.Clone());
     }
 
     /// <summary>The Customize's commit sends (SendColors, SendAdded, SendModified, SendRemoved) behind CommitSlot on the items,
@@ -330,6 +339,7 @@ public sealed class BeautyShopDialogController : UiController
     {
         if (Closing) return;
         Closing = true;
+        Customize?.StopDrag();
         ApplyCapPreview?.Invoke(true);   // vfunc_67 -> FUN_1418cae60 (uibeautyshopdialog.cpp:533): restore cap slot 6
         PreviewWithCap = false;
         Loaded = false; PageBuilt = false; Waiting = false; InputOff = false; StyleSelectOpen = false;
@@ -926,7 +936,7 @@ public sealed class BeautyShopDialogController : UiController
         if (Page == PageSpecial)
         {
             c.RestoreSlot(slot);
-            if (WornItemId?.Invoke(slot) is { } worn) OldItemId = worn;   // m_2b8 (:1840), after the restore
+            if (WornItem?.Invoke(slot) is { } worn) OldItem = worn.Clone();   // m_2b8 (:1849), after the restore
             Send(new BeautyBuyRequest(ev, couponChecked, Context));
         }
         // Ours: a commit with nothing to send (the item event of a server update can put the slot back while the bill is open) gets no
@@ -937,15 +947,26 @@ public sealed class BeautyShopDialogController : UiController
         return true;
     }
 
-    /// <summary>The item event listeners vfunc_21 (@0x1418c57b0, the own equip's new item; <paramref name="newItemId"/> is its id),
-    /// vfunc_24 (@0x1418c5850, OnItemUpdate) and vfunc_25 (@0x1418c58a0, the skin colour) of the dialog (uibeautyshopdialog.cpp:896-925):
-    /// with the movie attached (m_30) each runs FUN_1418ca240 (:1868): the wait ends, the slot is restored and the shop takes input again,
-    /// which is how a successful buy unlocks; vfunc_21 also keeps the item on the special page (m_2c8). FUN_1418ca400 is the hair apply
-    /// effect (<see cref="PlayHairApplyEffect"/>). STILL-OPEN: FUN_1418c7ce0 (the refresh), vfunc_84 (the list rebuild) and, on
-    /// page 1, FUN_1418cb6a0.</summary>
-    public void OnItemEvent(int newItemId = 0, bool ownEquip = false)
+    /// <summary>The item event listener vfunc_21 (@0x1418c57b0): the own equip's new item is on. The special page keeps it (m_2c8).</summary>
+    public void OnItemPutOn(Ms2.Net.Packets.EquipItem item)
     {
         if (Host?.Entity == null) return;   // m_30 == 0
+        ItemEvent(item.Id, true);
+        if (Page == PageSpecial) NewItem = item.Clone();   // m_2c8, after the call
+    }
+
+    /// <summary>The item event listeners vfunc_24 (@0x1418c5850, OnItemUpdate) and vfunc_25 (@0x1418c58a0, the skin colour) of the dialog (uibeautyshopdialog.cpp:896-925):
+    /// with the movie attached (m_30) each runs FUN_1418ca240 (:1868): the wait ends, the slot is restored and the shop takes input again,
+    /// which is how a successful buy unlocks. FUN_1418ca400 is the hair apply
+    /// effect (<see cref="PlayHairApplyEffect"/>). STILL-OPEN: FUN_1418c7ce0 (the refresh), vfunc_84 (the list rebuild) and, on
+    /// page 1, FUN_1418cb6a0.</summary>
+    public void OnItemEvent(int itemId = 0)
+    {
+        if (Host?.Entity != null) ItemEvent(itemId, false);   // m_30
+    }
+
+    void ItemEvent(int itemId, bool ownEquip)
+    {
         Waiting = false;
         if (Customize != null)               // m_1b8 == 0 (:1871): the restore, the input and the rest do not run
         {
@@ -953,7 +974,7 @@ public sealed class BeautyShopDialogController : UiController
             if (Customize is BeautyCustomize bc)
             {
                 if (ownEquip) bc.SyncEquipment();
-                else if (newItemId != 0) bc.SyncItemById(newItemId);
+                else if (itemId != 0) bc.SyncItemById(itemId);
             }
             Customize.RestoreSlot(WornSlot());
             picked = null;
@@ -963,7 +984,6 @@ public sealed class BeautyShopDialogController : UiController
             InputOff = false;                 // FUN_1412761e0(m_30, 1) (:1877)
             BuildList();                      // vfunc_84 (:1878)
         }
-        if (ownEquip && Page == PageSpecial) NewItemId = newItemId;   // vfunc_21 stores m_2c8 after the call
     }
 
     // ---- movie callbacks (vfunc_28) -----------------------------------------------------------------------------------
@@ -991,6 +1011,43 @@ public sealed class BeautyShopDialogController : UiController
                 c.ReshapeEditItem(a => part.SetSize(a, n, size));
                 break;
         }
+    }
+
+    // ---- the drags on the avatar (IItemCustomizeEventListener, uibeautyshopdialog.cpp:926-1023) -------------------------
+
+    bool PartIsEdited(int itemId) => Customize != null && Host?.Entity != null && Customize.EditItemId == itemId;
+
+    /// <summary>vfunc_0 (@0x1418c58f0): the wheel over a part takes the cap preview off.</summary>
+    void IItemDragListener.OnPartWheel() { if (Customize != null) ForcePreviewWithCap(false); }
+
+    /// <summary>vfunc_1 (@0x1418c5980): a part's place is dragged: no preset is picked any more, and the buttons follow.</summary>
+    void IItemDragListener.OnPartDragStarted(int itemId)
+    {
+        if (!PartIsEdited(itemId)) return;
+        ForcePreviewWithCap(false);
+        Host.Invoke(Host.Entity, "startChangeCustomPosition");
+        RefreshButtons();
+    }
+
+    /// <summary>vfunc_2 (@0x1418c5a90): the page's slider follows a size the wheel set (the sliders are listed last to first).</summary>
+    void IItemDragListener.OnPartSized(int itemId, float value, int index)
+    {
+        if (!PartIsEdited(itemId) || Model?.Tables is not { } tables) return;
+        ForcePreviewWithCap(false);
+        var part = tables.ItemModels.CustomizeFor(tables.Items.Get(itemId));
+        var r = part.RangeAt(index);
+        if (r.Reverse) value = r.Max - value + r.Min;
+        Host.Invoke(Host.Entity, "changeCustomSize", (double)value, Math.Max(0, part.SliderCount - index - 1));
+    }
+
+    /// <summary>vfunc_3 (@0x1418c5c90): the page's angle follows a turn, 0 to 359 degrees.</summary>
+    void IItemDragListener.OnPartTurned(int itemId, float degrees)
+    {
+        if (!PartIsEdited(itemId)) return;
+        ForcePreviewWithCap(false);
+        int d = (int)degrees;
+        if (d < 0) d += 360;
+        Host.Invoke(Host.Entity, "changeCustomDegree", d % 360);
     }
 
     static int ArgInt(object[] a, int i) => a != null && i < a.Length ? Ms2.Avm2.Rt.ToInt32(a[i]) : 0;

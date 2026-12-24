@@ -84,18 +84,26 @@ public sealed class ItemInfoSlot
     /// </summary>
     public object Value(UiHost host, UiModel model, ItemSlot.Sources sources = null)
     {
+        var d = new List<(string, object)>();
+        return Members(d, model, sources) ? host.Obj(d.ToArray()) : null;
+    }
+
+    /// <summary>The members of <see cref="Value"/>'s object, for a slot the engine draws; false when there is none.</summary>
+    public bool Members(List<(string, object)> d, UiModel model, ItemSlot.Sources sources = null)
+    {
         if (Item == null)
         {
-            if (SlotText.Length == 0) return null;
-            var t = new List<(string, object)> { ("iconPath", SlotText), ("disableDrag", 1) };
-            if (CountText.Length > 0) t.Add(("itemCount", CountText));
-            return host.Obj(t.ToArray());
+            if (SlotText.Length == 0) return false;
+            d.Add(("iconPath", SlotText));
+            d.Add(("disableDrag", 1));
         }
-        var d = new List<(string, object)>();
-        if (!ItemSlot.Build(d, Item, model.HasLocalPlayer, IconType, model, sources)) return null;
-        if (ItemNew != 0) d.Add(("itemNew", ItemNew));
+        else
+        {
+            if (!ItemSlot.Build(d, Item, model.HasLocalPlayer, IconType, model, sources)) return false;
+            if (ItemNew != 0) d.Add(("itemNew", ItemNew));
+        }
         if (CountText.Length > 0) d.Add(("itemCount", CountText));
-        return host.Obj(d.ToArray());
+        return true;
     }
 }
 

@@ -1202,7 +1202,7 @@ public static class ExperimentalOptionPage
             B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
                 "Full-length toasts, no repeat count. Applies at once."),
             B("original_inventory", "m_originalInventory", "Original windows",
-                "Original bag and item tooltips. Applies at next open."),
+                "Bag, character, npc talk, item tooltips. Applies at next open."),
             B("system_cursor", "m_systemCursor", "System cursor",
                 "OS draws the game cursor (no lag). Applies at once."),
             Drop("cursor_size", "m_cursorSize", "Cursor size",
@@ -1366,6 +1366,9 @@ public static class ExperimentalOptionPage
         {
             Drop(TouchOptions.ModeKey, "m_touchMode", "On-screen controls",
                 "Auto shows them on a touch device. Applies at once.",
+                (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
+            Drop(TouchOptions.WindowsKey, "m_touchWindows", "Phone windows",
+                "Large windows for fingers. From the next one opened.",
                 (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
             Slide(TouchOptions.SizeKey, "m_touchSize", "Button size",
                 "Size of the stick and the buttons. Applies at once.",

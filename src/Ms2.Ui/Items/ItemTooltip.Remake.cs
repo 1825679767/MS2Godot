@@ -18,6 +18,11 @@ public sealed partial class ItemTooltip
     {
         var names = new List<string>();
         var options = item.Record?.Options;
+        if (ItemOptionReader.IsGlobal(options))
+        {
+            foreach (var (stat, special, _) in ShownOptions(item, options, group)) names.Add(stat != -1 ? Tables.StatOption(stat) : Tables.ItemOptions.SpecialOption(special));
+            return names;
+        }
         if (options == null || group < 0 || group >= options.Stat.Length) return names;
         if (item.Data.IsPetItem && group == 2) return PetGroupNames(options, group);
         foreach (int s in AtlMapOrder(options.Stat[group].Keys)) names.Add(Tables.StatOption(s));
@@ -30,7 +35,8 @@ public sealed partial class ItemTooltip
     /// wrapped in s_word_stat_max (0x48d); with <paramref name="final"/> the value also carries its range
     /// (s_itemremake_option_with_range, the _r twin in tenths for a rate); a top or high roll
     /// (IsHighRollValue) row is s_tooltip_itemoption_stat_row_best, else s_tooltip_itemoption_stat_row. Unlike the tooltip, no
-    /// stat is skipped for HasStat. <paramref name="count"/> is the number of rows.
+    /// stat is skipped for HasStat. <paramref name="count"/> is the number of rows. On a GMS2 record the _r twin goes with an option that holds a
+    /// rate, and the range has its own ends (<see cref="ItemOptionTables.Gms2RollRange"/>).
     /// </summary>
     internal string RemakeOptionText(Item item, int group, bool final, out int count)
     {
@@ -38,8 +44,6 @@ public sealed partial class ItemTooltip
         var options = item?.Record?.Options;
         if (options == null || group < 0 || group >= options.Stat.Length) return "";
         var o = Tables.ItemOptions;
-        var stats = options.Stat[group];
-        var specials = options.Special[group];
         string best = Common("s_word_stat_max");                          // 0x48d
         string rowBest = Common("s_tooltip_itemoption_stat_row_best");
         string row = Common("s_tooltip_itemoption_stat_row");
@@ -49,24 +53,22 @@ public sealed partial class ItemTooltip
         foreach (var name in RemakeOptionNames(item, group))
         {
             int stat = o.FindStatByName(name);
-            int special = 0, v;
-            string value;
-            bool rate;
-            if (stat != -1)
+            int special = stat != -1 ? 0 : o.FindSpecialByName(name);    // FUN_14081d260
+            if (stat == -1 && special == 0) continue;
+            if (ItemOptionReader.Of(options, group, stat, special) is not { } option) continue;
+            int v = option.Value;
+            string value = OptionText(stat, special, option, item.Data); // FUN_140631600, FUN_140631830
+            if (option.Global)
             {
-                if (!stats.TryGetValue(stat, out v)) continue;
-                value = StatValue(stat, v);                              // FUN_140631600
-                rate = o.IsStatRate(stat);                               // IsStatKindTwo
+                var (min, max) = o.Gms2RollRange(item.Data, item.Rarity, stat, special);
+                bool top = AtRangeTop(item, stat, special, option);
+                if (top) value = ClientFormat.Format(best, value);
+                if (final) value = ClientFormat.Format(option.HasRate ? rangeR : range, value, min, max);
+                text.Append(ClientFormat.Format(top || o.Gms2HighRoll(item.Data, item.Rarity, stat, special, option.Amount) ? rowBest : row, value));
+                count++;
+                continue;
             }
-            else
-            {
-                special = o.FindSpecialByName(name);                     // FUN_14081d260
-                if (special == 0) continue;
-                if (!specials.TryGetValue(special, out v)) continue;
-                value = SpecialValue(special, v, item.Data);       // FUN_140631830
-                rate = o.IsSpecialRate(special);                         // FUN_14081dcd0
-                stat = -1;
-            }
+            bool rate = stat != -1 ? o.IsStatRate(stat) : o.IsSpecialRate(special);   // IsStatKindTwo, FUN_14081dcd0
             var r = o.RandomOptionRange(item.Data, item.Rarity, stat, special);
             bool isBest = r.Last == v;
             if (isBest) value = ClientFormat.Format(best, value);
@@ -134,18 +136,11 @@ public sealed partial class ItemTooltip
         var text = new StringBuilder();
         foreach (var name in RemakeOptionNames(item, 2))
         {
-            int stat = o.FindStatByName(name);
-            if (stat != -1)
-            {
-                if (!options.Stat[2].TryGetValue(stat, out int v)) continue;
-                if (o.IsHighRoll(item.Data, item.Rarity, stat, 0, v)) best = true;
-                text.Append(RandomOptionRow(item, 2, stat, 0, v, StatValue(stat, v)));
-                continue;
-            }
-            int special = o.FindSpecialByName(name);
-            if (special == 0 || !options.Special[2].TryGetValue(special, out int sv)) continue;
-            if (o.IsHighRoll(item.Data, item.Rarity, -1, special, sv)) best = true;
-            text.Append(RandomOptionRow(item, 2, -1, special, sv, SpecialValue(special, sv, item.Data)));
+            int stat = o.FindStatByName(name), special = stat != -1 ? 0 : o.FindSpecialByName(name);
+            if (stat == -1 && special == 0) continue;
+            if (ItemOptionReader.Of(options, ItemOptionReader.Random, stat, special) is not { } v) continue;
+            if (v.Global ? o.Gms2HighRoll(item.Data, item.Rarity, stat, special, v.Amount) : o.IsHighRoll(item.Data, item.Rarity, stat, special, v.Value)) best = true;
+            text.Append(OptionRow(item, ItemOptionReader.Random, stat, special, v, OptionText(stat, special, v, item.Data)));
         }
         return text.Length == 0 ? "" : ClientFormat.Format(Common("s_tooltip_itemoption_kinds_random_nohead"), text.ToString());
     }
