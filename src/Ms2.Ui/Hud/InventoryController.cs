@@ -955,7 +955,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// pet dialog is open: box s_err_cannot_destroy_petsystem_opendialog. The score being played: box
     /// s_play_instrument_cant_destroy_score. An item that cannot go on the ground (CanDestroyItem) shows the destroy box
     /// (<see cref="ShowDestroyBox"/>) and gives 0 when it has a reason. No floor under the player: 0. Else 1.
-    /// The GMS2 client (@0x140abacc0) asks before all of them whether the item's file forbids the drop: box s_item_err_drop.
+    /// The GMS2 client (@0x140abacc0) asks before all of them whether the item's file forbids the drop: box s_item_err_drop, and
+    /// a survival mode item that cannot go on the ground is refused without the destroy box.
     /// </summary>
     public int CanDragOut(Item item)
     {
@@ -977,7 +978,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             return 0;
         }
         if (item.Data.IsScoreItem && PlayingScoreUid() == item.Uid) { ShowCommonBox("s_play_instrument_cant_destory_score"); return 0; }
-        if (!ItemTradeRules.CanDrop(item, GemData, Now) && ShowDestroyBox(item)) return 0;
+        if (!ItemTradeRules.CanDrop(item, GemData, Now) && (item.Data is { Gms2: not null, Survival: not 0 } || ShowDestroyBox(item))) return 0;
         return FloorBelow() ? 1 : 0;
     }
 

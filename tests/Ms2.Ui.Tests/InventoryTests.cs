@@ -2490,6 +2490,36 @@ public partial class InventoryTests
         Assert.That(boxes[1].Msg, Is.EqualTo(model.Tables.Common(0x42)), "the next refusal, the dead player's");
     }
 
+    /// <summary>A GMS2 item that cannot go on the ground asks to be destroyed, but one of the survival mode is refused silently
+    /// (@0x140abacc0).</summary>
+    [Test]
+    [GameData]
+    public void ASurvivalItemIsNotDestroyed()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (h, c) = DragBag(model);
+        var boxes = new List<MessageBoxData>(); c.ShowBox = boxes.Add;
+        c.LocalPlayerDead = () => false;
+        int Drag(int survival)
+        {
+            var env = System.Xml.Linq.XElement.Parse("<environment><limit transferType=\"0\"/><property/></environment>");
+            var d = ItemData.Load(1, env, false);
+            d.LoadGms2Rules(env, false, false);
+            d.Survival = survival;
+            var it = Item.Create(d, 1);
+            it.Record = Bag(1, 54, 0, 1);
+            it.Record.Transfer = new ItemTransfer { HasBinding = true, BindingId = 7, BindingName = "x" };
+            Assert.That(ItemTradeRules.CanDrop(it, id => model.Tables.Items.Get(id), 0), Is.False);
+            return c.CanDragOut(it);
+        }
+        Assert.That(Drag(1), Is.Zero);
+        Assert.That(boxes, Is.Empty);
+        Assert.That(Drag(0), Is.Zero);
+        Assert.That(boxes.Single().Extra, Is.EqualTo(InventoryController.DestroyBox));
+    }
+
     // ---- the item search (OnItemSearch / Enter -> FUN_14199b800 -> FUN_14199c2b0, OnSearchTextChanged) ----
 
     /// <summary>Items of tab 2 (ids 20000000+) with names of their own, as many as asked; empty when the data has too few.</summary>
