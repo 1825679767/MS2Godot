@@ -3050,12 +3050,12 @@ public partial class HudScene : Node, IUiStageHost
         SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
     }
 
-    /// <summary>
-    /// The minimap's field name (UIMinimapDialog::BuildUIData "fieldname", CubeMapInformationService::FUN_1410c3330): a house's
-    /// name, else WorldService m_290, which the field load sets to the mapname string of the map id
     /// <summary>The common strings by key for the global client's apartment addresses; null on Korean data, which has none.</summary>
     Func<string, string> ApartmentTexts => LobbyFeatures.RegionOf(assets.Packs) == 2 ? hudModel.Tables.Common : null;
 
+    /// <summary>
+    /// The minimap's field name (UIMinimapDialog::BuildUIData "fieldname", CubeMapInformationService::FUN_1410c3330): a house's
+    /// name, else WorldService m_290, which the field load sets to the mapname string of the map id
     /// (CStringTable::FUN_141811980(3, mapId), worldservice_1.cpp:3317). A map id the table lacks, or a table that cannot be
     /// read, gives an empty string (stringtable.cpp FUN_141811980: the failed Lookup leaves the text empty).
     /// </summary>
