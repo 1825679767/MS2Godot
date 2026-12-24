@@ -18,7 +18,14 @@ public static class TouchDisplay
     public static bool TestDevice;
 
     /// <summary>The on-screen controls are possible here: a phone or tablet with a touch screen.</summary>
-    public static bool Device => TestDevice || Test.Device || (OS.HasFeature("mobile") && DisplayServer.IsTouchscreenAvailable());
+    public static bool Device => TestDevice || TestRun.Device || (OS.HasFeature("mobile") && DisplayServer.IsTouchscreenAvailable());
+
+    /// <summary>Apart from the others, for it is asked before a check has set those.</summary>
+    static class TestRun
+    {
+        /// <summary>A desktop stands in for a phone or a tablet through a whole run (MS2_TOUCH_DEVICE=1).</summary>
+        internal static readonly bool Device = TestHooks.Env(Hook.TOUCH_DEVICE) == "1";
+    }
 
     /// <summary>Read when first asked for: a check sets the variables in its own start.</summary>
     static class Test
@@ -26,9 +33,6 @@ public static class TouchDisplay
         /// <summary>A screen density for tests at a desktop (MS2_TOUCH_DPI), 0 for the screen's own.</summary>
         internal static readonly float Dpi =
             float.TryParse(TestHooks.Env(Hook.TOUCH_DPI), System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f ? d : 0f;
-
-        /// <summary>A desktop stands in for a phone or a tablet through a whole run (MS2_TOUCH_DEVICE=1).</summary>
-        internal static readonly bool Device = TestHooks.Env(Hook.TOUCH_DEVICE) == "1";
 
         /// <summary>A safe area's insets for tests at a desktop (MS2_TOUCH_SAFE, "left,top,right,bottom" in window pixels).</summary>
         internal static Vector4 Safe = Insets(TestHooks.Env(Hook.TOUCH_SAFE));
