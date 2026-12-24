@@ -323,7 +323,7 @@ public partial class PhoneBagDriver : Node
             if (Win.Details.Find("quick slot") != null) { await Tap(Win.Details, "quick slot"); await State("quick-slots", null, Win.ClosePopup); }
             else Check(false, "no item offers a quick slot");
         }
-        for (int i = 1; i < Win.Worn.Tabs.Count; i++) 
+        for (int i = 1; i < Win.Worn.Tabs.Count; i++)
         {
             await Tap(Win.Middle, "set " + i); await Seconds(0.3);
             if (hud.MessageBoxShown) { GD.Print("phone bag: set " + i + " asks"); hud.ClickMessageBox(0); await Seconds(0.3); }
