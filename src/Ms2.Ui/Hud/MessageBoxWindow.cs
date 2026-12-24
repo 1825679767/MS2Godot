@@ -589,7 +589,12 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public void MouseDown(double x, double y)
     {
         MouseMove(x, y);
-        if (fresh > 0) return;
+        if (fresh > 0)
+        {
+            // the press took the keys from the line the box opened with, and with them the phone's keyboard
+            if (Array.IndexOf(typing, last) is >= 0 and var at) FocusEntry(at);
+            return;
+        }
         Press(Hover);
         if (PressField(x)) return;
         // what was being composed belongs to the answer

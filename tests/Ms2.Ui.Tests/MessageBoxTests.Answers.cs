@@ -288,6 +288,20 @@ public partial class MessageBoxTests
         Assert.That(s.Window.Fields.Select(f => f.Text), Is.All.Empty);
     }
 
+    /// <summary>The second of two quick taps comes when the box is there already: it does nothing in it, and leaves its line the keys.</summary>
+    [Test]
+    [GameData]
+    public void ASecondTapLeavesTheNewBoxItsKeys([Values(BoxItem.Input, BoxItem.Button)] BoxItem on)
+    {
+        var s = Drawn(Pixel);
+        var l = Ask(5, "Which?", b => b.SetInput(0, "Name", 12, 0, 0));
+        s.Run(0.1);
+        s.Click(on);
+        Assert.That((s.Window.Fields[0].Focused, l.Answers.Count), Is.EqualTo((true, 0)));
+        s.Shell.Player.TypeText("a");
+        Assert.That(s.Window.Fields[0].Text, Is.EqualTo("a"), "what stood in it is selected as before");
+    }
+
     /// <summary>A phone shows its digits for the house's password, and its letters again for the next box; every box for one text opens the keyboard.</summary>
     [Test]
     [GameData]
