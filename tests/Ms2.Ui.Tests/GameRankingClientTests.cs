@@ -232,8 +232,9 @@ public class GameRankingClientTests
             w.Write(1); w.Write(1); w.Write(109L); WriteWide(w, "Surv"); WriteWide(w, "");
             w.Write(4); w.Write(0L); w.Write(1450); w.Write(0); w.Write(12); w.Write(0); w.Write(0); w.Write(0L); WriteWide(w, ts);
         }), zone);
-        var svRow = GameRankingCodec.Convert(0xad, sv.GetPage(1).GetItem(1), pvpGradeName: g => "G" + g);
+        var svRow = GameRankingCodec.Convert(0xad, sv.GetPage(1).GetItem(1), pvpGradeName: g => "G" + g, formatLastPlayed: t => "last " + (t != 0));
         Assert.That((svRow.Category, svRow.Point, svRow.PvpGradeName), Is.EqualTo((0xd, 1450L, "G4")));
+        Assert.That((svRow.Wins, svRow.LastPlayed), Is.EqualTo((12, "last True")));
 
         // WorldChampion (0xb7)
         var wc = GameRankingCodec.ParseResponse(0xb7, BuildReply(0xb7, 0, ts, w =>

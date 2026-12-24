@@ -745,14 +745,16 @@ public sealed class MessageBoxController : UiController
     /// <summary>vfunc_47 (@0x1419f7f00, uimessagebox.cpp:549): <paramref name="release"/> is its bBlock (1 gives the layers back).
     /// With a box (m_data): the move channel unless every queued box and this one have m_20c (FUN_14151f8b0, FUN_141a03050), the
     /// attack channel unless every queued box and this one are modaless (FUN_14151f9c0, IsModaless); without one, both
-    /// (FUN_141901470). A queued box that changes between the take and the give back leaves the layer held, as in the client;
-    /// the HUD's teardown gives every layer back (<see cref="KeyInput.ReleaseAll"/>).</summary>
+    /// (FUN_141901470). The client asks the same question at the give back, so a queue that changed since the take (a blocking box
+    /// dropped while a free one shows) leaves the layer held for good. Ours gives back whatever is held: nothing shows then.</summary>
     void KeyBlock(bool release)
     {
-        if (data == null) { KeyInput.MoveAndAttack(release, TypeId); return; }
-        if (!MessageBoxQueue.AllNoInputBlock() || !data.NoInputBlock) KeyInput.Move(release, TypeId);
-        if (!MessageBoxQueue.AllModaless() || !data.Modaless) KeyInput.Attack(release, TypeId);
+        if (release || data == null) { KeyInput.MoveAndAttack(release, TypeId); return; }
+        if (!MessageBoxQueue.AllNoInputBlock() || !data.NoInputBlock) KeyInput.Move(false, TypeId);
+        if (!MessageBoxQueue.AllModaless() || !data.Modaless) KeyInput.Attack(false, TypeId);
     }
+
+    protected internal override void GiveKeys() { if (!IsIdle) KeyInput.MoveAndAttack(true, TypeId); }
 
     /// <summary>ResetAfterClose @0x1419f9110: hides, releases the banner advertising ref for "gameexit" (uimessagebox.cpp:773-778), and resets.</summary>
     void ResetAfterClose(bool tweening = false, object clip = null, bool replacing = false)

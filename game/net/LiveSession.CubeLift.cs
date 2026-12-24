@@ -184,7 +184,7 @@ public partial class LiveSession
     /// key state (WasKeyReleased) and takes nothing from the other key readers, so the event is only looked at here.</summary>
     public override void _Input(InputEvent e)
     {
-        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
+        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.RequestsHeld) return;
         if (e is not InputEventKey { Pressed: false, Echo: false } k || PaletteHotKey == null) return;
         int dik = k.PhysicalKeycode switch { Key.F1 => UgcKeyController.KeyPlain, Key.F2 => UgcKeyController.KeyPick, Key.F3 => UgcKeyController.KeyPickAll, _ => 0 };
         if (dik != 0 && CubeKeys.KeyReleased(dik, CubeCraft.InCubeMode))
@@ -207,7 +207,7 @@ public partial class LiveSession
     /// state's switch from there to the slots is not recovered.</summary>
     public override void _UnhandledInput(InputEvent e)
     {
-        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
+        if (Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.RequestsHeld) return;
         if (e is not InputEventMouseButton mb || !CubeCraft.InCubeMode) return;
         bool wheel = mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown;
         if (wheel && Ms2Godot.Ui.HudScene.PadWheelSending) return;

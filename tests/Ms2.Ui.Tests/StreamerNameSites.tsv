@@ -272,6 +272,10 @@ src/Ms2.Ui/Hud/PartyVoteUi.cs	owner	1	masked where it is drawn: the line puts Sh
 src/Ms2.Ui/Hud/PcBangDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PetSystemDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PetSystemDialogController.cs	t.Name	-	game data
+src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	Worn.Name	2	the own name as the character window's controller hands it over, already the shown one
+src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	data.TryGetValue("tooltip", out object name) ? name : null	-	game data
+src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	p.Name	-	game data
+src/Ms2.Ui/Hud/PhoneBagWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	writer	1	masked where it is drawn: the value is the shown name
@@ -358,6 +362,8 @@ src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(m.Name, m.FirstId, m.CharId, 
 src/Ms2.Ui/Hud/WeddingGuestDialogController.cs	Row(name, accountId, characterId, null, null)	1	masked where it is drawn: Row puts ShownName on it
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	bride	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	groom	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/SurvivalKillLogDialogController.cs	target	1	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/SurvivalKillLogDialogController.cs	weapon.Length != 0 ? target + " (" + weapon + ")" : target	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Bride)	1	not drawn: the portrait of the couple
 src/Ms2.Ui/Hud/WeddingHallReservationDialogController.cs	proxy == null ? DefaultPortrait : Portrait(proxy.Groom)	1	not drawn: the portrait of the couple
 src/Ms2.Ui/Hud/WhisperNotifyController.cs	name	-	game data

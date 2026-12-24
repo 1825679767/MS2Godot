@@ -54,7 +54,7 @@ public partial class DroppedBodyHooksCheck : Node3D
         int bound = first.StartFurnitureEffect(fx);
         if (bound == 0) fails.Add($"bound body: {fx} was not kept");
 
-        drop.Invoke(session, null);
+        drop.Invoke(session, new object[] { false });
         Hooks(first, fx, "dropped, no next body");
         var second = Body("Second");
         bind.Invoke(session, new object[] { second });

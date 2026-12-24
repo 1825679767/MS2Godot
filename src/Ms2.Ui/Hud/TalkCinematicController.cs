@@ -1594,6 +1594,7 @@ public sealed class TalkCinematicController : UiController
                 case Kind.Next:                 // :453
                     reward = owner.FillTalkReward(page);
                     page.Button = owner.Button("s_quest_talk_progress");
+                    page.Turns = true;
                     break;
                 case Kind.Close:                // :484; CQuestProgress has no vfunc_5 of its own
                 case Kind.QuestProgress:

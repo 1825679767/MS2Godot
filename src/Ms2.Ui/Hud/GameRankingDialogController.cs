@@ -301,6 +301,12 @@ public sealed class GameRankingDialogController : UiController
         tip["onDelay"] = 0;
         tip.SetTooltipAlign(3);
         tip["offsetX"] = 5;
+        // global (@0x140e355d0 with the survival case); the Korean version has neither the case nor its texts and lists the party
+        if (type == 0xd && SurvivalInfo(rows[row], Key) is { } info)
+        {
+            tip["text"] = info;
+            return tip;
+        }
         string text = Key(type == 0xc ? "s_gameranking_characterinfo" : "s_gameranking_party_member");
         foreach (var m in rows[row].Members)
             if (m != null && !string.IsNullOrEmpty(m.Name))
@@ -308,6 +314,12 @@ public sealed class GameRankingDialogController : UiController
         tip["text"] = text;
         return tip;
     }
+
+    /// <summary>A survival row's tooltip: the last game and the wins, no party. Null where the data has no such texts.</summary>
+    public static string SurvivalInfo(GameRankingRow row, Func<string, string> key) =>
+        string.IsNullOrEmpty(key("s_gameranking_survivalinfo_win_count")) ? null
+        : key("s_gameranking_survivalinfo") + ClientFormat.Format(key("s_gameranking_survivalinfo_recent_playtime") ?? "", row.LastPlayed)
+            + ClientFormat.Format(key("s_gameranking_survivalinfo_win_count"), row.Wins);
 
     // ---- categories --------------------------------------------------------------------------------------------------
 

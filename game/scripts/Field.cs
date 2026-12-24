@@ -222,7 +222,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             World.FieldContents.AbandonLoad(this, loadMove);
             FieldAudio.DropReadAhead(bgmReadAhead);   // nor its music's read ahead (the next cue start reads its own)
             DropUnbuiltPlayer();
-            if (IsInstanceValid(this) && !IsLoaded) EndLoad();   // what was built is shown, as when the build ran in one frame
+            if (IsInstanceValid(this) && !IsLoaded)
+            {
+                EndLoad();   // what was built is shown, as when the build ran in one frame
+                World.FieldContents.LoadFailed(this);
+            }
         }
     }
 
@@ -268,6 +272,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         GlowPass.Wanted = TestHooks.Env(Hook.NOGLOW) != "1";   // glow twins are built only for a field with the glow pass
         var sw = System.Diagnostics.Stopwatch.StartNew();
         packs = PackSet.Shared(data);
+        DataCache.BuildTablesOnce(packs);   // before the first table is read; nothing after a setup step or the game scene's own call
         // --field takes an xblock name or a map id; a map id gives the xblock of that map's own fielddata entry (its <xblock name>,
         // which is not the id: map 52000065 is xblock "52000065_QD")
         if (fieldArg && int.TryParse(fieldName, out int fieldId))

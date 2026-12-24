@@ -1117,9 +1117,12 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     /// <summary>A KeyTable packet taken into <see cref="UiModel.ServerKeys"/>: when SetQuickSlotPage took its page
     /// (<see cref="Ms2.Net.Packets.ServerKeyTable.PageNotified"/>), the NotifyShortkeyPage it posts
-    /// (<see cref="OnShortkeyPageNotify"/>); else the slots keep their own entries.</summary>
+    /// (<see cref="OnShortkeyPageNotify"/>); else the slots keep their own entries. Ours: a mode 0 while a skill set has the slots
+    /// (a server that sends the whole table at a ride off, with an effect's set still on) leaves the set there; its pages are the
+    /// player's own, which come back with the unlock.</summary>
     public void OnKeyTable()
     {
+        if (Model.ServerKeys is { PageNotified: true, Locked: true } && Model.SkillSets.Current != null) { ApplySkillSet(); return; }
         if (Model.ServerKeys is { PageNotified: true } t) OnShortkeyPageNotify(SlotFieldsPage, t.CurrentPage);
     }
 
@@ -1224,7 +1227,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// CKeyTable::SendKeyTableMode7 @0x14142f700 (keytable.cpp:2021-2034): nothing unless locked; the quick slots empty
     /// (UIMainPlayerInfo::ClearQuickSlots @0x1419f2a90, vfunc_11 in the update order), the lock is lifted, NotifySkillSetMode(false)
     /// turns the page buttons on, the changed keys go out (SendKeysToServer), then KeyTable mode 7 asks the server for the
-    /// pages, whose mode 7 answer fills the slots again (<see cref="OnShortkeyPageNotify"/>).
+    /// pages, whose mode 7 answer fills the slots again (<see cref="OnShortkeyPageNotify"/>). Ours: the player's own pages, kept
+    /// by the lock (<see cref="Ms2.Net.Packets.ServerKeyTable.Locked"/>), are shown at once, as a server may not answer.
     /// </summary>
     public void ReleaseSkillSet()
     {
@@ -1236,11 +1240,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 ClearSlot(i);
                 Host.Push(SlotBag + "." + i);
             }
-        t.Locked = false;
+        t.Locked = false;                                                       // the player's own pages are back
         Model.Keys.Locked = false;
         OnSkillSetMode(false);
         Model.Keys.SendKeysToServer();
         Send(new Ms2.Net.Packets.KeyTableUnlockRequest());
+        if (Host?.Entity == null) return;
+        SlotFieldsPage = -1;                                                    // every slot takes its entry
+        OnShortkeyPageNotify(t.CurrentPage, t.CurrentPage);
     }
 
     /// <summary>
@@ -1398,7 +1405,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     internal bool IsFixed(int slot) => fixedSlots[slot];
 
     /// <summary>SkillSlot::FUN_141761990 (skillslot.cpp:1433): IsFixed or a key bound slot (22..24).</summary>
-    bool IsFixedOrBound(int slot) => IsFixed(slot) || SlotKeys.ContainsKey(slot);
+    public bool IsFixedOrBound(int slot) => IsFixed(slot) || SlotKeys.ContainsKey(slot);
 
     /// <summary>SkillSlot::vfunc_11 @0x14175d3f0 (skillslot.cpp:491): the slot's skill, item and fixed flag cleared.</summary>
     void ClearSlot(int i)
@@ -1610,6 +1617,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         return true;
     }
 
+    /// <summary>The dismount button of the riding slots (shown for a mount with useRidingUI and enableRideOffUI): the host sends
+    /// <see cref="RideOff.RequestFromUi"/>.</summary>
+    public Action RideOffRequested;
+
     /// <summary>Raised when the player switches quick slot pages (onNextPage / onPrevPage -> CKeyTable::SetQuickSlotPage -> SendKeyTableMode8, keytable.cpp:2558).</summary>
     public event Action<int> QuickSlotPageChanged;
 
@@ -1617,7 +1628,116 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// true when the local PC's skill system has a skill set (<see cref="UiModel.SkillSets"/>), blocking quick-slot page changes.</summary>
     public Func<bool> HasSkillSet;
 
+    /// <summary>One of the two extra quick slot rows was folded or unfolded. Ours: a change is written at once, the client writes the
+    /// file when the bar goes.</summary>
+    bool FoldRow(ref bool folded, object[] args)
+    {
+        if (args.Length == 0) return true;
+        bool now = Ms2.Avm2.Rt.ToBoolean(args[0]);
+        if (now == folded) return true;
+        folded = now;
+        SaveTransform();
+        return true;
+    }
+
+    /// <summary>UIMainPlayerInfo::vfunc_53 (@0x1419eeb20, uimainplayerinfo.cpp:435-440).</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        s.SetAttr("skillMinimize", SkillMinimize);
+        s.SetAttr("commonMinimize", CommonMinimize);
+    }
+
+    /// <summary>UIMainPlayerInfo::vfunc_54 (@0x1419eeb80, :443-448): a file without the two attributes leaves both rows as they are.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        s.GetAttr("skillMinimize", ref SkillMinimize);
+        s.GetAttr("commonMinimize", ref CommonMinimize);
+    }
+
+    /// <summary>vfunc_53 does not call UIDialog's: the bar's file holds the two rows and no position.</summary>
+    public override void SaveTransform()
+    {
+        if (Host?.Entity == null || Host.Folder == null) return;
+        var s = new DialogSettings(TypeName);
+        SaveSettings(s);
+        Host.Folder.Write(TypeName + ".xml", s.ToString());
+    }
+
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        Host.Invoke("expansionSlotActive", SkillMinimize, CommonMinimize);
+    }
+
     bool InSkillSet() => HasSkillSet != null ? HasSkillSet() : Model.SkillSets.Current != null;
+
+    /// <summary>The quick slot page keys (key options, category 11): 300046 to 300048 show page 1 to 3, 300049 the next one. Neither
+    /// data set's default table binds them.</summary>
+    public const long FirstPageAction = 0x4940e, NextPageAction = 0x49411;
+
+    /// <summary>The page action <paramref name="dik"/> is bound to, 0 for none.</summary>
+    public static long PageActionOfKey(KeyTable keys, int dik)
+    {
+        if (dik <= 0 || keys == null) return 0;
+        for (long a = FirstPageAction; a <= NextPageAction; a++)
+            if (keys.IsKeyBoundToAction(dik, a)) return a;
+        return 0;
+    }
+
+    /// <summary>The page change is refused while the local player has a skill set.</summary>
+    public const string PageLockedKey = "s_err_cannot_change_shortkey_page";
+
+    /// <summary>
+    /// UIMainPlayerInfo::vfunc_13 (uimainplayerinfo.cpp:644-662), a key press on the shown bar: true when it takes the key. No
+    /// local player, a held lift and build mode leave it to the scene; then FUN_1419f2b60 (:1320-1354): with a skill set any page
+    /// key shows <see cref="PageLockedKey"/>, else 300046 to 300048 set that page and 300049 is the bar's next page button. Ours: the
+    /// quiz host's item list locks the slots like a set; there the client's key turns to an emptied page and the items are gone.
+    /// </summary>
+    public bool PageKey(KeyTable keys, int dik, bool holdsLift, bool buildMode)
+    {
+        long action = PageActionOfKey(keys, dik);
+        if (action == 0 || !Model.HasLocalPlayer || holdsLift || buildMode) return false;
+        if (PagesLocked) NoticeText(PageLockedKey);
+        else if (action == NextPageAction) NextPage();
+        else if (Model.ServerKeys is { Loaded: true } t) SetQuickSlotPage(t, (int)(action - FirstPageAction));
+        return true;
+    }
+
+    /// <summary>CKeyTable::SetQuickSlotPage(page, true) (@0x141431ae0, keytable.cpp:2546-2558): a page the table lacks changes
+    /// nothing; else it posts NotifyShortkeyPage and sends mode 8, also for the page already shown.</summary>
+    void SetQuickSlotPage(Ms2.Net.Packets.ServerKeyTable t, int page)
+    {
+        int was = t.CurrentPage;
+        if (!t.SetCurrentPage(page)) return;
+        OnShortkeyPageNotify(was, page);
+        QuickSlotPageChanged?.Invoke(page);
+    }
+
+    /// <summary>A skill set (FUN_140930d70), or ours: the quiz host's item list. It empties the pages too and lies on the current
+    /// one only, so another page would show empty slots and the items would be gone.</summary>
+    bool PagesLocked => InSkillSet() || Model.ServerKeys is { Locked: true };
+
+    /// <summary>UIMainPlayerInfo::OnNextPage (@0x1419f36c0, uimainplayerinfo.cpp:1502-1513).</summary>
+    void NextPage()
+    {
+        if (PagesLocked) return;
+        if (Model.ServerKeys is { Loaded: true } t)
+        {
+            if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + 1) % t.PageCount);
+        }
+        else { ShortkeyPage++; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
+    }
+
+    /// <summary>UIMainPlayerInfo::OnPrevPage (@0x1419f3630, uimainplayerinfo.cpp:1486-1499).</summary>
+    void PrevPage()
+    {
+        if (PagesLocked) return;
+        if (Model.ServerKeys is { Loaded: true } t)
+        {
+            if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + t.PageCount - 1) % t.PageCount);
+        }
+        else if (ShortkeyPage > 1) { ShortkeyPage--; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
+    }
 
     /// <summary>Syncs the displayed 1-based page number from <see cref="UiModel.ServerKeys"/> (SetShortkeyPageNumber, uimainplayerinfo.cpp:1202).</summary>
     public void SyncQuickSlotPage()
@@ -1631,38 +1751,12 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         switch (name)
         {
             case "notifySlotUse": return SlotUse(args);
-            case "onNextPage":
-                // UIMainPlayerInfo::OnNextPage (@0x1419f36c0, uimainplayerinfo.cpp:1502-1513)
-                if (InSkillSet()) return true;
-                if (Model.ServerKeys is { Loaded: true } nextTable)
-                {
-                    if (nextTable.PageCount == 0) return true;
-                    int next = (nextTable.CurrentPage + 1) % nextTable.PageCount;
-                    int was = nextTable.CurrentPage;
-                    nextTable.SetCurrentPage(next);
-                    OnShortkeyPageNotify(was, next);  // SetQuickSlotPage posts NotifyShortkeyPage (keytable.cpp:2556)
-                    QuickSlotPageChanged?.Invoke(next);
-                }
-                else { ShortkeyPage++; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
-                return true;
-            case "onPrevPage":
-                // UIMainPlayerInfo::OnPrevPage (@0x1419f3630, uimainplayerinfo.cpp:1486-1499)
-                if (InSkillSet()) return true;
-                if (Model.ServerKeys is { Loaded: true } prevTable)
-                {
-                    if (prevTable.PageCount == 0) return true;
-                    int prev = prevTable.CurrentPage - 1;
-                    if (prev < 0) prev += prevTable.PageCount;
-                    int was = prevTable.CurrentPage;
-                    prevTable.SetCurrentPage(prev);
-                    OnShortkeyPageNotify(was, prev);  // SetQuickSlotPage posts NotifyShortkeyPage (keytable.cpp:2556)
-                    QuickSlotPageChanged?.Invoke(prev);
-                }
-                else if (ShortkeyPage > 1) { ShortkeyPage--; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
-                return true;
-            case "onRideOff": return true;
-            case "OnToggleSkillExpansionSlot": SkillMinimize = !SkillMinimize; return true;
-            case "OnToggleCommonExpansionSlot": CommonMinimize = !CommonMinimize; return true;
+            case "onNextPage": NextPage(); return true;
+            case "onPrevPage": PrevPage(); return true;
+            case "onRideOff": RideOffRequested?.Invoke(); return true;   // UIMainPlayerInfo::OnRideOff (@0x1419f3370, :1446-1452)
+            // :588-598: the toggle's argument is its new state, true for folded; without one nothing changes
+            case "OnToggleSkillExpansionSlot": return FoldRow(ref SkillMinimize, args);
+            case "OnToggleCommonExpansionSlot": return FoldRow(ref CommonMinimize, args);
         }
         return false;
     }

@@ -3395,6 +3395,7 @@ public partial class LiveSession : Node
             if (LogPackets) GD.Print($"live: drop auto request {d.ObjectId} item {d.ItemId} kind 0x{d.DropKind:x}");
             DropAutoRequest?.Invoke(d.ObjectId);
         };
+        dropLayer.SurvivalField = () => GlobalSurvivalKind != 0;
         dropLayer.Level = () => player != null && IsInstanceValid(player) && Me.User is { } u ? u.Level : null;
         dropLayer.ActionBlocked = a => Blocks.FindBlockedAction(a) != null;
         dropLayer.BlockedText = a => Blocks.BlockedMessage(a, 0x20);
@@ -3839,6 +3840,7 @@ public partial class LiveSession : Node
             ReapplyOwnRideOnAddedAgain();
             if (triggerField != null && IsInstanceValid(triggerField)) triggerField.ApplyFieldFog();   // WorldService::OnObjectCreated (worldservice_1.cpp:3135): a fog effect's end values go
             player.EnterAddedAgain();
+            ownBuffSkillSets?.Flush();   // above the mount's set (ReapplyOwnRideOnAddedAgain)
             return;
         }
         BindPlayer(found);
@@ -3982,6 +3984,7 @@ public partial class LiveSession : Node
         // dead (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
         SyncDeadFlag();
         MountPendingOwnRide();
+        ownBuffSkillSets?.Flush();   // the buff list comes after the mount (OnAddUser): its skill sets lie above the mount's
         if (LiveCheck)
         {
             int left = 3;
@@ -5978,6 +5981,17 @@ public partial class LiveSession : Node
             : pick == "@last" ? listed.LastOrDefault() : pick == "@selected" ? selectedRow
             : !string.IsNullOrEmpty(pick) ? listed.FirstOrDefault(c => c.User.Name == pick) : listed.FirstOrDefault();
         if (first == null) { GD.PushWarning("live: no character"); tree.Quit(1); return; }
+        // MS2_LIVE_LANGUAGE=<index>: chosen as the option window's save does and the start pressed at once, so the entry waits for the
+        // language's tables with the server connected
+        if (int.TryParse(TestHooks.Env(Hook.LIVE_LANGUAGE), out int liveLanguage))
+        {
+            bool taken = GameOptions.SwitchLanguageLater(liveLanguage);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var built = GameOptions.PendingLanguageTables();
+            GD.Print($"live: language {GameOptions.Language} -> {liveLanguage}: {(taken ? "waits" : "not offered")}, tables {(built == null ? "none" : built.IsCompleted ? "current" : "being built")}");
+            async void TellEnd() { await built; GD.Print($"live: the language's tables ended after {clock.ElapsedMilliseconds} ms"); }
+            if (built != null) TellEnd();
+        }
         UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnGameStart, first.User.CharacterId.ToString());
         await Until(() => flow.Current == GameFlow.State.Game);
         // MS2_LIVE_HOLD: seconds to stay in the field (a movement script runs meanwhile)
