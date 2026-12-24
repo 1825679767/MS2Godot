@@ -20,7 +20,7 @@ public partial class HudScene
     void PrepareMinimapArt()
     {
         if (!Settings.OriginalInventory && !minimapArtBroken && minimapArt == null && assets != null)
-            minimapArtStarted ??= Native.NativeWindowArt.Start(assets, Native.MinimapCanvas.Movie, Native.MinimapCanvas.Ask);
+            minimapArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.MinimapCanvas.Movie, Native.MinimapCanvas.Ask);
     }
 
     /// <summary>The minimap's pictures, null when the movie is shown.</summary>

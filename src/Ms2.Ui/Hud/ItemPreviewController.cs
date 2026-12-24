@@ -84,6 +84,9 @@ public sealed class ItemPreviewController : UiController
     public Func<long> Now = () => 0;
     /// <summary>Rotation limit from Client::Constants (AvatarRotateLimit.FromConstants).</summary>
     public AvatarRotateLimit RotateLimit;
+    /// <summary>The market's weapon filter, which the preview of both clients asks (FUN_140d3e450 -> WeaponType::FUN_140ebb780, global
+    /// @0x140713b00); without a category the item's job recommendation and gender decide.</summary>
+    public Shop.MeratWeaponFilter WeaponFilter;
     public event Action Closed;
 
     /// <summary>ItemPreviewMgr::m_nArg (GetArg): the caller's mode (the shop passes 1).</summary>
@@ -99,7 +102,7 @@ public sealed class ItemPreviewController : UiController
     /// <summary>Resolved package non-equip action/pet data (ItemPreview::m_spPackageData).</summary>
     public ItemData PackageActionData { get; private set; }
     /// <summary>Whether the PC preview falls back to a default gender avatar (UIAvatarPC(nAvatarGender, true),
-    /// itempreview.cpp:126, :539-550) because a package matched nothing or an equip item disallows player gender/job.</summary>
+    /// itempreview.cpp:126, :539-550) because a package matched nothing or the shown item fails <see cref="WeaponFilter"/> for the player.</summary>
     public bool UseDefaultAvatar { get; private set; }
     /// <summary>Gender for default UIAvatarPC(nAvatarGender, true) (itempreview.cpp:544-547): opposite of player gender
     /// when the resolved item disallows the player's gender, else the player's gender.</summary>
@@ -206,10 +209,9 @@ public sealed class ItemPreviewController : UiController
             int playerGender = model.Player.Gender;
             int playerJob = model.Player.JobGroup;
             if (resolvedData.IsGemItem && resolvedData.GemSubtype == 5) ShowPlayerEquip = false;   // FUN_140d3e450 :533
-            // FUN_140d3e450 (itempreview.cpp:539-550): default UIAvatarPC(nAvatarGender, true) when package matched
-            // nothing or single equip item is disallowed for the player's gender or job.
-            if (!UseDefaultAvatar && resolvedData.IsEquip && (!resolvedData.IsGenderAllowed(playerGender) || !resolvedData.IsJobAllowed(playerJob)))
-                UseDefaultAvatar = true;
+            // FUN_140d3e450 (itempreview.cpp:539-550): the player's copy only when the package matched something and the item, of
+            // whatever kind, passes the filter: the job it is recommended for, not the job limit; else UIAvatarPC(nAvatarGender, true).
+            if (!WeaponFilter.Passes(playerGender, playerJob, resolvedData)) UseDefaultAvatar = true;
             AvatarGender = resolvedData.IsGenderAllowed(playerGender) ? playerGender : (playerGender == 1 ? 0 : 1);
             // a copy of the player is made facing PlayerStartZ (FUN_1418b9e40); SetupCameraForItem then turns it (vfunc_19)
             AvatarControl = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0f, 360f), 0f, 0f, AvatarControl.PlayerStartZ);
@@ -247,10 +249,10 @@ public sealed class ItemPreviewController : UiController
     }
 
     /// <summary>ResolvePackage (@0x141b48f90, uiugcitemeditdialog.cpp:2431-2483) through <see cref="ItemPackagePreview.Resolve"/>
-    /// with the player's gender and job: m_packageItems, m_spData, m_spPackageData and the default-avatar flag.</summary>
+    /// with the player's gender, job and filter: m_packageItems, m_spData, m_spPackageData and the default-avatar flag.</summary>
     bool ResolvePackage(ItemData data)
     {
-        var r = ItemPackagePreview.Resolve(model.Tables, data, model.Player.Gender, model.Player.JobGroup);
+        var r = ItemPackagePreview.Resolve(model.Tables, data, model.Player.Gender, model.Player.JobGroup, WeaponFilter);
         if (r == null) return false;
         packageItems.AddRange(r.Items);
         resolvedData = r.Data;

@@ -1,10 +1,14 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
 /// <summary>
 /// The quest journal drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What the window reports
-/// reaches <see cref="QuestDialogController"/> as the movie's callbacks do.
+/// reaches <see cref="QuestDialogController"/> as the movie's callbacks do. Beside the window's clip its player holds the search's text
+/// field, which keeps the runtime's editing, clipboard and input method.
 /// </summary>
 public sealed class QuestWindowHost : NativeWindowHost
 {
@@ -12,6 +16,8 @@ public sealed class QuestWindowHost : NativeWindowHost
     const string LinkScheme = "event:";
 
     public readonly QuestWindow Window;
+    /// <summary>The search field.</summary>
+    public AsTextField Search { get; private set; }
     readonly QuestDialogController controller;
 
     public QuestWindowHost(QuestDialogController controller) : this(controller, new QuestWindow()) { }
@@ -33,7 +39,21 @@ public sealed class QuestWindowHost : NativeWindowHost
         Window.WindowDrop = StopWindowDrag;
         Window.CloseAsked = () => Send("onCloseDialog");
         Window.GuideAsked = controller.OpenGuide;
+        Window.SearchTextSet = text => { if (Search != null && Search.text != text) { Search.text = text; Search.setSelection(text.Length, text.Length); } };
+        Window.SearchFocus = on => Player.SetFocus(on ? Search : null, null);
+        Window.PlainName = controller.QuestName;
         controller.Native = Window;
+    }
+
+    protected override void Built(AsMovieClip e)
+    {
+        const double Margin = 2;   // of a text field around its text
+        var f = Search = TextInput(e, "m_inputSearch", 15, QuestWindowState.SearchMaxChars);
+        (f.x, f.y) = (QuestWindow.SearchX + QuestWindow.SearchTextX - Margin, QuestWindow.SearchY + QuestWindow.SearchTextY - Margin);
+        (f.width, f.height) = (QuestWindow.SearchButtonX - f.x, QuestWindow.SearchHeight - QuestWindow.SearchTextY);
+        Listen(f, "change", _ => Window.SearchChanged(f.text));
+        Listen(f, "focusIn", _ => Window.SearchFocusChanged(true));
+        Listen(f, "focusOut", _ => Window.SearchFocusChanged(false));
     }
 
     /// <summary>Without the window the controller is as after its movie's unload: what it still sends the released host does nothing.</summary>
@@ -48,6 +68,26 @@ public sealed class QuestWindowHost : NativeWindowHost
     // the indicator options open over the window's right side; they do not reach past it
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == QuestSpot.DragBar;
     protected override bool LinkAt(double x, double y) => Window.HitTest(x, y).Part == QuestSpot.Link;
+
+    /// <summary>The list goes by its rows, the detail pane by the step of a notch. Giving a quest up is pressed only when it is hit itself.</summary>
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        double row = Window.WheelRow(x, y);
+        switch (h.Part)
+        {
+            case QuestSpot.None or QuestSpot.Panel or QuestSpot.Body or QuestSpot.DragBar or QuestSpot.Detail:
+                return new(FingerHit.None, FingerSpot.Plain, row);
+            case >= QuestSpot.ListUp and <= QuestSpot.ListTrack or >= QuestSpot.DetailUp and <= QuestSpot.DetailTrack:
+                return new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+            case QuestSpot.Goal or QuestSpot.Reward:
+                return new(FingerHit.Target, FingerSpot.Slot, row);
+            case QuestSpot.Action when WindowTargets.IsRiskyName(Window.Actions[h.Index].Name):
+                return new(FingerHit.Risky, FingerSpot.Plain);
+            default:
+                return new(FingerHit.Target, FingerSpot.Plain, row);
+        }
+    }
 
     /// <summary>A link's address is "event:" and the client's link method with its arguments, split by commas.</summary>
     internal static void Follow(QuestDialogController controller, string address)

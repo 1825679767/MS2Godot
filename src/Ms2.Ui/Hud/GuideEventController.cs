@@ -115,6 +115,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public void Process()
     {
         if (!Loaded) return;
+        ChooseMenuArrow();
         foreach (var a in arrows.Values) a.Push();          // vfunc_1 per arrow: updateArrow, or hideArrow when the lookup fails
         ArrangeBalloons();
         UpdateArrowSound();
@@ -397,6 +398,10 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>Ours: where the one icon is that the whole game menu is folded into (a phone's compact controls), the upper edge's
     /// middle in stage units; null while the menu shows. An arrow to one of its entries points there until the menu is open.</summary>
     public Func<(double X, double Y)?> FoldedMenuPos;
+    /// <summary>Ours: a phone's layout is up, so the menu's arrows show one at a time (<see cref="ChooseMenuArrow"/>).</summary>
+    public Func<bool> OneMenuArrow;
+    /// <summary>Ours: what a dialog arrow points at is put away (a phone's compact controls), so the arrow hides.</summary>
+    public Func<GuideDialogArrow, bool> TargetAway;
     /// <summary>CKeyTable::FindQuickSlotBySkillAndItemUid(skillId, 0) (keytable.cpp:1584): the current quick slot
     /// page's slot of a skill — 0 with no page, -1 when none holds it. The kind 1 arrows read it; the HUD wires its
     /// key table, null keeps them hidden.</summary>
@@ -458,14 +463,27 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         int movieId = arrow.EntityId;
         while (arrows.ContainsKey(movieId)) movieId = ++nextFallbackId;
         var a = arrows[movieId] = arrow is GuideDialogArrow dialog ? new PaneDialogArrow(this, dialog, movieId) : new PaneWorldArrow(this, arrow, movieId);
+        a.Order = ++added;
         holds[arrow.EntityId] = (movieId, 1);
-        var info = a.Info = Host.Obj(
+        a.Info = InfoOf(a, GetGuideText((uint)arrow.TextId));
+        if (!Loaded) return;
+        if ((uint)arrow.TextId > 0) PlayVoice(arrow.TextId);
+        DrawArrow(a);
+    }
+
+    void DrawArrow(PaneArrow a) => Host.Invoke((uint)a.Arrow.TextId > 0 ? "addTextArrow" : "addArrow", a.Info);
+
+    int added;                                    // the arrows added so far
+
+    /// <summary>What the movie builds an arrow from.</summary>
+    AsObject InfoOf(PaneArrow a, string text)
+    {
+        var info = Host.Obj(
             ("id", (uint)a.Id),
-            ("align", (uint)arrow.Align),
-            ("direction", (uint)arrow.Direction),
+            ("align", (uint)a.Arrow.Align),
+            ("direction", (uint)a.Direction),
             ("x", 0f), ("y", 0f),
             ("hide", 1));            // vfunc_2 failed: the arrow starts hidden until its position resolves
-        var text = GetGuideText((uint)arrow.TextId);
         var part = NextPart(ref text, out bool special);
         if (special)
         {
@@ -474,15 +492,48 @@ public sealed class GuideEventController : UiController, IGuideEventPane
                 info.SetDynamic("key", KeyOfTag(name, value, summary: false, gamepad: false));     // ChromaSDK's OnKeyName/OnKeySkill: keyboard LEDs only (class doc)
         }
         else info.SetDynamic("text", part);
-        if (Loaded)
+        return info;
+    }
+
+    // Ours, for a phone's layout: the arrow of the menu that shows, its place, and where the folded menu's icon is.
+    PaneDialogArrow menuArrow;
+    (double X, double Y)? menuPlace, foldedMenu;
+    bool oneMenuArrow;
+    /// <summary>The guide's own words for an arrow to the folded menu: "Click menu", in some data "Mouse over and open the menu" alone.</summary>
+    const uint ClickMenuText = 600, OpenMenuText = 5;
+
+    /// <summary>
+    /// Ours, not the client's: on a phone the menu is one icon, so every arrow to one of its entries would lie at that icon on top
+    /// of the others. One of them shows: the next step, which is to open the menu while it is folded (the balloon says so), then
+    /// to open a group, then the entry; of two alike the one that came first.
+    /// </summary>
+    void ChooseMenuArrow()
+    {
+        foldedMenu = FoldedMenuPos?.Invoke();
+        oneMenuArrow = foldedMenu != null || OneMenuArrow?.Invoke() == true;
+        menuArrow = null;
+        menuPlace = null;
+        foreach (var a in arrows.Values)
         {
-            if ((uint)arrow.TextId > 0)
-            {
-                PlayVoice(arrow.TextId);
-                Host.Invoke("addTextArrow", info);
-            }
-            else Host.Invoke("addArrow", info);
+            if (a is not PaneDialogArrow { AtMenu: true } d) continue;
+            if (d.OpensMenu && foldedMenu == null) Reword(d);
+            if (oneMenuArrow && (menuArrow == null || d.IsBefore(menuArrow)) && d.OwnPosition() is { } place) (menuArrow, menuPlace) = (d, place);
         }
+        if (foldedMenu != null && menuArrow is { OpensMenu: false }) Reword(menuArrow);
+    }
+
+    /// <summary>The balloon is built again with the words for the folded menu, or with its own.</summary>
+    void Reword(PaneArrow a)
+    {
+        if (!Loaded) return;
+        a.OpensMenu = !a.OpensMenu;
+        a.Flipped = false;
+        var text = GetGuideText(ClickMenuText);
+        if (text.Length == 0) text = GetGuideText(OpenMenuText);
+        if (!a.OpensMenu || text.Length == 0) text = GetGuideText((uint)a.Arrow.TextId);
+        Host.Invoke("removeArrow", (uint)a.Id);
+        a.Info = InfoOf(a, text);
+        DrawArrow(a);
     }
 
     /// <summary>The movie's hasGuideArrow: an arrow of its map is visible. Read from the clips found for the pane's arrows
@@ -643,8 +694,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
 
     /// <summary>The place a live arrow resolves to (vfunc_2's answer before the movie draws its own offsets); null
     /// while it does not resolve. The tests read it; the movie's drawing stays the movie's.</summary>
-    internal (double X, double Y)? ArrowPosition(int id) =>
-        holds.TryGetValue(id, out var held) ? arrows[held.MovieId].Position() : null;
+    internal (double X, double Y)? ArrowPosition(int id)
+    {
+        ChooseMenuArrow();
+        return holds.TryGetValue(id, out var held) ? arrows[held.MovieId].Position() : null;
+    }
 
     /// <summary>The arrows the movie draws (an arrow shared by several events counts once).</summary>
     internal int DrawnArrowCount => arrows.Count;
@@ -792,8 +846,13 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         /// own side's span along the pointing axis, from the target, as last seen there.</summary>
         public bool Flipped;
         public double OwnOff, OwnLen;
+        /// <summary>The arrow stands over the folded menu's icon and says to open it (<see cref="ChooseMenuArrow"/>).</summary>
+        public bool OpensMenu;
+        /// <summary>The number of the add that made the arrow.</summary>
+        public int Order;
+        int OwnDirection => OpensMenu ? 2 : Arrow.Direction;
         /// <summary>The direction the movie built the arrow with.</summary>
-        public int Direction => Flipped ? GuideBalloonLayout.Mirror(Arrow.Direction) : Arrow.Direction;
+        public int Direction => Flipped ? GuideBalloonLayout.Mirror(OwnDirection) : OwnDirection;
         protected readonly GuideEventController Pane;
         protected PaneArrow(GuideEventController pane, GuideArrow arrow, int id) { Pane = pane; Arrow = arrow; Id = id; }
         /// <summary>The movie arrow id: the entity id of the add that drew it, or a fresh one when that id was taken.</summary>
@@ -855,11 +914,27 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     sealed class PaneDialogArrow : PaneArrow
     {
         readonly GuideDialogArrow dialog;
-        public PaneDialogArrow(GuideEventController pane, GuideDialogArrow arrow, int id) : base(pane, arrow, id) => dialog = arrow;
+        public PaneDialogArrow(GuideEventController pane, GuideDialogArrow arrow, int id) : base(pane, arrow, id)
+        {
+            dialog = arrow;
+            AtMenu = ArrowKindOf(arrow.PosKind) == 0 && (arrow.DialogId == GameMenuId || string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase));
+        }
+
+        const int GameMenuId = 0x4e28;
+        /// <summary>The arrow points at the game menu or one of its entries.</summary>
+        public readonly bool AtMenu;
+        /// <summary>A group's button ("open the menu") stands two names deep, an entry's button three.</summary>
+        bool AtGroup => dialog.ChildPath.Count == 2;
+        /// <summary>The arrow is the earlier step of the two.</summary>
+        public bool IsBefore(PaneDialogArrow other) => AtGroup != other.AtGroup ? AtGroup : Order < other.Order;
+
+        public override (double X, double Y)? Position() =>
+            !AtMenu || !Pane.oneMenuArrow ? OwnPosition() : ReferenceEquals(Pane.menuArrow, this) ? Pane.menuPlace : null;
 
         /// <summary>vfunc_2 (@0x14195e0e0, uiguideeventarrow.cpp:566-591): the gates, then the kind's place plus the offset.</summary>
-        public override (double X, double Y)? Position()
+        public (double X, double Y)? OwnPosition()
         {
+            if (Pane.TargetAway?.Invoke(dialog) == true) return null;
             if (Pane.DialogArrowBlocked?.Invoke() == true) return null;
             if (!DialogGates.FocusSceneAllows(dialog.FocusDialogs, Pane.TopDialogName)) return null;
             var kind = ArrowKindOf(dialog.PosKind);
@@ -877,6 +952,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
                 _ => null,
             };
             if (p == null) return null;
+            if (AtMenu && Pane.foldedMenu != null) return p;       // the offset is from an entry's corner, not from the icon
             return (p.Value.X + dialog.Offset.X, p.Value.Y + dialog.Offset.Y);
         }
 
@@ -946,7 +1022,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         /// </summary>
         (double X, double Y)? GameMenuPathPosition(GuideNode root)
         {
-            if (Pane.FoldedMenuPos?.Invoke() is { } folded) return folded;
+            if (Pane.foldedMenu is { } folded) return folded;
             var (x, y, _) = root.Position;
             GuideNode last = null;
             var cur = root;

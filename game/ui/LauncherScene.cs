@@ -409,6 +409,9 @@ public partial class LauncherScene : Control
         add.GrabFocus();
     }
 
+    /// <summary>The edit or delete box is open.</summary>
+    internal bool DialogOpen => overlay is { Visible: true };
+
     /// <summary>Esc backs out: it closes the dialog, and on the screen itself it quits (there is no page before this one).</summary>
     public override void _UnhandledInput(InputEvent e)
     {

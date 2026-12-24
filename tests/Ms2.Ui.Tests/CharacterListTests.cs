@@ -490,9 +490,9 @@ public class CharacterListTests
     // ---- the server list button (OnSceneLobbyServer, FUN_1418f11c0, OnEndPopdown) ---------------------------------------
 
     /// <summary>A mouse click on the dialog's m_serverlist button (m_content.m_serverlist; onClickServerlist -> OnSceneLobbyServer).</summary>
-    static void ClickServerList(UiHost h)
+    static void ClickServerList(UiHost h, string name = "m_serverlist", string parent = "m_content")
     {
-        var button = h.Child("m_serverlist", h.Child("m_content")) as AsDisplayObject;
+        var button = h.Child(name, h.Child(parent)) as AsDisplayObject;
         Assert.That(button, Is.Not.Null, "the server list button");
         var b = button.GetBounds(null);
         var p = h.Player;
@@ -545,6 +545,32 @@ public class CharacterListTests
         Assert.That(c.OnCallback("OnSceneLobbyServer", Array.Empty<object>()), Is.True);
         for (int i = 0; i < 240 && left.Login == 0; i++) h.Player.Tick();
         Assert.That((left.Server, left.Login, left.Other), Is.EqualTo((0, 1, 0)));
+    }
+
+    [Test]
+    [GameData("gms2")]
+    public void GlobalDataShowsTheRegionButtonInTheServerButtonsPlace()
+    {
+        var (h, c) = Load(c => (c.RegionListEnabled, c.ServerListEnabled) = CharacterListController.ListButtonsFor(LobbyFeatures.RegionOf(packs),
+            LobbyFeatures.IsEnabled(packs, "Develop")), Row("A", "11", "d.png"));
+        bool Shown(string name, string parent) => Rt.ToBoolean(h.Get(h.Child(name, h.Child(parent)), "visible"));
+        Assert.That((Shown("m_regionlist", "m_btns"), Shown("m_serverlist", "m_content")), Is.EqualTo((true, false)));
+        // the player's way back to the server list: the region button's click runs the server button's handler
+        var left = new Leaves(c);
+        c.Previewed("11");
+        c.FadeInComplete();
+        ClickServerList(h, "m_regionlist", "m_btns");
+        for (int i = 0; i < 240 && left.Server == 0; i++) h.Player.Tick();
+        Assert.That((left.Server, left.Login, left.Other), Is.EqualTo((1, 0, 0)));
+    }
+
+    [Test]
+    public void OnlyGlobalDataHasTheRegionButton()
+    {
+        Assert.That(CharacterListController.ListButtonsFor(2, true), Is.EqualTo(((bool?)true, false)));
+        Assert.That(CharacterListController.ListButtonsFor(2, false), Is.EqualTo(((bool?)false, false)));
+        foreach (int region in new[] { 0, 1, 3 })
+            Assert.That(CharacterListController.ListButtonsFor(region, true), Is.EqualTo(((bool?)null, true)), "region " + region);
     }
 
     /// <summary>Every region the data can name (GameOptionLocale.RegionId): only CN, the Tencent platform, quits to the login scene.</summary>

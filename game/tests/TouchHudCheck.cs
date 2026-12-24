@@ -26,7 +26,9 @@ namespace Ms2Godot.Tests;
 /// without the places), <c>--census on</c> only prints where the HUD movies without a place show (<c>own</c>: just those the HUD
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
-/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part compact</c> plays the compact controls (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts, <c>compact-guests</c> what a field shows for a while beside them,
+/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part quests</c> only checks the
+/// quests and the party as one panel in the corner (on a phone's screen), <c>quests-window</c> the panel and the chat behind an open window; <c>--part compact</c> plays the compact controls
+/// (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts, <c>compact-guests</c> what a field shows for a while beside them,
 /// <c>compact-after</c> whether the chat and the tracker come back from a fight; <c>--part state</c> checks what
 /// an open menu list, a held buff and a full strip leave behind. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
@@ -427,7 +429,10 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     {
         var rows = new List<Vector2>();
         var m = PartMovie(TouchHudPart.Quests);
-        if (m?.Host.GetSlot(m.Host.Entity, "m_dragContainer") is AsContainer page)
+        if (m != null && (QuestGuideController)Get("questGuideSide") is { Part: { } part } guide)
+            foreach (var row in part.Rows)
+                rows.Add(Window(m, part.Root, part.PlaceOf(row)) is var at ? new Vector2(at.GetCenter().X, at.Position.Y + Mathf.Min(at.Size.Y, 20f) * .5f) : default);
+        else if (m?.Host.GetSlot(m.Host.Entity, "m_dragContainer") is AsContainer page)
             foreach (var o in page.Children)
                 if (o is { EffectivelyVisible: true } d && OnScreen(m, d) is var r && r.Size.Y > 0f && Places.X(TouchHudPart.Quests) is var x)
                     rows.Add(new Vector2(x + Places.Width(TouchHudPart.Quests) * .5f, r.Position.Y + Mathf.Min(r.Size.Y, 20f) * .5f));
@@ -485,10 +490,10 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        bool compact = Part is "compact" or "compact-places" or "compact-guests" or "compact-after";
-        TouchControlsDriver.Seed(hud, dash: compact, compact ? TouchLayout.CompactPlaces : TouchLayout.Places);
-        Settings.TouchCompactChat = compact && Part != "compact-after" ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat windows have places among the others
-        Settings.TouchCompactControls = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
+        bool compact = Part is "compact" or "compact-places" or "compact-guests" or "compact-after", panel = Part is "quests" or "quests-left" or "quests-right" or "quests-window";
+        TouchControlsDriver.Seed(hud, dash: compact || panel, compact || panel ? TouchLayout.CompactPlaces : TouchLayout.Places);
+        Settings.TouchCompactChat = compact && Part != "compact-after" || panel ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat windows have places among the others
+        Settings.TouchCompactControls = compact || panel ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
         GiveParty();
         if (compact)
         {
@@ -501,6 +506,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Check(Rows().Count > 0, "the tracker has no quest");
         var saved = MoveAndSave();
         Check(saved.Values.Count(t => t.Length > 0) >= 2, "no window saves its place");
+        Get("gameMenu").GetType().GetMethod("MarkDirty")!.Invoke(Get("gameMenu"), null);    // the quests above give the menu one icon more when it is made new
         yield return Settle();
         string home = HomeText();
         menuHome = MenuMiddles();
@@ -518,6 +524,11 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         if (Without != null)
         {
             for (var each = FourLayouts(picturesOnly: true); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
+        if (panel)
+        {
+            for (var each = Part == "quests-window" ? PanelBehindWindow() : QuestPanel(home); each.MoveNext();) yield return each.Current;
             yield break;
         }
         if (Part is "layouts" or "left" or "right")
@@ -558,11 +569,16 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         }
 
         // the tracker's rows and the chat's lines under a finger
+        // (a phone's own panel stands in for the tracker's rows and has its own check: the window itself is measured here)
+        Settings.TouchCompact = TouchOptions.Mode.Off;
+        yield return Settle();
         var rows = Rows();
         Check(rows.Count > 0, "the tracker shows no quest");
         foreach (var at in rows) Check(OwnerAt(at) == TouchOwner.Ui, $"a finger on the quest at {at.X:0},{at.Y:0} is the {OwnerAt(at)}'s");
         Say($"tracker: {rows.Count} quests take a finger");
         CheckTrackerEdge(rows);
+        Settings.TouchCompact = TouchOptions.Mode.Auto;
+        yield return Settle();
         var chat = PartMovie(TouchHudPart.Chat);
         var box = chat != null ? (Rect2)Call("TouchChatLines", chat) : default;
         Check(box.HasArea(), "no chat");

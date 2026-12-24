@@ -313,7 +313,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         for (int i = 0; i < rows.Count && i < InventoryPageSize; i++)
         {
             string name = string.Create(CultureInfo.InvariantCulture, $"{TypeName}.{i}");
-            var item = Item.Create(Model.Tables.Items, rows[i].Data.ItemId, rows[i].Data.ItemRank);
+            var item = Item.CreatePlain(Model.Tables.Items, rows[i].Data.ItemId, rows[i].Data.ItemRank);
             Model.ItemSlots[name] = new ItemInfoSlot(name, item, i, InventoryIconType, InventoryTooltipFlags)
             {
                 ItemNew = IsProductShown(rows[i].Serial), // CashInventoryBag::vfunc_16 (:262-264) -> CashInventorySlot::vfunc_8 (:1044)
@@ -459,7 +459,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         foreach (var row in state.InventoryProducts)
         {
             if (row.Flags != 0 || string.IsNullOrEmpty(row.SenderName)) continue;
-            var gift = Item.Create(Model.Tables.Items, row.Data.ItemId, 1);
+            var gift = Item.CreatePlain(Model.Tables.Items, row.Data.ItemId, 1);
             if (gift == null) continue;
             string text = ClientFormat.Format(TextId(GiftAcceptStringId) ?? "", Model.ShownName(row.SenderName), row.GiftMessage ?? "");
             var box = MessageBoxQueue.Create(GiftAcceptBoxType, text, null, "");

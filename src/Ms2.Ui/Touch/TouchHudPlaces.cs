@@ -1,4 +1,5 @@
 using System;
+using Ms2.Formats.Options;
 
 namespace Ms2.Ui.Touch;
 
@@ -39,7 +40,7 @@ public enum TouchHudPart : sbyte
     KillCount,
 }
 
-/// <summary>The class of screen a place is for: a phone's short side is under <see cref="TouchHudPlaces.PhoneShortMm"/>.</summary>
+/// <summary>The class of screen a place is for: a phone's short side is under <see cref="TouchOptions.PhoneShortSideMm"/>.</summary>
 public enum TouchScreen : byte { Any, Phone, Tablet }
 
 /// <summary>What the left-handed layout does with a place: nothing, or mirrors it with the stick and the buttons.</summary>
@@ -83,8 +84,6 @@ public sealed class TouchHudPlaces
 {
     public const int Parts = (int)TouchHudPart.KillCount + 1;
     public const TouchHudPart FirstPlaced = TouchHudPart.MenuRow;
-    /// <summary>A screen with a shorter side than this, in millimetres, is a phone's.</summary>
-    public const float PhoneShortMm = 100f;
     /// <summary>The room between two parts, and between a part and a button, in stage units.</summary>
     public const float Gap = 3f;
     /// <summary>The menu's row of icons and the buffs end on one line.</summary>
@@ -106,8 +105,10 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.MenuRow, 1f, 1f), TouchWhen.Held | TouchWhen.LeftHanded),
         new(TouchHudPart.MenuIcons, TouchScreen.Any, TouchSide.Fixed, Across, A(TouchHudPart.MenuRow, 1f, 1f), TouchWhen.Held),
 
-        // the compact quests and party: the top left corner, under the row of the clock
+        // the compact quests and party: the top left corner, under the row of the clock; under the boss bar where a large interface
+        // has that reach into the corner, with room for the list's page buttons, which take a touch from above the panel's top on
         new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f)),
+        new(TouchHudPart.QuestStrip, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 151f)),
         // the line of chat: under the minimap; with the menu under the skill buttons these reach up to that, so it is over the stick;
         // a large interface has room for it at the minimap's side only
         new(TouchHudPart.ChatLine, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 1f, 1f, -3f), A(TouchHudPart.Minimap, 1f, 0f, 3f)),
@@ -150,7 +151,8 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Debuffs, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Buffs, 0f, 0f), A(TouchHudPart.Buffs, 0f, 1f, -4f), TouchWhen.MovieBuffs),
 
         // the chat: beside the stick, over the menu's icons there, level with its middle or over the cast bar; else just above the stick,
-        // its edge on the party's, or beside the party; beside a raid's party that has its place; or in the free corner
+        // its edge on the party's, or beside the party; beside a raid's party that has its place; or in the free corner;
+        // the compact quests and party take that corner down to the stick: beside them, over the cast bar
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.MenuIcons, 0f, 1f, -4f), TouchWhen.MenuByStick),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Stick, .5f, 1f), TouchWhen.MenuBySkills),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.CastBar, 0f, 1f, -4f)),
@@ -158,6 +160,7 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 1f, 0f, 4f), A(TouchHudPart.Stick, 0f, 1f, -3f), TouchWhen.RightHanded),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Party, 0f, 1f, -4f), A(TouchHudPart.CastBar, 0f, 1f, -4f), TouchWhen.LeftHanded),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 48f), TouchWhen.LeftHanded),
+        new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.QuestStrip, 1f, 0f, 4f), A(TouchHudPart.CastBar, 0f, 1f, -4f), TouchWhen.RightHanded),
 
         // the quest tracker: a phone has no room beside the buttons, so it goes to the top, beside the party or in its place; with a
         // mission panel too high for that (a large interface on a flat screen), beside the chat
@@ -386,8 +389,8 @@ public sealed class TouchHudPlaces
     public float Room(TouchHudPart part) => placed[(int)part].Room;
 
     /// <summary>Whether a window laid out by <paramref name="layout"/> is a phone's.</summary>
-    public static bool IsPhone(TouchLayout layout) => MathF.Min(layout.Width, layout.Height) / layout.PxPerMm < PhoneShortMm;
-    public static bool IsPhone(float width, float height, float dpi) => MathF.Min(width, height) / TouchLayout.Density(width, height, dpi) < PhoneShortMm;
+    public static bool IsPhone(TouchLayout layout) => TouchOptions.IsPhone(MathF.Min(layout.Width, layout.Height) / layout.PxPerMm);
+    public static bool IsPhone(float width, float height, float dpi) => TouchOptions.IsPhone(MathF.Min(width, height) / TouchLayout.Density(width, height, dpi));
 
     /// <summary>The room of the open chat window, over whatever is there: from the safe edge on the stick's side to the player's
     /// character, under the row of the clock and above the experience bars.</summary>

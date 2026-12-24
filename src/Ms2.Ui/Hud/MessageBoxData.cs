@@ -647,7 +647,7 @@ public sealed class MessageBoxData
         for (int i = 0; i < RequiredItems.Count; i++)
         {
             var (itemId, rarity, count) = RequiredItems[i];
-            var item = Items.Item.Create(model.Tables.Items, itemId, rarity);
+            var item = Items.Item.CreatePlain(model.Tables.Items, itemId, rarity);
             if (item == null) continue;
             item.SetCountClamped(count);
             string bind = "MsgBoxRequieData_" + Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_" +

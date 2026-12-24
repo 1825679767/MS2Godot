@@ -89,15 +89,17 @@ public class TalkStage
     public double IllustX => Math.Floor(X + 840 * Scale);
 
     /// <summary>The original window's fit: by its width while the screen's shape lies between 2:1 and 16:10, by its height
-    /// otherwise, always one stage unit larger than the screen.</summary>
-    public virtual void SetStage(double clientWidth, double clientHeight, double scale)
+    /// otherwise, always one stage unit larger than the screen. In a part of the screen the page keeps to it; the bars and the fade
+    /// still fill the screen.</summary>
+    public virtual void SetStage(double clientWidth, double clientHeight, double scale, double left = 0)
     {
         double shape = clientHeight / clientWidth;
         if (shape > 0.5 && shape < 0.625)
             (Scale, X, Y) = ((clientWidth + 1) * scale / Width, 0, (clientHeight - clientWidth / 1.6) * scale + 1);
         else
             (Scale, X, Y) = ((clientHeight + 1) * scale / Height, (clientWidth - 1.6 * clientHeight) / 2 * scale, 0);
-        (ScreenX, ScreenY, ScreenWidth, ScreenHeight) = (-X / Scale, -Y / Scale, clientWidth * scale / Scale, clientHeight * scale / Scale);
+        X += left * scale;
+        (ScreenX, ScreenY, ScreenWidth, ScreenHeight) = (-X / Scale, -Y / Scale, (clientWidth + 2 * left) * scale / Scale, clientHeight * scale / Scale);
         Placed?.Invoke(Scale, X, Y);
         Mark(TalkDirty.All);
     }

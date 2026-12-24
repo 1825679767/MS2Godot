@@ -136,7 +136,7 @@ public sealed class CardReverseGameDialogController : UiController
     string Bind(Card c)
     {
         var t = Model.Tables;
-        if (Item.Create(t.Items, c.ItemId, (byte)c.Rank) is not { } item) return null;
+        if (Item.CreatePlain(t.Items, c.ItemId, (byte)c.Rank) is not { } item) return null;
         item.SetCountClamped(c.Count);
         string key = $"{TypeName}_{bindSeq++}";
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, IconType, SlotFlags);

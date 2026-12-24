@@ -28,15 +28,24 @@ public sealed class DynamicActionDialogController : UiController, IMessageBoxLis
     public const int DynamicActionMainType = 0xe;
     /// <summary>PadEntriesToGrid (@0x14192d960): rows of 6, at least 0x18 cells.</summary>
     public const int GridColumns = 6, GridMinimum = 0x18;
+    /// <summary>The GMS2 client's (the list of @0x140d3f330): rows of 5, at least 15 cells.</summary>
+    public const int Gms2GridColumns = 5, Gms2GridMinimum = 0xf;
 
     readonly EmotionList emotions;
     readonly List<Emotion> valid = new();
     readonly SortedDictionary<uint, Emotion> listed = new();      // m_190, std::map keyed by the unsigned id
+    readonly List<Emotion> order = new();                         // the listed ones as they were learnt
     readonly List<Emotion> sorted = new();
     readonly List<object> actions = new();
     bool sortFlag;          // m_1b0: onSort
     bool favoriteOnly;      // m_1b1: onFavoriteSort
     string search = "";     // m_1b8
+
+    /// <summary>The GMS2 client's list (@0x140d3f330): the emotions in the order they were learnt, and one whose skill the player cannot
+    /// use now is locked.</summary>
+    public bool IsGms2;
+    /// <summary>Taken at each GMS2 list: whether the skill system refuses a skill now (CSkillSystem::FUN_141765b80, its messages off).</summary>
+    public Func<Func<uint, bool>> LockedNow = () => null;
 
     /// <summary>SkillDataTableCli::GetSkillData; null when unknown.</summary>
     public Func<uint, SkillData> Skill = _ => null;
@@ -132,6 +141,7 @@ public sealed class DynamicActionDialogController : UiController, IMessageBoxLis
     public void Refresh()
     {
         listed.Clear();
+        order.Clear();
         if (NoMovie || !HasPlayer()) return;
         valid.Clear();
         emotions.GetValid(Now(), valid);
@@ -141,7 +151,7 @@ public sealed class DynamicActionDialogController : UiController, IMessageBoxLis
             uint id = (uint)e.Id;
             var skill = Skill(id);
             if (skill == null || skill.MainType != DynamicActionMainType) continue;
-            listed.TryAdd(id, e);
+            if (listed.TryAdd(id, e)) order.Add(e);
         }
         Build(sortFlag);
     }
@@ -157,9 +167,9 @@ public sealed class DynamicActionDialogController : UiController, IMessageBoxLis
     void Build(bool descending)
     {
         sorted.Clear();
-        foreach (var e in listed.Values) sorted.Add(e);
-        if (descending) sorted.Sort(CompareDescending);
-        else sorted.Sort(EmotionList.CompareAscending);
+        sorted.AddRange(IsGms2 ? order : listed.Values);
+        var locked = IsGms2 ? LockedNow() : null;
+        if (!IsGms2) sorted.Sort(descending ? CompareDescending : EmotionList.CompareAscending);
         actions.Clear();
         uint focus = 0;
         for (int i = 0; i < sorted.Count; i++)
@@ -180,12 +190,12 @@ public sealed class DynamicActionDialogController : UiController, IMessageBoxLis
                 ["id"] = id,
                 ["key"] = KeyName(id),
                 ["isNew"] = e.IsNew ? 1 : 0,
-                ["isLocked"] = 0,
+                ["isLocked"] = locked?.Invoke(id) == true ? 1 : 0,
                 ["iconPath"] = skill.Icon ?? "",
                 ["isFavorite"] = e.Entry.Favorite,
             });
         }
-        PadEntriesToGrid(actions);
+        PadEntriesToGrid(actions, IsGms2);
         FocusId = focus;
         Host.Invoke("buildActions", actions);
         if (focus != 0) Host.Invoke("setFocusByEmotion", focus);
@@ -219,10 +229,11 @@ public sealed class DynamicActionDialogController : UiController, IMessageBoxLis
     }
 
     /// <summary>PadEntriesToGrid (@0x14192d960): nulls up to max(ceil(count / 6.0f) * 6, 0x18).</summary>
-    public static void PadEntriesToGrid(List<object> list)
+    public static void PadEntriesToGrid(List<object> list, bool gms2 = false)
     {
-        int rounded = (int)(MathF.Ceiling(list.Count / 6.0f) * 6.0f);
-        int missing = Math.Max(rounded, GridMinimum) - list.Count;
+        int columns = gms2 ? Gms2GridColumns : GridColumns;
+        int rounded = (int)(MathF.Ceiling(list.Count / (float)columns) * columns);
+        int missing = Math.Max(rounded, gms2 ? Gms2GridMinimum : GridMinimum) - list.Count;
         for (int i = 0; i < missing; i++) list.Add(null);
     }
 

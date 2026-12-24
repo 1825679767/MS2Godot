@@ -1,5 +1,6 @@
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
+using Ms2.Quest;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -59,6 +60,28 @@ public class CurrencyFeedTests
         Assert.That(seen.Lines[0].Kind, Is.EqualTo(TalkKind.Merat));
         Assert.That(seen.Lines[0].Text, Does.Contain("500"));
         Assert.That(seen.Events, Is.EqualTo(new[] { StatusEvent.Merat }));
+    }
+
+    /// <summary>The global client's cash message (GMS2 @0x1406a2dc0): one balance for the whole wallet, and its own two lines.</summary>
+    [Test]
+    [GameData]
+    public void TheCashBalanceReplacesTheWalletAndTellsTheChange()
+    {
+        var (feed, model, seen) = Make();
+        feed.OnMeret(new MeretUpdate(700, 30, 4, 1, 0));
+        seen.Events.Clear();
+        feed.OnCashBalance(1200, 500);
+        Assert.That(model.Player.MeratWallet, Is.EqualTo(new long[] { 1200, 0, 0, 0 }));
+        Assert.That(model.Player.Merats, Is.EqualTo(1200));
+        Assert.That(seen.Notices, Is.EqualTo(new long[] { 500 }));
+        feed.OnCashBalance(0, -1200);
+        Assert.That((model.Player.Merats, model.Player.MeratWallet[0]), Is.EqualTo((0L, 0L)));
+        feed.OnCashBalance(0, 0);
+        Assert.That(seen.Sounds, Is.EqualTo(new[] { "Merat_Get", "Merat_Use" }), "no change, no sound");
+        string Text(int id, string n) => ClientFormat.Format(model.Tables.Common(id), n);
+        Assert.That(seen.Lines, Is.EqualTo(new[] { (Text(0x2c7, "500"), TalkKind.Merat), (Text(0x2d9, "1,200"), TalkKind.Merat) }));
+        Assert.That(seen.Notices, Is.EqualTo(new long[] { 500 }), "a spend has no notice");
+        Assert.That(seen.Events, Is.EqualTo(new[] { StatusEvent.Merat, StatusEvent.Merat, StatusEvent.Merat }));
     }
 
     [Test]

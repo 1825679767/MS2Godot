@@ -269,6 +269,8 @@ public class HousingPointDialogTests
         foreach (string f in new[] { "buildInteriorInfo", "buildInteriorList", "buildInteriorExtension" })
             Assert.That(host.Has(host.Entity, f), Is.True, f);
         Assert.That(c.Point(), Is.GreaterThan(0));
+        // UIHomeResizeDialog::vfunc_43 @0x140c2bdb0, which this window does not override
+        Assert.That(Convert.ToDouble(host.Get(host.Entity, "y")), Is.EqualTo(34), "the resize window's place");
         c.OnCubesChanged();
         for (int i = 0; i < 10; i++) p.Tick();
         Assert.That(rt.Errors, Is.Empty, "the three builds run without an error");

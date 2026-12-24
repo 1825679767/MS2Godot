@@ -1365,12 +1365,16 @@ public sealed class GameRankingClient
         _ => default,
     };
 
-    /// <summary>CGameRankingCli::OwnerId (@0x140b2c6f0, gamerankingcli.cpp:780-794).</summary>
+    /// <summary>The session is with a global server (<see cref="OwnerId"/>).</summary>
+    public Func<bool> IsGms2 = () => false;
+
+    /// <summary>CGameRankingCli::OwnerId (@0x140b2c6f0, gamerankingcli.cpp:780-794). The global client (GMS2 @0x1405d9f90) looks for the
+    /// own row of board 0xd by the account too.</summary>
     public long OwnerId(int board)
     {
         if (board is 1 or 5) return GuildId();
         var (_, accountId, characterId) = User();
-        if (board == 6) return accountId;
+        if (board == 6 || board == 0xd && IsGms2()) return accountId;
         if (board is 2 or 3 or 4 or 7 or 8 or 9 or 0xf or 0x11 or 0xb or 0xc or 10 or 0xd or 0xe or 0x10)
             return characterId;
         return 0;

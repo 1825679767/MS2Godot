@@ -14,9 +14,16 @@ public partial class ShopTests
     /// <summary>A shop of 32 products with one sold out and one on sale, at rest.</summary>
     static PressGestures.Side SoundSide(bool native, int type, out ShopWindow window)
     {
+        var side = HostSide(native, type, out var n);
+        window = n?.Window;
+        return side;
+    }
+
+    static PressGestures.Side HostSide(bool native, int type, out ShopWindowHost host)
+    {
         UiHost h; ShopController c; ShopWindowHost n = null;
         if (native) (h, c, n) = LoadNativeHost(type, ThirtyTwo()); else (h, c) = Load(NewModel(), shopType: type, products: ThirtyTwo());
-        window = n?.Window;
+        host = n;
         var p = h.Player;
         double now = 60000;
         p.Clock = () => now;
