@@ -258,13 +258,13 @@ public sealed partial class NativePictures
     public Transform2D? TransformAt(string symbol, string child, int frame) => PlaceAt(symbol, child, frame)?.At;
 
     /// <summary>How a frame of the symbol (from 0) places a child and how much of it shows (0 to 1), null when that frame has none of
-    /// that name.</summary>
-    public (Transform2D At, float Alpha)? PlaceAt(string symbol, string child, int frame)
+    /// that name. Of several with one name, or with none (null), <paramref name="index"/> counts from the bottom.</summary>
+    public (Transform2D At, float Alpha)? PlaceAt(string symbol, string child, int frame, int index = 0)
     {
         if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
         foreach (var k in Kids(sym))
         {
-            if (k.Name != child || k.First > frame || k.Last < frame) continue;
+            if (k.Name != child || k.First > frame || k.Last < frame || index-- > 0) continue;
             var (xf, alpha, visible) = (k.Xf, k.Color.Mul.A, k.Visible);
             foreach (var mv in k.Moves ?? [])
             {
@@ -427,7 +427,7 @@ public sealed partial class NativePictures
         return t;
     }
 
-    struct Move { public int Frame; public Transform2D? Xf; public NativeArt.ColorXf? Color; public bool? Visible, Grey; }
+    struct Move { public int Frame; public Transform2D? Xf; public NativeArt.ColorXf? Color; public bool? Visible, Add, Grey; }
 
     /// <summary>A child of a sprite's timeline, read once: an effect asks for each of its frames.</summary>
     sealed class Kid
@@ -465,7 +465,7 @@ public sealed partial class NativePictures
                 {
                     Frame = (int)m["frame"], Xf = (bool?)m["hasMatrix"] == true ? NativeArt.Matrix(m["matrix"]) : null,
                     Color = m["color"] is { } mc ? NativeArt.ColorXf.From(mc) : null, Visible = (bool?)m["visible"],
-                    Grey = m["filters"] is { } mf ? TakesColour(mf) : null,
+                    Add = m["blend"] is { } mb ? (int)mb == 8 : null, Grey = m["filters"] is { } mf ? TakesColour(mf) : null,
                 };
             }
         }
@@ -553,13 +553,14 @@ public sealed partial class NativePictures
                 }
                 var m = c.Xf;
                 var col = c.Color;
-                bool visible = c.Visible, takes = c.Grey, before = grey;
+                bool visible = c.Visible, lights = c.Add, takes = c.Grey, before = grey;
                 foreach (var mv in c.Moves)
                 {
                     if (mv.Frame > frame) break;
                     if (mv.Xf is { } mx) m = mx;
                     if (mv.Color is { } mc) col = mc;
                     if (mv.Visible is { } v) visible = v;
+                    if (mv.Add is { } a) lights = a;
                     if (mv.Grey is { } g) takes = g;
                 }
                 var childScope = scope;
@@ -590,13 +591,13 @@ public sealed partial class NativePictures
                 }
                 if (!visible || col.Mul.A <= 0) continue;
                 // an additive light painted over by one colour: the lights of the packs are white, so that colour is what is left
-                if ((add || c.Add) && col.Mul is { R: 0, G: 0, B: 0 } && col.Add.A == 0) { col.Mul = new Color(col.Add, col.Mul.A); col.Add = new Color(0, 0, 0, 0); }
+                if ((add || lights) && col.Mul is { R: 0, G: 0, B: 0 } && col.Add.A == 0) { col.Mul = new Color(col.Add, col.Mul.A); col.Add = new Color(0, 0, 0, 0); }
                 if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add("colour offset");
                 var cut = clip;
                 if (masks != null)
                     foreach (var (until, rect) in masks)
                         if (c.Depth <= until) cut = cut is { } old ? old.Intersection(rect) : rect;
-                bool childAdd = add || c.Add;
+                bool childAdd = add || lights;
                 if (cs != null && (string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
