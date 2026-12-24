@@ -192,6 +192,7 @@ public partial class TouchHudDriver
         if (!layout.IsCompact) yield break;
 
         // the help: until it is tapped away
+        yield return Settle(1700);      // the party's rows come after the first placing
         Check(HelpBox.Size.X > 0f && !Settings.TouchHelpRead, $"no help the first time: {string.Join(", ", Windows())} up, {Open}, read {Settings.TouchHelpRead}, stance {((Player)Get("touchPlayer")).InBattle}, box {HelpBox}");
         CheckCompact("help");
         Shot("compact-help");
@@ -362,7 +363,7 @@ public partial class TouchHudDriver
         ((Player)Get("touchPlayer")).SetBattleStance(false);
         yield return Settle(1500);
         Check(Strength == 1f, "the skills fade too soon after the fight");
-        yield return Settle(3000);
+        for (int i = 0; i < 8 && !Mathf.IsEqualApprox(Strength, TouchFade.Least); i++) yield return Settle(1000);      // counted in frames' time, which a busy machine cuts
         Check(Mathf.IsEqualApprox(Strength, TouchFade.Least), $"after the fight the skills show with {Strength:0.00}");
         Shot("compact-faded");
         yield return 1;

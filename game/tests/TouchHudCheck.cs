@@ -313,7 +313,17 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     /// controls over its edge hides nothing and gets the finger first. So is the soft end of the quest button's glow.</summary>
     static bool OnlyHitArea(MovieDialog m, Vector2 at) => Under(m, at).Contains("m_hitArea") || QuestGlow(m, at);
 
-    static bool QuestGlow(MovieDialog m, Vector2 at) => m.Host.Controller is GameMenuController && Under(m, at) is var path && path.Contains("m_quest") && path.Contains("effect");
+    static bool QuestGlow(MovieDialog m, Vector2 at) => m.Host.Controller is GameMenuController && Under(m, at) is var path && path.Contains("m_quest")
+        && (path.Contains("effect") || !QuestPicture(m).HasPoint(at));
+
+    /// <summary>The quest button's own picture, without the glow round it.</summary>
+    static Rect2 QuestPicture(MovieDialog m)
+    {
+        if (m.Host.Child("m_quest") is not AsDisplayObject quest) return default;
+        var (x, y) = quest.LocalToGlobal(0, 0);
+        var place = m.View.GetGlobalTransformWithCanvas();
+        return new Rect2(place * new Vector2((float)x, (float)y), new Vector2(HudScene.QuestButtonW, HudScene.QuestButtonH) * place.Scale);
+    }
 
     /// <summary>The own player's name stands in the middle of a wide text field: beside its letters the field shows nothing.</summary>
     static bool BesideTheName(MovieDialog m, Vector2 at)

@@ -111,19 +111,19 @@ public partial class HudScene
         bool menu = compact && touchOpen != TouchOpen.Menu, map = compact && touchOpen == TouchOpen.Map;
         FoldTouchMovie(gameMenuMovie, menu);
         FoldTouchMovie(upperHud, menu);
-        FoldTouchMovie(notice, menu);
+        FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
         FoldTouchMovie(sidePopupMovie, map || compact && touchOpen == TouchOpen.Menu);
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
         FoldTouchMovie(killCount, map);
-        FoldTouchMovie(partyMovie, map);
+        FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
         FoldTouchMovie(questGuide, map || TouchAway(TouchHudPart.Quests));
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }
 
-    static readonly TouchHudPart[] MayGoAway = { TouchHudPart.Quests, TouchHudPart.Chat, TouchHudPart.GroupChat };
+    static readonly TouchHudPart[] MayGoAway = { TouchHudPart.Quests, TouchHudPart.Chat, TouchHudPart.GroupChat, TouchHudPart.Notice };
     /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
     const float BossAndMapW = 740f;
 
@@ -138,6 +138,8 @@ public partial class HudScene
     {
         uint away = 0;
         foreach (var part in MayGoAway) if (touchPlaces.Width(part) > 0f ? !touchPlaces.HasPlace(part) : TouchAway(part)) away |= 1u << (int)part;
+        if (touchOpen == TouchOpen.Menu && (touchPlaces.Width(TouchHudPart.Party) > 0f ? touchPlaces.OnClockRow(TouchHudPart.Party) : TouchAway(TouchHudPart.Party)))
+            away |= 1u << (int)TouchHudPart.Party;
         if (away == touchAway) return;
         touchAway = away;
         FoldTouchMovies();

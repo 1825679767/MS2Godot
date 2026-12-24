@@ -125,6 +125,8 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 69f)),
         // one too long for the buttons under it (a raid's, for the left hand) goes beside the stick, under the boss bar
         new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f), TouchWhen.LeftHanded),
+        // the compact controls have no row of the clock until the menu opens (it takes the party's place then, OnClockRow)
+        new(TouchHudPart.Party, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Screen, 0f, 0f, 3f), TouchWhen.LeftHanded | TouchWhen.Compact),
         new(TouchHudPart.Minimap, TouchScreen.Any, TouchSide.Fixed, Safe, Safe),
 
         // the compact controls have both in one shape, level with the health globe's middle
@@ -197,6 +199,8 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.BigButton, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.MenuBySkills),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Slot2, 0f, 1f, -4f), Stay, TouchWhen.MenuBySkills),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 1f, 1f, -31f), TouchWhen.MenuBySkills),
+        // over the icons, beside the one that made room for the menu's button: that is a seventh, alone over the first
+        new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.MenuIcons, 1f / 6f, 0f, 4f), A(TouchHudPart.MenuIcons, 0f, 1f, -4f), TouchWhen.Compact | TouchWhen.MenuByStick),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Navigator, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 3f)),
         new(TouchHudPart.Portrait, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Minimap, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 3f)),
 
@@ -330,6 +334,9 @@ public sealed class TouchHudPlaces
 
     /// <summary>A row of the table had room for the part. One without stands at home, where a button may be on it.</summary>
     public bool HasPlace(TouchHudPart part) => kept[(int)part].Row > 0;
+
+    /// <summary>The part reaches into the row of the clock at the top.</summary>
+    public bool OnClockRow(TouchHudPart part) => box[(int)part].H > 0f && box[(int)part].Y < layout.InsetTop + 48f * unit - .5f;
 
     /// <summary>The part is not at home.</summary>
     public bool Moved(TouchHudPart part) => placed[(int)part].Moved;
@@ -466,7 +473,7 @@ public sealed class TouchHudPlaces
         if (stay && !ownPlaceX) x = was.X + ownX * (was.W - p.Home.W);     // the same size: the same place to the bit
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
         var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
-        if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close))) return false;
+        if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close, OverStick(part, close)))) return false;
         if (part == TouchHudPart.Portrait && layout.IsCompact && (row.When & TouchWhen.Held) == 0 && OnName(at)) return false;
         was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };
         if (p.MinH > 0f)
@@ -571,14 +578,18 @@ public sealed class TouchHudPlaces
     bool OnCamera(in Box at, float inset, float x) => inset > 0f && at.X < x + inset && at.Right > x
         && at.Y < (layout.Height + inset) * .5f && at.Bottom > (layout.Height - inset) * .5f;
 
+    /// <summary>The compact controls' stick rests unseen and starts under the thumb, wherever that lands: with no other place left the
+    /// party, and the portrait that comes with the menu, may stand where it rests. The chat may not: a finger there scrolls it.</summary>
+    bool OverStick(TouchHudPart part, bool close) => layout.IsCompact && (part == TouchHudPart.Portrait || close && part == TouchHudPart.Party);
+
     /// <summary>Clear of the buttons, by <paramref name="between"/> of the stick and the other parts, and by the gap of a part that was
     /// moved: what the client itself puts side by side needs none, nor does a part that is taken <paramref name="close"/>.</summary>
-    bool Free(in Box at, float between, bool close)
+    bool Free(in Box at, float between, bool close, bool overStick = false)
     {
         float gap = Gap * unit;
         for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++)   // shown or not: a page or an item may bring one back
             if (layout.Radius(i) > 0f && Meets(at, layout.X(i), layout.Y(i), layout.Radius(i) + gap - .05f)) return false;   // a part right beside a button is free of it
-        if (Meets(at, layout.StickX, layout.StickY, layout.StickRadius + between)) return false;
+        if (!overStick && Meets(at, layout.StickX, layout.StickY, layout.StickRadius + between)) return false;
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++)
         {
             ref readonly var b = ref box[(int)i];

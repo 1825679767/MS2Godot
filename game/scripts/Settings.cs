@@ -2892,7 +2892,9 @@ public static class Settings
         touchMenuSide = null;
         touchKeepPage = null;
         touchCompactControls = null;
-        touchFade = touchPageReturn = touchHelpRead = null;
+        touchFade = null;
+        touchPageReturn = null;
+        touchHelpRead = null;
         touchCameraDrag = null;
         System.Array.Clear(touchItem);
         System.Array.Clear(touchChain);

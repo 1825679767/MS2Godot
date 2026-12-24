@@ -56,7 +56,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | quest tracker | at the top beside the party, or beside the chat where the boss bar or the mission panel leaves no room; it shows as many quests as fit, the others are on its next page |
 | buffs, debuffs | beside the health globe, the buffs on the stick's side; with "Original windows" the strip on the buttons' side goes above the other one |
 | menu icons | two rows of six in the corner below the stick, each icon at least 7 mm for a finger; with the option "Below the skills" the bottom row stays there and the upper icons take its place below the stick |
-| portrait | beside the icons in the stick's corner, beside the large button, or at the top beside the minimap |
+| portrait | beside the icons in the stick's corner, beside the large button, at the top beside the minimap, or (compact) over the icons |
 | cast bar | down to the health globe; with "Original windows" up, or beside the buttons, if a button would lie on it |
 | kill combo | to the middle, under the boss bar, or beside the quest tracker |
 | party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
@@ -64,7 +64,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | the button an NPC's side talk folds into | at the left edge, on the menu icons where they have that corner |
 
 A part that is in nobody's way stays where the client puts it, and so does one with no free place; with the compact controls a
-quest tracker or a chat window without a free place is put away instead, and comes back with the room. On a tablet most stay.
+quest tracker, a chat window or the notices' handle without a free place is put away instead, and comes back with the room. On a tablet most stay.
 Parts keep a gap to each other, and the ones in a column share an edge. A part that has its place keeps it while other parts
 come and go; places are chosen again when the window, the safe area, the interface size, the hand or the field changes. Nothing
 moves while a finger is on the interface.

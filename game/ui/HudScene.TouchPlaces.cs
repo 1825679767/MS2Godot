@@ -33,7 +33,7 @@ public partial class HudScene
     const float SidePopupFolded = 150f;
     float touchPopupY = 699f;   // where the button's glow starts, as measured last
     /// <summary>Stage units: the quest button over the menu's portrait.</summary>
-    const float QuestButtonW = 48f, QuestButtonH = 55f;
+    internal const float QuestButtonW = 48f, QuestButtonH = 55f;
     /// <summary>Stage units: the health globe, and a full row of buffs.</summary>
     const float GlobeWidth = 140f, BuffRowW = 292f, BuffRowH = 40f;
     /// <summary>The natively drawn buffs: an icon's least size and that of the time in it, millimetres, how many buffs and debuffs
