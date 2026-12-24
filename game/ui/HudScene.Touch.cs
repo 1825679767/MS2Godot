@@ -369,18 +369,18 @@ public partial class HudScene
             // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old. While the
             // controls only wait for a finger it stays theirs, else that finger would be a click as well
             bool waits = TouchWaits;
-            if (waits && Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; touchMouseOff = true; }
+            if (waits) TakeTouchMouse();
             if (touchMouseOff && touchDown == 0)
             {
                 if (!PhoneWindows.Active) As3View.FingerMouse = null;       // the windows' own fingers keep it
-                if (!waits) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+                if (!waits) GiveTouchMouse();
             }
             if (!touchOn && touchDown == 0) FreeTouch();
             if (!allowed || touchDown != 0 || Input.IsMouseButtonPressed(MouseButton.Left)) return;
             StartTouch();
         }
         // the large windows give the engine's mouse from touch back when they go
-        if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; touchMouseOff = true; }
+        TakeTouchMouse();
         int windows = As3View.WindowsIn(vp);
         // with the last buff gone nothing is open any more: the next tap is the world's
         if (windows > touchWindows || touchOpen == TouchOpen.Buffs && !TouchHasBuffs) SetTouchOpen(TouchOpen.None);
@@ -461,7 +461,7 @@ public partial class HudScene
         UiStage.OutsideSlot = TouchDropSlot;
         touchUp = true;
         touchMouseSeen = false;
-        if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; touchMouseOff = true; }
+        TakeTouchMouse();
         TouchInput.Reset();
         TouchInput.Active = true;
         TouchInput.OwnsMouse = TouchOwnsMouse;
@@ -493,6 +493,19 @@ public partial class HudScene
         SyncTouchCompact();
     }
 
+    /// <summary>The engine's own mouse from touch is off for the controls, also when a phone's windows had turned it off before.</summary>
+    void TakeTouchMouse()
+    {
+        touchMouseOff = true;
+        if (Input.EmulateMouseFromTouch) Input.EmulateMouseFromTouch = false;
+    }
+
+    void GiveTouchMouse()
+    {
+        touchMouseOff = false;
+        PhoneWindows.EngineMouseBack();
+    }
+
     void FreeTouch()
     {
         if (touchLayer != null && IsInstanceValid(touchLayer)) touchLayer.QueueFree();
@@ -511,7 +524,7 @@ public partial class HudScene
         touchClickDown = false;
         ForgetTouchFingers(vp);
         As3View.FingerMouse = null;
-        if (touchMouseOff) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+        if (touchMouseOff) GiveTouchMouse();
     }
 
     /// <summary>The app lost the focus or the scene ends: the lifts may never come.</summary>

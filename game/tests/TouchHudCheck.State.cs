@@ -247,12 +247,19 @@ public partial class TouchHudDriver
         var icon = MenuMiddle(ListEntry().Button);
         foreach (bool again in new[] { false, true })
         {
+            // a phone's windows had the engine's mouse from touch turned off before the controls came up: it is off, and not by them
+            if (again) { Set("touchMouseOff", false); Input.EmulateMouseFromTouch = false; }
+            yield return 3;
             foreach (bool down in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Keycode = Key.F13, PhysicalKeycode = Key.F13, Pressed = down });
             yield return Settle(300);
             Check(!(bool)Get("touchUp"), "a key leaves the controls up");
             // where the icon is now, without the controls: the finger goes for what the player sees
             var at = again ? icon : MenuMiddle(ListEntry().Button);
-            for (var each = TapIcon(at); each.MoveNext();) yield return each.Current;
+            Finger(0, at, true);
+            yield return 3;
+            Check(((TouchOwner[])Get("touchOwner"))[0] == TouchOwner.Wakes, $"the first tap after a key is {((TouchOwner[])Get("touchOwner"))[0]}{(again ? ", with the mouse from touch turned off by the windows" : "")}");
+            Finger(0, at, false);
+            yield return Settle(700);
             Check((bool)Get("touchUp"), "the first tap does not bring the controls back");
             Check(OpenLists() == 0, $"the first tap after a key presses the menu's icon at {at}: {OpenLists()} lists");
             Check((uint)Get("touchDown") == 0 && As3View.FingerMouse == null, "the first tap leaves a finger");

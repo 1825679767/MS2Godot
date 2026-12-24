@@ -63,7 +63,7 @@ public partial class PhoneWindows
             As3View.FingerMouse = null;
             LetGo();
             SetProcessInput(false);
-            // the touch controls that turned it off themselves still want it off
+            // the touch controls turn it off again when they want it so
             if (mouseOff) Input.EmulateMouseFromTouch = true;
             mouseOff = false;
             return;
@@ -75,6 +75,14 @@ public partial class PhoneWindows
         finger.PxPerMm = screen.PxPerMm;
         finger.Tick(Time.GetTicksMsec());
         Send();
+    }
+
+    /// <summary>The touch controls want the engine's own mouse from touch no longer off. It stays off while the fingers come here: on for
+    /// the moment until the next frame, a finger that lands in it would press twice.</summary>
+    public static void EngineMouseBack()
+    {
+        if (instance is { fingersOn: true } windows) windows.mouseOff = true;
+        else Input.EmulateMouseFromTouch = true;
     }
 
     void Send()
