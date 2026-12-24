@@ -45,6 +45,8 @@ public partial class LoginScene : Control, ILanguageScene
 
     public override void _Ready()
     {
+        (kept, typed) = (typed, null);
+        (Scene.PassportTried, ticketTried) = (ticketTried, false);
         var args = TestHooks.Args();
         Color clear = new Color(0.1f, 0.1f, 0.12f);
         for (int i = 0; i + 1 < args.Length; i++)
@@ -91,6 +93,7 @@ public partial class LoginScene : Control, ILanguageScene
 
     public override void _ExitTree()
     {
+        kept = Controller.Kept = null;   // a password in them goes with the scene
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         CloseServerList();
         GetViewport().SizeChanged -= QueueRelayout;
@@ -173,12 +176,27 @@ public partial class LoginScene : Control, ILanguageScene
     public void ReloadForLanguage()
     {
         if (!IsInstanceValid(this) || !IsInsideTree()) return;
-        if (DialogOpen) typed = Controller.Typed();
-        GetTree().ReloadCurrentScene();
+        typed = DialogOpen ? Controller.Typed() : kept;
+        ticketTried = Scene.PassportTried;
+        var tree = GetTree();
+        // whichever scene comes: a change asked for in the same frame replaces the reload, and nobody would take them
+        tree.SceneChanged += DropCarried;
+        if (tree.ReloadCurrentScene() != Error.Ok) DropCarried();
     }
 
-    /// <summary>What was typed, from the login screen a language switch ends to the one it opens; taken and cleared by <see cref="OpenLoginDialog"/>.</summary>
+    /// <summary>From the login screen a language switch ends to the one it opens, for that change only (<see cref="DropCarried"/>):
+    /// what was typed, and whether the launcher's ticket was already used. Taken by <see cref="_Ready"/>.</summary>
     static LoginDialogController.Input? typed;
+    static bool ticketTried;
+
+    static void DropCarried()
+    {
+        ((SceneTree)Engine.GetMainLoop()).SceneChanged -= DropCarried;
+        (typed, ticketTried) = (null, false);
+    }
+
+    /// <summary>What the last build of this screen held, until the login dialog gets it.</summary>
+    LoginDialogController.Input? kept;
 
     public bool LanguageReloadHeld => Controller.Connecting || ServerListOpen || ILanguageScene.Held(options);
 
@@ -251,8 +269,8 @@ public partial class LoginScene : Control, ILanguageScene
     {
         if (dialog != null) return;
         Controller.SavedId = Ms2.Formats.Options.StreamerMode.LoginSavedId(GameOptions.Current.ConnectOption.UserName ?? "", Settings.StreamerMode);   // OnLoadComplete: no id given at start-up, so GameOption's saved id
-        Controller.Kept = typed;
-        typed = null;
+        Controller.Kept = kept;
+        kept = null;
         dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(dialog);
     }

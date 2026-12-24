@@ -69,8 +69,9 @@ public sealed class LoginDialogController : UiController
         public override string ToString() => "login input";
     }
 
-    /// <summary>What the fields hold now.</summary>
-    public Input Typed() => new(Id, Password, SaveId);
+    /// <summary>What the fields hold now; before the movie is loaded what they are about to be given (<see cref="Kept"/>, null
+    /// when that is the stored id).</summary>
+    public Input? Typed() => Kept ?? (Host?.Entity == null ? null : new Input(Id, Password, SaveId));
 
     /// <summary>Put into the fields in place of <see cref="SavedId"/> when the movie loads, then dropped.</summary>
     public Input? Kept { get; set; }

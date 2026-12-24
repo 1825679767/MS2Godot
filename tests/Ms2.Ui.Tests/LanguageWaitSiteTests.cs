@@ -73,7 +73,20 @@ public class LanguageWaitSiteTests
         var login = Source("ui", "LoginScene.cs");
         Assert.That(login, Does.Contain("LanguageReloadHeld => Controller.Connecting || ServerListOpen || ILanguageScene.Held(options)"));
         Assert.That(Source("ui", "CharacterListScene.cs"), Does.Contain("LanguageReloadHeld => controller?.Occupied == true || ILanguageScene.Held(options)"));
-        InOrder("the login screen's rebuild", Block(login, "public void ReloadForLanguage()"), "Controller.Typed()", "ReloadCurrentScene()");
-        InOrder("the login dialog", Block(login, "void OpenLoginDialog()"), "Controller.Kept = typed;", "typed = null;");
+        InOrder("the login screen's rebuild", Block(login, "public void ReloadForLanguage()"), "Controller.Typed()", "SceneChanged += DropCarried", "ReloadCurrentScene()");
+        InOrder("the login dialog", Block(login, "void OpenLoginDialog()"), "Controller.Kept = kept;", "kept = null;");
+    }
+
+    /// <summary>What was typed at login, the password with it, lives until the rebuilt dialog has it: the scene takes it off the static
+    /// first, any other scene drops it, and the scene's own copy goes with the scene.</summary>
+    [Test]
+    public void TheTypedLoginGoesWithItsScreen()
+    {
+        var login = Source("ui", "LoginScene.cs");
+        InOrder("_Ready", Block(login, "public override void _Ready()"), "(kept, typed) = (typed, null);");
+        Assert.That(Block(login, "static void DropCarried()"), Does.Contain("(typed, ticketTried) = (null, false);"));
+        Assert.That(Block(login, "public override void _ExitTree()"), Does.Contain("kept = Controller.Kept = null;"));
+    }
+
     }
 }

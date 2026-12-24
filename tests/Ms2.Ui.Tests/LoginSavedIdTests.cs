@@ -83,6 +83,16 @@ public class LoginSavedIdTests
         Assert.That(typed.ToString(), Does.Not.Contain("typed"), "neither the id nor the password in a log line");
     }
 
+    /// <summary>Ours: a second language switch can come before the movie of the first rebuild has loaded: what is carried stays, and
+    /// with nothing carried there is nothing typed (not an empty id, which would replace the stored one).</summary>
+    [Test]
+    public void BeforeTheMovieIsUpWhatWasCarriedIsStillTheTypedInput()
+    {
+        var typed = new LoginDialogController.Input("typedid", "typedword", true);
+        Assert.That(new LoginDialogController { SavedId = "someaccount", Kept = typed }.Typed(), Is.EqualTo(typed));
+        Assert.That(new LoginDialogController { SavedId = "someaccount" }.Typed(), Is.Null);
+    }
+
     /// <summary>Ours: a language switch waits while a login is on its way.</summary>
     [Test, GameData]
     public void ConnectingLastsFromTheLoginButtonToTheFailure()
