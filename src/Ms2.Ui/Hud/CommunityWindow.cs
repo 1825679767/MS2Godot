@@ -39,7 +39,7 @@ public sealed class CommunityWindow : IDrawnWindow
         Wide = homeTab;
         Model = new CommunityModel(homeTab)
         {
-            Size = () => Outer,
+            Size = () => Centred,
             Changed = OnModel,
             Restarted = () => Scroll.MoveTo(0),
             Reveal = ShowRow,
@@ -70,8 +70,10 @@ public sealed class CommunityWindow : IDrawnWindow
 
     double Extra => Wide ? ExtraWidth : 0;
     public double Width => 578 + Extra;
-    /// <summary>The size of the original's picture with its shadow, by which it is centred and kept on the screen.</summary>
+    /// <summary>The size of the original's picture with its shadow, by which it is kept on the screen.</summary>
     public (double Width, double Height) Outer => (Width + 4, 857.95);
+    /// <summary>The stage a window is centred on reaches one unit further on each side than the one the original's window takes.</summary>
+    (double Width, double Height) Centred => (Outer.Width + 2, Outer.Height + 2);
     public ChatRect Bar => new(0, 0, Width, 55);
     public ChatRect Close => new(542 + Extra, 16, 26, 27);
     public ChatRect Add => new(448 + Extra, 62, 126, 42);
@@ -97,14 +99,16 @@ public sealed class CommunityWindow : IDrawnWindow
     /// <summary>The list of friends has no mark for one.</summary>
     public bool ShowsFriend(CommunityRow row) => row.Friend && Model.Tab == CommunityModel.Nearby;
 
-    /// <summary>How wide a shown row's name and its line with level and job are.</summary>
-    public void PlaceMarks(int row, double name, double info) => ends[row] = (name, info);
+    /// <summary>How wide a shown row's name and its line with level and job are. What stands behind them begins at a whole unit,
+    /// a mark always beyond the name's end.</summary>
+    public void PlaceMarks(int row, double name, double info) => ends[row] = (Math.Floor(name) + 1, Math.Ceiling(info));
 
-    public ChatRect VisitRect => new(414 + Extra, 32, 104, 29);
+    /// <summary>Beside someone who has not answered yet the button stands a little lower, under the one that takes the request back.</summary>
+    public ChatRect VisitRect(bool waiting) => new(414 + Extra, waiting ? 38 : 32, 104, 29);
     public ChatRect CancelRect => new(414 + Extra, 8, 104, 29);
     public ChatRect AcceptRect => new(343, 74, 84, 29);
     public ChatRect DeclineRect => new(Wide ? 439 : 429, 74, 84, 29);
-    public ChatRect MemoRect => new(116, 76, MemoWidth(Wide), 31);
+    public ChatRect MemoRect => new(116, 76, MemoWidth(Wide), 30);
     public static double MemoWidth(bool wide) => wide ? 441 : 401;
 
     public CommunityHit HitTest(double x, double y)
@@ -139,7 +143,7 @@ public sealed class CommunityWindow : IDrawnWindow
         switch (Model.Tab)
         {
             case CommunityModel.Nearby or CommunityModel.Friends:
-                if (Model.CanVisit(at) && VisitRect.Has(x, y)) return CommunityPart.Visit;
+                if (Model.CanVisit(at) && VisitRect(row.Waiting).Has(x, y)) return CommunityPart.Visit;
                 if (row.Waiting && CancelRect.Has(x, y)) return Model.CanAnswer(at) ? CommunityPart.Cancel : CommunityPart.Panel;
                 if (!row.Waiting && TrophyRect(shown).Has(x, y)) return CommunityPart.Trophy;
                 if (row.Party && PartyRect(shown).Has(x, y)) return CommunityPart.Party;
@@ -168,7 +172,7 @@ public sealed class CommunityWindow : IDrawnWindow
         {
             CommunityPart.Tab => (TabTips[h.Index], TabRect(h.Index)),
             CommunityPart.Add => (Model.AddsBlocked ? "$s_tooltip_community_btn_addban" : "$s_tooltip_community_btn_addbuddy", Add),
-            CommunityPart.Visit => ("$s_tooltip_community_btn_homevisit", InRow(VisitRect)),
+            CommunityPart.Visit => ("$s_tooltip_community_btn_homevisit", InRow(VisitRect(Model.Rows[h.Index].Waiting))),
             CommunityPart.Cancel => ("$s_tooltip_community_btn_cancel_buddy", InRow(CancelRect)),
             CommunityPart.Accept => ("$s_tooltip_community_btn_admit_buddy", InRow(AcceptRect)),
             CommunityPart.Decline => ("$s_tooltip_community_btn_deny_buddy", InRow(DeclineRect)),
@@ -238,7 +242,7 @@ public sealed class CommunityWindow : IDrawnWindow
             int at = Model.IndexOf(Model.Editing) - Scroll.First;
             if (at < 0 || at >= ShownRows) return default;
             var (x, y) = RowAt(at);
-            return new(x + MemoRect.X + 6, y + MemoRect.Y + 5, MemoRect.W - 12, MemoRect.H - 8);
+            return new(x + MemoRect.X + 5, y + MemoRect.Y + 4, MemoRect.W - 10, MemoRect.H - 8);
         }
     }
 
@@ -247,7 +251,6 @@ public sealed class CommunityWindow : IDrawnWindow
         if (Model.Field == null) return;
         var r = FieldRect;
         Model.Field.Place(r.X, r.Y, r.W, r.H);
-        Model.Field.Field.visible = r.W > 0;
     }
 
     void ShowRow(int at)
@@ -369,11 +372,14 @@ public sealed class CommunityWindow : IDrawnWindow
             case CommunityPart.Accept: Model.Accept(from.Index); break;
             case CommunityPart.Decline: Model.Decline(from.Index); break;
             case CommunityPart.Memo: Model.EditMemo(Model.Rows[from.Index].Id, false); break;
-            case CommunityPart.Row or CommunityPart.Trophy or CommunityPart.Party or CommunityPart.Friend: Menu(from.Index, x, y); break;
         }
     }
 
     public Action CloseAsked;
+
+    /// <summary>The right button opens the player's menu from any place of a row that is no button.</summary>
+    public bool HasMenu(CommunityPart part) => Model.HasMenus
+        && part is CommunityPart.Row or CommunityPart.Trophy or CommunityPart.Party or CommunityPart.Friend or CommunityPart.Memo;
 
     void Menu(int row, double x, double y)
     {
@@ -388,7 +394,7 @@ public sealed class CommunityWindow : IDrawnWindow
         var from = rightPressed;
         rightPressed = default;
         MouseMove(x, y);
-        if (Hover == from && from.Part is CommunityPart.Row or CommunityPart.Trophy or CommunityPart.Party or CommunityPart.Friend) Menu(from.Index, x, y);
+        if (Hover == from && rightId == hoverId && HasMenu(from.Part)) Menu(from.Index, x, y);
     }
 
     public bool Wheel(double x, double y, int steps)

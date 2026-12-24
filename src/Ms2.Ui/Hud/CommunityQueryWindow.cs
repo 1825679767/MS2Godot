@@ -8,21 +8,59 @@ public enum CommunityQueryPart { None, Panel, Bar, Name, Memo, Ok, Cancel }
 /// </summary>
 public sealed class CommunityQueryWindow : IDrawnWindow
 {
-    public static readonly ChatRect Panel = new(24, 14, 313, 206), Bar = new(24, 14, 313, 30), Ok = new(73, 176, 106, 42), Cancel = new(179, 176, 106, 42);
-    public static readonly ChatRect NameBox = new(21, 66, 318, 34), MemoBox = new(21, 104, 318, 52);
+    /// <summary>The place the window takes on the stage, without the shade of its frame.</summary>
+    const double Width = 356, Height = 226;
+    public static readonly ChatRect Bar = new(24, 14, 313, 30), NameBox = new(21, 66, 318, 34);
+    public const double MemoHeight = 52, MemoLines = 38;
+
+    /// <summary>How much higher the second box is for two lines of a larger text.</summary>
+    public double Extra { get; private set; }
+    /// <summary>The height of the warning under the boxes, 0 without one.</summary>
+    public double Warning { get; private set; }
+    /// <summary>How far the buttons stand below their place in the smallest window.</summary>
+    double Drop => Extra + (Warning > 0 ? Warning + 1 : 0);
+
+    public ChatRect MemoBox => new(21, 104, 318, MemoHeight + Extra);
+    public ChatRect Panel => new(24, 14, 313, 206 + Drop);
+    public ChatRect Ok => new(73, 176 + Drop, 106, 42);
+    public ChatRect Cancel => new(179, 176 + Drop, 106, 42);
+    /// <summary>The window's ground, and the lighter one inside it.</summary>
+    public ChatRect Ground => new(0, 0, 358, (Warning > 0 ? 227 + Warning : 226.1) + Extra);
+    public ChatRect Inside => Warning > 0 ? new(7, 47, 344, 124 + Warning + Extra) : new(7, 43.2, 344, 131.4 + Extra);
+    public double WarningY => 158 + Extra;
+
+    /// <summary>What the texts need: the second box's two lines, the warning.</summary>
+    public void Fit(double memoLines, double warning)
+    {
+        double extra = Math.Max(0, Math.Ceiling(memoLines - MemoLines));
+        if (extra == Extra && warning == Warning) return;
+        (Extra, Warning) = (extra, warning);
+        Resized?.Invoke();
+    }
+
+    public Action Resized;
+
+    /// <summary>The box that has the keys, or None.</summary>
+    public CommunityQueryPart Focused { get; private set; }
+
+    public void FocusChanged(CommunityQueryPart box, bool on)
+    {
+        if (on) Focused = box;
+        else if (Focused == box) Focused = CommunityQueryPart.None;
+        MarkAll();
+    }
 
     bool barTaken;
 
     public CommunityQueryWindow(bool homeBlocks) => Model = new(homeBlocks)
     {
-        Size = () => (Panel.X * 2 + Panel.W, Panel.Y * 2 + Panel.H),
+        Size = () => (Width, Height + Extra),
         Changed = MarkAll,
     };
 
     public CommunityQueryModel Model { get; }
     public Action Changed { get; set; }
     public Action WindowDrag, WindowDrop;
-    public Func<bool> Shift;
     public CommunityQueryPart Hover { get; private set; }
     public CommunityQueryPart Pressed { get; private set; }
 
@@ -31,7 +69,7 @@ public sealed class CommunityQueryWindow : IDrawnWindow
     public bool TakeDirty() { bool was = Dirty; Dirty = false; return was; }
     public void Wake() => MarkAll();
 
-    public bool Pressing => Pressed != CommunityQueryPart.None || barTaken || Model.NameField?.Dragging == true || Model.MemoField?.Dragging == true;
+    public bool Pressing => Pressed != CommunityQueryPart.None || barTaken;
     public bool Counting => Model.Counting;
     public void Advance(double dt) => Model.Advance(dt);
 
@@ -42,9 +80,6 @@ public sealed class CommunityQueryWindow : IDrawnWindow
         : MemoBox.Has(x, y) ? CommunityQueryPart.Memo
         : Bar.Has(x, y) ? CommunityQueryPart.Bar
         : Panel.Has(x, y) ? CommunityQueryPart.Panel : CommunityQueryPart.None;
-
-    /// <summary>The typed line inside a box.</summary>
-    public static ChatRect LineOf(in ChatRect box) => new(box.X + 6, box.Y + 5, box.W - 12, box.H - 8);
 
     /// <summary>A button's look: 0 up, 1 over, 2 down, 3 resting.</summary>
     public int StateOf(CommunityQueryPart p) =>
@@ -59,8 +94,6 @@ public sealed class CommunityQueryWindow : IDrawnWindow
 
     public void MouseMove(double x, double y)
     {
-        if (Model.NameField is { Dragging: true } n) { n.Drag(x - LineOf(NameBox).X); return; }
-        if (Model.MemoField is { Dragging: true } m) { m.Drag(x - LineOf(MemoBox).X); return; }
         Look(HitTest(x, y), Pressed);
     }
 
@@ -69,8 +102,6 @@ public sealed class CommunityQueryWindow : IDrawnWindow
     void EndPress()
     {
         if (barTaken) { barTaken = false; WindowDrop?.Invoke(); }
-        Model.NameField?.Release();
-        Model.MemoField?.Release();
         Look(Hover, CommunityQueryPart.None);
     }
 
@@ -84,13 +115,7 @@ public sealed class CommunityQueryWindow : IDrawnWindow
     {
         MouseMove(x, y);
         Look(Hover, Hover);
-        uint now = (uint)Environment.TickCount;
-        switch (Hover)
-        {
-            case CommunityQueryPart.Bar: barTaken = true; WindowDrag?.Invoke(); break;
-            case CommunityQueryPart.Name when Model.NameTyped: Model.NameField.Press(x - LineOf(NameBox).X, Shift?.Invoke() == true, now); break;
-            case CommunityQueryPart.Memo: Model.MemoField.Press(x - LineOf(MemoBox).X, Shift?.Invoke() == true, now); break;
-        }
+        if (Hover == CommunityQueryPart.Bar) { barTaken = true; WindowDrag?.Invoke(); }
     }
 
     public void PressedOutside() => EndPress();

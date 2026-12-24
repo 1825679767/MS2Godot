@@ -315,6 +315,10 @@ public partial class HudScene
         if (CommunityOpen) community.Process();
     }
 
+    /// <summary>Enter answers the question for a name, or ends the note that is written; it would open the chat else.</summary>
+    bool CommunityEnterKey(InputEvent e) =>
+        e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter } k && !UiFocus.IsTyping && !AnyChatInputActive() && CommunityKeys(k);
+
     /// <summary>
     /// The friend dialogs' vfunc_13: UIDialog's first (Escape closes), then the query's Enter (onEnterKey) and Tab
     /// (onTabKey), and the list's Enter while a block memo is edited (endEditBanMemo). The query is modal, so it is asked first.

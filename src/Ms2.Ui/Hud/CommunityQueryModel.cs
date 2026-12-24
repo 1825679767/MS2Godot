@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 
 namespace Ms2.Ui.Hud;
 
@@ -33,6 +34,7 @@ public enum CommunityQuestion { AddFriend = 1, Block, BlockHome, EditNote, EditH
 public sealed class CommunityQueryModel(bool homeBlocks) : ICommunityQueryWindow
 {
     public const double AnswerSeconds = CommunityModel.AnswerSeconds;
+    public const int NameMaxChars = 12, MemoMaxChars = CommunityModel.MemoMaxChars;
 
     int mode;
     double waits;
@@ -41,8 +43,9 @@ public sealed class CommunityQueryModel(bool homeBlocks) : ICommunityQueryWindow
     public Func<(double, double)> Size = () => (0, 0);
     public Action<string, object[]> Report;
     public Action Changed;
-    public NativeTextField NameField { get; private set; }
-    public NativeTextField MemoField { get; private set; }
+    public AsTextField NameField { get; private set; }
+    public AsTextField MemoField { get; private set; }
+    Player player;
 
     public AsObject Open(UiHost host) => Opening(host);
     public bool CoversStage { get; init; }
@@ -68,25 +71,29 @@ public sealed class CommunityQueryModel(bool homeBlocks) : ICommunityQueryWindow
     /// <summary>What the empty name box says.</summary>
     public string NameHintKey => Question == CommunityQuestion.AddFriend ? "$s_buddy_input_userID_defualt" : "$s_buddy_input_banID_default";
 
-    public void TakeFields(NativeTextField name, NativeTextField memo) => (NameField, MemoField) = (name, memo);
+    public void TakeFields(Player from, AsTextField name, AsTextField memo) => (player, NameField, MemoField) = (from, name, memo);
 
-    public string Name { get => NameField.Text; set => NameField.SetText(value ?? ""); }
-    public string Memo { get => MemoField.Text; set => MemoField.SetText(value ?? ""); }
+    public string Name { get => NameField.text; set => NameField.text = value ?? ""; }
+    public string Memo { get => MemoField.text; set => MemoField.text = value ?? ""; }
 
     public void Init(int question, string name, string memo)
     {
         (mode, waits) = (question, 0);
         (Name, Memo) = (name, memo);
         NameTyped = string.IsNullOrEmpty(name);
-        TakeKeys(NameTyped ? NameField : MemoField);
+        // a name that came with the question can be read, not changed; no box has the keys before the player takes one
+        (NameField.type, NameField.selectable, NameField.mouseEnabled) = (NameTyped ? "input" : "dynamic", NameTyped, NameTyped);
+        NameField.textColor = NameTyped ? Typed : Given;
         Changed?.Invoke();
     }
 
-    void TakeKeys(NativeTextField field)
+    const uint Typed = 0xffffff, Given = 0xaaaaaa;
+
+    void TakeKeys(AsTextField field)
     {
         if (Touched?.Invoke() == true) return;
-        field.Focus(true);
-        field.Select(0, field.Text.Length);
+        player.SetFocus(field, null);
+        field.setSelection(0, field.text.Length);
     }
 
     /// <summary>A finger opens the keyboard itself, with a tap into a box.</summary>
@@ -118,5 +125,5 @@ public sealed class CommunityQueryModel(bool homeBlocks) : ICommunityQueryWindow
 
     public void Enter() => Ok();
 
-    public void Tab() => TakeKeys(NameTyped && !NameField.Focused ? NameField : MemoField);
+    public void Tab() => TakeKeys(NameTyped && !ReferenceEquals(player.Focus, NameField) ? NameField : MemoField);
 }

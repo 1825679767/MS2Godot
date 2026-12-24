@@ -64,7 +64,7 @@ public sealed class CommunityWindowHost : NativeWindowHost
 
     protected override (double X, double Y, double BarX, double BarY) Places => (0, 0, 0, 0);
 
-    protected override void Built(AsMovieClip entity) => Window.TakeField(new NativeTextField(Player, entity, "m_inputMemo", 0));
+    protected override void Built(AsMovieClip entity) => Window.TakeField(new NativeTextField(Player, entity, "m_inputMemo", CommunityModel.MemoMaxChars));
 
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == CommunityPart.Bar;
 
@@ -76,7 +76,7 @@ public sealed class CommunityWindowHost : NativeWindowHost
         {
             CommunityPart.None or CommunityPart.Panel or CommunityPart.Bar => new(FingerHit.None, FingerSpot.Plain, row),
             CommunityPart.ScrollThumb or CommunityPart.ScrollTrack => new(FingerHit.Target, FingerSpot.Handle),
-            _ => new(FingerHit.Target, FingerSpot.Plain, row, Right: part is CommunityPart.Row or CommunityPart.Party or CommunityPart.Friend),
+            _ => new(FingerHit.Target, FingerSpot.Plain, row, Right: Window.HasMenu(part)),
         };
     }
 

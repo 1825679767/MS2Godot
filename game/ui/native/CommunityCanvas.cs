@@ -28,6 +28,8 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
     const int VipFrame = 9, OfflineFrame = 9, WaitingFrame = 19, IconAway = 5, SmallStep = 10, SmallDisabled = 30;
     // under this depth lies what a row's profile picture covers; the window's icon is over the light of the title bar
     const int Covered = 3, LightDepth = 47;
+    // the ground of a request's message lies over the name and the line under it
+    const int RequestInfo = 7;
     const double LateStep = 0.5;
     const float MemoHeight = 31;
     static readonly Rect2 PicturePlace = new(7, 6, 100, 100);
@@ -44,12 +46,12 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         public int Frame;
         public bool Away;
         public PictureText Name, Info, TodayMemo, Address, State;
-        public NativePicture Under, Over, NoteIcon, HomeIcon, New, Party, Friend;
+        public NativePicture Under, Over, Panel, NoteIcon, HomeIcon, New, Party, Friend;
     }
 
     readonly CommunityWindow win;
 
-    DrawLayer back, track, light, lightSweep, front, list, grounds, faces, grayFaces, rows, vipLight, addLight, count, title, trophies;
+    DrawLayer back, track, light, lightSweep, front, list, grounds, faces, grayFaces, rows, box, boxLight, vipLight, addLight, count, title, trophies;
     Part vip, scrollUp, scrollDown, scrollThumb, close, addFriend, addBlocked;
     readonly Part[] tabs = new Part[TabIcons.Length];
     NativeFieldView field;
@@ -123,7 +125,8 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         {
             Symbol = symbol, Frame = frame, Away = away,
             Under = pics.Part(symbol, "under", Unnamed, frame, Transform2D.Identity, null, int.MinValue, covered),
-            Over = pics.Part(symbol, "over", Unnamed, frame, Transform2D.Identity, null, covered + 1),
+            Over = pics.Part(symbol, "over", Unnamed, frame, Transform2D.Identity, null, covered + 1, symbol == RequestRow ? RequestInfo : int.MaxValue),
+            Panel = symbol == RequestRow ? pics.Part(symbol, "panel", Unnamed, frame, Transform2D.Identity, null, RequestInfo + 1) : null,
             NoteIcon = Child("m_iconTodayMemo", away ? IconAway : 0), HomeIcon = Child("m_iconAddress", away ? IconAway : 0),
             New = Child("m_new"), Party = Child("m_iconParty"), Friend = Child("m_iconBuddy"),
             Name = Text("m_name"), Info = Text("m_charinfo"), TodayMemo = Text("m_todayMemo"), Address = Text("m_address"), State = Text("m_state"),
@@ -164,7 +167,9 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         grayFaces = NewLayer();
         SetGray(grayFaces, true);
         rows = NewLayer();
-        field = new NativeFieldView(this, NewLayer().Id, 0, text, win.Model.Field);
+        box = NewLayer();
+        boxLight = NewLayer(true);
+        field = NewField(NewLayer(), win.Model.Field);
         for (int i = 0; i < tabs.Length; i++) tabs[i] = NewPart(TabIcons[i], i, DrawTab);
         count = NewLayer();
         track = NewLayer();
@@ -290,7 +295,7 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
     void DrawRows()
     {
         list.Clear();
-        foreach (var l in new[] { grounds, faces, grayFaces, rows }) l.Clear();
+        foreach (var l in new[] { grounds, faces, grayFaces, rows, box, boxLight }) l.Clear();
         picturesLate = false;
         var model = win.Model;
         if (model.RowCount == 0)
@@ -366,6 +371,7 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         if (row.New) DrawPicture(rows, look.New, at);
         Line(look.Name, row.Name, at, whole: true);
         Line(look.Info, row.Info, at);
+        if (look.Panel != null) DrawPicture(rows, look.Panel, at);
         Line(look.TodayMemo, row.TodayMemo, at);
         Line(look.Address, row.Address, at);
         Line(look.State, row.State, at);
@@ -376,7 +382,7 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
                 if (win.ShowsFriend(row)) Mark(look, "m_iconBuddy", look.Friend, at + At(win.FriendRect(shown)));
                 if (row.Party) Mark(look, "m_iconParty", look.Party, at + At(win.PartyRect(shown)));
                 if (!row.Waiting) DrawTrophy(row, look.Away, at + At(win.TrophyRect(shown)));
-                if (win.Model.CanVisit(index)) Button(CommunityPart.Visit, index, win.VisitRect, "$s_buddy_homevisit", at, true);
+                if (win.Model.CanVisit(index)) Button(CommunityPart.Visit, index, win.VisitRect(row.Waiting), "$s_buddy_homevisit", at, true);
                 if (row.Waiting) Button(CommunityPart.Cancel, index, win.CancelRect, "$s_buddy_cancelbuddy", at, win.Model.CanAnswer(index));
                 break;
             case CommunityModel.Requests:
@@ -425,14 +431,17 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
     void DrawMemo(CommunityRow row, Vector2 at)
     {
         var r = win.MemoRect;
-        bool typed = row.Id == win.Model.Editing;
-        int frame = typed || win.Hover.Part == CommunityPart.Memo && win.Model.IndexOf(row.Id) == win.Hover.Index ? pics.State(Memo, "over").End : 0;
+        if (row.Id == win.Model.Editing)
+        {
+            DrawPulse(box, boxLight, Memo, pics.TransformOf(BlockedRow, "m_inputMemo") ?? Transform2D.Identity, at);
+            return;
+        }
+        int frame = win.Hover.Part == CommunityPart.Memo && win.Model.IndexOf(row.Id) == win.Hover.Index ? pics.State(Memo, "over").End : 0;
         DrawPicture(rows, pics.Stretch(Memo, (float)r.W, (float)r.H, "ground", Unnamed, frame), at + At(r));
-        if (typed) return;
         if (frame == 0) DrawText(rows, hintText, hintText.Initial, at);
         var t = Named(pics.Get(Memo, frame), "textField");
         var field = new Vector2((float)r.W - 2 * t.Rect.Position.X, t.Rect.Size.Y);
-        DrawText(rows, t with { Rect = new Rect2(t.Rect.Position, field) }, row.Memo, at + At(r));
+        DrawText(rows, t with { Rect = new Rect2(t.Rect.Position, field) }, row.Memo, at + At(r), full: true);
     }
 
     // ---- the trophies of the row under the mouse
@@ -476,7 +485,8 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
 
     // ---- every frame
 
-    protected override bool Moves => true;      // the caret, and what the input method composes
+    // the caret and what the input method composes, and the pictures still on their way
+    protected override bool Moves => win.Model.Editing != null || picturesLate;
 
     protected override void Move(double delta)
     {
@@ -484,11 +494,5 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         if (!picturesLate || (lateTime += delta) < LateStep) return;
         lateTime = 0;
         DrawRows();
-    }
-
-    public override void _Notification(int what)
-    {
-        if (what == NotificationPredelete) { field?.Free(); field = null; }
-        base._Notification(what);
     }
 }

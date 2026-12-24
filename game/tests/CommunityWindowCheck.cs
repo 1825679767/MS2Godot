@@ -38,7 +38,10 @@ public partial class CommunityWindowDriver : Node
     /// <summary>A pixel differs when a channel does by more than this; the share of a window's pixels that may.</summary>
     const int Level = 24;
     const double Allowed = 0.003;
-    static readonly Dictionary<string, double> Meant = new();
+    /// <summary>Steps where the two windows are meant to differ. The original asks for the trophies' tooltip and never shows it.</summary>
+    static readonly Dictionary<string, double> Meant = new() { ["over-trophy"] = 0.04 };
+    /// <summary>The list's frame ends here in a soft edge the world and the hud show through, which move between the two pictures.</summary>
+    const int EdgeLeft = 4, EdgeBottom = 832;
 
     sealed record Step(string Name, Func<Task> Do, bool Question = false);
 
@@ -64,6 +67,8 @@ public partial class CommunityWindowDriver : Node
     MovieDialog Movie => Field<MovieDialog>("communityMovie");
     MovieDialog QuestionMovie => Field<MovieDialog>("communityQueryMovie");
     CommunityController List => Field<CommunityController>("community");
+    // the buttons of a question without a warning
+    static readonly ChatRect QuestionOk = new(73, 176, 106, 42), QuestionCancel = new(179, 176, 106, 42);
     CommunityQueryController Question => Field<CommunityQueryController>("communityQuery");
 
     /// <summary>A window as wide as this data's, for the places of its parts.</summary>
@@ -179,26 +184,17 @@ public partial class CommunityWindowDriver : Node
         }
     }
 
-    /// <summary>Where in the movie's row the trophies answer the mouse.</summary>
-    async Task Probe()
+    void ProbePlaces(int tab)
     {
+        if (typeof(MovieDialog).GetField("native", Private)?.GetValue(Movie) is CommunityWindowHost { Window: { } w })
+        {
+            for (int i = 0; i < 4; i++) GD.Print($"probe native tab{tab} row{i} trophy {w.TrophyRect(i).X:0.###} friend {w.FriendRect(i).X:0.###} party {w.PartyRect(i).X:0.###}");
+            return;
+        }
         var root = (AsDisplayObject)Movie.Host.Entity;
         foreach (var o in Below(root))
-            if (o.name is "m_textCount" or "m_trophy" && o.visible)
-            {
-                var b = o.GetBounds(root);
-                GD.Print($"community window probe {o.name}: {b} {(o is AsTextField tf ? tf.htmlText : "")}");
-            }
-        int before = Below(root.stage).Count();
-        for (int y = 30; y <= 66; y += 6)
-            for (int x = 200; x <= 320; x += 8)
-            {
-                await Move(InRow(0, new(x, y, 0, 0)));
-                await Frames(4);
-                int now = Below(root.stage).Count();
-                if (now != before) GD.Print($"community window probe {x},{y}: {now - before} more objects");
-                before = now;
-            }
+            if (o.name is "m_textCount" or "m_trophy" or "m_iconBuddy" or "m_iconParty" or "m_charinfo" or "m_name" && o.visible)
+                GD.Print($"probe movie tab{tab} {o.parent?.y} {o.name} x {o.x:0.###} y {o.y:0.###} {(o is AsTextField tf ? $"wide {tf.textWidth:0.###} field {tf.width:0.###} line {tf.getLineMetrics(0).x:0.###} {tf.htmlText}" : "")}");
     }
 
     List<Step> Steps()
@@ -215,7 +211,7 @@ public partial class CommunityWindowDriver : Node
         Add("over-tab", () => Move(At(plan.TabRect(1))));
         Add("over-add", async () => { await Tab(1); await Move(At(plan.Add)); });
         Add("over-close", () => Move(At(plan.Close)));
-        Add("over-visit", () => Move(InRow(0, plan.VisitRect)));
+        Add("over-visit", () => Move(InRow(0, plan.VisitRect(false))));
         Add("over-trophy", () => Move(InRow(0, Cup())));
         Add("over-mark", async () => { await Tab(0); await Move(InRow(2, NearMark())); });
         Add("over-party", async () => { await Tab(1); await Move(InRow(1, PartyMark())); });
@@ -239,8 +235,8 @@ public partial class CommunityWindowDriver : Node
             int question = q;
             list.Add(new("ask" + q, () => Ask(question), true));
         }
-        list.Add(new("ask-over-ok", () => Move(Ask(CommunityQueryWindow.Ok)), true));
-        list.Add(new("ask-over-cancel", () => Move(Ask(CommunityQueryWindow.Cancel)), true));
+        list.Add(new("ask-over-ok", () => Move(Ask(QuestionOk)), true));
+        list.Add(new("ask-over-cancel", () => Move(Ask(QuestionCancel)), true));
         return list;
     }
 
@@ -332,8 +328,9 @@ public partial class CommunityWindowDriver : Node
         GD.Print($"community window: {kind} open call {(Time.GetTicksUsec() - t) / 1000.0:F2} ms");
         await Seconds(0.8);
         Check(Movie != null && List is { IsClosed: false }, kind + " opens");
+        GD.Print($"community window: {kind} stands at {((AsDisplayObject)Movie!.Host.Entity).x},{((AsDisplayObject)Movie.Host.Entity).y}, centred by {List.Native?.CentredSize}");
         Check(List.Native == null == original, "the window is the " + kind + " one");
-        if (original && OS.GetCmdlineUserArgs().Contains("--probe")) { await Tab(1); await Probe(); GD.Print("probe tips " + ((UiHost.Tooltips as TooltipController)?.Open.Count ?? -1)); }
+        if (OS.GetCmdlineUserArgs().Contains("--probe")) for (int i = 0; i < 4; i++) { await Tab(i); await Frames(10); ProbePlaces(i); }
         ulong begun = Time.GetTicksMsec();
         foreach (var step in Steps().Concat(Questions()))
         {
@@ -359,6 +356,25 @@ public partial class CommunityWindowDriver : Node
     {
         var movie = step.Question ? QuestionMovie : Movie;
         if (movie == null) { Check(false, $"{step.Name}: no window, original {original}"); return; }
+        // the light around a note that is written comes and goes: the movie is met where it stands as in the native picture
+        if (original && step.Name == "note" && native.TryGetValue(step.Name, out var met))
+            for (int i = 0; i < PulseFrames; i++)
+            {
+                using var now = (await Picture(step, movie)).Image;
+                if (Different(step, met, now, 1).Count <= Allowed * met.GetWidth() * met.GetHeight()) break;
+            }
+        var (image, scale) = await Picture(step, movie);
+        if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{step.Name}-{(original ? "original" : "native")}.png"));
+        if (!original) { native[step.Name] = image; return; }
+        if (native.TryGetValue(step.Name, out var own)) Compare(step, own, image, scale);
+        image.Dispose();
+    }
+
+    const int PulseFrames = 90;
+
+    /// <summary>The window as it is on the screen with 8 units around it, and how many pixels a unit has.</summary>
+    async Task<(Image Image, double Scale)> Picture(Step step, MovieDialog movie)
+    {
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var all = GetViewport().GetTexture().GetImage();
         double w = step.Question ? 361 : plan.Width, h = step.Question ? 290 : CommunityWindow.Height;
@@ -366,10 +382,25 @@ public partial class CommunityWindowDriver : Node
         var rect = new Rect2I((Vector2I)from.Round(), (Vector2I)(to - from).Round()).Intersection(new Rect2I(Vector2I.Zero, all.GetSize()));
         var image = all.GetRegion(rect);
         image.Convert(Image.Format.Rgb8);
-        if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{step.Name}-{(original ? "original" : "native")}.png"));
-        if (!original) { native[step.Name] = image; return; }
-        if (native.TryGetValue(step.Name, out var own)) Compare(step, own, image, (to.X - from.X) / (w + 16));
-        image.Dispose();
+        return (image, (to.X - from.X) / (w + 16));
+    }
+
+    /// <summary>The pixels that differ, counted, and how many each cell of <paramref name="cell"/> pixels has.</summary>
+    (int Count, int[] Cells) Different(Step step, Image a, Image b, double scale, int cell = 16)
+    {
+        byte[] x = a.GetData(), y = b.GetData();
+        int w = a.GetWidth(), h = a.GetHeight(), n = 0, cw = w / cell + 1, ch = h / cell + 1;
+        var cells = new int[cw * ch];
+        double left = (8 + EdgeLeft) * scale, right = (8 + plan.Width - EdgeLeft) * scale, bottom = (8 + EdgeBottom) * scale;
+        for (int i = 0, p = 0; i < w * h; i++, p += 3)
+        {
+            // the light that runs along the title bar is at another place each time
+            if (!step.Question && (i / w < 62 * scale || i / w >= bottom || i % w < left || i % w >= right)) continue;
+            if (Math.Max(Math.Abs(x[p] - y[p]), Math.Max(Math.Abs(x[p + 1] - y[p + 1]), Math.Abs(x[p + 2] - y[p + 2]))) <= Level) continue;
+            n++;
+            cells[i / w / cell * cw + i % w / cell]++;
+        }
+        return (n, cells);
     }
 
     /// <summary>Counts the pixels that differ, and lists where: blocks of 16 units that touch are one place.</summary>
@@ -377,17 +408,8 @@ public partial class CommunityWindowDriver : Node
     {
         string name = step.Name;
         if (a.GetSize() != b.GetSize()) { Check(false, $"{name}: sizes {a.GetSize()} {b.GetSize()}"); return; }
-        byte[] x = a.GetData(), y = b.GetData();
-        int w = a.GetWidth(), h = a.GetHeight(), n = 0, cell = Math.Max(4, (int)(16 * scale)), cw = w / cell + 1, ch = h / cell + 1;
-        var cells = new int[cw * ch];
-        for (int i = 0, p = 0; i < w * h; i++, p += 3)
-        {
-            // the light that runs along the title bar is at another place each time
-            if (!step.Question && i / w < 62 * scale) continue;
-            if (Math.Max(Math.Abs(x[p] - y[p]), Math.Max(Math.Abs(x[p + 1] - y[p + 1]), Math.Abs(x[p + 2] - y[p + 2]))) <= Level) continue;
-            n++;
-            cells[i / w / cell * cw + i % w / cell]++;
-        }
+        int w = a.GetWidth(), h = a.GetHeight(), cell = Math.Max(4, (int)(16 * scale)), cw = w / cell + 1, ch = h / cell + 1;
+        var (n, cells) = Different(step, a, b, scale, cell);
         var places = new List<string>();
         for (int c = 0; c < cells.Length; c++)
         {

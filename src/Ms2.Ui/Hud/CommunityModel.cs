@@ -37,6 +37,7 @@ public sealed class CommunityModel : ICommunityWindow
     public Action<int> Reveal;
     /// <summary>A row's trophies by kind, null when its player is gone.</summary>
     public Func<string, (int Combat, int Adventure, int Life)?> TrophiesOf;
+    public const int MemoMaxChars = 50;
     public NativeTextField Field { get; private set; }
 
     public AsObject Open(UiHost host) => Opening(host);
@@ -259,10 +260,13 @@ public sealed class CommunityModel : ICommunityWindow
         if (CanVisit(row)) Send("onHomeVisit", rows[row].Id);
     }
 
+    /// <summary>A request is only answered: its player has no menu.</summary>
+    public bool HasMenus => Tab != Requests;
+
     /// <summary>The menu of a row's player, at a place on the stage.</summary>
     public void Menu(int row, double x, double y)
     {
-        if (row >= 0 && row < rows.Count && !rows[row].Vip) Send("OnBuddyPopupMenu", x, y, rows[row].Id);
+        if (HasMenus && row >= 0 && row < rows.Count && !rows[row].Vip) Send("OnBuddyPopupMenu", x, y, rows[row].Id);
     }
 
     public void OpenVip() => Send("OnVIPGMClick");
