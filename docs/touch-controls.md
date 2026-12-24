@@ -43,8 +43,12 @@ A short flick outward uses the skill in the same place on the next page, inward 
 and the bag bring the original's quick bar back while they are open, for moving and removing; a skill or an item can also be dropped on
 a round button and goes to that button's slot on the page that shows.
 
-Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`), and a guide's
-arrow to a menu entry points at the menu's icon until the menu is open.
+Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`).
+
+A guide's arrows point only at what a phone shows. Of the arrows to the menu one shows at a time, the next step: while the menu is
+folded it stands over the menu's icon and says to open it, then come the arrow to a group and the one to an entry. An arrow to a
+skill in the quick bar stands over the skill's round button, and only while its page shows. The arrow to the keyboard help and
+those to parts that are put away stay hidden.
 
 ## Where the HUD goes
 
@@ -117,7 +121,7 @@ Where a large interface has the boss bar reach into that corner, they stand unde
 - A party of up to four keeps the original's rows. A larger one, and any party beside the open list, has health bars; the names of
   members who are low on health, dead or offline stay, and a long press shows all of them.
 - A tap on a member opens the menu of a right click. "Summon Party" and "Create Club" are in it, under the rules of their buttons.
-- The goals of a mission or a dungeon show for 8 seconds, then only their head. Its button shows them again. Where the place is too small for both, the quest
+- The goals of a mission or a dungeon show for 8 seconds, then only their head. Its button, with the original's sign for folded goals, shows them again. Where the place is too small for both, the quest
   strip gets lower, down to what a finger needs, then gives way to them.
 
 Opening the list closes the compact controls' menu and buffs, and opening one of those closes the list. The large map puts the

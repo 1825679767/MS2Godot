@@ -1069,7 +1069,8 @@ public class GuideEventTests
         c.Process();
         Assert.That(c.ArrowPosition(170), Is.Null, "getChildObjectPos not an object: hidden (:920-921)");
         c.FoldedMenuPos = () => (900, 650);
-        Assert.That(c.ArrowPosition(170), Is.EqualTo((900.0 - 80, 650.0 + 23)), "folded into one icon: the arrow points at that");
+        Assert.That(c.ArrowPosition(170), Is.EqualTo((900.0, 650.0)),
+            "folded into one icon: the arrow points at that, without the offset that is meant for the entry");
         c.FoldedMenuPos = null;
         c.GameMenuChildPos = (element, clip) => GameMenuController.MenuChildPos(menu.Table, element, clip);
         c.ReleaseArrow(170);

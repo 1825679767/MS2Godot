@@ -480,12 +480,13 @@ public sealed partial class QuestGuideCanvas : NativeWindowCanvas
         RenderingServer.CanvasItemSetTransform(fold.Layer.Id, place);
         DrawPicture(mission, pics.Stretch(MissionGround, MissionWidth, (float)guide.MissionHeight), MissionAt);
         DrawText(mission, missionText, assets.Str(m.Dungeon ? "$s_questguide_dungeon_play_info" : "$s_questguide_mission_field"), MissionAt);
-        Show(fold, States[guide.LookOf(guide.Fold)]);
+        // the movie keeps the minus when the goals come folded with the field; the button's own folded look shows here every time
+        Show(fold, (guide.MissionFolded ? SelectedStates : States)[guide.LookOf(guide.Fold)]);
         if (!m.Dungeon) DrawStars(m);
         if (guide.MissionFolded) return;
         DrawPicture(mission, Only(pics, MissionBox, "m_splitLine"), MissionAt);
         foreach (var line in guide.MissionLines)
-            if (line.Title != null) DrawText(mission, titleText, assets.Str("$" + line.Title), At(MissionTitleX, line.Y));
+            if (line.Title != null) DrawText(mission, titleText, assets.Str(line.Title), At(MissionTitleX, line.Y));
             else DrawGoal(mission, goalText, line.Goal.Text, At(MissionGoalX, line.Y), line.Met);
     }
 
