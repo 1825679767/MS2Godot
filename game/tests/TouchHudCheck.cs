@@ -36,6 +36,7 @@ public partial class TouchHudCheck : Node
         var size = new Vector2I(1920, 1080);
         string shots = null, safe = null, without = null, hide = null, part = null;
         float inches = 0f;
+        int boss = 0;
         var args = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < args.Length; i++)
         {
@@ -47,6 +48,7 @@ public partial class TouchHudCheck : Node
             if (args[i] == "--pictures") without = args[i + 1];
             if (args[i] == "--hide") hide = args[i + 1];
             if (args[i] == "--part") part = args[i + 1];
+            if (args[i] == "--boss") int.TryParse(args[i + 1], out boss);
             if (args[i] == "--inches") float.TryParse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture, out inches);
             if (args[i] == "--size" && args[i + 1].Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h))
                 size = new Vector2I(w, h);
@@ -61,7 +63,7 @@ public partial class TouchHudCheck : Node
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", safe);
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", (size.Length() / inches).ToString(System.Globalization.CultureInfo.InvariantCulture));
         GetTree().Root.Size = size;
-        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Census = census, OwnOnly = own, Without = without, Hide = hide, Part = part, Name = "TouchHudDriver" });
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Census = census, OwnOnly = own, Without = without, Hide = hide, Part = part, Boss = boss, Name = "TouchHudDriver" });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }
 }
@@ -136,6 +138,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
             Set("touchPlaceLayout", layout.Resolved);
             Set("touchPlaceCheck", double.MaxValue);
         }
+        LeanFrame(delta);
         if (wait-- > 0 || Time.GetTicksMsec() < until) return;
         try
         {
@@ -209,9 +212,9 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     }
 
     /// <summary>Five buffs and five debuffs on the own player.</summary>
-    void Buffs()
+    void Buffs(int good = 5, int bad = 5)
     {
-        int[] left = { 5, 5 };
+        int[] left = { good, bad };
         var info = (MainPlayerInfoController)Get("playerInfo");
         info.OwnBuffs ??= (Ms2.Ui.Skills.AdditionalBuffList)Get("ownBuffs");   // only a live session binds it
         var table = ((UiModel)Get("hudModel")).Tables.Additional;
@@ -467,8 +470,13 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        TouchControlsDriver.Seed(hud);
-        GiveParty();
+        TouchControlsDriver.Seed(hud, dash: Part == "lean");
+        if (Part != "lean" || Boss != 0) GiveParty();
+        if (Part == "lean")
+        {
+            for (var each = Lean(); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
         Fill();
         yield return Settle();
         Check(PartMovie(TouchHudPart.Party) != null, "the HUD has no party");

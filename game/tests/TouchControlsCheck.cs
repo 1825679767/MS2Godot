@@ -162,7 +162,7 @@ public partial class TouchControlsDriver : Node
     }
 
     /// <summary>The offline character's job with its skills learnt, at level 70, and 22 of them on the bars, each aim kind first.</summary>
-    internal static UiModel Seed(HudScene hud)
+    internal static UiModel Seed(HudScene hud, bool dash = false)
     {
         object Get(string field) => typeof(HudScene).GetField(field, Private)!.GetValue(hud);
         var model = (UiModel)Get("hudModel");
@@ -179,6 +179,9 @@ public partial class TouchControlsDriver : Node
             .GroupBy(s => s.Kind).OrderBy(g => g.Key).Select(g => new Queue<int>(g.Select(s => s.Id))).ToList();
         var ids = new List<int>();
         while (ids.Count < TouchLayout.Slots && byKind.Any(q => q.Count > 0)) foreach (var q in byKind) if (q.Count > 0 && ids.Count < TouchLayout.Slots) ids.Add(q.Dequeue());
+        // a skill that moves the character on the second page is the dodge button
+        int move = dash ? ids.FindIndex(id => TouchSkills.Of(t.GetSkillData((uint)id), 1, model.Tables.MagicPaths).Aim == TouchAim.Move) : -1;
+        if (move >= 0 && move < TouchLayout.Places) (ids[move], ids[TouchLayout.Places]) = (ids[TouchLayout.Places], ids[move]);
         GD.Print($"touch controls: job {group}: {pool.Count} skills to use, {ids.Count} on the bars");
         var info = Get("playerInfo");
         var fields = (QuickSlotEntry[])info.GetType().GetField("slotFields", Private)!.GetValue(info);
