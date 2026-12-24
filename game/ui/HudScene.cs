@@ -2299,6 +2299,7 @@ public partial class HudScene : Node, IUiStageHost
             InHomeField = false,
             Viewport = info,
             CharacterId = selfId,
+            Gms2 = LobbyFeatures.RegionOf(assets.Packs) == 2,
             QuestDisplay = static () => GameOptions.Etc,
             // FUN_141028be0(id, picture, 1): the downloaded picture, else (none, or not downloaded yet) the default image
             PlayerImage = Ms2Godot.Net.ProfileImageService.Images.Path(selfId, live?.Me?.User?.Picture ?? "", true),
@@ -2537,6 +2538,9 @@ public partial class HudScene : Node, IUiStageHost
                                     Net.LiveSession.Instance?.HasHomeTaxiPrivilege() == true), taxi.Position, taxi: true, bestTaxi: best, groupType: 2);
         }
         MinimapTelescopes(fc, marks);
+        if (c.Gms2 && Net.LiveSession.Instance?.UgcMaps() is { } ugcMaps)
+            marks.AddRange(Ms2.Ui.Hud.MinimapController.ApartmentMarks(fc.Map?.Entities ?? Enumerable.Empty<FieldEntity>(),
+                g => ugcMaps.GroupOf(fc.FieldId, g), hudModel.Tables.MapName(fc.FieldId)));
         // BuildTriggers (before BuildMapObjects): the trigger meshes and actors with an icon, shown and hidden by their events
         // (an actor's IsVisible as its events left it, read at the build)
         var fieldTriggers = FindField(this)?.Triggers;

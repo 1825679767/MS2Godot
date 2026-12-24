@@ -190,6 +190,65 @@ public sealed class MinimapMarkSourcesTests
         Assert.That(host.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The Korean client hides the mark of a dead monster that is no boss; the global one (its 0x140df46c0) leaves it
+    /// until the monster is gone.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void ADeadMonstersMarkStaysOnlyInTheGlobalClient(bool global)
+    {
+        var row = new NpcTable(Data().Packs, "en").Rows.First(r => MinimapIcons.Npc(r) is { Visible: true, Icon: not ("boss" or "elite_boss" or "event_boss") });
+        var c = New();
+        c.Gms2 = global;
+        var (host, _) = Open(c);
+        bool dead = false;
+        c.AddNpc(new MinimapController.Npc { ObjectId = 5, Row = row, Position = () => default, Dead = () => dead });
+        ulong now = 1000;
+        void Round() { for (int i = 0; i < 120; i++) { c.Process(now); host.Player.Tick(); now += 60; } }
+        Round();
+        Assert.That(c.Npcs[0].Visible, Is.True);
+        dead = true;
+        Round();
+        Assert.That(c.Npcs[0].Visible, Is.EqualTo(global));
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>The global client's marks of the apartment buildings (its 0x140deebf0): a sale post of a group sold as an apartment whose
+    /// house mark is not hidden, the last post of a group, the icon by the contract's currency, the field's name as tooltip.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheApartmentBuildingsAreOnTheGlobalMinimap()
+    {
+        static FieldEntity Post(int group, float x)
+        {
+            var raw = new XEntity { ModelName = "MS2SalePost" };
+            raw.Props["CubeSalableGroup"] = group.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            raw.Props["Position"] = $"{x}, 0, 0";
+            return new FieldEntity { Raw = raw, Flat = new FlatModel { Name = "MS2SalePost" } };
+        }
+        static UgcMapTable.UgcGroup Group(int sellType, int item, bool hidden = false) =>
+            new(false, 0, Array.Empty<int>()) { SellType = sellType, ContractPriceItemCode = item, HideEmoticon = hidden };
+        var groups = new Dictionary<int, UgcMapTable.UgcGroup>
+        {
+            [1] = Group(2, 90000001), [2] = Group(2, 90000004), [3] = Group(1, 90000001), [4] = Group(2, 90000001, hidden: true),
+        };
+        var posts = new[] { Post(2, 200), Post(1, 100), Post(3, 300), Post(4, 400), Post(5, 500), Post(1, 150) };
+        var marks = MinimapController.ApartmentMarks(posts, g => groups.GetValueOrDefault(g), "the field").ToList();
+        Assert.That(marks.Select(m => (m.Entity.Icon, m.Entity.Layer, m.GroupType, m.Position().X)),
+            Is.EqualTo(new[] { ("apartment", "apartment", 5, 150f), ("apartment_merat", "apartment", 5, 200f) }));
+
+        var c = New();
+        c.Marks.AddRange(marks);
+        var (host, _) = Open(c);
+        foreach (var m in marks)
+        {
+            Assert.That(m.Clip, Is.Not.Null, m.Entity.Icon);
+            Assert.That(m.Clip.Class.Name, Does.EndWith("minimap_entity_" + m.Entity.Icon), "the global movie has the icon");
+            Assert.That(Tooltip(host, m), Is.EqualTo("the field"));
+        }
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
+
     /// <summary>Every building of a town whose npcs have a minimap icon: the tooltip has the building's name and one function text for
     /// each of its npcs, the drawn one first.</summary>
     [Test]

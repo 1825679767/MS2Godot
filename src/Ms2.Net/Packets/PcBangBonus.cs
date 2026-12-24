@@ -32,6 +32,8 @@ public sealed record PcBangPlayBonus(int ItemId, short Rank, int Count, int Gift
 /// 2 = Reward (i32 giftId);
 /// 3 = Status (grade, startTick, playTimeMs, claimedBits);
 /// 5 = Notice (u8 code: 1 = not PC bang 0xad3, 4 = tutorial 0xad2).
+/// The global client (0x140a46260, 0x140a46410) has an i32 count of the bonuses received in place of the claimedBits; it is kept as
+/// that many low bits, the bonuses being received in order.
 /// </summary>
 public sealed record PcBangBonus(
     PcBangBonusKind Kind,
@@ -51,7 +53,14 @@ public sealed record PcBangBonus(
     static readonly IReadOnlyList<PcBangPlayBonus> NoPlay = Array.Empty<PcBangPlayBonus>();
     static readonly IReadOnlyList<PcBangGiftItem> NoGifts = Array.Empty<PcBangGiftItem>();
 
-    public static PcBangBonus Read(ByteReader r)
+    static byte ReadReceived(ByteReader r, ProtocolProfile profile)
+    {
+        if (profile?.IsGms2 != true) return r.ReadByte();
+        int count = r.ReadInt();
+        return (byte)((1 << Math.Clamp(count, 0, 8)) - 1);
+    }
+
+    public static PcBangBonus Read(ByteReader r, ProtocolProfile profile)
     {
         byte mode = r.ReadByte();
         switch (mode)
@@ -61,7 +70,7 @@ public sealed record PcBangBonus(
                 byte grade = r.ReadByte();
                 int startTick = r.ReadInt();
                 int playMs = r.ReadInt();
-                byte bits = r.ReadByte();
+                byte bits = ReadReceived(r, profile);
                 int buffId = r.ReadInt();
                 int bonusCount = r.ReadInt();
                 if (bonusCount < 0 || bonusCount > r.Available / 26)
@@ -92,7 +101,7 @@ public sealed record PcBangBonus(
             case 1:
             {
                 byte index = r.ReadByte();
-                byte bits = r.ReadByte();
+                byte bits = ReadReceived(r, profile);
                 r.ExpectEnd("PcBangBonus played");
                 return new PcBangBonus(PcBangBonusKind.Played, mode, 0, 0, 0, bits, 0, NoPlay, NoGifts, false, index, 0, 0);
             }
@@ -107,7 +116,7 @@ public sealed record PcBangBonus(
                 byte grade = r.ReadByte();
                 int startTick = r.ReadInt();
                 int playMs = r.ReadInt();
-                byte bits = r.ReadByte();
+                byte bits = ReadReceived(r, profile);
                 r.ExpectEnd("PcBangBonus status");
                 return new PcBangBonus(PcBangBonusKind.Status, mode, grade, startTick, playMs, bits, 0, NoPlay, NoGifts, false, 0, 0, 0);
             }

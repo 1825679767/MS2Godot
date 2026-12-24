@@ -164,7 +164,8 @@ public sealed partial class MinimapController
     /// - a quest mark (GetQuestState's icon is not 0xb): icon "quest", ResolveQuestIcon's frame and layer, the guide on with
     ///   GetQuestGuideText, shown as the npc is (IsProxyVisible);
     /// - else SetFromNpcData (GetNpcIcon, GetStateForIcon, GetLayerForNpc, shown with an icon other than "empty"), then
-    ///   IsProxyVisible; a dead npc keeps a boss icon at frame "die" and hides any other;
+    ///   IsProxyVisible; a dead npc keeps a boss icon at frame "die" and hides any other (the global client's 0x140df46c0
+    ///   hides none: the mark goes with the npc);
     /// - an npc that is not a dead boss (bBoss is set in the dead branch alone) and that an active quest targets (HasMap)
     ///   takes icon quest_target_monster on the npc layer and m_64;
     /// - SetFromNpcData leaves the guide name: it keeps the last quest's text with the guide off.
@@ -202,7 +203,7 @@ public sealed partial class MinimapController
         {
             boss = e.Icon is "boss" or "elite_boss" or "event_boss";      // IsBossIcon
             if (boss) n.State = "die";
-            else n.Visible = false;
+            else if (!Gms2) n.Visible = false;
         }
         if (!boss && QuestTargetNpc(n.Row.Id))
         {

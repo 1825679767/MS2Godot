@@ -55,6 +55,7 @@ public partial class HudScene
         m.SystemLine = text => { if (!string.IsNullOrEmpty(text)) ChatLog.ShowSystemNotice?.Invoke(text, 2, true); };
         m.SystemNotice = (text, kind) => { if (!string.IsNullOrEmpty(text)) ChatLog.ShowSystemNotice?.Invoke(text, kind, true); };
         m.Sound = key => FieldAudio.Instance?.PlayUi(key);
+        m.Gms2 = () => Net.LiveSession.Instance?.GameProfile?.IsGms2 == true;
         m.PassMode = () => hudModel?.IsFeatureEnabled(MapleSurvivalManager.PassModeFeature) == true;
         // the squad register reads the party (CPartyManager) at the click: in a party, the chief, the member count, the squad flag
         m.Party = () => partyBook is not { } book ? default
