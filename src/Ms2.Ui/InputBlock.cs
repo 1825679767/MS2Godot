@@ -39,6 +39,15 @@ public static class InputBlock
     /// text field focus (2), or typing game (8); omits instrument ensemble (4).</summary>
     public static bool ToolCameraBlocked => SceneHeld || TextFieldFocused() || TypingGame;
 
+    /// <summary>CUIService::FUN_141adbd10's flag (@0x141adbd10, uiservice.cpp:1163): GetMouseDelta gives the wheel as 0, so a
+    /// notch does nothing in the field. A window's skill channel sets it (<see cref="KeyInput.WheelHeld"/>), and the build
+    /// palette in its mode 1 (<paramref name="palette"/>, null without a session). The mouse over a window is the caller's.</summary>
+    public static bool WheelHeld(UgcKeyController palette) => KeyInput.WheelHeld || palette?.WheelHeld == true;
+
+    /// <summary>The whole of CUIService::FUN_141adbd10: the mouse is over a window (<paramref name="overUi"/>), or a window or
+    /// the palette holds the wheel (<see cref="WheelHeld"/>, m_n124).</summary>
+    public static bool MouseHeld(bool overUi, UgcKeyController palette) => overUi || WheelHeld(palette);
+
     /// <summary>The own pc's PCBase m_unk_158 (AddStateFlags), 0 without a pc; the game sets it.</summary>
     public static Func<uint> OwnStateFlags = () => 0;
 

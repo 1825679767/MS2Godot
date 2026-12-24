@@ -229,6 +229,8 @@ public sealed class ItemData
     /// <summary>CItemData::GetOptionLevelFactor (@0x14053f0a0, commonfiles/itemdata.cpp:1663): optionLevelFactor when non-zero, else optionLevel.</summary>
     public int EffectiveOptionLevelFactor => OptionLevelFactor == 0 ? OptionLevel : OptionLevelFactor;
     public string VariationTable = "";
+    /// <summary>GMS2 item files only: &lt;option static&gt;, the code of the static group's rows (itemoption/option/static/), 0 for none.</summary>
+    public int StaticId;
     /// <summary>The name of the first &lt;slots&gt;/&lt;slot&gt; of the item itself (GMS2 data names the model slot in the item file): HR, FD, CP, or empty.</summary>
     public string FirstSlot = "";
     /// <summary>The score's &lt;MusicScore isCustomNote&gt;: the item's table/musicscore.xml row, else the item file's own (<see cref="LoadMusicScore"/>).</summary>
@@ -377,6 +379,7 @@ public sealed class ItemData
             Int(opt, "optionLevelFactor", ref d.OptionLevelFactor);
             Int(opt, "optionID", ref d.OptionId);
             Int(opt, "constantMakeType", ref d.ConstantMakeType);
+            Int(opt, "static", ref d.StaticId);
         }
         if (env.Element("AdditionalEffect") is { } ae)
         {

@@ -44,6 +44,11 @@ public sealed class SoundClip
     public int LoopStartSample = -1;
     public int LoopEndSample = -1;
     public float Volume = 1f;
+    /// <summary>The playback rate the play's definition gave it (<see cref="SoundProperties.NextRate"/>).</summary>
+    public float Rate = 1f;
+    /// <summary>The definition of an event that plays its next sound by itself until it is stopped, for the time to it
+    /// (<see cref="SoundProperties.NextSpawn"/>); null for an event that plays once or loops.</summary>
+    public SoundProperties Repeats;
     /// <summary>The event's sound loops until it is stopped (<see cref="FevEvent.DefLoops"/>); a music segment's loop is the cue's.</summary>
     public bool Loops;
     public float MinDistance, MaxDistance;   // 3D events: attenuation range in world units (0 = not 3D)
@@ -131,28 +136,31 @@ public sealed class SoundLibrary
 
     sealed class EventWaves
     {
-        public FevEvent Event;
+        public readonly FevEvent Event;
+        public readonly SoundDef Def;
         /// <summary>The definition's waves in their order, each with its sample (null Sample: the wave has none).</summary>
-        public (Fsb5 Bank, FsbSample Sample)[] Waves;
-        /// <summary>Each wave's weight in the definition (<see cref="DefEntry.Weight"/>); null when all are equal.</summary>
-        public int[] Weights;
-        int total;
+        public readonly (Fsb5 Bank, FsbSample Sample)[] Waves;
+        /// <summary>Each entry's index in <see cref="Waves"/>, -1 for a silence; null when every entry is a wave.</summary>
+        readonly int[] waveOf;
 
-        public EventWaves(FevEvent ev, (Fsb5, FsbSample)[] waves, int[] weights)
+        public EventWaves(FevEvent ev, SoundDef def, (Fsb5, FsbSample)[] waves)
         {
-            Event = ev; Waves = waves;
-            if (weights.Any(w => w != weights[0])) { Weights = weights; total = weights.Sum(); }
+            Event = ev; Def = def; Waves = waves;
+            if (waves.Length == def.Entries.Length) return;
+            waveOf = new int[def.Entries.Length];
+            for (int i = 0, wave = 0; i < waveOf.Length; i++) waveOf[i] = def.Entries[i].Kind == 0 ? wave++ : -1;
         }
 
-        /// <summary>The index of the wave a play takes: by the waves' weights (a wave of weight 0 is never played), any one
-        /// alike when the weights are equal or all 0.</summary>
-        public int Pick(Random rng)
+        /// <summary>The event starts sounds again and again until it is stopped: its definition does (<see
+        /// cref="SoundProperties.Spawns"/>), and neither a loop nor an event that ends with its first sound stands against it.</summary>
+        public bool Repeats => Def.Properties.Spawns && !Event.OneShot && !Event.DefLoops[0];
+
+        public SoundPick Pick(Random rng)
         {
-            if (Weights == null || total <= 0) return rng.Next(Waves.Length);
-            int r = rng.Next(total);
-            for (int i = 0; i < Weights.Length; i++)
-                if ((r -= Weights[i]) < 0) return i;
-            return Weights.Length - 1;
+            int entry = SoundPicker.Next(Def, rng);
+            int wave = waveOf == null || entry < 0 ? entry : waveOf[entry];
+            var how = Def.Properties;
+            return wave < 0 ? SoundPick.Nothing : new SoundPick(wave, how.NextVolume(rng), how.NextRate(rng));
         }
     }
 
@@ -490,8 +498,11 @@ public sealed class SoundLibrary
     }
 
     /// <summary>
-    /// An event to the sound it plays: the first sound definition's waves (the client picks among a definition's waves at
-    /// random, by each wave's weight in the definition: <see cref="PickWave"/>) at the event's volume. <paramref name="path"/> is the event name, or a full "MS2Sound/Sound/group/name" path.
+    /// An event to the sound a play of it takes: a wave of its first sound definition, picked as the definition says
+    /// (<see cref="Pick"/>), at the event's volume times the definition's and at the definition's playback rate
+    /// (<see cref="SoundClip.Rate"/>). <paramref name="path"/> is the event name, or a full "MS2Sound/Sound/group/name" path.
+    /// Null when nothing plays: the path names no event with a sound, or the definition picked its silence (many attack and hit
+    /// voices speak on some of the plays only). <see cref="FindEvent"/> tells the two apart, and does not count as a play.
     /// The path's event and waves are found at its first call and kept; each call makes a new clip, whose payload is read
     /// from the bank only when the clip's <see cref="SoundClip.Mp3"/> is first read.
     /// </summary>
@@ -499,22 +510,37 @@ public sealed class SoundLibrary
     {
         var found = EventWavesOf(path);
         if (found == null) return null;
-        rng ??= Random.Shared;
-        var (bank, sample) = found.Waves[found.Pick(rng)];
-        return EventClip(found.Event, bank, sample);
+        var pick = found.Pick(rng ?? Random.Shared);
+        if (!pick.Plays) return null;
+        var (bank, sample) = found.Waves[pick.Wave];
+        var clip = EventClip(found.Event, bank, sample);
+        if (clip == null) return null;
+        clip.Volume *= pick.Volume;
+        clip.Rate = pick.Rate;
+        if (found.Repeats) clip.Repeats = found.Def.Properties;
+        return clip;
     }
 
+    /// <summary>The event of <paramref name="path"/> that has a sound to play, null when there is none.</summary>
+    public FevEvent FindEvent(string path) => EventWavesOf(path)?.Event;
+
+    /// <summary>The definition of an event that plays its next sound by itself until it is stopped (<see cref="SoundClip.Repeats"/>);
+    /// null for any other.</summary>
+    public SoundProperties RepeatsOf(string path) => EventWavesOf(path) is { Repeats: true } found ? found.Def.Properties : null;
+
     /// <summary>
-    /// The index in <see cref="ResolveEventClips"/> of the wave a play of <paramref name="path"/> takes, -1 when the path gives
-    /// nothing: by the waves' weights in the sound definition (the FEV's entry weight; a definition of weights 0 and 10000
-    /// never plays its first wave), any one alike when they are equal.
+    /// What a play of <paramref name="path"/> takes: the wave's index in <see cref="ResolveEventClips"/> by the definition's play
+    /// mode (at random by the entries' weights with or without repeats, shuffled, or in order), its silence among the choices,
+    /// with the definition's volume and playback rate. <see cref="SoundPick.Nothing"/> for a silence and for a path that gives
+    /// nothing.
     /// </summary>
-    public int PickWave(string path, Random rng = null) => EventWavesOf(path) is { } found ? found.Pick(rng ?? Random.Shared) : -1;
+    public SoundPick Pick(string path, Random rng = null) => EventWavesOf(path) is { } found ? found.Pick(rng ?? Random.Shared) : SoundPick.Nothing;
 
     /// <summary>
     /// Every clip <see cref="ResolveEvent"/> can pick for <paramref name="path"/>, in the definition's wave order (a null
     /// where that wave has no sample), so a caller that plays the event often keeps them and picks one per play
-    /// (<c>clips[PickWave(path, rng)]</c>) without a new clip each time. Null when the event has no waves.
+    /// (<see cref="Pick"/>) without a new clip each time. They are at the event's volume alone: the definition's and the rate
+    /// come with each pick. Null when the event has no waves.
     /// </summary>
     public SoundClip[] ResolveEventClips(string path)
     {
@@ -570,7 +596,7 @@ public sealed class SoundLibrary
         if (ev == null || ev.Defs.Length == 0) return null;
         var def = Fev.Defs[ev.Defs[0]];
         var entries = def.Entries.Where(e => e.Kind == 0).ToArray();
-        return entries.Length == 0 ? null : new EventWaves(ev, entries.Select(WaveSample).ToArray(), entries.Select(e => e.Weight).ToArray());
+        return entries.Length == 0 ? null : new EventWaves(ev, def, entries.Select(WaveSample).ToArray());
     }
 
     /// <summary>

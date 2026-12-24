@@ -36,7 +36,8 @@ public partial class HudScene
             HasCamera = () => GetViewport()?.GetCamera3D() != null,   // CameraMgr::FUN_140a18070
             TargetRotZ = () => OwnPlayer()?.FacingRotZ ?? 0f,   // vfunc_20().z
             TurnTarget = z => OwnPlayer()?.SetRotZ(z),   // vfunc_21 and SetTargetYaw
-            MouseOverUi = () => As3View.AnyMouseOverUi(GetViewport()),   // CUIService::FUN_141adbd10
+            // CUIService::FUN_141adbd10: over the UI, or a window with the skill channel is up
+            MouseOverUi = () => InputBlock.MouseHeld(As3View.AnyMouseOverUi(GetViewport()), Ms2Godot.Net.LiveSession.Instance?.CubeKeys),
             SetCursor = t => MouseCursorLayer.Cursor?.ChangeType(t),   // GetMouseCursor(6)->ChangeType
             RestoreCamera = fov => (field ?? FindField(this))?.RestoreBeautyShopCameraFov(fov),   // FUN_140ad4ff0 on lock/fly-by
         };

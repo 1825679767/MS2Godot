@@ -3420,6 +3420,7 @@ public class GameOptionDialogTests
             ["pad_keys"] = OwnOptionTab.GamePad,
             // Controls > Touch
             ["touch_mode"] = OwnOptionTab.Touch,
+            ["touch_windows"] = OwnOptionTab.Touch,
             ["touch_size"] = OwnOptionTab.Touch,
             ["touch_opacity"] = OwnOptionTab.Touch,
             ["touch_left_handed"] = OwnOptionTab.Touch,

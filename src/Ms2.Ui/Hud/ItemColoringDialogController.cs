@@ -39,6 +39,10 @@ public interface IItemColoringCustomize
     bool TryGetEditSlotColor(out uint palette, out uint color);
     /// <summary>Customize::IsDragging (@0x140cd27f0): true while dragging an edit item on the avatar.</summary>
     bool IsDragging => false;
+    /// <summary>Customize::UpdateEditItems (@0x140cd1bf0): the edit item's drag on the avatar, once per frame.</summary>
+    void UpdateEditItems() { }
+    /// <summary>The window's close: a drag on the avatar ends and its mark goes.</summary>
+    void StopDrag() { }
     /// <summary>Customize::vfunc_24 (@0x140cd3c60, customize.cpp:2201) -> CloneItems::UpdateItem (:1045): keeps the dyed colour on RestoreUid / RestoreAll.</summary>
     void SyncItemById(int itemId) { }
     /// <summary>Customize::FUN_140cd3820 (@0x140cd3820, customize.cpp:2109-2117) -> RebuildEquipment: rebuilds clone snapshots from current worn equipment.</summary>
@@ -188,12 +192,13 @@ public sealed class ItemColoringDialogController : UiController
         BuildPage();
     }
 
-    /// <summary>vfunc_15 (@0x1419ac940, uiitemcoloringdialog.cpp:349-366): syncs camera edit enable with !Customize.IsDragging
-    /// and periodically plays the edit item's dye pose every 5-10 s.</summary>
+    /// <summary>vfunc_15 (@0x1419ac940, uiitemcoloringdialog.cpp:349-366): syncs camera edit enable with !Customize.IsDragging,
+    /// runs the edit item's drag on the avatar (after the camera here, unlike the other two windows) and periodically plays the edit item's dye pose every 5-10 s.</summary>
     public void Tick()
     {
         if (!Loaded || Closing || Customize == null) return;
         CameraEnable?.Invoke(!Customize.IsDragging);
+        Customize.UpdateEditItems();
         uint now = ClockMs();
         if (unchecked(now - poseTimerTick) > poseDelayMs)
         {
@@ -218,6 +223,7 @@ public sealed class ItemColoringDialogController : UiController
     {
         if (Closing) return;
         Closing = true;
+        Customize?.StopDrag();
         Loaded = false; PageBuilt = false;
         // vfunc_67 (@0x1419ac220, uiitemcoloringdialog.cpp:279): PlayDyePose before clearing state; leaving the scene then returns to idle
         PlayDyePose();

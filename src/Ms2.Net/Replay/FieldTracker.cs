@@ -22,7 +22,13 @@ public sealed record NpcAddedEvent(double Time, FieldAddNpc Npc) : ReplayEvent(T
     /// <summary>The FieldAddPet this npc came from (its <see cref="FieldAddPet.AsNpc"/>), null for a FieldAddNpc.</summary>
     public FieldAddPet Pet { get; init; }
 }
-public sealed record NpcRemovedEvent(double Time, int ObjectId, bool Dead) : ReplayEvent(Time);
+public sealed record NpcRemovedEvent(double Time, int ObjectId, bool Dead) : ReplayEvent(Time) {
+    /// <summary>A FieldRemovePet of a pet the field has (OnFieldRemovePet plays a sound, a FieldRemoveNpc does not).</summary>
+    public bool Pet { get; init; }
+}
+/// <summary>PlayNpcSound (CSceneStateGame::OnPlayNpcSound, scenestategame.cpp:7302): a voice at an npc, queued behind the npc's
+/// add, which the client has handled by then.</summary>
+public sealed record NpcSoundEvent(double Time, NpcSound Sound) : ReplayEvent(Time);
 /// <summary>SyncPetTamingPoint (CSceneStateGame::OnSyncPetTamingPoint @0x14171a5f0): a field pet's tamer (CPet::SetKind) and
 /// taming point (CPet::SetTamingPoint), only for a pet the field has (FindPetById).</summary>
 public sealed record PetTamingEvent(double Time, int PetId, int Kind, long Point) : ReplayEvent(Time);
@@ -207,9 +213,10 @@ public sealed class FieldTracker {
                 int id = PetObjectId.Read(p.Reader()).ObjectId;
                 bool pet;
                 lock (gate) { pet = petOwners.Remove(id); if (pet) npcs.Remove(id); }
-                if (pet) Events.Enqueue(new NpcRemovedEvent(Time, id, false));
+                if (pet) Events.Enqueue(new NpcRemovedEvent(Time, id, false) { Pet = true });
                 break;
             }
+            case Ms2.Net.Inbound.PlayNpcSound: Events.Enqueue(new NpcSoundEvent(Time, NpcSound.Read(p.Reader()))); break;
             case Ms2.Net.Inbound.SyncPetTamingPoint: {
                 // OnSyncPetTamingPoint @0x14171a5f0 (scenestategame.cpp:4068): FindPetById, nothing without a pet of the id; else
                 // SetKind(tamer), then SetTamingPoint(point)

@@ -13,6 +13,8 @@ namespace Ms2Godot;
 /// The field load creates them for the MS2Sound entities with a sound event that <see cref="EnvironmentSounds.MadeAtLoad"/>
 /// accepts (WorldService's entity add, worldservice_1.cpp:10336-10350): not a trigger object, and timeShowEnabled not set.
 /// A trigger sound of kind AMB starts only on its Trigger packet event (<see cref="SetTriggerSound"/>).
+/// An event that does not loop has no player here: it is played on a voice of the field's, once (an arena's cheers) or again
+/// and again (a field's sheep, a machine's sparks), see <see cref="Once"/>.
 /// </summary>
 public partial class AmbientSounds : Node3D
 {
@@ -43,6 +45,76 @@ public partial class AmbientSounds : Node3D
         public double StartedAt;   // when its event started (clock): a loop coming back plays where the event is by then
     }
 
+    /// <summary>
+    /// An entity whose event does not loop. The client starts it like the others, once (StartEnvironmentSounds, only while
+    /// CSoundEvent's started and stopped flags are both clear, soundeventmgr.cpp:1475): FMOD ends an event that plays once with
+    /// its sound, and one that repeats goes on (<see cref="SoundClip.Repeats"/>); an on of its trigger starts an ended one again.
+    /// It is a sound of the field's voices (<see cref="FieldAudio.PlayEventVoice(string, Vector3, float, float, Node3D, float)"/>),
+    /// which know its place on "(distance)" and its max playbacks, and it ends with them.
+    /// </summary>
+    sealed class Once
+    {
+        public string Event;
+        public Vector3 At;
+        public bool On = true, Decoded;
+        /// <summary>Set to start at the next frame with a listener.</summary>
+        public bool Due = true;
+        public int Voice;
+    }
+
+    readonly Dictionary<FieldEntity, Once> once = new();
+    int due;   // of them, those to start
+
+    /// <summary>The entities whose event does not loop, and the voice of one (0: none, or not started yet).</summary>
+    public int NotLooping => once.Count;
+    public int VoiceOf(FieldEntity e) => once.TryGetValue(e, out var o) ? o.Voice : 0;
+
+    void SetDue(Once o, bool on)
+    {
+        if (o.Due == on) return;
+        o.Due = on;
+        due += on ? 1 : -1;
+    }
+
+    /// <summary>Its event is not over: the sound of one that plays once still plays, one that repeats still has its voice (between
+    /// two of its sounds too; a newer sound may have taken it).</summary>
+    bool GoesOn(Once o) => GetParent() is FieldAudio fa && (library.RepeatsOf(o.Event) == null ? fa.VoicePlaying(o.Voice) : fa.HoldsVoice(o.Voice));
+
+    /// <summary>The field stays for another channel of its map. The client loads the map again there, which starts its sounds
+    /// again (WorldService's load, StartEnvironmentSounds): here the loops and what else still goes on are left as they are, and
+    /// one whose event is over starts again. A trigger's sound that is off stays off.</summary>
+    public void ResetForChannel()
+    {
+        foreach (var o in once.Values)
+            if (o.On && !GoesOn(o)) SetDue(o, true);
+    }
+
+    /// <summary>The decoded ones that are due start, once there is a listener to measure their distance from.</summary>
+    void StartOnce()
+    {
+        if (GetParent() is not FieldAudio { HasListener: true } fa) return;
+        foreach (var o in once.Values)
+        {
+            if (!o.Due || !o.Decoded) continue;
+            SetDue(o, false);
+            o.Voice = fa.PlayEventVoice(o.Event, o.At, 0, 1, null);
+        }
+    }
+
+    void CreateOnce(FieldEntity e, string id, Vector3 at)
+    {
+        var o = once[e] = new Once { Event = id, At = at };
+        due++;
+        Log.Add($"{e.Name} at {at} -> {id}, not looping");
+        var fa = GetParent() as FieldAudio;
+        Task.Run(() =>
+        {
+            try { if (!closed) fa?.PredecodeEvent(id); }
+            catch (Exception ex) { EngineCalls.Warn($"audio: {id}: {ex.Message}"); }   // its play decodes it
+            started.Enqueue(() => o.Decoded = true);
+        });
+    }
+
     readonly List<Sound> rolled = new();
     readonly RolloffGains gains = new(16);
 
@@ -61,7 +133,7 @@ public partial class AmbientSounds : Node3D
                 if (past) s.Player.StopVoice();
                 // FMOD's event kept running while virtual: back where it is by now, at its full level (EventFadeIn.LoopPosition)
                 else if (s.On && s.Player.Stream != null)
-                    s.Player.PlayFrom(EventFadeIn.LoopPosition(clock - s.StartedAt, s.LoopBegin, s.LoopEnd, s.Rate));
+                    s.Player.PlayFrom(EventFadeIn.LoopPosition((clock - s.StartedAt) * s.Clip.Rate, s.LoopBegin, s.LoopEnd, s.Rate));
             }
         }
     }
@@ -103,6 +175,14 @@ public partial class AmbientSounds : Node3D
     /// </summary>
     public void SetTriggerSound(FieldEntity e, bool on)
     {
+        if (once.TryGetValue(e, out var o))
+        {
+            // one whose event still goes on stays as it is at a second on; one that ended or lost its voice starts again (StopOrReset(1))
+            if (on) SetDue(o, !o.On || o.Due || !GoesOn(o));
+            else { SetDue(o, false); (GetParent() as FieldAudio)?.StopEffectSound(o.Voice, false); o.Voice = 0; }
+            o.On = on;
+            return;
+        }
         if (!sounds.TryGetValue(e, out var s))
         {
             if (on) Create(e);
@@ -124,7 +204,7 @@ public partial class AmbientSounds : Node3D
     }
 
     /// <summary>Whether the entity has a sound and it is set to play (null: no sound).</summary>
-    public bool? SoundOn(FieldEntity e) => sounds.TryGetValue(e, out var s) ? s.On : null;
+    public bool? SoundOn(FieldEntity e) => sounds.TryGetValue(e, out var s) ? s.On : once.TryGetValue(e, out var o) ? o.On : null;
 
     /// <summary>The entity's player, or null.</summary>
     public AudioStreamPlayer3D PlayerOf(FieldEntity e) => sounds.TryGetValue(e, out var s) ? s.Player : null;
@@ -133,14 +213,17 @@ public partial class AmbientSounds : Node3D
     {
         var id = e.Get("soundEventID");
         if (string.IsNullOrEmpty(id)) return;
-        var clip = library.ResolveEvent(id);
-        if (clip == null) { Log.Add($"{e.Name}: event {id} not found"); return; }
+        var ev = library.FindEvent(id);
+        if (ev == null) { Log.Add($"{e.Name}: event {id} not found"); return; }
         var pos = FieldBuilder.ToGodotPoint(e.Position);
+        if (ev.DefLoops is { Length: > 0 } loops && !loops[0]) { CreateOnce(e, id, pos); return; }
+        var clip = library.ResolveEvent(id);
+        if (clip == null) return;   // a silence picked: the loop is of nothing
         float max = clip.MaxDistance > 0 ? clip.MaxDistance : (float)e.Number("SoundRadius", 1500);
         float min = clip.MinDistance > 0 ? clip.MinDistance : 60;
         var player = new AmbientVoice
         {
-            Name = e.Name, Position = pos, VolumeDb = Mathf.LinearToDb(clip.Volume), Bus = SoundBuses.Of(clip),
+            Name = e.Name, Position = pos, VolumeDb = Mathf.LinearToDb(clip.Volume), PitchScale = clip.Rate, Bus = SoundBuses.Of(clip),
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance, UnitSize = min, MaxDistance = max,
         };
         var sound = sounds[e] = new Sound { Player = player, Clip = clip, At = new(pos.X, pos.Y, pos.Z), OldMin = min, OldMax = max };
@@ -380,6 +463,7 @@ public partial class AmbientSounds : Node3D
     {
         clock += GameClock.Real(delta);
         while (started.TryDequeue(out var start)) start();
+        if (due > 0) StartOnce();
     }
 
     /// <summary>A curve sound's volume for the listener now, and which side of its silent distance it is on.</summary>
