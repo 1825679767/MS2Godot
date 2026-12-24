@@ -245,8 +245,10 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
         (tabs, blinks) = ([.. tabs[..index], .. tabs[(index + 1)..]], [.. blinks[..index], .. blinks[(index + 1)..]]);
         CloseMenu();
         Mark(ChatDirty.Tabs);
-        if (index >= selectedTab && selectedTab < tabs.Length || tabs.Length == 0) return;
-        selectedTab = Math.Max(0, selectedTab - 1);
+        if (tabs.Length == 0) return;
+        bool chosen = index == selectedTab;
+        if (index < selectedTab || selectedTab == tabs.Length) selectedTab = Math.Max(0, selectedTab - 1);
+        if (chosen) blinks[selectedTab] = false;     // the tab in its place is the one in sight now
     }
 
     public void RenameTab(int index, string label)

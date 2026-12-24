@@ -147,7 +147,9 @@ public sealed class PhoneTalkPage(PhoneChat chat) : PhoneChatPage(chat), IChatVi
     {
         if (index < 0 || index >= tabs.Length) return;
         (tabs, blinks, closes) = (Without(tabs, index), Without(blinks, index), Without(closes, index));
-        if (!(index >= selectedTab && selectedTab < tabs.Length || tabs.Length == 0)) selectedTab = Math.Max(0, selectedTab - 1);
+        bool chosen = index == selectedTab;
+        if (tabs.Length > 0 && (index < selectedTab || selectedTab == tabs.Length)) selectedTab = Math.Max(0, selectedTab - 1);
+        if (chosen && tabs.Length > 0) blinks[selectedTab] = false;     // the tab in its place is the one in sight now
         Chat.CloseList();
         Chat.TabsMoved();
     }

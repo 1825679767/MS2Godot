@@ -461,4 +461,15 @@ public class PhoneChatTests
         chat.Remove(group);
         Assert.That((chat.IsOpen, chat.Shown, chat.TabCount), Is.EqualTo((true, (PhoneChatPage)talk, 2)));
     }
+
+    [Test]
+    public void ATabThatTakesTheDeletedOnesPlaceIsSeen()
+    {
+        talk.AddTab("Third", true, true);
+        chat.SelectTab(1);
+        talk.MarkWhisper(["Third"]);
+        Assert.That(talk.Marked(2), Is.True);
+        talk.RemoveTab(1);
+        Assert.That((talk.TabLabel(talk.ChosenTab), talk.Marked(1)), Is.EqualTo(("Third", false)));
+    }
 }
