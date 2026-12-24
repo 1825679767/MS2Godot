@@ -64,6 +64,17 @@ public class DungeonRewardWindowTests
         Assert.That(r.W.Stored, Is.Null);
     }
 
+    /// <summary>The global client plays no win sound with the result (GMS2 @0x14077f200): the photo's banner played it.</summary>
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public void TheWinSoundOfTheResultIsTheKoreanClients(bool gms2, int plays)
+    {
+        int n = 0;
+        var c = new DungeonRewardDialogController { IsGms2 = gms2, SystemSound = _ => n++ };
+        c.OnPacket(Result(11));
+        Assert.That(n, Is.EqualTo(plays));
+    }
+
     /// <summary>The photo and the result window wired as the HUD does, on a field with a banner.</summary>
     sealed class Both
     {
