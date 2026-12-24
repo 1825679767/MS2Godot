@@ -6,14 +6,14 @@ namespace Ms2Godot.Ui.Native;
 /// <summary>
 /// The enchant window (Ophelia's and Peachy's) drawn without its movie's scripts: the movie's own pictures, texts and clips, stepped by
 /// <see cref="EnchantWindowState"/>. What stands still or loops costs nothing: loops are slices the renderer plays; only the
-/// panel's motion and the result's film are stepped here (EnchantCanvas.Film.cs).
+/// panel's motion and the result's film are stepped here (<see cref="EnchantFilm"/>).
 /// </summary>
 public sealed partial class EnchantCanvas : NativeWindowCanvas
 {
     public const string Movie = "uiitemenchantdialog";
     static readonly StringName NodeName = "EnchantCanvas";
 
-    const string Head = "UIItemEnchantDialog_", Dialog = Head + "dialog", Ani = Head + "ani_enchant_reformation", Info = Head + "enchant_info",
+    const string Head = "UIItemEnchantDialog_", Dialog = Head + "dialog", Info = Head + "enchant_info",
         Bags = Head + "movie_itembag_reformation", Half = Head + "itembag_half", Bar = Head + "scrollbar", Toggle = Head + "slot_item_toggle",
         Mark = Toggle + "/m_selected", Ingredient = Head + "slot_ingredient", Equip = Head + "slot_equip_ingredient", Option = Head + "option",
         Gauge = Head + "enchantExpGauge", FailStack = Head + "enchantFailStack", Plus = Head + "btn_plus", Minus = Head + "btn_minus",
@@ -31,6 +31,7 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
 
     readonly EnchantWindowHost host;
     readonly EnchantWindow win;
+    readonly EnchantFilm film;
     readonly BagSlotLook look = new();
     readonly DrawLayer[] slots = new DrawLayer[AllSlots];
     readonly Part[] marks = new Part[BagSlots];
@@ -46,6 +47,7 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
         : base(Movie, host, host.Window, assets, art, image, missing)
     {
         (this.host, win) = (host, host.Window);
+        film = new EnchantFilm(this, pics, assets.Str, win);
         Name = NodeName;
     }
 
@@ -79,7 +81,7 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
         pics.Get(Clock, 1);
         pics.Sweep(Equip + "/*");
         pics.Sweep(Gauge + "/m_effect", added: true);
-        AskFilm(pics);
+        EnchantFilm.Ask(pics);
     }
 
     // ---- layers
@@ -87,7 +89,10 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
     protected override void Make()
     {
         back = NewLayer();
-        MakePanel();
+        film.Make(null, PanelAt);
+        (slots[ChosenSlot], slots[OutcomeSlot]) = (film.Chosen, film.Outcome);
+        grid = NewLayer(film.Grid);
+        MakeList(film.Grid);
         var sides = NewLayer();
         DrawPicture(sides, SidesOf(pics), Vector2.Zero);
         button = NewPart(Button, 0, DrawButton);
@@ -136,7 +141,7 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
         stackUp = NewPart(Plus, 0, DrawPart, NewLayer(list));
         stackDown = NewPart(Minus, 0, DrawPart, NewLayer(list));
     }
-    DrawLayer equipLight, counts;
+    DrawLayer grid, equipLight, counts;
 
     static void Put(DrawLayer l, Vector2 at) => RenderingServer.CanvasItemSetTransform(l.Id, new Transform2D(0, at));
     void DrawPart(Part p) => DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), Vector2.Zero);
@@ -168,13 +173,13 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
     {
         var d = win.TakeDirty();
         if (!Filled) DrawBack();
-        if ((d & EnchantDirty.Result) != 0) DrawResult();
+        if ((d & EnchantDirty.Result) != 0) { DrawSlot(OutcomeSlot); film.DrawResult(); }
         if ((d & EnchantDirty.Info) != 0) DrawSlot(ChosenSlot);
         if ((d & (EnchantDirty.Info | EnchantDirty.Values)) != 0) DrawList();
         if ((d & (EnchantDirty.Info | EnchantDirty.Values | EnchantDirty.Catalysts)) != 0) DrawIngredients();
         if ((d & (EnchantDirty.Info | EnchantDirty.Stack)) != 0) DrawStack();
         if ((d & (EnchantDirty.Info | EnchantDirty.Gauge)) != 0) DrawGauge();
-        if ((d & (EnchantDirty.Motion | EnchantDirty.Info | EnchantDirty.Result)) != 0) StepPanel();
+        if ((d & (EnchantDirty.Motion | EnchantDirty.Info | EnchantDirty.Result)) != 0) film.Step();
         if ((d & EnchantDirty.Items) != 0) DrawBag(false);
         if ((d & EnchantDirty.Catalysts) != 0) DrawBag(true);
         if ((d & (EnchantDirty.Items | EnchantDirty.ItemBar)) != 0) DrawBar(itemBar, win.ItemScroll, EnchantPart.ItemUp, EnchantPart.ItemDown, EnchantPart.ItemThumb);

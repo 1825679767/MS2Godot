@@ -38,7 +38,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
     readonly Func<HtmlImage, TextNode.ImageBox> box;                // a picture inside a text with markup
-    protected readonly UiAssets assets;
+    protected internal readonly UiAssets assets;
     protected internal readonly NativePictures pics;
     protected readonly Func<string, Texture2D> image;
     CanvasItemMaterial add;
@@ -198,7 +198,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     // ---- canvas items
 
     /// <summary>A layer over the ones made before it. One <paramref name="inside"/> another moves, fades and is cut with that.</summary>
-    protected DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
+    protected internal DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
     {
         var l = new DrawLayer(inside?.Id ?? GetCanvasItem(), layers.Count, additive ? add : null);
         layers.Add(l);
@@ -206,7 +206,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
+    protected internal DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
         var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
@@ -449,7 +449,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
     /// down the field. <paramref name="shrinks"/>: the movie's field makes any text smaller until it fits
     /// (TextFieldEx.setTextAutoSize "shrink").</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false)
+    protected internal void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
@@ -461,7 +461,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     /// <summary>A text whose long lines go on in the next one, whatever the layout calls the field. At a larger text size it grows
     /// only as far as the field has the height for all its lines.</summary>
-    protected void DrawAllLines(DrawLayer l, PictureText t, string s, Vector2 at)
+    protected internal void DrawAllLines(DrawLayer l, PictureText t, string s, Vector2 at)
     {
         if (string.IsNullOrEmpty(s)) return;
         var style = StyleOf(t with { Style = t.Style.Wrapped() });
@@ -537,7 +537,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return grown[t.Style] = k > 1.001f ? s.Sized(s.Grown * k) : s;
     }
 
-    protected static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);
+    protected internal static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);
 
     /// <summary>Asks for the frame each state of a part rests at (<see cref="NativeWindowArt.Start"/>).</summary>
     protected static void Rests(NativePictures pics, string symbol, Action<int> get = null)
