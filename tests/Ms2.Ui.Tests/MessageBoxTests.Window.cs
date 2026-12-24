@@ -490,6 +490,29 @@ public partial class MessageBoxTests
 
     [Test]
     [GameData]
+    public void TheWordsOfAnAddressStayInOneLine()
+    {
+        var s = Drawn();
+        s.Window.Measure = (e, text, width) => e.Symbol == MessageBoxLayout.RoomLabel ? (18, 18) : (18, 22);
+        BoxPlace[] Row()
+        {
+            MessageBoxQueue.Clear(0);
+            MessageBoxQueue.Show(Sample(0xc, "Which room?"));
+            return s.Window.Laid.Places.Where(p => p.Of.Item is BoxItem.Input or BoxItem.Text).OrderBy(p => p.X).ToArray();
+        }
+        foreach (var p in Row()) Assert.That((p.X, p.Y, p.Width), Is.EqualTo((p.Of.X, p.Of.Y, p.Of.Width)), "as in the original where they fit");
+        double before = s.Window.Laid.Height;
+        s.Window.Measure = (e, text, width) => e.Symbol == MessageBoxLayout.RoomLabel ? (width < 57 ? 54 : 27, 27) : (27, 27);
+        var row = Row();
+        Assert.That(row, Has.Length.EqualTo(4));
+        foreach (var p in row.Where(p => p.Of.Item == BoxItem.Text)) Assert.That((p.Width, p.Content), Is.EqualTo((57, 27)));
+        foreach (var (p, q) in row.Zip(row.Skip(1))) Assert.That(q.X - p.X - p.Width, Is.EqualTo(q.Of.X - p.Of.X - p.Of.Width).Within(0.01), "as far apart as in the original");
+        Assert.That(row[0].X - row[0].Of.X, Is.EqualTo(-16).Within(0.01), "the row stays in the middle");
+        Assert.That(s.Window.Laid.Height, Is.EqualTo(before));
+    }
+
+    [Test]
+    [GameData]
     public void TheButtonsAreAsWideAsTheLongestLabelAsksFor()
     {
         var s = Drawn();

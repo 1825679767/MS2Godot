@@ -325,6 +325,7 @@ public sealed class MessageBoxLayout
             foreach (var p in laid.Places) if (p.Of.Item == BoxItem.Needed) p.X += free;
         }
         PlaceButtons(laid, box, wide);
+        if (box.Type == MessageBoxContent.InputRoom) RoomRow(laid, box, measure);
 
         texts.Sort((a, b) => a.Place.Of.Y.CompareTo(b.Place.Of.Y));
         foreach (var (place, text) in texts)
@@ -373,6 +374,35 @@ public sealed class MessageBoxLayout
         return laid;
     }
 
+    /// <summary>What the row of an address keeps free on each side of the box.</summary>
+    const double RoomSide = 15;
+
+    /// <summary>The two fields of an address with a word behind each: a word that is longer than its place takes more width, never two
+    /// lines, and the row stays in the middle of the box.</summary>
+    static void RoomRow(Laid laid, MessageBoxContent box, Measure measure)
+    {
+        var row = laid.Places.FindAll(p => p.Of.Item == BoxItem.Input || p.Of.Symbol == RoomLabel);
+        row.Sort((a, b) => a.X.CompareTo(b.X));
+        double free = laid.Width - 2 * RoomSide - (row[^1].X + row[^1].Width - row[0].X), more = 0;
+        foreach (var p in row)
+        {
+            p.X += more;
+            if (p.Of.Item == BoxItem.Input) continue;
+            string text = TextOf(p.Of, box);
+            while (true)
+            {
+                var (height, line) = measure(p.Of, text, p.Width);
+                bool one = height < 1.5 * line || height <= 0;
+                // higher letters stay beside the middle of the field
+                if (one) p.Y = Math.Min(p.Y, row[0].Y + row[0].Height / 2 + 1 - TextTop - height / 2);
+                if (one || more >= free) break;
+                p.Width += 2;
+                more += 2;
+            }
+        }
+        foreach (var p in row) p.X -= more / 2;
+    }
+
     const double UnderCheck = 13, UnderCheckLines = 9, UnderField = 8;
 
     /// <summary>The field of the box with a check stands under the check's label, as near as that is high; the box grows only when the
@@ -382,6 +412,8 @@ public sealed class MessageBoxLayout
         check.Height = Math.Max(check.Height, needed);
         if (laid.Find(BoxItem.Input) is not { } field || laid.Find(BoxItem.Dark) is not { } dark) return;
         field.Y = Math.Floor(check.Y + height + (lines ? UnderCheckLines : UnderCheck));
+        // the row that is pressed ends where the field begins
+        check.Height = Math.Min(check.Height, field.Y - check.Y);
         double lacks = field.Y + field.Height + UnderField - dark.Y - dark.Height;
         if (lacks <= 0) return;
         Grow(laid, field, lacks);
@@ -412,8 +444,6 @@ public sealed class MessageBoxLayout
         var steps = laid.Places.FindAll(p => p.Of.Item == BoxItem.Step);
         if (steps.Count < 2 || steps[1].X - steps[0].X >= finger) return;
         double x = (laid.Width - finger * steps.Count) / 2;
-        // the row that is pressed ends where the field begins
-        check.Height = Math.Min(check.Height, field.Y - check.Y);
         foreach (var p in steps) { p.X = x + (finger - p.Width) / 2; x += finger; }
     }
 
@@ -452,6 +482,7 @@ public sealed class MessageBoxLayout
         if (laid.Message is not { } m) return;
         double end = m.Y;
         foreach (var p in laid.Places) if (p.Of.Item == BoxItem.Radio && p.Of.Y < m.Of.Y) end = Math.Max(end, p.Y + p.Height);
+        if (end <= m.Y) return;
         double covered = end - m.Y;
         if (!touch)
         {
@@ -490,7 +521,6 @@ public sealed class MessageBoxLayout
         var row = laid.Places.FindAll(p => p.Of.Item == BoxItem.Button);
         if (row.Count == 0) return;
         if (box.Type == MessageBoxContent.Vertical)
-        if (end <= m.Y) return;
         {
             for (int i = 0; i < row.Count; i++) row[i].Y += i * row[i].Height;
             laid.Height += (row.Count - 3) * row[0].Height;
