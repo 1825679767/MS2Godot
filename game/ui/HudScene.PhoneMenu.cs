@@ -59,24 +59,29 @@ public partial class HudScene
         if (phoneMenuFor != null && popupMenu is { IsClosed: false } && phoneMenuFor != PhoneMenuNow) popupMenu.ClosePopup();
     }
 
+    const float OwnFigure = 150f;       // the height of one's own figure, in the field's units
     const float PlayerTapMm = 1.5f;      // so far beside a player a tap still means it
 
     /// <summary>A tap on another player in the world opens its menu, by the rules of the right click there (<see cref="OnFieldRightMouseDown"/>).
-    /// Only on a phone, and not where the click has something of its own under it.</summary>
+    /// Only on a phone, and not where the click has something of its own under it, in a fight or beside another finger on the controls: the
+    /// open menu takes the move and skill keys. One's own figure in front of the other player keeps the tap a click.</summary>
     bool TouchPlayerTap(Vector2 at)
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live || !PhoneMenuChosen || Field.Active?.MousePicksAt(at) == true) return false;
-        if (!FieldPopupAllowed(out _, out var camera)) return false;
-        float best = PlayerTapMm * touchLayout.PxPerMm;
-        int id = 0;
+        if (!TouchRoute.TapMayOpenMenu(TouchFight, touchReader.AnyFinger) || !FieldPopupAllowed(out var me, out var camera)) return false;
+        var tap = new PlayerTap(new(at.X, at.Y), PlayerTapMm * touchLayout.PxPerMm);
         foreach (var pc in live.FieldPcsNow)
         {
-            if (pc.Root is not { } root || !IsInstanceValid(root)) continue;
-            Vector3 foot = root.GlobalPosition, head = pc.Anchor();
-            if (camera.IsPositionBehind(foot) || camera.IsPositionBehind(head)) continue;
+            if (pc.Root is { } root && IsInstanceValid(root)) Figure(ref tap, pc.ObjectId, root.GlobalPosition, pc.Anchor(), live.PcUnseen(pc.ObjectId));
+        }
+        Figure(ref tap, 0, me.GlobalPosition, me.GlobalPosition + Vector3.Up * OwnFigure, false);
+        int id = tap.Id;
+
+        void Figure(ref PlayerTap tap, int who, Vector3 foot, Vector3 head, bool unseen)
+        {
+            if (camera.IsPositionBehind(foot) || camera.IsPositionBehind(head)) return;
             Vector2 a = camera.UnprojectPosition(foot), b = camera.UnprojectPosition(head);
-            float d = TouchRoute.Beside(new(at.X, at.Y), new(a.X, a.Y), new(b.X, b.Y));
-            if (d < best) (best, id) = (d, pc.ObjectId);
+            tap.Add(who, new(a.X, a.Y), new(b.X, b.Y), unseen);
         }
         if (id == 0 || live.PopupTargetOf(id, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } target) return false;
         PhoneWindows.Pressed(at);

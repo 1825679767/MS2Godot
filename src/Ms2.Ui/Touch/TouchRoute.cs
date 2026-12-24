@@ -59,6 +59,10 @@ public static class TouchRoute
     /// the finger, else what a click there picks (an npc, a portal, an object), else the nearest one beside the finger.</summary>
     public static int Marked(int under, int beside, bool clickPicks) => under != 0 ? under : clickPicks ? 0 : beside;
 
+    /// <summary>A tap on another player opens its menu, which takes the move and skill keys: not in a fight, and not while another finger
+    /// steers, aims or turns the camera.</summary>
+    public static bool TapMayOpenMenu(bool fight, bool otherFinger) => !fight && !otherFinger;
+
     /// <summary>How far a tap is from a standing figure, from its feet to its head on the screen; 0 or less on it. A figure is taken to be
     /// a bit more than half as wide as it is high.</summary>
     public static float Beside(System.Numerics.Vector2 at, System.Numerics.Vector2 foot, System.Numerics.Vector2 head)
@@ -67,5 +71,21 @@ public static class TouchRoute
         float high = up.Length();
         float t = high > 0f ? Math.Clamp(System.Numerics.Vector2.Dot(at - foot, up) / (high * high), 0f, 1f) : 0f;
         return System.Numerics.Vector2.Distance(at, foot + up * t) - high * 0.3f;
+    }
+}
+
+/// <summary>Which player a tap in the world means: the figure it is deepest in or nearest to, within a distance. The own figure counts too,
+/// as 0: where that is nearest the tap means nobody.</summary>
+public struct PlayerTap(System.Numerics.Vector2 at, float within)
+{
+    float best = within;
+    public int Id { get; private set; }
+
+    /// <param name="unseen">The screen does not show the player: a tap must not tell that it is there.</param>
+    public void Add(int id, System.Numerics.Vector2 foot, System.Numerics.Vector2 head, bool unseen = false)
+    {
+        if (unseen) return;
+        float d = TouchRoute.Beside(at, foot, head);
+        if (d < best) (best, Id) = (d, id);
     }
 }
