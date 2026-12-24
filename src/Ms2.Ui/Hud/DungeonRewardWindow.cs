@@ -17,6 +17,10 @@ public sealed class DungeonRewardWindow
     public Func<DungeonRewardDialogController, bool> Open = _ => true;
     /// <summary>The window is open (not IsClosed).</summary>
     public Func<bool> IsOpen = () => false;
+    /// <summary>The global client's OnPacket (GMS2 @0x14077f200) stores the state and leaves the window closed while the closing photo of the
+    /// dungeon is up or on its way (GMS2 @0x140774da0); the photo's close asks for the window (<see cref="OnOpenRequested"/>). The Korean
+    /// client opens it at once.</summary>
+    public Func<bool> HeldBack = () => false;
     /// <summary>Closes the open window and drops its movie.</summary>
     public Action CloseWindow = () => { };
 
@@ -36,7 +40,7 @@ public sealed class DungeonRewardWindow
             if (packet.Mode == 2) Stored = c;
             return;
         }
-        if (!Open(c)) Stored = c;
+        if (HeldBack() || !Open(c)) Stored = c;
         else shown = c;
     }
 

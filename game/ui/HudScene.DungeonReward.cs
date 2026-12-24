@@ -30,6 +30,7 @@ public partial class HudScene
         Open = OpenDungeonReward,
         IsOpen = () => DungeonRewardOpen,
         CloseWindow = CloseDungeonReward,
+        HeldBack = () => Ms2Godot.Net.LiveSession.Instance?.GameProfile?.IsGms2 == true && ClosingPhotoWindow().OpenOrPending,
     };
 
     /// <summary>OnPacket (@0x140e22130, :386): close an open window, reset, then the mode's state and open.</summary>

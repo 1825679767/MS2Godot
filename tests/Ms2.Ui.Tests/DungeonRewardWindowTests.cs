@@ -60,6 +60,26 @@ public class DungeonRewardWindowTests
         Assert.That(r.W.Stored, Is.Null);
     }
 
+    /// <summary>The global client keeps a result that comes under the closing photo until the photo closes (GMS2 @0x14077f200); the newest
+    /// one counts, and one after the photo opens at once.</summary>
+    [Test]
+    public void AResultUnderTheClosingPhotoWaitsForItsClose()
+    {
+        var r = new Rig();
+        bool photo = true;
+        r.W.HeldBack = () => photo;
+        r.W.OnPacket(Result(11));
+        r.W.OnPacket(Result(22));
+        Assert.That(r.Log, Is.EqualTo(new[] { "close", "close" }));
+        Assert.That(r.W.Stored?.Seconds, Is.EqualTo(22));
+        photo = false;
+        r.W.OnOpenRequested();
+        Assert.That(r.Opened.Select(c => c.Seconds), Is.EqualTo(new[] { 22 }));
+        Assert.That(r.W.Stored, Is.Null);
+        r.W.OnPacket(Result(33));
+        Assert.That(r.Opened.Select(c => c.Seconds), Is.EqualTo(new[] { 22, 33 }));
+    }
+
     [Test]
     public void AModeTwoPacketOnlyStoresAndTheOpenRequestShowsThatState()
     {
