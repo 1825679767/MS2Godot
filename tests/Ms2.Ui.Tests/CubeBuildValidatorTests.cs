@@ -613,6 +613,67 @@ public class CubeBuildValidatorTests
         IsFail(CubeBuildValidator.Build(c, Cell, Item(id)), code);
     }
 
+    // every answer that changes what stands on the plot moves the count (scenestategame.cpp's OnResponseCube 0xa, 0xc, 0xf and
+    // OnLoadCubes 0), whoever asked for it: a builder's undo, a loaded design and another player's step are these same answers
+    [TestCase("building")]
+    [TestCase("maid")]
+    [TestCase("trigger tool")]
+    [TestCase("install npc")]
+    public void EachAnswerThatChangesThePlotMovesTheCount(string kind)
+    {
+        int id = Limited(kind);
+        HouseLimits(2);
+        int mode = kind switch { "building" => CubePlaceLimits.Building, "maid" => CubePlaceLimits.Maid,
+            "trigger tool" => CubePlaceLimits.TriggerTool, _ => CubePlaceLimits.InstallNpc };
+        bool? Room() => c.Limits.HasRoom(c, mode);
+        int a = CubeCell.Key(5, 5, 1), b = CubeCell.Key(6, 5, 1);
+        Place((5, 5, 1), id);
+        Place((6, 5, 1), Obj);
+        Assert.That(Room(), Is.True, "one of two");
+        Assert.That(map.Replace(b, Item(id), items.ContainsKey), Is.True);
+        Assert.That(Room(), Is.False, "another cube became the kind");
+        Assert.That(map.Replace(a, Item(Obj), items.ContainsKey), Is.True);
+        Assert.That(Room(), Is.True, "one of the kind became another cube");
+        Assert.That(map.Replace(a, Item(id), items.ContainsKey), Is.True);
+        Assert.That(Room(), Is.False, "the replace undone");
+        Place((7, 5, 1), id);
+        Assert.That(Room(), Is.False, "above the limit (three of two)");
+        Assert.That(map.RemoveCube(b), Is.True);
+        Assert.That(Room(), Is.False, "back at the limit");
+        Assert.That(map.RemoveCube(a), Is.True);
+        Assert.That(Room(), Is.True);
+        Place((5, 5, 1), id);
+        Assert.That(Room(), Is.False, "the removal undone");
+        // the plot of another account, the account's own again
+        c.AccountId = Other;
+        Assert.That(Room(), Is.False, "no own plot");
+        Assert.That(map.RemoveCube(a), Is.True);
+        c.AccountId = Acct;
+        Assert.That(Room(), Is.True);
+        // a wider area moves no cube and no group
+        Assert.That(map.Apply(new ResponseCubeResize(ResponseCubeResize.ModeArea, 0, 12, null)), Is.True);
+        Assert.That(Room(), Is.True);
+        // another field's cubes
+        c.Cubes = new CubeCellMap { ItemDataOf = Get };
+        Assert.That(Room(), Is.False);
+        c.Cubes = map;
+        Assert.That(Room(), Is.True);
+    }
+
+    // fd8 holds a std::set<int>: a column with two of the group's cubes is counted from the lower one, whichever the map gave first
+    [Test]
+    public void AColumnIsCountedFromItsLowestCube()
+    {
+        int maid = Limited("maid");
+        HouseLimits(1);
+        map.AddMapCube((20, 20, 2), new Vector3(3000, 3000, 300), new CubeTraits { Kind = 1, Group = 1 });
+        map.AddMapCube((20, 20, 0), new Vector3(3000, 3000, 0), new CubeTraits { Kind = 1, Group = 1 });
+        Place((20, 20, 7), maid);
+        Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.True, "five cells above the ground end at 5");
+        Place((20, 20, 1), maid);
+        Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.False);
+    }
+
     [Test]
     public void AMaidNeedsTheGroundRightUnderIt()
     {

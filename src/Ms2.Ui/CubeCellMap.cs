@@ -529,7 +529,7 @@ public sealed class CubeCellMap : ICubeCells
     /// <summary>
     /// FUN_1410d27c0 (@0x1410d27c0, :4603-4665): the first group in fd8's (ascending) order whose (group, field) plot is the
     /// owner's and that the field's UGC map has (<paramref name="groupRow"/>) gives the limit (<paramref name="limitOf"/>) and
-    /// the count: over the group's cells, each (x, y) once, the cubes 1 to the height above it that <paramref name="counts"/>
+    /// the count: over the group's cells, each (x, y) once from its lowest key, the cubes 1 to the height above it that <paramref name="counts"/>
     /// takes; the height is the house's indoors, the group's heightLimit outdoors. Without the map's table: 0 / 0 (false).
     /// True when the limit is above the count.
     /// </summary>
@@ -548,11 +548,13 @@ public sealed class CubeCellMap : ICubeCells
         if (row == null) return false;
         int height = indoor ? Height : heightOf(row);
         limit = limitOf(row);
-        var seen = new HashSet<(int, int)>();
+        // fd8's set is a std::set<int>: of a column's keys the client takes the smallest, ours holds them in the map's order
+        var columns = new Dictionary<int, int>();
         foreach (int key in groupKeys[best])
+            if (!columns.TryGetValue(key & 0xffff, out int first) || key < first) columns[key & 0xffff] = key;
+        foreach (int key in columns.Values)
         {
             var c = CubeCell.Unpack(key);
-            if (!seen.Add((c.X, c.Y))) continue;
             for (int h = 1; h <= height; h++)
                 if (TryCubeItemAtKey(CubeCell.Key(c.X, c.Y, c.Z + h), out var item) && counts(item.ItemId)) count++;
         }
