@@ -118,12 +118,15 @@ public partial class HudScene
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
-        FoldTouchMovie(sidePopupMovie, map || compact && touchOpen == TouchOpen.Menu);
+        bool popupAway = map || phoneChatOpen || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
+        FoldTouchMovie(sidePopupMovie, popupAway);
+        if (sidePopup != null) sidePopup.Away = popupAway;
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
         FoldTouchMovie(killCount, map);
         FoldTouchMovie(survivalKillLogMovie, map);
         FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
         FoldTouchMovie(questGuide, map || phoneChatOpen || TouchAway(TouchHudPart.Quests));
+        FoldTouchMovie(globalPortalMovie, phoneChatOpen);       // the event's entrance stands over a left-handed chat's line
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }
@@ -296,7 +299,7 @@ public partial class HudScene
     /// take no skill, and the bar may lie on them while the window is open. Without it a drag off the round button empties a slot (<see cref="TouchAct.SlotOff"/>).</summary>
     bool TouchBarWanted(double delta)
     {
-        bool open = skillBookMovie != null || InventoryOpen, now = open && !touchAssigning;
+        bool open = BarTakesDrags, now = open && !touchAssigning;
         touchAssigning = touchReader.Arranging = open;
         if (!open) touchReader.KeepOn(0f, 0f, 0f, 0f);
         if (!open || !touchLayout.IsCompact) return open;
