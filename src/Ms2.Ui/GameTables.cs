@@ -2271,21 +2271,20 @@ public sealed partial class GameTables
     /// <summary>CItemDataTable::GetBlackMarketSearchable (Table/blackMarketSearchableItemID.xml, named by string table 1), read on first use.
     /// Data with a file per item has no such table: its list is collected from the item files in the background
     /// (<see cref="BlackMarketItemIds"/>) and holds no name until it is there. A collection that failed is tried again at the
-    /// next use (the next time the window is made).</summary>
+    /// next use (the next time the window opens).</summary>
     public BlackMarketSearchable BlackMarketSearchable
     {
         get
         {
-            if (blackMarketSearchable is { } had) return had;
+            if (blackMarketSearchable is { Failed: false } had) return had;
             if (packs == null) return blackMarketSearchable = BlackMarketSearchable.Empty;
             if (TablePath.Resolve(packs, "blackMarketSearchableItemID.xml") is { } entry)
                 return blackMarketSearchable = new BlackMarketSearchable(GameStrings.Parse(packs.Read("Xml", entry)), ItemName);
             var items = Items;
-            return blackMarketSearchable = BlackMarketSearchable.Collect(() => BlackMarketItemIds.Of(packs, items), ItemName, (list, stopped) =>
+            return blackMarketSearchable = BlackMarketSearchable.Collect(() => BlackMarketItemIds.Of(packs, items), ItemName, (_, stopped) =>
             {
                 if (stopped == null) return;
                 CacheStore.Logged?.Invoke(new CacheStore.Outcome { Piece = BlackMarketItemIds.Piece, Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message });
-                Interlocked.CompareExchange(ref blackMarketSearchable, null, list);
             });
         }
     }

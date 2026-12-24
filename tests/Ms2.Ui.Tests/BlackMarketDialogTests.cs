@@ -1675,6 +1675,23 @@ public class BlackMarketDialogTests
         r.H.Set(input, "text", "an");
         r.C.UpdateNameCandidates();
         Assert.That(Candidates(), Is.SameAs(kept), "without the focus nothing changes");
+        // names still being collected (data without the table): the typed text gets them as they arrive, not at the next key
+        using (var go = new ManualResetEventSlim())
+        using (var ended = new ManualResetEventSlim())
+        {
+            r.C.Searchable = BlackMarketSearchable.Collect(() => { go.Wait(); return new[] { 2, 5, 6 }; }, SearchableName, (_, _) => ended.Set());
+            r.H.Set(input, "focused", true);
+            r.C.UpdateNameCandidates();
+            Assert.That(Rows(), Is.Empty);
+            r.C.Process();
+            go.Set();
+            Assert.That(ended.Wait(10000), Is.True);
+            r.C.Process();
+            Assert.That(Rows(), Is.EqualTo(new[] { ("Banana", 5u) }));
+            kept = Candidates();
+            r.C.Process();
+            Assert.That(Candidates(), Is.SameAs(kept), "once");
+        }
         Assert.That(r.Sent, Is.Empty);
         Assert.That(r.H.RT.Errors, Is.Empty);
     }

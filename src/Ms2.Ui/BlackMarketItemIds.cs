@@ -21,8 +21,10 @@ namespace Ms2.Ui;
 ///  - its transfer type is 0 or 6 (@0x1403507d0), or its tradable count is 1 or more, both in the form the features
 ///    GlobalTransferType and GlobalTransferTypeNA pick;
 ///  - string table 1 names it (<see cref="BlackMarketSearchable"/> does this part: the names are the language's).
-/// The map takes the later id of two items of one name, so the files' order counts: INFERRED to be the order of their paths
-/// (the client asks its archive's file search, whose order is not read).
+/// The map takes the later id of two items of one name, so the files' order counts: the archive's file search (FindFiles
+/// @0x1402aef70) walks a std::map of its entries keyed by their paths, the byte order of the paths. An item something asks
+/// for before the client's thread reaches its file is named at that moment and passed over after (LoadItemData), so between two
+/// items of one name the client's answer may differ from start to start; the order of the files is the one kept here.
 /// The ids are read once per install: one small file in the install's cache store, keyed by the archive, the features, the
 /// locale and the code, so only the dictionary's items are read, and those not at a later start.
 /// </summary>

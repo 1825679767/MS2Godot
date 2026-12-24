@@ -44,10 +44,12 @@ public class BlackMarketNamesTests
         var into = new List<BlackMarketSearchable.Entry>();
         list.Match("S", into);
         Assert.That(list.Entries, Is.Empty);
+        Assert.That((list.Pending, list.Failed), Is.EqualTo((true, false)));
         Assert.That(into, Is.Empty, "a search before the list is there finds nothing");
         go.Set();
         Assert.That(ended.Wait(10000), Is.True);
         Assert.That(stopped, Is.Null);
+        Assert.That((list.Pending, list.Failed), Is.EqualTo((false, false)));
         Assert.That(reader, Is.Not.Zero.And.Not.EqualTo(Environment.CurrentManagedThreadId));
         Assert.That(list.Entries.Select(e => (e.Name, e.Id)), Is.EqualTo(new[] { ("Apple", 3), ("Sword", 2) }));
     }
@@ -63,6 +65,31 @@ public class BlackMarketNamesTests
         Assert.That((stopped as IOException)?.Message, Is.EqualTo("gone"));
         Assert.That(told, Is.SameAs(list));
         Assert.That(list.Entries, Is.Empty);
+        Assert.That((list.Pending, list.Failed), Is.EqualTo((false, true)));
+    }
+
+    /// <summary>A collection that failed, however soon, is started again at the next use.</summary>
+    [GameData]
+    [Test]
+    public void AFailedCollectionIsTriedAgain()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        if (TablePath.Resolve(packs, "blackMarketSearchableItemID.xml") != null) Assert.Ignore("this data has the table");
+        var tables = new GameTables(packs, "en");
+        var (of, logged) = (CacheStore.Of, CacheStore.Logged);
+        try
+        {
+            using var told = new SemaphoreSlim(0);
+            CacheStore.Of = _ => throw new IOException("gone");
+            CacheStore.Logged = o => { if (o.Piece == BlackMarketItemIds.Piece) told.Release(); };
+            var first = tables.BlackMarketSearchable;
+            Assert.That(told.Wait(10000), Is.True);
+            Assert.That(first.Failed, Is.True);
+            var second = tables.BlackMarketSearchable;
+            Assert.That(second, Is.Not.SameAs(first));
+            Assert.That(told.Wait(10000), Is.True);
+        }
+        finally { (CacheStore.Of, CacheStore.Logged) = (of, logged); }
     }
 
     /// <summary>The ids of the player's data: collected once and read from the install's cache after, every one an item of the

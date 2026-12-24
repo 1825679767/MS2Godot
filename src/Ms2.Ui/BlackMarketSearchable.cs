@@ -26,6 +26,12 @@ public sealed class BlackMarketSearchable
     public static readonly BlackMarketSearchable Empty = new(null, _ => "");
 
     volatile Entry[] entries = Array.Empty<Entry>();
+    volatile bool pending, failed;
+
+    /// <summary>The names are still being collected.</summary>
+    public bool Pending => pending;
+    /// <summary>The collection was stopped by an exception: the list is empty and stays so.</summary>
+    public bool Failed => failed;
 
     public BlackMarketSearchable(XDocument doc, Func<int, string> itemName) => entries = Named(TableIds(doc), itemName);
 
@@ -38,12 +44,13 @@ public sealed class BlackMarketSearchable
     /// </summary>
     public static BlackMarketSearchable Collect(Func<IEnumerable<int>> ids, Func<int, string> itemName, Action<BlackMarketSearchable, Exception> done)
     {
-        var list = new BlackMarketSearchable();
+        var list = new BlackMarketSearchable { pending = true };
         new Thread(() =>
         {
             Exception stopped = null;
             try { list.entries = Named(ids(), itemName); }
-            catch (Exception e) { stopped = e; }   // the search works without the list; an exception here would end the game
+            catch (Exception e) { stopped = e; list.failed = true; }   // the search works without the list; an exception here would end the game
+            list.pending = false;
             done?.Invoke(list, stopped);
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "black market names" }.Start();
         return list;

@@ -1247,7 +1247,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         {
             page = itemList = inputName = null;
             request.Reset();
-            cond = null; pending = 0; sendPending = false; optionId = -1; optionsBuilt = false; autoCompleteName = false;
+            cond = null; pending = 0; sendPending = false; optionId = -1; optionsBuilt = false; autoCompleteName = false; namesAwaited = false;
             tabs.Clear();
         }
 
@@ -1266,6 +1266,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// </summary>
         public void UpdateNameCandidates()
         {
+            namesAwaited = false;
             if (!autoCompleteName) return;
             if (inputName == null || Rt.ToNumber(Host.Get(inputName, "focused")) <= 0) return;
             string text = Rt.ToString(Host.Get(inputName, "text")) ?? "";
@@ -1273,6 +1274,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (text.Length > 0)
             {
                 matches.Clear();
+                namesAwaited = d.Searchable.Pending;   // before the match: names that arrive in between are asked for again
                 d.Searchable.Match(text, matches);
                 foreach (var m in matches) Host.Invoke(candidates, "push", Host.Obj(("label", m.Name), ("id", (uint)m.Id)));
                 matches.Clear();
@@ -1280,11 +1282,16 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             Host.Invoke(inputName, "setCandidates", candidates);
         }
 
+        /// <summary>The text was typed while the names were still being collected (<see cref="BlackMarketSearchable.Pending"/>).</summary>
+        bool namesAwaited;
+
         bool CanSearchNow => (uint)d.Milliseconds() >= tick + 1000;
 
-        /// <summary>vfunc_5: a pending search goes out once the 1 s delay is over.</summary>
+        /// <summary>vfunc_5: a pending search goes out once the 1 s delay is over. Ours: the names that arrive after a text was
+        /// typed are offered for it at once (the client offers them at the next key).</summary>
         public void Tick()
         {
+            if (namesAwaited && !d.Searchable.Pending) UpdateNameCandidates();
             if (!sendPending || pending <= 0 || cond == null) return;
             if (!CanSearchNow) return;
             Host.Invoke("updateNoticeSymbolFrom", (object)"loading", page);
