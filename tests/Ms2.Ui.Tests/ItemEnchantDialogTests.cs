@@ -264,6 +264,25 @@ public class ItemEnchantDialogTests
         Assert.That(list.Select(i => i.Uid), Is.EqualTo(new long[] { 5 }));
     }
 
+    /// <summary>The list is filled again after each attempt: the items stay in the bag's order (DragSlotBag's map of slots by index).</summary>
+    [GameData]
+    [Test]
+    public void TheListKeepsItsOrderWhenItIsFilledAgain()
+    {
+        var r = new Rig();
+        for (int uid = 5; uid <= 9; uid++) r.Add(uid);
+        var order = Enumerable.Range(5, 5).Select(u => ItemEnchantDialogController.BagName(u)).ToArray();
+        for (int time = 1; time <= 3; time++)
+        {
+            r.C.BindEnchantable();
+            Assert.That(r.C.GetBagSlotBindings(ItemEnchantDialogController.Bag), Is.EqualTo(order), "fill " + time);
+        }
+        r.Inv.Remove(7);
+        r.C.BindEnchantable();
+        Assert.That(r.C.GetBagSlotBindings(ItemEnchantDialogController.Bag), Is.EqualTo(order.Where(n => n != order[2])), "one item gone");
+        Assert.That(r.C.GetBinding(order[2]), Is.Null.Or.Empty, "its slot is gone");
+    }
+
     [GameData]
     [Test]
     public void TheWornItemsOfALayerComeInSlotOrder()

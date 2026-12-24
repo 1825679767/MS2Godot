@@ -89,6 +89,8 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
 
     bool closing;
     readonly HashSet<string> bound = new(StringComparer.Ordinal);
+    /// <summary>The names of the two bags in the order they were filled: the movie lists the items in this order.</summary>
+    readonly List<string> bagSlots = new(), equipBagSlots = new();
     readonly List<string> ingredientSlots = new();
     object bagChild, equipBagChild, ani;
     /// <summary>m_enchantAni: the clip that holds the bags, the debug buttons and the fill methods.</summary>
@@ -235,8 +237,8 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     public void BindEnchantable()
     {
         if (Host?.Entity == null || closing) return;
-        DropBag(Bag + ".", EquipBag);
-        foreach (var i in EnchantableItems()) Bind(BagName(i.Uid), i, BagSlotFlags);
+        DropBag(bagSlots);
+        foreach (var i in EnchantableItems()) BindTo(bagSlots, BagName(i.Uid), i);
         bagChild ??= Host.Child("m_itemBag", Ani);
         if (bagChild != null) Host.Set(bagChild, "bagId", Bag);
     }
@@ -245,12 +247,12 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     void BindIngredients()
     {
         if (Host?.Entity == null || closing) return;
-        DropBag(EquipBag + ".", null);
+        DropBag(equipBagSlots);
         if (!Book.Ready) return;
         long now = Now();
         foreach (int cat in new[] { 0, 3 })
             foreach (var i in BagItems(cat))
-                if (Book.IsIngredientCandidate(i, now)) Bind(EquipName(i.Uid), i, BagSlotFlags);
+                if (Book.IsIngredientCandidate(i, now)) BindTo(equipBagSlots, EquipName(i.Uid), i);
         equipBagChild ??= Host.Child("m_ingredientBag", Ani);
         if (equipBagChild != null) Host.Set(equipBagChild, "bagId", EquipBag);
     }
@@ -271,12 +273,16 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         bound.Add(name);
     }
 
-    void DropBag(string prefix, string except)
+    void BindTo(List<string> bag, string name, Item item)
     {
-        var drop = new List<string>();
-        foreach (var n in bound)
-            if (n.StartsWith(prefix, StringComparison.Ordinal) && (except == null || !n.StartsWith(except, StringComparison.Ordinal))) drop.Add(n);
-        foreach (var n in drop) { bound.Remove(n); Model.UnregisterItemSlot(n); }
+        Bind(name, item, BagSlotFlags);
+        bag.Add(name);
+    }
+
+    void DropBag(List<string> bag)
+    {
+        foreach (var n in bag) { bound.Remove(n); Model.UnregisterItemSlot(n); }
+        bag.Clear();
     }
 
     /// <summary>FUN_1419c77a0: the fill slots (selected, ingredients, equip ingredient, result) are destroyed.</summary>
@@ -293,19 +299,14 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         if (Model == null) return;
         foreach (var n in bound) Model.UnregisterItemSlot(n);
         bound.Clear();
+        bagSlots.Clear();
+        equipBagSlots.Clear();
         ingredientSlots.Clear();
     }
 
-    public override IEnumerable<string> GetBagSlotBindings(string bag)
-    {
-        string prefix = bag == Bag ? Bag + "." : bag == EquipBag ? EquipBag + "." : null;
-        if (prefix == null) return Array.Empty<string>();
-        var list = new List<string>();
-        foreach (var n in bound)
-            if (n.StartsWith(prefix, StringComparison.Ordinal) && (bag == EquipBag || !n.StartsWith(EquipBag, StringComparison.Ordinal))
-                && long.TryParse(n.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out _)) list.Add(n);
-        return list;
-    }
+    /// <summary>DragSlotBag::GetBagSlotBindings walks its map of slots by index: the order FUN_141414d60 filled the bag in.</summary>
+    public override IEnumerable<string> GetBagSlotBindings(string bag) =>
+        bag == Bag ? new List<string>(bagSlots) : bag == EquipBag ? new List<string>(equipBagSlots) : Array.Empty<string>();
 
     public override object GetBinding(string name)
     {
