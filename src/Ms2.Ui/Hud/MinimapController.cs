@@ -380,9 +380,6 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// </summary>
     public readonly record struct OtherPlayerVisibilityResult(bool Visible, string Frame = null, string RankText = null);
 
-    /// <summary>StateObserver's id on the global client.</summary>
-    public const int GlobalStateObserver = 0x42;
-
     /// <summary>Evaluates another player's minimap visibility and optional PvP frame/rank text per refresh.</summary>
     public Func<long, int, OtherPlayerVisibilityResult> OtherPlayerVisibility;
 
@@ -397,7 +394,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// <item>Non-PK Hide and Seek (own team != 0): visible only for party members.</item>
     /// <item>A global session's Mushking Royale field (<paramref name="survivalKind"/>), before all of these: the living squad mates of a
     /// squad field with frame "blueteam", and every living player with "redteam" while the own scan effect runs (<paramref name="scan"/>).</item>
-    /// <item>Observer proxy (m_cc == 0x3f; 0x42 on the global client): always hidden.</item>
+    /// <item>Observer proxy (m_cc == 0x3f, in the global client too: @0x140df2cab): always hidden. A knocked-down player (the global 0x42) is not.</item>
     /// </list>
     /// </summary>
     public static OtherPlayerVisibilityResult EvaluateOtherPlayerVisibility(
@@ -454,7 +451,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
                     visible = isPartyMember;
             }
         }
-        if (otherStateId == FieldSightBand.StateObserver || (survivalKind != Skills.SurvivalFieldRules.None && otherStateId == GlobalStateObserver))
+        if (otherStateId == FieldSightBand.StateObserver)
             visible = false;
         return new OtherPlayerVisibilityResult(visible, frame, rankText);
     }
