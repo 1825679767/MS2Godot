@@ -25,6 +25,7 @@ public sealed class RichText
     {
         public Glyph[] Glyphs;
         public float Width, Baseline;      // the baseline under the first line's top
+        public float Bottom;               // where it ends under the first line's top, without its leading
         public float Drop;                 // how much lower a field that draws its lines itself puts the baseline
         public float Shown;                // the width a centred or right-aligned line is placed by: no spaces at its end
     }
@@ -51,6 +52,15 @@ public sealed class RichText
     public float Height { get; internal set; }
     /// <summary>The height of its first line.</summary>
     public float LineHeight { get; internal set; }
+
+    /// <summary>Where its last line with room in <paramref name="height"/> ends. A text field draws a line only whole, half a
+    /// gutter over its room at most; its first line always shows.</summary>
+    internal float WholeLines(float height)
+    {
+        int n = 1;
+        while (n < Lines.Length && Lines[n].Bottom <= height + 1) n++;
+        return Lines[n - 1].Bottom;
+    }
 }
 
 public sealed partial class TextPainter
@@ -294,7 +304,7 @@ public sealed partial class TextPainter
                 }
                 float drop = Drop(line, from, to);
                 ts.FreeRid(line);
-                lines.Add(new RichText.Line { Glyphs = TakeGlyphs(), Width = pen, Shown = shown, Drop = drop, Baseline = top + asc / 20 - fieldAscent });
+                lines.Add(new RichText.Line { Glyphs = TakeGlyphs(), Width = pen, Shown = shown, Drop = drop, Baseline = top + asc / 20 - fieldAscent, Bottom = top + height / 20 });
                 widest = Math.Max(widest, pen);
                 bottom = top + height / 20;
                 if (firstHeight == 0) firstHeight = height / 20;

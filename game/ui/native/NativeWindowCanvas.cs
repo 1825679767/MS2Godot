@@ -412,14 +412,17 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         DrawBlock(l, t, style, block, 1, at, null, 0);
     }
 
-    /// <summary>A laid out text in its field, cut there when it has no room. <paramref name="lower"/>: how far under the field's top
+    /// <summary>A laid out text in its field, cut there when it has no room: the lines without room don't show. <paramref name="lower"/>: how far under the field's top
     /// it starts; null is halfway down.</summary>
     void DrawBlock(DrawLayer l, PictureText t, PaintStyle style, RichText block, float size, Vector2 at, Color? color, float? lower)
     {
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
         var own = field.Size / t.Scale;
         bool over = block.Height * size > own.Y - 3 || !style.Wrap && block.Width * size > own.X - 3;
-        text.Draw(over ? l.Cut(TextPainter.TextRect(field, t.Scale)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, size,
+        var room = TextPainter.TextRect(field, t.Scale);
+        if (block.Height * size > own.Y - 3)
+            room.Size = new Vector2(room.Size.X, Math.Min(room.Size.Y, block.WholeLines((own.Y - 4) / size) * size * t.Scale.Y));
+        text.Draw(over ? l.Cut(room) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, size,
             lower ?? Math.Max(0, (own.Y - 4 - block.Height * size) / 2), t.Scale);
     }
 
