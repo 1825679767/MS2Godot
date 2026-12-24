@@ -536,7 +536,7 @@ public sealed class FieldInteractDraws
         if (on && Outline != null)
         {
             var copies = new List<Node>();
-            CopyMeshes(ReactorNode?.Invoke(objectId), false, copies);
+            CopyMeshes(ReactorNode?.Invoke(objectId), Ink.Green, copies);
             outlinedReactors[objectId] = copies;
         }
         UpdateOutline();
