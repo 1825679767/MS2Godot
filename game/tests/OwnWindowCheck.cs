@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
+using Ms2.Ui.Launch;
 using Ms2.Ui.Phone;
 using Ms2Godot.Ui;
 using Ms2Godot.Ui.Native;
@@ -13,7 +14,7 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/own_window.tscn; args after `--`: --window profiles, --size WxH, --touch (the phone's size, with --dpi N
+/// Display check (res://tests/own_window.tscn; args after `--`: --window profiles or news, --size WxH, --touch (the phone's size, with --dpi N
 /// and --side N), --text N (text size in percent), --shot-dir DIR) of the small windows of ours, opened as the options open them.
 /// Every state is measured by its drawn pixels (<see cref="PhoneMeasure"/>), and mouse, keys and pad are the engine's own input, of
 /// which nothing behind the window may see a press. Quits with 0 when every step holds, else 1.
@@ -74,6 +75,7 @@ public partial class OwnWindowCheck : Node
         switch (Arg("--window", "profiles"))
         {
             case "profiles": await Profiles(); break;
+            case "news": await News(); break;
             default: Check(false, "no such window"); break;
         }
         Check(behind == 0, $"{behind} presses reached what is behind the window");
@@ -230,5 +232,60 @@ public partial class OwnWindowCheck : Node
         await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
         Check(!GetTree().Root.GetChildren().OfType<OwnWindow>().Any(), "the pad's B does not close the window");
         Check(Settings.TextSize == text, "the text size changed");
+    }
+
+    // ---- what is new
+
+    async Task Wheel(MouseButton way)
+    {
+        var at = GetViewport().GetVisibleRect().Size / 2;
+        foreach (bool down in new[] { true, false })
+            Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = way, Pressed = down, Factor = 1 });
+        await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+    }
+
+    async Task Closed(string by)
+    {
+        await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
+        Check(!GetTree().Root.GetChildren().OfType<OwnWindow>().Any(), by + " does not close the window");
+    }
+
+    async Task News()
+    {
+        // the start after an update: the versions since the last one, once
+        Settings.SaveNewsSeen("2026-12-23");
+        Check(NewsWindow.OpenAfterUpdate(), "no window after an update");
+        await Opened(GetTree().Root.GetChildren().OfType<OwnWindow>().Single());
+        Check(open.View.List.Parts.Count(p => p.Name.StartsWith("version ")) == WhatsNew.All.Count(v => string.CompareOrdinal(v.Id, "2026-12-23") > 0), "not the versions since the last start");
+        await Measure("after an update");
+        await Press(Key.Enter);
+        await Closed("Enter");
+        Check(Settings.NewsSeen == WhatsNew.Newest, $"seen is {Settings.NewsSeen}");
+        Check(!NewsWindow.OpenAfterUpdate(), "the window opens at the second start too");
+
+        // the options' button: all of them
+        await Opened(NewsWindow.Open(WhatsNew.All));
+        var scroll = open.View.List.Scroll;
+        await Measure("all");
+        Check(scroll.Max > 0, "the notes do not fill the window: nothing to scroll");
+        await Wheel(MouseButton.WheelDown);
+        Check(scroll.Offset > 0, "the wheel does not move the notes");
+        await Measure("wheel");
+        await Wheel(MouseButton.WheelUp);
+        for (int i = 0; i < 180 && scroll.Offset != 0; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Check(scroll.Offset == 0, "the wheel does not move the notes back");
+        await Press(Key.Down);
+        double moved = scroll.Offset;
+        Check(moved > 0, "the down key does not move the notes");
+        await Press(JoyButton.DpadDown);
+        Check(scroll.Offset > moved, "the pad does not move the notes");
+        await Click("ok");
+        await Closed("OK");
+
+        // the Korean one, closed by the pad
+        await Opened(OwnWindow.Open(NewsWindow.NodeName, new NewsView(WhatsNew.All, true)));
+        await Measure("korean");
+        await Press(JoyButton.A);
+        await Closed("the pad's A");
     }
 }

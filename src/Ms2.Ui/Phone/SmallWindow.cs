@@ -108,6 +108,8 @@ public abstract class SmallWindow
     public PhonePart Focus { get; private set; }
     public void Unfocus() => Focus = null;
     protected virtual string FirstFocus => "close";
+    /// <summary>What Enter and the pad's A press while they stand nowhere; null = nothing.</summary>
+    public virtual PhonePart Default => null;
 
     /// <summary>Moves to the nearest part that way; the first press only shows where it stands.</summary>
     public void MoveFocus(int dx, int dy)

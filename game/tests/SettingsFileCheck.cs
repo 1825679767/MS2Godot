@@ -161,6 +161,7 @@ public partial class SettingsFileCheck : Node
             ("SaveMonitor", () => Settings.SaveMonitor(0)),
             ("SaveUiScale", () => Settings.SaveUiScale(125)),
             ("SaveQuickSetupState", () => Settings.SaveQuickSetupState("done")),
+            ("SaveNewsSeen", () => Settings.SaveNewsSeen("2026-01-01")),
             ("SaveCameraShakeStrength", () => Settings.SaveCameraShakeStrength(50)),
             ("options Save", () => options.Save([new("talk_single_click", true)])),
             ("options SaveChoices", () => options.SaveChoices([new("window_animation", 0)])),

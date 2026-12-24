@@ -965,6 +965,8 @@ public static class ExperimentalOptionPage
                 "Opens the folder with the game's log files."),
             new ActionItem("quick_setup", "m_quickSetup", "Quick setup",
                 "Display, controls and text size in three short pages."),
+            new ActionItem("whats_new", "m_whatsNew", "What's new",
+                "What has changed in the last versions."),
         }),
         (OwnOptionTab.Screenshots, "Screenshots", new[]
         {
@@ -997,7 +999,7 @@ public static class ExperimentalOptionPage
         for (int i = 0; i < ActionSections.Length; i++) if (IsBackupSection(i)) n += ActionSections[i].Items.Length;
         var all = new ActionItem[n];
         // in the order they had in the one Client section: export, import, bug report, screenshot folder, log folder, setup
-        string[] order = { "export_settings", "import_settings", "settings_profiles", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup" };
+        string[] order = { "export_settings", "import_settings", "settings_profiles", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup", "whats_new" };
         n = 0;
         for (int k = 0; k < order.Length; k++)
             for (int i = 0; i < ActionSections.Length; i++)
@@ -1012,7 +1014,7 @@ public static class ExperimentalOptionPage
     public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings" or "settings_profiles";
 
     /// <summary>The lobby Graphics place of lobby button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
-    public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key == "quick_setup" ? 2 : 1;
+    public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key is "quick_setup" or "whats_new" ? 2 : 1;
     const int LobbyPasses = 3;
 
     /// <summary>The lobby buttons (<see cref="BackupActions"/>): lobby Simple Mode moves these, and only these, to Graphics.

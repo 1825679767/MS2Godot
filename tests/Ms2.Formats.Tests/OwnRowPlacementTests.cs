@@ -18,7 +18,7 @@ public class OwnRowPlacementTests
         (OwnOptionTab.Interface, "ui_scale hud_max_aspect ui_native_res classic_system_banners menu_button_labels original_reward_toasts original_inventory system_cursor cursor_size"),
         (OwnOptionTab.Windows, "remember_utility_panels minimap_tab_toggle minimap_wheel_zoom window_edge_snap world_map_zoom_glide msgbox_close_fade msgbox_key_hints tooltip_delay window_animation ui_scroll_speed talk_single_click talk_fast"),
         (OwnOptionTab.Screenshots, "screenshot_png screenshot_details screenshot_map_name screenshot_shift_no_ui open_screenshot_folder"),
-        (OwnOptionTab.Backup, "update_check export_settings import_settings settings_profiles bug_report_copy open_log_folder quick_setup"),
+        (OwnOptionTab.Backup, "update_check export_settings import_settings settings_profiles bug_report_copy open_log_folder quick_setup whats_new"),
         (OwnOptionTab.Housing, "export_house_layout import_house_layout clear_house_layout"),
         (OwnOptionTab.Touch, "touch_mode touch_windows touch_size touch_opacity touch_left_handed touch_keep_page touch_camera_drag touch_item1 touch_item2 touch_chain_place touch_chain1 touch_chain2 touch_chain3 touch_chain4"),
         (OwnOptionTab.Combat, "original_hit_shake instant_hit_feedback buff_expiring_pulse aoe_telegraph_projection quickslot_unusable_cues inactive_bar_cooldowns low_hp_urgency boss_debuff_filter boss_hp_format cooldown_ready_alert party_effect_opacity other_effect_opacity party_support_zones"),
@@ -51,6 +51,6 @@ public class OwnRowPlacementTests
                 if (at != tab) wrong.Add($"{key}: {at}, wants {tab}");
             }
         Assert.That(wrong, Is.Empty);
-        Assert.That(n, Is.EqualTo(151));
+        Assert.That(n, Is.EqualTo(152));
     }
 }

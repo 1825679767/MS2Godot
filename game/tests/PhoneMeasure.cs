@@ -64,17 +64,41 @@ public sealed class PhoneMeasure
         if (!touch) c.safe = new PhoneRect(0, 0, screen.GetWidth(), screen.GetHeight());
         var a = new PhoneArea("window") { Box = small.Box };
         var parts = small.Parts.Select(p => new Seen(a, p, p.Box, 0, 0)).ToList();
+        List<Seen> listed = null;     // with the ones the view cuts: they are neighbours too
         if (small.List is { } list)
         {
             int dx = list.View.X, dy = list.View.Y - list.Scroll.Offset;
-            parts.AddRange(list.Parts.Select(p => new Seen(a, p, p.Box.Moved(dx, dy), dx, dy, list.View)).Where(s => list.View.Has(s.Box)));
+            listed = list.Parts.Select(p => new Seen(a, p, p.Box.Moved(dx, dy), dx, dy, list.View)).Where(s => list.View.Meets(s.Box)).ToList();
+            parts.AddRange(listed.Where(s => list.View.Has(s.Box) && s.Part.Texts.All(t => Whole(list.View, t.Y + s.Dy, PhoneKit.LinePitch(t.Size)))));
         }
-        foreach (var s in parts) c.Measure(s);
+        foreach (var s in parts) c.Measure(s.View.Empty ? s : s with { View = Alone(s, listed) });
         c.Row(a, parts);
         c.Overlaps(a, parts);
         c.Margins(a, parts);
         if (c.Texts == 0 || c.Buttons == 0) c.Faults.Add("window: nothing to measure");
         return c;
+    }
+
+    /// <summary>A line of text around its middle is not cut by the view: letters reach further than the box of their part.</summary>
+    static bool Whole(PhoneRect view, int middle, int pitch) => middle - pitch / 2 >= view.Y && middle + pitch / 2 <= view.Bottom;
+
+    /// <summary>The room around a text or picture of a list in which only its own pixels are looked for: up to half of the way to the
+    /// lines and pictures next to it, which stand closer than <see cref="Room"/> in a list of small text.</summary>
+    static PhoneRect Alone(in Seen s, List<Seen> parts)
+    {
+        var (b, v) = (s.Box, s.View);
+        int x0 = v.X, y0 = v.Y, x1 = v.Right, y1 = v.Bottom;
+        foreach (var o in parts)
+        {
+            if (o.Part == s.Part || o.View.Empty || o.Box.Empty) continue;
+            var q = o.Box;
+            bool level = q.Y < b.Bottom && b.Y < q.Bottom;
+            if (level && q.Right <= b.X) x0 = Math.Max(x0, (q.Right + b.X) / 2);
+            else if (level && q.X >= b.Right) x1 = Math.Min(x1, (b.Right + q.X + 1) / 2);
+            else if (q.Bottom <= b.Y) y0 = Math.Max(y0, (q.Bottom + b.Y) / 2);
+            else if (q.Y >= b.Bottom) y1 = Math.Min(y1, (b.Bottom + q.Y + 1) / 2);
+        }
+        return new PhoneRect(x0, y0, x1 - x0, y1 - y0);
     }
 
     void Fault(PhoneArea a, string part, string what) => Faults.Add($"{a.Name} / {part}: {what}");
@@ -99,7 +123,7 @@ public sealed class PhoneMeasure
         int minX = int.MaxValue, minY = int.MaxValue, maxX = -1, maxY = -1;
         for (int y = y0; y < y1; y++)
         {
-            var ground = At(x0, y);
+            var ground = At(Math.Min(x0, (int)Math.Floor(left) - 2), y);     // a part may begin at the very edge of its list
             for (int x = x0; x < x1; x++)
             {
                 var p = At(x, y);
@@ -199,7 +223,12 @@ public sealed class PhoneMeasure
             if (seen is not { } d) { Fault(a, NameOf(p), $"its picture {i.Name} is not drawn"); continue; }
             // a dark edge is not seen on a dark ground: what is seen of the same picture on the same ground
             int from = Math.Max((button ? box : room).X, at.X - Room);
-            if (art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, Far) is not { } e)
+            if (i.Name == PhoneIcon.Fill)
+            {
+                if (Math.Abs(d.X - at.X) > Off || Math.Abs(d.Right - at.Right) > Off || Math.Abs(d.Y - at.Y) > Off || Math.Abs(d.Bottom - at.Bottom) > Off)
+                    Fault(a, NameOf(p), $"its fill is drawn at {d}, not at {at}");
+            }
+            else if (art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, Far) is not { } e)
                 Fault(a, NameOf(p), $"nothing is seen of its picture {i.Name} on this ground");
             else if (Math.Abs(d.X - at.X - e.Position.X) > Off || Math.Abs(d.Right - at.X - e.End.X) > Off || Math.Abs(d.Y - at.Y - e.Position.Y) > Off || Math.Abs(d.Bottom - at.Y - e.End.Y) > Off)
                 Fault(a, NameOf(p), $"its picture {i.Name} is drawn at {d}, not at ({at.X + e.Position.X}, {at.Y + e.Position.Y}, {at.X + e.End.X}, {at.Y + e.End.Y})");
@@ -218,7 +247,7 @@ public sealed class PhoneMeasure
             else
             {
                 if (Math.Abs(d.X - e.Position.X) > Thin || Math.Abs(d.Right - e.End.X) > Thin || Math.Abs(d.Y - e.Position.Y) > Thin || Math.Abs(d.Bottom - e.End.Y) > Thin)
-                    Fault(a, NameOf(p), $"\"{t.Text}\" is drawn at {d}, not at ({e.Position.X:0.0}, {e.Position.Y:0.0}, {e.End.X:0.0}, {e.End.Y:0.0})");
+                    Fault(a, NameOf(p), $"\"{t.Text}\" is drawn at {d}, not at ({e.Position.X:0.0}, {e.Position.Y:0.0}, {e.End.X:0.0}, {e.End.Y:0.0}), looked for in {(button ? box : room)}");
                 Hold(e.Position.X, middle - cap / 2, e.End.X, middle + cap / 2, d.X, d.Right);
             }
             if (!button && a.Box is { Empty: false } ab && (e.Position.X < ab.X + m.Gap - Off || e.End.X > ab.Right - m.Gap + Off))
@@ -349,7 +378,8 @@ public sealed class PhoneMeasure
         if (solid.Count == 0 || a.Box.Empty) return;
         int left = solid.Min(s => s.Box.X) - a.Box.X, right = a.Box.Right - solid.Max(s => s.Box.Right);
         var first = solid.MinBy(s => s.Box.X).Part;
-        if (Math.Abs(left - right) > 1) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
+        bool middle = Math.Abs(left - (a.Box.Right - first.Box.Right)) <= 1;     // one button in the middle of the window
+        if (Math.Abs(left - right) > 1 && !middle) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
         int top = solid.Min(s => s.Box.Y) - a.Box.Y, bottom = a.Box.Bottom - solid.Max(s => s.Box.Bottom);
         if (left < 0 || top < 0 || bottom < 0) Fault(a, NameOf(first), "leaves its area");
     }

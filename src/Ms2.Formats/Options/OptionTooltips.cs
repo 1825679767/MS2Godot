@@ -78,6 +78,7 @@ public static class OptionTooltips
         ["bug_report_copy"] = "Copies the client version, system and display details for a bug report.\n\n<FONT color='#FFD200' >Holds no names or folder paths.</FONT>",
         ["open_screenshot_folder"] = "Opens the folder your screenshots are saved to.",
         ["open_log_folder"] = "Opens the folder with the game's log files.",
+        ["whats_new"] = "The notes of the last versions.\n\n<FONT color='#FFD200' >After an update they open once by themselves.</FONT>",
         ["quick_setup"] = "Three short pages: display, controls and text size.",
         ["export_house_layout"] = "Saves the cubes of the house you are in to a file.\n\n<FONT color='#FFD200' >Only inside a house.</FONT>",
         ["import_house_layout"] = "Shows a saved layout as a plan of guide cubes in your house.\n\n<FONT color='#FFD200' >Only inside your house. Nothing is placed for you.</FONT>",

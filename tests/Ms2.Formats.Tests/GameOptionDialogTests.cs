@@ -3478,6 +3478,7 @@ public class GameOptionDialogTests
             // Game > Backup & Support
             ["open_log_folder"] = OwnOptionTab.Backup,
             ["quick_setup"] = OwnOptionTab.Backup,
+            ["whats_new"] = OwnOptionTab.Backup,
             // Game > Housing
             ["export_house_layout"] = OwnOptionTab.Housing,
             ["import_house_layout"] = OwnOptionTab.Housing,
@@ -3651,7 +3652,7 @@ public class GameOptionDialogTests
         static string[] ButtonsOf(OwnOptionSlice s) => s.Rows.Where(r => r.Kind == OwnRowKind.Button).Select(r => r.Name).ToArray();
         var backup = new[] { "m_exportSettings", "m_importSettings", "m_settingsProfiles" };
         var bugReport = new[] { "m_bugReportCopy", "m_openScreenshotFolder", "m_openLogFolder" };
-        var setupButtons = new[] { "m_quickSetup" };
+        var setupButtons = new[] { "m_quickSetup", "m_whatsNew" };
         var simpleTabs = new[] { OwnOptionTab.Graphics, OwnOptionTab.Interface, OwnOptionTab.Lighting, OwnOptionTab.Backup, OwnOptionTab.Screenshots, OwnOptionTab.Housing };
         foreach (var tab in simpleTabs)
             d.ExtrasOf(tab).SetSimpleMode(true);
@@ -3885,6 +3886,7 @@ public class GameOptionDialogTests
         Assert.That(quickRow, Is.GreaterThan(copyRow), "the setup button follows the bug report");
         Assert.That(gfxRows.Any(r => r.Kind == OwnRowKind.Header), Is.False, "no group labels on Graphics");
         Assert.That(ExperimentalOptionPage.LobbyPass("quick_setup"), Is.EqualTo(2));
+        Assert.That(ExperimentalOptionPage.LobbyPass("whats_new"), Is.EqualTo(2));
         Assert.That(ExperimentalOptionPage.LobbyPass("import_settings"), Is.EqualTo(0));
         Assert.That(ExperimentalOptionPage.LobbyPass("settings_profiles"), Is.EqualTo(0));
         Assert.That(ExperimentalOptionPage.LobbyPass("open_log_folder"), Is.EqualTo(1));

@@ -2300,6 +2300,27 @@ public static class Settings
         return file.Save();
     }
 
+    /// <summary>The newest version of the notes the player has seen (<see cref="Ms2.Ui.Launch.WhatsNew"/>): <c>[client] news_seen</c>
+    /// in <c>user://settings.cfg</c>, empty when it names none. Read from the file each time (once per launch).</summary>
+    public static string NewsSeen
+    {
+        get
+        {
+            var cfg = new ConfigFile();
+            return SettingsFile.Read(cfg, UserConfig) && cfg.HasSectionKey(Ms2.Ui.Launch.WhatsNew.Section, Ms2.Ui.Launch.WhatsNew.Key)
+                ? cfg.GetValue(Ms2.Ui.Launch.WhatsNew.Section, Ms2.Ui.Launch.WhatsNew.Key).AsString()
+                : "";
+        }
+    }
+
+    /// <summary>Writes <see cref="NewsSeen"/>.</summary>
+    public static Error SaveNewsSeen(string version)
+    {
+        var file = SettingsFile.Open();
+        file.Config.SetValue(Ms2.Ui.Launch.WhatsNew.Section, Ms2.Ui.Launch.WhatsNew.Key, version ?? "");
+        return file.Save();
+    }
+
     /// <summary>
     /// Whether a character with no option file yet starts with the game pad on (the quick setup's controls page; the
     /// client starts every new character on keyboard and mouse, defaultcharacteroption.xml, which stays the default).

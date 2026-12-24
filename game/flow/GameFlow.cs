@@ -159,11 +159,15 @@ public partial class GameFlow : Node
         // perf scenes and a scripted flow run, so those start exactly as they did before it existed.
         // --ip/--port with --ticket (the Lith launcher's own start) or MS2_LIVE_ACCOUNT start the live mode without the page
         string liveLogin = Net.LiveSession.CommandLineLogin;
-        var start = LaunchRoute.Decide(GetTree().CurrentScene?.SceneFilePath, liveLogin, shotDir != null, null);
+        string firstScene = GetTree().CurrentScene?.SceneFilePath;
+        var start = LaunchRoute.Decide(firstScene, liveLogin, shotDir != null, null);
         // a launcher ticket with its address: the Nexon platform's passport start, the login scene connects with no dialog
         PassportStart = liveLogin != null && start.Mode == LaunchMode.Live && LaunchRoute.LoginStartFor(Net.LiveSession.LaunchArgs()) == LoginStart.Passport;
         if (PassportStart) GD.Print("flow: the launcher ticket's start: no login dialog, the login scene connects by itself");
         Go(start.Mode == LaunchMode.Launcher ? State.Launcher : State.Login);
+        bool scripted = shotDir != null || !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_ACCOUNT)) || !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_AUTO));
+        // the root takes no children while the first scene enters
+        if (WhatsNew.MayOpen(firstScene, DisplayServer.GetName() == "headless", scripted)) Callable.From(() => { Ui.NewsWindow.OpenAfterUpdate(); }).CallDeferred();
         if (Net.LiveSession.Enabled) _ = Net.LiveSession.AutoDrive(this);
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = boxScript ? BoxScript() : Script(); }
     }

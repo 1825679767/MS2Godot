@@ -438,7 +438,7 @@ public sealed partial class OwnWindow : CanvasLayer
     void Scroll(int lines)
     {
         if (view.List is not { } l || l.Scroll.Max <= 0) return;
-        l.Scroll.MoveTo(l.Scroll.Offset + lines * 3 * Math.Max(1, l.Row));
+        l.Scroll.MoveTo(l.Scroll.Offset + lines * (l.Row > 0 ? 3 * l.Row : l.View.H / 4));
     }
 
     void Step(int dx, int dy)
@@ -466,7 +466,7 @@ public sealed partial class OwnWindow : CanvasLayer
                     case Key.Escape: if (!k.Echo) view.Back(); break;
                     case Key.Enter or Key.KpEnter:
                         if (k.Echo) break;
-                        if (typing) { field.ReleaseFocus(); view.FieldEntered(); } else Do(view.Focus);
+                        if (typing) { field.ReleaseFocus(); view.FieldEntered(); } else Do(view.Focus ?? view.Default);
                         break;
                     case Key.Up: Step(0, -1); break;
                     case Key.Down: Step(0, 1); break;
@@ -478,7 +478,7 @@ public sealed partial class OwnWindow : CanvasLayer
             case InputEventJoypadButton { Pressed: true } b:
                 switch (b.ButtonIndex)
                 {
-                    case JoyButton.A: Do(view.Focus); break;
+                    case JoyButton.A: Do(view.Focus ?? view.Default); break;
                     case JoyButton.B: view.Back(); break;
                     case JoyButton.DpadUp: Step(0, -1); break;
                     case JoyButton.DpadDown: Step(0, 1); break;
