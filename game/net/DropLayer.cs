@@ -202,6 +202,7 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
         var visual = builder.Build(md, "DropItemNIF");
         float scale = look.Style.Scale;
         visual.Scale = new Vector3(scale, scale, scale);
+        if (pet) PlayControllers(visual, md);
         if (!d.IsMeso) ApplyIcon(visual, iconPath(d));
         var root = new Node3D { Name = $"Drop{d.ObjectId}" };
         root.AddChild(visual);
@@ -397,6 +398,22 @@ public sealed partial class DropLayer : Node3D, IKeepsFieldEffects
             catch (Exception e) { GD.PushWarning($"drop model {asset}: {e.Message}"); }
         }
         return models[asset] = md;
+    }
+
+    static readonly StringName ControllersClip = "controllers";
+
+    /// <summary>
+    /// A pet's drop runs its model's own animations, looping: InitDrop sets only that entity dynamic, starts every controller of
+    /// its graph and sets each one to LOOP (dropitem.cpp:301-327). Every other drop stays static (the DropItemNIF model's IsStatic),
+    /// so its nodes hold their first pose. The materials' loops are the meshes' own; this plays the nodes' (all of them active and
+    /// looping in the data, PetDropControllerTests, so the file's own clip is the started one).
+    /// </summary>
+    internal static void PlayControllers(Node3D visual, ModelData md)
+    {
+        if (ModelBuilder.ControllersOf(md) is not { } kf) return;
+        var player = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+        player.GetAnimationLibrary("").AddAnimation(ControllersClip, ClipCache.Build(kf, md));
+        player.Play(ControllersClip);
     }
 
     /// <summary>CDropItem::SetIconTexture (dropitem.cpp:386): the item's icon on the model's "Item_Icon:0" mesh. The client swaps only the
