@@ -179,6 +179,22 @@ public class ItemRemakeOptionDialogTests
         }
     }
 
+    /// <summary>An item clicked in the movie before the answer for one from outside: the late answer marks no tile.</summary>
+    [GameData]
+    [Test]
+    public void AClickInTheListTakesTheMarkFromAnItemFromOutside()
+    {
+        var r = new Rig();
+        r.AddGood(41); r.AddGood(42);
+        r.C.FillBag();
+        r.Open();
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        r.C.Pick(41);
+        r.C.OnCallback("onSelectItem", new object[] { "42" });
+        r.Accept(41);
+        Assert.That(r.Host.Invoke(r.Host.Invoke(r.Host.Child("m_enchantAni"), "getSelectedSlot"), "getSelected"), Is.False);
+    }
+
     [GameData]
     [Test]
     public void Gms2LoadKeepsInputOnAndSendsNothing()

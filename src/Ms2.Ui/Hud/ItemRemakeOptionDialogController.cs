@@ -454,6 +454,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         switch (name.ToLowerInvariant())
         {
             case "onselectitem":
+                picked = 0;         // the movie marks what is chosen in it by itself
                 if (args.Length > 0) SendChangeAttributesMode4(ParseUid(args[0]));
                 return true;
             case "onclickremake":

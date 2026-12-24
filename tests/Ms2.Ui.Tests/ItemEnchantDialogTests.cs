@@ -160,6 +160,20 @@ public class ItemEnchantDialogTests
         }
     }
 
+    /// <summary>An item clicked in the movie before the answer for one from outside: the late answer marks no tile.</summary>
+    [GameData]
+    [Test]
+    public void AClickInTheListTakesTheMarkFromAnItemFromOutside()
+    {
+        var r = new Rig(before: x => { x.Add(5); x.Add(6); });
+        var ani = r.Host.Child("m_enchantAni");
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        r.C.Pick(5);
+        r.C.OnCallback("onSelectItem", new object[] { "6" });
+        r.Book.Apply(r.Info(5));
+        Assert.That(r.Host.Invoke(r.Host.Invoke(ani, "getSelectedSlot"), "getSelected"), Is.False);
+    }
+
     [GameData]
     [Test]
     public void LoadingBindsTheBagAndSendsMode0()

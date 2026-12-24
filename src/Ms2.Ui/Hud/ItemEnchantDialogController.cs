@@ -759,6 +759,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         {
             case "onselectitem":
                 if (args.Length == 0) return false;
+                picked = 0;         // the movie marks what is chosen in it by itself
                 Step(Book.Select(Uid(args[0])));
                 return true;
             case "onenchant":
