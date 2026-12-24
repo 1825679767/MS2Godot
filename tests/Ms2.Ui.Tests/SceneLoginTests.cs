@@ -131,6 +131,34 @@ public class SceneLoginTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>Ours: a language switch builds the scene again after a refused ticket. The used ticket is not sent a second time:
+    /// the movie stays up with its buttons, as the refused connect left it.</summary>
+    [Test]
+    [GameData]
+    public void AUsedTicketIsNotSentAgainByARebuiltScene()
+    {
+        int opened = 0, ended = 0;
+        SceneLoginController first = null;
+        var (_, c, p, _) = Load(true, s => { s.Passport = true; s.EndPopdown += () => ended++; });
+        first = c;
+        first.BackgroundEvent("endShowTitle");
+        for (int i = 0; i < 120 && ended == 0; i++) { first.Tick(); p.Tick(); }
+        Assert.That((ended, first.PassportTried), Is.EqualTo((1, true)), "the first scene connects with the ticket");
+
+        var (_, again, p2, rt) = Load(true, s =>
+        {
+            s.Passport = true;
+            s.PassportTried = first.PassportTried;
+            s.OpenLoginDialogs += () => opened++;
+            s.EndPopdown += () => ended++;
+        });
+        for (int i = 0; i < 120; i++) { again.Tick(); p2.Tick(); }
+        Assert.That(again.Shown, Is.True, "no wait for a title that does not come");
+        Assert.That(ended, Is.EqualTo(1), "no second connect");
+        Assert.That(opened, Is.EqualTo(0));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void TheTicketStartAlreadyConnectedLeavesTheMovieUp()

@@ -136,9 +136,9 @@ public sealed class SkillSetList
     /// table's lock is lifted, so no lock outlives the MyPC that set it.
     /// <para>The client lifts the lock one step later: the new MyPC's CSkillSystem::Init (@0x141764a80, :1839-1846) applies
     /// no set, and CKeyTable::SendKeyTableMode7 (@0x14142f700, keytable.cpp:2021-2034) empties the slots, unlocks and sends
-    /// KeyTable mode 7, which the server answers with the pages. Both servers here send the pages (mode 7) before the new
-    /// field's FieldAddUser, which a locked table skips (keytable.cpp:355-356), and do not answer the request, so a lock
-    /// kept until then would leave the quick slots empty until the next ride off.</para>
+    /// KeyTable mode 7, which the server answers with the pages. Not every server answers it, and the pages one sends before
+    /// the new field's FieldAddUser meet a locked table, which skips them (keytable.cpp:355-356): so the lock goes here, and the
+    /// player's own pages come back with it (<see cref="Ms2.Net.Packets.ServerKeyTable.Locked"/>).</para>
     /// </summary>
     public void Drop(SkillSetTable table, Ms2.Net.Packets.ServerKeyTable keys, Action applied = null)
     {
@@ -147,4 +147,71 @@ public sealed class SkillSetList
         applied?.Invoke();
         if (keys != null) keys.Locked = false;
     }
+}
+
+/// <summary>
+/// The skill sets the own PC's effects give its skill system: AdditionalCliList::Add (additionalcli_2.cpp:208-216) and Remove
+/// (:258-264), for the own PC (GetOwnerMyPC) only, hand a level's skillSetID to CSkillSystem::AddSkillSet / RemoveSkillSet and
+/// then ApplySkillSet. The sets lie in the one <see cref="SkillSetList"/> with the mount's: the last added one is on the quick
+/// slots, and one that goes from below leaves the upper one there. A held key ends its cast by the key and the cast's own
+/// skill, so a set that goes with a skill held changes only what the key casts next.
+/// <para>The own FieldAddUser mounts its ride block before the buff list is decoded (scenestategame.cpp:11200-11214), so the
+/// mount's set is below. Here the body, and with it the mount, can come later than the list: while <c>waits</c> says so the
+/// effects' sets are kept back, and <see cref="Flush"/> adds them once the mount is in.</para>
+/// </summary>
+public sealed class BuffSkillSets
+{
+    readonly SkillSetList sets;
+    readonly Func<SkillSetTable> table;
+    readonly Action apply;
+    readonly Func<bool> waits;
+    readonly List<int> given = new(), waiting = new();
+
+    /// <summary><paramref name="apply"/> is CSkillSystem::ApplySkillSet (the HUD's quick slots).</summary>
+    public BuffSkillSets(SkillSetList sets, Func<SkillSetTable> table, Action apply, Func<bool> waits = null)
+    {
+        this.sets = sets; this.table = table; this.apply = apply; this.waits = waits;
+    }
+
+    /// <summary>An own effect with this skillSetID was added; 0 does nothing.</summary>
+    public void On(int id)
+    {
+        if (id == 0) return;
+        if (waits?.Invoke() == true) { waiting.Add(id); return; }
+        given.Add(id);
+        sets.Add(id, table());
+        apply?.Invoke();
+    }
+
+    /// <summary>An own effect with this skillSetID was removed. An id no held effect gave (its set went with the old MyPC)
+    /// leaves the list alone.</summary>
+    public void Off(int id)
+    {
+        if (id == 0 || waiting.Remove(id) || !given.Remove(id)) return;
+        sets.Remove(id, table());
+        apply?.Invoke();
+    }
+
+    /// <summary>The own list was emptied for a new MyPC (the own FieldAddUser): what its effects gave goes, a mount's set stays.</summary>
+    public void Clear()
+    {
+        waiting.Clear();
+        if (given.Count == 0) return;
+        foreach (int id in given) sets.Remove(id, table());
+        given.Clear();
+        apply?.Invoke();
+    }
+
+    /// <summary>The body is bound and its mount on it: the sets kept back go on top, in their order, each one applied before the
+    /// next is added as AdditionalCliList::Add does (additionalcli_2.cpp:208-216): the next Add saves an open set's layout from
+    /// the quick slots, which must show that set by then.</summary>
+    public void Flush()
+    {
+        if (waiting.Count == 0) return;
+        foreach (int id in waiting) { given.Add(id); sets.Add(id, table()); apply?.Invoke(); }
+        waiting.Clear();
+    }
+
+    /// <summary>The skill system went with its sets (<see cref="SkillSetList.Drop"/>): nothing is given any more.</summary>
+    public void Forget() { given.Clear(); waiting.Clear(); }
 }

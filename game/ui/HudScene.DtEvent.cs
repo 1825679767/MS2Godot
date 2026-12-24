@@ -53,6 +53,12 @@ public partial class HudScene
         dtEventChanged();                                           // the list opened with the game scene (uiservice.cpp:755)
     }
 
+    /// <summary>The field entry (uiservice.cpp:755): the unload closed the list with the other dialogs, and with the event's level reached it opens again.</summary>
+    void OpenDtEventOnEntry()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is { } live && live.DtEventBoard.HasReward(PlayerLevel)) OpenDtEvent();
+    }
+
     /// <summary>FUN_141924680 (uidialog.cpp:445): the movie made when it is not up.</summary>
     void OpenDtEvent()
     {

@@ -113,6 +113,9 @@ public sealed class GameRankingRow
     public string PvpGradeName = "";
     public string Image = "";
     public string HomeName = "";
+    /// <summary>Global m_18 and m_60 of a survival row: the wins and how long ago the last game was.</summary>
+    public int Wins;
+    public string LastPlayed = "";
     public readonly GameRankingPartyMember[] Members = new GameRankingPartyMember[10];
 }
 
@@ -933,7 +936,8 @@ public static class GameRankingCodec
         Func<int, int, string> formatAttackTime = null,
         Func<int, string> pvpGradeName = null,
         Action<long, string> prefetchProfile = null,
-        Action<long, string> prefetchGuildMark = null)
+        Action<long, string> prefetchGuildMark = null,
+        Func<long, string> formatLastPlayed = null)
     {
         var row = new GameRankingRow { Category = new GameRankingKey(type, 0, 0).Category() };
         if (item == null) return row;
@@ -1067,6 +1071,8 @@ public static class GameRankingCodec
             row.Name = sv.Name;
             row.Date = formatTime(sv.Time);
             row.PvpGradeName = pvpGradeName?.Invoke(sv.Grade) ?? "";
+            row.Wins = sv.Wins;
+            row.LastPlayed = formatLastPlayed?.Invoke(sv.Time) ?? "";
             row.Image = sv.Image;
             prefetchProfile?.Invoke(sv.CharacterId, sv.Image);
         }
@@ -1191,6 +1197,8 @@ public sealed class GameRankingClient
     public Func<long, string> FormatTime = DefaultFormatTime;
     public Func<int, int, string> FormatAttackTime = DefaultFormatAttackTime;
     public Func<int, string> PvpGradeName = DefaultPvpGradeName;
+    /// <summary>A survival board player's last game as the time gone since it (unix time in), "" without a host.</summary>
+    public Func<long, string> FormatLastPlayed;
     public Action<long, string> PrefetchProfile;
     public Action<long, string> PrefetchGuildMark;
 
@@ -1201,6 +1209,18 @@ public sealed class GameRankingClient
         FormatTime = DefaultFormatTime;
         FormatAttackTime = DefaultFormatAttackTime;
         PvpGradeName = DefaultPvpGradeName;
+        FormatLastPlayed = null;
+    }
+
+    /// <summary>The time gone in its largest unit: common 0x3d2 with the days, 0x3d3 with the hours, 0x3d4 with the minutes, and
+    /// 0x3d5 under a minute (s_guild_ui_offline_time_day, _hour, _min and _sec; the global client's own ids are 0x3e5 to 0x3e8).</summary>
+    public static string LastPlayedText(long seconds, Func<int, string> common)
+    {
+        var gone = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return gone.Days > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3d2) ?? "", gone.Days)
+            : gone.Hours > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3d3) ?? "", gone.Hours)
+            : gone.Minutes > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3d4) ?? "", gone.Minutes)
+            : common(0x3d5) ?? "";
     }
 
     /// <summary>
@@ -1430,7 +1450,7 @@ public sealed class GameRankingClient
 
     /// <summary>Converts an item using this client's formatting and image prefetch hooks (CGameRankingData::Convert).</summary>
     public GameRankingRow ConvertItem(int type, IGameRankingItem item) =>
-        GameRankingCodec.Convert(type, item, FormatTime, FormatAttackTime, PvpGradeName, PrefetchProfile, PrefetchGuildMark);
+        GameRankingCodec.Convert(type, item, FormatTime, FormatAttackTime, PvpGradeName, PrefetchProfile, PrefetchGuildMark, FormatLastPlayed);
 
     /// <summary>Creates a request parameter pre-filled with the current user's server/account/character ids (CGameRankingParam ctor).</summary>
     public GameRankingParam NewParam(GameRankingKey key, long targetId = 0, string search = "")

@@ -30,6 +30,7 @@ public sealed class MaidDialogController : UiController, IMessageBoxListener
     /// <summary>The own pc's move and skill keys (UIObject::vfunc_47, FUN_141901420, uimaiddialog.cpp:140 and :199): OnLoadInit takes them with the
     /// dialog's UI id as the layer, the close (vfunc_67) and the unload give them back.</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     public bool KeysHeld => keys.Held;
 

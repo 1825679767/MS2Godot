@@ -501,4 +501,51 @@ public class GameRankingDialogTests
         Assert.That(markPathCalls, Is.EqualTo(beforeTickPaths + 1));
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>The survival board's row tooltip (type 0xd) tells the last game and the wins, not a party.</summary>
+    [Test, GameData]
+    public void SurvivalRowTooltipTellsTheLastGameAndTheWins()
+    {
+        Setup();
+        const string ts = "2026-12-06 12:00:00";
+        var cli = new GameRankingClient
+        {
+            Now = () => new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(),
+            ZoneOffset = () => 0,
+            User = () => (1, 10L, 20L),
+            FormatLastPlayed = _ => "3 days",
+            PostWeb = (reqBytes, done) =>
+            {
+                int type = BitConverter.ToInt32(reqBytes, 0);
+                if (type is >= 0xab and <= 0xae)
+                    done(0, ZlibReply(type, 0, ts, w =>
+                    {
+                        w.Write(1); w.Write(1); w.Write(109L); WriteWide(w, "Surv"); WriteWide(w, "");
+                        w.Write(4); w.Write(0L); w.Write(1450); w.Write(0); w.Write(12); w.Write(0); w.Write(0); w.Write(0L); WriteWide(w, ts);
+                    }));
+            },
+        };
+        var c = Make();
+        c.Now = cli.Now;
+        c.ZoneOffset = () => 0;
+        c.RankingClient = cli;
+        cli.RowsArrived += c.OnRowsDelivered;
+        var (_, rt) = Load(c);
+        // the texts are in the global data, the board in the Korean data: without the texts its rows list the party as before
+        bool texts = !string.IsNullOrEmpty(tables.Common("s_gameranking_survivalinfo_win_count"));
+        string info = GameRankingDialogController.SurvivalInfo(new GameRankingRow { Wins = 12, LastPlayed = "3 days" }, tables.Common);
+        if (texts) Assert.That(info, Does.Contain("3 days").And.Contain("12"));
+        else Assert.That(info, Is.Null);
+        var board = c.Categories.FirstOrDefault(x => x.Type == 0xd);
+        TestContext.Out.WriteLine($"{DataSets.Name}: survival board {board != null}, its texts {texts}");
+        if (board == null) return;
+        c.OnCallback("onSelectMainCategory", new object[] { board.Id });
+        cli.Update();
+        if (c.Rows.Count == 0) { c.OnCallback("onChangeTab", new object[] { 1 }); cli.Update(); }
+        Assert.That(c.Rows, Has.Count.EqualTo(1));
+        var text = (string)c.GetTooltip(new object[] { "m_pbname", 0, 0xd })["text"];
+        if (texts) Assert.That(text, Does.Contain("3 days").And.Contain("12"));
+        else Assert.That(text, Does.StartWith(tables.Common("s_gameranking_party_member") ?? ""));
+        Assert.That(rt.Errors, Is.Empty);
+    }
 }

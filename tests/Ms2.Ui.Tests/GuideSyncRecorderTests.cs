@@ -82,7 +82,7 @@ public class GuideSyncRecorderTests
             c.FloatStep(1.0 / 60, input, world);
             return r.Tick(1f / 60f, CubeCraftState.GuideFloatState, input, c.Guide.Busy, c.Guide.Position, 0f, 2, 1000, out _);
         }
-        // fly east to the plot's last column and on against it (the record made in flight keeps the key), let go there,
+        // fly east to the plot's last column and on against it (its halt there is a record without input), let go there,
         // then press the key again: the guide is busy from the first frame, so its record would hold no input
         for (int i = 0; i < 180; i++) Step(Vector3.UnitY, Vector3.UnitX);
         Assert.That(c.Guide.Busy, Is.True, "held against the edge");

@@ -33,6 +33,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     /// <summary>The own pc's move and skill keys (UIObject::vfunc_47, FUN_141901420, uimanufacturedialog.cpp:265 and :273): OnLoadInit takes them with the
     /// dialog's UI id as the layer, the close (vfunc_67) and the unload give them back.</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     public bool KeysHeld => keys.Held;
 
@@ -511,8 +512,8 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     /// <summary>CReservedWordTable::FUN_1416fb400 for the craft's maid: <see cref="MaidReservedWords"/>, the name the maid
     /// profile's, else the npc row's.</summary>
     string MaidWords(string text, MaidNpc npc, MaidRecord maid) =>
-        MaidReservedWords.Replace(text, maid, !string.IsNullOrEmpty(maid.Profile?.Name) ? maid.Profile.Name : npc.Row?.Name ?? "",
-            Common, id => Model?.Tables?.MaidDesc(id)?.OwnerName);
+        MaidReservedWords.Replace(text, maid, MaidReservedWords.NpcName(maid, npc.Row?.Name),
+            new(Common, id => Model?.Tables?.MaidDesc(id)?.OwnerName, id => Model?.Tables?.MaidInfo(id), Model?.Tables?.PeriodOfMaidEmployment ?? 30), ServerTime());
 
     /// <summary>OnMessage (@0x1412e2e70): a box's answer takes the next box; yes on "OnCancel" cancels the craft.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)

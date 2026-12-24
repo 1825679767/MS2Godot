@@ -12,8 +12,8 @@ namespace Ms2.Ui.Hud;
 /// layer of <see cref="WornEquips.PutOn"/>; an item without a model preset (<c>wornLayer</c> null) is not worn, as the client.
 /// <see cref="IsRealItem"/> is FUN_141421690 (customize.cpp:161-215): the customize kind of the item's data (see
 /// <c>WornEquipment.IsCustomizeKind</c>), not an owned-item test; without the kind hook no item is real.
-/// <para>STILL-OPEN: The "Customize" tag of a hidden slot (CEquipItem::AddTag) has no effect on a drawn item yet.
-/// MyPC::vfunc_127 / vfunc_128 (mypc.cpp:4883-4905) also re-sample DAT_143aea120 (not here).</para>
+/// <para>A hidden slot (the "Customize" tag, CEquipItem::AddTag) is <see cref="MyCharacter.SetSlotHidden"/>; the own look is dressed
+/// without it. STILL-OPEN: MyPC::vfunc_127 / vfunc_128 (mypc.cpp:4883-4905) also re-sample DAT_143aea120 (not here).</para>
 /// <para>MyPC::vfunc_128 calls ExcludeFromAutoEquip for an item it took off (one with a model preset), for a preview too
 /// (customize.cpp's vfunc_128(item, 1)): <see cref="TakenOff"/>.</para>
 /// </summary>

@@ -19,7 +19,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/skill_window.tscn; args after `--`: --window-ui=classic|native, --size WxH, --job SUBJOB, --level N, --text-size PERCENT,
-/// --shot-dir DIR, --layout, --strings, --more, --options, --life, --pad): the skill window of a HudScene without a session over a book with one skill per slot state (learnt,
+/// --shot-dir DIR, --layout, --strings, --more, --options, --life, --pad, --held): the skill window of a HudScene without a session over a book with one skill per slot state (learnt,
 /// open to learn, refused by the level, full, changed by the server, passive), three tabs and both trees, driven with real mouse
 /// events. The same steps run in either window, each leaving a shot, so two runs give the pictures to compare. --layout prints
 /// where the original window's display list has its parts, --strings only the window's texts in the string table. Every call the
@@ -127,6 +127,14 @@ public partial class SkillWindowDriver : Node
         Move(p); await Frames(2);
         Button(b, true); await Frames(2);
         Button(b, false); await Frames(2);
+    }
+
+    /// <summary>The look of the button in this box of the window while it is held, left and met again.</summary>
+    async Task Held(string what, Rect2 box)
+    {
+        var part = new Rect2(At(box.Position.X, box.Position.Y), At(box.End.X, box.End.Y) - At(box.Position.X, box.Position.Y));
+        var wrong = await HeldLight.Wrong(this, what, part, At(470, 12), (p, held) => Move(p, held ? MouseButtonMask.Left : 0), down => Button(MouseButton.Left, down));
+        Check(wrong == null, wrong);
     }
 
     async Task Hover(string name, Vector2 p, bool press = false)
@@ -281,6 +289,12 @@ public partial class SkillWindowDriver : Node
         await Click(At(270, 76)); await Seconds(0.5); await Shot("tab-2");
         await Click(At(100, 310)); await Seconds(1.2); Move(new Vector2(3, 3)); await Seconds(0.6); await Shot("rank-2");
         if (layout) PrintLayout((AsDisplayObject)Dialog.Host.Entity, "", 2);
+        if (args.Contains("--held"))
+        {
+            // the second tab and the second rank are open now
+            await Held("close", new Rect2(927, 19, 24, 24)); await Held("lapenshard", new Rect2(50, 390, 68, 95));
+            await Held("rank", new Rect2(50, (float)SkillWindow.RankTop(0), 68, 95)); await Held("tab", new Rect2(13, 60, 170, 30));
+        }
         if (args.Contains("--more")) await More(up, shown.FirstOrDefault(s => s.Learned && !s.Changed && model.Tables.Skills.GetSkillData(s.Id) is { IsPassive: false } && s.Id != up?.Id));
         if (args.Contains("--pad")) await Pad(up, LevelOf);
         GD.Print("skill window: movie errors: " + string.Join("; ", Dialog.Host.Player.RT.Errors.Take(5)));
@@ -294,6 +308,13 @@ public partial class SkillWindowDriver : Node
         await Click(At(98, 76)); await Seconds(1); await Shot("tab-1");
         await Click(At(98, 76), MouseButton.Right); await Seconds(0.4); await Shot("tab-right");
         Move(new Vector2(3, 3)); await Seconds(0.4);
+        if (learnt != null)
+        {
+            var wrong = await DraggedPicture.Wrong(this, "skill", SkillAt(learnt, 40, 43), At(410, 157), At(1, 0).X - At(0, 0).X,
+                (p, held) => Move(p, held ? MouseButtonMask.Left : 0), down => Button(MouseButton.Left, down));
+            Check(wrong == null, wrong);
+            Move(new Vector2(3, 3)); await Seconds(0.4);
+        }
         foreach (var (name, s) in new[] { ("learnt", learnt), ("raised", up) })
         {
             if (s == null) continue;

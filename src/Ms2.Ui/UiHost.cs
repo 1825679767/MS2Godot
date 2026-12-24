@@ -205,6 +205,7 @@ public sealed class UiHost
     {
         Model.Changed -= OnStatus;
         Model.AlignWidgets?.Remove(Controller);
+        GiveKeys();
         if (Player == null)
         {
             // released (its dialog was freed): no movie to unload; the hook still runs once per load, so a movie freed
@@ -234,6 +235,7 @@ public sealed class UiHost
     public void Release()
     {
         if (Player == null) return;
+        GiveKeys();
         Model.Changed -= OnStatus;   // a movie freed without an unload (a scene change) is still subscribed
         Model.ItemSlotUnregistered -= ClearBinding;
         Entity = null;
@@ -242,6 +244,12 @@ public sealed class UiHost
         Cursor = null;               // it holds the player
         Runtime.Release(Player.RT);
         Player = null;
+    }
+
+    /// <summary>The controller's hold on the keys goes with its movie; a controller that has a newer movie keeps it.</summary>
+    void GiveKeys()
+    {
+        if (Controller.Host == null || Controller.Host == this) Controller.GiveKeys();
     }
 
     /// <summary>Destroys any tooltips this host created in the shared tooltip movie and clears its remap table.

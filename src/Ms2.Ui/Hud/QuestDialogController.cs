@@ -18,6 +18,20 @@ public sealed class QuestDialogController : UiController
     protected override bool TweenEnabled => true;   // UIQuestDialog ctor: SetTweenEnabled(1) (uiquestdialog.cpp:297)
     protected override string EntityMethod => "setList";
 
+    /// <summary>The window drawn by the engine instead of the movie (<see cref="QuestWindowHost"/>), null with the movie.</summary>
+    public IQuestWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     public QuestLog Log;
     /// <summary>The live inputs of the detail pane (field, guild, time zone, button rules).</summary>
     public QuestDetailContext Detail = new();
@@ -40,6 +54,9 @@ public sealed class QuestDialogController : UiController
     public event Action<int> SendGiveUp;
     /// <summary>GiveUpQuest's confirm box (CreateMessageBox type 1, then FUN_140d73c60).</summary>
     public Action<MessageBoxData> ShowMessageBox = MessageBoxQueue.Show;
+    /// <summary>Whether a box shows or waits to be shown.</summary>
+    public Func<MessageBoxData, bool> BoxWaits = MessageBoxQueue.Contains;
+    readonly Dictionary<int, MessageBoxData> giveUpBoxes = new();       // the give-up questions not answered yet, by quest
     /// <summary>The local player is in the world (WorldService::GetLocalPlayer, which vfunc_o178_2 needs).</summary>
     public Func<bool> HasLocalPlayer = () => true;
     /// <summary>onRegister: CQuest::RequestTrackingState(regist) of the quest (the tracking packet, questmanager_1.cpp).</summary>
@@ -77,12 +94,24 @@ public sealed class QuestDialogController : UiController
         if (Log != null) Log.Focus = 0;
         InitializeSettings();
         base.OnLoadComplete();
-        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0), uiquestdialog.cpp:345
+        if (Native != null) Native.SetGuide(HasWebGuide());
+        else BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0), uiquestdialog.cpp:345
+    }
+
+    /// <summary>The guide button of a window without a movie.</summary>
+    public void OpenGuide() => OpenWebGuide();
+
+    /// <summary>The members of a goal's or reward's item slot, for a window that draws it; false = no item.</summary>
+    public bool SlotMembers(string name, List<(string, object)> members)
+    {
+        members.Clear();
+        return Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Members(members, Model, Model.ItemSlotSources);
     }
 
     void InitializeSettings()
     {
         var etc = Etc;
+        if (Native != null) { Native.SetSettings(etc.DisplayEpicQuest, etc.DisplayWorldQuestV2, etc.DisplayRepeatQuest); return; }
         Host.Invoke(Host.Entity, "initializeSetting", "epic", etc.DisplayEpicQuest);
         Host.Invoke(Host.Entity, "initializeSetting", "world", etc.DisplayWorldQuestV2);
         Host.Invoke(Host.Entity, "initializeSetting", "repeat", etc.DisplayRepeatQuest);
@@ -176,7 +205,8 @@ public sealed class QuestDialogController : UiController
     /// <summary>
     /// GiveUpQuest @0x141aa1b50 (uiquestdialog.cpp:1792): a taken quest with data; a time-limited one (FUN_14074b090) not
     /// yet expired asks first (s_quest_giveup_warning, OnGiveUpConfirm @0x141aa1fa0 sends on button 0), else the packet goes
-    /// at once; RefreshDetail after the send.
+    /// at once; RefreshDetail after the send. Unlike the client's, a quest has one question at a time, and its yes sends only
+    /// while the quest is still in progress: it can be finished or given up elsewhere before the answer.
     /// </summary>
     public void GiveUpQuest(int id)
     {
@@ -187,13 +217,16 @@ public sealed class QuestDialogController : UiController
         bool confirm = QuestCommon.IsTimeLimited(d) && !q.Expired;
         if (confirm)
         {
+            if (giveUpBoxes.TryGetValue(id, out var asked) && BoxWaits(asked)) return;
             var box = MessageBoxQueue.CreateWithCallback(MessageBoxData.CommonByKey("s_quest_giveup_warning"), 1, (button, _) =>
             {
-                if (button != 0) return true;
+                giveUpBoxes.Remove(id);
+                if (button != 0 || Log?.State.Get(id) is not { State: 1 }) return true;
                 SendGiveUp?.Invoke(id);
                 RefreshDetail();
                 return true;
             });
+            giveUpBoxes[id] = box;
             ShowMessageBox(box);
             return;
         }
@@ -233,8 +266,11 @@ public sealed class QuestDialogController : UiController
     public void OnParty(int mode)
     {
         if (!Open || mode != 0x1e) return;
-        SelectQuest(Rt.ToInt32(Host.Invoke("getSelectedID")));      // GetSelectedID (:958-964)
+        SelectQuest(GetSelectedID());
     }
+
+    /// <summary>GetSelectedID (@0x141a9c950, uiquestdialog.cpp:958-964): the quest of the list's selected row, 0 without one.</summary>
+    public int GetSelectedID() => Native != null ? Native.SelectedId : Rt.ToInt32(Host.Invoke("getSelectedID"));
 
     /// <summary>vfunc_o178_6 @0x141a9ada0 (:630): a quest's tracking changed; RefreshTab when open. vfunc_o178_3 (progress)
     /// is empty.</summary>
@@ -248,7 +284,8 @@ public sealed class QuestDialogController : UiController
         RefreshTab();
         SelectListIndex(-1);
         RefreshDetail();
-        if (Host.Entity != null) Host.Invoke("updatePaper", 1);
+        if (Native != null) Native.ShowHint();
+        else if (Host.Entity != null) Host.Invoke("updatePaper", 1);
     }
 
     /// <summary>CloseChapter @0x141aa2520 (:1910) on the sub-tab GetSubTab reads. Without the movie (before the first open,
@@ -266,6 +303,7 @@ public sealed class QuestDialogController : UiController
     /// then ScrollToSelected (scrollToSelected, ascorelist.cpp:133).</summary>
     public void SelectListIndex(int index)
     {
+        if (Native != null) { Native.SelectRow(index); return; }
         if (Host.Child("m_questList") is not { } list) return;
         Host.Set(list, "selectedIndex", index);
         Host.Invoke(list, "invalidate");
@@ -281,7 +319,7 @@ public sealed class QuestDialogController : UiController
     public void FocusQuest(int id)
     {
         if (Log == null) return;
-        if (Host?.Child("m_questList") != null)
+        if (Native != null ? Open : Host?.Child("m_questList") != null)
         {
             Log.Focus = id;
             FocusQuestTab(id);
@@ -301,7 +339,8 @@ public sealed class QuestDialogController : UiController
         if (GetTab() == tab) return;
         if (tab != -1)
         {
-            Host.Invoke("setTabIndex", tab);
+            if (Native != null) Native.SetTab(tab);
+            else Host.Invoke("setTabIndex", tab);
             ChangeTab(tab);
         }
     }
@@ -325,8 +364,8 @@ public sealed class QuestDialogController : UiController
     /// scrolled to; getIndex -1 leaves the list as it is.</summary>
     public void ScrollToQuest(int id)
     {
-        if (Host.Child("m_questList") == null) return;
-        int index = Rt.ToInt32(Host.Invoke("getIndex", (uint)id));
+        if (Native == null && Host.Child("m_questList") == null) return;
+        int index = Native != null ? Native.RowOf(id) : Rt.ToInt32(Host.Invoke("getIndex", (uint)id));
         if (index != -1) SelectListIndex(index);
     }
 
@@ -372,7 +411,8 @@ public sealed class QuestDialogController : UiController
     public void RefreshDetail()
     {
         ClearOpened();
-        if (Host.Child("m_questInfo") is { } info) Host.Invoke(info, "setData", Info(QuestDetail.Empty(GetTab())));
+        if (Native != null) Native.SetDetail(QuestDetail.Empty(GetTab()));
+        else if (Host.Child("m_questInfo") is { } info) Host.Invoke(info, "setData", Info(QuestDetail.Empty(GetTab())));
     }
 
     /// <summary>SelectQuest (@0x141a9bb30, uiquestdialog.cpp:777): clears opened slots and shows the quest's detail, when the
@@ -381,11 +421,14 @@ public sealed class QuestDialogController : UiController
     {
         if (Log == null || Log.Table.Quest(id) == null) return;
         ClearOpened();
-        if (Host.Child("m_questInfo") is not { } info) return;
+        var info = Native == null ? Host.Child("m_questInfo") : null;
+        if (Native == null && info == null) return;
         Detail.EndTime ??= (d, q) => QuestCommon.EndTimeOn(d, q, Log?.State);      // CQuest::GetEndTime
         var ctx = DetailForSelect();
         var data = QuestDetail.Select(Log, id, GetSubTabFilter(), ctx);
-        if (data != null) Host.Invoke(info, "setData", Info(data));
+        if (data == null) return;
+        if (Native != null) Native.SetDetail(data);
+        else Host.Invoke(info, "setData", Info(data));
     }
 
     QuestDetailContext DetailForSelect()
@@ -419,14 +462,15 @@ public sealed class QuestDialogController : UiController
     object Bar(string name) => Host.Child(name);
 
     /// <summary>GetTab: m_tab's selected index, 4 without the bar.</summary>
-    public int GetTab() => Bar("m_tab") is { } b ? (int)Rt.ToNumber(Host.Get(b, "selectedIndex")) : 4;
+    public int GetTab() => Native != null ? Native.Tab : Bar("m_tab") is { } b ? (int)Rt.ToNumber(Host.Get(b, "selectedIndex")) : 4;
     /// <summary>GetSubTab: m_subTab's selected index, 3 without the bar.</summary>
-    public int GetSubTab() => Bar("m_subTab") is { } b ? (int)Rt.ToNumber(Host.Get(b, "selectedIndex")) : 3;
+    public int GetSubTab() => Native != null ? Native.SubTab : Bar("m_subTab") is { } b ? (int)Rt.ToNumber(Host.Get(b, "selectedIndex")) : 3;
 
     /// <summary>SetTab: m_tab's selected index (not for 4), then updateSubTab.</summary>
     public void SetTab(int tab)
     {
         if (tab == 4) return;
+        if (Native != null) { Native.SetTab(tab); return; }
         if (Bar("m_tab") is { } b) Host.Set(b, "selectedIndex", tab);
         Host.Invoke("updateSubTab");
     }
@@ -435,6 +479,7 @@ public sealed class QuestDialogController : UiController
     public void SetSubTab(int tab)
     {
         if (tab == 3) return;
+        if (Native != null) { Native.SetSubTab(tab); return; }
         if (Bar("m_subTab") is { } b) Host.Set(b, "selectedIndex", tab);
         Host.Invoke("updateSubTab");
     }
@@ -475,6 +520,7 @@ public sealed class QuestDialogController : UiController
     public void ChangeTab(int tab)
     {
         if (tab == 4) return;
+        if (Native != null) { Native.SetFilters(filterA[tab], filterB[tab]); return; }
         if (Host.Child("m_properLevel") is { } a) Host.Set(a, "selected", filterA[tab]);
         if (Host.Child("m_progressOnly") is { } p) Host.Set(p, "selected", filterB[tab]);
     }
@@ -489,11 +535,16 @@ public sealed class QuestDialogController : UiController
     {
         if (Log == null) return;
         (Log.Tab, Log.SubTab) = (GetTab(), GetSubTab());
-        Log.ProperLevel = Selected(Host.Child("m_properLevel"));
-        var po = Host.Child("m_progressOnly");
-        Log.ProgressOnly = po != null && Rt.ToBoolean(Host.Get(po, "visible")) && Selected(po);
+        if (Native != null) (Log.ProperLevel, Log.ProgressOnly) = (Native.ProperLevel, Native.ProgressOnlyShown && Native.ProgressOnly);
+        else
+        {
+            Log.ProperLevel = Selected(Host.Child("m_properLevel"));
+            var po = Host.Child("m_progressOnly");
+            Log.ProgressOnly = po != null && Rt.ToBoolean(Host.Get(po, "visible")) && Selected(po);
+        }
         var root = Log.Build();
         if (root == null) return;
+        if (Native != null) { Native.SetList(root); return; }
         Host.Invoke("setList", Node(root, Log.SubTab == 0, true));
         Host.Invoke("updatePaper");
     }

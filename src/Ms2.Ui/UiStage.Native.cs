@@ -36,6 +36,25 @@ public sealed partial class UiStage
     /// <summary>The slot under the mouse where no window is: something drawn outside the stage that shows one, null for none.</summary>
     public Func<string> OutsideSlot;
 
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Action<string>> nativeDrops = new();
+
+    /// <summary>A window without a movie that takes what another window drops anywhere on it: <paramref name="dropped"/> gets the
+    /// binding of the slot the drag came from.</summary>
+    public void SetNativeDrops(Player player, Action<string> dropped) => nativeDrops.AddOrUpdate(player, dropped);
+
+    /// <summary>A drag ended: the frontmost window at the mouse hears it when it listens and the drag is not its own.</summary>
+    void TellNativeDrop(Player source, AsDisplayObject dragged, string fromBind)
+    {
+        foreach (var m in movies.OrderByDescending(m => m.DrawOrder()))
+        {
+            if (m.Shown?.Invoke() == false) continue;
+            var (x, y) = m.Mouse();
+            if (m.Player.GetTopMostEntity(x, y, true, m.Player == source ? dragged : null) == null) continue;
+            if (m.Player != source && nativeDrops.TryGetValue(m.Player, out var dropped)) dropped(fromBind);
+            return;
+        }
+    }
+
     /// <summary>What a drag out of a movie gets for a slot of a window without one: a drag slot of its own runtime with the
     /// slot's binding.</summary>
     static AsDisplayObject NativeSlotProxy(Player source, string binding)
@@ -71,6 +90,7 @@ public sealed partial class UiStage
         if (slot != null && owner.RT.GetClass(DragEventClass)?.Construct("drop", null, null, slot, null) is { } drop)
             owner.Call(slot, "handleDropEvent", new object[] { drop });
         NotifyDragSlot.SlotDragEnd(DragSlots, new object[] { fromBind, binding });
+        TellNativeDrop(player, sprite, fromBind);
         if (slot != null) ForwardCrossMovieDragEnd(owner, slot, fromBind);
     }
 

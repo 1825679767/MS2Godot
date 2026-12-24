@@ -106,6 +106,7 @@ public static class Hook
     public const string LIVE_HOLD = "MS2_LIVE_HOLD";
     public const string LIVE_WEB_MEASURE = "MS2_LIVE_WEB_MEASURE";
     public const string LIVE_KILL_SECS = "MS2_LIVE_KILL_SECS";
+    public const string LIVE_LANGUAGE = "MS2_LIVE_LANGUAGE";
     public const string LIVE_LIFT_AT = "MS2_LIVE_LIFT_AT";
     public const string LIVE_LOCK_ITEM = "MS2_LIVE_LOCK_ITEM";
     public const string LIVE_LOOT_FINISH = "MS2_LIVE_LOOT_FINISH";
@@ -271,6 +272,7 @@ public static class Hook
     public const string LIVE_HOLD = null;
     public const string LIVE_WEB_MEASURE = null;
     public const string LIVE_KILL_SECS = null;
+    public const string LIVE_LANGUAGE = null;
     public const string LIVE_LIFT_AT = null;
     public const string LIVE_LOCK_ITEM = null;
     public const string LIVE_LOOT_FINISH = null;

@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 using Ms2.Net.Wire;
 using Ms2.Ui.Items;
 
@@ -29,10 +30,12 @@ public enum CubeGuideAsset : byte
 /// the action key on its cube-mode actions (Unk_ActionKeyManager::GetActiveActionMap @0x140953770,
 /// actionkeyobject.cpp:707-717). The housing service's step for the own pc (FUN_1410cc160, pc.cpp:3083-3089) is the host's
 /// (<see cref="PlotBuildGuides"/>).</para>
-/// STILL-OPEN: what the mode change does besides the craft: the stance change (vfunc_59 5 or 1, pc.cpp:3072-3077), the
-/// weapon effects (FUN_141659000, pc.cpp:2491), MyPC's build HUD dialog 0x4e85 with its sounds and FUN_140ef4330
-/// (mypc.cpp:1364-1397), and the target refresh after SetCraftMode (scenestategame.cpp:7846-7851). The craft's start (<see cref="Start"/>) keeps its cell and its guide's
-/// yaw, not the scale pulse, the effect items or the god mode info. Other pcs' cube modes are not kept.
+/// The rest of the mode change is the host's: the stance (vfunc_59 5 or 1, pc.cpp:3072-3077) and the portrait refresh
+/// (scenestategame.cpp:7846-7851) in game/net/LiveSession.Interact.cs, the build HUD (<see cref="ConstructHelpShown"/>) and the
+/// palette switch FUN_140ef4330 (mypc.cpp:1364-1397) in game/ui/HudScene.ConstructHelp.cs and HudScene.CubePalette.cs. Another
+/// pc's cube mode is kept by game/net/RemoteLayer.cs.
+/// The weapons go to the sheath in the mode (FUN_141659000, pc.cpp:2494): the own body's and another pc's rig take the mode in SetState.
+/// STILL-OPEN: the craft's start (<see cref="Start"/>) keeps its cell and its guide's yaw, not the effect items or the god mode info.
 /// </summary>
 public sealed class CubeCraftState
 {
@@ -93,6 +96,14 @@ public sealed class CubeCraftState
             if (Mode == 1) return;
             GuideVisible = visible;
         }
+
+        /// <summary>How many times FUN_1410aa590 (@0x1410aa590, cubecraft_2.cpp:701-704) started m_tPulse, the guide's 200 ms scale
+        /// pulse (<see cref="CubeGuide.Pulse"/>). The drawn guide starts it again on each change (<see cref="CubeGuidePose"/>); a new
+        /// craft has none running (m_tPulse.Reset, :345).</summary>
+        public int Pulses { get; private set; }
+
+        /// <summary>FUN_1410aa590: m_tPulse.Start(200).</summary>
+        public void StartPulse() => Pulses++;
     }
 
     /// <summary>The craft's owner as it reads the local pc. Null while there is no pc to read.</summary>
@@ -153,8 +164,8 @@ public sealed class CubeCraftState
     /// <para>Dialog 0x4e85 follows <see cref="ConstructHelpShown"/>. The system sound MyPC's part plays after the open or the close
     /// (PlaySystemSound, mypc.cpp:1390 / :1396) is returned: <see cref="ChangeModeSound"/> on entering, <see cref="EndModeSound"/>
     /// on leaving, null when the mode did not change or the craft mode is 2; the own pc's caller plays it (a remote pc's
-    /// PC::vfunc_135 plays nothing). Not ported (visuals): the palette dialog switch FUN_140ef4330 and FUN_141adc190 before the
-    /// open.</para></summary>
+    /// PC::vfunc_135 plays nothing). Entering raises <see cref="Entered"/> before the
+    /// open: CUIService::FUN_141adc190 (uiservice.cpp:1521-1541) closes the open windows.</para></summary>
     public string Set(int cubeMode, int craftMode, CubeItemInfo item, bool dead)
     {
         bool wasIn = InCubeMode;
@@ -166,11 +177,16 @@ public sealed class CubeCraftState
         if (wasIn != InCubeMode && craftMode != 2)
         {
             ConstructionUnlocked = InCubeMode ? ConstructionUnlockOnEnter?.Invoke() : false;
+            if (InCubeMode) Entered?.Invoke();
             ConstructHelpShown = InCubeMode;
             return InCubeMode ? ChangeModeSound : EndModeSound;
         }
         return null;
     }
+
+    /// <summary>The own pc entered the cube mode with a craft mode other than 2 (mypc.cpp:1386): the HUD closes the message boxes
+    /// and the windows of <see cref="Hud.DialogGates.CubeModeDialogs"/>.</summary>
+    public Action Entered;
 
     /// <summary>DAT_143ae10a8 (mypc.cpp:871): the system sound of entering the cube mode.</summary>
     public const string ChangeModeSound = "ugc_changeMode";
@@ -267,8 +283,9 @@ public sealed class CubeCraftState
     /// owner, a guide in craft modes 0 and 2 with the build look (common resource cubeMarkEnable, +0x1e8) when m_nCheck is
     /// nonzero, else the move look (cubeMarkDisable, +0x1f0); in craft mode 1 the inventory look (cubeMarkEmpty, +0x1f8);
     /// no guide in another mode. The guide then takes the yaw FUN_1410aa6f0 gives it (:463), which also shows it again
-    /// (SetGuideVisible(true) on both of its paths, :883-916), so a rebuilt guide is drawn even after a placement hid it.
-    /// STILL-OPEN: m_spItem-&gt;Clear() in craft mode 1 (:439); the shift key that keeps it hidden (FUN_1410af770).</summary>
+    /// (SetGuideVisible(true) on both of its paths, :883-916), so a rebuilt guide is drawn even after a placement hid it, but
+    /// not while the player hides the UI (<see cref="UiHidden"/>).
+    /// STILL-OPEN: m_spItem-&gt;Clear() in craft mode 1 (:439).</summary>
     void CreateGuide(Craft c)
     {
         var o = Owner;
@@ -283,7 +300,18 @@ public sealed class CubeCraftState
         if (!c.HasGuide) return;
         c.GuideBuilds++;
         c.GuideYaw = GuideYawOf(o.TargetYaw);
-        c.SetGuideVisible(true);    // FUN_1410aa6f0 (:463) shows it whether or not a cube is in the cell (:883-916)
+        ShowGuideOnCell(c);         // FUN_1410aa6f0 (:463) shows it whether or not a cube is in the cell (:883-916)
+    }
+
+    /// <summary>UISwfEntityManager::FUN_1410af770: the player hid the UI with the hide-UI key (<see cref="MovieLayers.HudHidden"/>);
+    /// null for never. The client's own hide of the guide at the key itself is for region CN only.</summary>
+    public Func<bool> UiHidden { get; set; }
+
+    /// <summary>FUN_1410aa6f0's SetGuideVisible(true) (cubecraft_2.cpp:892-894, :917-919), on both of its paths only while the UI is
+    /// not hidden: a guide a placement hid stays hidden on the next cell in a picture without the UI.</summary>
+    void ShowGuideOnCell(Craft c)
+    {
+        if (UiHidden?.Invoke() != true) c.SetGuideVisible(true);
     }
 
     /// <summary>Unk_PCCubeCraft::FUN_1410ae380 (@0x1410ae380, cubecraft_2.cpp:1336-1404) on the craft's cell:
@@ -414,7 +442,7 @@ public sealed class CubeCraftState
         public long OwnerUid;
         /// <summary>vfunc_18: the guide's point.</summary>
         public Vector3 Position;
-        /// <summary>vfunc_20: its rotation as the create packet gave it (FUN_1410a1ee0's vfunc_21(kDir)).</summary>
+        /// <summary>vfunc_20: its rotation: the create packet's (FUN_1410a1ee0's vfunc_21(kDir)), then each played record's.</summary>
         public Vector3 Direction;
         /// <summary>m_nDc8: the item id the create packet carried.</summary>
         public int ItemId;
@@ -454,6 +482,14 @@ public sealed class CubeCraftState
         public bool Busy;
         /// <summary>CGuideObject m_ctrl: the guide's own record controller (<see cref="GuideSyncRecorder"/>), new with the guide.</summary>
         public GuideSyncRecorder Records { get; } = new();
+        /// <summary>The guide's state manager queue (CGuideObject::vfunc_114): the records received for it and not yet played
+        /// (<see cref="ApplyGuideSync"/>), played in the connection's time when it has a clock (<see cref="GuidePlayout"/>).</summary>
+        public GuidePlayout Received { get; } = new();
+        /// <summary>What is left of the steps the records made, drawn away over the next frames
+        /// (<see cref="NpcPlayout{T}"/> does the same for a body). Only with a clock.</summary>
+        internal SmoothOffset Smooth;
+        /// <summary>Where the guide is drawn: <see cref="Position"/> and the rest of the last record's step.</summary>
+        public Vector3 Drawn => Position + Smooth.Offset;
 
         public void UpdateBand()
         {
@@ -548,6 +584,7 @@ public sealed class CubeCraftState
             Id = guideId, OwnerUid = ownerUid, Position = new Vector3(ownerPoint.X, ownerPoint.Y, ownerPoint.Z + 50f),
             Direction = direction, ItemId = itemId, RiseSpeed = CreateRiseSpeed,
         };
+        g.Received.Speed = GuideMoveSpeed * 100f;
         g.UpdateBand();
         Guide = g;
         return g;
@@ -589,7 +626,84 @@ public sealed class CubeCraftState
     {
         var g = Guide;
         if (g == null || Owner is not { IsLocal: true }) return false;
+        g.Received.Begin((float)seconds);
+        while (g.Received.Take(out var r, out _, out _)) PlayGuideRecord(g, r);
         g.MoveInput = moveInput;
+        var before = g.Position;
+        g.Busy = false;
+        if (!Float(g, seconds, moveWorld)) return false;
+        if (!GuideInBuildCells(g, 0))
+        {
+            g.Position = before;
+            g.Busy = true;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Another player's construction guide each frame: CGuideObject::vfunc_53 (@0x1410a1930, cubecraft_1.cpp:493-498) is
+    /// PCBase::vfunc_53's CStateManager::Update for it, the queued record, then StateFloat::vfunc_3 on the record's move input with
+    /// the owner's axes (<see cref="GuideMoveWorld"/>), so the guide flies on until a record stops it. No edge test (m_bLocal,
+    /// cubecraft_1.cpp:874). A record carries no rise speed (m_fA4 is not written, statesyncobject.cpp:107-143), so the first one
+    /// ends the rise of the create and a lift shows with the builder's next record, as in the client. With a clock the records play
+    /// at their own time within the frame and their steps are drawn away (<see cref="GuidePlayout"/>). Nothing is done for a guide
+    /// that stands with no record left. Returns whether the guide moved or turned. No allocation.</summary>
+    public bool ReplayGuide(float seconds)
+    {
+        var g = Guide;
+        if (g == null || Owner is { IsLocal: true }) return false;
+        bool smoothing = g.Smooth.Offset != Vector3.Zero;
+        if (g.Received.Idle && g.MoveInput == Vector3.Zero && g.RiseSpeed == 0f && !smoothing) return false;
+        g.Smooth.Step(seconds);
+        bool changed = smoothing;
+        g.Received.Begin(seconds);
+        while (g.Received.Take(out var r, out float before, out float behind))
+        {
+            Float(g, before, GuideMove(g, before));
+            var drawn = g.Drawn;
+            PlayGuideRecord(g, r);
+            if (g.Received.Clock != null)
+            {
+                Float(g, behind, GuideMove(g, behind));
+                g.Smooth.Place(drawn, g.Position);
+            }
+            changed = true;
+        }
+        float rest = g.Received.Rest;
+        return Float(g, rest, GuideMove(g, rest)) || changed;
+    }
+
+    /// <summary>The world direction of another player's guide's move input for a step of <paramref name="seconds"/>.</summary>
+    Vector3 GuideMove(ConstructionGuide g, float seconds) =>
+        seconds <= 0f || g.MoveInput == Vector3.Zero ? Vector3.Zero
+        : GuideMoveWorld?.Invoke(new Vector2(g.MoveInput.X, g.MoveInput.Y)) ?? Vector3.Zero;
+
+    /// <summary>PCBase::CalcMoveDirectionNoYaw of a construction guide of another player: a move input to a world direction of unit
+    /// length with its owner's axes (CConstructionGuideObject::vfunc_67, cubecraft_1.cpp:848-862: the owner's vfunc_67). Set once
+    /// by the host.</summary>
+    public Func<Vector2, Vector3> GuideMoveWorld { get; set; }
+
+    /// <summary>WorldService's world box (m_boundsMin / m_boundsMax, field axes) a guide's move reads as every PCBase's
+    /// (<see cref="Float"/>); null: none. Set once by the host.</summary>
+    public Func<(Vector3 Min, Vector3 Max)?> GuideWorldBox { get; set; }
+
+    /// <summary>CStateManager::FUN_1417db550's guide branch (statemanager.cpp:422-432) for a record of the queue: the move
+    /// input, the point, the rotation and the rise speed (0, see <see cref="ReplayGuide"/>). The target yaw turns no guide.</summary>
+    static void PlayGuideRecord(ConstructionGuide g, SyncRecord r)
+    {
+        g.MoveInput = new Vector3(r.Move.X, r.Move.Y, 0f);
+        g.Position = r.Position;
+        g.Direction = new Vector3(0f, 0f, r.RotationZ);
+        g.RiseSpeed = 0f;
+    }
+
+    /// <summary>StateFloat::vfunc_3 with FUN_1417c85d0 (<see cref="FloatStep"/>), then the world box of PCBase::vfunc_68
+    /// (pcbase.cpp:1842-1862, WorldService::FUN_141bd36f0 @0x141bd36f0, worldservice_1.cpp:7072-7083): a guide left outside the
+    /// box's x or y sides, or above its top, takes the step back on those axes; the up/down part is kept while the step goes down.
+    /// Returns whether the guide's point changed.</summary>
+    bool Float(ConstructionGuide g, double seconds, Vector3 moveWorld)
+    {
+        if (seconds <= 0) return false;
         var step = moveWorld * (GuideMoveSpeed * (float)seconds);
         float speed = g.RiseSpeed;
         if (MathF.Abs(speed) > 1e-4f)
@@ -606,16 +720,17 @@ public sealed class CubeCraftState
             else if (speed < 0f) step.Z += MathF.Max((float)(speed * seconds), -0.5f);
             g.RiseSpeed = speed;
         }
-        g.Busy = false;
         if (step == Vector3.Zero) return false;
-        var before = g.Position;
-        g.Position = before + step * 100f;
-        if (!GuideInBuildCells(g, 0))
+        var at = g.Position;
+        var to = at + step * 100f;
+        if (GuideWorldBox?.Invoke() is { } box)
         {
-            g.Position = before;
-            g.Busy = true;
-            return false;
+            if (to.X < box.Min.X || !(to.X <= box.Max.X)) to.X = at.X;
+            if (to.Y < box.Min.Y || !(to.Y <= box.Max.Y)) to.Y = at.Y;
+            if (!(to.Z <= box.Max.Z) && !(step.Z < 0f)) to.Z = at.Z;
         }
+        if (to == at) return false;
+        g.Position = to;
         return true;
     }
 
@@ -708,20 +823,13 @@ public sealed class CubeCraftState
     public bool GuideRemovedEndsCraft(bool ownerIsLocal, bool dead) => ownerIsLocal && Active(dead) != null;
 
     /// <summary>OnGuideObject mode 2 (scenestategame.cpp:12341-12350, CGuideObject::vfunc_129 @0x1410a1830): the guide's state
-    /// records (StateFloat, state 0x24). Each record's point becomes the guide's point. The client queues each record in the
-    /// guide's state manager (vfunc_114 -> CStateManager::FUN_1417db2e0, statemanager.cpp:355-383: newest first, the ones past
-    /// 100 ms of record time dropped) and plays them as a remote pc's, so another player's guide flies along the records'
-    /// move input; here it jumps to each record's point, where the game draws its model.
-    /// STILL-OPEN: that replay (the flight between records), and the record's rotation.</summary>
+    /// records (StateFloat, state 0x24) go into its state manager's queue (vfunc_114, <see cref="SyncRecordQueue.Push"/>), which
+    /// <see cref="ReplayGuide"/> plays each frame as another player's body plays its own.</summary>
     public bool ApplyGuideSync(int guideId, System.Collections.Generic.IReadOnlyList<StateSync> records)
     {
         var g = Guide;
         if (g == null || g.Id != guideId) return false;
-        for (int i = 0; i < records.Count; i++)
-        {
-            var p = records[i].Position;
-            g.Position = new Vector3(p.X, p.Y, p.Z);
-        }
+        for (int i = 0; i < records.Count; i++) g.Received.Push(SyncRecord.From(records[i]));
         return true;
     }
 
@@ -789,7 +897,7 @@ public sealed class CubeCraftState
         if (down == c.Cell) return;
         c.Cell = down;                                  // the drawn guide slides there (m_ptLast, m_tSlide.Start(200), :1576-1580: CubeGuide.Slide)
         c.GuideYaw = GuideYawOf(o.TargetYaw);
-        c.SetGuideVisible(true);                        // FUN_1410aa6f0 (:883-890) shows the guide on the new cell
+        ShowGuideOnCell(c);                             // FUN_1410aa6f0 (:883-919) shows the guide on the new cell
         if (c.Moved && !c.HoldsLift) UiSound.Play(MoveSound);
         c.Moved = true;
     }
@@ -963,8 +1071,8 @@ public sealed class CubeCraftState
     /// while dead or out of the cube mode) hides its guide (<see cref="Craft.SetGuideVisible"/>), then the place sound.
     /// An error: when the pc's craft holds a lift (PC::FUN_141659690, pc.cpp:1854) the 0x6c9 notice and the NoBuild sound,
     /// else the build notice of the error. <paramref name="selfObject"/> is -1 without a pc.
-    /// <para>Not ported (visual only): 0xa's error starts the active craft's 200 ms scale pulse (FUN_1410aa590,
-    /// cubecraft_2.cpp:701-704; :10021) before the notice.</para>
+    /// <para>0xa's error first starts the active craft's scale pulse (<see cref="Craft.StartPulse"/>, :10017-10019), whatever the
+    /// craft holds; 0xf's does not.</para>
     /// </summary>
     public PlaceAnswer OnPlaceAnswer(ResponseCubePlace m, int selfObject, bool dead)
     {
@@ -975,6 +1083,7 @@ public sealed class CubeCraftState
             Active(dead)?.SetGuideVisible(false);
             return PlaceAnswer.Placed;
         }
+        if (m.Mode == ResponseCubePlace.ModePlace) Active(dead)?.StartPulse();
         return Current is { HoldsLift: true } ? PlaceAnswer.SameItemHeld : PlaceAnswer.BuildNotice;
     }
 

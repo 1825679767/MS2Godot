@@ -47,7 +47,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public override int ListedType => PcInfoDialog ? 0x4ec8 : 0x2711;
 
     public override string Movie => "uimyinfodialog";
-    protected override bool TweenEnabled => true;   // UIMyInfoDialog: its base UIPCInfoDialog ctor SetTweenEnabled(1) (uipcinfodialog.cpp:237)
+    /// <summary>UIMyInfoDialog: its base UIPCInfoDialog ctor SetTweenEnabled(1) (uipcinfodialog.cpp:237). As the other half of the
+    /// phone's bag it draws nothing of its own that could move, so it opens and closes at once.</summary>
+    protected override bool TweenEnabled => !CoversStage;
     protected override string EntityMethod => "setTodayMemo";
     public override string TypeName => "MyInfoDialog";
     /// <summary>m_5c: UIPCInfoDialog's ctor sets it (FUN_1422dc3b0(1), uipcinfodialog.cpp:238) and UIMyInfoDialog inherits UIPCInfoDialog (uimyinfodialog.h:32).</summary>
@@ -73,9 +75,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
+    protected override bool CoversStage => Native is { CoversStage: true };
+    /// <summary>With the phone bag this is the bag's other half.</summary>
+    protected override bool ListedLast => CoversStage;
+
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
@@ -160,6 +167,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public Func<bool> FieldKnown = () => false;
     /// <summary>CFieldDataCli::HasLimitContent(0x10) of the current field (uimyinfodialog.cpp:896).</summary>
     public Func<bool> FieldLimitsStatPoints = () => false;
+    /// <summary>The own field is a Mushking Royale field of the global client: the stat points cannot be spent there and a veil
+    /// covers their panel (uimyinfodialog.cpp:333-342).</summary>
+    public Func<bool> OnSurvivalField = () => false;
     /// <summary>FUN_140710590 of the stat point requests; false when the packet went nowhere. Null: nothing is sent.</summary>
     public Func<Ms2.Net.Wire.IOutPacket, bool> Send;
 
@@ -223,8 +233,21 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             Func<object[], object> open = _ => { Host.RT.Guard("closet button", () => ToggleDialog?.Invoke(0x4f76)); return null; };
             Host.Invoke(closet, "addEventListener", "buttonClick", open, false, 0, false);
         }
+        if (veilShown = Veiled) ShowVeil();
         HideFeatureButtons();
         LoadRenderTarget();
+    }
+
+    bool Veiled => !PcInfoDialog && OnSurvivalField();
+    bool veilShown;
+
+    /// <summary>The veil over the movie's stat point panel, or the native window's stat point buttons, as <see cref="veilShown"/>
+    /// says.</summary>
+    /// <remarks>Ours: a window left open over a field change follows the field. The client sets the veil once, as it opens.</remarks>
+    void ShowVeil()
+    {
+        if (Native != null) { if (info != null) StatPointRows(); }
+        else if (Child("m_veilPanelOfEditStatPoint") is { } veil) Host.SetVisible(veil, veilShown);
     }
 
     /// <summary>The native window's buttons as <see cref="OnLoadComplete"/> and <see cref="HideFeatureButtons"/> leave the movie's.</summary>
@@ -331,6 +354,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public void Process(long nowMs)
     {
         if (IsClosed || Host.Entity == null || PcInfoDialog) return;
+        if (veilShown != Veiled) { veilShown = !veilShown; ShowVeil(); }
         if (dirty) { Rebuild(true, false, bagDirty); dirty = false; bagDirty = false; }
         if (statsDueMs >= 0 && nowMs >= statsDueMs)
         {
@@ -956,8 +980,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (Native != null)
         {
             for (int i = 0; i < ids.Length; i++)
-                Native.SetStatPoint(i, Model.Tables.StatName(ids[i]), StatPointValue(ids[i], 0), info.IsLocal && (uint)StatPoints.GetStatPoints(ids[i]) > 0, (uint)remaining != 0);
-            Native.SetStatPoints(info.IsLocal ? (uint)remaining : null, (uint)used > 0);
+                Native.SetStatPoint(i, Model.Tables.StatName(ids[i]), StatPointValue(ids[i], 0), info.IsLocal && (uint)StatPoints.GetStatPoints(ids[i]) > 0, (uint)remaining != 0 && !Veiled);
+            Native.SetStatPoints(info.IsLocal ? (uint)remaining : null, (uint)used > 0 && !Veiled);
             return;
         }
         for (int i = 0; i < ids.Length; i++)
@@ -1001,10 +1025,11 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// (PCBase::vfunc_65) the box s_msg_skillbook_set_disable_battle; not without the field's data; in a field whose
     /// limitContent has 0x10 (HasLimitContent(0x10)) the box s_msg_skillbook_set_disable_field. Each refusal is false.
     /// </summary>
-    /// <remarks>Ours: <paramref name="told"/> leaves the box out. The client opens one for every repeat of a held button.</remarks>
+    /// <remarks>Ours: <paramref name="told"/> leaves the box out. The client opens one for every repeat of a held button. Under the
+    /// veil nothing changes, also for a button held or a box left open since before the field.</remarks>
     bool CanChangeStatPoints(bool told = false)
     {
-        if (Model == null || !Model.HasLocalPlayer) return false;
+        if (Model == null || !Model.HasLocalPlayer || Veiled) return false;
         if (InBattle()) return Refuse("s_msg_skillbook_set_disable_battle");
         if (!FieldKnown()) return false;
         if (FieldLimitsStatPoints()) return Refuse("s_msg_skillbook_set_disable_field");
@@ -1099,7 +1124,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             uint own = (uint)StatPoints.GetStatPoints(stat) + (uint)pendingPoints;
             Native.SetStatPoint(row, Model.Tables.StatName(stat), StatPointValue(stat, (uint)pendingPoints), own > 0,
                 remaining == 0 || (uint)Model.Tables.StatPointLimit[stat] <= own ? false : null);
-            Native.SetStatPoints(remaining, used > 0);
+            Native.SetStatPoints(remaining, used > 0 && !Veiled);
             return;
         }
         if (Child("m_statPoint" + (row + 1).ToString(CultureInfo.InvariantCulture)) is AsDisplayObject r)
@@ -1308,6 +1333,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         return name.StartsWith(GemBagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(GemBagName.Length + 1), out int index)
             && GemMembers(index, members);
     }
+
+    /// <summary>The item in an equipment or badge slot, null for none.</summary>
+    public Item ShownItem(string name) => WornSlot(name)?.Item
+        ?? (name.StartsWith(GemBagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(GemBagName.Length + 1), out int index) ? GemSlotItem(index) : null);
 
     /// <summary>The item in an equipment or badge slot (its uid), 0 for none.</summary>
     public long ItemIn(string name)

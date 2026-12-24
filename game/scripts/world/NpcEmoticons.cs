@@ -298,8 +298,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             // an affinity npc (a maid uid and its CNpc::GetMaid record) asks kind 7 / 8 (UITalkManager::ShowNpcMonologue)
             Kind = m => byMonologue.TryGetValue(m, out var x) && Ms2Godot.Net.LiveSession.Instance is { } s
                 ? NpcMonologue.KindOf(x.Placed.MaidUid, s.Maids.Find(x.Placed.MaidUid), s.ServerTime) : 9,
-            MaidWords = (m, t) => byMonologue.TryGetValue(m, out var x) && x.Placed.MaidUid > 0 && Ms2Godot.Net.LiveSession.Instance is { } s
-                ? MaidReservedWords.Replace(t, s.Maids.Find(x.Placed.MaidUid), x.Placed.Row.Name, tables.Common, id => tables.MaidDesc(id)?.OwnerName) : t,
+            MaidWords = (m, t) => byMonologue.TryGetValue(m, out var x) && x.Placed.MaidUid > 0 ? talk.MaidText(x.Placed, t) : t,
             PlayVoice = (m, v) =>
             {
                 if (byMonologue.TryGetValue(m, out var x) && IsInstanceValid(x.Placed.Root)) NpcTalk.PlayVoiceAt(v, x.Placed.Root.GlobalPosition);
@@ -541,6 +540,10 @@ public sealed partial class NpcEmoticons : CanvasLayer
     }
 
     NpcQuestMarks.Mark QuestMark(EmoticonController.Actor a) => talk?.QuestMark(a.NpcId) ?? NpcQuestMarks.Mark.None;
+
+    /// <summary>The field stays for another channel of its map: the old channel's npcs are out of the tree from this frame on, so
+    /// the next one asks the session for its npcs first, before any balloon looks for its npc.</summary>
+    internal void ResetForChannel() => syncIn = 0;
 
     /// <summary>A live field: the session's npcs now, the new ones spawned and the gone ones released.</summary>
     void Sync()

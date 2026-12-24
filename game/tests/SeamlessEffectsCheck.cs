@@ -22,6 +22,7 @@ namespace Ms2Godot.Tests;
 /// reactor's connected effect and the ball of an npc in flight are in the field's effect service, which stays; once the old
 /// channel's layers are taken off, none of them is kept and no node they hung on is left, and an effect of the field itself
 /// plays on. The same for an effect kept on an npc and for the chair another fishing character sits on.
+/// And no balloon looks for an npc of the old channel in the next frame: it left the tree.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class SeamlessEffectsCheck : Node3D
@@ -34,6 +35,7 @@ public partial class SeamlessEffectsCheck : Node3D
     void Must(bool ok, string what) { if (!ok) fails.Add(what); }
 
     static T F<T>(object o, string name) => (T)o.GetType().GetField(name, Any)!.GetValue(o);
+    static void SetF(object o, string name, object v) => o.GetType().GetField(name, Any)!.SetValue(o, v);
 
     async Task<bool> Until(Func<bool> done, double seconds)
     {
@@ -127,6 +129,16 @@ public partial class SeamlessEffectsCheck : Node3D
 
         // LiveSession.SwapChannel's own step, on a session that is not in the tree
         var session = new LiveSession { FieldEffects = fx };
+        // the balloons of the field's npcs, just after their quarter second's look at the session's npcs
+        typeof(LiveSession).GetProperty(nameof(LiveSession.Instance))!.SetValue(null, session);
+        SetF(session, "remote", remote);
+        AddChild(new Camera3D { Current = true, Position = new Vector3(0, 300, 600) });
+        var balloons = new NpcEmoticons(FieldContents.Ui(packs), FieldContents.Constants(packs), null, null);
+        AddChild(balloons);
+        var withBalloon = F<IDictionary>(balloons, "npcs");
+        Must(await Until(() => withBalloon.Count == 2, 3), $"{withBalloon.Count} npcs have a balloon, not 2");
+        SetF(balloons, "syncIn", 0.25);
+        SetF(session, "remote", null);
         var layers = F<List<Node>>(session, "channelLayers");
         layers.AddRange(new Node[] { drops, reactors, remote });
         int glowing = glow.EffectA;
@@ -138,10 +150,14 @@ public partial class SeamlessEffectsCheck : Node3D
         Must(remote.NpcMagicEffectsShown.Scene == 0, "the npc's ball stayed in the field");
         Must(kept.Count == 1 && kept.Contains(own), $"the field keeps {kept.Count} effects, not its own one only");
         Must(layers.Count == 0 && drops.GetParent() == null && reactors.GetParent() == null && remote.GetParent() == null, "a layer stayed in the field");
+        balloons._Process(0.001);
+        Must(withBalloon.Count == 0, $"{withBalloon.Count} npcs of the old channel keep their balloon out of the tree");
         await Until(() => false, 0.1);
         Must(Holders(fx) == 0, $"{Holders(fx)} nodes of the magics stayed in the field");
         Must(parts.Count > 0 && !parts.Any(IsInstanceValid), "a part of the npc's effect or the chair stayed");
         foreach (var old in F<Queue<Node>>(session, "oldLayers")) old.Free();
+        balloons.Free();
+        typeof(LiveSession).GetProperty(nameof(LiveSession.Instance))!.SetValue(null, null);
         session.Free();
     }
 

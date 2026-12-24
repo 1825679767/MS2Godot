@@ -497,6 +497,10 @@ public sealed class RemotePcStates
     /// <summary>StateBanner's m_spBannerData->m_nBanner (GetBannerId @0x140b7f3b0) and m_n10.</summary>
     public int BannerId { get; private set; }
     int bannerSub;
+    long observed;
+    /// <summary>The character this player watches in the observer state, 0 in any other state.</summary>
+    public long ObservedCharacterId => Cur == StateObserver ? observed : 0;
+
     int pendingBanner;                     // the next entry's StateBannerData m_nBanner
 
     /// <summary>StateBannerData::vfunc_2 (@0x140b7ef00): m_nBanner = atoi of the record's animation string (m_str70).</summary>
@@ -564,7 +568,7 @@ public sealed class RemotePcStates
     readonly IRemotePc pc;
     readonly bool[] registered;                   // the ids this manager registered (a PC's, or a Ridee's)
     readonly bool isRidee;                        // the owner is a Ridee (GetClassID() == 0x6200045)
-    readonly List<SyncRecord> requests = new();   // m_requests (std::list, oldest first)
+    readonly SyncRecordQueue requests = new();   // m_requests
     readonly int[] subs = new int[256];           // each State object's m_n10, kept across entries as the client's are
     readonly Random rng;
 
@@ -1068,26 +1072,8 @@ public sealed class RemotePcStates
 
     // ---- the queue -------------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// CStateManager::FUN_1417db2e0 (@0x1417db2e0, statemanager.cpp:355-386): the record goes to the back; then, newest
-    /// first, from the newest record with a non-zero time the times are summed, and the record that takes the sum past
-    /// 100 ms is dropped with every older one.
-    /// </summary>
-    public void Push(SyncRecord r)
-    {
-        requests.Add(r);
-        int i = requests.Count - 1;
-        while (i >= 0 && requests[i].Time == 0f) i--;
-        if (i < 0) return;                           // no record with a time: erase(begin, rend().base()) erases nothing
-        float sum = requests[i].Time;
-        i--;
-        for (; i >= 0; i--)
-        {
-            sum += requests[i].Time;
-            if (sum > 0.1f) break;                   // FUN_14028d280(100): 100 ms in seconds
-        }
-        if (i >= 0) requests.RemoveRange(0, i + 1);
-    }
+    /// <summary>The client's queue takes the record (<see cref="SyncRecordQueue.Push"/>).</summary>
+    public void Push(SyncRecord r) => requests.Push(r);
 
     // ---- the playout (a deliberate departure from the client) ------------------------------------------------------
 
@@ -1275,40 +1261,11 @@ public sealed class RemotePcStates
     /// <summary>The PC moved by other means (a warp, a seat): the drawn offset goes.</summary>
     public void ClearDrawOffset() => smooth.Clear();
 
-    /// <summary>
-    /// CStateManager::FUN_1417dc230 (@0x1417dc230, statemanager.cpp:519-560): the front record is counted down by the
-    /// frame and played once; a record shorter than the frame is dropped for the next one when there is one (which is
-    /// returned at once, without the played test), else it is held at 0.
-    /// </summary>
-    SyncRecord Next(float delta)
-    {
-        if (requests.Count == 0) return null;
-        var r = requests[0];
-        if (r.Time >= delta)
-        {
-            r.Time -= delta;
-            if (r.Fired) return null;
-            r.Fired = true;
-            return r;
-        }
-        if (requests.Count == 1)
-        {
-            r.Time = 0f;
-            if (r.Fired) return null;
-            r.Fired = true;
-            return r;
-        }
-        requests.RemoveAt(0);
-        return requests[0];
-    }
-
     /// <summary>CStateManager::FlushRequests (@0x1417dc110, statemanager.cpp:504-515): every queued record is applied
     /// and the state run for its time.</summary>
     void FlushRequests()
     {
-        var all = requests.ToArray();
-        requests.Clear();
-        foreach (var r in all)
+        foreach (var r in requests.TakeAll())
         {
             Apply(r);
             StateMove(r.Time);
@@ -1339,7 +1296,7 @@ public sealed class RemotePcStates
         lastDt = dt;
         smooth.Step(dt);
         Release();
-        var r = Next(dt);
+        var r = requests.Next(dt);
         if (r != null)
         {
             if (Playout != null && Sparse(r.State) && !double.IsNaN(r.Stamp) && !pc.Pushed && CorrectionAllowed(Cur)
@@ -1741,6 +1698,8 @@ public sealed class RemotePcStates
         if (r.State is StateEmotion or StateEmotionIdle) pendingEmotion = r.SkillId;
         // StateBannerData::vfunc_2 (@0x140b7ef00): m_nBanner = atoi(m_str70)
         if (r.State == StateBanner) pendingBanner = ParseBannerId(r.GrabNode);
+        // the observer state's data keeps the watched character's id as text in the same string
+        if (r.State == StateObserver) observed = long.TryParse(r.GrabNode, out long target) ? target : 0;
         // StateFishingData::vfunc_2 (@0x140dda390, statefishingdata.cpp:174-178): m_nRod = ParseUInt(m_str70)
         if (r.State == StateFishing) pendingFishingRod = ParseBannerId(r.GrabNode);
         // StateGlideData::vfunc_2 (@0x1417c1160, state.cpp:2089-2093): StateSkillData's skill (m_n64) and level (m_n6c),
@@ -5082,9 +5041,12 @@ public sealed class RemotePcStates
     /// the m_d4 that UgcHomeOptionData::ApplyCamera sets, ugchomebgdata.cpp:166-172) fixes the axes to (0, 1, 0) and (-1, 0, 0)
     /// (pcbase.cpp:1335-1339): <see cref="CameraUpIsY"/>.
     /// </summary>
-    public Vector3 MoveDirection()
+    public Vector3 MoveDirection() => MoveDirection(MoveInput);
+
+    /// <summary>The same for another input with this PC's axes: its construction guide's (CConstructionGuideObject::vfunc_67
+    /// @0x1410a3a60, cubecraft_1.cpp:848-862, asks the owner's vfunc_67).</summary>
+    public Vector3 MoveDirection(Vector2 input)
     {
-        var input = MoveInput;
         if (input == Vector2.Zero) return Vector3.Zero;
         Vector3 a;
         if (CameraMode == 0xe)
@@ -5095,15 +5057,7 @@ public sealed class RemotePcStates
         }
         else
         {
-            const float r = 3.1415927f / 180f;
-            float cx = MathF.Cos(CameraEuler.X * r), sx = MathF.Sin(CameraEuler.X * r);
-            float cy = MathF.Cos(CameraEuler.Y * r), sy = MathF.Sin(CameraEuler.Y * r);
-            float cz = MathF.Cos(CameraEuler.Z * r), sz = MathF.Sin(CameraEuler.Z * r);
-            // column 0 of MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z) (Gamebryo's transposed rotations)
-            a = new Vector3(cy * cz, sx * sy * cz - cx * sz, 0);
-            if (MathF.Abs(a.X) < 0.001f) a.X = 0;
-            if (MathF.Abs(a.Y) < 0.001f) a.Y = 0;
-            a = Unit(a);
+            a = CameraForward(CameraEuler);
         }
         var b = -Vector3.Cross(a, Vector3.UnitZ);
         if (CameraMode == 0x11 && CameraUpIsY?.Invoke() == true)
@@ -5112,6 +5066,29 @@ public sealed class RemotePcStates
             b = new Vector3(-1, 0, 0);
         }
         return Unit(input.Y * a + input.X * b);
+    }
+
+    /// <summary>PCBase::vfunc_67's general branch (pcbase.cpp:1310-1334) for a camera euler in degrees: the forward axis on the
+    /// ground, column 0 of MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z) (Gamebryo's transposed rotations).</summary>
+    static Vector3 CameraForward(Vector3 euler)
+    {
+        const float r = 3.1415927f / 180f;
+        float cx = MathF.Cos(euler.X * r), sx = MathF.Sin(euler.X * r);
+        float cy = MathF.Cos(euler.Y * r), sy = MathF.Sin(euler.Y * r);
+        float cz = MathF.Cos(euler.Z * r), sz = MathF.Sin(euler.Z * r);
+        var a = new Vector3(cy * cz, sx * sy * cz - cx * sz, 0);
+        if (MathF.Abs(a.X) < 0.001f) a.X = 0;
+        if (MathF.Abs(a.Y) < 0.001f) a.Y = 0;
+        return Unit(a);
+    }
+
+    /// <summary>The same function for a PCBase that keeps its own camera euler and no camera mode of its own (a skill magic
+    /// guide, cubecraft_1.cpp:356-380): the unit world direction of a move input, zero for none.</summary>
+    public static Vector3 MoveDirection(Vector2 input, Vector3 cameraEuler)
+    {
+        if (input == Vector2.Zero) return Vector3.Zero;
+        var a = CameraForward(cameraEuler);
+        return Unit(input.Y * a + input.X * -Vector3.Cross(a, Vector3.UnitZ));
     }
 
     /// <summary>

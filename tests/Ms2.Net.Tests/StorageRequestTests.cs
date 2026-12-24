@@ -57,6 +57,17 @@ public class StorageRequestTests {
         Assert.That(r.Book.Count, Is.EqualTo(0));                 // nothing changes before the server answers
     }
 
+    [Test] public void AClosedSurvivalTabStopsBothMoves() {
+        var r = new Rig();
+        r.S.SurvivalRefused = id => id == 5;
+        r.Inv[10] = new EquipItem { Id = 5, Uid = 10, Amount = 3 };
+        r.Inv[11] = new EquipItem { Id = 6, Uid = 11, Amount = 1 };
+        r.Book.Apply(new StorageMessage.Add(0, new EquipItem { Id = 5, Uid = 20, Amount = 1 }));
+        Assert.That((r.S.Deposit(10, 0, 1), r.S.Withdraw(20, 0, 1)), Is.EqualTo((false, false)));
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That((r.S.Deposit(11, 0, 1), r.S.Withdraw(99, 0, 1)), Is.EqualTo((true, true)), "an open item, and one the bank does not hold");
+    }
+
     [Test] public void WithdrawStopsAtAnItemTheCharacterCannotMove() {
         var r = new Rig();
         r.Book.TryAdd(new EquipItem { Id = 5, Uid = 20, Amount = 2, InventorySlot = 1 });

@@ -12,7 +12,8 @@ namespace Ms2.Ui;
 /// (@0x14152f530, mypc.cpp:4195) ignores an id without a lapenshard table row and counts the id up, and never counts a replaced id
 /// down; UnequipLapenshard (@0x14152f620) counts the removed id down (the key goes at 1). The packets are kept in order and
 /// <see cref="Replay"/> runs them through those two rules with the caller's table, so a packet that arrives before the table
-/// is known is still read right. STILL-OPEN: UpdateLapenshardGrades (the grade effect after mode 0) and the HUD refresh FUN_1419f37f0(5) are not ported.
+/// is known is still read right. UpdateLapenshardGrades, which mode 0 ends with, only fills the skill level table: <see cref="SkillGrades"/>, built
+/// when it is read. STILL-OPEN: the HUD refresh FUN_1419f37f0(5) is not ported.
 /// </summary>
 public sealed class LapenshardData
 {
