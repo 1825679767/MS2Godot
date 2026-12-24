@@ -180,6 +180,8 @@ public partial class HudScene : Node, IUiStageHost
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PreparePartyArt();
+        PrepareQuestGuideArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -3692,8 +3694,8 @@ public partial class HudScene : Node, IUiStageHost
         questGuideSide.StopTracking += id => RequestQuestTracking(questGuideSide.State, id, false);
         questGuideSide.OpenQuest += LinkOpenQuestLog;
         questGuideSide.OpenFieldMission += () => { if (WorldMapOpen) worldMapSide.SetFieldMissionMode(); else OpenWorldMap(fieldMission: true); };
-        var model = NewModel();
-        questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
+        questGuideModel = NewModel();
+        questGuide = NewQuestGuideWindow(questGuideSide);
         ui.AddChild(questGuide);
         WatchQuestGuide(questGuideSide);
         WaitQuestNavigation();

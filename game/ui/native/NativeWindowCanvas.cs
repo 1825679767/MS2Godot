@@ -200,9 +200,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under)
+    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
-        var l = new DrawLayer(under.Id, layers.Count);
+        var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
@@ -346,11 +346,13 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A text with markup in a picture's field.</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null)
+    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
-        text.Draw(l.Id, style, text.Rich(style, html, t.Rect.Size.X, static _ => default), new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages);
+        var block = text.Rich(style, html, t.Rect.Size.X, static _ => default);
+        float lower = middle ? Math.Max(0, (t.Rect.Size.Y - 4 - block.Height) / 2) : 0;
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages, null, 1, lower);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>

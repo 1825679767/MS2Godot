@@ -186,7 +186,7 @@ public sealed partial class NativePictures
     }
 
     IEnumerable<NativePicture> AllPictures() =>
-        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.Select(q => q.Picture)));
+        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.SelectMany(q => q.Pictures)));
 
     /// <summary>The files of the pages the pictures hold now.</summary>
     internal List<string> HeldFiles() => pages.Keys.ToList();
@@ -252,6 +252,21 @@ public sealed partial class NativePictures
         return null;
     }
 
+    /// <summary>The colour a frame of the symbol (from 0) gives a child, null when that frame has none of that name.</summary>
+    public Color? ColorAt(string symbol, string child, int frame)
+    {
+        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
+        foreach (var k in Kids(sym))
+        {
+            if (k.Name != child || k.First > frame || k.Last < frame) continue;
+            var color = k.Color.Mul;
+            foreach (var mv in k.Moves ?? [])
+                if (mv.Frame <= frame && mv.Color is { } to) color = to.Mul;
+            return color;
+        }
+        return null;
+    }
+
     /// <summary>The colour the symbol gives its first child that is a <paramref name="cls"/>, null when it has none.</summary>
     public Color? ColorOf(string symbol, string cls)
     {
@@ -304,8 +319,9 @@ public sealed partial class NativePictures
     }
 
     /// <summary>The symbol stretched to a size, its grid's corners kept: a box whose size follows its content. The last sizes stay
-    /// made. <paramref name="keep"/> as in <see cref="Part"/>.</summary>
-    public NativePicture Stretch(string symbol, float w, float h, string part = "", Func<string, string, bool> keep = null)
+    /// made. <paramref name="keep"/> as in <see cref="Part"/>; another <paramref name="frame"/> than the first needs a
+    /// <paramref name="part"/> of its own.</summary>
+    public NativePicture Stretch(string symbol, float w, float h, string part = "", Func<string, string, bool> keep = null, int frame = 0)
     {
         stretched.TryGetValue(symbol, out var last);
         NativePicture p = null;
@@ -314,7 +330,7 @@ public sealed partial class NativePictures
         {
             if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
             var natural = Found(symbol) is { } f && UiBuilder.Rc(f.Scope.Symbol(f.Id)?["bounds"]) is { } b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
-            p = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
+            p = Flatten(symbol, frame, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
             stretched[symbol] = new Stretched(part, -1, w, h, p, last);
             stretchedCount++;
         }

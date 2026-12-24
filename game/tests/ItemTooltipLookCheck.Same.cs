@@ -294,7 +294,7 @@ public partial class ItemTooltipLookCheck
             var art = Art(_ => { });
             var pics = (await art).Pictures;
             var quads = shine
-                ? ((Dictionary<string, NativeSweep>)Of(pics, "sweeps").GetValue(pics))!.Values.First().Parts[0].Picture.Quads
+                ? ((Dictionary<string, NativeSweep>)Of(pics, "sweeps").GetValue(pics))!.Values.First().Parts[0].Pictures[0].Quads
                 : pics.Made.First(m => m.Picture.Quads.Count > 0).Picture.Quads;
             for (int i = 0; i < quads.Count; i++) quads[i] = quads[i] with { File = "no_such_atlas.dds" };
             Forget(art);

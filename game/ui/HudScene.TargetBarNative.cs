@@ -79,5 +79,7 @@ public partial class HudScene
     {
         ShowBuffs();
         ShowTargetBar();
+        ShowParty();
+        ShowQuestGuide();
     }
 }
