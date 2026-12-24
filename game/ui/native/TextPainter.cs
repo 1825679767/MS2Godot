@@ -78,7 +78,7 @@ public sealed partial class TextPainter
     sealed class Run
     {
         public ShapedGlyphs.Glyph[] Glyphs;
-        public float Width, Baseline;     // the baseline under the top of the engine's line
+        public float Width, Baseline, Rest;     // the baseline under the top of the engine's line, and what a hard shadow adds (GodotBaselineRest)
         public bool Shadowed;     // its shadow glyphs were put in the font atlas together
     }
 
@@ -131,7 +131,7 @@ public sealed partial class TextPainter
         if (lines != null && lines.Runs.TryGetValue(text, out run)) return run;
         if (kept >= MaxRuns) { Clear(); lines = null; }
         if (lines == null) fonts.Add(lines = new Lines { FontClass = fontClass, Ramp = ramp });
-        run = new Run { Baseline = TextNode.GodotBaseline(font, ramp) };
+        run = new Run { Baseline = TextNode.GodotBaseline(font, ramp), Rest = TextNode.GodotBaselineRest(font, ramp) };
         using (var line = new TextLine())
         {
             line.AddString(text, font, ramp);
@@ -179,7 +179,7 @@ public sealed partial class TextPainter
         {
             var offset = style.ShadowOffset * (ramp / style.Size);
             if (style.Blur > 0) Soft(ci, run, style, ramp, screen, offset, scale.Y, pages);
-            else Face(ts, ci, run, ramp, offset, style.ShadowColor);
+            else Face(ts, ci, run, ramp, offset + new Vector2(0, run.Rest), style.ShadowColor);
         }
         Face(ts, ci, run, ramp, Vector2.Zero, color);
         RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
