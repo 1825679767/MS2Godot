@@ -42,6 +42,8 @@ namespace Ms2Godot.Net;
 ///              right; each held 0.9 s), a wheel up, a place after the forward and the left legs and after the rise, the build
 ///              mode off; logs the guide's point, the own pc's point and the camera's target after each leg; checks: each leg
 ///              moves the guide its way, the pc stays, the camera's target is the guide while it is out and the pc after.
+/// stancebuild:item  a skill key pressed (the battle stance), the bag opened, then the build mode with the item; checks: the weapons
+///              were in the hands and the bag open before, the weapons are in the sheath and the bag is closed in the mode.
 /// bannerreserve[:hour]  in the open banner dialog: a small png put in the image folder, the file list read, the first file
 ///              picked, tomorrow's hour picked, the upload asked and the terms box agreed (0x13); waits for the dialog to
 ///              close (the 0x14 answer starts the upload, its result closes it); checks: no error notice, the done box, the hour listed as the own pc's.
@@ -73,6 +75,7 @@ public partial class LiveSession
         if (step.StartsWith("maidpay:", StringComparison.Ordinal)) { await MaidPayStep(step, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeguidewatch:", StringComparison.Ordinal)) { await GuideWatchStep(step, frames, until, shot, check); return true; }
         if (step.StartsWith("guideflight:", StringComparison.Ordinal)) { await GuideFlightStep(step, hud, frames, until, shot, check); return true; }
+        if (step.StartsWith("stancebuild:", StringComparison.Ordinal)) { await StanceBuildStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeclick:", StringComparison.Ordinal)) { await CubeClickStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubewheel:", StringComparison.Ordinal)) { await CubeWheelStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeesc:", StringComparison.Ordinal)) { await CubeEscStep(step, hud, frames, until, shot, check); return true; }
@@ -381,6 +384,36 @@ public partial class LiveSession
         GD.Print($"live: housing {step}: build mode off: guide {CubeCraft.Guide != null}, camera target {back?.ToString() ?? "none"}, pc {OwnPlayer.GlobalPosition}");
         check($"{step}: the camera's target is the pc again", back is { } bt && bt.DistanceTo(OwnPlayer.GlobalPosition) < 1f);
         shot($"guideflight_{n}_off.png");
+    }
+
+    async Task StanceBuildStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
+    {
+        int itemId = int.Parse(step["stancebuild:".Length..]);
+        hud.OpenInventoryScripted();
+        await until(() => hud.InventoryOpenScripted, 60 * 5);
+        int used = 0;
+        for (int dik = 2; dik <= 11 && !player.InBattle; dik++)
+        {
+            if (!hud.CastKeyPressScripted(dik)) continue;
+            used = dik;
+            await until(() => player.InBattle, 60);
+        }
+        await until(() => player.WeaponsHeld, 60 * 2);
+        GD.Print($"live: housing {step}: key id {used}, battle stance {player.InBattle}, weapons held {player.WeaponsHeld}, bag open {hud.InventoryOpenScripted}");
+        check($"{step}: before: the battle stance, the weapons in the hands, the bag open", player.InBattle && player.WeaponsHeld && hud.InventoryOpenScripted);
+        shot("stancebuild_0_before.png");
+        SendCraftModeStart(itemId);
+        await until(() => CubeCraft.InCubeMode, 60 * 10);
+        bool stance = player.InBattle;
+        await frames(3);
+        check($"{step}: in the build mode (battle stance {stance}): the weapons are in the sheath", CubeCraft.InCubeMode && !player.WeaponsHeld);
+        await until(() => !hud.InventoryOpenScripted, 60 * 4);
+        check($"{step}: in the build mode: the bag is closed", !hud.InventoryOpenScripted);
+        shot("stancebuild_1_mode.png");
+        if (!CubeCraft.InCubeMode) return;
+        SendCraftModeOff();
+        await until(() => !CubeCraft.InCubeMode, 60 * 5);
+        await frames(30);
     }
 
     async Task FlightPlace(string step, string phase, int itemId, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until,

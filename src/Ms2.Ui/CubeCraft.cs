@@ -34,9 +34,8 @@ public enum CubeGuideAsset : byte
 /// (scenestategame.cpp:7846-7851) in game/net/LiveSession.Interact.cs, the build HUD (<see cref="ConstructHelpShown"/>) and the
 /// palette switch FUN_140ef4330 (mypc.cpp:1364-1397) in game/ui/HudScene.ConstructHelp.cs and HudScene.CubePalette.cs. Another
 /// pc's cube mode is kept by game/net/RemoteLayer.cs.
-/// STILL-OPEN: FUN_141659000's cube mode test (pc.cpp:2494) for the own pc, whose weapons stay in the hands when the mode starts in
-/// the battle stance (another pc's go to the sheath: the rig's SetState takes the mode). The craft's start (<see cref="Start"/>)
-/// keeps its cell and its guide's yaw, not the effect items or the god mode info.
+/// The weapons go to the sheath in the mode (FUN_141659000, pc.cpp:2494): the own body's and another pc's rig take the mode in SetState.
+/// STILL-OPEN: the craft's start (<see cref="Start"/>) keeps its cell and its guide's yaw, not the effect items or the god mode info.
 /// </summary>
 public sealed class CubeCraftState
 {
