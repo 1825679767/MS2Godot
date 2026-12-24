@@ -48,6 +48,8 @@ public sealed class ChatLog
     bool atEnd = true, syncing;
     uint size;
     double room, up;
+    Entry held;             // the line on top, with ByPixel, that stays where it is when the lines are placed next
+    double heldAt;
 
     /// <summary>Lays one line out at the log's width.</summary>
     public Func<string, ILaidText> Lay { get; set; }
@@ -98,6 +100,7 @@ public sealed class ChatLog
     public void Again()
     {
         var (entry, _) = Top();
+        HoldTop();
         for (int i = 0; i < count; i++) entries[i].Laid = null;
         (unlaid, rows) = (count, 0);
         if (!AtEnd && !ByPixel) Show(entry, 0);
@@ -105,9 +108,10 @@ public sealed class ChatLog
     }
 
     /// <summary>Adds lines at a text size, or shows only them (<paramref name="clear"/>). A view at the end stays there; another
-    /// one stays on its line as long as that is still in the log.</summary>
+    /// one stays on its line, or on the next one that is still in the log.</summary>
     public void Set(IReadOnlyList<ChatViewLine> lines, uint fontSize, bool clear)
     {
+        HoldTop();
         if (clear) Replace(lines, fontSize);
         else
         {
@@ -115,6 +119,12 @@ public sealed class ChatLog
             for (int i = 0; i < lines.Count; i++) Append(lines[i]);
         }
         Place();
+    }
+
+    // a view by the pixel that is not at the end stays on its line, whatever is added, taken away or laid out again
+    void HoldTop()
+    {
+        if (ByPixel && up > 0 && held == null && FirstEntry < count) (held, heldAt) = (entries[FirstEntry], FirstOffset);
     }
 
     void Append(in ChatViewLine line)
@@ -125,32 +135,37 @@ public sealed class ChatLog
         LayOut(e);
         rows += e.Laid.LineCount;
         if (!atEnd) fromEnd += e.Laid.LineCount;
-        if (up > 0) up += e.Laid.Advance;
     }
 
     void Replace(IReadOnlyList<ChatViewLine> lines, uint fontSize)
     {
         var (top, line) = Top();
         var old = entries;
-        int oldCount = count, from = 0, kept = -1;
+        int oldCount = count, from = 0, kept = -1, keptOld = -1;
+        if (ByPixel) top = held == null ? -1 : Array.IndexOf(old, held, 0, oldCount);
         bool same = size == fontSize;
         size = fontSize;
         entries = new Entry[Math.Max(64, lines.Count + 16)];
-        count = lines.Count;
-        for (int i = 0; i < count; i++)
+        count = 0;
+        for (int i = 0; i < lines.Count; i++)
         {
             int k = from;
             while (k < oldCount && (old[k].Kind != lines[i].Kind || old[k].Html != lines[i].Html)) k++;
-            if (k == oldCount) { entries[i] = new Entry { Html = lines[i].Html, Kind = lines[i].Kind }; continue; }
-            entries[i] = old[k];
+            if (k == oldCount) { entries[count++] = new Entry { Html = lines[i].Html, Kind = lines[i].Kind }; continue; }
             if (!same) old[k].Laid = null;
-            if (k == top) kept = i;
+            if (k >= top && kept < 0) (kept, keptOld) = (count, k);
+            entries[count++] = old[k];
             from = k + 1;
         }
         (unlaid, rows) = (count, 0);
-        if (ByPixel) { if (kept < 0) up = 0; }
+        if (ByPixel)
+        {
+            if (held == null) return;
+            if (kept < 0) (held, up) = (null, 0);
+            else if (keptOld != top) (held, heldAt) = (entries[kept], 0);
+        }
         else if (kept < 0) atEnd = true;
-        else if (!atEnd) Show(kept, same ? line : 0);
+        else if (!atEnd) Show(kept, same && keptOld == top ? line : 0);
     }
 
     void LayOut(Entry e)
@@ -226,7 +241,7 @@ public sealed class ChatLog
     public void ScrollToEnd()
     {
         if (AtEnd) return;
-        (atEnd, up) = (true, 0);
+        (atEnd, up, held) = (true, 0, null);
         Place();
     }
 
@@ -306,6 +321,16 @@ public sealed class ChatLog
     {
         double height = 0;
         int i = count;
+        if (held != null)
+        {
+            int at = Array.IndexOf(entries, held, 0, count);
+            for (int k = count - 1; k >= at; k--)
+            {
+                while (unlaid > k) LayNext();
+                height += entries[k].Laid.Advance;
+            }
+            (up, held, height) = (Math.Max(0, heldAt + height - room), null, 0);
+        }
         while (i > 0 && height < up + room)
         {
             i--;
