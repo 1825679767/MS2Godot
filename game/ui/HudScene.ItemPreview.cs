@@ -82,6 +82,7 @@ public partial class HudScene
         {
             Notice = SystemNoticeText,
             RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs),
+            WeaponFilter = MarketWeaponFilter(live),
         };
         if (live?.GameSession is { } gs) c.Now = () => gs.ServerTime;
         if (!c.Open(hudModel, item, arg)) return;
