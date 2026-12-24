@@ -59,6 +59,7 @@ public class RcG12MapPropertiesTests
     {
         using var packs = new PackSet(RcGap.Data(DataSets.Var));
         int fields = 0, set = 0;
+        bool gms2 = Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2;
         var wrong = new List<string>();
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
@@ -87,7 +88,7 @@ public class RcG12MapPropertiesTests
             Check("recoveryFullHP", f.RecoveryFullHP, V(prop, "recoveryFullHP"));
             Check("limitContent", f.LimitContent, V(prop, "limitContent"));
             Check("exploreType", f.ExploreType, V(prop, "exploreType"));
-            Check("dropRank", f.DropRank, V(drop, "dropRank"));
+            Check("dropRank", f.DropRank, drop?.Attribute("dropRank") == null && gms2 ? 1 : V(drop, "dropRank"));   // the global ctor's 1
             Check("cashTaxiNotDeparture", f.CashTaxiNotDeparture ? 1 : 0, V(cash, "cashTaxiNotDeparture"));
             Check("cashTaxiNotDestination", f.CashTaxiNotDestination ? 1 : 0, V(cash, "cashTaxiNotDestination"));
             Check("cashCallMedicProhibit", f.CashCallMedicProhibit ? 1 : 0, V(cash, "cashCallMedicProhibit"));

@@ -324,12 +324,29 @@ public partial class Player
         // with IsFallReturn and PropCollisionGroup 9 or 8, the PC is not falling (vfunc_99(0) == 0), and a ray straight
         // down from the feet (CPhysXHelper::FUN_14168a9b0, groups 0x389) hits that entity first; else 0x7fffffff
         bool marked = hitFallReturn >= 0 && !InAirFor(MoveConfig.IdleFallDelay) && GroundFallReturnEntity() == hitFallReturn;
+        int cell = hitCell;
+        if (SurvivalGround?.Invoke() == true)
+        {
+            // the global client on a Mushking Royale field (@gms mypc.cpp:2987, :3000-3007, ridee.cpp:1156-1163): on foot every entity the
+            // body stands on marks the record, with the cell 150 below the feet; the mount's cube gives the cell 150 below its own.
+            // STILL-OPEN: the mount's test for a cube in that lower cell (GetCubeAtPoint)
+            if (onFoot)
+            {
+                marked = hitOwner != 0 && ground.Entity != null && !InAirFor(MoveConfig.IdleFallDelay) && GroundIsHitEntity();
+                cell = ShapeTag.CellOf(feet.X, feet.Y, feet.Z - Ms2.Ui.CubeCell.Size);
+            }
+            else if (marked)
+            {
+                var c = Ms2.Ui.CubeCell.Unpack(hitCell);
+                cell = Ms2.Ui.CubeCell.Key(c.X, c.Y, c.Z - 1);
+            }
+        }
         var rec = RentRecord();
         rec.Idle = idle;
         {
             // StateSyncObject::FUN_1408356c0 writes the position as three int16 (CByteBuffer::WriteVector3Short, stream.cpp:127)
             rec.Pos = new Vector3((short)feet.X, (short)feet.Y, (short)(feet.Z + 0.0001f)); rec.Marked = marked;
-            rec.Cell = marked ? hitCell : int.MaxValue;   // :2364, FUN_1408a13d0 of the hit cube's Position (the report's cell)
+            rec.Cell = marked ? cell : int.MaxValue;   // :2364, FUN_1408a13d0 of the hit cube's Position (the report's cell)
             // on the mount the camera field is the Ridee's m_posBF4, which Ridee::vfunc_67 (ridee.cpp:819-823) takes from the
             // camera whenever the mount's move direction or look yaw is worked out (PCBase::CalcMoveDirection, pcbase.cpp:2834;
             // UpdateTargetYawFromLook, :1424); ours reads the camera when the record is made, mounted or not
@@ -624,6 +641,14 @@ public partial class Player
         if (rec.Animation == 0x80) { rec.Float1 = f1; rec.Float2 = f2; }
         return rec;
     }
+
+    /// <summary>Whether the field is a global session's Mushking Royale one, for the record's ground cell; null or false: the Korean rule.</summary>
+    public Func<bool> SurvivalGround;
+
+    /// <summary>CPhysXHelper::FUN_14168a9b0: the first shape straight below the feet on groups 0x389 is the hit report's.</summary>
+    bool GroundIsHitEntity() =>
+        rayQ.NearestDown(GetWorld3D().DirectSpaceState, GlobalPosition, 0f, GetRid(), GroundGroups) is { } hit
+        && ColliderTags.Owner(GodotObject.InstanceFromId(hit.ColliderId), hit.Shape, out ulong id, out int sub) && id == hitOwner && sub == hitSub;
 
     /// <summary>The fall-return entity of the first shape straight below the feet on groups 0x389, or -1.</summary>
     int GroundFallReturnEntity()

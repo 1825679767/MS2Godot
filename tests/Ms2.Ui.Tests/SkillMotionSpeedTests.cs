@@ -62,6 +62,35 @@ public class SkillMotionSpeedTests
         Assert.That(SkillCast.MotionSpeedScale(new CastRecord(), 130), Is.EqualTo(1f), "no motion");
     }
 
+    /// <summary>calc_pc_asiR of the global script: clip_value(x / 100, 0.1, 3) on map type 14, else to 1.5 as the Korean one.</summary>
+    [Test]
+    public void OnMapTypeFourteenAGlobalSkillGoesUpToThreeTimes()
+    {
+        var t = Table();
+        CastRecord One(bool gms2, uint id = 1) { var r = Record(t, id, 1000); r.Skill.IsGms2Row = gms2; return r; }
+        Assert.That(SkillCast.MotionSpeedScale(One(true), 250, 14), Is.EqualTo((float)(2.5 * 0.9f)));
+        Assert.That(SkillCast.MotionSpeedScale(One(true), 400, 14), Is.EqualTo((float)(3.0 * 0.9f)));
+        Assert.That(SkillCast.MotionSpeedScale(One(true), 250, 5), Is.EqualTo((float)(1.5 * 0.9f)), "another map type");
+        Assert.That(SkillCast.MotionSpeedScale(One(true, 2), 250, 14), Is.EqualTo(0.9f), "move type 3");
+        Assert.That(SkillCast.MotionSpeedScale(One(false), 250, 14), Is.EqualTo((float)(1.5 * 0.9f)), "a Korean row");
+
+        int mapType = 14;
+        var c = new SkillCooltimes(t.GetSkillData) { AttackSpeed = () => 250, MapType = () => mapType };
+        c.StartCast(One(true, 3), null, 0f, 1000);
+        Assert.That(c.Get(3).End, Is.EqualTo(1800u), "the hidden cooldown: 4 s / (2 * 2.5)");
+    }
+
+    /// <summary>The global fields of map type 14, where the cap is 3.</summary>
+    [Test, GameData("gms2")]
+    public void TheFieldsOfMapTypeFourteen()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var ids = Ms2.Formats.World.FieldData.Document(packs).Root!.Elements().Where(f => f.Descendants("property")
+            .Any(p => (string)p.Attribute("mapType") == "14")).Select(f => (string)f.Attribute("id")).ToList();
+        Assert.That(ids, Is.Not.Empty);
+        TestContext.Out.WriteLine($"map type 14: {ids.Count} fields: {string.Join(", ", ids.Take(40))}");
+    }
+
     [Test]
     public void TheHiddenCooldownAndTheComboWindowFollowTheAttackSpeed()
     {

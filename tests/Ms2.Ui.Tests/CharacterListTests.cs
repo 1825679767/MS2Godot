@@ -17,6 +17,7 @@ public class CharacterListTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
+    static dynamic lastPlayer;
     static (UiHost, CharacterListController) Load(params LobbyCharacterRow[] rows) => Load(null, rows);
 
     static (UiHost, CharacterListController) Load(Action<CharacterListController> setup, params LobbyCharacterRow[] rows)
@@ -37,6 +38,7 @@ public class CharacterListTests
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 60; i++) p.Tick();
         foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
+        lastPlayer = p;
         return (h, c);
     }
 
@@ -99,6 +101,38 @@ public class CharacterListTests
         Load(c => { c.SavedSn = (100 + n - 1).ToString(); c.CharacterRows = rowsShown; c.CharacterLimit = rowsShown; c.SelectCharacter += got.Add; }, rows);
         Assert.That(got, Is.Not.Empty);
         Assert.That(got[0], Is.EqualTo(expected));
+    }
+
+    /// <summary>The movie's list builds one renderer per shown row (maxRow, the server's second CharMaxCount value). A row past
+    /// them is not on the screen for a player to click; setting the list's index there moves it but no character is selected.
+    /// Showing more rows (the scripted delete run's way to reach a far character) makes the same index select its character.</summary>
+    [Test]
+    [GameData]
+    public void OnlyAShownRowSelectsItsCharacter()
+    {
+        var rows = Enumerable.Range(0, 60).Select(i => Row("N" + i, (100 + i).ToString(), "d.png")).ToArray();
+        var got = new List<string>();
+        var (h, c) = Load(x => { x.SavedSn = "100"; x.CharacterRows = 8; x.CharacterLimit = 60; x.SelectCharacter += got.Add; }, rows);
+        var list = h.Get(h.Entity, "m_charlist");
+        void Click(int row)
+        {
+            got.Clear();
+            c.Previewed(rows[Math.Max(0, c.ListIndex)].CharSN);
+            c.FadeInComplete();
+            h.Set(list, "selectedIndex", row);
+            for (int i = 0; i < 10; i++) lastPlayer.Tick();
+        }
+        Click(7);
+        Assert.That(got, Is.EqualTo(new[] { "107" }), "the last shown row selects its character");
+        Click(57);
+        Assert.That(got, Is.Empty, "a row past the shown ones selects nobody");
+        Assert.That(h.Invoke(h.Entity, "getCharacterRenderer", 57), Is.Null, "and has no renderer to click");
+
+        c.CharacterRows = ScriptedDelete.RowsToShow(57, c.CharacterRows, c.Characters.Count);
+        c.RefreshLobby();
+        for (int i = 0; i < 10; i++) lastPlayer.Tick();
+        Click(57);
+        Assert.That(got, Is.EqualTo(new[] { "157" }), "with rows for every character the far row selects its character");
     }
 
     /// <summary>UICharacterListDialog::OnCreatePC (@0x1418f1260, uicharacterlistdialog.cpp:1441): a game event's limit first (message

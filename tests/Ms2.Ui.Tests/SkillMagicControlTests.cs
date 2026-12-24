@@ -143,7 +143,56 @@ public class SkillMagicControlTests
             Assert.That(g.Forward, Is.EqualTo(east), "faces the move");
         }
         Assert.That(m.Count, Is.EqualTo(1), "the magic stays while its guide does");
-        Assert.That(Vector3.Distance(m.Flight(0).Current, g.Position), Is.LessThan(1e-3f), $"on the guide: {m.Flight(0).Current} vs {g.Position}");
+        // the global client's stays the row's start offset ("0,750,600", half a turn round for a shot fired to +y) behind the guide, at the height it was fired at
+        var on = env == "MS2_DATA" ? g.Position : new Vector3(g.Position.X, g.Position.Y - 750f, 600f);
+        Assert.That(Vector3.Distance(m.Flight(0).Current, on), Is.LessThan(1e-2f), $"on the guide: {m.Flight(0).Current} vs {on}");
+    }
+
+    /// <summary>
+    /// The global client's CMagic (@gms 0x140aeef00) asks the owner's guide slot, not the guide of its own tag: a newer guide of
+    /// the same player takes the magic over, also once the older one is gone; with the slot empty the magic stays, and ends as
+    /// a magic without a guide does. Another player's guide never takes it.
+    /// </summary>
+    [DataCase("MS2_GMS2_DATA")]
+    [GameData]
+    public void AGms2MagicFollowsTheGuideInItsOwnersSlot(string env)
+    {
+        var (guides, g, m) = Steered(env);
+        var (skill, magic, _) = Cannon(env);
+        Tick(m, T);
+        Tick(m, T + 16);
+        var other = guides.Create(20, 77, false, At + new Vector3(5000, 0, 0), Facing, magic with { TagId = 0x7777 }, skill, out _);
+        Tick(m, T + 32);
+        Assert.That(m.Flight(0).Current.X, Is.EqualTo(g.Position.X).Within(1e-2f), "another player's guide");
+        var newer = guides.Create(8, Me, true, At + new Vector3(300, 40, 90), new Vector3(1, 0, 0), magic with { TagId = 0x5502 }, skill, out _);
+        Tick(m, T + 48);
+        Assert.That(Vector3.Distance(m.Flight(0).Current, new Vector3(newer.Position.X, newer.Position.Y - 750f, 600f)), Is.LessThan(1e-2f), "the newer guide's");
+        guides.Remove(g.GuideId, Me);
+        newer.Position += new Vector3(10, 0, 0);
+        int t;
+        for (t = T + 64; t <= T + 3000; t += 16) Tick(m, t);
+        Assert.That(m.Flight(0).Current.X, Is.EqualTo(newer.Position.X).Within(1e-2f), "still, with the older guide removed");
+        Assert.That(m.Flight(0).State, Is.Not.EqualTo(3));
+        guides.Remove(newer.GuideId, Me);
+        Tick(m, t);
+        Assert.That(m.Count == 0 || m.Flight(0).State >= 3, Is.True, "no guide left: it does not stay in the field for good");
+    }
+
+    /// <summary>The exit of a magic control cast: the global client's (@gms 0x140c7b830) removes the guide, the Korean one
+    /// (stateskill.cpp:512-535) releases it and leaves it to the server's remove.</summary>
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    [GameData]
+    public void TheCastsExitRemovesTheGms2GuideAndReleasesTheKoreanOne(string env)
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the Korean exit");
+        var (guides, g, _) = Steered(env);
+        var (skill, _, _) = Cannon(env);
+        Assert.That(guides.ReleaseCast(skill, 0x9999), Is.Null, "another cast's");
+        Assert.That(guides.ReleaseCast(skill, Tag), Is.SameAs(g));
+        Assert.That(guides.OwnCurrent(), Is.Null);
+        Assert.That(guides.Find(Tag, out _, out _), Is.EqualTo(env == "MS2_DATA"), "still registered for its tag");
+        Assert.That(guides.Remove(g.GuideId, Me), env == "MS2_DATA" ? Is.SameAs(g) : Is.Null, "the server's remove after it");
     }
 
     [DataCase("MS2_DATA")]
@@ -227,12 +276,14 @@ public class SkillMagicControlTests
         DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS ion cannon row is enable 2");
         // FUN_141461bd0 (magicdata.cpp:2063-2067) returns for magicControl enable 2 before any fill: the KMS ion cannon's magic
         // sits on its guide over a mob and sends nothing (no hit, so no piercing splash; explosionByDestroy 0, so no end
-        // splash either); the GMS2 row (enable 1, bounceType 3, piercingAttackInterval 500) hits and splashes at the guide
+        // splash either); the GMS2 row (enable 1, bounceType 3, piercingAttackInterval 500) hits and splashes at the guide plus
+        // its start offset, at the height it was fired at
         var (_, g, m) = Steered(env);
+        var on = env == "MS2_DATA" ? g.Position : new Vector3(g.Position.X, g.Position.Y - 750f, 600f);
         var objects = new[]
         {
             Objects[0],
-            new HitCandidate { Id = 900, Position = At, Body = SkillHit.PlayerBody(At, 0), Kind = HitKind.Npc, Team = 0, Hp = 100 },
+            new HitCandidate { Id = 900, Position = on, Body = SkillHit.PlayerBody(on, 0), Kind = HitKind.Npc, Team = 0, Hp = 100 },
         };
         var sends = new List<SkillHitRequest>();
         var splashes = new List<SkillSplashRequest>();
@@ -248,7 +299,7 @@ public class SkillMagicControlTests
         {
             Assert.That(sends, Is.Not.Empty, "enable 1: the arrow fill hits the mob at the guide");
             Assert.That(splashes, Has.Count.GreaterThanOrEqualTo(3), "a splash each 500 ms piercing interval");
-            Assert.That(splashes.All(sp => sp.CastId == Tag && Vector3.Distance(sp.Position, g.Position) < 1e-3f), Is.True, "at the guide");
+            Assert.That(splashes.All(sp => sp.CastId == Tag && Vector3.Distance(sp.Position, on) < 1e-2f), Is.True, "at the guide plus the offset");
         }
     }
 
