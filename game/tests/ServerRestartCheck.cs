@@ -114,6 +114,8 @@ public partial class ServerRestartCheck : Node
                 Tell($"login of client {client}: {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - pressed} ms after the press");
                 Check(Settings.DataDir == (client == 2 ? Own : Common), "the loaded files");
                 Check(AddressOf(client == 2 ? OwnServer : CommonServer, client == 2 ? "127.0.0.2:9" : "127.0.0.3:9").StartsWith(Net.LiveSession.UsedHost + ":", StringComparison.Ordinal), "the server of the press: " + Net.LiveSession.UsedHost);
+                // a channel pinned for the run belongs to the common server (this process only: the next client inherits the pin again)
+                if (client == 2) System.Environment.SetEnvironmentVariable(Hook.LIVE_CHANNEL, null);
                 if ((client == 2 ? OwnServer : CommonServer) is { } real) await LogIn(real[1], File.ReadAllLines(real[2])[1]);
                 if (fails > 0) return;
                 GetTree().ChangeSceneToFile(Flow.GameFlow.LauncherScene);
