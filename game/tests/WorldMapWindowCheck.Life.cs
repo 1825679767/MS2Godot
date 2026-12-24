@@ -59,9 +59,24 @@ public partial class WorldMapWindowDriver
         return await IdleFrames.Bytes(this, frames);
     }
 
+    /// <summary>The scene's own frames before the map was open: the HUD starts its last parts some seconds after it is there, so
+    /// this waits until two measures say the same.</summary>
+    async Task<long> BytesBefore()
+    {
+        long last = await BytesAFrame(60);
+        for (int i = 0; i < 6; i++)
+        {
+            await Seconds(4);
+            long now = await BytesAFrame(60);
+            if (now == last) break;
+            last = now;
+        }
+        return last;
+    }
+
     async Task CheckIdle()
     {
-        long closed = await BytesAFrame(60);
+        long closed = await BytesBefore();
         await OpenFresh(false);
         var canvas = Canvases(Movie).OfType<WorldMapCanvas>().Single();
         // the first island has a ship that flies over it, the others nothing that moves
