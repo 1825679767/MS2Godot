@@ -471,6 +471,41 @@ public class MapleSurvivalPassDialogTests
         finally { Accessibility.DrawnText.Percent = was; }
     }
 
+    /// <summary>A picture in a one-line text keeps its size when the letters grow, and a line it makes taller than the box is drawn
+    /// smaller: the "all received" text of the paid track has one.</summary>
+    [Test]
+    [GameData]
+    public void ATextWithAPictureIsMeasuredAsItIsDrawn()
+    {
+        var (was, width, height, ascent) = (Accessibility.DrawnText.Percent, TextMeasure.Width, TextMeasure.HeightRatio, TextMeasure.AscentRatio);
+        try
+        {
+            var r = Open();
+            if (r.Find("m_paidRewardComplete", r.Reward) is not { } done || r.Find("m_rewardCompleteText", done) is not AsTextField text) { Assert.Ignore("no paid track in this movie"); return; }
+            Accessibility.DrawnText.Percent = () => 150;
+            TextMeasure.Width = (_, size, line) => line.Length * size * 0.5;
+            (TextMeasure.HeightRatio, TextMeasure.AscentRatio) = (_ => 1.0, _ => 0.8);
+            int picture = 20;
+            text.Class.Runtime.Player.ExportedImageSize = (_, name) => name == "gift" ? (picture, picture) : null;
+            double letters = 20 * text.FontSize * 0.5, scale = (text.Box.H - 6) / text.FontSize, room = text.Box.H - 4;
+            Assert.That((text.FontSize, text.multiline, scale), Is.EqualTo((16.0, false, 1.375)).Within(0.001), "the movie's field");
+
+            text.htmlText = new string('a', 20);
+            Assert.That(Accessibility.DrawnText.Width(r.Host, text), Is.EqualTo(letters * scale).Within(0.01), "letters alone");
+
+            // the picture stands on the baseline: the line is its height and the letters' descent
+            text.htmlText = "<img src='gift'/>" + new string('a', 20);
+            double line = picture + 0.2 * text.FontSize * scale;
+            Assert.That(line, Is.GreaterThan(room));
+            Assert.That(Accessibility.DrawnText.Width(r.Host, text), Is.EqualTo((letters * scale + picture + 2) * room / line).Within(0.01), "the line is shrunk into the box");
+
+            picture = 40;
+            text.htmlText = "<img src='gift'/>" + new string('b', 20);
+            Assert.That(Accessibility.DrawnText.Width(r.Host, text), Is.EqualTo((letters * scale + picture + 2) / scale).Within(0.01), "the letters never under their 100 % size");
+        }
+        finally { (Accessibility.DrawnText.Percent, TextMeasure.Width, TextMeasure.HeightRatio, TextMeasure.AscentRatio) = (was, width, height, ascent); }
+    }
+
     [Test]
     [GameData]
     public void BuyingThePassWhileTheBundleRunsOpensTheBundleWindow()

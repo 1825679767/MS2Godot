@@ -24,9 +24,11 @@ public static class DrawnText
         float ratio = TextMeasure.HeightRatio?.Invoke(t.FontClass) is { } h and > 0 ? (float)h : 1f;
         float scale = TextSizePolicy.ComputeScale(percent, (float)t.FontSize, (float)t.Box.W, (float)t.Box.H, ratio,
             t.multiline, t.wordWrap, autoSize, input, t.name, t.Scope?.Key, lines);
-        double drawn = width * scale;
-        // a one-line box shrinks a text that no longer fits, never below its 100 % size
-        return TextSizePolicy.ShouldAutoShrink(scale, t.multiline, t.wordWrap, autoSize, input, lines)
-            ? Math.Min(drawn, Math.Max(t.Box.W - 4, width)) : drawn;
+        var (drawn, lineH) = t.SizeWithLetters(scale);
+        if (!TextSizePolicy.ShouldAutoShrink(scale, t.multiline, t.wordWrap, autoSize, input, lines)) return drawn;
+        // a one-line box shrinks a line that no longer fits, by its width or by its height (a picture in the text makes it
+        // taller), its letters never below their 100 % size
+        double shrink = AsTextField.TextAutoSizeScale("shrink", drawn, lineH, t.Box.W - 4, t.Box.H - 4, 0);
+        return drawn * Math.Clamp(shrink, 1 / scale, 1);
     }
 }

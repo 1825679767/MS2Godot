@@ -636,6 +636,33 @@ public class AsTextField : AsInteractiveObject
         foreach (var l in Spans()) w = Math.Max(w, lm + LineWidth(l.Line, l.Start) + rm);
         return w;
     }
+    /// <summary>The width (<see cref="TextW"/>) and the tallest line's height of the text with its letters
+    /// <paramref name="fontScale"/> times their size. An IMG char keeps its own size, as the renderer draws it.</summary>
+    public (double W, double LineH) SizeWithLetters(double fontScale)
+    {
+        if (Text.Length == 0) return (0, 0);
+        double heightR = TextMeasure.HeightRatio?.Invoke(FontName) ?? 1.25, ascR = TextMeasure.AscentRatio?.Invoke(FontName) ?? heightR * 0.8;
+        double margins = MarginLeft + ((Format?.align as string)?.ToLowerInvariant() is "right" or "center" ? MarginRight : 0), w = 0, h = 0;
+        var formats = Formats;
+        foreach (var (line, start) in Spans())
+        {
+            double images = 0, asc = 0, desc = 0;
+            for (int i = start; i < start + line.Length; i++)
+                if (HasImages && ImageAt(i) is { } img)
+                {
+                    images += img.W + 2;
+                    asc = Math.Max(asc, img.Ascent); desc = Math.Max(desc, img.H - img.Ascent);
+                }
+                else
+                {
+                    double size = (formats != null && i < formats.Length && formats[i].Size is int z ? z : Size) * fontScale;
+                    asc = Math.Max(asc, ascR * size); desc = Math.Max(desc, (heightR - ascR) * size);
+                }
+            w = Math.Max(w, margins + (LineWidth(line, start) - images) * fontScale + images);
+            h = Math.Max(h, asc + desc);
+        }
+        return (w, h);
+    }
     public double TextH()
     {
         if (Text.Length == 0) return 0;
