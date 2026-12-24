@@ -2327,10 +2327,11 @@ public partial class HudScene : Node, IUiStageHost
             OwnHomeMapId = () => Ms2Godot.Net.LiveSession.Instance?.Home is { HasNoHome: false, Info: { } hi } ? hi.Field20 : null,
             HousePosition = MinimapHousePosition,
             BuddyHomeAddress = b => Ms2Godot.Net.LiveSession.Instance is { } bl
-                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName) : b.HomeName,
+                ? AddressTable.FormatChecked(bl.UgcMaps(), id => hudModel.Tables.MapName(id), b.HomeMapId, b.HomePlot, b.HomeName,
+                    b.HomeApartment, ApartmentTexts) : b.HomeName,
             MapNameOf = id => hudModel.Tables.MapName(id) ?? "",
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
-                ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
+                ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id), ApartmentTexts) : "",
             RememberState = Settings.RememberUtilityPanels,
             TabToggleMode = Settings.MinimapTabToggle,
             WheelZoom = Settings.MinimapWheelZoom,
@@ -3043,12 +3044,15 @@ public partial class HudScene : Node, IUiStageHost
         int subScene = MovieLayerHost.Layers.CurrentSubScene;
         if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
             subScene = gs;
-        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, mapName);
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
     }
 
     /// <summary>
     /// The minimap's field name (UIMinimapDialog::BuildUIData "fieldname", CubeMapInformationService::FUN_1410c3330): a house's
     /// name, else WorldService m_290, which the field load sets to the mapname string of the map id
+    /// <summary>The common strings by key for the global client's apartment addresses; null on Korean data, which has none.</summary>
+    Func<string, string> ApartmentTexts => LobbyFeatures.RegionOf(assets.Packs) == 2 ? hudModel.Tables.Common : null;
+
     /// (CStringTable::FUN_141811980(3, mapId), worldservice_1.cpp:3317). A map id the table lacks, or a table that cannot be
     /// read, gives an empty string (stringtable.cpp FUN_141811980: the failed Lookup leaves the text empty).
     /// </summary>
@@ -4345,7 +4349,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             var home = homeLive.Home;
             worldMapSide.HomeField = home == null || home.HasNoHome ? 0 : home.Info.Field20;
-            worldMapSide.HomeAddress = AddressTable.HomeAddress(home, homeLive.UgcMaps(), id => hudModel.Tables.MapName(id));
+            worldMapSide.HomeAddress = AddressTable.HomeAddress(home, homeLive.UgcMaps(), id => hudModel.Tables.MapName(id), ApartmentTexts);
         }
         // AddPartyMemberIcons: the party's online members, the own character and the channel they are told apart by
         worldMapSide.Party = partyBook;
