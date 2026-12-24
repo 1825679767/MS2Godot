@@ -270,6 +270,35 @@ public partial class HudTests
         Assert.That(Rt.ToNumber(h.Get(h.Obj(("curHP", unchecked((uint)6_000_000_000L))), "curHP")), Is.Not.EqualTo(6_000_000_000d), "the old (uint) cast cut it");
     }
 
+    /// <summary>A damage record on the own PC plays the bar's hit frames, and the battle stance reaches it once per change: with
+    /// its init when it began before the bar was loaded.</summary>
+    [Test]
+    [GameData]
+    public void TheMainBarShowsAHitAndTheBattleStance([Values] bool before)
+    {
+        var m = Model();
+        m.Player.Battle = before;
+        var c = new MainPlayerInfoController();
+        var h = Load(c, m);
+        for (int i = 0; i < 40; i++) h.Player.Tick();
+        object info = h.Child("m_playerInfo"), stat = h.Get(info, "m_stat"), battle = h.Get(h.Get(stat, "m_job"), "battle");
+        int Frame(object of) => (int)Rt.ToNumber(h.Get(of, "currentFrame"));
+        bool Lit() => Frame(battle) <= 15;      // it stands at the end of its 15 battle frames, or of its 15 normal ones
+
+        Assert.That(Lit(), Is.EqualTo(before), "as it was loaded");
+        c.SetBattle(!before);
+        for (int i = 0; i < 40; i++) h.Player.Tick();
+        Assert.That((m.Player.Battle, Lit()), Is.EqualTo((!before, !before)), "after the change");
+
+        int rest = Frame(stat);
+        c.PlayHit();
+        h.Player.Tick();
+        Assert.That(Frame(stat), Is.Not.EqualTo(rest), "the hit frames run");
+        for (int i = 0; i < 40; i++) h.Player.Tick();
+        Assert.That(Frame(stat), Is.EqualTo(rest), "and end");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void MainPlayerInfoPageNavigationWrapsAndEmitsSetPage()

@@ -5403,22 +5403,34 @@ public partial class HudScene : Node, IUiStageHost
             long cur = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats2[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpCurrent ?? 0;
             long max = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpMax ?? 0;
             playerBar?.Spawn(cur, max, live.SelfInBattle, live.Me.Dead);
+            OwnBattle(live.SelfInBattle);
+        }
+        // the main bar shows it; before the bar is made the model keeps it for the bar's init
+        void OwnBattle(bool on)
+        {
+            if (playerInfo != null) playerInfo.SetBattle(on);
+            else model.Player.Battle = on;
         }
         void OnOwnStat(long cur, long max) => playerBar?.Stat(cur, max);
         void OnOwnBattleStance(int objectId, int emotion)
         {
-            if (objectId == live.SelfObjectId) playerBar?.Stance(emotion != 0);
+            if (objectId != live.SelfObjectId) return;
+            playerBar?.Stance(emotion != 0);
+            OwnBattle(emotion != 0);
         }
+        void OnOwnDamaged() => playerInfo?.PlayHit();
         if (playerBar != null) playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
         if (live.SelfObjectId >= 0) OnOwnPcSpawn();
         live.OwnPcCreated += OnOwnPcSpawn;
         live.OwnStatReceived += OnOwnStat;
         live.BattleStanceChanged += OnOwnBattleStance;
+        live.OwnDamaged += OnOwnDamaged;
         unwatchLivePlayer += () =>
         {
             live.OwnPcCreated -= OnOwnPcSpawn;
             live.OwnStatReceived -= OnOwnStat;
             live.BattleStanceChanged -= OnOwnBattleStance;
+            live.OwnDamaged -= OnOwnDamaged;
             if (playerBar != null) playerBar.HasPvpPoint = null;
         };
     }

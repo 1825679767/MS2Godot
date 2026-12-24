@@ -1048,6 +1048,8 @@ public sealed partial class RemoteLayer : Node3D
     public Func<Ms2.Ui.Skills.IDuelBuffPanel> DuelBarOf;
     /// <summary>The HUD's kill counter (UIKillCount, 0x4e51), null when there is none.</summary>
     public Func<Ms2.Ui.Hud.KillCountController> KillCountOf;
+    /// <summary>MyPC::vfunc_112's first part (@0x1415231f0, mypc.cpp:4913-4918): a damage record took HP from the own PC.</summary>
+    public Action OwnDamaged;
     /// <summary>The own PC's level (PC::vfunc_78, m_nLevelDDC, pc.cpp:1641).</summary>
     public Func<int> OwnLevel;
 
@@ -2151,6 +2153,7 @@ public sealed partial class RemoteLayer : Node3D
                                     OwnLevel?.Invoke() ?? 0, killLevel);
                             // vfunc_112 of the target: the target HP bar (PCBase / CNpc / MyPC, UpperHpBarController.Damaged)
                             TargetBar()?.Damaged(t.TargetId, dmg.Damage.OwnerId, Tracker.SelfObjectId);
+                            if (t.TargetId == Tracker.SelfObjectId && Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits) < 0) OwnDamaged?.Invoke();
                             // PCBase::vfunc_112 goes through vfunc_80: a local hit makes the member's bar, then shows it
                             if (users.TryGetValue(t.TargetId, out var barHit)) EnsureBar(barHit)?.Hit(byLocal);
                         }

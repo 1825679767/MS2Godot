@@ -458,6 +458,19 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         info.SetName(ShownPlayerName());      // UpdateName
     }
 
+    /// <summary>UIMainPlayerInfo::PlayHit (@0x1419f1820, uimainplayerinfo.cpp:1049), from MyPC::vfunc_112 (mypc.cpp:4913-4918): a
+    /// damage record took HP from the own PC.</summary>
+    public void PlayHit() => Info?.Hit();
+
+    /// <summary>UIMainPlayerInfo::SetBattle (@0x1419f1880, uimainplayerinfo.cpp:1056), from MyPC::vfunc_66 (mypc.cpp:1060-1073): the
+    /// own PC's battle stance changed.</summary>
+    public void SetBattle(bool on)
+    {
+        if (Pc.Battle == on) return;
+        Pc.Battle = on;
+        Info?.SetBattle(on);
+    }
+
     /// <summary>
     /// vfunc_oa0_20 @0x1419f0460 (uimainplayerinfo.cpp:795-835), the riding status event: nothing when the mount hides the
     /// main player info (FUN_1419f16b0); else the riding object (riding, HP, SP) and slot mode 0, or for a mount with
