@@ -108,7 +108,8 @@ public class StringKeysTests
     /// wrapper that adds the "$" (Loc), is a GFxManager::Localize key of the Flash table (<see cref="GameStrings.FlashTable"/>); any other
     /// plain "s_" literal is a GetStringByKey / GetStringCommonByKey key of the common table (stringcommon.xml). A key that only the
     /// other table has is looked up in the wrong one (it shows as the raw key or as nothing). Keys in neither table are the data's
-    /// (the client shows the same) and are not checked; neither are generated files.
+    /// (the client shows the same) and are not checked; neither are generated files. A Flash row that is only our own English
+    /// (<see cref="GameStrings.OwnFlashText"/>) does not make a common lookup of the same key a wrong one.
     /// </summary>
     [Test]
     [GameData]
@@ -127,8 +128,9 @@ public class StringKeysTests
             var common = new GameStrings(packs, l).CommonTables().Common;
             foreach (var ((key, isFlash), where) in lits)
             {
-                bool inFlash = flash.ContainsKey("$" + key), inCommon = common.ContainsKey(key);
-                if (isFlash ? !inFlash && inCommon : inFlash && !inCommon)
+                bool inFlash = flash.TryGetValue("$" + key, out var text), inCommon = common.ContainsKey(key);
+                bool ours = inFlash && GameStrings.OwnFlashText.TryGetValue("$" + key, out var own) && own == text;
+                if (isFlash ? !inFlash && inCommon : inFlash && !ours && !inCommon)
                     wrong.Add($"{l}: {(isFlash ? "$" : "")}{key} ({(isFlash ? "Flash lookup, common row" : "common lookup, Flash row")}) {string.Join(" ", where.Take(3))}");
             }
         }
@@ -271,6 +273,48 @@ public class StringKeysTests
             Assert.That(table.Count, Is.GreaterThan(GameStrings.FlashKeys(packs.Read("Xml", $"string/{l}/korflash.xml"), locale).Count),
                 l + ": the other files add rows (" + files + " files)");
         }
+    }
+
+    // keys these movies name that no string table of either data set has for its own locale: the shop drop-downs of the shared
+    // component library (in most movies), the market's two page tooltips,
+    // and three collection event rows only a JP client reads
+    static readonly HashSet<string> NoTableHas = new(StringComparer.Ordinal)
+    {
+        "$s_ugcshop_dropdown_gender_female", "$s_ugcshop_dropdown_gender_male", "$s_ugcshop_dropdown_gender_total",
+        "$s_ugcshop_dropdown_rank_lowprice", "$s_ugcshop_dropdown_rank_new", "$s_ugcshop_dropdown_rank_sale", "$s_ugcshop_dropdown_rank_topprice",
+        "$s_meratmarket_tooltip_btn_nextlist", "$s_meratmarket_tooltip_btn_prevlist",
+        "$s_collect_item_group_event_dialog_title", "$s_collect_item_group_event_dialog_desc1", "$s_collect_item_group_event_dialog_desc2",
+    };
+
+    /// <summary>No key of the wedding, mentoring and collection event windows (and of the picture upload, the side popup and the
+    /// mail window, which carry wedding texts) shows raw: the GMS2 tables have no row for them, so our own wording fills them
+    /// (<see cref="GameStrings.OwnFlashText"/>).</summary>
+    [Test]
+    [GameData]
+    public void TheWeddingMentoringAndEventWindowsShowNoRawKey()
+    {
+        using var packs = Packs();
+        string locale = LobbyFeatures.LocaleOf(packs);
+        var table = GameStrings.FlashTable(packs, "en", locale);
+        var raw = new SortedSet<string>(StringComparer.Ordinal);
+        int movies = 0, tokens = 0;
+        foreach (var e in packs.List("Resource/Gfx").Where(e => e.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase)))
+        {
+            string movie = Path.GetFileNameWithoutExtension(e).ToLowerInvariant();
+            bool whole = movie.StartsWith("uiwedding", StringComparison.Ordinal) || movie.Contains("mentoring", StringComparison.Ordinal)
+                || movie == "uicollectitemgroupeventdialog";
+            if (!whole && movie is not ("uiugcimageuploaddialog" or "uisidepopuptalk" or "uimaillistdialog")) continue;
+            movies++;
+            foreach (var (token, _) in Tokens(SwfMovie.Parse(packs.Read("Resource/Gfx", e))))
+            {
+                if (!whole && !token.Contains("wedding", StringComparison.Ordinal)) continue;
+                tokens++;
+                if (!NoTableHas.Contains(token) && !table.ContainsKey(token)) raw.Add($"{movie}: {token}");
+            }
+        }
+        Assert.That(movies, Is.GreaterThanOrEqualTo(12), "the windows' movies are in the data");
+        Assert.That(tokens, Is.GreaterThan(120));
+        Assert.That(raw, Is.Empty, $"{DataSets.Name}: keys these windows show raw");
     }
 
     /// <summary>
