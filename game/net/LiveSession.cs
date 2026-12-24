@@ -5982,7 +5982,7 @@ public partial class LiveSession : Node
         if (first == null) { GD.PushWarning("live: no character"); tree.Quit(1); return; }
         if (TestHooks.Env(Hook.LIVE_CREATE_DRAGS) != null)   // set at a later login too: where the server says the parts are
             foreach (var item in first.Equips)
-                if (item.Appearance is { Length: > 0 } floats) GD.Print($"live: {item.Slot} {item.Id} at [{string.Join(" ", floats.Select(f => f.ToString("0.###", CultureInfo.InvariantCulture)))}]");
+                if (item.Appearance is { Length: > 0 } floats) GD.Print($"live: {item.Slot} {item.Id} at [{string.Join(" ", floats.Select(f => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))}]");
         UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnGameStart, first.User.CharacterId.ToString());
         await Until(() => flow.Current == GameFlow.State.Game);
         // MS2_LIVE_HOLD: seconds to stay in the field (a movement script runs meanwhile)
