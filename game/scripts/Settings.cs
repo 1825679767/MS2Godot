@@ -2366,9 +2366,9 @@ public static class Settings
         if (!string.IsNullOrEmpty(v)) return v == "1" || v.Equals("true", System.StringComparison.OrdinalIgnoreCase);
         foreach (var path in new[] { "res://local.cfg", UserConfig })
         {
-            var cfg = new ConfigFile();
             if (path == UserConfig && section == "render" && Ms2.Formats.Options.HandheldPreset.Holds(key) && HandheldPresetOn)
                 return HandheldText(key) == "true";
+            var cfg = new ConfigFile();
             if (!SettingsFile.Read(cfg, path) || !cfg.HasSectionKey(section, key)) continue;
             return cfg.GetValue(section, key).AsBool();
         }
