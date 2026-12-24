@@ -322,8 +322,7 @@ public partial class PhoneWindowsDriver : Node
             if (BagNow() == null) { Call("OpenInventory"); yield return Settle; }
             MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (_, _) => true);
             yield return Settle;
-            var asking = MessageBoxLayer.LayerMovie;
-            Check(!MessageBoxQueue.IsIdle && asking is { Fitted: not null, Dimmed: true }, "a message box over the phone's bag is not over the dark");
+            Check(Asked() is { IsNative: true, Fitted: null, Dimmed: true }, "a message box over the phone's bag is not the phone's over the dark");
             Back();
             yield return Settle;
             Check(MessageBoxQueue.IsIdle && BagNow() is { Native: PhoneBagWindow }, "the back key does not close the message box alone");
@@ -538,41 +537,46 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         options = Of<GameOptionController>();
         int answer = -1;
-        MovieDialog Asked() => MessageBoxLayer.LayerMovie is { } m && !MessageBoxQueue.IsIdle && As3View.Shows(m.Host?.Controller?.ShownPart) ? m : null;
-        MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (button, _) => { answer = button; return true; });
-        yield return Settle;
-        Check(Asked() is { Fitted: not null, Dimmed: true }, "the message box is not drawn for a finger over the dark");
-        if (Asked() is { } asked)
+        // first the box that is drawn for a phone, which is not made larger a second time, then the original's movie
+        foreach (bool original in new[] { false, true })
         {
-            InArea(asked, "the message box", true);
-            Shot("message");
+            string box1 = original ? "the original message box" : "the message box";
+            Settings.OriginalInventory = original;
+            answer = -1;
+            MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (button, _) => { answer = button; return true; });
+            yield return Settle;
+            Check(Asked() is { Dimmed: true } m && m.IsNative != original && m.Fitted != null == original, $"{box1} is not drawn for a finger over the dark");
+            if (Asked() is not { } asked) continue;
+            Check(options is { Dimmed: false }, $"the options darken what is behind them with {box1} over them");
+            InArea(asked, box1, true);
+            Shot(original ? "message-original" : "message");
             yield return 1;
-            var yes = (AsDisplayObject)All(asked.Host.Controller.ShownPart).OfType<AsContainer>()
-                .FirstOrDefault(o => Px(asked, o).Size is { X: > 0 } s && s.X < Box(asked).Size.X / 2 && IsButton(asked, o));
-            Check(yes != null, "the message box shows no button");
+            Rect2? yes = YesOf(asked);
+            Check(yes != null, $"{box1} shows no button");
             // beside the box and on the dark nothing of the options answers
             var under = Px(options, X(options)).GetCenter();
             Finger(0, under, true);
             yield return 2;
             Finger(0, under, false);
             yield return Settle;
-            Check(Of<GameOptionController>() == options && Asked() != null, "a tap beside the message box reached the window under it");
-            if (yes != null)
+            Check(Of<GameOptionController>() == options && Asked() != null, $"a tap beside {box1} reached the window under it");
+            if (yes is { } button)
             {
-                Note($"the message box's button: {Px(asked, yes)}");
-                var at = Px(asked, yes).GetCenter();
+                Note($"the button of {box1}: {button}");
+                var at = button.GetCenter();
                 Finger(0, at, true);
                 yield return 2;
                 Finger(0, at, false);
                 yield return Settle;
-                Check(answer >= 0 && Asked() == null, "a tap on the message box's button does not answer it");
+                Check(answer >= 0 && Asked() == null, $"a tap on the button of {box1} does not answer it");
             }
-            MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (button, _) => { answer = button; return true; });
+            MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (n, _) => { answer = n; return true; });
             yield return Settle;
             Back();
             yield return Settle;
-            Check(Asked() == null && Of<GameOptionController>() == options, "the back key does not close the message box alone");
+            Check(Asked() == null && Of<GameOptionController>() == options, $"the back key does not close {box1} alone");
         }
+        Settings.OriginalInventory = false;
         Back();
         yield return Settle;
         Check(Of<GameOptionController>() == null && !PhoneWindows.Covers, "the back key left the options open after the message box");
@@ -813,18 +817,24 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");
         // a second message box in the movie of a large one: that movie stays for the whole session, so it would never be small again
-        Settings.TouchWindows = TouchOptions.Mode.On;
-        yield return Settle;
-        MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (_, _) => true);
-        yield return Settle;
-        Check(Asked() is { Fitted: not null, Dimmed: true }, "the message box is not large before the option goes off");
-        Settings.TouchWindows = TouchOptions.Mode.Off;
-        yield return Settle;
-        MessageBoxQueue.ShowWithCallback("Phone windows too?", 1, (_, _) => true);
-        yield return Settle;
-        Check(Asked() is { Fitted: null, Dimmed: false }, "turned off, a second message box still has the place of the large one");
-        MessageBoxQueue.Clear(0);
-        yield return Settle;
+        foreach (bool original in new[] { false, true })
+        {
+            Settings.OriginalInventory = original;
+            Settings.TouchWindows = TouchOptions.Mode.On;
+            yield return Settle;
+            MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (_, _) => true);
+            yield return Settle;
+            Check(Asked() is { Dimmed: true } m && m.IsNative != original && m.Fitted != null == original, "the message box is not large before the option goes off");
+            Settings.TouchWindows = TouchOptions.Mode.Off;
+            yield return Settle;
+            MessageBoxQueue.ShowWithCallback("Phone windows too?", 1, (_, _) => true);
+            yield return Settle;
+            Check(Asked() is { Fitted: null, Dimmed: false } n && n.IsNative != original && (original || MessageBoxLayer.NativeWindow.Phone == null),
+                "turned off, a second message box still has the place of the large one");
+            MessageBoxQueue.Clear(0);
+            yield return Settle;
+        }
+        Settings.OriginalInventory = false;
         GetTree().Root.Size = new Vector2I(1280, 720);
         yield return Settle;
         Call("OpenGameOption", 0);
@@ -847,6 +857,29 @@ public partial class PhoneWindowsDriver : Node
             && d.GetIndex() > window.GetIndex() && MovieDialog.LayerOf(d) is >= 0 and <= CommonDepth.Dialog)?.Host.Id;
 
     /// <summary>The object is a button of the movies' own kind, and a press on its middle reaches it.</summary>
+    /// <summary>The message box on the screen, in the movie or drawn.</summary>
+    static MovieDialog Asked()
+    {
+        var boxes = MessageBoxLayer.Instance?.Controller;
+        if (boxes == null || MessageBoxQueue.IsIdle) return null;
+        if (boxes.DrawnNative) return MessageBoxLayer.NativeWindow is { Current: not null } ? MessageBoxLayer.NativeLayer : null;
+        return MessageBoxLayer.LayerMovie is { } m && As3View.Shows(m.Host?.Controller?.ShownPart) ? m : null;
+    }
+
+    /// <summary>The first button of the message box in pixels.</summary>
+    static Rect2? YesOf(MovieDialog box)
+    {
+        if (box.IsNative)
+        {
+            var w = MessageBoxLayer.NativeWindow;
+            if (w.Laid?.Find(BoxItem.Button, 0) is not { } b) return null;
+            var (x, y) = w.PlaceOf(w.Current);
+            return Px(box, x + b.X * w.Scale, y + b.Y * w.Scale, b.Width * w.Scale, b.Height * w.Scale);
+        }
+        return All(box.Host.Controller.ShownPart).OfType<AsContainer>().FirstOrDefault(o => Px(box, o).Size is { X: > 0 } s && s.X < Box(box).Size.X / 2 && IsButton(box, o)) is { } yes
+            ? Px(box, yes) : null;
+    }
+
     static bool IsButton(MovieDialog d, AsDisplayObject o)
     {
         for (var k = o.Class; k != null; k = k.Super)

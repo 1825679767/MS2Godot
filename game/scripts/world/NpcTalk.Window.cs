@@ -28,11 +28,12 @@ public sealed partial class NpcTalk
         if (talkArt == null && talkArtStarted == null && !talkArtBroken) talkArtStarted = NativeWindowArt.Start(assets, TalkCanvas.Movie, TalkCanvas.Ask);
     }
 
-    /// <summary>The window's art; null when the movie's window is to open, because the player chose it or because their UI packs
-    /// (own or damaged ones) lack something the native window draws.</summary>
+    /// <summary>The window's art; null when the movie's window is to open, because the player chose it, because the screen reader is
+    /// on (it reads the fields and buttons of a movie) or because their UI packs (own or damaged ones) lack something the native
+    /// window draws.</summary>
     NativeWindowArt TalkArt()
     {
-        if (Settings.OriginalInventory) return null;
+        if (Settings.OriginalInventory || Settings.ScreenReader) return null;
         if (artAssets == null || artAssets.Packs != packs) PrepareArt(ui);
         if (talkArtBroken) return null;
         try { talkArt ??= NativeWindowArt.Finish(talkArtStarted, artAssets, TalkCanvas.Movie, TalkCanvas.Ask); }

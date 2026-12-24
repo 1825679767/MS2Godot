@@ -1822,8 +1822,12 @@ public sealed partial class FieldBuilder
                 // It stays in its entity's scene graph, and MS2ShimmerSortProcessor walks the visible array only
                 // (unit_14150c5e0.cpp:97-128), so an entity the trigger, interact, breakable or lift state hides drops its haze,
                 // and a vibrating one shakes it: each instance joins its entity's draws (AddTriggerDraw), as the colour ones do.
-                // STILL-OPEN: a fade (trigger, lift, breakable) does not fade the haze; it goes or comes at the fade's end, and the
-                // camera fade (BGTransparencyMgr) leaves it drawn.
+                // A fade of the entity does not weaken it: SetNodeAlpha skips a material with an NiAlphaController
+                // (alphaanimation.cpp:412-421, :497), which every haze that fades has but one (HazeFadeSweepTests), so the haze goes
+                // or comes with the entity's own switch at the fade's end.
+                // STILL-OPEN: that one, trigger mesh 3004 of 52000032, has no controller and its script shows it over 0.3 s; here it
+                // comes at once. The camera fade (BGTransparencyMgr) gives a haze a copy of its material with the controller
+                // (NiObjectNET::CopyMembers); whether the controller's alpha or the fade's is drawn is not read, and it stays as it is.
                 if (mesh.Shimmer)
                 {
                     var sm = new MultiMesh

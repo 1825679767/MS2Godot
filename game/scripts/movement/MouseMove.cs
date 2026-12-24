@@ -477,7 +477,8 @@ public partial class MouseMove : Node
             Ms2.Ui.LivePortal portal => Ms2.Ui.MouseInteract.PortalHint(t, portal.Type, portal.TargetMap),
             Ms2.Ui.LiveInteractObject obj => Ms2.Ui.MouseInteract.ObjectHint(t, obj.RowId),
             World.FieldNpcs.Placed npc => npc.Row == null ? ""
-                : Ms2.Ui.MouseInteract.NpcHint(t, npc.Row.Id, Net.LiveSession.Instance is { } hl && hl.NpcHoldable(npc.ObjectId)),
+                : Ms2.Ui.MouseInteract.NpcHint(t, npc.Row.Id, Net.LiveSession.Instance is { } hl && hl.NpcHoldable(npc.ObjectId),
+                    npc.MaidUid != 0 ? Net.LiveSession.Instance?.Maids.Find(npc.MaidUid) : null),
             _ => Ms2.Ui.MouseInteract.FixedHint(t, p),
         };
     }

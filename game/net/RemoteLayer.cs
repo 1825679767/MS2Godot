@@ -1227,7 +1227,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
 
     /// <summary>
     /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-989) on another PC: a dot with no super armor, a state that takes hits and the
-    /// PC's own buff of the packet's key with a hitImmuneBreak above 0 enters StateHit with no data; every dot flashes.
+    /// PC's own buff of the packet's key with a hitImmuneBreak above 0 enters StateHit with no data; every dot flashes,
+    /// here by its share of the max hp (<see cref="Ms2.Ui.Skills.PcHitFeedback.DotFlashStrength"/>).
     /// </summary>
     void ReactToDot(SkillDamage d, HitTarget t, Remote r)
     {
@@ -1235,7 +1236,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         uint armor = SuperArmorOf(r, HitMapType() == 9);
         int hib = Ms2.Ui.Skills.HitReaction.DotHitImmuneBreak(r.Buffs.Find(d.BuffId));
         if (Ms2.Ui.Skills.HitReaction.DotEntersHit(total, armor, r.Pc.StateTakesHits, hib)) r.Pc.EnterHit(null, false);
-        r.Pc.HitFlash();
+        r.Pc.HitFlash(Ms2.Ui.Skills.PcHitFeedback.DotFlashStrength(total, r.HpMax));
     }
 
     /// <summary>

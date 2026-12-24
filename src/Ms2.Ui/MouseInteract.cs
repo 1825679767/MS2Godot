@@ -192,10 +192,11 @@ public static class MouseInteract
 
     /// <summary>CMouseInteractNpc::vfunc_1's hint (mouseinteract.cpp:252-259): an npc someone holds (PCBase::vfunc_117, m_b88 not
     /// empty) gives s_mouse_interact_hold with its name; any other s_mouse_interact_talk with its action name (string table
-    /// 0xe, actionName, by npc id, or common 0x62d when it has none) and its name (CNpc::GetName, npcName).</summary>
-    public static string NpcHint(GameTables t, int npcId, bool held)
+    /// 0xe, actionName, by npc id, or common 0x62d when it has none) and its name (CNpc::GetName @0x141093310: the name its
+    /// <paramref name="maid"/> profile has, else the table's title and name).</summary>
+    public static string NpcHint(GameTables t, int npcId, bool held, MaidRecord maid = null)
     {
-        string name = t.ReservedWords.Lookup("npcname", npcId);
+        string name = MaidReservedWords.NpcName(maid, t.ReservedWords.NpcDisplayName(npcId));
         if (held) return Common(t, "s_mouse_interact_hold", name);
         string action = t.ReservedWords.Lookup("actionname", npcId);
         if (action.Length == 0) action = t.Common(0x62d);
