@@ -1727,7 +1727,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         // no-fly buff of vfunc_3 (:165-183)
         pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide((id, skill, level) => Glides.Find(id, skill, level),
             (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ(),
-            () => LiveSession.PerMilleAbility(GlideVerticalAbility) ? RiderAbilityRate(r, GlideVerticalAbility) : 0f);   // pc.cpp:2179-2184
+            () => LiveSession.PerMilleAbility(Player.GlideVerticalAbility) ? RiderAbilityRate(r, Player.GlideVerticalAbility) : 0f);   // pc.cpp:2179-2184
         // StateMoveSkill::vfunc_38 (statemanager.cpp:745-754) of StateSwimDash: the record's skill level row
         pc.States.HasSkillLevel = (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null;
         pc.States.ViewerClickMoves = static () => Field.Active?.MouseMoving == true;   // StateClimb::FUN_1417be990 (state.cpp:1541-1567)

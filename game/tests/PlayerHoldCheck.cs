@@ -225,6 +225,42 @@ public partial class PlayerHoldCheck : Node3D
         Expect(pc.CancelRefusedState(0x1e) && pc.ClientStateId == 1 && !pc.IsGliding, $"the refusal of the glide: state {pc.ClientStateId:x}");
         Expect(!pc.CancelRefusedState(0x1e), "a second refusal after the glide ended");
         Steps(30);
+
+        // GetVerticalVelocity (stateglide.cpp:326-335): the row's vertical velocity grows by the pc's special ability 0x73, asked each frame
+        float rate = 0f;
+        pc.RideAbilityRate = type => type == Player.GlideVerticalAbility ? rate : 0f;
+        float Climb()
+        {
+            pc.GlobalPosition = new Vector3(0, 100, 0);
+            pc.StartGlide(1, 1, new Ms2.Ui.Skills.GlideData { Id = 1, VerticalVelocity = 2f });
+            float from = pc.GlobalPosition.Y;
+            Steps(30);
+            float up = pc.GlobalPosition.Y - from;
+            pc.GlideFallback();
+            return up;
+        }
+        float plain = Climb();
+        rate = 0.5f;
+        float more = Climb();
+        Expect(Mathf.Abs(plain - 100f) < 5f && Mathf.Abs(more - plain * 1.5f) < 1f, $"glide climb in half a second: {plain}, with the ability at 0.5 {more}");
+        pc.RideAbilityRate = null;
+        Steps(60);
+
+        // the global client's glide asks for the level's stamina once a second (@gms 0x140c67490) and falls without it; the Korean one asks nothing
+        var epWas = pc.CurrentEp;
+        foreach (var (global, ep, want) in new[] { (true, 0L, Player.MoveState.Fall), (true, 1000L, Player.MoveState.Glide), (false, 0L, Player.MoveState.Glide) })
+        {
+            pc.CurrentEp = () => ep;
+            pc.GlobalPosition = new Vector3(0, 500, 0);
+            pc.StartGlide(1, 1, new Ms2.Ui.Skills.GlideData { Id = 1 }, 10, global);
+            Steps(65);
+            Expect(pc.State == want, $"a glide that costs 10 with {ep} stamina (global {global}): {pc.State} after a second, want {want}");
+            pc.GlideFallback();
+            Steps(5);
+        }
+        pc.CurrentEp = epWas;
+        pc.GlobalPosition = new Vector3(0, 5, 0);
+        Steps(60);
     }
 
     const string HoldAttackSequence = "Thief_Hold_Attack_01_A";

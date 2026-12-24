@@ -30,6 +30,10 @@ public partial class Player
     Func<bool> ownGlideUsableFn;
     bool OwnGlideUsable() => OwnSkillUse(glideSkill);
     readonly GlideMotion glide = new();
+
+    /// <summary>The special ability StateGlide::GetVerticalVelocity takes the pc's rate of (FUN_141662930(0x73),
+    /// stateglide.cpp:331); another player's glide asks the same one.</summary>
+    public const int GlideVerticalAbility = 0x73;
     int glideAnim = 99;      // m_nAnim: 99 idle, 100 run
     int glideWant = 99;      // m_n10
     int glideEffect;         // m_nEffect
@@ -143,6 +147,7 @@ public partial class Player
         var d = WorldDir(new Vector2(-lastMoveDir.X, lastMoveDir.Y));
         var p = GlobalPosition;
         // field (x, y, z) is Godot (x, z, -y): the height tests read Godot y
+        glide.VerticalBonus = RideAbilityRate?.Invoke(GlideVerticalAbility) ?? 0f;   // asked each frame: a buff or an item may change it
         var move = glide.Step(dt, new System.Numerics.Vector3(d.X, -d.Z, 0), p.Y, BoundsMax.Z, out var vel, out bool notice);
         if (notice) GlideHeightNotice?.Invoke();
         baseSpeed = glideRow.HorizontalVelocity * 100f;
