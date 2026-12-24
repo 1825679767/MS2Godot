@@ -205,7 +205,7 @@ public sealed class InstrumentDialogFeatureTests
         Assert.That(dragged.dropTarget, Is.Null);
         free.OutsideSlot = () => MainPlayerInfoController.SlotNameOf(7);
         invP.Call(bag, "dispatchEvent", new object[] { sEv });
-        Assert.That(Rt.ToString(((AsObject)dragged.dropTarget).GetDynamic("binding")), Is.EqualTo("SlotInfo.skill.7"));
+        Assert.That(Rt.ToString(((AsObject)dragged.dropTarget).GetDynamic("binding")), Is.EqualTo("SlotInfo.skill.0.7"));
     }
 
     [Test, GameData]
