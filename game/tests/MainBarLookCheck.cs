@@ -162,6 +162,7 @@ public partial class MainBarLookDriver : Node
             (model.Player.Riding, model.Player.Ridee) = (false, null);
             Set(s.V);
             bar.SetGamePadMode(false);
+            bar.MessageLift = 0;
             await Mode(!classic);
             if (filled) { bar.DropPredictions(); Fill(true); }      // a drop of the case before moved the slots, and no server answers it
             await Mode(classic);
@@ -320,6 +321,7 @@ public partial class MainBarLookDriver : Node
             new("ridein", part, () => Ride(true), 8), new("ridein2", part, () => Ride(true), 20), new("rideout", part, () => { Ride(true); Run(60); Ride(false); }, 20),
             new("noleave", part, () => Ride(true, false), 60),
             new("news", part, () => bar.AppendMessage("A quest is done", "quest"), 30),
+            new("newsup", part, () => { bar.MessageLift = 60; bar.AppendMessage("A quest is done", "quest"); }, 30),
             new("news2", part, () => { bar.AppendMessage("First", "guide"); Run(200); bar.AppendMessage("Then the second", "achieve"); }, 8),
             new("pad", part, () => bar.SetGamePadMode(true), 120),
         })

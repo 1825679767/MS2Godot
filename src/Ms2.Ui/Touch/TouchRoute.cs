@@ -17,6 +17,8 @@ public enum TouchOwner : byte
     /// <summary>On a piece the compact controls draw or fold themselves (the menu's icon, the small map, the health globe): a tap
     /// is its own, a drag is the controls'.</summary>
     Own,
+    /// <summary>Nobody's: it only brings the controls back that a key had put away.</summary>
+    Wakes,
 }
 
 /// <summary>What of the pieces that never give a finger to the stick lies under it: something to tap (the chat window, the quests of the
@@ -62,6 +64,10 @@ public static class TouchRoute
     /// <summary>A tap on another player opens its menu, which takes the move and skill keys: not in a fight, and not while another finger
     /// steers, aims or turns the camera.</summary>
     public static bool TapMayOpenMenu(bool fight, bool otherFinger) => !fight && !otherFinger;
+
+    /// <summary>The player whose menu a held finger opens: the one a tap there means, before the one whose body the finger's ray
+    /// <paramref name="met"/>. 0 for no other player, whom one's own figure is too.</summary>
+    public static int Held(int met, int tapped) => tapped != 0 ? tapped : met;
 
     /// <summary>How far a tap is from a standing figure, from its feet to its head on the screen; 0 or less on it. A figure is taken to be
     /// a bit more than half as wide as it is high.</summary>
