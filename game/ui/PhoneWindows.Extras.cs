@@ -171,9 +171,10 @@ public partial class PhoneWindows
         SendKey(false);
     }
 
+    /// <summary>Marked as made here: a real key puts the touch controls away.</summary>
     static void SendKey(bool down)
     {
-        using var k = new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = down };
+        using var k = new InputEventKey { Device = (int)InputEvent.DeviceIdEmulation, Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = down };
         Input.ParseInputEvent(k);
     }
 }
