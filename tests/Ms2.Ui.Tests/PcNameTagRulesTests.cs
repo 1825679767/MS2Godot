@@ -29,4 +29,18 @@ public class PcNameTagRulesTests
         Assert.That(PcNameTagRules.Hidden(Observer, dead: false, culled: false, buffHidden: false), Is.True);
         Assert.That(PcNameTagRules.Hidden(Observer, dead: true, culled: false, buffHidden: false), Is.True);
     }
+
+    [Test]
+    public void OnASurvivalFieldHostilePlayersHaveNoTagAndSquadMatesKeepTheirs()
+    {
+        static bool Shown(int state = Idle, bool ride = false, bool squad = false, bool gone = false, bool hostile = false) =>
+            PcNameTagRules.SurvivalShown(state, ride, squad, gone, hostile);
+        Assert.That(Shown(hostile: true), Is.False, "an enemy");
+        Assert.That(Shown(squad: true), Is.True, "a squad mate");
+        Assert.That(Shown(squad: true, gone: true), Is.False, "a squad mate the sight band took away");
+        Assert.That(Shown(), Is.True, "a friendly npc");
+        Assert.That(Shown(gone: true), Is.True, "only the squad reads the sight band");
+        Assert.That(Shown(Observer, squad: true), Is.False);
+        Assert.That(Shown(ride: true, squad: true), Is.False, "a mount that hides its rider's tag");
+    }
 }

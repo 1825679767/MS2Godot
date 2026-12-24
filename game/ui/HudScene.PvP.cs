@@ -51,6 +51,8 @@ public partial class HudScene
         if (Net.LiveSession.Instance is not { } live) return;
         Func<Ms2.Ui.Skills.HitCandidate> own = () => OwnPcRelation(live);
         live.OwnPcRelation = own;
+        Func<int, bool> item = UseUsableItemSkill;
+        live.OwnItemSkillUse = item;
         Action<PlayerKillNotice> on = OnPlayerKillNotice;
         live.PlayerKillNoticeReceived += on;
         Action<PvpKillNotice> onPvp = OnPvpKillNotice;
@@ -96,6 +98,7 @@ public partial class HudScene
             live.PvpRankingChanged -= onRanking;
             live.PvpDialogMessageReceived -= onDialog;
             if (live.OwnPcRelation == own) live.OwnPcRelation = null;
+            if (live.OwnItemSkillUse == item) live.OwnItemSkillUse = null;
             foreach (var mv in new[] { arenaMovie, rankingMovie, resultMovie, rankDuelMovie, rankDuelResultMovie }) if (mv != null) { mv.Host.Unload(); mv.QueueFree(); }
             arenaMovie = rankingMovie = resultMovie = rankDuelMovie = rankDuelResultMovie = null;
             arenaDialog = null; rankingDialog = null; resultDialog = null; rankDuelDialog = null; rankDuelResultDialog = null;

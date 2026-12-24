@@ -563,6 +563,18 @@ public class MinigamesBDialogTests
 
     static bool Both => KeyInput.Shared.MoveHeld && KeyInput.Shared.AttackHeld;
 
+    /// <summary>uicardreversegamedialog.cpp:400: a skill book of the global data shows the skill it teaches beside it.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData("gms2")]
+    public void ASkillBookCardShowsItsSkill(string set)
+    {
+        var c = new CardReverseGameDialogController { Send = _ => true };
+        Load(c, out var model);
+        Gms2SkillBookTooltipTests.SetPlayer(model);
+        Gms2SkillBookTooltipTests.IsBook(c.GetTooltip(new object[] { (uint)Gms2SkillBookTooltipTests.Book, 1u, 1u }), model, Gms2SkillBookTooltipTests.Book);
+        c.Close();
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void CardReverseHoldsTheOwnPcFromItsLoadUntilItIsClosed(string set)

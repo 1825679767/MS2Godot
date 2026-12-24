@@ -1,5 +1,5 @@
 using Godot;
-using System.Text.Json.Nodes;
+using Ms2.Swf;
 
 namespace Ms2Godot.Ui.Native;
 
@@ -12,9 +12,13 @@ public sealed class NativeSweep
 {
     public sealed class Part
     {
+        /// <summary>The child's instance name, null when it has none, and its depth.</summary>
+        public string Name;
+        public int Depth;
         /// <summary>The shape it shows through, null for a picture no mask covers.</summary>
         public Vector2[] Mask;
-        /// <summary>What it shows: one picture, or those of a clip with frames of its own, which plays from the frame it comes in on.</summary>
+        /// <summary>What it shows: one picture, or those of a clip with frames of its own, which plays from the frame it comes in on; null in a
+        /// track the canvas draws itself (<see cref="NativePictures.Tracks"/>).</summary>
         public NativePicture[] Pictures;
         public int First;
         public NativePicture At(int frame) => Pictures[Pictures.Length == 1 ? 0 : Math.Max(0, frame - First) % Pictures.Length];
@@ -117,53 +121,92 @@ public sealed partial class NativePictures
     NativeSweep ReadSweep(string symbol)
     {
         var s = new NativeSweep { Fps = art.Fps(movie, symbol) };
-        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
-        s.Frames = Math.Max(1, (int?)sym["timeline"]?["frames"] ?? 1);
+        if (Found(symbol) is not { } f || f.Scope.Read(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
+        s.Frames = Math.Max(1, sym.Frames);
         Vector2[] mask = null;
         int until = -1;
-        foreach (var c in Kids(sym))
+        foreach (var c in sym.Children)
         {
-            if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
+            if (c.Clip >= 0) { mask = Outline(f.Scope.Read(c.Id), NativeArt.Matrix(c.Place)); until = c.Clip; continue; }
             var (scope, id, count) = (f.Scope, c.Id, 1);
             if (id < 0)         // a clip of the shared library, placed by its class: it has no script and plays its frames
             {
                 if (FoundClass(c.Class) is not { } shared) { Fail(symbol + ": no class " + c.Class); continue; }
                 (scope, id) = shared;
-                count = Math.Max(1, (int?)scope.Symbol(id)?["timeline"]?["frames"] ?? 1);
+                count = Math.Max(1, scope.Read(id)?.Frames ?? 1);
             }
             var pictures = new NativePicture[count];
             for (int i = 0; i < count; i++)
             {
                 var picture = pictures[i] = new NativePicture();
-                new Walker { Owner = this, To = picture }.Symbol(scope, id, i, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
+                Walk(new Walker { Owner = this, To = picture }, scope, id, i, Transform2D.Identity);
                 if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
             }
-            var frames = new (Transform2D, Color)[Math.Min(s.Frames - 1, c.Last) + 1];
-            var (xf, col, shown) = (c.Xf, c.Color.Mul, c.Visible);
-            int next = 0;
-            for (int i = 0; i < frames.Length; i++)
-            {
-                for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
-                {
-                    if (c.Moves[next].Xf is { } mx) xf = mx;
-                    if (c.Moves[next].Color is { } mc) col = mc.Mul;
-                    if (c.Moves[next].Visible is { } v) shown = v;
-                }
-                frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
-            }
-            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Add, Frames = frames });
+            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = FramesOf(c, s.Frames) });
         }
         return s;
     }
 
-    static Vector2[] Outline(JsonObject shape, Transform2D xf)
+    /// <summary>The place and the colour a child has in each frame, up to its last.</summary>
+    static (Transform2D, Color)[] FramesOf(LayoutSymbol.Child c, int count)
+    {
+        var frames = new (Transform2D, Color)[Math.Min(count - 1, c.Last) + 1];
+        var (xf, col, shown) = (NativeArt.Matrix(c.Place), NativeArt.Mul(c.Color), c.Visible);
+        int next = 0;
+        for (int i = 0; i < frames.Length; i++)
+        {
+            for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
+            {
+                if (c.Moves[next].Place is { } mx) xf = NativeArt.Matrix(mx);
+                if (c.Moves[next].Color is { } mc) col = NativeArt.Mul(mc);
+                if (c.Moves[next].Visible is { } v) shown = v;
+            }
+            frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
+        }
+        return frames;
+    }
+
+    readonly Dictionary<string, NativeSweep> tracks = new();
+
+    /// <summary>How each child of the symbol moves and fades, for a canvas that steps through the frames itself. A child without a
+    /// name that is one still picture comes with it; the others (<see cref="NativeSweep.Part.Pictures"/> null) the canvas draws.</summary>
+    public NativeSweep Tracks(string symbol)
+    {
+        if (!tracks.TryGetValue(symbol, out var s)) tracks[symbol] = s = ReadTracks(symbol);
+        if (!preparing) foreach (var p in s.Parts)
+        {
+            if (p.Pictures == null) continue;
+            if (!p.Pictures[0].Ready) p.Pictures[0].TakeTextures(Page);
+            if (p.Pictures[0].Left.Count > 0) Fail(symbol + ": " + p.Pictures[0].Left[0]);
+        }
+        return s;
+    }
+
+    NativeSweep ReadTracks(string symbol)
+    {
+        var s = new NativeSweep { Fps = art.Fps(movie, symbol) };
+        if (Found(symbol) is not { } f || f.Scope.Read(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
+        s.Frames = Math.Max(1, sym.Frames);
+        foreach (var c in sym.Children)
+        {
+            NativePicture[] pictures = null;
+            if (string.IsNullOrEmpty(c.Name) && c.Id >= 0 && (f.Scope.Read(c.Id)?.Frames ?? 1) <= 1)
+            {
+                var picture = new NativePicture();
+                Walk(new Walker { Owner = this, To = picture }, f.Scope, c.Id, 0, Transform2D.Identity);
+                if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
+                pictures = new[] { picture };
+            }
+            s.Parts.Add(new NativeSweep.Part { Name = string.IsNullOrEmpty(c.Name) ? null : c.Name, Depth = c.Depth, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = FramesOf(c, s.Frames) });
+        }
+        return s;
+    }
+
+    static Vector2[] Outline(LayoutSymbol shape, Transform2D xf)
     {
         var all = new List<Vector2>();
-        foreach (var p in shape?["paths"] as JsonArray ?? new JsonArray())
-        {
-            var a = (JsonArray)p["pts"];
-            for (int i = 0; i + 1 < a.Count; i += 2) all.Add(xf * new Vector2(NativeArt.Num(a[i], 0), NativeArt.Num(a[i + 1], 0)));
-        }
+        foreach (var p in shape?.Paths ?? [])
+            foreach (var at in Points(p)) all.Add(xf * at);
         var hull = Geometry2D.ConvexHull(all.ToArray());        // closed: its first point is its last again
         return hull.Length > 1 && hull[0] == hull[^1] ? hull[..^1] : hull;
     }

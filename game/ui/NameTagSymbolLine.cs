@@ -56,8 +56,10 @@ public sealed class NameTagSymbolLine
         return null;
     }
 
-    /// <summary>visibleSymbol: the Display Player Symbol option (on without the option store).</summary>
-    static bool OptionShown => GameOptions.Current?.StatusOption?.DisplayPlayerSymbol ?? true;
+    /// <summary>visibleSymbol: the Display Player Symbol option (on without the option store); a global session's Mushking Royale
+    /// field does not read it (@gms 0x140dfd520).</summary>
+    static bool OptionShown => (GameOptions.Current?.StatusOption?.DisplayPlayerSymbol ?? true)
+        || Net.LiveSession.Instance is { GlobalSurvivalKind: not 0 };
 
     /// <summary>Whether the option changed since the line was last set.</summary>
     public bool OptionChanged => last is { } k && k.Visible != OptionShown;

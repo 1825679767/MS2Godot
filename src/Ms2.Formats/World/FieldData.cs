@@ -30,7 +30,8 @@ public sealed class FieldHdr
     public float BloomScale = 2f;               // final: scene + bloomscale * bloom
     public float GlowScale = 0.1f;              // glow-map share of the bright pass
     /// <summary>CFieldDataCli m_bHdr (+0x220): true in the ctor (fielddatacli.cpp:75) and set true again by &lt;hdr&gt;
-    /// (fielddatacli.cpp:250-252), so no field turns it off; GraphicGates.IsHdrEnabled reads it.</summary>
+    /// (fielddatacli.cpp:250-252), so no KMS field turns it off; on GMS2 data a field without &lt;hdr&gt; has it off.
+    /// GraphicGates.IsHdrEnabled reads it.</summary>
     public bool Enabled = true;
 }
 
@@ -263,6 +264,15 @@ public sealed class FieldData
         var xb = (string)env?.Element("xblock")?.Attribute("name");
         if (xb == null) return null;
         var o = new FieldData { Id = (int?)fd.Attribute("id") ?? 0, XBlock = xb };
+        // the global client's one ctor (fielddata.h, fielddatacli.cpp:67-82) has its own defaults for what a row leaves out:
+        // map level and drop rank 1, both shadow scales 1, hdr off with its values 0 (<hdr> turns it on), fastshimmer 0
+        bool gms2 = packs != null && Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2;
+        if (gms2)
+        {
+            o.SimpleShadow = 1f;
+            o.Hdr.Enabled = false;
+            o.Hdr.Threshold = o.Hdr.Offset = o.Hdr.BloomScale = 0f;
+        }
         var cam = env.Element("camera");
         if (cam != null)
         {
@@ -312,14 +322,14 @@ public sealed class FieldData
         o.InfiniteMeratRevival = QueryInt(prop, "infinityMeratRevival", 1) != 0;
         o.PopupMenu = BoolAttr(prop, "popupMenu", true);
         o.GemSystem = BoolAttr(prop, "gemSystem", true);
-        o.MapLevel = QueryInt(env.Element("drop"), "maplevel", 0);
+        o.MapLevel = QueryInt(env.Element("drop"), "maplevel", gms2 ? 1 : 0);
         o.EnterAdminLevel = QueryInt(prop, "enterAdminLevel", 0);
         o.EnterMinLevel = (short)QueryInt(prop, "enterMinLevel", 0); o.EnterMaxLevel = (short)QueryInt(prop, "enterMaxLevel", 0);
         o.MassiveEventField = QueryInt(prop, "massiveEventField", 0);
         o.RecoveryFullHP = QueryInt(prop, "recoveryFullHP", 0);
         o.LimitContent = QueryUnsigned(prop, "limitContent", 0);
         o.ExploreType = QueryInt(prop, "exploreType", 0);
-        o.DropRank = QueryUnsigned(env.Element("drop"), "dropRank", 0);
+        o.DropRank = QueryUnsigned(env.Element("drop"), "dropRank", gms2 ? 1u : 0u);
         if ((string)env.Element("drop")?.Attribute("globalDropBoxID") is { } gd)
             o.GlobalDropBoxIds = gd.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => (uint)ReservedWords.Atoi(t)).ToArray();
         var cash = env.Element("cashCall");
@@ -340,7 +350,7 @@ public sealed class FieldData
             Read(sh, "simpleshadow", ref o.SimpleShadow);
             o.ShadowOptionHighLevel = QueryInt(sh, "optionHighLevel", 0);      // FUN_140a56ad0: XmlQuery int, kept on a failure
         }
-        o.FastShimmer = QueryInt(env.Element("optimize"), "fastshimmer", 1);
+        o.FastShimmer = QueryInt(env.Element("optimize"), "fastshimmer", gms2 ? 0 : 1);
         var hdr = env.Element("hdr");
         if (hdr != null)
         {

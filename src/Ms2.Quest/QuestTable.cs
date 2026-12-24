@@ -363,7 +363,8 @@ public sealed partial class QuestTable
         // the texts of the client's language: the first language that has a file kind fills the ids it holds
         foreach (var lang in languages)
         {
-            var files = entries.Where(n => n.StartsWith($"string/{lang}/", StringComparison.OrdinalIgnoreCase)
+            string folder = $"string/{lang}/";
+            var files = entries.Where(n => n.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
                                         && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).ToList();
             var chapterRows = new Dictionary<int, Chapter>();
             var nameRows = new Dictionary<uint, QuestDescription>();

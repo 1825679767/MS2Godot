@@ -33,6 +33,15 @@ public sealed class EffectPart
     public string Type;                  // nif, sound, ...
     public string FilePath;              // for nif: path in Resource/Model/Effect
     public string SoundGroup, SoundEvent;   // for soundEvent: FEV group path and event name
+    System.Tuple<string, string> soundPath;
+    /// <summary>The FEV path of <paramref name="ev"/> in the part's group; kept, so the same sound again makes no string.</summary>
+    public string SoundPathOf(string ev)
+    {
+        if (SoundGroup == null) return ev;
+        var kept = soundPath;   // one reference: a worker and the main thread may both ask
+        if (kept == null || kept.Item1 != ev) soundPath = kept = System.Tuple.Create(ev, SoundGroup + "/" + ev);
+        return kept.Item2;
+    }
     /// <summary>soundMusic effect type 3 attributes (CSoundMusicEffectParam::vfunc_1 @0x14178fdb0, soundmusiceffectparam.cpp:69-84).</summary>
     public int MusicCueId = -1, MusicParamId = -1, MusicPriority = 0x80;
     public float MusicParamValue, MusicVolume = -1f;
@@ -322,7 +331,7 @@ public sealed class EffectTable
                 if (part.Type != "soundEvent" || part.SoundEvent == null) continue;
                 string ev = part.SoundEventFor(jobCode, jobSoundDisabled);
                 if (string.IsNullOrEmpty(ev)) continue;
-                string path = part.SoundGroup == null ? ev : part.SoundGroup + "/" + ev;
+                string path = part.SoundPathOf(ev);
                 if (seen.Add(path)) into.Add(path);
             }
         }

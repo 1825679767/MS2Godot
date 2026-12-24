@@ -217,10 +217,10 @@ public class CubePacketTests
         // GMS2: i32 x4, i32, string, i64 x2, u8 result
         var m = ResponseCubeHomeInfo.Read(Reader(w =>
         {
-            w.WriteInt(7); w.WriteInt(62000000); w.WriteInt(2010002); w.WriteInt(5); w.WriteInt(0); w.WriteUnicodeString("Home");
+            w.WriteInt(7); w.WriteInt(62000000); w.WriteInt(2010002); w.WriteInt(5); w.WriteInt(2003); w.WriteUnicodeString("Home");
             w.WriteLong(0x5EE54964L); w.WriteLong(-9); w.WriteByte(1);
         }), ProtocolProfile.Gms2);
-        Assert.That(m, Is.EqualTo(new ResponseCubeHomeInfo(7, 62000000, 2010002, 5, "Home", 0x5EE54964L, -9, 1, 0)));
+        Assert.That(m, Is.EqualTo(new ResponseCubeHomeInfo(7, 62000000, 2010002, 5, "Home", 0x5EE54964L, -9, 1, 0) { House = 2003 }), "the int is the house number");
     }
 
     [TestCase("gms2")]

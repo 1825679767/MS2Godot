@@ -148,6 +148,21 @@ public sealed class DungeonRecordBook
     /// <summary>Get68 (@0x140b208c0): the 16-bit timed value, 0 once now >= its expiry.</summary>
     public static ushort Get68(DungeonRoomRecord r, long now) => now >= Expire68(r) ? (ushort) 0 : Raw68(r);
 
+    /// <summary>The global client's Get68 (dungeonrecordcli.cpp:148): the timed value while its expiry is set and ahead, else -1.</summary>
+    public static short Global68(DungeonRoomRecord r, long now) => Expire68(r) is var expire && expire != 0 && expire > now ? (short)Raw68(r) : (short)-1;
+
+    /// <summary>The session's client is the global one: an unset or run out season score is -1 there, and a score of 0 counts.</summary>
+    public Func<bool> Global = () => false;
+
+    /// <summary>The record's season score, or -1 / 0 for none as the session's client has it; <paramref name="scored"/>: it counts as one.</summary>
+    int SeasonScore(DungeonRoomRecord r, long now, out bool scored)
+    {
+        bool global = Global();
+        int score = global ? Global68(r, now) : Get68(r, now);
+        scored = global ? score >= 0 : score > 0;
+        return score;
+    }
+
     /// <summary>TestFlag (@0x14031b940): a bit of the flag byte.</summary>
     public static bool TestFlag(DungeonRoomRecord r, int bit) => bit >= 0 && bit < 8 && (r.Flags & (1 << bit)) != 0;
 
@@ -240,8 +255,8 @@ public sealed class DungeonRecordBook
     /// <summary>GetRoomScore60 (@0x140b22660): the lifetime record, -1 when unset.</summary>
     public short GetRoomScore60(uint roomId) => GetRecord(roomId).LifetimeRecord;
 
-    /// <summary>GetRoomScore68 (@0x140b226f0).</summary>
-    public ushort GetRoomScore68(uint roomId) => Get68(GetRecord(roomId), ServerTime());
+    /// <summary>GetRoomScore68 (@0x140b226f0): 0 for no season score, -1 on the global client.</summary>
+    public short GetRoomScore68(uint roomId) => (short)SeasonScore(GetRecord(roomId), ServerTime(), out _);
 
     /// <summary>GetRoomValue5c (@0x140b22890): the total clears.</summary>
     public int GetRoomValue5c(uint roomId) => GetRecord(roomId).TotalClears;
@@ -261,9 +276,8 @@ public sealed class DungeonRecordBook
         foreach (var r in records.Values)
         {
             if (!IsSeasonRankRoom(r)) continue;
-            int score = Get68(r, now);
-            if (score <= 0) continue;
-            total += score;
+            int score = SeasonScore(r, now, out bool scored);
+            if (scored) total += score;
         }
         return total;
     }
@@ -272,13 +286,16 @@ public sealed class DungeonRecordBook
     public int GetRankRewardCount(uint rank) =>
         rewards.TryGetValue(rank, out var rw) && ServerTime() < rw.Time ? rw.Value : 0;
 
-    /// <summary>GetScoredRecords (@0x140b229c0): the records with a positive Get68 score.</summary>
+    /// <summary>GetScoredRecords (@0x140b229c0): the records with a season score.</summary>
     public List<DungeonRoomRecord> GetScoredRecords()
     {
         long now = ServerTime();
         var list = new List<DungeonRoomRecord>();
         foreach (var r in records.Values)
-            if (Get68(r, now) > 0) list.Add(r);
+        {
+            SeasonScore(r, now, out bool scored);
+            if (scored) list.Add(r);
+        }
         return list;
     }
 

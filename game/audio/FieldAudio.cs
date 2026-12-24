@@ -2053,7 +2053,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         // applyNodeTransform (:524-526): the root's local is kXform under the named node, and an effect played on a node has
         // no world transform of its own (Unk_EffectTarget::m_pXform, effectparam.h:37), so the sound starts at that node
         if (follow != null && follow != actor && part.ApplyNodeTransform) at = follow.GlobalPosition;
-        string path = part.SoundGroup == null ? ev : part.SoundGroup + "/" + ev;
+        string path = part.SoundPathOf(ev);
         // the client plays an effect part's sound at full volume for every owner (no VolumeOtherPc here); only the
         // "other players' volume" option scales another player's (1 at its default, so the default is the client's)
         float gain = Ms2.Formats.Options.SoundMix.Shared.OwnerScale(owner.Kind);

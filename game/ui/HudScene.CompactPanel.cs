@@ -132,7 +132,7 @@ public partial class HudScene
     void FingerBesideCompactList(int f, Vector2 at, Viewport vp)
     {
         compactBeside &= ~(1u << f);
-        if (!compactOn || !compactPanel.Now.List || !touchUp) return;
+        if (!compactOn || !compactPanel.Now.List || !touchUp || PhoneWindows.TakesFingers) return;     // a window in front has every finger
         if (touchLayout.Hit(at.X, at.Y) == TouchButton.None && !CompactPanelAt(at) && !TouchRoute.IsWindow(TouchLayerAt(vp, at))) compactBeside |= 1u << f;
     }
 

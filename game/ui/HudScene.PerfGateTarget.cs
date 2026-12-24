@@ -6,7 +6,7 @@ using Ms2.Ui.Skills;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The perf gate's target bar in a fight, the session's last window. <c>target</c>: a boss with <see cref="GateTargetEffects"/>
+/// The perf gate's target bar in a fight. <c>target</c>: a boss with <see cref="GateTargetEffects"/>
 /// effects is hit every <see cref="GateHitEvery"/> frames, so its fill is moving in every frame and its number changes with every
 /// hit. The hits and the effects go in where the server's packets do, so both kinds of bars do the same work.
 /// </summary>
@@ -26,7 +26,7 @@ public partial class HudScene
         if (t == GateTargetWarm + 1) GateCollect();
         else if (t == start)
         {
-            if (!TargetBar.BossBarShown || TargetBar.CurrentId != GateTargetId) GD.PushError("perf gate: the target bar does not show");
+            if (!TargetBar.BossBarShown || TargetBar.CurrentId != GateTargetId) GD.PushError($"perf gate: the target bar does not show (id {TargetBar.CurrentId}, visible {TargetBar.Shown}, hits taken from {TargetBar.LocalTargetId}, own {data.ObjectId})");
             GateIdleStart("target");
         }
         if (t != start + GateIdle) return false;
@@ -40,6 +40,7 @@ public partial class HudScene
         for (int key = gateBuffKey - GateBuffsUp + 1; key <= gateBuffKey; key++)
             ownBuffs.Apply(new BuffPacket(BuffPacket.Remove, data.ObjectId, key, 1, 0, null, null));
         TargetBar.TickMs = () => (uint)gateClockMs;
+        TargetBar.LocalTargetId = data.ObjectId;       // whose hits bring a new target up: a server's enter packet sets it, and there is none here
         var a = TargetBar.Track(GateTargetId);
         (a.IsNpc, a.NpcId, a.NpcClass, a.IsBoss, a.Name, a.Level, a.Race) = (true, 21000001, 3, true, "Perf gate", 50, 1);
         (a.MaxHp, a.Hp, a.PrevHp) = (GateTargetHp, GateTargetHp, GateTargetHp);

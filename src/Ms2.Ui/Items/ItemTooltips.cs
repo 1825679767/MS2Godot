@@ -51,6 +51,9 @@ public sealed class ItemTooltips
     public bool Takes(object data) => data is IReadOnlyDictionary<string, object> d && d.TryGetValue("tooltip", out object cls)
         && cls is string name && ItemTooltipLayout.Draws(name) && On();
 
+    /// <summary>The strips at the stage's sides that stay clear (<see cref="TooltipController.Sides"/>).</summary>
+    internal (double Left, double Right) Sides { get; set; }
+
     internal static bool Same(object a, object b) => Equals(a, b) || (Number(a) is { } x && Number(b) is { } y && x == y);
     static double? Number(object o) => o is int or uint or double or float or long ? Convert.ToDouble(o) : null;
 
@@ -73,7 +76,10 @@ public sealed class ItemTooltips
     {
         tip.Layout = ItemTooltipLayout.Make(tip.Data, parts, stageH);
         int align = tip.Data.TryGetValue("tooltipAlign", out object a) && Number(a) is { } n ? (int)n : ItemTooltipSpot.NoAlign;
-        (tip.X, tip.Y) = ItemTooltipSpot.Of(tip.Layout, tip.Owner, align, stageW, stageH);
+        // between the strips as on a stage without them: the tooltip still changes to its owner's other side when it does not fit
+        var o = tip.Owner;
+        (tip.X, tip.Y) = ItemTooltipSpot.Of(tip.Layout, (o.X - Sides.Left, o.Y, o.W, o.H), align, stageW - Sides.Left - Sides.Right, stageH);
+        tip.X += Sides.Left;
     }
 
     internal bool Remove(ItemTip tip)

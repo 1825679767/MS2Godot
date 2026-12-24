@@ -33,7 +33,7 @@ public class Gms2AdditionalEffectTests
         Assert.That((l1.Level, l1.DurationTick, l1.Icon, l1.IconOnOff, l1.Hide, l1.SuperArmor, l1.Invincible),
             Is.EqualTo(((ushort)1, 3000u, "a.png", 2, 1, 3u, 1)), "the levels sorted by BasicProperty@level, the Property suffix dropped");
         Assert.That((l2.Level, l2.DurationTick, l2.Icon, l2.InvokeSkillId, l2.InvokeTypes, l2.InvokeValues, l2.InvokeRates),
-            Is.EqualTo(((ushort)2, 5000u, "b.png", 7u, new[] { 2, 3 }, new[] { 4, 0 }, new[] { 0.5f })), "float values as whole numbers");
+            Is.EqualTo(((ushort)2, 5000u, "b.png", 7u, new[] { 1004, 3 }, new[] { 4, 0 }, new[] { 0.5f })), "float values as whole numbers, type 2 as the damage option");
         Assert.That(row.Elements("level").Last().Element("UI"), Is.Not.Null);
         Assert.That((string)AdditionalTable.FromGms2(1, XElement.Parse("<ms2><level><BasicProperty level=\"1\" buffType=\"1\"/></level></ms2>"))
             .Attribute("isDebuff"), Is.EqualTo("0"), "buffType 1: a buff");
@@ -78,18 +78,20 @@ public class Gms2AdditionalEffectTests
         Assert.That(sa.Elements("v").Select(v => ((string)v.Attribute("type"), (int)v.Attribute("value"))), Is.EqualTo(new[]
         {
             ("msp", 35), ("mspRate", -300), ("pen", 10), ("spInvRate", -1000), ("wapRate", 10), ("iceDamage", 80), ("sgi_boss", 30),
+            ("improve_survival_kill_exp", 100),
             ("offensive_physicaldamage", 130), ("offensive_magicaldamage", 140), ("defensive_physicaldamage", 100), ("defensive_damageV", -45),
-        }), "per-mille rates, flat values, the min weapon rate; no KMS row for penvalue or improve_survival_kill_exprate");
+        }), "per-mille rates, flat values, the min weapon rate; no row for penvalue");
         Assert.That(Gms2SpecialAbilities.FromLevel(XElement.Parse("<level><StatusProperty><Stat hpvalue=\"0\"/></StatusProperty></level>")), Is.Null);
         // the row FromGms2 makes carries the list, and the stand-in table resolves its names
         var row = AdditionalTable.FromGms2(7, new XElement("ms2", level));
-        var types = GameTables.SpecialAbilityTypes(Gms2SpecialAbilities.DefaultTable());
+        var types = GameTables.SpecialAbilityTypes(Gms2SpecialAbilities.DefaultTable(), Gms2SpecialAbilities.DefaultRows.Length + 1);
         var d = AdditionalData.Load(row, _ => true, types);
         Assert.That(d.GetLevel(1).SpecialAbilities, Is.EquivalentTo(new Dictionary<int, int>
         {
-            [187] = 35, [53] = -300, [199] = 10, [47] = -1000, [6] = 10, [18] = 80, [12] = 30, [177] = 130, [178] = 140, [175] = 100, [171] = -45,
+            [187] = 35, [221] = -300, [199] = 10, [217] = -1000, [208] = 10, [18] = 80, [12] = 30, [175] = 100, [177] = 130, [178] = 140,
+            [239] = 100, [238] = -45,
         }));
-        Assert.That((Gms2SpecialAbilities.DefaultRows.Length, types("seg"), types("reduce_do_heal_hp"), types("nosuch")), Is.EqualTo((206, 1, 206, 0)));
+        Assert.That((Gms2SpecialAbilities.DefaultRows.Length, types("seg"), types("reduce_do_heal_hp"), types("nosuch")), Is.EqualTo((240, 1, 206, 0)));
     }
 
     /// <summary>The KMS2_DEV data has both forms: per level in both, the GMS2 form's list is the KMS one (the rows picked cover

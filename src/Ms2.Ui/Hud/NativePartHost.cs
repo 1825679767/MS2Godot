@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -65,6 +66,9 @@ public class NativePartHost : INativeWindowHost
     public virtual void Join(UiStage stage) { }
 
     public virtual void Reset() { }
+
+    /// <summary>The parts are objects on the clip, so a finger finds them as it finds a movie's.</summary>
+    public WindowLook Look(double x, double y) => WindowTargets.At(Player, controller.ShownPart, controller.Movie, x, y);
 
     /// <summary>The controller lets go of this host, unless another one or the movie has taken its place.</summary>
     public virtual void Release()

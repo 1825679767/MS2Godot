@@ -21,6 +21,8 @@ public interface IRemoteGlide
     string AniIdle { get; }
     string AniRun { get; }
     int NameTagOffset { get; }
+    /// <summary>How far the glide moves the HP bar: the KMS row's nameTagOffset, the GMS2 skill's own offsetHPBar.</summary>
+    int HpBarOffset { get; }
     bool OnGroundDisable { get; }
     /// <summary>The row's horizontalVelocity (m/s), FUN_141671960's speed in UpdateGlide.</summary>
     float HorizontalVelocity { get; }

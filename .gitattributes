@@ -1,0 +1,6 @@
+# Text files keep LF line endings on every system, also where git is set to turn them into CRLF (core.autocrlf on Windows):
+# shader code inside the C# files, generated code and test data rely on it.
+* text=auto eol=lf
+# Licence texts, kept as they came
+game/fonts/OFL.txt -text
+game/ui/pad_prompts/License.txt -text

@@ -248,6 +248,22 @@ public class SmartPushTests
         Assert.That(m.Get(8), Is.Null);
     }
 
+    /// <summary>The three riding pushes' vfunc_6 of the global client (smartpush.cpp:916, 994, 1081): none on a survival field.</summary>
+    [Test]
+    public void ASurvivalFieldOffersNoRidingPush([Values("SafeRiding", "SafeWaterRiding", "SafeWaterRidingToggle")] string content)
+    {
+        bool survival = false;
+        var table = new SmartPushTable(XDocument.Parse($"<ms2><push id='1' content='{content}' actionType='additionalEffect' actionValue='1'/></ms2>"), _ => true);
+        var m = new SmartPushManager(table, Make(out _, out _, out _), k => k, new SmartPushField
+        {
+            HasPlayer = () => true, IsRiding = () => true, RideeType = () => 3, SurvivalField = () => survival,
+            AdventureReached = () => content == "SafeWaterRidingToggle",
+        });
+        Assert.That(m.Wanted(m.Get(1)), Is.Not.Zero, "another field");
+        survival = true;
+        Assert.That(m.Wanted(m.Get(1)), Is.Zero, "a survival field");
+    }
+
     sealed class ViewStrip : ISmartPushStrip
     {
         public readonly Dictionary<int, string> Popup = new();

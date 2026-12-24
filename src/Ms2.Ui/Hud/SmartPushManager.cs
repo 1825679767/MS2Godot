@@ -18,6 +18,9 @@ public sealed class SmartPushField
     public Func<int, bool> EventBuff = _ => false;
     /// <summary>CAdventureLevelTableHelper::IsReached(player level).</summary>
     public Func<bool> AdventureReached = () => false;
+    /// <summary>CFieldData::IsSurvivalField of the player's field: the global client offers no riding push there (smartpush.cpp:916).
+    /// The Korean client has no such test and leaves this unset.</summary>
+    public Func<bool> SurvivalField = () => false;
     /// <summary>FUN_140954150 != 0, the gate of the auto fishing push.</summary>
     public Func<bool> FishingAllowed = () => false;
     /// <summary>CFishingManager::FUN_140cdbb90 (fishingmanager.cpp:1025): m_nBiteEnd == 0, no bite is pending.</summary>
@@ -228,10 +231,11 @@ public sealed class SmartPushManager
         _ => 0,
     };
 
-    /// <summary>The player rides, on a ridee whose type is neither 1 nor 2 (the shared head of the riding pushes' vfunc_6).</summary>
+    /// <summary>The player rides, on a ridee whose type is neither 1 nor 2, and not on a survival field (the shared head of the
+    /// riding pushes' vfunc_6).</summary>
     static bool RidesWater(SmartPushField f)
     {
-        if (!f.HasPlayer() || !f.IsRiding()) return false;
+        if (f.SurvivalField() || !f.HasPlayer() || !f.IsRiding()) return false;
         int t = f.RideeType();
         return t != 1 && t != 2;
     }

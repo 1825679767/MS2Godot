@@ -17,25 +17,30 @@ public sealed class OwnMoveSpeed
     /// <summary>The special ability FUN_1411e0f00 reads on water.</summary>
     public const int SwimSpeedAbility = 3;
 
-    float pcRate = 1f, rideeRate = 1f;
+    float pcRate = 1f, rideeRate = 1f, jumpRate = 1f;
 
     /// <summary>The own pc's vfunc_96: CalcMsiR of its current movement speed.</summary>
     public float PcRate => pcRate;
     /// <summary>The own ridee's vfunc_96: CalcRmsiR of its rider's current mount speed.</summary>
     public float RideeRate => rideeRate;
+    /// <summary><see cref="MoveSpeedRate.Jump"/> of the own current jump height, for the pc and its ridee (which takes the
+    /// rider's stats).</summary>
+    public float JumpRate => jumpRate;
 
     /// <summary>Takes the current stat row (indexed by stat id, at least <see cref="MoveSpeedRate.StatCount"/> long).</summary>
     public void Apply(long[] current)
     {
         pcRate = MoveSpeedRate.Pc(current[MoveSpeedRate.MovementSpeedStat]);
         rideeRate = MoveSpeedRate.Ridee(current[MoveSpeedRate.MountSpeedStat]);
+        jumpRate = MoveSpeedRate.Jump(current[MoveSpeedRate.JumpHeightStat]);
     }
 
-    /// <summary>Resets move speed rates back to 1.0 (used on disconnect / return to login).</summary>
+    /// <summary>Resets the rates back to 1.0 (used on disconnect / return to login).</summary>
     public void Reset()
     {
         pcRate = 1f;
         rideeRate = 1f;
+        jumpRate = 1f;
     }
 
     /// <summary>The vfunc_96 of the body that moves: the ridee's while mounted, else the pc's.</summary>

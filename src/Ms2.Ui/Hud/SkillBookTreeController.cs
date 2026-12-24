@@ -137,6 +137,13 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         return true;
     }
 
+    /// <summary>The drawn window's frame reaches past the panel and the X, which are its size on the stage.</summary>
+    public override DialogRect ShownBounds()
+    {
+        var b = base.ShownBounds();
+        return Native is SkillWindow && b.Width > 0f ? b with { Width = (float)SkillWindow.FrameWidth, Height = (float)SkillWindow.FrameHeight } : b;
+    }
+
     SkillTables T => Model.Tables.Skills;
     int Level => Pc.Level;
     bool Feature(int id) => Model.IsFeatureEnabled(id);
@@ -396,6 +403,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     /// level, then RefreshJob and RefreshTree.</summary>
     public void OnLevelChanged(int level)
     {
+        Jobs?.FollowLevel(level);
         if (sim == null) return;
         sim.SetLevel(level);
         RefreshJob();

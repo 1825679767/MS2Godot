@@ -65,7 +65,7 @@ public partial class FieldMoveCloseDriver : Node
             if (m.Name == name && m.GetParameters().Length == args.Length) { m.Invoke(o, args); return; }
         throw new MissingMethodException(o.GetType().Name, name);
     }
-    static bool IsDialog(UiController c) => typeof(UiController).GetProperty("IsDialogEntity", Private)?.GetValue(c) is true;
+    static bool IsDialog(UiController c) => c.IsDialogEntity;
     static bool Reopened(UiController c) => c.GetType().GetProperty("ReopenedAtFieldEnter")?.GetValue(c) is true;
     void Fail(string what) { failures++; GD.Print("field move close: FAIL " + what); }
 

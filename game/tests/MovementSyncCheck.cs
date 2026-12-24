@@ -30,7 +30,8 @@ namespace Ms2Godot.Tests;
 ///   vfunc_110 (:1820-1823), MyPC's m_b15d5 on foot (mypc.cpp:1052-1054, read at :2308-2314) and the ridee's m_bDF8 on a mount
 ///   (ridee.cpp:631-633), so a body standing on a platform moving sideways sends a record on every frame it moves; an upward
 ///   carry of a still body is set at once (vfunc_19) with no move and no vfunc_110 (:1778-1780), so it sends none.
-/// - On a fall-return cube the record's cell (m_nA0, mypc.cpp:2353-2366) is the cube's Position cell, not the feet's.
+/// - On a fall-return cube the record's cell (m_nA0, mypc.cpp:2353-2366) is the cube's Position cell, not the feet's. On a
+///   global Mushking Royale field every entity stood on marks the record, with the cell 150 below the feet.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class MovementSyncCheck : Node3D
@@ -896,27 +897,37 @@ public partial class MovementSyncCheck : Node3D
     // (FUN_1408a13d0 of the prop's position, :2364), not of the feet: on top of a cube the feet are a cell higher
     bool FallReturnCell()
     {
+        // a block 300 high without the fall-return mark, its Position at the bottom: the Korean rule leaves it out
+        bool survival = StandCell("a block without the mark", 300, -1, null, out _) == int.MaxValue
+            & StandCell("the block on a survival field", 300, -1, () => true, out float feet) == ShapeTag.CellOf(1000, 0, feet - 150)
+            & StandCell("the block on another field", 300, -1, () => false, out _) == int.MaxValue;
+        return StandCell("a fall-return cube", 150, 7, null, out _) == ShapeTag.CellOf(1000, 0, 0) && survival;
+    }
+
+    int StandCell(string what, float height, int fallReturn, System.Func<bool> survival, out float y)
+    {
+        runner.SurvivalGround = survival;
         var step = typeof(Player).GetMethod("Step", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         var bodies = new FieldBodies();
         AddChild(bodies);
         var cube = bodies.Create(1u, 0, 9);
         int cell = ShapeTag.CellOf(1000, 0, 0);   // the cube's Position: field (1000, 0, 0), its bottom face
-        bodies.Add(cube, new BoxShape3D { Size = new Vector3(150, 150, 150) }, new Transform3D(Basis.Identity, new Vector3(1000, 75, 0)),
-            new ShapeTag("", FallReturn: 7, Cell: cell));
-        runner.GlobalPosition = new Vector3(1000, 160, 0);
+        bodies.Add(cube, new BoxShape3D { Size = new Vector3(150, height, 150) }, new Transform3D(Basis.Identity, new Vector3(1000, height / 2, 0)),
+            new ShapeTag("", FallReturn: fallReturn, Cell: cell));
+        runner.GlobalPosition = new Vector3(1000, height + 10, 0);
         runner.ResetMotion();
         sent.Clear();
         for (int i = 0; i < 90; i++) step.Invoke(runner, new object[] { 1.0 / 60 });
         int got = sent.Count > 0 ? sent[^1].SyncNumber : -1;
-        float y = runner.GlobalPosition.Y;
+        y = runner.GlobalPosition.Y;
+        runner.SurvivalGround = null;
         RemoveChild(bodies);
         bodies.QueueFree();
         runner.GlobalPosition = Vector3.Zero;
         runner.ResetMotion();
         for (int i = 0; i < 30; i++) step.Invoke(runner, new object[] { 1.0 / 60 });
-        bool ok = got == cell;
-        GD.Print($"movement sync check: on a fall-return cube (feet y {y:0.#}) the record's cell is {got}, the cube's {cell}: {(ok ? "OK" : "FAIL")}");
-        return ok;
+        GD.Print($"movement sync check: on {what} (feet y {y:0.#}) the record's cell is {got}, the cube's {cell}");
+        return got;
     }
 
     void Run()

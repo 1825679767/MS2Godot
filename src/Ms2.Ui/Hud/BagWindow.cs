@@ -110,7 +110,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public Func<int, long> ItemAt = static _ => 0;
     /// <summary>Makes the window's objects on its host's stage and gives the dialog's entity.</summary>
     public Func<UiHost, AsObject> Opening;
-    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): rows a wheel notch, and how fast a held arrow repeats.</summary>
+    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): how fast a held arrow repeats.</summary>
     public Func<int> ScrollSpeed;
     /// <summary>Something needs drawing (once until the marks are taken).</summary>
     public Action Changed { get; set; }
@@ -731,18 +731,19 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         if (!Second(ref lastRight, ref lastRightItem, ref rightAt, slot, rightPressedItem)) Use(slot, 1);
     }
 
-    /// <summary>The wheel over the slots or the bar: a row for each notch, times the scroll speed option.</summary>
-    public bool Wheel(double x, double y, int notches)
+    /// <summary>The wheel over the slots or the bar: a row for each step. A notch already comes as so many steps as the scroll
+    /// speed option says (<see cref="UiScrollPolicy.DispatchWheel"/>).</summary>
+    public bool Wheel(double x, double y, int steps)
     {
         var over = HitTest(x, y).Part;
         if (over is >= BagPart.Candidate and <= BagPart.CandidateTrack)
         {
-            SetFirstCandidate(FirstCandidate - notches * Speed);
+            SetFirstCandidate(FirstCandidate - steps);
             MouseMove(x, y);
             return true;
         }
         if (over is not (BagPart.Slot or BagPart.Body or BagPart.ScrollUp or BagPart.ScrollDown or BagPart.Thumb or BagPart.Track)) return false;
-        SetFirstRow(FirstRow - notches * Speed);
+        SetFirstRow(FirstRow - steps);
         MouseMove(x, y);
         return true;
     }

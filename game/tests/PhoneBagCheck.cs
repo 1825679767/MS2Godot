@@ -229,10 +229,16 @@ public partial class PhoneBagDriver : Node
     {
         await Frames(3);
         for (int i = 0; i < 1200 && (hud = GetTree().CurrentScene as HudScene) == null; i++) await Frames(1);
-        for (int i = 0; i < 1200 && Field<UiModel>("hudModel")?.ItemSlotSources == null; i++) await Frames(1);
-        await Seconds(1);
+        bool early = false;
+        for (int i = 0; i < 1200 && (Field<UiModel>("hudModel")?.ItemSlotSources == null || !Ms2Godot.Field.LoadComplete); i++)
+        {
+            early |= PhoneUi.Made;
+            await Frames(1);
+        }
         var model = Field<UiModel>("hudModel");
-        Check(!PhoneUi.Made, "the field load makes nothing of the phone windows");
+        Check(!early && !PhoneUi.Made, "the field load makes nothing of the phone windows");
+        for (int i = 0; i < 1200 && (!PhoneUi.Made || PhoneUi.Working); i++) await Frames(1);
+        Check(PhoneUi.Made && !PhoneUi.Working, "the pictures of the phone windows are made once the field is in, before one opens");
         ulong began = Time.GetTicksUsec();
         var set = PhoneUi.For(Field<UiAssets>("assets"), GetWindow(), PhoneBagWindow.LayoutWidth);
         GD.Print($"phone bag: the pictures of the first open {(Time.GetTicksUsec() - began) / 1000.0:F2} ms");
@@ -414,17 +420,17 @@ public partial class PhoneBagDriver : Node
     /// <summary>A screen that gets other safe edges with the same size: the open window is laid out for them, and only then.</summary>
     async Task Edges()
     {
-        var (open, edges) = (Win, TouchScreen.TestSafe);
-        TouchScreen.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
+        var (open, edges) = (Win, TouchDisplay.TestSafe);
+        TouchDisplay.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
         await Until(() => Win != null && Win != open);
         Check(Win != null && Win != open && Win.M.SafeLeft > open.M.SafeLeft, "other safe edges lay the open window out again");
         await Seconds(0.8);
         await State("other-edges");
         open = Win;
-        TouchScreen.TestSafe = new Vector4(TouchScreen.TestSafe.Z, 0, TouchScreen.TestSafe.X, 0);
+        TouchDisplay.TestSafe = new Vector4(TouchDisplay.TestSafe.Z, 0, TouchDisplay.TestSafe.X, 0);
         await Seconds(0.8);
         Check(Win == open, "a device turned upside down keeps the open window");
-        TouchScreen.TestSafe = edges;
+        TouchDisplay.TestSafe = edges;
         await Until(() => Win != null && Win != open);
         await Seconds(0.6);
     }

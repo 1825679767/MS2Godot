@@ -138,6 +138,26 @@ public class StreamerModeSwitchTests
         mode(false);
     }
 
+    /// <summary>The home window's address line ends with the home's name, which is the owner's name until they change it.</summary>
+    [Test, GameData]
+    public void TheAddressOfAnOpenHomeWindow()
+    {
+        var model = Switched(out var mode);
+        var env = new HomeInfoDialogTests.Env { AddressText = "Somewhere 3 " + First, OwnAccount = 100 };
+        var c = new HomeInfoDialogController(env) { Str = k => k, Common = id => "c" + id, ShowBox = _ => { } };
+        var h = Load(c, model);
+        string Address() => Rt.ToString(h.Get(h.Child("m_address", h.Child("m_homeInfoPanel")), "text"));
+        Assert.That(Address(), Does.Contain(First));
+        mode(true);
+        c.OnStreamerModeChanged();
+        Assert.That(Address(), Is.Empty);
+        c.UpdateAddressText();
+        Assert.That(Address(), Is.Empty, "a new address while the mode is on");
+        mode(false);
+        c.OnStreamerModeChanged();
+        Assert.That(Address(), Does.Contain(First));
+    }
+
     /// <summary>The banner's reserved hours keep their caption ("reserved", "pending") when only the name in it changes: by a switch, and by
     /// the next day's page with another player at the same hour. The switch slides no page, so no old name is seen going out.</summary>
     [Test, GameData]

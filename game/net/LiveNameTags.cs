@@ -75,6 +75,10 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// <see cref="Ms2.Ui.Hud.PcNameTagRules.Hidden"/> of the player's state, death and culling takes it away. One lookup per tag
     /// per frame; without it the buff flag alone hides the tag.</summary>
     public Func<int, bool, bool> PcHidden;
+    /// <summary>The field's <see cref="Ms2.Ui.Skills.SurvivalFieldRules.Kind"/>, read once per frame; none when null.</summary>
+    public Func<int> SurvivalKind;
+    /// <summary>Another player's action state and whether the sight band hides it (hide reason 7), by object id.</summary>
+    public Func<int, (int State, bool OutOfSight)> PcSight;
     /// <summary>The rarity of the pet item of the player with this object id (PC::GetPetItem), null without the player or the item.</summary>
     public Func<int, int?> PetItemGrade;
     /// <summary>A player's proxy trophy tally by object id, null without its proxy (GetIcon's trophy step,
@@ -586,6 +590,17 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     bool StateHidden(Tag t) =>
         t.Row != null ? t.BuffHidden : !t.Self && (PcHidden?.Invoke(t.ObjectId, t.BuffHidden) ?? t.BuffHidden);
 
+    /// <summary>The tag's test on a Mushking Royale field (<see cref="Ms2.Ui.Hud.PcNameTagRules.SurvivalShown"/>); the name line is
+    /// on whatever the options say.</summary>
+    bool SurvivalShown(Tag t, int kind, bool inParty)
+    {
+        if (t.Row != null) return Ms2.Ui.Hud.PcNameTagRules.SurvivalShown(0, false, false, false, Ms2.Ui.Items.PetActor.TeamOf(t.Pet, t.Row.Friendly) != 1);
+        ApplyName(t, true);
+        var (state, outOfSight) = PcSight?.Invoke(t.ObjectId) ?? default;
+        return Ms2.Ui.Hud.PcNameTagRules.SurvivalShown(state, t.Ride is { NameTagHide: true },
+            Ms2.Ui.Skills.SurvivalFieldRules.SquadMate(kind, inParty), outOfSight, t.Foe);
+    }
+
     public override void _Process(double delta)
     {
         if (fontRev != Settings.UiFontRevision) RefreshTagFonts();
@@ -596,15 +611,18 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         if (Viewer == null || !IsInstanceValid(Viewer)) Viewer = GetTree().GetFirstNodeInGroup(Player.Group) as Node3D;
         var eye = Viewer != null && IsInstanceValid(Viewer) ? Viewer.GlobalPosition : camera.GlobalPosition;
         bool layer = MovieLayerHost.Layers.IsVisible(CommonDepth.NameTag);
+        int survival = SurvivalKind?.Invoke() ?? 0;
         List<Node3D> gone = null;
         foreach (var t in tags.Values)
         {
             if (!IsInstanceValid(t.Root)) { (gone ??= new()).Add(t.Root); continue; }
+            bool inParty = false;
             if (t.Row == null)
             {
+                inParty = !t.Self && InParty != null && InParty(t.CharacterId);
                 // PC::vfunc_53: the relation colour every frame
                 t.Foe = !t.Self && Hostile != null && Hostile(t.ObjectId);
-                var c = Ms2.Ui.Hud.PcTagColors.Of(t.Self, t.Foe, !t.Self && InParty != null && InParty(t.CharacterId)) switch
+                var c = Ms2.Ui.Hud.PcTagColors.Of(t.Self, t.Foe, inParty) switch
                 {
                     Ms2.Ui.Hud.PcTagColor.MyPc => myColor,
                     Ms2.Ui.Hud.PcTagColor.Hostile => hostileColor,
@@ -624,7 +642,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
             }
             var head = t.Anchor();
             float d = eye.DistanceTo(t.Root.GlobalPosition);
-            bool on = layer && !t.Hidden && Shown(t) && t.Ride is not { NameTagHide: true } && NpcPresence.InRange(d) && !StateHidden(t) && !camera.IsPositionBehind(head);
+            bool on = layer && (survival != 0 ? SurvivalShown(t, survival, inParty)
+                : !t.Hidden && Shown(t) && t.Ride is not { NameTagHide: true } && NpcPresence.InRange(d) && !StateHidden(t)) && !camera.IsPositionBehind(head);
             bool wasOn = t.Node.Visible;
             t.Node.Visible = on;
             if (!on) continue;

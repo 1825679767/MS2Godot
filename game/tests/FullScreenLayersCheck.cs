@@ -407,9 +407,11 @@ public partial class FullScreenLayersDriver : Node
 
     /// <summary>Parts whose movie keeps their shape: centred at the full height on a window of 2:1 and wider, with a part behind
     /// them that covers it. The job page's size marker (m_fullBg takes the stage's size), the cut scene's 16:10 caption area
-    /// (setStageSize widens only m_bgLayer) and the cut scene movie's video (scaleMode maintainAspectRatio, on a black picture).</summary>
+    /// (setStageSize widens only m_bgLayer), the cut scene movie's video (scaleMode maintainAspectRatio, on a black picture) and the
+    /// page of the talk window without a movie (its bars and its fade are drawn over the whole screen).</summary>
     internal static readonly (string Movie, string Part)[] FixedShapes =
-        { ("uicharactercreateselectdialog", "/m_content/m_size/0"), ("uicutscenecinematic", "/m_captionLayer/0"), ("uicutscenemovie", "/uicutscenemovie/0/1") };
+        { ("uicharactercreateselectdialog", "/m_content/m_size/0"), ("uicutscenecinematic", "/m_captionLayer/0"), ("uicutscenemovie", "/uicutscenemovie/0/1"),
+          ("uitalkcinematic", "/uitalkcinematic/0/0") };
 
     static bool FixedShape((MovieDialog Movie, AsDisplayObject Part) p, RectD b)
     {
@@ -475,7 +477,7 @@ public partial class FullScreenLayersDriver : Node
 
     void Movies(string where, Case c) { foreach (var m in Dialogs()) Movie(m, where, c); }
 
-    static readonly MethodInfo OptionOf = typeof(MovieDialog).GetMethod("Option", Private), WindowOf = typeof(MovieDialog).GetMethod("LayoutWindow", Private);
+    static readonly MethodInfo ScaleOf = typeof(MovieDialog).GetMethod("Scale", Private), WindowOf = typeof(MovieDialog).GetMethod("LayoutWindow", Private);
 
     /// <summary>The movie has the stage and the draw scale of its window, and a full-screen one reaches the window's far corner.</summary>
     void Movie(MovieDialog m, string where, Case c)
@@ -483,9 +485,8 @@ public partial class FullScreenLayersDriver : Node
         checks++;
         var at = WindowOf.Invoke(m, new object[] { (Vector2)ScreenMode.PixelSize(Root) });
         var w = at is ValueTuple<Vector2, float> v ? v.Item1 : (Vector2)at;
-        float option = (float)OptionOf.Invoke(m, new object[] { w });
-        var stage = UiScale.MovieStage(w, option);
-        float scale = UiScale.For(w, option);
+        float scale = (float)ScaleOf.Invoke(m, new object[] { w });
+        var stage = UiScale.MovieStageAt(w, scale);
         string movie = m.Host.Controller.Movie;
         if (m.Player.StageW != stage.X || m.Player.StageH != stage.Y || Math.Abs(m.View.StageScale - scale) > 1e-4f)
             Fail($"{where}: {movie} is not laid out for the window", $"{c}: stage {m.Player.StageW}x{m.Player.StageH} drawn at {m.View.StageScale:0.000}, "

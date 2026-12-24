@@ -23,6 +23,8 @@ public partial class LiveSession
     public PortalAction PortalAction => portalAction ??= new PortalAction(new PortalHost(this));
     /// <summary>ShowSystemNotice(text, 1, 1); the HUD sets it.</summary>
     public Action<string> SystemNoticeSink;
+    /// <summary>The own climbing is learnt (the hud holds the job system); null = yes.</summary>
+    public Func<bool> OwnClimbLearnt;
     /// <summary>ShowSystemNotice(text, type, 1) (@0x1412751f0); the HUD sets it for non-Warning styles (e.g. Info 3, Interact 10).</summary>
     public Action<string, int> SystemNoticeTypedSink;
 

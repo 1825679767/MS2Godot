@@ -2,6 +2,7 @@ using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -169,6 +170,33 @@ public partial class InventoryTests
         me.Level = 60;
         ((ICharacterWindow)p.W.Worn).SetLevel(60);      // the panel stays open
         Assert.That(p.Part(p.W.Details, "main").Why, Is.Null);
+    }
+
+    /// <summary>A skill book of the global data has a tooltip of two sides (invenslot.cpp:1751); the phone's sheet shows the item's,
+    /// with its lines, as it does for any other item.</summary>
+    [Test, GameData("gms2")]
+    public void ASkillBooksSheetOfThePhonesBagIsTheItems()
+    {
+        Packs();
+        int id = Gms2SkillBookTooltipTests.Book;
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        Gms2SkillBookTooltipTests.SetPlayer(model);
+        var book = new ItemBook { TabOf = _ => 0, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(0, new[] { new EquipItem { Id = id, Uid = 1, InventorySlot = 0, Amount = 1, Rarity = 1 } }));
+        var p = LoadPhone(book, model);
+        p.W.ChooseSlot(0);
+        p.W.Settle();
+        Gms2SkillBookTooltipTests.IsBook(p.C.GetSlotTooltip("InventoryDialog.0"), model, id);
+        var item = new PhoneSheet();
+        var tip = new ItemTooltip(model, 0x80);
+        Assert.That(tip.Fill(p.C.SlotItem(0)), Is.True);
+        ItemSheet.Fill(item, (IReadOnlyDictionary<string, object>)tip.Data, "", "");
+        Assert.That(item.Lines, Is.Not.Empty);
+        Assert.That(p.W.Sheet.Lines.Select(Text), Is.EqualTo(item.Lines.Select(Text)));
+        Assert.That(p.W.Sheet.Name, Is.EqualTo(item.Name).And.Not.Empty);
+
+        static string Text(PhoneLine l) => string.Concat(l.Runs.Select(r => r.Text)) + "|" + l.Right;
     }
 
     [Test, GameData]
@@ -552,6 +580,17 @@ public partial class InventoryTests
         Assert.That(Picture(), Is.EqualTo(PhoneBagWindow.ClosedPicture));
         Assert.That(PhoneBagWindow.Pictures, Does.Contain(PhoneBagWindow.ClosedPicture));
         Assert.That(p.W.Middle.Find("worn " + worn.Slots[0].Binding).Icons.Single().Name, Is.EqualTo(PhoneBagWindow.KindPicture(worn.Slots[0].Kind)));
+    }
+
+    /// <summary>The phone's bag is made for a finger: a finger is the mouse on it, never led to the nearest part.</summary>
+    [Test, GameData]
+    public void AFingerIsTheMouseOnThePhonesBag()
+    {
+        Packs();
+        var p = LoadPhone();
+        var (x, y) = p.Middle(p.W.Grid, "slot 0");
+        Assert.That(p.N.Look(x, y).Spot, Is.EqualTo(FingerSpot.Raw));
+        Assert.That(p.N.Look(x, y).Hit, Is.EqualTo(FingerHit.None));
     }
 
     /// <summary>The field covers its place in the title bar at any scale of the stage; the window's text size has the player's one in it.</summary>

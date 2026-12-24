@@ -168,11 +168,12 @@ public sealed class AutoHideZones
     /// <summary>
     /// UpdateZoneFading's rule for another pc (:8100-8141): it is hidden when the own pc is outside every bush and it is in
     /// one, or both are in different bushes, unless its mount's basic disableHideOnBush is set, it is in the state 0x10, or
-    /// it was hit within AutoHideGroupHitVisibleTick (<paramref name="recentlyHit"/>, its fade delay m_n1200).
+    /// it was hit within AutoHideGroupHitVisibleTick (<paramref name="recentlyHit"/>, its fade delay m_n1200). The global client
+    /// keeps the own squad in view too (<paramref name="squadMate"/>, @gms 0x140ee66e0); its fade stays.
     /// </summary>
-    public static bool HidesOther(int ownZone, int otherZone, bool rideDisablesHide, int otherState, bool recentlyHit)
+    public static bool HidesOther(int ownZone, int otherZone, bool rideDisablesHide, int otherState, bool recentlyHit, bool squadMate = false)
     {
-        if (otherZone == 0 || rideDisablesHide || otherState == StateNoFade || recentlyHit) return false;
+        if (otherZone == 0 || rideDisablesHide || squadMate || otherState == StateNoFade || recentlyHit) return false;
         return ownZone != otherZone;
     }
 

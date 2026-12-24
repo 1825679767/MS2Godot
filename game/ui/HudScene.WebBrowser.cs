@@ -49,7 +49,7 @@ public partial class HudScene
     {
         c.Service = WebBrowser.Service;
         c.FeatureEnabled = hudModel.IsFeatureEnabled;
-        c.UiScale = () => u > 0 ? 1f / u : 1f;
+        c.UiScale = () => MovieDialog.UnitsPerPixel(c, u);
         c.OpenRequested += open;
         // CWebBrowserService::SendNewsNotification(true, browser id)
         c.NewsRequested += (flag, id) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));

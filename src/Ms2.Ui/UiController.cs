@@ -523,6 +523,9 @@ public abstract class UiController
     /// <summary>The dialog finished closing (OnEndClose, uidialog.cpp:893: Unload): the host drops the movie.</summary>
     public event Action Unloaded;
 
+    /// <summary>A UIDialog: it opens, closes and keeps its place (public read of <see cref="IsDialog"/>).</summary>
+    public bool IsDialogEntity => IsDialog;
+
     /// <summary>Raises <see cref="Unloaded"/>; a close inside the load of a host that subscribes after it is held
     /// (<see cref="UiHost.HoldUnloadedInLoad"/>).</summary>
     void RaiseUnloaded()
@@ -531,8 +534,6 @@ public abstract class UiController
     }
 
     internal void RaiseHeldUnloaded() => Unloaded?.Invoke();
-
-    internal bool IsDialogEntity => IsDialog;
 
     /// <summary>vfunc_55 (uidialog.cpp:487): closed (m_68) with the close finished (m_c0 2), not while the close tween runs.</summary>
     public bool IsClosed => closed && closeState == 2;
@@ -575,9 +576,12 @@ public abstract class UiController
     protected (float X, float Y) Position() =>
         ((float)Rt.ToNumber(Host.Get(Host.Entity, "x")), (float)Rt.ToNumber(Host.Get(Host.Entity, "y")));
 
+    /// <summary>The dialog's own y on its stage now.</summary>
+    public float EntityY => Host?.Entity == null ? 0f : Position().Y;
+
     /// <summary>Ours: the dialog's window covers the whole stage. It stays at the corner, and its place is not written over the one
     /// the player gave the desktop's window.</summary>
-    protected virtual bool CoversStage => false;
+    public virtual bool CoversStage => false;
 
     /// <summary>ASDisplayObject::SetPositionFloat (asdisplayobject.cpp:195) of m_30.</summary>
     void SetPosition(float x, float y) { if (CoversStage) (x, y) = (0, 0); Host.Set(Host.Entity, "x", (double)x); Host.Set(Host.Entity, "y", (double)y); }
@@ -715,6 +719,22 @@ public abstract class UiController
         return new DialogRect(x + ox, y + oy, WindowClampWidth(), WindowClampHeight());
     }
 
+    /// <summary>Port extension, not in the client: what the window shows on its stage, for the large windows of a touch screen: the
+    /// dialog's entity, or what its movie puts beside that instead.</summary>
+    public virtual AsDisplayObject ShownPart => Host?.Entity as AsDisplayObject;
+
+    /// <summary>The place and size of <see cref="ShownPart"/>: the dialog's own where that is its entity and its movie tells a size (a
+    /// component keeps the width of its first frame, which can be empty), else what it shows.</summary>
+    public virtual DialogRect ShownBounds()
+    {
+        if (Host?.Entity == null) return default;
+        if (ShownPart is not { } part) return default;
+        bool own = part == Host.Entity;
+        if (own && DialogBounds() is { Width: > 0f, Height: > 0f } told) return told;
+        var b = own ? Touch.WindowBounds.Shown(part) : part.GetBounds(null);
+        return b.IsEmpty ? default : new DialogRect((float)b.X, (float)b.Y, (float)b.W, (float)b.H);
+    }
+
     /// <summary>Whether this dialog has a drag bar (public read for sibling snap collection).</summary>
     public bool IsDraggable => Host?.Entity != null && HasDragBar;
 
@@ -736,6 +756,7 @@ public abstract class UiController
     {
         if (left?.Host?.Entity == null || right?.Host?.Entity == null) return;
         if (left.CoversStage || right.CoversStage) return;      // nothing is beside a window over the whole stage
+        PlacedBeside?.Invoke(left, right);
         float leftWidth = left.WindowWidth(), rightWidth = right.WindowWidth();
         var (x, y) = leftPlace;
         int stageWidth = Rt.ToInt32(left.Host.Get(left.Host.Player.Stage, "stageWidth"));
@@ -750,6 +771,10 @@ public abstract class UiController
         right.Dock(x + leftWidth + rightOffset.X, y + rightOffset.Y);
     }
 
+    /// <summary>Port extension, not in the client: told which window stands left of which, for the large windows of a touch screen
+    /// (set only while they are on).</summary>
+    public static Action<UiController, UiController> PlacedBeside;
+
     /// <summary>
     /// The dock of UIItemBreakBase::vfunc_43 (@0x1419a1bb0): this dialog at the inventory's x minus its own width
     /// (ASDisplayObject::GetWidthCeil: the entity's "width" rounded up, asdisplayobject.cpp:539), at the inventory's y.
@@ -757,6 +782,7 @@ public abstract class UiController
     protected void PlaceLeftOf(UiController other)
     {
         if (Host?.Entity == null || other?.Host?.Entity == null || CoversStage || other.CoversStage) return;
+        PlacedBeside?.Invoke(this, other);
         var (x, y) = other.Position();
         float width = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
         Dock(x - width, y);
@@ -921,10 +947,19 @@ public abstract class UiController
     (float X, float Y)? shiftedDrag;
     float dragW, dragH, dragTitleH, dragOriginX, dragOriginY, dragBottomHudMargin;
 
+    /// <summary>Port extension, not in the client: true when the window's place is not the movie's now (a touch screen's large
+    /// window), so its bar moves nothing in the movie.</summary>
+    public Func<bool> DragTaken;
+
     /// <summary>vfunc_76 (uidialog.cpp:787): begins a drag, clamping the AS3 drag rect to keep the title bar and close button
     /// on screen and attaching optional magnetic edge snapping while dragged.</summary>
     void StartDrag()
     {
+        if (DragTaken?.Invoke() == true)
+        {
+            Host.Invoke("stopDrag");
+            return;
+        }
         dragging = true;
         draggedSprite = null;
         shiftedDrag = null;
