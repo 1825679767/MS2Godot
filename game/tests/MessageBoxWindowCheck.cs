@@ -411,6 +411,11 @@ public partial class MessageBoxWindowCheck : Node
                 {
                     await Press(first.At.GetCenter());
                     Check(answers.Count == 1, $"{name}: a press on the first button answered {answers.Count} times ({string.Join(", ", answers)})");
+                    // the pressed button's own movement may last longer than the box
+                    for (int i = 0; i < 200 && w.Box != null; i++) await Frames(1);
+                    await Frames(10);
+                    Check(w.Box == null, $"{name}: the answered box does not go");
+                    Check(canvas is NativeWindowCanvas { Visible: true }, $"{name}: the drawing ended with the answered box");
                 }
             }
             image?.Dispose();

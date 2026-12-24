@@ -190,7 +190,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     protected override void Fill()
     {
         var d = win.TakeDirty();
-        if (win.Box == null || win.Layout == null) { ShowEntries(0, false); return; }
+        // the movement of a pressed button may last longer than its box: with no box, no part is drawn again
+        if (win.Box == null || win.Layout == null) { HideParts(); ShowEntries(0, false); return; }
         if (d == BoxDirty.All) { win.Remeasure(); d |= win.TakeDirty(); }     // the texts at the size they are drawn with now
         if (win.Laid == null) return;
         bool all = (d & BoxDirty.Box) != 0;
