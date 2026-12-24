@@ -563,32 +563,58 @@ public partial class PlayerLadderCheck : Node3D
         // a jump that hit the wall with the up key pressed: the global client climbs in its first frame, the Korean one after
         // 50 ms (StateJump::vfunc_8, IsJumpTimeElapsed)
         var startJump = typeof(Player).GetMethod("StartJump", BindingFlags.Instance | BindingFlags.NonPublic);
-        pc.GlobalPosition = WallAt + new Vector3(0, 300, -40);
-        startJump.Invoke(pc, new object[] { Vector3.Zero, false, 0, Vector3.Zero });
-        pc.Input2 = new Vector2(0, 1);
-        int climbedAt = 0;
-        for (int i = 1; i <= 30 && climbedAt == 0; i++)
+        // at any frame length: 30, 60 and 240 frames a second, and one long frame
+        foreach (double dt in new[] { Dt, 1 / 30.0, 1 / 240.0, 0.25 })
         {
-            if (pc.State == Player.MoveState.Jump) wallHitField.SetValue(pc, true);
-            Steps(1);
-            if (pc.State == Player.MoveState.Climb) climbedAt = i;
+            pc.Input2 = Vector2.Zero;
+            pc.EnterIdleOrFall(true);
+            Steps(1);   // the up key is let go: its next press is a new one
+            pc.GlobalPosition = WallAt + new Vector3(0, 300, -40);
+            startJump.Invoke(pc, new object[] { Vector3.Zero, false, 0, Vector3.Zero });
+            pc.Input2 = new Vector2(0, 1);
+            int climbedAt = 0;
+            for (int i = 1; i * dt <= 0.6 && climbedAt == 0; i++)
+            {
+                if (pc.State == Player.MoveState.Jump) wallHitField.SetValue(pc, true);
+                step.Invoke(pc, new object[] { dt });
+                if (pc.State == Player.MoveState.Climb) climbedAt = i;
+            }
+            int wait = Mathf.Max(1, Mathf.RoundToInt(0.05 / dt));   // 3 frames of 60 are the 50 ms, and the sum of their floats is a hair past it
+            Expect(globalWall ? climbedAt == 1 : climbedAt >= wait, $"climb wall: a jump at it climbs in frame {climbedAt} of {dt * 1000:0.#} ms (global {globalWall}), want {(globalWall ? "1" : $"{wait} or later")}");
         }
         pc.Input2 = Vector2.Zero;
-        int wait = Mathf.RoundToInt(0.05f / (float)Dt);   // 3 frames are the 50 ms, and the sum of their floats is a hair past it
-        Expect(globalWall ? climbedAt == 1 : climbedAt >= wait, $"climb wall: a jump at it climbs in frame {climbedAt} (global {globalWall}), want {(globalWall ? "1" : $"{wait} or later")}");
         // the jump's rise follows the jump height stat as it stands at the start (PCBase::FUN_14166da60), in both clients
         var v0 = typeof(Player).GetField("jumpV0", BindingFlags.Instance | BindingFlags.NonPublic);
+        const int Unset = int.MinValue;
         float V0(int stat)
         {
-            if (stat > 0) { var s = new long[0x40]; for (int i = 0; i < s.Length; i++) s[i] = 100; s[0x16] = stat; pc.MoveSpeed.Apply(s); }
+            if (stat != Unset) { var s = new long[0x40]; for (int i = 0; i < s.Length; i++) s[i] = 100; s[0x16] = stat; pc.MoveSpeed.Apply(s); }
             startJump.Invoke(pc, new object[] { Vector3.Zero, false, 0, Vector3.Zero });
             return (float)v0.GetValue(pc);
         }
         pc.MoveSpeed.Reset();
-        float plain = V0(0);
+        float plain = V0(Unset);
         Expect(Mathf.IsEqualApprox(V0(100), plain), "jump height stat 100 is not the plain jump");
         Expect(Mathf.IsEqualApprox(V0(50), plain * Mathf.Sqrt(0.5f)), $"jump height stat 50: v0 {(float)v0.GetValue(pc):0.#}, want half the height of {plain:0.#}");
         Expect(Mathf.IsEqualApprox(V0(400), plain * 2f), $"jump height stat 400: v0 {(float)v0.GetValue(pc):0.#}, want twice {plain:0.#}");
+        Expect(Mathf.IsEqualApprox(V0(10000), plain * 10f), $"jump height stat 10000: v0 {(float)v0.GetValue(pc):0.#}, want ten times {plain:0.#}");
+        // a stat that changes in the air leaves the jump under way as it is
+        float high = V0(400);
+        var row = new long[0x40];
+        System.Array.Fill(row, 100L);
+        pc.MoveSpeed.Apply(row);
+        Steps(1);
+        Expect(pc.State == Player.MoveState.Jump && (float)v0.GetValue(pc) == high, $"jump height changed in the air: {pc.State}, v0 {(float)v0.GetValue(pc):0.#}, want {high:0.#}");
+        // no height: the jump starts, does not rise and ends as any other
+        pc.GlobalPosition = WallAt + new Vector3(0, 300, 200);
+        Expect(V0(0) == 0f && V0(-50) == 0f, $"jump height stat 0 or less: v0 {(float)v0.GetValue(pc):0.#}, want 0");
+        float top = pc.GlobalPosition.Y;
+        for (int i = 0; i < 240 && pc.State != Player.MoveState.Idle; i++)
+        {
+            Steps(1);
+            top = Mathf.Max(top, pc.GlobalPosition.Y);
+        }
+        Expect(top <= 300.01f && pc.State == Player.MoveState.Idle, $"jump height stat 0: rose to {top:0.##} from 300, state {pc.State} after four seconds");
         pc.MoveSpeed.Reset();
         bool took = Take();
         Expect(took && pc.State == Player.MoveState.Climb, $"climb wall: no climb ({took}, {pc.State})");
