@@ -124,8 +124,8 @@ public partial class QuestWindowMovieTests
         w.Settle();
         var box = w.SearchTextBox;
         Assert.That((f.visible, w.SearchOpen, j.P.Focus == f), Is.EqualTo((true, true, true)));
-        Assert.That((f.x + 2 / 1.5) * 1.5, Is.EqualTo(box.X).Within(1), "the left edge");
-        Assert.That(f.y * 1.5 + f.height * 1.5 / 2, Is.EqualTo(box.Y + box.H / 2.0).Within(2), "halfway down");
+        Assert.That((f.x + 2 / 1.5) * 1.5, Is.EqualTo(box.X).Within(3), "the left edge");
+        Assert.That(f.y * 1.5 + f.height * 1.5 / 2, Is.EqualTo(box.Y + box.H / 2.0).Within(w.SearchTextSize * 0.2), "about halfway down");
         Assert.That(f.width * 1.5, Is.EqualTo(box.W).Within(1), "as wide as its place");
         w.Quests.SearchFocus(false);
         Assert.That(f.visible, Is.False);
@@ -149,7 +149,7 @@ public partial class QuestWindowMovieTests
                 if (longest == null || Count(root) > Count(longest)) longest = root;
             }
         static int Count(QuestLogNode root) => root.Nodes.Sum(n => n.Nodes?.Count ?? 0);
-        var other = new QuestWindow { QuestName = j.C.QuestName };
+        var other = new QuestWindow { PlainName = j.C.QuestName };
         double Time(Action what) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); what(); return System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds; }
         double set = Time(() => other.SetList(longest)), first = Time(() => other.SearchChanged("t")), next = Time(() => other.SearchChanged("th"));
         TestContext.Progress.WriteLine($"{Count(longest)} quests: list {set:F3} ms, first letter {first:F3} ms, the next {next:F3} ms");

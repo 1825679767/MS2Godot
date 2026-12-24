@@ -300,7 +300,7 @@ public abstract class QuestWindowState : IQuestWindow
     public Action<string> SearchTextSet;
     public Action<bool> SearchFocus;
     /// <summary>A quest's name alone; without it the search looks at what its row says.</summary>
-    public Func<int, string> QuestName;
+    public Func<int, string> PlainName;
 
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
@@ -319,7 +319,7 @@ public abstract class QuestWindowState : IQuestWindow
 
     bool Finds(QuestLogNode quest)
     {
-        if (!questForms.TryGetValue(quest.Id, out string form)) questForms[quest.Id] = form = FormOf(QuestName?.Invoke((int)quest.Id) ?? quest.Label);
+        if (!questForms.TryGetValue(quest.Id, out string form)) questForms[quest.Id] = form = FormOf(PlainName?.Invoke((int)quest.Id) ?? quest.Label);
         return form.Contains(find, StringComparison.Ordinal);
     }
 

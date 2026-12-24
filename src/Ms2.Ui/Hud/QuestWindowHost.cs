@@ -40,7 +40,7 @@ public sealed class QuestWindowHost : NativeWindowHost
         Window.GuideAsked = controller.OpenGuide;
         Window.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
         Window.SearchFocus = on => Player.SetFocus(on ? Search : null, null);
-        Window.QuestName = controller.QuestName;
+        Window.PlainName = controller.QuestName;
         controller.Native = Window;
     }
 

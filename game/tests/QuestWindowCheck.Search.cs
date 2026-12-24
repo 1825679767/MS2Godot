@@ -32,7 +32,7 @@ public partial class QuestWindowDriver
     /// <summary>A word of a shown quest's name that not all of them have.</summary>
     string WordOfAName()
     {
-        var names = Enumerable.Range(0, Win.RowCount).Select(i => Win.Row(i)).Where(Quest).Select(n => Win.QuestName((int)n.Id) ?? n.Label).ToList();
+        var names = Enumerable.Range(0, Win.RowCount).Select(i => Win.Row(i)).Where(Quest).Select(n => Win.PlainName((int)n.Id) ?? n.Label).ToList();
         return names.SelectMany(n => n.Split(' ')).Where(w => w.Length is >= 3 and <= 10 && w.All(char.IsLetter)).First(w => names.Count(n => n.Contains(w, StringComparison.OrdinalIgnoreCase)) < names.Count);
     }
 

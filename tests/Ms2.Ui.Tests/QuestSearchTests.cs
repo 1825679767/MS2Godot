@@ -89,7 +89,7 @@ public class QuestSearchTests
     {
         var c = new Win();
         int asked = 0;
-        c.W.QuestName = id => { asked++; return id == 12 ? "Wolf Hunt" : null; };
+        c.W.PlainName = id => { asked++; return id == 12 ? "Wolf Hunt" : null; };
         Assert.That(c.Find("hunt"), Is.EqualTo("Victoria Ellinia c1 12"));
         Assert.That(c.Find("9"), Is.Empty, "the name of its own has no level");
         Assert.That(asked, Is.EqualTo(6), "each name once, however many letters are typed");
@@ -101,7 +101,7 @@ public class QuestSearchTests
     {
         var c = new Win();
         int asked = 0;
-        c.W.QuestName = _ => { asked++; return null; };
+        c.W.PlainName = _ => { asked++; return null; };
         c.W.SetList(List());
         c.W.SearchFocusChanged(true);
         Assert.That(asked, Is.Zero);

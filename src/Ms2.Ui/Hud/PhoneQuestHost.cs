@@ -38,7 +38,7 @@ public sealed class PhoneQuestHost : PhoneWindowHost
         if (controller.Log != null) window.Notes = new QuestNotes(controller.Log);
         window.MostTracked = () => controller.Guide()?.MaxCount ?? MostWithoutGuide;
         window.ItemTooltip = slot => controller.GetSlotTooltip(slot) as IReadOnlyDictionary<string, object>;
-        quests.QuestName = controller.QuestName;
+        quests.PlainName = controller.QuestName;
         quests.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
         quests.SearchFocus = Focus;
         controller.Native = quests;
