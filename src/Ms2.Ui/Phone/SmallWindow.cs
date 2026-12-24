@@ -22,6 +22,13 @@ public abstract class SmallWindow
     public abstract int ReferenceWidth { get; }
     public abstract int ReferenceHeight { get; }
     protected abstract string Title { get; }
+    /// <summary>The rows of <see cref="Cell"/> one over the other that a finger taps, and what the texts below them can spare for them.</summary>
+    protected abstract int CellRows { get; }
+    protected virtual int Spare => 0;
+    /// <summary>The height of the rows that are tapped, at the reference size and in pixels: on a small screen they grow to what a
+    /// finger hits, as far as the screen's height allows.</summary>
+    protected const int Cell = 144;
+    protected int CellHeight { get; private set; }
 
     /// <summary>The window from its own corner.</summary>
     public PhoneRect Box { get; private set; }
@@ -54,11 +61,13 @@ public abstract class SmallWindow
         string chosen = Focus?.Name;
         Parts.Clear();
         Field = default;
-        Box = new PhoneRect(0, 0, M.S(ReferenceWidth), M.S(ReferenceHeight));
+        int high = M.S(ReferenceHeight), most = Math.Max(high, M.SafeBottom - M.SafeTop), cell = M.S(Cell);
+        CellHeight = Math.Min(M.Hit(Cell), cell + (most - high + M.S(Spare)) / CellRows);
+        Box = new PhoneRect(0, 0, M.S(ReferenceWidth), Math.Min(most, high + CellRows * (CellHeight - cell)));
         int side = M.S(Edge) + M.Gap, top = M.S(TitleBar) + M.Gap;
         Inside = new PhoneRect(side, top, Box.W - 2 * side, Box.H - top - side);
         Parts.Add(new PhonePart { Name = "window", Kind = PhoneKind.Panel, Look = PhoneLook.Window, Box = Box });
-        int b = M.Button, y = (M.S(TitleBar) - b) / 2;
+        int b = Math.Min(M.Button, M.S(TitleBar)), y = (M.S(TitleBar) - b) / 2;
         var close = new PhoneRect(Inside.Right - b, y, b, b);
         Parts.Add(Kit.Text("title", Title, M.Text(TitleSize), PhoneKit.White, Inside.X + M.TextMargin, y + b / 2, width: close.X - Inside.X - M.TextMargin - M.Gap));
         Parts.Add(Kit.Button("close", close, null, Close, icon: "close", iconHeight: M.S(56)));
