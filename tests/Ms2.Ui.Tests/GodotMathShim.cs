@@ -2,7 +2,7 @@
 // Godot-free create logic compiles into this project unchanged; the game itself uses GodotSharp's.
 namespace Godot
 {
-    public struct Vector3
+    public record struct Vector3
     {
         public float X, Y, Z;
         public Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }

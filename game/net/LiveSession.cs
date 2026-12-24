@@ -5904,6 +5904,8 @@ public partial class LiveSession : Node
                 await Frames(60);
                 GD.Print($"live: create guide movie Esc handled {esc}, up after {Ms2Godot.Ui.Create.CharacterCreateScene.GuideMovieOpenScripted}");
             }
+            // MS2_LIVE_CREATE_DRAGS=<dir>: a makeup and a hair's tail are dragged on the character first, with pictures
+            if (TestHooks.Env(Hook.LIVE_CREATE_DRAGS) is { Length: > 0 } dragDir) await Ms2Godot.Ui.Create.CharacterCreateScene.DragPartsScripted(dragDir);
             Ms2Godot.Ui.Create.CharacterCreateScene.ConfirmScripted(newName);
             await Until(() => flow.Current == GameFlow.State.Lobby && Session.List().Count > before, 600); await Frames(60);
             if (Session.List().Count <= before) { GD.PushWarning("live: create did not add a character"); tree.Quit(1); return; }
@@ -5993,6 +5995,9 @@ public partial class LiveSession : Node
             async void TellEnd() { await built; GD.Print($"live: the language's tables ended after {clock.ElapsedMilliseconds} ms"); }
             if (built != null) TellEnd();
         }
+        if (TestHooks.Env(Hook.LIVE_CREATE_DRAGS) != null)   // set at a later login too: where the server says the parts are
+            foreach (var item in first.Equips)
+                if (item.Appearance is { Length: > 0 } floats) GD.Print($"live: {item.Slot} {item.Id} at [{string.Join(" ", floats.Select(f => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))}]");
         UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnGameStart, first.User.CharacterId.ToString());
         await Until(() => flow.Current == GameFlow.State.Game);
         // MS2_LIVE_HOLD: seconds to stay in the field (a movement script runs meanwhile)
