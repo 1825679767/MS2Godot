@@ -19,7 +19,9 @@ public sealed partial class NativeQuestGuide
     public const double NewsMs = 4000;
     /// <summary>The page number stands this much further left than on a computer: the button that closes the list needs the room.</summary>
     public const double CompactPageX = -52;
-    const double BarAbove = CompactPanel.ListGap, GotoAbove = 23, GotoFoot = 12, SwipeLeast = 40, TapMost = 12, MissionAbove = 15;
+    const double BarAbove = CompactPanel.ListGap, GotoAbove = 23, GotoFoot = 12, SwipeLeast = 40, TapMost = 12;
+    /// <summary>How far above its head a finger still finds the mission, over the strip's foot.</summary>
+    internal const double MissionAbove = 15;
     const double CompactButtonStep = 98, CompactButtonWidth = 95, CompactPrevX = 6, CompactNextX = 147, ListFoldY = 4, MoreRoom = 8,
         BesideTrace = 86;
 

@@ -897,10 +897,12 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         return true;
     }
 
+    string Localized(string key) => Host.Player.Translate?.Invoke(key) ?? key;
+
     string Label(int id) => id switch
     {
-        SummonParty => Model.Tables.Common("s_party_recall_button"),
-        CreateClub => Model.Tables.Common("s_party_createclub_button"),
+        SummonParty => Localized("$s_party_recall_button"),       // the buttons' own captions, which only the movies' texts have
+        CreateClub => Localized("$s_party_createclub_button"),
         _ => Model.Tables.PopupMenuName(id),
     };
 

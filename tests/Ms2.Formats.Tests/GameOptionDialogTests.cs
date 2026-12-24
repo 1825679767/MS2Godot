@@ -3424,6 +3424,7 @@ public class GameOptionDialogTests
             ["touch_opacity"] = OwnOptionTab.Touch,
             ["touch_left_handed"] = OwnOptionTab.Touch,
             ["touch_menu_side"] = OwnOptionTab.Touch,
+            ["touch_compact"] = OwnOptionTab.Touch,
             ["touch_keep_page"] = OwnOptionTab.Touch,
             ["touch_camera_drag"] = OwnOptionTab.Touch,
             ["touch_item1"] = OwnOptionTab.Touch,

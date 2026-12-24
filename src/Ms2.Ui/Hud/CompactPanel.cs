@@ -11,8 +11,8 @@ public enum CompactMission { None, Folded, Open }
 /// <summary>
 /// Where the party frames and the quest tracker stand when they share the corner of a phone's screen (ours). The members are on top;
 /// below them is a strip with one quest, or after a tap the whole list. What does not fit gives way in a fixed order: the members
-/// become bars, the mission folds, then goes, then the strip. Beside a vote the dungeon's buttons go too, and at the very last the
-/// members. Lengths are in units of the two parts, both drawn at one scale.
+/// become bars, in more and lower columns, then the strip goes for a mission's goals, the goals fold, and at last they go. Beside a
+/// vote the dungeon's buttons go too, and at the very last the members. Lengths are in units of the two parts, both drawn at one scale.
 /// </summary>
 public sealed class CompactPanel
 {
@@ -154,31 +154,43 @@ public sealed class CompactPanel
             return new(none, false, 0, top, goals ? CompactMission.Folded : CompactMission.None, false, true, room - top - (goals ? head : 0), columns);
         }
         var wanted = mission <= 0 || chat ? CompactMission.None : missionOpen || missionLeft > 0 ? CompactMission.Open : CompactMission.Folded;
-        bool strip = quest && !chat;
-        bool rows = members is > 0 and <= MostRows && !chat;
-        bool below = buttons > 0;
-        while (true)
-        {
-            var how = rows ? CompactMembers.Rows : none;
-            double y = HeightOf(members, how, columns), belowY = y, high = (below ? buttons : 0) + vote;
-            if (high > 0) y = (belowY = y > 0 ? y + Gap : 0) + high;
-            double top = y > 0 ? y + Gap : 0;
-            double end = wanted switch
+        int most = Math.Max(columns, Math.Min(MostColumns, members));
+        bool rows = members is > 0 and <= MostRows && !chat, below = buttons > 0;
+        Places found;
+        // the goals before the strip, each first with the members as rows, then as ever lower bars
+        for (var goals = wanted; goals >= CompactMission.None; goals--)
+            foreach (bool strip in Both)
             {
-                CompactMission.Open => top + mission,
-                CompactMission.Folded => top + MissionFolded,
-                _ => strip ? top : y,
-            };
-            if (strip) end += (wanted == CompactMission.None ? 0 : Gap) + StripHeight;
-            bool least = !rows && !strip && wanted == CompactMission.None && (vote <= 0 || !below && none == CompactMembers.None);
-            if (end <= room || least) return new(how, below, belowY, top, wanted, strip, false, 0, columns);
-            if (rows) rows = false;
-            else if (wanted == CompactMission.Open) wanted = CompactMission.Folded;
-            else if (wanted == CompactMission.Folded) wanted = CompactMission.None;
-            else if (strip) strip = false;
-            else if (below) below = false;
-            else if (columns < Math.Min(MostColumns, members)) columns++;
-            else none = CompactMembers.None;
-        }
+                if (strip && (!quest || chat)) continue;
+                if (rows && Fits(CompactMembers.Rows, columns, below, goals, strip, out found)) return found;
+                for (int c = columns; c <= most; c++)
+                    if (Fits(none, c, below, goals, strip, out found)) return found;
+            }
+        // nothing but the party itself is left; its bars always show, except for a vote
+        if (Fits(none, columns, below, CompactMission.None, false, out found) || vote <= 0) return found;
+        for (int c = columns; c <= most; c++)
+            if (Fits(none, c, false, CompactMission.None, false, out found)) return found;
+        Fits(CompactMembers.None, columns, false, CompactMission.None, false, out found);
+        return found;
+    }
+
+    static readonly bool[] Both = { true, false };
+
+    /// <summary>The places with these parts, and whether they end inside the room.</summary>
+    bool Fits(CompactMembers how, int columns, bool below, CompactMission goals, bool strip, out Places places)
+    {
+        double y = HeightOf(members, how, columns), belowY = y, high = (below ? buttons : 0) + vote;
+        if (high > 0) y = (belowY = y > 0 ? y + Gap : 0) + high;
+        double top = y > 0 ? y + Gap : 0;
+        places = new(how, below, belowY, top, goals, strip, false, 0, columns);
+        return (goals == CompactMission.None && !strip ? y : top + QuestHeight(goals, strip, mission)) <= room;
+    }
+
+    /// <summary>The height of the strip and a mission's goals under it, with what a finger needs for the goals' head.</summary>
+    public static double QuestHeight(CompactMission goals, bool strip, double mission)
+    {
+        if (goals == CompactMission.None) return strip ? StripHeight : 0;
+        double top = strip ? StripHeight + Gap : 0, touch = strip ? top - NativeQuestGuide.MissionAbove : 0;
+        return Math.Max(top + (goals == CompactMission.Open ? mission : MissionFolded), touch + NativeQuestGuide.Touch);
     }
 }

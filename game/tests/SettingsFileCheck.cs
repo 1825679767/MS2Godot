@@ -157,6 +157,7 @@ public partial class SettingsFileCheck : Node
         {
             ("Save", () => Settings.Save(null, null)),
             ("SavePhotoModeKeys", () => Settings.SavePhotoModeKeys(1, 2)),
+            ("SaveCompactPanel", () => Settings.SaveCompactPanel(true, false)),
             ("SaveNightBrightness", () => Settings.SaveNightBrightness(50)),
             ("SaveMonitor", () => Settings.SaveMonitor(0)),
             ("SaveUiScale", () => Settings.SaveUiScale(125)),

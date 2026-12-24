@@ -77,6 +77,7 @@ public partial class HudScene
     /// the interface, except with the layout.</summary>
     void RefreshTouchPlaces(double delta)
     {
+        RefreshCompactPanel();
         touchPlaceWait -= delta;
         touchPlaceCheck -= delta;
         touchSettle -= delta;
@@ -88,6 +89,7 @@ public partial class HudScene
         (touchMenuBuilds, touchBuffRows) = (builds, buffRows);
         if (!changed && (touchPlaceCheck > 0 || touchUiFinger >= 0 || touchScrollFinger >= 0 || touchClickDown)) return;
         touchPlaceCheck = TouchPlaceCheckSeconds;
+        PlaceCompactParts();        // a movie loaded again has its loader at home
         uint shown = TouchPartsShown();
         int quests = questGuideSide == null ? 0 : (int)questGuideSide.ListTop * 100 + questGuideSide.ListedRows;
         if (!changed && shown == touchPlaceShown && quests == touchPlaceQuests && touchPlaceWait > 0) return;
@@ -160,19 +162,22 @@ public partial class HudScene
             if (u <= 0f) continue;
             touchUnits[(int)part] = u;
             unit = Mathf.Max(unit, u);
+            if (compactOn && (part is TouchHudPart.Party or TouchHudPart.Quests)) continue;     // the panel has a place of its own
             if (part is TouchHudPart.Buffs or TouchHudPart.Debuffs && playerInfo?.BuffStrip != null) SetTouchBuffs(part, u);
             else if (part == TouchHudPart.MenuIcons) SetTouchMenu(m, e, u);
             else if (TouchInside(part)) SetTouchNudges(m, e, part, u);
             else SetTouchMovie(m, e, part, u);
         }
         if (unit <= 0f) return;
+        if (compactOn) SetCompactPlace();
         touchPlaces.Resolve(touchLayout, unit);
         touchPlaced = true;
+        TakeCompactPlace();
         for (var part = TouchHudPlaces.FirstPlaced; (int)part < TouchParts; part++)
         {
             if (touchPlaces.Width(part) <= 0f) continue;    // does not show: it stays where it was put
             var m = TouchPartMovie(part);
-            if (TouchInside(part)) continue;
+            if (m == null || TouchInside(part)) continue;
             var at = touchHomes[(int)part];
             float dx = Mathf.Round(touchPlaces.X(part) - at.X), dy = Mathf.Round(touchPlaces.Y(part) - at.Y);
             MoveTouchMovie(part, m, touchPlaces.Moved(part) ? dx / touchUnits[(int)part] : 0.0, touchPlaces.Moved(part) ? dy / touchUnits[(int)part] : 0.0);
@@ -260,6 +265,13 @@ public partial class HudScene
         if (part == TouchHudPart.Minimap && moves) EventFieldMinimapLoaded();      // the event field's notices stand by its left edge
         (touchMovedX[i], touchMovedY[i]) = (x, y);
         touchMoved[i] = x != 0.0 || y != 0.0 ? m : null;
+    }
+
+    void HomeTouchPart(TouchHudPart part)
+    {
+        if (touchMoved[(int)part] is not { } m) return;
+        HomeTouchMovie(m);
+        touchMoved[(int)part] = null;
     }
 
     static void HomeTouchMovie(MovieDialog m)
@@ -623,6 +635,7 @@ public partial class HudScene
     /// <param name="layout">Also lay out again what stands by the minimap; not when the scene ends.</param>
     void HomeTouchPlaces(bool layout = true)
     {
+        LeaveCompactPanel();
         if (!touchPlaced) return;
         touchPlaced = false;
         bool minimapMoved = touchMoved[(int)TouchHudPart.Minimap] is { } map && IsInstanceValid(map) && !map.Released;
@@ -663,6 +676,7 @@ public partial class HudScene
     TouchPiece TouchPieceAt(Vector2 at)
     {
         if (questGuide is { } quests && IsInstanceValid(quests) && MovieDialog.IsViewShown(quests) && quests.View.HitsShapesAt(at)) return TouchPiece.Taps;
+        if (CompactPanelAt(at)) return TouchPiece.Taps;
         if (TouchBuffAt(at)) return TouchPiece.Taps;      // held, it shows its tooltip
         if (TouchChatAt(at) is not { } m) return TouchPiece.None;
         return TouchChatLog(m) is { } log && TouchRect(m, log).HasPoint(at) ? TouchPiece.Lines : TouchPiece.Taps;

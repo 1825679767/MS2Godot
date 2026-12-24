@@ -15,6 +15,8 @@ public abstract class NativeDockPart : NativeHudPart
     double grabbedX, grabbedY, clipY;
     /// <summary>A finger that rests this long on something means more than a tap.</summary>
     const double LongMs = 500;
+    /// <summary>One slow frame counts for no more than this: its length says nothing about the finger, whose lift waits behind it.</summary>
+    const double LongStepMs = 100;
     bool pressed, moved, wasMoved, rested, swiped;
     double heldMs;
     object let;
@@ -56,7 +58,7 @@ public abstract class NativeDockPart : NativeHudPart
     /// <summary>Time passes while something is held.</summary>
     protected void Hold(double ms)
     {
-        if (Held == null || heldMs >= LongMs || (heldMs += ms) < LongMs || !LongPress(Held)) return;
+        if (Held == null || heldMs >= LongMs || (heldMs += Math.Min(ms, LongStepMs)) < LongMs || !LongPress(Held)) return;
         rested = true;
         TipAgain();
     }

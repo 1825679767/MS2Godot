@@ -76,6 +76,26 @@ The buffs and debuffs end on the line of the menu's icons and grow outward, a se
 least 4.6 mm large and the time in them is 1.7 mm high; when not all find a place, the last one says how many more there are.
 A finger held on an icon shows its tooltip until it is lifted.
 
+## Quests and party on a phone
+
+On a phone the quest tracker and the party stand in one corner, at the top on the camera hole's side, at one size in
+millimetres whatever the interface size is. They are the native parts, with the original's pictures, fonts and colours.
+
+- Folded, the quests are one strip: the title and the current goal with its count, of the traced quest, else of the newest one.
+  A new or finished goal shows there for 4 seconds.
+- A tap on the strip opens the list. It ends at a whole quest; an arrow says that more follow, a swipe or the arrows turn the page.
+  A tap beside it, or the original's fold button, closes it. A tap on a quest opens its window as a click does, and a long
+  press shows the button that takes it off the list.
+  A quest that needs more height than a small screen has there reaches over the controls beside it and has the finger until the
+  list closes.
+- A party of up to four keeps the original's rows. A larger one, and any party beside the open list, has health bars; the names of
+  members who are low on health, dead or offline stay, and a long press shows all of them.
+- A tap on a member opens the menu of a right click. "Summon Party" and "Create Club" are in it, under the rules of their buttons.
+- The goals of a mission or a dungeon show for 8 seconds, then only their head. Its button shows them again. Where the place is too small for both, the quest gives way to them.
+
+The open list and the open goals are kept over a field change and a restart. "Compact quests and party" switches the panel;
+"Auto" is on for phones only. With "Original windows" the two parts are the original's movies, and the panel is not used.
+
 ## Using a skill
 
 - **Tap:** uses the skill at once, with the target the original picks.
@@ -105,6 +125,7 @@ In the fishing float game the whole screen is the action key: hold a finger anyw
 | Button opacity | `touch_opacity` (30 to 100) | 80 |
 | Left-handed layout | `touch_left_handed` | off |
 | Menu icons | `touch_menu_side` (0 beside the stick, 1 below the skills) | 0 |
+| Compact quests and party | `touch_compact` (0 on a phone only, 1 on, 2 off) | 0 |
 | Stay on the skill page | `touch_keep_page` | off |
 | Drag turns the camera | `touch_camera_drag` | on |
 | Item button 1 and 2 | `touch_item1`, `touch_item2` (-1 off, 0 next item, or a slot) | 0 |
@@ -128,6 +149,7 @@ button or on another part, that the menu icons take a tap and leave a drag to th
 own quests and party. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
+`--part compact` runs the panel of the quests and the party alone.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
@@ -149,6 +171,8 @@ The wider side inset counts on both sides, so the buttons keep their place when 
 - `src/Ms2.Ui/Touch/TouchHudPlaces.cs`: the table of the HUD's places (part, screen, hand, anchor and offset; the first free
   row counts). A new place is a new row, not code in a controller.
 - `game/ui/HudScene.TouchPlaces.cs`: measures the parts, moves them there and back, and scrolls the chat.
+- `src/Ms2.Ui/Hud/CompactPanel.cs`: what the quests and the party show in a phone's corner, and who gives way when the room is short.
+- `game/ui/HudScene.CompactPanel.cs`: puts the panel there and takes it away.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.

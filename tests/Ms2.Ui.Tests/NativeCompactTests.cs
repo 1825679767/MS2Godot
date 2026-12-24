@@ -44,13 +44,13 @@ public partial class HudTests
             else if (n.Strip || n.Mission != CompactMission.None)
             {
                 if (n.QuestY < y) wrong.Add("the quest covers the party: " + what);
-                double high = n.Mission switch { CompactMission.Open => mission, CompactMission.Folded => CompactPanel.MissionFolded, _ => 0 };
-                y = n.QuestY + high + (n.Strip ? CompactPanel.StripHeight + (high > 0 ? CompactPanel.Gap : 0) : 0);
+                y = n.QuestY + CompactPanel.QuestHeight(n.Mission, n.Strip, mission);
             }
             if (y > room) wrong.Add($"ends at {y}: " + what);
             if (vote <= 0 && members > 0 && n.Members == CompactMembers.None) wrong.Add("no members: " + what);
             if (open && quest && !chat && vote <= 0 && !n.List) wrong.Add("no list: " + what);
-            if (quest && !open && !chat && vote <= 0 && buttons <= 0 && !n.Strip) wrong.Add("no strip: " + what);
+            if (quest && !open && !chat && vote <= 0 && buttons <= 0 && !n.Strip && n.Mission == CompactMission.None) wrong.Add("no strip: " + what);
+            if (mission > 0 && !open && !chat && vote <= 0 && buttons <= 0 && n.Mission == CompactMission.None) wrong.Add("no goals: " + what);
         }
         Assert.That(wrong, Is.Empty, string.Join("\n", wrong.Take(12)) + $"\n{wrong.Count} in all");
     }
@@ -92,6 +92,43 @@ public partial class HudTests
         p.TurnMission();
         p.Step(100);
         Assert.That((p.Now.Mission, p.MissionOpen), Is.EqualTo((CompactMission.Folded, false)));
+    }
+
+    /// <summary>The smallest places: a mission's goals and the strip do not fit there together.</summary>
+    [Test]
+    public void CompactPanel_InASmallPlaceTheStripGivesWayToTheMission([Values(129.4, 99.9)] double room)
+    {
+        var p = new CompactPanel { Room = room, HasQuest = true };
+        Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((true, CompactMission.None)));
+        p.Mission = 95;
+        p.MissionStarts();
+        Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((false, CompactMission.Open)));
+        p.Step(8100);
+        Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((false, CompactMission.Folded)));
+        p.TurnMission();
+        Assert.That((p.Now.Mission, p.MissionOpen), Is.EqualTo((CompactMission.Open, true)), "its button opens it");
+        p.Mission = 0;
+        Assert.That((p.Now.Strip, p.Now.Mission), Is.EqualTo((true, CompactMission.None)));
+    }
+
+    /// <summary>A field change takes the quests and the party away and brings them back; a restart reads the choice from the file.</summary>
+    [Test]
+    public void CompactPanel_KeepsTheChoiceOverAFieldChangeAndARestart()
+    {
+        var p = new CompactPanel { Room = 254, HasQuest = true, Mission = 90 };
+        p.TurnMission();
+        p.OpenList(true);
+        int kept = 0;
+        p.Chosen += () => kept++;
+        (p.HasQuest, p.Mission, p.Members) = (false, 0, 0);
+        Assert.That((p.Now.List, p.Now.Mission), Is.EqualTo((false, CompactMission.None)));
+        (p.HasQuest, p.Mission) = (true, 90);
+        Assert.That((p.Now.List, p.Open, p.MissionOpen, kept), Is.EqualTo((true, true, true, 0)));
+        var next = new CompactPanel { Room = 254, HasQuest = true, Mission = 90 };
+        next.Restore(p.Open, p.MissionOpen);
+        Assert.That(next.Now, Is.EqualTo(p.Now));
+        next.OpenList(false);
+        Assert.That(next.Now.Mission, Is.EqualTo(CompactMission.Open));
     }
 
     [Test]
@@ -362,6 +399,16 @@ public partial class HudTests
     }
 
     [Test, GameData]
+    public void CompactParty_ATapInASlowFrameIsStillATap()
+    {
+        var (t, _) = CompactParty(8);
+        var at = t.C.Part.PlaceOf(t.C.Part.RowOf("8"));
+        t.To(at.X + 40, at.Y + at.H / 2);
+        t.Press(); t.Frames(2); t.Stall(900); t.Let();
+        Assert.That(t.Told(), Does.Contain(",8"));
+    }
+
+    [Test, GameData]
     public void CompactParty_LeavesTheTwoButtonsToTheMenuAndKeepsTheDungeons()
     {
         var (t, p) = CompactParty(4);
@@ -403,6 +450,14 @@ public partial class HudTests
         }
     }
 
+    static List<string> TextsOf(object at)
+    {
+        var all = new List<string>();
+        if (at is Ms2.Avm2.Flash.AsTextField t) all.Add(t.text);
+        if (at is Ms2.Avm2.Flash.AsContainer c) foreach (var k in c.Children) all.AddRange(TextsOf(k));
+        return all;
+    }
+
     [Test, GameData]
     public void PartySlotMenuHasThePartysButtonsWhereThePanelLeavesThemOut()
     {
@@ -433,7 +488,12 @@ public partial class HudTests
             c.OnCallback("MenuItemClick", new object[] { (uint)id });
         }
         Assert.That(pressed, Is.EqualTo(new[] { PartyButtons.Recall, PartyButtons.CreateClub }));
-        foreach (string key in new[] { "s_party_recall_button", "s_party_createclub_button" }) Assert.That(m.Tables.Common(key), Is.Not.Empty.And.Not.EqualTo(key));
+        // the entries read as the buttons do
+        h.Player.Translate = k => "text of " + k;
+        c.ClosePopup();
+        c.OpenForPartySlot(100, 200, 3, m.Player);
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        foreach (string key in new[] { "$s_party_recall_button", "$s_party_createclub_button" }) Assert.That(TextsOf(h.Entity), Has.Some.EndsWith("text of " + key), string.Join(" | ", TextsOf(h.Entity)));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 }

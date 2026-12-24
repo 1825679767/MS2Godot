@@ -122,6 +122,7 @@ public partial class HudScene
     {
         touchDown |= 1u << f;
         touchFrom[f] = at;
+        FingerBesideCompactList(f, at, vp);
         if (!touchUp)
         {
             // not up: the finger is the mouse, as without the controls; it also brings them back once it is lifted
@@ -198,6 +199,7 @@ public partial class HudScene
     {
         if ((touchDown & 1u << f) == 0) return false;
         touchDown &= ~(1u << f);
+        TapBesideCompactList(f, at, lost);
         switch (touchOwner[f])
         {
             case TouchOwner.None:
@@ -244,7 +246,7 @@ public partial class HudScene
     }
 
     TouchOwner TouchOwnerAt(Viewport vp, Vector2 at) =>
-        TouchRoute.Of(TouchLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None,
+        TouchRoute.Of(TouchLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None && !CompactListAt(at),
             touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at), FishingFloatShown);
 
     /// <summary>The topmost movie's layer under a finger; the whole cell of a menu icon counts as the icon.</summary>
@@ -323,7 +325,7 @@ public partial class HudScene
     void TickTouch(double delta)
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
-        if (touchPlaced && (!touchOn || touchHidden)) HomeTouchPlaces();
+        if ((touchPlaced || compactOn) && (!touchOn || touchHidden)) HomeTouchPlaces();
         if (!touchOn && !touchUp && !touchMouseOff && touchView == null) return;
         var vp = GetViewport();
         EndTouchClick(vp);

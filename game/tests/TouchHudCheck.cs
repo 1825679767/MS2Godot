@@ -26,7 +26,8 @@ namespace Ms2Godot.Tests;
 /// without the places), <c>--census on</c> only prints where the HUD movies without a place show (<c>own</c>: just those the HUD
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
-/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side,
+/// <c>--part compact</c> only checks the quests and the party as one panel in the corner (on a phone's screen). Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -412,7 +413,10 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     {
         var rows = new List<Vector2>();
         var m = PartMovie(TouchHudPart.Quests);
-        if (m?.Host.GetSlot(m.Host.Entity, "m_dragContainer") is AsContainer page)
+        if (m != null && (QuestGuideController)Get("questGuideSide") is { Part: { } part } guide)
+            foreach (var row in part.Rows)
+                rows.Add(Window(m, part.Root, part.PlaceOf(row)) is var at ? new Vector2(at.GetCenter().X, at.Position.Y + Mathf.Min(at.Size.Y, 20f) * .5f) : default);
+        else if (m?.Host.GetSlot(m.Host.Entity, "m_dragContainer") is AsContainer page)
             foreach (var o in page.Children)
                 if (o is { EffectivelyVisible: true } d && OnScreen(m, d) is var r && r.Size.Y > 0f && Places.X(TouchHudPart.Quests) is var x)
                     rows.Add(new Vector2(x + Places.Width(TouchHudPart.Quests) * .5f, r.Position.Y + Mathf.Min(r.Size.Y, 20f) * .5f));
@@ -488,6 +492,11 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         if (Without != null)
         {
             for (var each = FourLayouts(picturesOnly: true); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
+        if (Part is "compact" or "compact-left" or "compact-right")
+        {
+            for (var each = Compact(home); each.MoveNext();) yield return each.Current;
             yield break;
         }
         if (Part is "layouts" or "left" or "right")
