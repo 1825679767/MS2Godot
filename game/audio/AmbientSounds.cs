@@ -177,7 +177,7 @@ public partial class AmbientSounds : Node3D
     {
         if (once.TryGetValue(e, out var o))
         {
-            // one whose event still goes on stays as it is at a second on
+            // one whose event still goes on stays as it is at a second on; one that ended or lost its voice starts again (StopOrReset(1))
             if (on) SetDue(o, !o.On || o.Due || !GoesOn(o));
             else { SetDue(o, false); (GetParent() as FieldAudio)?.StopEffectSound(o.Voice, false); o.Voice = 0; }
             o.On = on;
