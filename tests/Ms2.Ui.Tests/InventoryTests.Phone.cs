@@ -314,6 +314,7 @@ public partial class InventoryTests
         Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
         for (int i = 0; i < 10; i++) player.Tick();
         (object, object) At() => (h.Get(h.Entity, "x"), h.Get(h.Entity, "y"));
+        player.StageW = 500;       // the two do not fit beside each other, so a dialog that is placed would move
         var before = At();
         dialog.PlaceBesideOpenedInventory();
         dialog.PlaceBesideInventory();
