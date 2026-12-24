@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Skills;
 
 namespace Ms2Godot.Ui;
 
