@@ -132,8 +132,35 @@ public class SkillTableFeedTests
         Assert.That(bytes, Is.LessThan(16 * 1024), "the description files were read on the tooltip's thread");
     }
 
+    /// <summary>CSkillRecord::IgnoresOptimalHideEndEffect (@gms 0x140c36130) reads the motion's own attribute; the Korean data
+    /// has none, and that client asks the cast effect's flag for the end effect too (stateskill.cpp:543).</summary>
+    [Test]
+    [GameData]
+    public void TheEndEffectHasItsOwnHideFlagOnGlobalData()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var rows = new SkillTable(packs);
+        var motions = rows.Ids.SelectMany(id => rows.Levels(id)).SelectMany(l => l.Motions).ToList();
+        int cast = motions.Count(m => m.IgnoreOptimalHideCastEffect), end = motions.Count(m => m.IgnoreOptimalHideEndEffect);
+        TestContext.Out.WriteLine($"{motions.Count} motions, cast flag {cast}, end flag {end}");
+        Assert.That(cast, Is.GreaterThan(0));
+        if (DataSets.Name == "gms2") Assert.That(end, Is.InRange(1, cast - 1));
+        else Assert.That(motions.Where(m => m.IgnoreOptimalHideEndEffect != m.IgnoreOptimalHideCastEffect), Is.Empty);
+    }
+
+    [TestCase("", false)]
+    [TestCase("IgnoreOptimalHideCastEffect=\"1\"", true)]
+    [TestCase("IgnoreOptimalHideCastEffect=\"1\" IgnoreOptimalHideEndEffect=\"0\"", false)]
+    [TestCase("IgnoreOptimalHideCastEffect=\"0\" IgnoreOptimalHideEndEffect=\"1\"", true)]
+    public void TheEndEffectsHideFlagIsItsOwnElseTheCastEffects(string flags, bool end)
+    {
+        var rows = new SkillTable();
+        rows.Add(7, XElement.Parse($"<skill id=\"7\"><basic/><level value=\"1\"><motion sequenceName=\"a\" {flags}/></level></skill>"));
+        Assert.That(rows.Levels(7).Single().Motions.Single().IgnoreOptimalHideEndEffect, Is.EqualTo(end));
+    }
+
     static string Text(IReadOnlyList<SkillLevelRow> levels) => string.Join(";", levels.Select(l => l.Level + ":" + string.Join(",", l.Motions.Select(m =>
         string.Join("|", m.SequenceName, m.SequenceSpeed, m.MotionEffect, string.Join("/", m.HitEffects), m.LoopCount, string.Join("/", m.AttackPoints), m.MoveType,
             m.KeyMove, m.MoveDistance, m.MoveAngle, m.IgnoreCollisionGroups, m.LoopEffect, m.SplashInvokeEffect, m.SplashEndEffect,
-            m.SplashDurationCastEffect, m.IgnoreOptimalHideCastEffect, m.SplashCastEffectStartDelay, m.PushCylinder)))));
+            m.SplashDurationCastEffect, m.IgnoreOptimalHideCastEffect, m.IgnoreOptimalHideEndEffect, m.SplashCastEffectStartDelay, m.PushCylinder)))));
 }

@@ -1486,6 +1486,31 @@ public class RemotePcStatesTests {
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSkill));
     }
 
+    /// <summary>The m_b31 of each effect request of a skill: the motion, loop keep and loop end effects ask the cast effect's
+    /// flag (stateskill.cpp:759, :2369, :2385), the end effect its own (:543, @gms 0x140c36130), the tag and loop effects
+    /// none (:823-832, :846-859); nor does a dash (state.cpp:1791-1795).</summary>
+    [TestCase(false, false)] [TestCase(true, false)] [TestCase(false, true)] [TestCase(true, true)]
+    public void EachSkillEffectSaysWhetherAHiddenPlayerShowsIt(bool cast, bool end) {
+        var sm = new RemotePcStates(new Body());
+        var seen = new List<(string, bool)>();
+        int next = 0;
+        sm.KeepEffect = fx => { seen.Add((fx, sm.EffectIgnoresHide)); return ++next; };
+        sm.TagEffect = (_, fx) => { seen.Add((fx, sm.EffectIgnoresHide)); return ++next; };
+        sm.InsertEffect = fx => seen.Add((fx, sm.EffectIgnoresHide));
+        sm.DashEffect = "dash";
+        sm.Spawn(); Run(sm, 0.5f);
+        sm.Cast(10100281, false, Vector3.Zero, 0f, tagEffects: new Dictionary<string, string> { ["Hit_01"] = "tag" },
+            effects: new SkillTagEffects.MotionEffects("motion", "loop", "end", "keep", "keepend", cast, end));
+        sm.CastTextKey("Hit_01", 0.1f);
+        sm.CastTextKey("loopstart", 0.2f);
+        sm.CastTextKey("startLoopKeepEffect", 0.3f);
+        sm.CastTextKey("endLoopKeepEffect", 0.4f);
+        Assert.That(sm.EffectIgnoresHide, Is.False, "no request is open");
+        sm.ChangeState(RemotePcStates.StateIdle);
+        Assert.That(seen, Is.EqualTo(new[] { ("motion", cast), ("tag", false), ("loop", false), ("keep", cast), ("keepend", cast), ("end", end) }));
+        Assert.That(sm.EffectIgnoresHide, Is.False, "no request is open");
+    }
+
     [Test] public void ACastOnWaterGivesWayToTheSwim() {
         // StateSkill::vfunc_3: FUN_141675ed0 (the hit report's entity is water) -> vfunc_7(0x1b)
         var b = new Body();

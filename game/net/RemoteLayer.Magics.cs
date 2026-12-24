@@ -413,9 +413,9 @@ public sealed partial class RemoteLayer
         st.AttackFired = a => remoteMagics.AttackFired(id, a, (int)Time.GetTicksMsec());
         // the cast's tag effects kept on the caster (an actor target, SetActor) and ended with its skill state
         // (object kind 3, PCBase::vfunc_58), each past the sight test (FUN_1417f4bc0); its other effects too
-        st.TagEffect = (_, fx) => KeepOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0);
-        st.KeepEffect = fx => KeepOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0);
-        st.InsertEffect = fx => InsertOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0);
+        st.TagEffect = (_, fx) => KeepOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0, st.EffectIgnoresHide);
+        st.KeepEffect = fx => KeepOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0, st.EffectIgnoresHide);
+        st.InsertEffect = fx => InsertOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0, st.EffectIgnoresHide);
         // StateTalk's and StateTransform's effects kept on the state's owner (SetActor) with no sight test: object kind 0 or
         // the owner's
         st.ActorEffect = (fx, kind) => SpawnKeptEffect(fx, actor, kind == 0 ? Ms2.Audio.SoundMusicEffectState.CasterSystem : Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
