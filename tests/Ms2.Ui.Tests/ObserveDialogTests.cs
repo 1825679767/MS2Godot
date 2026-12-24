@@ -194,6 +194,7 @@ public class ObserveDialogTests
         var (h, c) = Load(new ObserveDialogController { State = state });
         Assert.That(Shown(h), Is.EqualTo("Archer"));
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.SkillBlocked, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        Assert.That(KeyInput.WheelHeld, Is.False, "the one who watches can zoom");
         state.SetPlayerName("Priest");          // SetPlayerName (:102): ChangePlayerName on the loaded movie
         Assert.That(Shown(h), Is.EqualTo("Priest"));
         c.Close();                              // vfunc_67 (:90-94): the keys given back

@@ -464,11 +464,8 @@ public sealed class PetEvolutionPage : PetSystemTab
         r.PetName = src.PetName;                              // FUN_140528b00
         r.Transfer = src.Transfer.Copy();                     // CopyTransferFrom
         r.PetLevel = grade;                                   // SetPetLevel
-        if (src.Options.Stat.Length > 2 && r.Options.Stat.Length > 2)   // CopyGroup2From
-        {
-            foreach (var kv in src.Options.Stat[2]) r.Options.Stat[2][kv.Key] = kv.Value;
-            foreach (var kv in src.Options.Special[2]) r.Options.Special[2][kv.Key] = kv.Value;
-        }
+        r.Options = ItemOptionReader.SameShape(src.Options);
+        ItemOptionReader.CopyGroup(src.Options, r.Options, ItemOptionReader.Random);   // CopyGroup2From
         preview.Record = r;
         if (Host.Child("m_evolutionSlot", part) is not { } evo || Host.Child("m_slot", evo) is not { } slot) return null;
         if (Model == null) return null;

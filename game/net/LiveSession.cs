@@ -326,6 +326,7 @@ public partial class LiveSession : Node
         Me.EquipChanged += OwnSetItemsChanged;    // the set refresh's mark when a worn model is loaded or taken off
         ownSetName.Effects = OwnSetEffectHost();
         Me.PreviewWornReplaced += RedressOwnFromPreview;   // Customize::Equipment::Equip / Unequip / Restore (customize.cpp:1287,1326,522 -> PC::vfunc_127 / vfunc_128)
+        Me.WornReshaped += ReshapeOwn;                     // the item controllers' write (itemcustomizecontroller_1.cpp, _2.cpp)
         Me.HiddenSlotsChanged += RedressOwnFromPreview;    // Customize::Equipment::HideSlot / ShowSlot (customize.cpp:1373-1399 -> CEquipment::FUN_1411e75f0)
         // the server's state change (a death included) leaves the running interaction, react or ride summon state
         Me.StateEntered += st => InteractKey.LeaveForServerState(st, InteractObjects, InteractNpcs, reactState, summonCast);
@@ -1212,8 +1213,21 @@ public partial class LiveSession : Node
     void RedressOwn(EquipSlot? force = null)
     {
         OwnLookChanged?.Invoke();
+        RedressBody(force);
+    }
+
+    /// <summary>A drag or slider gave a worn item another shape: the body only, no portrait mark (no item event goes out in the
+    /// client; the portrait is copied when the page is left, <see cref="OwnEditPageLeft"/>).</summary>
+    void ReshapeOwn()
+    {
+        OwnLookReshaped?.Invoke();
+        RedressBody(null, reshaped: true);
+    }
+
+    void RedressBody(EquipSlot? force, bool reshaped = false)
+    {
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
-        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged());
+        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged(), reshaped);
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
         OwnVisualRedressed?.Invoke();
     }
@@ -1222,6 +1236,14 @@ public partial class LiveSession : Node
     /// transparency change, an enchant re-read): the portrait PC's item event listeners mark it for a copy
     /// (<see cref="Ui.PortraitView.MarkDirty"/>).</summary>
     public event Action OwnLookChanged;
+
+    /// <summary>A worn item of the own body has another shape (<see cref="MyCharacter.ReshapeWorn"/>).</summary>
+    public event Action OwnLookReshaped;
+
+    /// <summary>The beauty, dye or item edit page is left: the portrait PC copies the own PC again, changed or not (vfunc_149 of the
+    /// PC at WorldService::FUN_141bd3620, uibeautyshopdialog.cpp:1797-1799, uiitemcoloringdialog.cpp:672-674,
+    /// uiitemeditdialog.cpp:473-475).</summary>
+    public void OwnEditPageLeft() => OwnLookChanged?.Invoke();
 
     /// <summary>The own PC's shown items (CEquipment::CollectShownItems, equipment.cpp:850, all six layers): the body's items
     /// and the item held on layer 5. Items null before the own equips are in.</summary>
@@ -3282,7 +3304,7 @@ public partial class LiveSession : Node
         remote.OwnPlayer = () => player != null && IsInstanceValid(player) ? player : null;
         remote.OwnBuffAlpha = () => OwnBuffList?.ComputeAlphaBlending() ?? 1f;
         remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); OwnPartsAlpha(a); };
-        remote.PetAdded = OnFieldPetAdded;
+        BindPets(remote);
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);
         if (FieldCubeCells() is { } cubeCells) { BindHomemadeLoopSounds(cubeCells.Functions); cubeCells.Functions.Sounds = new CubeStateSounds(this, remote); }   // vfunc_11's state + homemade loop sounds
@@ -3313,8 +3335,11 @@ public partial class LiveSession : Node
         EnsureFittingDollResolver();
         fittingDollLayer = new FittingDollLayer(field, builder, FittingDolls);
         var kinds = Kinds();
+        // CItem::GetIconPath of the dropped record, for the model and the pickup text (dropitem.cpp:386-414, :693)
+        Func<Ms2.Ui.GameTables> iconTables = () => Ms2.Ui.GameTables.Shared(field.Packs, GameOptions.StringLanguage);
+        Func<FieldAddItem, string> dropIcon = d => Ms2.Ui.Items.DropIcon.PathOf(d, iconTables, kinds.IconPath);
         var dropLayer = drops = new DropLayer(field, builder, entry.Enter.CharacterId, kinds.Known,
-            id => kinds.ExtraOf(id) is { } x && x.HasFlag(ItemExtra.Pet), kinds.IconPath);
+            id => kinds.ExtraOf(id) is { } x && x.HasFlag(ItemExtra.Pet), dropIcon);
         dropLayer.Send = Send;
         dropLayer.Reached = (item, picker, meso) =>
         {
@@ -3322,7 +3347,7 @@ public partial class LiveSession : Node
             Ui.DamageTarget pc = picker == selfObject ? null : remote?.DamageOf(picker);
             if (picker != selfObject && pc == null) return;
             if (item.IsMeso) MesoGained?.Invoke(pc, meso);
-            else if (kinds.TypeOf(item.ItemId) == 3) ItemGained?.Invoke(pc, item.Amount, kinds.IconPath(item.ItemId));
+            else if (kinds.TypeOf(item.ItemId) == 3) ItemGained?.Invoke(pc, item.Amount, dropIcon(item));
         };
         // IsActionKeyDown: the held key, read through Unk_PCMove::FUN_141683ef0's gate (unit_141682f80.cpp:496-517)
         dropLayer.GetKeyDown = () => PickupKeyHeld && !Ms2.Ui.InputBlock.OwnKeysBlocked;

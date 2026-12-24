@@ -98,6 +98,8 @@ public abstract class NativeWindowHost : INativeWindowHost
     /// <summary>What a finger finds at a place of the window: what a tap takes, what a drag scrolls, and which other clicks it has.
     /// Null for a window made for fingers: it gets them as the mouse and finds its parts itself.</summary>
     protected abstract WindowLook? Finds(double x, double y);
+    /// <summary>A press on the window brings it over the other dialogs.</summary>
+    protected virtual bool RaisedByPress => true;
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -230,7 +232,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         if (!Over(ev)) { window.PressedOutside(); return; }
         HideTooltip();
-        Send("OnTopMostLayer");
+        if (RaisedByPress) Send("OnTopMostLayer");
         var (x, y) = At();
         UiSound.Play(window.PressSound(x, y));   // before the press: a step to the end of the list switches the arrow off
         window.MouseDown(x, y);

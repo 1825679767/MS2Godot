@@ -197,9 +197,9 @@ public class MaidDialogTests
     {
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         var d = new Dlg(Maid(MaidId()));
-        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((true, true)));
+        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((true, true, true)));
         d.C.Close();
-        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
+        Assert.That((d.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false, false)));
     }
 
     /// <summary>OnSave: every field passes, so box 0x79e (type 1) asks; yes sends Maid 4 with the uid, the npc and the profile.</summary>

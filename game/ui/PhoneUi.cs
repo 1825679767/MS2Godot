@@ -25,7 +25,11 @@ sealed record PhoneSet(PhoneMetrics Metrics, PhoneArt Art, PhoneInk Ink)
 static class PhoneUi
 {
     /// <summary>The windows with a phone layout: the width they need at the reference height, and the client's pictures they show.</summary>
-    static readonly (int Width, string[] Icons)[] Windows = { (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures) };
+    static readonly (int Width, string[] Icons)[] Windows =
+    {
+        (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures),
+        (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
+    };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
     static readonly Dictionary<double, (PhoneArt Art, PhoneInk Ink)> ready = new();

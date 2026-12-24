@@ -6,20 +6,32 @@ namespace Ms2.Audio;
 public struct DefEntry
 {
     public int Kind;         // 0 wave, 2 silence, 3 programmer sound
-    public int Weight;       // percent
+    public int Weight;       // out of the sum of the definition's weights (100, or 10000 for an authored share)
     /// <summary>The wave's file name in the FEV without its folder and extension: the name its FSB sample carries.</summary>
     public string WaveStem;
     public int Type;         // bank index in FevProject.Banks (0..Banks.Count-1)
     public int Bank => Type;
     public int BankIndex;    // index of the sample in its FSB bank
     public int Length;       // length in ms
+
+    /// <summary>A silence: a definition's entry that plays nothing when it is picked.</summary>
+    public bool IsSilence => Kind == 2;
 }
 
 public sealed class SoundDef
 {
     public int NameIndex;
-    public int Mode;
+    /// <summary>The definition's record in the property table before the definitions (<see cref="Properties"/>).</summary>
+    public int PropertiesIndex;
+    /// <summary>How the definition picks and plays its sounds; definitions with the same record share it.</summary>
+    public SoundProperties Properties = new();
     public DefEntry[] Entries = Array.Empty<DefEntry>();
+    /// <summary>The last entry a play took (-1 before the first): one for all events of the definition, as in FMOD
+    /// (fmod_event64 0x1800463d0, the definition's +0x30).</summary>
+    internal int LastPick = -1;
+    /// <summary>A shuffled definition's order, made at its first play, and the place in it (<see cref="SoundPicker"/>).</summary>
+    internal int[] Order;
+    internal int Position;
 }
 
 /// <summary>One bank entry in the FEV project with its per-language filename suffixes (from the LANG + LGCY bank table).</summary>
@@ -168,6 +180,9 @@ public sealed class FevEvent
     public bool[] DefLoops = Array.Empty<bool>();
     /// <summary>The event has a looping sound, so it plays until stopped (FMOD_EVENT_INFO.lengthms is -1 for it).</summary>
     public bool Loops => Array.IndexOf(DefLoops, true) >= 0;
+    /// <summary>The event ends when its sounds have played out (FMOD_EVENTPROPERTY_ONESHOT, as fmod_event64 reports it): a
+    /// layered event's flag 0x80000 at +0x48, and a simple event whose sound neither loops nor starts again by itself.</summary>
+    public bool OneShot;
     /// <summary>The client's category slot of <see cref="Category"/> (<see cref="SoundCategories.TryResolve"/>), resolved
     /// at the event's first play: -2 until then, -1 for none.</summary>
     internal int CategorySlot = -2;
@@ -606,6 +621,8 @@ public sealed class FevProject
         ev.DefStartDistances = evStarts.ToArray();
     }
 
+    const int OneShotFlag = 0x80000;
+
     /// <summary>The bytes of an event record before what its type adds.</summary>
     const int EventHead = 0xa8;
 
@@ -631,6 +648,7 @@ public sealed class FevProject
         };
         ev.Mode = U32(p + 0x34);
         ev.Is3D = (ev.Mode & 0x10) != 0;
+        ev.OneShot = (U32(p + 0x48) & OneShotFlag) != 0;
         if (etype == 8 && ev.Is3D)
         {
             float a = F32(p + 0x38), b = F32(p + 0x3c);
@@ -650,6 +668,7 @@ public sealed class FevProject
             AddEventDef(ev, U32(p), U32(p + 14), -1, 0, 1);
             p += 54;
             FreezeDefs(ev);
+            ev.OneShot = ev.Defs.Length > 0 && !ev.DefLoops[0] && !defs[ev.Defs[0]].Properties.Spawns;
             // no envelopes: a custom rolloff 3D one is heard at gain 1 at every distance (DistanceRolloff)
             if (ev.Is3D && ev.RolloffModel == RolloffModel.Custom) ev.Rolloff = Shared(new DistanceRolloff(Array.Empty<float>(), Array.Empty<float>(), panLevel: ev.PanLevel));
         }
@@ -808,18 +827,55 @@ public sealed class FevProject
         return true;
     }
 
-    // Sound definition table: count, then per definition (name index, mode, entry count) and its entries.
-    // Entry: kind 0 = wave: (0, weight, length, name, bankIndex, sampleIndex, lengthMs); kind 2 = silence (2, ms);
+    // Sound definition table: count, then per definition (name index, property record, entry count) and its entries.
+    // Entry: kind 0 = wave: (0, weight, length, name, bankIndex, sampleIndex, lengthMs); kind 2 = silence (2, weight);
     // kind 3 = programmer sound (3, weight).
     void ReadDefs(int count, out int end)
     {
         for (int start = lgcy; start + 8 < lgcyEnd; start++)
         {
             if (U32(start) != count) continue;
-            if (TryDefs(start + 4, count, out end)) return;
+            // the property records stand right before it: bytes that only read like a definition table have none
+            if (TryDefs(start + 4, count, out end) && ReadProperties(start)) return;
             defs.Clear();
         }
         throw new InvalidDataException("FEV: sound definition table not found");
+    }
+
+    /// <summary>The definitions' property records, which end at the definition table's start <paramref name="end"/> after their
+    /// own u32 count. The object counts do not give that count, so it is the least one above the definitions' highest index
+    /// whose own count stands before its records. False with no such table.</summary>
+    bool ReadProperties(int end)
+    {
+        int highest = -1;
+        foreach (var def in defs) highest = Math.Max(highest, def.PropertiesIndex);
+        if (highest < 0) return true;
+        for (long n = highest + 1L; end - n * SoundProperties.Size - 4 >= lgcy; n++)
+        {
+            int first = (int)(end - n * SoundProperties.Size);
+            if (U32(first - 4) != n) continue;
+            var table = new SoundProperties[n];
+            for (int i = 0; i < table.Length; i++) table[i] = ReadProperty(first + i * SoundProperties.Size);
+            foreach (var def in defs) def.Properties = table[def.PropertiesIndex];
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>One record (<see cref="SoundProperties"/>). A number FMOD could not play by (a damaged file's) keeps the
+    /// record's default.</summary>
+    SoundProperties ReadProperty(int o)
+    {
+        var r = new SoundProperties();
+        if (U32(o) is >= 0 and <= 15 and var mode) r.PlayMode = mode;
+        int min = U32(o + 4), max = U32(o + 8), most = U32(o + 12);
+        if (min >= 0 && max >= min) { r.SpawnMin = min; r.SpawnMax = max; }
+        if (most > 0) r.MaxSpawned = most;
+        if (F32(o + 16) is >= 0 and <= 1 and var volume) r.Volume = volume;
+        if (F32(o + 32) is >= 0 and <= 1 and var lowest) r.VolumeRandom = lowest;
+        if (F32(o + 36) is >= -1 and <= 1 and var pitch) r.Pitch = pitch;
+        if (F32(o + 52) is >= 0 and <= 1 and var spread) r.PitchRandom = spread;
+        return r;
     }
 
     bool TryDefs(int p, int count, out int end)
@@ -832,9 +888,9 @@ public sealed class FevProject
             for (int i = 0; i < count; i++)
             {
                 if (p + 12 > lgcyEnd) return false;
-                var df = new SoundDef { NameIndex = U32(p), Mode = U32(p + 4) };
+                var df = new SoundDef { NameIndex = U32(p), PropertiesIndex = U32(p + 4) };
                 int cnt = U32(p + 8); p += 12;
-                if (df.NameIndex < 0 || df.NameIndex >= strr.Length || cnt < 0 || cnt > 20000) return false;
+                if (df.NameIndex < 0 || df.NameIndex >= strr.Length || df.PropertiesIndex < 0 || cnt < 0 || cnt > 20000) return false;
                 defEntries.Clear();
                 for (int k = 0; k < cnt; k++)
                 {
@@ -849,8 +905,7 @@ public sealed class FevProject
                         e.Type = U32(q); e.BankIndex = U32(q + 4); e.Length = U32(q + 8);
                         p = q + 12;
                     }
-                    else if (kind == 2) { e.Length = U32(p + 4); p += 8; }
-                    else if (kind == 3) { e.Weight = U32(p + 4); p += 8; }
+                    else if (kind is 2 or 3) { e.Weight = U32(p + 4); p += 8; }
                     else return false;
                     defEntries.Add(e);
                 }

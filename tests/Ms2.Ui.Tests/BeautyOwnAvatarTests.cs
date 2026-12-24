@@ -143,4 +143,44 @@ public class BeautyOwnAvatarTests
         Assert.That(WornEquips.Look(me.Equips, me.Outfit2, true, me.HiddenSlots).Count(e => e.Slot == EquipSlot.CP),
             Is.EqualTo(2), "cap returns to look when shown");
     }
+
+    /// <summary>A drag writes the worn item's extra data and model (itemcustomizecontroller_1.cpp, _2.cpp) and tells no item
+    /// listener: the body is drawn again, no quest, set item, window or portrait hears of it.</summary>
+    [Test]
+    public void ANewShapeOfAWornItemIsNoPutOn()
+    {
+        var me = Me((100, 1, EquipSlot.HR), (200, 2, EquipSlot.CP));
+        me.Equips[1].Appearance = new float[13];
+        int told = 0, redrawn = 0;
+        me.EquipChanged += () => told++; me.Changed += () => told++; me.PreviewWornReplaced += () => told++;
+        me.WornReshaped += () => redrawn++;
+        var a = new BeautyOwnAvatar(me, Layer);
+        var c = new BeautyCustomize(a);
+        c.SelectUid(2);
+        for (int i = 1; i <= 3; i++) Assert.That(c.ReshapeEditItem(f => { f[11] = i; return true; }), Is.True);
+        Assert.That((told, redrawn), Is.EqualTo((0, 3)));
+        Assert.That(me.Equips.Single(e => e.Uid == 2).Appearance[11], Is.EqualTo(3f));
+        Assert.That(c.GetModified().Keys, Is.EqualTo(new long[] { 2 }));
+
+        c.RestoreAll();
+        Assert.That(told, Is.EqualTo(3), "the restore puts the item on again and tells every view");
+        Assert.That(me.Equips.Single(e => e.Uid == 2).Appearance[11], Is.EqualTo(0f));
+    }
+
+    /// <summary>An item that is not worn is put on, and a change inside a bracket goes out at its end as before.</summary>
+    [Test]
+    public void AShapeForAnItemNotWornOrInsideABracketIsAPutOn()
+    {
+        var me = Me((100, 1, EquipSlot.HR));
+        int told = 0, redrawn = 0;
+        me.PreviewWornReplaced += () => told++; me.WornReshaped += () => redrawn++;
+        var a = new BeautyOwnAvatar(me, Layer);
+        a.Reshape(new EquipItem { Id = 101, Uid = 9, Slot = EquipSlot.HR });
+        Assert.That((told, redrawn), Is.EqualTo((1, 0)));
+        a.BeginChange();
+        a.Reshape(new EquipItem { Id = 101, Uid = 9, Slot = EquipSlot.HR, Appearance = new float[14] });
+        Assert.That((told, redrawn), Is.EqualTo((1, 0)));
+        a.EndChange();
+        Assert.That((told, redrawn), Is.EqualTo((2, 0)));
+    }
 }

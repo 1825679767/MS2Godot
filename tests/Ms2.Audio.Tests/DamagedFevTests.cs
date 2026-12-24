@@ -66,7 +66,8 @@ public class DamagedFevTests
         lgcy.I(-1).I(0).I(0).I(0xc).I(0).I(1, "points").I(0).Zero(8);
         lgcy.I(1, "parameters").I(2).I(0).I(0).I(BitConverter.SingleToInt32Bits(100f)).Zero(16);
         lgcy.I(0, "event properties").I(1, "categories").Text("master/sfx", "event category");
-        // the sound definitions: one, silent
+        // the sound definitions' one property record, then the definitions: one, silent
+        lgcy.I(1).Zero(SoundProperties.Size);
         lgcy.I(1).I(3).I(0).I(1).I(2).I(100);
         // the music: one segment with its sound bank (these sizes count their own 8 byte heads)
         lgcy.I(56).Raw("comp").I(48).Raw("sgms").I(40).Raw("sgmd").I(1).I(1).Raw("smp ").Text("segment", "segment bank name").I(0).I(0);

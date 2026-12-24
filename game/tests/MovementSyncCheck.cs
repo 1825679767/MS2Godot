@@ -338,7 +338,8 @@ public partial class MovementSyncCheck : Node3D
     bool RunX()
     {
         var step = typeof(Player).GetMethod("Step", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        void Frames(int n) { for (int i = 0; i < n; i++) step.Invoke(runner, new object[] { 1.0 / 60 }); }
+        double clock = 0;
+        void Frames(int n) { for (int i = 0; i < n; i++) { step.Invoke(runner, new object[] { 1.0 / 60 }); clock += 1.0 / 60; } }
         var subs = new List<(byte State, byte Sub)>();
         runner.RideSyncOut += list => { foreach (var (r, _) in list) subs.Add((r.State, r.SubState)); };
         var played = new List<string>();
@@ -348,7 +349,14 @@ public partial class MovementSyncCheck : Node3D
         runner.AttackKeyDown = () => key;
         runner.CurrentEp = () => ep;
         runner.FieldUsesEp = () => true;
-        runner.PlayRideEffect = path => { played.Add(path); return 0.5f; };
+        runner.PlayRideEffect = played.Add;
+        var layer = new object();
+        var lives = new List<double>();       // each kept effect's end: 0.8 s after its start
+        var stopped = new List<int>();
+        runner.RideEffectScope = () => layer;
+        runner.KeepRideEffect = (path, _) => { played.Add(path); lives.Add(clock + 0.8); return lives.Count; };
+        runner.RideEffectLive = id => clock < lives[id - 1];
+        runner.StopRideEffect = stopped.Add;
         runner.RunXNoEp += () => notices++;
         runner.RideAbilityRate = t => t == Player.RunXSpeedAbility ? 0.1f : 0.5f;   // runSpeed != runXSpeed: 0xa5's rate
         runner.RideOn(new Mount
@@ -360,7 +368,7 @@ public partial class MovementSyncCheck : Node3D
             },
             Visual = new Node3D(),
         });
-        Frames(60);    // standing a second: the idle effect once, the idle loop at 0 and 0.5 s
+        Frames(60);    // standing a second: the idle effect once, the idle loop at 0 and, the first one over, at 0.8 s
         bool idle = runner.RunX && subs.Count > 0 && subs[^1] == (1, 0xc)
             && played.Count(p => p == "idle") == 1 && played.Count(p => p == "idleLoop") == 2;
         subs.Clear(); played.Clear();
@@ -384,9 +392,11 @@ public partial class MovementSyncCheck : Node3D
         bool plainOk = subs[^1] == (2, 0x18) && Mathf.Abs(plain - 750f) < 1f;
         runner.Input2 = Vector2.Zero;
         runner.RideOff();
+        bool freed = lives.Count > 0 && stopped.OrderBy(x => x).SequenceEqual(Enumerable.Range(1, lives.Count));   // each once, the last ones by the ride off
+        runner.KeepRideEffect = null; runner.RideEffectLive = null; runner.StopRideEffect = null; runner.RideEffectScope = null;
         runner.AttackKeyDown = null; runner.CurrentEp = null; runner.FieldUsesEp = null; runner.PlayRideEffect = null; runner.RideAbilityRate = null;
-        bool ok = idle && run && noEp && up && plainOk;
-        GD.Print($"movement sync check: RunX standing {idle}, running at {speed:0.#} {run}, without the EP {noEp} ({notices} notice(s)), key up {up}, plain run at {plain:0.#} {plainOk}: {(ok ? "OK" : "FAIL")}");
+        bool ok = idle && run && noEp && up && plainOk && freed;
+        GD.Print($"movement sync check: RunX standing {idle}, running at {speed:0.#} {run}, without the EP {noEp} ({notices} notice(s)), key up {up}, plain run at {plain:0.#} {plainOk}, {lives.Count} kept effects all released {freed}: {(ok ? "OK" : "FAIL")}");
         return ok;
     }
 

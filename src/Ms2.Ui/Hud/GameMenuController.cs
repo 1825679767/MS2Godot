@@ -54,7 +54,7 @@ public sealed class GameMenuController : UiController
             Rt.ToNumber(node.Host.Get(o, "width")) / 2);
     }
     /// <summary>CGameMenuItem::IsVisible for an item with a filter (@0x140cf0bf0): a running game event by id or type, the
-    /// attendance dialogs' active events, the current season. None of these exist here, so a filtered item is hidden.</summary>
+    /// attendance dialogs' active events, the current season. The HUD sets it; without it a filtered item is hidden.</summary>
     public Func<GameMenuItem, bool> FilterPasses = _ => false;
 
     /// <summary>The season filter of CGameMenuItem::IsVisible (gameeventmanagercli.cpp:357-360): CSeasonDataTable::GetCurrent of the
@@ -607,12 +607,13 @@ public sealed class GameMenuController : UiController
     /// reset): the quest button (UpdateQuestMenu).</summary>
     public void OnDailyReset() => UpdateQuestMenu();
 
-    /// <summary>OnNotifyGameEventChanged @0x14193a020 (uigamemenudialog.cpp:1566), its "QuestTag" branch: the quest button
+    /// <summary>OnNotifyGameEventChanged @0x14193a020 (uigamemenudialog.cpp:1566): an event that shows or hides an entry of the
+    /// game set (<see cref="GameMenuTable.IsAffectedBy"/>) marks the menu dirty; its "QuestTag" branch: the quest button
     /// (UpdateQuestMenu), whose postbox quests read the running quest tags, and its "SurvivalKillExp" / "SurvivalTimeExp" branch
-    /// (FUN_14193a120 @0x14193a120: <see cref="UpdateEventPopups"/>). Returns whether one ran.
-    /// STILL-OPEN: its IsAffectedBy dirty mark.</summary>
-    public bool OnGameEventChanged(string name)
+    /// (FUN_14193a120 @0x14193a120: <see cref="UpdateEventPopups"/>). Returns whether one of the two branches ran.</summary>
+    public bool OnGameEventChanged(int id, string name)
     {
+        if (Table?.IsAffectedBy(id, name) == true) MarkDirty();
         if (name == "QuestTag")
         {
             UpdateQuestMenu();

@@ -117,6 +117,28 @@ public class Gms2Stage2Tests {
         Assert.That(r.Available, Is.EqualTo(0));
     }
 
+    /// <summary>A period of days alone is a schedule too (HasSchedule @0x1406dda70, npcshopdata.cpp:613).</summary>
+    [Test]
+    public void AShopPeriodOfDaysAloneIsASchedule() {
+        var days = new ShopBuyPeriod { Days = { 3 } };
+        Assert.That(days.HasSchedule, Is.True);
+        Assert.That(new ShopBuyPeriod { PartTimes = { (10, 20) } }.HasSchedule, Is.True);
+        Assert.That(new ShopBuyPeriod { HasTime = true, Start = 1, End = 2 }.HasSchedule, Is.False);
+        var w = new ByteWriter();
+        w.WriteByte(1); w.WriteByte(1);
+        w.WriteInt(11); w.WriteInt(20000001);
+        w.WriteByte(1); w.WriteInt(0); w.WriteInt(0); w.WriteInt(250); w.WriteInt(300);
+        w.WriteByte(2); w.WriteInt(500); w.WriteInt(10); w.WriteInt(3); w.WriteInt(0); w.WriteString("a,b");
+        w.WriteInt(0); w.WriteInt(0); w.WriteByte(0); w.WriteShort(0); w.WriteByte(0); w.WriteShort(0); w.WriteBool(false);
+        w.WriteShort(5); w.WriteByte(0); w.WriteByte(1); w.WriteString("tag"); w.WriteShort(0); w.WriteInt(0);
+        w.WriteBool(true); w.WriteBool(true);
+        w.WriteBool(false); w.WriteLong(0); w.WriteLong(0); w.WriteShort(0); w.WriteByte(2); w.WriteByte(1); w.WriteByte(7);
+        Gms2CharacterListLayoutTests.WriteBody(w);
+        var period = ShopPacket.Read(Reader(w), Gms).Products[0].Period;
+        Assert.That((period.HasPart, period.PartTimes.Count), Is.EqualTo((true, 0)));
+        Assert.That(period.Days, Is.EqualTo(new[] { 1, 7 }));
+    }
+
     [Test]
     public void EveryRecordedGms2ShopPacketDecodes() {
         var all = Gms2Sniffs.Inbound("gms2", Gms.Number(Inbound.Shop));

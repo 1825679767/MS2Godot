@@ -193,4 +193,61 @@ public class TalkRewardTooltipTests
         Assert.That(phone.Y, Is.EqualTo(pc.Y * 2 - 20).Within(1e-6));
         Assert.That((phone.W, phone.H), Is.EqualTo((pc.W * 2, pc.H * 2)));
     }
+
+    static string Written(object v) => v switch
+    {
+        null => "null",
+        AsObject o when o.DynamicKeys.Any() => "{" + string.Join(",", o.DynamicKeys.OrderBy(k => k, StringComparer.Ordinal).Select(k => k + "=" + Written(o.GetDynamic(k)))) + "}",
+        string s => s,
+        double d => Math.Round(d).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        KeyValuePair<string, object> k => k.Key + "=" + Written(k.Value),
+        System.Collections.IEnumerable e => "[" + string.Join(",", e.Cast<object>().Select(Written)) + "]",
+        _ => Written2(v),
+    };
+    static string Written2(object v) => v is IConvertible c ? Written(c.ToDouble(System.Globalization.CultureInfo.InvariantCulture)) : v.GetType().Name;
+
+    /// <summary>The native window asks for the same tooltips, at the same places, as the original's reward slots under the same mouse.</summary>
+    [Test]
+    [GameData]
+    public void TheNativeWindowAsksForTheSameTooltips()
+    {
+        string Hovered(bool native)
+        {
+            var tips = new RecordingTooltips();
+            UiHost.Tooltips = tips;
+            void Reward(TalkCinematicController x)
+            {
+                x.QuestOf = q => new("A New Path", 10, "_epic");
+                x.QuestRewardOf = q => TalkCinematicTests.NewPathReward();
+            }
+            var page = new TalkCinematicController.TalkContent { Script = "Well done.", QuestId = TalkCinematicTests.Quest };
+            UiHost h; Player p; TalkWindowHost n = null;
+            if (native)
+            {
+                var c = TalkCinematicTests.NewController(page, 7);
+                Reward(c);
+                n = new TalkWindowHost(c);
+                h = TalkCinematicTests.NewHost(p = n.Player, c);
+                Assert.That(h.Load(), Is.True);
+            }
+            else (h, _, p, _) = TalkCinematicTests.Load(page, 7, Reward);
+            h.Model.HasLocalPlayer = true;
+            void Run(int frames) { for (int i = 0; i < frames; i++) { p.Tick(); n?.Advance(1 / 60.0); } }
+            Run(200);
+            var all = new List<string>();
+            // the slot stands at 6,5 in the first item's place, 320 from the text beside amounts
+            foreach (var (x, y) in new[] { (474 + 320 + 30, 942 + 58 + 30), (474 + 320 + 40, 942 + 58 + 35), (474 + 320 + 30, 900), (474 + 320 + 8, 942 + 58 + 8) })
+            {
+                tips.Calls.Clear();
+                var (gx, gy) = ((AsDisplayObject)h.Entity).LocalToGlobal(x, y);
+                p.MouseMove(gx, gy);
+                Run(30);
+                all.Add($"{x},{y}: " + string.Join(" ", tips.Calls.Select(k => k.Method + "(" + string.Join(", ", k.Args.Skip(1).Select(Written)) + ")")));      // the first is the tooltip's running number
+            }
+            return string.Join("\n", all);
+        }
+        string original = Hovered(false);
+        Assert.That(original, Does.Contain("createTooltip").IgnoreCase);
+        Assert.That(Hovered(true), Is.EqualTo(original));
+    }
 }

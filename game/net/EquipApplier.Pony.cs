@@ -11,7 +11,7 @@ namespace Ms2Godot.Net;
 /// every hair model but the first and gives it to each pony part whose collision volumes touch the shown cap's
 /// (<see cref="NifCollision"/>); a tagged model draws none of its meshes (equipmodel.cpp:434-459, kfmmodel.cpp:626-645). The tag
 /// belongs to the hair, so a cap that is taken off, hidden or changed gives the tail back. The test runs with the other steps of
-/// Apply and Reapply, for every wearer they dress, and never per frame.
+/// Apply and Reapply, for every wearer they dress, and never per frame; a drag of the cap or the tail leaves it out.
 /// </summary>
 public sealed partial class EquipApplier
 {

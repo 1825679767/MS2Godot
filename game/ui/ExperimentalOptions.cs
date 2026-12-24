@@ -307,7 +307,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "original_inventory":
                 Settings.OriginalInventory = on;
-                TooltipLayer.OriginalWindowsChanged();   // the next open of the bag and the next tooltip read it
+                TooltipLayer.OriginalWindowsChanged();   // the next open of a window and the next tooltip read it
                 OriginalWindowsChanged?.Invoke();
                 break;
             case "world_map_zoom_glide":
