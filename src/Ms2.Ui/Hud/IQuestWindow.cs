@@ -35,6 +35,13 @@ public interface IQuestWindow
     void SetList(QuestLogNode root);
     /// <summary>The row of a quest, -1 when none shows it.</summary>
     int RowOf(int quest);
+    /// <summary>The window's search field, which the movie does not have. It takes the keys while it has the focus.</summary>
+    bool SearchFocused => false;
+    /// <summary>Escape and Enter for the search; false when the key is not its own.</summary>
+    bool LeaveSearch() => false;
+    bool EndSearch() => false;
+    /// <summary>All of the list shows again.</summary>
+    void ClearSearch() { }
     /// <summary>Selects a row as a click does and scrolls to it; -1 selects none.</summary>
     void SelectRow(int row);
     /// <summary>The quest of the selected row; 0 when none is, or a chapter or a heading.</summary>

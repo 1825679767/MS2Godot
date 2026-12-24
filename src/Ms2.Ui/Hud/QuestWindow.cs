@@ -7,7 +7,7 @@ public enum QuestSpot
 {
     None, Close, WebGuide, Settings,
     SettingBox, SettingOk, Panel,
-    Body, DragBar, Tab, SubTab, Filter, Row, Check, ListUp, ListDown, ListThumb, ListTrack,
+    Body, DragBar, Tab, SubTab, Filter, Search, SearchButton, Row, Check, ListUp, ListDown, ListThumb, ListTrack,
     Goal, Reward, Link, Detail, DetailUp, DetailDown, DetailThumb, DetailTrack, Action,
 }
 
@@ -31,7 +31,14 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     public const double Width = 1046, Height = 665, BarHeight = 54;
     public const double TabX = 12, TabY = 64, TabWidth = 125, TabStep = 126, TabHeight = 32;
     public const double SubX = 14, SubY = 104, SubWidth = 137, SubStep = 31;
-    public const double FilterX = 538, FilterY = 102, FilterSize = 22, FilterTextX = 160, FilterTextWidth = 374;
+    public const double FilterX = 538, FilterY = 102, FilterSize = 22, FilterTextEnd = 534;
+    /// <summary>The search field, between the list's left edge and the filter's text, halfway down the filter's row; its text's corner in
+    /// it, and the button at its end: a magnifier, or a cross while the field has a text.</summary>
+    public const double SearchX = ListX, SearchWidth = 180, SearchHeight = 30, SearchY = FilterY + (FilterSize - SearchHeight) / 2;
+    public const double SearchTextX = 7, SearchTextY = 7, SearchButtonWidth = 24, SearchButtonHeight = 25, SearchButtonX = SearchX + SearchWidth - SearchButtonWidth - 3,
+        SearchButtonY = SearchY + 3;
+    /// <summary>Where the filter's text can begin.</summary>
+    public const double FilterTextX = SearchX + SearchWidth + 6;
     public const double ListX = 155, ListY = 130, RowWidth = 379, RowHeight = 32;
     public const int ShownRows = 15;
     public const double CheckX = 14, CheckY = 5, CheckSize = 22;
@@ -124,6 +131,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     }
     protected override void RowChanged(int row) => MarkRow(row);
     protected override void ScrollTo(int row) { List.MoveTo(row); Moved(); }
+    protected override int ListPlace { get => List.First; set => ScrollTo(value); }
 
     // ---- the detail pane's content
 
@@ -248,6 +256,8 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
         }
         if (In(x, y, SubX, SubY, SubWidth, SubTabs * SubStep)) return new(QuestSpot.SubTab, (int)((y - SubY) / SubStep));
         if (In(x, y, FilterX, FilterY, FilterSize, FilterSize)) return new(QuestSpot.Filter);
+        if (In(x, y, SearchButtonX, SearchButtonY, SearchButtonWidth, SearchButtonHeight)) return new(QuestSpot.SearchButton);
+        if (In(x, y, SearchX, SearchY, SearchWidth, SearchHeight)) return new(QuestSpot.Search);
         if (List.PartAt(x, y) is not ScrollPart.None and var bar) return new(ListSpot(bar));
         if (In(x, y, ListX, ListY, RowWidth, ShownRows * RowHeight))
         {
@@ -328,6 +338,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
         QuestSpot.Tab => QuestDirty.Tabs,
         QuestSpot.SubTab => QuestDirty.SubTabs,
         QuestSpot.Filter => QuestDirty.Filter,
+        QuestSpot.Search or QuestSpot.SearchButton => QuestDirty.Search,
         >= QuestSpot.ListUp and <= QuestSpot.ListTrack => QuestDirty.ListBar,
         QuestSpot.Goal or QuestSpot.Reward => QuestDirty.Motion,
         >= QuestSpot.DetailUp and <= QuestSpot.DetailTrack => QuestDirty.DetailPlace,
@@ -414,7 +425,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     static readonly PressSounds PartSounds = PressSounds.Of(
         (QuestSpot.None, "no part"), (QuestSpot.Panel, "the options' picture"), (QuestSpot.Body, "the window's picture"), (QuestSpot.DragBar, "the title bar"),
         (QuestSpot.ListTrack, "a scroll bar's track"), (QuestSpot.DetailTrack, "a scroll bar's track"), (QuestSpot.Detail, "the pane's text"),
-        (QuestSpot.Goal, "an item's slot"), (QuestSpot.Reward, "an item's slot"), (QuestSpot.Link, "a link in a text"));
+        (QuestSpot.Search, "a text field"), (QuestSpot.Goal, "an item's slot"), (QuestSpot.Reward, "an item's slot"), (QuestSpot.Link, "a link in a text"));
     public PressSounds Sounds => PartSounds;
     /// <summary>A quest clicks, a heading that folds its quests is silent, as in the movie.</summary>
     public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) && (h.Part != QuestSpot.Row || Row(h.Index).Renderer == QuestRow) ? PartSounds[(int)h.Part] : null;
@@ -436,6 +447,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
         Meaning(pressed, out pressedId, out pressedChapter, out pressedCallback);
         switch (hover.Part)
         {
+            case QuestSpot.Search: if (!SearchFocused) SearchFocus?.Invoke(true); break;
             case QuestSpot.DragBar: barTaken = true; WindowDrag?.Invoke(); break;
             case QuestSpot.ListUp: List.Press(ScrollPart.Up, y); break;
             case QuestSpot.ListDown: List.Press(ScrollPart.Down, y); break;
@@ -464,6 +476,10 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
             case QuestSpot.Tab: PickTab(from.Index); break;
             case QuestSpot.SubTab: PickSubTab(from.Index); break;
             case QuestSpot.Filter: PickFilter(); break;
+            case QuestSpot.SearchButton:
+                if (SearchText.Length > 0) ClearSearch();
+                SearchFocus?.Invoke(true);
+                break;
             case QuestSpot.Row: PickRow(from.Index); break;
             case QuestSpot.Check: PickCheck(from.Index); break;
             case QuestSpot.Action: PickAction(from.Index); break;

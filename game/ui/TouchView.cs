@@ -340,6 +340,14 @@ public sealed partial class TouchView : Node2D
             var knob = c + new Vector2(reader.StickX, -reader.StickY) * (reader.StickLean * r);
             live.DrawCircle(knob, r * 0.42f, new Color(Glyph, 0.80f));
         }
+        if (reader.TakenSlot >= 0)
+        {
+            var c = new Vector2(reader.TakenX, reader.TakenY);
+            float r = layout.Radius(TouchButton.Slot1);
+            live.DrawCircle(c, r, Disc);
+            DrawSlot(live, slots[reader.TakenSlot], c, r);
+            live.DrawArc(c, r, 0f, Mathf.Tau, 40, reader.TakenOff ? CancelRed : Rim, Mathf.Max(1.5f, r * .06f), true);
+        }
         if (!reader.CanCancel) return;
         var at = At(TouchButton.Cancel);
         float cr = layout.Radius(TouchButton.Cancel) * (reader.OnCancel ? 1.15f : 1f), g = cr * 0.42f, w = Mathf.Max(1.5f, cr * 0.12f);

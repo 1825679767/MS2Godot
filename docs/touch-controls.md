@@ -33,15 +33,16 @@ version. The option "Compact controls" switches between the two at any time.
 | menu | one icon in the menu's corner. A tap opens the other icons, the portrait, the row of buttons at the top, the map's bar and the level-up icon. A second tap, a tap into the world or a window that opens closes them. A red mark on the icon says that something in there wants a look (unread mail, points to spend, a finished mission, a new entry); new items in the bag alone do not count |
 | minimap | small and without names. A tap opens the large one over the left half, a second tap closes it |
 | buffs | at most five beside the health globe, the harmful ones first and then by the time left; the last place counts the rest. A tap on the globe shows all, a second tap puts them away |
-| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill) |
+| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill, not while the skill window or the bag is open) |
 | next target | a flick on the attack button, or a tap on the monster |
 | items | one button. A tap uses the first item, holding it the second one |
 | use | shows only when there is something to use |
-| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
+| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. A hit on the player and little health bring them back too, and with little health they stay. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
 
 A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
-and the bag bring the original's quick bar back while they are open, for moving and removing; a skill or an item can also be dropped on
-a round button and goes to that button's slot on the page that shows.
+and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface); a skill or an item can also be dropped on
+a round button and goes to that button's slot on the page that shows. While one of the two windows is open, a skill or an item dragged
+off its round button (or held for a moment first) and let go beside the buttons is taken out of its slot; a tap and a flick use it as always.
 
 Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`), and a guide's
 arrow to a menu entry points at the menu's icon until the menu is open.
@@ -182,6 +183,19 @@ character key both open it. With "Original windows" on, the original's own bag, 
 
 Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.
 
+## The quest journal on a phone
+
+With phone windows the quest journal has a layout of its own too: the quest on the left, the list, and the categories at the right edge.
+
+- **Search:** the magnifier in the title bar opens a field over the list, in place of the tracked count and the options. The open
+  list shows the quests whose name has the text, and every quest of a chapter whose name has it. Capitals do not matter, and a half
+  typed Korean syllable finds the whole one. The keyboard's Enter puts the keyboard away and keeps the search.
+- **Clearing it:** the cross at the field's end brings the list back with the chapters as they were open, and the bar as it was. The
+  way back empties the field first, then shuts it, then the window. A chosen quest stays chosen while the search hides it.
+
+The desktop's journal has the same search over its list: Esc empties the field, then leaves it. With "Original windows" on, the
+original's journal opens, which has no search.
+
 ## Trying it at a desktop
 
 Set "On-screen controls" to On. The mouse then is one finger. A key press or a game pad hides the controls, and the
@@ -206,7 +220,7 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 
 ## Not covered yet
 
-- Touch inside the windows other than the bag and the character window. There a finger works as a mouse.
+- Touch inside the windows other than the bag, the character window and the quest journal. There a finger works as a mouse.
 - The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is

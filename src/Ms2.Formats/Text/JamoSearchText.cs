@@ -24,6 +24,7 @@ public static class JamoSearchText
     public static string Of(string text)
     {
         if (string.IsNullOrEmpty(text)) return "";
+        if (Ascii.IsValid(text)) return text;     // most names of the global data, looked at a block at a time
         text = Composed(text);
         int i = 0;
         while (i < text.Length && !IsSyllable(text[i])) i++;
@@ -60,6 +61,7 @@ public static class JamoSearchText
     public static string Lower(string s)
     {
         if (s == null) return "";
+        if (Ascii.IsValid(s)) return s.ToLowerInvariant();
         int i = 0;
         while (i < s.Length && char.ToLowerInvariant(s[i]) == s[i]) i++;
         if (i == s.Length) return s;
