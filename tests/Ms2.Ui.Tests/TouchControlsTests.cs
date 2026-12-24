@@ -657,6 +657,21 @@ public class TouchControlsTests
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.FieldHold, TouchButton.None, -1, 300, 350) }), "once, on the stick's side too");
     }
 
+    /// <summary>The menu a hold opens takes the move and skill keys: it does not open under a thumb that steers.</summary>
+    [Test]
+    public void AFingerHeldOnTheFieldWhileAnotherSteersOpensNoMenu()
+    {
+        reader.Down(1, layout.StickX, layout.StickY, 0);
+        reader.Move(1, layout.StickX + Mm(5), layout.StickY, 50);
+        reader.Down(2, 1300, 300, 100);
+        Frames(900);
+        Assert.That(reader.StickHeld, Is.True);
+        Assert.That(Events().Where(e => e.Act == TouchAct.FieldHold), Is.Empty);
+        reader.Up(1, layout.StickX + Mm(5), layout.StickY, 950);
+        Frames(1900);
+        Assert.That(Events().Where(e => e.Act == TouchAct.FieldHold), Is.Empty, "nor when the thumb lifts later");
+    }
+
     [Test]
     public void AThumbThatWaitsOnTheStickOpensNoMenu()
     {

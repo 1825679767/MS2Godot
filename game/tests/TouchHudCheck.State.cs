@@ -88,6 +88,20 @@ public partial class TouchHudDriver
         Finger(0, at, false);
         yield return 10;
         Check(!Open(), "a short tap on a character opens its menu");
+        foreach (string fight in new[] { "beside a boss's bar", "in the battle stance" })
+        {
+            if (fight != "beside a boss's bar") { hud.TargetBar.Untrack(77001); me.SetBattleStance(true); }
+            Finger(0, at, true);
+            ulong until = Time.GetTicksMsec() + (ulong)TouchReader.FieldHoldMs + 300;
+            while (Time.GetTicksMsec() < until) yield return 1;
+            yield return 5;
+            Check(!Open(), $"a hold {fight} opens a menu that takes the move and skill keys");
+            Finger(0, at, false);
+            (Get("popupMenu") as PopupMenuController)?.ClosePopup();
+            yield return 10;
+        }
+        me.SetBattleStance(false);
+        yield return 5;
         Finger(0, at, true);
         for (int i = 0; i < 240 && !Open(); i++) yield return 1;
         bool held = Open();
@@ -95,9 +109,15 @@ public partial class TouchHudDriver
         yield return 10;
         Check(held, "a finger that stays on a character opens no menu");
         Check(Open(), "the menu closes as the finger lifts");
+        if (PhoneWindows.Active)
+        {
+            var opened = (Vector2)typeof(PhoneWindows).GetField("menuAt", Private)!.GetValue(typeof(PhoneWindows).GetField("instance", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null))!;
+            Check(opened.DistanceTo(at) < 1f, $"the menu of a hold at {at.X:0},{at.Y:0} opens at {opened.X:0},{opened.Y:0}");
+        }
         Shot("hold-menu");
         yield return 1;
         (Get("popupMenu") as PopupMenuController)?.ClosePopup();
+        MakeBoss();
         yield return 10;
         Say($"a finger held on the character at {at.X:0},{at.Y:0} opens its menu");
     }

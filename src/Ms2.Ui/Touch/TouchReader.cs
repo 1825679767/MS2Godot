@@ -12,7 +12,7 @@ public enum TouchAct : byte
     /// <summary>A short tap on the free field: a click at (X, Y).</summary>
     FieldTap,
     /// <summary>A finger that stayed where it landed on the free field, still down: the right mouse button at (X, Y). Not where
-    /// the stick rests: a thumb waits there.</summary>
+    /// the stick rests, a thumb waits there, and not beside another finger on the controls: the menu it opens takes their keys.</summary>
     FieldHold,
     /// <summary>Use quick slot <see cref="TouchEvent.Slot"/> once, in the direction (X, Y) unless both are 0.</summary>
     SlotUse,
@@ -136,6 +136,13 @@ public sealed class TouchReader
     public bool AnyFinger
     {
         get { for (int i = 0; i < MaxFingers; i++) if (fingers[i].Role > Role.Dead) return true; return false; }
+    }
+
+    /// <summary>No other finger steers, aims, presses a button or turns the camera.</summary>
+    bool OnlyFinger(int finger)
+    {
+        for (int i = 0; i < MaxFingers; i++) if (i != finger && fingers[i].Role > Role.Dead) return false;
+        return true;
     }
 
     public bool Pressed(TouchButton b)
@@ -509,7 +516,7 @@ public sealed class TouchReader
                 && !(f.Role == Role.Stick && Layout.OnStick(f.X0, f.Y0)))
             {
                 f.Long = true;
-                if (f.Role == Role.Stick || !LookPair(out _, out _)) Send(TouchAct.FieldHold, TouchButton.None, -1, f.X, f.Y);
+                if (OnlyFinger(i)) Send(TouchAct.FieldHold, TouchButton.None, -1, f.X, f.Y);
             }
             if (f.Role == Role.Button && !f.Long && f.Button == TouchButton.Item1 && Layout.IsCompact && Over(f, now, LongMs) && Layout.Over(f.Button, f.X, f.Y, 1.3f))
             {

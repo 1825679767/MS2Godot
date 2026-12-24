@@ -770,7 +770,7 @@ public partial class HudScene
         {
             case TouchAct.FieldTap when touchOpen != TouchOpen.None: SetTouchOpen(TouchOpen.None); break;
             case TouchAct.FieldTap: TouchFieldTap(vp, new Vector2(e.X, e.Y)); break;
-            case TouchAct.FieldHold: OnFieldRightMouseDown(new Vector2(e.X, e.Y)); break;
+            case TouchAct.FieldHold: TouchFieldHold(new Vector2(e.X, e.Y)); break;
             case TouchAct.SlotUse: PressTouchSlot(e.Slot == touchReader.ChainPlace ? TouchChainSlot() : e.Slot, e.Slot, new Vector2(e.X, e.Y), true); break;
             case TouchAct.SlotDown: PressTouchSlot(e.Slot, e.Slot, new Vector2(e.X, e.Y), false); break;
             case TouchAct.SlotUp: LetGoTouchKey(e.Slot); break;
@@ -915,6 +915,14 @@ public partial class HudScene
         int beside = TouchEnemyAt(at, out bool under);
         touchTarget = TouchRoute.Marked(under ? beside : 0, beside, beside != 0 && !under && Field.Active?.MousePicksAt(at) == true);
         if (touchTarget == 0) TouchClick(vp, at);
+    }
+
+    /// <summary>A finger held on the field: the right mouse button there. Not in a fight: a menu takes the move and skill keys.</summary>
+    void TouchFieldHold(Vector2 at)
+    {
+        if (TouchFight) return;
+        PhoneWindows.Pressed(at);
+        OnFieldRightMouseDown(at);
     }
 
     ReadOnlySpan<HitCandidate> TouchEnemies()

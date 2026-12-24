@@ -223,11 +223,14 @@ public partial class HudScene
         return new MinimapView(Math.Round(x, 2), Math.Round(y, 2), Math.Floor((right - left) / unit), Math.Floor((foot - gap - top) / unit), Whole: true);
     }
 
+    /// <summary>The own character is in a fight, or a boss's bar is up.</summary>
+    bool TouchFight => touchPlayer.InBattle || TargetBar is { BossBarShown: true };
+
     /// <summary>After the parts are placed: how strong the skills show, the menu's icon and the help.</summary>
     void TickTouchCompact(double delta)
     {
         bool compact = touchLayout.IsCompact;
-        bool fight = touchPlayer.InBattle || TargetBar is { BossBarShown: true };
+        bool fight = TouchFight;
         bool danger = touchFade.Hit(hudModel.Player.HpCur) | damageEffect is { Low: true };
         touchView.Strength = touchFade.Tick(delta, compact && Settings.TouchFade, fight || danger || touchReader.OnSkills || touchAssigning);
         if (touchCorner == null) return;
