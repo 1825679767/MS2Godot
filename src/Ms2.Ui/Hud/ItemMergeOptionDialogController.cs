@@ -181,14 +181,17 @@ public sealed class ItemMergeOptionDialogController : UiController
     void PickFirst()
     {
         // before the open answer, and while it waits for one or merges, the window takes none
-        if (FirstItem == 0 || Phase == 0 || !CanClose || Host?.Entity == null || closing) return;
+        if (FirstItem == 0 || Phase == 0 || Waiting || Host?.Entity == null || closing) return;
         long uid = FirstItem;
         FirstItem = 0;
         if (mergeItems.Exists(i => i.Uid == uid)) SelectItem(uid);
     }
 
-    /// <summary>vfunc_13: Escape or the action key may close the dialog except while waiting for the answer (4) or merging (5).</summary>
-    public bool CanClose => Phase != 4 && Phase != 5;
+    /// <summary>Waiting for the answer to a question (4) or for the merge (5).</summary>
+    bool Waiting => Phase is 4 or 5;
+    /// <summary>vfunc_13: Escape or the action key may close the dialog except while <see cref="Waiting"/>. The GMS2 client's dialog
+    /// has neither phases nor that function: it always closes.</summary>
+    public bool CanClose => IsGms2 || !Waiting;
     /// <summary>vfunc_13 (uiitemmergeoptiondialog.cpp:430) has no UIDialog call: Esc (or action 0x493e2) is taken while it waits
     /// for the answer or merges (phase 4/5); otherwise it passes the dialog without closing it.</summary>
     public override bool EscapeKey() => !IsClosed && !CanClose;
@@ -429,7 +432,8 @@ public sealed class ItemMergeOptionDialogController : UiController
     }
 
     /// <summary>onMerge: a refused check is its notice; an item that already holds merged options asks first (the warn box,
-    /// phase 4; its first button merges), else the merge is sent (mode 3) and the phase is 5.</summary>
+    /// phase 4; its first button merges), else the merge is sent (mode 3) and the phase is 5. The GMS2 client (@0x140da2d40) keeps the
+    /// two uids in the box, so its answer merges what was asked about, not what is picked by then.</summary>
     public void ClickMerge()
     {
         if (mergeSent) return;
@@ -439,25 +443,26 @@ public sealed class ItemMergeOptionDialogController : UiController
         {
             var box = MessageBoxQueue.Create(WarnBoxType, T("s_item_merge_option_warn"), null, "");
             box.Callback = ConfirmMerge;
+            if (IsGms2) { box.Append(ItemUid); box.Append(MaterialUid); }
             box.EnterAllowed = false;   // FUN_141a024a0(0), uiitemmergeoptiondialog.cpp:548
             ShowData(box);
             SetPhase(4);
             return;
         }
-        RequestMerge();
+        RequestMerge(ItemUid, MaterialUid);
     }
 
     bool ConfirmMerge(int button, MessageBoxData box)
     {
-        if (button == 0 && !closing) RequestMerge();
+        if (button == 0 && !closing) RequestMerge(IsGms2 ? box.ArgLong(0, 0) : ItemUid, IsGms2 ? box.ArgLong(1, 0) : MaterialUid);
         return true;
     }
 
-    void RequestMerge()
+    void RequestMerge(long item, long material)
     {
         if (mergeSent) return;
         mergeSent = true;
-        Send(ItemMergeRequest.Merge(ItemUid, MaterialUid));
+        Send(ItemMergeRequest.Merge(item, material));
         SetPhase(5);
     }
 

@@ -432,6 +432,26 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.C.Phase, Is.EqualTo(5));
     }
 
+    /// <summary>The GMS2 client keeps the item and the material in the question (@0x140da2d40, answered @0x140da6b90): another pick while
+    /// it is open does not change what is merged. Its dialog has no phases, so it closes at any time.</summary>
+    [GameData]
+    [Test]
+    public void TheGms2QuestionMergesWhatItAskedAbout()
+    {
+        var r = new Rig(true);
+        r.Add(1, merged: true); r.Add(2); r.Add(3); r.Add(4);
+        r.Picked(1, 2);
+        r.C.ClickMerge();
+        var box = r.Boxes.Single();
+        Assert.That(box.Args, Is.EqualTo(new[] { "1", "2" }));
+        Assert.That((r.C.CanClose, r.C.EscapeKey()), Is.EqualTo((true, false)), "the question is open");
+        r.C.SelectItem(3); r.C.SelectMaterial(4);
+        r.Sent.Clear();
+        box.Callback(0, box);
+        Assert.That(r.Sent.Select(Hex).Single(), Is.EqualTo(Hex(ItemMergeRequest.Merge(1, 2))));
+        Assert.That((r.C.CanClose, r.C.EscapeKey()), Is.EqualTo((true, false)), "the merge is sent");
+    }
+
     [GameData]
     [Test]
     public void MaterialLookupIsInventoryOnly()
