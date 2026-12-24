@@ -120,15 +120,17 @@ public partial class PhoneWindowsDriver : Node
     static AsDisplayObject X(MovieDialog d) =>
         new[] { "m_close", "m_btnClose", "m_closeBtn" }.Select(n => d.Host.Child(n) as AsDisplayObject).FirstOrDefault(o => o is { IsVisible: true });
 
-    void InArea(MovieDialog d, string what, bool middle)
+    /// <param name="asDrawn">The movie tells its size right but at another place than it is drawn at: only what it draws counts.</param>
+    void InArea(MovieDialog d, string what, bool middle, bool asDrawn = false)
     {
-        var r = Box(d);
+        var drawn = d.IsNative ? default : WindowBounds.Shown(d.Host.Controller.ShownPart, d.Player.StageW, d.Player.StageH);
+        var r = asDrawn ? Px(d, drawn.X, drawn.Y, drawn.W, drawn.H) : Box(d);
         var a = screen.Area;
         Note($"{what}: {r.Position.X:F0},{r.Position.Y:F0} {r.Size.X:F0}x{r.Size.Y:F0} at {d.View.PixelsPerUnit:F2}");
         Check(r.Position.X >= a.X - 1 && r.Position.Y >= a.Y - 1 && r.End.X <= a.Right + 1 && r.End.Y <= a.Bottom + 1, $"{what} leaves the safe area");
         if (!middle) return;
         // a movie can tell a side it draws nothing in (the game menu does above its title): what the eye sees stands in the middle
-        if (!d.IsNative && WindowBounds.Shown(d.Host.Controller.ShownPart, d.Player.StageW, d.Player.StageH) is { IsEmpty: false } drawn) r = r.Intersection(Px(d, drawn.X, drawn.Y, drawn.W, drawn.H));
+        if (!d.IsNative && !drawn.IsEmpty) r = r.Intersection(Px(d, drawn.X, drawn.Y, drawn.W, drawn.H));
         var c = r.GetCenter();
         Check(Mathf.Abs(c.X - (a.X + a.Right) / 2) <= 1f && Mathf.Abs(c.Y - (a.Y + a.Bottom) / 2) <= 1f, $"{what} is not in the middle: {c}");
     }
@@ -467,7 +469,7 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         Check(card is { Fitted: not null, Dimmed: true } && card.IsVisibleInTree(), "the treasure map is not drawn for a finger");
         Check(Over(card) == null, $"{Over(card)} lies over the treasure map");
-        InArea(card, "the treasure map", true);
+        InArea(card, "the treasure map", true, true);
         Shot("low-layer");
         yield return 1;
         card.Host.Unload();
@@ -717,10 +719,10 @@ public partial class PhoneWindowsDriver : Node
         return map;
     }
 
-    /// <summary>A shown piece of the HUD that is drawn over the window, null with none.</summary>
+    /// <summary>A shown piece of the dialogs' layers and lower that is drawn over the window, null with none (the cast bar is over every window).</summary>
     static string Over(MovieDialog window) =>
         window.GetParent().GetChildren().OfType<MovieDialog>().FirstOrDefault(d => d != window && !d.Released && d.IsVisibleInTree()
-            && d.GetIndex() > window.GetIndex() && MovieDialog.LayerOf(d) <= CommonDepth.Dialog)?.Host.Id;
+            && d.GetIndex() > window.GetIndex() && MovieDialog.LayerOf(d) is >= 0 and <= CommonDepth.Dialog)?.Host.Id;
 
     /// <summary>The object is a button of the movies' own kind, and a press on its middle reaches it.</summary>
     static bool IsButton(MovieDialog d, AsDisplayObject o)
