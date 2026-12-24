@@ -82,6 +82,7 @@ public static class Hook
     public const string LIVE_COMBAT_STEP = "MS2_LIVE_COMBAT_STEP";
     public const string LIVE_COMBAT_WEAPON = "MS2_LIVE_COMBAT_WEAPON";
     public const string LIVE_CREATE = "MS2_LIVE_CREATE";
+    public const string LIVE_CREATE_DRAGS = "MS2_LIVE_CREATE_DRAGS";
     public const string LIVE_CREATE_GUIDE = "MS2_LIVE_CREATE_GUIDE";
     public const string LIVE_CREATE_JOB = "MS2_LIVE_CREATE_JOB";
     public const string LIVE_CREATE_SHOTS = "MS2_LIVE_CREATE_SHOTS";
@@ -246,6 +247,7 @@ public static class Hook
     public const string LIVE_COMBAT_STEP = null;
     public const string LIVE_COMBAT_WEAPON = null;
     public const string LIVE_CREATE = null;
+    public const string LIVE_CREATE_DRAGS = null;
     public const string LIVE_CREATE_GUIDE = null;
     public const string LIVE_CREATE_JOB = null;
     public const string LIVE_CREATE_SHOTS = null;

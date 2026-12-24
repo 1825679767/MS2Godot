@@ -109,6 +109,16 @@ public partial class CharacterCreateScene
 
     bool dragShots;
     Vector2 dragAt, dragBy;
+    System.Threading.Tasks.TaskCompletionSource dragsDone;
+    const int DragStart = 150;
+
+    /// <summary>Scripted live runs: the drags of --drag-shots on the open look page, with their pictures; ended when both are done.</summary>
+    public static System.Threading.Tasks.Task DragPartsScripted(string dir)
+    {
+        if (current is not { create: not null } c) return System.Threading.Tasks.Task.CompletedTask;
+        (c.shotDir, c.dragShots, c.frame, c.dragsDone) = (dir, true, DragStart - 1, new());
+        return c.dragsDone.Task;
+    }
 
     void Mouse(Vector2 at) => Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
 
@@ -162,10 +172,14 @@ public partial class CharacterCreateScene
     /// </summary>
     void DragShots()
     {
-        const int Start = 150, Length = 170;
-        int part = (frame - Start) / Length, step = (frame - Start) % Length;
-        if (frame < Start) return;
-        if (part == 2) { packs.Dispose(); GetTree().Quit(0); return; }
+        const int Length = 170;
+        int part = (frame - DragStart) / Length, step = (frame - DragStart) % Length;
+        if (frame < DragStart) return;
+        if (part == 2)
+        {
+            if (dragsDone is { } done) { (shotDir, dragShots, dragsDone) = (null, false, null); done.SetResult(); return; }
+            packs.Dispose(); GetTree().Quit(0); return;
+        }
         string name = part == 0 ? "makeup" : "hair";
         if (step == 0) { Mouse(new Vector2(2, 2)); ClickCategory(part == 0 ? 2 : 0); }
         if (step == 20) PickEditable();
