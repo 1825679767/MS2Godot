@@ -123,7 +123,7 @@ The game opens on a launcher.
 
 - **Servers:** *Add* a server as `host:port`, choose it, then *Connect*. The list shows whether each server answers, how
   fast, and which version it runs. The login dialog follows; the id and password typed there are the live login. The list
-  is kept in `user://servers.json`.
+  is kept in `user://servers.json`. A server of another game version can have its own game files (*Edit*, *Game Files*).
 - **HTTPS ticket login:** when the server offers it, the password goes to the server's https address, and only a one-use
   ticket goes into the game connection. A server that does not offer it gets the original password login. The KMS2 fork
   offers it only when its operator sets a ticket address.

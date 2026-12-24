@@ -27,6 +27,8 @@ public partial class LiveSession : Node
 
     /// <summary>The in-client launcher's picked login server; the command line's --ip/--port override it at login time.</summary>
     public static void UseServer(string host, int port) { launchHost = host; launchPort = port; }
+    /// <summary>For a check.</summary>
+    internal static string UsedHost => launchHost;
     /// <summary>
     /// The command line the game was started with: the engine's own arguments and the user arguments (after "--"). The Lith launcher's
     /// form (<c>1234 --ticket=.. --ip=.. --port=..</c>) is read from either: an exported exe takes it as is (OS.GetCmdlineArgs), and

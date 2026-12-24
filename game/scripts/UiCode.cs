@@ -31,7 +31,18 @@ public static class UiCode
     public static string DllPath(string dataDir) =>
         System.IO.Path.Combine(RootPath, UiGenerator.KeyOf(Stamps.Hash(System.IO.Path.Combine(dataDir, "Resource", "Gfx.m2d"))), UiGenerator.DllName);
 
-    static string XmlStampFile => System.IO.Path.Combine(RootPath, "xml-stamp.txt");
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> xmlStamps = new();
+
+    /// <summary>The Xml.m2d stamp of a data folder: each folder has its own, so a start with another one leaves it as it is. The one file
+    /// all folders shared before becomes that of the first folder asked for (its stamp still has to match).</summary>
+    static string XmlStampFile(string dataDir) => xmlStamps.GetOrAdd(dataDir, dir =>
+    {
+        string name = System.Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(System.IO.Path.GetFullPath(dir))))[..12].ToLowerInvariant();
+        string path = System.IO.Path.Combine(RootPath, $"xml-stamp-{name}.txt"), shared = System.IO.Path.Combine(RootPath, "xml-stamp.txt");
+        try { if (!System.IO.File.Exists(path) && System.IO.File.Exists(shared)) System.IO.File.Move(shared, path); }
+        catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { }     // it is hashed again
+        return path;
+    });
 
     /// <summary>
     /// The additional effect table cache (<see cref="Ms2.Ui.Skills.AdditionalCache"/>) next to the assembly:
@@ -41,7 +52,7 @@ public static class UiCode
     public static string AdditionalCachePath(string dataDir, bool hash = false)
     {
         if (string.IsNullOrEmpty(dataDir)) return null;
-        var key = Ms2.Ui.Skills.AdditionalCache.XmlKey(dataDir, XmlStampFile, hash);
+        var key = Ms2.Ui.Skills.AdditionalCache.XmlKey(dataDir, XmlStampFile(dataDir), hash);
         return key == null ? null : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(DllPath(dataDir)), Ms2.Ui.Skills.AdditionalCache.FileName(key));
     }
 
@@ -61,8 +72,12 @@ public static class UiCode
         var sw = System.Diagnostics.Stopwatch.StartNew();
         using (var packs = new Ms2.Formats.Pack.PackSet(dataDir)) Ms2.Ui.Skills.AdditionalCache.Build(packs, path);
         var dir = System.IO.Path.GetDirectoryName(path);
+        // another client's folder can have the same movies and other tables: its file stays
+        string version = System.IO.Path.GetFileName(path)["additional-".Length..][16..];
+        var known = Stamps.Known().Concat(FoldersUsed.Others(dataDir)).ToList();
+        bool Other(string f) => System.IO.Path.GetFileName(f)["additional-".Length..] is { Length: > 16 } name && name[16..] == version && known.Any(h => h.StartsWith(name[..16], System.StringComparison.Ordinal));
         foreach (var f in System.IO.Directory.GetFiles(dir, "additional-*"))
-            if (f != path) try { System.IO.File.Delete(f); } catch (System.Exception e) { EngineCalls.Warn($"UI tables: {f}: {e.Message}"); }
+            if (f != path && !Other(f)) try { System.IO.File.Delete(f); } catch (System.Exception e) { EngineCalls.Warn($"UI tables: {f}: {e.Message}"); }
         return sw.Elapsed.TotalSeconds;
     }
 
@@ -145,37 +160,67 @@ public static class UiCode
     }
 
     /// <summary>Builds the assembly (a worker thread), then removes the per-install files no client on file is for.</summary>
-    public static UiGenerator.Result Build(string dataDir, System.Action<string, double> progress)
+    public static UiGenerator.Result Build(string dataDir, ServerFolders servers, System.Action<string, double> progress)
     {
         // the build reads every movie of Gfx.m2d: its bytes are hashed again first, so the folder is the one of the file as it is
         Stamps.Hash(System.IO.Path.Combine(dataDir, "Resource", "Gfx.m2d"), reread: true);
         var dll = DllPath(dataDir);
         var r = UiGenerator.Build(dataDir, dll, null, progress, Precompiled.AssemblyDirs());
-        if (r.Ok) Prune();
+        if (r.Ok) Prune(dataDir, servers);
         return r;
     }
 
     /// <summary>How recently written a folder <see cref="Prune"/> leaves alone.</summary>
     public static System.TimeSpan PruneGrace = System.TimeSpan.FromMinutes(10);
 
+    static Ms2.Formats.Cache.FolderUse FoldersUsed => new(System.IO.Path.Combine(RootPath, "folders.tsv"));
+
+    /// <summary>Where the folders stand that a start can play with: the server list's file, and the common folder.</summary>
+    public readonly record struct ServerFolders(string List, string Common);
+
+    /// <summary>Those folders; null when the list cannot be read.</summary>
+    static System.Collections.Generic.List<string> WantedFolders(ServerFolders servers)
+    {
+        var list = Ms2.Ui.Launch.ServerList.Load(servers.List);
+        return list.Lost ? null : list.Entries.Select(e => e.Files).Append(servers.Common).ToList();
+    }
+
+    /// <summary>The hashes of the files a folder's preparation is made of.</summary>
+    static string[] HashesOf(string dataDir) =>
+        new[] { "Resource/Gfx.m2d", "Xml.m2d", "Xml.m2h" }.Select(f => Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, f)).Where(f => f != null).Select(f => Stamps.Hash(f)).ToArray();
+
+    /// <summary>The setup step's last work (a worker): notes that the game runs with this folder, and removes what was prepared for one
+    /// that no server uses any more.</summary>
+    internal static void NoteUse(string dataDir, ServerFolders servers)
+    {
+        var used = FoldersUsed;
+        used.Note(dataDir, HashesOf(dataDir), System.DateTime.UtcNow, System.Environment.ProcessId);
+        if (used.AnyToGo(WantedFolders(servers), System.DateTime.UtcNow)) Prune(dataDir, servers);
+    }
+
     /// <summary>
     /// Removes the folders under user://uigen built for client files that are no longer there or have changed (no stamp
     /// line's hash names them) or by another translator version; those of every client folder still on disk stay, and so
     /// does a folder written in the last <see cref="PruneGrace"/> (another game process may be building it, its stamp line
-    /// not saved yet).
+    /// not saved yet). The folder of a saved server keeps its own while its disk is away, and one that no server has any more loses it
+    /// after <see cref="Ms2.Formats.Cache.FolderUse.Grace"/>.
     /// </summary>
-    public static void Prune()
+    public static void Prune(string dataDir, ServerFolders servers)
     {
         if (!System.IO.Directory.Exists(RootPath)) return;
-        var known = Stamps.Known();
-        bool Known(string prefix) => known.Any(h => h.StartsWith(prefix, System.StringComparison.Ordinal));
+        var used = FoldersUsed;
+        var (wanted, now) = (WantedFolders(servers), System.DateTime.UtcNow);
+        var kept = used.Keep(Stamps.Known(), dataDir, HashesOf(dataDir), wanted, now);
+        bool all = true;
         foreach (var d in System.IO.Directory.GetDirectories(RootPath))
         {
             var name = System.IO.Path.GetFileName(d);
-            bool keep = UiGenerator.HashOfKey(name) is { } gfx ? Known(gfx) : DataCache.InputsOf(d) is { } inputs && inputs.All(Known);
-            if (!keep && !Ms2.Formats.Cache.CacheStore.RecentlyTouched(d, PruneGrace))
-                try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) { EngineCalls.Warn($"per-install files: {d}: {e.Message}"); }
+            bool stays = UiGenerator.HashOfKey(name) is { } gfx ? kept.Has(gfx) : DataCache.InputsOf(d) is { } inputs && inputs.All(kept.Has);
+            if (!stays && !Ms2.Formats.Cache.CacheStore.RecentlyTouched(d, PruneGrace))
+                try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) { all = false; EngineCalls.Warn($"per-install files: {d}: {e.Message}"); }
         }
+        Ms2.Navigation.FieldNavigation.Forget(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(RootPath), "navmesh"), inputs => !kept.HasAll(inputs));
+        if (all) used.Forget(wanted, now);      // else the rest goes at the next start
         try { System.IO.File.Delete(System.IO.Path.Combine(RootPath, "gfx-stamp.txt")); } catch (System.IO.IOException) { }   // the stamp file of the first layout
     }
 }

@@ -58,6 +58,7 @@ public partial class SetupScreen : Control
             if (Ui.UiAssets.ControlReadableFont() is { } rf) theme.DefaultFont = rf;
             Theme = theme;
         }
+        RunFiles.Check();       // a server's own files that cannot be used: those of all servers, and the list says why
         if (Settings.Ready)
         {
             StartupBackdrop.ResetCubeClock();
@@ -71,7 +72,7 @@ public partial class SetupScreen : Control
             else CallDeferred(nameof(PrepareUiCode), false);
             return;
         }
-        dataDir = Settings.DataDir;
+        dataDir = Settings.CommonDataDir;       // what is chosen here is for every start
         nifPath = Settings.NifXml;
         showNifRow = Settings.BundledNifXml == null || Settings.NifProblem(nifPath) != null;
 
@@ -121,7 +122,7 @@ public partial class SetupScreen : Control
         box.AddChild(start);
 
         // the platform's own file dialog where it has one, Godot's otherwise
-        dirDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "Client Data folder" };
+        dirDialog = Settings.DataFolderDialog();
         dirDialog.DirSelected += d => { dataDir = d; Refresh(); };
         AddChild(dirDialog);
         if (showNifRow)
@@ -242,6 +243,7 @@ public partial class SetupScreen : Control
         var data = Settings.DataDir;
         var nif = Settings.NifXml;
         var navDir = ProjectSettings.GlobalizePath("user://navmesh");
+        var servers = new UiCode.ServerFolders(ProjectSettings.GlobalizePath("user://" + Ms2.Ui.Launch.ServerList.DefaultFileName), Settings.CommonDataDir);
         if (backdrop == null)
         {
             backdrop = new StartupBackdrop(showProgress: true);
@@ -277,7 +279,7 @@ public partial class SetupScreen : Control
             {
             Ms2.UiGen.UiGenerator.Result r = null;
             // a build that fails (a full disk, a file another running game holds) leaves the rest of the setup to run
-            try { r = UiCode.Built(data) ? null : UiCode.Build(data, progress); }
+            try { r = UiCode.Built(data) ? null : UiCode.Build(data, servers, progress); }
             catch (System.Exception e) { EngineCalls.Warn("UI code build failed: " + e.GetBaseException().Message); }
             // its machine code, compiled ahead of time for this machine, so no dialog's first open waits for the JIT
             if (UiCode.Built(data))
@@ -300,7 +302,7 @@ public partial class SetupScreen : Control
                 {
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     var built = DataCache.Build(packs, quests, progress);
-                    if (built.Count > 0) { EngineCalls.Print($"table cache built: {string.Join(", ", built)} in {sw.Elapsed.TotalSeconds:F1} s"); if (r == null) UiCode.Prune(); }
+                    if (built.Count > 0) { EngineCalls.Print($"table cache built: {string.Join(", ", built)} in {sw.Elapsed.TotalSeconds:F1} s"); if (r == null) UiCode.Prune(data, servers); }
                     else if (Ui.PerfLog.On) EngineCalls.Print($"table cache: all current, checked in {sw.Elapsed.TotalMilliseconds:F0} ms");
                 }
                 catch (System.Exception e) { EngineCalls.Warn("table cache build failed: " + e.GetBaseException().Message); }
@@ -351,6 +353,8 @@ public partial class SetupScreen : Control
                     else if (Ui.PerfLog.On) EngineCalls.Print($"navmesh {Field.StartField}: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms, {(System.GC.GetTotalAllocatedBytes() - b0) >> 10} KB allocated");
                 }
                 catch (System.Exception e) { EngineCalls.Warn("navmesh build failed: " + e.GetBaseException().Message); }
+            try { UiCode.NoteUse(data, servers); }
+            catch (System.Exception e) { EngineCalls.Warn("per-install files: the folder's use is not noted: " + e.GetType().Name); }
             return r;
             }
             finally { Ms2.Formats.Cache.CacheStore.CheckBodies = false; }
