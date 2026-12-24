@@ -125,11 +125,14 @@ public partial class SkillBookTreeTests
         f.Tap(f.W.Tree, "skill " + id);
         f.Tap(f.W.Detail, "put");
         Assert.That((f.W.IsPlacing, f.W.Arc.Parts.Count(p => p.Lit), f.Sent()), Is.EqualTo((true, 6, "")));
+        Assert.That(new[] { f.W.Bar, f.W.Tree, f.W.Detail }.SelectMany(a => a.Parts).Where(p => p.Kind == PhoneKind.Button && p.Name != "close" && !p.Off), Is.Empty,
+            "the buttons that do nothing meanwhile are grey");
         f.Tap(f.W.Arc, "page 2");
         Assert.That((f.W.IsPlacing, f.W.Page, f.W.Arc.Parts.Count(p => p.Lit)), Is.EqualTo((true, 1, 6)), "a page is turned meanwhile");
         f.Tap(f.W.Arc, "place 3");
         Assert.That(f.Sent(), Is.EqualTo(Put(id, 8)));
         Assert.That((f.W.IsPlacing, f.W.SlotOf(id)), Is.EqualTo((false, 8)));
+        Assert.That((f.Part(f.W.Detail, "put").Off, f.Part(f.W.Bar, "build").Off), Is.EqualTo((false, false)), "and work again after it");
 
         // it moves, and leaves no second one behind
         f.Tap(f.W.Detail, "put");

@@ -16,8 +16,8 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
     public const int LayoutWidth = 2520;
     /// <summary>The least the tree and the details take, and the most the tree does.</summary>
     const int TreeLeast = 800, TreeMost = 1010, DetailLeast = 640;
-    const string Menu = "component_v1#export_common_mainmanu";
-    public const string TitlePicture = Menu + "@10";
+    /// <summary>The game menu's picture of the skill entry.</summary>
+    public const string TitlePicture = "commonresource#export_common_menu_skillbook";
     /// <summary>All pictures of the client the window shows, to be made before it opens.</summary>
     public static readonly string[] Pictures = { TitlePicture };
 
@@ -186,8 +186,8 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
         }
         Kit.ButtonRow(tree.Parts, "tree foot", FootOf(tree), new PhoneKit.Cell[]
         {
-            new("reset", T("$s_skillbook_reset_skill"), Skills.Reset, Skills.CanReset ? null : Own("no_reset")),
-            new("save", T("$s_skillbook_apply_skill"), Skills.Apply, Skills.CanApply ? null : Own("no_save"), Look: PhoneLook.Yellow),
+            new("reset", T("$s_skillbook_reset_skill"), Skills.Reset, Waits ?? (Skills.CanReset ? null : Own("no_reset"))),
+            new("save", T("$s_skillbook_apply_skill"), Skills.Apply, Waits ?? (Skills.CanApply ? null : Own("no_save")), Look: PhoneLook.Yellow),
         }, M.Big);
         BuildSkills(new PhoneRect(c.X, y, c.W, FootTop - M.Gap - y));
     }
@@ -402,10 +402,10 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
             (p.Again, p.Key) = (true, id.ToString(CultureInfo.InvariantCulture));
             return p;
         }
-        detail.Parts.Add(Step("lower", "-1", row.X, () => Skills.LowerSkill(id), s.CanPrev ? null : Own("no_lower")));
+        detail.Parts.Add(Step("lower", "-1", row.X, () => Skills.LowerSkill(id), Waits ?? (s.CanPrev ? null : Own("no_lower"))));
         var field = new PhonePart { Name = "level", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = new PhoneRect(row.X + step + g, row.Y, row.W - 2 * (step + g), row.H), Row = "level" };
         detail.Parts.Add(Kit.Face(field, now + " / " + most, M.Big, s.LevelColor >= 0 ? (uint)s.LevelColor : PhoneKit.White));
-        detail.Parts.Add(Step("raise", "+1", row.Right - step, () => Skills.RaiseSkill(id), s.CanNext ? null : NoRaise(s, now == most)));
+        detail.Parts.Add(Step("raise", "+1", row.Right - step, () => Skills.RaiseSkill(id), Waits ?? (s.CanNext ? null : NoRaise(s, now == most))));
     }
 
     string NoRaise(in SkillSlotInfo s, bool most)
@@ -438,7 +438,15 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
         Bar.Parts.Add(field);
         int left = detail.Box.Right + M.Gap;
         string build = Skills.TabCount > 0 ? Skills.TabName(Skills.SelectedTab) : "";
-        Bar.Parts.Add(Kit.Button("build", new PhoneRect(left, box.Y, box.Right - left, box.H), build, Skills.TabCount > 0 ? ShowBuilds : null, size: M.Big, row: "title bar"));
+        // the name, and beside it the sign that a list opens
+        var pick = Kit.Button("build", new PhoneRect(left, box.Y, box.Right - left, box.H), null, Skills.TabCount > 0 ? ShowBuilds : null, why: Waits, row: "title bar");
+        int signH = M.S(40), signW = (int)Math.Round(signH * Kit.Font.Shape(PhoneKit.Next));
+        uint ink = pick.Off ? PhoneKit.OffInk : PhoneKit.Ink;
+        Kit.Face(pick, build, M.Big, ink, within: pick.Box with { W = pick.Box.W - signW - M.Gap });
+        double named = pick.Texts.Count == 0 ? 0 : pick.Texts.Max(t => Kit.Width(t.Text, t.Size));
+        int signX = (int)Math.Round(pick.Box.X + (pick.Box.W - signW - M.Gap + named) / 2) + M.Gap;
+        pick.Icons.Add(new PhoneIcon(PhoneKit.Next, new PhoneRect(signX, middle - signH / 2, signW, signH), ink));
+        Bar.Parts.Add(pick);
     }
 
     PhoneRect Below => new(0, Inside.Y, M.Screen.Width, M.Screen.Height - Inside.Y);

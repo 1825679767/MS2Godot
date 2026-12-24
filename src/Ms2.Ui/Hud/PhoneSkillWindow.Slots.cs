@@ -106,7 +106,8 @@ public sealed partial class PhoneSkillWindow
         for (int i = 0; i < tabs.Length; i++) { int page = i; tabs[i] = new("page " + (i + 1), T(OwnKey + "page", i + 1), () => TurnTo(page)); }
         Kit.TabRow(arc.Parts, "pages", new PhoneRect(c.X, c.Y, c.W, M.Button), tabs, Page, M.Big);
         foreach (var p in arc.Parts) p.Keeps = true;
-        if (IsPlacing) arc.Parts.Add(Kit.Text("hint", Own(moving >= 0 ? "swap" : "tap_place"), HintSize, PhoneKit.Yellow, c.X + M.Gap, HintY, width: c.W - 2 * M.Gap));
+        if (IsPlacing) arc.Parts.Add(Kit.Text("hint", Own(moving >= 0 ? "swap" : "tap_place"), HintSize, PhoneKit.Yellow, c.X + c.W / 2,
+            places.Min(p => p.Box.Y) - M.Gap - PhoneKit.LinePitch(HintSize) / 2, PhoneAlign.Middle, c.W - 2 * M.Gap));
         int holds = ChosenSlot >= 0 ? -1 : SlotOf(Chosen), lowest = 0;
         foreach (var (place, box) in places)
         {
@@ -176,8 +177,9 @@ public sealed partial class PhoneSkillWindow
     IReadOnlyList<PhoneKit.Cell> Feet(bool item, int index)
     {
         int from = ChosenSlot >= 0 ? ChosenSlot : SlotOf(Chosen);
-        string why = null;
-        if (from >= 0) { if (!QuickFree(from)) why = Own("fixed_place"); }
+        string why = Waits;
+        if (why != null) { }
+        else if (from >= 0) { if (!QuickFree(from)) why = Own("fixed_place"); }
         else if (index >= 0 && Skills.Skill(index) is { Passive: true }) why = Own("passive");
         else if (index < 0 || !Skills.Skill(index).Learn) why = Own("learn_first");
         else if (!InBook(Chosen)) why = Own("save_first");
@@ -186,7 +188,7 @@ public sealed partial class PhoneSkillWindow
         if (ChosenSlot >= 0)
         {
             int slot = ChosenSlot;
-            cells.Add(new("take out", Own("take_out"), () => TakeOut(slot), QuickFree(slot) ? null : Own("fixed_place"), Key: PutKey(slot)));
+            cells.Add(new("take out", Own("take_out"), () => TakeOut(slot), Waits ?? (QuickFree(slot) ? null : Own("fixed_place")), Key: PutKey(slot)));
         }
         return cells;
     }
@@ -218,7 +220,16 @@ public sealed partial class PhoneSkillWindow
         Mark(detail);
     }
 
-    protected override void PlacingChanged() => Mark(arc);
+    /// <summary>Why a button is off while a slot is waited for: a tap on it only ends the wait.</summary>
+    string Waits => IsPlacing ? Own("tap_place") : null;
+
+    protected override void PlacingChanged()
+    {
+        Mark(arc);
+        Mark(tree);
+        Mark(detail);
+        Mark(Bar);
+    }
 
     // ---- the slots change without the window
 
