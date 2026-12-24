@@ -84,6 +84,8 @@ public sealed class TouchReader
     public bool KeepPage;
     /// <summary>The compact layout: the page goes back to the first <see cref="CompactPageMs"/> after the last skill. Else it stays.</summary>
     public bool PageReturns;
+    /// <summary>The compact layout: the page stays for now, whatever the option says.</summary>
+    public bool HoldPage;
     public bool CameraDrag = true;
 
     public int Page { get; private set; }
@@ -436,7 +438,7 @@ public sealed class TouchReader
                 Send(TouchAct.ButtonLong, f.Button);
             }
         }
-        if (onArc) pageSince = now;
+        if (onArc || HoldPage && Layout.IsCompact) pageSince = now;
         else if (Page != 0 && (Layout.IsCompact ? PageReturns && now - pageSince >= CompactPageMs : !KeepPage && now - pageSince >= PageMs)) SetPage(0);
     }
 

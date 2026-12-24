@@ -174,6 +174,21 @@ public class TouchCompactTests
         Assert.That(reader.Page, Is.Zero);
     }
 
+    /// <summary>A skill dragged out of its window goes to the page that shows: it must not turn under the finger.</summary>
+    [Test]
+    public void ThePageStaysWhileTheSkillWindowOrTheBagIsOpen()
+    {
+        reader.PageReturns = reader.HoldPage = true;
+        Along(TouchButton.Slot4, 1, 0);
+        reader.Tick(60_000);
+        Assert.That(reader.Page, Is.EqualTo(1));
+        reader.HoldPage = false;
+        reader.Tick(60_000 + TouchReader.CompactPageMs - 1);
+        Assert.That(reader.Page, Is.EqualTo(1), "5 s from the closing on");
+        reader.Tick(60_000 + TouchReader.CompactPageMs);
+        Assert.That(reader.Page, Is.Zero);
+    }
+
     [Test]
     public void AnotherLayoutStartsOnItsFirstPage()
     {

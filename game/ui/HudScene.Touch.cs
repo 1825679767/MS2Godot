@@ -356,6 +356,7 @@ public partial class HudScene
         if ((TouchContextChanged(delta) || windows > touchWindows) && touchReader.AnyFinger) touchReader.ReleaseAll();
         touchWindows = windows;
 
+        touchReader.HoldPage = touchHidBar == null;     // a skill or an item may be on its way to a slot of the page that shows
         touchReader.Tick(Time.GetTicksMsec());
         while (touchReader.Next(out var e)) DoTouch(e, vp);
         touchKeys.Frame();

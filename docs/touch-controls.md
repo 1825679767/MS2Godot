@@ -33,7 +33,7 @@ version. The option "Compact controls" switches between the two at any time.
 | menu | one icon in the menu's corner. A tap opens the other icons, the portrait, the row of buttons at the top, the map's bar and the level-up icon. A second tap, a tap into the world or a window that opens closes them. A red mark on the icon says that something in there wants a look (unread mail, points to spend, a finished mission, a new entry); new items in the bag alone do not count |
 | minimap | small and without names. A tap opens the large one over the left half, a second tap closes it |
 | buffs | at most five beside the health globe, the harmful ones first and then by the time left; the last place counts the rest. A tap on the globe shows all, a second tap puts them away |
-| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill) |
+| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill, not while the skill window or the bag is open) |
 | next target | a flick on the attack button, or a tap on the monster |
 | items | one button. A tap uses the first item, holding it the second one |
 | use | shows only when there is something to use |
