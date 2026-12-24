@@ -109,5 +109,18 @@ public class LanguageWaitSiteTests
         Assert.That(Block(line, "public override void _Process("), Does.Contain("FitsNow()"));
     }
 
+    /// <summary>A game scene started without the setup step, or after a setup whose tables failed: the tables are built once per
+    /// data folder, under the loading screen or before the scene's first reader, so no window parses one on the main thread later.</summary>
+    [Test]
+    public void AStartWithoutTheSetupStepBuildsTheTablesBeforeTheirFirstReader()
+    {
+        InOrder("the field's load", Source("scripts", "Field.cs"), "DataCache.BuildTablesOnce(packs);", "FieldData.FindById(", "GameTables.Shared(");
+        InOrder("the game scene", Source("ui", "HudScene.cs"), "DataCache.BuildTablesOnce(assets.Packs);", "xblockFieldId = XblockFieldId();");
+        InOrder("the start through the login", Block(Source("flow", "GameFlow.cs"), "public override void _Process(double delta)"),
+            "GameOptions.ApplyPendingLanguage();", "DataCache.TablesOnce(PackSet.Shared(data)) is { IsCompleted: false }) return;", "ChangeSceneToFile(GameScene)");
+        var cache = Source("scripts", "DataCache.cs");
+        InOrder("BuildTablesOnce", Block(cache, "static void BuildTablesOnce(PackSet packs, QuestConfig quests)"), "tablesTried == packs.DataDir", "BuildTables(", "tablesTried = packs.DataDir;");
+        InOrder("the setup's build", Block(cache, "static List<string> Build(PackSet packs, QuestConfig quests, System.Action<string, double> progress, bool again)"),
+            "BuildTables(", "tablesTried = packs.DataDir;");
     }
 }

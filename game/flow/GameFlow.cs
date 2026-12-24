@@ -1127,6 +1127,9 @@ public partial class GameFlow : Node
             }
             GameOptions.ApplyPendingLanguage();
         }
+        // ours: no setup step built the tables (its build failed): built now, off this thread, before the game scene reads them
+        if (loadingFrames == 3 && Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null
+            && DataCache.TablesOnce(PackSet.Shared(data)) is { IsCompleted: false }) return;
         loadingFrames++;
         if (loadingFrames == 4) GetTree().ChangeSceneToFile(GameScene);
         else if (loadingFrames > 4 && GetTree().CurrentScene?.SceneFilePath == GameScene)

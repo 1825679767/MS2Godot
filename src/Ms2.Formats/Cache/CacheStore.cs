@@ -253,7 +253,7 @@ public sealed class CacheStore
             + (ParseMs > 0 ? $" parse {ParseMs:F0} ms" : "") + (WriteMs > 0 ? $" write {WriteMs:F0} ms" : "") + (Diff != null ? $" DIFF {Diff}" : "");
     }
 
-    static readonly List<string> firstUse = new();
+    static readonly List<(string Piece, int Thread)> firstUse = new();
     static int firstUseBuilds;
 
     /// <summary>
@@ -264,7 +264,14 @@ public sealed class CacheStore
     public static int FirstUseBuilds => Volatile.Read(ref firstUseBuilds);
 
     /// <summary>The names of the <see cref="FirstUseBuilds"/> from the <paramref name="from"/>th on, in the order they were built.</summary>
-    public static string[] FirstUsePieces(int from = 0) { lock (firstUse) return firstUse.Skip(from).ToArray(); }
+    public static string[] FirstUsePieces(int from = 0) { lock (firstUse) return firstUse.Skip(from).Select(p => p.Piece).ToArray(); }
+
+    /// <summary>The names of the <see cref="FirstUseBuilds"/> built on the calling thread: asked on the main thread, the tables a frame waited for.</summary>
+    public static string[] FirstUsePiecesHere()
+    {
+        int here = Environment.CurrentManagedThreadId;
+        lock (firstUse) return firstUse.Where(p => p.Thread == here).Select(p => p.Piece).ToArray();
+    }
 
     /// <summary>
     /// The piece from its cache file, else from <paramref name="parse"/> (and the file is written for the next session).
@@ -318,7 +325,7 @@ public sealed class CacheStore
         catch (Exception e) { outcome.Diff = "not written: " + e.GetType().Name + ": " + e.Message; }   // the parse is returned all the same
         outcome.WriteMs = sw.Elapsed.TotalMilliseconds;
         outcome.Allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        lock (firstUse) { firstUse.Add(piece); Volatile.Write(ref firstUseBuilds, firstUse.Count); }
+        lock (firstUse) { firstUse.Add((piece, Environment.CurrentManagedThreadId)); Volatile.Write(ref firstUseBuilds, firstUse.Count); }
         return fresh;
     }
 
