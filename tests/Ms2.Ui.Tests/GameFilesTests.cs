@@ -393,7 +393,60 @@ public class GameFilesTests
         Assert.That(ServerStart.Take(dir, new[] { ServerStart.Argument + new string('a', 32) }, Now), Is.Null, "a damaged one is a start as always");
     }
 
+    [Test]
+    public void AStartThatNamesItsOwnServerLeavesTheOneByHand()
+    {
+        Left().LeaveForHand(dir);
+        foreach (string own in new[] { "--ip=192.0.2.8", "--ticket=x", ServerStart.Argument + "../servers", ServerStart.Argument + new string('b', 32) })
+            Assert.That(ServerStart.Take(dir, new[] { own }, Now), Is.Null, own);
+        Assert.That(ServerStart.Take(dir, new[] { "--nav" }, Now)?.Folder, Is.EqualTo(Global));
+    }
+
+    /// <summary>The line a Windows program gets, cut as the system cuts it (CommandLineToArgvW).</summary>
+    static List<string> Cut(string line)
+    {
+        var (args, now, quoted, any) = (new List<string>(), new System.Text.StringBuilder(), false, false);
+        for (int i = 0; i < line.Length; i++)
+        {
+            int n = 0;
+            while (i < line.Length && line[i] == '\\') { n++; i++; }
+            if (n > 0) any = true;
+            if (i < line.Length && line[i] == '"')
+            {
+                now.Append('\\', n / 2);
+                if (n % 2 == 1) now.Append('"'); else quoted = !quoted;
+                any = true;
+                continue;
+            }
+            now.Append('\\', n);
+            if (i == line.Length) break;
+            if (!quoted && (line[i] is ' ' or '\t')) { if (any) args.Add(now.ToString()); now.Clear(); any = false; continue; }
+            now.Append(line[i]);
+            any = true;
+        }
+        if (any) args.Add(now.ToString());
+        return args;
+    }
+
+    [Test]
+    public void AWindowsProgramGetsTheArgumentsAsTheyWere()
+    {
+        var own = new[] { "--log-file", "C:\\my games\\", "C:\\plain\\", "a\"b", "a \"b\\\"", "\\\\pc\\share (2)\\\\", "", "a\tb\\", "k=\uac00\\", "--" };
+        // what the engine does with each (OS_Windows::_quote_command_line_argument)
+        static string Engine(string a) => a.IndexOfAny(" &()[]{}^=;!'+,`~".ToCharArray()) >= 0 ? "\"" + a + "\"" : a;
+        static List<string> Got(string[] own, Func<string, string> with) => Cut(string.Join(' ', ServerStart.Arguments(own.Select(with), "w").Select(Engine)));
+        Assert.That(Got(own, ServerStart.ForWindows), Is.EqualTo(own.Append(ServerStart.Argument + "w")));
+        Assert.That(Got(new[] { "C:\\my games\\" }, a => a), Has.Count.EqualTo(1), "without it the word is lost in the folder");
+    }
+
     // ---- the folder
+
+    [Test]
+    public void ACutPathHasNoHalfLetter()
+    {
+        for (int i = 0; i < 3; i++)
+            Assert.That(GameFolder.End("/x/" + new string('a', i) + string.Concat(Enumerable.Repeat("\ud83c\udf41", 30)) + "/Data").EnumerateRunes(), Has.None.EqualTo(System.Text.Rune.ReplacementChar));
+    }
 
     [TestCase("/opt/games/GMS2/Data", "\u2026/GMS2/Data")]
     [TestCase("C:\\GMS2\\Data\\", "\u2026/GMS2/Data")]

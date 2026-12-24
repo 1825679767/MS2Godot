@@ -30,12 +30,12 @@ public static class RunFiles
         lock (gate)
         {
             if (taken) return;
-            start = ServerStart.Take(ProjectSettings.GlobalizePath(Dir), OS.GetCmdlineUserArgs(), DateTime.UtcNow);
+            start = ServerStart.Take(ProjectSettings.GlobalizePath(Dir), OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()), DateTime.UtcNow);
             folder = string.IsNullOrEmpty(start?.Folder) ? null : start.Folder;
-            taken = true;
             if (start != null) EngineCalls.Print("game files: started again for a server, with " + (folder == null ? "the common files" : "its own files"));
+            WaitFor(start?.From ?? 0);
+            taken = true;
         }
-        WaitFor(start?.From ?? 0);
     }
 
     static readonly TimeSpan MostWait = TimeSpan.FromSeconds(5);
@@ -47,6 +47,8 @@ public static class RunFiles
         try
         {
             using var p = System.Diagnostics.Process.GetProcessById(before);
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            if (p.ProcessName != self.ProcessName) return;      // another program has its number by now
             if (!p.WaitForExit(MostWait)) EngineCalls.Warn("game files: the client before this one is still there");
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }      // it is gone
@@ -116,8 +118,8 @@ public static class RunFiles
                 var all = System.IO.File.ReadAllText("/proc/self/cmdline").Split('\0');
                 return all.Skip(1).Take(all.Length - 2).ToArray();       // each ends with a zero
             }
-            catch (System.IO.IOException) { }
-        if (OperatingSystem.IsWindows()) return System.Environment.GetCommandLineArgs().Skip(1).ToArray();
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+        if (OperatingSystem.IsWindows()) return System.Environment.GetCommandLineArgs().Skip(1).Select(ServerStart.ForWindows).ToArray();
         return OS.GetCmdlineArgs().Append("--").Concat(OS.GetCmdlineUserArgs()).ToArray();
     }
 }

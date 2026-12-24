@@ -57,7 +57,12 @@ public static class GameFolder
     {
         var names = (dir ?? "").Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
         string end = string.Join('/', names.TakeLast(2));
-        if (end.Length > MostLetters) return "\u2026" + end[^(MostLetters - 1)..].TrimStart('/');
+        if (end.Length > MostLetters)
+        {
+            int cut = end.Length - (MostLetters - 1);
+            if (char.IsLowSurrogate(end[cut])) cut++;       // no half of a letter
+            return "\u2026" + end[cut..].TrimStart('/');
+        }
         return names.Length > 2 ? "\u2026/" + end : end;
     }
 }

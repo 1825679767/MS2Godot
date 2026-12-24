@@ -48,28 +48,41 @@ public sealed class ServerStart
         Ms2.Formats.Options.AtomicFile.Write(PathOf(dir, word), JsonSerializer.Serialize(this));
     }
 
-    /// <summary>What was left for a client with these arguments, once; null = a start as always.</summary>
+    /// <summary>What was left for a client with these arguments, once; null = a start as always. A start that names a word or a server
+    /// itself is not the one by hand that a client left something for.</summary>
     public static ServerStart Take(string dir, IEnumerable<string> args, DateTime utc)
     {
         if (!Directory.Exists(dir)) return null;
-        string given = args.LastOrDefault(a => a.StartsWith(Argument, StringComparison.Ordinal))?[Argument.Length..];
+        var all = args.ToList();
+        string given = all.LastOrDefault(a => a.StartsWith(Argument, StringComparison.Ordinal))?[Argument.Length..];
         // only a word as it was made: never a path
-        if (given != null && !(given.Length == 32 && given.All(char.IsAsciiHexDigitLower))) given = null;
+        bool none = given != null ? !(given.Length == 32 && given.All(char.IsAsciiHexDigitLower)) : all.Any(a => Starts(a, "--ticket=", "--ip="));
         ServerStart start = null;
         try
         {
             string path = PathOf(dir, given ?? ByHand);
-            if (File.Exists(path) && (given != null || utc - File.GetLastWriteTimeUtc(path) is var age && age < HandTime && age > -HandTime))
+            if (!none && File.Exists(path) && (given != null || utc - File.GetLastWriteTimeUtc(path) is var age && age < HandTime && age > -HandTime))
             {
                 string text = File.ReadAllText(path);
                 File.Delete(path);      // before it is used: one that stays would be taken again
                 start = JsonSerializer.Deserialize<ServerStart>(text);
             }
-            foreach (string old in Directory.GetFiles(dir, "*.json"))
-                if (utc - File.GetLastWriteTimeUtc(old) > Forgotten) File.Delete(old);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { start = null; }
+        Sweep(dir, utc);
         return start?.Server == null ? null : start;
+    }
+
+    /// <summary>What nobody came for goes; a file that cannot is no matter of this start.</summary>
+    static void Sweep(string dir, DateTime utc)
+    {
+        try
+        {
+            foreach (string old in Directory.GetFiles(dir, "*.json"))
+                try { if (utc - File.GetLastWriteTimeUtc(old) > Forgotten) File.Delete(old); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -85,6 +98,29 @@ public sealed class ServerStart
         kept.Add(Argument + word);
         return kept.ToArray();
     }
+
+    /// <summary>
+    /// An argument as the engine has to get it on Windows. There a program gets one line and cuts it itself; the engine puts quotes around
+    /// an argument with a blank or one of some signs, and leaves quotes and backslashes in it as they are. A folder that ends in a
+    /// backslash would take the closing quote, and with it the word behind it.
+    /// </summary>
+    public static string ForWindows(string argument)
+    {
+        var s = new System.Text.StringBuilder();
+        int slashes = 0;
+        foreach (char c in argument)
+        {
+            if (c == '"') s.Append('\\', slashes + 1);        // those before a quote count twice, and one is the quote's own
+            slashes = c == '\\' ? slashes + 1 : 0;
+            s.Append(c);
+        }
+        bool quoted = argument.IndexOfAny(EngineQuotes) >= 0, own = !quoted && (argument.Length == 0 || argument.Contains('\t'));
+        if (quoted || own) s.Append('\\', slashes);
+        return own ? "\"" + s + "\"" : s.ToString();
+    }
+
+    /// <summary>The signs the engine quotes an argument for (OS_Windows::_quote_command_line_argument).</summary>
+    static readonly char[] EngineQuotes = " &()[]{}^=;!'+,`~".ToCharArray();
 
     static bool Starts(string a, params string[] with) => with.Any(w => a.StartsWith(w, StringComparison.Ordinal));
 }
