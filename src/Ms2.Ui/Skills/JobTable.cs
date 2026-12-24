@@ -18,6 +18,8 @@ public sealed class JobSkillData
     public bool IsLearn;
     /// <summary>GMS2 only: the level of the &lt;learn&gt; block that lists the skill (0 = none; the KMS table has no such value).</summary>
     public int LearnLevel;
+    /// <summary>GMS2 only: the row's subJobCode (m_skillSubJob, jobtable_gms2.cpp:179-190), 0 without one.</summary>
+    public int SubJobCode;
     /// <summary>
     /// GMS2 only: a row without a uiPosition, a job skill the skill window's tree leaves out. INFERRED (the GMS2 exe is not
     /// decompiled; every KMS row has a uiPosition): in the GMS2 table/job.xml the rows without one are 20000001 and 20000011
@@ -65,6 +67,7 @@ public sealed class JobSkillData
             SkillId = Xml.UInt(e, "main"),
             UiHighlight = Xml.Bool(e, "uiHighlight"),
             JobLevel = e.Attribute("subJobCode") != null ? 2 : 1,
+            SubJobCode = Xml.Int(e, "subJobCode"),
             OutOfTree = e.Attribute("uiPosition") == null,
         };
         if (e.Attribute("uiPosition") is { } p)
@@ -129,6 +132,8 @@ public sealed class JobSkillData
 public sealed class JobData
 {
     public int JobGroupId;
+    /// <summary>Read from the GMS2 &lt;job code&gt; row (<see cref="LoadGms2"/>): the job system follows that client's rules.</summary>
+    public bool IsGms2;
     public int SubJob1, SubJob2;
     public uint StartField = 2000001;
     /// <summary>m_defaultWeaponSlot (+0x20, ctor @:140 = 1; "defaultWeaponSlot", :149): the magic scroll tab's first weapon slot.</summary>
@@ -165,21 +170,21 @@ public sealed class JobData
 
     /// <summary>
     /// The GMS2 &lt;job code&gt; (table/job.xml): &lt;skills&gt;&lt;skill main sub uiPosition maxLevel quickSlotPriority [subJobCode]&gt;, the
-    /// learnt skills in &lt;learn&gt;&lt;skill id&gt;. A skill with a subJobCode is put in the second rank's tree (JobLevel 2): inferred from the data (every subJobCode in the file is a SubJob2 code of jobgroup.xml), not from a client source. The sub jobs of the group
+    /// learnt skills in &lt;learn&gt;&lt;skill id&gt;. A skill with a subJobCode is put in the second rank's tree (JobLevel 2): every
+    /// subJobCode in the file is a SubJob2 code of jobgroup.xml, and GetJobRank (@gms 0x1403bbfd0) is that file's subJobLevel. The sub jobs of the group
     /// are in table/jobgroup.xml (subJobLevel 0 and 1 are SubJob1 and SubJob2), passed in <paramref name="subJobs"/>.
     /// </summary>
     internal static JobData LoadGms2(XElement e, Dictionary<uint, ushort> maxLevels, Dictionary<int, int[]> subJobs)
     {
-        var j = new JobData { JobGroupId = Xml.Int(e, "code") };
+        var j = new JobData { JobGroupId = Xml.Int(e, "code"), IsGms2 = true };
         if (subJobs != null && subJobs.TryGetValue(j.JobGroupId, out var sj)) { j.SubJob1 = sj[0]; j.SubJob2 = sj[1]; }
         j.LoadCharacterSound(e);
         if (e.Attribute("startField") != null) j.StartField = Xml.UInt(e, "startField");
-        // <learn level="N"><skill id>: every row is learnt with the rank. The KMS table has the same set as isLearn="1" (job 1:
-        // 10000001, 10000011, 10000041 are learnt at the start, UsedPoint 0), and the fork's base skills are every learn row;
-        // N is kept in LearnLevel only.
+        // <learn level="N"><skill id> (JobData::Load @gms 0x1403b9b60, jobtable_gms2.cpp:212-232): the skills learnt without a
+        // point, from character level N on (JobSystem.UpdateLearnable).
         var learnLevel = new Dictionary<uint, int>();
         foreach (var l in e.Elements("learn"))
-            foreach (var s in l.Elements("skill")) learnLevel.TryAdd(Xml.UInt(s, "id"), Xml.Int(l, "level"));
+            foreach (var s in l.Elements("skill")) learnLevel[Xml.UInt(s, "id")] = Xml.Int(l, "level");   // SetAt: the last row counts
         if (e.Element("skills") is { } skills)
             foreach (var v in skills.Elements("skill"))
             {

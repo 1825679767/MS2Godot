@@ -136,6 +136,8 @@ public sealed class JobSystem
     /// (IsLearn): learnt when the rank reaches its job level, changed when it was not learnt before, its sub skills synced;
     /// then RecalcPoints. The level itself is not read (checked against the exe: the compare is the rank at +0x5c against
     /// GetJobLevel). Refresh's NotifySkill of each learnt skill (jobsystemcli.cpp:182) has no listener here.
+    /// The GMS2 rule (CJobClass::UpdateLearnable @gms 0x1403b6230, jobsystem_gms2.cpp:229) reads the level: learnt from the
+    /// &lt;learn&gt; row's level on when the sub job reaches the skill's subJobCode; changed only for a row with a level.
     /// </summary>
     public void UpdateLearnable(int level)
     {
@@ -143,8 +145,16 @@ public sealed class JobSystem
         {
             if (!s.IsLearn) continue;
             bool was = s.Learned;
-            s.Learned = Rank >= s.JobLevel;
-            s.Changed = !was && s.Learned;
+            if (Job is { IsGms2: true })
+            {
+                s.Learned = level >= s.Data.LearnLevel && SubJob >= s.Data.SubJobCode;
+                s.Changed = !was && s.Learned && s.Data.LearnLevel > 0;
+            }
+            else
+            {
+                s.Learned = Rank >= s.JobLevel;
+                s.Changed = !was && s.Learned;
+            }
             SyncSubSkills(s);
         }
         RecalcPoints();
@@ -197,10 +207,9 @@ public sealed class JobSystem
     /// GMS2 kind short cut (<see cref="SkillData.Gms2NotBookKind"/>) is; then, as KMS, the skill set, the tier option, the
     /// lapenshard level (the GMS2 client's feature 0xe8; INFERRED: KMS 0xd3, the same feature), the sub skill's parent tier and
     /// the book's learnt flag. A KMS row (no GMS2 kinds) uses <see cref="IsBookSkillKind"/> as <see cref="IsLearned"/>.
-    /// STILL-OPEN: the first test, the owner's @0x140ba1b60() == the skill (learnt), is not decoded (it reads the PC's +0x1b20
-    /// block or +0x770 of @0x14097f440); a skill book's skill matching it would read as learnt in the client.
-    /// Kept apart from <see cref="IsLearned"/>, which the casts read: switching those on the GMS2 data to this rule without the
-    /// first test would refuse skills the client lets through it.
+    /// The client's first test, the player's current normal attack skill (jobsystemcli_gms2.cpp:105), is left out here: no skill
+    /// book teaches one. STILL-OPEN: the casts read <see cref="IsLearned"/>, the KMS kinds, on the GMS2 data too; this rule needs
+    /// that first test before they can use it.
     /// </summary>
     public bool IsLearnedGms2(uint id)
     {
