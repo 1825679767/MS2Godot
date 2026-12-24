@@ -104,10 +104,11 @@ public sealed partial class ChainSwing : SkeletonModifier3D
 
     readonly float[] restScale;
 
-    /// <summary>The part's scale changed on the worn model (CPonyTailPhysXHelper::UpdateModelPhysXValues runs again).</summary>
+    /// <summary>The part's scale changed on the worn model (CPonyTailPhysXHelper::UpdateModelPhysXValues runs again). A part of
+    /// size 0 (a hair whose data was never written) draws nothing and swings nothing: its bones have no turn to read.</summary>
     public void SetPartScale(float scale)
     {
-        partScale = scale > 0 ? scale : 1;
+        partScale = scale;
         for (int i = 0; i < boneScale.Length; i++) boneScale[i] = restScale[i] * partScale;
     }
 
@@ -136,6 +137,7 @@ public sealed partial class ChainSwing : SkeletonModifier3D
 
     void Swing(double delta)
     {
+        if (!(partScale > 0)) return;
         var g = skeleton.GlobalTransform;
         float worldScale = g.Basis.X.Length();
         if (!(worldScale > 0)) return;
