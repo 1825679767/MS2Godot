@@ -66,4 +66,27 @@ public partial class HudTests
         t.Let();
         Assert.That(t.Calls, Does.Contain("onMoveField"));
     }
+
+    /// <summary>The list is made anew while a quest's close button shows: the button is gone, and nothing is under the finger there
+    /// that the player does not see.</summary>
+    [Test, GameData]
+    public void CompactTracker_NoCloseButtonStaysBehindWhenTheListIsMadeAnew()
+    {
+        var (t, p) = CompactTracker();
+        object[] Two() => new[] { t.Quest(1, 1), t.Quest(2, 2) };
+        t.Build(Two());
+        p.OpenList(true);
+        t.Frames(20);
+        var row = t.C.Part.Rows[0];
+        var at = t.C.Part.TouchOf(row);
+        t.To(at.X + 140, at.Y + 12);
+        t.Down(); t.Frames(60); t.Let();
+        Assert.That(t.C.Part.Picked(row), Is.True);
+        var close = t.C.Part.TouchOf(row.Close);
+        t.Build(Two());
+        t.Frames(5);
+        _ = t.Calls;
+        t.Click(close.X + close.W / 2, close.Y + close.H / 2 + 8);
+        Assert.That(t.Calls, Does.Contain("onLinkQuestDialog").And.Not.Contain("onClose"));
+    }
 }

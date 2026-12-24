@@ -201,6 +201,7 @@ public sealed partial class NativeQuestGuide : NativeDockPart
         rows.Clear();
         rooms.Clear();
         leasts.Clear();
+        picked = null;
         traced = null;
         if (compact != null) Remember();
         else if (Shows.Traced is { } q) traced = NewRow(q, top: true);
