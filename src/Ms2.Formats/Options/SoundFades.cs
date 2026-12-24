@@ -43,16 +43,24 @@ public sealed class SoundFades
 
     public bool Running => activeCount > 0;
 
-    void SetSlot(int category, int mode, float volume, int ms)
+    bool SetSlot(int category, int mode, float volume, int ms)
     {
-        if ((uint)category >= SoundMix.CategoryCount) return;
-        if (mode == FadeIn && HeldOut(category)) return;   // a held category stays out until the hold ends
+        if ((uint)category >= SoundMix.CategoryCount) return false;
+        if (mode == FadeIn && HeldOut(category)) return false;   // a held category stays out until the hold ends
         if (!slots[category].Active) activeCount++;
         slots[category] = new Fade { Active = true, Mode = mode, Volume = volume, StartMs = clockMs(), PeriodMs = ms };
+        return true;
     }
 
-    /// <summary>StartFadeIn @0x14177ddf0 (:1744-1753): mode 1, the volume the category has now, the timer started.</summary>
-    public void StartFadeIn(int category, int ms) => SetSlot(category, FadeIn, mix.Volume(category), ms);
+    /// <summary>StartFadeIn @0x14177ddf0 (:1744-1753): mode 1, the volume the category has now, the timer started.
+    /// Port: the category goes to 0 in the same call, as the fade's first frame is (ratio 0 of the volume), so the
+    /// volume the caller just applied (the cut scene's and the instrument's reapply come first, as in the client) is not
+    /// heard for the frame before <see cref="Update"/> runs. The caller pushes the mix to the buses after this call.
+    /// A zero-length fade keeps the volume (no ramp to start).</summary>
+    public void StartFadeIn(int category, int ms)
+    {
+        if (SetSlot(category, FadeIn, mix.Volume(category), ms) && ms > 0) mix.SetCategoryVolume(category, 0f);
+    }
 
     /// <summary>StartFadeOut @0x14177dea0 (:1755-1764): mode 2, the volume the category has now, the timer started.</summary>
     public void StartFadeOut(int category, int ms) => SetSlot(category, FadeOut, mix.Volume(category), ms);

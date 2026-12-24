@@ -369,4 +369,82 @@ public class SoundFadeTests
         Assert.That(midOut, Is.EqualTo(0.24f).Within(1e-5f));
         TestContext.Out.WriteLine($"AMB sweep: {totalAmb} events ({zeroFadeIn} with FadeIn==0, {zeroFadeOut} with FadeOut==0)");
     }
+
+    // a fade in starts at 0 on the frame of the call: the reapply that comes before it (cut scene, instrument release) has
+    // written the full volume, and nothing may read it before the first Update
+    [Test]
+    public void TheCutSceneFadeInIsAtZeroOnTheFrameOfTheCallAndRisesWithoutAStep()
+    {
+        fades.CutSceneFade(true, Saved());
+        now += 1000;
+        fades.Update();
+        Assert.That(mix.Volume(2) + mix.Volume(1), Is.Zero, "the movie's fade out is over");
+        fades.CutSceneFade(false, Saved());   // reapply (full volume), then the fade in
+        Assert.That(mix.Volume(2), Is.Zero, "bgm on the frame of the call");
+        Assert.That(mix.Volume(1), Is.Zero, "environment on the frame of the call");
+        Assert.That(mix.MusicVolume, Is.Zero);
+        float lastBgm = 0f, lastEnv = 0f;
+        for (int step = 1; step <= 10; step++)
+        {
+            now += 100;
+            fades.Update();
+            Assert.That(mix.Volume(2), Is.GreaterThanOrEqualTo(lastBgm).And.LessThanOrEqualTo(0.8f), "bgm step " + step);
+            Assert.That(mix.Volume(1), Is.GreaterThanOrEqualTo(lastEnv).And.LessThanOrEqualTo(0.4f), "environment step " + step);
+            lastBgm = mix.Volume(2); lastEnv = mix.Volume(1);
+        }
+        Assert.That(mix.Volume(2), Is.EqualTo(0.8f));
+        Assert.That(mix.Volume(1), Is.EqualTo(0.4f));
+    }
+
+    [Test]
+    public void TheInstrumentReleaseFadeInIsAtZeroOnTheFrameOfTheCall()
+    {
+        fades.StartFadeOut(2, 300);   // the duck
+        now += 300;
+        fades.Update();
+        fades.Reapply(Saved());       // CInstrumentManager::Release: the volumes first
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f), "the reapply puts the saved volume back");
+        fades.StartFadeIn(2, 5000);   // then the fade in
+        Assert.That(mix.MusicVolume, Is.Zero, "no frame at the saved volume");
+        now += 2500;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.4f).Within(1e-5f), "half way after 2.5 s of 5 s");
+    }
+
+    [Test]
+    public void AVolumeChangeDuringTheFadeInTakesTheNewVolumeAndAMuteKeepsTheFadeRunning()
+    {
+        fades.StartFadeIn(2, 1000);
+        now += 400;
+        fades.Update();
+        Assert.That(mix.Volume(2), Is.EqualTo(0.32f).Within(1e-5f));
+        fades.Reapply(Saved(bgm: 0.5f));   // the player moved the slider: the saved volume, as the client's reapply does
+        Assert.That(mix.Volume(2), Is.EqualTo(0.5f), "the new saved volume, never above it");
+        Assert.That(fades.Running, Is.False);
+
+        fades.StartFadeIn(2, 1000);
+        Assert.That(mix.Volume(2), Is.Zero);
+        now += 400;
+        fades.Update();
+        fades.Reapply(Saved(bgm: 0.5f, allMute: true));   // a mute: volume is untouched by it, the mute flag silences
+        Assert.That(mix.Muted(2), Is.True);
+        Assert.That(mix.Gain(2), Is.Zero, "muted during the fade: silent");
+        mix.SetAllMute(false);
+        Assert.That(mix.Gain(2), Is.LessThanOrEqualTo(0.5f), "unmuted again: never above the saved volume");
+    }
+
+    [Test]
+    public void AFadeInThatIsHeldOutOrHasNoLengthLeavesTheVolumeAlone()
+    {
+        fades.CutSceneFade(true, Saved());
+        now += 1000;
+        fades.Update();
+        fades.StartFadeIn(2, 5000);
+        Assert.That(mix.Volume(2), Is.Zero, "held out by the movie: still 0, not started");
+        Assert.That(fades.Running, Is.False);
+        fades.EndCutSceneHold(Saved());
+        Assert.That(mix.Volume(2), Is.EqualTo(0.8f));
+        fades.StartFadeIn(2, 0);
+        Assert.That(mix.Volume(2), Is.EqualTo(0.8f), "no length: nothing to ramp");
+    }
 }
