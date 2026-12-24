@@ -77,7 +77,7 @@ public sealed partial class MeratMarketDialogController
     {
         MyAvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables)
         {
-            Gender = () => PlayerGender() == 0 ? 1 : 0, Job = PlayerJob, Now = Buyer.ServerTime,
+            Gender = () => PlayerGender() == 0 ? 1 : 0, Job = PlayerJob, Now = Buyer.ServerTime, WeaponFilter = () => WeaponFilter,
         };
         PetAvatar = new PetPreviewAvatar(null);
         CubeItem = null;

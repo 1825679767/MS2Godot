@@ -249,10 +249,10 @@ public sealed class ItemPreviewController : UiController
     }
 
     /// <summary>ResolvePackage (@0x141b48f90, uiugcitemeditdialog.cpp:2431-2483) through <see cref="ItemPackagePreview.Resolve"/>
-    /// with the player's gender and job: m_packageItems, m_spData, m_spPackageData and the default-avatar flag.</summary>
+    /// with the player's gender, job and filter: m_packageItems, m_spData, m_spPackageData and the default-avatar flag.</summary>
     bool ResolvePackage(ItemData data)
     {
-        var r = ItemPackagePreview.Resolve(model.Tables, data, model.Player.Gender, model.Player.JobGroup);
+        var r = ItemPackagePreview.Resolve(model.Tables, data, model.Player.Gender, model.Player.JobGroup, WeaponFilter);
         if (r == null) return false;
         packageItems.AddRange(r.Items);
         resolvedData = r.Data;

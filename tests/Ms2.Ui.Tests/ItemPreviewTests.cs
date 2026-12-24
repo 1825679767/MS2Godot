@@ -632,6 +632,74 @@ public class ItemPreviewTests
         Assert.That(byLimit, Is.GreaterThan(0), "the data has items the job limit and the recommendation disagree on");
     }
 
+    /// <summary>ResolvePackage's split (FUN_141b48a20, uiugcitemeditdialog.cpp:2348) over every package of the data: a box limited to a
+    /// job or a gender is the player's or not as a whole, only an item recommended for the job is put on the player's figure, and an item
+    /// for both genders goes to the default figure with the rest when the set is another job's.</summary>
+    [Test]
+    [GameData]
+    public void APackageDressesThePlayerInWhatIsRecommendedForTheJob()
+    {
+        var r = new Rig();
+        var t = r.Model.Tables;
+        int packages = 0, changed = 0;
+        foreach (var d in ItemFunctionSweepTests.ItemIds(packs).Select(id => t.Items.Get(id)))
+        {
+            if (!ItemPackagePreview.IsPackageItem(d)) continue;
+            foreach (var (job, gender) in new[] { (10, 0), (10, 1), (50, 0), (90, 1) })
+            {
+                var p = ItemPackagePreview.Resolve(t, d, gender, job, default);
+                if (p == null || p.Items.Count == 0) continue;
+                packages++;
+                string at = $"package {d.Id} for job {job}, gender {gender}";
+                if (p.UseDefault)
+                {
+                    bool whole = d.HasJobLimit ? !d.IsJobRecommended(job) || !d.IsGenderAllowed(gender) : d.GenderLimit == 1 - gender;
+                    foreach (var e in p.Items)
+                        Assert.That(e.IsJobRecommended(job) && e.GenderLimit == gender, Is.False, $"{at}: {e.Id} is the player's");
+                    if (!whole && p.Items.All(e => e.GenderLimit == 2))
+                        Assert.That(p.Items.Any(e => e.IsJobRecommended(job)), Is.False, $"{at}: items of both genders match each on its own");
+                }
+                else
+                    foreach (var e in p.Items)
+                        Assert.That(e.IsJobRecommended(job) && e.IsGenderAllowed(gender), Is.True, $"{at}: {e.Id} is not for the player");
+                bool Limits(ItemData e) => e.IsJobAllowed(job) && e.IsGenderAllowed(gender);
+                if (p.UseDefault ? p.Items.Any(Limits) : p.Items.Any(e => !Limits(e))) changed++;
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {packages} package previews, {changed} the job limits would dress otherwise");
+        Assert.That(changed, Is.GreaterThan(0));
+    }
+
+    /// <summary>The split's rule for a whole set, on made rows: one item of another job before the player's first makes the items for both
+    /// genders the other figure's, the player's own gender ends the search, and the box's limits go before the items'.</summary>
+    [Test]
+    public void ASetGoesToTheFigureItsItemsAreFor()
+    {
+        ItemData Of(int id, int genderLimit, params int[] jobs)
+        {
+            var d = new ItemData { Id = id, GenderLimit = genderLimit };
+            foreach (int j in jobs) d.RecommendJobs.Add(j);
+            return d;
+        }
+        string Split(ItemData box, params ItemData[] items)
+        {
+            var matched = new List<ItemData>();
+            var others = new List<ItemData>();
+            ItemPackagePreview.SplitEquips(box, items.ToList(), matched, others, 0, 10, default);
+            return string.Join(",", matched.Select(d => d.Id)) + "|" + string.Join(",", others.Select(d => d.Id));
+        }
+        ItemData any = Of(1, 2), knight = Of(2, 2, 10), wizard = Of(3, 2, 30), male = Of(4, 0), female = Of(5, 1);
+        Assert.That(Split(null, any, knight), Is.EqualTo("1,2|"));
+        Assert.That(Split(null, any, wizard), Is.EqualTo("1|3"), "all for both genders: each on its own");
+        Assert.That(Split(null, any, female), Is.EqualTo("|1,5"), "a set of the other gender keeps its shared items");
+        Assert.That(Split(null, any, female, male), Is.EqualTo("1,4|5"), "the player's gender is in it");
+        Assert.That(Split(Of(9, 1), any, male), Is.EqualTo("4|1"), "a box of the other gender");
+        Assert.That(Split(Of(9, 0), any, female), Is.EqualTo("1|5"), "a box of the player's gender");
+        var wizardBox = Of(9, 2, 30);
+        wizardBox.JobLimit.Add(30);
+        Assert.That(Split(wizardBox, any, knight), Is.EqualTo("|1,2"), "a box of another job");
+    }
+
     [Test]
     [GameData]
     public void OppositeGenderEquipUsesDefaultOppositeGenderAvatar()
