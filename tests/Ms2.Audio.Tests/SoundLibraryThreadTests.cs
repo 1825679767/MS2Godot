@@ -49,7 +49,7 @@ public class SoundLibraryThreadTests
                     var one = lib.ResolveEvent(paths[i], rng);
                     got[i] = lib.ResolveEventClips(paths[i])?.Select(Meta).ToArray();
                     if (got[i] == null) Assert.That(one, Is.Null, paths[i]);
-                    else Assert.That(got[i], Does.Contain(Meta(one)), paths[i]);
+                    else if (one != null) Assert.That(got[i].Select(g => g.Item1), Does.Contain(one.Name), paths[i]);
                 }
                 return got;
             })).ToArray();

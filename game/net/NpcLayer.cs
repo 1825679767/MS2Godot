@@ -3296,6 +3296,9 @@ public sealed partial class NpcLayer
 
     /// <summary>PCBase::IsHidden @0x14166cad0 (pcbase.cpp:1175): any hide reason (1, 5 or 10) is set on the object <paramref name="id"/>.</summary>
     public bool IsHidden(int id) => inst.TryGetValue(id, out var i) && i.HideReasons != 0;
+    /// <summary><see cref="IsHidden"/> by a reason of the client's: not by <see cref="BodyLoadingHideReason"/>, this layer's own
+    /// while the body still loads, where the client's object has its body as it is made.</summary>
+    public bool IsHiddenInClient(int id) => inst.TryGetValue(id, out var i) && (i.HideReasons & ~(1 << BodyLoadingHideReason)) != 0;
 
     /// <summary>
     /// StateSpawn::vfunc_3 (statespawn.cpp:94-130) for one frame, and vfunc_5 (:80-92) once the npc left the state some other

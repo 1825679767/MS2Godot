@@ -3304,7 +3304,7 @@ public partial class LiveSession : Node
         remote.OwnPlayer = () => player != null && IsInstanceValid(player) ? player : null;
         remote.OwnBuffAlpha = () => OwnBuffList?.ComputeAlphaBlending() ?? 1f;
         remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); OwnPartsAlpha(a); };
-        remote.PetAdded = OnFieldPetAdded;
+        BindPets(remote);
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);
         if (FieldCubeCells() is { } cubeCells) { BindHomemadeLoopSounds(cubeCells.Functions); cubeCells.Functions.Sounds = new CubeStateSounds(this, remote); }   // vfunc_11's state + homemade loop sounds

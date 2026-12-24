@@ -95,7 +95,7 @@ public class EventFadeInTests
         int checkedCount = 0;
         foreach (var ev in PanLevelTests.Fev(DataSets.Var).AllEvents.Where(e => e.FadeIn >= 500))
         {
-            var clip = lib.ResolveEvent(ev.FullPath);
+            var clip = AudioData.AnyClip(lib, ev.FullPath);
             var pcm = clip == null ? null : MpegDecoder.Decode(clip);
             if (pcm == null) { TestContext.Out.WriteLine($"{ev.FullPath}: no sound"); continue; }
             var b = EventFadeIn.Bytes(pcm, ev.FadeIn, clip.Loops, out int begin, out int end);
