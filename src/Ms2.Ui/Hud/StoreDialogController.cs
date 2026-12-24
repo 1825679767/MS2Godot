@@ -131,6 +131,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// (which holds the mouse wheel), taken in OnLoadInit (@0x141b0f430, uistatuseventlistener.cpp:598) and given back in the
     /// close (vfunc_67 @0x141b0f0c0, :549).</summary>
     readonly KeyLayerHold keys;
+    protected override KeyLayerHold KeyHold => keys;
 
     /// <summary>The window holds its keys.</summary>
     public bool KeysHeld => keys.Held;

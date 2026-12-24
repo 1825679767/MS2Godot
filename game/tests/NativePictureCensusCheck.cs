@@ -14,15 +14,15 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, target bar, item tooltip)
+/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, quest journal, target bar, item tooltip, minimap)
 /// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
 /// <list type="bullet">
 /// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs; every
 /// part asked of a symbol is one it has;</item>
-/// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. The one thing a
-/// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves. A clip named m_mask is
-/// never seen, it only cuts another one, which the windows do themselves.</item>
+/// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. A
+/// picture cannot hold the turned mask of a slot's cooldown clock (the windows draw its disc themselves) nor a polygon; the only
+/// polygons are areas nobody sees and masks (m_mask), whose cutting the windows do themselves.</item>
 /// </list>
 /// Data sets: MS2_DATA, or the folders of MS2_CENSUS_DATA (separated by ':'). Quits with 0 when all hold, else 1.
 /// </summary>
@@ -52,8 +52,10 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, StoreCanvas.BankMovie, StoreCanvas.AskBank, typeof(StoreCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, StoreCanvas.CubeMovie, StoreCanvas.AskCube, typeof(StoreCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, ShopCanvas.Movie, ShopCanvas.Ask, typeof(ShopCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, TargetBarCanvas.Movie, TargetBarCanvas.Ask, typeof(TargetBarCanvas));
         Walk(set, assets, "CommonTooltip", ItemTooltipCanvas.Ask, typeof(ItemTooltipCanvas), typeof(ItemTooltipLayout));
+        Walk(set, assets, MinimapCanvas.Movie, MinimapCanvas.Ask, typeof(MinimapCanvas));
     }
 
     /// <summary>Whether the symbol is a slot's cooldown clock, or has one somewhere inside.</summary>
@@ -63,6 +65,13 @@ public partial class NativePictureCensusCheck : Node
         return layouts.Find(movie, symbol) is { } f && f.Scope.Symbol(f.Id)?["timeline"]?["children"] is JsonArray children
             && children.Select(c => (string)c["name"]).Where(n => !string.IsNullOrEmpty(n)).Distinct().Any(n => HoldsClock(layouts, movie, symbol + "/" + n));
     }
+
+    /// <summary>Whether the polygon of the symbol is not one the player sees: the area it is hit by, or a mask.</summary>
+    static bool OnlyAnArea(NativePictures pics, string symbol, int frame) =>
+        Array.IndexOf(Areas, symbol[(symbol.LastIndexOf('/') + 1)..]) >= 0
+        || !pics.Part(symbol, "seen", static (name, _) => Array.IndexOf(Areas, name) < 0, frame, Transform2D.Identity, nested: frame).Left.Contains("polygon");
+
+    static readonly string[] Areas = { "hitarea", "m_hitarea", "m_mask" };
 
     void Walk(string set, UiAssets assets, string movie, Action<NativePictures> ask, params Type[] naming)
     {
@@ -79,7 +88,7 @@ public partial class NativePictureCensusCheck : Node
             foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
                 if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && art.Pictures.Has(name)) symbols.Add(name);
 
-        if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie)
+        if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie or QuestCanvas.Movie)
             foreach (string name in BagSlotLook.Symbols) if (!art.Pictures.Has(name)) fails.Add($"{at}: no slot picture {name}");
 
         var layouts = new NativeArt(assets);
@@ -97,7 +106,9 @@ public partial class NativePictureCensusCheck : Node
                 {
                     var pic = p.Get(symbol, f, Transform2D.Identity, f);
                     frames++; quads += pic.Quads.Count;
-                    foreach (string what in pic.Left) if (what != "mask" || !HoldsClock(layouts, movie, symbol)) left_.TryAdd($"{symbol}: {what}", $"frame {f}");
+                    foreach (string what in pic.Left)
+                        if (what == "polygon" ? !OnlyAnArea(p, symbol, f) : what != "mask" || !HoldsClock(layouts, movie, symbol))
+                            left_.TryAdd($"{symbol}: {what}", $"frame {f}, children {string.Join(" ", (found.Scope.Symbol(found.Id)?["timeline"]?["children"] as JsonArray)?.Select(c => (string)c["name"] ?? "-").Distinct() ?? [])}");
                 }
                 if (found.Scope.Symbol(found.Id)?["timeline"]?["children"] is JsonArray children)
                     foreach (var c in children)

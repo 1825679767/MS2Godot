@@ -1,0 +1,381 @@
+using Ms2.Quest;
+
+namespace Ms2.Ui.Hud;
+
+/// <summary>The parts of a quest window whose picture changed since it was last drawn.</summary>
+[Flags]
+public enum QuestDirty
+{
+    None = 0, Back = 1, Buttons = 2, Tabs = 4, SubTabs = 8, Filter = 16, ListBar = 32, Paper = 64, Head = 128, Detail = 256, DetailPlace = 512,
+    Actions = 1024, Panel = 2048, Motion = 4096, All = 8191,
+}
+
+/// <summary>One goal of the shown quest: its text (html), and the binding of its item's slot or an empty text.</summary>
+public readonly record struct QuestGoal(string Text, string Binding);
+
+/// <summary>One of the shown quest's buttons: its label's key and the callback it reports. Tooltip: what it explains itself with, null for nothing.</summary>
+public readonly record struct QuestAction(string Name, string Label, string Callback, string Tooltip = null);
+
+/// <summary>
+/// The quest journal without its places: what it shows, what a click does to it and what it reports, the same for every layout
+/// of the window. It holds no quest logic: <see cref="QuestDialogController"/> (UIQuestDialog, uiquestdialog.cpp) fills it through
+/// <see cref="IQuestWindow"/> and gets the player's input back through <see cref="Report"/>, by the same callback names and
+/// arguments as from the movie.
+/// </summary>
+public abstract class QuestWindowState : IQuestWindow
+{
+    public const int Settings = 3;
+
+    // what the window asks of its host
+    /// <summary>A callback of the window to its controller, by the movie's callback name.</summary>
+    public Action<string, object[]> Report;
+    /// <summary>One more quest may be tracked (the callback "CanAdd").</summary>
+    public Func<bool> CanTrack = static () => false;
+    /// <summary>A link in a quest's text was clicked: its address.</summary>
+    public Action<string> LinkAsked;
+    public Action CloseAsked, GuideAsked;
+    /// <summary>A slot's members from the controller; false = no item.</summary>
+    public Func<string, List<(string, object)>, bool> SlotMembers;
+    /// <summary>Makes the window's objects on its host's stage and gives the dialog's entity.</summary>
+    public Func<UiHost, Ms2.Avm2.AsObject> Opening;
+    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>).</summary>
+    public Func<int> ScrollSpeed;
+    /// <summary>Gives the text of a "$key" in the player's language.</summary>
+    public Func<string, string> Translate = static k => k;
+
+    Ms2.Avm2.AsObject IQuestWindow.Open(UiHost host) => Opening(host);
+    public abstract (double Width, double Height) CentredSize { get; }
+
+    // ---- what a layout does about a change
+
+    protected abstract void Mark(QuestDirty what);
+    /// <summary>The rows are other ones, or stand elsewhere.</summary>
+    protected abstract void RowsChanged();
+    /// <summary>One row looks different.</summary>
+    protected abstract void RowChanged(int row);
+    /// <summary>The list goes to a row, as its first one.</summary>
+    protected abstract void ScrollTo(int row);
+    /// <summary>The detail pane shows another quest, from its top.</summary>
+    protected abstract void DetailChanged();
+    /// <summary>What lies under the mouse may have moved.</summary>
+    protected virtual void Moved() { }
+
+    // ---- the categories and the states
+
+    static readonly string[] TabLabels = { "$s_quest_tab_main", "$s_quest_tab_event", "$s_quest_tab_sub", "$s_quest_tab_fame" };
+    public static string TabLabel(int tab) => TabLabels[tab];
+    public string SubTabLabel(int sub) => sub switch
+    {
+        0 => Tab == 0 ? "$s_quest_tab_beginable_epic" : "$s_quest_tab_beginable",
+        1 => "$s_quest_tab_progress",
+        _ => "$s_quest_tab_complete",
+    };
+
+    /// <summary>Whether the faction quests have their category (<see cref="Feature.FameContents"/>).</summary>
+    public bool Factions { get => factions; set { if (value == factions) return; factions = value; Mark(QuestDirty.Tabs); } }
+    bool factions;
+    public int Tabs => factions ? 4 : 3;
+
+    public int Tab { get; private set; }
+    public int SubTab { get; private set; } = 1;
+    /// <summary>The event and faction quests have no list of completed ones.</summary>
+    public int SubTabs => Tab is 1 or 3 ? 2 : 3;
+
+    /// <summary>The controller can show the faction quests without their category too.</summary>
+    public void SetTab(int tab)
+    {
+        if ((uint)tab >= (uint)TabLabels.Length || tab == Tab) return;
+        Tab = tab;
+        SubTab = Math.Min(SubTab, SubTabs - 1);
+        OtherList();
+    }
+
+    public void SetSubTab(int sub)
+    {
+        sub = Math.Clamp(sub, 0, SubTabs - 1);
+        if (sub == SubTab) return;
+        SubTab = sub;
+        OtherList();
+    }
+
+    void OtherList()
+    {
+        Selected = -1;
+        hint = true;
+        Mark(QuestDirty.Tabs | QuestDirty.SubTabs | QuestDirty.Filter | QuestDirty.Paper);
+        ScrollTo(0);
+    }
+
+    static readonly object[] NoArguments = Array.Empty<object>();
+    protected void Tell(string callback) => Report?.Invoke(callback, NoArguments);
+
+    /// <summary>Shows a category; the one that is open is not reported again.</summary>
+    public void PickTab(int tab)
+    {
+        if ((uint)tab >= (uint)Tabs || tab == Tab) return;
+        SetTab(tab);
+        Tell("OnChangeTab");
+    }
+
+    public void PickSubTab(int sub)
+    {
+        if ((uint)sub >= (uint)SubTabs || sub == SubTab) return;
+        SetSubTab(sub);
+        Tell("OnChangeTab");
+    }
+
+    // ---- the filters
+
+    public bool ProperLevel { get; private set; }
+    public bool ProgressOnly { get; private set; }
+    /// <summary>The list in progress leaves out what is done; the other lists leave out low levels.</summary>
+    public bool ProgressOnlyShown => SubTab == 1;
+    /// <summary>The level filter is for quests one can still take: with the completed ones its box shows but is off.</summary>
+    public bool FilterEnabled => SubTab != 2;
+    public bool FilterOn => ProgressOnlyShown ? ProgressOnly : ProperLevel;
+    public string FilterLabel => ProgressOnlyShown ? "$s_quest_list_progress_only" : "$s_quest_list_proper_level";
+
+    public void SetFilters(bool properLevel, bool progressOnly)
+    {
+        if (ProperLevel == properLevel && ProgressOnly == progressOnly) return;
+        (ProperLevel, ProgressOnly) = (properLevel, progressOnly);
+        Mark(QuestDirty.Filter);
+    }
+
+    /// <summary>Turns the filter that shows on or off.</summary>
+    public void PickFilter()
+    {
+        if (!FilterEnabled) return;
+        bool on = !FilterOn;
+        if (ProgressOnlyShown) ProgressOnly = on; else ProperLevel = on;
+        Mark(QuestDirty.Filter);
+        ScrollTo(0);
+        Report?.Invoke(ProgressOnlyShown ? "onSelectProgressOnly" : "onSelectProperLevel", new object[] { on });
+    }
+
+    // ---- the list
+
+    public const string QuestRow = "qd_renderer_questList", ChapterRow = "qd_renderer_chapter", ContinentRow = "qd_renderer_continent", RegionRow = "qd_renderer_region";
+
+    readonly List<QuestLogNode> rows = new();
+    QuestLogNode root;
+    public int RowCount => rows.Count;
+    public QuestLogNode Row(int row) => rows[row];
+    /// <summary>The selected row, -1 for none.</summary>
+    public int Selected { get; private set; } = -1;
+    public int SelectedId => (uint)Selected < (uint)rows.Count ? (int)rows[Selected].Id : 0;
+
+    public static bool IsOpen(QuestLogNode n) => n.Type == QuestLogTree.TypeOpen;
+    /// <summary>The row has a box that turns its tracking on and off.</summary>
+    public static bool HasCheck(QuestLogNode n) => n.Renderer == QuestRow && n.Progress;
+    public static bool CanCheck(QuestLogNode n) => HasCheck(n) && n.ForceRegist == 0;
+    public static bool Checked(QuestLogNode n) => n.Regist != 0 || n.ForceRegist != 0;
+    /// <summary>The row has the mark of a new quest; a done quest has none, as in the original window.</summary>
+    public static bool HasNew(QuestLogNode n) => n.IsNew != 0 && n.Progress;
+    /// <summary>The sign at a quest row's end: a quest that is not in progress has the one of a done quest.</summary>
+    public static string StateOf(QuestLogNode n) => n.Progress ? n.Icon : "complete";
+
+    public void SetList(QuestLogNode list)
+    {
+        bool had = Selected >= 0 && Selected < rows.Count;
+        var (quest, chapter) = had ? (rows[Selected].Id, rows[Selected].Chapter) : (0u, 0);
+        root = list;
+        Fill();
+        // the selection goes with its quest or chapter, not with the place it had
+        Selected = !had || quest == 0 && chapter == 0 ? -1 : rows.FindIndex(n => n.Id == quest && n.Chapter == chapter);
+        RowsChanged();
+        if (hint) Mark(QuestDirty.Paper);     // it says so when there is nothing to pick
+    }
+
+    void Fill()
+    {
+        rows.Clear();
+        if (root?.Nodes == null) return;
+        foreach (var n in root.Nodes)
+        {
+            rows.Add(n);
+            if (IsOpen(n) && n.Nodes != null) rows.AddRange(n.Nodes);
+        }
+    }
+
+    public int RowOf(int quest) => quest == 0 ? -1 : rows.FindIndex(n => n.Id == (uint)quest);
+
+    void Select(int row)
+    {
+        if (row == Selected) return;
+        int before = Selected;
+        Selected = row;
+        if (before >= 0) RowChanged(before);
+        if (row >= 0) RowChanged(row);
+    }
+
+    void SetHint(bool on) { if (hint != on) { hint = on; Mark(QuestDirty.Paper); } }
+
+    public void SelectRow(int row)
+    {
+        if (row < 0 || row >= rows.Count) { Select(-1); return; }
+        ScrollTo(row);
+        if (rows[row].Renderer == QuestRow) PickQuest(row); else Select(row);
+    }
+
+    void PickQuest(int row)
+    {
+        uint id = rows[row].Id;
+        Select(row);
+        SetHint(false);
+        Report?.Invoke("OnSelectQuest", new object[] { id });
+    }
+
+    /// <summary>A click on a row: a quest shows its detail, a chapter opens or closes.</summary>
+    public void PickRow(int row)
+    {
+        if ((uint)row >= (uint)rows.Count) return;
+        var n = rows[row];
+        if (n.Renderer == QuestRow) { PickQuest(row); return; }
+        if (n.Renderer != ChapterRow) { Select(row); return; }     // a heading takes the mark, no more
+        n.Type = IsOpen(n) ? QuestLogTree.TypeClosed : QuestLogTree.TypeOpen;
+        Fill();
+        Selected = row;
+        SetHint(true);
+        RowsChanged();
+        Report?.Invoke("OnSelectChapter", new object[] { n.Chapter });
+    }
+
+    /// <summary>A click on a row's box: tracks the quest or stops that, and shows it. One more than may be tracked is told so.</summary>
+    public void PickCheck(int row)
+    {
+        if ((uint)row >= (uint)rows.Count) return;
+        var n = rows[row];
+        if (!CanCheck(n)) { PickRow(row); return; }
+        bool on = n.Regist == 0;
+        if (on && !CanTrack())
+        {
+            on = false;
+            Tell("ShowLimitMessage");
+        }
+        n.Regist = on ? 1 : 0;
+        RowChanged(row);
+        Report?.Invoke("onRegister", new object[] { n.Id, on });
+        // the answer may have come at once, with other rows
+        int at = RowOf((int)n.Id);
+        if (at >= 0) PickQuest(at);
+    }
+
+    // ---- the detail pane
+
+    /// <summary>The shown quest's id, 0 for none.</summary>
+    public uint Id { get; private set; }
+    public string Title { get; private set; } = "";
+    public string Level { get; private set; } = "";
+    public string Date { get; private set; } = "";
+    /// <summary>The quest's story, html.</summary>
+    public string Story { get; private set; } = "";
+    /// <summary>An epic quest's ribbon shows.</summary>
+    public bool Main { get; private set; }
+    /// <summary>The quest is in progress: the pane leaves room for its buttons.</summary>
+    public bool InProgress { get; private set; }
+    readonly List<QuestGoal> goals = new();
+    readonly List<QuestAction> actions = new();
+    public IReadOnlyList<QuestGoal> Goals => goals;
+    public IReadOnlyList<QuestAction> Actions => actions;
+    public readonly RewardRows Rewards = new();
+
+    /// <summary>The buttons the client's rules (AddButtons, uiquestdialog.cpp:1483) can give a quest.</summary>
+    static readonly QuestAction[] AllActions =
+    {
+        new("giveup", "$s_quest_giveup", "onGiveUpQuest"),
+        new("gotoNpc", "$s_quest_guide_move_field", "onGotoNpc"),
+        new("gotoDungeon", "$s_quest_guide_move_dungeon", "onGotoDungeon", "$s_quest_guide_tooltip_goto_dungeon"),
+        new("gotoReEntry", "$s_quest_guide_move_reentry", "onGotoReEntry"),
+        new("gotoDispatch", "$s_quest_guide_dispatch", "onGotoDispatch"),
+        new("partyFind", "$s_quest_guide_party_find", "onGotoFindParty", "$s_quest_guide_tooltip_party_search"),
+        new("partyFindCancel", "$s_quest_guide_party_find_cancel", "onGotoFindPartyCancel"),
+    };
+    /// <summary>The labels of all buttons a quest can have.</summary>
+    public static IEnumerable<string> ActionLabels => AllActions.Select(a => a.Label);
+
+    public void SetDetail(QuestInfoObject d)
+    {
+        Id = d["id"] switch { uint u => u, int i => (uint)i, _ => 0 };
+        (Title, Level, Date, Story) = (Text(d, "title"), Text(d, "level"), Text(d, "date"), Text(d, "story"));
+        Main = d["main"] is true;
+        InProgress = d["progress"] is true;
+        goals.Clear();
+        if (d["summary"] is IReadOnlyList<object> summary)
+            foreach (var o in summary) if (o is QuestInfoObject goal) goals.Add(new(Text(goal, "condition"), Text(goal, "binding")));
+        actions.Clear();
+        if (d["gotoButton"] is IReadOnlyList<object> names)
+            foreach (var name in names) foreach (var a in AllActions) if (a.Name == name as string) actions.Add(a);
+        Rewards.Read(d["reward"] as QuestInfoObject, Translate);
+        if (Id != 0) SetHint(false);
+        DetailChanged();
+        Mark(QuestDirty.Head | QuestDirty.Detail | QuestDirty.DetailPlace | QuestDirty.Actions);
+        Moved();
+    }
+
+    static string Text(QuestInfoObject o, string name) => o[name] as string ?? "";
+
+    /// <summary>Presses one of the shown quest's buttons.</summary>
+    public void PickAction(int action)
+    {
+        if ((uint)action < (uint)actions.Count && Id != 0) Report?.Invoke(actions[action].Callback, new object[] { Id });
+    }
+
+    bool hint = true;
+    /// <summary>The pane asks for a quest to be picked.</summary>
+    public bool Hint => hint && Id == 0;
+    public string HintText => (SubTab, rows.Count > 0) switch
+    {
+        (0, true) => "$s_quest_select_beginable",
+        (0, false) => "$s_quest_select_no_beginable",
+        (1, true) => "$s_quest_select_quest",
+        (1, false) => "$s_quest_find_new_quest",
+        (_, true) => "$s_quest_select_complete_quest",
+        _ => "$s_quest_no_have_quest",
+    };
+    public void ShowHint() => SetHint(true);
+
+    // ---- the item slots of the goals and rewards
+
+    readonly List<(string, object)> members = new(48);
+    /// <summary>Reads what a slot shows.</summary>
+    public void ReadSlot(string binding, BagSlotLook look)
+    {
+        members.Clear();
+        look.Read(SlotMembers != null && SlotMembers(binding, members) && BagSlotLook.Text(members, "iconPath") is { Length: > 0 } ? members : null);
+    }
+
+    // ---- the guide button and the indicator options
+
+    public bool Guide { get; private set; }
+    public void SetGuide(bool shown) { if (Guide != shown) { Guide = shown; Mark(QuestDirty.Buttons); Moved(); } }
+
+    readonly bool[] settings = new bool[Settings];
+    static readonly string[] SettingNames = { "epic", "world", "repeat" };
+    public bool Setting(int box) => settings[box];
+    public static string SettingLabel(int box) => "$s_quest_setting_" + SettingNames[box];
+    public static string SettingTooltip(int box) => "$s_quest_setting_tooltip_" + SettingNames[box];
+    public bool SettingsOpen { get; private set; }
+
+    public void SetSettings(bool epic, bool world, bool repeat)
+    {
+        (settings[0], settings[1], settings[2]) = (epic, world, repeat);
+        Mark(QuestDirty.Panel);
+    }
+
+    public void ToggleSettings() { SettingsOpen = !SettingsOpen; Mark(QuestDirty.Panel | QuestDirty.Buttons); Moved(); }
+
+    public void PickSetting(int box)
+    {
+        if ((uint)box >= Settings) return;
+        settings[box] = !settings[box];
+        Mark(QuestDirty.Panel);
+    }
+
+    /// <summary>Saves the indicator options and closes them.</summary>
+    public void SaveSettings()
+    {
+        if (SettingsOpen) ToggleSettings();
+        Report?.Invoke("onOkSetting", new object[] { settings[0], settings[1], settings[2] });
+    }
+}

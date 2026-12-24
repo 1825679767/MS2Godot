@@ -48,6 +48,39 @@ public sealed class QuestShotState : IQuestState
         foreach (int id in inProgress) records[id] = new QuestRecord(id, 1, ++start, 0, tracking, false, false);
     }
 
+    readonly HashSet<int> startable;
+
+    QuestShotState(QuestTable table, int playerLevel, HashSet<int> startable) => (this.table, PlayerLevel, this.startable) = (table, playerLevel, startable);
+
+    /// <summary>
+    /// A long-played character: of the chapters with a name, in the table's order and over all quest kinds, every third has all its
+    /// quests rewarded, every third its first quest rewarded, the next in progress and tracked and the one after it ready to hand in,
+    /// and the last third can be begun.
+    /// </summary>
+    public static QuestShotState Played(QuestTable table, int playerLevel)
+    {
+        var begin = new HashSet<int>();
+        var s = new QuestShotState(table, playerLevel, begin);
+        var seen = new Dictionary<int, int>();      // each kind takes its turns by itself
+        foreach (int chapter in table.ChapterIds)
+        {
+            if (table.ChapterText(chapter) == null || table.IsTutorial(chapter)) continue;
+            var ids = table.QuestIdsByChapter(chapter);
+            if (ids.Count == 0 || table.Quest(ids[0]) is not { Level: > 0 } first) continue;
+            int turn = seen[first.Type] = seen.GetValueOrDefault(first.Type) + 1;
+            if (turn % 3 == 1) foreach (uint id in ids) s.Add((int)id, 2, 0, false);
+            else if (turn % 3 == 0) begin.Add((int)ids[0]);
+            else if (ids.Count == 1) s.Add((int)ids[0], 1, 0, false);
+            else
+            {
+                s.Add((int)ids[0], 2, 0, false);
+                s.Add((int)ids[1], 1, turn < 60 ? 1 : 0, false);
+                if (ids.Count > 2) s.Add((int)ids[2], 1, 0, true);
+            }
+        }
+        return s;
+    }
+
     void Add(int id, int state, int tracking, bool complete) =>
         records[id] = new QuestRecord(id, state, id, state == 2 ? id : 0, tracking, complete, false);
 
@@ -56,6 +89,7 @@ public sealed class QuestShotState : IQuestState
 
     public bool CanStart(int questId)
     {
+        if (startable != null) return startable.Contains(questId);
         var d = table.Quest(questId);
         if (d == null || d.Level == 0 || records.ContainsKey(questId)) return false;
         var ids = table.QuestIdsByChapter(d.Chapter);

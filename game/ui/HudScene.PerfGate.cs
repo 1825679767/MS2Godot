@@ -225,11 +225,12 @@ public partial class HudScene
             int k = s / 100, r = s % 100;   // k = 0: the first open; 1..GateRepeats: repeats; each 100 frames: open, close at 50
             // each open starts GateQuiet frames after a collection (the previous open's kept-objects one, or the idle's):
             // the engine objects that collection's finalizers queued are freed by then, outside the window
-            if (r == 0) { gateOpen = GateMark.Now(); PerfToggle(d, true); }
+            if (r == 0) { GateDumpOpen(); gateOpen = GateMark.Now(); PerfToggle(d, true); }
             else if (r == GateOpenFrames)
             {
                 var end = GateMark.Now();
                 var o = GateDelta(gateOpen, end);
+                GateDumpOpened(o, d);
                 // the engine objects the open left alive: counted after a collection, so the wrappers a collection in
                 // the window happened to finalize (or not) do not move the count
                 GateCollect();
@@ -375,7 +376,7 @@ public partial class HudScene
     };
 
     Dictionary<Type, int> gateCensus;
-    bool gateChurn, gateMove;
+    bool gateChurn, gateMove, gateTurn;
     int gateChurnFrame;
     Player gatePlayer;
     World.NpcPresence gatePresence;
@@ -387,7 +388,8 @@ public partial class HudScene
     /// HP bar change on one of the 4 nearest npcs every 20, a hit on the own PC every 45 (the name tags are always on), and
     /// every frame a guide arrow's lookups of the closed inventory (by id and by name). With
     /// <paramref name="move"/> the player also walks a fixed loop (a second a side, scripted input: with --fixed-fps the
-    /// path is the same every run).
+    /// path is the same every run). MS2_PERF_GATE_TURN=1 (off by default, not for baselines) also turns the camera once round
+    /// the player in it, so the objects in front of the camera fade out and back all the time.
     /// </summary>
     void GateLiveStart(string name, bool move)
     {
@@ -401,6 +403,7 @@ public partial class HudScene
         }
         gateNear ??= new();
         gateMove = move;
+        gateTurn = move && TestHooks.Env(Hook.PERF_GATE_TURN) == "1";
         gateChurnFrame = 0;
         if (move && gatePlayer != null) gatePlayer.ScriptDriven = true;
         GateCollect();   // the setup's own wrappers (FindPlayer, FindChild, the sort, Stance) are not the window's
@@ -425,6 +428,7 @@ public partial class HudScene
         }
         if (gateMove && gatePlayer != null)
             gatePlayer.Input2 = (f / 60 % 4) switch { 0 => new Vector2(0, 1), 1 => new Vector2(1, 0), 2 => new Vector2(0, -1), _ => new Vector2(-1, 0) };
+        if (gateTurn) Field.Active?.TurnCamera(Mathf.Tau / 300);
         if (f % 30 == 0) ChatLog.AddSystemLine(GateChat[f / 30 % GateChat.Length], Ms2.Ui.Hud.TalkKind.SystemNotice);
         if (f % 20 == 5 && gateNear.Count > 0 && gatePresence != null)
         {

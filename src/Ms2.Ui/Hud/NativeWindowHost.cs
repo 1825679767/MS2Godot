@@ -100,6 +100,8 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual string SlotAt(double x, double y) => null;
     /// <summary>The title bar lies at a place of the window: the mouse is the move cursor there.</summary>
     protected virtual bool BarAt(double x, double y) => false;
+    /// <summary>A link of a text lies at a place of the window.</summary>
+    protected virtual bool LinkAt(double x, double y) => false;
     /// <summary>A press on the window brings it over the other dialogs.</summary>
     protected virtual bool RaisedByPress => true;
     /// <summary>The item in a slot, 0 for none.</summary>
@@ -160,7 +162,8 @@ public abstract class NativeWindowHost : INativeWindowHost
         Function(e, "stopTweens", _ => StopMotion());
         Function(e, "stopOpenTweens", _ => { if (motion == Motion.Open) StopMotion(); });
         Built(e);
-        host.Cursor?.Watch(() => motion != Motion.Close && BarAt(At().X, At().Y), () => SlotAt(At().X, At().Y) is { } slot && ItemIn(slot) != 0);
+        host.Cursor?.Watch(() => motion != Motion.Close && BarAt(At().X, At().Y), () => SlotAt(At().X, At().Y) is { } slot && ItemIn(slot) != 0,
+            () => motion != Motion.Close && LinkAt(At().X, At().Y));
 
         var stage = Player.Stage;
         Listen(stage, "mouseMove", Move);
@@ -347,9 +350,13 @@ public abstract class NativeWindowHost : INativeWindowHost
         return Host != null && DragBinding == null && !window.TooltipWaits;
     }
 
-    protected void TextTooltip(string text, double x, double y, double width, double height, int align, int offDelay = 60000) =>
-        Tooltip(Host.Obj(("tooltip", "export_common_tooltip_tooltipText"), ("text", text), ("offsetX", 0), ("offsetY", 0),
-            ("onDelay", 300), ("offDelay", offDelay), ("tooltipAlign", align)), x, y, width, height);
+    /// <param name="offDelay">How long it stays in ms; null: as long as the tooltip layer keeps one by itself.</param>
+    protected void TextTooltip(string text, double x, double y, double width, double height, int align, int? offDelay = 60000)
+    {
+        var tip = Host.Obj(("tooltip", "export_common_tooltip_tooltipText"), ("text", text), ("offsetX", 0), ("offsetY", 0), ("onDelay", 300), ("tooltipAlign", align));
+        if (offDelay is { } ms) tip.SetDynamic("offDelay", ms);
+        Tooltip(tip, x, y, width, height);
+    }
 
     protected void Tooltip(object what, double x, double y, double width, double height)
     {
