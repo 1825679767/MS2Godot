@@ -282,7 +282,10 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         var t = Beside(Field(Dialog, win.ProgressOnlyShown ? "m_progressOnlyTf" : "m_properLevelTf"), QuestWindow.FilterY, QuestWindow.FilterSize);
         // the search stands left of it
         t = Within(t, QuestWindow.FilterTextX, t.Rect.Position.Y, QuestWindow.FilterTextEnd - QuestWindow.FilterTextX);
-        DrawFitted(filterText, t, assets.Str(win.FilterLabel), Vector2.Zero, t.Rect.Size.X - 4);
+        string label = assets.Str(win.FilterLabel);
+        // one made smaller for its room stands halfway down the box beside it
+        if (TextWidth(t, label) > t.Rect.Size.X - 4) t = t with { Rect = new Rect2(t.Rect.Position.X, (float)QuestWindow.FilterY, t.Rect.Size.X, (float)QuestWindow.FilterSize) };
+        DrawFitted(filterText, t, label, Vector2.Zero, t.Rect.Size.X - 4);
         Show(filter, StateOf(new QuestHit(QuestSpot.Filter), win.FilterOn, win.FilterEnabled));
     }
 
