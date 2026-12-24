@@ -48,6 +48,40 @@ public class DungeonRoomTableTests
         Assert.That(r.GetMaxUserCount(9), Is.EqualTo(4u));
     }
 
+    /// <summary>The global client reads playType, cooldownType and a third list of drop boxes (GMS2 @0x140280ce0) and leaves out room 0
+    /// (GMS2 @0x140283070); the Korean client has none of them.</summary>
+    [Test]
+    public void TheGlobalRoomsHaveTheirOwnLimitCooldownAndDropBoxes()
+    {
+        const string rows = "<dungeonRoom dungeonRoomID='1' playType='limitEnter' cooldownType='dayOfWeeks' rewardLimitedDropBoxIds='5' " +
+                            "rewardLimitedDropBoxIds2='6' rewardUnlimitedDropBoxIds='7,8'/>" +
+                            "<dungeonRoom dungeonRoomID='2' playType='limitReward' cooldownType='nextDay' cooldownValue='6' limitEnter='1'/>" +
+                            "<dungeonRoom dungeonRoomID='3' cooldownValue='6'/><dungeonRoom playType='limitEnter'/>";
+        DungeonRoomTable Load(bool gms2) => new(f => f == "DungeonRoom.xml" ? XElement.Parse("<ms2>" + rows + "</ms2>") : null, null, null, null, null, gms2);
+        (int Limit, int Cooldown, int Boxes)[] Read(DungeonRoomTable t) =>
+            new uint[] { 1, 2, 3 }.Select(i => t.GetRoom(i)).Select(r => (r.LimitType, r.CooldownType, r.RewardDropBoxIds.Count)).ToArray();
+
+        var global = Load(true);
+        Assert.That(Read(global), Is.EqualTo(new[] { (2, 1, 4), (1, 2, 0), (0, 0, 0) }));
+        Assert.That(global.GetRoom(1).RewardDropBoxIds, Is.EqualTo(new uint[] { 5, 6, 7, 8 }), "limited, limited 2, unlimited");
+        Assert.That(global.RoomCount, Is.EqualTo(3), "without room 0");
+        var korean = Load(false);
+        Assert.That(Read(korean), Is.EqualTo(new[] { (1, 2, 2), (2, 1, 0), (1, 1, 0) }));
+        Assert.That(korean.RoomCount, Is.EqualTo(4));
+    }
+
+    /// <summary>A raid of the global data gives its rewards once a week and its drop boxes are the unlimited ones.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheGlobalRaidsAreWeeklyAndListTheirBoxes()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var raid = new DungeonRoomTable(packs, Ms2.Ui.FeatureElements.Constants(packs)).GetRoom(23031002);
+        Assert.That(raid, Is.Not.Null);
+        Assert.That((raid.LimitType, raid.CooldownType, raid.CooldownValue), Is.EqualTo((1, 1, 0)));
+        Assert.That(raid.RewardDropBoxIds, Is.SupersetOf(raid.RewardUnlimitedDropBoxIds).And.Contains(920007013u));
+    }
+
     [Test]
     public void TheFirstAndLastRoomOfADungeonAreByRoomIndex()
     {
