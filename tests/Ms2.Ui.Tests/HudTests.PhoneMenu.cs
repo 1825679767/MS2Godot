@@ -125,13 +125,13 @@ public partial class HudTests
         if (o is AsContainer c) foreach (var k in c.Children) foreach (var f in FieldsOf(k)) yield return f;
     }
 
-    static long nextEntity = 1000;
+    static readonly long[] lastEntity = { 1000 };   // one counter for every test: an id is never given twice
     static void OpenOn(PlayerMenu m, string name, long id, bool alive = true) =>
-        m.C.OpenOnFieldPc(Interlocked.Increment(ref nextEntity), 2, new PopupMenuTarget { Name = name, CharacterId = id, AccountId = id + 100, Alive = alive, World = new(500, 400, 0) });
+        m.C.OpenOnFieldPc(Interlocked.Increment(ref lastEntity[0]), 2, new PopupMenuTarget { Name = name, CharacterId = id, AccountId = id + 100, Alive = alive, World = new(500, 400, 0) });
 
     static readonly PopupPetInfo OwnPet = new(7, PartyFixture.SelfCharacterId, "Me", 0x1111), OtherPet = new(8, 4002, "Other", 0x2222);
     static void OpenPet(PlayerMenu m, bool own) =>
-        m.C.OpenOnFieldPet(Interlocked.Increment(ref nextEntity), own, new PopupMenuTarget { Name = "Pet", Level = 10, World = new(500, 400, 0) }, own ? OwnPet : OtherPet);
+        m.C.OpenOnFieldPet(Interlocked.Increment(ref lastEntity[0]), own, new PopupMenuTarget { Name = "Pet", Level = 10, World = new(500, 400, 0) }, own ? OwnPet : OtherPet);
 
     /// <summary>Every line the menu can have, and a menu that has it.</summary>
     static readonly (int Id, Action<PlayerMenu> Open)[] PlayerMenuLines =
