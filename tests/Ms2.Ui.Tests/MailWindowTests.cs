@@ -303,7 +303,7 @@ public class MailWindowTests
         p.Fill("Ann", "Hi", "one");
         p.W.Focus(MailField.Content, false);
         p.C.OnKeyCode(MailSendDialogController.EnterKey);
-        Assert.That(p.W.Content.Length, Is.EqualTo(4), "a new line in the letter");
+        Assert.That((p.W.Content, p.W.Focused), Is.EqualTo(("one", MailField.Content)), "the line break is the field's own, the window adds no second one");
         Assert.That(p.Sent, Is.Empty);
         p.C.OnKeyCode(MailSendDialogController.TabKey);
         Assert.That(p.W.Focused, Is.EqualTo(MailField.Receiver));
