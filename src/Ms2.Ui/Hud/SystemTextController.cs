@@ -60,6 +60,8 @@ public sealed class SystemTextController : UiController
     public UiController UpperHpBar;
     /// <summary>PlaySystemSound(key, ""): the emergency line plays "emergency_notice" (s_emergencyNotice, :160).</summary>
     public event Action<string> SystemSound;
+    /// <summary>A window over the whole screen that says the warnings itself takes one; false = the line shows it as ever.</summary>
+    public Func<string, bool> SaidByWindow;
     /// <summary>Raised whenever a system message (including timed AI warnings) is shown on screen, with its resolved text.</summary>
     public event Action<string> MessageShown;
 
@@ -641,6 +643,7 @@ public sealed class SystemTextController : UiController
         // Scaleform's Invoke("", ...) returns false silently (chatemoticoncli.cpp:235, scenestategame.cpp:9340 pass type 0 for chat-only notices).
         if (method.Length == 0) return;
         string filtered = ReplaceValueWords(text);
+        if (type == Warning && filtered.Length > 0 && SaidByWindow?.Invoke(filtered) == true) { MessageShown?.Invoke(filtered); return; }
         SyncBannerMode();
         if (!lastClassic)
         {
