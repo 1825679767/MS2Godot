@@ -26,7 +26,8 @@ public partial class QuestWindowMovieTests
         w.TextHeight = (story, _) => story ? 400 : 19;   // there are no fonts here
         var table = j.C.Log.Table;
         var quests = j.State.Records.Where(r => table.Quest(r.Id) != null).OrderBy(r => r.IsRewarded).ToList();
-        quests = quests.Where(q => !q.IsRewarded).Take(60).Concat(quests.Where(q => q.IsRewarded).Take(10)).ToList();
+        var items = quests.Where(q => table.Quest(q.Id).Conditions.Any(k => k.Type == 2)).Take(10);   // a goal with the item's slot
+        quests = quests.Where(q => !q.IsRewarded).Take(60).Concat(quests.Where(q => q.IsRewarded).Take(10)).Concat(items).Distinct().ToList();
         var named = new Dictionary<string, FingerHit>();
         bool goal = false, reward = false, scrolled = false;
         foreach (var q in quests)
