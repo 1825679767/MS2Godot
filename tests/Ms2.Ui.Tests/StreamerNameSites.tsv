@@ -222,6 +222,9 @@ src/Ms2.Ui/Hud/MentoringDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/MessageBoxController.cs	name	4	the name the user typed: the refused name in the rename box
 src/Ms2.Ui/Hud/MessageBoxData.cs	CharName	1	not drawn: no caller makes this card
 src/Ms2.Ui/Hud/MessageBoxData.cs	e.Name	-	game data
+src/Ms2.Ui/Hud/MessageBoxLayout.cs	e.Name	1	the name of a place in the box, not of a person
+src/Ms2.Ui/Hud/MessageBoxLayout.cs	m.Of.Name	1	the name of a place in the box, not of a person
+src/Ms2.Ui/Hud/MessageBoxWindow.cs	name	1	the name of a callback, not of a person
 src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	name	5	masked where it is drawn: the line puts the sender's label on it
