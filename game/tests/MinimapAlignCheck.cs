@@ -118,6 +118,8 @@ public partial class MinimapAlignDriver : Node
 
     void Alone()
     {
+        // the game's cursor comes and goes by itself (its idle hide): it would count as a part of what is measured
+        if (MouseCursorLayer.Instance is { } cursor) cursor.Visible = false;
         Node own = Dialog.View;
         while (own.GetParent() is { } above && own != hud)
         {

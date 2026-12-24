@@ -61,6 +61,9 @@ public sealed class PhoneMeasure
         return c;
     }
 
+    /// <summary>The view of a small window's list, which is the window's own and not its area's.</summary>
+    PhoneRect smallView;
+
     /// <summary>Measures one of the small windows of ours, whose corner is at <paramref name="corner"/> on the screen.</summary>
     public static PhoneMeasure Of(SmallWindow small, Vector2I corner, bool touch, PhoneInk ink, PhoneArt art, Image screen)
     {
@@ -73,6 +76,7 @@ public sealed class PhoneMeasure
         List<Seen> listed = null;     // with the ones the view cuts: they are neighbours too
         if (small.List is { } list)
         {
+            c.smallView = list.View;
             int dx = list.View.X, dy = list.View.Y - list.Scroll.Offset;
             listed = list.Parts.Select(p => new Seen(a, p, p.Box.Moved(dx, dy), dx, dy, list.View)).Where(s => list.View.Meets(s.Box)).ToList();
             parts.AddRange(listed.Where(s => list.View.Has(s.Box) && s.Part.Texts.All(t => Whole(list.View, t.Y + s.Dy, PhoneKit.LinePitch(t.Size)))));
@@ -292,7 +296,8 @@ public sealed class PhoneMeasure
             if (s.Dx != 0 || s.Dy != 0)
             {
                 // a list cuts what hangs under the letters of its last line
-                float from = Math.Max(e.Position.Y, a.List.View.Y), to = Math.Min(e.End.Y, a.List.View.Bottom);
+                var view = a.List?.View ?? smallView;
+                float from = Math.Max(e.Position.Y, view.Y), to = Math.Min(e.End.Y, view.Bottom);
                 e = new Rect2(e.Position.X, from, e.Size.X, Math.Max(0, to - from));
             }
             cap = ink.Cap(t.Size);
