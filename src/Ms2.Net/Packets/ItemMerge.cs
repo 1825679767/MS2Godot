@@ -2,8 +2,8 @@
 // UIItemMergeOptionDialog readers FUN_1419d0ef0 / FUN_1419d11b0 / FUN_1419d12f0 (uiitemmergeoptiondialog.cpp:799-860),
 // CItemMergeOptionProxy::Read (itemmergeoptiontable.cpp:245), CIngredientContainer::Read (commonstruct_wa.cpp:255) and the
 // Request* writers (uiitemmergeoptiondialog.cpp:972-1022, uiitemmergerevertdialog.cpp:155; SendOp 0x3F).
-// GMS2 layouts: GMS2_64 UIItemMergeOptionDialog (@0x140da2d40..@0x140da6cc0) and the upstream Maple2 server
-// (ItemMergeHandler / ItemMergePacket: RecvOp 0x76 modes 0=Stage, 1=Select, 3=Empower/Error, 4=Remove;
+// GMS2 layouts: GMS2_64 UIItemMergeOptionDialog (@0x140da2d40..@0x140da6cc0), UIItemMergeRevertDialog (@0x14079a800) and the
+// upstream Maple2 server (ItemMergeHandler / ItemMergePacket: RecvOp 0x76 modes 0=Stage, 1=Select, 3=Empower/Error, 4=Remove;
 // SendOp 0x40 modes 0=Stage, 1=SelectCrystal, 2=Empower; no Info=0 handshake or Choice=4 mode).
 using Maple2.PacketLib.Tools;
 using Ms2.Net.Wire;
@@ -20,27 +20,35 @@ public readonly record struct MergeOptionRange(ushort Key, int Min, int Max, flo
 
 /// <summary>CItemMergeOptionProxy::Read (itemmergeoptiontable.cpp:245): i64 meso, u8 count + ingredients, u32 count + i32
 /// values, u32 count + normal ranges, u32 count + special ranges.
-/// On GMS2 (ItemMergePacket.Select): i32 step, i64 meso, i32 showMeso, u8 count + ingredients, u32 count + i32 values,
-/// u32 count + normal ranges (with 2x f32 rates), u32 count + special ranges (with 2x f32 rates).</summary>
+/// On GMS2: i64 meso, i32 step, u8 count + ingredients, u32 count + i32 values, u32 count + normal ranges (with 2x f32 rates),
+/// u32 count + special ranges (with 2x f32 rates); the packet holds a list of them (<see cref="ReadGms2Steps"/>).</summary>
 public sealed record MergeOptionProxy(long Meso, MergeIngredient[] Ingredients, int[] Values,
     MergeOptionRange[] Normal, MergeOptionRange[] Special) {
-    /// <summary>GMS2 step number (1 in upstream Select); 1 on KMS.</summary>
+    /// <summary>GMS2: the merge step the preview is for; 1 on KMS.</summary>
     public int Step { get; init; } = 1;
-    /// <summary>GMS2 meso-display flag after meso; 1 on KMS.</summary>
-    public int ShowMeso { get; init; } = 1;
 
-    public static MergeOptionProxy Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
+    public static MergeOptionProxy Read(ByteReader r) => ReadOne(r, false);
 
-    public static MergeOptionProxy Read(ByteReader r, ProtocolProfile profile) {
-        bool gms2 = profile?.IsGms2 == true;
-        int step = gms2 ? r.ReadInt() : 1;
+    /// <summary>The GMS2 preview: i32 count, then one entry per merge step. The window takes price, ingredients and ranges from
+    /// step 1 alone (@0x140da4610 looks the key 1 up); null when the list has none. The upstream Maple2 server writes a
+    /// list of one, step 1.</summary>
+    public static MergeOptionProxy ReadGms2Steps(ByteReader r) {
+        MergeOptionProxy first = null;
+        for (uint n = (uint)r.ReadInt(); n > 0; n--) {
+            var p = ReadOne(r, true);
+            if (p.Step == 1) first = p;
+        }
+        return first;
+    }
+
+    static MergeOptionProxy ReadOne(ByteReader r, bool gms2) {
         long meso = r.ReadLong();
-        int showMeso = gms2 ? r.ReadInt() : 1;
+        int step = gms2 ? r.ReadInt() : 1;
         var ing = new MergeIngredient[r.ReadByte()];
         for (int i = 0; i < ing.Length; i++) ing[i] = MergeIngredient.Read(r);
         var values = new int[(int)Math.Min((uint)r.ReadInt(), (uint)(r.Available / 4))];
         for (int i = 0; i < values.Length; i++) values[i] = r.ReadInt();
-        return new(meso, ing, values, Ranges(r, gms2), Ranges(r, gms2)) { Step = step, ShowMeso = showMeso };
+        return new(meso, ing, values, Ranges(r, gms2), Ranges(r, gms2)) { Step = step };
     }
 
     static MergeOptionRange[] Ranges(ByteReader r, bool gms2) {
@@ -103,7 +111,7 @@ public sealed record ItemMergePacket(byte Mode) {
                     for (int i = 0; i < m.Length; i++) m[i] = r.ReadLong();
                     return p with { Materials = m };
                 }
-                case 1: return p with { Proxy = MergeOptionProxy.Read(r, profile) };
+                case 1: return p with { Proxy = MergeOptionProxy.ReadGms2Steps(r) };
                 case 3: {
                     ushort err = (ushort)r.ReadShort();
                     return err == 0 ? p with { Error = err, Uid = r.ReadLong() } : p with { Error = err };
@@ -123,7 +131,7 @@ public sealed record ItemMergePacket(byte Mode) {
                 var m = new long[(int)Math.Min((uint)r.ReadInt(), (uint)(r.Available / 8))];
                 for (int i = 0; i < m.Length; i++) m[i] = r.ReadLong();
                 return p with { Materials = m };
-            case 2: return p with { Proxy = MergeOptionProxy.Read(r, profile) };
+            case 2: return p with { Proxy = MergeOptionProxy.Read(r) };
             case 4: return p with { Normal = r.ReadInt(), Special = r.ReadInt(), Value = r.ReadInt() };
             case 5:
                 ushort err = (ushort)r.ReadShort();
@@ -136,8 +144,8 @@ public sealed record ItemMergePacket(byte Mode) {
 
 /// <summary>Outbound ItemMerge (KMS SendOp 0x3F, GMS2 SendOp 0x40): u8 mode then the mode's fields.
 /// KMS: 0 info (RequestInfo); 1 selection (i64 item); 2 preview, 3 merge, 6 revert, 7 material (i64 item, i64 material); 4 choice (u8).
-/// GMS2 (ItemMergeHandler, GMS2_64 @0x140da322b): no info (0) or choice (4); selection -> 0 (Stage), preview -> 1 (SelectCrystal),
-/// merge -> 2 (Empower), revert -> 6, material -> 7.</summary>
+/// GMS2: no info (0) or choice (4); selection -> 0 (@0x140da2e2e), preview -> 1 (@0x140da2f4e), merge -> 2 (@0x140da322b),
+/// revert -> 4 (@0x14079a8ff), material -> 5 (@0x140da3578).</summary>
 public sealed record ItemMergeRequest(byte Mode, long ItemUid = 0, long OtherUid = 0, byte Choice = 0) : IProfileOutPacket {
     public Outbound Op => Outbound.ItemMerge;
     public static ItemMergeRequest Info() => new(0);
@@ -154,7 +162,7 @@ public sealed record ItemMergeRequest(byte Mode, long ItemUid = 0, long OtherUid
 
     public void Write(ByteWriter w, ProtocolProfile profile) {
         if (profile?.IsGms2 != true) { WriteMode(w, Mode); return; }
-        byte wireMode = Mode switch { 1 => 0, 2 => 1, 3 => 2, _ => Mode };
+        byte wireMode = Mode switch { 1 => 0, 2 => 1, 3 => 2, 6 => 4, 7 => 5, _ => Mode };
         WriteMode(w, wireMode);
     }
 

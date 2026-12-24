@@ -53,6 +53,20 @@ public class Gms2MeretMarketBrowseTests {
         Assert.That(badge, Is.True, "the Auto-Gathering Badge (30 Day) product of mode 0x1b");
     }
 
+    /// <summary>The GMS2 client's market errors (@0x14072ae70, @0x1407272e0) lack the KMS2 codes 0x8c, 0xa1, 0xa2 and 0xa3.</summary>
+    [TestCase(0x8b, 0x8b)] [TestCase(0x8c, 0x8d)] [TestCase(0x9f, 0xa0)] [TestCase(0xa0, 0xa4)] [TestCase(0xa1, 0xa5)]
+    public void AMarketErrorHasItsKmsNumber(int wire, int code)
+    {
+        var w = new ByteWriter();
+        w.WriteByte(0); w.WriteByte(2); w.WriteInt(wire);
+        w.WriteInt(1); w.WriteLong(2); w.WriteLong(3); w.WriteByte(0);
+        byte[] body = w.Buffer.AsSpan(0, w.Length).ToArray();
+        var error = MeretMarketBrowse.Read(new ByteReader(body), ProtocolProfile.Gms2).Error;
+        Assert.That(error.Code, Is.EqualTo(code));
+        Assert.That(error.ShownCode, Is.EqualTo(wire), "a text shows the server's own number");
+        Assert.That(MeretMarketBrowse.Read(new ByteReader(body), ProtocolProfile.Kms2525).Error.Code, Is.EqualTo(wire));
+    }
+
     [Test]
     public void SearchConditionRoundTrips() {
         var c = new MeratSearchCond(300, 3, 0xFFF, 4, "", 0, 0, 0, 0, 0);

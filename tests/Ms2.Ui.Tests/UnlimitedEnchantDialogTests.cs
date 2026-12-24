@@ -188,12 +188,12 @@ public class UnlimitedEnchantDialogTests
             r.F("s_unlimited_enchant_err_system", 4) }));
     }
 
-    static ByteReader Body(byte mode, long uid, Action<ByteWriter> head, out LimitBreakPacket p)
+    static ByteReader Body(byte mode, long uid, Action<ByteWriter> head, out LimitBreakPacket p, long? gms2Fee = null)
     {
-        var w = new ByteWriter(); w.WriteByte(mode); w.WriteLong(uid); head?.Invoke(w);
+        var w = new ByteWriter(); w.WriteByte(mode); w.WriteLong(uid); if (gms2Fee is { } fee) w.WriteLong(fee); head?.Invoke(w);
         w.WriteBytes(new byte[600]);   // an all-zero item body (ReadFromStream)
         var br = new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
-        p = LimitBreakPacket.Read(br);
+        p = LimitBreakPacket.Read(br, gms2Fee != null ? Ms2.Net.ProtocolProfile.Gms2 : Ms2.Net.ProtocolProfile.Kms2525);
         return br;
     }
 
@@ -269,12 +269,12 @@ public class UnlimitedEnchantDialogTests
 
     /// <summary>
     /// GMS2 LimitBreak preview normalizes wire item tags via ItemTags.FromWire (101 -> Onix 97 / 40100023, 100 ->
-    /// CrystalPiece 96 / 40100001) and omits the KMS meso substitute fee.
+    /// CrystalPiece 96 / 40100001) and shows the packet's price, not the KMS meso substitute fee.
     /// Companion KMS test: <see cref="ThePreviewBindsBothItemsTheIngredientsAndTheMissingMesoFee"/>.
     /// </summary>
     [GameData("gms2")]
     [Test]
-    public void Gms2PreviewNormalizesWireItemTagsAndSkipsKmsFee()
+    public void Gms2PreviewNormalizesWireItemTagsAndShowsThePacketsFee()
     {
         var r = new Rig();
         r.C.Profile = Ms2.Net.ProtocolProfile.Gms2;
@@ -290,7 +290,7 @@ public class UnlimitedEnchantDialogTests
             w.WriteByte(2);
             w.WriteInt(0); w.WriteInt(101); w.WriteInt(5);
             w.WriteInt(0); w.WriteInt(100); w.WriteInt(3);
-        }, out var p);
+        }, out var p, 7_500_000);
         r.C.OnPacket(p, br);
 
         Assert.That(askedTags, Is.EqualTo(new[] { ItemTags.ByName("Onix"), ItemTags.ByName("CrystalPiece") }));
@@ -299,6 +299,19 @@ public class UnlimitedEnchantDialogTests
             .Select(kv => kv.Value.Item.ItemId).ToList();
         Assert.That(slotItemIds, Does.Contain(40100023));
         Assert.That(slotItemIds, Does.Contain(40100001));
-        Assert.That(r.C.Fee, Is.Zero);
+        Assert.That(r.C.Fee, Is.EqualTo(7_500_000), "the packet's own price");
+    }
+
+    /// <summary>The GMS2 window (@0x1408a0640) lists the inventory only.</summary>
+    [GameData]
+    [Test]
+    public void TheGms2ListHasNoWornItems()
+    {
+        var r = new Rig();
+        r.C.Profile = Ms2.Net.ProtocolProfile.Gms2;
+        r.Add(1, r.LimitGrade, 0);
+        r.Add(3, 0, 2, worn: true);
+        r.Load();
+        Assert.That(r.C.Items.Select(i => i.Uid), Is.EqualTo(new[] { 1L }));
     }
 }

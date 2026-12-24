@@ -138,10 +138,13 @@ public sealed record EmoteUseRequest(int SkillId, string Param) : IOutPacket
 
 /// <summary>
 /// Outbound Emote mode 4, the dynamic action and couple action dialogs' onFavorite (uidynamicactiondialog.cpp:369,
-/// uicoupleactiondialog.cpp:333). Wire: u8 4, i32 emotion id, i32 level, bool favorite.
+/// uicoupleactiondialog.cpp:333). Wire: u8 4, i32 emotion id, i32 level, bool favorite. The global client has no
+/// such send (its windows' onFavorite: @0x140d3f040, @0x140647750), so nothing goes out there.
 /// </summary>
-public sealed record EmoteFavoriteRequest(int Id, int Level, bool Favorite) : IOutPacket
+public sealed record EmoteFavoriteRequest(int Id, int Level, bool Favorite) : IProfileOutPacket
 {
     public Outbound Op => Outbound.Emote;
+    public bool SentOn(ProtocolProfile profile) => !profile.IsGms2;
+    public void Write(ByteWriter w, ProtocolProfile profile) => Write(w);
     public void Write(ByteWriter w) { w.WriteByte(4); w.WriteInt(Id); w.WriteInt(Level); w.WriteBool(Favorite); }
 }

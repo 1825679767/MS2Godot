@@ -422,6 +422,25 @@ public partial class SkillBookTreeTests
         Assert.That(c.WaitServer, Is.False);
     }
 
+    /// <summary>PromptReset: the Korean client asks for the ranks from rank 1 on, the global one (0x1407fb9d0) only from the second.</summary>
+    [TestCase(false, 1, true)] [TestCase(true, 1, false)] [TestCase(true, 2, true)]
+    [GameData]
+    public void AGlobalResetAsksForTheRankOnlyWhenThereAreTwo(bool gms2, int rank, bool asks)
+    {
+        var (h, c, _) = Load();
+        c.JobChange01 = true;
+        c.IsGms2 = gms2;
+        h.Model.Player.Level = 20;
+        var boxes = new List<MessageBoxData>();
+        c.ShowBox = boxes.Add;
+        c.OnSkillBookTree(NoTabs());
+        c.OnLevelChanged(20);
+        c.OnCallback("onSkillPointUp", new object[] { 10500041u });
+        c.Jobs.Read(rank, 50, h.Model.Tables.Skills.Jobs.GetJobData(50).Skills.Select(r => new BookSkill((int)r.SkillId, 1, false, r.IsLearn, false)));
+        Assert.That(c.OnCallback("onResetSkill", Array.Empty<object>()), Is.True);
+        Assert.That(boxes.Single().MustCheck, Is.EqualTo(asks));
+    }
+
     /// <summary>A table with, for the book's job group, one preset for any sub job and one for a sub job the player has not.</summary>
     static AutoDistributeTable PresetTable(int group) => AutoDistributeTable.Load(Packs(), System.Xml.Linq.XDocument.Parse(
         $"<ms2><job code=\"{group}\">" +

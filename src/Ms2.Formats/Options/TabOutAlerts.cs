@@ -16,6 +16,8 @@ namespace Ms2.Formats.Options;
 /// <item><see cref="ReadyCheck"/>: PartyVoteReadyCli::vfunc_2 (partyvotecli.cpp:254-261), OnPartyDungeonMatchConfirm (partymanager.cpp:1344), OnPartyDungeonRoomCreate (partymanager.cpp:1503).</item>
 /// <item><see cref="GuildInvite"/>: CGuildManager::FUN_1413bdbb0 (guildmanager.cpp:1606).</item>
 /// <item><see cref="OwnDeath"/>: MyPC::vfunc_137 dead branch (mypc.cpp:1345-1357) and OnAutoRevive (scenestategame.cpp:4332).</item>
+/// <item><see cref="ChatName"/>: another player's chat line has the player's name (UIMessengerBrowser's user chat,
+/// uimessenger.cpp:2829); flashes the taskbar even with the master switch off, since it has a switch of its own.</item>
 /// </list>
 /// </summary>
 public enum TabOutAlertEvent
@@ -26,6 +28,7 @@ public enum TabOutAlertEvent
     ReadyCheck,
     GuildInvite,
     OwnDeath,
+    ChatName,
 }
 
 /// <summary>
@@ -41,9 +44,10 @@ public readonly record struct TabOutAlertConfig(
     bool TradeRequest = true,
     bool ReadyCheck = true,
     bool GuildInvite = true,
-    bool OwnDeath = true)
+    bool OwnDeath = true,
+    bool ChatName = true)
 {
-    public TabOutAlertConfig() : this(false, false, true, true, true, true, true, true) { }
+    public TabOutAlertConfig() : this(false, false, true, true, true, true, true, true, true) { }
     public static readonly TabOutAlertConfig Default = new();
 
     public bool IsEventEnabled(TabOutAlertEvent ev) => ev switch
@@ -54,6 +58,7 @@ public readonly record struct TabOutAlertConfig(
         TabOutAlertEvent.ReadyCheck => ReadyCheck,
         TabOutAlertEvent.GuildInvite => GuildInvite,
         TabOutAlertEvent.OwnDeath => OwnDeath,
+        TabOutAlertEvent.ChatName => ChatName,
         _ => false,
     };
 }
@@ -90,10 +95,11 @@ public static class TabOutAlerts
     {
         if (windowFocused && !windowMinimized) return TabOutAlertDecision.None;
         if (!config.IsEventEnabled(ev)) return TabOutAlertDecision.None;
-        if (!config.Flash && !config.DesktopNotify) return TabOutAlertDecision.None;
+        bool flash = config.Flash || ev == TabOutAlertEvent.ChatName;
+        if (!flash && !config.DesktopNotify) return TabOutAlertDecision.None;
 
         var (title, body) = MessageFor(ev, detail);
-        return new TabOutAlertDecision(config.Flash, config.DesktopNotify, title, body);
+        return new TabOutAlertDecision(flash, config.DesktopNotify, title, body);
     }
 
     /// <summary>Returns the sanitized notification title and body for <paramref name="ev"/>.</summary>
@@ -108,6 +114,7 @@ public static class TabOutAlerts
             TabOutAlertEvent.ReadyCheck => (AppName + ": Ready check", clean.Length > 0 ? clean : "A party or dungeon ready check started."),
             TabOutAlertEvent.GuildInvite => (AppName + ": Guild invite", clean.Length > 0 ? $"Guild invite to {clean}." : "You received a guild invite."),
             TabOutAlertEvent.OwnDeath => (AppName + ": Character died", clean.Length > 0 ? clean : "Your character has died."),
+            TabOutAlertEvent.ChatName => (AppName + ": Chat", clean.Length > 0 ? $"{clean} wrote your name in chat." : "Your name was written in chat."),
             _ => (AppName, clean),
         };
     }

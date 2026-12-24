@@ -83,6 +83,14 @@ public sealed class PcBangState
         return count;
     }
 
+    /// <summary>The global client claims a reached play bonus by itself (@0x140a488f0, from the dialog's 5000 ms timer @0x140a46070 while the
+    /// grade is above 0): the tier to claim, the number of bonuses received, or -1 with nothing to claim.</summary>
+    public int NextClaim(uint serverTick)
+    {
+        int received = ReceivedCount;
+        return IsPcBang && received < PlayBonuses.Count && received < CountReachedBonus(serverTick) ? received : -1;
+    }
+
     /// <summary>UIPcBangDialog::UpdateReceivable (@0x1413265a0, uipcbangdialog.cpp:706).</summary>
     public bool UpdateReceivable(uint serverTick)
     {

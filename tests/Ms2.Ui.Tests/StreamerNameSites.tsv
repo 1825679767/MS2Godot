@@ -230,7 +230,7 @@ src/Ms2.Ui/Hud/MessageBoxData.cs	CharName	1	not drawn: no caller makes this card
 src/Ms2.Ui/Hud/MessageBoxData.cs	e.Name	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
-src/Ms2.Ui/Hud/MessengerBrowser.cs	name	5	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	name	6	masked where it is drawn: the line puts the sender's label on it, and the alert for the player's own name hides its detail
 src/Ms2.Ui/Hud/MessengerBrowser.cs	name ?? ""	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	target	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerController.cs	Ms2.Net.Packets.ChatStickerRequest.Send(id, Name, SelectedType())	1	stays real: the request, the menu and the reply target need the real name
@@ -410,6 +410,8 @@ src/Ms2.Ui/OwnStateExit.cs	name	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data
+src/Ms2.Ui/Phone/PinsView.cs	p.Name	1	the name the user typed: the map pin's
+src/Ms2.Ui/Phone/ProfilesView.cs	p.Name	1	the name the user typed: the settings profile's
 src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data
 src/Ms2.Ui/QuestUserFindAction.cs	targetName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/ServerListDialogController.cs	s.Name	-	game data

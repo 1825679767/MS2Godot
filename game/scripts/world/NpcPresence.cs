@@ -93,11 +93,12 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
     /// </summary>
     internal static Color TagColor(ClientConstants constants, NpcRow row, bool dead, bool pet = false)
     {
-        var key = row.TagColorKey(hostile: Ms2.Ui.Items.PetActor.TeamOf(pet, row.Friendly) == 0, dead);
+        var key = row.TagColorKey(hostile: Ms2.Ui.Items.PetActor.TeamOf(pet, row.Friendly) == 0, dead,
+            global: Ms2Godot.Net.LiveSession.Instance?.GameProfile?.IsGms2 == true);
         if (key == null) return Colors.Black;
         var (r, g, b) = constants.Color(key, key switch
         {
-            "NameTagColorMob" => (1f, 0.545f, 0.545f),
+            "NameTagColorMob" or "NameTagColorLeader" => (1f, 0.545f, 0.545f),
             "NameTagColorNamed" or "NameTagColorBoss" => (1f, 0f, 0f),
             "NameTagColorDead" => (0.741f, 0.741f, 0.741f),
             _ => (0.635f, 1f, 0.549f),

@@ -21,6 +21,7 @@ public sealed record GuideMagic(long TagId, int SkillId, short Level, byte SrcLe
 /// first byte the state);</item>
 /// <item>3, release the skill magic guide (:12346-12357): i32 guide id, i64 owner.</item>
 /// </list>
+/// The GMS2 client (@0x140c1ef70) reads an i32 start tick after the source index of type 2, and has no mode 3.
 /// Null for a mode the client does not handle (the switch has no default). The records are read in the profile's layout, as
 /// the UserSync records are.
 /// </summary>
@@ -53,6 +54,7 @@ public abstract record GuideObjectMessage
                     int skill = r.ReadInt();
                     short level = r.ReadShort();
                     byte srcLevel = r.ReadByte(), srcIndex = r.ReadByte();
+                    if (profile.IsGms2) r.ReadInt();   // the start tick
                     int n = r.ReadByte();
                     var tags = new (long, byte)[n];
                     for (int i = 0; i < n; i++) tags[i] = (r.ReadLong(), r.ReadByte());

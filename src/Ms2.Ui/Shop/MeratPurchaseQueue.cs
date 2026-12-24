@@ -23,6 +23,7 @@ public sealed class MeratPurchaseQueue
         public int Premium;         // vfunc_5: a premium (shop) product
         public int PayType;         // vfunc_3
         public int State;           // m_nState
+        public int WireState;       // the refusal's number as the server sent it; 0 when it is State's
         /// <summary>CMeratMarketBuy::GetBasketIndex (@0x140d60ef0, meratmarketman.cpp:1903). The line itself: a line removed while the
         /// answer is out moves the others.</summary>
         public MeratBasketEntry BasketLine;
@@ -124,6 +125,7 @@ public sealed class MeratPurchaseQueue
         if (index < 0 || index >= pending.Count) { Finish(true); return; }                     // not a row of this run: it ends
         if (index != sentIndex || p.Buy.PremiumId != pending[index].Buy.PremiumId) return;   // a repeat or a late answer of another row
         pending[index].State = p.Succeeded ? 0 : p.Error;
+        pending[index].WireState = p.Succeeded ? 0 : p.WireError;
         // OnPendingPurchaseResult (@0x140d58810, meratmarketman.cpp:1343-1349): buy type 2 (basket) marks the basket line bought. The client
         // marks a refused one too and so drops it; here it stays in the basket, for another try.
         if (buyType == 2 && p.Succeeded && pending[index].BasketLine is { } line) MarkBasketLineBought?.Invoke(line);
@@ -235,6 +237,6 @@ public sealed class MeratPurchaseQueue
         0xa2 => TextKey("s_meratmarket_error_random_payback_not_exist"),
         0xa3 => TextKey("s_meratmarket_error_random_coupon_not_exist"),
         0xad => TextKey("s_ban_check_err_all_word"),
-        _ => ClientFormat.Format(Text(0x9f2), error),   // FormatStringId(0x9f2, the code)
+        _ => ClientFormat.Format(Text(0x9f2), buy is { WireState: not 0 } b ? b.WireState : error),   // FormatStringId(0x9f2, the code)
     };
 }

@@ -65,19 +65,24 @@ public sealed record LapenshardAddFodder(long Uid, int ItemId, int Slot, int Amo
 }
 
 /// <summary>Outbound 0xAD mode 6: the upgrade tab's debug fill (OnFillIngredientDebug, UILapenshardUpgradeTab::vfunc_6
-/// @0x140c68500): u8 6, i32 the source's item id, i32 the tab's m_n_c0.</summary>
-public sealed record LapenshardFillIngredientDebug(int ItemId, int Tail) : IOutPacket {
+/// @0x140c68500): u8 6, i32 the source's item id, i32 the tab's m_n_c0. GMS2 has no upgrade sale: the packet ends with the id.</summary>
+public sealed record LapenshardFillIngredientDebug(int ItemId, int Tail) : IProfileOutPacket {
     public Outbound Op => Outbound.Lapenshard;
-    public void Write(ByteWriter w) { w.WriteByte(6); w.WriteInt(ItemId); w.WriteInt(Tail); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) {
+        w.WriteByte(6); w.WriteInt(ItemId);
+        if (!profile.IsGms2) w.WriteInt(Tail);
+    }
 }
 
 /// <summary>Outbound 0xAD mode 5: the upgrade (Unk_LapenUpgrade::Write @0x1405b5fd0): u8 5, Unk_LapenItem, i32 count of
-/// { i64 uid, i32 amount }, then the i32 tail (the tab's m_n_c0).</summary>
-public sealed record LapenshardUpgrade(long Uid, int ItemId, int Slot, IReadOnlyList<(long Uid, int Amount)> Fodder, int Tail) : IOutPacket {
+/// { i64 uid, i32 amount }, then the i32 tail (the tab's m_n_c0). GMS2 has no upgrade sale: the packet ends with the list.</summary>
+public sealed record LapenshardUpgrade(long Uid, int ItemId, int Slot, IReadOnlyList<(long Uid, int Amount)> Fodder, int Tail) : IProfileOutPacket {
     public Outbound Op => Outbound.Lapenshard;
-    public void Write(ByteWriter w) {
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) {
         w.WriteByte(5); w.WriteLong(Uid); w.WriteInt(ItemId); w.WriteInt(Slot); w.WriteInt(Fodder.Count);
         foreach (var (u, a) in Fodder) { w.WriteLong(u); w.WriteInt(a); }
-        w.WriteInt(Tail);
+        if (!profile.IsGms2) w.WriteInt(Tail);
     }
 }

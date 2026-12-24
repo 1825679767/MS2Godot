@@ -827,13 +827,15 @@ public class GatherRateSyncTests
         string Own(MasteryRecipeTable.Recipe r) => t.MasteryRecipes.SuccessDescription(r.Type, r.Id, true, mastery.Gathering, Common, myHome: true);
         string Visitor(MasteryRecipeTable.Recipe r) => t.MasteryRecipes.SuccessDescription(r.Type, r.Id, true, mastery.Gathering, Common, myHome: false);
         Assert.That(Own(rice), Is.Not.EqualTo(Visitor(rice)), "the scaled last count differs between own and visitor rates");
-        Assert.That(Own(mining), Is.Not.EqualTo(Visitor(mining)));
+        // the GMS2 client (0x1403ce820) scales breeding and farming only
+        bool gms2 = LobbyFeatures.LocaleOf(packs) == "NA";
+        Assert.That(Own(mining), gms2 ? Is.EqualTo(Visitor(mining)) : Is.Not.EqualTo(Visitor(mining)));
 
         (mine, rateMine) = (true, true);
         Assert.That(DlgState(rice), Does.Contain(Own(rice)), "dialog shows High in own house at the scaled last count");
         (mine, rateMine) = (false, false);
         Assert.That(DlgState(rice), Does.Contain(Visitor(rice)), "dialog shows Impossible in other player's house at the scaled last count");
-        Assert.That(DlgState(mining), Does.Contain(Visitor(mining)), "dialog scales every type in another player's house, like the marks and the server");
+        Assert.That(DlgState(mining), Does.Contain(Visitor(mining)), "the dialog's other types follow the marks' rate");
         homeField = false;
         Assert.That(DlgState(mining), Does.Contain(Own(mining)), "outside a house field nothing is scaled");
     }
@@ -893,6 +895,94 @@ public class GatherRateSyncTests
         Assert.That(t.MasteryRecipes.LimitState(rice.Id, mastery.Gathering, myHome: true), Is.EqualTo(0), "own rate is High at this count");
         Assert.That(state, Does.Contain(unscaled), "dialog rate == mark rate == unscaled Lua value");
         Assert.That(state, Does.StartWith(Common("s_mastery_otherhome")), "the home word keeps the client's CanChange test");
+    }
+
+    /// <summary>The global LimitState (0x1403ce820): another player's house counts for breeding and farming only, and its state follows the chance.</summary>
+    [TestCase(6, 1, 0)] [TestCase(6, 2, 0)] [TestCase(6, 3, 1)]
+    [TestCase(3, 1, 0)] [TestCase(3, 9, 0)] [TestCase(3, 10, 1)]
+    public void TheGlobalStateAtAnotherHomeFollowsTheChance(int type, int held, int state)
+    {
+        var doc = System.Xml.Linq.XDocument.Parse($"<ms2receipe><receipe id='70000001' masteryType='{type}' highPropLimitCount='10' normalPropLimitCount='20'/></ms2receipe>");
+        var counts = new Dictionary<int, int> { [70000001] = held };
+        Assert.That(new MasteryRecipeTable(doc, locale: "NA").LimitState(70000001, counts, myHome: false), Is.EqualTo(state));
+    }
+
+    [Test]
+    public void TheGlobalStateAtAnotherHomeIsLowBelowTheOwnHomesNormalChance()
+    {
+        var doc = System.Xml.Linq.XDocument.Parse("<ms2receipe><receipe id='70000001' masteryType='6' highPropLimitCount='14' normalPropLimitCount='21'/></ms2receipe>");
+        var counts = new Dictionary<int, int> { [70000001] = 4 };   // 20.9 %, the own home has 48.4 % at 21
+        Assert.That(new MasteryRecipeTable(doc, locale: "NA").LimitState(70000001, counts, myHome: false), Is.EqualTo(2));
+        Assert.That(new MasteryRecipeTable(doc).LimitState(70000001, counts, myHome: false), Is.EqualTo(1), "the Korean rule stays");
+    }
+
+    /// <summary>The upstream server's list: every home in the first one, the second always empty. Its chance at another home comes from that count.</summary>
+    [Test]
+    public void AGlobalServerWithAnEmptySecondListHasOneCount()
+    {
+        const int rice = 60000011;
+        var data = new MasteryData { SeparateOtherHomes = true };
+        data.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int> { [rice] = 7 }));
+        data.AddGathering(rice, 1, myHome: false);
+        Assert.That((data.Gathering[rice], data.GatheringOther.Count), Is.EqualTo((8, 0)));
+        Assert.That(data.GatheringFor(6, myHome: false), Is.SameAs(data.Gathering));
+
+        var two = new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()) { Second = new Dictionary<int, int> { [rice] = 2 } };
+        data.Apply(two);
+        data.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));   // the new day of a server with two lists
+        data.AddGathering(rice, 1, myHome: false);
+        Assert.That((data.Gathering.Count, data.GatheringOther[rice]), Is.EqualTo((0, 1)));
+
+        data.Clear();
+        data.AddGathering(rice, 1, myHome: false);
+        Assert.That(data.Gathering[rice], Is.EqualTo(1), "another session starts with one list");
+    }
+
+    [Test]
+    [GameData]
+    public void GlobalServersCountOtherHomesInASecondList()
+    {
+        var t = Tables();
+        var rice = t.MasteryRecipes.Find(60000011)!;
+        int max = MasteryRecipeTable.LuaGatheringMaxCount(rice.HighPropLimit, rice.NormalPropLimit);
+        const int mine = 30000001;
+        var counts = new UserEnvMessage.GatheringCounts(new Dictionary<int, int> { [rice.Id] = max }) { Second = new Dictionary<int, int> { [mine] = 4 } };
+
+        var global = new MasteryData { SeparateOtherHomes = true };
+        Assert.That(global.Apply(counts), Is.True);
+        Assert.That(global.GatheringOther, Is.EqualTo(new Dictionary<int, int> { [mine] = 4 }), "the packet's second list");
+        global.AddGathering(rice.Id, 1, myHome: false);
+        Assert.That((global.Gathering[rice.Id], global.GatheringOther[rice.Id]), Is.EqualTo((max, 1)), "another player's home counts apart");
+        Assert.That(global.GatheringFor(6, myHome: false), Is.SameAs(global.GatheringOther));
+        Assert.That(global.GatheringFor(5, myHome: false), Is.SameAs(global.GatheringOther));
+        Assert.That(global.GatheringFor(3, myHome: false), Is.SameAs(global.Gathering), "only breeding and farming read the second list");
+        Assert.That(global.GatheringFor(6, myHome: true), Is.SameAs(global.Gathering));
+
+        bool myHome = false;
+        string State(MasteryData data)
+        {
+            var c = new MasteryObjectMarkController { Table = t.MasteryRecipes, Data = data, Gathered = () => data.Gathering, IsMyHome = () => myHome };
+            var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+            Assert.That(new UiHost(p, c, new UiModel(t) { HasLocalPlayer = true }).Load(), Is.True, string.Join("; ", rt.Errors));
+            var mark = new MasteryObjectMarkController.Mark();
+            c.UpdateRecipeMarkTexts(rice.Id, mark);
+            return mark.Prop;
+        }
+        string zero = t.Common("s_mastery_mark_success_prop_zero") ?? "";
+        Assert.That(State(global), Is.Not.EqualTo(zero), "own home used up, another home not");
+        myHome = true;
+        Assert.That(State(global), Is.EqualTo(zero));
+
+        long day = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        global.CheckDailyRollover(day);
+        Assert.That(global.CheckDailyRollover(day + 2 * 86400), Is.True);
+        Assert.That((global.Gathering.Count, global.GatheringOther.Count), Is.EqualTo((0, 0)), "a new day clears both");
+
+        var korean = new MasteryData();
+        korean.AddGathering(rice.Id, max, myHome: false);
+        Assert.That((korean.Gathering[rice.Id], korean.GatheringOther.Count), Is.EqualTo((max, 0)), "the Korean client has one list");
+        myHome = false;
+        Assert.That(State(korean), Is.EqualTo(zero));
     }
 
     [Test]

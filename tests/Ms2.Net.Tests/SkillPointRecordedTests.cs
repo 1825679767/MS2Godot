@@ -62,10 +62,9 @@ public class SkillPointRecordedTests
 
         sp.Apply(pkt);
 
-        Assert.That(sp.Source(1, 0), Is.EqualTo(7));
-        Assert.That(sp.Source(1, 1), Is.EqualTo(0));
-        Assert.That(sp.RankTotal(0), Is.EqualTo(7));
-        Assert.That(sp.RankTotal(1), Is.EqualTo(0));
+        // the global client counts the ranks from 0: the seven points are the first tab's
+        Assert.That(sp.Source(1, 1), Is.EqualTo(7));
+        Assert.That(sp.RankTotal(1), Is.EqualTo(7));
         Assert.That(sp.RankTotal(2), Is.EqualTo(0));
         Assert.That(sp.Extra, Is.EqualTo(0));
     }

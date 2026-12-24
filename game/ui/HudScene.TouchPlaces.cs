@@ -31,7 +31,9 @@ public partial class HudScene
     const float MenuListW = 178f;
     /// <summary>Stage units: an open side popup is wider than this, its button is not.</summary>
     const float SidePopupFolded = 150f;
-    float touchPopupY = 699f;   // where the button's glow starts, as measured last
+    /// <summary>Stage units: how far a popup's button reaches in from the edge; the field war's reaches further.</summary>
+    const float SidePopupW = 66f;
+    float touchPopupY = 699f, touchPopupW = SidePopupW;   // where the button's glow starts and how far it reaches, as measured last
     /// <summary>Stage units: the quest button over the menu's portrait.</summary>
     internal const float QuestButtonW = 48f, QuestButtonH = 55f;
     /// <summary>Stage units: the health globe, and a full row of buffs.</summary>
@@ -105,7 +107,7 @@ public partial class HudScene
 
     MovieDialog TouchPartMovie(TouchHudPart part) => part switch
     {
-        TouchHudPart.BossBar => targetBar,
+        TouchHudPart.BossBar => MovieDialog.IsShownOrFolded(duelBarMovie) ? duelBarMovie : targetBar,
         TouchHudPart.StatBar or TouchHudPart.Buffs or TouchHudPart.Debuffs => playerInfoMovie,
         TouchHudPart.Party => partyMovie,
         TouchHudPart.Minimap => minimap,
@@ -117,6 +119,7 @@ public partial class HudScene
         TouchHudPart.SidePopup => sidePopupMovie,
         TouchHudPart.MenuIcons or TouchHudPart.Portrait => gameMenuMovie,
         TouchHudPart.CastBar => castingBar,
+        TouchHudPart.KillLog => survivalKillLogMovie,
         TouchHudPart.KillCount => killCount,
         _ => null,
     };
@@ -204,6 +207,22 @@ public partial class HudScene
     /// <summary>Window pixels per stage unit of each part's movie: a movie may have a scale of its own.</summary>
     readonly float[] touchUnits = new float[TouchParts];
 
+    CalmBox touchCastBar;
+
+    /// <summary>The shape of a part that plays short effects: a new one counts when two rounds in a row measure it.</summary>
+    struct CalmBox
+    {
+        public MovieDialog Movie;
+        public RectD Is, Last;
+    }
+
+    RectD TouchCalm(ref CalmBox box, MovieDialog m, RectD now)
+    {
+        if (box.Movie != m || touchSettle > 0 || now.Equals(box.Last)) (box.Movie, box.Is) = (m, now);
+        box.Last = now;
+        return box.Is;
+    }
+
     void SetTouchMovie(MovieDialog m, AsContainer e, TouchHudPart part, float unit)
     {
         if (m.Player?.HostLoader is not { } loader) return;
@@ -219,6 +238,7 @@ public partial class HudScene
             return;
         }
         var r = TouchRect(m, e);
+        if (part == TouchHudPart.CastBar) r = TouchRect(m, e, TouchCalm(ref touchCastBar, m, e.VisibleBounds()));
         // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes
         if (r.Size == Vector2.Zero && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;
@@ -239,8 +259,8 @@ public partial class HudScene
             r = new Rect2(Mathf.Max(touchLayout.HudSide, r.Position.X), r.GetCenter().Y - NoticeHandleH * .5f * unit, NoticeHandleW * unit, NoticeHandleH * unit);
         else if (part == TouchHudPart.SidePopup)    // the open popup slides out of its button and back into it
         {
-            if (r.Size.X < SidePopupFolded * unit) touchPopupY = r.Position.Y / unit;
-            r = new Rect2(touchLayout.HudSide, touchPopupY * unit, 66f * unit, 103f * unit);    // the glow above and below it takes a finger too
+            if (r.Size.X < SidePopupFolded * unit) (touchPopupY, touchPopupW) = (r.Position.Y / unit, Mathf.Max(SidePopupW, (r.End.X - touchLayout.HudSide) / unit));
+            r = new Rect2(touchLayout.HudSide, touchPopupY * unit, touchPopupW * unit, 103f * unit);    // the glow above and below it takes a finger too
         }
         else if (part == TouchHudPart.StatBar && TouchChild(e, "m_playerInfo") is { } info && TouchRect(m, info) is { Size: var size } g && size != Vector2.Zero)
         {
@@ -421,6 +441,7 @@ public partial class HudScene
         if (above == 0) return;
         (float w, h) = (Math.Min(above, TouchMenu.Columns) * cell, TouchMenu.Rows(above) * TouchMenu.RowStep * scale);
         touchPlaces.Set(TouchHudPart.MenuIcons, right - w, end - h, w, h);
+        if (touchLayout.IsCompact) touchPlaces.SetOuterIcon(cell, above);
     }
 
     AsContainer touchGround;        // the shadows under the menu's bottom row: one picture of six, below the icons

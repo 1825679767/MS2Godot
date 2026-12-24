@@ -33,15 +33,16 @@ version. The option "Compact controls" switches between the two at any time.
 | menu | one icon in the menu's corner. A tap opens the other icons, the portrait, the row of buttons at the top, the map's bar and the level-up icon. A second tap, a tap into the world or a window that opens closes them. A red mark on the icon says that something in there wants a look (unread mail, points to spend, a finished mission, a new entry); new items in the bag alone do not count |
 | minimap | small and without names. A tap opens the large one over the left half, a second tap closes it |
 | buffs | at most five beside the health globe, the harmful ones first and then by the time left; the last place counts the rest. A tap on the globe shows all, a second tap puts them away |
-| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill) |
+| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill, not while the skill window or the bag is open) |
 | next target | a flick on the attack button, or a tap on the monster |
 | items | one button. A tap uses the first item, holding it the second one |
 | use | shows only when there is something to use |
-| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
+| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. A hit on the player and little health bring them back too, and with little health they stay. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
 
 A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
-and the bag bring the original's quick bar back while they are open, for moving and removing; a skill or an item can also be dropped on
-a round button and goes to that button's slot on the page that shows.
+and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface); a skill or an item can also be dropped on
+a round button and goes to that button's slot on the page that shows. While one of the two windows is open, a skill or an item dragged
+off its round button (or held for a moment first) and let go beside the buttons is taken out of its slot; a tap and a flick use it as always.
 
 Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`), and a guide's
 arrow to a menu entry points at the menu's icon until the menu is open.
@@ -69,7 +70,8 @@ Parts keep a gap to each other, and the ones in a column share an edge. A part t
 come and go; places are chosen again when the window, the safe area, the interface size, the hand or the field changes. Nothing
 moves while a finger is on the interface.
 When a key or a game pad hides the controls, or the option goes off, every part is back at its own place at once. Typing, a
-message box or a loading screen hides the controls too, but the parts wait where they are.
+message box or a loading screen hides the controls too, but the parts wait where they are, and with the compact controls the
+bar of skill slots stays away as well.
 
 With the left-handed layout the buttons and the parts beside them are mirrored.
 
@@ -94,7 +96,9 @@ minimap (over the stick where the skill buttons reach up to it), and a few fadin
 
 With "Compact chat" the chat is one line under the minimap: the newest message in its channel's colour, cut where the line
 ends, and a speech bubble at the outer end. The bubble counts the unread whispers and group messages. A tap on the line or the
-bubble opens the chat window; a tap outside, or on the bubble, closes it. While it is open the quest guide is put away.
+bubble opens the chat window; a tap outside, or on the bubble, closes it. While it is open the quest guide, the
+talking guide at the screen's side and the entrance of a field event are put away; an announcement with an entry button that
+comes meanwhile shows when the chat closes.
 The window takes the finger also where it lies over the small map. Typing keeps it open, and it ends above the phone's keyboard.
 Experience, mesos and loot do not take the line: they fade past as up to four lines of plain text over the menu's icons, and
 stay in the chat window's history.
@@ -194,8 +198,8 @@ with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn bu
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
-`res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, and
-the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
+`res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
+announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 `res://tests/phone_bag.tscn` opens the phone's bag in every state and measures each picture: contents in the middle, rows

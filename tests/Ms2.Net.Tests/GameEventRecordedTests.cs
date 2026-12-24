@@ -86,10 +86,10 @@ public class GameEventRecordedTests
     // gms2: 0xB4 kind 2, 9 bytes (remove 1 event id: 440004)
     static readonly byte[] Gms2Kind2Remove = Convert.FromHexString("0201000000C4B60600");
 
-    static GameEventMessage DecodeAll(byte[] payload)
+    static GameEventMessage DecodeAll(byte[] payload, bool gms2 = false)
     {
         var r = new ByteReader(payload);
-        var m = GameEventMessage.Read(r);
+        var m = GameEventMessage.Read(r, gms2);
         Assert.That(m.Truncated, Is.False);
         Assert.That(r.Available, Is.EqualTo(0));
         return m;
@@ -121,11 +121,11 @@ public class GameEventRecordedTests
     [Test]
     public void Gms2GameEventListPopulatesSpecialAbilityHotTimesAndParsesKind1And2()
     {
-        var m0 = DecodeAll(Gms2Kind0List);
+        var m0 = DecodeAll(Gms2Kind0List, gms2: true);
         Assert.That(m0.Kind, Is.EqualTo((byte)0));
         Assert.That(m0.HotTimes, Is.EqualTo(new[]
         {
-            new SpecialAbilityHotTimeEvent(10_006, false, "1", "9"),
+            new SpecialAbilityHotTimeEvent(10_006, false, "1", "9") { Flats = "0" },
         }));
 
         var hotTimes = new SpecialAbilityHotTimes(id => id == 1);
@@ -133,11 +133,11 @@ public class GameEventRecordedTests
         Assert.That(hotTimes.Count, Is.EqualTo(1));
         Assert.That(hotTimes.Total(1, all: false), Is.EqualTo(9_000));
 
-        var m1 = DecodeAll(Gms2Kind1Add);
+        var m1 = DecodeAll(Gms2Kind1Add, gms2: true);
         Assert.That(m1.Kind, Is.EqualTo((byte)1));
         Assert.That(m1.HotTimes, Is.Empty);
 
-        var m2 = DecodeAll(Gms2Kind2Remove);
+        var m2 = DecodeAll(Gms2Kind2Remove, gms2: true);
         Assert.That(m2.Kind, Is.EqualTo((byte)2));
         Assert.That(m2.RemovedIds, Is.EqualTo(new[] { 440_004 }));
         hotTimes.Apply(m2);
