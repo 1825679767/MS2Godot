@@ -677,10 +677,9 @@ public sealed class ItemMergeOptionDialogController : UiController
     {
         var o = item?.Record?.Options;
         if (o == null || Model == null || group >= o.Stat.Length) return "";
-        foreach (int stat in o.Stat[group].Keys) return Tip.OptionText(stat, 0, ItemOptionReader.Stat(o, group, stat).Value, null);
-        foreach (int sp in o.Special[group].Keys)
-            return Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp) ? Model.Tables.SpecialAbilityName(sp)
-                : Tip.OptionText(-1, sp, ItemOptionReader.Special(o, group, sp).Value, null);
+        foreach (var (stat, special, v) in ItemOptionReader.Group(o, group))
+            return stat == -1 && Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(special) ? Model.Tables.SpecialAbilityName(special)
+                : Tip.OptionText(stat, special, v, null);
         return "";
     }
 
