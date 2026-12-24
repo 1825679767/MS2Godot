@@ -172,6 +172,9 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     readonly LiveTamingBars tamings;
     readonly LiveBanners banners;
     readonly PackSet packs;
+    /// <summary>The field's data is the global (GMS2) client's: the bodies, the hit effects and the steered shots of the
+    /// others take that client's rules.</summary>
+    public bool Gms2Data { get; }
     readonly Dictionary<int, Remote> users = new();
 
     /// <summary>The enchant glow option's toggle on the other players (WorldService FUN_141bd41d0 / FUN_141bd4260,
@@ -906,6 +909,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         // the field build searched map textures only; the character bodies need the character pack's own textures too
         if (!mb.TextureArchives.Contains(ModelBuilder.ModelArchive)) mb.TextureArchives = mb.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
         var packs = this.packs = field.Packs;
+        Gms2Data = Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2;
         equip = new EquipApplier(packs, mb) { Palettes = new Look.ColorPalettes(packs), EnchantGlow = true, OwnerKind = Ms2.Audio.SoundMusicEffectState.CasterOtherPc };
         HookGearPrep();
         if (Settings.BakedRemoteAnimation) AddChild(bakes = new RemoteBakes(packs, mb));
@@ -1578,6 +1582,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         PrefetchCasts(u, gender, body.anims);   // its first cast's sequences, effects and sounds, on the worker paths
         var pc = RemotePc.Create($"Pc{u.ObjectId}", visual, anim, body.anims, gravity, SpawnPoint(G(u.Position)), u.Rotation.Z, faceGrids);
         equip.SetWindStill(visual, () => pc.States.Cur == RemotePcStates.StateCrawl);   // the cape wind skips a crawler
+        pc.Gms2Data = Gms2Data;
         pc.JobGroup = u.User.JobCode;          // the user block's job group (CharacterInfo maps JobGroup from it)
         pc.States.ObjectId = u.ObjectId;       // GetObjectId: StateSpawn's random seed
         pc.Gender = gender;
@@ -1729,9 +1734,9 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         // StateGlide (stateglide.cpp): the skill level and glide rows of vfunc_38, the row's effect kept on the PC with no
         // object kind (query.m_nObject 0, SetActor, bFlag31: stateglide.cpp:142-148, :236-258), the ground probe and the
         // no-fly buff of vfunc_3 (:165-183)
-        pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide(id => Glides.Find(id),
+        pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide((id, skill, level) => Glides.Find(id, skill, level),
             (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ(),
-            () => LiveSession.PerMilleAbility(GlideVerticalAbility) ? RiderAbilityRate(r, GlideVerticalAbility) : 0f);   // pc.cpp:2179-2184
+            () => LiveSession.PerMilleAbility(Player.GlideVerticalAbility) ? RiderAbilityRate(r, Player.GlideVerticalAbility) : 0f);   // pc.cpp:2179-2184
         // StateMoveSkill::vfunc_38 (statemanager.cpp:745-754) of StateSwimDash: the record's skill level row
         pc.States.HasSkillLevel = (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null;
         pc.States.ViewerClickMoves = static () => Field.Active?.MouseMoving == true;   // StateClimb::FUN_1417be990 (state.cpp:1541-1567)

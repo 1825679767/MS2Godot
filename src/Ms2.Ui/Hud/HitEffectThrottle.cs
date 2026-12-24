@@ -9,7 +9,8 @@ namespace Ms2.Ui.Hud;
 /// keeping the original 150 ms object gap and 300 ms per-key gap. Solo play is identical to the original client; in
 /// groups other players can no longer suppress local hit feedback. Every caller (arrow bounce-off, mode 1 effectHit
 /// FUN_14146b440, mode 5/6 FUN_14146bc80) shares one instance; state goes with the object (<see cref="Remove"/>) and with
-/// the field (<see cref="Clear"/>).
+/// the field (<see cref="Clear"/>). Under the global client's data nothing asks it: that client has no throttle
+/// (<see cref="DamageHitEffects.WithoutThrottle"/>).
 /// </summary>
 /// <remarks>
 /// The client's key is the damage's m_nNameIndex, SkillDataTable::IndexSensors' number for the effectHit name (one per

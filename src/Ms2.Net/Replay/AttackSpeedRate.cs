@@ -14,6 +14,8 @@ namespace Ms2.Net.Replay;
 ///   luautil.cpp:510-529) of the npc's current attack speed (stat 0xd); calc_npc_asiR (source lines 117-123) is
 ///   math.max(attackSpeed / 100 * speed, 0.1).
 /// Both hand the stat and the speed to the script as doubles and return the result as a float.
+/// The global client's calc_pc_asiR also takes the field's map type (PCBase::vfunc_98 @0x140bafcc0): on map type 14 the high
+/// bound is 3 (<see cref="PcCap"/>).
 /// </summary>
 public static class AttackSpeedRate
 {
@@ -23,18 +25,26 @@ public static class AttackSpeedRate
     /// <summary>The motion move type GetMotionSpeedScale leaves at its sequence speed.</summary>
     public const int RawSpeedMoveType = 3;
 
+    /// <summary>The high bound of calc_pc_asiR.</summary>
+    public const double HighestPc = 1.5;
+    /// <summary>The map type the global script lets the attack speed reach 3 on.</summary>
+    public const int FastMapType = 14;
+
+    /// <summary>The high bound of the script of the data: 1.5; 3 for the global one on map type 14.</summary>
+    public static double PcCap(bool gms2, int mapType) => gms2 && mapType == FastMapType ? 3 : HighestPc;
+
     /// <summary>calc_pc_asiR.</summary>
-    public static float Pc(long attackSpeed, float sequenceSpeed)
+    public static float Pc(long attackSpeed, float sequenceSpeed, double cap = HighestPc)
     {
         double x = (double)attackSpeed / 100;
         if (x < 0.1) x = 0.1;
-        if (1.5 < x) x = 1.5;
+        if (cap < x) x = cap;
         return (float)(x * sequenceSpeed);
     }
 
     /// <summary>GetMotionSpeedScale for a PC owner with a motion.</summary>
-    public static float Motion(long attackSpeed, float sequenceSpeed, int moveType) =>
-        moveType == RawSpeedMoveType ? sequenceSpeed : Pc(attackSpeed, sequenceSpeed);
+    public static float Motion(long attackSpeed, float sequenceSpeed, int moveType, double cap = HighestPc) =>
+        moveType == RawSpeedMoveType ? sequenceSpeed : Pc(attackSpeed, sequenceSpeed, cap);
 
     /// <summary>calc_npc_asiR.</summary>
     public static float Npc(long attackSpeed, float sequenceSpeed) =>

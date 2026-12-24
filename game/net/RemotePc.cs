@@ -146,6 +146,7 @@ public sealed partial class RemotePc : IRemotePc
         States.BodyShown = SetBodyShown;
         States.BodyIsShown = () => Visual.Visible;
         States.ShadowEnabled = on => FieldShadows.SetShadowEnabled(body, on);
+        InitStats();
         WireEffectObjects();
         anim.AnimationFinished += OnAnimationFinished;
         WireHit();
@@ -1110,6 +1111,12 @@ public sealed partial class RemotePc : IRemotePc
     readonly long[][] stats = { new long[Ms2.Net.Replay.MoveSpeedRate.StatCount], new long[Ms2.Net.Replay.MoveSpeedRate.StatCount],
         new long[Ms2.Net.Replay.MoveSpeedRate.StatCount] };
 
+    /// <summary>A body whose stat rows have not come jumps the plain height, not 0.</summary>
+    void InitStats()
+    {
+        foreach (var row in stats) row[Ms2.Net.Replay.MoveSpeedRate.JumpHeightStat] = 100;
+    }
+
     /// <summary>PCBase::GetStat: kind 0 total, 1 base, 2 current.</summary>
     public long Stat(int kind, int stat) => (uint)kind < 3 && (uint)stat < (uint)stats[0].Length ? stats[kind][stat] : 0;
 
@@ -1182,7 +1189,12 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>The scene gravity (units/s^2) its controller reads (GameObjectController::GetGravity(false)); a field property
     /// of kind 1 sets it for every controller of the field.</summary>
     public float Gravity { get => gravity; set => gravity = value; }
-    public float JumpHeight => MoveConfig.JumpParam;
+    /// <summary>The field's data is the global client's, whose attack speed has a cap of its own by the map type
+    /// (<see cref="Ms2.Net.Replay.AttackSpeedRate.PcCap"/>).</summary>
+    public bool Gms2Data;
+    /// <summary>PCBase::FUN_14166da60 (pcbase.cpp:1475), what StateJump::vfunc_4 jumps to: the jump constant times the current
+    /// jump height stat / 100. A ridee has its rider's stats.</summary>
+    public float JumpHeight => MoveConfig.JumpParam * Ms2.Net.Replay.MoveSpeedRate.Jump(stats[2][Ms2.Net.Replay.MoveSpeedRate.JumpHeightStat]);
     public float AirSpeedScale => MoveConfig.FallMoveSpeed;
     public float TurnSpeed => MoveConfig.TurnSpeedDeg;
 

@@ -154,7 +154,8 @@ public partial class Player
             if (!t.HasSeat) return;
             if (!RemotePcStates.EulerZ(t.SeatRow0, out float z)) z = 0f;     // the non-unique branch sets z to 0
             HoldPlace(t.SeatPosition, z * -57.2957764f, t.SeatRow0, t.SeatRow1, t.SeatRow2);   // vfunc_21(kAngles) either way
-            if (HoldRideeCarry?.Invoke(holdTargetId) is { } rideeCarry) carry.CopyFrom(rideeCarry, Platforms);   // FUN_14166ebf0
+            // FUN_14166ebf0: the ridee's place on what it stands on; the global client's hold (@gms 0x140c697e0) does not copy it
+            if (!Gms2Data && HoldRideeCarry?.Invoke(holdTargetId) is { } rideeCarry) carry.CopyFrom(rideeCarry, Platforms);
             return;
         }
         if (t.Kind == HoldKind.Ridee) return;

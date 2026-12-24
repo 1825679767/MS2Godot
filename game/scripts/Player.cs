@@ -117,6 +117,10 @@ public partial class Player : CharacterBody3D
     public CubeGrid Cubes = new();
     /// <summary>fielddata checkClimb: wall climbing (skill 20000011) is allowed in this field.</summary>
     public bool CheckClimb = true;
+    /// <summary>The field's data is the global (GMS2) client's: that client's jump takes the up key and a wall from its first
+    /// frame on (StateJump::vfunc_8 @gms 0x140c71760), and its hold does not copy the carrier's mount's place on a platform
+    /// (StateHold::vfunc_3 @gms 0x140c697e0).</summary>
+    public bool Gms2Data;
     public Vector3 SpawnPoint;
     /// <summary>
     /// WorldService m_boundsMin / m_boundsMax (+0x820 / +0x82c): the box spanned by the field's MS2Bounding entities' positions
@@ -431,9 +435,19 @@ public partial class Player : CharacterBody3D
         (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
 
+    /// <summary>
+    /// PCBase::FUN_14166d8e0 (@0x14166d8e0, pcbase.cpp:1437-1444): the facing and the target yaw to <paramref name="dir"/> at once. The
+    /// Korean client keeps the target yaw it had for a zero direction (UpdateTargetYawFromLook, pcbase.cpp:1418-1430); the global
+    /// client takes the angle of the zero look too (UpdateTargetYaw, @gms pcbase.cpp:1651-1669), which is that of the forward
+    /// input, so the pc faces away from the camera.
+    /// </summary>
     public void Face(Vector3 dir)
     {
-        if (dir.LengthSquared() < 1e-6f) return;
+        if (dir.LengthSquared() < 1e-6f)
+        {
+            if (!Gms2Data) return;
+            dir = WorldDir(new Vector2(0, 1));
+        }
         yawDeg = FixRotZ(targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z)));
         (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
@@ -735,8 +749,8 @@ public partial class Player : CharacterBody3D
                 }
                 kVel = jumpDir * RatedSpeed(baseSpeed) * MoveConfig.FallMoveSpeed;   // statejump.cpp:206
                 // StateJump::vfunc_8: nothing before IsJumpTimeElapsed (50 ms). A pressed up key takes a ladder or rope
-                // (FUN_141659af0(1)), else a wall hit starts the climb.
-                if (stateTime <= 0.05f) break;
+                // (FUN_141659af0(1)), else a wall hit starts the climb. The global client's (@gms 0x140c71760) has no such wait.
+                if (!Gms2Data && stateTime <= 0.05f) break;
                 if (input.Y > 0 && upPressed)
                 {
                     if (Mount != null)
@@ -1196,8 +1210,10 @@ public partial class Player : CharacterBody3D
         jumpFirstSteer = true;
         jumpSavedSpeed = baseSpeed;
         if (float.IsNaN(fallStartY)) fallStartY = GlobalPosition.Y;   // StateJump::vfunc_4 (statejump.cpp:133): a set start stays
-        // GameObjectController::StartJump(h): v0 = sqrt(2 * 2h * -g), apex time = v0 / -g
-        jumpV0 = Mathf.Sqrt(2f * (2f * MoveConfig.JumpParam) * -Gravity);
+        // GameObjectController::StartJump(h): v0 = sqrt(2 * 2h * -g), apex time = v0 / -g. h is the jump constant times
+        // the current jump height stat / 100 as it stands when the jump starts (PCBase::FUN_14166da60, pcbase.cpp:1475)
+        float height = MoveConfig.JumpParam * MoveSpeed.JumpRate;
+        jumpV0 = Mathf.Sqrt(2f * (2f * height) * -Gravity);
         jumpApex = jumpV0 / -Gravity;
         jumpTime = 0;
         jumpH = 0;

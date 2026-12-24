@@ -151,6 +151,9 @@ public sealed class OwnTagMagics
         public byte ControlEnable;
         public bool Removed;
         public bool Control => ControlEnable != 0;
+        // the global client's steering: the row's start offset turned as at the fire, and the guide's owner (0 until it was found)
+        public Vector3 GuideOffset;
+        public long GuideOwner;
         // made from the server's records (m_n530 1): FUN_141464410 is 0, so it sends no hit and no end splash, for the local
         // player's too
         public bool FromPacket;
@@ -199,8 +202,8 @@ public sealed class OwnTagMagics
     /// (<see cref="BounceOff"/>): the field's <see cref="OptimizerUpdate"/> (off while a boss of class 3 or 4 is in the field or
     /// where the field's showHitEffect is 0). Null is on.</summary>
     public Func<bool> UpdateEnabled { get; set; }
-    /// <summary>CContentShutdown 0x73 (<see cref="BounceOff"/>'s branch): true takes the bounce-off effect without the sight,
-    /// target and throttle tests. Null is off.</summary>
+    /// <summary>CContentShutdown 0x73, or the global client's data (<see cref="DamageHitEffects.WithoutThrottle"/>), for
+    /// <see cref="BounceOff"/>'s branch: true takes the bounce-off effect without the sight, target and throttle tests. Null is off.</summary>
     public Func<bool> BounceEffectShutdown { get; set; }
     /// <summary>COptimizer::FUN_14161ce60 for a magic's owner id (optimizer.cpp:559-573): true for a player the "optimalHide"
     /// option hides now. Such an owner's magics play no effect: not the target keep effect (tested once, at the Add), the scene
@@ -589,6 +592,7 @@ public sealed class OwnTagMagics
     {
         m.Arrow = arrow;
         m.Row = d;
+        m.GuideOffset = Turn(FireTurn(d, dir), d.FireOffset);
         m.Velocity = d.Velocity;
         m.Hits = new HashSet<int>();
         m.Excluded = new HashSet<int>();
@@ -964,8 +968,7 @@ public sealed class OwnTagMagics
             FillOnce(m, owner, objects, own, pass, sends, rand, rayBlocked, pkMode, hitSounds, ref registered);
             // FUN_141463fb0 (magicdata.cpp:2224-2230): with magic control the guide's end, as for an arrow (TickArrow: state 3,
             // the state tick kept, then the tests below)
-            if (m.Control && m.State != 3 && (Guides == null || !Guides.Find(m.CastId, out _, out _))
-                && (uint)(m.StateTick + 1000) < (uint)nowMs)
+            if (m.Control && m.State != 3 && (uint)(m.StateTick + 1000) < (uint)nowMs && GuideGone(m))
             {
                 m.State = 3;
                 End(m, owner, splashes, endEffects, lifeEnd: false, nowMs, objects);
@@ -1263,8 +1266,7 @@ public sealed class OwnTagMagics
                 registered++;
             // FUN_141463fb0 (magicdata.cpp:2224-2230): a magic control magic whose guide is gone ends 1 s after its state tick
             // (state 3, FUN_14145f570; the state tick kept, so its destroy state counts from there), then the tests below
-            if (m.Control && m.State != 3 && (Guides == null || !Guides.Find(m.CastId, out _, out _))
-                && (uint)(m.StateTick + 1000) < (uint)nowMs)
+            if (m.Control && m.State != 3 && (uint)(m.StateTick + 1000) < (uint)nowMs && GuideGone(m))
             {
                 m.State = 3;
                 End(m, owner, splashes, endEffects, lifeEnd: false, nowMs, objects);
@@ -1298,15 +1300,35 @@ public sealed class OwnTagMagics
     /// m_nTagId) the magic's point becomes the guide's (SetPosition) and its direction the guide's forward (SetDirection:
     /// the direction, then UpdateLookAtRotation(0), <see cref="LookAt"/>); with none it stays. The remaining time is not
     /// touched, so only the guide's end (<see cref="TickArrow"/>), the lifeTime or a remove ends it.
+    /// The global client's (@gms 0x140aeef00) takes the guide in the owner's slot (<see cref="SkillMagicGuides.SlotOf"/>), puts
+    /// the magic at the guide's x, y plus the row's start offset and leaves its height as it is.
     /// </summary>
     void FollowGuide(Magic m)
     {
         if (NearlyEqual(m.Velocity, 0f)) return;
-        if (Guides == null || !Guides.Find(m.CastId, out var p, out var forward)) return;
-        SetPosition(m, p);
-        m.Dir = forward;
+        if (Guides == null) return;
+        if (m.Attack.Gms2Row)
+        {
+            if (Guides.SlotOf(m.CastId, ref m.GuideOwner) is not { } g) return;
+            SetPosition(m, new Vector3(g.Position.X + m.GuideOffset.X, g.Position.Y + m.GuideOffset.Y, m.Current.Z));
+            m.Dir = g.Forward;
+        }
+        else
+        {
+            if (!Guides.Find(m.CastId, out var p, out var forward)) return;
+            SetPosition(m, p);
+            m.Dir = forward;
+        }
         LookAt(m.Row.LookAtType, m.Dir, m.Current, m.Last, m.DefaultDir, out m.SceneX, out m.SceneY, out m.SceneZ);
     }
+
+    /// <summary>
+    /// The guide test of FUN_141463fb0's end (magicdata.cpp:2224-2230): no guide is registered for the magic's tag. The global
+    /// client has no such end (@gms 0x140af1a80): its magic goes with the guide's remove. A server that makes no guide would
+    /// leave that magic, whose row has no lifeTime, in the field for good, so here it ends too once its owner has no guide at all.
+    /// </summary>
+    bool GuideGone(Magic m) => Guides == null || !Guides.Find(m.CastId, out _, out _)
+        && (!m.Attack.Gms2Row || Guides.SlotOf(m.CastId, ref m.GuideOwner) == null);
 
     /// <summary>FUN_14028d280: milliseconds to seconds.</summary>
     static float Seconds(int ms) => ms * 0.001f;

@@ -806,6 +806,14 @@ public partial class HudScene
     {
         if (ownCast == null || ownEnded || player == null || (object)player.SkillSequence != ownSequence) return false;
         if (!OwnKeys(Math.Max(ownKeyPos, ownSequenceLength))) return ownCast != null;
+        if (!ownLoop.HoldsEnd && OwnShotSteered())
+        {
+            // SetTargetAnimation(sequence, m_fSpeed, true): the same sequence from its start, its keys and attacks again
+            player.HoldSkillSequence();
+            player.SeekSkillSequence(0, false);
+            ownKeyPos = Ms2.Net.Replay.SkillMotion.KeysFromStart;
+            return true;
+        }
         if (!ownLoop.EndOfSequence()) { player.HoldSkillSequence(); return true; }   // EndOfSequence :1056-1060
         ownWindow.EndOfSequence();
         ownAttack = 0;   // :1067
@@ -815,6 +823,14 @@ public partial class HudScene
         EndOwnStateBack();
         return false;
     }
+
+    /// <summary>
+    /// The global client's StateSkill::EndOfSequence (@gms 0x140c7db50): a magic control skill's cast (state 0x3c) plays its
+    /// sequence again at the end instead of ending. That client leaves the state only by another state; here the cast also ends
+    /// at a sequence's end once its guide has left the slot, since no shot of the cast is steered then.
+    /// </summary>
+    bool OwnShotSteered() => ownCast.Skill is { IsGms2Row: true, MagicControlEnable: not 0 }
+        && Net.LiveSession.Instance?.MagicGuides?.OwnCurrent() is { } g && g.TagId == ownCast.CastId;
 
     /// <summary>
     /// FUN_1417ee120 @0x1417ee120 (stateskill.cpp:2893-2928) after the end, at the end and each frame after while the state
@@ -1407,13 +1423,20 @@ public partial class HudScene
         {
             // stateskill.cpp:2023-2052: the item's glide id (no item: nothing, no send); the same glide again ends it (no send),
             // else vfunc_59(0x1e, StateGlideData, 0, 1) and the send
+            // The GMS2 client (@gms 0x140c7f820) needs no item: the same skill again ends the glide, and the row is the skill level's
             var gw = OwnHoldWorld();
-            int glideId = CastGate.GlideItemId(gw, r.ItemUid);
+            bool gms2 = r.Skill.IsGms2Row;
+            int glideId = gms2 ? (int)r.Skill.Id : CastGate.GlideItemId(gw, r.ItemUid);
             if (glideId == 0 || me.GlideToggles((int)r.Skill.Id, glideId)) glideHeld = true;
             else
             {
                 WireOwnGlide(me);
-                me.StartGlide((int)r.Skill.Id, (short)r.Level.Level, gw.Glides.Find(glideId));   // no row: vfunc_38 fails, StateIdle
+                if (gms2)
+                {
+                    me.OwnSkillUse = ownSkillUse ??= id => MoveSkillCheck.OwnUse(OwnHoldWorld(), (uint)id);   // the GMS2 StateGlide::vfunc_3's use check
+                    ownHoldWorld = null;
+                }
+                me.StartGlide((int)r.Skill.Id, (short)r.Level.Level, gw.Glides.Find(glideId, (int)r.Skill.Id, r.Level.Level), r.Level.Ep, gms2);   // no row: vfunc_38 fails, StateIdle
             }
         }
         else if (kind == SkillCast.ClimbState)
@@ -1448,7 +1471,7 @@ public partial class HudScene
             // effect objects to the record's rotation: the old cast's attach-to-node parts go to the world (:516-524) where
             // they are, not turned with the new cast (Flame Wave, then a dash the other way)
             bool wasRunning = ExitOwnStateForCast(r);
-            if (motion != null && !string.IsNullOrEmpty(motion.SequenceName) && me.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
+            if (motion != null && !string.IsNullOrEmpty(motion.SequenceName) && me.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed(), OwnMapType()),
                     OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill, motion.WeaponSequenceName,
                     r.AttachId, r.AttachNode, (castMotions ??= Ms2.Formats.World.SkillTable.For(assets.Packs)).Motion((int)r.Skill.Id, r.Level.Level, r.Motion)))
                 StartOwnAttacks(me, r);
@@ -1667,7 +1690,7 @@ public partial class HudScene
         ownLoopEndKey = me.SkillSequenceKeyTime(ownSequence, "loopend");
         ownChargingAttackKey = me.SkillSequenceKeyTime(ownSequence, "charging_attack");
         ownChargingComboKey = me.SkillSequenceKeyTime(ownSequence, "charging_combo");
-        float speed = SkillCast.MotionSpeedScale(r, OwnAttackSpeed());
+        float speed = SkillCast.MotionSpeedScale(r, OwnAttackSpeed(), OwnMapType());
         ownTicks.Enter((uint)ownStateStartMs);     // :421
         ActivateOwnComboTicks(me, speed, false);
         ownKeyPos = -1;
@@ -1725,6 +1748,8 @@ public partial class HudScene
     /// <summary>The own PC's current attack speed for StateSkill::GetMotionSpeedScale (CalcPcAsiR of stat 0xd); 100, the
     /// sequence speed as is, without a live session.</summary>
     static long OwnAttackSpeed() => Ms2Godot.Net.LiveSession.Instance is { } live ? live.OwnAttackSpeed : 100;
+    /// <summary>The field's map type, for the attack speed's cap (<see cref="SkillCast.MotionSpeedScale"/>).</summary>
+    static int OwnMapType() => Ms2Godot.Net.LiveSession.Instance?.FieldMapType ?? 0;
 
     /// <summary>The own skill state (0x10) runs: the own cast's sequence still plays.</summary>
     bool OwnSkillStateRuns() => ownCast != null && player != null && (object)player.SkillSequence == ownSequence;
@@ -2074,7 +2099,7 @@ public partial class HudScene
     void OwnLoopEnd(Player me, uint now)
     {
         // fEventTime: the key's own time here (only its being non-zero is read, by the hold check)
-        if (!ownLoop.OnLoopEnd(ownLoopEndKey, ownLoopEndKey, SkillCast.MotionSpeedScale(ownCast, OwnAttackSpeed()), now)) return;
+        if (!ownLoop.OnLoopEnd(ownLoopEndKey, ownLoopEndKey, SkillCast.MotionSpeedScale(ownCast, OwnAttackSpeed(), OwnMapType()), now)) return;
         AimOwn(ownCast, true);
         float rad = Mathf.DegToRad(ownCast.Rotation.Z);   // MS2 forward (sin z, -cos z) is godot (sin z, 0, cos z)
         me.Face(new Vector3(Mathf.Sin(rad), 0, Mathf.Cos(rad)));
@@ -2339,7 +2364,7 @@ public partial class HudScene
         var live = Net.LiveSession.Instance;
         if (player == null || live == null) { ownTagMagics.Clear(); return; }
         ownTagMagics.HitEffects = live.HitEffects;
-        ownTagMagics.BounceEffectShutdown ??= () => Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x73) == true;
+        ownTagMagics.BounceEffectShutdown ??= () => DamageHitEffects.WithoutThrottle(Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x73) == true, player?.Gms2Data == true);
         ownTagMagics.Guides = live.MagicGuides;   // FindRefObject: the field's magic guides the magic control arrows follow
         int now = (int)Time.GetTicksMsec();
         int lead = OwnTagMagics.Lead(live.GameSession?.Latency);
@@ -2598,7 +2623,7 @@ public partial class HudScene
         bool played = false;
         if (offer == true && !string.IsNullOrEmpty(motion.SequenceName))
         {
-            played = player.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
+            played = player.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed(), OwnMapType()),
                 OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill,
                 motion.WeaponSequenceName, r.AttachId, r.AttachNode, motion);
             // AnimActivated's offset (stateskill.cpp:771): the charge tick of a skill state this one follows, none otherwise
