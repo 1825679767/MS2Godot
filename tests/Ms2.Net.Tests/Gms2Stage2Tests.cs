@@ -52,6 +52,20 @@ public class Gms2Stage2Tests {
         }
     }
 
+    /// <summary>The first byte is the number of owners (@0x140c0f1c0), each with its uid; the drop is any of theirs and nobody else's.</summary>
+    [Test]
+    public void FieldAddItemReadsEveryOwner() {
+        var w = new ByteWriter();
+        w.WriteInt(44); w.WriteInt(90000001); w.WriteInt(20); w.WriteByte(3); w.WriteLong(0x11); w.WriteLong(0x22); w.WriteLong(0x33);
+        w.WriteFloat(1f); w.WriteFloat(2f); w.WriteFloat(3f); w.WriteInt(9); w.WriteInt(0); w.WriteByte(0);
+        w.WriteInt(4); w.WriteShort(1); w.WriteBool(false); w.WriteBool(true);
+        var r = Reader(w);
+        var d = FieldAddItem.Read(r, Gms);
+        Assert.That(r.Available, Is.Zero);
+        Assert.That((d.OwnerUid, d.Position.Z, d.SourceObjectId, d.Rarity, d.PetTrap), Is.EqualTo((0x11L, 3f, 9, 4, true)));
+        Assert.That(new[] { 0x11L, 0x22L, 0x33L, 0x44L }.Select(d.IsPickupAllowed), Is.EqualTo(new[] { true, true, true, false }));
+    }
+
     [Test]
     public void EveryRecordedGms2FieldAddItemDecodes() {
         var all = Gms2Sniffs.Inbound("gms2", Gms.Number(Inbound.FieldAddItem));

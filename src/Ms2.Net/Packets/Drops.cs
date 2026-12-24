@@ -14,6 +14,8 @@ namespace Ms2.Net.Packets;
 public sealed class FieldAddItem {
     public int ObjectId, ItemId, Amount;
     public long OwnerUid;
+    /// <summary>The owner list after its first entry (<see cref="OwnerUid"/>): only the GMS2 packet has more than one.</summary>
+    public IReadOnlyList<long> MoreOwners = Array.Empty<long>();
     public Vector3 Position;
     /// <summary>The object the drop flies out of (CDropItem m_nOwnerObjId, set by InitDrop).</summary>
     public int SourceObjectId;
@@ -37,27 +39,33 @@ public sealed class FieldAddItem {
 
     /// <summary>
     /// CDropItem::IsPickupAllowedForLocalPlayer (dropitem.cpp:887): owner type 2 is anyone's; 0 and 1 are the owner list's, which holds
-    /// the one uid of the packet. InitDrop returns 0 for the others and OnFieldAddItem makes no drop.
+    /// the uids of the packet (one on KMS2). InitDrop returns 0 for the others and OnFieldAddItem makes no drop.
     /// </summary>
-    public bool IsPickupAllowed(long ownCharacterId) => OwnerType == 2 || (OwnerType <= 1 && OwnerUid == ownCharacterId);
+    public bool IsPickupAllowed(long ownCharacterId) => OwnerType == 2 || (OwnerType <= 1 && (OwnerUid == ownCharacterId || MoreOwners.Contains(ownCharacterId)));
 
     public static FieldAddItem Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 
     /// <summary>
-    /// GMS2 (upstream FieldPacket.AddItem): i32 object id, i32 item id, i32 amount, bool has receiver and then its i64 uid, vec3
+    /// GMS2 (OnFieldAddItem @0x140c0f1c0): i32 object id, i32 item id, i32 amount, u8 the number of owners and then their i64 uids
+    /// (the upstream server writes the count as a bool and one uid, which reads the same), vec3
     /// position, i32 owner object id, i32 0, u8 drop type (0 default, 1, 2 player; 2 = anyone may pick it up), i32 rarity, i16, bool
-    /// fixed position, bool, then the GMS2 item body unless meso. Without a receiver there is no owner list, so the drop is anyone's.
+    /// fixed position, bool, then the GMS2 item body unless meso. Without an owner there is no owner list, so the drop is anyone's.
     /// Type 2 is anyone's too: the GMS2 recordings send it only with receiver uid 0 (38 of 2718 drops, every other one type 0 with
     /// the character's uid), and upstream's SpawnItem gives it to a drop with no character (a player's own drop, an npc's hit box).
     /// </summary>
     public static FieldAddItem Read(ByteReader r, ProtocolProfile profile) {
         if (profile.IsGms2) {
             var g = new FieldAddItem { ObjectId = r.ReadInt(), ItemId = r.ReadInt(), Amount = r.ReadInt() };
-            bool hasReceiver = r.ReadBool();
-            if (hasReceiver) g.OwnerUid = r.ReadLong();
+            int owners = r.ReadByte();
+            if (owners > 0) g.OwnerUid = r.ReadLong();
+            if (owners > 1) {
+                var more = new long[owners - 1];
+                for (int i = 0; i < more.Length; i++) more[i] = r.ReadLong();
+                g.MoreOwners = more;
+            }
             g.Position = r.ReadVec3(); g.SourceObjectId = r.ReadInt(); r.ReadInt();
             byte type = r.ReadByte();
-            g.OwnerType = hasReceiver && type != 2 ? type : (byte) 2;
+            g.OwnerType = owners > 0 && type != 2 ? type : (byte) 2;
             g.Rarity = r.ReadInt(); g.DropKind = (ushort) r.ReadShort(); g.FixedThrow = r.ReadBool(); g.PetTrap = r.ReadBool();
             if (!IsMesoId(g.ItemId)) { g.Item = new EquipItem { Id = g.ItemId, Rarity = g.Rarity, Slot = ItemReader.SlotOf?.Invoke(g.ItemId) ?? EquipSlot.Unknown }; ItemReader.ReadBodyInto(r, g.Item, profile); }
             return g;
