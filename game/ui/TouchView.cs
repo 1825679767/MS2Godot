@@ -35,8 +35,8 @@ public sealed partial class TouchPaint : Node2D
 }
 
 /// <summary>
-/// Port extension, not in the client: the touch controls' picture (HudScene.Touch) in three canvas items, each drawn only when
-/// what it shows changes: the buttons, the cooldowns over them, and what follows a finger (the stick, the aim, the cancel mark,
+/// Port extension, not in the client: the touch controls' picture (HudScene.Touch) in canvas items, each drawn only when
+/// what it shows changes: the buttons that stay, the ones that go faint, the cooldowns over them, the pages' dots, and what follows a finger (the stick, the aim, the cancel mark,
 /// the target's ring). No node per button and no allocation in a frame.
 /// </summary>
 public sealed partial class TouchView : Node2D
@@ -53,6 +53,7 @@ public sealed partial class TouchView : Node2D
     static readonly Color Gray = new(0.38f, 0.38f, 0.42f, 1f);
     static readonly Color CancelRed = new(0.90f, 0.28f, 0.22f, 0.95f);
     static readonly Color AimFill = new(0.45f, 0.80f, 1.00f, 0.90f);
+    static readonly Color DotRim = new(0f, 0f, 0f, 0.60f), DotRest = new(0.92f, 0.88f, 0.76f, 0.55f);
     static readonly Color TargetRed = new(1.00f, 0.36f, 0.24f, 0.95f);
 
     const int RoundPoints = 28;
@@ -68,7 +69,7 @@ public sealed partial class TouchView : Node2D
     readonly TouchSlot[] slots;
     readonly UiAssets assets;
     readonly Dictionary<string, (Texture2D Tex, Vector2 Off)> icons = new();
-    readonly TouchPaint cool, live;
+    readonly TouchPaint fading, cool, dots, live;
     readonly Vector2[] unit = new Vector2[RoundPoints], round = new Vector2[RoundPoints], uvs = new Vector2[RoundPoints], iconUvs = new Vector2[RoundPoints], ring = new Vector2[RoundPoints + 1];
     readonly Vector2[] tri = new Vector2[3];
     readonly Color[] one = new Color[1];
@@ -102,8 +103,25 @@ public sealed partial class TouchView : Node2D
             unit[i] = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
             uvs[i] = new Vector2(0.5f, 0.5f) + unit[i] * 0.5f;
         }
-        AddChild(cool = new TouchPaint("Cooldowns", DrawCooldowns));
+        AddChild(fading = new TouchPaint("Fading", DrawFading));
+        fading.AddChild(cool = new TouchPaint("Cooldowns", DrawCooldowns));
+        AddChild(dots = new TouchPaint("Pages", DrawDots));
         AddChild(live = new TouchPaint("Live", DrawLive));
+    }
+
+    float strength = 1f;
+
+    /// <summary>How strong the skills show (<see cref="TouchFade"/>); what they do does not change with it.</summary>
+    public float Strength
+    {
+        get => strength;
+        set
+        {
+            if (value == strength) return;
+            strength = value;
+            fading.Modulate = new Color(1f, 1f, 1f, value);
+            dots.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp((value - TouchFade.Least) / (1f - TouchFade.Least), 0f, 1f));
+        }
     }
 
     public override void _EnterTree() => font = UiAssets.ControlFont(ThemeDB.FallbackFont);
@@ -141,7 +159,7 @@ public sealed partial class TouchView : Node2D
     {
         if (b is >= TouchButton.Slot1 and <= TouchButton.Slot8)
         {
-            int s = TouchReader.SlotOf((int)b, reader.Page);
+            int s = layout.SlotOf((int)b, reader.Page);
             return s >= 0 && s == reader.ChainPlace && ChainSlot >= 0 ? ChainSlot : s;
         }
         return b switch { TouchButton.Dash => DashSlot, TouchButton.Item1 => ItemSlot[0], TouchButton.Item2 => ItemSlot[1], _ => -1 };
@@ -159,6 +177,8 @@ public sealed partial class TouchView : Node2D
             drawnCancel = reader.CanCancel;
             (drawnLayout, drawnReader, drawnSlots, drawnPressed) = (layout.Version, reader.Version, SlotVersion, pressed);
             QueueRedraw();
+            fading.QueueRedraw();
+            dots.QueueRedraw();
         }
         bool coolChanged = all;
         for (int i = 0; i < TouchLayout.Buttons; i++)
@@ -195,23 +215,7 @@ public sealed partial class TouchView : Node2D
 
     public override void _Draw()
     {
-        for (int i = 0; i < TouchLayout.Buttons; i++)
-        {
-            var b = (TouchButton)i;
-            if (b == TouchButton.Cancel || !layout.Shown(b) || Covered(b)) continue;
-            var c = At(b);
-            float r = layout.Radius(b), line = Mathf.Max(1f, r * 0.06f);
-            bool down = (drawnPressed & 1 << i) != 0;
-            if (down) DrawCircle(c, r * 1.12f, Glow);
-            DrawCircle(c, r, Disc);
-            int s = SlotOn(b);
-            bool empty = b <= TouchButton.Slot8 && (s < 0 || slots[s].Empty);
-            if (s >= 0 && !slots[s].Empty) DrawSlot(slots[s], c, r);
-            else if (!empty) DrawGlyph(b, c, r);
-            DrawArc(c, r, 0f, Mathf.Tau, 40, down ? Gold : empty ? EmptyRim : Rim, line, true);
-            if (b <= TouchButton.Slot8 && s >= 0 && s == ChainSlot && reader.Page == 0 && (int)b == reader.ChainPlace)
-                DrawArc(c, r * 0.90f, 0f, Mathf.Tau, 40, Gold, line, true);
-        }
+        for (int i = 0; i < TouchLayout.Buttons; i++) if (!Fades((TouchButton)i)) DrawButton(this, (TouchButton)i);
         if (layout.Shown(TouchButton.Interact) && InteractText.Length > 0 && !Covered(TouchButton.Interact))
         {
             float r = layout.Radius(TouchButton.Interact);
@@ -219,53 +223,90 @@ public sealed partial class TouchView : Node2D
         }
     }
 
-    void DrawSlot(TouchSlot t, Vector2 c, float r)
+    /// <summary>The skills, the dodge and the items go faint outside a fight; the attack, the jump and what can be used now stay.</summary>
+    static bool Fades(TouchButton b) => b is <= TouchButton.Slot8 or TouchButton.Dash or TouchButton.Item1 or TouchButton.Item2;
+
+    void DrawFading()
+    {
+        for (int i = 0; i < TouchLayout.Buttons; i++) if (Fades((TouchButton)i)) DrawButton(fading, (TouchButton)i);
+    }
+
+    void DrawButton(CanvasItem on, TouchButton b)
+    {
+        if (b == TouchButton.Cancel || !layout.Shown(b) || Covered(b)) return;
+        var c = At(b);
+        float r = layout.Radius(b), line = Mathf.Max(1f, r * 0.06f);
+        bool down = (drawnPressed & 1 << (int)b) != 0;
+        if (down) on.DrawCircle(c, r * 1.12f, Glow);
+        on.DrawCircle(c, r, Disc);
+        int s = SlotOn(b);
+        bool empty = b <= TouchButton.Slot8 && (s < 0 || slots[s].Empty);
+        if (s >= 0 && !slots[s].Empty) DrawSlot(on, slots[s], c, r);
+        else if (!empty) DrawGlyph(on, b, c, r);
+        on.DrawArc(c, r, 0f, Mathf.Tau, 40, down ? Gold : empty ? EmptyRim : Rim, line, true);
+        if (b <= TouchButton.Slot8 && s >= 0 && s == ChainSlot && reader.Page == 0 && (int)b == reader.ChainPlace)
+            on.DrawArc(c, r * 0.90f, 0f, Mathf.Tau, 40, Gold, line, true);
+    }
+
+    /// <summary>A dot for each page outside the ring; gone while the skills are faint.</summary>
+    void DrawDots()
+    {
+        if (!layout.IsCompact) return;
+        for (int i = 0; i < layout.PageCount; i++)
+        {
+            var (x, y, r) = layout.Dot(i);
+            dots.DrawCircle(new Vector2(x, y), r * 1.45f, DotRim);
+            dots.DrawCircle(new Vector2(x, y), r, i == reader.Page ? Gold : DotRest);
+        }
+    }
+
+    void DrawSlot(CanvasItem on, TouchSlot t, Vector2 c, float r)
     {
         var tint = t.Reason is SlotDisableReason.None or SlotDisableReason.Cooldown ? White : Gray;
         if (t.Icon != null && IsInstanceValid(t.Icon))
         {
             for (int i = 0; i < RoundPoints; i++) (round[i], iconUvs[i]) = (c + unit[i] * (r * 0.92f), uvs[i] + t.IconOff);
             one[0] = tint;
-            DrawPolygon(round, one, iconUvs, t.Icon);
+            on.DrawPolygon(round, one, iconUvs, t.Icon);
         }
         if (t.Count >= 0)
-            Text(this, NumberText(t.Count), c + new Vector2(0f, r * 0.62f), r * 0.52f, White);
+            Text(on, NumberText(t.Count), c + new Vector2(0f, r * 0.62f), r * 0.52f, White);
     }
 
-    void DrawGlyph(TouchButton b, Vector2 c, float r)
+    void DrawGlyph(CanvasItem on, TouchButton b, Vector2 c, float r)
     {
         float w = Mathf.Max(1.5f, r * 0.12f), g = r * 0.5f;
         switch (b)
         {
             case TouchButton.Attack:        // a sword
-                DrawLine(c + new Vector2(-g, g), c + new Vector2(g, -g), Glyph, w * 1.4f, true);
-                DrawLine(c + new Vector2(-g * 0.85f, 0f), c + new Vector2(0f, g * 0.85f), Glyph, w, true);
+                on.DrawLine(c + new Vector2(-g, g), c + new Vector2(g, -g), Glyph, w * 1.4f, true);
+                on.DrawLine(c + new Vector2(-g * 0.85f, 0f), c + new Vector2(0f, g * 0.85f), Glyph, w, true);
                 break;
             case TouchButton.Jump:          // two chevrons up
-                Chevron(c + new Vector2(0f, -g * 0.4f), g, w);
-                Chevron(c + new Vector2(0f, g * 0.4f), g, w);
+                Chevron(on, c + new Vector2(0f, -g * 0.4f), g, w);
+                Chevron(on, c + new Vector2(0f, g * 0.4f), g, w);
                 break;
             case TouchButton.Interact:      // an open palm: a ring with a dot
-                DrawArc(c, g, 0f, Mathf.Tau, 32, Glyph, w, true);
-                DrawCircle(c, g * 0.38f, Glyph);
+                on.DrawArc(c, g, 0f, Mathf.Tau, 32, Glyph, w, true);
+                on.DrawCircle(c, g * 0.38f, Glyph);
                 break;
             case TouchButton.NextTarget:    // a cross hair
-                DrawArc(c, g * 0.75f, 0f, Mathf.Tau, 32, Glyph, w, true);
-                DrawLine(c + new Vector2(-g * 1.2f, 0f), c + new Vector2(-g * 0.35f, 0f), Glyph, w, true);
-                DrawLine(c + new Vector2(g * 0.35f, 0f), c + new Vector2(g * 1.2f, 0f), Glyph, w, true);
-                DrawLine(c + new Vector2(0f, -g * 1.2f), c + new Vector2(0f, -g * 0.35f), Glyph, w, true);
-                DrawLine(c + new Vector2(0f, g * 0.35f), c + new Vector2(0f, g * 1.2f), Glyph, w, true);
+                on.DrawArc(c, g * 0.75f, 0f, Mathf.Tau, 32, Glyph, w, true);
+                on.DrawLine(c + new Vector2(-g * 1.2f, 0f), c + new Vector2(-g * 0.35f, 0f), Glyph, w, true);
+                on.DrawLine(c + new Vector2(g * 0.35f, 0f), c + new Vector2(g * 1.2f, 0f), Glyph, w, true);
+                on.DrawLine(c + new Vector2(0f, -g * 1.2f), c + new Vector2(0f, -g * 0.35f), Glyph, w, true);
+                on.DrawLine(c + new Vector2(0f, g * 0.35f), c + new Vector2(0f, g * 1.2f), Glyph, w, true);
                 break;
             case TouchButton.Page:
-                Text(this, PageTexts[Math.Clamp(reader.Page, 0, 2)], c, r * 0.8f, reader.Page == 0 ? Glyph : Gold);
+                Text(on, PageTexts[Math.Clamp(reader.Page, 0, 2)], c, r * 0.8f, reader.Page == 0 ? Glyph : Gold);
                 break;
         }
     }
 
-    void Chevron(Vector2 c, float g, float w)
+    void Chevron(CanvasItem on, Vector2 c, float g, float w)
     {
-        DrawLine(c + new Vector2(-g, g * 0.4f), c + new Vector2(0f, -g * 0.4f), Glyph, w, true);
-        DrawLine(c + new Vector2(0f, -g * 0.4f), c + new Vector2(g, g * 0.4f), Glyph, w, true);
+        on.DrawLine(c + new Vector2(-g, g * 0.4f), c + new Vector2(0f, -g * 0.4f), Glyph, w, true);
+        on.DrawLine(c + new Vector2(0f, -g * 0.4f), c + new Vector2(g, g * 0.4f), Glyph, w, true);
     }
 
     // ---- the cooldowns ----

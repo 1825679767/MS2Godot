@@ -298,7 +298,7 @@ public sealed partial class UiStage : IDropStage
             while (slot != null && (slotType == null || !m.Player.RT.IsType(slot, slotType))) slot = slot.Parent;
             return slot == null ? null : Proxy(source, m.Player, slot);
         }
-        return null;
+        return OutsideSlot?.Invoke() is { } outside ? NativeSlotProxy(source, outside) : null;
     }
 
     /// <summary>

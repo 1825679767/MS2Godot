@@ -171,6 +171,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pad_radial" => Settings.PadRadial,
         TouchOptions.LeftHandedKey => Settings.TouchLeftHanded,
         TouchOptions.KeepPageKey => Settings.TouchKeepPage,
+        TouchOptions.FadeKey => Settings.TouchFade,
+        TouchOptions.PageReturnKey => Settings.TouchPageReturn,
         TouchOptions.CameraDragKey => Settings.TouchCameraDrag,
         "aoe_telegraph_projection" => Settings.AoeTelegraphProjection,
         "damage_number_spread" => Settings.DamageNumberSpread,
@@ -216,6 +218,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tooltip_delay" => Settings.TooltipDelay,
         TouchOptions.ModeKey => (int)Settings.TouchMode,
         TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
+        TouchOptions.CompactControlsKey => (int)Settings.TouchCompactControls,
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
         TouchOptions.ChainPlaceKey => Settings.TouchChainPlace,
@@ -348,6 +351,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pad_radial": Settings.PadRadial = on; break;
             case TouchOptions.LeftHandedKey: Settings.TouchLeftHanded = on; break;
             case TouchOptions.KeepPageKey: Settings.TouchKeepPage = on; break;
+            case TouchOptions.FadeKey: Settings.TouchFade = on; break;
+            case TouchOptions.PageReturnKey: Settings.TouchPageReturn = on; break;
             case TouchOptions.CameraDragKey: Settings.TouchCameraDrag = on; break;
             case "aoe_telegraph_projection": Settings.AoeTelegraphProjection = on; break;
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
@@ -423,6 +428,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
             case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
+            case TouchOptions.CompactControlsKey: Settings.TouchCompactControls = (TouchOptions.Mode)value; break;
             case TouchOptions.SizeKey: Settings.TouchSize = value; break;
             case TouchOptions.OpacityKey: Settings.TouchOpacity = value; break;
             case TouchOptions.ChainPlaceKey: Settings.TouchChainPlace = value; break;

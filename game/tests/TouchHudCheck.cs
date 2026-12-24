@@ -26,7 +26,7 @@ namespace Ms2Godot.Tests;
 /// without the places), <c>--census on</c> only prints where the HUD movies without a place show (<c>own</c>: just those the HUD
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
-/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part compact</c> plays the compact controls (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -138,7 +138,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
             Set("touchPlaceLayout", layout.Resolved);
             Set("touchPlaceCheck", double.MaxValue);
         }
-        LeanFrame(delta);
+        npcs?.Process((float)delta);
         if (wait-- > 0 || Time.GetTicksMsec() < until) return;
         try
         {
@@ -470,11 +470,13 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        TouchControlsDriver.Seed(hud, dash: Part == "lean");
-        if (Part != "lean" || Boss != 0) GiveParty();
-        if (Part == "lean")
+        bool compact = Part is "compact" or "compact-places";
+        TouchControlsDriver.Seed(hud, dash: compact, compact ? TouchLayout.CompactPlaces : TouchLayout.Places);
+        Settings.TouchCompactControls = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
+        GiveParty();
+        if (compact)
         {
-            for (var each = Lean(); each.MoveNext();) yield return each.Current;
+            for (var each = Part == "compact" ? Compact() : CompactPlaces(); each.MoveNext();) yield return each.Current;
             yield break;
         }
         Fill();

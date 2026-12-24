@@ -398,6 +398,61 @@ public class TouchHudPlacesTests
         Assert.That((p.X(P.Buffs), p.Y(P.Buffs), p.Width(P.Buffs), p.X(P.Debuffs), p.Width(P.Debuffs)), Is.EqualTo(at));
     }
 
+    /// <summary>A phone's compact controls: five buffs beside the globe's middle, or all of them on the menu row's line; the parts lie
+    /// under no button and on no other part.</summary>
+    [Test]
+    public void The_compact_controls_have_one_shape_of_buffs([ValueSource(nameof(AlsoLarge))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        if (!TouchHudPlaces.IsPhone(s.W, s.H, s.Dpi)) return;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(s.Unit, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        foreach (bool all in new[] { false, true })
+        {
+            p.AllBuffs = all;
+            float icon = MathF.Round(MathF.Max(40f * s.Unit, 4.6f * l.PxPerMm));
+            p.Clear();
+            p.Set(P.StatBar, s.W / 2 - 69 * s.Unit, s.H - 230 * s.Unit, 140 * s.Unit, 200 * s.Unit);
+            p.Set(P.Minimap, s.W - s.Side - 268 * s.Unit, 0, 268 * s.Unit, 180 * s.Unit);
+            // the portrait and the notices come with the menu: the first gives way to the buffs
+            float cell = TouchMenu.Cell(s.Unit, l.PxPerMm), row = 66f * TouchMenu.Scale(s.Unit, l.PxPerMm) * s.Unit;
+            if (!all)
+            {
+                p.Set(P.MenuRow, s.W - s.Side - 6 * s.Unit - 6 * cell, s.H - 40 * s.Unit - row, 6 * cell, row);
+                p.Set(P.Portrait, s.W - s.Side - 466 * s.Unit, s.H - 162 * s.Unit, 111 * s.Unit, 121 * s.Unit);
+                p.Set(P.Notice, s.Side, s.H / 2 - 50 * s.Unit, 40 * s.Unit, 100 * s.Unit);
+            }
+            if (all) p.SetGrid(P.Buffs, icon, icon * 1.05f, 60, 12, 5);
+            else p.SetGrid(P.Buffs, icon, icon * 1.05f, 6, 3, 2);
+            p.Resolve(l, s.Unit);
+            Assert.That(p.X(P.Buffs) < s.W / 2, Is.EqualTo(!left), "on the stick's side");
+            float bottom = p.Y(P.Buffs) + p.Height(P.Buffs), globe = s.H - 130f * s.Unit;
+            if (all) Assert.That(bottom, Is.EqualTo(s.H - 40f * s.Unit).Within(.01f));
+            else
+            {
+                Assert.That((p.Columns(P.Buffs), p.Rows(P.Buffs)), Is.EqualTo((3, 2)));
+                Assert.That((p.Y(P.Buffs) + bottom) / 2, Is.EqualTo(globe).Within(1f), "level with the globe's middle");
+                Assert.That(Overlap(p, P.Buffs, P.Portrait), Is.False, "the portrait lies on the buffs");
+                if (s.L > 0 && s.Side == 0) Assert.That(p.Y(P.Notice) + p.Height(P.Notice) <= (s.H - s.L) / 2f || p.Y(P.Notice) >= (s.H + s.L) / 2f, "the notices' handle lies on the camera");
+            }
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) if (l.Radius(b) > 0f) Assert.That(Meets(p, P.Buffs, l, b), Is.False, $"under {b}");
+            Assert.That(Overlap(p, P.Buffs, P.StatBar), Is.False);
+        }
+    }
+
+    /// <summary>A part whose rows are all taken says so: at home it would be under the buttons.</summary>
+    [Test]
+    public void A_part_without_a_free_row_has_no_place()
+    {
+        var (l, p) = Place(Wide, false);
+        Assert.That(p.HasPlace(P.Quests));
+        p.Clear();
+        p.Set(P.BossBar, 0, 0, 1920, 1080);
+        p.Set(P.Quests, 1500, 329, 298, 400);
+        p.Resolve(l, 1f);
+        Assert.That(p.HasPlace(P.Quests), Is.False);
+    }
+
     /// <summary>The strip under the buttons goes above the other one, which stays.</summary>
     [Test]
     public void The_buffs_and_debuffs_share_the_free_side([Values] bool left)

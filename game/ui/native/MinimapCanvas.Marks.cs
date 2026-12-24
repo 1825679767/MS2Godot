@@ -180,6 +180,7 @@ public sealed partial class MinimapCanvas
         }
         bool all = (what & Marks.All) == Marks.All;
         if ((what & Marks.Order) != 0) OrderMarks();
+        if ((what & (Marks.Order | Marks.Window)) != 0) foreach (var look in looks.Values) Reveal(look.Label, look.Mark.Visible && look.Mark.HasLabel && map.View is not { Names: false });
         if (all) foreach (var m in looks.Keys) DrawMark(looks[m], Changes.Place | Changes.Shown | Changes.Picture | Changes.Turn | Changes.Text);
         else if ((what & Marks.Single) != 0)
             foreach (var m in map.ChangedMarks)
@@ -201,7 +202,7 @@ public sealed partial class MinimapCanvas
         stamp++;
         for (int l = 0; l < rows.Length; l++)
         {
-            Reveal(rows[l], map.LayerShown(l) || l == NativeMinimap.TextLayer);
+            if (l != NativeMinimap.TextLayer) Reveal(rows[l], map.LayerShown(l));
             var marks = map.LayerMarks[l];
             for (int i = 0; i < marks.Count; i++) Place(marks[i], l, i);
         }
@@ -265,7 +266,7 @@ public sealed partial class MinimapCanvas
         if ((what & (Changes.Shown | Changes.Text)) != 0)
         {
             Reveal(look.Root, m.Visible && look.Layer >= 0);
-            Reveal(look.Label, m.Visible && m.HasLabel);
+            Reveal(look.Label, m.Visible && m.HasLabel && map.View is not { Names: false });
             float strong = m.Faded ? FadedMark : 1;
             Strength(look.Root, strong);
             Strength(look.Label, strong);

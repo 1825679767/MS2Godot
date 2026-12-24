@@ -23,6 +23,29 @@ The original's quick bar, with its page arrows and minimise buttons, is hidden w
 
 The page goes back to the first one after a cast or 3 seconds. An option keeps it.
 
+## Compact controls on a phone
+
+A window with a short side under 100 mm shows less, so that the game is not behind the interface. Tablets and a desktop keep the full
+version. The option "Compact controls" switches between the two at any time.
+
+| what | how |
+|---|---|
+| menu | one icon in the menu's corner. A tap opens the other icons, the portrait, the row of buttons at the top, the map's bar and the level-up icon. A second tap, a tap into the world or a window that opens closes them. A red mark on the icon says that something in there wants a look (unread mail, points to spend, a finished mission, a new entry); new items in the bag alone do not count |
+| minimap | small and without names. A tap opens the large one over the left half, a second tap closes it |
+| buffs | at most five beside the health globe, the harmful ones first and then by the time left; the last place counts the rest. A tap on the globe shows all, a second tap puts them away |
+| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill) |
+| next target | a flick on the attack button, or a tap on the monster |
+| items | one button. A tap uses the first item, holding it the second one |
+| use | shows only when there is something to use |
+| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
+
+A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
+and the bag bring the original's quick bar back while they are open, for moving and removing; a skill or an item can also be dropped on
+a round button and goes to that button's slot on the page that shows.
+
+Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`), and a guide's
+arrow to a menu entry points at the menu's icon until the menu is open.
+
 ## Where the HUD goes
 
 Some parts of the original's HUD lie where the thumbs are. While the touch controls are in use they stand elsewhere:
@@ -37,10 +60,11 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | cast bar | down to the health globe; with "Original windows" up, or beside the buttons, if a button would lie on it |
 | kill combo | to the middle, under the boss bar, or beside the quest tracker |
 | party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
-| group chat, notices | out of the stick's way |
+| group chat, notices | out of the stick's way, and off a camera hole in the middle of the edge |
 | the button an NPC's side talk folds into | at the left edge, on the menu icons where they have that corner |
 
-A part that is in nobody's way stays where the client puts it, and so does one with no free place. On a tablet most stay.
+A part that is in nobody's way stays where the client puts it, and so does one with no free place; with the compact controls a
+quest tracker without a free place is put away instead, and comes back with the room. On a tablet most stay.
 Parts keep a gap to each other, and the ones in a column share an edge. A part that has its place keeps it while other parts
 come and go; places are chosen again when the window, the safe area, the interface size, the hand or the field changes. Nothing
 moves while a finger is on the interface.
@@ -107,6 +131,9 @@ In the fishing float game the whole screen is the action key: hold a finger anyw
 | Left-handed layout | `touch_left_handed` | off |
 | Menu icons | `touch_menu_side` (0 beside the stick, 1 below the skills) | 0 |
 | Stay on the skill page | `touch_keep_page` | off |
+| Compact controls | `touch_compact_controls` (0 on phones, 1 always, 2 never) | 0 |
+| Fade skills after a fight | `touch_fade` | on |
+| Return to page 1 | `touch_page_return` | off |
 | Drag turns the camera | `touch_camera_drag` | on |
 | Item button 1 and 2 | `touch_item1`, `touch_item2` (-1 off, 0 next item, or a slot) | 0 |
 | Chain button | `touch_chain_place` (0 off, 1 to 8), `touch_chain1` to `touch_chain4` | off |
@@ -122,11 +149,11 @@ Set "On-screen controls" to On. The mouse then is one finger. A key press or a g
 next touch or click brings them back.
 
 `res://tests/touch_controls.tscn` plays scripted touches with several fingers through every page, each kind of aim and an
-opened window. `MS2_TOUCH_DPI` sets the screen density the layout is computed for;
+opened window (`--compact 1`: with the compact controls). `MS2_TOUCH_DPI` sets the screen density the layout is computed for;
 without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayout.ShortSideMm`).
 `res://tests/touch_hud.tscn` fills the HUD (quests, party, boss bar, buffs, cast bar, chat) and checks that nothing lies under a
 button or on another part, that the menu icons take a tap and leave a drag to the stick, and that everything goes back. It brings its
-own quests and party. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
+own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
@@ -151,6 +178,7 @@ The wider side inset counts on both sides, so the buttons keep their place when 
   row counts). A new place is a new row, not code in a controller.
 - `game/ui/HudScene.TouchPlaces.cs`: measures the parts, moves them there and back, and scrolls the chat.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
+- `game/ui/HudScene.TouchCompact.cs`: what the compact controls fold away and open; `game/ui/TouchCorner.cs` draws their menu icon and help.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
 - `game/scripts/Field.cs` (`TouchLook`): the camera drag.
