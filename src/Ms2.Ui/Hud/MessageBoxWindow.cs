@@ -158,6 +158,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     {
         EndTyping();
         Box = null;
+        foreach (var f in typing) f.SetText("");        // the fields stay for the next box, a password does not
         Laid = null;
         MouseGone();
         Gone?.Invoke();

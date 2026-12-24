@@ -428,6 +428,10 @@ public sealed class MessageBoxData
 
     /// <summary>What the player did in this box before another one took its place, while it waits in the queue.</summary>
     internal BoxState? Left;
+    /// <summary>A button of the box was pressed.</summary>
+    internal bool Answered;
+    /// <summary>A password the player gave as an answer does not come back with its box (an error box took its place): it is typed anew.</summary>
+    internal bool KeepsTyped => !Answered || !InputDigits && InputType != 5;
 
     /// <summary>FUN_141a03470 (unit_141a00db0.cpp:674): a box closed mid-countdown keeps its seconds left running
     /// (Start(m_nArmed * 1000)), for its return from the queue.</summary>
