@@ -37,12 +37,20 @@ public class CompactCastGms2Tests
 
     SlotWorld w;
 
+    // the global client's book: every skill of the table learnt at level 1
+    static JobSystem Book(SkillTables t)
+    {
+        var jobs = new JobSystem(t);
+        jobs.Read(0, 0, Enumerable.Range(20, 7).Select(id => new BookSkill(id, 1, false, true, true)));
+        return jobs;
+    }
+
     CompactCast Cast(bool gms2, params int[] ticked)
     {
         var t = Skills(gms2);
         w = new SlotWorld
         {
-            Tables = t, Jobs = new JobSystem(t), Level = 10, Hp = 100, Sp = 100, Ep = 100, Field = new SlotField(),
+            Tables = t, Jobs = Book(t), Level = 10, Hp = 100, Sp = 100, Ep = 100, Field = new SlotField(),
             CooldownRemain = (_, _) => 0f,
         };
         var c = new CompactCast();

@@ -305,6 +305,19 @@ public class SkillCooltimesTests
         }
     }
 
+    /// <summary>The global client (@gms 0x140b4fc30) only marks the skill: its cooldown stays 0, so the window is the whole combo
+    /// time and the time already played does not come off.</summary>
+    [Test]
+    public void AGlobalSkillWithoutACooldownKeepsItsWholeComboWindow()
+    {
+        var (c, log) = Make();
+        var r = Record(Table(), 107, 1000);
+        r.Skill.IsGms2Row = true;
+        c.StartCast(r, Seq((0.3, "begin"), (1.2, "combo")), 0.1f, 1000);
+        Assert.That(c.Get(107) is { Start: 1000, End: 1600, IsCombo: true, Combo: 0.6f }, "1.2 / 2, nothing off for the 0.1 s played");
+        Assert.That(log, Is.Empty);
+    }
+
     [Test]
     public void ASkillWithoutACooldownCoolsForItsComboWindow()
     {

@@ -128,6 +128,8 @@ public sealed class UiModel
     public Skills.SurvivalSkins SurvivalSkins = new();
     /// <summary>The own PC's CSkillTierOptionManager (PC m_spSkillTier1110): the skill levels its item tier options give.</summary>
     public readonly Skills.SkillTierOptionManager SkillTiers = new();
+    /// <summary>PC::GetNormalAttackSkillId of the own player now (<see cref="Skills.SlotWorld.NormalAttackSkill"/>); 0 before the first.</summary>
+    public int NormalAttackSkill;
     /// <summary>The client's feature switches (CFeatureManager::IsFeatureEnabled id) the HUD code tests.</summary>
     public readonly HashSet<int> Features = new() { Feature.SearchTooltip, Feature.InputMode, Feature.GamePad };
     /// <summary>The server clock the upper HUD shows (GetServerTime); null = local time. A live HUD sets
@@ -372,6 +374,8 @@ public sealed class UiModel
     public Func<Ms2.Net.Packets.PcInfo> LocalPlayer;
     /// <summary>CItemBreakManager::CanBreakItem (@0x140531270) for an item tooltip's break ingredients; null = none can.</summary>
     public Func<Items.Item, bool> CanBreakItem;
+    /// <summary>The local player for a skill's tooltip beside an item (ASTooltip's owner pc, FUN_1409e1b80); null = no skill side.</summary>
+    public Func<Skills.SkillTooltipPlayer> SkillTooltipPlayer;
     /// <summary>CQuestManager::GetQuestItemLinks (questmanager_2.cpp:1304) for an item tooltip's quest line: the quests the
     /// item starts or advances (Kind 0) or is equipped for (Kind 1), with the link State (0 can start, 1 in progress,
     /// 2 complete). Null = no links.</summary>
