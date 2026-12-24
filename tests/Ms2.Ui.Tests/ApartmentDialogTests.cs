@@ -177,6 +177,23 @@ public class ApartmentDialogTests
     static void Click(UiHost h, object button) =>
         h.Invoke(button, "dispatchEvent", h.RT.Construct(h.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
 
+    /// <summary>UIObject::vfunc_47 (uiapartmentdialog.cpp:126 and :141): the own pc's move and skill channels from the load
+    /// to the unload, and with the skill channel the mouse wheel.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheWindowHoldsTheMoveKeyAndTheWheelUntilItUnloads()
+    {
+        Setup();
+        var (c, _) = Dialog(Plots(), null, new UgcMapTable(packs));
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false)));
+        var h = Load(c);
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        c.Close();
+        for (int i = 0; i < 120 && !c.IsClosed; i++) h.Player.Tick();   // the close tween
+        Assert.That(c.IsClosed, Is.True);
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false)));
+    }
+
     [Test]
     [GameData("gms2")]
     public void TheOwnRoomFillsTheDoorsAndTheDoorsMove()

@@ -6040,6 +6040,9 @@ public partial class HudScene : Node, IUiStageHost
         {
             Mode = () => Ms2Godot.Net.ProfileImageService.Images.Mode,
             BannerBlinded = uid => GameOptions.Blind.IsBlockedId(2, uid),               // ugcmanager_4.cpp:2319
+            // CUgcViewerBanner::vfunc_1 (ugcviewerequip.cpp:540-559)
+            BannerPosition = id => Ms2Godot.Net.LiveSession.Instance?.BannerRegistry.Find((uint)id)?.Position,
+            OwnPosition = () => Ms2Godot.Net.LiveSession.Instance?.OwnClientPosition,
             // ugcmanager_4.cpp:697 passes FUN_141275260(0x2e6, 1, 0); all other UGC CommonNotice/Notice calls pass (1, 1)
             CommonNotice = id => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.Common(id), Ms2.Ui.Hud.SystemTextController.Warning, id != 0x2e6),
             Notice = SystemNoticeText,                                                         // ShowSystemNotice(text, 1, 1)
@@ -8062,6 +8065,8 @@ public partial class HudScene : Node, IUiStageHost
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
+        World.NpcTalk.PrepareArt(assets);
+        if (!Settings.OriginalInventory) PhoneUi.Prepare(assets, GetWindow());
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)

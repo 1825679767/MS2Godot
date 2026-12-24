@@ -200,6 +200,14 @@ public sealed class UgcFileService : IUgcFiles
         catch (Exception) { return false; }
     }
 
+    public bool Write(string path, byte[] data)
+    {
+        string to = GlobalUnderRoot(path);
+        if (to.Length == 0 || data == null || System.IO.File.Exists(to)) return false;
+        try { Ms2.Formats.Options.AtomicFile.Write(to, data, flush: false); return true; }
+        catch (Exception) { return false; }
+    }
+
     public byte[] Read(string path)
     {
         try { return Global(path) is { Length: > 0 } g ? System.IO.File.ReadAllBytes(g) : null; }

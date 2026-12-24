@@ -339,6 +339,26 @@ public class EnchantScrollDialogTests
         Assert.That((l[0].PrevStat, l[0].AfterStat), Is.EqualTo(("0", "10~30")));
     }
 
+    /// <summary>A GMS2 record's rows (uienchantscrolldialog.cpp of the global version): the constant and static value together, times the
+    /// item's enchant rate before and times the row's rate alone after; a change under 1 is a word.</summary>
+    [GameData("gms2")]
+    [Test]
+    public void AGlobalItemsRowsUseTheRates()
+    {
+        var r = new Rig();
+        var gear = new EquipItem { Id = r.ItemId, Uid = Gear, Rarity = 3, Options = ItemOptions.ForGms2() };
+        gear.Options.Stat[0][0x1c] = 100; gear.Options.Stat[1][0x1c] = 20;
+        gear.Enchant.Options[0x1c] = 0; gear.Enchant.OptionRates[0x1c] = 0.1f;
+        gear.Options.Stat[0][0x1b] = 2; gear.Enchant.Options[0x1b] = 0; gear.Enchant.OptionRates[0x1b] = 0.1f;
+        var level = r.C.LevelRowValues(gear, new[] { new EnchantScrollRow(0x1c, 0, 0.352f) }).Single();
+        Assert.That((level.PrevStat, level.AfterStat), Is.EqualTo(("12", "42")));
+        string little = r.Model.Tables.Common("s_word_item_stat_zero");
+        level = r.C.LevelRowValues(gear, new[] { new EnchantScrollRow(0x1b, 0, 0.352f) }).Single();
+        Assert.That((level.PrevStat, level.AfterStat), Is.EqualTo((little, little)));
+        var random = r.C.RandomRowValues(gear, new[] { new EnchantScrollRow(0x1c, 0, 0.2f) }, new[] { new EnchantScrollRow(0x1c, 0, 0.3f) }).Single();
+        Assert.That(random.AfterStat, Is.EqualTo("24~36"));
+    }
+
     /// <summary>The ratio: KMS value / 1000 of the ratio stats only; a GMS2 record's rate counts as well.</summary>
     [Test]
     public void TheEnchantRatioIsTheRatioStatsOnly()

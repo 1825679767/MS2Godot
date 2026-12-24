@@ -320,6 +320,11 @@ public class PoolThreadEngineCallTests
             "cache's Lazy entries and the pack set's lock; the copy is the worker's own, its symbols decode by Volatile/Interlocked) " +
             "and fills lists of rectangles, atlas file names and maths structs; textures, atlases and fonts are taken on the main " +
             "thread after it waited for the task (Finish), no engine call"),
+        new("ui/native/PhoneArt.cs", "Task.Run(() => new PhoneArt(assets, m, names)", null,
+            "the phone windows' frames and icons made larger before the first open: reads the layouts as NativeWindowArt does and the atlas " +
+            "pages from the pack set, scales them in its own byte arrays; each Image it makes for that is built, used and disposed under " +
+            "EngineCalls.Gate while the quit has not closed it (Gated; the work ends there otherwise); the textures are made on the main " +
+            "thread when a frame or an icon is first drawn (Stretched.Texture, Icon)"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep((int)((LimitSeconds + 60) * 1000))", null,
             "the shader compile check scene's watchdog: sleeps past the scene's own time limit, then ends the process if the scene has not finished; no engine call"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep(20000)", null,
