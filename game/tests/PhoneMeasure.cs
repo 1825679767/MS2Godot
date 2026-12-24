@@ -558,7 +558,7 @@ public sealed class PhoneMeasure
     {
         int x = area.X;
         bool found = false;
-        foreach (var b in window.Bar.Parts.Where(p => p.Kind is PhoneKind.Field or PhoneKind.Button && p.Box.X >= area.X && p.Box.Right <= area.Right).Select(p => p.Box).OrderBy(b => b.X))
+        foreach (var b in window.Bar.Parts.Where(p => p.Kind is PhoneKind.Field or PhoneKind.Button && p.Look != PhoneLook.None && p.Box.X >= area.X && p.Box.Right <= area.Right).Select(p => p.Box).OrderBy(b => b.X))
         {
             if (b.X != x) return false;
             found |= b == part;
