@@ -86,6 +86,9 @@ public sealed class GameMenuController : UiController
     /// <summary>DAT_1439f8ccc / DAT_1439f8cd0: the two bottom bars' heights (as <see cref="MainPlayerInfoController"/>).</summary>
     public int BottomBarHeight = 21, AdventureBarHeight = 21;
 
+    /// <summary>CGuideManager::AddTrigger(SelectGameMenu 0x1f, entry id, 0), set by the owner (uigamemenudialog.cpp:918).</summary>
+    public Action<int> SelectTrigger;
+
     /// <summary>An entry's m_onClick (the UIGameMenuDialog method <see cref="GameMenuDef.Action"/> names).</summary>
     public event Action<GameMenuDef> MenuAction;
     /// <summary>CUIService::ToggleDialog(id): an entry's m_nUiId, OnPetInfo (0x4f38), OnQuest (0x4f56).</summary>
@@ -759,7 +762,8 @@ public sealed class GameMenuController : UiController
 
     /// <summary>
     /// vfunc_28 @0x141936e30: the movie's buttons, else an entry's name (its "_event" cut off): the definition's m_onClick
-    /// or, without one, ToggleDialog(m_nUiId). (Entries below 0x41 also send guide trigger 0x1f; the guide is not here.)
+    /// or, without one, ToggleDialog(m_nUiId). An entry below 0x41 then raises the guide's
+    /// SelectGameMenu trigger with its id, also when it has neither (uigamemenudialog.cpp:905-920).
     /// </summary>
     public override bool OnCallback(string name, object[] args)
     {
@@ -777,6 +781,7 @@ public sealed class GameMenuController : UiController
         if (def == null) return false;
         if (def.Action != null) MenuAction?.Invoke(def);
         else if (def.UiId != 0) ToggleDialog?.Invoke(def.UiId);
+        if (def.Id < 0x41) SelectTrigger?.Invoke(def.Id);
         return true;
     }
 }

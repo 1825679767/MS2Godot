@@ -26,6 +26,9 @@ public static class MeratProductRules
     /// bill's pay type. The merat market, the blueprint market and the payback dialog all build their bills with it.</summary>
     public static int PayTypeOfCurrency(int c) => c switch { 0 => 1, 1 => 3, 2 => 9, 3 => 0x11, _ => 3 };
 
+    /// <summary>The currency a market product's bill opens with: 2 for red merats, else 1.</summary>
+    public static int BillCurrency(MeratProduct p) => p is { Kind: 0, Premium.Currency: 2 } ? 2 : 1;
+
     /// <summary>CMeratMarketProduct::GetPayCurrency (@0x1406a48d0, meratmarketbasketinfo.cpp:2195): the product's currency, 3 paid as 1.</summary>
     public static int PayCurrency(byte currency) => currency == 3 ? 1 : currency;
 

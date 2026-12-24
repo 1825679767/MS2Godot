@@ -25,11 +25,11 @@ public partial class FieldAudio
     {
         key ??= path;
         if (library?.ResolveEvent(path) is not { } clip) return 0;
-        int ticket = ui?.AdmitEvent(clip) ?? 0;   // the event's max playbacks, as for every UI sound
+        int ticket = ui?.AdmitEvent(clip, clip.Volume, clip.Rate) ?? 0;   // the event's max playbacks, as for every UI sound
         if (ui != null && ticket == 0) return 0;
         var pcm = PlayDecodes.Decode(clip, "ui handle");
         if (pcm == null) { ui?.EventLimits.Release(ticket); return 0; }
-        var player = new AudioStreamPlayer { Stream = EventStream(pcm, clip), VolumeDb = Mathf.LinearToDb(clip.Volume), Bus = SoundBuses.Of(clip) };
+        var player = new AudioStreamPlayer { Stream = EventStream(pcm, clip), VolumeDb = Mathf.LinearToDb(clip.Volume), PitchScale = clip.Rate, Bus = SoundBuses.Of(clip) };
         AddChild(player);
         long handle = ++lastUiHandle;
         uiHandles[handle] = (player, System.Environment.TickCount64);

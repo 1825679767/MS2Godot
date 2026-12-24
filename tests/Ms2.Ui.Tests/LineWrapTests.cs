@@ -16,6 +16,14 @@ public class LineWrapTests
         return lines.Select(l => t[l.Start..l.End]).ToArray();
     }
 
+    /// <summary>The client's sum of whole twips has no remainder, ours of parts of a pixel has one in either direction.</summary>
+    [Test]
+    public void ALineMayFillItsPlaceToTheLastTwip()
+    {
+        Assert.That(Wrap("aaaaa bbbb", 1, _ => 0.1f), Is.EqualTo(new[] { "aaaaa bbbb" }), "ten times 0.1f is a little over 1");
+        Assert.That(Wrap("aaaaa bbbb", 0.95, _ => 0.1f), Is.EqualTo(new[] { "aaaaa", "bbbb" }), "a twip too many");
+    }
+
     [Test]
     public void AWordGoesToTheNextLineWhole()
     {

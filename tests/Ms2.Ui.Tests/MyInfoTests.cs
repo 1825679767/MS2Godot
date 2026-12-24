@@ -881,10 +881,11 @@ public partial class MyInfoTests
         var weapon = new EquipItem { Id = 15000001, Uid = 10, Rarity = 2, Amount = 1 };
         weapon.Options.Stat[0][0x1b] = 10; weapon.Options.Stat[0][0x1c] = 20; weapon.Options.Stat[0][0x17] = 5;
         // CAtlMap order: bin key % 17, the newest first in a bin: cap (0x11) and str (0) share bin 0
-        weapon.Options.Stat[2][1] = 12; weapon.Options.Stat[2][0] = 18; weapon.Options.Stat[2][0x11] = 8;
-        // the top of finalAdditionalDamage's range: 26 on KMS (row 1010008), 30 on GMS2 (finalAdditionalDamageRate idx9 0.015
+        int strMax = UiDataRows.IsKr(Packs()) ? 18 : 12;
+        weapon.Options.Stat[2][1] = 11; weapon.Options.Stat[2][0] = strMax; weapon.Options.Stat[2][0x11] = 8;
+        // the top of finalAdditionalDamage's range: 26 on KMS (row 1010008), 24 on GMS2 (finalAdditionalDamageRate idx2 0.012
         // of itemoptionvariation_weapon.xml times the grade 2 multiply_factor 2, Gms2ItemFileTests.TheGms2RangeIsTheSlotTablesBandTimesTheFactor)
-        int fadMax = UiDataRows.IsKr(Packs()) ? 26 : 30;
+        int fadMax = UiDataRows.IsKr(Packs()) ? 26 : 24;
         weapon.Options.Special[2][7] = fadMax;
         // enchant rates (value / 1000) of the kind 0 values: 0.1 of 5 rounds to 0, 1.0 of 10 is 10
         weapon.Enchant.Options[0x1b] = 1000; weapon.Enchant.Options[0x17] = 100;
@@ -892,17 +893,18 @@ public partial class MyInfoTests
         TestContext.WriteLine("full: " + full.Replace("\n", "\\n"));
         Assert.That(full, Is.EqualTo(
             "<font color='#ffffff'>Basic Attributes\n  • " + V(0x17, 5) + "\n</font>" + space +
-            // str 18 and finalAdditionalDamage fadMax are the last value of their range (KMS rows 1010153, 1010008)
-            "<font color='#91a8ff'>Bonus Attributes\n  • " + V(0x11, 8) + "\n  <font color='#d659ff'>• " + V(0, 18) + " (Max)</font>\n" +
-            "  • " + V(1, 12) + "\n  <font color='#d659ff'>• " + Sp(fadMax) + " (Max)</font>\n</font>" + space +
+            // str strMax and finalAdditionalDamage fadMax are the last value of their range (KMS rows 1010153, 1010008)
+            "<font color='#91a8ff'>Bonus Attributes\n  • " + V(0x11, 8) + "\n  <font color='#d659ff'>• " + V(0, strMax) + " (Max)</font>\n" +
+            "  • " + V(1, 11) + "\n  <font color='#d659ff'>• " + Sp(fadMax) + " (Max)</font>\n</font>" + space +
             "<font color='#ffd200'>Enchantment Effects\n  • " + Ms2.Quest.ClientFormat.Format(t.Common("s_word_stat_increase_near_zero"), S(0x17)) + "\n  • " + V(0x1b, 10) + "\n</font>"));
         // level 10 is below its enchant limit: no gauge
         Assert.That(Tip(weapon).Data.ContainsKey("itemEnchantExpString"), Is.False);
         // the compact block: 15000001 has no socketDataId, so the Lua max count (calcItemSocketMaxCount) gives a weapon 0
-        // sockets and the block is the option count alone
-        Assert.That(Status(Tip(weapon, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 2</font>"));
+        // sockets and the block is the option count alone; the GMS2 client also counts the static group's pick
+        Assert.That(Status(Tip(weapon, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: " + (UiDataRows.IsKr(Packs()) ? 2 : 3) + "</font>"));
 
-        // a skin with socketDataId 1002 (max 2): 2 options less its own stat 0x14, no random option; flag 0x4000 hides the sockets.
+        // a skin with socketDataId 1002 (max 2): 2 options less its own stat 0x14 (the GMS2 skin's file names no main stat, so both
+        // count there), no random option; flag 0x4000 hides the sockets.
         // GMS2 has no item 11300379; its CP skin 11300425 has the same socketDataId and no random option.
         int skinId = UiDataRows.IsKr(Packs()) ? 11300379 : 11300425;
         var skin = new EquipItem { Id = skinId, Uid = 13, Rarity = 1, Amount = 1 };
@@ -911,10 +913,11 @@ public partial class MyInfoTests
         // (feature.xml NA 99, above the live level), where GetMaxSocketCount gives 0 and the line is left out
         string sockets = m.IsFeatureEnabled(0x5e) ? "\n<font color='#ffffff'>+2 Sockets</font>" : "";
         Assert.That(m.IsFeatureEnabled(0x5e), Is.EqualTo(UiDataRows.IsKr(Packs())));
-        Assert.That(Status(Tip(skin, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 1</font>" + sockets));
-        Assert.That(Status(Tip(skin, 0x4800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 1</font>"));
-        Assert.That(Status(Tip(skin, 0x10800)), Is.EqualTo("<font color='#ffffff'>Basic Attributes\n  • " + Sp(10) + "\n</font>"),
-            "0x10000 takes the option block");
+        string count = "<font color='#ffffff'>Random Attributes: " + (UiDataRows.IsKr(Packs()) ? 1 : 2) + "</font>";
+        Assert.That(Status(Tip(skin, 0x800)), Is.EqualTo(count + sockets));
+        Assert.That(Status(Tip(skin, 0x4800)), Is.EqualTo(count));
+        Assert.That(Status(Tip(skin, 0x10800)), Is.EqualTo("<font color='#ffffff'>Basic Attributes\n  • "
+            + (UiDataRows.IsKr(Packs()) ? "" : V(0x14, 5) + "\n  • ") + Sp(10) + "\n</font>"), "0x10000 takes the option block");
 
         // the unlimited block: the en stringcommon row is a localisation marker; the table's fallback takes the kr label
         // with the level and rows. The GMS2 data has no real row, so its block is the marker itself (the data's text).
@@ -964,21 +967,31 @@ public partial class MyInfoTests
         dagger.Options.Stat[0][0x1b] = 3; dagger.Options.Stat[0][0x1c] = 5; dagger.Enchant.Options[0x1c] = 500;
         dagger.Options.Stat[1][0x1b] = 40;                  // group 1 is not in GetStatValue(stat, 3, 0)
         string want = "type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:3,max:7";
-        Assert.That(Desc(dagger), Is.EqualTo(want));
-        Assert.That(Desc(dagger, 0x800), Is.EqualTo(want));
+        if (UiDataRows.IsKr(Packs()))
+        {
+            Assert.That(Desc(dagger), Is.EqualTo(want));
+            Assert.That(Desc(dagger, 0x800), Is.EqualTo(want));
+        }
+        else
+        {
+            // the GMS2 client: the full layout has the static group too, and the growth is the enchant's float rate
+            dagger.Enchant.OptionRates[0x1c] = 0.5f;
+            Assert.That(Desc(dagger), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:43,max:8"));
+            Assert.That(Desc(dagger, 0x800), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:3,max:8"));
+        }
 
         // a suit (equip subtype 0x16): defense, min and max the same; no value, no member
         var robe = Rec(12200036);
         Assert.That(Desc(robe), Is.Null);
         robe.Options.Stat[0][0x14] = 5;
         Assert.That(Desc(robe), Is.EqualTo("type:2,title:" + t.StatName(0x14) + ",extraup:0,min:5,max:5"));
-        // a top without a constantID: nothing (KR 11400021 has constantID 0; GMS2 11400021 has <option constant="1">)
+        // a top without a constantID: nothing (KR 11400021 has constantID 0; GMS2 11400021 has <option constant="1"> and names no main stat)
         var topOpt = UiDataRows.ItemPart(Packs(), 11400021, "option");
         int topConst = topOpt?.Attribute("constantID") != null ? UiDataRows.Int(topOpt, "constantID") : UiDataRows.Int(topOpt, "constant");
         if (UiDataRows.IsKr(Packs())) Assert.That(topConst, Is.EqualTo(0));
         var top = Rec(11400021);
         top.Options.Stat[0][0x14] = 5;
-        Assert.That(Desc(top), topConst == 0 ? Is.Null : Is.EqualTo("type:2,title:" + t.StatName(0x14) + ",extraup:0,min:5,max:5"));
+        Assert.That(Desc(top), Is.Null);
         if (topConst != 0)
         {
             var noConst = Item.Create(new ItemData { Id = 11400021, Type = 1, Subtype = 0x0e, ConstantId = 0 }, 1);
@@ -991,6 +1004,15 @@ public partial class MyInfoTests
         // a gemstone: the first special (a rate), then the first stat replaces it; stat 0x11 and 0 share bin 0, the newest first
         var gem = Rec(40200001);
         gem.Options.Special[0][7] = 26;
+        if (!UiDataRows.IsKr(Packs()))
+        {
+            // the GMS2 client has no gemstone row of its own: the stat the gem's file names (2), whatever else it has
+            gem.Options.Stat[0][0] = 18;
+            Assert.That(Desc(gem), Is.Null);
+            gem.Options.Stat[0][2] = 9;
+            Assert.That(Desc(gem), Is.EqualTo("type:2,title:" + t.StatName(2) + ",extraup:0,min:9,max:9"));
+            return;
+        }
         Assert.That(Desc(gem), Is.EqualTo("type:2,title:" + t.SpecialAbilityName(7) + ",extraup:0,min:2.6%,max:2.6%"));
         gem.Options.Stat[0][0x11] = 8; gem.Options.Stat[0][0] = 18;
         Assert.That(Desc(gem), Is.EqualTo("type:2,title:" + t.StatName(0) + ",extraup:0,min:18,max:18"));

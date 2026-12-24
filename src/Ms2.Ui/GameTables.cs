@@ -106,6 +106,29 @@ public sealed partial class GameTables
     public static bool IsEnglishNumberTable(Func<string, string> table, Func<string, string> english) =>
         NumberStringKeys.All(k => english(k) is { Length: > 0 } e && table(k) == e);
 
+    /// <summary>The movie an item's data names, as its tooltip shows it: "" for a film or a picture the packs do not have. The client
+    /// opens the tooltip's film box all the same and it stays black; here such an item has no box.</summary>
+    public string TooltipMovie(Items.ItemData d) => packs == null || string.IsNullOrEmpty(d.Movie) || HasMovie(d.Movie) ? d.Movie : "";
+
+    // a film (.usm) of the movie archives, or a picture of Resource/Image, found as the client's image read finds it
+    bool HasMovie(string file)
+    {
+        try
+        {
+            if (file.EndsWith(".usm", StringComparison.OrdinalIgnoreCase)) return MovieFiles.Find(packs, file).Entry != null;
+            var entry = ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(ChatEmoticons.ChatEmoticonTable.ImageUrlPath(file));
+            movieRegion ??= TablePath.Region(e => packs.Exists("Xml", e));
+            return TablePath.ImageEntry(e => packs.Exists("Resource/Image", e), e => packs.FindByFileName("Resource/Image", e), entry, movieRegion, strings?.Languages.FirstOrDefault()) != null;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException) { return false; }
+    }
+
+    string movieRegion;
+
+    /// <summary>Opens the indexes of the movie archives and of the images, for a worker: the first tooltip of an item with a film or
+    /// a picture would do it otherwise.</summary>
+    public void WarmMovies() { HasMovie("-.usm"); HasMovie("-"); }
+
     static int ResolveLanguageId(PackSet packs, GameStrings s)
     {
         if (packs != null && s?.Languages != null)

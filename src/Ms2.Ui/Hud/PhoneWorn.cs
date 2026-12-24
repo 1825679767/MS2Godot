@@ -110,6 +110,7 @@ public sealed class PhoneWorn : ICharacterWindow
 
     Ms2.Avm2.AsObject ICharacterWindow.Open(UiHost host) => Opening?.Invoke(host);
     void ICharacterWindow.SetCanDrag(bool on) { }
+    void ICharacterWindow.SetDragKind(string kind) { }       // no item is dragged here
     (double Width, double Height) ICharacterWindow.CentredSize => default;
     bool ICharacterWindow.CoversStage => true;
 

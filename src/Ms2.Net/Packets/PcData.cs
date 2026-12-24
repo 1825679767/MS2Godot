@@ -90,8 +90,9 @@ public sealed class PcDataPack {
     /// local record's <see cref="PcInfo.Equips"/>), the gems to m_aItems, the outfits to m_mapEquip2 only while m_508, and
     /// the two skin colours (m_an410[0..1], unpacked by FUN_141b6dea0, util.cpp:245) to <see cref="PcInfo.Skin"/> for the
     /// remote UIAvatarPC.
-    /// Not kept, as no reader of the window's record is ported: m_60 &lt;- m_n44, m_3c8 &lt;- m_n3fc, and the guild's rank, emblem
-    /// path, second name, id and emblem (m_n418, m_str428, m_str420, m_n430, m_n438). The attack range m_3cc / m_3d0 is the window's own sum over the equips.
+    /// The wedding mark's fields are m_n418 the state, m_str420 / m_str428 the
+    /// couple's names, m_n430 the promise's time and m_n438 the marriage's (GetWeddingTooltip @0x14132f5d0, uipcinfodialog.cpp:802).
+    /// Not kept, as no reader of the window's record is ported: m_60 &lt;- m_n44, m_3c8 &lt;- m_n3fc. The attack range m_3cc / m_3d0 is the window's own sum over the equips.
     /// m_3f0, the address, is CAddressTable::FormatBuddy(m_n20, m_n3c8, m_n3cc, m_n3d0, m_str3c0) (uipcinfodialog.cpp:313,
     /// addresstable.cpp:229-236): the buddy list and the ugc map rows are not here, so the record keeps m_n3c8, m_n3cc and
     /// m_str3c0 (<see cref="PcInfo.HomeMapId"/>, <see cref="PcInfo.HomeGroup"/>, <see cref="PcInfo.HomeName"/>) and the
@@ -110,6 +111,12 @@ public sealed class PcDataPack {
             Skin = new SkinColor(UserSkinColor.UnpackRgb(d.SkinColor0), UserSkinColor.UnpackRgb(d.SkinColor1)),
         };
         i.CodiItems = i.Outfit2.Count;
+        if (d.WeddingState != 0) {
+            i.Wedding = d.WeddingState; i.WeddingName1 = d.WeddingName1; i.WeddingName2 = d.WeddingName2;
+            i.WeddingPromiseTime = d.WeddingPromiseTime; i.WeddingMarriageTime = d.WeddingMarriageTime;
+        } else if (d.MaritalStatus != 0) {
+            i.Wedding = d.MaritalStatus; i.WeddingName1 = d.Spouse1; i.WeddingName2 = d.Spouse2; i.WeddingPromiseTime = d.ProposalTime;
+        }
         foreach (uint t in d.Titles) i.Titles.Add(t);
         Array.Copy(d.Stats0, i.Stats0, PcInfo.StatCount); Array.Copy(d.Stats1, i.Stats1, PcInfo.StatCount); Array.Copy(d.Stats2, i.Stats2, PcInfo.StatCount);
         return i;
@@ -138,11 +145,15 @@ public sealed class PcData {
     public long Value400;                       // m_n400
     public int HomeCommendPoint, HomeCommendMonthly;   // m_n408, m_n40c
     public int SkinColor0, SkinColor1;          // m_an410[0], [1]
-    public ushort GuildRank;                    // m_n418 (i16 as u16)
-    public string GuildName2 = "", GuildEmblemPath = "";   // m_str420, m_str428
-    public long GuildId, GuildEmblem;           // m_n430, m_n438
-    /// <summary>GMS2 only (upstream WriteClass of MarriageInfo, the record's tail): i16 marital status, two spouse names, i64
-    /// proposal time. The client record this reader follows has no such members; they are not kept in <see cref="PcInfo"/>.</summary>
+    /// <summary>The wedding tail (UIPCInfoDialog::vfunc_106 @0x141334550 and GetWeddingTooltip @0x14132f5d0 read it): the state (1
+    /// promised, 2 married, 3 / 4 cooling off, 5 divorced), the couple's names, the promise's and the marriage's time.</summary>
+    public ushort WeddingState;                 // m_n418 (i16 as u16)
+    public string WeddingName1 = "", WeddingName2 = "";   // m_str420, m_str428
+    public long WeddingPromiseTime, WeddingMarriageTime;  // m_n430, m_n438
+    /// <summary>GMS2 only (upstream WriteClass of MarriageInfo, the record's tail): i16 marital status, one i64 time,
+    /// two spouse names. The time stands before the names, unlike in the KMS record's wedding tail (its CPCData::Read,
+    /// pcdata.cpp:101-153), and is the promise's. STILL-OPEN: the marriage's time is not in it, so a married pair's mark has no
+    /// day count here.</summary>
     public short MaritalStatus; public string Spouse1 = "", Spouse2 = ""; public long ProposalTime;
 
     public static PcData Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
@@ -151,8 +162,8 @@ public sealed class PcData {
     /// GMS2 (upstream PlayerInfoPacket.WriteDetailsBuffer, 3,513 recorded bytes): after the three stat blocks come 35 + 180 + 180
     /// floats (1,580 bytes, no pairs table, so <see cref="Special"/> stays empty); the home is a name and three ints; then the
     /// titles, the achievement total (m_n3f8), the gear score (m_n3fc) and the login time (m_n400); two ints the writer leaves 0
-    /// (the KMS record's home commend points are not sent); the 8-byte skin colour; and a marriage tail instead of the guild's
-    /// rank, names, id and emblem. STILL-OPEN: the two zero ints are not named by the client.
+    /// (the KMS record's home commend points are not sent); the 8-byte skin colour; and a marriage tail with one
+    /// time instead of two, before the names. STILL-OPEN: the two zero ints are not named by the client.
     /// </summary>
     public static PcData Read(ByteReader r, ProtocolProfile profile) {
         bool gms2 = profile.IsGms2;
@@ -177,11 +188,11 @@ public sealed class PcData {
         else { d.HomeCommendPoint = r.ReadInt(); d.HomeCommendMonthly = r.ReadInt(); }
         d.SkinColor0 = r.ReadInt(); d.SkinColor1 = r.ReadInt();
         if (gms2) {
-            d.MaritalStatus = r.ReadShort(); d.Spouse1 = r.ReadUnicodeString(); d.Spouse2 = r.ReadUnicodeString(); d.ProposalTime = r.ReadLong();
+            d.MaritalStatus = r.ReadShort(); d.ProposalTime = r.ReadLong(); d.Spouse1 = r.ReadUnicodeString(); d.Spouse2 = r.ReadUnicodeString();
             return d;
         }
-        d.GuildRank = (ushort) r.ReadShort(); d.GuildName2 = r.ReadUnicodeString(); d.GuildEmblemPath = r.ReadUnicodeString();
-        d.GuildId = r.ReadLong(); d.GuildEmblem = r.ReadLong();
+        d.WeddingState = (ushort) r.ReadShort(); d.WeddingName1 = r.ReadUnicodeString(); d.WeddingName2 = r.ReadUnicodeString();
+        d.WeddingPromiseTime = r.ReadLong(); d.WeddingMarriageTime = r.ReadLong();
         return d;
     }
 }

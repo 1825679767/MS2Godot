@@ -15,7 +15,8 @@ namespace Ms2Godot.Tests;
 /// GameToGame tears it down as always; a kept field holds the input, and is torn down once when it does not stay after all;
 /// a cancelled move leaves nothing kept; the own body stays only where the server has it too; when the new server's own character
 /// does not come in time the field loads after all, once, and what that server sends waits for it; a change that may keep the field
-/// counts as one from the ask to the own body, and never without an ask; the old channel's layers are freed over the frames. No server: the session's exit is
+/// counts as one from the ask to the own body, and never without an ask; the old channel's layers are freed over the frames;
+/// a slow frame before the move takes nothing from the time the new server has. No server: the session's exit is
 /// cancelled first, so the migration's connect gives up at once. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class SeamlessChannelCheck : Node
@@ -32,18 +33,41 @@ public partial class SeamlessChannelCheck : Node
 
     static bool ran;   // the late entry's field load changes to this scene again, in place of the game's
 
-    public override void _Ready()
+    public override async void _Ready()
     {
         if (ran) return;
         ran = true;
-        try { Check(); }
+        var tree = GetTree();
+        try { Check(); await SlowFrame(tree); }
         catch (Exception e) { fails.Add(e.ToString()); }
         GD.Print($"seamless channel: {fails.Count} failures");
         foreach (var f in fails) GD.PrintErr("seamless channel: FAIL " + f);
-        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+        tree.Quit(fails.Count == 0 ? 0 : 1);
     }
 
     void Must(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    /// <summary>The limit of a kept move starts in the frame after one of 0.7 s: the field still waits 2.7 s later.</summary>
+    async System.Threading.Tasks.Task SlowFrame(SceneTree tree)
+    {
+        var session = new LiveSession { Name = "SlowFrameSession" };
+        tree.Root.CallDeferred(Node.MethodName.AddChild, session);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        ((System.Threading.CancellationTokenSource)Get(session, "exitCts")).Cancel();
+        System.Threading.Thread.Sleep(700);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        ulong began = Time.GetTicksMsec(), waited = 0;
+        Set(session, "keptMap", Map);
+        Call(session, "LimitKeptMove", Map, (int)Get(session, "moveTicket"));
+        while (waited < 2700 && (int)Get(session, "keptMap") == Map)
+        {
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            waited = Time.GetTicksMsec() - began;
+        }
+        Must((int)Get(session, "keptMap") == Map, $"the kept field was given up after {waited} ms of its 3 s");
+        if (IsInstanceValid(session)) { Call(session, "CancelPendingMove"); session.Free(); }
+    }
 
     void Check()
     {

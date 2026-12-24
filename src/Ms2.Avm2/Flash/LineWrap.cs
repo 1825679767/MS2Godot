@@ -12,6 +12,9 @@ namespace Ms2.Ui;
 /// </summary>
 public static class LineWrap
 {
+    /// <summary>The client adds whole twips, a line may fill the rect to the last one. Here they are parts of a pixel, whose sum is off by less than this (a fifth of a twip).</summary>
+    const double Rounding = 0.01;
+
     /// <param name="chars">The paragraph's chars, 0 for an IMG char.</param>
     /// <param name="advance">How far each moves the pen.</param>
     /// <param name="width">How wide each is at the line's end: an IMG char is narrower than its advance.</param>
@@ -24,7 +27,7 @@ public static class LineWrap
         for (int i = 0; i < chars.Length; i++)
         {
             if (i > start && BreaksBetween(chars[i - 1], chars[i])) (wrap, atWrap) = (i, pen);
-            if (i > start && !IsSpace(chars[i]) && pen + width[i] > room)
+            if (i > start && !IsSpace(chars[i]) && pen + width[i] > room + Rounding)
             {
                 int next = wrap > start ? wrap : i, end = next;
                 while (end > start && IsSpace(chars[end - 1])) end--;

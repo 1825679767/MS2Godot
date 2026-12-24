@@ -19,6 +19,7 @@ public static class HarnessSteps
     {
         "combat:", "place:", "interact:", "reactable:", "telescope:", "sysshop:", "displayimage:", "trigger:", "learningauto:", "labx:", "chanx:",
         "dismantle:", "guidesummary:", "feel:",
+        "breakrun:",
     };
 
     /// <summary>The combat steps among the moves that are a bare word or the word with ":" arguments (a longer word is another step).</summary>

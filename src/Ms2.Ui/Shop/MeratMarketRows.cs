@@ -186,6 +186,22 @@ public static class MeratMarketRows
         var row = Product(entry.Product, env, false, hasAchieve, taggedAchieveTitle, isBlind);
         if (row == null) return null;
         row["index"] = index;
+        if (entry.Product is not { Kind: 0, Premium: { } m }) return row;
+        // the row's price, sale tag and count are the picked pack's (FUN_1409bd940 @0x1409bd940, asitemslot.cpp:2138: GetPriceOf(m_nIndex))
+        var model = env.Model;
+        var packs = MeratPacks.Of(m, model.Tables, env.SalePrice);
+        row["selectedOption"] = MeratPacks.OptionText(packs, entry.Option, model.Tables);
+        if (entry.Option == 0) return row;
+        if (MeratPacks.Find(packs, entry.Option) is not { } pack)
+        {
+            row["price"] = row["salePrice"] = "";   // the pack is not sold any more: not the price of the single piece
+            row.Remove("saleTagText");
+            return row;
+        }
+        row.Remove("saleTagText");
+        SaleTag.Set(row, model.Tables, m.SaleTag, pack.SalePrice, pack.Price);
+        row["price"] = pack.Price > pack.SalePrice ? AchieveTexts.Group(pack.Price) : "";
+        row["salePrice"] = ShopController.FormatCurrencyPrice(model.Tables, model.IsFeatureEnabled(Feature.RedMerat), MoneyKind(m.Currency), pack.SalePrice);
         return row;
     }
 

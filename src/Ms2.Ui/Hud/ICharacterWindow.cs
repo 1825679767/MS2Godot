@@ -71,6 +71,9 @@ public interface ICharacterWindow
     void SetSlots(IReadOnlyList<(string Binding, string Kind)> slots);
     /// <summary>What a slot shows changed.</summary>
     void SlotChanged(string binding);
+    /// <summary>A bag item is dragged that goes into the slots of this kind (its equip slot's name, "gem" for a badge): the slots
+    /// are lit until the drag's end (null).</summary>
+    void SetDragKind(string kind);
     /// <summary>The line under the slots about the outfit set's time ("" none); it can hold markup.</summary>
     void SetPeriod(string text);
 

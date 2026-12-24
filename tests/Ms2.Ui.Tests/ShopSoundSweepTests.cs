@@ -43,7 +43,7 @@ public class ShopSoundSweepTests
                 keys++;
                 string path = table.Resolve(key, gender, 1);
                 if (path == null) missing.Add($"{key}: no row");
-                else if (lib.ResolveEvent(path) == null) missing.Add($"{key} ({gender}): {path} has no event");
+                else if (lib.FindEvent(path) == null) missing.Add($"{key} ({gender}): {path} has no event");
             }
         var items = GameTables.Shared(packs, "en").Items;
         var sounds = items.UiMaterialRows.Values.Append(items.UiMaterialSound(0)).Distinct().ToList();
@@ -51,7 +51,7 @@ public class ShopSoundSweepTests
         {
             materials++;
             string path = ItemDataTable.SoundGroup + "/" + s;
-            if (lib.ResolveEvent(path) == null) missing.Add($"material {s}: {path} has no event");
+            if (lib.FindEvent(path) == null) missing.Add($"material {s}: {path} has no event");
         }
         TestContext.Progress.WriteLine($"{DataSets.Dir()}: shop/bag keys x gender {keys}, material sounds {materials}, missing {missing.Count}: {string.Join("; ", missing)}");
         Assert.That(missing, Is.Empty);

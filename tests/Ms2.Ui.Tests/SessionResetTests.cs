@@ -667,4 +667,15 @@ public partial class LiveSession
         }
         return sb.ToString();
     }
+
+    /// <summary>The client reads NpcSkillSpread and ItemOptionSimulator for its debug tools only: the session knows both and says nothing
+    /// about them, so they never reach the unknown packet list.</summary>
+    [Test]
+    public void TheDebugToolPacketsAreReadSilently()
+    {
+        string live = HudSource.File(System.IO.Path.Combine("..", "net", "LiveSession.cs"));
+        int known = live.IndexOf("game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator)", System.StringComparison.Ordinal);
+        Assert.That(known, Is.GreaterThan(0));
+        Assert.That(known, Is.LessThan(live.IndexOf("UnhandledOpcodes?.Add(p.Opcode)", System.StringComparison.Ordinal)));
+    }
 }

@@ -141,6 +141,15 @@ public sealed record SyncPetTamingPoint(int PetId, int Kind, long Point) {
     }
 }
 
+/// <summary>
+/// Inbound PlayNpcSound (KMS 0x95, GMS2 0x97), the whole of CSceneStateGame::OnPlayNpcSound @0x141731350 (scenestategame.cpp:7302),
+/// the same on both: i32 npc object id (FindNpcById), unicode voice event name (CEffectService::PlayVoiceAt at the npc).
+/// Server: SoundPacket.Npc.
+/// </summary>
+public sealed record NpcSound(int ObjectId, string Voice) {
+    public static NpcSound Read(ByteReader r) { var m = new NpcSound(r.ReadInt(), r.ReadUnicodeString()); r.ExpectEnd("PlayNpcSound"); return m; }
+}
+
 /// <summary>Inbound FieldRemovePet (RecvOp 0x5b): CSceneStateGame::OnFieldRemovePet reads the i32 object id first.</summary>
 public sealed record PetObjectId(int ObjectId) {
     public static PetObjectId Read(ByteReader r) => new(r.ReadInt());

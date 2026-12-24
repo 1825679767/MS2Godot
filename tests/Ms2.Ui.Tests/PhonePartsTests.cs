@@ -588,6 +588,21 @@ public class PhonePartsTests
         foreach (var p in w.Side.Parts) Assert.That(w.Side.Box.Has(p.Box), p.Name);
     }
 
+    [TestCase("Name", "Kind", true)]
+    [TestCase("A very long name of a thing that needs two lines at least", "", true)]
+    [TestCase("A very long name of a thing that needs two lines at least", "Kind", false)]
+    public void ALimitIsSaidWhateverTheNamesLength(string name, string under, bool head)
+    {
+        var w = Open();
+        (w.Sheet.Nothing, w.Sheet.Name, w.Sheet.Under, w.Sheet.Limit) = (false, name, under, "Bound");
+        w.Sheet.Lines.Add(new PhoneLine(PhoneLineKind.Main, "Line", 0xffffff));
+        w.Mark(w.Side);
+        w.Settle();
+        Assert.That(w.Side.Parts.Count(p => p.Label == "Bound"), Is.EqualTo(head ? 1 : 0));
+        Assert.That(w.Side.List.Parts.Select(p => p.Label), Is.EqualTo(head ? new[] { "Line" } : new[] { "Bound", "Line" }));
+        foreach (var p in w.Side.Parts) Assert.That(w.Side.Box.Has(p.Box), p.Name);
+    }
+
     [Test]
     public void ALongNumberInTheMoneyFieldStaysInside()
     {
