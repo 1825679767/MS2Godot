@@ -19,6 +19,9 @@ public sealed class GlideData
     public string EffectRun = "", EffectIdle = "", AniIdle = "", AniRun = "";
     public bool OnGroundDisable;
     public int NameTagOffset;
+    /// <summary>How far the glide moves the HP bar: the KMS client sets it from nameTagOffset too (stateglide.cpp:150-151), the
+    /// GMS2 client from &lt;kinds offsetHPBar&gt; (StateGlide::vfunc_4, stateglide.cpp).</summary>
+    public int HpBarOffset;
 
     /// <summary>SkillGlideData::Load @0x140802830.</summary>
     public static GlideData Load(XElement e) => new()
@@ -40,17 +43,22 @@ public sealed class GlideData
         AniRun = (string)e.Attribute("aniRun") ?? "",
         OnGroundDisable = Xml.GetBool(e, "onGroundDisable", false),
         NameTagOffset = Xml.Int(e, "nameTagOffset"),
+        HpBarOffset = Xml.Int(e, "nameTagOffset"),
     };
 
     /// <summary>
-    /// A GMS2 per-skill file's &lt;glideProperty&gt; (SkillGlideData::LoadGlideProperty @0x140802a40) and &lt;kinds
-    /// offsetNameTag&gt; scaled into KMS Table/glideData.xml units: gravity / 10, speeds / accelerations / amplitude / 100
-    /// (cm/s to m/s), frequency / 1000 (ms to s), heightLimit unchanged (field units). The global reader
-    /// (SkillGlideData::LoadGlideProperty @gms 0x1404665c0, skillglidedata_gms2.cpp:27) keeps the numbers as they are written,
-    /// a block per level, and scales them where they are used; the scales here are INFERRED from the data: every numeric
-    /// field and nameTagOffset matches KMS Table/glideData.xml across all 154 shared ids.
+    /// One level's &lt;glideProperty&gt; of a GMS2 per-skill file (SkillGlideData::LoadGlideProperty @gms 0x1404665c0) and its
+    /// &lt;kinds offsetNameTag offsetHPBar&gt;, in the units StateGlide::Set (@gms 0x140c66400) and Reset (@gms 0x140c66050) hand
+    /// to the move: gravity / 10, speeds / accelerations / amplitude / 100 (cm/s to m/s), frequency / 1000 (ms to s),
+    /// heightLimit unchanged (field units), as the KMS Table/glideData.xml holds them. A level without the element keeps the
+    /// block's zeros and empty names (<paramref name="e"/> null).
     /// </summary>
-    public static GlideData LoadGms2(int id, XElement kinds, XElement e) => new()
+    public static GlideData LoadGms2(int id, XElement kinds, XElement e) => e == null ? new()
+    {
+        Id = id,
+        NameTagOffset = kinds != null ? Xml.Int(kinds, "offsetNameTag") : 0,
+        HpBarOffset = kinds != null ? Xml.Int(kinds, "offsetHPBar") : 0,
+    } : new()
     {
         Id = id,
         Gravity = Xml.Float(e, "gravity") * 0.1f,
@@ -69,15 +77,17 @@ public sealed class GlideData
         AniRun = (string)e.Attribute("aniRun") ?? "",
         OnGroundDisable = Xml.GetBool(e, "onGroundDisable", false),
         NameTagOffset = kinds != null ? Xml.Int(kinds, "offsetNameTag") : 0,
+        HpBarOffset = kinds != null ? Xml.Int(kinds, "offsetHPBar") : 0,
     };
 }
 
 /// <summary>
 /// SkillDataTable's glide rows (m_glides, SkillDataTable::LoadGlideData @0x1407eef70, skilloverlapcompare.cpp:1382-1401): each
 /// &lt;glide&gt; under &lt;ms2&gt; of Table/glideData.xml by id, the first row of an id kept (unordered_map::insert). On a data
-/// set without Table/glideData.xml (GMS2), reads each per-skill file whose &lt;basic&gt;&lt;kinds state="gosGlide"/&gt; carries a
-/// &lt;level&gt;&lt;glideProperty/&gt; keyed by the skill id (SkillLevelData's
-/// m_glide @gms, skillleveldata_gms2.cpp:245).
+/// set without Table/glideData.xml (GMS2) the glide belongs to the skill level (StateGlide::Set @gms 0x140c66400 takes the
+/// level row's block): each per-skill file whose &lt;basic&gt;&lt;kinds state="gosGlide"/&gt; gives a row per &lt;level value&gt;.
+/// Set falls back to the Glide_* constants without a level row, but StateMoveSkill::vfunc_38 (@gms 0x140c77160) has sent the
+/// state to StateFall by then, so they are never used.
 /// </summary>
 public sealed class GlideDataTable
 {
@@ -86,6 +96,18 @@ public sealed class GlideDataTable
     static readonly PackCache<GlideDataTable> shared = new();
 
     readonly Dictionary<int, GlideData> rows = new();
+    /// <summary>The GMS2 rows by skill and level (<see cref="LevelKey"/>); empty on a set with Table/glideData.xml.</summary>
+    readonly Dictionary<long, GlideData> levels = new();
+
+    static long LevelKey(int skill, int level) => (long)skill << 16 | (ushort)level;
+
+    /// <summary>The rows belong to skill levels (GMS2), not to the glide ids of items (KMS).</summary>
+    public bool PerSkill => levels.Count != 0;
+    /// <summary>The GMS2 rows with their skill and level.</summary>
+    public IEnumerable<(int Skill, int Level, GlideData Row)> LevelRows
+    {
+        get { foreach (var (k, row) in levels) yield return ((int)(k >> 16), (int)(k & 0xffff), row); }
+    }
 
     public static readonly GlideDataTable Empty = new();
 
@@ -137,14 +159,31 @@ public sealed class GlideDataTable
             if (root?.Name != "ms2") continue;
             var kinds = root.Element("basic")?.Element("kinds");
             if ((string)kinds?.Attribute("state") != "gosGlide") continue;
-            var gp = root.Element("level")?.Element("glideProperty");
-            if (gp == null || !int.TryParse(idText, NumberStyles.None, CultureInfo.InvariantCulture, out int id)) continue;
-            t ??= new GlideDataTable();
-            t.rows.TryAdd(id, GlideData.LoadGms2(id, kinds, gp));
+            if (!int.TryParse(idText, NumberStyles.None, CultureInfo.InvariantCulture, out int id)) continue;
+            foreach (var level in root.Elements("level"))
+            {
+                var row = GlideData.LoadGms2(id, kinds, level.Element("glideProperty"));
+                t ??= new GlideDataTable();
+                t.rows.TryAdd(id, row);
+                t.levels.TryAdd(LevelKey(id, Xml.Int(level, "value")), row);
+            }
         }
         return t ?? Empty;
     }
 
+    /// <summary>A table with one GMS2 row (tests).</summary>
+    internal static GlideDataTable OfLevels(int skill, int level, GlideData row)
+    {
+        var t = new GlideDataTable();
+        t.rows[skill] = t.levels[LevelKey(skill, level)] = row;
+        return t;
+    }
+
     /// <summary>SkillDataTable::GetGlideData @0x1407ee470 (skilloverlapcompare.cpp:1267): the row of the id, null without one.</summary>
     public GlideData Find(int id) => rows.TryGetValue(id, out var g) ? g : null;
+
+    /// <summary>The row a glide state runs on: KMS by the glide id of the item (GetGlideData, stateglide.cpp:290-301), GMS2 by the
+    /// skill and its level (StateGlide::Set @gms 0x140c66400).</summary>
+    public GlideData Find(int glideId, int skill, int level) =>
+        !PerSkill ? Find(glideId) : levels.TryGetValue(LevelKey(skill, level), out var g) ? g : null;
 }

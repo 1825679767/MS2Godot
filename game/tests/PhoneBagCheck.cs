@@ -420,17 +420,17 @@ public partial class PhoneBagDriver : Node
     /// <summary>A screen that gets other safe edges with the same size: the open window is laid out for them, and only then.</summary>
     async Task Edges()
     {
-        var (open, edges) = (Win, TouchScreen.TestSafe);
-        TouchScreen.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
+        var (open, edges) = (Win, TouchDisplay.TestSafe);
+        TouchDisplay.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
         await Until(() => Win != null && Win != open);
         Check(Win != null && Win != open && Win.M.SafeLeft > open.M.SafeLeft, "other safe edges lay the open window out again");
         await Seconds(0.8);
         await State("other-edges");
         open = Win;
-        TouchScreen.TestSafe = new Vector4(TouchScreen.TestSafe.Z, 0, TouchScreen.TestSafe.X, 0);
+        TouchDisplay.TestSafe = new Vector4(TouchDisplay.TestSafe.Z, 0, TouchDisplay.TestSafe.X, 0);
         await Seconds(0.8);
         Check(Win == open, "a device turned upside down keeps the open window");
-        TouchScreen.TestSafe = edges;
+        TouchDisplay.TestSafe = edges;
         await Until(() => Win != null && Win != open);
         await Seconds(0.6);
     }

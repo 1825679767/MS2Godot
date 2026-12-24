@@ -353,7 +353,7 @@ public static class CastGate
         if (w.IsDead) return IsDead;
         if (d.ActionKind == 0x1e)
         {
-            if (w.GmLevel < 0x32 || d.Id != (uint)w.GmGlideSkill)
+            if (w.GmLevel < 0x32 || d.Id != Gms2GmGlideSkill)
             {
                 if (showError && map.MapType == 3 && w.CubeState(6)) return 0xf;
                 if (!map.CheckFly) return 0xf;
@@ -418,6 +418,9 @@ public static class CastGate
         return false;
     }
 
+    /// <summary>The GM glide skill CheckConditions names (@gms 0x140c42c60, 0x12fa66b).</summary>
+    public const uint Gms2GmGlideSkill = 19900011;
+
     /// <summary>g_143ab2a90.FindItemByUid(uid)->GetData()->GetGlideItemId() (skillslot.cpp:3159-3164): 0 for uid 0 or an item
     /// not in the bag.</summary>
     public static int GlideItemId(SlotWorld w, long itemUid)
@@ -427,7 +430,10 @@ public static class CastGate
 
     /// <summary>
     /// FUN_14176a8c0 (:3150): the skill's conditions. <paramref name="requestSkill"/> is the request's skill (m_nSkillId), whose
-    /// learnt rank is checked; <paramref name="itemUid"/> its item (m_n40), 0 from a quick slot.
+    /// learnt rank is checked; <paramref name="itemUid"/> its item (m_n40), 0 from a quick slot. A GMS2 row's glide does not read
+    /// the request's item (CSkillSystem::CheckConditions @gms 0x140c42c60, skillsystem_gms2.cpp:498): the bag must hold the items
+    /// its level's condition names, its ground test is the level's own, and its house test runs only with
+    /// <paramref name="showError"/>.
     /// </summary>
     public static int Condition(SlotWorld w, SkillData d, uint requestSkill, long itemUid, ushort skillLevel = 0, bool showError = false)
     {

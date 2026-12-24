@@ -61,6 +61,10 @@ public partial class LiveSession
     /// <summary>The own buffs' HasEnabledWithEventBuffType (the HUD keeps the buffs); false without the HUD.</summary>
     public Func<int, bool> OwnEventBuff = _ => false;
 
+    /// <summary>The own buffs as a mount asks them (Ridee::FUN_1417075e0, MyPC::FUN_1415271e0): the global client does not count
+    /// the event buff on a Mushking Royale field.</summary>
+    bool MountEventBuff(int type) => GlobalSurvivalKind == 0 && OwnEventBuff(type);
+
     /// <summary>String 0x48 and s_strNoticeEp (ridee.cpp:347): Ridee::UpdateRunEffects' RunX without the EP.</summary>
     public const int RunXNoEpNoticeId = 0x48;
     public const string RunXNoEpSound = "system_notice_error_ep";
@@ -78,7 +82,7 @@ public partial class LiveSession
         p.CurrentEp = OwnStatEp;
         p.FieldUsesEp = FieldUsesEp;
         p.RideAbilityRate = type => OwnAbilityRate(type);
-        p.RiderEventBuff = type => OwnEventBuff(type);
+        p.RiderEventBuff = MountEventBuff;
         // the mount's run effects are kept on the ridee (SetActor of the Ridee, ridee.cpp:745-751, :790-796) with the
         // rider's kind (Ridee::vfunc_58, :539-545), so a hideRider row's hidden body does not hide them
         p.PlayRideEffect = path =>
@@ -185,7 +189,7 @@ public partial class LiveSession
         int rideeId = data.RideeId;
         var row = rideeId != 0 ? RideeRow(rideeId) : null;
         if (row == null || !RideeMapAllows()) return;
-        if (!RideItemUse.SkillUsable(player.OnWater, row.EnableSwim, row.Type, OwnEventBuff(3))) return;
+        if (!RideItemUse.SkillUsable(player.OnWater, row.EnableSwim, row.Type, MountEventBuff(3))) return;
         GD.Print($"live: ride {rideeId} comes back");
         RideReturnsSent++;
         Send(new RideOnItemRequest(rideeId, item.Uid, GameOptions.Current.CommunityOption.DisableSingleRiding));

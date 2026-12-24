@@ -1423,7 +1423,7 @@ public static class ExperimentalOptionPage
                 "Auto shows them on a touch device. Applies at once.",
                 (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
             Drop(TouchOptions.WindowsKey, "m_touchWindows", "Phone windows",
-                "Large windows for fingers. From the next one opened.",
+                "Large windows for fingers. Used from the next window on.",
                 (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
             Slide(TouchOptions.SizeKey, "m_touchSize", "Button size",
                 "Size of the stick and the buttons. Applies at once.",

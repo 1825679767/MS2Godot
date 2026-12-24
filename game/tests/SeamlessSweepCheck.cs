@@ -271,6 +271,7 @@ public partial class SeamlessSweepDriver : Node
             case 9:
                 if (!Stands(0, "after its ground went with the old channel")) break;
                 RewardList();
+                DamageMeters();
                 Finish();
                 break;
         }
@@ -316,6 +317,70 @@ public partial class SeamlessSweepDriver : Node
         }
         finally
         {
+            instance.SetValue(null, null);
+            session.Free();
+        }
+    }
+
+    /// <summary>The damage meters on a global server (@gms 0x140eca3f0): a squad survival field closes the open meter and keeps the saved
+    /// state of both, whatever the options window applies there; the next field opens the meter again.</summary>
+    void DamageMeters()
+    {
+        const int SquadMap = 82000002, Town = 2000062;
+        var instance = typeof(Net.LiveSession).GetProperty(nameof(Net.LiveSession.Instance));
+        var session = new Net.LiveSession();
+        var option = GameOptions.Current.InterfaceOption;
+        bool was = option.EnableIndividualDamageMeter;
+        var remember = typeof(Settings).GetField("rememberUtilityPanels", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object remembered = remember.GetValue(null);
+        var shot = CharacterFolder.Shot;
+        var folder = CharacterFolder.Shot = new CharacterFolder(1, 2);
+        void Forget() { folder.Delete("IndividualDPSDialog.xml"); folder.Delete("ChaosDPSDialog.xml"); }
+        Forget();
+        using var game = new Ms2.Net.TcpTransport(false);
+        void Set(string name, object value) => typeof(Net.LiveSession).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(session, value);
+        try
+        {
+            instance.SetValue(null, session);
+            typeof(Ms2.Net.TcpTransport).GetField("session", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(game,
+                new Ms2.Net.ClientSession(new Ms2.Net.Wire.MapleChannel(System.IO.Stream.Null) { Profile = Ms2.Net.ProtocolProfile.Gms2 }));
+            Set("game", game);
+            void Load(int map)
+            {
+                Call(hud, "CloseClosableDialogs");
+                Set("entry", new Ms2.Net.GameEntry(null, null, new Ms2.Net.Packets.RequestFieldEnter(0, map, 0, 0, 0, 0, default, default, 0)));
+                Call(hud, "WorldLoadComplete");
+                Call(hud, "TickIndividualDps");
+            }
+            bool Open() => (bool)typeof(HudScene).GetProperty("IndividualDpsOpen", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(hud);
+            option.EnableIndividualDamageMeter = true;
+            Load(Town);
+            if (!Open()) Fail("the personal damage meter is closed in a town with its option on");
+            Load(SquadMap);
+            bool squad = session.GlobalSurvivalKind == Ms2.Ui.Skills.SurvivalFieldRules.Squad;
+            if (Open() == squad) Fail($"the personal damage meter on the squad map (squad rules {squad}): open {Open()}");
+            Load(Town);
+            if (!Open()) Fail("the personal damage meter stays closed after the squad field");
+            // with the panels remembered: the options window's apply on the squad field is no close by the player
+            remember.SetValue(null, (bool?)true);
+            Load(Town);
+            if (!Open()) Fail("the remembered personal damage meter is closed in a town");
+            Load(SquadMap);
+            if (squad) foreach (var apply in new[] { "ShowIndividualDps", "ShowChaosDps" }) hud.GetType().GetMethod(apply, Any)!.Invoke(hud, new object[] { false });
+            Load(Town);
+            if (!Open()) Fail("the remembered personal damage meter stays closed after an options apply on the squad field");
+            if (squad && UtilityPanelState.ReadOpen(folder, "ChaosDPSDialog") == false)
+                Fail("the chaos meter is remembered as closed after an options apply on the squad field");
+            GD.Print($"seamless sweep: damage meters checked, squad rules {squad}");
+        }
+        finally
+        {
+            option.EnableIndividualDamageMeter = was;
+            Call(hud, "TickIndividualDps");
+            remember.SetValue(null, remembered);
+            Forget();
+            CharacterFolder.Shot = shot;
+            Set("game", null);
             instance.SetValue(null, null);
             session.Free();
         }

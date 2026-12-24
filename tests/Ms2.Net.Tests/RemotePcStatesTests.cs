@@ -1074,6 +1074,24 @@ public class RemotePcStatesTests {
         Assert.That(b.Played, Does.Contain(RemotePcStates.ActJumpFall));
     }
 
+    [Test] public void ASteeredCastsSequencePlaysAgainAtItsEndWhileTheGuideIsThere() {
+        // StateSkill::EndOfSequence of the global client (@gms 0x140c7db50): a magic control cast's sequence starts over
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.5f);
+        bool guide = true;
+        sm.CastControlled = () => guide;
+        sm.Cast(10600211, false, Vector3.Zero, 0f);
+        b.Seeks.Clear();
+        sm.CastSequenceEnded();
+        sm.CastSequenceEnded();
+        Assert.That((sm.Cur, b.Seeks.Count), Is.EqualTo((RemotePcStates.StateSkill, 2)));
+        Assert.That(b.Seeks, Is.All.EqualTo(0f), "from its start");
+        guide = false;
+        sm.CastSequenceEnded();
+        Assert.That((sm.Cur, b.Seeks.Count), Is.EqualTo((RemotePcStates.StateIdle, 2)), "without the guide the cast ends");
+    }
+
     [Test] public void AnEarlierMotionsEndWaitsInTheSkillStateForTheNextMotionOrFiveSeconds() {
         // FUN_1417ee120: EndOfSequence ends the state only on the level's last motion (CSkillRecord::FUN_141759e40,
         // m_nMotion + 1 >= GetMotionCount); after motion 0 of 2 the PC stays in StateSkill, dropping the walk records,

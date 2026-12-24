@@ -1273,7 +1273,7 @@ public sealed class MessengerController : UiController
 
     /// <summary>SelectSubject (@0x141a146d0, :1946): only for the current window (FUN_141a12f30, see <see cref="OnKey"/>);
     /// the type's row selected, then vfunc_93.</summary>
-    void SelectSubject(int type)
+    internal void SelectSubject(int type)
     {
         if (Browser.GetCurrentName() != Name) return;
         if (!InputFocused && InputBlocked()) return;

@@ -1,5 +1,6 @@
 using System;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -82,6 +83,19 @@ public sealed class ChatWindowHost : NativeWindowHost
     }
 
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == ChatPart.Bar;
+
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var part = Window.HitTest(x, y).Part;
+        double row = part is ChatPart.Log or ChatPart.Panel && Window.Log.Scroll.Last > 0 ? Window.LogRect.H / Window.Log.Scroll.ShownRows : 0;
+        return part switch
+        {
+            ChatPart.None or ChatPart.Panel or ChatPart.Bar or ChatPart.Preview => new(FingerHit.None, FingerSpot.Plain, row),
+            ChatPart.Log => new(Window.LinkAt(x, y) != null ? FingerHit.Target : FingerHit.None, FingerSpot.Plain, row, Right: true),
+            ChatPart.ScrollUp or ChatPart.ScrollDown or ChatPart.ScrollThumb or ChatPart.ScrollTrack or ChatPart.Resize => new(FingerHit.Target, FingerSpot.Handle),
+            _ => new(FingerHit.Target, FingerSpot.Plain, Right: part == ChatPart.Tab),
+        };
+    }
 
     protected override uint CursorAt(double x, double y) => Window.HitTest(x, y).Part switch
     {

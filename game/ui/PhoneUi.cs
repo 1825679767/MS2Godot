@@ -43,23 +43,15 @@ static class PhoneUi
 
     /// <summary>Whether a window that opens now takes its phone layout ([touch] touch_windows), which none does with
     /// "Original windows" on. One that is open keeps its own.</summary>
-    public static bool Chosen(Window window)
-    {
-        var size = ScreenMode.PixelSize(window);
-        return TouchOptions.PhoneWindows(Settings.TouchWindows, TouchScreen.Device, Math.Min(size.X, size.Y), Density(window), Settings.OriginalInventory);
-    }
-
-    /// <summary>The density in the pixels the windows are laid out in, which are larger than the screen's while the content is stretched.</summary>
-    static double Density(Window window) => TouchScreen.Dpi / Stretch(window);
-
-    static double Stretch(Window window) => Math.Max(0.01, window.GetFinalTransform().Scale.X);
+    public static bool Chosen(Window window) =>
+        WindowFit.OwnLayout(Settings.TouchWindows, TouchDisplay.Device, TouchDisplay.Read(window).ShortSideMm, Settings.OriginalInventory);
 
     /// <summary>The screen as the phone windows see it. A monitor counts as a tablet at least (<see cref="TouchLayout.ShortSideMm"/>).</summary>
     public static PhoneScreen ScreenOf(Window window)
     {
         var size = ScreenMode.PixelSize(window);
-        var insets = TouchScreen.Insets / (float)Stretch(window);
-        double dpi = Math.Max(Density(window), Math.Min(size.X, size.Y) * 25.4 / TouchLayout.ShortSideMm);
+        var (_, density, insets) = TouchDisplay.Read(window);
+        double dpi = Math.Max(density, Math.Min(size.X, size.Y) * 25.4 / TouchLayout.ShortSideMm);
         return new PhoneScreen(size.X, size.Y, dpi, (int)MathF.Ceiling(insets.X), (int)MathF.Ceiling(insets.Y),
             (int)MathF.Ceiling(insets.Z), (int)MathF.Ceiling(insets.W));
     }

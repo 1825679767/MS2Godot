@@ -36,7 +36,9 @@
     "field.install.window_arts": 1,
     "field.session.window_arts": 1,
     "open.shop.": 1,
-    "gpu.open.shop.": 1
+    "gpu.open.shop.": 1,
+    "killcast.": 1,
+    "gpu.killcast.": 1
   },
   "metrics": {
     "buffs.install.finalized_godot_per_frame": {
@@ -1038,6 +1040,56 @@
       "min": 334.6,
       "max": 334.6,
       "limit": 342
+    },
+    "gpu.killcast.buffer_mem_mb": {
+      "min": 63,
+      "max": 63,
+      "limit": 67
+    },
+    "gpu.killcast.draw_calls": {
+      "min": 1089,
+      "max": 1089,
+      "limit": 1100
+    },
+    "gpu.killcast.gpu_avg_ms": {
+      "median": 3.524,
+      "median_max": 3.524,
+      "worst": 3.524
+    },
+    "gpu.killcast.gpu_max_ms": {
+      "median": 7.721,
+      "median_max": 7.721,
+      "worst": 7.721
+    },
+    "gpu.killcast.objects_drawn": {
+      "min": 3503,
+      "max": 3503,
+      "limit": 3539
+    },
+    "gpu.killcast.primitives": {
+      "min": 1216947,
+      "max": 1216947,
+      "limit": 1229117
+    },
+    "gpu.killcast.render_cpu_avg_ms": {
+      "median": 2.027,
+      "median_max": 2.027,
+      "worst": 2.027
+    },
+    "gpu.killcast.render_cpu_max_ms": {
+      "median": 4.718,
+      "median_max": 4.718,
+      "worst": 4.718
+    },
+    "gpu.killcast.texture_mem_mb": {
+      "min": 233.5,
+      "max": 233.5,
+      "limit": 239
+    },
+    "gpu.killcast.video_mem_mb": {
+      "min": 365.6,
+      "max": 365.6,
+      "limit": 373
     },
     "gpu.move.buffer_mem_mb": {
       "min": 60.8,
@@ -2497,6 +2549,186 @@
     "idle_live.session.wrappers_per_frame": {
       "min": 0.19,
       "max": 0.2,
+      "limit": 1
+    },
+    "killcast.install.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "killcast.install.finalized_other_per_frame": {
+      "min": 0.38,
+      "max": 0.38,
+      "limit": 1
+    },
+    "killcast.install.frame_median_ms": {
+      "median": 4.675,
+      "median_max": 4.675,
+      "worst": 4.675
+    },
+    "killcast.install.frame_p99_ms": {
+      "median": 7.772,
+      "median_max": 7.772,
+      "worst": 7.772
+    },
+    "killcast.install.frame_worst_ms": {
+      "median": 9.389,
+      "median_max": 9.389,
+      "worst": 9.389
+    },
+    "killcast.install.fx_bytes_per_effect_frame": {
+      "min": 3.76,
+      "max": 3.76,
+      "limit": 12
+    },
+    "killcast.install.fx_us_per_effect_ms": {
+      "median": 15.176,
+      "median_max": 15.176,
+      "worst": 15.176
+    },
+    "killcast.install.gc0": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "killcast.install.gc1": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "killcast.install.gc2": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "killcast.install.jit_all_methods": {
+      "median": 1,
+      "median_max": 1,
+      "worst": 1
+    },
+    "killcast.install.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "killcast.install.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "killcast.install.main_bytes_per_frame": {
+      "min": 536.7,
+      "max": 536.7,
+      "limit": 8729
+    },
+    "killcast.install.nodes": {
+      "min": 15,
+      "max": 15,
+      "limit": 31
+    },
+    "killcast.install.objects": {
+      "min": 1,
+      "max": 1,
+      "limit": 17
+    },
+    "killcast.install.total_bytes_per_frame": {
+      "median": 536.7,
+      "median_max": 536.7,
+      "worst": 536.7
+    },
+    "killcast.install.wrappers_per_frame": {
+      "min": 0.37,
+      "max": 0.37,
+      "limit": 1
+    },
+    "killcast.session.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "killcast.session.finalized_other_per_frame": {
+      "min": 0.38,
+      "max": 0.38,
+      "limit": 1
+    },
+    "killcast.session.frame_median_ms": {
+      "median": 5.406,
+      "median_max": 5.406,
+      "worst": 5.406
+    },
+    "killcast.session.frame_p99_ms": {
+      "median": 15.714,
+      "median_max": 15.714,
+      "worst": 15.714
+    },
+    "killcast.session.frame_worst_ms": {
+      "median": 24.943,
+      "median_max": 24.943,
+      "worst": 24.943
+    },
+    "killcast.session.fx_bytes_per_effect_frame": {
+      "min": 3.76,
+      "max": 3.76,
+      "limit": 12
+    },
+    "killcast.session.fx_us_per_effect_ms": {
+      "median": 18.86,
+      "median_max": 18.86,
+      "worst": 18.86
+    },
+    "killcast.session.gc0": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "killcast.session.gc1": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "killcast.session.gc2": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "killcast.session.jit_all_methods": {
+      "median": 1,
+      "median_max": 1,
+      "worst": 1
+    },
+    "killcast.session.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "killcast.session.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "killcast.session.main_bytes_per_frame": {
+      "min": 537.1,
+      "max": 537.1,
+      "limit": 8730
+    },
+    "killcast.session.nodes": {
+      "min": 15,
+      "max": 15,
+      "limit": 31
+    },
+    "killcast.session.objects": {
+      "min": 6,
+      "max": 6,
+      "limit": 22
+    },
+    "killcast.session.total_bytes_per_frame": {
+      "median": 537.1,
+      "median_max": 537.1,
+      "worst": 537.1
+    },
+    "killcast.session.wrappers_per_frame": {
+      "min": 0.37,
+      "max": 0.37,
       "limit": 1
     },
     "move.install.finalized_godot_per_frame": {

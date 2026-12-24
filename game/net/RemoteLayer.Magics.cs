@@ -410,6 +410,7 @@ public sealed partial class RemoteLayer
         if (remoteMagics.NodePosition == null) remoteMagics.NodePosition = RemoteNodePosition;
         st.SkillEntered = () => remoteMagics.SkillEntered(id);
         st.SkillExited = () => remoteMagics.SkillExited(id, (int)Time.GetTicksMsec());
+        st.CastControlled = () => Gms2Data && MagicGuides.Current(r.CharacterId) is { } g && g.Magic?.SkillId == st.SkillId;
         st.AttackFired = a => remoteMagics.AttackFired(id, a, (int)Time.GetTicksMsec());
         // the cast's tag effects kept on the caster (an actor target, SetActor) and ended with its skill state
         // (object kind 3, PCBase::vfunc_58), each past the sight test (FUN_1417f4bc0); its other effects too
@@ -820,7 +821,7 @@ public sealed partial class RemoteLayer
     /// COptimizer::IsUpdateEnabled from the field's <see cref="Optimizer"/> and the owner the "optimalHide" option hides
     /// (FUN_14161ce60, <see cref="OptimalHidden"/>).</summary>
     HitEffectSwitches HitSwitches() =>
-        new(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true, !Optimizer.Enabled,
+        new(DamageHitEffects.WithoutThrottle(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true, Gms2Data), !Optimizer.Enabled,
             ownerHiddenCheck ??= OptimalHidden);
     System.Func<int, bool> ownerHiddenCheck;
 

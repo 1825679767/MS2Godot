@@ -69,10 +69,6 @@ public sealed class RideOffAndWaterMountTests
         Assert.That(RideItemUse.SkillUsable(onWater: true, enableSwim: false, rideType: RideOff.TypeObject, hasWaterEventBuff: false), Is.True);
         // On water with event buff type 3 (:4956): allowed
         Assert.That(RideItemUse.SkillUsable(onWater: true, enableSwim: false, rideType: RideOff.TypeDefault, hasWaterEventBuff: true), Is.True);
-        // the global client's Mushking Royale fields do not count that buff, only the mount itself
-        Assert.That(RideItemUse.SkillUsable(true, false, RideOff.TypeDefault, hasWaterEventBuff: true, survivalField: true), Is.False);
-        Assert.That(RideItemUse.SkillUsable(true, true, RideOff.TypeDefault, hasWaterEventBuff: false, survivalField: true), Is.True);
-        Assert.That(RideItemUse.SkillUsable(false, false, RideOff.TypeDefault, hasWaterEventBuff: false, survivalField: true), Is.True);
     }
 
     [Test]

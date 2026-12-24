@@ -396,7 +396,7 @@ public partial class TextNode
                 // measured with every run at the field's size
                 var plain = new TextLine();
                 plain.AddString(line.Text, font, ramp);
-                double asc = ts.ShapedTextGetAscent(plain.GetRid()), dsc = ts.ShapedTextGetDescent(plain.GetRid());
+                var (asc, dsc) = LineHeights(ts, plain.GetRid());
                 plain.Dispose();
                 // the baseline as LineFace finds it (in floats, the font's own height)
                 float fasc = (float)asc, fdsc = (float)dsc, fh = (float)font.GetHeight(ramp);

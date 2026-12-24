@@ -1,4 +1,5 @@
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -54,6 +55,20 @@ public sealed class SkillWindowHost : NativeWindowHost
 
     protected override string SlotAt(double x, double y) =>
         Window.HitTest(x, y) is { Part: SkillPart.Skill } h ? SkillBookTreeController.SlotName(Window.Skill(h.Index).Index) : null;
+
+    /// <summary>The buttons that give all points back or spend them are pressed only when they are hit themselves.</summary>
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        if (!Window.Enabled(h)) return new(FingerHit.None, FingerSpot.Plain);
+        return h.Part switch
+        {
+            SkillPart.Skill => new(FingerHit.Target, FingerSpot.Slot, Right: Window.CanPutOnBar(h.Index)),
+            SkillPart.Reset or SkillPart.Distribute => new(FingerHit.Risky, FingerSpot.Plain),
+            SkillPart.None or SkillPart.Panel or SkillPart.DragBar or SkillPart.Point => new(FingerHit.None, FingerSpot.Plain),
+            _ => new(FingerHit.Target, FingerSpot.Plain),
+        };
+    }
 
     protected override long ItemIn(string binding) => controller.BookSkillId(binding);
 

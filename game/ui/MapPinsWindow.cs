@@ -43,7 +43,7 @@ sealed class MapPinsWindow : IPinsHost
     public void Leave() => left = true;
 
     public string Refusal => left ? LeftMap : minimap == null ? NoMinimap : minimap.Native == null ? OldMinimap : pins == null ? MapPins.NoPlace : null;
-    public bool HasMouse => !TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
+    public bool HasMouse => !TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
 
     public IReadOnlyList<MapPin> List() => pins?.Of(map) ?? Array.Empty<MapPin>();
     public string AddHere(string name) => Pin(name, place());

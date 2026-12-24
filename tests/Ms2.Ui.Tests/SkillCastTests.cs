@@ -310,6 +310,23 @@ public class SkillCastTests
         Assert.That(SkillCast.StateSkillAllowed(0, g), Is.True, "no state skill");
     }
 
+    /// <summary>A glide without an item: the GMS2 client sends it with uid 0 (@gms 0x140c7f820), the KMS client ends before the send
+    /// (:2024-2026).</summary>
+    [Test]
+    public void AGlideWithoutAnItemIsSentByTheGms2ClientOnly()
+    {
+        static CastRecord Record(string basic, bool gms2)
+        {
+            var d = SkillData.Load(XElement.Parse($"<skill id=\"606\"><basic{basic}</basic><level value=\"1\"/></skill>"),
+                (e, name, _) => e.Elements(name).ToList(), gms2);
+            return new CastRecord { Skill = d, Level = d.GetLevelData(1), CastId = 9 };
+        }
+        Assert.That(SkillCast.UseState(Record(" mainType=\"7\">", false), 0), Is.Null);
+        var sent = SkillCast.UseState(Record("><kinds type=\"1\" subType=\"6\" state=\"gosGlide\"/>", true), 0);
+        Assert.That(sent, Is.Not.Null);
+        Assert.That(sent.ItemUid, Is.Zero);
+    }
+
     /// <summary>
     /// FUN_141769b70 (skillslot.cpp:3031-3033): while the fall test (vfunc_99) holds, as high on a climb wall, a sequence skill
     /// is refused unless its action is 0x1e, 0x1d or 0x20; the same skill cast near the ground passes.
