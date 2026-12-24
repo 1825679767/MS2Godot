@@ -90,7 +90,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         foreach (string s in Natural.Keys) Frames(p, s);
         foreach (string s in CheckSymbols) Frames(p, s);
         foreach (string s in new[] { RadioButton, DropDown, ListRow, Up, Down, Thumb, SlotOver, Number, MessageBoxLayout.TextInput, MessageBoxLayout.MoneyInput, MessageBoxLayout.MeretInput, MessageBoxLayout.RoomLabel }) Frames(p, s);
-        foreach (string s in new[] { Sheet, DarkField, ListGround, Payment }) p.Get(s);
+        foreach (string s in new[] { DarkField, ListGround, Payment }) p.Get(s);
         SlotGroundOf(p, 1);
         foreach (string s in BagSlotLook.Symbols) p.Get(s);
     }
@@ -615,16 +615,30 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         DrawText(p.Layer, t with { Rect = new Rect2(t.Rect.Position, At(width - 1, t.Rect.Size.Y)) }, shown.Rows[p.Index].Label, At(x, y));
     }
 
-    // ---- the dark sheet under a box that takes all presses
+    // ---- the sheet under a box, which takes all presses
 
-    protected override Node2D OwnContentOf(AsDisplayObject o) => ReferenceEquals(o, host.Sheet) ? new SheetNode(pics) : null;
+    protected override Node2D OwnContentOf(AsDisplayObject o)
+    {
+        if (!ReferenceEquals(o, host.Sheet)) return null;
+        sheet = new SheetNode();        // asked for before the window has made its layers
+        Darken();
+        return sheet;
+    }
     public override bool ForMouseOnly(AsDisplayObject o) => !ReferenceEquals(o, host.Sheet) && base.ForMouseOnly(o);
 
-    /// <summary>The sheet's picture, one unit large: the host stretches it over the screen.</summary>
-    sealed partial class SheetNode : Node2D
+    /// <summary>The dark picture on the sheet, hidden until a box wants it.</summary>
+    public sealed partial class SheetNode : Node2D
     {
-        readonly NativePictures pics;
-        public SheetNode(NativePictures pics) { this.pics = pics; Scale = new Vector2(1 / 1920f, 1 / 1080f); }
-        public override void _Draw() => pics.Get(Sheet).Draw(GetCanvasItem(), Vector2.Zero);
+        NativePicture picture;
+        public Rect2 Bounds => picture?.Bounds ?? default;
+        public SheetNode() => Visible = false;
+        public void Show(NativePicture p)
+        {
+            Visible = p != null;
+            if (p == null || p == picture) return;
+            picture = p;
+            QueueRedraw();
+        }
+        public override void _Draw() => picture?.Draw(GetCanvasItem(), Vector2.Zero);
     }
 }

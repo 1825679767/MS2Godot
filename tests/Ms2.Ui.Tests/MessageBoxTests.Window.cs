@@ -198,7 +198,7 @@ public partial class MessageBoxTests
     /// <summary>A notice that comes while a question waits, and a question alone: the sheet and the place are the movie's.</summary>
     [Test]
     [GameData]
-    public void ANoticeOverAQuestionIsDarkenedAndPlacedAsInTheMovie()
+    public void ANoticeOverAQuestionIsPlacedAndHasASheetAsInTheMovie()
     {
         var s = Drawn();
         (double X, double Y, bool Sheet) Run(bool native, bool question, bool notice)
@@ -224,7 +224,7 @@ public partial class MessageBoxTests
             }
             return false;
         }
-        Assert.That(Run(false, true, false).Sheet, Is.True, "the movie darkens the screen behind a question");
+        Assert.That(Run(false, true, false).Sheet, Is.True, "the movie takes the presses beside a question");
         Assert.Multiple(() =>
         {
             foreach (var (question, notice) in new[] { (true, false), (false, true), (true, true) })
@@ -246,6 +246,45 @@ public partial class MessageBoxTests
         s.Run(0.1);
         Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo((Math.Floor((1600 - s.Window.Laid.Width) / 2), Math.Floor((900 - s.Window.Laid.Height) / 2))));
         Assert.That((s.Shell.Sheet.width, s.Shell.Sheet.height), Is.EqualTo((1600.0, 900.0)));
+    }
+
+    /// <summary>Behind which box the stage becomes dark, and how much of it: the movie's own clip is measured.</summary>
+    [Test]
+    [GameData]
+    public void OnlyTheBoxesTheMovieDarkensAreDarkened([Values(1280, 1600, 1024)] int width)
+    {
+        int height = width == 1024 ? 768 : width == 1280 ? 720 : 900;
+        var s = Drawn();
+        s.Movie.Player.StageW = width; s.Movie.Player.StageH = height;
+        s.Boxes.Layout(width, height);
+        s.Resize(width, height);
+        // the dark clip is the only thing on the movie's stage that is wider than the stage and holds one opaque picture
+        (double, double, double)? Theirs()
+        {
+            var stage = s.Movie.Player.Stage;
+            for (int i = 0; i < stage.numChildren; i++)
+                if (stage.getChildAt(i) is AsMovieClip { visible: true, numChildren: 1 } o && o.width > width && o.getChildAt(0) is { visible: true, alpha: > 0.99 })
+                    return (Math.Round(o.x), Math.Round(o.y), Math.Round(o.width));
+            return null;
+        }
+        var dark = new List<int>();
+        foreach (int type in MessageBoxLayout.Drawn)
+        {
+            s.Boxes.Native = null;
+            MessageBoxQueue.Show(Sample(type, "Question"));
+            for (int i = 0; i < 130; i++) s.Movie.Player.Tick();
+            var theirs = Theirs();
+            if (theirs != null) dark.Add(type);
+            MessageBoxQueue.Clear(1);
+            s.Boxes.Native = s.Window;
+            MessageBoxQueue.Show(Sample(type, "Question"));
+            s.Run(0.1);
+            if (s.Boxes.DrawnNative) Assert.That(s.Shell.Dark, Is.EqualTo(theirs), $"box {type:x}");
+            MessageBoxQueue.Clear(1);
+            s.Run(0.6);
+            Assert.That(s.Shell.Dark, Is.Null, $"after box {type:x}");
+        }
+        Assert.That(dark, Is.EqualTo(new[] { MessageBoxContent.ExitPicture }));
     }
 
     /// <summary>A change of the field and the end of the connection close every box with 1, the end of the program's stage with 0.</summary>

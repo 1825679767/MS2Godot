@@ -6,7 +6,8 @@ namespace Ms2.Ui.Hud;
 
 /// <summary>
 /// The message boxes drawn by the engine, on a stage of their own (<see cref="NativeWindowHost"/>): the box's clip in the middle of
-/// it, or where the last notice was left, and under a modal box a sheet that darkens the stage and takes the presses beside the box.
+/// it, or where the last notice was left, and under a modal box a sheet that takes the presses beside the box. Only behind the quit
+/// question the stage becomes dark.
 /// The answers reach <see cref="MessageBoxController"/> as the movie's callbacks do.
 /// </summary>
 public sealed class MessageBoxWindowHost : NativeWindowHost
@@ -47,8 +48,12 @@ public sealed class MessageBoxWindowHost : NativeWindowHost
     /// <summary>The controller this window's stage is loaded with.</summary>
     public readonly Side Controller;
     readonly MessageBoxController boxes;
-    /// <summary>The sheet under a modal box.</summary>
+    /// <summary>The sheet under a modal box: it takes the presses, and shows nothing but <see cref="Dark"/>.</summary>
     public AsSprite Sheet { get; private set; }
+    /// <summary>The dark square behind the box that is a scene, null for every other box. As the movie places it: from a unit outside
+    /// the corner, as wide as the stage and a unit more on each side; its lower part is under the screen.</summary>
+    public (double X, double Y, double Side)? Dark => Window.Box is { Modal: true } && Window.Layout is { Staged: true } ? (-1, -1, Math.Max(stage.Width, stage.Height) + 2) : null;
+    public (double Width, double Height) StageSize => stage;
 
     public MessageBoxWindowHost(MessageBoxController boxes, MessageBoxWindow window) : base(boxes.Movie, window, 1280, 720)
     {

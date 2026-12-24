@@ -98,7 +98,7 @@ public sealed partial class MessageBoxContent
     public double Height => Number("height");
     double Number(string name) => fields.TryGetValue(name, out var v) ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : 0;
 
-    /// <summary>The box darkens the stage and takes every press beside it; false for a notice beside the play.</summary>
+    /// <summary>The box takes every press beside it; false for a notice beside the play.</summary>
     public bool Modal => !(Flag("modaless") && Number("showModaless") != 0);
     /// <summary>Where the last notice stood, and the size of the stage then; null for the middle.</summary>
     public (double X, double Y, double StageWidth, double StageHeight)? Saved =>

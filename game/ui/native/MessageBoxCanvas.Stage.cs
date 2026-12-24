@@ -24,7 +24,8 @@ public sealed partial class MessageBoxCanvas
 
     NativePictures.Placed[] scene = [];
     DrawLayer[] sceneLayers = [];
-    NativePictures.Placed contents;
+    NativePictures.Placed contents, dark;
+    SheetNode sheet;
     int figure = -1, figureFrame, stageFrame;
     double stageTime;
     bool ending;
@@ -37,12 +38,14 @@ public sealed partial class MessageBoxCanvas
         foreach (var c in p.PlacedIn(StageSymbol))
             if (c.Name == Figure) foreach (int f in new[] { Looks, LooksBack, LooksOut }) p.Get(c.Symbol, f);
             else if (c.Name != StageContents) p.Get(c.Symbol);
+        foreach (var c in p.PlacedIn(Sheet)) p.Get(c.Symbol);
     }
 
     void MakeStage()
     {
         var all = pics.PlacedIn(StageSymbol);
         contents = Array.Find(all, c => c.Name == StageContents);
+        dark = pics.PlacedIn(Sheet) is [var picture, ..] ? picture : null;
         scene = Array.FindAll(all, c => c != contents);
         figure = Array.FindIndex(scene, c => c.Name == Figure);
         sceneLayers = Array.ConvertAll(scene, c => NewLayer(c.Add));
@@ -56,7 +59,7 @@ public sealed partial class MessageBoxCanvas
         foreach (var l in sceneLayers) l.Clear();
         (stageTime, stageFrame, figureFrame, ending) = (0, host.Pace > 0 ? 0 : StageStands, -1, false);
         if (win.Layout.Staged) PlaceStage();
-        else FadeContents(1);
+        else { FadeContents(1); Darken(); }
     }
 
     void DrawStage()
@@ -122,6 +125,22 @@ public sealed partial class MessageBoxCanvas
             TalkScenery.Fade(sceneLayers[i], alpha);
         }
         FadeContents(contents?.At(stageFrame).Alpha ?? 1);
+        Darken();
+    }
+
+    /// <summary>The stage behind the scene becomes dark over the same frames in which the scene comes, and is light again at its end.
+    /// The sheet is as large as the stage and stretches what is on it.</summary>
+    void Darken()
+    {
+        if (sheet == null || !IsInstanceValid(sheet)) return;
+        if (host.Dark is not { } to || dark == null) { sheet.Show(null); return; }
+        sheet.Show(pics.Get(dark.Symbol));
+        var stage = host.StageSize;
+        var own = sheet.Bounds;
+        var scale = At(to.Side / stage.Width, to.Side / stage.Height) / own.Size;
+        sheet.Transform = new Transform2D(0, scale, 0, At(to.X / stage.Width, to.Y / stage.Height) - own.Position * scale);
+        float left = Math.Clamp((StageGone - stageFrame) / (float)(StageGone - StageEnds), 0, 1);
+        sheet.Modulate = new Color(1, 1, 1, dark.At(Math.Min(stageFrame, StageStands)).Alpha * left);
     }
 
     /// <summary>The text and the buttons of the scene come and go together.</summary>

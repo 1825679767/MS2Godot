@@ -390,6 +390,7 @@ public partial class MessageBoxWindowCheck : Node
                     if (MessageBoxLayout.TextOf(p.Of, w.Box) is { Length: > 0 } words && w.Measure(p.Of, words, p.Width).Height is var high && high > p.Height + 0.5)
                         Check(false, $"{name}: {p.Of.Item} {p.Of.Name} is {high:0.0} high in a field of {p.Height:0.0}");
                 foreach (string f in Broken(w)) Check(false, $"{name}: {f}");
+                Dark(name);
                 // the same box measured again at the text size of now: nothing may still have the size of before
                 if (w.Box.Entries.Count == 0 && MessageBoxLayer.NativeLayer.View.FindChild("*Canvas*", true, false) is NativeWindowCanvas measuring)
                 {
@@ -426,6 +427,19 @@ public partial class MessageBoxWindowCheck : Node
     {
         ulong from = Time.GetTicksMsec();
         while (Time.GetTicksMsec() - from < 30000 && (classic ? Time.GetTicksMsec() - from < 5000 : MessageBoxLayer.NativeLayer?.View.FindChild("*Canvas*", true, false)?.IsProcessing() == true)) await Frames(5);
+    }
+
+    /// <summary>Behind the quit question the whole stage is dark, behind every other box nothing is.</summary>
+    void Dark(string name)
+    {
+        var sheet = MessageBoxLayer.NativeLayer.View.FindChildren("*", "Node2D", true, false).OfType<Ms2Godot.Ui.Native.MessageBoxCanvas.SheetNode>().FirstOrDefault();
+        Check(sheet != null, $"{name}: no sheet under the box");
+        if (sheet == null) return;
+        bool dark = sheet.IsVisibleInTree() && sheet.Modulate.A > 0.99f;
+        Check(dark == name.StartsWith("17"), $"{name}: the stage behind it is {(dark ? "dark" : $"not dark ({sheet.Visible}, {sheet.Modulate.A:0.00})")}");
+        if (!dark) return;
+        var covers = sheet.GetGlobalTransformWithCanvas() * sheet.Bounds;
+        Check(covers.Encloses(new Rect2(Vector2.Zero, size)), $"{name}: the dark picture covers {covers} of {size}");
     }
 
     // ---- what a box costs
