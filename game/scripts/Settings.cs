@@ -119,7 +119,8 @@ public static class Settings
     /// has one, Godot's otherwise. Android's gives no path a file can be opened by, so Godot's shows the app's own folder there.</summary>
     internal static FileDialog DataFolderDialog()
     {
-        var d = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = !OperatingSystem.IsAndroid(), Title = "Client Data folder" };
+        var d = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "Client Data folder" };
+        if (OperatingSystem.IsAndroid()) d.UseNativeDialog = false;
         if (AndroidFilesDir() is { } dir) d.CurrentDir = dir;
         return d;
     }
