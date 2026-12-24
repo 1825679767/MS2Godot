@@ -1172,6 +1172,9 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>The scene gravity (units/s^2) its controller reads (GameObjectController::GetGravity(false)); a field property
     /// of kind 1 sets it for every controller of the field.</summary>
     public float Gravity { get => gravity; set => gravity = value; }
+    /// <summary>The field's data is the global client's, whose attack speed has a cap of its own by the map type
+    /// (<see cref="Ms2.Net.Replay.AttackSpeedRate.PcCap"/>).</summary>
+    public bool Gms2Data;
     /// <summary>PCBase::FUN_14166da60 (pcbase.cpp:1475), what StateJump::vfunc_4 jumps to: the jump constant times the current
     /// jump height stat / 100. A ridee has its rider's stats.</summary>
     public float JumpHeight => MoveConfig.JumpParam * Ms2.Net.Replay.MoveSpeedRate.Jump(stats[2][Ms2.Net.Replay.MoveSpeedRate.JumpHeightStat]);

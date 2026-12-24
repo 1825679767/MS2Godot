@@ -1442,7 +1442,7 @@ public partial class HudScene
             // effect objects to the record's rotation: the old cast's attach-to-node parts go to the world (:516-524) where
             // they are, not turned with the new cast (Flame Wave, then a dash the other way)
             bool wasRunning = ExitOwnStateForCast(r);
-            if (motion != null && !string.IsNullOrEmpty(motion.SequenceName) && me.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
+            if (motion != null && !string.IsNullOrEmpty(motion.SequenceName) && me.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed(), OwnMapType()),
                     OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill, motion.WeaponSequenceName,
                     r.AttachId, r.AttachNode, (castMotions ??= Ms2.Formats.World.SkillTable.For(assets.Packs)).Motion((int)r.Skill.Id, r.Level.Level, r.Motion)))
                 StartOwnAttacks(me, r);
@@ -1661,7 +1661,7 @@ public partial class HudScene
         ownLoopEndKey = me.SkillSequenceKeyTime(ownSequence, "loopend");
         ownChargingAttackKey = me.SkillSequenceKeyTime(ownSequence, "charging_attack");
         ownChargingComboKey = me.SkillSequenceKeyTime(ownSequence, "charging_combo");
-        float speed = SkillCast.MotionSpeedScale(r, OwnAttackSpeed());
+        float speed = SkillCast.MotionSpeedScale(r, OwnAttackSpeed(), OwnMapType());
         ownTicks.Enter((uint)ownStateStartMs);     // :421
         ActivateOwnComboTicks(me, speed, false);
         ownKeyPos = -1;
@@ -1719,6 +1719,8 @@ public partial class HudScene
     /// <summary>The own PC's current attack speed for StateSkill::GetMotionSpeedScale (CalcPcAsiR of stat 0xd); 100, the
     /// sequence speed as is, without a live session.</summary>
     static long OwnAttackSpeed() => Ms2Godot.Net.LiveSession.Instance is { } live ? live.OwnAttackSpeed : 100;
+    /// <summary>The field's map type, for the attack speed's cap (<see cref="SkillCast.MotionSpeedScale"/>).</summary>
+    static int OwnMapType() => Ms2Godot.Net.LiveSession.Instance?.FieldMapType ?? 0;
 
     /// <summary>The own skill state (0x10) runs: the own cast's sequence still plays.</summary>
     bool OwnSkillStateRuns() => ownCast != null && player != null && (object)player.SkillSequence == ownSequence;
@@ -2068,7 +2070,7 @@ public partial class HudScene
     void OwnLoopEnd(Player me, uint now)
     {
         // fEventTime: the key's own time here (only its being non-zero is read, by the hold check)
-        if (!ownLoop.OnLoopEnd(ownLoopEndKey, ownLoopEndKey, SkillCast.MotionSpeedScale(ownCast, OwnAttackSpeed()), now)) return;
+        if (!ownLoop.OnLoopEnd(ownLoopEndKey, ownLoopEndKey, SkillCast.MotionSpeedScale(ownCast, OwnAttackSpeed(), OwnMapType()), now)) return;
         AimOwn(ownCast, true);
         float rad = Mathf.DegToRad(ownCast.Rotation.Z);   // MS2 forward (sin z, -cos z) is godot (sin z, 0, cos z)
         me.Face(new Vector3(Mathf.Sin(rad), 0, Mathf.Cos(rad)));
@@ -2592,7 +2594,7 @@ public partial class HudScene
         bool played = false;
         if (offer == true && !string.IsNullOrEmpty(motion.SequenceName))
         {
-            played = player.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
+            played = player.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed(), OwnMapType()),
                 OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill,
                 motion.WeaponSequenceName, r.AttachId, r.AttachNode, motion);
             // AnimActivated's offset (stateskill.cpp:771): the charge tick of a skill state this one follows, none otherwise

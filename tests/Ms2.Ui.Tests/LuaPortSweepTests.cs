@@ -119,7 +119,10 @@ public class LuaPortSweepTests
         // motion speeds
         Floats("calc_msiR", Grid(Span(-10, 400)), (a, _) => MoveSpeedRate.Pc((long)a[0])),
         Floats("calc_rmsiR", Grid(Span(-10, 400)), (a, _) => MoveSpeedRate.Ridee((long)a[0])),
-        Floats("calc_pc_asiR", Grid(Span(-10, 300), Of(0, 0.5f, 1, 1.1f, 2)), (a, _) => AttackSpeedRate.Pc((long)a[0], (float)a[1])),
+        Floats("calc_jmiR", Grid(Span(-10, 400)), (a, _) => MoveSpeedRate.Jump((long)a[0])) with { OnlyGms2 = true },
+        // the global script's third argument is the map type; the Korean one has two and drops it
+        Floats("calc_pc_asiR", Grid(Span(-10, 400), Of(0, 0.5f, 1, 1.1f, 2), Span(0, 20)),
+            (a, locale) => AttackSpeedRate.Pc((long)a[0], (float)a[1], AttackSpeedRate.PcCap(locale == "NA", (int)a[2]))),
         Floats("calc_npc_asiR", Grid(Span(-10, 300), Of(0, 0.5f, 1, 1.1f, 2)), (a, _) => AttackSpeedRate.Npc((long)a[0], (float)a[1])),
 
         // quests

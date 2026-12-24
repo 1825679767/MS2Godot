@@ -192,13 +192,15 @@ public static class SkillCast
     /// StateSkill::GetMotionSpeedScale @0x1417ec0d0 (stateskill.cpp:1241): the record's motion's sequence speed through the
     /// owner's vfunc_98 (CLua::CalcPcAsiR of its current attack speed <paramref name="attackSpeed"/>, stat 0xd, pcbase.cpp:2278),
     /// the sequence speed as is for a move type 3 motion (<see cref="Ms2.Net.Replay.AttackSpeedRate"/>); 1 without a record
-    /// or motion.
+    /// or motion. <paramref name="mapType"/> is the field's, which a global row's cap depends on
+    /// (<see cref="Ms2.Net.Replay.AttackSpeedRate.PcCap"/>).
     /// </summary>
-    public static float MotionSpeedScale(CastRecord r, long attackSpeed)
+    public static float MotionSpeedScale(CastRecord r, long attackSpeed, int mapType = 0)
     {
         if (r?.Level == null || r.Motion >= r.Level.Motions.Count) return 1f;
         var m = r.Level.Motions[r.Motion];
-        return Ms2.Net.Replay.AttackSpeedRate.Motion(attackSpeed, m.SequenceSpeed, m.MoveType);
+        return Ms2.Net.Replay.AttackSpeedRate.Motion(attackSpeed, m.SequenceSpeed, m.MoveType,
+            Ms2.Net.Replay.AttackSpeedRate.PcCap(r.Skill?.IsGms2Row == true, mapType));
     }
 
     /// <summary>The attack key's action (CKeyTable::GetSkillIdByKey, keytable.cpp:1457).</summary>
