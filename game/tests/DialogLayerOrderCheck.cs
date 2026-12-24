@@ -24,7 +24,8 @@ namespace Ms2Godot.Tests;
 /// <item>the system lines' and the top layer announce's slots draw over every dialog of the HUD's stage, their movies loaded or
 /// not (their own canvas layer over the HUD's);</item>
 /// <item>the three dialogs, the chat, the event widget and the whisper notify come after every HUD movie of a lower layer (the exp
-/// bar, the upper HUD, the upper HP bar, the smart push among them, and the party list, opened after them).</item>
+/// bar, the upper HUD, the upper HP bar, the smart push among them, and the party list, opened after them);</item>
+/// <item>the mouse's right button on a member of the party list opens its menu, and does not where a window lies on it.</item>
 /// </list>
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -262,7 +263,30 @@ public partial class DialogLayerOrderDriver : Node
                 SlotsAfterLowerDialogs("at the end", inv.GetParent());
                 NavigationUnderWindows("at the end", inv.GetParent(), inv, mail, enchant);
                 OverLowerHudMovies("at the end", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush", "uipartydialog");
-                Finish("inventory, mail send and enchant kept in their layers");
+                foreach (var m in new[] { inv, mail, enchant }) m.Folded = true;
+                wait = 0; stage = 2;
+                return;
+            }
+            case 2 or 3:
+            {
+                // a member's menu, first with the windows away and then with the inventory over the member
+                if (wait % 2 == 0 && wait <= 4) Call(hud, "ShotPartyMenu", 3L, wait);
+                if (++wait < 30) return;
+                bool open = Get(hud, "popupMenu") is Ms2.Ui.Hud.PopupMenuController { IsClosed: false };
+                var at = (Vector2)Get(hud, "partyMenuPoint");
+                GD.Print($"dialog layer order: a right click on the party list at {at}, {(stage == 2 ? "in the open" : "under the inventory")}: {(open ? "a menu" : "no menu")}");
+                if (at == default || open != (stage == 2)) Fail(stage == 2 ? "a right click on a party member opens no menu" : "a right click on the inventory reaches the party list under it");
+                if (stage == 3) { Finish("inventory, mail send and enchant kept in their layers"); return; }
+                ((Ms2.Ui.Hud.PopupMenuController)Get(hud, "popupMenu"))?.ClosePopup();
+                inv.Folded = false;
+                // the window's box round the member
+                var to = inv.View.GetGlobalTransformWithCanvas().AffineInverse() * at;
+                var e = (AsDisplayObject)inv.Host.Entity;
+                var r = e.GetBounds(null);
+                inv.Host.Set(e, "x", e.Matrix.Tx + to.X - r.X - r.W * .5);
+                inv.Host.Set(e, "y", e.Matrix.Ty + to.Y - r.Y - r.H * .5);
+                if (!inv.View.HitsShapesAt(at)) Fail("the inventory is not over the party list");
+                wait = 0; stage = 3;
                 return;
             }
         }
