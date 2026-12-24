@@ -64,6 +64,9 @@ public static class WindowFit
     /// <summary>Pixels in a millimetre, as the controls count them.</summary>
     public static float PxPerMm(float width, float height, float dpi) => TouchLayout.Density(width, height, dpi);
 
+    /// <summary>Whether the size of the screen has a say in <see cref="FormOf"/>. Where it has none nobody needs to measure the screen.</summary>
+    public static bool BySize(TouchOptions.Mode mode, bool touchDevice) => touchDevice && mode is not (TouchOptions.Mode.Off or TouchOptions.Mode.On);
+
     public static WindowForm FormOf(TouchOptions.Mode mode, bool touchDevice, float shortSideMm) => mode switch
     {
         TouchOptions.Mode.Off => WindowForm.Pc,

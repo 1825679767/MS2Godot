@@ -16,7 +16,8 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, bank, storage cube,
 /// shop, quest journal, quest tracker, party frames, target bar, own buffs, item tooltip, npc talk, minimap, main bar, experience bars,
-/// chat, group chats and their bar, phone chat) draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
+/// chat, group chats and their bar, phone chat, message boxes)
+/// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
 /// <list type="bullet">
 /// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs; every
@@ -73,6 +74,7 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, GroupChatCanvas.Movie, GroupChatCanvas.Ask, typeof(GroupChatCanvas));
         Walk(set, assets, GroupChatBarCanvas.Movie, GroupChatBarCanvas.Ask, typeof(GroupChatBarCanvas));
         Walk(set, assets, ChatCanvas.Movie, PhoneChatCanvas.Ask, typeof(PhoneChatCanvas));
+        Walk(set, assets, MessageBoxCanvas.Movie, MessageBoxCanvas.Ask, typeof(MessageBoxCanvas), typeof(MessageBoxLayout));
         Walk(set, assets, PhoneChatCanvas.ButtonMovie, PhoneChatCanvas.AskButton, typeof(PhoneChatCanvas));
         Walk(set, assets, ServerCanvas.Movie, ServerCanvas.Ask, typeof(ServerCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, ServerCanvas.BoxMovie, ServerCanvas.AskBoxes, typeof(ServerCanvas));

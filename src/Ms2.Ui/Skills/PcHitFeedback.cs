@@ -15,12 +15,32 @@ public static class PcHitFeedback
     /// <summary>
     /// Whether a skill or splash record on a PC adds the flash: inside the reaction's block, a total below 0 or a push
     /// (the StateGrabTarget push of <see cref="HitReaction.Decide"/>), whether the PC reacts or not (the super armor and
-    /// the invincible time do not stop it). A dot's flash (vfunc_34, pc.cpp:990-992) has no test.
+    /// the invincible time do not stop it). A dot's flash (vfunc_34, pc.cpp:990-992) has no test in the original;
+    /// here its strength is <see cref="DotFlashStrength"/>.
     /// </summary>
     public static bool Flashes(SkillAttackDamage attack, long totalDamage, int state, bool ground)
     {
         if (totalDamage < 0) return true;
         return GrabPush(attack, state, ground);
+    }
+
+    /// <summary>The share of the max hp a dot's tick must take to flash at all, and the share from which it flashes in full.</summary>
+    public const float DotFlashFrom = 0.01f, DotFlashFull = 0.1f;
+
+    /// <summary>
+    /// How strong a dot's tick flashes the PC, 0 (none) to 1 (the original's flash), by its share of the PC's max hp. Not in
+    /// the original client, which flashes in full on every dot (vfunc_34, pc.cpp:986-989), so that a small poison tick turns
+    /// the whole character white every second. A skill, region or splash hit keeps the original flash; an npc flashes only on
+    /// a cast's hit (CNpc::vfunc_33), never on a dot. With the max hp not known the original's flash stays.
+    /// </summary>
+    /// <param name="totalDamage">The record's total: below 0 for damage.</param>
+    public static float DotFlashStrength(long totalDamage, long maxHp)
+    {
+        if (totalDamage >= 0) return 0f;
+        if (maxHp <= 0) return 1f;
+        double share = -(double)totalDamage / maxHp;
+        if (share < DotFlashFrom) return 0f;
+        return share >= DotFlashFull ? 1f : (float)(share / DotFlashFull);
     }
 
     /// <summary>

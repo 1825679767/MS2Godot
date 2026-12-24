@@ -2847,7 +2847,8 @@ public partial class LiveSession
                     // CMouseInteractNpc::vfunc_1 (mouseinteract.cpp:252-259): s_mouse_interact_hold with the npc's name, or
                     // s_mouse_interact_talk with its action name and name
                     var ht = Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage);
-                    string wantHint = Ms2.Ui.MouseInteract.NpcHint(ht, clickNpc.Row.Id, kind == "hold");
+                    string wantHint = Ms2.Ui.MouseInteract.NpcHint(ht, clickNpc.Row.Id, kind == "hold",
+                        clickNpc.MaidUid != 0 ? live.Maids.Find(clickNpc.MaidUid) : null);
                     GD.Print($"live: combat {step}: hint \"{Movement.MouseMove.LastHint}\" (want \"{wantHint}\")");
                     Check($"{step}: the hover hint is the {kind} hint", wantHint.Length > 0 && Movement.MouseMove.LastHint == wantHint);
                 }
