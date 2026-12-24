@@ -476,14 +476,21 @@ public static partial class LayoutCodec
                     int len = Count(ref p);
                     int end = p + len;
                     if (end > b.Length) throw new InvalidDataException("layout: short library");
-                    if (withLibrary) { o.Add(k, Node(ref p)); if (p != end) throw new InvalidDataException("layout: bad library length"); }
+                    if (withLibrary) { Put(o, k, Node(ref p)); if (p != end) throw new InvalidDataException("layout: bad library length"); }
                     else Skipped += len;
                     p = end;
                     continue;
                 }
-                o.Add(k, Node(ref p));
+                Put(o, k, Node(ref p));
             }
             return o;
+        }
+
+        // no property twice: the writer never makes that
+        static void Put(JsonObject o, string k, JsonNode v)
+        {
+            try { o.Add(k, v); }
+            catch (ArgumentException) { throw new InvalidDataException("layout: a property twice"); }
         }
 
         /// <summary>The symbol whose bytes start at <paramref name="start"/>.</summary>
@@ -502,7 +509,7 @@ public static partial class LayoutCodec
                 {
                     int n = Count(ref p);
                     var o = new JsonObject();
-                    for (int i = 0; i < n; i++) { var k = Str(VarU(ref p)); o.Add(k, Node(ref p)); }
+                    for (int i = 0; i < n; i++) { var k = Str(VarU(ref p)); Put(o, k, Node(ref p)); }
                     return o;
                 }
                 case Tag.Array:
