@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.World;
+using Ms2.Ui.Accessibility;
 using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
@@ -55,6 +56,8 @@ public sealed class TalkCinematicController : UiController
         /// <summary>The page's screen effect (scriptcontent.cpp:268-270): the movie ("" for none), its action and value.</summary>
         public string ScreenEffectMovie = "", ScreenEffectAction = "";
         public int ScreenEffectValue;
+        /// <summary>The page's place in its script, from 0, and the script's pages; 0 for a page without a script.</summary>
+        public int Page, Pages;
 
         /// <summary>
         /// GetCinematicContent (:890): the page as CCinematicContent::vfunc_2 reads a CScriptContent (scriptcontent.cpp:255-270), the text
@@ -99,6 +102,8 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     int inFlight;
     bool pending => inFlight > 0;
+    /// <summary>A request is out and its answer is not here yet.</summary>
+    public bool Waiting => pending;
     /// <summary>The script id and page index of <see cref="Content"/>, which the next-page prediction starts from (-1 when not known).</summary>
     public int ScriptId = -1, Page = -1;
 
@@ -150,8 +155,21 @@ public sealed class TalkCinematicController : UiController
         public bool Jackpot;
         public List<Item> Items = new();
         public void Clear() { Items.Clear(); Merat = Meso = 0; Exp = Affinity = 0; Jackpot = false; }
+        public void Add(TalkReward other)
+        {
+            Items.AddRange(other.Items);
+            (Merat, Meso, Exp, Affinity, Jackpot) = (Merat + other.Merat, Meso + other.Meso, Exp + other.Exp, Affinity + other.Affinity, Jackpot || other.Jackpot);
+        }
     }
     public TalkReward Reward => Rewards.Reward;
+    TalkReward taken;       // what the shown page took out of it
+
+    /// <summary>The shown page's reward goes back to the talk's: another window that opens at this page shows it again.</summary>
+    public void GiveRewardBack()
+    {
+        if (taken != null) Reward.Add(taken);
+        taken = null;
+    }
 
     /// <summary>GetTalkNpc()->GetMaid(): the maid the player talks to, null for another npc.</summary>
     public Func<Ms2.Net.Packets.MaidRecord> TalkMaid = () => null;
@@ -223,6 +241,8 @@ public sealed class TalkCinematicController : UiController
     public Func<int, string> NpcName = id => id.ToString(System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>NpcDataTableCli::GetIllust: the npc's illust name.</summary>
     public Func<int, string> NpcIllust = _ => "";
+    /// <summary>The size of the texts in percent (the option "Text size"), read at each page.</summary>
+    public Func<int> TextPercent = () => TextSizePolicy.DefaultPercent;
     /// <summary>FUN_141b70ea0: the file exists in the client's data (the path as FUN_140cc2c70 builds it).</summary>
     public Func<string, bool> FileExists = _ => false;
     /// <summary>The local player's name (PC::vfunc_77, the speaker of a myTalk page, cinematiccomponent.cpp:307).</summary>
@@ -363,6 +383,11 @@ public sealed class TalkCinematicController : UiController
 
     public bool IsLoaded => loaded;
 
+    /// <summary>The window that shows the talk in place of the movie (<see cref="BagUiMode.Native"/>); null = the movie.</summary>
+    public ITalkWindow Native;
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
     /// <summary>OnLoadComplete's end (uitalkcinematic.cpp:276-279): m_nLoaded set and the page shown, then OpenPendingDialogs.</summary>
     public event Action LoadComplete;
     public bool IsTalkComplete => talkComplete;
@@ -374,8 +399,10 @@ public sealed class TalkCinematicController : UiController
     public override void OnLoadComplete()
     {
         if (!Talking || Host.Entity == null || Content == null) return;
+        var (left, right) = Faces(Content);
+        if (Native != null) { Native.Start(left, right); return; }
         var page = Host.Obj();
-        Illust(page, Content);
+        SetIllust(page, left, right);
         Host.Invoke("init", page);
     }
 
@@ -384,6 +411,7 @@ public sealed class TalkCinematicController : UiController
     {
         if (Host.Entity == null) return;
         if (ClientSize != null) (ClientWidth, ClientHeight, MovieScale) = ClientSize();
+        if (Native != null) { Native.SetStage(ClientWidth, ClientHeight, MovieScale); return; }
         Host.Align(Host.Entity, 5, 0, 0);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
         FitLetterbox(stageW);
@@ -525,13 +553,13 @@ public sealed class TalkCinematicController : UiController
         if (!talkComplete && msg == 0x493e2)
         {
             if (Host.Entity == null) return;             // SkipTalk (uitalkcinematic.cpp:501-502): nothing without the entity
-            Host.Invoke("onSkip");
+            if (Native == null) Host.Invoke("onSkip");
             PlaySystemSound?.Invoke(NextKeySound);       // SkipTalk (uitalkcinematic.cpp:504-505)
-            SkipRewardReveal();
+            if (Native != null) Native.Skip(); else SkipRewardReveal();
             return;
         }
         if (Host.Entity == null) return;
-        if (!Rt.ToBoolean(Host.Invoke("canNext"))) return;   // a press in a screen effect's fade is dropped, not kept
+        if (!CanNext) return;   // a press in a screen effect's fade is dropped, not kept
         if (msg == 0x493e2 && pending && Ahead() == null)
         {
             bufferedNext = true;                         // DELIBERATE DEPARTURE (bufferedNext): the client drops it
@@ -539,6 +567,13 @@ public sealed class TalkCinematicController : UiController
         }
         component?.Message(msg);
     }
+
+    void MoveFocus(int step)
+    {
+        if (Native != null) Native.MoveFocus(step); else Host.Invoke(step < 0 ? "onFocusUp" : "onFocusDown");
+    }
+
+    bool CanNext => Native != null ? Native.CanNext : Rt.ToBoolean(Host.Invoke("canNext"));
 
     /// <summary>
     /// DELIBERATE DEPARTURE (choice keys): the number keys 1 to 9 pick the choice of that place on a choice page (CSelectableDistractor,
@@ -552,11 +587,7 @@ public sealed class TalkCinematicController : UiController
     public bool ChoiceKey(int number)
     {
         if (!loaded || shown == null || Host.Entity == null || component is not { IsChoice: true }) return false;
-        if (!talkComplete || number < 1) return true;
-        var script = ScriptPanel();
-        var group = Host.GetSlot(script, "m_distGroup");
-        if (group == null || number > Rt.ToInt32(Host.Get(group, "length"))) return true;
-        PickChoice(script, group, number - 1);
+        if (talkComplete && number >= 1 && number <= ShownChoiceCount()) PickChoice(number - 1);
         return true;
     }
 
@@ -564,17 +595,30 @@ public sealed class TalkCinematicController : UiController
     /// list m_distGroup.</summary>
     object ScriptPanel() => Host.Get(Host.Entity, "script");
 
+    /// <summary>How many choices the keys can pick, 0 for none.</summary>
+    int ShownChoiceCount()
+    {
+        if (Native != null) return Native.PickCount;
+        return Host.GetSlot(ScriptPanel(), "m_distGroup") is { } group ? Rt.ToInt32(Host.Get(group, "length")) : 0;
+    }
+
     /// <summary>Focuses the choice at place <paramref name="at"/> of the list as TalkScript.onPressKeyDown does (the group's
     /// selection, m_distractorIndex = that button's m_index) and sends it as a next key (<see cref="Message"/>). Nothing, and
     /// false, while the next key would be dropped (the entity's canNext false in a screen fade) or the shown page has already
     /// sent its request (more requests out than pages shown ahead): the focus does not move to a choice that is not picked. On
     /// a page shown ahead, with only the requests for the pages before it out, the pick is kept as a next key is.</summary>
-    bool PickChoice(object script, object group, int at)
+    bool PickChoice(int at)
     {
-        if (Host.Entity == null || inFlight > predicted.Count || !Rt.ToBoolean(Host.Invoke("canNext"))) return false;
-        Host.Invoke(group, "setSelectedButtonByIndex", at);
-        var button = Host.Invoke(group, "getButtonAt", at);
-        Host.SetSlot(script, "m_distractorIndex", button != null ? Host.Get(button, "m_index") : at);
+        if (Host.Entity == null || inFlight > predicted.Count || !CanNext) return false;
+        if (Native != null) Native.FocusChoice(at);
+        else
+        {
+            var script = ScriptPanel();
+            var group = Host.GetSlot(script, "m_distGroup");
+            Host.Invoke(group, "setSelectedButtonByIndex", at);
+            var button = Host.Invoke(group, "getButtonAt", at);
+            Host.SetSlot(script, "m_distractorIndex", button != null ? Host.Get(button, "m_index") : at);
+        }
         Message(0x493e2);
         return true;
     }
@@ -599,7 +643,7 @@ public sealed class TalkCinematicController : UiController
     void HookSingleClickChoices(TalkContent page)
     {
         clickPicked = false;
-        if (component is not { IsChoice: true } || SingleClickChoices?.Invoke() != true) return;
+        if (Native != null || component is not { IsChoice: true } || SingleClickChoices?.Invoke() != true) return;   // the native window calls ChoiceClicked itself
         var script = ScriptPanel();
         var group = Host.GetSlot(script, "m_distGroup");
         if (group == null) return;
@@ -611,12 +655,20 @@ public sealed class TalkCinematicController : UiController
             if (button == null) continue;
             Host.Invoke(button, "addEventListener", "click", (Func<object[], object>)(_ =>
             {
-                if (ReferenceEquals(shown, page) && loaded && talkComplete && SingleClickChoices?.Invoke() == true
-                    && component is { IsChoice: true } && !clickPicked && PickChoice(script, group, at))
-                    clickPicked = true;
+                if (ReferenceEquals(shown, page)) ChoiceClicked(at);
                 return null;
             }), false, 0, false);
         }
+    }
+
+    /// <summary>A choice of the shown page was clicked: picked with the option <see cref="SingleClickChoices"/> on, or when the
+    /// window has no other way to pick (<paramref name="always"/>: a tap). True when the pick went out.</summary>
+    public bool ChoiceClicked(int at, bool always = false)
+    {
+        if (shown == null || !loaded || !talkComplete || clickPicked || component is not { IsChoice: true }) return false;
+        if (!always && SingleClickChoices?.Invoke() != true || !PickChoice(at)) return false;
+        clickPicked = true;
+        return true;
     }
 
     /// <summary>
@@ -663,18 +715,19 @@ public sealed class TalkCinematicController : UiController
         if (content == null || !loaded || !talkComplete) return false;
         if (Host.Entity == null) return false;
         shown = content;
+        taken = null;
         talkComplete = false;
         SetComponent(CreateComponent(ButtonSet));
         if (component == null) return false;
         PageStarted?.Invoke();
-        var page = Host.Obj();
-        Illust(page, content);
-        Host.Set(page, "imagePlate", content.ImagePlate);          // SetImagePlate (:640)
+        var page = new TalkPage { ImagePlate = content.ImagePlate };   // SetImagePlate (:640)
+        (page.Left, page.Right) = Faces(content);
         component.Fill(page);
         showingPage = true;
         try
         {
-            Host.Invoke("setScript", page);
+            if (Native != null) Native.SetPage(page);
+            else Host.Invoke("setScript", MoviePage(page));
             HookSingleClickChoices(content);
             if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
             PageTextShown?.Invoke(lastSpeaker, content.Script);
@@ -693,18 +746,16 @@ public sealed class TalkCinematicController : UiController
     {
         if (shown == null || !loaded || !talkComplete) return false;
         if (Host?.Entity == null) return false;
-        var page = Host.Obj();
-        if (string.IsNullOrEmpty(illustName)) Illust(page, shown);
+        // uitalkcinematic.cpp:341-346: the packet's illust name replaces the page's illust, on the left and speaking
+        var (left, right) = string.IsNullOrEmpty(illustName) ? Faces(shown) : (new TalkFace(IllustPath(illustName), true), null);
+        if (Native != null) Native.SetText(script ?? "", left, right);
         else
         {
-            // uitalkcinematic.cpp:341-346: the packet's illust name replaces the page's illust, on the left and speaking
-            var illust = Host.Obj();
-            Host.Set(illust, "lNpc", IllustPath(illustName));
-            Host.Set(illust, "lNpcSpeak", 1);
-            Host.Set(page, "illust", illust);
+            var page = Host.Obj();
+            SetIllust(page, left, right);
+            Host.Set(page, "script", Enlarged(script ?? ""));
+            Host.Invoke("modifyScript", page);
         }
-        Host.Set(page, "script", script ?? "");
-        Host.Invoke("modifyScript", page);
         if (!string.IsNullOrEmpty(sound)) PlayVoice?.Invoke(sound);
         PageTextShown?.Invoke(lastSpeaker, script ?? "");
         return true;
@@ -719,27 +770,32 @@ public sealed class TalkCinematicController : UiController
     {
         if (shown == null || !loaded) return false;
         if (Host?.Entity == null) return false;
-        var page = Host.Obj();
-        Host.Set(page, "title", title ?? "");
-        Host.Set(page, "meso", (int)meso);
-        Host.Set(page, "exp", (int)exp);
-        Host.Set(page, "merat", (double)merat);
-        if (items != null)
-            for (int i = 0; i < items.Count; i++)
-            {
-                string key = $"{TypeName}_{i}";
-                ItemSlot(items[i], key);
-                Host.Set(page, $"reward{i + 1}", key);
-            }
-        Host.Invoke("modifyReward", page);
+        var reward = new TalkPageReward { Title = title ?? "" };
+        reward.Gain(TalkGain.Meso, (int)meso);
+        reward.Gain(TalkGain.Exp, (int)exp);
+        reward.Gain(TalkGain.Merat, (double)merat);
+        KeepReward(reward, items);
         return true;
+    }
+
+    /// <summary>The items as slots "&lt;type name&gt;_&lt;i&gt;" (0x11, 0x800), and the reward to the window ("modifyReward").</summary>
+    void KeepReward(TalkPageReward reward, IReadOnlyList<Item> items)
+    {
+        for (int i = 0; i < (items?.Count ?? 0); i++)
+        {
+            string key = $"{TypeName}_{i}";
+            ItemSlot(items[i], key);
+            reward.Items.Add(key);
+        }
+        if (Native != null) Native.KeepReward(reward);
+        else Host.Invoke("modifyReward", MovieReward(reward));
     }
 
     /// <summary>PlayFireworkEffect (@0x141b1be50, :555): the movie's "onFireworkEffect" (the enchant success, uiitemenchantdialog.cpp:772).</summary>
     public bool PlayFireworkEffect()
     {
         if (Host?.Entity == null) return false;
-        Host.Invoke("onFireworkEffect");
+        if (Native != null) Native.PlayFirework(); else Host.Invoke("onFireworkEffect");
         return true;
     }
 
@@ -751,18 +807,7 @@ public sealed class TalkCinematicController : UiController
     {
         if (shown == null || !loaded || items == null || items.Count == 0) return false;
         if (Host?.Entity == null) return false;
-        var page = Host.Obj();
-        Host.Set(page, "title", title ?? "");
-        Host.Set(page, "mood", mood ?? "");
-        Host.Set(page, "affinityExp", affinityExp ?? "");
-        Host.Set(page, "maidJackpot", jackpot ? 1 : 0);
-        for (int i = 0; i < items.Count; i++)
-        {
-            string key = $"{TypeName}_{i}";
-            ItemSlot(items[i], key);
-            Host.Set(page, $"reward{i + 1}", key);
-        }
-        Host.Invoke("modifyReward", page);
+        KeepReward(new TalkPageReward { Title = title ?? "", Mood = mood ?? "", Affinity = affinityExp ?? "", Jackpot = jackpot }, items);
         return true;
     }
 
@@ -854,7 +899,8 @@ public sealed class TalkCinematicController : UiController
         SetComponent(null);
         ReleaseHold();
         closing = Host?.Entity != null;
-        if (Host?.Entity != null) Host.Invoke(Host.Entity, "gotoAndPlay", (object)"hide");
+        if (Host?.Entity != null && Native != null) Native.Close();
+        else if (Host?.Entity != null) Host.Invoke(Host.Entity, "gotoAndPlay", (object)"hide");
         else CloseComplete?.Invoke();
     }
 
@@ -863,47 +909,31 @@ public sealed class TalkCinematicController : UiController
     /// else the content's illust on the left, else otherNpcTalk on the right, else (no speaker npc or the talk npc) the
     /// talk npc's illust on the left; all speaking. The npc preview dialog case (FUN_141b213c0) is not a plain talk.
     /// </summary>
-    void Illust(AsObject page, TalkContent c)
+    (TalkFace? Left, TalkFace? Right) Faces(TalkContent c)
     {
-        var illust = Host.Obj();
+        TalkFace? left = null, right = null;
         if (c.LeftIllust.Length != 0 || c.RightIllust.Length != 0)
         {
-            Host.Set(illust, "lNpc", IllustPath(c.LeftIllust));
-            Host.Set(illust, "lNpcSpeak", c.LeftIllust == c.SpeakerIllust);
-            Host.Set(illust, "rNpc", IllustPath(c.RightIllust));
-            Host.Set(illust, "rNpcSpeak", c.RightIllust == c.SpeakerIllust);
-            PlayerIllust(illust, c.MyTalk);
+            left = new(IllustPath(c.LeftIllust), c.LeftIllust == c.SpeakerIllust);
+            right = new(IllustPath(c.RightIllust), c.RightIllust == c.SpeakerIllust);
         }
-        else if (c.MyTalk != 0) PlayerIllust(illust, c.MyTalk);
-        else if (c.Illust.Length != 0)
-        {
-            Host.Set(illust, "lNpc", IllustPath(c.Illust));
-            Host.Set(illust, "lNpcSpeak", 1);
-        }
-        else if (c.OtherNpcTalk != 0)
-        {
-            Host.Set(illust, "rNpc", IllustPath(NpcIllust(c.OtherNpcTalk)));
-            Host.Set(illust, "rNpcSpeak", 1);
-        }
-        else if (c.SpeakerNpc == 0 || c.SpeakerNpc == TalkNpcId)
-        {
-            Host.Set(illust, "lNpc", IllustPath(NpcIllust(TalkNpcId)));
-            Host.Set(illust, "lNpcSpeak", 1);
-        }
-        Host.Set(page, "illust", illust);
+        else if (c.MyTalk != 0) { }
+        else if (c.Illust.Length != 0) return (new(IllustPath(c.Illust), true), null);
+        else if (c.OtherNpcTalk != 0) return (null, new(IllustPath(NpcIllust(c.OtherNpcTalk)), true));
+        else if (c.SpeakerNpc == 0 || c.SpeakerNpc == TalkNpcId) return (new(IllustPath(NpcIllust(TalkNpcId)), true), null);
+        if (c.MyTalk == 2) left = PlayerFace();
+        else if (c.MyTalk != 0) right = PlayerFace();
+        return (left, right);
     }
 
     /// <summary>
     /// FUN_141b1c720 (uitalkcinematic.cpp:674-699): a myTalk page's local player illust, left (myTalk 2) or right, speaking. With the
     /// feature or the option off its name is empty, which still replaces the side (the client sets the member to "").
     /// </summary>
-    void PlayerIllust(AsObject illust, int myTalk)
+    TalkFace PlayerFace()
     {
-        if (myTalk == 0) return;
         string name = PlayerIllustName();
-        string path = name.Length != 0 ? IllustPath(name) : "";
-        Host.Set(illust, myTalk == 2 ? "lNpc" : "rNpc", path);
-        Host.Set(illust, myTalk == 2 ? "lNpcSpeak" : "rNpcSpeak", 1);
+        return new(name.Length != 0 ? IllustPath(name) : "", true);
     }
 
     /// <summary>GetIllustPath (:664): FUN_140cc2c70 (commonresource.cpp:58, ILLUST_PATH + name + ".dds"), "empty" when the file is not there.</summary>
@@ -913,6 +943,72 @@ public sealed class TalkCinematicController : UiController
         var path = Model.Tables.CommonResource("ILLUST_PATH") + name + ".dds";
         return FileExists(path) ? path : "empty";
     }
+
+    // ---- the page as the movie takes it
+
+    void SetIllust(AsObject page, TalkFace? left, TalkFace? right)
+    {
+        var illust = Host.Obj();
+        if (left is { } l) { Host.Set(illust, "lNpc", l.Picture); Host.Set(illust, "lNpcSpeak", l.Speaks); }
+        if (right is { } r) { Host.Set(illust, "rNpc", r.Picture); Host.Set(illust, "rNpcSpeak", r.Speaks); }
+        Host.Set(page, "illust", illust);
+    }
+
+    /// <summary>
+    /// The words for the movie at the size the player chose. The movie puts the choices and the reward below the lines it measures, so
+    /// the words have to have that size when it measures them: enlarged only where they are drawn, they lose their last lines. The
+    /// size they grow from is the movie's own, the largest whose line fits a row.
+    /// </summary>
+    string Enlarged(string script)
+    {
+        if (Host.FindNamed("typingText") is not AsObject typing || Host.Get(typing, "textField") is not AsTextField field) return script;
+        int percent = TextPercent();
+        field.HasChosenSize = percent > TextSizePolicy.DefaultPercent;
+        if (!field.HasChosenSize) return script;
+        double size = field.FontSize;
+        while (size > 1 && TextMeasure.LineHeight(field.FontClass, size, field.Leading) > TalkWindow.RowHeight + 0.01) size--;
+        return TextSizePolicy.Enlarge(script, percent, size);
+    }
+
+    AsObject MoviePage(TalkPage p)
+    {
+        var h = Host;
+        var page = h.Obj();
+        SetIllust(page, p.Left, p.Right);
+        h.Set(page, "imagePlate", p.ImagePlate);
+        h.Set(page, "npc", p.Npc);
+        h.Set(page, "script", Enlarged(p.Script));
+        h.Set(page, "movie", p.Movie);
+        if (p.Fade is { } f) h.Set(page, "screenEffect", h.Obj(("movie", f.Movie), ("action", f.Action), ("value", f.Value)));
+        if (p.Reward != null) h.Set(page, "reward", MovieReward(p.Reward));
+        if (p.Choices != null)
+        {
+            var list = new List<object>(p.Choices.Count);
+            foreach (var c in p.Choices) list.Add(h.Obj(("iconClass", c.Icon), ("text", c.Text)));
+            h.Set(page, "distractor", new AsArray(h.RT, list));
+        }
+        if (p.Button != null) h.Set(page, "button", p.Button);
+        return page;
+    }
+
+    AsObject MovieReward(TalkPageReward r)
+    {
+        var h = Host;
+        var reward = h.Obj();
+        h.Set(reward, "title", r.Title);
+        foreach (var (gain, amount) in r.Gains) h.Set(reward, GainMember(gain), amount);
+        if (r.Mood != null) h.Set(reward, "mood", r.Mood);
+        if (r.Affinity != null) h.Set(reward, "affinityExp", r.Affinity);
+        if (r.Jackpot is { } jackpot) h.Set(reward, "maidJackpot", jackpot ? 1 : 0);
+        for (int i = 0; i < r.Items.Count; i++) if (r.Items[i] != null) h.Set(reward, $"reward{i + 1}", r.Items[i]);
+        return reward;
+    }
+
+    static string GainMember(TalkGain gain) => gain switch
+    {
+        TalkGain.Exp => "exp", TalkGain.Meso => "meso", TalkGain.Karma => "karma", TalkGain.Lu => "lu", TalkGain.GuildExp => "guildExp",
+        TalkGain.GuildFund => "guildFund", TalkGain.Fame => "famePoint", _ => "merat",
+    };
 
     // ---- UITalkManager -----------------------------------------------------------------------------------------------
 
@@ -1096,7 +1192,7 @@ public sealed class TalkCinematicController : UiController
     public int GetLowerCutGlobalY()
     {
         if (Host?.Entity == null) return -1;
-        return (int)Rt.ToUint32(Host.Invoke("getLowerCutGlobalY"));
+        return Native != null ? (int)Native.LowerCutY : (int)Rt.ToUint32(Host.Invoke("getLowerCutGlobalY"));
     }
 
     /// <summary>GetIllustGlobalX @0x141b1d460 (uitalkcinematic.cpp:739): -1 without the entity, else the movie's getIllustGlobalX.
@@ -1104,7 +1200,7 @@ public sealed class TalkCinematicController : UiController
     public int GetIllustGlobalX()
     {
         if (Host?.Entity == null) return -1;
-        return (int)Rt.ToUint32(Host.Invoke("getIllustGlobalX"));
+        return Native != null ? (int)Native.IllustX : (int)Rt.ToUint32(Host.Invoke("getIllustGlobalX"));
     }
 
     /// <summary>
@@ -1230,39 +1326,42 @@ public sealed class TalkCinematicController : UiController
     /// s_manufacture_cinematic_mood_plus / _minus 0x7c4 / 0x7c5 with the value), "affinityExp" of a maid (0x7c2, with 0x7c3 of the maid's level after a jackpot),
     /// and reward1.. the items as slots "&lt;type name&gt;_&lt;n&gt;"; then the data is cleared. True when anything was shown.
     /// </summary>
-    bool FillTalkReward(AsObject page)
+    bool FillTalkReward(TalkPage page)
     {
         if (shown == null || !shown.OpenTalkReward) return false;
         bool any = false;
-        var h = Host;
-        var reward = h.Obj();
-        h.Set(reward, "title", Common("s_talk_reward_title"));
-        if (Reward.Merat != 0) { any = true; h.Set(reward, "exp", Num(Reward.Merat)); }
-        if (Reward.Meso != 0) { any = true; h.Set(reward, "meso", Num(Reward.Meso)); }
+        var reward = new TalkPageReward { Title = Common("s_talk_reward_title") };
+        if (Reward.Merat != 0) { any = true; reward.Gain(TalkGain.Exp, Num(Reward.Merat)); }
+        if (Reward.Meso != 0) { any = true; reward.Gain(TalkGain.Meso, Num(Reward.Meso)); }
         if (Reward.Exp != 0)
         {
-            h.Set(reward, "title", Common("s_manufacture_cinematic_title"));
+            reward.Title = Common("s_manufacture_cinematic_title");
             any = true;
             string mood = "";
             if (Reward.Exp > 0) mood = Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_mood_plus"), Reward.Exp);
             else if (Reward.Exp < 0) mood = Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_mood_minus"), Math.Abs(Reward.Exp));
-            h.Set(reward, "mood", mood);
+            reward.Mood = mood;
         }
         if (Reward.Affinity != 0)
         {
-            h.Set(reward, "title", Common("s_manufacture_cinematic_title"));
+            reward.Title = Common("s_manufacture_cinematic_title");
             any = true;
-            h.Set(reward, "affinityExp", AffinityLine(Reward.Affinity, Reward.Jackpot));
+            reward.Affinity = AffinityLine(Reward.Affinity, Reward.Jackpot);
         }
         for (int i = 0; i < Reward.Items.Count; i++)
         {
             any = true;
             string key = $"{TypeName}_{i + 1}";
             ItemSlot(Reward.Items[i], key);
-            h.Set(reward, $"reward{i + 1}", key);
+            reward.Items.Add(key);
+        }
+        if (any)
+        {
+            page.Reward = reward;
+            taken = new();
+            taken.Add(Reward);
         }
         Reward.Clear();
-        if (any) h.Set(page, "reward", reward);
         return any;
     }
 
@@ -1271,20 +1370,25 @@ public sealed class TalkCinematicController : UiController
     /// (with separators), karma, lu, guildExp, guildFund, famePoint when not 0, the items (FillRewardItems :333: slots
     /// "&lt;type name&gt;_&lt;i&gt;" as reward&lt;i+1&gt;), then the button s_quest_talk_complete (0x5d4).
     /// </summary>
-    void FillQuestReward(AsObject page, int questId)
+    void FillQuestReward(TalkPage page, int questId)
+    {
+        if (RewardOfQuest(questId) is not { } reward) return;
+        page.Reward = reward;
+        page.Button = Button("s_quest_talk_complete");
+    }
+
+    TalkPageReward RewardOfQuest(int questId)
     {
         var r = QuestRewardOf(questId);
-        if (r == null) return;
-        var h = Host;
-        var reward = h.Obj();
-        h.Set(reward, "title", Common("s_quest_talk_reward_title"));
-        if (r.Exp != 0) h.Set(reward, "exp", Num(r.Exp));
-        if (r.Meso != 0) h.Set(reward, "meso", Num(r.Meso));
-        if (r.Karma != 0) h.Set(reward, "karma", (double)r.Karma);
-        if (r.Lu != 0) h.Set(reward, "lu", (double)r.Lu);
-        if (r.GuildExp != 0) h.Set(reward, "guildExp", (double)r.GuildExp);
-        if (r.GuildFund != 0) h.Set(reward, "guildFund", (double)r.GuildFund);
-        if (r.FamePoint != 0) h.Set(reward, "famePoint", r.FamePoint);
+        if (r == null) return null;
+        var reward = new TalkPageReward { Title = Common("s_quest_talk_reward_title") };
+        if (r.Exp != 0) reward.Gain(TalkGain.Exp, Num(r.Exp));
+        if (r.Meso != 0) reward.Gain(TalkGain.Meso, Num(r.Meso));
+        if (r.Karma != 0) reward.Gain(TalkGain.Karma, (double)r.Karma);
+        if (r.Lu != 0) reward.Gain(TalkGain.Lu, (double)r.Lu);
+        if (r.GuildExp != 0) reward.Gain(TalkGain.GuildExp, (double)r.GuildExp);
+        if (r.GuildFund != 0) reward.Gain(TalkGain.GuildFund, (double)r.GuildFund);
+        if (r.FamePoint != 0) reward.Gain(TalkGain.Fame, r.FamePoint);
         // :692: the choice rewards with an item that suits the player's job group (FUN_140748050, ItemLimit::IsJobRecommended),
         // then the guild coins (:697) as the coin item with its rank as the rarity (GetItemRank) and the coins as the count
         var items = r.ChoiceRewards.Where(x => x.ItemId != 0 && Model.Tables.Items.Get(x.ItemId) is { } d
@@ -1294,14 +1398,25 @@ public sealed class TalkCinematicController : UiController
         {
             var (id, rarity, count) = items[i];
             var item = Item.Create(Model.Tables.Items, id, rarity);
-            if (item == null) continue;
+            if (item == null) { reward.Items.Add(null); continue; }
             item.SetCountClamped(count);
             string key = $"{TypeName}_{i}";
             ItemSlot(item, key);
-            h.Set(reward, $"reward{i + 1}", key);
+            reward.Items.Add(key);
         }
-        h.Set(page, "reward", reward);
-        h.Set(page, "button", Button("s_quest_talk_complete"));
+        return reward;
+    }
+
+    /// <summary>A quest of the talk for a window that shows its name and its state apart, null for an unknown one. The words behind
+    /// the name are those of the choice list's own text.</summary>
+    TalkQuest QuestShown(int quest, int state)
+    {
+        if (QuestOf(quest) is not { } e) return null;
+        string words = Ms2.Quest.ClientFormat.Format(Common("s_quest_distactor_quest_name"), "", Common(StateKey(state)), e.Level).Trim().Trim('(', ')', '\uff08', '\uff09');
+        return new TalkQuest(e.Name, state switch
+        {
+            0x5db => TalkQuestState.Complete, 0x5da => TalkQuestState.InProgress, 0x5d9 or 0x5dc => TalkQuestState.Available, _ => TalkQuestState.NotYet,
+        }, words);
     }
 
     /// <summary>The texts of the shown page's choice list (a live run logs them): the select list or a page's distractors; empty on a page without one.</summary>
@@ -1315,10 +1430,9 @@ public sealed class TalkCinematicController : UiController
     /// common 0x62d when it has none; this is the shop / bank / function entry, :912-920); with flag 2 the talk choice
     /// (talk_icon_distractor, s_action_talk_normal_cinematic 0x62e).
     /// </summary>
-    void FillTalkChoices(AsObject page)
+    void FillTalkChoices(TalkPage page)
     {
-        var h = Host;
-        var list = new List<object>();
+        var list = new List<TalkChoice>();
         var texts = new List<string>();
         foreach (var kind in ChoiceOrder(Flags))
         {
@@ -1326,7 +1440,7 @@ public sealed class TalkCinematicController : UiController
             {
                 foreach (string t in PickTalkChoices?.Invoke() ?? Array.Empty<string>())
                 {
-                    list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", t)));
+                    list.Add(new TalkChoice("talk_icon_distractor", t));
                     texts.Add(t);
                 }
             }
@@ -1346,15 +1460,15 @@ public sealed class TalkCinematicController : UiController
                     var e = QuestOf(q);
                     if (e == null) continue;
                     string text = Ms2.Quest.ClientFormat.Format(Common("s_quest_distactor_quest_name"), e.Name, Common(StateKey(state)), e.Level);
-                    list.Add(h.Obj(("iconClass", icon + e.IconSuffix), ("text", text)));
+                    list.Add(new TalkChoice(icon + e.IconSuffix, text, QuestShown(q, state)));
                     texts.Add(text);
                 }
             }
-            else if (kind == ChoiceKind.Job) { string t = JobChoiceText(); list.Add(h.Obj(("iconClass", "talk_icon_job"), ("text", t))); texts.Add(t); }
-            else { string t = Common("s_action_talk_normal_cinematic"); list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", t))); texts.Add(t); }
+            else if (kind == ChoiceKind.Job) { string t = JobChoiceText(); list.Add(new TalkChoice("talk_icon_job", t)); texts.Add(t); }
+            else { string t = Common("s_action_talk_normal_cinematic"); list.Add(new TalkChoice("talk_icon_distractor", t)); texts.Add(t); }
         }
         ShownChoices = texts;
-        h.Set(page, "distractor", new AsArray(h.RT, list));
+        page.Choices = list;
     }
 
     /// <summary>The kinds of entry in the select list (CSelectableTalkCinematicComponent::vfunc_5).</summary>
@@ -1456,7 +1570,7 @@ public sealed class TalkCinematicController : UiController
         /// talk_icon_distractor) and 0x5d5 when a choice has a goto, else 0x5d6. 0x5d5 / 0x5d6 are s_quest_talk_progress /
         /// s_quest_talk_end (commonstringtable.cpp:3106). The talk rewards (FillTalkReward) need the server's reward packets.
         /// </summary>
-        public void Fill(AsObject page)
+        public void Fill(TalkPage page)
         {
             var c = owner.shown;
             string npc = c.SpeakerNpc != 0 ? owner.NpcName(c.SpeakerNpc)
@@ -1464,77 +1578,88 @@ public sealed class TalkCinematicController : UiController
                 : c.OtherNpcTalk != 0 ? owner.NpcName(c.OtherNpcTalk)
                 : owner.NpcName(owner.TalkNpcId);
             owner.lastSpeaker = npc ?? "";
-            var h = owner.Host;
-            h.Set(page, "npc", npc);
-            h.Set(page, "script", c.Script);
-            h.Set(page, "movie", c.MovieFile);
+            page.Npc = npc;
+            page.Script = c.Script;
+            page.Movie = c.MovieFile;
             if (Ms2.Ui.Accessibility.FlashLimiter.ClampCinematicScreenEffect(
                     c.ScreenEffectMovie, c.ScreenEffectAction, c.ScreenEffectValue,
                     owner.ReduceFlashing?.Invoke() == true, out var fxMovie, out var fxAction, out var fxValue))
-                h.Set(page, "screenEffect", h.Obj(("movie", fxMovie), ("action", fxAction), ("value", (uint)fxValue)));
+                page.Fade = new(fxMovie, fxAction, (uint)fxValue);
+            (page.At, page.Count) = (c.Page, c.Pages);
+            bool quest = owner.Native?.ShowsQuest == true && c.QuestId != 0;
+            if (quest) page.Quest = owner.QuestShown(c.QuestId, owner.QuestStateString(c.QuestId));
             owner.ShownChoices = Array.Empty<string>();
             switch (kind)
             {
                 case Kind.Next:                 // :453
                     reward = owner.FillTalkReward(page);
-                    h.Set(page, "button", owner.Button("s_quest_talk_progress"));
+                    page.Button = owner.Button("s_quest_talk_progress");
                     break;
                 case Kind.Close:                // :484; CQuestProgress has no vfunc_5 of its own
                 case Kind.QuestProgress:
                     reward = owner.FillTalkReward(page);
-                    h.Set(page, "button", owner.Button("s_quest_talk_end"));
+                    page.Button = owner.Button("s_quest_talk_end");
+                    page.OnlyNext = kind == Kind.QuestProgress;
                     break;
                 case Kind.TakeBoat:             // :1170, 0x669 s_take_boat_accept
-                    h.Set(page, "button", owner.Button("s_take_boat_accept"));
+                    page.Button = owner.Button("s_take_boat_accept");
                     break;
                 case Kind.ResolvePenalty:       // :1100, 0x66a s_resolve_panelty_accept
                 case Kind.HomeDoctor:           // CHomeDoctorCinematicComponent::vfunc_5 (:1137), the same 0x66a
-                    h.Set(page, "button", owner.Button("s_resolve_panelty_accept"));
+                    page.Button = owner.Button("s_resolve_panelty_accept");
                     break;
                 case Kind.Empty:                // CEmpty::vfunc_5 (:1257) is the base alone: no button
                     break;
                 case Kind.RouletteSkip:         // :1241, CClose's page with 0x66d s_roulette_talk_skip
                     reward = owner.FillTalkReward(page);
-                    h.Set(page, "button", owner.Button("s_roulette_talk_skip"));
+                    page.Button = owner.Button("s_roulette_talk_skip");
                     break;
                 case Kind.Roulette:             // :1229, 0x66c s_roulette_accept
-                    h.Set(page, "button", owner.Button("s_roulette_accept"));
+                    page.Button = owner.Button("s_roulette_accept");
                     break;
                 case Kind.SellUgcMap:           // :1199, 0x66b
-                    h.Set(page, "button", owner.Button("s_sell_ugc_map_accept"));
+                    page.Button = owner.Button("s_sell_ugc_map_accept");
                     break;
                 case Kind.ChangeJob:            // CChangeJobComponent::vfunc_5 @0x141080890 (:1004-1008), 0x668
-                    h.Set(page, "button", owner.Button("s_changejob_accept"));
+                    page.Button = owner.Button("s_changejob_accept");
                     break;
                 case Kind.QuestAccept:          // :557, 0x5d3
+                    // the client shows what a quest gives only where it is completed
+                    if (quest && owner.RewardOfQuest(c.QuestId) is { } gives)
+                    {
+                        gives.Ahead = true;
+                        page.Reward = gives;
+                    }
+                    page.Button = owner.Button("s_quest_talk_accept");
+                    break;
                 case Kind.UgcSign:              // CUgcSignCinematicComponent::vfunc_5 @0x141080c20 (:1056-1060), the same 0x5d3
-                    h.Set(page, "button", owner.Button("s_quest_talk_accept"));
+                    page.Button = owner.Button("s_quest_talk_accept");
                     break;
                 case Kind.Stop:                 // CStopCinematicComponent::vfunc_5 @0x141081980 (:1274-1278), 0x958
-                    h.Set(page, "button", owner.Button("s_itemenchant_cinematic_btn"));
+                    page.Button = owner.Button("s_itemenchant_cinematic_btn");
                     break;
                 case Kind.QuestComplete:        // :664
                     owner.FillQuestReward(page, c.QuestId);
                     break;
                 case Kind.SelectableTalk:       // :849
                     owner.FillTalkChoices(page);
-                    h.Set(page, "button", owner.Button("s_quest_talk_progress"));
+                    page.Button = owner.Button("s_quest_talk_progress");
                     break;
                 case Kind.SelectableDistractor:
                 case Kind.CustomSelectable:     // inherits CSelectableDistractor::vfunc_5 (:725)
                 {
-                    var list = new List<object>();
+                    var list = new List<TalkChoice>();
                     var texts = new List<string>();
                     bool anyGoto = false;
                     foreach (var (text, hasGoto) in c.Distractors)
                     {
-                        list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", text)));
+                        list.Add(new("talk_icon_distractor", text));
                         texts.Add(text);
                         anyGoto |= hasGoto;
                     }
                     owner.ShownChoices = texts;
-                    h.Set(page, "distractor", new AsArray(h.RT, list));
-                    h.Set(page, "button", owner.Button(anyGoto ? "s_quest_talk_progress" : "s_quest_talk_end"));
+                    page.Choices = list;
+                    page.Button = owner.Button(anyGoto ? "s_quest_talk_progress" : "s_quest_talk_end");
                     break;
                 }
             }
@@ -1578,8 +1703,8 @@ public sealed class TalkCinematicController : UiController
                 started = true;
             }
             if (msg == 1) { owner.EndTalk(); return; }
-            if (msg == 0x79) { owner.Host.Invoke("onFocusUp"); return; }
-            if (msg == 0x7e) { owner.Host.Invoke("onFocusDown"); return; }
+            if (msg == 0x79) { owner.MoveFocus(-1); return; }
+            if (msg == 0x7e) { owner.MoveFocus(1); return; }
             if (msg != 0x493e2) return;
             switch (kind)
             {
@@ -1587,7 +1712,8 @@ public sealed class TalkCinematicController : UiController
                 case Kind.CustomSelectable:
                 case Kind.SelectableTalk:
                     owner.PlaySystemSound?.Invoke(NextKeySound);    // CDistractor (:502)
-                    owner.Host.Invoke("onSelect");          // CDistractor (:497): SelectOption
+                    if (owner.Native != null) owner.Native.PickFocused();
+                    else owner.Host.Invoke("onSelect");     // CDistractor (:497): SelectOption
                     break;
                 case Kind.SellUgcMap:
                     // CSellUGCMapCinematicComponent::vfunc_2 (:1180-1195), after the base: no home shows the 0x6bf notice, else the
