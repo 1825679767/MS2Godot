@@ -227,6 +227,9 @@ public sealed partial class NativePictures
         return t;
     }
 
+    /// <summary>How many times a symbol was walked into a picture so far (for the cost check).</summary>
+    internal int Flattened { get; private set; }
+
     NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to,
         Vector2? fit = null, int outer = 0)
     {
@@ -240,6 +243,7 @@ public sealed partial class NativePictures
     /// <summary>Walks the symbol into the walker's picture, whose list is then as long as its pieces.</summary>
     void Walk(Walker w, UiScope scope, int id, int frame, Transform2D place)
     {
+        Flattened++;
         pieces.Clear();
         w.Symbol(scope, id, frame, place, place, Colors.White, false, null, null, 0);
         w.To.Quads.AddRange(pieces);

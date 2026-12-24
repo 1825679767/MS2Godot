@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 /// for the first six, 20 of them for the skill book. For each art it prints the pieces and the time (not judged) and fails when
 /// <list type="bullet">
 /// <item>the pictures take more managed bytes than the art's cap, about 1.4 times what they need;</item>
-/// <item>the same pictures asked for again take more than <see cref="AgainKb"/>: they are made once.</item>
+/// <item>a picture is made again when the same ones are asked for again: they are made once.</item>
 /// </list>
 /// Each art is made twice and the second one counts: the first also reads what the process keeps (the movies' exported images).
 /// Between them the shared layouts, which are held weakly, are collected: a session starts without them, and with them read already
@@ -24,8 +24,6 @@ namespace Ms2Godot.Tests;
 /// </summary>
 public partial class NativeArtCostCheck : Node
 {
-    const double AgainKb = 32;
-
     static readonly (string Name, string Movie, Action<NativePictures> Ask, double CapKb)[] Arts =
     {
         ("buffs", BuffStripCanvas.Movie, BuffStripCanvas.Ask, 60),
@@ -35,6 +33,11 @@ public partial class NativeArtCostCheck : Node
         ("skill", SkillCanvas.Movie, SkillCanvas.Ask, 4400),
         ("item tooltip", "CommonTooltip", ItemTooltipCanvas.Ask, 230),
         ("npc talk", TalkCanvas.Movie, TalkCanvas.Ask, 1800),
+        ("bank", StoreCanvas.BankMovie, StoreCanvas.AskBank, 750),
+        ("storage cube", StoreCanvas.CubeMovie, StoreCanvas.AskCube, 560),
+        ("shop", ShopCanvas.Movie, ShopCanvas.Ask, 4900),
+        ("quest journal", QuestCanvas.Movie, QuestCanvas.Ask, 1350),
+        ("minimap", MinimapCanvas.Movie, MinimapCanvas.Ask, 3800),
     };
 
     public override void _Ready()
@@ -51,7 +54,7 @@ public partial class NativeArtCostCheck : Node
                 GD.Print($"native art cost: {art.Name}: {line}");
                 if (pictures == 0) fails.Add($"{art.Name}: no pictures");
                 if (first > art.CapKb) fails.Add($"{art.Name}: {first:0} KB for its pictures, cap {art.CapKb:0}");
-                if (again > AgainKb) fails.Add($"{art.Name}: {again:0} KB for the same pictures again, cap {AgainKb:0}");
+                if (again > 0) fails.Add($"{art.Name}: {again} pictures made again for the same ones asked for");
             }
         }
         catch (Exception e) { fails.Add(e.ToString()); }
@@ -59,16 +62,18 @@ public partial class NativeArtCostCheck : Node
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 
-    static (string Line, double First, double Again, int Pictures) Make(UiAssets assets, string movie, Action<NativePictures> ask)
+    static (string Line, double First, int Again, int Pictures) Make(UiAssets assets, string movie, Action<NativePictures> ask)
     {
         var layouts = new NativeArt(assets);
         var pics = new NativePictures(layouts, movie);
         var read = Time(() => layouts.Find(movie, "no_such_class"));    // the movie's layout and the shared ones
         var first = Time(() => pics.Prepare(ask));
+        int flattened = pics.Flattened;
         var again = Time(() => pics.Prepare(ask));
+        int remade = pics.Flattened - flattened;
         var made = pics.Made.ToArray();
-        return ($"layouts {read.Kb:0} KB {read.Ms:0.0} ms, pictures {first.Kb:0} KB {first.Ms:0.0} ms, again {again.Kb:0} KB; "
-            + $"{made.Length} pictures, {made.Sum(p => p.Picture.Quads.Count)} pieces, {pics.AtlasFiles().Count} atlases", first.Kb, again.Kb, made.Length);
+        return ($"layouts {read.Kb:0} KB {read.Ms:0.0} ms, pictures {first.Kb:0} KB {first.Ms:0.0} ms, again {again.Kb:0} KB and {remade} made again; "
+            + $"{made.Length} pictures, {made.Sum(p => p.Picture.Quads.Count)} pieces, {pics.AtlasFiles().Count} atlases", first.Kb, remade, made.Length);
     }
 
     static void Collect()
