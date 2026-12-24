@@ -90,9 +90,16 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     bool closing;
     readonly HashSet<string> bound = new(StringComparer.Ordinal);
     readonly List<string> ingredientSlots = new();
+    /// <summary>The two bags' slots in the inventory's order.</summary>
+    readonly List<string> itemNames = new(), equipNames = new();
     object bagChild, equipBagChild, ani;
     /// <summary>m_enchantAni: the clip that holds the bags, the debug buttons and the fill methods.</summary>
     object Ani => ani ??= Host.Child("m_enchantAni");
+
+    /// <summary>The window drawn without its movie, null when the movie is the window.</summary>
+    public IEnchantWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
     public static string BagName(long uid) => Bag + "." + uid.ToString(CultureInfo.InvariantCulture);
     public static string EquipName(long uid) => EquipBag + "." + uid.ToString(CultureInfo.InvariantCulture);
@@ -122,9 +129,13 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         Book.SlotReset += OnSlotReset;
         Book.Result += OnResult;
         Book.Reward += OnReward;
-        Host.Invoke("initData", Book.Mode, Feature86());
-        foreach (var n in new[] { "m_forceEnchant", "m_compareEnchant", "m_debugEnchantCount" })
-            if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
+        if (Native != null) Native.Start(Book.Mode);
+        else
+        {
+            Host.Invoke("initData", Book.Mode, Feature86());
+            foreach (var n in new[] { "m_forceEnchant", "m_compareEnchant", "m_debugEnchantCount" })
+                if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
+        }
         Book.Load();
         BindEnchantable();
         PickFirst();
@@ -184,8 +195,9 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
 
     void OnSlotReset()
     {
+        filming = false;
         if (Host?.Entity == null) return;
-        Host.Invoke(Ani, "initEnchantSlot");
+        if (Native != null) Native.Reset(); else Host.Invoke(Ani, "initEnchantSlot");
         ClearFill();
     }
 
@@ -222,8 +234,9 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     public void BindEnchantable()
     {
         if (Host?.Entity == null || closing) return;
-        DropBag(Bag + ".", EquipBag);
-        foreach (var i in EnchantableItems()) Bind(BagName(i.Uid), i, BagSlotFlags);
+        DropBag(itemNames);
+        foreach (var i in EnchantableItems()) { Bind(BagName(i.Uid), i, BagSlotFlags); itemNames.Add(BagName(i.Uid)); }
+        if (Native != null) { Native.SetItems(itemNames); return; }
         bagChild ??= Host.Child("m_itemBag", Ani);
         if (bagChild != null) Host.Set(bagChild, "bagId", Bag);
     }
@@ -232,12 +245,13 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     void BindIngredients()
     {
         if (Host?.Entity == null || closing) return;
-        DropBag(EquipBag + ".", null);
-        if (!Book.Ready) return;
+        DropBag(equipNames);
+        if (!Book.Ready) { Native?.SetIngredients(equipNames); return; }
         long now = Now();
         foreach (int cat in new[] { 0, 3 })
             foreach (var i in BagItems(cat))
-                if (Book.IsIngredientCandidate(i, now)) Bind(EquipName(i.Uid), i, BagSlotFlags);
+                if (Book.IsIngredientCandidate(i, now)) { Bind(EquipName(i.Uid), i, BagSlotFlags); equipNames.Add(EquipName(i.Uid)); }
+        if (Native != null) { Native.SetIngredients(equipNames); return; }
         equipBagChild ??= Host.Child("m_ingredientBag", Ani);
         if (equipBagChild != null) Host.Set(equipBagChild, "bagId", EquipBag);
     }
@@ -247,8 +261,10 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     {
         if (!Model.ItemSlots.TryGetValue(name, out var slot)) return;
         slot.CountText = text;
-        Host.Push(name);
+        PushSlot(name);
     }
+
+    void PushSlot(string name) { if (Native != null) Native.SlotChanged(name); else Host.Push(name); }
 
     static int StringTagOf(Item item) => ItemTags.ByName(item.Data?.StringTag);
 
@@ -258,12 +274,63 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         bound.Add(name);
     }
 
-    void DropBag(string prefix, string except)
+    void DropBag(List<string> names)
     {
-        var drop = new List<string>();
-        foreach (var n in bound)
-            if (n.StartsWith(prefix, StringComparison.Ordinal) && (except == null || !n.StartsWith(except, StringComparison.Ordinal))) drop.Add(n);
-        foreach (var n in drop) { bound.Remove(n); Model.UnregisterItemSlot(n); }
+        foreach (var n in names) { bound.Remove(n); Model.UnregisterItemSlot(n); }
+        names.Clear();
+    }
+
+    /// <summary>The film of a result runs: the item's new level and what was spent stay unseen until it ends.</summary>
+    bool filming;
+    bool bagMoved;
+
+    /// <summary>Something in the inventory changed. Ours: the client keeps the lists of the moment the item was chosen, so its window goes on
+    /// showing equipment that is sold and counts that are spent.</summary>
+    public void BagChanged()
+    {
+        if (Book == null || Host?.Entity == null || closing) return;
+        bagMoved = true;
+        if (!filming && Book.Waits != EnchantWait.Enchant) TakeBag();
+    }
+
+    void TakeBag()
+    {
+        bagMoved = false;
+        if (!SameItems()) BindEnchantable();
+        if (Book.Ready && !SameIngredients()) BindIngredients();
+        if (Native != null)
+        {
+            if (ingredientSlots.Count == 0) return;
+            var m = new EnchantInfo();
+            AddIngredients(m);
+            Native.Update(m);
+            return;
+        }
+        for (int i = 0; i < Book.Ingredients.Count; i++)
+        {
+            string name = IngredientPrefix + i.ToString(CultureInfo.InvariantCulture);
+            if (!Model.ItemSlots.TryGetValue(name, out var slot) || !bound.Contains(name)) continue;
+            string text = IngredientCountText(CountByTag(ItemTags.FromWire(Book.Ingredients[i].Tag, IsGms2)), Book.Ingredients[i].Count);
+            if (slot.CountText != text) SetSlotCountText(name, text);
+        }
+    }
+
+    bool SameItems() => Same(itemNames, EnchantableItems().ConvertAll(i => i.Uid), BagName);
+
+    bool SameIngredients()
+    {
+        long now = Now();
+        var uids = new List<long>();
+        foreach (int cat in new[] { 0, 3 })
+            foreach (var i in BagItems(cat)) if (Book.IsIngredientCandidate(i, now)) uids.Add(i.Uid);
+        return Same(equipNames, uids, EquipName);
+    }
+
+    static bool Same(List<string> names, List<long> uids, Func<long, string> nameOf)
+    {
+        if (names.Count != uids.Count) return false;
+        for (int i = 0; i < names.Count; i++) if (names[i] != nameOf(uids[i])) return false;
+        return true;
     }
 
     /// <summary>FUN_1419c77a0: the fill slots (selected, ingredients, equip ingredient, result) are destroyed.</summary>
@@ -281,17 +348,12 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         foreach (var n in bound) Model.UnregisterItemSlot(n);
         bound.Clear();
         ingredientSlots.Clear();
+        itemNames.Clear(); equipNames.Clear();
     }
 
     public override IEnumerable<string> GetBagSlotBindings(string bag)
     {
-        string prefix = bag == Bag ? Bag + "." : bag == EquipBag ? EquipBag + "." : null;
-        if (prefix == null) return Array.Empty<string>();
-        var list = new List<string>();
-        foreach (var n in bound)
-            if (n.StartsWith(prefix, StringComparison.Ordinal) && (bag == EquipBag || !n.StartsWith(EquipBag, StringComparison.Ordinal))
-                && long.TryParse(n.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out _)) list.Add(n);
-        return list;
+        return bag == Bag ? itemNames.ToArray() : bag == EquipBag ? equipNames.ToArray() : Array.Empty<string>();
     }
 
     public override object GetBinding(string name)
@@ -319,11 +381,12 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         switch (m)
         {
             case ItemEnchantMessage.Info:
+                filming = false;
                 // the info packet's handler (uiitemenchantdialog.cpp:1003-1005): UpdateEnchantInfo, FUN_1419bff60, the sound
                 UpdateEnchantInfo();
                 BindIngredients();
                 PlaySystemSound?.Invoke(ItemChoiceSound);
-                BindDebugButtons();
+                if (Native == null) BindDebugButtons();
                 break;
             case ItemEnchantMessage.ChargeChanged:
                 ModifiedExp();
@@ -341,6 +404,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 BindEnchantable();
                 break;
         }
+        if (bagMoved && !filming && Book.Waits != EnchantWait.Enchant) TakeBag();
     }
 
     Item Selected => Book.Find(Book.SelectedUid);
@@ -457,25 +521,28 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     }
 
     /// <summary>The setEnchantInfo object (UpdateEnchantInfo @0x1419c81a0).</summary>
-    public object BuildInfo()
+    public object BuildInfo() => Info().ToAs(Host);
+
+    /// <summary>What the window shows of the chosen item; nothing without one.</summary>
+    public EnchantInfo Info()
     {
         var item = Selected;
-        var m = new List<(string, object)>();
-        if (item == null) return Host.Obj(m.ToArray());
-        m.Add(("id", (uint)item.ItemId));
-        m.Add(("itemName", Colored(item.ItemId, item.Rarity)));
-        m.Add(("prop", RateText()));
-        m.Add(("desc", ""));
-        m.Add(("guid", item.Uid.ToString(CultureInfo.InvariantCulture)));
-        m.Add(("frame", Frame()));
+        var m = new EnchantInfo();
+        if (item == null) return m;
+        m.Id = (uint)item.ItemId;
+        m.ItemName = Colored(item.ItemId, item.Rarity);
+        m.Prop = RateText();
+        m.Desc = "";
+        m.Uid = item.Uid;
+        m.Frame = Frame();
         // UpdateEnchantInfo (@0x1419c81a0, uiitemenchantdialog.cpp:1819-1823): saleDesc when m_2b4 > 0
         float sale = SaleRate();
         if (sale > 0.0f)
         {
             uint salePct = (uint)((sale + 1e-06f) * 100.0f);
-            m.Add(("saleDesc", Fmt("s_itemenchant_sale", salePct)));
+            m.SaleDesc = Fmt("s_itemenchant_sale", salePct);
         }
-        var options = new List<object>();
+        var options = m.Options = new List<EnchantOptionLine>();
         foreach (var kv in Book.Options)
         {
             int b = BaseStat(item, kv.Key);
@@ -492,35 +559,34 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 string prevText = before == 0 && MathF.Abs(extra) >= 1e-6f && zero.Length > 0 ? zero : AfterNumber(before);
                 string afterText = after == 0 && zero.Length > 0 ? zero : AfterNumber(after);
                 string statName = Model.Tables.ItemOptions.StatValueText(kv.Key).Replace("{0}", "", StringComparison.Ordinal);
-                options.Add(Host.Obj(("statName", statName), ("prevStat", prevText), ("afterStat", afterText)));
+                options.Add(new(statName, prevText, afterText));
             }
             else
             {
                 // WriteEnchantOptions (:1566): before = ScaleValue(base, extra), after = ScaleValue(base, extra + rate)
-                options.Add(Host.Obj(("statName", StatValueText(kv.Key, ItemTooltip.ScaleValue(b, extra))),
-                    ("afterStat", AfterNumber(ItemTooltip.ScaleValue(b, extra + kv.Value / 1000f)))));
+                options.Add(new(StatValueText(kv.Key, ItemTooltip.ScaleValue(b, extra)), null,
+                    AfterNumber(ItemTooltip.ScaleValue(b, extra + kv.Value / 1000f))));
             }
         }
-        m.Add(("options", options));
         Bind(SelectedSlot, item, SlotFlags);
-        m.Add(("enchantItem", SelectedSlot));
+        m.EnchantItem = SelectedSlot;
         AddIngredients(m);
         if (Book.ExpMode == ItemEnchantBook.ExpPeachy) AddExp(m, item);
         else AddFailStack(m);
-        return Host.Obj(m.ToArray());
+        return m;
     }
 
     string Frame()
     {
-        if (Book.ExpMode == ItemEnchantBook.ExpPeachy) return "EnchantExpGauge";
-        return Book.Mode == 3 && Book.FailStackMode != 0 ? "EnchantFailStack" : "Enchant";
+        if (Book.ExpMode == ItemEnchantBook.ExpPeachy) return EnchantInfo.GaugeFrame;
+        return Book.Mode == 3 && Book.FailStackMode != 0 ? EnchantInfo.FailStackFrame : EnchantInfo.PlainFrame;
     }
 
-    void AddIngredients(List<(string, object)> m)
+    void AddIngredients(EnchantInfo m)
     {
         foreach (var n in ingredientSlots) { bound.Remove(n); Model.UnregisterItemSlot(n); }
         ingredientSlots.Clear();
-        var list = new List<object>();
+        var list = m.Ingredients = new List<EnchantSlotLine>();
         long fee = 0;
         for (int i = 0; i < Book.Ingredients.Count; i++)
         {
@@ -533,32 +599,29 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             it.SetCountClamped(g.Count); Bind(name, it, SlotFlags); ingredientSlots.Add(name);
             int have = CountByTag(tag);   // GetItemCountByTag(ing->m_b, 0): by tag, not by the item the slot shows
             if (!IsGms2 && tag == 0x60 && g.Count > have) fee = (long)(g.Count - have) * FeePerUnit;   // assigned, not summed: the last short row wins (:1618)
-            list.Add(Host.Obj(("binding", name), ("countText", IngredientCountText(have, g.Count))));
+            list.Add(new(name, IngredientCountText(have, g.Count)));
         }
-        m.Add(("ingredient", list));
-        m.Add(("enchantFee", fee > 0 ? Fmt("s_itemenchant_fee", fee) : ""));
+        m.Fee = fee > 0 ? Fmt("s_itemenchant_fee", fee) : "";
         AddEquipIngredient(m);
     }
 
     /// <summary>WriteEquipIngredient (@0x1419c7140, uiitemenchantdialog.cpp:1627): the catalyst slot's count is the selected
     /// weight the server sent (m_2bc, modes 7/8) over the result count, not the bag's count; equipList is the selected uids
     /// (m_failStackUids), which EnchantReformationAni.updateEquipList marks selected in the equip bag.</summary>
-    void AddEquipIngredient(List<(string, object)> m)
+    void AddEquipIngredient(EnchantInfo m)
     {
         if (!Book.Ready) return;   // FUN_1419c1d60 (:1629): neither equipIngredient nor equipList before a result is set
         var res = Item.Create(Model.Tables.Items, Book.ResultItemId, Book.ResultRank);
         if (res != null)
         {
             res.SetCountClamped(Book.ResultCount); Bind(EquipIngredientSlot, res, SlotFlags);
-            m.Add(("equipIngredient", Host.Obj(("binding", EquipIngredientSlot), ("countText", EquipIngredientCountText(Book.FailStackCount, Book.ResultCount)))));
+            m.EquipIngredient = new(EquipIngredientSlot, EquipIngredientCountText(Book.FailStackCount, Book.ResultCount));
         }
-        var uids = new List<object>(Book.FailStackUids.Count);
-        foreach (long uid in Book.FailStackUids) uids.Add(MailTexts.IdText(uid));   // FUN_141b71910: the uid as the slot's itemGUID text
-        m.Add(("equipList", uids));
+        m.EquipList = Book.FailStackUids;
     }
 
     /// <summary>SetFailStackInfo (@0x1419c7610, uiitemenchantdialog.cpp:1665): maximum = min(item.FailStack, EnchantFailStackUsingMaxCount).</summary>
-    void AddFailStack(List<(string, object)> m)
+    void AddFailStack(EnchantInfo m)
     {
         if (Book.Mode != 3 || Book.FailStackMode == 0) return;
         var item = Selected;
@@ -566,12 +629,12 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         int limit = FailStackLimit != null ? FailStackLimit() : (Model?.Tables.EnchantFailStackUsingMaxCount ?? 10);
         int cur = info.FailStack;
         int maxStack = limit > 0 ? Math.Min(cur, limit) : cur;
-        m.Add(("failStack", Host.Obj(("current", Book.FailStack), ("maximum", maxStack))));
+        m.FailStack = (Book.FailStack, maxStack);
     }
 
     /// <summary>SetExpInfo (@0x1419c74e0, uiitemenchantdialog.cpp:1647): expPercent = charge * 100 / 10000;
     /// maxExp = (int)(10000f / divisor + 0.5f), curExp = charge / divisor when divisor &gt; 0.</summary>
-    void AddExp(List<(string, object)> m, Item item)
+    void AddExp(EnchantInfo m, Item item)
     {
         int charge = item.Record?.Enchant?.Charge ?? 0;
         int percent = charge * 100 / 10000;
@@ -582,14 +645,18 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             maxExp = (int)(10000.0f / divisor + 0.5f);
             curExp = charge / divisor;
         }
-        m.Add(("expPercent", percent));
-        m.Add(("expText", curExp.ToString(CultureInfo.InvariantCulture) + " / " + maxExp.ToString(CultureInfo.InvariantCulture)));
+        m.ExpPercent = percent;
+        m.ExpText = curExp.ToString(CultureInfo.InvariantCulture) + " / " + maxExp.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>Takes back one box of this window.</summary>
     public Action<MessageBoxData> CloseBox = MessageBoxQueue.Withdraw;
     /// <summary>The boxes this window asked since they were last taken back.</summary>
     readonly List<MessageBoxData> asked = new();
+
+    /// <summary>One of this window's boxes waits for its answer. It names the item, the chance and the protection of the moment it was
+    /// asked: a second click on the enchant button asks nothing more, and choosing another item, catalyst or charge takes the box back.</summary>
+    bool Asking => asked.Exists(MessageBoxQueue.Contains);
 
     void Ask(MessageBoxData box)
     {
@@ -618,6 +685,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     void UpdateEnchantInfo()
     {
         // an item that is not found leaves the movie's info as it is
+        if (Native != null) { Native.Show(Selected != null ? Info() : null); return; }
         if (Selected != null)
             Host.Invoke(Ani, "setEnchantInfo", BuildInfo());
         Host.Invoke(Ani, "playEnchant");
@@ -627,10 +695,10 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     /// Modes 7/8 call only this (:1122, :1144): the equip bag is not rebound, so the selection the movie draws stays.</summary>
     void UpdateIngredient()
     {
-        var m = new List<(string, object)> { ("prop", RateText()) };
+        var m = new EnchantInfo { Prop = RateText() };
         AddFailStack(m);
         AddEquipIngredient(m);
-        Host.Invoke(Ani, "updateEnchantIngredient", Host.Obj(m.ToArray()));
+        if (Native != null) Native.Update(m); else Host.Invoke(Ani, "updateEnchantIngredient", m.ToAs(Host));
     }
 
     /// <summary>The charge packet's handler (FUN_1419c3950, uiitemenchantdialog.cpp:1109-1116): the book has cleared the selected
@@ -639,10 +707,11 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     void ModifiedExp()
     {
         var item = Selected;
-        var m = new List<(string, object)>();
+        var m = new EnchantInfo();
         AddIngredients(m);
         if (item != null) AddExp(m, item);
-        Host.Invoke(Ani, "onModifiedExp", Host.Obj(m.ToArray()), (item?.Record?.Enchant?.Charge ?? 0) > Book.PrevCharge);
+        bool up = (item?.Record?.Enchant?.Charge ?? 0) > Book.PrevCharge;
+        if (Native != null) Native.Charge(m, up); else Host.Invoke(Ani, "onModifiedExp", m.ToAs(Host), up);
     }
 
     /// <summary>UpdateIngredientCounts (@0x1419c41b0, uiitemenchantdialog.cpp:1189): each bound fill slot's count text from
@@ -664,22 +733,21 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     {
         if (Host?.Entity == null || closing) return;
         var item = Book.Shown != null ? Item.Create(Model.Tables.Items, Book.Shown.Id, Book.Shown.Rarity) : Selected;
-        var m = new List<(string, object)> { ("success", success ? 1 : 0) };
+        var m = new EnchantResult { Success = success, Diff = prev != cur };
         if (item != null)
         {
             if (Book.Shown != null) item.Record = Book.Shown;
-            m.Add(("itemName", Colored(item.ItemId, item.Rarity)));
+            m.ItemName = Colored(item.ItemId, item.Rarity);
             Bind(ResultSlot, item, SlotFlags);
-            m.Add(("binding", ResultSlot));
+            m.Binding = ResultSlot;
         }
-        m.Add(("diff", prev != cur));
         int rank = item?.Rarity ?? 0;
-        m.Add(("prevLevel", Level(prev, rank)));
-        m.Add(("curLevel", Level(cur, rank)));
+        m.PrevLevel = Level(prev, rank);
+        m.CurLevel = Level(cur, rank);
         if (success)
         {
             var sel = Selected;
-            var parts = new List<string>();
+            var parts = m.Stats = new List<string>();
             foreach (var kv in Book.Options)          // FormatEnchantStatText (:1544): ScaleValue(base, extra + rate)
             {
                 if (IsGms2)
@@ -695,11 +763,14 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 }
                 else parts.Add(StatValueText(kv.Key, ItemTooltip.ScaleValue(BaseStat(sel, kv.Key), EnchantRatio(sel, kv.Key) + kv.Value / 1000f)));
             }
-            m.Add(("enchantStat", string.Join(",", parts)));
         }
-        else m.Add(("failDesc", FailStackText(item, Book.FailType)));
-        if (!success) m.Add(("protect", !(Book.ProtectorId0 == 0 && Book.ProtectorId1 == 0) ? 1 : 0));   // :1056, m_208 / m_218
-        Host.Invoke(Ani, "setEnchantResult", Host.Obj(m.ToArray()));
+        else
+        {
+            m.FailDesc = FailStackText(item, Book.FailType);
+            m.Protect = !(Book.ProtectorId0 == 0 && Book.ProtectorId1 == 0);   // :1056, m_208 / m_218
+        }
+        filming = true;
+        if (Native != null) Native.Result(m); else Host.Invoke(Ani, "setEnchantResult", m.ToAs(Host));
         PlaySystemSound?.Invoke(ProgressSound);   // both results, :1058 and :1077
     }
 
@@ -744,15 +815,17 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         {
             case "onselectitem":
                 if (args.Length == 0) return false;
+                CloseAskedBoxes();
                 Step(Book.Select(Uid(args[0])));
                 return true;
             case "onenchant":
             {
                 // OnEnchant (@0x1419c0440, uiitemenchantdialog.cpp:648-705): the talk state last, also behind the protector's
                 // and the payback's box; not in the peachy mode, without the item or with a refund to ask
+                if (Asking) return true;
                 var step = Book.Enchant();
                 Step(step);
-                if (Book.ExpMode != ItemEnchantBook.ExpPeachy && step is not (EnchantStep.NoItem or EnchantStep.AskRefund)) TalkBranch?.Invoke(Book.State);
+                if (Book.ExpMode != ItemEnchantBook.ExpPeachy && step is not (EnchantStep.NoItem or EnchantStep.AskRefund or EnchantStep.Waiting)) TalkBranch?.Invoke(Book.State);
                 return true;
             }
             case "onretry":
@@ -764,7 +837,9 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                 // OnComplete (@0x1419c10e0, uiitemenchantdialog.cpp:764-776): step 3 and RestoreItem, the list again, the
                 // success sound and the talk dialog's firework or the failure sound, the talk state last (UpdateTalkState)
                 int state = Book.Complete();
+                filming = false;
                 BindEnchantable();
+                if (bagMoved) TakeBag();
                 if (state == 1) { PlaySystemSound?.Invoke(SuccessSound); Talk()?.PlayFireworkEffect(); }
                 else if (state == 2) PlaySystemSound?.Invoke(FailSound);
                 TalkBranch?.Invoke(state);
@@ -772,12 +847,15 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             }
             case "onselectequipingredient":
                 if (args.Length == 0) return false;
+                CloseAskedBoxes();
                 Step(Book.SelectIngredient(Uid(args[0]), args.Length > 1 && Rt.ToBoolean(args[1]) ? (byte)1 : (byte)0));
                 return true;
             case "onclickfailstackup":
+                CloseAskedBoxes();
                 Book.ChangeFailStack(1);
                 return true;
             case "onclickfailstackdown":
+                CloseAskedBoxes();
                 Book.ChangeFailStack(-1);
                 return true;
             case "onforceenchant":
@@ -926,7 +1004,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     // ---- IDragSlotOwner ----------------------------------------------------------------------------------------------
 
     public bool IsDragSlot(string name) => name != null && bound.Contains(name);
-    public void RefreshSlot(string name) { if (IsDragSlot(name)) Host.Push(name); }
+    public void RefreshSlot(string name) { if (IsDragSlot(name)) PushSlot(name); }
     public void SlotDragStarted(string name) { }
     public void SlotDropUnresolved(string name) => RefreshSlot(name);
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner) => sourceOwner?.RefreshSlot(source);

@@ -24,6 +24,15 @@ public partial class HudScene
         var book = live.EnchantBook;
         book.IsGms2 = live.GameProfile.IsGms2;
         book.Send = live.SendEnchant;
+        // a request the server leaves without a word: the time sync asked behind it is answered in order
+        book.AskSign = () =>
+        {
+            if (live.GameSession is not { } session) return () => true;
+            var request = session.NextTimeSyncRequest();
+            live.SendEnchant(request);
+            uint sequence = (uint)request.Sequence;
+            return () => unchecked((int)(session.Latency.Answered - sequence)) >= 0;
+        };
         book.CanUseItem = item => item?.Record is { } e && live.CanUseOwnItem(e);
         // vfunc_85 @0x1419bfca0 and OnSelectItem (uiitemenchantdialog.cpp:566, 747): FUN_141b213c0, a talk without an npc, sends
         // mode 6 with GetTalkNpcId (the npc data id, else the special npc); a field npc's talk sends mode 4
@@ -79,15 +88,31 @@ public partial class HudScene
         var events = Ms2Godot.Net.LiveSession.Instance?.EventStates;
         Action<int, string, int> gameEventChanged = (_, name, change) => { if (itemEnchant == c) c.OnGameEventChanged(name, change); };
         if (events != null) events.Changed += gameEventChanged;
+        var stopBag = WatchEnchantBag(c);
         c.Unloaded += () =>
         {
             if (events != null) events.Changed -= gameEventChanged;
+            stopBag();
             itemEnchantMovie?.Host.Unload(); itemEnchantMovie?.QueueFree(); itemEnchantMovie = null;
         };
         itemEnchant = c;
         itemEnchantMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"item enchant: load={itemEnchantMovie.Loaded}");
         uiRoot.AddChild(itemEnchantMovie);
+    }
+
+    /// <summary>The open window follows the inventory. The items of one packet come one by one: they are taken over together, behind it.</summary>
+    static Action WatchEnchantBag(ItemEnchantDialogController c)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance?.Items is not { } items) return () => { };
+        bool asked = false, over = false;
+        void Take() { asked = false; if (!over) c.BagChanged(); }
+        void Moved() { if (!asked && !over) { asked = true; Callable.From(Take).CallDeferred(); } }
+        Action<EquipItem> added = _ => Moved();
+        Action<EquipItem, bool> removed = (_, _) => Moved();
+        Action<long> changed = _ => Moved();
+        items.Added += added; items.Removed += removed; items.Changed += changed;
+        return () => { over = true; items.Added -= added; items.Removed -= removed; items.Changed -= changed; };
     }
 
     /// <summary>--uigen-open itemenchant: the dialog on a local book with one item and its info, for the gallery (no server).</summary>

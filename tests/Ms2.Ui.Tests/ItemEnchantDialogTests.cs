@@ -175,6 +175,86 @@ public class ItemEnchantDialogTests
     }
 
     /// <summary>UIItemEnchantDialog::vfunc_67 (:490): the window's boxes close with it.</summary>
+    /// <summary>The bag's slots and the slots of the chosen item are two things: filling the bag anew leaves the chosen item's.</summary>
+    [GameData]
+    [Test]
+    public void FillingTheBagAnewKeepsTheChosenItemsSlots()
+    {
+        var r = new Rig();
+        r.Add(5); r.C.BindEnchantable();
+        int have = 9;
+        r.C.CountByTag = _ => have;
+        r.Select(5, r.Info(5, ing: new[] { new EnchantIngredient(100, r.Book.IsGms2 ? 0 : 0x60, 3) }));
+        string slot = ItemEnchantDialogController.IngredientPrefix + "0";
+        Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.SelectedSlot), Is.True);
+        bool material = r.Model.ItemSlots.ContainsKey(slot);
+        r.C.BindEnchantable();
+        Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.SelectedSlot), Is.True);
+        Assert.That(r.Model.ItemSlots.ContainsKey(slot), Is.EqualTo(material));
+        Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.BagName(5)), Is.True);
+    }
+
+    /// <summary>What the bag gains or loses while the window is open is in its lists at once; while an enchant is out and its film
+    /// runs, only behind it.</summary>
+    [GameData]
+    [Test]
+    public void AChangedBagIsTakenOverButNotBeforeTheResultIsSeen()
+    {
+        var r = new Rig();
+        r.Add(5); r.C.BindEnchantable();
+        string[] Bag() => r.C.GetBagSlotBindings(ItemEnchantDialogController.Bag).ToArray();
+        string[] Names(params long[] uids) => uids.Select(ItemEnchantDialogController.BagName).ToArray();
+        Assert.That(Bag(), Is.EqualTo(Names(5)));
+        r.Add(6); r.C.BagChanged();
+        Assert.That(Bag(), Is.EqualTo(Names(5, 6)));
+        r.Select(5, r.Info(5));
+        r.C.OnCallback("onEnchant", new object[0]);
+        Assert.That(r.Book.Waits, Is.EqualTo(EnchantWait.Enchant));
+        r.Inv.Remove(6); r.C.BagChanged();
+        Assert.That(Bag(), Is.EqualTo(Names(5, 6)), "the enchant is out");
+        r.Book.Apply(new ItemEnchantMessage.Success(5, r.Inv[5].Record, new Dictionary<int, int>()));
+        Assert.That(Bag(), Is.EqualTo(Names(5, 6)), "the film runs");
+        r.C.OnCallback("onComplete", new object[0]);
+        Assert.That(Bag(), Is.EqualTo(Names(5)));
+        r.Select(5, r.Info(5));
+        r.C.OnCallback("onEnchant", new object[0]);
+        r.Add(7); r.C.BagChanged();
+        r.Book.Apply(new ItemEnchantMessage.Error(3));
+        Assert.That(Bag(), Is.EqualTo(Names(5, 7)), "a refused enchant has no film");
+    }
+
+    /// <summary>The box names the item and the chance of its moment: a second click asks nothing more, another choice takes it back.</summary>
+    [GameData]
+    [Test]
+    public void OneBoxIsAskedAndAnotherChoiceTakesItBack()
+    {
+        var r = new Rig();
+        r.Add(5, charge: 4000); r.Add(6); r.C.BindEnchantable();
+        r.Select(5, r.Info(5));
+        var before = MessageBoxQueue.Layer;
+        var layer = new MessageBoxController();
+        var open = new List<MessageBoxData>();
+        r.C.ShowData = b => { open.Add(b); MessageBoxQueue.Show(b); };
+        r.C.CloseBox = b => { r.Taken.Add(b); MessageBoxQueue.Withdraw(b); };
+        r.Sent.Clear();
+        try
+        {
+            HudTests.Load(layer, HudTests.Model());
+            MessageBoxQueue.Layer = layer;
+            r.C.OnCallback("onEnchant", new object[0]);
+            r.C.OnCallback("onEnchant", new object[0]);
+            Assert.That((open.Count, r.Sent.Count), Is.EqualTo((1, 0)));
+            r.C.OnCallback("onSelectItem", new object[] { "6" });
+            Assert.That(r.Taken, Is.EqualTo(open));
+            Assert.That(r.Sent.OfType<ItemEnchantSelectRequest>().Count(), Is.EqualTo(1));
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(1);
+            MessageBoxQueue.Layer = before;
+        }
+    }
+
     [GameData]
     [Test]
     public void ClosingTheWindowClosesItsBoxes()
@@ -411,6 +491,7 @@ public class ItemEnchantDialogTests
         Assert.That(r.Boxes, Has.Count.EqualTo(2)); Assert.That(r.Sent, Is.Empty);
         r.Boxes[1].Callback(0, r.Boxes[1]);
         Assert.That(r.Sent[0], Is.EqualTo(new ItemEnchantRequest(5, 0)));
+        r.Book.Apply(new ItemEnchantMessage.Error(3));
         r.Sent.Clear(); r.Boxes.Clear();
         r.C.OnCallback("onEnchant", new object[0]);
         r.Boxes[0].Check0Selected = true;
@@ -573,6 +654,7 @@ public class ItemEnchantDialogTests
         r.Add(5); r.Select(5, r.Info(5)); r.Sent.Clear();
         r.Book.Apply(new ItemEnchantMessage.FailStackInfo(4, 0, new long[0], default)); r.Sent.Clear();
         r.C.OnCallback("onClickFailStackUp", new object[0]);
+        r.Book.Apply(new ItemEnchantMessage.FailStackInfo(4, 0, new long[0], default));
         r.C.OnCallback("onClickFailStackDown", new object[0]);
         Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { new ItemEnchantFailStackRequest(5), new ItemEnchantFailStackRequest(3) }));
         r.Sent.Clear(); r.C.OnCallback("onRetry", new object[0]);
