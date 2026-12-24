@@ -7,12 +7,12 @@ public partial class HudScene
 {
     /// <summary>For the idle frame cap (<see cref="IdleFrameCapHost"/>, once a second): whether something goes on in the field
     /// that needs the full rate although nobody touches anything. A fight, a dungeon, PvP, a minigame, a scene, a trade, fishing,
-    /// building, and an own player who moves or plays an instrument.</summary>
+    /// building, a queue, and an own player who moves or plays an instrument.</summary>
     internal bool SomethingGoesOn(IdleFrameCap cap)
     {
         var c = BuildPhotoModeContext();
         if (c.InCombat || c.IsPvp || c.IsSurvival || c.IsMinigameOrEvent || c.InCutScene || c.TriggerCameraRunning || c.InFishing || c.InCubeMode) return true;
-        if (Net.LiveSession.Instance is { } live && (live.SelfInBattle || live.InDungeonField)) return true;
+        if (Net.LiveSession.Instance is { } live && (live.SelfInBattle || live.InDungeonField || Ms2.Ui.Hud.WaitingQueues.Any(live.PvpManager, live.Party))) return true;
         if (TradeOpen) return true;
         if (player == null || !IsInstanceValid(player)) return false;
         var place = player.GlobalPosition;

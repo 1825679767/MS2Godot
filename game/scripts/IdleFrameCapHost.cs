@@ -78,5 +78,6 @@ public partial class IdleFrameCapHost : Node
     bool Busy() =>
         Input.IsAnythingPressed()   // a held key repeats no event on every system
         || Flow.GameFlow.IsLoading
+        || Net.LiveSession.Instance?.Busy == true   // logging in: the box that counts the players in front
         || (GetTree().CurrentScene as Ui.HudScene)?.SomethingGoesOn(cap) == true;
 }
