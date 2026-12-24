@@ -28,6 +28,20 @@ public class SpecialAbilityHotTimesTests
         Assert.That(h.Parse(Ev(1, "35,4", "3")), Is.Empty);
     }
 
+    /// <summary>The GMS2 event (@0x1402bb170) has a list of rates and a list of flat values: a rate ability takes the first, any
+    /// other the second, and three lists that do not count the same store nothing, the text neither.</summary>
+    [Test]
+    public void AGms2EventHasItsRatesAndFlatValuesInTwoLists()
+    {
+        var h = new SpecialAbilityHotTimes(id => id == 35);
+        var r = h.Parse(Ev(1, "35,4", "0.15,0") with { Flats = "0,7" });
+        Assert.That((r.Count, r[35], r[4]), Is.EqualTo((2, 150, 7)));
+        var bad = new SpecialAbilityHotTimeEvent(2, false, "35", "0.1", "text") { Flats = "0,0" };
+        Assert.That(h.Parse(bad), Is.Empty);
+        h.Apply(Msg(1, bad));
+        Assert.That(h.Tooltip(false), Is.Empty);
+    }
+
     [Test]
     public void ThePcBangSumCountsOnlyForAPcBangWearer()
     {

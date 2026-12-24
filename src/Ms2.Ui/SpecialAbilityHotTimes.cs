@@ -33,6 +33,9 @@ public sealed class SpecialAbilityHotTimes
     /// the "," tokens, empty ones skipped, each through _wtoi) and the values (ParseFloatList, commonutil.cpp:1676: each
     /// token through _wtof as a float). Counts that differ store nothing; else per id the value times 1000 for a valueType 2
     /// ability (FUN_14081dcd0), else the value, truncated; a repeated id keeps its last value (std::map operator[]).
+    /// <para>GMS2 (@0x1402bb170): a list of rates and a list of flat values in place of the one list, and all three must
+    /// count the same. The client sums both kinds per ability (@0x140304850); the one number an ability has here takes the
+    /// column of its own kind: the rate for a valueType 2 ability, the flat value for any other.</para>
     /// </summary>
     public Dictionary<int, int> Parse(SpecialAbilityHotTimeEvent e)
     {
@@ -40,11 +43,14 @@ public sealed class SpecialAbilityHotTimes
         var ids = Tokens(e.Ids);
         var values = Tokens(e.Values);
         if (ids.Count != values.Count) return rates;
+        var flats = e.Flats == null ? values : Tokens(e.Flats);
+        if (ids.Count != flats.Count) return rates;
         for (int i = 0; i < ids.Count; i++)
         {
             int id = Ms2.Ui.Skills.Xml.Atoi(ids[i]);   // _wtoi
-            float v = (float)Ms2.Formats.Text.ArgumentFormat.Atof(values[i]);
-            rates[id] = perMille(id) ? (int)(float)(v * 1000.0f) : (int)v;
+            bool rate = perMille(id);
+            float v = (float)Ms2.Formats.Text.ArgumentFormat.Atof((rate ? values : flats)[i]);
+            rates[id] = rate ? (int)(float)(v * 1000.0f) : (int)v;
         }
         return rates;
     }
@@ -95,7 +101,8 @@ public sealed class SpecialAbilityHotTimes
     /// "\n" turned into a line break, set by vfunc_2 only when the ids and the values count the same, :687-688).</summary>
     (bool, Dictionary<int, int>, string) Held(SpecialAbilityHotTimeEvent e)
     {
-        bool counted = Tokens(e.Ids).Count == Tokens(e.Values).Count;
+        int n = Tokens(e.Ids).Count;
+        bool counted = n == Tokens(e.Values).Count && (e.Flats == null || n == Tokens(e.Flats).Count);
         return (e.PcBang, Parse(e), counted ? (e.Text ?? "").Replace("\\n", "\n") : "");
     }
 
