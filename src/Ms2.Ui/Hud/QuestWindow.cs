@@ -131,6 +131,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     }
     protected override void RowChanged(int row) => MarkRow(row);
     protected override void ScrollTo(int row) { List.MoveTo(row); Moved(); }
+    protected override int ListPlace { get => List.First; set => ScrollTo(value); }
 
     // ---- the detail pane's content
 

@@ -57,6 +57,8 @@ public abstract class QuestWindowState : IQuestWindow
     protected abstract void RowChanged(int row);
     /// <summary>The list goes to a row, as its first one.</summary>
     protected abstract void ScrollTo(int row);
+    /// <summary>Where the list stands, in the layout's own count.</summary>
+    protected abstract int ListPlace { get; set; }
     /// <summary>The detail pane shows another quest, from its top.</summary>
     protected abstract void DetailChanged();
     /// <summary>What lies under the mouse may have moved.</summary>
@@ -106,6 +108,7 @@ public abstract class QuestWindowState : IQuestWindow
         hint = true;
         Mark(QuestDirty.Tabs | QuestDirty.SubTabs | QuestDirty.Filter | QuestDirty.Paper);
         ScrollTo(0);
+        begun = (0, Chosen);
     }
 
     static readonly object[] NoArguments = Array.Empty<object>();
@@ -152,6 +155,7 @@ public abstract class QuestWindowState : IQuestWindow
         if (ProgressOnlyShown) ProgressOnly = on; else ProperLevel = on;
         Mark(QuestDirty.Filter);
         ScrollTo(0);
+        begun = (0, Chosen);
         Report?.Invoke(ProgressOnlyShown ? "onSelectProgressOnly" : "onSelectProperLevel", new object[] { on });
     }
 
@@ -297,12 +301,12 @@ public abstract class QuestWindowState : IQuestWindow
 
     public const string SearchHint = "$s_achieve_search", NothingFoundText = "$s_gamedictionary_notice_no_result";
     public const int SearchMaxChars = 31;
+    /// <summary>A chapter of what was found was opened (true) or shut: the log keeps its own chapters as they are.</summary>
+    public const string FoldCallback = "OnFoldFoundChapter";
 
     /// <summary>Puts a text into the host's field, and gives the field the keyboard focus or takes it.</summary>
     public Action<string> SearchTextSet;
     public Action<bool> SearchFocus;
-    /// <summary>A chapter of what was found was opened (true) or shut: the log keeps its own chapters as they are.</summary>
-    public const string FoldCallback = "OnFoldFoundChapter";
     /// <summary>A quest's name alone; without it the search looks at what its row says.</summary>
     public Func<int, string> PlainName;
 
@@ -314,6 +318,7 @@ public abstract class QuestWindowState : IQuestWindow
 
     string find = "";                                 // the search's form
     readonly HashSet<int> folded = new();             // the chapters shut in what was found
+    (int Place, (uint, int) Chosen) begun;            // the whole list's place and choice when the search began
     // the names' forms, each made when a search first looks at it
     readonly Dictionary<uint, string> questForms = new();
     readonly Dictionary<int, string> chapterForms = new();
@@ -364,12 +369,15 @@ public abstract class QuestWindowState : IQuestWindow
         string form = FormOf(text.Trim());
         if (form == find) return;
         var chosen = Chosen;
+        if (!Searching) begun = (ListPlace, chosen);
         find = form;
         folded.Clear();
         Fill();
         Choose(chosen);
         RowsChanged();
-        ScrollTo(Searching ? 0 : Math.Max(0, Selected));
+        if (Searching) ScrollTo(0);
+        else if (Selected >= 0 && chosen != begun.Chosen) ScrollTo(Selected);     // to what was chosen in the search
+        else ListPlace = begun.Place;
     }
 
     public void SearchFocusChanged(bool on)

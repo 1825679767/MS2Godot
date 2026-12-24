@@ -193,6 +193,56 @@ public class QuestSearchTests
     }
 
     /// <summary>The paper asks for a quest to be picked when the list has some, found or not.</summary>
+    static QuestLogNode Long() => new() { Type = QuestLogTree.TypeOpen, Nodes = new() { Chapter(1, "one", true, Enumerable.Range(1, 60).Select(i => Quest((uint)i, "quest " + i)).ToArray()) } };
+
+    /// <summary>A search that chose nothing leaves the list where it stood, with a quest chosen elsewhere in it or none.</summary>
+    [Test]
+    public void AnEmptiedSearchBringsTheListsPlaceBack([Values] bool chosen)
+    {
+        var c = new Win();
+        c.W.SetList(Long());
+        if (chosen) c.W.SelectRow(3);
+        c.W.List.MoveTo(20);
+        c.Find("quest 4");
+        c.Find("quest 41");
+        c.W.SetList(Long());
+        c.Find("");
+        Assert.That(c.W.List.First, Is.EqualTo(20));
+        c.Find("quest 41");
+        c.Pick(41);
+        c.Find("");
+        Assert.That((c.W.SelectedId, c.W.List.First), Is.EqualTo((41, 41)), "to the quest chosen in the search");
+    }
+
+    [Test]
+    public void AnotherListOrFilterInASearchBeginsAtTheTopAfterIt([Values] bool filter)
+    {
+        var c = new Win();
+        c.W.SetList(Long());
+        c.W.List.MoveTo(20);
+        c.Find("quest 4");
+        if (filter) c.W.PickFilter(); else c.W.PickTab(2);
+        c.W.SetList(Long());
+        c.Find("");
+        Assert.That(c.W.List.First, Is.Zero);
+    }
+
+    [Test]
+    public void AnEmptiedSearchBringsThePhonesPlaceBack()
+    {
+        var c = new PhoneQuestWindowTests.Win(200);
+        var list = c.W.List.List.Scroll;
+        list.Jump(3000);
+        int at = list.Offset;
+        Assert.That(at, Is.EqualTo(3000));
+        c.W.Quests.SearchChanged("quest 5000");
+        Assert.That(list.Offset, Is.Zero);
+        c.W.Quests.SearchChanged("");
+        c.W.Settle();
+        Assert.That(list.Offset, Is.EqualTo(at));
+        Assert.That(c.W.List.List.Parts.Any(p => p.Box.Y < c.W.List.List.View.Bottom + at && p.Box.Bottom > at), Is.True, "with its rows");
+    }
+
     [Test]
     public void TheHintIsForTheListNotForWhatWasFound()
     {
