@@ -20,7 +20,7 @@ public static class WindowBounds
         if (!o.IsVisible || o.ClipDepth != null || o.MaskOwner != null) return RectD.None;      // masks are not drawn
         var m = o.Matrix.Then(parent);
         RectD r;
-        if (o is not AsContainer { Children.Count: > 0 } c) 
+        if (o is not AsContainer { Children.Count: > 0 } c)
         {
             r = Sane(m.Apply(o.LocalBounds()));
             if (r.W >= coverW && r.H >= coverH) return RectD.None;
