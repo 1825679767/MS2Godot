@@ -353,8 +353,10 @@ public sealed partial class NativeMinimap : NativeHudPart
         if (view == View) return;
         EndLarge();
         EndDrag();
-        if (View == null) (ownHeight, ownWidth) = (Height, Width);
+        if (View == null) (ownHeight, ownWidth, ownMinimized) = (Height, Width, Forced ? forcedFrom : Minimized);
         View = view;
+        Minimized = Forced || view == null && ownMinimized;     // not told: the controller keeps the player's own choice
+        closeAsked = false;
         (Height, Width) = view == null ? (ownHeight, ownWidth) : (view.Bare ? view.Height : view.Height - PanelTop, view.Width);
         Align(Host.Player.StageW);
         CloseList();
@@ -364,6 +366,15 @@ public sealed partial class NativeMinimap : NativeHudPart
     }
 
     double ownHeight, ownWidth;
+    bool ownMinimized, closeAsked;
+
+    /// <summary>The minimize button of a view from outside asks who gave the view to take it away; true once for each press.</summary>
+    public bool TakeClose()
+    {
+        bool asked = closeAsked;
+        closeAsked = false;
+        return asked;
+    }
 
     /// <summary>In the stage's upper right corner, or where it was told to be.</summary>
     internal void Align(double stageWidth)
