@@ -414,6 +414,7 @@ src/Ms2.Ui/Launch/ServerPhoneWindow.cs	name + " label"	1	not shown: the name of 
 src/Ms2.Ui/LiveInteractObjects.cs	counts[name]	-	game data
 src/Ms2.Ui/LiveInteractObjects.cs	name	-	game data
 src/Ms2.Ui/OwnStateExit.cs	name	-	game data
+src/Ms2.Ui/Phone/PhoneMenuWindow.cs	name	2	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data

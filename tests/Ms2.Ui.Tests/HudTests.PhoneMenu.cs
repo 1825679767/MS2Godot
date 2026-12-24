@@ -116,6 +116,7 @@ public partial class HudTests
         };
 
         public PlayerState Self => m.Player;
+        public bool StreamerMode { set => m.StreamerMode = () => value; }
     }
 
     static IEnumerable<AsTextField> FieldsOf(AsDisplayObject o)
@@ -202,6 +203,26 @@ public partial class HudTests
             Assert.That(phone.Whispered, Is.EqualTo(original.Whispered).And.Contains("Visitor"));
             Assert.That(phone.H.RT.Errors, Is.Empty);
         });
+    }
+
+    [Test, GameData]
+    public void InStreamerModeThePhonesMenuDoesNotShowTheName()
+    {
+        PlayerMenu original = new(false), phone = new(true);
+        string Title(PlayerMenu m)
+        {
+            OpenOn(m, "Visitor", 4002);
+            m.Phone.Window.Settle();
+            return string.Concat(m.Phone.Window.Popup.Find("title").Texts.Select(t => t.Text));
+        }
+        Assert.That(Title(phone), Is.EqualTo("Visitor"));
+        phone.C.ClosePopup();
+        original.StreamerMode = phone.StreamerMode = true;
+        string hidden = Title(phone);
+        Assert.That(hidden, Is.Not.Empty.And.Not.Contains("Visitor"));
+        OpenOn(original, "Visitor", 4002);
+        original.Tick(20);
+        Assert.That(FieldsOf(original.Shown).Select(f => f.text.Trim()), Does.Contain(hidden), "the name the original shows");
     }
 
     [Test, GameData]
