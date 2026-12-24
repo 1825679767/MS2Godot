@@ -1,4 +1,5 @@
 using Ms2.Formats.Pack;
+using Ms2.Quest;
 using Ms2.Net.Packets;
 using Ms2.Ui.Items;
 using NUnit.Framework;
@@ -96,6 +97,80 @@ public class ItemTooltipLinesTests
         }
         TestContext.Out.WriteLine("boxes " + boxes);
         Assert.That(boxes, Is.GreaterThan(0));
+    }
+
+    /// <summary>Every set's items: by id with the GMS2 data (@0x140452610, a std::set), in the file's order with the KMS one.</summary>
+    [Test]
+    [GameData]
+    public void ASetListsItsItemsInTheClientsOrder()
+    {
+        var m = NewModel();
+        bool gms2 = Packs().Exists("Xml", "table/setitemoption.xml");
+        var file = Ms2.Formats.Text.PackXml.Parse(Packs().Read("Xml", "table/setiteminfo.xml")).Root.Elements("set")
+            .Select(e => ((string)e.Attribute("itemIDs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToList()).ToList();
+        int unsorted = 0;
+        foreach (var s in m.Tables.SetItems.All)
+        {
+            if (gms2) Assert.That(s.ItemIds, Is.Ordered, s.Id.ToString());
+            else if (!s.ItemIds.SequenceEqual(s.ItemIds.Order())) unsorted++;
+        }
+        int inFile = file.Count(l => !l.SequenceEqual(l.Order()));
+        TestContext.Out.WriteLine($"gms2 {gms2}: {file.Count} rows, {inFile} not by id in the file, {unsorted} listed so");
+        Assert.That(inFile, Is.GreaterThan(0));
+        if (!gms2) Assert.That(unsorted, Is.GreaterThan(0));
+    }
+
+    /// <summary>
+    /// The lines of a pet study book in a pet's socket (@0x140548bf0): the step the pet has reached is active and the others are
+    /// disabled, all are active before the first step; the first goes after the option text, each on a line of its own.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]   // the KMS client has no such lines: APetStudyBookAddsNoLinesOnKmsData
+    public void APetStudyBookShowsTheStepThePetReached()
+    {
+        var m = With(NewModel(), 0x94);
+        var pet = AllItems().First(d => d.IsPetItem);
+        var books = AllItems().Where(d => d.FunctionName == "PetStudy" && d.FunctionXmlInts("enableLevels").Count > 0).ToList();
+        Assert.That(books, Is.Not.Empty);
+        foreach (var book in books)
+        {
+            var steps = book.FunctionXmlInts("enableLevels");
+            var tip = new ItemTooltip(m, 0x80);
+            string Line(int i, bool on) => ClientFormat.Format(m.Tables.Common("s_tooltip_itemoption_pet_studybook_additional_with_level" + (on ? "" : "_disabled")),
+                m.Tables.AdditionalDescription((uint)book.FunctionXmlInts("effectIDs")[i], (ushort)book.FunctionXmlInts("effectLevels")[i], "name"), steps[i]);
+            Assert.That(Line(0, true), Is.Not.EqualTo(Line(0, false)));
+            for (int at = -1; at < steps.Count; at++)
+            {
+                int level = at < 0 ? 0 : steps[at];
+                var lines = tip.PetStudyOptions(book, (ushort)level);
+                Assert.That(lines, Is.EqualTo(steps.Select((_, i) => Line(i, at < 0 || i == at))), $"{book.Id} level {level}");
+                Assert.That(PetSocket(m, pet, book, level), Does.Contain(lines[0]).And.Contain(lines[^1]), $"{book.Id} level {level}");
+            }
+            TestContext.Out.WriteLine($"{book.Id}: steps {string.Join(",", steps)}");
+        }
+    }
+
+    static string PetSocket(UiModel m, ItemData pet, ItemData book, int level)
+    {
+        var r = new EquipItem { Id = pet.Id, Uid = 1, Rarity = 1, Amount = 1, PetLevel = (short)level };
+        r.Socket.MaxSlot = 1;
+        r.Socket.Gems.Add(new SocketGem { GemId = book.Id });
+        return Tip(m, Held(m, r)).TryGetValue("itemSocket", out var s) ? (string)s : "";
+    }
+
+    [Test]
+    [GameData("kms")]   // the GMS2 data's lines: APetStudyBookShowsTheStepThePetReached
+    public void APetStudyBookAddsNoLinesOnKmsData()
+    {
+        var m = With(NewModel(), 0x94);
+        var pet = AllItems().First(d => d.IsPetItem);
+        var books = AllItems().Where(d => d.FunctionName == "PetStudy").ToList();
+        foreach (var book in books)
+        {
+            string socket = PetSocket(m, pet, book, 1);
+            foreach (var line in new ItemTooltip(m, 0x80).PetStudyOptions(book, 1).Where(l => l.Length > 0)) Assert.That(socket, Does.Not.Contain(line), book.Id.ToString());
+        }
+        TestContext.Out.WriteLine($"{books.Count} books");
     }
 
     /// <summary>FUN_1409e0450 (:4562): a box with an item that expires says so; the notice follows an item life of the drop
