@@ -139,7 +139,7 @@ public partial class HudScene
     /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one.</summary>
     void RelayoutPhoneBag()
     {
-        phoneRevision = -1;
+        phoneAsked = (-1, default, 0);
         if (phoneBag != null && inventory is { IsClosed: false }) ShowInventory();
     }
 }
