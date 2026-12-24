@@ -103,9 +103,43 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     bool closing;
     readonly List<string> names198 = new(), names1b8 = new();
     readonly HashSet<string> bagSlots = new(StringComparer.Ordinal);
+    /// <summary>The bag's slots in their order.</summary>
+    readonly List<string> bagNames = new();
     object ani;
     /// <summary>m_enchantAni.</summary>
     object Ani => ani ??= Host?.Child("m_enchantAni");
+
+    /// <summary>The window the engine draws instead of the movie, null for the movie.</summary>
+    public IRemakeWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
+    /// <summary>There is a window to show things on: the engine's, or the movie with its panel.</summary>
+    bool Shown => Native != null || Ani != null;
+
+    /// <summary>Takes the chosen item out of the panel.</summary>
+    void InitSlot() { if (Native != null) Native.Reset(); else if (Ani != null) Host.Invoke(Ani, "initEnchantSlot"); }
+
+    /// <summary>Milliseconds after which a choice of an item that got no answer no longer holds the window.</summary>
+    public const int AnswerMs = 1000;
+    public Func<long> Clock { get; set; } = () => Environment.TickCount64;
+    bool locked, selecting;
+    long selectedAt;
+
+    /// <summary>The answer a drawn window waits for. The remake's own is waited for without an end, as the client's input stays off.</summary>
+    public RemakeWait Waits
+    {
+        get
+        {
+            if (locked) return State == 3 ? RemakeWait.Remake : RemakeWait.Open;
+            if (selecting && Clock() - selectedAt >= AnswerMs) selecting = false;
+            return selecting ? RemakeWait.Select : RemakeWait.None;
+        }
+    }
+
+    /// <summary>The box that asks before a remake; a second press waits for its answer, another item takes it back.</summary>
+    MessageBoxData confirming;
+    bool Confirming => confirming != null && MessageBoxQueue.Contains(confirming);
 
     public static string BagName(long uid) => Bag + "." + uid.ToString(CultureInfo.InvariantCulture);
 
@@ -139,11 +173,15 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     {
         base.OnLoadComplete();
         if (Host?.Entity == null) return;
-        Host.Invoke("initData", RemakeMode, Model.IsFeatureEnabled(0x86));                  // vfunc_84
-        if (Ani == null) Close();
+        if (Native != null) Native.Start();
         else
-            foreach (var n in new[] { "m_forceEnchant", "m_compareEnchant", "m_debugEnchantCount" })
-                if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
+        {
+            Host.Invoke("initData", RemakeMode, Model.IsFeatureEnabled(0x86));              // vfunc_84
+            if (Ani == null) Close();
+            else
+                foreach (var n in new[] { "m_forceEnchant", "m_compareEnchant", "m_debugEnchantCount" })
+                    if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
+        }
         State = Gms2 ? 1 : 0;
         FillBag();
         ClosePetWindow();
@@ -177,6 +215,9 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         closing = true;
         foreach (var box in asked) CloseBox(box);
         asked.Clear();
+        confirming = null;
+        lastIngredients = null;
+        selecting = bagMoved = false;
         DropBag();
         ReleaseSlotKeys();
         State = 0;
@@ -190,6 +231,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// <summary>FUN_1412761e0(m_30, enabled): the root's mouseChildren and mouseEnabled.</summary>
     void SetInputEnabled(bool enable)
     {
+        locked = !enable;
+        if (Native != null) return;
         var root = Host?.Entity;
         if (root == null) return;
         Host.Set(root, "mouseChildren", enable);
@@ -197,16 +240,16 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     }
 
     /// <summary>The movie takes no input (FUN_1412761e0(m_30, 0)) until an answer comes.</summary>
-    public bool InputLocked => Host?.Entity is { } r && !Rt.ToBoolean(Host.Get(r, "mouseChildren"));
+    public bool InputLocked => Native != null ? locked : Host?.Entity is { } r && !Rt.ToBoolean(Host.Get(r, "mouseChildren"));
 
     /// <summary>vfunc_13 (@0x14129dbe0, :345): with a remake out (state 3) the action key 0x493e2 and Escape are swallowed.</summary>
-    public bool SwallowsKeys => Ani != null && State == 3;
+    public bool SwallowsKeys => Shown && State == 3;
 
     /// <summary>The key walk's Escape (vfunc_13, :345): it closes the dialog, except while a remake is out (state 3 with the
     /// animation), when the key is swallowed. vfunc_13 also swallows the action key 0x493e2 then, but its 1 only ends the UI key
     /// pass (UISwfEntityManager::FUN_1422d1c20, uiswfentitymanager.cpp:321) for the dialogs after it; GFxService::OnTick
     /// (gfxservice.cpp:198) drops the result and the field's action key does not read it.</summary>
-    public override bool EscapeKey() => !IsClosed && (SwallowsKeys || base.EscapeKey());
+    public override bool EscapeKey() => !IsClosed && (Native?.StepBack() == true || SwallowsKeys || base.EscapeKey());
 
     // ---- the bag and the slots ---------------------------------------------------------------------------------------
 
@@ -216,24 +259,69 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// (the empty stubs 0x140be53b0-0x140be95e0), so an item added while it is open joins the bag only at the next fill.</summary>
     public void FillBag()
     {
-        if (Host?.Entity == null || closing || Ani == null) return;
-        var uids = new List<Item>();
-        foreach (var i in BagItems(0)) if (i != null && ItemTooltip.CanRemakeOption(i, RemakeMode)) uids.Add(i);
-        foreach (var i in WornItems()) if (i != null && ItemTooltip.CanRemakeOption(i, RemakeMode)) uids.Add(i);
+        if (Host?.Entity == null || closing || !Shown) return;
+        bagMoved = false;
+        var uids = Remakeable();
         DropBag();                                                                // FUN_141414e50
         foreach (var i in uids)                                                   // FUN_141414d60
         {
             string n = BagName(i.Uid);
             Model.ItemSlots[n] = new ItemInfoSlot(n, i, 0, BagSlotFlags, 0);
-            bagSlots.Add(n);
+            if (bagSlots.Add(n)) bagNames.Add(n);
         }
-        if (Host.Child("m_itemBag", Ani) is { } bag) Host.Set(bag, "bagId", Bag);
+        if (Native != null) Native.SetItems(bagNames);
+        else if (Host.Child("m_itemBag", Ani) is { } bag) Host.Set(bag, "bagId", Bag);
+    }
+
+    List<Item> Remakeable()
+    {
+        var items = new List<Item>();
+        foreach (var i in BagItems(0)) if (i != null && ItemTooltip.CanRemakeOption(i, RemakeMode)) items.Add(i);
+        foreach (var i in WornItems()) if (i != null && ItemTooltip.CanRemakeOption(i, RemakeMode)) items.Add(i);
+        return items;
+    }
+
+    bool bagMoved;
+    List<EnchantIngredient> lastIngredients;
+
+    /// <summary>The bag has changed while the window is open: the list and what is held of the materials follow it, but not while a
+    /// remake is out or its two results are shown. The client's window keeps its first list until the next apply.</summary>
+    public void BagChanged()
+    {
+        if (Host?.Entity == null || closing || !Shown) return;
+        bagMoved = true;
+        if (State is not (0 or 3)) TakeBag();
+    }
+
+    void TakeBag()
+    {
+        bagMoved = false;
+        var items = Remakeable();
+        bool same = items.Count == bagNames.Count;
+        for (int i = 0; same && i < items.Count; i++) same = bagNames[i] == BagName(items[i].Uid);
+        if (!same) FillBag();
+        if (State != 2 || Cur == null) return;
+        if (FindItem(Cur.Uid) == null)
+        {
+            ResetSelection();
+            ReleaseSlotKeys();
+            InitSlot();
+            State = 1;
+            return;
+        }
+        if (Native == null) return;
+        foreach (var n in names1b8) Model.UnregisterItemSlot(n);
+        names1b8.Clear();
+        var m = new RemakeInfo { Uid = Cur.Uid };
+        AddIngredients(m, Cur, lastIngredients);
+        Native.Update(m);
     }
 
     void DropBag()
     {
         if (Model != null) foreach (var n in bagSlots) Model.UnregisterItemSlot(n);
         bagSlots.Clear();
+        bagNames.Clear();
     }
 
     /// <summary>BindItemToSlot (@0x1412a0720, :743): the slot of the key is made again for the item and the key kept in the list.</summary>
@@ -260,13 +348,21 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     bool IsOwnSlot(string name) => name != null && (bagSlots.Contains(name) || names198.Contains(name) || names1b8.Contains(name));
 
     public override IEnumerable<string> GetBagSlotBindings(string bag) =>
-        bag == Bag ? new List<string>(bagSlots) : Array.Empty<string>();
+        bag == Bag ? new List<string>(bagNames) : Array.Empty<string>();
 
     public override object GetBinding(string name)
     {
         if (IsOwnSlot(name) && Model.ItemSlots.TryGetValue(name, out var slot)) return slot.Value(Host, Model, Model.ItemSlotSources);
         return base.GetBinding(name);
     }
+
+    /// <summary>The members of a slot's object for a window the engine draws; false for an empty slot.</summary>
+    public bool SlotMembers(string name, List<(string, object)> members) =>
+        IsOwnSlot(name) && Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Members(members, Model, Model.ItemSlotSources);
+
+    /// <summary>The uid of the item in a slot, 0 for none.</summary>
+    public long ItemIn(string name) =>
+        IsOwnSlot(name) && Model != null && Model.ItemSlots.TryGetValue(name, out var slot) ? slot.Item?.Uid ?? 0 : 0;
 
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
@@ -414,12 +510,11 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// saleDesc (s_itemremake_sale_desc for the game rule's sale, s_itemremake_sa_sale_desc for the ability's, in percent) and,
     /// with a fee, remakeFee.
     /// </summary>
-    void AddIngredients(List<(string, object)> m, Item item, List<EnchantIngredient> ingredients)
+    void AddIngredients(RemakeInfo m, Item item, List<EnchantIngredient> ingredients)
     {
         if (item?.Data == null) return;
         int sale = Sale(SaleRate(item.Data), AbilitySale(), out uint discount);
         long fee = 0;
-        var list = new List<object>();
         for (int i = 0; i < (ingredients?.Count ?? 0); i++)
         {
             var g = ingredients[i];
@@ -430,14 +525,12 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
             it.Count = (uint)g.Count;                                                 // InitWithCount: m_6c as given, no slot cap
             int have = HaveOf(it);
             string key = IngredientPrefix + i.ToString(CultureInfo.InvariantCulture);
-            list.Add(Host.Obj(("binding", BindItemToSlot(it, key, names1b8)), ("countText", IngredientCountText(have, g.Count))));
+            m.Ingredients.Add(new(BindItemToSlot(it, key, names1b8), IngredientCountText(have, g.Count)));
             if (g.Tag == MesoTag && g.Count > have) fee = (long)(g.Count - have) * FeePerUnit;
         }
-        string saleDesc = sale == 1 ? Fmt("s_itemremake_sale_desc", discount * 0.01f)
+        m.SaleDesc = sale == 1 ? Fmt("s_itemremake_sale_desc", discount * 0.01f)
             : sale == 2 ? Fmt("s_itemremake_sa_sale_desc", discount * 0.01f) : "";
-        m.Add(("saleDesc", saleDesc));
-        m.Add(("ingredient", list));
-        if (fee > 0) m.Add(("remakeFee", Fmt("s_itemenchant_fee", AchieveTexts.Group(fee))));
+        if (fee > 0) m.Fee = Fmt("s_itemenchant_fee", AchieveTexts.Group(fee));
     }
 
     // ---- the callbacks -----------------------------------------------------------------------------------------------
@@ -457,7 +550,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
                 if (args.Length > 0) OnClickRemake(ParseUid(args[0]), args.Length > 1 ? Rt.ToInt32(args[1]) : 0);
                 return true;
             case "onendremakeani":
-                if (Ani != null) TalkModify?.Invoke(0x66);                          // OnEndRemakeAni (@0x14129f6f0)
+                if (Shown) TalkModify?.Invoke(0x66);                          // OnEndRemakeAni (@0x14129f6f0)
                 return true;
             case "onclickapply":
                 if (args.Length > 0) OnClickApply(Rt.ToInt32(args[0]));
@@ -510,13 +603,14 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     public void SendChangeAttributesMode4(long uid)
     {
         if (State == 0) return;
+        if (Confirming) { CloseBox(confirming); confirming = null; }      // it asks about the item chosen before
         var item = FindItem(uid);
         if (item == null) { Notice("s_itemremake_error_server_not_in_inven"); return; }
         if (!ItemTooltip.CanRemakeOption(item, RemakeMode))
         {
             Notice("s_itemremake_error_server_impossible");
             ReleaseSlotKeys();
-            if (Ani != null) Host.Invoke(Ani, "initEnchantSlot");
+            InitSlot();
             return;
         }
         if (Gms2)
@@ -524,6 +618,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
             ShowSelectedItem(item, Gms2RemakeIngredients(item));
             return;
         }
+        selecting = true;
+        selectedAt = Clock();
         Send(ChangeAttributesRequest.Select(item.Uid));
     }
 
@@ -534,6 +630,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// </summary>
     public void OnClickRemake(long uid, int option)
     {
+        if (Confirming || Native != null && Waits != RemakeWait.None) return;
         if (option < 0) { StartRemake(uid, option, true); return; }
         var item = FindItem(uid);
         if (item?.Data == null) { Notice("s_itemremake_error_server_not_in_inven"); return; }
@@ -548,7 +645,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         });
         box.Append(uid);
         box.Append(option);
-        Ask(box);
+        Ask(confirming = box);
     }
 
     /// <summary>
@@ -575,7 +672,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
                 {
                     ResetSelection();
                     ReleaseSlotKeys();
-                    if (Ani != null) Host.Invoke(Ani, "initEnchantSlot");
+                    InitSlot();
                 }
                 return true;
             };
@@ -584,7 +681,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
             box.SetButtonLabelIds(0x475, 0x476, 0);
             box.Append(uid);
             box.Append(option);                                                        // FUN_140f73320(box, bConfirm): the closure
-            Ask(box);
+            Ask(confirming = box);
             return;
         }
         SendRemakeRequest(uid, option, confirm);
@@ -629,7 +726,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// </summary>
     public void OnClickApply(int select)
     {
-        if (Ani == null) return;
+        if (!Shown || Native != null && (State != 3 || New == null)) return;      // a second press keeps nothing twice
         State = 4;
         if (select == -1) { Notice("s_itemremake_error_server_fail_apply_option"); return; }
         var picked = select == 0 ? Cur : New;
@@ -642,7 +739,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         }
         else if (!Gms2) Send(ChangeAttributesRequest.Keep());
         string final = Tip.RemakeOptionText("s_itemremake_final_random_option", picked, RemakeMode, true, out _);
-        Host.Invoke(Ani, "selectComplete", Host.Obj(("remakeStatFinal", final), ("binding", BindItemToSlot(picked, ResultSlot, names198))));
+        var kept = new RemakeFinal { Text = final, Binding = BindItemToSlot(picked, ResultSlot, names198) };
+        if (Native != null) Native.Applied(kept); else Host.Invoke(Ani, "selectComplete", kept.ToAs(Host));
         Store(picked);
         FillBag();
         TalkModify?.Invoke(0x67);
@@ -654,8 +752,14 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// lock item kind and one held); else a notice box says why.</summary>
     void GetEnableLockOption(object result)
     {
-        if (Ani == null || Cur == null) return;
-        if (result == null || result is Undefined) return;
+        if (!Shown || result == null || result is Undefined) return;
+        if (LockAllowed() is { } enable) Host.Set(result, "value", enable);
+    }
+
+    /// <summary>Whether one attribute of the picked item can be kept, with the box that says why not; null without a picked item.</summary>
+    bool? LockAllowed()
+    {
+        if (Cur == null) return null;
         bool enable = false;
         if (OptionCount <= 1) NoticeBox(T("s_itemremake_notice_disable_lock_item_option_error_count"));
         else
@@ -668,21 +772,16 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
                 else NoticeBox(Fmt("s_itemremake_notice_disable_lock_item_option", LockItemText(lockId, level)));
             }
         }
-        Host.Set(result, "value", enable);
+        return enable;
     }
 
     /// <summary>The lock test of the movie's lock button, as the movie asks it (GetEnableLockOption's value).</summary>
-    public bool LockEnabled()
-    {
-        var o = Host.Obj(("value", false));
-        GetEnableLockOption(o);
-        return Rt.ToBoolean(Host.Get(o, "value"));
-    }
+    public bool LockEnabled() => Shown && LockAllowed() == true;
 
     /// <summary>OnGameEventChanged (@0x14129dc60, :355): a SaleRemake change with an item picked (state 2) asks for it again.</summary>
     public void OnGameEventChanged(string eventName)
     {
-        if (Ani == null || State != 2 || Cur == null) return;
+        if (!Shown || State != 2 || Cur == null) return;
         if (eventName == "SaleRemake") SendChangeAttributesMode4(Cur.Uid);
     }
 
@@ -702,8 +801,17 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// </summary>
     public void OnPacket(ChangeAttributesPacket p, Func<EquipItem, EquipItem> readBody)
     {
-        if (Host?.Entity == null || closing || Ani == null) return;
+        if (Host?.Entity == null || closing || !Shown) return;
+        // an item chosen just before the remake was sent: its answer comes first and must not take the place of the item remade
+        if (!Gms2 && !p.IsGms2 && p.Kind == 4 && State == 3 && (locked || New != null)) return;
         SetInputEnabled(true);
+        selecting = false;
+        Answer(p, readBody);
+        if (bagMoved && State is not (0 or 3) && !closing) TakeBag();
+    }
+
+    void Answer(ChangeAttributesPacket p, Func<EquipItem, EquipItem> readBody)
+    {
         if (Gms2 || p.IsGms2)
         {
             switch (p.Kind)
@@ -751,7 +859,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         }
         State = 3;
         Cur = item;
-        Host.Invoke(Ani, "setLastItemGUID", Host.Obj(("lastItemGUID", item.Uid.ToString(CultureInfo.InvariantCulture))));
+        if (Native == null) Host.Invoke(Ani, "setLastItemGUID", Host.Obj(("lastItemGUID", item.Uid.ToString(CultureInfo.InvariantCulture))));
         New = Remade(Cur, readBody);
         SetRemakeCount(Cur, New);
         ShowRemakeResult(Cur, New);
@@ -788,7 +896,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         {
             Notice("s_itemremake_error_server_impossible");
             ReleaseSlotKeys();
-            Host.Invoke(Ani, "initEnchantSlot");
+            InitSlot();
             return;
         }
         ShowSelectedItem(item, p.Ingredients);
@@ -800,24 +908,22 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         State = 2;
         ReleaseSlotKeys();
         Cur = item;
-        var m = new List<(string, object)>
+        lastIngredients = ingredients;
+        var m = new RemakeInfo
         {
-            ("itemName", ColoredName(item)),
-            ("remakeCount", Fmt("s_itemremake_remake_count", item.Record?.RemakeCount ?? 0)),
-            ("enchantItem", BindItemToSlot(item, SelectedSlot, names198)),            // FUN_1412a0cd0
+            ItemName = ColoredName(item), Uid = item.Uid,
+            Count = Fmt("s_itemremake_remake_count", item.Record?.RemakeCount ?? 0),
+            EnchantItem = BindItemToSlot(item, SelectedSlot, names198),               // FUN_1412a0cd0
         };
         AddIngredients(m, item, ingredients);
-        string option = Tip.RemakeOptionText("s_itemremake_cur_random_option", item, RemakeMode, true, out int count);
-        bool enableLock = CanLockOptions(item, Model.Tables.ItemModels, Model.IsFeatureEnabled);
+        m.Option = Tip.RemakeOptionText("s_itemremake_cur_random_option", item, RemakeMode, true, out int count);
+        m.EnableLock = CanLockOptions(item, Model.Tables.ItemModels, Model.IsFeatureEnabled);
         OptionCount = count;
-        m.Add(("option", option));
-        m.Add(("optionCount", (uint)count));
-        m.Add(("guid", item.Uid.ToString(CultureInfo.InvariantCulture)));              // FUN_140719530
-        m.Add(("enableLock", enableLock));
-        Host.Invoke(Ani, "playEnchant", Host.Obj(m.ToArray()));
+        m.OptionCount = (uint)count;
+        if (Native != null) Native.Show(m); else Host.Invoke(Ani, "playEnchant", m.ToAs(Host));
         TalkModify?.Invoke(100);
         PlaySound?.Invoke("Enchant_ItemChoice");
-        if (Host.Child("remakeOptionInfo", Ani) is { } info)
+        if (Native == null && Host.Child("remakeOptionInfo", Ani) is { } info)
             foreach (var n in new[] { "m_debugBtnFillIngredientUnit", "m_debugBtnFillIngredient" })
                 if (Host.Child(n, info) is { } b) Host.Set(b, "visible", false);
     }
@@ -851,13 +957,13 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     {
         string stat0 = Tip.RemakeOptionText("s_itemremake_cur_random_option", cur, RemakeMode, true, out _);
         string stat1 = Tip.RemakeOptionText("s_itemremake_new_random_option", next, RemakeMode, true, out _);
-        Host.Invoke(Ani, "setEnchantResult", Host.Obj(
-            ("itemName", ColoredName(cur)),
-            ("remakeCount", Fmt("s_itemremake_remake_count", cur.Record?.RemakeCount ?? 0)),
-            ("binding", BindItemToSlot(cur, ResultSlot, names198)),
-            ("remakeStat0", stat0),
-            ("remakeStat1", stat1),
-            ("selectedStatIndex", 0)));
+        var m = new RemakeResult
+        {
+            ItemName = ColoredName(cur), Uid = cur.Uid, Before = stat0, After = stat1,
+            Count = Fmt("s_itemremake_remake_count", cur.Record?.RemakeCount ?? 0),
+            Binding = BindItemToSlot(cur, ResultSlot, names198),
+        };
+        if (Native != null) Native.Result(m); else Host.Invoke(Ani, "setEnchantResult", m.ToAs(Host));
         PlaySound?.Invoke("Enchant_Progress");
     }
 
@@ -866,6 +972,16 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     void OnRemakeError(ChangeAttributesPacket p)
     {
         if (State == 3 && p.Flag == 0) State = 2;
+        if (State == 4 && Cur != null && New != null)
+        {
+            // the new attributes were taken at once, and the server has not kept them: the item has its old ones again. The client
+            // goes on showing the new ones until the next login.
+            Store(Cur);
+            ResetSelection();
+            ReleaseSlotKeys();
+            InitSlot();
+            FillBag();
+        }
         string key = p.Code switch
         {
             1 => "s_itemremake_error_server_not_in_inven",
@@ -883,7 +999,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     // ---- IDragSlotOwner ----------------------------------------------------------------------------------------------
 
     public bool IsDragSlot(string name) => IsOwnSlot(name);
-    public void RefreshSlot(string name) { if (IsDragSlot(name)) Host.Push(name); }
+    public void RefreshSlot(string name) { if (!IsDragSlot(name)) return; if (Native != null) Native.SlotChanged(name); else Host.Push(name); }
     public void SlotDragStarted(string name) { }
     public void SlotDropUnresolved(string name) => RefreshSlot(name);
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner) => sourceOwner?.RefreshSlot(source);

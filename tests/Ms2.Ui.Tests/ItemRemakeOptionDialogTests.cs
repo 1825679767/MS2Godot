@@ -56,7 +56,11 @@ public class ItemRemakeOptionDialogTests
         public UiModel Model;
         public UiHost Host;
 
-        public Rig(bool gms2 = false)
+        /// <summary>The window the engine draws, null for the movie.</summary>
+        public RemakeWindowHost N;
+        public long Now = 1000;
+
+        public Rig(bool gms2 = false, bool native = false)
         {
             C.Gms2 = gms2;
             Packs();
@@ -77,13 +81,25 @@ public class ItemRemakeOptionDialogTests
             C.PlaySound += Sounds.Add;
             C.TalkModify += Talks.Add;
             C.Closed += () => ClosedCount++;
-            var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
+            C.Clock = () => Now;
+            if (native) N = new RemakeWindowHost(C);
+            var p = N?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
+            var rt = p.RT;
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
             Host = new UiHost(p, C, Model);
             Assert.That(Host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
             for (int i = 0; i < 10; i++) p.Tick();
         }
+
+        public void Run(int ticks) { for (int i = 0; i < ticks; i++) { Now += 17; N.Window.Advance(1 / 60.0); } }
+        public void Click(double x, double y) { N.Window.MouseDown(x, y); N.Window.MouseUp(x, y, false); }
+        public void Pick(int shown) { var (x, y) = RemakeWindow.SlotPlace(shown); Click(x + 30, y + 30); }
+        public void Press() => Click(RemakeWindow.ButtonX + 20, RemakeWindow.ButtonY + 20);
+        public void Set(int i) => Click(RemakeWindow.BoxX + 200, RemakeWindow.SetTop(i) + 60);
+        public void Error(byte flag, int code) => C.OnPacket(new ChangeAttributesPacket(5) { Flag = flag, Code = code }, null);
+        public void Rolled(long uid) => C.OnPacket(new ChangeAttributesPacket(1) { ApplyUid = uid, HasBody = true }, Body(4, (5, 7), (6, 8)));
+        public void Applied(long uid) => C.OnPacket(new ChangeAttributesPacket(2) { ApplyUid = uid, HasBody = true }, Body(4, (5, 7), (6, 8)));
 
         public string T(string key) => Model.Tables.Common(key);
         public string F(string key, params object[] a) => ClientFormat.Format(T(key), a);
@@ -103,7 +119,7 @@ public class ItemRemakeOptionDialogTests
 
         public Item AddGood(long uid, int rarity = 4) => Add(uid, rarity, false, (1, 10), (3, 12));
 
-        public void Open() { C.OnPacket(new ChangeAttributesPacket(6) { Result = 0 }, null); Sent.Clear(); }
+        public void Open() { if (N != null) C.BagChanged(); C.OnPacket(new ChangeAttributesPacket(6) { Result = 0 }, null); Sent.Clear(); }
 
         /// <summary>The server accepts the pick of <paramref name="uid"/> with the ingredients.</summary>
         public void Accept(long uid, params EnchantIngredient[] ing)
@@ -784,5 +800,221 @@ public class ItemRemakeOptionDialogTests
         r.C.Layout(1280, 720);
         Assert.That(Rt.ToNumber(r.Host.Get(e, "x")), Is.EqualTo(illustX - 0x50));
         Assert.That(Rt.ToNumber(r.Host.Get(e, "y")), Is.EqualTo(lowerCutY - h), "dialog bottom sits flush on lowerCutY");
+    }
+
+    /// <summary>The drawn window and the movie send the same for the same steps: open, pick, roll, choose, and the next roll.</summary>
+    [GameData]
+    [TestCase(0)]
+    [TestCase(1)]
+    public void TheDrawnWindowSendsWhatTheMovieSends(int set)
+    {
+        var movie = new Rig(); var drawn = new Rig(native: true);
+        foreach (var r in new[] { movie, drawn })
+        {
+            r.AddGood(41); r.AddGood(42);
+            r.C.BagChanged();
+            r.C.OnPacket(new ChangeAttributesPacket(6) { Result = 0 }, null);
+        }
+        movie.C.OnCallback("onSelectItem", new object[] { "41" });
+        drawn.Pick(0);
+        foreach (var r in new[] { movie, drawn }) r.C.OnPacket(new ChangeAttributesPacket(4) { Uid = 41, Ingredients = new() }, null);
+        drawn.Run(60);
+        movie.C.OnCallback("onClickRemake", new object[] { "41", -1.0 });
+        drawn.Press();
+        foreach (var r in new[] { movie, drawn }) r.Rolled(41);
+        movie.C.OnCallback("onEndRemakeAni", Array.Empty<object>());
+        drawn.Run(130);
+        drawn.Set(set);
+        movie.C.OnCallback("onClickApply", new object[] { (double)set });
+        drawn.Press();
+        Assert.That(drawn.Sent.Select(Hex), Is.EqualTo(movie.Sent.Select(Hex)));
+        Assert.That(drawn.Sounds, Is.EqualTo(movie.Sounds));
+        Assert.That(drawn.Talks, Is.EqualTo(movie.Talks));
+        Assert.That(drawn.Stored.Select(Stats), Is.EqualTo(movie.Stored.Select(Stats)));
+        Assert.That(drawn.N.Window.Phase, Is.EqualTo(RemakePhase.Applied));
+    }
+
+    [GameData]
+    [Test]
+    public void ASecondPressPaysNothingAndTheLateAnswerIsShownOnce()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41); r.AddGood(42);
+        r.Open();
+        r.Pick(0); r.Pick(0);
+        Assert.That(r.Sent, Has.Count.EqualTo(1));
+        r.Accept(41);
+        r.Run(60);
+        r.Press(); r.Press(); r.Pick(1);
+        r.Run(1200);
+        r.Press();
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "one remake, however long its answer takes");
+        Assert.That((r.N.Window.Phase, r.Stored.Count), Is.EqualTo((RemakePhase.Chosen, 0)), "no result before the answer");
+        r.Rolled(41);
+        r.Run(130);
+        Assert.That(r.N.Window.Phase, Is.EqualTo(RemakePhase.Choice));
+        r.Set(1);
+        r.Press();
+        Assert.That(r.Sent, Has.Count.EqualTo(2), "the choice goes once");
+        for (int i = 0; i < 3; i++) r.Press();
+        Assert.That(r.Sent, Has.Count.EqualTo(3), "the button then asks for the item again, which costs nothing");
+    }
+
+    [GameData]
+    [Test]
+    public void ARefusedRemakeGivesTheButtonBack()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41);
+        r.Open(); r.Pick(0); r.Accept(41); r.Run(60);
+        r.Press();
+        Assert.That(r.N.Window.ButtonOn, Is.False);
+        r.Error(0, 1);
+        r.Run(2);
+        Assert.That((r.N.Window.Phase, r.Stored.Count), Is.EqualTo((RemakePhase.Chosen, 0)));
+        Assert.That(r.Notices, Is.Not.Empty);
+        r.Press();
+        Assert.That(r.Sent, Has.Count.EqualTo(2), "it can be tried again");
+    }
+
+    /// <summary>A choice the server never answers does not hold the window.</summary>
+    [GameData]
+    [Test]
+    public void AChoiceWithoutAnswerIsGivenUp()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41); r.AddGood(42);
+        r.Open(); r.Pick(0);
+        Assert.That(r.C.Waits, Is.EqualTo(RemakeWait.Select));
+        r.Now += ItemRemakeOptionDialogController.AnswerMs;
+        Assert.That(r.C.Waits, Is.EqualTo(RemakeWait.None));
+        r.Pick(1);
+        Assert.That(r.Sent, Has.Count.EqualTo(2));
+    }
+
+    [GameData]
+    [Test]
+    public void ABagChangeIsTakenOver()
+    {
+        var r = new Rig(native: true);
+        var it = r.AddGood(41);
+        r.Open(); r.Pick(0); r.Accept(41, new EnchantIngredient(0, 0x60, 3)); r.Run(60);
+        string before = r.N.Window.Shown.Ingredients[0].Count;
+        r.ByTag[0x60] = 3;
+        r.AddGood(42);
+        r.C.BagChanged();
+        Assert.That(r.N.Window.Items, Has.Count.EqualTo(2));
+        Assert.That(r.N.Window.Shown.Ingredients[0].Count, Is.Not.EqualTo(before), "the material got since is counted");
+        Assert.That(r.N.Window.Frame, Is.EqualTo(RemakeWindowState.ChooseRest), "and nothing moves for it");
+        r.Bag.Remove(it); r.Inv.Remove(41);
+        r.C.BagChanged();
+        Assert.That((r.N.Window.Phase, r.N.Window.ButtonOn, r.N.Window.Items.Count), Is.EqualTo((RemakePhase.Empty, false, 1)), "the chosen item is gone");
+        Assert.That(r.Sent, Is.Empty);
+    }
+
+    /// <summary>During the film and the choice the list stays; what changed is taken over with the choice.</summary>
+    [GameData]
+    [Test]
+    public void ABagChangeWaitsForTheChoice()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41);
+        r.Open(); r.Pick(0); r.Accept(41); r.Run(60); r.Press();
+        r.AddGood(42);
+        r.C.BagChanged();
+        r.Rolled(41);
+        r.Run(130);
+        Assert.That((r.N.Window.Phase, r.N.Window.Items.Count), Is.EqualTo((RemakePhase.Choice, 1)));
+        r.Set(1); r.Press();
+        r.Applied(41);
+        Assert.That(r.N.Window.Items, Has.Count.EqualTo(2));
+    }
+
+    /// <summary>An item chosen a moment before the remake: its answer does not take the place of the item remade.</summary>
+    [GameData]
+    [Test]
+    public void TheAnswerToAnEarlierChoiceIsNotTaken()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41); r.AddGood(42);
+        r.Open(); r.Pick(0); r.Accept(41); r.Run(60); r.Press();
+        r.C.OnPacket(new ChangeAttributesPacket(4) { Uid = 42, Ingredients = new() }, null);
+        Assert.That(r.C.Cur.Uid, Is.EqualTo(41));
+        r.Rolled(41);
+        Assert.That(r.N.Window.Outcome.Uid, Is.EqualTo(41));
+    }
+
+    [GameData]
+    [Test]
+    public void ARefusedChoiceShowsTheOldValuesAgain()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41);
+        r.Open(); r.Pick(0); r.Accept(41); r.Run(60); r.Press(); r.Rolled(41); r.Run(130);
+        r.Set(1); r.Press();
+        Assert.That(Stats(r.Stored[^1]), Is.EqualTo("5=7,6=8"));
+        r.Error(0, 1);
+        Assert.That(Stats(r.Stored[^1]), Is.EqualTo("1=10,3=12"));
+        Assert.That(r.N.Window.Phase, Is.EqualTo(RemakePhase.Empty));
+    }
+
+    /// <summary>The box before a remake with a kept attribute: asked once, no sends nothing, yes sends once, another item takes it
+    /// back, Escape closes nothing under it.</summary>
+    [GameData]
+    [Test]
+    public void TheBoxBeforeARemakeIsAskedOnce()
+    {
+        var before = MessageBoxQueue.Layer;
+        var layer = new MessageBoxController();
+        var r = new Rig(native: true);
+        r.ByTag[0x66] = 1;
+        r.Model.Features.UnionWith(new[] { 0x89, 0x8a, 0x8b });
+        r.AddGood(41); r.AddGood(42);
+        r.C.ShowData = b => { r.Boxes.Add(b); MessageBoxQueue.Show(b); };
+        r.C.CloseBox = b => { r.Taken.Add(b); MessageBoxQueue.Withdraw(b); };
+        try
+        {
+            HudTests.Load(layer, HudTests.Model());
+            MessageBoxQueue.Layer = layer;
+            r.Open(); r.Pick(0); r.Accept(41); r.Run(60);
+            var (x, y) = r.N.Window.LockPlace(0);
+            r.Click(x + 12, y + 9);
+            Assert.That(r.N.Window.Locked, Is.Zero);
+            r.Press(); r.Press();
+            Assert.That((r.Boxes.Count, r.Sent.Count), Is.EqualTo((1, 0)));
+            r.Pick(1);
+            Assert.That(r.Taken, Is.EqualTo(r.Boxes), "another item takes the box back");
+            r.Accept(41); r.Run(60);
+            var (x2, y2) = r.N.Window.LockPlace(0);
+            r.Click(x2 + 12, y2 + 9);
+            r.Press();
+            var box = r.Boxes[^1];
+            box.Callback(1, box); MessageBoxQueue.Withdraw(box);
+            Assert.That(r.Sent, Is.Empty, "no");
+            r.Press();
+            box = r.Boxes[^1];
+            box.Callback(0, box); MessageBoxQueue.Withdraw(box);
+            r.Press();
+            Assert.That((r.Boxes.Count, r.Sent.Count), Is.EqualTo((3, 1)), "yes sends once");
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(1);
+            MessageBoxQueue.Layer = before;
+        }
+    }
+
+    [GameData]
+    [Test]
+    public void EscapeDoesNotLeaveAnOpenChoice()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41);
+        r.Open(); r.Pick(0); r.Accept(41); r.Run(60); r.Press(); r.Rolled(41); r.Run(130);
+        Assert.That((r.C.EscapeKey(), r.ClosedCount), Is.EqualTo((true, 0)));
+        r.Press();
+        r.C.EscapeKey();
+        r.C.Close();
+        Assert.That(r.ClosedCount, Is.EqualTo(1));
     }
 }
