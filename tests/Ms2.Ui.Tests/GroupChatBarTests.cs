@@ -144,4 +144,18 @@ public class GroupChatBarTests
         Assert.That(log.Scroll.First, Is.EqualTo(log.Scroll.Last));
         Assert.That(log.Offset + log.Room, Is.EqualTo(log.Length).Within(1e-6));
     }
+
+    /// <summary>The original's balloon keeps one line's height and cuts the rest of a long message; ours shows all of it.</summary>
+    [TestCase("other")]
+    [TestCase("me")]
+    public void ABalloonGrowsWithALongMessage(string frame)
+    {
+        var log = new GroupTalkLog { Room = 200 };
+        log.LayWith((text, room) => new(new LaidLine(text), room, text == "long" ? 90 : 18));
+        foreach (string text in new[] { "short", "long", "short" }) log.Add(new GroupChatLine(frame, text, "", "Al", false));
+        var (first, tall, next) = (log.Entries[0], log.Entries[1], log.Entries[2]);
+        Assert.That(tall.Balloon.H - first.Balloon.H, Is.GreaterThan(60));
+        Assert.That(tall.Field.Y + tall.Field.H, Is.LessThanOrEqualTo(tall.Balloon.Y + tall.Balloon.H), "the text stands within");
+        Assert.That(next.Top, Is.GreaterThanOrEqualTo(tall.Balloon.Y + tall.Balloon.H), "the next message begins below");
+    }
 }

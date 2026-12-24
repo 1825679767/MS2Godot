@@ -330,7 +330,7 @@ public partial class ChatLookDriver : Node
         int id = side.GroupId;
         side.SetMinimized(false);
         for (int i = 0; i < 9; i++)
-            GroupBar.QueueTalkLog(id, i % 3 == 0 ? "Hero" : "Friend", i % 4 == 0 ? "Line " + i + ", long enough for a second line." : "Line " + i);
+            GroupBar.QueueTalkLog(id, i % 3 == 0 ? "Hero" : "Friend", "Line " + i);
         await Frames(5);
         looked = () => Groups.First(g => g.Side.GroupId == id).Movie;
         above = 8;
@@ -338,9 +338,16 @@ public partial class ChatLookDriver : Node
         Task Still() => Task.CompletedTask;
         const double alone = GroupChatWindow.BaseWidth, both = alone + GroupChatWindow.MembersWidth;
         await Look("group", alone, Still);
-        await Look("group-over", alone, async () => { At(296, 21); await Frames(3); });
+        // a window slides into place when it opens, and a tooltip stays where it was called
+        await Look("group-over", alone, async () => { await Seconds(0.6); At(296, 21); await Frames(3); });
         await Look("group-members", both, () => Click(268, 21), () => Click(268, 21));
         await Look("group-invite", both, async () => { await Click(268, 21); At(420, 66); await Frames(3); }, () => Click(268, 21));
+        await Look("group-invite-down", both, async () =>
+        {
+            await Click(268, 21);
+            At(420, 66);
+            First.Movie.Player.MouseButton(true);
+        }, async () => { At(600, 600); First.Movie.Player.MouseButton(false); await Click(268, 21); });
 
         looked = () => (MovieDialog)Get(hud, "groupMessenger");
         async Task Bar(string name, Func<Task> steps, Func<Task> back = null)

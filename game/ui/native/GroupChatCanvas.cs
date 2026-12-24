@@ -18,16 +18,16 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
     const string Close = "groupmessenger_btn_close", List = "groupmessenger_btn_grouplist", Minimize = "groupmessenger_btn_minimize";
     const string Config = "groupmessenger_btn_config", Resize = "groupmessenger_btn_resize", Invite = "groupmessenger_btn_invite", Emoticon = "groupmessenger_btn_chat_emoticon";
     const string Preview = "groupmessenger_chat_emoticon_preview", Favorite = "groupmessenger_chat_emoticon_preview_favorite_button", Push = "groupmessenger_btn_push_chat_emoticon";
-    static readonly string[] Buttons = { Close, List, Minimize, Config, Resize, Invite, Emoticon, Push, Thumb10 };
+    static readonly string[] Buttons = { Close, List, Minimize, Config, Resize, Emoticon, Push, Thumb10 }, States = { "up", "over", "down" };
 
     const int StateStep = 10, OtherFrame = 10, MineFrame = 20, MembersOpen = 10, InputFocused = 40, FavoriteOn = 40;
     const double LateStep = 0.5;
-    const float LineAlpha = 0.7f, LineWidth = 223;
+    const float LineAlpha = 0.7f, LineWidth = 223;   // the darkness of a line between two members; the head's is full
 
     static readonly StringName NodeName = "GroupChatCanvas";
     static readonly Func<string, string, bool> Unnamed = (name, _) => string.IsNullOrEmpty(name);
     // where a profile picture lies in its ground, and how large it is
-    static readonly Rect2 IconPlace = new(2, 2, 40, 40), UserIconPlace = new(8.1f, 6.8f, 40, 40);
+    static readonly Rect2 IconPlace = new(2, 2, 40, 40), UserIconPlace = new(8, 7, 36, 36);
     // a member's row is stretched to the list's width, which moves its texts
     static readonly Vector2 UserTextShift = new(1.2f, 0);
     // the shade over a member who is away is a plain filled shape, which is no picture; the portrait below it is darker still
@@ -37,7 +37,8 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
     readonly GroupChatWindow win;
     readonly Func<HtmlImage, TextNode.ImageBox> box;
 
-    DrawLayer frame, log, scroll, buttons, members, input, preview, previewImage;
+    DrawLayer frame, log, scroll, buttons, inviteLight, members, input, preview, previewImage;
+    Part invite;
     NativeFieldView field;
     PictureText groupName, userCount, inputText, senderName, memberName, memberJob, inviteText;
     readonly PictureText[] talkText = new PictureText[2];   // a notice's, a message's
@@ -60,6 +61,11 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
         pics.Fitted(Dialog, "m_panel1", 0, new Vector2((float)GroupChatWindow.BaseWidth, (float)GroupChatWindow.BaseHeight));
         foreach (string symbol in Buttons)
             for (int state = 0; state < 3; state++) pics.Part(symbol, "ground", Unnamed, state * StateStep, Transform2D.Identity);
+        foreach (string state in States)
+        {
+            var (first, end) = pics.State(Invite, state);
+            for (int f = first; f <= end; f++) { pics.Part(Invite, "ground", Unnamed, f, Transform2D.Identity); pics.Get(Invite, f); }
+        }
         pics.Part(Input, "ground", Unnamed, 0, Transform2D.Identity);
         pics.Part(Input, "ground", Unnamed, InputFocused, Transform2D.Identity);
         foreach (int f in new[] { 0, OtherFrame, MineFrame }) pics.Get(Balloon, f);
@@ -88,6 +94,8 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
         scroll = NewLayer();
         input = NewLayer();
         buttons = NewLayer();
+        invite = NewPart(Invite, 0, DrawInvite);
+        inviteLight = NewLayer(true);
         members = NewLayer();
         field = new NativeFieldView(this, NewLayer().Id, 0, text, win.Field);
         preview = NewLayer();
@@ -134,8 +142,13 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
     // a box of the dialog as large as its place
     void Box(DrawLayer l, string child, in ChatRect r, int at = 0) => DrawPicture(l, pics.Fitted(Dialog, child, at, Size(r)), At(r));
 
-    void Line(DrawLayer l, in ChatRect r, float alpha = 1) =>
-        pics.Fitted(User, "m_splitLine", 0, Size(r)).Draw(l.Id, At(r), new Color(1, 1, 1, alpha));
+    void Line(DrawLayer l, in ChatRect r, float alpha = 1)
+    {
+        var line = pics.Fitted(User, "m_splitLine", 0, Size(r));
+        // the darkness replaces the one the picture is placed with
+        float own = line.Quads.Count > 0 && line.Quads[0].Mul.A > 0 ? line.Quads[0].Mul.A : 1;
+        line.Draw(l.Id, At(r), new Color(1, 1, 1, alpha / own));
+    }
 
     // ---- the window
 
@@ -144,12 +157,13 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
         frame.Clear();
         Box(frame, "m_panel1", win.Panel);
         Box(frame, "m_panel2", win.Paper);
+        // the line runs on over the ground of the members
+        if (win.Header.Members) Box(frame, "m_panel3", win.MemberGround, MembersOpen);
         Line(frame, win.SplitLine);
         DrawWrapped(frame, groupName with { Rect = R(win.NameRect) }, win.Header.Name, Vector2.Zero);
         DrawText(frame, userCount with { Rect = R(win.CountRect) }, win.Header.UserCount, Vector2.Zero);
         Box(frame, "m_scrollbg1", win.ScrollGround);
         if (!win.Header.Members) return;
-        Box(frame, "m_panel3", win.MemberGround, MembersOpen);
         Box(frame, "m_scrollbg2", win.MemberScrollGround, MembersOpen);
         Box(frame, "m_splitLine", win.MemberLine, MembersOpen);
     }
@@ -162,12 +176,20 @@ public sealed partial class GroupChatCanvas : NativeWindowCanvas
         Button(List, GroupPart.List, win.ListButtonRect);
         Button(Minimize, GroupPart.Minimize, win.MinimizeRect);
         if (win.EmoticonOffered) Button(Emoticon, GroupPart.Emoticon, win.EmoticonRect);
-        if (!win.Header.Members) return;
+        if (!win.Header.Members) { Hide(invite); inviteLight.Clear(); return; }
         Button(Config, GroupPart.Config, win.ConfigRect);
-        Button(Invite, GroupPart.Invite, win.InviteRect);
-        int state = Frame(GroupPart.Invite);
-        var t = pics.Get(Invite, state).Texts is { Count: > 0 } texts ? texts[0] : inviteText;
-        DrawText(buttons, t, win.InviteLabel, At(win.InviteRect));
+        Show(invite, States[win.StateOf(GroupPart.Invite)]);
+    }
+
+    /// <summary>The invite button: its lit ground comes up over some frames, its caption changes at once.</summary>
+    void DrawInvite(Part p)
+    {
+        var at = At(win.InviteRect);
+        var ground = Ground(Invite, p.Frame);
+        DrawPicture(p.Layer, ground, at);
+        inviteLight.Clear();
+        DrawPicture(inviteLight, ground, at, add: true);
+        DrawText(p.Layer, pics.Get(Invite, p.Frame).Texts is { Count: > 0 } texts ? texts[0] : inviteText, win.InviteLabel, at);
     }
 
     void Button(string symbol, GroupPart part, in ChatRect r) => DrawPicture(buttons, Ground(symbol, Frame(part)), At(r));
