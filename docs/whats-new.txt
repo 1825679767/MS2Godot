@@ -19,6 +19,8 @@ en: New characters in a one-piece starter outfit no longer show trousers under i
 ko: \uD55C \uBC8C\uB85C \uB41C \uC2DC\uC791 \uC758\uC0C1 \uC544\uB798\uC5D0 \uBC14\uC9C0\uAC00 \uB354 \uC774\uC0C1 \uBCF4\uC774\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
 en: Global servers: items, boxes, homes, guilds, the market and dungeon results follow the rules of the global game.
 ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uC544\uC774\uD15C, \uC0C1\uC790, \uC9D1, \uAE38\uB4DC, \uB9C8\uCF13, \uB358\uC804 \uACB0\uACFC\uAC00 \uAE00\uB85C\uBC8C \uBC84\uC804\uC758 \uADDC\uCE59\uC744 \uB530\uB985\uB2C8\uB2E4.
+en: Global servers: items in shops, boxes and previews show all their values and are compared with what you wear.
+ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uC0C1\uC810, \uC0C1\uC790, \uBBF8\uB9AC\uBCF4\uAE30\uC758 \uC544\uC774\uD15C\uC774 \uBAA8\uB4E0 \uB2A5\uB825\uCE58\uB97C \uD45C\uC2DC\uD558\uACE0 \uCC29\uC6A9 \uC911\uC778 \uC7A5\uBE44\uC640 \uBE44\uAD50\uD569\uB2C8\uB2E4.
 
 [2026-12-24]
 en: On phones the controls are reduced: a large attack button, six skills on four pages, a small map. Options, Touch brings all of them back.
