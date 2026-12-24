@@ -76,6 +76,11 @@ public sealed class PhonePart
     public bool Chosen, Marked, Lit;
     /// <summary>Its content begins where that of the others in its column does (<see cref="PhoneKit.LineUp"/>).</summary>
     public bool Lined;
+    /// <summary>A round part: a finger hits it only inside its circle, and its frames are round.</summary>
+    public bool Round;
+    /// <summary>A tap on it works while a place is waited for, and the wait goes on (<see cref="PhoneWindow.IsPlacing"/>): it leads
+    /// to more places.</summary>
+    public bool Keeps;
     /// <summary>A dot at the top right corner: something new is in there.</summary>
     public bool Dot;
     /// <summary>The label as it was asked for, with its text size (0 = no label).</summary>
@@ -83,6 +88,15 @@ public sealed class PhonePart
     public int LabelSize;
 
     public bool Off => Why != null;
+
+    /// <summary>The point lies on the part.</summary>
+    public bool Takes(double x, double y)
+    {
+        if (!Box.Has(x, y)) return false;
+        if (!Round) return true;
+        double dx = (2 * (x - Box.X) - Box.W) / Box.W, dy = (2 * (y - Box.Y) - Box.H) / Box.H;
+        return dx * dx + dy * dy <= 1;
+    }
 }
 
 /// <summary>A list in an area: its view, and its parts in the list's own coordinates (from the view's corner, before it moved).</summary>
@@ -104,7 +118,7 @@ public sealed class PhoneList
     {
         if (!View.Has(x, y)) return null;
         double lx = x - View.X, ly = y - View.Y + Scroll.Offset;
-        for (int i = Parts.Count - 1; i >= 0; i--) if (Parts[i].Box.Has(lx, ly)) return Parts[i];
+        for (int i = Parts.Count - 1; i >= 0; i--) if (Parts[i].Takes(lx, ly)) return Parts[i];
         return null;
     }
 
@@ -142,7 +156,7 @@ public sealed class PhoneArea
 
     public PhonePart At(double x, double y)
     {
-        for (int i = Parts.Count - 1; i >= 0; i--) if ((Parts[i].Tap != null || Parts[i].Slide != null) && Parts[i].Box.Has(x, y)) return Parts[i];
+        for (int i = Parts.Count - 1; i >= 0; i--) if ((Parts[i].Tap != null || Parts[i].Slide != null) && Parts[i].Takes(x, y)) return Parts[i];
         return List?.At(x, y);
     }
 

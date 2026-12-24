@@ -36,15 +36,7 @@ public partial class HudScene
     /// <summary>OnRightMouseDown at a window position; true when a menu was opened.</summary>
     bool OnFieldRightMouseDown(Vector2 at)
     {
-        if (hudModel == null || Ms2.Ui.InputBlock.SceneHeld || Ms2.Ui.InputBlock.PhotoModeActive) return false;
-        if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return false;
-        // FUN_141a8b910 (:3923): not in states 0x3f and 0xe
-        if (me.ClientStateId is 0x3f or 0xe) return false;
-        var camera = GetViewport().GetCamera3D();
-        if (camera == null) return false;
-        var live = Ms2Godot.Net.LiveSession.Instance;
-        // the sub-scene 0x620001f opens nothing (:3633)
-        if (live?.Guide?.World.SubSceneId == 0x620001f) return false;
+        if (!FieldPopupAllowed(out var me, out var camera)) return false;
         var space = me.GetWorld3D().DirectSpaceState;
         var from = camera.ProjectRayOrigin(at);
         var to = from + camera.ProjectRayNormal(at) * 20000f;
@@ -56,6 +48,18 @@ public partial class HudScene
                 id => OpenFieldPcPopup(menu, me, id))) return true;
         menu.ClosePopup();                                          // ClosePopupMenu (:3690)
         return false;
+    }
+
+    bool FieldPopupAllowed(out Player me, out Camera3D camera)
+    {
+        (me, camera) = (null, null);
+        if (hudModel == null || Ms2.Ui.InputBlock.SceneHeld || Ms2.Ui.InputBlock.PhotoModeActive) return false;
+        me = GetTree().GetFirstNodeInGroup(Player.Group) as Player;
+        // FUN_141a8b910 (:3923): not in states 0x3f and 0xe
+        if (me == null || me.ClientStateId is 0x3f or 0xe) return false;
+        camera = GetViewport().GetCamera3D();
+        // the sub-scene 0x620001f opens nothing (:3633)
+        return camera != null && Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId != 0x620001f;
     }
 
     static Vector3 InstancePosition(ulong id) => GodotObject.InstanceFromId(id) is Node3D n ? n.GlobalPosition : default;
@@ -80,9 +84,14 @@ public partial class HudScene
         }
         if (live?.PopupTargetOf(id, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } t)
             return false;
-        t.Target.AccountId = live.OtherUserInField(t.Target.CharacterId)?.AccountId ?? 0;
-        menu.OpenOnFieldPc(t.ObjectId, 2, t.Target);
+        OpenOtherPlayerPopup(menu, t.ObjectId, t.Target);
         return true;
+    }
+
+    static void OpenOtherPlayerPopup(PopupMenuController menu, int objectId, PopupMenuTarget target)
+    {
+        target.AccountId = Ms2Godot.Net.LiveSession.Instance?.OtherUserInField(target.CharacterId)?.AccountId ?? 0;
+        menu.OpenOnFieldPc(objectId, 2, target);
     }
 
     /// <summary>FUN_141a8ab90 for a pet (GetTargetKind 5): false when the collider is no pet's or another pet's owner is not

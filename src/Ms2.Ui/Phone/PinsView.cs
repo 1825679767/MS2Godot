@@ -40,12 +40,14 @@ public sealed class PinsView : SmallWindow
         HintMouse = "Shift+click on the minimap sets a pin there.", HintTouch = "Choose a pin to rename or remove it.",
         HintPlace = "\"Pin my place\" sets a pin where you stand.",
         Added = "The pin is set.", Renamed = "Renamed.", Removed = "Removed.";
-    const int Columns = 3, Rows = MapPins.MaxPerMap / Columns, Cell = 144, Gap = 16, NoteHeight = 140;
+    const int Columns = 3, Rows = MapPins.MaxPerMap / Columns, Gap = 16, NoteHeight = 140;
     const int GridHeight = Rows * Cell + (Rows + 1) * Gap;
 
     public override int ReferenceWidth => 1700;
     public override int ReferenceHeight => TitleBar + Gap + GridHeight + 3 * Gap + 2 * Cell + NoteHeight + Gap + Edge;
     protected override string Title => Heading;
+    protected override int CellRows => Rows + 2;
+    protected override int Spare => NoteHeight - 80;
     public override int FieldLength => MapPins.MaxNameLength;
     protected override string FirstFocus => chosen != null ? "pin " + IndexOf(chosen) : "add";
 
@@ -58,7 +60,7 @@ public sealed class PinsView : SmallWindow
 
     protected override void Build()
     {
-        int cell = M.S(Cell), gap = M.Gap;
+        int cell = CellHeight, gap = M.Gap;
         var grid = Grid(Rows, cell);
         Parts.Add(new PhonePart { Name = "list", Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = grid });
         if (pins.Count == 0)

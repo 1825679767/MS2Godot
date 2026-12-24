@@ -15,18 +15,21 @@ public sealed partial class RemoteLayer
     public (int ObjectId, PopupMenuTarget Target)? PopupTargetOf(ulong colliderId, Func<long, string, string> profileImage)
     {
         foreach (var r in users.Values)
-        {
-            if (r.Pc == null || r.Pc.Body.GetInstanceId() != colliderId) continue;
-            return (r.ObjectId, new PopupMenuTarget
-            {
-                World = r.Pc.Position,
-                Level = r.Level, CharacterId = r.CharacterId, Image = profileImage(r.CharacterId, r.Picture ?? ""),
-                Name = r.Name ?? "", Alive = !r.Pc.States.Dead, Online = true, JobGroup = r.Pc.JobGroup, JobCode = r.Job,
-                Trophy = ProxyTrophy?.Invoke(r.ObjectId) ?? 0,
-            });
-        }
+            if (r.Pc != null && r.Pc.Body.GetInstanceId() == colliderId) return (r.ObjectId, PopupTargetOf(r, profileImage));
         return null;
     }
+
+    /// <summary>The same by the player's object id; null when it is not in the field.</summary>
+    public PopupMenuTarget PopupTargetOf(int objectId, Func<long, string, string> profileImage) =>
+        users.TryGetValue(objectId, out var r) && r.Pc != null ? PopupTargetOf(r, profileImage) : null;
+
+    PopupMenuTarget PopupTargetOf(Remote r, Func<long, string, string> profileImage) => new()
+    {
+        World = r.Pc.Position,
+        Level = r.Level, CharacterId = r.CharacterId, Image = profileImage(r.CharacterId, r.Picture ?? ""),
+        Name = r.Name ?? "", Alive = !r.Pc.States.Dead, Online = true, JobGroup = r.Pc.JobGroup, JobCode = r.Job,
+        Trophy = ProxyTrophy?.Invoke(r.ObjectId) ?? 0,
+    };
 
     /// <summary>A proxy's trophy sum by object id (CProxyGameObject::GetTally()->Sum()); null without a proxy. The live session's own
     /// tally by default, replaceable by a check.</summary>

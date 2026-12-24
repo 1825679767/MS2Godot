@@ -330,7 +330,7 @@ public partial class PhoneChatDriver : Node
         await Frames(3);
         Check(Chat.IsOpen && !MovieDialog.IsViewShown(movie), "the event's entrance comes over the chat that opens");
         portal.OnPacket(new Ms2.Net.Packets.GlobalPortalPacket.End());
-        await Seconds(0.2);
+        await Seconds(0.5);      // it fades
         Check(Get<MovieDialog>("globalPortalMovie") == null, "the event's end leaves its entrance");
     }
 

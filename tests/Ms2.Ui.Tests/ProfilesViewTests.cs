@@ -7,7 +7,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The window of the settings profiles: where its parts stand, and what its buttons do and ask.</summary>
 public class ProfilesViewTests
 {
-    sealed class Host : IProfilesHost
+    internal sealed class Host : IProfilesHost
     {
         public readonly List<SettingsProfile> Saved = new();
         public readonly List<string> Did = new();
@@ -50,7 +50,7 @@ public class ProfilesViewTests
         if (v.Stale) v.Lay(Kit());
     }
 
-    static Host With(int count)
+    internal static Host With(int count)
     {
         var h = new Host();
         for (int i = 0; i < count; i++) h.Saved.Add(new SettingsProfile("Set " + i, i % 2 == 0, i + ".zip"));
