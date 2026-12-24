@@ -23,6 +23,7 @@ namespace Ms2Godot.Tests;
 ///   moves nothing, a tap on the dark closes nothing, and a tap beside the X closes them;
 /// - a long press on a ware of the shop shows its tooltip and one with a double click its small menu, and buys nothing;
 /// - two windows that belong together stand side by side;
+/// - the field's name waits while a phone's own window has the whole screen;
 /// - a tapped text field stands over the keyboard, and loses the focus with it;
 /// - the back key closes the windows one by one, then opens the game menu and closes that;
 /// - a window the client draws under the HUD lies over the chat, the minimap and the rest of it, and only while it is large;
@@ -259,6 +260,11 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         Check(BagNow() is { Native: PhoneBagWindow } && PhoneWindows.Covers, "the bag alone is not the phone's");
         Check(Of<InventoryController>() is { Fitted: null, Dimmed: false } && Of<MyInfoController>() is { Fitted: null, Dimmed: false }, "the phone's bag is enlarged or darkened");
+        // a move's field name comes over every window: it waits until the screen is the field's again
+        var namePending = typeof(HudScene).GetField("fieldNamePending", Private)!;
+        namePending.SetValue(hud, true);
+        yield return 5;
+        Check((bool)namePending.GetValue(hud), "the field's name is shown over the phone's bag");
         if (BagNow() is { Native: PhoneBagWindow } alone)
         {
             alone.ShowTab(2);
@@ -294,6 +300,7 @@ public partial class PhoneWindowsDriver : Node
             Back();
             yield return Settle;
             Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
+            Check(!(bool)namePending.GetValue(hud), "the field's name does not come after the phone's bag");
             Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
         }
 
