@@ -1068,8 +1068,10 @@ public partial class FieldContents : Node3D
                         && Ms2Godot.Net.LiveSession.Instance is { } hls && hls.PollHoldPc();
                     bool onTree = !before && !onLift && !onBoard && !onBanner && !onReactor && !onHoldPc
                         && Ms2Godot.Net.LiveSession.Instance is { } tws && tws.PollTreeWatering(playerMs2);
+                    bool onPickUp = !before && !onLift && !onBoard && !onBanner && !onReactor && !onHoldPc && !onTree
+                        && Ms2Godot.Net.LiveSession.Instance is { } pls && pls.PollPickUp();
                     var polled = Ms2.Ui.ActionKeyPoll.Pick(onInteract, onPortal, onTalk, onLift, onBoard, onReactor, onHoldPc, onTree,
-                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube, banner: onBanner);
+                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube, banner: onBanner, pickUp: onPickUp);
                     // the hold (6) is polled inside the interact part, between gathering (4) and quest user find (7)
                     if (onInteract && Ms2Godot.Net.LiveSession.Instance is { HoldPolled: true })
                         polled = Ms2.Ui.ActionKeyTarget.Hold;

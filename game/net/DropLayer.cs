@@ -564,6 +564,25 @@ public sealed partial class DropLayer : Node3D
         }
     }
 
+    /// <summary>The item id of the nearest drop the get key would take now (WorldService::FindNearestDropItem(1, 0)), 0 for none.</summary>
+    public int NearestItem()
+    {
+        if (drops.Count == 0 || PlayerPosition() is not { } me) return 0;
+        uint now = Clock();
+        int item = 0;
+        float nearest = float.MaxValue;
+        foreach (var d in drops.Values)
+        {
+            var p = d.Packet;
+            float distance = (me - d.Motion.Position).Length();
+            if (distance >= nearest || !DropPickup.Eligible(d.Motion.State, now, globalUntil, d.LastRequest, d.FadeUntil, distance,
+                    p.IsMeso ? constants.MoneyMaxLength : d.Set.MaxLength, p.IsPickupAllowed(ownCharacterId))) continue;
+            nearest = distance;
+            item = p.ItemId;
+        }
+        return item;
+    }
+
     /// <summary>
     /// CPet::FUN_140b10400 (unit_140b0f4c0_petactor.cpp:454) from the own pet's frame (CPet::vfunc_53, :302): with its row, every
     /// 100 ms (m_tm1068), while its emotion is battle, the pet asks for a drop (<see cref="PetAsk"/>).
