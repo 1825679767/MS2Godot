@@ -163,4 +163,41 @@ public class ChatWindowHostTests
         Shut(host);
         Assert.That(chat.Native, Is.Null);
     }
+
+    /// <summary>The handle stands at the upper right corner: the window grows to the right and up, its lower left corner stays.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void TheHandleKeepsTheLowerLeftCorner(bool ours)
+    {
+        var host = Open(ours);
+        var entity = (AsMovieClip)chat.FindEntity();
+        (entity.x, entity.y) = (300, 500);
+        var p = host.Player;
+        double hx, hy;
+        if (ours)
+        {
+            var r = drawn.Window.ResizeRect;
+            (hx, hy) = entity.LocalToGlobal(r.X + r.W / 2, r.Y + r.H / 2);
+        }
+        else
+        {
+            var b = ((AsDisplayObject)entity.getChildByName("m_resize")).GetBounds((AsDisplayObject)p.Root);
+            (hx, hy) = (b.X + b.W / 2, b.Y + b.H / 2);
+        }
+        double w = entity.width, h = entity.height, bottom = entity.y + h;
+        p.MouseMove(hx, hy);
+        p.MouseButton(true);
+        for (int i = 1; i <= 5; i++) { p.MouseMove(hx + 10 * i, hy - 8 * i); p.Tick(); }
+        p.MouseButton(false);
+        for (int i = 0; i < 5; i++) p.Tick();
+        Assert.That(new[] { entity.x, entity.width - w, entity.height - h, entity.y + entity.height }, Is.EqualTo(new[] { 300, 50, 40, bottom }).Within(2));
+
+        p.MouseMove(hx + 50, hy - 40);
+        p.MouseButton(true);
+        for (int i = 1; i <= 5; i++) { p.MouseMove(hx + 50, hy - 40 + 100 * i); p.Tick(); }
+        p.MouseButton(false);
+        for (int i = 0; i < 5; i++) p.Tick();
+        Assert.That(new[] { entity.x, entity.height, entity.y + entity.height }, Is.EqualTo(new[] { 300, ChatWindow.MinHeight, bottom }).Within(2), "no lower than it may be");
+    }
 }
