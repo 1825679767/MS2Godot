@@ -102,6 +102,7 @@ public sealed class ServerKeyTable {
         UsesDefaultKeys = false;
         Bindings = Array.Empty<KeyBinding>();
         PageNotified = false;
+        SelectAsked = false;
         CurrentPage = 0;
     }
 

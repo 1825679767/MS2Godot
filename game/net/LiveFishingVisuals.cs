@@ -257,7 +257,7 @@ public sealed class LiveFishingVisuals
             if (entry == null) { GD.PushWarning($"fishing cursor: {resourceKey} path '{path}'"); return null; }
             if (Array.IndexOf(builder.TextureArchives, CubeGuide.Archive) < 0)
                 builder.TextureArchives = [.. builder.TextureArchives, CubeGuide.Archive];
-            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, CubeGuide.Archive, entry));
+            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, CubeGuide.Archive, entry), started: false);
             // Unk_FishLine::CreateGuide (fishingmanager.cpp:277-293) attaches CNifCubeGuide without vfunc_8(0.5f) alpha
             var fx = new EffectInstance(scene, builder, 1e7f, 1) { FileSpace = Transform3D.Identity, Name = nodeName, Visible = false };
             cursorRoot.AddChild(fx);

@@ -109,7 +109,7 @@ public class AnimatedWeaponCubeSweepTests
             KfAnimation anim;
             try { anim = KfAnimation.FromControllers(nif, loopWhenAnyLoops: true); } catch (Exception) { anim = null; }
             bool particles;
-            try { particles = EffectScene.LoadParticlesOnly(nif) != null; } catch (Exception) { particles = false; }
+            try { particles = EffectScene.LoadParticlesOnly(nif, started: false) != null; } catch (Exception) { particles = false; }
             return (SelfAnimation.MovesModel(anim, md), particles);
         }
         catch (Exception) { return (null, false); }

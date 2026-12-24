@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using Ms2.Quest;
 using System.Globalization;
 using Ms2.Net;
@@ -102,6 +103,17 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
     /// <summary>GetTickCountMs2() in ms for UIGroupMessenger::vfunc_15 profile update debounce (10 s).</summary>
     public Func<long> TickMs = () => Environment.TickCount64;
+    /// <summary>The chat that takes this movie's place on a phone (<see cref="PhoneChatHost"/>), which gives the clip; null with the movie.</summary>
+    internal Func<UiHost, AsObject> Opening;
+    /// <summary>A line was added to a chat's log (<see cref="AddTalkLog"/>), after its window got it: the chat's id.</summary>
+    public event Action<int> LineAdded;
+    /// <summary>A chat the player made has its window (<see cref="OnChatCreated"/>).</summary>
+    public event Action<GroupMessengerController> ChatOpened;
+
+    public override AsObject FindEntity() => Opening != null ? Opening(Host) : Native?.Open(Host) ?? base.FindEntity();
+
+    /// <summary>The bar drawn by the engine (<see cref="GroupChatBarHost"/>) in its movie's place; null with the movie.</summary>
+    public IGroupBarView Native { get; internal set; }
 
     /// <summary>The open windows by slot.</summary>
     public IReadOnlyCollection<GroupMessengerController> Windows => windows.Values;
@@ -122,8 +134,17 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     /// </summary>
     public override void Layout(double stageW, double stageH)
     {
+        if (Opening != null) return;      // the phone's chat covers the stage, its places come from the screen
         Host.Align(Host.Entity, alignType, (int)offsetX, (int)offsetY);
         (alignType, offsetX, offsetY) = AlignFromPlace(Host, alignType, offsetX, offsetY);
+    }
+
+    /// <summary>The bar's place is kept for the one that is drawn after it (the movie or <see cref="GroupChatBarHost"/>).</summary>
+    protected internal override void OnUnload()
+    {
+        if (Opening == null && Host is { Player: not null, Entity: not null })
+            (alignType, offsetX, offsetY) = AlignFromPlace(Host, alignType, offsetX, offsetY);
+        base.OnUnload();
     }
 
     /// <summary>UIDialog::FUN_141926620 (uidialog.cpp:1056).</summary>
@@ -199,7 +220,11 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     {
         logs[oid] = new TalkLogList();
         OpenChatWindow(oid, true, false);
-        if (FindWindowByGroupId(oid) is { } w) Names.MakeCurrent(w.Name);
+        if (FindWindowByGroupId(oid) is { } w)
+        {
+            Names.MakeCurrent(w.Name);
+            ChatOpened?.Invoke(w);
+        }
         PlaySound?.Invoke("button_click");
     }
 
@@ -212,9 +237,9 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         logs[oid] = new TalkLogList();
         OpenChatWindow(oid, true, true);
         PlaySound?.Invoke("system_GroupChat");
-        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), ShownName(inviter, false)), 3, true);
+        ShowSystemNotice?.Invoke(ClientFormat.Format(Common(0x80f), PlayerText.Escape(ShownName(inviter, false))), 3, true);
         if (FindWindowByGroupId(oid) is not { } w) return;
-        w.AddSystemMessage(inviter, ClientFormat.Format(Common(0x80e), inviter, second));
+        w.AddSystemMessage(inviter, ClientFormat.Format(Common(0x80e), PlayerText.Escape(inviter), PlayerText.Escape(second)));
         if (w.Minimized) RefreshWindowList();
     }
 
@@ -259,10 +284,11 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         FindInviteDialog()?.OnMemberChanged();
     }
 
-    /// <summary>QueueTalkLog (@0x141951c50, :1755): a line of a speaker not blinded is kept for the next frame (<see cref="Process"/>).</summary>
+    /// <summary>QueueTalkLog (@0x141951c50, :1755): a line of a speaker not blinded is kept for the next frame (<see cref="Process"/>). The
+    /// lines of a buddy the player blocked are left out as in every other channel (the client asks only its blind list here).</summary>
     public void QueueTalkLog(int oid, string name, string message)
     {
-        if (IsBlinded(name)) return;
+        if (IsBlinded(name) || Names.IsBlockedBuddy(name, Book.FindChat(oid)?.FindMemberByName(name)?.User.CharacterId ?? 0)) return;
         pending.Add((oid, name, PlayerText.Chat(message)));
     }
 
@@ -297,6 +323,13 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public void RefreshWindowList()
     {
         if (!Loaded) return;
+        if (Opening != null) { ListedWindowCount = windows.Count; return; }      // each window is a tab that knows its own state
+        if (Native != null)
+        {
+            Native.ShowWindows(windows.Values.Select(w => new GroupBarWindow((uint)GetReadLineCount(w.GroupId), ShownGroup(w.Name), w.Minimized)).ToArray());
+            ListedWindowCount = windows.Count;
+            return;
+        }
         var list = windows.Values.Select(w => (object)Host.Obj(("number", (uint)GetReadLineCount(w.GroupId)),
             ("name", ShownGroup(w.Name)), ("minimize", w.Minimized ? 1 : 0))).ToArray();
         Host.Invoke("setData", (object)list);
@@ -347,7 +380,8 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         foreach (int gid in Book.FindChatsWithMember(LocalCharacterId()))
         {
             if (!logs.ContainsKey(gid)) logs[gid] = new TalkLogList();
-            OpenChatWindow(gid, false, false);
+            // a window that is there was opened before the browser's drawing was changed: it keeps its lines and typed text
+            if (FindWindowByGroupId(gid) == null) OpenChatWindow(gid, false, false);
         }
     }
 
@@ -488,6 +522,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         var now = MsTime.LocalTm(Names.ServerTime());
         log.Lines.Add(string.Format(CultureInfo.InvariantCulture, "[{0,2}:{1,2}:{2,2}][Group][{3}] {4}\n",
             now.Hour, now.Minute, now.Second, name, msg));
+        LineAdded?.Invoke(gid);
     }
 
     /// <summary>FindItemByUid (@0x141953df0, :2166): the linked item of the uid; null when there is none.</summary>

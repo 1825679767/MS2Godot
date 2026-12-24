@@ -261,13 +261,12 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>Formats one logged line for display at <paramref name="fontSize"/>, prepending the local timestamp when enabled.</summary>
-    public string FormatDisplayLine(TalkLog log, uint fontSize)
-    {
-        string html = ReplaceFontSize(fontSize, log.Msg);
-        if (TimestampMode != ChatTimestampMode.Off && html.Length > 0)
-            html = ChatHtml.WithTimestamp(html, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
-        return html;
-    }
+    public string FormatDisplayLine(TalkLog log, uint fontSize) => ReplaceFontSize(fontSize, StampedLine(log, fontSize));
+
+    /// <summary>A logged line as it is kept, with the local timestamp before it when enabled.</summary>
+    public string StampedLine(in TalkLog log, uint fontSize) =>
+        TimestampMode == ChatTimestampMode.Off || log.Msg.Length == 0 ? log.Msg
+            : ChatHtml.WithTimestamp(log.Msg, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
 
     readonly LinkedList<TalkLog> logs = new();                // m_logs
     readonly LinkedList<Func<bool, string>> lineRenderers = new();
@@ -406,7 +405,13 @@ public sealed class MessengerBrowser
             logs.RemoveFirst();
             lineRenderers.RemoveFirst();
         }
+        LineAdded?.Invoke(html, kind);
     }
+
+    /// <summary>A line joined the log: its html and its kind.</summary>
+    public event Action<string, int> LineAdded;
+    /// <summary>The lines of the log were written again (<see cref="RefreshStreamerMode"/>).</summary>
+    public event Action LinesRewritten;
 
     /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> and <see cref="WebLinks"/> state and
     /// redraws open chat windows.</summary>
@@ -423,6 +428,7 @@ public sealed class MessengerBrowser
             renderNode = renderNode.Next;
         }
         RedrawAll();
+        LinesRewritten?.Invoke();
     }
 
     GameTables Tables => Model?.Tables ?? GameTables.Empty;

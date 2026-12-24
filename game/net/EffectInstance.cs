@@ -37,6 +37,7 @@ public sealed partial class EffectInstance : Node3D
         public ShaderMaterial Glow;                              // its glow-mask twin's material (GlowTwin), or null; per-frame parameters go to both
         public ShaderMaterial Caster;                            // its shadow twin's own material (CasterOf), or null
         public MeshInstance3D Shadow;                            // its shadow twin (CastShadows), or null
+        public bool AlphaCast, CastHeld;                         // a blended mesh's twin casts by the material's alpha now (CastByAlpha), and it is held back
         public FlipState[] Flips; public Texture2D Base; public bool Add;   // the flipbooks on drawn maps (SetupFlips), or null
         public bool NotFinite;                                   // hidden for a non-finite world transform (Place)
         public bool Shown;                                       // Node.Visible as last set (Show)
@@ -257,7 +258,7 @@ public sealed partial class EffectInstance : Node3D
         float scale = fade.Scale * externalAlpha;
         if (ms.Ho != null) { HoShade(ms, t, false, true, scale); return; }
         float a = (float)ms.Def.Opacity(t, false) * scale;
-        if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
+        SetAlpha(ms, a);
     }
 
     /// <summary>CNifEffect::vfunc_6 (@0x14154af40, nifeffectparam.cpp:899-918): fades every material's alpha to 0 over
@@ -317,7 +318,14 @@ public sealed partial class EffectInstance : Node3D
     /// </summary>
     internal void CatchUp(double missed)
     {
-        if (Finished || Delay > 0 || !(missed > 0)) return;
+        if (Finished || !(missed > 0)) return;
+        if (waitLeft > 0)
+        {
+            // the wait for its start runs on too
+            double wait = waitLeft;
+            waitLeft = (float)Math.Max(0, wait - missed);
+            if ((missed -= wait) <= 0) return;
+        }
         float run = 0;
         foreach (var ps in systems)
             foreach (var e in ps.Def.Emitters) run = Math.Max(run, (float)(e.Lifespan + e.LifespanVar / 2));
@@ -1499,11 +1507,20 @@ void fragment() {
         Advance(0);
     }
 
+    /// <summary>A standard mesh's material alpha, on its glow twin and for its shadow too; nothing when it is the last one.</summary>
+    static void SetAlpha(MeshState ms, float a)
+    {
+        if (a == ms.LastAlpha) return;
+        ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a);
+        ms.Glow?.SetShaderParameter(FxParam.Alpha, a);
+        CastByAlpha(ms, a);
+    }
+
     static void RestoreAlpha(MeshState ms)
     {
         if (ms.Ho != null) { HoShade(ms, 0, false, true, 1f); return; }
         float a = (float)ms.Def.Opacity(0, false);
-        if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
+        SetAlpha(ms, a);
     }
 
     /// <summary>A mesh's drawn state: its material with the shader parameters at time 0 and its MeshInstance3D (not yet in the
@@ -1599,7 +1616,7 @@ void fragment() {
             mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = (float)em.Opacity(0, false));   // the static material alpha (portal meshes are 0.05-0.75)
         }
         SetupFlips(ms);
-        // No shadow of its own: a useShadow part's opaque meshes get a shadow twin (CastShadows). Without useShadow the effect's
+        // No shadow of its own: a useShadow part's meshes get a shadow twin (CastShadows). Without useShadow the effect's
         // EffectNode (nifeffectparam.cpp:680; effectservice.cpp:916) joins every shadow generator's unaffected caster and
         // receiver lists (lightunaffectednode.cpp:43-49), and SetShadowCaster(root, useShadow) clears the caster flags (:804).
         // STILL-OPEN: a field entity's EffectMesh graph is flagged a caster like any entity graph (WorldService::
@@ -1691,7 +1708,7 @@ void fragment() {
     }
 
     /// <summary>The flipbooks' frames at effect time t (FlipAnim.Frame: the curve's value cut to a frame index, held at the
-    /// first and last source; an inactive controller does not update unless started); a frame is set only when it changed.</summary>
+    /// first and last source; one that does not run, TimeCtl.Runs, sets none unless started); a frame is set only when it changed.</summary>
     static void StepFlips(MeshState ms, float t, bool started)
     {
         foreach (var f in ms.Flips)
@@ -1729,7 +1746,7 @@ void fragment() {
         return (res, uv);
     }
 
-    /// <summary>For checks: the drawn flipbooks whose controller is inactive (they keep the static map: FlipAnim.Frame), and how
+    /// <summary>For checks: the drawn flipbooks whose controller does not run (TimeCtl.Runs: they keep the static map, FlipAnim.Frame), and how
     /// many of those a step has set a frame on (none should have).</summary>
     public (int Inactive, int Moved) InactiveFlips()
     {
@@ -1804,6 +1821,7 @@ void fragment() {
         ms.Def.HoColors(t, started, ms.Lit, ms.Amb);
         var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], (float)ms.Def.Opacity(t, started) * alphaScale);
         if (force || c != ms.LastTint) ms.Mat.SetShaderParameter(FxParam.HoEmi, ms.LastTint = c);
+        CastByAlpha(ms, c.W);
         if (!ms.Ho.Glow) return;
         var s = new Vector3((float)ms.Amb[0], (float)ms.Amb[1], (float)ms.Amb[2]);
         if (force || s != ms.LastAmb) ms.Mat.SetShaderParameter(FxParam.HoSpec, ms.LastAmb = s);
@@ -2637,7 +2655,7 @@ void fragment() {
         else
         {
             if (d.Colors.Count > 0) Shade(ms, t, started, false);
-            if (d.Alpha != null || alphaScaled) { float a = (float)d.Opacity(t, started) * alphaScale; if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
+            if (d.Alpha != null || alphaScaled) SetAlpha(ms, (float)d.Opacity(t, started) * alphaScale);
         }
         if (d.Uv.Count > 0) AnimateUv(ms, t, started);
         if (ms.Morph != null) SetMorphWeights(ms, t, false);
@@ -2654,13 +2672,11 @@ void fragment() {
     // standard block's normal map have nothing to move.
     // The working transform is rebuilt from the static one each frame and the running controllers replayed over it. The
     // client instead keeps whatever UpdateValue last wrote into the map's transform, so the two differ only when one of two
-    // controllers on a map stops (its range is over, or it is inactive) while the other runs: here the stopped component
+    // controllers on a map stops (its range is over, or it does not run) while the other runs: here the stopped component
     // snaps back to the static value, in the client it keeps its last value (not surveyed; expected rare).
-    // Only Active controllers run (NiTimeController::Update skips inactive ones, and CNifEffect never calls
-    // StartAnimations). The one entity path that does, FUN_141545250 (nifanimationcontroller.cpp:175-190), is called only
-    // for a trigger object's mesh (TriggerObjectMesh::SetMesh, triggeractioncli.cpp:686) and a pet drop item
-    // (dropitem.cpp:324); neither is drawn here. The alpha and colour controllers check Active as well (EffectMesh.Opacity,
-    // Shade, HoColors; FlipAnim.Frame).
+    // Which controllers run is read at load (TimeCtl.Runs): all but the manager-controlled ones of an effect, the active
+    // ones of a nif attached as it is. The alpha, colour and flipbook controllers go by it too (EffectMesh.Opacity, Shade,
+    // HoColors; FlipAnim.Frame).
     // A clone of a master particle runs them all: InitializeParticle starts the clone's controllers
     // (NiTimeController::StartAnimations(clone, 0), NiPSMeshParticleSystem.cpp:268), and starting one sets it active.
     static readonly TexTransform NoTransform = TexTransform.ControllerDefault();

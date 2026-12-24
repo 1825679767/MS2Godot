@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace Ms2.Avm2.Flash;
 
@@ -325,6 +324,7 @@ public class AsTextField : AsInteractiveObject
         Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images, int RunSize)> into)
     {
         int Map(int i) => map == null ? i : map[i];
+        bool Image(int i) => HasImages && ImageAt(Map(pstart + i)) != null;
         {
             if (!wordWrap || max <= 0) { lines.Add((p, Map(pstart))); return; }
             int first = lines.Count, origin = Map(pstart);
@@ -339,26 +339,34 @@ public class AsTextField : AsInteractiveObject
             }
             var cur = new StringBuilder();
             int curStart = pstart;
-            // Breaks after a space or a hyphen, and around CJK chars. ParagraphFormatter::CheckWordWrap
+            // The breaks are the client's (WordWrapRules): after a space or a hyphen and around CJK chars, not inside a Hangul
+            // word, at a no-break space, before a char that starts no line, nor after an IMG char (sfr_render_03b.cpp:2003,
+            // !pimgDesc). The white space after a word hangs past the edge (isSpace, :2091). ParagraphFormatter::CheckWordWrap
             // (sfr_render_03b.cpp:1918 @0x14260e120): a non-space char that overflows the line goes back to the last
             // break point; with none on the line, the line ends before that char, so a word wider than the box breaks
             // inside the word ("Characte/r"), keeping at least one char per line.
-            foreach (var part in Regex.Split(p, @"(?<=[\s\-])|(?<=[⺀-￿])(?=.)|(?<=.)(?=[⺀-￿])"))
+            for (int from = 0, i = 1; i <= p.Length; i++)
             {
-                var word = part;
-                if (cur.Length > 0 && LineWidth(cur + word.TrimEnd(), Map(curStart)) > max)
+                if (i < p.Length && (!WordWrapRules.IsBreakOpportunity(p[i - 1], p[i]) || Image(i - 1))) continue;
+                var word = p[from..i];
+                // how many of its chars count for the width: those before the white space it ends in
+                int inked = word.Length;
+                while (inked > 0 && WordWrapRules.IsWhiteSpace(word[inked - 1]) && !Image(from + inked - 1)) inked--;
+                from = i;
+                if (cur.Length > 0 && inked > 0 && LineWidth(cur + word[..inked], Map(curStart)) > max)
                 {
                     lines.Add((cur.ToString(), Map(curStart)));
                     curStart += cur.Length;
                     cur.Clear();
                 }
-                while (cur.Length == 0 && word.TrimEnd().Length > 1 && LineWidth(word.TrimEnd(), Map(curStart)) > max)
+                while (cur.Length == 0 && inked > 1 && LineWidth(word[..inked], Map(curStart)) > max)
                 {
                     int k = 1;
-                    while (k < word.Length && !char.IsWhiteSpace(word[k]) && LineWidth(word[..(k + 1)], Map(curStart)) <= max) k++;
+                    while (k < inked && LineWidth(word[..(k + 1)], Map(curStart)) <= max) k++;
                     lines.Add((word[..k], Map(curStart)));
                     curStart += k;
                     word = word[k..];
+                    inked -= k;
                 }
                 cur.Append(word);
             }
@@ -952,6 +960,9 @@ public class AsTextField : AsInteractiveObject
         parsedFrom = null;
         if (!appended) formatGen++;
     }
+
+    /// <summary>The colour a character was given by html, or null: it has the field's.</summary>
+    public uint? ColorOf(int index) => Formats is { } f && index >= 0 && index < f.Length ? f[index].Color : null;
 
     HtmlFormat[] Formats => formats != null && ReferenceEquals(formatsText, Text) ? formats : null;
 

@@ -17,13 +17,17 @@ namespace Ms2Godot.Tests;
 /// Check (res://tests/touch_hud.tscn, game data) of the HUD's places while the touch controls show (port extension), in the offline
 /// field with a full HUD: three tracked quests, a party of four, a boss bar, a cast bar, an open chat, a tutorial bubble and notices.
 /// Prints where every part is and which touch button it meets, and checks that no movie shows anything under a button or on another
-/// part, right-handed and left-handed; that the tracker's rows and the chat take a finger; that a finger scrolls the chat's lines and
+/// part, for both hands with the menu's icons in either corner; that those icons keep their row, columns and margins there and open
+/// their lists inside the safe area; that the tracker's rows and the chat take a finger; that a finger scrolls the chat's lines and
 /// the camera stays; that an icon's picture is in the middle of its image; that nothing is allocated; and that every part is exactly
 /// at home before the controls come up and after each way they go, windows the player moved too, whose saved places stay.
 /// <c>--shot-dir DIR</c> saves pictures, <c>--size WxH</c> sizes the window, <c>--safe L,T,R,B</c> gives a safe area's insets,
 /// <c>--inches N</c> the screen's diagonal, <c>--places off</c> leaves every part at home (the check fails then: what it was like
 /// without the places), <c>--census on</c> only prints where the HUD movies without a place show (<c>own</c>: just those the HUD
-/// holds itself). Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
+/// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
+/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part compact</c> plays the compact controls (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts.
+/// <c>--part state</c> checks what an open menu list, a held buff and a full strip leave behind. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -31,8 +35,9 @@ public partial class TouchHudCheck : Node
     {
         bool optionsFile = false, places = true, census = false, own = false;
         var size = new Vector2I(1920, 1080);
-        string shots = null, safe = null;
+        string shots = null, safe = null, without = null, hide = null, part = null;
         float inches = 0f;
+        int boss = 0;
         var args = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < args.Length; i++)
         {
@@ -41,6 +46,10 @@ public partial class TouchHudCheck : Node
             if (args[i] == "--census") (census, own) = (args[i + 1] != "off", args[i + 1] == "own");
             if (args[i] == "--shot-dir") shots = args[i + 1];
             if (args[i] == "--safe") safe = args[i + 1];
+            if (args[i] == "--pictures") without = args[i + 1];
+            if (args[i] == "--hide") hide = args[i + 1];
+            if (args[i] == "--part") part = args[i + 1];
+            if (args[i] == "--boss") int.TryParse(args[i + 1], out boss);
             if (args[i] == "--inches") float.TryParse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture, out inches);
             if (args[i] == "--size" && args[i + 1].Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h))
                 size = new Vector2I(w, h);
@@ -55,7 +64,7 @@ public partial class TouchHudCheck : Node
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", safe);
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", (size.Length() / inches).ToString(System.Globalization.CultureInfo.InvariantCulture));
         GetTree().Root.Size = size;
-        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Census = census, OwnOnly = own, Name = "TouchHudDriver" });
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Census = census, OwnOnly = own, Without = without, Hide = hide, Part = part, Boss = boss, Name = "TouchHudDriver" });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }
 }
@@ -65,6 +74,9 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
     public string ShotDir;
     public bool NoPlaces;
+    public string Without;      // only pictures, and without these parts
+    public string Hide;         // these parts are not there, as where the native short forms take over
+    public string Part;         // hud, layouts, left or right: only these checks
     readonly List<string> fails = new();
     HudScene hud;
     TouchLayout layout;
@@ -92,6 +104,24 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Say($"shot {path}");
     }
 
+    /// <summary>Three quests in progress, one of them tracked, unless the command line names others: read before the HUD makes its tracker.</summary>
+    public override void _EnterTree() => GetTree().NodeAdded += GiveQuests;
+    public override void _ExitTree() => GetTree().NodeAdded -= GiveQuests;
+
+    static void GiveQuests(Node n)
+    {
+        if (n is HudScene h) typeof(HudScene).GetField("questState", Private)!.SetValue(h, "60:1,2,10001172:1");
+    }
+
+    /// <summary>The offline party, unless the command line has it already.</summary>
+    void GiveParty()
+    {
+        if (Get("partyBook") != null) return;
+        Set("partyFixture", true);
+        Call("WatchParty");
+        if (Get("partyMovie") == null) Call("OpenParty");
+    }
+
     public override void _Process(double delta)
     {
         if (hud == null)
@@ -100,12 +130,16 @@ public partial class TouchHudDriver : Node, ICastingEventListener
             else if (++ticks > 1800) { Check(false, "timed out waiting for HudScene"); Done(); }
             return;
         }
+        if ((Without ?? Hide) is { } hidden && Get("touchUp") is true)
+            foreach (var part in hidden.Split(','))
+                if (Enum.TryParse<TouchHudPart>(part, out var p) && PartMovie(p) is { View: { } view }) view.Visible = false;
         if (NoPlaces && layout != null)
         {
             Call("HomeTouchPlaces", true);
             Set("touchPlaceLayout", layout.Resolved);
             Set("touchPlaceCheck", double.MaxValue);
         }
+        npcs?.Process((float)delta);
         if (wait-- > 0 || Time.GetTicksMsec() < until) return;
         try
         {
@@ -179,16 +213,16 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     }
 
     /// <summary>Five buffs and five debuffs on the own player.</summary>
-    void Buffs()
+    void Buffs(int good = 5, int bad = 5)
     {
-        int[] left = { 5, 5 };
+        int[] left = { good, bad };
         var info = (MainPlayerInfoController)Get("playerInfo");
         info.OwnBuffs ??= (Ms2.Ui.Skills.AdditionalBuffList)Get("ownBuffs");   // only a live session binds it
         var table = ((UiModel)Get("hudModel")).Tables.Additional;
         foreach (uint id in BuffIds())
         {
             if (left[0] + left[1] == 0) break;
-            if (table.GetLevel(id, 1) is not { IsHideBuffIcon: false, DurationTick: > 0 } level || left[level.IsBuff ? 0 : 1] == 0) continue;
+            if (table.GetLevel(id, 1) is not { IsHideBuffIcon: false, DurationTick: > 0, Icon.Length: > 0 } level || left[level.IsBuff ? 0 : 1] == 0) continue;
             int had = info.Effects.Keys.Count();
             info.AddCustomBuffEffect((int)id, unchecked((int)(info.OwnBuffs.ServerTick() + 600_000)));
             if (info.Effects.Keys.Count() > had) left[level.IsBuff ? 0 : 1]--;
@@ -266,6 +300,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
                 {
                     if (!m.View.HitsShapesAt(new Vector2(x, y))) continue;
                     if (m.Host.Controller is MainPlayerInfoController && BesideTheName(m, new Vector2(x, y))) continue;
+                    if (QuestGlow(m, new Vector2(x, y))) continue;
                     if (first == null) { first = m; continue; }
                     var key = (first.Host.Controller.TypeName, m.Host.Controller.TypeName);
                     on[key] = on.TryGetValue(key, out var had) ? (had.Item1 + 1, had.Item2) : (1, new Vector2(x, y));
@@ -276,16 +311,28 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     }
 
     /// <summary>Whether the topmost thing at a point is the unseen shape a menu icon only takes the mouse with: a button of the
-    /// controls over its edge hides nothing and gets the finger first.</summary>
-    static bool OnlyHitArea(MovieDialog m, Vector2 at) => Under(m, at).Contains("m_hitArea");
+    /// controls over its edge hides nothing and gets the finger first. So is the soft end of the quest button's glow.</summary>
+    static bool OnlyHitArea(MovieDialog m, Vector2 at) => Under(m, at).Contains("m_hitArea") || QuestGlow(m, at);
+
+    static bool QuestGlow(MovieDialog m, Vector2 at) => m.Host.Controller is GameMenuController && Under(m, at) is var path && path.Contains("m_quest")
+        && (path.Contains("effect") || !QuestPicture(m).HasPoint(at));
+
+    /// <summary>The quest button's own picture, without the glow round it.</summary>
+    static Rect2 QuestPicture(MovieDialog m)
+    {
+        if (m.Host.Child("m_quest") is not AsDisplayObject quest) return default;
+        var (x, y) = quest.LocalToGlobal(0, 0);
+        var place = m.View.GetGlobalTransformWithCanvas();
+        return new Rect2(place * new Vector2((float)x, (float)y), new Vector2(HudScene.QuestButtonW, HudScene.QuestButtonH) * place.Scale);
+    }
 
     /// <summary>The own player's name stands in the middle of a wide text field: beside its letters the field shows nothing.</summary>
     static bool BesideTheName(MovieDialog m, Vector2 at)
     {
-        if (!Under(m, at).EndsWith("m_tag flash.text.TextField")) return false;
-        var tag = m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") as AsTextField;
-        if (tag == null) return false;
+        if (m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") is not AsTextField tag) return false;
         var box = OnScreen(m, tag);
+        // the field's outermost pixel takes the point although its box, in whole numbers, ends before it
+        if (!Under(m, at).EndsWith("m_tag flash.text.TextField") && !(Under(m, at).IndexOf('>') < 0 && box.Grow(2f).HasPoint(at))) return false;
         float half = (float)(tag.textWidth / tag.width) * box.Size.X * .5f + 4f;
         return Mathf.Abs(at.X - box.GetCenter().X) > half;
     }
@@ -324,7 +371,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         foreach (var k in c.Children)
         {
             if (k == null) continue;
-            text.Append($" {k.Matrix.Tx:0.###},{k.Matrix.Ty:0.###}");
+            text.Append($" {k.Matrix.Tx:0.###},{k.Matrix.Ty:0.###},{k.Matrix.A:0.###},{k.Matrix.D:0.###}");
             if (deep > 1 && k is AsContainer inner) Spots(inner, deep - 1, text);
         }
     }
@@ -332,6 +379,10 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     void CheckHome(string home, string when)
     {
         string now = HomeText();
+        CheckBuffsHome(when);
+        // a part made since the start is at home where the client has it
+        var first = home.Split('\n').Select(l => l.Split(' ')[0]).ToHashSet();
+        now = string.Join('\n', now.Split('\n').Where(l => first.Contains(l.Split(' ')[0]) || !l.Contains(" 0,0 0,0")));
         Check(now == home, $"{when}: not every part is at home\n{string.Join("\n", now.Split('\n').Except(home.Split('\n')))}\nwas\n{string.Join("\n", home.Split('\n').Except(now.Split('\n')))}");
     }
 
@@ -406,22 +457,81 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Say($"icons: worst {worst:0.0} px from the middle of a button");
     }
 
+    /// <summary>The first line the chat shows.</summary>
+    int ChatFirst(MovieDialog chat) => Call("TouchChatWindow", chat) is ChatWindow w ? w.Log.Scroll.First : ((AsTextField)Call("TouchChatLog", chat)).scrollV;
+
+    /// <summary>A phone's own keyboard sends enter and delete as keys: with a field of a window focused they are text, not a player
+    /// who went to the keyboard.</summary>
+    IEnumerator<int> TypingKeepsTheControls()
+    {
+        var chat = PartMovie(TouchHudPart.Chat);
+        if (ChatField.Of(chat) is not { } field) { Check(false, "the chat has no input"); yield break; }
+        chat.Player.SetFocus(field, "mouse");
+        yield return 5;
+        Check(InputBlock.TextFieldFocused() || As3View.FocusedInputField(out _) != null, "the chat's input is not focused");
+        foreach (var k in new[] { Key.Delete, Key.Backspace, Key.A })
+        {
+            foreach (bool down in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = k, Keycode = k, Pressed = down });
+            yield return 5;
+            Check(!(bool)Get("touchHidden"), $"{k} in the chat's input hides the controls");
+        }
+        chat.Player.SetFocus(null, "mouse");
+        yield return Settle();
+        Check((bool)Get("touchUp"), "the controls are gone after a text");
+        Say("typing: the controls stay");
+    }
+
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        TouchControlsDriver.Seed(hud);
+        bool compact = Part is "compact" or "compact-places";
+        TouchControlsDriver.Seed(hud, dash: compact, compact ? TouchLayout.CompactPlaces : TouchLayout.Places);
+        Settings.TouchCompactChat = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat window has a place among the others
+        Settings.TouchCompactControls = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
+        GiveParty();
+        if (compact)
+        {
+            for (var each = Part == "compact" ? Compact() : CompactPlaces(); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
         Fill();
         yield return Settle();
+        Check(PartMovie(TouchHudPart.Party) != null, "the HUD has no party");
+        Check(Rows().Count > 0, "the tracker has no quest");
         var saved = MoveAndSave();
         Check(saved.Values.Count(t => t.Length > 0) >= 2, "no window saves its place");
         yield return Settle();
         string home = HomeText();
+        menuHome = MenuMiddles();
+        MeasureGroundAtHome();
         Check(Parts.All(p => PartMovie(p)?.Player?.HostLoader is not { } l || (l.Matrix.Tx == 0.0 && l.Matrix.Ty == 0.0)), "a part is not at home before the controls come up");
         Shot("off");
         yield return 1;
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return Settle();
         Check((bool)Get("touchUp"), "the option on brings nothing up");
+        // the other parts keep clear of its room only if it was measured, with a movie or without one
+        var boss = PartMovie(TouchHudPart.BossBar);
+        Check(boss != null && Places.Width(TouchHudPart.BossBar) > 200f, $"the boss bar takes no room: {PlaceBox(TouchHudPart.BossBar)}");
+        Say($"the boss bar has {PlaceBox(TouchHudPart.BossBar)}, {(boss?.Host.Controller.PartHost == null ? "the original" : "drawn without a movie")}");
+        if (Without != null)
+        {
+            for (var each = FourLayouts(picturesOnly: true); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
+        if (Part is "layouts" or "left" or "right")
+        {
+            for (var each = FourLayouts(); each.MoveNext();) yield return each.Current;
+            yield return Settle();
+            Call("ExitTouch");
+            CheckHome(home, "at the scene's end");
+            yield break;
+        }
+        if (Part == "state")
+        {
+            for (var each = State(home); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
         CheckSaved(saved, "with the controls up");
         long idle = Measure(2000);
         Check(idle == 0, $"idle, 2000 ticks allocate {idle} B");
@@ -453,28 +563,29 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Say($"tracker: {rows.Count} quests take a finger");
         CheckTrackerEdge(rows);
         var chat = PartMovie(TouchHudPart.Chat);
-        var log = chat?.Host.Get(chat.Host.Child("m_textOutput"), "textField") as AsTextField;
-        Check(log != null, "no chat");
-        if (log != null)
+        var box = chat != null ? (Rect2)Call("TouchChatLines", chat) : default;
+        Check(box.HasArea(), "no chat");
+        if (box.HasArea())
         {
-            var box = OnScreen(chat, log);
             var at = box.GetCenter();
             Check(OwnerAt(at) == TouchOwner.Scroll, $"a finger on the chat's lines is the {OwnerAt(at)}'s");
             float yaw = Yaw;
-            int was = log.scrollV;
+            int was = ChatFirst(chat);
             Finger(0, at, true);
             yield return 2;
             for (int i = 1; i <= 10; i++) { Drag(0, at + new Vector2(3f * i, box.Size.Y * .04f * i)); yield return 1; }
-            int up = log.scrollV;
+            int up = ChatFirst(chat);
             for (int i = 10; i >= 0; i--) { Drag(0, at + new Vector2(3f * i, box.Size.Y * .04f * i)); yield return 1; }
-            int back = log.scrollV;
+            int back = ChatFirst(chat);
             Finger(0, at, false);
             yield return 3;
-            Say($"chat: line {was}, dragged down {up}, back {back} of {log.maxScrollV}");
+            Say($"chat: line {was}, dragged down {up}, back {back}");
             Check(up < was, "a finger down the chat does not scroll its lines");
             Check(back == was, "the chat's lines do not come back with the finger");
             Check(Yaw == yaw, "a drag on the chat turns the camera");
         }
+
+        for (var each = TypingKeepsTheControls(); each.MoveNext();) yield return each.Current;
 
         // each way the controls go
         var key = new InputEventKey { PhysicalKeycode = Key.F13, Keycode = Key.F13, Pressed = true };
@@ -492,15 +603,9 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         yield return Settle(300);
         CheckHome(home, "with the option off");
         CheckSaved(saved, "with the option off");
-        Settings.TouchLeftHanded = true;
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return Settle();
-        Cast();
-        yield return 30;
-        Shot("left");
-        CheckClear("left-handed");
-        if (!NoPlaces) for (var each = Kills("kills left-handed"); each.MoveNext();) yield return each.Current;
-        Settings.TouchLeftHanded = false;
+        if (!NoPlaces && Part != "hud") for (var each = FourLayouts(); each.MoveNext();) yield return each.Current;
         yield return Settle();
         Call("ExitTouch");
         CheckHome(home, "at the scene's end");

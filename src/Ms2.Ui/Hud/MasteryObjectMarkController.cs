@@ -323,7 +323,7 @@ public sealed class MasteryObjectMarkController : UiController
         if (!Insufficient(recipeId))
         {
             bool myHome = IsMyHome();
-            var counts = Data.SeparateOtherHomes ? Data.GatheringFor(r.Type, myHome) : Gathered();
+            var counts = Data.TwoLists ? Data.GatheringFor(r.Type, myHome) : Gathered();
             int limit = Table.LimitState(recipeId, counts, myHome);
             prop = limit switch
             {

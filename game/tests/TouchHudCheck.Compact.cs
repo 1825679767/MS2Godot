@@ -1,0 +1,392 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Formats.Pack;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
+using Ms2Godot.Net;
+using Ms2Godot.Ui;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// The compact controls of a phone (<c>--part compact</c>), as a player's fingers use them: the help, the menu, the large map, all
+/// buffs, then a fight with a boss (<c>--boss NPC</c>) with a skill of each page, the second item by a held button, and the fade
+/// after it. In every state nothing lies under a button or on another part, every touch area has 7 mm and is inside the safe area.
+/// At the end the option brings the full controls back and the compact ones again.
+/// </summary>
+public partial class TouchHudDriver
+{
+    const float LeastTouchMm = 7f;
+
+    public int Boss;            // the npc of the fight, 0 for a boss bar alone
+    NpcLayer npcs;
+    TouchReader Reader => (TouchReader)Get("touchReader");
+
+    string Open => Get("touchOpen").ToString();
+    Rect2 MenuBox => (Rect2)Get("touchMenuBox");
+    Rect2 HelpBox => (Rect2)Get("touchHelpBox");
+    float Strength => ((TouchView)Get("touchView")).Strength;
+    static bool ViewShown(MovieDialog m) => MovieDialog.IsViewShown(m);
+    /// <summary>The slot whose key was pressed last, -1 for none since <see cref="Forget"/>.</summary>
+    int UsedSlot
+    {
+        get
+        {
+            int key = (int)Get("tweenKey");
+            for (int i = 0; key != 0 && i < TouchLayout.Slots; i++) if ((int)Call("TouchSlotKey", i) == key) return i;
+            return -1;
+        }
+    }
+    void Forget() => Set("tweenKey", 0);
+
+    // ---- fingers ----
+
+    IEnumerable<int> Tap(Vector2 at, int frames = 3)
+    {
+        Finger(0, at, true);
+        yield return frames;
+        Finger(0, at, false);
+        yield return 3;
+    }
+
+    /// <summary>The movies a finger counts as windows.</summary>
+    IEnumerable<string> Windows() => GetTree().Root.FindChildren("*", "", true, false).OfType<MovieDialog>()
+        .Where(m => !m.Released && ViewShown(m) && TouchRoute.IsWindow(m.TouchLayer)).Select(m => $"{m.Host?.Controller?.TypeName} {m.TouchLayer}");
+
+    /// <summary>A flick along the arc from a place, up over the thumb.</summary>
+    IEnumerable<int> TurnPage()
+    {
+        var from = new Vector2(layout.X(TouchButton.Slot4), layout.Y(TouchButton.Slot4));
+        var away = (from - new Vector2(layout.PivotPxX, layout.PivotPxY)).Normalized();
+        var along = (layout.Mirrored ? new Vector2(away.Y, -away.X) : new Vector2(-away.Y, away.X)) * 8f * layout.PxPerMm;
+        Finger(0, from, true);
+        yield return 1;
+        Drag(0, from + along);      // within the frames that never count as a hold, however slow the run is
+        Finger(0, from + along, false);
+        yield return 3;
+    }
+
+    // ---- what is checked in every state ----
+
+    /// <summary>The own pieces and the parts' boxes against each other and the round buttons; the touch areas' sizes and places.</summary>
+    void CheckCompact(string when)
+    {
+        CheckClear(when);
+        var insets = (Vector4)Get("touchInsets");
+        float finger = LeastTouchMm * layout.PxPerMm - 1f, width = layout.Width;
+        var boxes = new List<(string Name, Rect2 Box, bool Touch, bool Corner)>();
+        void Add(string name, Rect2 r, bool touch = false, bool corner = false) { if (r.Size.X > 0f && r.Size.Y > 0f) boxes.Add((name, r, touch, corner)); }
+        foreach (var p in Parts)
+            if (p is not (TouchHudPart.MenuIcons or TouchHudPart.Minimap or TouchHudPart.Buffs or TouchHudPart.Debuffs) && ViewShown(PartMovie(p))
+                && PartMovie(p).Host.Entity is AsDisplayObject { EffectivelyVisible: true }) Add(p.ToString(), PlaceBox(p));
+        Add("Buffs", PlaceBox(TouchHudPart.Buffs), Open != "Buffs");
+        if (Open == "Map") Add("Map", OnScreen((MovieDialog)Get("minimap"), (AsDisplayObject)((MovieDialog)Get("minimap")).Host.Entity), true);
+        else Add("Map", PlaceBox(TouchHudPart.Minimap), true, true);
+        Add("Menu", MenuBox, true, true);
+        Add("Help", HelpBox, true);
+        if (Open == "Menu")
+        {
+            int n = 0;
+            foreach (var i in (System.Collections.IList)Get("touchNudges"))
+                if (i.GetType().GetField("Cell")!.GetValue(i) is Rect2 { Size.X: > 0f } cell && ((AsDisplayObject)i.GetType().GetField("Object")!.GetValue(i))!.EffectivelyVisible)
+                    Add($"Icon{++n}", cell, true, true);
+            Check(n >= 6, $"{when}: only {n} icons in the menu");
+        }
+        foreach (var (name, r, touch, corner) in boxes)
+        {
+            Say($"box {when} {name} {r.Position.X:0.0} {r.Position.Y:0.0} {r.Size.X:0.0} {r.Size.Y:0.0}{(touch ? " touch" : "")}");
+            Check(r.Position.X >= -1f && r.Position.Y >= -1f && r.End.X <= width + 1f && r.End.Y <= layout.Height + 1f, $"{when}: {name} leaves the window: {r}");
+            // the camera is at half height: what stands in a corner is beside it
+            if (name == "Notice") Check(insets.X <= 0f || r.End.Y <= (layout.Height - insets.X) * .5f || r.Position.Y >= (layout.Height + insets.X) * .5f, $"{when}: {name} lies on the camera: {r}");
+            else if (!corner) Check(r.Position.X >= insets.X - 1f && r.End.X <= width - insets.Z + 1f, $"{when}: {name} is outside the safe area: {r}");
+            if (touch) Check(Mathf.Min(r.Size.X, r.Size.Y) >= finger, $"{when}: {name} takes a finger on {r.Size.X / layout.PxPerMm:0.0} x {r.Size.Y / layout.PxPerMm:0.0} mm only");
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+                if (layout.Radius(b) > 0f) Check(!Meets(r, new Vector2(layout.X(b), layout.Y(b)), layout.Radius(b) - 1f), $"{when}: {name} lies under {b}");
+        }
+        for (int i = 0; i < boxes.Count; i++)
+            for (int k = i + 1; k < boxes.Count; k++)
+                if (boxes[i].Box.Intersection(boxes[k].Box) is { Size: { X: > 1f, Y: > 1f } } on) Check(false, $"{when}: {boxes[i].Name} and {boxes[k].Name} share {on}");
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+            if (layout.Radius(b) is > 0f and var r)
+            {
+                Say($"box {when} {b} {layout.X(b) - r:0.0} {layout.Y(b) - r:0.0} {2f * r:0.0} {2f * r:0.0} touch{(layout.Shown(b) ? "" : " hidden")}");
+                Check(2f * r >= finger, $"{when}: {b} is {2f * r / layout.PxPerMm:0.0} mm wide only");
+                Check(layout.X(b) - r >= insets.X && layout.X(b) + r <= width - insets.Z, $"{when}: {b} is outside the safe area");
+            }
+    }
+
+    /// <summary>What the menu folds away, by its movie.</summary>
+    IEnumerable<MovieDialog> InMenu() => new[] { "gameMenuMovie", "upperHud", "notice" }.Select(f => Get(f) as MovieDialog).Where(m => m is { Released: false });
+
+    void MakeBoss()
+    {
+        if (Boss != 0) SpawnBoss();
+        var bar = hud.TargetBar.Track(77001);
+        (bar.IsNpc, bar.NpcClass, bar.Tag4, bar.IsBoss) = (true, 4, true, true);
+        (bar.Hp, bar.MaxHp, bar.PrevHp, bar.Name, bar.Level, bar.Race) = (7_400_000, 12_000_000, 12_000_000, "Boss", 60, 2);
+        hud.TargetBar.Hit(bar, hud.TargetBar.LocalTargetId);
+    }
+
+    void SpawnBoss()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var table = new Ms2.Formats.World.NpcTable(packs);
+        Check(table.Find(Boss) is { IsBoss: true }, $"npc {Boss} is no boss of this data");
+        var player = (Player)Get("touchPlayer");
+        var ahead = player.GlobalPosition - GetViewport().GetCamera3D().GlobalPosition;
+        ahead.Y = 0f;
+        ahead = ahead.Normalized();
+        var spot = player.GlobalPosition + ahead * 420f + ahead.Cross(Vector3.Up) * 160f;
+        var holder = new Node3D { Name = "Boss" };
+        player.GetParent().AddChild(holder);
+        npcs = new NpcLayer(packs, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs), table, holder) { TargetBar = () => hud.TargetBar };
+        var n = new Ms2.Net.Packets.FieldAddNpc { ObjectId = 77001, NpcId = Boss, Position = new System.Numerics.Vector3(spot.X, -spot.Z, spot.Y),
+            Rotation = new System.Numerics.Vector3(0f, 0f, Mathf.RadToDeg(MathF.Atan2(-ahead.X, -ahead.Z))) };
+        (n.Stats[0].Health, n.Stats[1].Health, n.Stats[2].Health) = (12_000_000, 12_000_000, 7_400_000);
+        npcs.Add(new Ms2.Net.Replay.NpcAddedEvent(0, n));
+    }
+
+    void SetOpen(string what) => Call("SetTouchOpen", Enum.Parse(Get("touchOpen").GetType(), what));
+
+    /// <summary>The places alone, with a fight's HUD: each hand with the menu in either corner, with everything closed and each thing open.</summary>
+    IEnumerator<int> CompactPlaces()
+    {
+        Settings.TouchMode = TouchOptions.Mode.On;
+        Settings.SaveTouchHelpRead();
+        Buffs(9, 3);
+        MakeBoss();
+        for (int i = 1; i <= 12; i++) HudScene.ChatLog.AddSystemLine($"Line {i} of the chat log, long enough to fill a row of the window", 0);
+        yield return Settle();
+        Cast();
+        foreach (bool left in new[] { false, true })
+            foreach (var side in Enum.GetValues<TouchOptions.MenuSide>())
+            {
+                (Settings.TouchLeftHanded, Settings.TouchMenuSide) = (left, side);
+                foreach (string open in new[] { "None", "Menu", "Map", "Buffs" })
+                {
+                    yield return 6;
+                    SetOpen(open);
+                    yield return Settle(1700);
+                    string when = $"{(left ? "left" : "right")}-{side}-{open}".ToLowerInvariant();
+                    CheckCompact(when);
+                    Shot("places-" + when);
+                    yield return 1;
+                }
+                SetOpen("None");
+            }
+    }
+
+    IEnumerator<int> Compact()
+    {
+        Settings.TouchHelpRead = false;
+        for (int i = 1; i <= 12; i++) HudScene.ChatLog.AddSystemLine($"Line {i} of the chat log, long enough to fill a row of the window", 0);
+        string home = HomeText();
+        Settings.TouchMode = TouchOptions.Mode.On;
+        yield return Settle();
+        Check((bool)Get("touchUp") && layout.IsCompact, "a phone's window does not bring the compact controls up by itself");
+        if (!layout.IsCompact) yield break;
+
+        // the help: until it is tapped away
+        yield return Settle(1700);      // the party's rows come after the first placing
+        Check(HelpBox.Size.X > 0f && !Settings.TouchHelpRead, $"no help the first time: {string.Join(", ", Windows())} up, {Open}, read {Settings.TouchHelpRead}, stance {((Player)Get("touchPlayer")).InBattle}, box {HelpBox}");
+        CheckCompact("help");
+        Shot("compact-help");
+        yield return 1;
+        foreach (int w in Tap(HelpBox.GetCenter())) yield return w;
+        yield return Settle(300);
+        Check(HelpBox.Size.X <= 0f && Settings.TouchHelpRead, "a tap does not close the help");
+
+        // the town: 3 s after the start the skills go faint
+        yield return Settle(4200);
+        Check(Mathf.IsEqualApprox(Strength, TouchFade.Least), $"outside a fight the skills show with {Strength:0.00}");
+        foreach (var m in InMenu()) Check(!ViewShown(m), $"{m.Host.Controller.TypeName} shows with the menu closed");
+        CheckCompact("town");
+        Shot("compact-town");
+        yield return 1;
+
+        // the menu: a tap opens it, the icon, the world and a window close it
+        foreach (int w in Tap(MenuBox.GetCenter())) yield return w;
+        yield return Settle();
+        Check(Open == "Menu", "a tap on the icon opens no menu");
+        foreach (var m in InMenu()) Check(ViewShown(m), $"{m.Host.Controller.TypeName} stays away with the menu open");
+        CheckCompact("menu");
+        Shot("compact-menu");
+        yield return 1;
+        foreach (int w in Tap(MenuBox.GetCenter())) yield return w;
+        Check(Open == "None", "a second tap on the icon does not close the menu");
+        var free = new Vector2(layout.Width * .5f, layout.Height * .42f);
+        foreach (int w in Tap(MenuBox.GetCenter())) yield return w;
+        foreach (int w in Tap(free, 1)) yield return w;
+        Check(Open == "None", "a tap into the world does not close the menu");
+        foreach (int w in Tap(MenuBox.GetCenter())) yield return w;
+        Call("ToggleInventory");
+        yield return 6;
+        Check(Open == "None", "a window that opens does not close the menu");
+        Call("ToggleInventory");
+        yield return Settle(600);
+        // a drag that starts on the icon is the stick's or nothing's, and opens nothing
+        Finger(0, MenuBox.GetCenter(), true);
+        yield return 2;
+        Drag(0, MenuBox.GetCenter() + new Vector2(0f, -9f * layout.PxPerMm));
+        yield return 2;
+        Finger(0, MenuBox.GetCenter() + new Vector2(0f, -9f * layout.PxPerMm), false);
+        yield return 3;
+        Check(Open == "None", "a drag from the icon opens the menu");
+
+        // the map
+        if (((MinimapController)Get("minimapSide")).Native is { } map)
+        {
+            var small = PlaceBox(TouchHudPart.Minimap);
+            foreach (int w in Tap(small.GetCenter())) yield return w;
+            yield return Settle();
+            Check(Open == "Map" && map.Large && map.Width > 1.5 * small.Size.X / Mathf.Abs(((MovieDialog)Get("minimap")).View.GetGlobalTransformWithCanvas().Scale.X), $"a tap on the small map opens no large one: {Open}, {map.Width:0}");
+            CheckCompact("map");
+            Shot("compact-map");
+            yield return 1;
+            foreach (int w in Tap(OnScreen((MovieDialog)Get("minimap"), (AsDisplayObject)((MovieDialog)Get("minimap")).Host.Entity).GetCenter())) yield return w;
+            yield return Settle();
+            Check(Open == "None" && !map.Large && PlaceBox(TouchHudPart.Minimap) == small, "a tap on the large map does not bring the small one back to its place");
+        }
+        else Say("no native map");
+
+        // a skill goes from its window to a round button by finger; the original bar shows for its slots, clear of the buffs
+        Call("ToggleSkillBook");
+        yield return Settle(1500);
+        var book = (MovieDialog)Get("skillBookMovie");
+        var info = (MainPlayerInfoController)Get("playerInfo");
+        Check(book is { Released: false } && info.SkillBar is AsDisplayObject { EffectivelyVisible: true }, "the skill window brings no bar of slots");
+        if (book != null)
+        {
+            var bar = OnScreen((MovieDialog)Get("playerInfoMovie"), (AsDisplayObject)info.SkillBar);
+            for (var b = TouchButton.Slot1; b <= TouchButton.Slot6; b++)
+                Check(layout.Shown(b) && !Meets(bar, new Vector2(layout.X(b), layout.Y(b)), layout.Radius(b)), $"with the skill window {b} is not there for a skill, or under the bar");
+            string Dragged() => (string)typeof(UiStage).GetField("dragBindId", Private)!.GetValue(hud.UiStage);
+            var window = OnScreen(book, (AsDisplayObject)book.Host.Entity);
+            var to = new Vector2(layout.X(TouchButton.Slot3), layout.Y(TouchButton.Slot3));
+            string from = null, onto = null;
+            var drop = hud.UiStage.OutsideSlot;
+            for (int i = 0; i < 160 && string.IsNullOrEmpty(from); i++)
+            {
+                var at = window.Position + window.Size * new Vector2((i % 16 + .5f) / 16f, .2f + i / 16 * .07f);
+                Finger(0, at, true);
+                yield return 2;
+                Drag(0, at + new Vector2(0f, 4f * layout.PxPerMm));
+                yield return 2;
+                from = Dragged();
+                if (!string.IsNullOrEmpty(from))
+                {
+                    Drag(0, to);
+                    yield return 3;
+                    Shot("compact-assign");
+                    yield return 1;
+                    hud.UiStage.OutsideSlot = () => onto = drop();
+                    Finger(0, to, false);
+                    yield return 3;
+                    hud.UiStage.OutsideSlot = drop;
+                }
+                else Finger(0, at + new Vector2(0f, 4f * layout.PxPerMm), false);
+                yield return 1;
+            }
+            Say($"a drag of {from} ends on {onto}");
+            Check(onto == MainPlayerInfoController.SlotNameOf(layout.SlotOf(2, Reader.Page)), $"a skill dropped on the third button goes to {onto ?? "no slot"}, from {from ?? "no icon"}");
+            if (Get("skillBookMovie") is MovieDialog { Released: false }) Call("ToggleSkillBook");
+        }
+        yield return Settle(600);
+
+        // the fight
+        Buffs(9, 3);
+        MakeBoss();
+        ((Player)Get("touchPlayer")).SetBattleStance(true, 9999f);
+        yield return Settle();
+        Cast();
+        yield return 60;
+        Check(Strength == 1f, $"in a fight the skills show with {Strength:0.00}");
+        var effects = ((MainPlayerInfoController)Get("playerInfo")).Effects;
+        Check(effects.Active >= 12 && effects.BuffOverflow == effects.Active - 5, $"{effects.Active} buffs, {effects.BuffOverflow} in the count");
+        CheckCompact("fight");
+        Shot("compact-fight");
+        yield return 1;
+
+        // a skill of each page
+        for (int page = 0; page < layout.PageCount; page++)
+        {
+            Check(Reader.Page == page, $"page {Reader.Page + 1} shows, not {page + 1}");
+            int place = page * 2 % layout.PagePlaces;
+            while (layout.SlotOf(place, page) < 0) place--;
+            var at = new Vector2(layout.X((TouchButton)place), layout.Y((TouchButton)place));
+            Forget();
+            foreach (int w in Tap(at)) yield return w;
+            Check(UsedSlot == layout.SlotOf(place, page), $"a tap on place {place + 1} of page {page + 1} used slot {UsedSlot + 1}, not {layout.SlotOf(place, page) + 1}");
+            yield return Settle(1500);
+            Shot($"compact-page{page + 1}");
+            yield return 1;
+            foreach (int w in TurnPage()) yield return w;
+            yield return Settle(500);
+        }
+        Check(Reader.Page == 0, "the pages do not go round");
+
+        // the item button held is the second item
+        Forget();
+        int second = ((TouchView)Get("touchView")).ItemSlot[1];
+        Check(second >= 0, "no second item on the bars");
+        var item = new Vector2(layout.X(TouchButton.Item1), layout.Y(TouchButton.Item1));
+        Finger(0, item, true);
+        yield return 1;
+        yield return Settle((int)TouchReader.LongMs + 300);
+        Check(UsedSlot == second, $"the item button held used slot {UsedSlot + 1}, not {second + 1}");
+        Forget();
+        Finger(0, item, false);
+        yield return 3;
+        Check(UsedSlot < 0, "the finger off the item button uses an item more");
+
+        // all buffs
+        foreach (int w in Tap(PlaceBox(TouchHudPart.StatBar).GetCenter())) yield return w;
+        yield return Settle();
+        Check(Open == "Buffs" && effects.BuffOverflow == 0, $"a tap on the health globe shows not every buff: {Open}, {effects.BuffOverflow} left");
+        CheckCompact("buffs");
+        Shot("compact-buffs");
+        yield return 1;
+        foreach (int w in Tap(PlaceBox(TouchHudPart.StatBar).GetCenter())) yield return w;
+        yield return Settle();
+        Check(Open == "None" && effects.BuffOverflow == effects.Active - 5, "a second tap on the health globe does not put them away");
+
+        long idle = Measure(2000);
+        Check(idle == 0, $"idle, 2000 ticks allocate {idle} B");
+
+        // the fight ends: the skills fade, a touch on a faint one counts at once
+        hud.TargetBar.Untrack(77001);
+        ((Player)Get("touchPlayer")).SetBattleStance(false);
+        yield return Settle(1500);
+        Check(Strength == 1f, "the skills fade too soon after the fight");
+        for (int i = 0; i < 8 && !Mathf.IsEqualApprox(Strength, TouchFade.Least); i++) yield return Settle(1000);      // counted in frames' time, which a busy machine cuts
+        Check(Mathf.IsEqualApprox(Strength, TouchFade.Least), $"after the fight the skills show with {Strength:0.00}");
+        Shot("compact-faded");
+        yield return 1;
+        Forget();
+        foreach (int w in Tap(new Vector2(layout.X(TouchButton.Slot2), layout.Y(TouchButton.Slot2)))) yield return w;
+        Check(UsedSlot == 1, "a tap on a faint skill does not use it");
+        Settings.TouchFade = false;
+        yield return 3;
+        Check(Strength == 1f, "with the fade off the skills stay faint");
+        Settings.TouchFade = true;
+
+        // the full controls and back, without a restart
+        Settings.TouchCompactControls = TouchOptions.Mode.Off;
+        yield return Settle(2500);
+        Check(!layout.IsCompact && layout.Shown(TouchButton.Slot8) && InMenu().All(ViewShown), "the option off does not bring the full controls back");
+        Shot("compact-off");
+        yield return 1;
+        Settings.TouchCompactControls = TouchOptions.Mode.Auto;
+        yield return Settle(2500);
+        Check(layout.IsCompact && !InMenu().Any(ViewShown), "the option does not bring the compact controls back");
+        Settings.TouchMode = TouchOptions.Mode.Off;
+        yield return Settle(600);
+        Check(InMenu().All(ViewShown), "without the controls the menu stays away");
+        CheckHome(home, "without the controls");
+    }
+}

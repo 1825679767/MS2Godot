@@ -68,7 +68,7 @@ public class EffectMorphSweepTests
                     c = cb.IntOr("Next Controller", -1);
                 }
                 long cf = ctl?.IntOr("Flags", 0) ?? 0;
-                bool runs = ctl != null && (cf & 8) != 0 && (cf & 0x20) == 0 && ((cf >> 1) & 3) is 0 or 2;
+                bool runs = ctl != null && TimeCtl.Runs(ctl, true) && ((cf >> 1) & 3) is 0 or 2;
                 bool keyed = runs && ctl.Ints("Interpolators").Skip(1).Any(ip => ip >= 0 && B[(int)ip].Type == "NiFloatInterpolator"
                     && B[(int)ip].IntOr("Data", -1) is var di && di >= 0 && B[(int)di].Struct("Data").Structs("Keys").Length > 0);
                 if (!runs) { stopped++; continue; }

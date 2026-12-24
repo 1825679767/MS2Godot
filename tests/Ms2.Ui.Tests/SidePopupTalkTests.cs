@@ -197,6 +197,35 @@ public class SidePopupTalkTests
 
     [Test]
     [GameData]
+    public void AnEntryButtonWaitsWhileTheMovieIsAwayAndTheRestRunsOn()
+    {
+        var g = New();
+        Load(g);
+        SidePopupTalkParam Entry(int kind, string text, string expire) => new(kind, "", "Neirin_normal", 30000, "", "System_FieldWar", text) { Expire = expire };
+        g.C.Away = true;
+        g.C.ShowPopup(Param(0));
+        Assert.That(g.C.LastPopup["msg"], Is.EqualTo("hello X"), "a talk runs on unseen");
+        g.C.ShowPopup(Entry(4, "first", "1200"));
+        g.C.ShowPopup(Entry(4, "second", "1300"));
+        g.C.ShowPopup(Entry(5, "over", "1000"));
+        Assert.That(g.C.LastPopup["msg"], Is.EqualTo("hello X"), "the entry buttons wait");
+        g.C.Away = false;
+        Assert.That((g.C.LastPopup["type"], g.C.LastPopup["msg"]), Is.EqualTo((4, "second")), "the newest of its kind, and none whose time is over");
+        g.C.ShowPopup(Param(0));
+        g.C.Away = true;
+        g.C.Away = false;
+        Assert.That(g.C.LastPopup["type"], Is.EqualTo(0), "it shows once");
+        g.C.Away = true;
+        g.C.ShowPopup(Entry(4, "third", "1300"));
+        g.C.Unload();
+        g.C.Away = false;
+        Assert.That(g.C.LastPopup["type"], Is.EqualTo(0), "the field's end takes the waiting ones");
+        for (int i = 0; i < 10; i++) g.P.Tick();
+        Assert.That(g.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void TheWeddingEnterCallTogglesTheHallListForZeroElseSendsTheInvitation()
     {
         var g = New();

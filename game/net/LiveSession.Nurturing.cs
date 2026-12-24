@@ -140,7 +140,7 @@ public partial class LiveSession
         if (game?.Profile.IsGms2 == true)
         {
             var g = p.GlobalPosition;
-            if (!p.Nurturing.TryCompleteGms2(new System.Numerics.Vector3(g.X, -g.Z, g.Y), Constants()?.Float("MasteryObjectInteractionDistance", 300f) ?? 300f,
+            if (!p.Nurturing.TryCompleteGms2(new System.Numerics.Vector3(g.X, -g.Z, g.Y), NurturingState.Gms2CastEndDistance(Constants()),
                 FieldCubeCells()?.Functions, c => CanUseNurturingCube(c, emitNotice: false), out ids)) return;
         }
         else if (!p.Nurturing.TryComplete(c => CanUseNurturingCube(c, emitNotice: false), out ids)) return;
