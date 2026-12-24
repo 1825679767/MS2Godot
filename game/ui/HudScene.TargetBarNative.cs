@@ -77,6 +77,7 @@ public partial class HudScene
     /// <summary>The option was switched, or a part's pictures are missing: every part that has both forms.</summary>
     void ShowNativeParts()
     {
+        ShowMainBar();      // first: the own buffs' icons are in it
         ShowBuffs();
         ShowTargetBar();
         ShowMinimap();

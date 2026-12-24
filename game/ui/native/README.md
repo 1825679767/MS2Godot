@@ -24,3 +24,15 @@ Screens:
 | `native_widgets.tscn` | a test bench for the widgets | `--native-shots DIR` |
 
 These scenes do not touch the Flash UI path (`LoginScene`, `HudScene`).
+
+## Parts of the live HUD
+
+The own buffs, the target bar, the minimap, the exp bars and the main bar are drawn natively in the game itself. They follow the
+option "Original windows" while the game runs, and the original's part is shown when the player's files lack a piece.
+
+- State: `src/Ms2.Ui/Hud/Native*.cs`, without Godot. A `Reel` holds the frame a clip of the movie would show; the places, sizes and
+  alphas of that frame are read from the player's movie file (`PartTrack`). The controller is the same for both forms.
+- Drawing: the canvases in this folder. `MainInfoCanvas` (HP, SP, EP, mount, message line), `SlotRow` (any set of slots, also without
+  the bar), `MainBarCanvas` (buttons and page), `PadCanvas` (the gamepad's pictures), `DragIcon`.
+- Check: `res://tests/main_bar_look.tscn` puts both forms into the same state and compares the pictures
+  (`--only a,b`, `--out DIR`, `--allow N`).

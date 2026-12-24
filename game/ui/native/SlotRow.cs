@@ -39,9 +39,19 @@ public sealed partial class SlotRow : NativeWindowCanvas
         Name = "SlotRow";
     }
 
+    /// <summary>The pictures of the common row's slots (pick up, attack, jump) while nothing is in them, and their place in the slot:
+    /// measured on the running movie, which puts them on the slot's ground.</summary>
+    static readonly string[] StandIns = { "slot_skill_itempickup", "slot_skill_fight", "slot_skill_jump" };
+    static readonly Transform2D StandInAt = new(new Vector2(1.5034f, 0), new Vector2(0, 1.5034f), new Vector2(-1.067f, -1.067f));
+
+    static NativePicture StandIn(NativePictures pics, int slot) =>
+        slot >= NativeBarSlots.Common && slot < NativeBarSlots.Count && StandIns[slot - NativeBarSlots.Common] is var symbol && pics.Has(symbol)
+            ? pics.Get(symbol, 0, StandInAt) : null;
+
     /// <summary>The pictures of a slot, flattened before the first one is drawn.</summary>
     public static void Ask(NativePictures pics)
     {
+        for (int i = NativeBarSlots.Common; i < NativeBarSlots.Count; i++) StandIn(pics, i);
         pics.Get(Ground);
         pics.Get(KeyClip);
         RechargePlate(pics);
@@ -88,7 +98,15 @@ public sealed partial class SlotRow : NativeWindowCanvas
             var s = row.Slots[i];
             var what = s.TakeMarks();
             if (what == NativeSlot.Marks.None) continue;
-            if ((what & NativeSlot.Marks.Place) != 0) { if (layers[i, 0] == null) DrawPicture(Of(i, Band.Ground), ground, Vector2.Zero); PlaceSlot(i); }
+            if ((what & NativeSlot.Marks.Place) != 0)
+            {
+                if (layers[i, 0] == null)
+                {
+                    DrawPicture(Of(i, Band.Ground), ground, Vector2.Zero);
+                    if (StandIn(pics, i) is { } stand) DrawPicture(Of(i, Band.Ground), stand, Vector2.Zero);
+                }
+                PlaceSlot(i);
+            }
             if ((what & NativeSlot.Marks.Look) != 0) DrawSlot(i);
             if ((what & NativeSlot.Marks.Icon) != 0 && layers[i, (int)Band.Icon] is { } icon) Place(icon, Band.Icon, s);
             if ((what & NativeSlot.Marks.Key) != 0) DrawKey(i, s.Key);

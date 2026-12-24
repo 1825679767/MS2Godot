@@ -183,6 +183,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareTargetBarArt();
         PrepareMinimapArt();
         PrepareExpBarArt();
+        PrepareMainBarArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -5526,7 +5527,6 @@ public partial class HudScene : Node, IUiStageHost
     void PlayerInfo(Control ui)
     {
         var p = hudModel.Player;
-        var window = ScreenMode.PixelSize(GetWindow());
         playerInfo = new Ms2.Ui.Hud.MainPlayerInfoController
         {
             StreamerMode = static () => Settings.StreamerMode,
@@ -5562,7 +5562,8 @@ public partial class HudScene : Node, IUiStageHost
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
-        playerInfoMovie = new MovieDialog(assets, playerInfo, hudModel, window);
+        playerInfo.AvatarRideeChanged += FreeRideeAvatar;
+        playerInfoMovie = NewMainBar();
         ShowBuffs();
         SyncOwnCustomBuffs();
         RideeAvatarLookup(playerInfoMovie);
@@ -5617,11 +5618,21 @@ public partial class HudScene : Node, IUiStageHost
             cooltimesWired.Ended += cooldownFeedbackTracker.OnCooldownEnded;
             cooldownFeedbackTracker.OnQuickSlotsChanged();
         }
+        NewQuickSlotOverlay();
+    }
+
+    void NewQuickSlotOverlay()
+    {
         quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie, cooldownFeedbackTracker, assets);
         playerInfoMovie.AddChild(quickSlotFeedbackOverlay);
     }
 
     RideeAvatarView rideeAvatar;
+
+    void FreeRideeAvatar(RideeRow row)
+    {
+        if (rideeAvatar != null && rideeAvatar.Row != row) { rideeAvatar.QueueFree(); rideeAvatar = null; }
+    }
 
     /// <summary>
     /// The main player info's mount portrait: its RideeInfo clip loads "img://&lt;movie&gt;:faceView/100/100" (loadRenderTarget,
@@ -5633,10 +5644,6 @@ public partial class HudScene : Node, IUiStageHost
     void RideeAvatarLookup(MovieDialog movie)
     {
         string face = "img://" + movie.Host.Id + ":" + RideeAvatar.ImageName + "/";
-        playerInfo.AvatarRideeChanged += row =>
-        {
-            if (rideeAvatar != null && rideeAvatar.Row != row) { rideeAvatar.QueueFree(); rideeAvatar = null; }
-        };
         if (movie.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(face, StringComparison.OrdinalIgnoreCase) || playerInfo.AvatarRidee is not { } row) return null;
@@ -8189,6 +8196,7 @@ public partial class HudScene : Node, IUiStageHost
         TickBannerDialog();                                                // UIUGCBannerDialog::vfunc_72
         if (guild is { IsClosed: false }) guild.Tick();     // UIGuildDialog::vfunc_72 (@0x1419614e0): UpdateSkillInfo, PurgeExpiredRequests
         alignWidgets?.ProcessPendingLayout();      // the end of UISwfEntityManager::UpdateEntities
+        playerInfo?.Native?.Step(Ms2Godot.GameClock.Real(delta) * 1000);
         playerInfo?.UpdateEffects();      // UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:625): m_effectManager->Update()
         // Deliberate improvement over UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:639), which polled on a 200 ms
         // timer: flush queued slot refreshes on the very next frame whenever dirty (0 work when nothing changed).

@@ -37,7 +37,7 @@ public partial class OwnBuffsLookDriver : Node
     readonly ulong startMs = Time.GetTicksMsec();
     readonly List<AdditionalLevelData> shown = new();
     HudScene hud;
-    MovieDialog movie;
+    MovieDialog movie => (MovieDialog)Get(hud, "playerInfoMovie");      // another one after each change of the bar
     MainPlayerInfoController info;
     AdditionalBuffList list;
     uint tick = Start;
@@ -117,11 +117,19 @@ public partial class OwnBuffsLookDriver : Node
         if (list.Find(5000 + i) != null) list.Apply(new BuffPacket(BuffPacket.Remove, list.UpperTargetId, 5000 + i, 1, 0, null, null));
     }
 
-    void Mode(bool classic)
+    /// <summary>The buffs change with the whole bar they stand in, as the option does it.</summary>
+    async Task Mode(bool classic)
+    {
+        Change(classic);
+        for (int i = 0; i < 300 && !movie.Loaded; i++) await Frames(1);
+        await Frames(3);
+        if ((info.BuffStrip == null) != classic) Fail($"the mode did not change (original {classic})");
+    }
+
+    void Change(bool classic)
     {
         Settings.OriginalInventory = classic;
-        hud.GetType().GetMethod("ShowBuffs", Private).Invoke(hud, null);
-        if ((info.BuffStrip == null) != classic) Fail($"the mode did not change (original {classic})");
+        hud.GetType().GetMethod("ShowNativeParts", Private).Invoke(hud, null);
     }
 
     /// <summary>The icons' part of the screen.</summary>
@@ -130,7 +138,7 @@ public partial class OwnBuffsLookDriver : Node
         var (x, y) = ((AsDisplayObject)info.Host.Child("m_effectManager")).LocalToGlobal(0, 0);
         var xf = movie.View.GetGlobalTransformWithCanvas();
         var a = xf * new Vector2((float)x - 410, (float)y - 150);
-        var b = xf * new Vector2((float)x + 420, (float)y + 60);
+        var b = xf * new Vector2((float)x + 372, (float)y + 32); // the bar's own slots begin below
         return new Rect2I((Vector2I)a, (Vector2I)(b - a)).Intersection(new Rect2I(Vector2I.Zero, GetWindow().Size));
     }
 
@@ -198,7 +206,7 @@ public partial class OwnBuffsLookDriver : Node
     {
         Clear();
         await Frames(2);
-        Mode(classic);
+        await Mode(classic);
         Add();
         await Frames(3);
     }
@@ -227,17 +235,17 @@ public partial class OwnBuffsLookDriver : Node
     {
         if (!Asked("live")) return;
         bool font = Settings.ReadableFont;
-        foreach (var (name, before, change, back, classic) in new (string, bool, Action, Action, bool)[]
+        foreach (var (name, before, change, back, classic) in new (string, bool, Func<Task>, Action, bool)[]
         {
             ("live-native", true, () => Mode(false), null, false),
             ("live-original", false, () => Mode(true), null, true),
-            ("live-font", false, () => Settings.ReadableFont = !font, () => Settings.ReadableFont = font, false),
+            ("live-font", false, () => { Settings.ReadableFont = !font; return Task.CompletedTask; }, () => Settings.ReadableFont = font, false),
         })
         {
             await Fresh(before);
             await At(1000);
             await Frames(5);
-            change();
+            await change();
             await Frames(3);
             await At(3000);
             await Frames(20);
@@ -261,7 +269,7 @@ public partial class OwnBuffsLookDriver : Node
         {
             Clear();
             await Frames(2);
-            Mode(classic);
+            await Mode(classic);
             Add();
             await Frames(3);
             tick = Start + 1000;
@@ -300,10 +308,11 @@ public partial class OwnBuffsLookDriver : Node
         {
             string when = first ? "at the first drawing" : "while it runs";
             await Fresh(first);
-            var lookup = movie.View.ImageLookup;
-            movie.View.ImageLookup = _ => throw new InvalidOperationException("a picture that throws");
-            if (first) Mode(false);
-            else
+            if (first) Change(false);       // the new bar draws with the next frame
+            var view = movie.View;
+            var lookup = view.ImageLookup;
+            view.ImageLookup = _ => throw new InvalidOperationException("a picture that throws");
+            if (!first)
             {
                 Remove(0);
                 await At(500);
@@ -311,12 +320,13 @@ public partial class OwnBuffsLookDriver : Node
             }
             await At(1000);
             await Frames(6);
-            movie.View.ImageLookup = lookup;
+            if (IsInstanceValid(view)) view.ImageLookup = lookup;
             await At(3000);
             await Frames(4);
             if (info.BuffStrip != null) Fail("the original icons are not back after a throw " + when);
             if (movie.View.FindChild("BuffStripCanvas", true, false) != null) Fail("the canvas stays after a throw " + when);
-            hud.GetType().GetField("buffArtBroken", Private).SetValue(hud, false);
+            if (info.Native != null) Fail("the bar is still ours without the icons' pictures " + when);
+            foreach (string broken in new[] { "buffArtBroken", "mainBarArtBroken" }) hud.GetType().GetField(broken, Private).SetValue(hud, false);
         }
         int told = 0;
         var part = new ThrowingPart(info.Host, info.Host.Child("m_effectManager"));
@@ -346,7 +356,7 @@ public partial class OwnBuffsLookDriver : Node
         Settings.OriginalInventory = false;
         for (int i = 0; i < 3; i++)
         {
-            hud.GetType().GetMethod("ShowBuffs", Private).Invoke(hud, null);
+            Change(false);
             await At(3000);
             await Frames(4);
             if (info.BuffStrip != null) Fail("our icons are shown without a picture they need");
@@ -357,7 +367,7 @@ public partial class OwnBuffsLookDriver : Node
         if (told.Count != 1) Fail($"packs without a picture are told {told.Count} times");
         Put("buffArtBroken", false);
         Put("buffArt", made);
-        Mode(false);
+        await Mode(false);
     }
 
     sealed partial class Told : Logger
@@ -391,9 +401,9 @@ public partial class OwnBuffsLookDriver : Node
         await Frames(4);
         if (Drawn("BarePart") != null) Fail("the second part stays after it was taken back");
         if (IsInstanceValid(plain)) plain.Free();
-        Mode(true);
+        await Mode(true);
         await Frames(4);
-        Mode(false);
+        await Mode(false);
         await Frames(4);
     }
 
@@ -490,6 +500,7 @@ public partial class OwnBuffsLookDriver : Node
     async Task Hidden()
     {
         if (!Asked("hidden")) return;
+        await Mode(false);
         var clip = (AsDisplayObject)info.Host.Child("m_effectManager");
         foreach (var (name, show) in new (string, Action<bool>)[] { ("hidden-hud", on => movie.View.Visible = on), ("hidden-clip", on => clip.visible = on) })
         {
@@ -515,7 +526,6 @@ public partial class OwnBuffsLookDriver : Node
 
     async Task Run()
     {
-        movie = (MovieDialog)Get(hud, "playerInfoMovie");
         info = (MainPlayerInfoController)Get(hud, "playerInfo");
         list = (AdditionalBuffList)Get(hud, "ownBuffs");
         var tables = ((Ms2.Ui.UiModel)Get(hud, "hudModel")).Tables;
@@ -526,7 +536,7 @@ public partial class OwnBuffsLookDriver : Node
         GetChild<CanvasLayer>(0).AddChild(new ColorRect { Color = new Color(0.45f, 0.55f, 0.4f), Size = new Vector2(4000, 3000), MouseFilter = Control.MouseFilterEnum.Ignore });
         Move(new Vector2(3, 3));
 
-        Mode(false);
+        await Mode(false);
         Add();
         await Frames(3);
         tick = Start + 1000;
@@ -574,10 +584,10 @@ public partial class OwnBuffsLookDriver : Node
         if (canvas == null) Fail("no canvas in the movie's view");
         else if (canvas.IsProcessing()) Fail("the still strip runs every frame");
         Clear();
-        Mode(true);
+        await Mode(true);
         await Frames(4);
         canvas = movie.View.FindChild("BuffStripCanvas", true, false);
         if (canvas != null) Fail("the canvas stays with the original icons");
-        Mode(original);
+        await Mode(original);
     }
 }
