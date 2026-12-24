@@ -596,7 +596,7 @@ public partial class HighlightGameMenuTests
         RectD Line()
         {
             c.AppendMessage("Defeat monsters in the field (1/15)", "quest");
-            h.Player.Tick();
+            for (int i = 0; i < 120; i++) h.Player.Tick();       // it grows into its place
             // the field is a box of several lines; the text in it is one line at its top
             var field = (AsTextField)h.Child("textField", h.Child("step1", h.Child("m_message")));
             var box = field.GetBounds(null);
