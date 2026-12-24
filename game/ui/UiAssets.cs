@@ -124,12 +124,22 @@ public sealed class UiAssets
 
     /// <summary>
     /// Reads the text fonts on a worker for a screen that shows soon. The system font's file is found and opened when its first line
-    /// is measured (about 50 ms): the worker measures one, and nothing else has that font before it is done. Main thread.
+    /// is measured (about 50 ms): the worker measures one, under the gate that keeps it out of the engine's end, and nothing else has
+    /// that font before it is done. Main thread.
     /// </summary>
     internal void ReadTextFonts()
     {
         var set = Fonts;
-        if (set.Fallback == null) set.FallbackSoon ??= Task.Run(() => { var f = MakeFallback(); f.GetHeight(16); return f; });
+        if (set.Fallback == null) set.FallbackSoon ??= Task.Run(() =>
+        {
+            lock (EngineCalls.Gate)
+            {
+                if (EngineCalls.Closed) return null;
+                var f = MakeFallback();
+                f.GetHeight(16);
+                return f;
+            }
+        });
         Task.Run(() => { foreach (var f in FontCache.TextFonts) PrefetchFont(f); });
     }
 
