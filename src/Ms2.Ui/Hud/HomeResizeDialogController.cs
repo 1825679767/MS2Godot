@@ -39,7 +39,7 @@ public class HomeResizeDialogController : UiController
     public Func<int, bool> FeatureEnabled = _ => false;
     /// <summary>CContentShutdown content 99 (the global client's 0x66): making the home smaller is shut down, here and in the housing point window.</summary>
     public const int ShrinkContent = 99;
-    bool ShrinkShutdown => Model?.IsContentShutdown(ShrinkContent) == true;
+    bool ShrinkShutdown => Host?.Model?.IsContentShutdown(ShrinkContent) == true;
     /// <summary>The movies' shrinkEnable: feature 0xe4 is on and the content is not shut down.</summary>
     public bool ShrinkEnabled => FeatureEnabled(ShrinkFeature) && !ShrinkShutdown;
     /// <summary>CAchieveManager::IsGradeCleared(trophy, grade).</summary>
