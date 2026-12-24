@@ -206,8 +206,9 @@ public sealed class PhoneMeasure
     PhoneRect Between(in Seen s, PhoneRect room, double left, double top, double right, double bottom)
     {
         int from = room.Y, to = room.Bottom, start = room.X, end = room.Right;
-        void Other(double l, double t, double r, double b)
+        void Other(double l, double t, double r, double b, bool text = false)
         {
+            if (text && r + 1 <= left - 1) r++;      // the soft edge of a letter, or the ground would be taken from it
             if (b <= top + 1) from = Math.Max(from, (int)Math.Ceiling(b));
             else if (t >= bottom - 1) to = Math.Min(to, (int)Math.Floor(t));
             else if (r <= left + 1) start = Math.Max(start, (int)Math.Ceiling(r));
@@ -217,7 +218,7 @@ public sealed class PhoneMeasure
         {
             if (string.IsNullOrWhiteSpace(t.Text)) continue;
             var (e, _) = ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy });
-            Other(e.Position.X, e.Position.Y, e.End.X, e.End.Y);
+            Other(e.Position.X, e.Position.Y, e.End.X, e.End.Y, true);
         }
         var self = s.Part;
         foreach (var (part, b) in free) if (part != self) Other(b.Position.X, b.Position.Y, b.End.X, b.End.Y);
@@ -268,10 +269,11 @@ public sealed class PhoneMeasure
             }
             if (!PhoneArt.Owns(i.Name) || (i.Name == PhoneIcon.Fill && i != p.Icons[0])) continue;
             Pictures++;
-            var seen = Drawn(at.X, at.Y, at.Right, at.Bottom, Between(s, room, at.X, at.Y, at.Right, at.Bottom), null);
+            var clear = Between(s, room, at.X, at.Y, at.Right, at.Bottom);
+            var seen = Drawn(at.X, at.Y, at.Right, at.Bottom, clear, null);
             if (seen is not { } d) { Fault(a, NameOf(p), $"its picture {i.Name} is not drawn"); continue; }
             // a dark edge is not seen on a dark ground: what is seen of the same picture on the same ground
-            int from = Math.Max(room.X, at.X - Room);
+            int from = Math.Min(Math.Max(clear.X, at.X - Room), at.X - 2);
             Rect2I? Expected(int far) => art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, far);
             bool Beside((double X, double Y, double Right, double Bottom) d, Rect2I e) => Math.Abs(d.X - at.X - e.Position.X) > Off || Math.Abs(d.Right - at.X - e.End.X) > Off
                 || Math.Abs(d.Y - at.Y - e.Position.Y) > Off || Math.Abs(d.Bottom - at.Y - e.End.Y) > Off;
@@ -282,7 +284,7 @@ public sealed class PhoneMeasure
             }
             else if (Expected(Far) is not { } e)
                 Fault(a, NameOf(p), $"nothing is seen of its picture {i.Name} on this ground");
-            else if (Beside(d, e) && !(Drawn(at.X, at.Y, at.Right, at.Bottom, Between(s, room, at.X, at.Y, at.Right, at.Bottom), null, faint: true) is { } fd
+            else if (Beside(d, e) && !(Drawn(at.X, at.Y, at.Right, at.Bottom, clear, null, faint: true) is { } fd
                 && Expected(Far / 2) is { } fe && !Beside(fd, fe)))
                 Fault(a, NameOf(p), $"its picture {i.Name} is drawn at {d}, not at ({at.X + e.Position.X}, {at.Y + e.Position.Y}, {at.X + e.End.X}, {at.Y + e.End.Y})");
             Hold(at.X, at.Y, at.Right, at.Bottom, d.X, d.Right);
