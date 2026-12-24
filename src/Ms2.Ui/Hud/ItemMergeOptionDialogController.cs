@@ -187,7 +187,35 @@ public sealed class ItemMergeOptionDialogController : UiController
         if (FirstItem == 0 || Phase == 0 || Waiting || Host?.Entity == null || closing) return;
         long uid = FirstItem;
         FirstItem = 0;
-        if (mergeItems.Exists(i => i.Uid == uid)) SelectItem(uid);
+        int n = mergeItems.FindIndex(i => i.Uid == uid);
+        if (n < 0) return;
+        SelectItem(uid);
+        MarkPicked(n);
+    }
+
+    /// <summary>What the movie keeps of a click on its list (onSelectItem): the tile's data, with its place, in the private variable
+    /// m_selected. setSelectItem puts it into the slot when the materials are answered, and updateBag then marks the tile of that place.
+    /// Without it the slot stays empty.</summary>
+    void MarkPicked(int n)
+    {
+        var data = GetBinding(SlotName(MergeBag, n));
+        if (data == null) return;
+        Host.Set(data, "index", n);
+        Host.SetSlot(Host.Entity, "m_selected", data);
+        pickedTile = n;
+        ChooseTile();
+    }
+
+    int pickedTile = -1;        // of the item picked from outside
+
+    /// <summary>The list's own choice. A list that has not drawn its tiles cannot take it and drops the mark when it does, so it is made
+    /// again with the answer.</summary>
+    void ChooseTile()
+    {
+        int n = pickedTile;
+        if (n < 0) return;
+        if (Host.Child("m_itemBag") is { } c && Host.Child("bag", c) is { } list && !Rt.IsNullish(Host.Invoke(list, "getRendererAt", n)))
+            Host.Set(list, "selectedIndex", n);
     }
 
     /// <summary>Waiting for the answer to a question (4) or for the merge (5).</summary>
@@ -232,6 +260,7 @@ public sealed class ItemMergeOptionDialogController : UiController
             RefreshMaterialBag();
             if (Host?.Entity != null)
             {
+                ChooseTile();
                 if (IsGms2 || p.IsGms2) Host.Invoke(Host.Entity, "setSelectItem", UidText(ItemUid));   // GMS2 @0x140da5b50: single uid arg
                 else Host.Invoke(Host.Entity, "setSelectItem", UidText(ItemUid), Special);             // KMS FUN_140fdd6b0: two args
             }
@@ -405,6 +434,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     {
         if (Phase == 0) return;
         mergeSent = false;
+        pickedTile = -1;
         ItemUid = uid;
         if (Find(uid) is { } found) Special = HasMergedOptions(found);     // not found: m_bSpecial is kept
         SetPhase(2);

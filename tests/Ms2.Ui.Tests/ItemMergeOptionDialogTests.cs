@@ -128,6 +128,31 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.C.ItemUid, Is.EqualTo(2));
     }
 
+    /// <summary>The picked item stands in the window's slot when its materials are answered, as after a click on its tile, and is the
+    /// chosen one of the list. It may lie below the rows the list shows.</summary>
+    [GameData]
+    [TestCase(2, true)]
+    [TestCase(2, false)]
+    [TestCase(30, true)]
+    public void AnItemItIsOpenedForStandsInTheSlot(int uid, bool drawn)
+    {
+        var r = new Rig();
+        for (int i = 1; i <= 40; i++) r.Add(i);
+        r.C.ResetMergeItems();
+        if (drawn) for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.C.Pick(uid);
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();       // the server's answer takes a while
+        r.C.OnPacket(new ItemMergePacket(1) { Materials = new long[] { 2 } });
+        for (int i = 0; i < 10; i++) r.Host.Player.Tick();
+        var slot = r.Host.Get(r.Host.Entity, "m_mergeSlot");
+        Assert.That(Rt.ToString(r.Host.Get(slot, "itemGUID")), Is.EqualTo(uid.ToString()));
+        var list = r.Host.Child("bag", r.Host.Child("m_itemBag"));
+        var marked = Enumerable.Range(0, 40).Where(i => r.Host.Invoke(list, "getRendererAt", i) is { } t && Rt.ToBoolean(r.Host.Get(t, "selected"))).ToArray();
+        Assert.That(marked, Is.EqualTo(new[] { uid - 1 }), $"selectedIndex {r.Host.Get(list, "selectedIndex")}");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
     [GameData]
     [Test]
     public void TheBagIdGoesOnTheInnerTileList()
