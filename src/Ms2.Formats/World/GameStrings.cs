@@ -507,18 +507,29 @@ public sealed class GameStrings
             kr = FlashTable(packs, "kr", locale);                  // the kr folder's whole map (its en-filled keys too): the movie subtitles carry markers too
         else if (language == "kr" && FindXml(packs, "string/en/korflash.xml") != null)
             en = FolderFlashTable(packs, "en", locale);
-        return FillFlashTable(map, own, kr, en);
+        // the kr folder of a translated data set can be in another language
+        return FillFlashTable(map, own, kr, en, korean: language == "kr" && MostlyKorean(map));
+    }
+
+    /// <summary>More of the texts are in Hangul than not.</summary>
+    static bool MostlyKorean(Dictionary<string, string> map)
+    {
+        int korean = 0;
+        foreach (var text in map.Values) if (IsKorean(text)) korean++;
+        return korean * 2 > map.Count;
     }
 
     /// <summary>The fills of <see cref="FlashTable"/> over the tables it read, in its order (docs/translations.md, "Which text
     /// wins"): the folder's own tables (<paramref name="map"/>, filled in place) keep every key they have; then our translation
     /// file (<paramref name="own"/>, <see cref="OwnTranslation"/>); then the kr folder's map (<paramref name="kr"/>, a
     /// language other than kr: its untranslated rows and its rows not in Hangul) or the en folder's tables (<paramref name="en"/>,
-    /// the kr folder); then the built-in English (<see cref="OwnFlashText"/>). Null tables are skipped.</summary>
+    /// the kr folder); then the built-in English (<see cref="OwnFlashText"/>). Null tables are skipped. <paramref name="korean"/>: the
+    /// folder is in Korean, so our own Korean rows (<see cref="OwnKoreanText"/>) come before any English.</summary>
     public static Dictionary<string, string> FillFlashTable(Dictionary<string, string> map, IReadOnlyDictionary<string, string> own,
-        IReadOnlyDictionary<string, string> kr, IReadOnlyDictionary<string, string> en)
+        IReadOnlyDictionary<string, string> kr, IReadOnlyDictionary<string, string> en, bool korean = false)
     {
         if (own != null) FillMissing(map, own);
+        if (korean) FillMissing(map, OwnKoreanText.Rows);
         if (kr != null)
         {
             FillUntranslated(map, kr);
@@ -642,11 +653,11 @@ public sealed class GameStrings
         ["$s_ms2godot_shop_wait"] = "One moment, please.",
         ["$s_ms2godot_shop_price_changed"] = "The price has changed. Please look again.",
         ["$s_ms2godot_shop_price_is"] = "Price: {0} {1}",
+        ["$s_ms2godot_shop_get_is"] = "You get: {0} {1}",
         ["$s_ms2godot_shop_price"] = "Price",
         ["$s_ms2godot_shop_total"] = "Total",
         ["$s_ms2godot_shop_you_get"] = "You get",
         ["$s_ms2godot_shop_your_money"] = "You have",
-        ["$s_ms2godot_shop_guild_fund"] = "Guild funds",
         ["$s_ms2godot_shop_take"] = "OK",
         ["$s_ms2godot_shop_try_on"] = "Try on",
         ["$s_ms2godot_shop_recipe"] = "Recipe",

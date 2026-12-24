@@ -42,7 +42,8 @@ The rows use the same format as the data's `korflash.xml`:
 For each key the client takes the first of:
 
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
-2. this folder's `ms2godot.xml`;
+2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows
+   (`src/Ms2.Formats/World/OwnKoreanText.cs`);
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -270,12 +271,12 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_shop_locked` | Shop on a phone: "This item is locked.", why a locked item cannot be sold |
 | `$s_ms2godot_shop_wait` | Shop on a phone: "One moment, please.", why the buttons are grey while the server's answer is awaited |
 | `$s_ms2godot_shop_price_changed` | Shop on a phone: "The price has changed. Please look again.", said instead of buying when the price is another one than the one shown |
-| `$s_ms2godot_shop_price_is` | Shop on a phone: "Price: {0} {1}", line of a question before buying, selling or a restock; {0} is the amount, {1} the currency |
+| `$s_ms2godot_shop_price_is` | Shop on a phone: "Price: {0} {1}", line of a question before buying or a restock; {0} is the amount, {1} the currency |
+| `$s_ms2godot_shop_get_is` | Shop on a phone: "You get: {0} {1}", line of the question before selling; {0} is the amount, {1} the currency |
 | `$s_ms2godot_shop_price` | Shop on a phone: "Price", word left of the price of a chosen product |
 | `$s_ms2godot_shop_total` | Shop on a phone: "Total", the same, when more than one can be bought at once |
 | `$s_ms2godot_shop_you_get` | Shop on a phone: "You get", word left of what the shop pays for the chosen item |
 | `$s_ms2godot_shop_your_money` | Shop on a phone: "You have", heading of the list of the player's currencies |
-| `$s_ms2godot_shop_guild_fund` | Shop on a phone: "Guild funds", name of the currency in that list |
 | `$s_ms2godot_shop_take` | Shop on a phone: "OK", button that takes the number typed for the amount |
 | `$s_ms2godot_shop_try_on` | Shop on a phone: "Try on", button that shows the product on the character |
 | `$s_ms2godot_shop_recipe` | Shop on a phone: "Recipe", button that opens the recipe list of a maid's product |

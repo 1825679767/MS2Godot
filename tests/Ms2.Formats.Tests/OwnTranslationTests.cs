@@ -48,6 +48,31 @@ public class OwnTranslationTests
         Assert.That(map[Key], Is.EqualTo("en"), "the kr folder takes the en folder's row before the built-in English");
     }
 
+    [Test]
+    public void AKoreanFolderTakesOurKoreanTextsBeforeAnyEnglish()
+    {
+        const string Own = "$s_ms2godot_shop_price";
+        string Fill(string file, bool korean) => GameStrings.FillFlashTable(new(), file == null ? null : new System.Collections.Generic.Dictionary<string, string> { [Own] = file },
+            null, new System.Collections.Generic.Dictionary<string, string> { [Own] = "en" }, korean)[Own];
+        Assert.That(Fill(null, true), Is.EqualTo("\uAC00\uACA9"));
+        Assert.That(Fill("file", true), Is.EqualTo("file"), "a translation file wins over ours");
+        Assert.That(Fill(null, false), Is.EqualTo("en"), "a kr folder in another language keeps it");
+    }
+
+    [Test]
+    public void EveryPhoneWindowTextIsThereInKorean()
+    {
+        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_skill_" };
+        var english = GameStrings.OwnFlashText.Where(r => windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
+        Assert.That(OwnKoreanText.Rows.Keys, Is.EquivalentTo(english.Select(r => r.Key)));
+        static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
+        foreach (var (key, text) in english)
+        {
+            Assert.That(GameStrings.IsKorean(OwnKoreanText.Rows[key]), key);
+            Assert.That(Places(OwnKoreanText.Rows[key]), Is.EqualTo(Places(text)), key);
+        }
+    }
+
     static (System.Collections.Generic.Dictionary<string, string> Rows, System.Collections.Generic.List<string> Warnings) ReadUntrusted(byte[] xml)
     {
         var warnings = new System.Collections.Generic.List<string>();
