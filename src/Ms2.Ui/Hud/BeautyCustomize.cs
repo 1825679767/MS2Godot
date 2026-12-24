@@ -179,9 +179,17 @@ public sealed class BeautyCustomize : IBeautyCustomize
     // The colours of two items are the same (FUN_140cd4560).
     static bool SameColors(EquipItem a, EquipItem b) => a != null && b != null && a.Color == b.Color;
 
-    // The appearance extra data of two items is the same (FUN_140cd4460).
-    static bool SameAppearance(EquipItem a, EquipItem b) =>
-        a != null && b != null && a.Appearance.AsSpan().SequenceEqual(b.Appearance);
+    /// <summary>FUN_14059bfe0 / FUN_14059c020 (itemextradata.cpp:51-69): a float that differs by no more is the same one.</summary>
+    public const float AppearanceTolerance = 0.01f;
+
+    // The appearance extra data of two items is the same (FUN_140cd4460, the extra data's own compare: itemextradata.cpp:540-546, :699-703, :841-851).
+    static bool SameAppearance(EquipItem a, EquipItem b)
+    {
+        if (a == null || b == null || a.Appearance.Length != b.Appearance.Length) return false;
+        for (int i = 0; i < a.Appearance.Length; i++)
+            if (MathF.Abs(a.Appearance[i] - b.Appearance[i]) > AppearanceTolerance) return false;
+        return true;
+    }
 
     // The two items are the same (FUN_140cd4310): the id, then the extra data.
     static bool SameItem(EquipItem a, EquipItem b) =>

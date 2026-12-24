@@ -107,6 +107,23 @@ public class BeautyCustomizeTests
         Assert.That(c.IsModifiedSlot((int)EquipSlot.HR), Is.True);
     }
 
+    [TestCase(0.009f, false)]
+    [TestCase(-0.009f, false)]
+    [TestCase(0.011f, true)]
+    [TestCase(-0.011f, true)]
+    public void AnAppearanceFloatHasTheClientsTolerance(float by, bool changed)
+    {
+        var a = Worn((100, 1, EquipSlot.CP));
+        a.Items[0].Appearance = new float[13];
+        var c = new BeautyCustomize(a);
+        a.Items[0].Appearance = Enumerable.Range(0, 13).Select(i => i == 11 ? by : 0f).ToArray();
+        Assert.That(c.GetChangeFlags(1), Is.EqualTo(changed ? 2 : 0));
+        Assert.That(c.GetModified(), Has.Count.EqualTo(changed ? 1 : 0));
+        Assert.That(c.IsSameUid(1, out _), Is.EqualTo(!changed));
+        a.Items[0].Appearance = new float[14];
+        Assert.That(c.GetChangeFlags(1), Is.EqualTo(2), "another count of floats is another shape");
+    }
+
     [Test]
     public void TheSkinColourChangeIsKeptAndSlotZeroRestoresIt()
     {
