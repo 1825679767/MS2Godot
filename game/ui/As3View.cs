@@ -2602,12 +2602,16 @@ public partial class FieldNode : Node2D
         float ascent = assets.AscentRatio(tf.FontClass) * size;
         face.DrawSetTransform(Vector2.Zero, 0, new Vector2(k, k));
         float y = textScale > 1.001f ? (float)tf.FirstLineTop(lines.Count, textScale) : (float)tf.FirstLineTop(lines.Count), width = 0;
+        bool coloured = imeComp is not { Active: true } && tf.HasColours;
+        int index = 0;
         foreach (var line in lines)
         {
             float w = TextWidths.Of(font, line, px) * k;
             width = Math.Max(width, w);
             float x = (float)(box.X + 2 + tf.AlignOffset(w));        // the align and the format's margins (AsTextField.AlignOffset)
-            face.DrawString(font, new Vector2(x, y + ascent) / k, line, HorizontalAlignment.Left, -1, px, color);
+            if (coloured && index < tf.numLines) DrawColours(font, line, tf.getLineOffset(index), new Vector2(x, y + ascent), k, px, color);
+            else face.DrawString(font, new Vector2(x, y + ascent) / k, line, HorizontalAlignment.Left, -1, px, color);
+            index++;
             y += lineH;
         }
         face.DrawSetTransform(Vector2.Zero, 0, Vector2.One);
@@ -2619,6 +2623,20 @@ public partial class FieldNode : Node2D
         var rect = TextClip.TextRect(field);
         if (on != clip.ClipContents || (on && (clip.Position != rect.Position || clip.Size != rect.Size)))
             Callable.From(() => { if (GodotObject.IsInstanceValid(clip)) clip.Set(on, rect); }).CallDeferred();
+    }
+
+    /// <summary>A line whose characters have colours of their own (html), from its first one's place in the text.</summary>
+    void DrawColours(Font font, string line, int start, Vector2 at, float k, int px, Color plain)
+    {
+        for (int from = 0; from < line.Length;)
+        {
+            var own = tf.ColorOf(start + from);
+            int to = from + 1;
+            while (to < line.Length && tf.ColorOf(start + to) == own) to++;
+            var color = own is { } c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : plain;
+            face.DrawString(font, new Vector2(at.X + (from == 0 ? 0 : TextWidths.Of(font, line[..from], px) * k), at.Y) / k, line[from..to], HorizontalAlignment.Left, -1, px, color);
+            from = to;
+        }
     }
 }
 
