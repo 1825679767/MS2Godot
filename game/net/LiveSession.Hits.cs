@@ -118,7 +118,7 @@ public partial class LiveSession : IOwnHitField
     /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-985) on the own PC: a dot (a total below 0) with no super armor
     /// (GetSuperArmor, the cast's in StateSkill and the buffs'), a state that takes hits and its buff's hitImmuneBreak above
     /// PC::vfunc_64's 0 (pc.cpp:1294) enters StateHit with no data (vfunc_59(0xd, 0, 0, 0)); every dot then flashes
-    /// (AddColorBoost, pc.cpp:986-989). The buff is the own list's entry of the packet's key at its arrival.
+    /// (AddColorBoost, pc.cpp:986-989), here by its share of the max hp (<see cref="PcHitFeedback.DotFlashStrength"/>). The buff is the own list's entry of the packet's key at its arrival.
     /// </summary>
     void ReactToDot(SkillDamage d, HitTarget t)
     {
@@ -140,7 +140,7 @@ public partial class LiveSession : IOwnHitField
             autoInteraction?.Cancel();
             player.EnterHit(null, false);
         }
-        player.HitFlash();
+        player.HitFlash(PcHitFeedback.DotFlashStrength(total, Ms2Godot.Ui.StubHudData.Instance.Player.HpMax));
     }
 
     SkillAttackDamage IOwnHitField.AttackDamage(int skillId, short level, int motion, int attack) =>
