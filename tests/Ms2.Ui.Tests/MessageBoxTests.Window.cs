@@ -462,6 +462,34 @@ public partial class MessageBoxTests
 
     [Test]
     [GameData]
+    public void AHigherMessageDoesNotLieOverTheLastPackage()
+    {
+        var s = Drawn();
+        double height = 18;
+        s.Window.Measure = (e, _, _) => e.Item == BoxItem.Message ? (height, 18) : (18, 18);
+        (double Message, double End, double Box) Of(double message)
+        {
+            height = message;
+            MessageBoxQueue.Clear(0);
+            var b = Sample(0x24, "Sure?");
+            b.SetCheckbox0("", false);
+            MessageBoxQueue.Show(b);
+            var (m, last) = (s.Window.Laid.Message, s.Window.Laid.Find(BoxItem.Radio, 2));
+            return (m.Y + (m.Height - m.Content) / 2, last.Y + last.Height, s.Window.Laid.Height);
+        }
+        var one = Of(18);
+        Assert.That(one.Box, Is.EqualTo(327), "one line has room in the box as it is");
+        Assert.That((one.Message, one.End), Is.EqualTo((236, 237)), "where the original has them: only the line's empty top is beside the row");
+        foreach (double message in new double[] { 27, 36, 54, 81, 162 })
+        {
+            var at = Of(message);
+            Assert.That(at.Message, Is.GreaterThanOrEqualTo(at.End - 2.01), $"{message} high");
+            Assert.That(at.Box, Is.GreaterThanOrEqualTo(one.Box));
+        }
+    }
+
+    [Test]
+    [GameData]
     public void TheButtonsAreAsWideAsTheLongestLabelAsksFor()
     {
         var s = Drawn();

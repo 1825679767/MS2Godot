@@ -345,7 +345,7 @@ public sealed class MessageBoxLayout
         }
         if (finger > 0) Spread(laid, finger);
         if (finger > 0 && laid.Height > room - 2 * Edge) Tighten(laid, laid.Height - (room - 2 * Edge), box, measure);
-        if (finger > 0) MessageUnderChoices(laid);
+        MessageUnderChoices(laid, finger > 0);
         if (laid.Message != null && higher > 0) Grow(laid, laid.Message, Height + higher - laid.Height);
 
         if (laid.Message is not { } m) return laid;
@@ -412,6 +412,8 @@ public sealed class MessageBoxLayout
         var steps = laid.Places.FindAll(p => p.Of.Item == BoxItem.Step);
         if (steps.Count < 2 || steps[1].X - steps[0].X >= finger) return;
         double x = (laid.Width - finger * steps.Count) / 2;
+        // the row that is pressed ends where the field begins
+        check.Height = Math.Min(check.Height, field.Y - check.Y);
         foreach (var p in steps) { p.X = x + (finger - p.Width) / 2; x += finger; }
     }
 
@@ -443,14 +445,23 @@ public sealed class MessageBoxLayout
         }
     }
 
-    /// <summary>The message's field may begin beside the last choice, where a finger's row now is: it begins under that row.</summary>
-    static void MessageUnderChoices(Laid laid)
+    /// <summary>The message's field may begin beside the last choice, where a finger's row now is: it begins under that row. For a mouse
+    /// it stays there as long as its letters, which stand in the field's middle, begin under the row.</summary>
+    static void MessageUnderChoices(Laid laid, bool touch)
     {
         if (laid.Message is not { } m) return;
         double end = m.Y;
         foreach (var p in laid.Places) if (p.Of.Item == BoxItem.Radio && p.Of.Y < m.Of.Y) end = Math.Max(end, p.Y + p.Height);
         double covered = end - m.Y;
-        if (covered <= 0) return;
+        if (!touch)
+        {
+            covered -= Math.Max(0, m.Height - m.Content) / 2;
+            if (covered <= 2) return;
+            m.Y += covered;
+            Grow(laid, m, covered);
+            m.Height -= covered;
+            return;
+        }
         (m.Y, m.Height) = (end, m.Height - covered);
         Grow(laid, m, m.Content + TextRoom - m.Height);
     }
@@ -479,6 +490,7 @@ public sealed class MessageBoxLayout
         var row = laid.Places.FindAll(p => p.Of.Item == BoxItem.Button);
         if (row.Count == 0) return;
         if (box.Type == MessageBoxContent.Vertical)
+        if (end <= m.Y) return;
         {
             for (int i = 0; i < row.Count; i++) row[i].Y += i * row[i].Height;
             laid.Height += (row.Count - 3) * row[0].Height;
