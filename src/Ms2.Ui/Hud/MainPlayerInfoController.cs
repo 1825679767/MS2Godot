@@ -91,8 +91,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         bool seek = hideAndSeek;
         OnRiding(Pc.Riding);                            // vfunc_oa0_20(IsRiding) (:515)
         if (seek) SetHideAndSeekSlotMode(true);         // ours: the bar changed its form during the game
-        Bar.EnableRowToggles(true);
-        Bar.FoldRows(SkillMinimize, CommonMinimize);
+        ApplyRows();
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;   // SetShortkeyPageNumber(m_nQuickSlotPage + 1)
         Bar.SetPage(ShortkeyPage);
         prevEp = Pc.EpCur;
@@ -1748,7 +1747,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// file when the bar goes.</summary>
     bool FoldRow(ref bool folded, object[] args)
     {
-        if (args.Length == 0) return true;
+        if (args.Length == 0 || RowsFixed) return true;
         bool now = Ms2.Avm2.Rt.ToBoolean(args[0]);
         if (now == folded) return true;
         folded = now;
@@ -1776,13 +1775,39 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (Host?.Entity == null || Host.Folder == null) return;
         var s = new DialogSettings(TypeName);
         SaveSettings(s);
+    /// <summary>The own field is a Mushking Royale field of the global client (IsSurvivalField); null or false: the Korean rules.</summary>
+    public Func<bool> OnSurvivalField;
+    /// <summary>The rows are held by the field: the skill row open, the common row folded, no toggle.</summary>
+    public bool RowsFixed { get; private set; }
+    /// <summary>The two extra rows as they are drawn (true = folded).</summary>
+    public bool SkillRowFolded => !RowsFixed && SkillMinimize;
+    public bool CommonRowFolded => RowsFixed || CommonMinimize;
+
+    /// <summary>OnLoadComplete's rows. The global client on a survival field: expansionSlotActive(0, 1), then
+    /// enabledExpansionSlotToggle(0), and the player's own folding is kept for the next field; else (and in the Korean client)
+    /// the toggles work and the rows are as the player left them. The client's bar loads again in each field; this one stays,
+    /// so <see cref="FieldEntered"/> asks again.</summary>
+    void ApplyRows()
+    {
+        RowsFixed = OnSurvivalField?.Invoke() == true;
+        if (!RowsFixed) Bar.EnableRowToggles(true);
+        Bar.FoldRows(SkillRowFolded, CommonRowFolded);
+        if (RowsFixed) Bar.EnableRowToggles(false);
+    }
+
+    /// <summary>The own field changed: the rows go by the new field's rule.</summary>
+    public void FieldEntered()
+    {
+        if (Host?.Entity != null && (OnSurvivalField?.Invoke() == true) != RowsFixed) ApplyRows();
+    }
+
         Host.Folder.Write(TypeName + ".xml", s.ToString());
     }
 
     public override void ReloadAfterImport()
     {
         base.ReloadAfterImport();
-        Bar.FoldRows(SkillMinimize, CommonMinimize);
+        ApplyRows();
     }
 
     bool InSkillSet() => HasSkillSet != null ? HasSkillSet() : Model.SkillSets.Current != null;

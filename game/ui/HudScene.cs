@@ -2848,6 +2848,7 @@ public partial class HudScene : Node, IUiStageHost
         playerBar?.FieldChanged();
         epGauge?.FieldChanged();
         tombBar?.FieldChanged();
+        playerInfo?.FieldEntered();
         ResetQuestNavigation();
         MinimapDepthLayer(minimap?.Host.Controller.LoadLayer ?? 0);   // a held large map is let go with its field
         if (minimap != null) { minimap.Host.Unload(); minimap.GetParent()?.RemoveChild(minimap); minimap.QueueFree(); }
@@ -5585,6 +5586,7 @@ public partial class HudScene : Node, IUiStageHost
             StreamerMode = static () => Settings.StreamerMode,
             CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport()),   // FUN_1422aeed0(2): a quick slot dropped on the world is emptied
             SlotWorld = RefreshSlotWorld,
+            OnSurvivalField = OnGlobalSurvivalField,
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, optionHost?.GetPadKind() ?? 0, Ms2Godot.Movement.PadPoll.Model),
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
