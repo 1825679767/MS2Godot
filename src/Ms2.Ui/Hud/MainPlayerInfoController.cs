@@ -55,11 +55,15 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// trophy progress lines' type "achieve" (FUN_1419f0bb0).</summary>
     public void AppendMessage(string message, string type)
     {
-        if (Host?.Entity != null) Host.Invoke(Host.Entity, "appendMessage", new object[] { message, type });
+        if (Host?.Entity != null) Bar.AppendMessage(message, type);
     }
 
-    object PlayerInfo => Host?.Child("m_playerInfo");
-    object Slot => Host?.Child("m_slot");
+    /// <summary>The bar as it is drawn now: the engine's while it draws the bar, else the movie's. There is none without a host.</summary>
+    IMainBarView Bar => drawnBar ?? (Host is not { } h ? null : movieBar?.Host == h ? movieBar : movieBar = new MovieMainBar(h));
+    MovieMainBar movieBar;
+    IMainBarView drawnBar;
+    /// <summary>The bar when its part with the values is there (m_playerInfo), else null.</summary>
+    IMainBarView Info => Bar is { HasInfo: true } b ? b : null;
 
     /// <summary>OnLoadComplete (uimainplayerinfo.cpp:506).</summary>
     public override void OnLoadComplete()
@@ -75,8 +79,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         InitPlayerInfo();
         RefreshQuickSlots();
         OnRiding(Pc.Riding);                            // vfunc_oa0_20(IsRiding) (:515)
-        Host.Invoke("enabledExpansionSlotToggle", true);
-        Host.Invoke("expansionSlotActive", SkillMinimize, CommonMinimize);
+        Bar.EnableRowToggles(true);
+        Bar.FoldRows(SkillMinimize, CommonMinimize);
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;   // SetShortkeyPageNumber(m_nQuickSlotPage + 1)
         Host.Invoke("setShortkeyPageNumber", ShortkeyPage);
         prevEp = Pc.EpCur;
@@ -87,7 +91,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void SetGamePadMode(bool use)
     {
         SlotExpand = use;
-        if (Host.Child("m_slot") != null) ChangeSkillSlot(use ? 1 : 0);
+        if (Bar.HasSlots) ChangeSkillSlot(use ? 1 : 0);
     }
 
     /// <summary>MS2InputService::GetPadKind (FUN_140a58540), for the pad key captions.</summary>
@@ -101,10 +105,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void UpdateModifiedKeys()
     {
         if (Host.Entity == null || !SlotExpand || Model.Keys is not { } keys) return;
-        var caption = new Dictionary<string, object>();
-        for (int i = 0; i < 3; i++)
-            caption["modifiedKey" + (i + 1)] = keys.GamepadKeyText(keys.FindKeyByActionAndPriority(800001 + i, 2), SlotExpand, PadKind()).ToUpperInvariant();
-        Host.Invoke("setModifiedKey", caption);
+        string Caption(int i) => keys.GamepadKeyText(keys.FindKeyByActionAndPriority(800001 + i, 2), SlotExpand, PadKind()).ToUpperInvariant();
+        Bar.SetModifierCaptions(Caption(0), Caption(1), Caption(2));
     }
 
     /// <summary>The gamepad option's bShowSkillName (CGameOption's gamepad state, <c>m_bShowSkillName</c>).</summary>
@@ -145,13 +147,13 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         int first = index * 8;
         var names = new List<string>(8);
         for (int k = 0; k < 8; k++) names.Add(SlotDisplayName(first + k));
-        Host.Invoke("showModifiedKeySelect", Host.Obj(("index", index), ("bPress", press ? 1 : 0), ("showSkillName", ShowSkillName()), ("slotNames", names)));
+        Bar.ShowModifierSlots(index, press, ShowSkillName(), names);
     }
 
     /// <summary>ChangeSkillSlot (uimainplayerinfo.cpp:1121): m_30.changeSkillSlot(slot, showKey), then SyncSlotMode.</summary>
     void ChangeSkillSlot(int slot)
     {
-        Host.Invoke("changeSkillSlot", slot, PadKind() != PadKinds.Dual);   // bShowKey: the dual pad shows no key captions (:1126)
+        Bar.SetPadSlots(slot, PadKind() != PadKinds.Dual);   // bShowKey: the dual pad shows no key captions (:1126)
         UpdateModifiedKeys();
         UpdateEffectPositions();
         SyncSlotMode();
@@ -176,18 +178,18 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public int SlotMode => slotMode;
 
     /// <summary>SyncSlotMode @0x1419f18f0 (uimainplayerinfo.cpp:1058-1063): m_slot.onSlotModeChange(m_nSlotMode).</summary>
-    void SyncSlotMode() => Host.Invoke(Slot, "onSlotModeChange", slotMode);
+    void SyncSlotMode() => Bar.SetSlotMode(slotMode);
 
     /// <summary>SetHideAndSeekSlotMode @0x1419f2720 (uimainplayerinfo.cpp:1246-1258): toggles slot mode 1/0, syncs slot mode,
     /// and notifies m_playerInfo.onHideAndSeek(hideAndSeek).</summary>
     public void SetHideAndSeekSlotMode(bool hideAndSeek)
     {
-        if (PlayerInfo is not { } pi) return;
+        if (Info is not { } info) return;
         int mode = hideAndSeek ? 1 : 0;
         if (slotMode == mode) return;
         slotMode = mode;
         SyncSlotMode();
-        Host.Invoke(pi, "onHideAndSeek", hideAndSeek);
+        info.SetHideAndSeek(hideAndSeek);
     }
 
     /// <summary>SetHideReason @0x1419f1d10 (uimainplayerinfo.cpp:1107-1118): the reason's bit is set when hidden and
@@ -239,6 +241,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         effects = null;
         Array.Clear(slotObjects);
+        slotViews = touchViews = null;
+        slotBar = null;
     }
 
     bool nativeBuffs;
@@ -399,9 +403,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         if (infinityHidden == hide && !force) return;
         if (AvatarRidee != null) return;
-        if (PlayerInfo is not { } pi) return;
+        if (Info is not { } info) return;
         infinityHidden = hide;
-        Host.Invoke(pi, hide ? "onHideInfinity" : "onShowInfinity");
+        info.SetInfinity(!hide);
     }
 
     /// <summary>AdditionalCliList::UpdateInfinitySP @0x1409734b0 (additionalcli_2.cpp:1150), the last step of the own list's
@@ -424,7 +428,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// without slotLock loads its layout. The slot contents come through DataBinding ("&lt;slot name&gt;.N" bindings).</summary>
     public void RefreshQuickSlots()
     {
-        Host.Invoke(Slot, "updateBindSlot", SlotExpand);
+        Bar.BindSlots(SlotExpand);
         if (!Model.HasLocalPlayer || Model.SkillSets.Current is not { } set) return;
         ApplySkillSetToQuickSlots(set);
         if (!set.SlotLock) LoadKeySetting(set.KeySettingName);
@@ -441,29 +445,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>Refreshes the displayed own character name when Streamer mode toggles.</summary>
     public void RefreshName()
     {
-        if (PlayerInfo is { } pi) Host.Invoke(pi, "setName", ShownPlayerName());
+        Info?.SetName(ShownPlayerName());
     }
 
     /// <summary>InitPlayerInfo (uimainplayerinfo.cpp:1394): m_playerInfo visible, then init(obj).</summary>
     void InitPlayerInfo()
     {
-        var pi = PlayerInfo;
-        if (pi == null) return;
-        Host.SetVisible(pi, true);
-        Host.Invoke(pi, "init", Host.Obj(
-            ("riding", Pc.Riding ? 1 : 0),
-            ("level", (uint)Pc.Level),
-            ("jobCode", (uint)Pc.SubJob),
-            ("jobName", Model.Tables.JobName(Pc.SubJob)),
-            ("name", ShownPlayerName()),
-            ("curHP", Pc.HpCur),
-            ("curSP", (uint)Pc.SpCur),
-            ("curEP", (uint)Pc.EpCur),
-            ("maxEP", (uint)Pc.EpMax),
-            ("battle", Pc.Battle ? 1 : 0),
-            ("maxHP", Pc.HpMax),
-            ("maxSP", (uint)Pc.SpMax)));
-        Host.Invoke(pi, "setName", ShownPlayerName());      // UpdateName
+        if (Info is not { } info) return;
+        info.ShowInfo();
+        info.Init(new(Pc.Riding, (uint)Pc.Level, (uint)Pc.SubJob, Model.Tables.JobName(Pc.SubJob), ShownPlayerName(), Pc.HpCur, Pc.HpMax,
+            (uint)Pc.SpCur, (uint)Pc.SpMax, (uint)Pc.EpCur, (uint)Pc.EpMax, Pc.Battle));
+        info.SetName(ShownPlayerName());      // UpdateName
     }
 
     /// <summary>
@@ -479,9 +471,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// </summary>
     void OnRiding(bool riding)
     {
-        var pi = PlayerInfo;
-        if (pi == null) return;
-        if (!PcInfoTag()) return;
+        if (Info is not { } info) return;
+        if (!PcInfoTag(info)) return;
         UnloadRenderTarget();
         SetAvatarRidee(null);                           // m_ridee = 0
         var ridee = riding ? Pc.Ridee : null;
@@ -490,14 +481,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (slotMode == mode) return;
         slotMode = mode;
         SyncSlotMode();
-        var obj = Host.Obj(("riding", riding ? 1 : 0), ("curHP", Pc.HpCur), ("maxHP", Pc.HpMax),
-            ("curSP", (uint)Pc.SpCur), ("maxSP", (uint)Pc.SpMax));
-        if (mode == 1)
-        {
-            Host.Set(obj, "rideOff", ridee.EnableRideOffUI ? 1 : 0);
-            Host.Set(obj, "rideeName", Model.Tables.StringTableText(0x31, ridee.Id));
-        }
-        Host.Invoke(pi, "onRiding", obj);
+        info.Ride(new(riding, Pc.HpCur, Pc.HpMax, (uint)Pc.SpCur, (uint)Pc.SpMax,
+            mode == 1 ? Model.Tables.StringTableText(0x31, ridee.Id) ?? "" : null, mode == 1 && ridee.EnableRideOffUI));
         if (slotMode == 1) LoadRenderTarget();
     }
 
@@ -517,18 +502,18 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     /// <summary>LoadRenderTarget @0x1419f3280 (uimainplayerinfo.cpp:1429-1434): m_playerInfo.loadRenderTarget, which the
     /// RideeInfo clip turns into a load of "img://&lt;movie&gt;:faceView/100/100".</summary>
-    void LoadRenderTarget() { if (PlayerInfo is { } pi) Host.Invoke(pi, "loadRenderTarget"); }
+    void LoadRenderTarget() => Info?.LoadMountPicture();
 
     /// <summary>UnloadRenderTarget @0x1419f32f0 (:1437-1443): m_camera dropped, m_playerInfo.unloadRenderTarget.</summary>
-    void UnloadRenderTarget() { if (PlayerInfo is { } pi) Host.Invoke(pi, "unloadRenderTarget"); }
+    void UnloadRenderTarget() => Info?.UnloadMountPicture();
 
     /// <summary>FUN_1419f16b0 @0x1419f16b0 (uimainplayerinfo.cpp:1025-1045): visibleTag(1) unless the mount's hidePCInfo is
     /// set, and SetHideReason(4, shown) where shown is false only for hidePCInfo 2; returns shown.</summary>
-    bool PcInfoTag()
+    bool PcInfoTag(IMainBarView info)
     {
         var ridee = Pc.Riding ? Pc.Ridee : null;
         bool shown = RidingUi.MainInfoShown(ridee);
-        Host.Invoke(PlayerInfo, "visibleTag", RidingUi.PcInfoShown(ridee) ? 1 : 0);
+        info.ShowTag(RidingUi.PcInfoShown(ridee));
         SetHideReason(RideHideReason, shown);
         return shown;
     }
@@ -536,15 +521,15 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>The status listener slots vfunc_oa0_3..9 (uimainplayerinfo.cpp:703-759, 1021).</summary>
     public override void OnStatus(StatusEvent e)
     {
-        var pi = PlayerInfo;
+        var info = Info;
         switch (e)
         {
-            case StatusEvent.Hp: Host.Invoke(pi, "setHP", (int)Pc.HpCur, (int)Pc.HpMax); break;
-            case StatusEvent.Sp: Host.Invoke(pi, "setSP", (uint)Pc.SpCur, (uint)Pc.SpMax); break;
-            case StatusEvent.Ep: Host.Invoke(pi, "setEP", (uint)prevEp, (uint)Pc.EpCur, (uint)Pc.EpMax); prevEp = Pc.EpCur; break;
-            case StatusEvent.Job: Host.Invoke(pi, "setJob", (uint)Pc.SubJob, Model.Tables.JobName(Pc.SubJob)); break;
-            case StatusEvent.Name: Host.Invoke(pi, "setName", ShownPlayerName()); break;
-            case StatusEvent.Level: Host.Invoke(pi, "setLevel", (uint)Pc.Level); break;
+            case StatusEvent.Hp: info?.SetHp((int)Pc.HpCur, (int)Pc.HpMax); break;
+            case StatusEvent.Sp: info?.SetSp((uint)Pc.SpCur, (uint)Pc.SpMax); break;
+            case StatusEvent.Ep: info?.SetEp((uint)prevEp, (uint)Pc.EpCur, (uint)Pc.EpMax); prevEp = Pc.EpCur; break;
+            case StatusEvent.Job: info?.SetJob((uint)Pc.SubJob, Model.Tables.JobName(Pc.SubJob)); break;
+            case StatusEvent.Name: info?.SetName(ShownPlayerName()); break;
+            case StatusEvent.Level: info?.SetLevel((uint)Pc.Level); break;
             case StatusEvent.Riding: OnRiding(Pc.Riding); break;
         }
         bool hpZeroFlip = false;
@@ -604,19 +589,95 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (i >= 0) slotObjects[i] = data;
     }
 
-    /// <summary>The AS object quick slot <paramref name="i"/> was bound with; null = not bound.</summary>
-    public object SlotObject(int i) => i >= 0 && i < SlotCount ? slotObjects[i] : null;
+    /// <summary>The slots the engine draws (ours), in the place of the movie's; null while the movie draws them.</summary>
+    IQuickSlotView[] slotViews;
+    /// <summary>The slots of the touch buttons (ours), which show beside the bar's, whoever draws those; null without them.</summary>
+    IQuickSlotView[] touchViews;
+    /// <summary>What <see cref="SkillBar"/> is while the engine draws the slots.</summary>
+    object slotBar;
+
+    /// <summary>The quick slots are drawn by <paramref name="views"/> from now on (null: by the movie), which show what they hold at
+    /// once; <paramref name="bar"/> is the object they are in.</summary>
+    internal void SetSlotViews(IQuickSlotView[] views, object bar = null)
+    {
+        (slotViews, slotBar) = (views, bar);
+        if (views != null) RebindSlots();
+    }
+
+    /// <summary><paramref name="views"/> show the quick slots a second time from now on (null: no longer).</summary>
+    public void SetTouchViews(IQuickSlotView[] views)
+    {
+        touchViews = views;
+        if (views != null) RebindSlots();
+    }
+
+    /// <summary>The object quick slot <paramref name="i"/> stands at: the one the movie bound it with, or the drawn slot's; null = none.</summary>
+    public object SlotObject(int i) => i < 0 || i >= SlotCount ? null : slotViews != null ? slotViews[i].Place : slotObjects[i];
+
+    /// <summary>Something shows quick slot <paramref name="i"/>, so it can be told of a change.</summary>
+    bool HasSlot(int i) => slotViews != null || touchViews != null || slotObjects[i] != null;
+
+    /// <summary>What quick slot <paramref name="i"/> holds is told to what shows it (SkillSlot::vfunc_10).</summary>
+    void PushSlot(int i)
+    {
+        if (slotViews != null)
+        {
+            slotMembers.Clear();
+            BuildSlot(i, slotMembers);
+            slotViews[i].Show(slotMembers);
+            touchViews?[i].Show(slotMembers);
+        }
+        else Host.Push(SlotBindingNames[i]);                                    // the touch button's slot hears of it in GetBinding
+    }
+
+    readonly List<(string Name, object Value)> slotMembers = new(20);
+
+    // the calls a slot gets beside its data
+
+    void SetSlotElement(int i, uint element, string icon, bool gray)
+    {
+        if (slotViews != null) slotViews[i].SetElement(element, icon, gray);
+        else if (slotObjects[i] is { } o) Host?.Invoke(o, "setElementEffectV2", (double)element, icon, gray, true);
+        touchViews?[i].SetElement(element, icon, gray);
+    }
+
+    void ClearSlotElement(int i, string icon, bool gray)
+    {
+        if (slotViews != null) slotViews[i].ClearElement(icon, gray);
+        else if (slotObjects[i] is { } o) Host?.Invoke(o, "clearElementEffectV2", icon, gray, true);
+        touchViews?[i].ClearElement(icon, gray);
+    }
+
+    void StartSlotCooldown(int i, float remain, float total)
+    {
+        if (slotViews != null) slotViews[i].StartCooldown(remain, total);
+        else if (slotObjects[i] is { } o) Host?.Invoke(o, "onCooldownStart", (double)remain, (double)total);
+        touchViews?[i].StartCooldown(remain, total);
+    }
+
+    void EndSlotCooldown(int i)
+    {
+        if (slotViews != null) slotViews[i].EndCooldown();
+        else if (slotObjects[i] is { } o) Host?.Invoke(o, "onCooldownEnd");
+        touchViews?[i].EndCooldown();
+    }
+
+    /// <summary>The size of quick slot <paramref name="i"/>'s icon, which a click shrinks for a moment: 1 at rest, NaN without the slot.</summary>
+    public double SlotIconScale(int i) =>
+        i < 0 || i >= SlotCount ? double.NaN
+        : slotViews != null ? slotViews[i].IconScale
+        : slotObjects[i] is { } o && Host?.Get(o, "contentCanvas") is { } c ? Ms2.Avm2.Rt.ToNumber(Host.Get(c, "scaleX")) : double.NaN;
 
     /// <summary>The bar the quick slots, the page arrows and number and the two minimise buttons are in (SlotInfo's m_skillCommon,
     /// with the pad's bar m_gamePadSkillCommon); null = no movie.</summary>
-    public object SkillBar => Host?.Entity != null && Slot is { } s ? Host.Get(s, SlotExpand ? "m_gamePadSkillCommon" : "m_skillCommon") : null;
+    public object SkillBar => slotViews != null ? slotBar : Host?.Entity != null && Host.Child("m_slot") is { } s ? Host.Get(s, SlotExpand ? "m_gamePadSkillCommon" : "m_skillCommon") : null;
 
     /// <summary>25-bit mask of quick slots whose Flash display object is currently effectively visible (0 B).</summary>
     public uint VisibleSlotMask()
     {
         uint mask = 0;
         for (int i = 0; i < SlotCount; i++)
-            if (slotObjects[i] is Ms2.Avm2.Flash.AsDisplayObject d && d.EffectivelyVisible)
+            if (SlotObject(i) is Ms2.Avm2.Flash.AsDisplayObject d && d.EffectivelyVisible)
                 mask |= 1u << i;
         return mask;
     }
@@ -629,7 +690,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     void StartIconTween(int i)
     {
         if (InputBlocked()) return;
-        if (slotObjects[i] is { } o) Host?.Invoke(o, "startIconTween");
+        if (slotViews != null) slotViews[i].TweenIcon();
+        else if (slotObjects[i] is { } o) Host?.Invoke(o, "startIconTween");
+        touchViews?[i].TweenIcon();
     }
 
     /// <summary>UIMainPlayerInfo::FUN_1419f1c80 @0x1419f1c80 (uimainplayerinfo.cpp:1093-1104), run first by MyPC::vfunc_104
@@ -655,6 +718,16 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (!name.StartsWith(SlotBag + ".", StringComparison.Ordinal)
             || !int.TryParse(name.AsSpan(SlotBag.Length + 1), System.Globalization.NumberStyles.None, null, out var i) || i >= SlotCount)
             return null;
+        var d = new List<(string, object)>(20);                                 // ASSlot(2): an object of movie 2 (asitemslot.cpp:740)
+        BuildSlot(i, d);
+        var data = Host.Obj(d.ToArray());
+        touchViews?[i].Show(d);
+        return data;
+    }
+
+    /// <summary>The members quick slot <paramref name="i"/> is shown with (SkillSlot::vfunc_8).</summary>
+    void BuildSlot(int i, List<(string, object)> d)
+    {
         var e = Shown(i);
         var w = World();
         var s = new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid);
@@ -665,7 +738,6 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             total = 0;
             remain = 0;
         }
-        var d = new List<(string, object)>();                                   // ASSlot(2): an object of movie 2 (asitemslot.cpp:740)
         var item = s.Item();
         if (item != null) d.Add(("itemGrade", item.Rarity));                    // FUN_1409adc90; the ugc tag needs the ugc block (not kept)
         string icon = s.IconName();
@@ -703,11 +775,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         d.Add(("cooldownMinStr", Model.Tables.Common("s_word_min") ?? ""));
         d.Add(("cooldownHourStr", Model.Tables.Common("s_word_hour") ?? ""));
         d.Add(("cooldownDayStr", Model.Tables.Common("s_word_day") ?? ""));
-        var data = Host.Obj(d.ToArray());
         // :869: FUN_14175f510 after the slot data is built and before PushBinding hands it to the slot's setter; it returns early
         // until vfunc_9 bound the slot root (:966), here the slot's AS object (OnBindData runs before the first push)
-        if (slotObjects[i] is { } o) ElementRefresh(i, o, s);
-        return data;
+        if (HasSlot(i)) ElementRefresh(i, s);
     }
 
     /// <summary>
@@ -860,10 +930,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 if (!changed && (flags & RefreshRecharge) != 0
                     && Skills.SkillSlotState.RechargeRemainingOf(w, (uint)e.SkillId) != was.Recharge)
                     changed = true;
-                if (changed) Host.Push(SlotBindingNames[i]);
+                if (changed) PushSlot(i);
                 // flag 8 runs FUN_14175f510 once (:959); a pushed slot already ran it in its vfunc_8 build (GetBinding, :869)
-                else if ((flags & RefreshElement) != 0 && slotObjects[i] is { } o)
-                    ElementRefresh(i, o, new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid));
+                else if ((flags & RefreshElement) != 0 && HasSlot(i))
+                    ElementRefresh(i, new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid));
             }
         }
         finally
@@ -884,7 +954,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// slot with no skill, which would blank an item slot's icon; here the slot's own icon (GetIconName, what vfunc_8 shows) is
     /// read, the same for a skill slot.
     /// </summary>
-    void ElementRefresh(int i, object o, Skills.SkillSlotState s)
+    void ElementRefresh(int i, Skills.SkillSlotState s)
     {
         var e = Shown(i);
         var reason = e.IsEmpty ? Skills.SlotDisableReason.None : s.DisableReason(Hotkey(i));
@@ -901,13 +971,13 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             effectiveIcon = icon;
             if (r.DisableChangeSkillIconEffect)
             {
-                Host?.Invoke(o, "clearElementEffectV2", icon, gray, true);
+                ClearSlotElement(i, icon, gray);
                 elementCleared[i] = true;
                 if (own != null) key = own.CooldownKey;
             }
             else
             {
-                Host?.Invoke(o, "setElementEffectV2", (double)(uint)r.Element, icon, gray, true);
+                SetSlotElement(i, (uint)r.Element, icon, gray);
                 elementCleared[i] = false;
                 key = r.CooldownKey;
             }
@@ -919,7 +989,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             if (shownIcon[i] != icon) { shownIcon[i] = icon; changed = true; }
             if (changed || !elementCleared[i])
             {
-                Host?.Invoke(o, "clearElementEffectV2", icon, gray, true);
+                ClearSlotElement(i, icon, gray);
                 elementCleared[i] = true;
             }
             if (own != null) key = own.CooldownKey;
@@ -928,11 +998,11 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
         if (s.NotifyCooldownStart(key, out float remain, out float total))
         {
-            Host?.Invoke(o, "onCooldownStart", (double)remain, (double)total);
+            StartSlotCooldown(i, remain, total);
             cooling[i] = true;
             return;
         }
-        if ((changed || cooling[i]) && s.NotifyCooldownEnd(key)) Host?.Invoke(o, "onCooldownEnd");
+        if ((changed || cooling[i]) && s.NotifyCooldownEnd(key)) EndSlotCooldown(i);
         cooling[i] = false;
     }
 
@@ -947,10 +1017,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         var w = World();
         for (int i = 0; i < SlotCount; i++)
         {
-            if (slotObjects[i] is not { } o) continue;
+            if (!HasSlot(i)) continue;
             var e = Shown(i);
             if (!new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid).NotifyCooldownStart(key, out float remain, out float total)) continue;
-            Host?.Invoke(o, "onCooldownStart", (double)remain, (double)total);
+            StartSlotCooldown(i, remain, total);
             QueueSlotRefresh(RefreshGray | RefreshRecharge);
         }
     }
@@ -965,10 +1035,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         var w = World();
         for (int i = 0; i < SlotCount; i++)
         {
-            if (slotObjects[i] is not { } o) continue;
+            if (!HasSlot(i)) continue;
             var e = Shown(i);
             if (!new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid).NotifyCooldownEnd(key)) continue;
-            Host?.Invoke(o, "onCooldownEnd");
+            EndSlotCooldown(i);
             QueueSlotRefresh(RefreshGray | RefreshRecharge);
         }
     }
@@ -980,7 +1050,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// </summary>
     public void RebindSlots()
     {
-        for (int i = 0; i < SlotCount; i++) Host.Push(SlotBag + "." + i);
+        for (int i = 0; i < SlotCount; i++) PushSlot(i);
     }
 
     /// <summary>SkillSlotBag::vfunc_ugc_2 @0x1417638f0 (skillslot.cpp:1624): a bag item's UGC icon arrived; the slot holding that
@@ -989,7 +1059,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         if (uid == 0) return;
         for (int i = 0; i < SlotCount; i++)
-            if (Shown(i).ItemUid == uid) { Host.Push(SlotBindingNames[i]); return; }
+            if (Shown(i).ItemUid == uid) { PushSlot(i); return; }
     }
 
     /// <summary>
@@ -1069,7 +1139,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         var e = Predicted.Expected(t, page, slot);
         if (e.IsEmpty) ClearSlot(slot); else slotFields[slot] = e;
-        Host.Push(SlotBag + "." + slot);
+        PushSlot(slot);
     }
 
     /// <summary>A mode 3 / 4 edit sent on the shown page: the slots the server is expected to change show it at once.</summary>
@@ -1111,7 +1181,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             if (!e.IsEmpty && !force && e.Equals(slotFields[i])) continue;
             if (e.IsEmpty) ClearSlot(i);                                        // vfunc_11
             else slotFields[i] = e;
-            Host.Push(SlotBag + "." + i);
+            PushSlot(i);
         }
     }
 
@@ -1184,7 +1254,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 slotFields[i] = e;
             }
             if (set.SlotLock) fixedSlots[i] = true;                             // SetFixed(1)
-            Host.Push(SlotBag + "." + i);                                       // vfunc_10
+            PushSlot(i);                                                        // vfunc_10
         }
     }
 
@@ -1216,7 +1286,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 slotFields[i] = e;
             }
             fixedSlots[i] = true;                                               // SetFixed(1)
-            Host.Push(SlotBag + "." + i);                                       // vfunc_10
+            PushSlot(i);                                                        // vfunc_10
         }
     }
 
@@ -1234,7 +1304,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             foreach (int i in UpdateOrder)
             {
                 ClearSlot(i);
-                Host.Push(SlotBag + "." + i);
+                PushSlot(i);
             }
         t.Locked = false;
         Model.Keys.Locked = false;
@@ -1250,7 +1320,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// </summary>
     void OnSkillSetMode(bool mode)
     {
-        if (Host?.Entity != null) Host.Invoke("enablePageButton", !mode);
+        if (Host?.Entity != null) Bar.EnablePages(!mode);
         SkillSetModeChanged?.Invoke(mode);
     }
 
@@ -1304,7 +1374,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             var e = new Ms2.Net.Packets.QuickSlotEntry(skillId, itemId, 0);
             t.SetEntry(t.CurrentPage, index, e);
             slotFields[index] = e;
-            Host.Push(SlotBag + "." + index);                                   // vfunc_10
+            PushSlot(index);                                                    // vfunc_10
         }
     }
 
@@ -1413,7 +1483,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public bool IsDragSlot(string name) => SlotIndex(name) >= 0;
 
     /// <summary>DragSlot::vfunc_10: the slot pushed again.</summary>
-    public void RefreshSlot(string name) { if (IsDragSlot(name)) Host.Push(name); }
+    public void RefreshSlot(string name) { if (SlotIndex(name) is >= 0 and var i) PushSlot(i); }
 
     /// <summary>
     /// SkillSlot::vfunc_18 @0x14175d530 (skillslot.cpp:507). A fixed or key bound slot only pushes both again. Else by the source:
@@ -1541,7 +1611,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                         () => Model.Keys?.RebuildActionKeyMaps());
                 }))
         {
-            Host.Push(SlotBag + "." + i);                                       // vfunc_12
+            PushSlot(i);                                                        // vfunc_12
             return;
         }
         if (w.SkillSetActive)                                                   // skillslot.cpp:470-480
@@ -1549,11 +1619,11 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             int found = t.FindQuickSlotBySkillAndItem(e.SkillId, e.ItemId, e.ItemUid);
             if (found != -1) t.SetEntry(t.CurrentPage, found, default);
             ClearSlot(i);                                                       // vfunc_11
-            Host.Push(SlotBag + "." + i);
+            PushSlot(i);
             return;
         }
         // ours: the slot the server empties (its first with the skill and uid) shows it, and this slot its expected entry
-        if (page != SlotFieldsPage) { Host.Push(SlotBag + "." + i); return; }
+        if (page != SlotFieldsPage) { PushSlot(i); return; }
         if (k >= 0) ShowExpected(t, page, k);
         if (k != i) ShowExpected(t, page, i);
     }
@@ -1591,7 +1661,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                     UseUgcOxSlotItem?.Invoke(oxData);
                 break;
         }
-        Host.Push(SlotBag + "." + i);
+        PushSlot(i);
     }
 
     /// <summary>

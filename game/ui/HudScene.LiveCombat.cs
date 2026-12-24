@@ -524,8 +524,7 @@ public partial class HudScene
     /// <summary>Quick slot <paramref name="slot"/>'s icon scale (BaseSlot's contentCanvas.scaleX, which startIconTween's shrink
     /// and grow tweens drive: 1 at rest, 0.8 at the shrink's end); NaN without the slot.</summary>
     public double QuickSlotIconScaleScripted(int slot) =>
-        playerInfoMovie?.Host is { } h && playerInfo?.SlotObject(slot) is { } o && h.Get(o, "contentCanvas") is { } cc
-            ? Ms2.Avm2.Rt.ToNumber(h.Get(cc, "scaleX")) : double.NaN;
+        playerInfoMovie != null && playerInfo != null ? playerInfo.SlotIconScale(slot) : double.NaN;
 
     /// <summary>The quick slots' cooldown answer for skill <paramref name="skillId"/>: each slot holding it, whether the slot
     /// shows the skill's running cooldown (<see cref="Ms2.Ui.Skills.SkillSlotState.NotifyCooldownStart"/>, the check that runs
