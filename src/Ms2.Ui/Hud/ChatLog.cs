@@ -55,6 +55,8 @@ public sealed class ChatLog
     public Func<string, ILaidText> Lay { get; set; }
     /// <summary>Something else is to be drawn.</summary>
     public Action Changed { get; set; }
+    /// <summary>Only the scroll bar is to be drawn again, as lines out of sight were laid out. <see cref="Changed"/> without it.</summary>
+    public Action BarChanged { get; set; }
     /// <summary>The scroll bar's state, in rows.</summary>
     public ListScroll Scroll { get; } = new();
     /// <summary>The lines follow a finger by the pixel instead of standing on rows.</summary>
@@ -352,7 +354,7 @@ public sealed class ChatLog
         if (!Pending) return;
         for (int i = 0; i < LaidPerAdvance && unlaid > 0; i++) LayNext();
         Sync(Scroll.ShownRows);
-        Changed?.Invoke();
+        (BarChanged ?? Changed)?.Invoke();
     }
 
     // ---- what is under a point, from the corner of the log's text

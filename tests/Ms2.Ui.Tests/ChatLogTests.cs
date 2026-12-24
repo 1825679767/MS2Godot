@@ -291,4 +291,15 @@ public class ChatLogTests
         log.Set([L(""), L("c")], 17, false);
         Assert.That(Enumerable.Range(0, log.Count).Select(i => log[i].Text), Is.EqualTo(new[] { "a", "b", "c" }));
     }
+
+    [Test]
+    public void LinesLaidOutAboveTheViewChangeOnlyTheBar()
+    {
+        var log = Make();
+        log.Set(Lines(0, 100), 17, true);
+        int all = 0, bar = 0;
+        (log.Changed, log.BarChanged) = (() => all++, () => bar++);
+        while (log.Pending) log.Advance();
+        Assert.That((all, bar), Is.EqualTo((0, 12)));
+    }
 }

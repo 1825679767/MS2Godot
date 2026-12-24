@@ -280,4 +280,19 @@ public class ChatWindowTests
         w.MouseMove(w.EmoticonRect.X + 5, w.EmoticonRect.Y + 5);
         Assert.That(w.TakeDirty(), Is.EqualTo(ChatDirty.Buttons));
     }
+
+    [Test]
+    public void FillingTheLogDrawsItsLinesOnce()
+    {
+        w.Log.Lay = html => new LaidLine(html);
+        w.ShowLines([.. Enumerable.Range(0, 100).Select(i => new ChatViewLine("line" + i, 0))], 17, true);
+        Assert.That(w.TakeDirty() & ChatDirty.Log, Is.EqualTo(ChatDirty.Log));
+        int frames = 0;
+        for (; w.Log.Pending; frames++)
+        {
+            w.Advance(0.02);
+            Assert.That(w.TakeDirty(), Is.EqualTo(ChatDirty.Scroll), $"frame {frames}");
+        }
+        Assert.That(frames, Is.GreaterThan(5));
+    }
 }

@@ -61,6 +61,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     public ChatWindow()
     {
         Log.Changed = () => Mark(ChatDirty.Log | ChatDirty.Scroll);
+        Log.BarChanged = () => Mark(ChatDirty.Scroll);
         Log.Scroll.MinThumb = Log.Scroll.MaxThumb = ThumbLength;
         Layout();
     }
