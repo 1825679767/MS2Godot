@@ -219,9 +219,10 @@ public sealed partial class PhoneShopWindow
         if (Shop.GaugeShown)
         {
             cells.Add(new("time", TimeLeft(), SayTime));
+            long price = controller.RestockPrice;
             if (Shop.ResetLine.Button && Shop.Layout.Reset.Width > 0)
-                cells.Add(new("restock", T("$s_shop_reset"), AskRestock, !Shop.Enabled ? Own("wait") : controller.WhyNotRestock() is { Length: > 0 } why ? Flat(why) : null,
-                    Icon: controller.RestockPrice > 0 && Kit.Font.Shape(controller.RestockPurse.Icon) > 0 ? controller.RestockPurse.Icon : null, Key: "restock " + controller.RestockPrice));
+                cells.Add(new("restock", price > 0 ? Shown(price) + " \u00b7 " + T("$s_shop_reset") : T("$s_shop_reset"), AskRestock, !Shop.Enabled ? Own("wait") : controller.WhyNotRestock() is { Length: > 0 } why ? Flat(why) : null,
+                    Icon: price > 0 && Kit.Font.Shape(controller.RestockPurse.Icon) > 0 ? controller.RestockPurse.Icon : null, Key: "restock " + price));
         }
         else if (Shop.Notice.Length > 0)
         {
@@ -230,6 +231,8 @@ public sealed partial class PhoneShopWindow
         }
         if (Shop.GuideShown) cells.Add(new("guide", Bags("guide"), () => Shop.GuideAsked?.Invoke()));
         Kit.ButtonRow(Goods.Parts, "goods foot", FootOf(Goods), cells, M.S(40), M.S(48));
+        if (Goods.Find("restock") is { } again)
+            for (int i = 0; i < again.Icons.Count; i++) again.Icons[i] = again.Icons[i] with { Color = PhoneKit.White };   // the coin in its own colours
         return true;
     }
 

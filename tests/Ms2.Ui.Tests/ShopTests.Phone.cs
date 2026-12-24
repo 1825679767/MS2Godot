@@ -318,6 +318,7 @@ public partial class ShopTests
         Assert.That(s.W.ChosenRow, Is.EqualTo(-1), "what was bought back is not chosen any more");
         Assert.That(s.W.Details.Find("main"), Is.Null);
         s.Tap(s.W.Goods, "tab 0");
+        Assert.That(s.Part(s.W.Goods, "restock").Label, Does.StartWith("1,000"), "the price stands on the button");
         s.Tap(s.W.Goods, "restock", 2);
         Assert.That(s.Question, Does.Contain("1,000"));
         s.Tap(s.W.Popup, "no");

@@ -18,11 +18,12 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/phone_shop.tscn; args after `--`: --size WxH, --text PERCENT, --shot-dir DIR, --part walk|forms|trees; the density
+/// Display check (res://tests/phone_shop.tscn; args after `--`: --size WxH, --text PERCENT, --shot-dir DIR, --part walk|forms|trees|cost|cost-original; the density
 /// and the safe edges come from MS2_TOUCH_DPI and MS2_TOUCH_SAFE): the npc shop of a HudScene without a session in its layout for a phone,
 /// taken through its states with real presses. Each picture is measured (<see cref="PhoneMeasure"/>), and what goes to the server is
 /// counted. walk: buying, amounts, questions, buying back, the restock, selling, the switch to the original window; forms: each form of
-/// the shop with many and with few goods; trees: every category list of the data, laid out. Quits with 0 when every state holds.
+/// the shop with many and with few goods; trees: every category list of the data, laid out; cost: the same shop opened six times, here or
+/// (cost-original) in the original window, with the time and the bytes of each. Quits with 0 when every state holds.
 /// </summary>
 public partial class PhoneShopCheck : Node
 {
@@ -163,6 +164,11 @@ public partial class PhoneShopDriver : Node
                 case "walk": await Walk(); break;
                 case "forms": await Forms(); break;
                 case "trees": await Trees(); break;
+                case "cost" or "cost-original":
+                    Settings.OriginalInventory = part == "cost-original";
+                    Call("ShowNativeParts");
+                    for (int i = 0; i < 6; i++) { await Open(0, Goods(0)); await Seconds(1); }
+                    break;
                 default: Check(false, "no part " + part); break;
             }
         }
@@ -304,7 +310,10 @@ public partial class PhoneShopDriver : Node
         await Tap(Win.Goods, "time"); await Look("time");
         await Seconds(3.2);
         await Tap(Win.Goods, "usable"); await Look("usable");
+        Check(Win.Shop.UsableOnly, "only what the player can use");
+        await Seconds(0.4);       // the second of two quick taps does nothing
         await Tap(Win.Goods, "usable");
+        Check(!Win.Shop.UsableOnly, "and all of it again");
         await Tap(Win.Kinds, "category 1"); await Look("category");
         await Tap(Win.Kinds, "category 0");
         await Tap(Win.Goods, "restock"); await Look("restock");
