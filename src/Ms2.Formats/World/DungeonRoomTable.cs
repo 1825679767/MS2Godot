@@ -55,10 +55,14 @@ public sealed class DungeonRoomTable
     {
         inUse = new(balance, set =>
         {
-            var rows = ownRooms.Values.Select(r => (Own: r, Server: set.Row(BalanceSection.Dungeon, r.Id, DungeonRoomData.ServerNumbers)))
-                .Select(r => (Sent: r.Server != null, r.Own, InUse: r.Own.With(r.Server, this.constants))).ToList();
-            set.Compare(nameof(BalanceSection.Dungeon), rows);
-            return new Rooms(rows.Select(r => r.InUse));
+            var inUse = new List<DungeonRoomData>(ownRooms.Count);
+            foreach (var own in ownRooms.Values)
+                inUse.Add(own.With(set.Row(BalanceSection.Dungeon, own.Id, DungeonRoomData.ServerNumbers), this.constants));
+            // only for a server's set: the rows of three would be compiled in every field load for a comparison with nothing
+            if (!set.IsEmpty)
+                set.Compare(nameof(BalanceSection.Dungeon), ownRooms.Values.Select((own, i) =>
+                    (set.Row(BalanceSection.Dungeon, own.Id, DungeonRoomData.ServerNumbers) != null, own, inUse[i])));
+            return new Rooms(inUse);
         });
         this.constants = constants ?? new ClientConstants(Array.Empty<KeyValuePair<string, string>>());
         collect ??= LastOfKey;
