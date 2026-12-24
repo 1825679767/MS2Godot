@@ -259,6 +259,48 @@ public class Gms2ItemOptionTests
         Assert.That(CompareRows(m, Weapon(10), bag), Is.EqualTo(new[] { m.Tables.StatName(0x1c) + " value 15 up" }));
     }
 
+    /// <summary>
+    /// The top of a range, over every option of the data: a value of 7 is not the most of a range that ends at 7.04, and an option without
+    /// a range has no top.
+    /// </summary>
+    [Test, GameData("gms2")]
+    public void OnlyTheTopOfARangeIsMarked()
+    {
+        var m = NewModel();
+        var o = m.Tables.ItemOptions;
+        string max = Lines(m.Tables.Common("s_word_stat_max").Replace("{0}", ""))[0];
+        bool Marked(int id, int rank, int stat, int special, int value, float rate)
+        {
+            var r = Record(id, rank);
+            if (stat != -1) Stat(r, 2, stat, value, rate); else Special(r, 2, special, value, rate);
+            return string.Join(" ", Lines(Fill(m, r).Data["itemStatus"])).Contains(max);
+        }
+        Assert.That(Marked(Staff, 2, -1, Final, 0, 0.024f), Is.True);
+        Assert.That(o.Gms2RollRange(m.Tables.Items.Get(Staff), 2, -1, 0x7f), Is.EqualTo((0f, 0f)));
+        Assert.That(Marked(Staff, 2, -1, 0x7f, 0, 0.0004f), Is.False, "no range");
+
+        var seen = new HashSet<(int, string, int, int)>();
+        int near = 0, exact = 0;
+        foreach (var (id, _) in ItemDataTable.PerItemIndex(Packs().List("Xml")))
+        {
+            var d = m.Tables.Items.Get(id);
+            if (d == null || d.RandomId == 0 || !d.IsEquipItem || !seen.Add((d.RandomId, d.VariationTable, d.LevelLimit, d.RandomMakeType))) continue;
+            for (int rank = 1; rank <= 6 && near < 20; rank++)
+                for (int i = 1; i < 0xb4 + 0x23; i++)
+                {
+                    int stat = i < 0xb4 ? -1 : i - 0xb4, special = i < 0xb4 ? i : 0;
+                    float most = o.Gms2RollRange(d, rank, stat, special).Max;
+                    int whole = (int)MathF.Round(most);
+                    if ((stat != -1 ? o.IsStatRate(stat) : o.IsSpecialRate(special)) || whole == 0 || MathF.Abs(most - whole) >= 0.05f) continue;
+                    bool top = MathF.Abs(most - whole) < 0.001f;
+                    if (top ? exact++ >= 20 : near++ >= 20) continue;
+                    Assert.That(Marked(id, rank, stat, special, whole, 0), Is.EqualTo(top), $"{id} rank {rank} stat {stat} special {special}: {whole} of {most}");
+                }
+        }
+        TestContext.Out.WriteLine($"{near} near a whole number, {exact} whole");
+        Assert.That(exact, Is.GreaterThan(0));
+    }
+
     /// <summary>A high roll: a table's value of a special ability is compared in rounded thousandths, its value of a stat as it is.</summary>
     [Test, GameData("gms2")]
     public void AHighRollOfAnAbilityIsRounded()

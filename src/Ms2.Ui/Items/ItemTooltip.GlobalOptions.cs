@@ -29,10 +29,12 @@ public sealed partial class ItemTooltip
         return v.HasRate ? ClientFormat.Format(text, v.Rate * 100.0f) : ClientFormat.Format(text, v.Value);
     }
 
-    /// <summary>The option is at the top of its roll range. The client asks for less than a millionth between the two floats; here half a
-    /// shown digit, so 0.012 * 100 counts as the table's 1.2.</summary>
+    /// <summary>The option is at the top of its roll range. The client asks for less than a millionth between the two floats; here a
+    /// rate has half a shown digit, so 0.012 * 100 counts as the table's 1.2, and a value next to nothing: 7 is not the top of a range
+    /// that ends at 7.04. An option without a range has no top.</summary>
     bool AtRangeTop(Item item, int stat, int special, OptionValue v) =>
-        MathF.Abs(Tables.ItemOptions.Gms2RollRange(item.Data, item.Rarity, stat, special).Max - v.TextValue) < 0.05f;
+        Tables.ItemOptions.Gms2RollRange(item.Data, item.Rarity, stat, special).Max is > 0 and var max
+        && MathF.Abs(max - v.TextValue) < (v.HasRate ? 0.05f : 0.001f);
 
     /// <summary>One option in its row (FormatRandomOptionValue / FormatRandomSpecialOptionValue), by the record's rules.</summary>
     string OptionRow(Item item, int group, int stat, int special, OptionValue v, string text)
