@@ -131,6 +131,17 @@ public partial class QuestWindowMovieTests
         Assert.That(j.C.IsClosed, Is.True);
     }
 
+    /// <summary>The next letter goes behind the text of a window that was laid out again.</summary>
+    [Test, GameData]
+    public void TypingGoesOnBehindTheTextInTheWindowLaidOutAgain()
+    {
+        var j = Journal.Open(false, false, true);
+        j.Phone.Window.Search = ("ab", true, true);
+        Assert.That((j.P.Focus == j.Phone.Search, j.Phone.Search.visible), Is.EqualTo((true, true)));
+        j.P.TypeText("c");
+        Assert.That(j.Phone.Window.Quests.SearchText, Is.EqualTo("abc"));
+    }
+
     /// <summary>A quest the tracker opens the journal on shows, whatever is searched for; the shown quest stays when a search hides it.</summary>
     [Test, GameData]
     public void AQuestAskedForFromOutsideEndsTheSearch([Values] bool phone)

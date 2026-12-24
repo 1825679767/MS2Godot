@@ -420,6 +420,19 @@ public class QuestSearchTests
         Assert.That(c.W.Quests.SearchText, Is.Empty);
     }
 
+    /// <summary>The window is laid out again when the screen changes, as when the phone's keyboard comes: the typing goes on.</summary>
+    [TestCase("", true), TestCase("", false), TestCase("5000", true), TestCase("5000", false)]
+    public void ASearchGoesOnInTheWindowLaidOutAgain(string text, bool typing)
+    {
+        var (c, _) = Phone();
+        c.Tap(c.W.Bar, "open search");
+        c.W.Quests.SearchChanged(text);
+        if (!typing) c.W.Quests.SearchFocusChanged(false);
+        var (next, asked) = Phone(1.5);
+        next.W.Search = c.W.Search;
+        Assert.That((next.W.Search, asked.Contains("focus")), Is.EqualTo(((text, true, typing), typing)));
+    }
+
     /// <summary>The keyboard's Enter puts it away; the search stands, an empty field goes with it.</summary>
     [Test]
     public void EnterOnAPhoneKeepsASearchAndShutsAnEmptyField()

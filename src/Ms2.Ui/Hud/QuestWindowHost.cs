@@ -38,7 +38,7 @@ public sealed class QuestWindowHost : NativeWindowHost
         Window.WindowDrop = StopWindowDrag;
         Window.CloseAsked = () => Send("onCloseDialog");
         Window.GuideAsked = controller.OpenGuide;
-        Window.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
+        Window.SearchTextSet = text => { if (Search != null && Search.text != text) { Search.text = text; Search.setSelection(text.Length, text.Length); } };
         Window.SearchFocus = on => Player.SetFocus(on ? Search : null, null);
         Window.PlainName = controller.QuestName;
         controller.Native = Window;

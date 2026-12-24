@@ -93,14 +93,14 @@ public partial class HudScene
         var quests = open.Quests;
         (questLogSide.OpenTab, questLogSide.OpenSubTab) = (quests.Tab, quests.SubTab);
         int row = quests.SelectedId, shown = (int)quests.Id;
-        string search = quests.SearchText;
+        var search = open.Search;
         DropQuestLog();
         PrepareQuestArt();
         ShowQuestLog();
         // not as the quest to open on: that one chooses its own lists
         if (row != 0) questLogSide.ScrollToQuest(row);
         if (shown != 0 && shown != questLogSide.GetSelectedID()) questLogSide.SelectQuest(shown);      // its chapter is closed
-        if (search.Length > 0) PhoneQuests?.Quests.SetSearch(search);
+        if (PhoneQuests is { } again) again.Search = search;
     }
 
     /// <summary>A point of the native quest journal (its own coordinates) on its stage.</summary>

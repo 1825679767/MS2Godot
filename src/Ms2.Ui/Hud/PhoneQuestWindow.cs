@@ -648,6 +648,18 @@ public sealed class PhoneQuestWindow : PhoneWindow
         Mark(Bar);
     }
 
+    /// <summary>The search as it stands, for the same window laid out again: its text, whether the field is open, and whether somebody types.</summary>
+    public (string Text, bool Open, bool Typing) Search
+    {
+        get => (Quests.SearchText, SearchOpen, Quests.SearchFocused);
+        set
+        {
+            OpenSearch(value.Open);
+            if (value.Text.Length > 0) Quests.SetSearch(value.Text);
+            if (value.Typing) Quests.SearchFocus?.Invoke(true);
+        }
+    }
+
     void SearchMoved()
     {
         if (Quests.SearchText.Length > 0 || Quests.SearchFocused) OpenSearch(true);
