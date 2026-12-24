@@ -470,17 +470,20 @@ public sealed class UiAssets
     public (string File, Rect2 Region)? ExportedImageRegion(string movie, string root, string name)
     {
         if (string.IsNullOrEmpty(name)) return null;
-        var key = (movie ?? "", root ?? "", name);
-        if (!exportedImages.TryGetValue(key, out var found))
-        {
-            // a Kenney pad glyph (PadPrompts): a project file imported once at build, drawn without its transparent margin
-            if (Ms2.Ui.PadPrompts.KenneyResource(name) is { } glyphFile)
-                found = (glyphFile, new Rect2(Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyDrawn, Ms2.Ui.PadPrompts.KenneyDrawn));
-            else found = Exported(movie, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            if (found == null && !string.IsNullOrEmpty(root) && !string.Equals(root, movie, StringComparison.OrdinalIgnoreCase))
-                found = Exported(root, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            exportedImages[key] = found;
-        }
+        movie ??= "";
+        root ??= "";
+        exportedImages.TryGetValue(name, out var known);
+        for (var k = known; k != null; k = k.Next)
+            if (k.Movie == movie && k.Root == root) return k.Found;
+        (string, Rect2)? found;
+        // a Kenney pad glyph (PadPrompts): a project file imported once at build, drawn without its transparent margin
+        if (Ms2.Ui.PadPrompts.KenneyResource(name) is { } glyphFile)
+            found = (glyphFile, new Rect2(Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyMargin, Ms2.Ui.PadPrompts.KenneyDrawn, Ms2.Ui.PadPrompts.KenneyDrawn));
+        else found = Exported(movie, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        if (found == null && root != "" && !string.Equals(root, movie, StringComparison.OrdinalIgnoreCase))
+            found = Exported(root, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        // (of two threads that add under one name at once one entry is lost, and is looked up again when it is next asked for)
+        exportedImages[name] = new ImagePlace { Movie = movie, Root = root, Found = found, Next = known };
         return found;
     }
 
@@ -490,7 +493,16 @@ public sealed class UiAssets
 
     // the atlas file, not its texture: the lookup must not keep an atlas no node draws (see Atlas)
     // (a native window's pictures are prepared on a worker, which asks here too)
-    readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, ImagePlace> exportedImages = new();
+
+    /// <summary>Where an image is for a movie and its root, and the next of the same name for others. By name alone the dictionary is
+    /// one the runtime has compiled already, which one keyed by all three is not.</summary>
+    sealed class ImagePlace
+    {
+        public string Movie, Root;
+        public (string File, Rect2 Region)? Found;
+        public ImagePlace Next;
+    }
 
     (string, Rect2)? Exported(string movie, string name, HashSet<string> seen)
     {
