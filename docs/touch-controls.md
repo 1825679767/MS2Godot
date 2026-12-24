@@ -276,6 +276,7 @@ equal gaps, equal margins.
 `--part quests` runs the panel of the quests and the party alone.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
+`MS2_TOUCH_DEVICE=1` lets a Debug build at a desktop count as a phone or a tablet from the start, by its density.
 `res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
 announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
