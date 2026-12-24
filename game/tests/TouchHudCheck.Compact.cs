@@ -319,6 +319,16 @@ public partial class TouchHudDriver
                     CheckCompact(when);
                     Shot("places-" + when);
                     yield return 1;
+                    if (open != "None") continue;
+                    Cast();     // the last one may be over
+                    // a combo beside the cast bar, the boss bar and the buttons
+                    for (int i = 0; i < 34; i++) hud.KillCount.OnNpcKilled(true, 1, 0, false, 10, 10);
+                    yield return Settle(900);
+                    Check(ViewShown(PartMovie(TouchHudPart.KillCount)) && PartMovie(TouchHudPart.KillCount).Host.Entity is AsDisplayObject { EffectivelyVisible: true }
+                        && ViewShown(PartMovie(TouchHudPart.CastBar)), $"{when}: the kill counter or the cast bar does not show");
+                    CheckCompact(when + "-kills");
+                    Shot("places-" + when + "-kills");
+                    yield return Settle(6000);
                 }
                 SetOpen("None");
             }

@@ -168,10 +168,11 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         }
     }
 
-    /// <summary>What a movie shows of an object, in window pixels.</summary>
+    /// <summary>What a movie shows of an object, in window pixels; a part drawn without a movie has nothing on its clip and says its room itself.</summary>
     static Rect2 OnScreen(MovieDialog m, AsDisplayObject o)
     {
         var b = o is AsContainer c ? c.VisibleBounds() : o.GetBounds(o);
+        if (b.IsEmpty && o == m.Host.Entity && o.EffectivelyVisible && m.Host.Controller?.PartHost is { } own) b = own.Area;
         if (b.IsEmpty) return default;
         var (x0, y0) = o.LocalToGlobal(b.X, b.Y);
         var (x1, y1) = o.LocalToGlobal(b.X + b.W, b.Y + b.H);
