@@ -79,8 +79,9 @@ public interface ITalkWindow
     /// shows neither.</summary>
     bool ShowsQuest => false;
 
-    /// <summary>The client area and the scale of a stage unit; places the window (UITalkCinematic::vfunc_43).</summary>
-    void SetStage(double clientWidth, double clientHeight, double scale);
+    /// <summary>The client area and the scale of a stage unit; places the window (UITalkCinematic::vfunc_43). When the area is only a part
+    /// of the screen, <paramref name="left"/> pixels lie beside it on either side.</summary>
+    void SetStage(double clientWidth, double clientHeight, double scale, double left = 0);
 
     /// <summary>The bars slide in with the first page's portraits; "onLoadComplete" is reported when the panel is there.</summary>
     void Start(TalkFace? left, TalkFace? right);

@@ -415,10 +415,10 @@ public sealed class TalkCinematicController : UiController
     {
         if (Host.Entity == null) return;
         if (ClientSize != null) (ClientWidth, ClientHeight, MovieScale) = ClientSize();
-        if (Native != null) { Native.SetStage(ClientWidth, ClientHeight, MovieScale); return; }
+        clientLeft = ClientLeft?.Invoke() ?? 0;
+        if (Native != null) { Native.SetStage(ClientWidth, ClientHeight, MovieScale, clientLeft); return; }
         Host.Align(Host.Entity, 5, 0, 0);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
-        clientLeft = ClientLeft?.Invoke() ?? 0;
         if (clientLeft > 0) Host.Set(Host.Entity, "x", Rt.ToNumber(Host.Get(Host.Entity, "x")) + clientLeft * MovieScale);
         FitLetterbox(stageW);
         FitScreenEffect(stageW, stageH);

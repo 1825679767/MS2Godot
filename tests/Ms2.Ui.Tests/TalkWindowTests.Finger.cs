@@ -16,6 +16,23 @@ public partial class TalkWindowTests
         return t.Native?.Look(sx, sy) ?? WindowTargets.At(t.Player, entity, t.C.Movie, sx, sy);
     }
 
+    /// <summary>In a part of the screen (a touch screen's safe area) the window stands where the original does, and its bars and the
+    /// fade fill the whole screen.</summary>
+    [Test]
+    [GameData]
+    public void InAPartOfTheScreenItStandsWhereTheOriginalDoes([Values(3120, 2560, 1280)] int w)
+    {
+        var (h, left, scale) = w switch { 3120 => (1440, 145, 1200 / 1440.0), 2560 => (1600, 9, 1200 / 1600.0), _ => (720, 60, 1.25) };
+        void Set(TalkCinematicController c) => c.ClientLeft = () => left;
+        Talk movie = Open(false, Page(0), 9, Set, size: (w - 2 * left, h, scale)), native = Open(true, Page(0), 9, Set, size: (w - 2 * left, h, scale));
+        foreach (var t in new[] { movie, native }) t.C.Layout(w * scale, h * scale);
+        var (theirs, ours) = ((AsDisplayObject)movie.Host.Entity, (AsDisplayObject)native.Host.Entity);
+        Assert.That(new[] { ours.x, ours.y, ours.scaleX, ours.scaleY }, Is.EqualTo(new[] { theirs.x, theirs.y, theirs.scaleX, theirs.scaleY }).Within(0.06));
+        var stage = native.Window;
+        Assert.That(stage.X + stage.ScreenX * stage.Scale, Is.EqualTo(0).Within(1e-6), "the screen's left edge");
+        Assert.That(stage.ScreenWidth * stage.Scale, Is.EqualTo(w * scale).Within(1e-6), "the screen's width");
+    }
+
     /// <summary>A finger finds in the middle of each part of the window what it finds in the original's: the choices, the two buttons,
     /// the scroll bar's parts and the ground beside them.</summary>
     [Test]
