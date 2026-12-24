@@ -1736,6 +1736,8 @@ public partial class HudScene : Node, IUiStageHost
             FoldedMenuPos = TouchFoldedMenuPos,
             OneMenuArrow = TouchHudFolds,
             TargetAway = TouchGuideTargetAway,
+            // the tip box of the original would lie over the map's page for fingers
+            TipsWait = () => PhoneMapPage != null,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
             TouchSlotPos = GuideTouchSlotPos,
