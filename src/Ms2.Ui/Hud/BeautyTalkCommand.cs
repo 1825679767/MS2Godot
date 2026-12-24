@@ -6,7 +6,7 @@ namespace Ms2.Ui.Hud;
 /// The NPC talk's beauty open-dialog actions (UITalkManager::FUN_141b1eb90, uitalkcinematic.cpp:1190-1196): "BeautyShopDialog"
 /// (OpenBeautyShopDialog @0x141b1f920) and "BeautyStyleDialog" (OpenBeautyStyleDialog @0x141b1fa20, always dialog 0x4f03 type 4),
 /// both ending in OpenTalkDialog @0x141b1faa0. The open itself is the flows' own Open; the talk's tail (SendNpcTalkMode0) is the host's
-/// <see cref="EndTalk"/>. STILL-OPEN: SetPalette(npc) on the shop dialog 0x4eee; FindNpcData(npc) (only a talking npc is checked); the sub scene's "openDialog" message
+/// <see cref="EndTalk"/>. STILL-OPEN: FindNpcData(npc) (only a talking npc is checked); the sub scene's "openDialog" message
 /// and SetKeyGroup (the flows' Show hooks stand in for the sub scene). Kind "mirror" (dialog 0x4e24) opens the item edit dialog.
 /// </summary>
 public sealed class BeautyTalkCommand
@@ -77,7 +77,8 @@ public sealed class BeautyTalkCommand
     /// <summary>OpenTalkDialog @0x141b1faa0 (uitalkcinematic.cpp:1366-1400). With a talking npc (FindNpcData) the window opens (the client's
     /// sub scene "openDialog" message; the flows' Open stands in) and the enter request goes out when the shop mode is non-zero, whether or
     /// not the window opened. SendNpcTalkMode0 (:1399) runs on every path. STILL-OPEN: the 0x4e24 branch without a local player (:1364),
-    /// which ends the talk before the open.</summary>
+    /// which ends the talk before the open. The shop dialog 0x4eee takes the npc's id as its palette first, whatever the kind
+    /// (UIBeautyShopDialog::SetPalette, :1366-1375).</summary>
     void OpenTalkDialog(int mode, int dialogId)
     {
         int npc = TalkNpcId();
@@ -85,7 +86,7 @@ public sealed class BeautyTalkCommand
         {
             bool opened = dialogId switch
             {
-                ShopId => Shop?.Open() ?? false,
+                ShopId => Shop?.Open(npc) ?? false,
                 StyleId => Style?.Open() ?? false,
                 ItemColorId => Coloring?.Open() ?? false,
                 MirrorId => Edit?.Open() ?? false,
