@@ -7,8 +7,8 @@ namespace Ms2.Ui.Tests;
 /// <summary>
 /// The effects the mount portrait and the pet windows keep on their model: a riding row's loopEffect (AvatarRidee::vfunc_12
 /// @0x1409f98e0, avatarpc.cpp:1362-1371) and the keepEffect of a pet row's npc (AvatarPet::FUN_1409f8e10 @0x1409f8e10,
-/// avatarpc.cpp:1225-1245). A window's effect layer makes nif and chaoslight parts, so each of these files must have a nif
-/// part, and the only other kinds they hold are the two the layer is known to leave out: swoosh and soundEvent.
+/// avatarpc.cpp:1225-1245). A window's effect layer makes nif, chaoslight, swoosh and soundEvent parts, so each of these files
+/// must have a nif part and none may hold another kind.
 /// </summary>
 [DataFixture]
 public class PreviewKeptEffectCensusTests

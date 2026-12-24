@@ -57,6 +57,7 @@ public partial class PreviewKeptEffectCheck : Node3D
             AddChild(v);
             await Kept($"mount_{id}", v, () => v.Effects, () => v.LoopEffect);
             RimLight($"mount {id}", packs, effect);
+            Strips($"mount {id}", packs, effect, v.Effects, v.LoopEffect);
             await Gone(v, v.Effects);
         }
         if (Mount(plain) is { } bare)
@@ -139,6 +140,15 @@ public partial class PreviewKeptEffectCheck : Node3D
             best = Mathf.Max(best, Changed(with, without));
         }
         return best;
+    }
+
+    /// <summary>A file with swoosh parts has a strip for each on the model, following its node.</summary>
+    void Strips(string name, PackSet packs, string effect, WindowEffects fx, int handle)
+    {
+        int want = EffectTable.For(packs).Get(effect).Count(p => p.TypeId == EffectSkipTable.TypeSwoosh);
+        var made = fx.KeptNodes(handle).OfType<Net.SwooshEffect>().ToList();
+        if (made.Count != want || made.Any(s => !s.Tracking)) fails.Add($"{name}: {want} swoosh parts, {made.Count} strips made, {made.Count(s => s.Tracking)} on their node");
+        else if (want > 0) GD.Print($"preview kept effect:   {name}: {made.Count} swoosh strips");
     }
 
     /// <summary>A file with chaoslight parts has its layers on the model's meshes, one without has none (the last model's are off).</summary>

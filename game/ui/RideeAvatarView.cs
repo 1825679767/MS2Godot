@@ -57,7 +57,7 @@ public sealed partial class RideeAvatarView : Node
         if (string.IsNullOrEmpty(loop)) return;
         var fx = Effects = new WindowEffects(packs, spec);
         view.AddChild(fx);
-        mount.LoopFx.Start(loop, fx, path => fx.SpawnOn(path, mount.Visual, Caster.CasterSystem), h => fx.FadeOut(h, 0));
+        mount.LoopFx.Start(loop, fx, path => fx.SpawnOn(path, mount.Visual, Caster.CasterSystem, sound: true), h => fx.FadeOut(h, 0));
     }
 
     /// <summary>The faceView/&lt;w&gt;/&lt;h&gt; size of a render target url, or null.</summary>

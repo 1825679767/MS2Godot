@@ -147,7 +147,7 @@ public sealed partial class PetAvatarView : Node
         var npc = World.FieldContents.Npcs(packs).Find(ModelNpc);
         if (npc == null || string.IsNullOrEmpty(npc.KeepEffect)) return;
         if (Effects == null) view.AddChild(Effects = new WindowEffects(packs, ModelBuilder.Ui(packs, nifXml).Spec));
-        keepEffect = Effects.SpawnOn(npc.KeepEffect, mount.Visual, npc.IsBoss ? Caster.CasterBoss : Caster.CasterNpc);
+        keepEffect = Effects.SpawnOn(npc.KeepEffect, mount.Visual, npc.IsBoss ? Caster.CasterBoss : Caster.CasterNpc, sound: true);
     }
 
     /// <summary>AvatarPet::FUN_1409f9010 (avatarpc.cpp:1248): the kept effect stopped at once.</summary>
