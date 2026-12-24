@@ -4968,6 +4968,11 @@ public partial class HudTests
         // house name wins over map name when non-empty (CubeMapInformationService::FUN_1410c3330)
         Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
         Assert.That(Text(h, "fieldName", fm), Is.EqualTo("Test House"));
+
+        // a house is named after its owner until they rename it: streamer mode shows the map name
+        m.StreamerMode = () => true;
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
+        Assert.That(Text(h, "fieldName", fm), Is.EqualTo(tria));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
