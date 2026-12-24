@@ -86,6 +86,7 @@ public partial class MessageBoxWindowCheck : Node
         // captions without a letter below the line, so that the middle of their height can be measured
         if (type is 3 or 4 or 0x18) b.SetButtonLabels("Accept it", "Leave it", "Later");
         else if (type is 1 or 2 or 0x11) b.SetButtonLabels("Accept", "Decline", "");
+        else if (type == MessageBoxContent.ExitPicture) b.SetButtonLabels("Exit", "Back to it", "");
         if (type is 0xd or 0x11 or 0x12 or 0x1a or 0x1d or 0x23 or 0x26 or 0x29 or 0x2a) b.SetItem(Potion());
         if (type is 0x2a) b.SetSecondItem(Potion());
         if (type is 0x19 or 0x1a or 0x1b or 0x1c or 0x1f) { b.SetCheckbox0("Do not ask again", false); b.SetCheckbox1("Tell the others", true); }
@@ -147,7 +148,11 @@ public partial class MessageBoxWindowCheck : Node
     // ---- what is measured
 
     /// <summary>A part of the box in the pixels of the picture.</summary>
-    sealed record Part(string Name, BoxItem Item, Rect2 At, string Text, double Wider = 1);
+    sealed record Part(string Name, BoxItem Item, Rect2 At, string Text, double Wider = 1)
+    {
+        /// <summary>How far inside its place the face of a button begins, beside and above.</summary>
+        public (int X, int Y) Edge { get; init; } = (6, 5);
+    }
 
     static bool Pressed(BoxItem i) => i is BoxItem.Button or BoxItem.Check or BoxItem.Page or BoxItem.Retract or BoxItem.Step or BoxItem.Radio or BoxItem.DropDown or BoxItem.Input or BoxItem.Amount;
     static bool Behind(BoxItem i) => i is BoxItem.Dark or BoxItem.Line;
@@ -163,7 +168,10 @@ public partial class MessageBoxWindowCheck : Node
             var (y, height) = (p.Y, p.Height);
             // a text is where its lines are, not its field: fields of the original reach over what is beside them
             if (p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && p.Content > 0 && p.Content < p.Height) (y, height) = (p.Y + (p.Of.Middle ? (p.Height - p.Content) / 2 : 0), p.Content);
-            list.Add(new($"{p.Of.Item} {p.Of.Index}", p.Of.Item, new Rect2((float)(left * unit + p.X * k), (float)(top * unit + y * k), (float)(p.Width * k), (float)(height * k)), text, p.Of.Width > 0 ? Math.Max(1, p.Width / p.Of.Width) : 1));
+            list.Add(new($"{p.Of.Item} {p.Of.Index}", p.Of.Item, new Rect2((float)(left * unit + p.X * k), (float)(top * unit + y * k), (float)(p.Width * k), (float)(height * k)), text, p.Of.Width > 0 ? Math.Max(1, p.Width / p.Of.Width) : 1)
+            {
+                Edge = p.Of.Symbol == "btn_imageYesNo" ? (11, 10) : (6, 5),      // the quit question's buttons have thick dark edges
+            });
         }
         return list;
     }
@@ -226,10 +234,11 @@ public partial class MessageBoxWindowCheck : Node
 
     /// <summary>The drawn letters on a ground whose colour changes only from row to row: what is more than halfway from the ground to
     /// the letters' colour.</summary>
-    static Rect2? Letters(Image image, Rect2 at, double k, double wider)
+    static Rect2? Letters(Image image, Rect2 at, double k, double wider, (int X, int Y)? edge = null)
     {
+        var (ex, ey) = edge ?? (6, 5);
         // the round ends of a button are as much wider as the button is
-        int left = (int)Math.Ceiling(at.Position.X + 6 * k * wider), right = (int)Math.Floor(at.End.X - 6 * k * wider), top = (int)Math.Ceiling(at.Position.Y + 5 * k), bottom = (int)Math.Floor(at.End.Y - 5 * k);
+        int left = (int)Math.Ceiling(at.Position.X + ex * k * wider), right = (int)Math.Floor(at.End.X - ex * k * wider), top = (int)Math.Ceiling(at.Position.Y + ey * k), bottom = (int)Math.Floor(at.End.Y - ey * k);
         static float Off(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
         float most = 0;
         for (int y = top; y < bottom; y++)
@@ -262,7 +271,7 @@ public partial class MessageBoxWindowCheck : Node
     {
         foreach (var p in parts.Where(p => p.Item is BoxItem.Button && !string.IsNullOrEmpty(p.Text)))
         {
-            if (Letters(image, p.At, k, p.Wider) is not { } seen) { yield return $"{p.Name} has no caption"; continue; }
+            if (Letters(image, p.At, k, p.Wider, p.Edge) is not { } seen) { yield return $"{p.Name} has no caption"; continue; }
             var off = seen.GetCenter() - FaceMiddle(image, p.At, k, p.Wider);
             tell?.Invoke($"{p.Name} '{p.Text}' {off.X:0.0} {off.Y:0.0}, letters {seen.Size.X}x{seen.Size.Y} of {p.At.Size.X:0}x{p.At.Size.Y:0}");
             double free = Math.Min(seen.Position.X - p.At.Position.X, p.At.End.X - seen.End.X);
@@ -353,6 +362,8 @@ public partial class MessageBoxWindowCheck : Node
             answers.Clear();
             MessageBoxQueue.Show(make());
             await ToSignal(GetTree().CreateTimer(name.StartsWith("28") ? 1.1 : 0.45), SceneTreeTimer.SignalName.Timeout);
+            // the scene of the quit question comes in first
+            if (name.StartsWith("17")) await Stands();
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             var image = GetViewport().GetTexture().GetImage();
             if (shotDir != null) image.SavePng(Path.Combine(shotDir, name + ".png"));
@@ -381,7 +392,7 @@ public partial class MessageBoxWindowCheck : Node
                     await Frames(2);
                 }
                 measured++;
-                if (parts.Count(p => p.Item == BoxItem.Button) >= 2 && kept.Image == null) (kept, image) = ((image, parts, k), null);
+                if (parts.Count(p => p.Item == BoxItem.Button) >= 2 && parts.Skip(1).Any(p => p.Item == BoxItem.Dark) && kept.Image == null) (kept, image) = ((image, parts, k), null);
                 var canvas = MessageBoxLayer.NativeLayer.View.FindChild("*Canvas*", true, false);
                 // the caret of a line of text entry blinks
                 Check(canvas != null && (!canvas.IsProcessing() || w.Box.Entries.Count > 0), $"{name}: {(canvas == null ? "no canvas" : "the box at rest still runs each frame")}");
@@ -400,6 +411,13 @@ public partial class MessageBoxWindowCheck : Node
         if (kept.Image != null) Plant(kept.Image, kept.Parts, kept.K);
         GD.Print($"message box window: {measured} boxes measured");
         Check(classic || measured > 0, "nothing was measured");
+    }
+
+    /// <summary>Until a drawn scene plays no longer; the movie's has 4 seconds.</summary>
+    async Task Stands()
+    {
+        ulong from = Time.GetTicksMsec();
+        while (Time.GetTicksMsec() - from < 30000 && (classic ? Time.GetTicksMsec() - from < 5000 : MessageBoxLayer.NativeLayer?.View.FindChild("*Canvas*", true, false)?.IsProcessing() == true)) await Frames(5);
     }
 
     // ---- what a box costs

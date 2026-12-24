@@ -109,6 +109,54 @@ public partial class MessageBoxTests
 
     [Test]
     [GameData]
+    public void TheQuitQuestionStandsInItsSceneAndAnswersOnce([Values(0, 1, -1)] int press, [Values] bool phone)
+    {
+        var s = Drawn(phone ? Pixel : null);
+        var l = Ask(MessageBoxContent.ExitPicture, "Leave the game?", b => b.SetButtonLabels("Exit", "Stay", ""));
+        Assert.That(s.Boxes.DrawnNative, Is.True);
+        Assert.That(s.Entity.alpha, Is.EqualTo(1).Within(0.001), "the scene fades by itself");
+        var from = (s.Entity.x, s.Entity.y);
+        s.Run(0.6);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo(from));
+        var places = s.Window.Laid.Places;
+        var one = places.Single(p => p.Of.Item == BoxItem.Button && p.Of.Index == 0);
+        var two = places.Single(p => p.Of.Item == BoxItem.Button && p.Of.Index == 1);
+        Assert.That((one.Y, one.Width), Is.EqualTo((two.Y, two.Width)));
+        Assert.That((one.X + two.X + two.Width) / 2, Is.EqualTo(s.Window.Laid.Width / 2).Within(0.6));
+        // on a phone the scene is as high as the screen: it stands lower, or its figure would be cut
+        Assert.That(one.Y - one.Of.Y, Is.EqualTo(phone ? MessageBoxLayout.FigureOver : 0).Within(0.001));
+        Assert.That(one.Y + one.Height, Is.LessThan(s.Window.Laid.Height));
+        // beside the buttons nothing happens, neither a move nor an answer
+        var (x, y) = s.At(30, 100);
+        s.Down(x, y); s.Shell.Player.MouseMove(x + 60, y + 60); s.Run(0.1); s.Up(x + 60, y + 60);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo(from));
+        Assert.That(l.Answers, Is.Empty);
+        s.Boxes.ProcessKey("enter");
+        Assert.That(l.Answers, Is.Empty, "Enter does not quit");
+        var quit = s.Middle(BoxItem.Button, 0);
+        if (press < 0) s.Boxes.ProcessKey("escape"); else s.Click(BoxItem.Button, press);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (press < 0 ? 1 : press, "tag") }));
+        s.Click(quit.X, quit.Y);
+        s.Run(0.8);
+        Assert.That(l.Answers, Has.Count.EqualTo(1));
+        Assert.That((s.Entity.visible, s.Boxes.IsIdle), Is.EqualTo((false, true)));
+    }
+
+    [Test]
+    [GameData]
+    public void ALongLabelWidensBothButtonsOfTheQuitQuestionOutwards()
+    {
+        var s = Drawn();
+        s.Window.LabelWidth = _ => 260;
+        Ask(MessageBoxContent.ExitPicture, "Leave the game?", b => b.SetButtonLabels("Exit", "Stay", ""));
+        var b = s.Window.Laid.Places.Where(p => p.Of.Item == BoxItem.Button).OrderBy(p => p.X).ToArray();
+        Assert.That(b.Select(p => p.Width), Is.All.GreaterThanOrEqualTo(260));
+        Assert.That(b[1].X - b[0].X - b[0].Width, Is.EqualTo(1).Within(0.6));
+        Assert.That((b[0].X + b[1].X + b[1].Width) / 2, Is.EqualTo(s.Window.Laid.Width / 2).Within(0.6));
+    }
+
+    [Test]
+    [GameData]
     public void ABoxIsDraggedByItsPictureNotByAButtonAndStaysOnTheStage()
     {
         var s = Drawn();
@@ -404,8 +452,9 @@ public partial class MessageBoxTests
             s.Run(1);
             seen++;
             double w = s.Window.Laid.Width * s.Window.Scale, h = s.Window.Laid.Height * s.Window.Scale;
+            double edge = s.Window.Layout.Staged ? 1 : 0;   // a scene as high as the screen, without a frame: whole places round it by a pixel
             double left = s.Entity.x * PixelUnit - 1, top = s.Entity.y * PixelUnit - 1;   // on the screen
-            if (left < 145 || left + w * PixelUnit > Pixel.Width - 145 + 0.01 || top < 0 || top + h * PixelUnit > Pixel.Height + 0.01) off.Add($"{name}: {s.Entity.x:0},{s.Entity.y:0} {w:0}x{h:0}");
+            if (left < 145 || left + w * PixelUnit > Pixel.Width - 145 + 0.01 || top < -edge || top + h * PixelUnit > Pixel.Height + 0.01 + edge) off.Add($"{name}: {s.Entity.x:0},{s.Entity.y:0} {w:0}x{h:0}");
             foreach (var p in s.Window.Laid.Places)
             {
                 if (p.X < -0.5 || p.Y < -0.5 || p.X + p.Width > s.Window.Laid.Width + 0.5 || p.Y + p.Height > s.Window.Laid.Height + 0.5) off.Add($"{name}: {p.Of.Name} leaves the box");

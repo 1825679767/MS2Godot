@@ -71,7 +71,7 @@ public sealed partial class MessageBoxContent
     /// <summary>The text of a field of the box's picture, by the field's name; "" for none.</summary>
     public string Text(string field) => field switch
     {
-        "m_msg" or "m_msgMain" => Type switch
+        "m_msg" or "m_msgMain" or "textField" => Type switch
         {
             ItemLockConfirm => Field("itemLockConfirmDesc"), ItemLockNotify when Message.Length == 0 => L("$s_itemlock_msgbox_lock_notice_desc"),
             // without a text of its own the box asks about the chosen package
@@ -312,7 +312,11 @@ public sealed partial class MessageBoxContent
     }
 
     /// <summary>The Enter key: the first button.</summary>
-    public void Enter() => Press(0);
+    public void Enter()
+    {
+        // the quit question wants its button pressed
+        if (Type != ExitPicture) Press(0);
+    }
 
     /// <summary>What the Escape key, the end of the box's time and the closing of every box answer: the last of the buttons.</summary>
     public int EscapeResult => Type switch

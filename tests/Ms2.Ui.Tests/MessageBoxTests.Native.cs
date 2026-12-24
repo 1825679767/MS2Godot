@@ -180,6 +180,8 @@ public partial class MessageBoxTests
             MessageBoxData Make(string text) { var b = Sample(type, text); more?.Invoke(b); return b; }
             // with several lines the movie writes over what is under them in these two
             if (lines > 1 && type is 0x24 or 0x28) continue;
+            // a scene without a frame: its field and buttons lie in a clip, and it has its own test
+            if (type == MessageBoxContent.ExitPicture) continue;
             // more than any field shows: only the papers' bar is compared, the others grow
             if (lines > 3 && MessageBoxLayout.Of(type)?.Scrolls != true) continue;
             string msg = lines == 1 ? "Sure?" : string.Join("\n", Enumerable.Repeat("Sure?", lines));

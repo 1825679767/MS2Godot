@@ -359,9 +359,9 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         {
             Laid = Layout.Lay(box, Measure ?? Unmeasured, roomY / Scale, Math.Min(Widest, roomX / Scale), Finger, LabelWidth);
             // drawn smaller, the box needs more of its own units for a finger: it is laid out again for that size
-            double free = Phone != null && !Layout.Painted ? 2 * MessageBoxLayout.Edge : 0;
+            double free = Phone != null && !Layout.Painted && !Layout.Staged ? 2 * MessageBoxLayout.Edge : 0;
             double fits = Math.Min(Scale, Math.Min(roomX / Laid.Width, roomY / (Laid.Height + free)));
-            bool done = Phone == null || fits > Scale * 0.999 || fits < fit * SmallestFit || tries == 8;
+            bool done = Phone == null || fits > Scale * 0.999 || fits < fit * SmallestFit && !Layout.Staged || tries == 8;
             Scale = fits;
             if (done) break;
         }
@@ -580,10 +580,10 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         // beside an open list a press only closes it
         if (ListOpen && Hover.Part is not (BoxSpot.Row or BoxSpot.List)) { Press(default); SetList(false); return; }
         if (PartOf(Hover.Part) is var part and not ScrollPart.None) scroll.Press(part, y);
-        if (Hover.Part != BoxSpot.Panel || (Layout.Painted && Phone == null)) return;
+        if (Hover.Part != BoxSpot.Panel || ((Layout.Painted || Layout.Staged) && Phone == null)) return;
         LetGo();
         if (Phone != null && HasScroll && scroll.Last > 0 && Laid.Message.Holds(x, y)) { pulled = (scroll.First, y); return; }
-        if (Layout.Painted) return;
+        if (Layout.Painted || Layout.Staged) return;
         taken = true;
         WindowDrag?.Invoke();
     }

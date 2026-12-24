@@ -448,6 +448,40 @@ public sealed partial class NativePictures
         return kids[sprite] = list.OrderBy(k => k.Depth).ToArray();
     }
 
+    /// <summary>What a symbol's timeline does with one of its children, for a window that keeps the child in a layer of its own and
+    /// moves that instead of drawing the symbol again.</summary>
+    public sealed class Placed
+    {
+        readonly Kid kid;
+        internal Placed(object kid) { this.kid = (Kid)kid; Symbol = "#" + this.kid.Id; }
+        /// <summary>The child's symbol, for <see cref="Get(string, int)"/>.</summary>
+        public string Symbol { get; }
+        public string Name => kid.Name;
+        public bool Add => kid.Add;
+        /// <summary>Where a frame has the child, and how strong; a strength of 0 where it has none.</summary>
+        public (Transform2D Place, float Alpha) At(int frame)
+        {
+            if (frame < kid.First || frame > kid.Last) return (kid.Xf, 0);
+            var (xf, alpha, visible) = (kid.Xf, kid.Color.Mul.A, kid.Visible);
+            foreach (var mv in kid.Moves)
+            {
+                if (mv.Frame > frame) break;
+                if (mv.Xf is { } to) xf = to;
+                if (mv.Color is { } c) alpha = c.Mul.A;
+                if (mv.Visible is { } v) visible = v;
+            }
+            return (xf, visible ? alpha : 0);
+        }
+    }
+
+    /// <summary>The children a symbol's timeline places by their id, from the back to the front.</summary>
+    public Placed[] PlacedIn(string symbol)
+    {
+        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym) return Kids(sym).Where(k => k.Id >= 0).Select(k => new Placed(k)).ToArray();
+        Fail("no symbol " + symbol);
+        return [];
+    }
+
     /// <summary>Whether a colour matrix is among the filters that gives red, green and blue the same.</summary>
     static bool TakesColour(JsonNode filters)
     {

@@ -54,6 +54,8 @@ public sealed class MessageBoxLayout
     public bool Sized { get; private init; }
     /// <summary>The box is a painted picture that keeps its size: what a text grows by, the message gives up.</summary>
     public bool Painted { get; private init; }
+    /// <summary>The box is a scene over the width of the screen, with a timeline of its own: its buttons keep the places they have in it.</summary>
+    public bool Staged { get; private init; }
     public BoxElement[] Elements { get; private init; }
 
     /// <summary>A row of the buttons that have a label, in the middle of the box.</summary>
@@ -176,6 +178,9 @@ public sealed class MessageBoxLayout
         [0x14] = Box("msgbox_profile_ok", 358, 189, Buttons(139, 358), Dark(7, 126), new BoxElement(BoxItem.Portrait, "m_profileImage", 91, 22.5, 44, 44),
             Text("m_charName", 139, 23.5, 203, 26), Text("m_charDetail", 139, 46.5, 202, 23), Message(7, 68, 344, 64)),
         [0x16] = Box("msgbox_groupList", 358, 179, Buttons(129, 358), Dark(7, 116), Message(24, 19, 310, 54), List(78)),
+        // measured in its picture, which is as wide as the original's screen: the box is the part in its middle that has the text
+        [MessageBoxContent.ExitPicture] = Box("msgbox_imageYesNo", 1024, 567.5, [Fixed(0, 343, 388, 168, "btn_imageYesNo") with { Height = 54 }, Fixed(1, 512, 388, 168, "btn_imageYesNo") with { Height = 54 }],
+            Message(0, 333, 1024, 48, "textField") with { Middle = false }).AsStaged(),
         [0x18] = Box("msgbox_vertical", 282, 187, Buttons(50, 282, "msgbox_btn_ok", 262, 42), Title(2, 14, 278, 24), Line(3, 42, 276, null)),
         [0x19] = Box("msgbox_checkBox", 358, 188, Buttons(138, 358), Dark(7, 126), Message(8, 23, 342, 42), Check(0, 18.4, 65, 320), Check(1, 18.4, 97, 320)),
         [0x1a] = Box("msgbox_checkbox_slot", 358, 248, Buttons(198, 358), Dark(7, 186), Message(8, 19, 342, 42), Slot(154.5, 62.5), Text("m_name", 8, 127.5, 342, 26),
@@ -221,6 +226,7 @@ public sealed class MessageBoxLayout
     {
         Symbol = Symbol, Width = Width, Height = Height, Scrolls = Scrolls, Painted = Painted, Sized = Sized, Elements = Elements, BarBy = by, BarRight = right, BarAbove = above, BarBelow = below, BarWhenNeeded = whenNeeded,
     };
+    MessageBoxLayout AsStaged() => new() { Symbol = Symbol, Width = Width, Height = Height, Staged = true, Elements = Elements };
     MessageBoxLayout AsPainted() => new() { Symbol = Symbol, Width = Width, Height = Height, Scrolls = Scrolls, Painted = true, Elements = Elements };
 
     // ---- a box
@@ -232,6 +238,8 @@ public sealed class MessageBoxLayout
     public sealed class Laid
     {
         public double Width, Height;
+        /// <summary>How far a scene and all its parts stand under their original place.</summary>
+        public double Down;
         public List<BoxPlace> Places = new();
         public BoxPlace Message;
         /// <summary>The place of the message's scroll bar, null when all of it is seen.</summary>
@@ -285,12 +293,24 @@ public sealed class MessageBoxLayout
         while (true)
         {
             var laid = Lay(box, measure, room, wider, finger, label, out bool fits);
-            if (fits || Painted || Width + wider + WiderStep > widest) return laid;
+            if (Staged && finger > 0) Lower(laid);
+            if (fits || Painted || Staged || Width + wider + WiderStep > widest) return laid;
             wider += WiderStep;
         }
     }
 
     const double WiderStep = 60;
+
+    /// <summary>How far the scene's figure reaches over the box. Under its buttons the scene has about twice as much free.</summary>
+    public const double FigureOver = 58;
+
+    /// <summary>On a phone a scene is as high as the screen: it stands lower, so that all of its figure is seen.</summary>
+    static void Lower(Laid laid)
+    {
+        laid.Down = FigureOver;
+        foreach (var p in laid.Places) p.Y += laid.Down;
+        if (laid.Scroll != null) laid.Scroll.Y += laid.Down;
+    }
 
     /// <summary>How far under its field's upper edge a text begins.</summary>
     public const double TextTop = 2;
@@ -353,13 +373,15 @@ public sealed class MessageBoxLayout
             if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message || place.Of is { Name: "m_name", Middle: true } ? height + MessageRoom : height + label.Y + RoomUnder(laid, place)) - place.Height);
         }
         if (finger > 0) Spread(laid, finger);
-        if (finger > 0 && laid.Height > room - 2 * Edge) Tighten(laid, laid.Height - (room - 2 * Edge), box, measure);
+        // a scene has its own free edge above and below, and is drawn smaller before it is laid out lower than it is
+        double most = Staged ? Math.Max(room + 1, Height) : room - 2 * Edge;
+        if (finger > 0 && laid.Height > most) Tighten(laid, laid.Height - most, box, measure);
         MessageUnderChoices(laid, finger > 0);
         if (laid.Message != null && higher > 0) Grow(laid, laid.Message, Height + higher - laid.Height);
 
         if (laid.Message is not { } m) return laid;
         if (Painted && laid.Height > Height) Grow(laid, m, Height - laid.Height, true);
-        double over = Painted ? 0 : laid.Height - (room - 2 * Edge);
+        double over = Painted ? 0 : laid.Height - most;
         // more width helps where there is more of the message than its field can show
         fits = m.Content + (Scrolls ? 0 : TextRoom) <= m.Height - Math.Max(0, over);
         if (over > 0) Grow(laid, m, -Math.Min(over, m.Height - Math.Min(m.Height, Math.Min(TextTop + 3 * laid.Line, m.Content + TextRoom))), true);
@@ -541,6 +563,14 @@ public sealed class MessageBoxLayout
         {
             for (int i = 0; i < row.Count; i++) row[i].Y += i * row[i].Height;
             laid.Height += (row.Count - 3) * row[0].Height;
+            return;
+        }
+        if (Staged)
+        {
+            // from where they meet, a longer label than their picture has room for takes its button to the outside
+            double lacks = label == null ? 0 : Math.Min(row[0].X - ButtonSide, row.Max(p => label(p.Of) + LabelRoom - p.Width));
+            if (lacks <= 0) return;
+            foreach (var p in row) { p.Width += lacks; if (p.Of.Index == 0) p.X -= lacks; }
             return;
         }
         if (label != null && !Painted)

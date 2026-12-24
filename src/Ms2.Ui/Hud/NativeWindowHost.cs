@@ -109,6 +109,8 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual bool RaisedByPress => true;
     /// <summary>The seconds of a window that fades in and out where it stands; null for one that slides.</summary>
     protected virtual (double Open, double Close)? FadeOnly => null;
+    /// <summary>The window is seen in full until it is gone; what it draws may fade by itself.</summary>
+    protected virtual bool FadesItself => false;
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -446,7 +448,7 @@ public abstract class NativeWindowHost : INativeWindowHost
             if (t < closeTime)
             {
                 double k = EaseOut(t / closeTime);
-                Entity.alpha = 1 - k;
+                Entity.alpha = FadesItself ? 1 : 1 - k;
                 Entity.y = restY + startOffset * k;
                 return;
             }

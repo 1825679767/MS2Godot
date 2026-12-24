@@ -31,7 +31,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     {
         ["export_btn_type_a"] = new(106, 42), ["export_btn_type_a_106"] = new(106, 42), ["export_btn_type_a_156"] = new(156, 42), ["export_btn_type_b_156"] = new(156, 42),
         ["export_btn_type_d_a"] = new(70, 31), ["export_btn_type_d_b"] = new(70, 31), ["msgbox_btn_ok"] = new(262, 42), [Maintenance] = new(106, 42),
-        [RetractButton] = new(52, 29), [PageButton] = new(70, 31), [StepButton] = new(39, 28),
+        [StageButton] = new(168, 54), [RetractButton] = new(52, 29), [PageButton] = new(70, 31), [StepButton] = new(39, 28),
     };
     const string Maintenance = "msgbox_maintenance_btn";
     static readonly string[] CheckSymbols = { "export_checkbox_white", "export_checkboxt_black", MessageBoxLayout.AgreementCheck };
@@ -75,7 +75,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
 
     // ---- the pictures
 
-    static NativePicture TextsOf(NativePictures p, string symbol) => p.Part(symbol, "texts", static (n, _) => n != null && TextNames.Contains(n), 0, Transform2D.Identity);
+    static NativePicture TextsOf(NativePictures p, string symbol) => symbol == StageSymbol ? StageTexts(p) : p.Part(symbol, "texts", static (n, _) => n != null && TextNames.Contains(n), 0, Transform2D.Identity);
     /// <summary>What a box paints itself, without a name.</summary>
     static NativePicture OwnOf(NativePictures p, string symbol) => p.Part(symbol, "ground", static (n, c) => n == null && c == null, 0, Transform2D.Identity);
     static NativePicture SlotGroundOf(NativePictures p, double scale) => p.Part(Slot, SlotGround, static (n, _) => n == SlotGround, 0, Scaled(scale, scale));
@@ -85,6 +85,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     {
         foreach (int type in MessageBoxLayout.Drawn) TextsOf(p, MessageBoxLayout.Of(type).Symbol);
         TextsOf(p, MessageBoxLayout.Of(0x24).Symbol);
+        AskStage(p);
         foreach (string s in new[] { Painted, Portrait, MessageBoxLayout.Of(0x18).Symbol }) OwnOf(p, s);
         foreach (string s in Natural.Keys) Frames(p, s);
         foreach (string s in CheckSymbols) Frames(p, s);
@@ -111,6 +112,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         BoxItem.Check when e.Symbol == MessageBoxLayout.AgreementCheck => Named(TextsOf(pics, win.Layout.Symbol), "m_checkbox0Msg"),
         BoxItem.Check or BoxItem.Radio => Named(pics.Get(e.Symbol ?? RadioButton, frame), Text) with { Name = LabelName },
         BoxItem.Text when e.Symbol != null => Named(pics.Get(e.Symbol), Text) with { Name = LabelName },
+        // the one message whose field has the name of a caption's
+        BoxItem.Message when e.Name == Text => Named(TextsOf(pics, win.Layout.Symbol), Text) with { Name = LabelName },
         _ => Named(TextsOf(pics, win.Layout.Symbol), e.Name),
     };
 
@@ -152,6 +155,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     protected override void Make()
     {
         ground = NewLayer();
+        MakeStage();
         for (int i = 0; i < Slots; i++) slots[i] = NewLayer();
         MakeGlow();
         view = NewLayer();
@@ -190,9 +194,9 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         if (d == BoxDirty.All) { win.Remeasure(); d |= win.TakeDirty(); }     // the texts at the size they are drawn with now
         if (win.Laid == null) return;
         bool all = (d & BoxDirty.Box) != 0;
-        if (shown != win.Box) { shown = win.Box; HideParts(); all = true; }
+        if (shown != win.Box) { shown = win.Box; HideParts(); StartStage(); all = true; }
         if (all) { DrawGround(); DrawTexts(); DrawMessage(); PlaceEntries(); }
-        if (all || (d & BoxDirty.Hover) != 0) { ShowParts(all); LightUp(); }
+        if (all || (d & BoxDirty.Hover) != 0) { ShowParts(all); LightUp(); if (win.Layout.Staged) TurnFigure(all); }
         if (all || (d & (BoxDirty.Scroll | BoxDirty.Hover)) != 0) DrawScroll(all);
     }
 
@@ -215,7 +219,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         ground.Clear();
         var laid = win.Laid;
         string symbol = win.Layout.Symbol;
-        if (win.Layout.Painted) DrawPicture(ground, OwnOf(pics, Painted), Vector2.Zero);
+        if (win.Layout.Staged) DrawStage();
+        else if (win.Layout.Painted) DrawPicture(ground, OwnOf(pics, Painted), Vector2.Zero);
         else DrawPicture(ground, pics.Fitted(Ground, "m_bg", 0, At(laid.Width, laid.Height)), Vector2.Zero);
         int taken = 0;
         foreach (var p in laid.Places)
@@ -318,10 +323,11 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
 
     // ---- what is typed
 
-    /// <summary>A box waits for typing: its caret blinks.</summary>
-    protected override bool Moves => asking > 0;
+    /// <summary>A box waits for typing: its caret blinks; or the scene of the quit question plays.</summary>
+    protected override bool Moves => asking > 0 || StagePlays;
     protected override void Move(double delta)
     {
+        if (StagePlays) PlayStage(delta);
         for (int i = 0; i < asking; i++) fields[i].Frame(delta);
         if (lit < 0) return;
         int f = (int)((lightTime += delta) * Fps) % LightFrames;

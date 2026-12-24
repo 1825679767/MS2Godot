@@ -80,7 +80,12 @@ public sealed class MessageBoxWindowHost : NativeWindowHost
     protected override (double Width, double Height, double BarWidth, double BarHeight) Sizes => Window.Laid is { } box ? (box.Width, box.Height, 0, 0) : (1, 1, 0, 0);   // a panel made without a size could not be sized later
     protected override bool RaisedByPress => false;
     // the box with a picture of its own (msgbox_monologue) fades, every other one slides (measured on the movie)
-    protected override (double Open, double Close)? FadeOnly => Window.Layout?.Painted == true ? (0.8, 0.35) : null;
+    protected override (double Open, double Close)? FadeOnly => Window.Layout switch { { Staged: true } => (0, StageClose), { Painted: true } => (0.8, 0.35), _ => null };
+    // the scene of the quit question brings its own timeline; the controller waits half a second for its end, so its last frame is this one
+    public const double StageClose = 14 / 30.0;
+    protected override bool FadesItself => Window.Layout?.Staged == true;
+    /// <summary>How many times faster than the original the player wants windows to move, 0 for no movement at all.</summary>
+    public double Pace => Host?.Model.EffectiveWindowAnimation switch { WindowAnimationMode.Instant => 0, WindowAnimationMode.Snappy => 1 / WindowMotionOptions.SnappyDurationScale, _ => 1 };
 
     protected override void Built(AsMovieClip entity)
     {
