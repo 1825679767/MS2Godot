@@ -457,11 +457,15 @@ public sealed class VipGoodsShopDialogController : UiController
         return FormatPrice(g.PayType, g.SalePrice, shortForm);
     }
 
-    string SalesPeriodText(VipGoods g)
+    /// <summary>VipGoods' period text (commonfiles/vipgoods.cpp:102): both ends as FormatMonthDayHourMinute (@0x140b8ec90,
+    /// "s_common_month_date_hour_min") of the server's local time.</summary>
+    internal string SalesPeriodText(VipGoods g)
     {
-        var s = Ms2.Net.MsTime.LocalTm(g.SalesStartDate);
-        var e = Ms2.Net.MsTime.LocalTm(g.SalesEndDate);
-        string fmt(DateTime d) => $"{d.Month}/{d.Day} {d.Hour:00}:{d.Minute:00}";
-        return ClientFormat.Format(Model.Tables.Common("s_vip_dialog_goods_sales_duration") ?? "{0} ~ {1}", fmt(s), fmt(e));
+        string Date(long time)
+        {
+            var d = Ms2.Net.MsTime.LocalTm(time);
+            return ClientFormat.Format(Model.Tables.Common("s_common_month_date_hour_min") ?? "", d.Month, d.Day, d.Hour, d.Minute);
+        }
+        return ClientFormat.Format(Model.Tables.Common("s_vip_dialog_goods_sales_duration") ?? "{0} ~ {1}", Date(g.SalesStartDate), Date(g.SalesEndDate));
     }
 }

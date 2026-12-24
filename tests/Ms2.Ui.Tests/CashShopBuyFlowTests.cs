@@ -98,6 +98,59 @@ public class CashShopBuyFlowTests
         }
     }
 
+    /// <summary>FUN_140b07490 (cashinventorybag.cpp:654-679): in the KR region each bought product plays the sound and the last one,
+    /// with none waiting, shows "s_cashshop_buy_success"; another region shows and plays nothing.</summary>
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [GameData]
+    public void ABoughtProductIsConfirmedInTheKrRegion(int region)
+    {
+        Run((r, item) =>
+        {
+            r.State.Region = () => region;
+            var sounds = new List<string>();
+            r.State.PlaySound += sounds.Add;
+            r.State.Apply(SaleList(new CashSaleProduct(8, 100, Data(item, canGift: 0)), new CashSaleProduct(9, 50, Data(item, canGift: 0))));
+            r.State.Apply(Bought(8));
+            Assert.That(r.BoxIds, Is.EqualTo(region == 0 ? new[] { 0xa60 } : Array.Empty<int>()));
+            Assert.That(sounds, Is.EqualTo(region == 0 ? new[] { CashMarketState.CashBuySound } : Array.Empty<string>()));
+        });
+    }
+
+    /// <summary>The errors' notices name the answer's code (Unk_CashMessage(id, 1, 1, code)), the unknown error the protocol and the
+    /// code (cashinventorybag.cpp:521): no "{0}" is left in the text on either data set.</summary>
+    [Test, GameData]
+    public void TheErrorNoticesNameTheCode()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        var state = new CashMarketState();
+        var got = new List<(int Id, int[] Numbers)>();
+        state.ErrorNotice += (id, n) => got.Add((id, n));
+        CashPacket P(CashPacketKind kind, int code, byte sub = 0) =>
+            new(kind, 0, code, 0, 0, false, sub, "", Array.Empty<CashSaleProduct>(), Array.Empty<CashInventoryProduct>(), Array.Empty<int>());
+        foreach (var kind in new[] { CashPacketKind.Balance, CashPacketKind.BuyResult, CashPacketKind.InventoryPage, CashPacketKind.GiftResult,
+                                     CashPacketKind.RefundResult, CashPacketKind.PickupResult })
+            state.Apply(P(kind, 4321));
+        state.Apply(P(CashPacketKind.Error, 4321, 6));
+        Assert.That(got.Select(g => g.Id), Is.EqualTo(new[] { 0xa78, 0xa7c, 0xa8c, 0xa9b, 0xa92, 0xa8e, 0xa68 }));
+        foreach (var (id, numbers) in got)
+        {
+            Assert.That(numbers, Is.EqualTo(id == 0xa68 ? new[] { 6, 4321 } : new[] { 4321 }), id.ToString("x"));
+            string text = Ms2.Quest.ClientFormat.Format(tables.Common(id) ?? "", Array.ConvertAll(numbers, n => (object)n));
+            TestContext.WriteLine($"{id:x}: {text}");
+            Assert.That(text, Does.Contain("4321").And.Not.Contain("{"));
+        }
+    }
+
+    /// <summary>The cash lock's box asks (type 1) with the tag "unlockcash" (cashinventorybag.cpp:702, :784); the others only tell.</summary>
+    [Test]
+    public void TheCashLockBoxAsks()
+    {
+        Assert.That(CashMarketState.BoxShape(0xa85), Is.EqualTo((1, "unlockcash")));
+        Assert.That(CashMarketState.BoxShape(0xa86), Is.EqualTo((0, "")));
+    }
+
     [Test, GameData]
     public void BuyProductOpensGiftBillAndChainsTheWaitingProductsOnBuyResults()
     {
@@ -134,7 +187,9 @@ public class CashShopBuyFlowTests
             Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { CashRequest.Buy(8, 1) }));
             Assert.That(r.C.Waiting, Is.EqualTo(new[] { 9 }));
             r.State.Apply(Bought(8));
+            Assert.That(r.BoxIds, Has.No.Member(0xa60), "a product still waits");
             r.State.Apply(Bought(9));
+            Assert.That(r.BoxIds, Is.EqualTo(new[] { 0xa60 }), "the last one: purchase complete");
             Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { CashRequest.Buy(8, 1), CashRequest.Buy(9, 1) }));
             Assert.That(r.C.Waiting, Is.Empty);
         });
