@@ -188,6 +188,8 @@ public sealed class PhoneArt
 
     // ---- the client's sprites
 
+    static bool Signs(string symbol) => symbol.StartsWith("export_common_icon_", StringComparison.Ordinal) || symbol == "export_icon_guild_fund";
+
     /// <summary>A sprite of the client: "movie#symbol", "movie#symbol@frame" or "movie#symbol@state" (a button's state at rest), the symbol by its class, or a
     /// child of it as "class/child"
     /// (the classes are the same in every data set, the sprites' numbers are not).</summary>
@@ -198,6 +200,12 @@ public sealed class PhoneArt
         string when = end < 0 ? "" : name[(end + 1)..];
         bool state = when.Length > 0 && !char.IsAsciiDigit(when[0]);
         int frame = when.Length == 0 || state ? 0 : int.Parse(when, System.Globalization.CultureInfo.InvariantCulture);
+        if (Signs(symbol))
+        {
+            // one of the client's signs for its currencies is a picture by itself; a text can do without the sign
+            if (assets.ExportedImageRegion(movie, null, symbol) is not (var sheet, var place) || Page(sheet) is not { } whole) return null;
+            return whole.Crop((int)Math.Round(place.Position.X), (int)Math.Round(place.Position.Y), (int)Math.Round(place.Size.X), (int)Math.Round(place.Size.Y));
+        }
         if (!movies.TryGetValue(movie, out var pics)) movies[movie] = pics = new NativePictures(layouts, movie);
         NativePicture pic = null;
         pics.Prepare(p => pic = p.Get(symbol, state ? p.State(symbol, when).End : frame));
