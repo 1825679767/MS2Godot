@@ -820,7 +820,7 @@ public sealed partial class RemoteLayer
     /// COptimizer::IsUpdateEnabled from the field's <see cref="Optimizer"/> and the owner the "optimalHide" option hides
     /// (FUN_14161ce60, <see cref="OptimalHidden"/>).</summary>
     HitEffectSwitches HitSwitches() =>
-        new(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true, !Optimizer.Enabled,
+        new(DamageHitEffects.WithoutThrottle(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true, Gms2Data), !Optimizer.Enabled,
             ownerHiddenCheck ??= OptimalHidden);
     System.Func<int, bool> ownerHiddenCheck;
 

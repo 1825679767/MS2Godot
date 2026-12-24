@@ -3296,7 +3296,7 @@ public partial class LiveSession : Node
         field.CameraNpcs = remote.CameraNpcs;   // the npcs that pull the camera back
         remote.Tracker.Profile = game.Profile;
         remote.Tracker.Entered(entry.Enter.ObjectId);   // the ServerEnter the entry took: the own damage records' owner
-        remote.BounceEffectShutdown = () => ContentShutdown.IsShutdown(0x73);
+        remote.BounceEffectShutdown = () => Ms2.Ui.Hud.DamageHitEffects.WithoutThrottle(ContentShutdown.IsShutdown(0x73), layer.Gms2Data);
         remote.Optimizer.FieldShowHitEffect = CurrentFieldData()?.ShowHitEffect ?? true;   // COptimizer::FUN_141c1ca80 at the load
         // WorldService::FUN_141bd1200 finds MyPC too: other players' StateHold on the own mount reads its seats
         remote.SelfPc = id => id == selfObject && player != null && IsInstanceValid(player) ? player : null;

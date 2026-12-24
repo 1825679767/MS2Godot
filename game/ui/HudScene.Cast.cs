@@ -2335,7 +2335,7 @@ public partial class HudScene
         var live = Net.LiveSession.Instance;
         if (player == null || live == null) { ownTagMagics.Clear(); return; }
         ownTagMagics.HitEffects = live.HitEffects;
-        ownTagMagics.BounceEffectShutdown ??= () => Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x73) == true;
+        ownTagMagics.BounceEffectShutdown ??= () => DamageHitEffects.WithoutThrottle(Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x73) == true, player?.Gms2Data == true);
         ownTagMagics.Guides = live.MagicGuides;   // FindRefObject: the field's magic guides the magic control arrows follow
         int now = (int)Time.GetTicksMsec();
         int lead = OwnTagMagics.Lead(live.GameSession?.Latency);
