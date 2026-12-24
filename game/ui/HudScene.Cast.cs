@@ -800,6 +800,14 @@ public partial class HudScene
     {
         if (ownCast == null || ownEnded || player == null || (object)player.SkillSequence != ownSequence) return false;
         if (!OwnKeys(Math.Max(ownKeyPos, ownSequenceLength))) return ownCast != null;
+        if (!ownLoop.HoldsEnd && OwnShotSteered())
+        {
+            // SetTargetAnimation(sequence, m_fSpeed, true): the same sequence from its start, its keys and attacks again
+            player.HoldSkillSequence();
+            player.SeekSkillSequence(0, false);
+            ownKeyPos = Ms2.Net.Replay.SkillMotion.KeysFromStart;
+            return true;
+        }
         if (!ownLoop.EndOfSequence()) { player.HoldSkillSequence(); return true; }   // EndOfSequence :1056-1060
         ownWindow.EndOfSequence();
         ownAttack = 0;   // :1067
@@ -809,6 +817,14 @@ public partial class HudScene
         EndOwnStateBack();
         return false;
     }
+
+    /// <summary>
+    /// The global client's StateSkill::EndOfSequence (@gms 0x140c7db50): a magic control skill's cast (state 0x3c) plays its
+    /// sequence again at the end instead of ending. That client leaves the state only by another state; here the cast also ends
+    /// at a sequence's end once its guide has left the slot, since no shot of the cast is steered then.
+    /// </summary>
+    bool OwnShotSteered() => ownCast.Skill is { IsGms2Row: true, MagicControlEnable: not 0 }
+        && Net.LiveSession.Instance?.MagicGuides?.OwnCurrent() is { } g && g.TagId == ownCast.CastId;
 
     /// <summary>
     /// FUN_1417ee120 @0x1417ee120 (stateskill.cpp:2893-2928) after the end, at the end and each frame after while the state

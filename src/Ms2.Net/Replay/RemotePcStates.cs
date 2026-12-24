@@ -685,6 +685,9 @@ public sealed class RemotePcStates
     /// sends skill mode 4 with its record's cast id through the plain send (FUN_140710590), for any PC's skill state, not
     /// only the own one. The server finds no such cast of the sender's and drops it.</summary>
     public Action SkillStopSent;
+    /// <summary>Whether the running cast steers a shot by the global client's rule (EndOfSequence @gms 0x140c7db50, a magic control
+    /// skill with its guide in the caster's slot): its sequence plays again at its end. Null is no.</summary>
+    public Func<bool> CastControlled;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
     public Action SkillExited;
     /// <summary>PC::FUN_141663d00(m_ptRot) (pc.cpp:2389-2403) from StateSkill::vfunc_4 (stateskill.cpp:449-450): the PC's
@@ -1467,6 +1470,7 @@ public sealed class RemotePcStates
     {
         if (Cur != StateSkill) return;
         if (castCharging || castRepeat > 0) return;
+        if (CastControlled?.Invoke() == true) { pc.SeekCast(0f); return; }
         castLoop = true;
         castAttack = 0;
         if (castMotion + 1 >= castMotionCount) EndSkill();
