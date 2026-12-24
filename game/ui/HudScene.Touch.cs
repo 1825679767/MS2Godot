@@ -316,10 +316,10 @@ public partial class HudScene
 
     // ---- the frame ----
 
-    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     /// <summary>The player plays with the touch controls: they are wanted and no key or pad has hidden them since.</summary>
     public bool TouchPlays => touchOn && !touchHidden;
 
+    /// <summary>Each frame, before the pad and the queued casts. Nothing to do, and no allocation, while the option is off.</summary>
     void TickTouch(double delta)
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();

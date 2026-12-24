@@ -642,7 +642,7 @@ public partial class HudScene
         if (minimapMoved && layout) EventFieldMinimapLoaded();
         foreach (ref var n in CollectionsMarshal.AsSpan(touchNudges))
         {
-            if (n.Object.Parent == n.In && n.List != null && gameMenuMovie is { Released: false, Host: { } host }) 
+            if (n.Object.Parent == n.In && n.List != null && gameMenuMovie is { Released: false, Host: { } host })
             {
                 host.Set(n.List, "left", n.ListLeft);
                 host.Set(n.List, "bottom", n.ListBottom);
