@@ -21,7 +21,7 @@ public class NativeWindowSoundTests
     /// <summary>The windows for fingers are apart: there a press may begin a swipe, so the tap clicks (<see cref="Phone.PhoneWindow.Click"/>).</summary>
     internal static IEnumerable<Type> Windows() =>
         typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }
-            && t.Namespace != typeof(Phone.PhoneWindow).Namespace);
+            && t.Namespace != typeof(Phone.PhoneWindow).Namespace && !typeof(Phone.PhoneWindow).IsAssignableFrom(t));
 
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)

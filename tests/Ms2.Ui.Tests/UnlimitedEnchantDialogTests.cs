@@ -134,6 +134,21 @@ public class UnlimitedEnchantDialogTests
         Assert.That(r.Sent, Is.Empty);
     }
 
+    /// <summary>An item given from outside is asked for as a click on it in the list asks.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPicked()
+    {
+        var r = new Rig();
+        r.Add(0x0102, r.LimitGrade, 0);
+        r.C.FirstItem = 0x0102;
+        r.Load();
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { "000201000000000000" }));
+        r.C.Pick(0x0102);
+        for (int i = 0; i < 10; i++) r.Player.Tick();
+        Assert.That(r.Sent, Has.Count.EqualTo(2), "asked once for each pick");
+    }
+
     [GameData]
     [Test]
     public void SelectRetryAndEnchantSendTheirModes()

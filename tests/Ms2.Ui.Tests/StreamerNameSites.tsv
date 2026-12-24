@@ -272,6 +272,10 @@ src/Ms2.Ui/Hud/PartyVoteUi.cs	owner	1	masked where it is drawn: the line puts Sh
 src/Ms2.Ui/Hud/PcBangDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PetSystemDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PetSystemDialogController.cs	t.Name	-	game data
+src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	Worn.Name	2	the own name as the character window's controller hands it over, already the shown one
+src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	data.TryGetValue("tooltip", out object name) ? name : null	-	game data
+src/Ms2.Ui/Hud/PhoneBagWindow.Actions.cs	p.Name	-	game data
+src/Ms2.Ui/Hud/PhoneBagWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	writer	1	masked where it is drawn: the value is the shown name

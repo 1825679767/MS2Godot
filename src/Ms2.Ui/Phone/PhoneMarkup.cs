@@ -83,7 +83,14 @@ public static class PhoneMarkup
         while (to > from && Blank(text[to - 1]) && formats[to - 1].Image == null) to--;
         for (int i = from; i < to; i++)
         {
-            if (formats[i].Image is { } image) { icon ??= image.Src ?? ""; continue; }
+            if (formats[i].Image is { } image) 
+            {
+                // a picture before the text is the line's own, any other stands where it is
+                string name = image.Src ?? "";
+                if (runs.Count == 0 && piece.Length == 0) icon ??= name;
+                else if (name.Length > 0) { End(); runs.Add(new PhoneRun("", of, name)); }
+                continue;
+            }
             char c = text[i];
             if (piece.Length == 0 && runs.Count == 0)
             {

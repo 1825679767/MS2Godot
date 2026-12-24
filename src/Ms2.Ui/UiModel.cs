@@ -155,6 +155,8 @@ public sealed class UiModel
     public int OpenDialogHead => openDialogs.Count == 0 ? 0 : openDialogs[^1];
 
     internal void ListOpenDialog(int type) => openDialogs.Add(type);
+    /// <summary>A dialog that is behind every other one from its open (<see cref="UiController.ListedLast"/>).</summary>
+    internal void ListOpenDialogLast(int type) => openDialogs.Insert(0, type);
 
     /// <summary>CAtlList::Find searches from the head: the head-most entry of the type moves to the head (MoveToHead).</summary>
     internal void RaiseOpenDialog(int type)

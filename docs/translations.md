@@ -65,6 +65,57 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
 | `$s_ms2godot_settings_not_ours` | Import settings: the picked file or folder was not made with Export settings |
+| `$s_ms2godot_bag_trade` | Bag on a phone: "Trade", the main button of a chosen item |
+| `$s_ms2godot_bag_sell` | Bag on a phone: "Sell", the main button of a chosen item |
+| `$s_ms2godot_bag_equip` | Bag on a phone: "Equip", the main button of a chosen item |
+| `$s_ms2godot_bag_use` | Bag on a phone: "Use", the main button of a chosen item |
+| `$s_ms2godot_bag_store` | Bag on a phone: "Store", the main button of a chosen item |
+| `$s_ms2godot_bag_dress` | Bag on a phone: "Put on", the main button of a chosen item |
+| `$s_ms2godot_bag_add` | Bag on a phone: "Add", the main button of a chosen item |
+| `$s_ms2godot_bag_register` | Bag on a phone: "Register", the main button of a chosen item |
+| `$s_ms2godot_bag_name` | Bag on a phone: "Name it", the main button of a chosen pet |
+| `$s_ms2godot_bag_open` | Bag on a phone: "Open", the main button of a chosen item |
+| `$s_ms2godot_bag_read` | Bag on a phone: "Read", the main button of a chosen item |
+| `$s_ms2godot_bag_learn` | Bag on a phone: "Learn", the main button of a chosen item |
+| `$s_ms2godot_bag_no_trade` | Bag on a phone: "This item cannot be traded.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_sell` | Bag on a phone: "This item cannot be sold.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_store` | Bag on a phone: "This item cannot be stored.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_dress` | Bag on a phone: "The mannequin cannot wear this item.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_donate` | Bag on a phone: "This item cannot be donated.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_dismantle` | Bag on a phone: "This item cannot be dismantled.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_lock` | Bag on a phone: "This item cannot be locked.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_register` | Bag on a phone: "This item cannot be registered.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_no_play` | Bag on a phone: "This item cannot be played here.", said on the main button when it cannot be used |
+| `$s_ms2godot_bag_search` | Bag on a phone: "Enter search terms", the empty search field |
+| `$s_ms2godot_bag_merets` | Bag on a phone: "Merets", the list behind the meret amount |
+| `$s_ms2godot_bag_more` | Bag on a phone: "More", button or menu row of a chosen item |
+| `$s_ms2godot_bag_character` | Bag on a phone: "Character", button under the character |
+| `$s_ms2godot_bag_wardrobe` | Bag on a phone: "Wardrobe", button under the character |
+| `$s_ms2godot_bag_choose` | Bag on a phone: "Choose an item", shown while no item is chosen |
+| `$s_ms2godot_bag_this_one` | Bag on a phone: "This one", the two sides of the comparison with the worn item |
+| `$s_ms2godot_bag_equipped` | Bag on a phone: "Equipped", the two sides of the comparison with the worn item |
+| `$s_ms2godot_bag_take_off` | Bag on a phone: "Take off", button or menu row of a chosen item |
+| `$s_ms2godot_bag_only_equipped` | Bag on a phone: "Only on the equipped one", heading in the comparison with the worn item |
+| `$s_ms2godot_bag_quick_slot` | Bag on a phone: "Quick slot", button or menu row of a chosen item |
+| `$s_ms2godot_bag_preview` | Bag on a phone: "Preview", button or menu row of a chosen item |
+| `$s_ms2godot_bag_link` | Bag on a phone: "Link in chat", button or menu row of a chosen item |
+| `$s_ms2godot_bag_move` | Bag on a phone: "Move", button or menu row of a chosen item |
+| `$s_ms2godot_bag_drop` | Bag on a phone: "Drop", button or menu row of a chosen item |
+| `$s_ms2godot_bag_keep` | Bag on a phone: "Keep", the answer that does not drop the item, where the game has no word for "No" |
+| `$s_ms2godot_bag_place` | Bag on a phone: "Tap a place", said while an item waits for the place it goes to |
+| `$s_ms2godot_bag_not_now` | Bag on a phone: "Not possible now", said on a button that cannot be used now |
+| `$s_ms2godot_bag_points` | Bag on a phone: "Attribute points", the character's attribute points |
+| `$s_ms2godot_bag_no_points` | Bag on a phone: "No attribute points left", the character's attribute points |
+| `$s_ms2godot_bag_reset` | Bag on a phone: "Reset", the character's attribute points |
+| `$s_ms2godot_bag_no_reset` | Bag on a phone: "No attribute points to reset", the character's attribute points |
+| `$s_ms2godot_bag_picture` | Bag on a phone: "Take picture", the menu behind Character |
+| `$s_ms2godot_bag_title` | Bag on a phone: "Title", the menu behind Character |
+| `$s_ms2godot_bag_motto` | Bag on a phone: "Motto", the menu behind Character |
+| `$s_ms2godot_bag_portrait` | Bag on a phone: "Portrait", the menu behind Character |
+| `$s_ms2godot_bag_insignia` | Bag on a phone: "Insignia", the menu behind Character |
+| `$s_ms2godot_bag_news` | Bag on a phone: "News", the menu behind Character |
+| `$s_ms2godot_bag_wedding` | Bag on a phone: "Wedding", the menu behind Character |
+| `$s_ms2godot_bag_guide` | Bag on a phone: "Guide", the menu behind Character |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`). A test checks that every
 key there is listed in this table.

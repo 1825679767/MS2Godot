@@ -1405,7 +1405,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     internal bool IsFixed(int slot) => fixedSlots[slot];
 
     /// <summary>SkillSlot::FUN_141761990 (skillslot.cpp:1433): IsFixed or a key bound slot (22..24).</summary>
-    bool IsFixedOrBound(int slot) => IsFixed(slot) || SlotKeys.ContainsKey(slot);
+    public bool IsFixedOrBound(int slot) => IsFixed(slot) || SlotKeys.ContainsKey(slot);
 
     /// <summary>SkillSlot::vfunc_11 @0x14175d3f0 (skillslot.cpp:491): the slot's skill, item and fixed flag cleared.</summary>
     void ClearSlot(int i)
