@@ -53,8 +53,8 @@ public partial class TouchHudDriver
     {
         var chat = PartMovie(TouchHudPart.Chat);
         var loader = PartMovie(TouchHudPart.Party)?.Player?.HostLoader;
-        if (chat?.Host.Get(chat.Host.Child("m_textOutput"), "textField") is not AsTextField log || loader == null) { Check(false, "no chat or party"); yield break; }
-        var at = OnScreen(chat, log).GetCenter();
+        if (chat == null || loader == null) { Check(false, "no chat or party"); yield break; }
+        var at = ((Rect2)Call("TouchChatLines", chat)).GetCenter();
         double place = loader.Matrix.Tx;
         Finger(0, at, true);
         yield return 3;

@@ -394,6 +394,9 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <see cref="GameMenuController.MenuChildPos"/>.
     /// </summary>
     public Func<string, GuideNode, GuideMenuMoved?> GameMenuChildPos;
+    /// <summary>Ours: where the one icon is that the whole game menu is folded into (a phone's compact controls), the upper edge's
+    /// middle in stage units; null while the menu shows. An arrow to one of its entries points there until the menu is open.</summary>
+    public Func<(double X, double Y)?> FoldedMenuPos;
     /// <summary>CKeyTable::FindQuickSlotBySkillAndItemUid(skillId, 0) (keytable.cpp:1584): the current quick slot
     /// page's slot of a skill — 0 with no page, -1 when none holds it. The kind 1 arrows read it; the HUD wires its
     /// key table, null keeps them hidden.</summary>
@@ -943,6 +946,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         /// </summary>
         (double X, double Y)? GameMenuPathPosition(GuideNode root)
         {
+            if (Pane.FoldedMenuPos?.Invoke() is { } folded) return folded;
             var (x, y, _) = root.Position;
             GuideNode last = null;
             var cur = root;

@@ -212,7 +212,7 @@ public partial class HudTypingDriver : Node
                 if (Get(hud, "messengers") is not System.Collections.IList { Count: > 0 } ms || ms[0] is not System.Runtime.CompilerServices.ITuple t
                     || t[0] is not MovieDialog { Loaded: true } chat) { Finish(false, $"{held}; no chat window"); return; }
                 chatMovie = chat;
-                if (chat.Host.Child("m_textInput") is not { } ti || chat.Host.Get(ti, "textField") is not AsTextField ctf) { Finish(false, "no chat m_textInput"); return; }
+                if (ChatField.Of(chat) is not { } ctf) { Finish(false, "no chat m_textInput"); return; }
                 chatField = ctf;
                 var b = ctf.GetBounds(null);
                 chatPoint = ScreenOf(chat, b.X + b.W / 2, b.Y + b.H / 2);

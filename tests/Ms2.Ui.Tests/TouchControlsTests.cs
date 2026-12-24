@@ -516,12 +516,12 @@ public class TouchControlsTests
     {
         reader.ChainPlace = 1;
         var (ox, oy) = Out(TouchButton.Slot2);
-        Assert.That(Swipe(TouchButton.Slot2, ox * 8, oy * 8, 120)[0].Slot, Is.EqualTo(TouchReader.SlotOf(1, 1)));
+        Assert.That(Swipe(TouchButton.Slot2, ox * 8, oy * 8, 120)[0].Slot, Is.EqualTo(layout.SlotOf(1, 1)));
         reader.TurnPage(1, 200);
         var (x, y) = At(TouchButton.Slot2);
         reader.Down(1, x, y, 300);
         Frames(300 + TouchReader.AimHoldMs);
-        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, TouchReader.SlotOf(1, 1), 0, 0) }));
+        Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, layout.SlotOf(1, 1), 0, 0) }));
     }
 
     /// <summary>The guide's arrow at a skill's slot: its place on the page shown, else the page button.</summary>
@@ -529,9 +529,9 @@ public class TouchControlsTests
     public void ASlotIsBehindItsPlaceOrThePageButton()
     {
         Assert.That(reader.ButtonOf(1), Is.EqualTo(TouchButton.Slot2));
-        Assert.That(reader.ButtonOf(TouchReader.SlotOf(1, 1)), Is.EqualTo(TouchButton.Page));
+        Assert.That(reader.ButtonOf(layout.SlotOf(1, 1)), Is.EqualTo(TouchButton.Page));
         reader.TurnPage(1, 0);
-        Assert.That(reader.ButtonOf(TouchReader.SlotOf(1, 1)), Is.EqualTo(TouchButton.Slot2));
+        Assert.That(reader.ButtonOf(layout.SlotOf(1, 1)), Is.EqualTo(TouchButton.Slot2));
         Assert.That(reader.ButtonOf(1), Is.EqualTo(TouchButton.Page));
         Assert.That(reader.ButtonOf(-1), Is.EqualTo(TouchButton.None));
         Assert.That(reader.ButtonOf(TouchLayout.Slots), Is.EqualTo(TouchButton.None));

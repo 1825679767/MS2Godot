@@ -358,11 +358,7 @@ public partial class As3View : Node2D
         ShowSelection(focus, fe?.Content as FieldText);
         caret.Update(focus, Rs ? fe?.Proxy : fe?.Holder, fe?.Content, caretTime, activeComp);
         if (focus != null && ReferenceEquals(focus, imeField) && caret.TryGetScreenRect(out var sr))
-        {
-            var win = DisplayServer.WindowGetSize();
-            var (ix, iy, iw, ih) = Ms2.Ui.ImeComposition.ClampImeRect(sr.Position.X, sr.Position.Y, sr.Size.X, sr.Size.Y, win.X, win.Y);
-            ime.SyncRect(ix, iy, iw, ih, SetImePos, SetImeRect);
-        }
+            SyncImeRect(sr);
         caretTime = 0;
         if (Checks) Check();
     }
@@ -1371,6 +1367,30 @@ public partial class As3View : Node2D
     /// (GFxManager::UpdateJapaneseImeComposition, uiswfentitymanager.cpp:301, :317).</summary>
     public static bool ImeComposing => imeComp.Active && imeField != null;
 
+    /// <summary>What the player composes in <paramref name="tf"/>, or null.</summary>
+    internal static Ms2.Ui.ImeComposition CompositionOf(AsTextField tf) => imeComp.Active && ReferenceEquals(tf, imeField) ? imeComp : null;
+
+    /// <summary>The caret of a field a window draws itself, in <paramref name="on"/>'s units: the input method's window goes there.</summary>
+    internal static void CaretShown(AsTextField tf, CanvasItem on, Rect2 box)
+    {
+        if (!ReferenceEquals(tf, imeField) || !on.IsInsideTree()) return;
+        var xf = on.GetViewport().GetFinalTransform() * on.GetGlobalTransformWithCanvas();
+        SyncImeRect(xf * box);
+    }
+
+    static void SyncImeRect(Rect2 caret)
+    {
+        var win = DisplayServer.WindowGetSize();
+        var (x, y, w, h) = Ms2.Ui.ImeComposition.ClampImeRect(caret.Position.X, caret.Position.Y, caret.Size.X, caret.Size.Y, win.X, win.Y);
+        ime.SyncRect(x, y, w, h, SetImePos, SetImeRect);
+    }
+
+    /// <summary>What is being composed in <paramref name="field"/> becomes its text now: a button that uses the text was pressed.</summary>
+    internal static void FinishComposition(Ms2.Ui.Hud.NativeTextField field)
+    {
+        if (ReferenceEquals(field.Field, imeField) && field.Finish(imeComp)) ime.Drop();
+    }
+
     static void ClearActiveIme()
     {
         if (imeField?.Tag is Entry e)
@@ -1384,6 +1404,7 @@ public partial class As3View : Node2D
 
     static void SyncIme()
     {
+        imeComp.Tick();
         var b = Input.GetMouseButtonMask();
         bool pressed = (b & ~imeButtons) != 0;
         imeButtons = b;
@@ -1441,6 +1462,10 @@ public partial class As3View : Node2D
 
     static readonly List<As3View> focusLosers = new();
 
+    /// <summary>Views with the same group are one window to the player (a phone's chat, whose pages each have their own typed line): a
+    /// press on one leaves the focus of the others. Null: the view stands alone.</summary>
+    public object FocusGroup;
+
     /// <summary>
     /// The one stage's one focus for a left press this view took: in the client the press moves main.gfx's focus to the
     /// top-most entity, the old focus wherever it is getting the mouseFocusChange first (MovieImpl's mouse handling,
@@ -1450,7 +1475,7 @@ public partial class As3View : Node2D
     void ClearOtherFocus()
     {
         foreach (var v in inTree)
-            if (v != this && v.Player?.Focus != null) focusLosers.Add(v);
+            if (v != this && v.Player?.Focus != null && (FocusGroup == null || v.FocusGroup != FocusGroup)) focusLosers.Add(v);
         // the change events may close a dialog (a view leaving the tree), so the list is walked after the set
         foreach (var v in focusLosers)
             if (IsInstanceValid(v) && v.Player != null) v.Player.SetFocus(null, "mouse");
@@ -1910,6 +1935,7 @@ public partial class As3View : Node2D
                 if (!Ms2.Ui.WindowIme.TakesText(Player.Focus) && InputFieldFocused) return;
                 uint code = FlashKeyCode(k.Keycode);
                 if (code == 0 && k.Unicode == 0) return;
+                if (k.Pressed && k.Unicode is > 0 and <= char.MaxValue && imeComp.Repeats((char)k.Unicode)) break;
                 Player.Key(code, k.Pressed ? (uint)k.Unicode : 0, k.Pressed, k.ShiftPressed, k.CtrlPressed, k.AltPressed);
                 break;
             }

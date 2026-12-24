@@ -2802,6 +2802,53 @@ public static class Settings
     }
     static bool? touchKeepPage;
 
+    /// <summary>The controls with less on the screen ([touch] touch_compact_controls): 0 on a phone, 1 always, 2 never.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchCompactControls
+    {
+        get => touchCompactControls ??= (Ms2.Formats.Options.TouchOptions.Mode)TouchNumber("touch_compact_controls", 0, 0, 2);
+        set { touchCompactControls = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchCompactControls;
+
+    /// <summary>The compact controls' skills go faint outside a fight ([touch] touch_fade).</summary>
+    public static bool TouchFade
+    {
+        get => touchFade ??= CfgBool("touch", "touch_fade", true);
+        set { touchFade = value; TouchRevision++; }
+    }
+    static bool? touchFade;
+
+    /// <summary>The compact controls go back to the first skill page 5 seconds after the last skill ([touch] touch_page_return).</summary>
+    public static bool TouchPageReturn
+    {
+        get => touchPageReturn ??= CfgBool("touch", "touch_page_return", false);
+        set { touchPageReturn = value; TouchRevision++; }
+    }
+    static bool? touchPageReturn;
+
+    /// <summary>The compact controls' three lines of help were read ([touch] compact_help_read in user://settings.cfg).</summary>
+    public static bool TouchHelpRead
+    {
+        get
+        {
+            if (touchHelpRead is { } read) return read;
+            var cfg = new ConfigFile();
+            touchHelpRead = SettingsFile.Read(cfg, UserConfig) && cfg.GetValue("touch", "compact_help_read", false).AsBool();
+            return touchHelpRead.Value;
+        }
+        internal set => touchHelpRead = value;      // for this run alone
+    }
+    static bool? touchHelpRead;
+
+    public static void SaveTouchHelpRead()
+    {
+        touchHelpRead = true;
+        var file = SettingsFile.Open();
+        file.Config.SetValue("touch", "compact_help_read", true);
+        var err = file.Save();
+        if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} touch help not saved ({err})");
+    }
+
     /// <summary>A drag on the free field turns the follow camera ([touch] touch_camera_drag); the original's has a fixed direction.</summary>
     public static bool TouchCameraDrag
     {
@@ -2816,6 +2863,15 @@ public static class Settings
     public static void SetTouchItem(int i, int slot) { touchItem[i] = slot; TouchRevision++; }
     static readonly string[] TouchItemKeys = { "touch_item1", "touch_item2" };
     static readonly int?[] touchItem = new int?[2];
+
+    /// <summary>Whether the chat is one line and a button until it is tapped ([touch] touch_compact_chat): auto (a phone), on or
+    /// off. Only with the on-screen controls.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchCompactChat
+    {
+        get => touchCompactChat ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_compact_chat"));
+        set { touchCompactChat = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchCompactChat;
 
     /// <summary>The place of the chain button ([touch] touch_chain_place): 0 none, else 1 .. 8.</summary>
     public static int TouchChainPlace
@@ -2844,7 +2900,12 @@ public static class Settings
         touchLeftHanded = null;
         touchMenuSide = null;
         touchKeepPage = null;
+        touchCompactControls = null;
+        touchFade = null;
+        touchPageReturn = null;
+        touchHelpRead = null;
         touchCameraDrag = null;
+        touchCompactChat = null;
         System.Array.Clear(touchItem);
         System.Array.Clear(touchChain);
         TouchRevision++;

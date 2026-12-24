@@ -114,6 +114,21 @@ public class GroupMessengerTests
         Assert.That(none.Windows, Is.Empty);
     }
 
+    /// <summary>The browser loads again when its drawing changes while playing: an open window stays the one it is.</summary>
+    [Test]
+    public void AnotherLoadKeepsTheOpenWindows()
+    {
+        int opened = 0;
+        var b = Browser(new UiModel(null) { HasLocalPlayer = true }, _ => { opened++; return true; });
+        b.Book.AddChat(Chat(1));
+        b.Book.AddChat(Chat(2));
+        b.OpenJoinedChatWindows();
+        var before = b.Windows.ToArray();
+        b.OpenJoinedChatWindows();
+        Assert.That(b.Windows, Is.EqualTo(before));
+        Assert.That(opened, Is.EqualTo(2), "no window was opened twice");
+    }
+
     [Test]
     public void TalkLogsCountTheMinimizedLinesAndKeepFiftyOneReportLines()
     {
@@ -527,6 +542,23 @@ public class GroupMessengerTests
         b.OpenDialog = opened.Add;
         b.OpenJoinedChatWindows();
         return (b, d);
+    }
+
+    [Test]
+    [GameData]
+    public void TheInviteDialogsCloseButtonClosesIt()
+    {
+        var m = Model();
+        var (b, d) = Invite(m);
+        UiHost h = null;
+        b.OpenDialog = id => { opened.Add(id); h = Load(d, m); };
+        b.FindWindowByGroupId(1).OnCallback("OnShowInviteDialog", Array.Empty<object>());
+        var x = (AsDisplayObject)h.Child("m_close");
+        var (px, py) = x.LocalToGlobal(x.width / 2, x.height / 2);
+        h.Player.Click(px, py);
+        for (int i = 0; i < 60; i++) h.Player.Tick();
+        Assert.That(d.IsClosed, Is.True);
+        Assert.That(d.GroupId, Is.EqualTo(0), "closed: the chat is forgotten");
     }
 
     [Test]
