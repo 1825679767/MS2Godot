@@ -7,7 +7,7 @@ namespace Ms2.Ui.Shop;
 /// The weapon filter of the market's rows and preview figures (WeaponType::FUN_140ebb780, uimeratmarketcommon.cpp:101): two weapon
 /// categories and the test an item has to pass. With both categories 0, which is all the Korean client ever has (its constructor
 /// sets none), an item passes when its job recommendation and its gender fit the player.
-/// The global client (constructor @0x1407f05a0, test @0x1407f0860) fills the categories for a player of job group 1, the beginner,
+/// The global client (constructor @0x1407f05a0, preset @0x1407f0700, test @0x1407f0860) fills the categories for a player of job group 1, the beginner,
 /// who may hold the weapon of any class: the equip subtypes of the weapons in the left hand and in the right hand. With one set, a
 /// weapon has to be of that subtype and no job is asked.
 /// </summary>
@@ -31,7 +31,7 @@ public readonly record struct MeratWeaponFilter(int LeftHand, int RightHand, Ite
         return Fits(LeftHand, gender, d) || Fits(RightHand, gender, d);
     }
 
-    /// <summary>FUN_140ebb6d0 (global @0x1407f0700): a weapon of another subtype fails, everything else goes by its gender.</summary>
+    /// <summary>FUN_14053cae0 (itemdata.cpp:644) with a category: a weapon of another subtype fails, everything else goes by its gender.</summary>
     bool Fits(int category, int gender, ItemData d) =>
         category > 0 && !(WornEquipment.IsWeapon(d, Models) && d.EquipSubtype != category) && d.IsGenderAllowed(gender);
 }
