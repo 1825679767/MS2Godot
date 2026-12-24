@@ -5294,6 +5294,7 @@ public partial class HudScene : Node, IUiStageHost
             DynamicActionListed = id => id > 0 && hudModel.Tables.DynamicActionReserved((uint)id) != null,
             ShortcutsRestricted = () => Ms2.Ui.Guide.GuideManager.Current?.IsRestricted(Ms2.Ui.Guide.GuideLimit.ItemUse) == true,
             ShortcutsRestrictedNotice = () => SystemNotice("s_tutorial_shortcutkey_limit"),
+            WeaponSkill = id => castKeyWorld != null ? (int)castKeyWorld.WeaponSkill((uint)id) : id,
             // GetKeyName's game pad icons: feature 0xb5 and GetPadKindName's pad kind
             PadFeature = PadFeature,
             PadKind = () => GameOptionHost.DetectPadKind(PadFeature()),
@@ -7670,6 +7671,8 @@ public partial class HudScene : Node, IUiStageHost
         world.Weapon = weaponActions.HeldAction(right, left, hudModel.Tables.Items.Get, world.CanUse) is { } action
             ? (action.RightHand, action.LeftHand) : null;
         world.RightHandSkill = right != null ? hudModel.Tables.Items.Get(right.Id)?.ObjectWeaponSkillId ?? 0 : 0;
+        world.NormalAttackSkill = Ms2.Ui.Skills.SkillCast.NormalAttackSkillId(
+            world.Weapon is { } hands ? weaponActions.FindAction(hands.Right, hands.Left) : null, weaponActions, world.RightHandSkill);
         // WorldService::FUN_141bdb660 -> CubeMapInformationService::FUN_1410c3cd0: the home's rows of the kind, for the own account and party
         if (live != null) world.CubeState = kind => live.CubeMap.PermissionApplies(kind, live.OwnAccountId, hudModel.HasLocalPlayer, live.Party.IsMemberByAccountId);
         world.IsFeatureEnabled = hudModel.IsFeatureEnabled;

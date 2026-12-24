@@ -253,6 +253,22 @@ public class Gms2CastGateTests
 [DataFixture]
 public class CastGateDataTests
 {
+    /// <summary>A skill that depends on the weapon is the own normal attack (SkillDataTable::GetWeaponSkillId @gms 0x140463cb0)
+    /// for an item's skill, a cast by id and a key; every other skill is itself. The GMS2 data has three, the KMS data none.</summary>
+    [Test]
+    [GameData]
+    public void ASkillThatDependsOnTheWeaponIsTheNormalAttack()
+    {
+        var t = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en").Skills;
+        const uint Normal = 10700252;
+        var w = new SlotWorld { Tables = t, NormalAttackSkill = (int)Normal };
+        var changed = t.Skills.Values.Select(d => d.Id).Where(id => w.WeaponSkill(id) != id).Order().ToList();
+        Assert.That(changed, Is.EqualTo(DataSets.Name == "gms2" ? new uint[] { 1, 10300179, 10300184 } : Array.Empty<uint>()));
+        Assert.That(changed.All(id => w.WeaponSkill(id) == Normal));
+        w.HasPc = false;
+        Assert.That(changed.All(id => w.WeaponSkill(id) == id), "no own pc");
+    }
+
     /// <summary>A cube that forbids skills, over every skill: the global client lets only free skills (kinds type 3), emotions and
     /// climbing (state 0x1d) pass, so a normal attack, an object weapon's skill and a swim dash are refused; the KMS client
     /// refuses its book kinds (SkillData::FUN_1407e9f30).</summary>

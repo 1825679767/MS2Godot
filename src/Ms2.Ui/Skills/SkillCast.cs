@@ -505,7 +505,7 @@ public static class SkillCast
         if (data == null) return new(null, 0, null);
         ushort level = 1;
         ChangeSkill(w, ref skillId, ref level);
-        req.SkillId = skillId;
+        req.SkillId = w.WeaponSkill(skillId);   // @gms 0x140463cb0; m_b38 stays the item skill's
         req.Level = level;
         req.HasSequence = data.HasSequenceName;
         req.ItemUid = itemUid;
@@ -525,7 +525,7 @@ public static class SkillCast
         uint skillId = (uint)data.SkillId;
         var row = w.Tables.Skills.GetSkillLevelData(skillId, 1);
         if (row == null) return new(null, 0, null);
-        req.SkillId = skillId;
+        req.SkillId = w.WeaponSkill(skillId);   // @gms 0x140463cb0; m_b38 stays the item skill's
         req.Level = 1;
         req.HasSequence = row.HasSequenceName;
         req.Flag = true;
@@ -548,7 +548,7 @@ public static class SkillCast
     {
         ushort level = w.Jobs?.SkillLevel(skillId) ?? 1;
         ChangeSkill(w, ref skillId, ref level);
-        req.SkillId = skillId;
+        req.SkillId = w.WeaponSkill(skillId);   // @gms 0x140463cb0
         req.Level = level;
         req.HasSequence = remap;
         return CreateRecord(w, c, req);

@@ -123,6 +123,13 @@ public sealed class SlotWorld
     /// <summary>PC::GetNormalAttackSkillId's right-hand item skill (pc.cpp:2885-2890): the layer 5 item of slot 5 (the held item),
     /// else the layer 0 one, its CItemData::FUN_14053dc90 (ItemData.ObjectWeaponSkillId); 0 without one.</summary>
     public int RightHandSkill;
+    /// <summary>PC::GetNormalAttackSkillId (<see cref="SkillCast.NormalAttackSkillId"/>) of the weapon in the hand.</summary>
+    public int NormalAttackSkill;
+    /// <summary>SkillDataTable::GetWeaponSkillId @gms 0x140463cb0 (skilldata_gms2.cpp:193): a skill that depends on the weapon
+    /// (<see cref="SkillData.WeaponDependency"/>, GMS2 rows only) is the own normal attack, every other skill and a world
+    /// without the own pc the id itself.</summary>
+    public uint WeaponSkill(uint skillId) =>
+        HasPc && Tables?.GetSkillData(skillId)?.WeaponDependency == true ? (uint)NormalAttackSkill : skillId;
     /// <summary>MyPC::GetLapenshardSkillLevel.</summary>
     public Func<uint, ushort> LapenshardLevel = _ => 0;
     /// <summary>MyPC::FUN_14152f860 @0x14152f860 (mypc.cpp:4254): the item id is in the equipped lapenshard map (m_map16f8).</summary>

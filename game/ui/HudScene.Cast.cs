@@ -1034,7 +1034,7 @@ public partial class HudScene
         uint id = (uint)hudModel.Tables.HoldAttackSkillId;
         var w = QuickSlotWorld();
         if (w.Tables.Skills.GetSkillLevelData(id, 1) is not { } row) return null;
-        var req = OwnCastRequest(player, id, 1, 0);
+        var req = OwnCastRequest(player, w.WeaponSkill(id), 1, 0);   // @gms 0x140463cb0 (stateholddata.cpp:559, stateskill.cpp:2750)
         req.HasSequence = row.HasSequenceName;
         FillCastWorld(w, player, false);
         return HoldAttack.Attach(SkillCast.CreateRecord(w, castWorld, req).Record, targetId, node);
@@ -1075,7 +1075,7 @@ public partial class HudScene
     SkillCast.Outcome PeekHoldAttack()
     {
         var w = OwnPollWorld();
-        if (w.Tables.Skills.GetSkillLevelData((uint)hudModel.Tables.HoldAttackSkillId, 1) is not { } row) return default;
+        if (w.Tables.Skills.GetSkillLevelData(w.WeaponSkill((uint)hudModel.Tables.HoldAttackSkillId), 1) is not { } row) return default;
         FillCastWorld(w, player, false);
         return holdAsk.PeekRecord(w, castWorld, row);
     }

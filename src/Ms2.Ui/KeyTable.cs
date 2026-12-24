@@ -725,6 +725,9 @@ public sealed class KeyTable : IKeyTable
 
     /// <summary>FUN_141275260(0x888, 1, 1): the system notice of a refused type 1 key (common string s_tutorial_shortcutkey_limit).</summary>
     public Action ShortcutsRestrictedNotice;
+    /// <summary>SkillDataTable::GetWeaponSkillId @gms 0x140463cb0 on a type 1 key's skill (keytable.cpp:1571, the global client
+    /// only: <see cref="Skills.SlotWorld.WeaponSkill"/> changes no KMS skill); null = the skill itself.</summary>
+    public Func<int, int> WeaponSkill;
 
     /// <summary>
     /// GetKeySkillId @0x14142d9b0 (:1418) on FindKeyData(key) (:1150): a quick slot action gives the skill of its slot on the
@@ -749,7 +752,7 @@ public sealed class KeyTable : IKeyTable
                 if (notify) ShortcutsRestrictedNotice?.Invoke();
                 return 0;
             }
-            return k.Slot;
+            return WeaponSkill?.Invoke(k.Slot) ?? k.Slot;
         }
         if (k.Type == 2)
         {
