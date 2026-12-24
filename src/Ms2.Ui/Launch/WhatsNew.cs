@@ -50,6 +50,14 @@ public static class WhatsNew
     /// <summary>Whether a start shows the window by itself: never without a display or over a run that a script plays.</summary>
     public static bool MayOpen(string scenePath, bool headless, bool scripted) => scenePath == LaunchRoute.FlowScene && !headless && !scripted;
 
+    /// <summary>The state of the flow at which a start shows it.</summary>
+    public enum Place { None, LauncherPage, CharacterSelect }
+
+    /// <summary>Where a start shows it: over the launcher page, or at character select when the start has no such page. Never over the
+    /// login, which a launcher's ticket does without the player.</summary>
+    public static Place OpensAt(string scenePath, bool headless, bool scripted, LaunchMode mode) =>
+        !MayOpen(scenePath, headless, scripted) ? Place.None : mode == LaunchMode.Launcher ? Place.LauncherPage : Place.CharacterSelect;
+
     /// <summary>Reads the notes' file; a line that does not belong in it throws, so a slip shows in the tests.</summary>
     public static List<Version> Parse(string text)
     {

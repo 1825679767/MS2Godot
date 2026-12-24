@@ -133,6 +133,8 @@ public sealed partial class OwnWindow : CanvasLayer
         held?.Dispose();
     }
 
+    internal void Close() => Leave(true);
+
     /// <summary>The window goes. It takes no input from now on, and another of its name can open.</summary>
     void Leave(bool moves)
     {

@@ -284,6 +284,13 @@ public partial class OwnWindowCheck : Node
         Check(Settings.NewsSeen == WhatsNew.Newest, $"seen is {Settings.NewsSeen}");
         Check(!NewsWindow.OpenAfterUpdate(), "the window opens at the second start too");
 
+        // the game goes on to its next state: only the window that opened by itself goes
+        Settings.SaveNewsSeen("2026-12-23");
+        Check(NewsWindow.OpenAfterUpdate(), "no window after another update");
+        await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
+        NewsWindow.FlowGoesOn();
+        await Closed("the next state");
+
         // the options' button: all of them
         await Opened(NewsWindow.Open(WhatsNew.All));
         var scroll = open.View.List.Scroll;

@@ -50,6 +50,19 @@ public class WhatsNewTests
         });
     }
 
+    [TestCase(LaunchMode.Launcher, WhatsNew.Place.LauncherPage)]
+    [TestCase(LaunchMode.Live, WhatsNew.Place.CharacterSelect)]
+    [TestCase(LaunchMode.Offline, WhatsNew.Place.CharacterSelect)]
+    public void ItNeverOpensOverTheLogin(LaunchMode mode, WhatsNew.Place place)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(WhatsNew.OpensAt(LaunchRoute.FlowScene, false, false, mode), Is.EqualTo(place));
+            Assert.That(WhatsNew.OpensAt(LaunchRoute.FlowScene, true, false, mode), Is.EqualTo(WhatsNew.Place.None));
+            Assert.That(WhatsNew.OpensAt(LaunchRoute.FlowScene, false, true, mode), Is.EqualTo(WhatsNew.Place.None));
+        });
+    }
+
     [Test]
     public void TheBuildsNotesAreWholeAndNewestFirst()
     {

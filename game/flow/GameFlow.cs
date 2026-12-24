@@ -165,10 +165,10 @@ public partial class GameFlow : Node
         // a launcher ticket with its address: the Nexon platform's passport start, the login scene connects with no dialog
         PassportStart = liveLogin != null && start.Mode == LaunchMode.Live && LaunchRoute.LoginStartFor(Net.LiveSession.LaunchArgs()) == LoginStart.Passport;
         if (PassportStart) GD.Print("flow: the launcher ticket's start: no login dialog, the login scene connects by itself");
-        Go(start.Mode == LaunchMode.Launcher ? State.Launcher : State.Login);
         bool scripted = shotDir != null || !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_ACCOUNT)) || !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_AUTO));
-        // the root takes no children while the first scene enters
-        if (WhatsNew.MayOpen(firstScene, DisplayServer.GetName() == "headless", scripted)) Callable.From(() => { Ui.NewsWindow.OpenAfterUpdate(); }).CallDeferred();
+        newsAt = WhatsNew.OpensAt(firstScene, DisplayServer.GetName() == "headless", scripted, start.Mode);
+        GetTree().SceneChanged += ShowNews;
+        Go(start.Mode == LaunchMode.Launcher ? State.Launcher : State.Login);
         if (Net.LiveSession.Enabled) _ = Net.LiveSession.AutoDrive(this);
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = boxScript ? BoxScript() : Script(); }
     }
@@ -290,6 +290,7 @@ public partial class GameFlow : Node
 
     public override void _ExitTree()
     {
+        GetTree().SceneChanged -= ShowNews;
         StopLoginAudio();
         MusicController.ResetShared();   // WorldService::OnShutdown (worldservice_1.cpp:10583) -> CSoundEventMgr::ResetMusicState
         FieldAudio.ResetSession();   // and no music read ahead is kept
@@ -331,9 +332,20 @@ public partial class GameFlow : Node
         set { if (instance is { } f) f.leavingGen = value ? f.transitionGen : -1; }
     }
 
+    /// <summary>Where this start still has to show what is new.</summary>
+    WhatsNew.Place newsAt;
+
+    void ShowNews()
+    {
+        if (newsAt == WhatsNew.Place.None || GetTree().CurrentScene?.SceneFilePath != (newsAt == WhatsNew.Place.LauncherPage ? LauncherScene : LobbyScene)) return;
+        newsAt = WhatsNew.Place.None;
+        Ui.NewsWindow.OpenAfterUpdate();
+    }
+
     public void Go(State next)
     {
         int gen = ++transitionGen;
+        Ui.NewsWindow.FlowGoesOn();
         GD.Print($"flow: {Current} -> {next}");
         if (next != State.Loading) AbandonLoading();
         if (Current == State.Game && next != State.Game)

@@ -14,12 +14,21 @@ static class NewsWindow
     public static OwnWindow Open(IReadOnlyList<WhatsNew.Version> versions) =>
         OwnWindow.Open(NodeName, new NewsView(versions, GameOptions.StringLanguage == "kr"));
 
+    static OwnWindow byItself;
+
     /// <summary>Opens it with the versions since the player's last start, once. Returns whether it did.</summary>
     public static bool OpenAfterUpdate()
     {
         var due = WhatsNew.Due(WhatsNew.All, Godot.FileAccess.FileExists(Settings.UserConfig), Settings.NewsSeen);
-        if (due.Count == 0 || Open(due) == null) return false;
+        if (due.Count == 0 || (byItself = Open(due)) == null) return false;
         Settings.SaveNewsSeen(WhatsNew.Newest);
         return true;
+    }
+
+    /// <summary>The next state of the game's flow begins: the window that opened by itself goes, so it never holds the keys there.</summary>
+    public static void FlowGoesOn()
+    {
+        if (GodotObject.IsInstanceValid(byItself)) byItself.Close();
+        byItself = null;
     }
 }
