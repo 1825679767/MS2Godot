@@ -308,6 +308,7 @@ public partial class TouchHudDriver
         foreach (int w in Tap(HelpBox.GetCenter())) yield return w;
         yield return Settle(300);
         Check(HelpBox.Size.X <= 0f && Settings.TouchHelpRead, "a tap does not close the help");
+        Check(ViewShown(PartMovie(TouchHudPart.Chat)) == Places.HasPlace(TouchHudPart.Chat), "the chat does not come back after the help");
 
         // the town: 3 s after the start the skills go faint
         yield return Settle(4200);

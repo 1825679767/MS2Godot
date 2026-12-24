@@ -109,28 +109,29 @@ public partial class HudScene
     {
         bool compact = touchPlaced && touchLayout.IsCompact;
         if (!compact && !touchFolding) return;
-        if (!compact) touchAway = 0;
+        if (!compact) touchAway = touchHelpAway = 0;
         touchFolding = compact;
         bool menu = compact && touchOpen != TouchOpen.Menu, map = compact && touchOpen == TouchOpen.Map;
         FoldTouchMovie(gameMenuMovie, menu);
         FoldTouchMovie(upperHud, menu);
-        FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
+        FoldTouchMovie(notice, menu || TouchPutAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
         FoldTouchMovie(sidePopupMovie, map || compact && touchOpen == TouchOpen.Menu);
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
         FoldTouchMovie(killCount, map);
         FoldTouchMovie(survivalKillLogMovie, map);
-        FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
-        FoldTouchMovie(questGuide, map || TouchAway(TouchHudPart.Quests));
-        FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
-        foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
+        FoldTouchMovie(partyMovie, map || TouchPutAway(TouchHudPart.Party));
+        FoldTouchMovie(questGuide, map || TouchPutAway(TouchHudPart.Quests));
+        FoldTouchMovie(groupMessenger, map || TouchPutAway(TouchHudPart.GroupChat));
+        foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchPutAway(TouchHudPart.Chat));
     }
 
     /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
     const float BossAndMapW = 740f;
 
     bool TouchAway(TouchHudPart part) => (touchAway & 1u << (int)part) != 0;
+    bool TouchPutAway(TouchHudPart part) => ((touchAway | touchHelpAway) & 1u << (int)part) != 0;
 
     /// <summary>A large interface has no room for the boss bar beside what the menu shows at the minimap.</summary>
     bool TouchBossAway => touchOpen == TouchOpen.Menu
@@ -211,6 +212,7 @@ public partial class HudScene
         touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
             ? touchCorner.ShowHelp(new Vector2(touchLayout.Width * .5f, touchLayout.InsetTop + TouchHelpTop * touchFloor.Unit), touchLayout.PxPerMm, TouchHelpLines) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
+        ClearTouchHelp();
         if (!compact || !touchPlaced || touchPlaces.Width(TouchHudPart.MenuRow) <= 0f || gameMenuMovie == null)
         {
             touchMenuBox = default;
@@ -224,6 +226,24 @@ public partial class HudScene
         bool open = touchOpen == TouchOpen.Menu;
         touchCorner.ShowMenu(origin, scale, touchMenuAt, touchMenuLayer, open ? touchCloseWords ??= assets.Str("$s_common_close") : touchMenuWords,
             !open && gameMenu is { WantsLook: true });
+    }
+
+    uint touchHelpAway;                     // the same for what the help lies on
+
+    /// <summary>The parts' movies are drawn over the help: what it lies on is put away until it is tapped away.</summary>
+    void ClearTouchHelp()
+    {
+        uint away = 0;
+        if (touchHelpBox.Size.X > 0f)
+        {
+            away = touchHelpAway;
+            for (var part = TouchHudPlaces.FirstPlaced; (int)part < TouchParts; part++)
+                if (TouchHudPlaces.MayGoAway(part) && touchPlaces.Width(part) > 0f
+                    && touchHelpBox.Intersects(new Rect2(touchPlaces.X(part), touchPlaces.Y(part), touchPlaces.Width(part), touchPlaces.Height(part)))) away |= 1u << (int)part;
+        }
+        if (away == touchHelpAway) return;
+        touchHelpAway = away;
+        FoldTouchMovies();
     }
 
     /// <summary>The outermost icon of the bottom row has the compact menu's button in its place: it is the last of the icons above,
