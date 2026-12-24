@@ -62,7 +62,8 @@ public sealed class FieldMissions
         foreach (var lang in languages)
         {
             var rows = new Dictionary<int, Description>();
-            foreach (var entry in names.Where(n => n.StartsWith($"string/{lang}/questdescription", StringComparison.OrdinalIgnoreCase)
+            string start = $"string/{lang}/questdescription";
+            foreach (var entry in names.Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
                                                 && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal))
             {
                 XDocument doc;
