@@ -30,6 +30,9 @@ public partial class PhoneWindows
 
     /// <summary>The lowest lit window's view, null when none is up.</summary>
     As3View Lit => under != null && IsInstanceValid(under) && !under.Released && under.Phone is { Shown: true } ? under.View : null;
+    /// <summary>A window has a phone's screen for itself (<see cref="Covers"/>; a tablet's leaves the rest as it is).</summary>
+    public static bool HasScreen => form == WindowForm.Phone && Covers;
+
 
     void StartFingers()
     {

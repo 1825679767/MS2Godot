@@ -74,6 +74,7 @@ public partial class TouchHudDriver
                     Check(PhoneWindows.Covers, $"{when}: the window does not take the screen");
                     Check(!SlotBarShows(), $"{when}: the original bar of slots shows behind the window");
                     Check(State() == before, $"{when}: the window changes what is behind it: {State()}, before {before}");
+                    Check(Get("guideEvent") is MovieDialog { Folded: true }, $"{when}: a guide's tip and arrows lie over the window");
                     Shot(when);
                     yield return 1;
                     var own = behind == "chat" ? ChatWindow(chat) : PanelBoxes().Where(b => b.Name == "quests").Select(b => b.Box).FirstOrDefault();
@@ -105,6 +106,9 @@ public partial class TouchHudDriver
                         Check(!Panel.Open, $"{when}: a tap beside the list leaves it open once the window is gone");
                     }
                     else if (Guide.Part.Strip is { } strip)
+                    yield return 2;
+                    Check(Get("guideEvent") is MovieDialog { Folded: var folded } && folded == (behind == "chat"),
+                        $"{when}: the window closed, a guide's tip and arrows {(behind == "chat" ? "lie over the open chat" : "stay away")}");
                     {
                         var at = QuestTouch(strip).GetCenter();
                         // at once, and down for longer than the windows are left unlooked at (12 frames): the finger stays the strip's

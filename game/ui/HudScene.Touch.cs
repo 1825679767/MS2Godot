@@ -347,6 +347,7 @@ public partial class HudScene
         EndTouchClick(vp);
         if (!MoveInput.IsAppActive) ForgetTouchFingers(vp);
         bool allowed = touchOn && !touchHidden && TouchAllowed();
+        FoldGuide();
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {

@@ -1828,7 +1828,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     bool GuidePopupOrBoxOpen() =>
         Ms2.Ui.Hud.DialogGates.AnyDialogShown(MovieDialog.Live)
-        || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true;
+        || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true || PhoneWindows.HasScreen;
 
     /// <summary>
     /// CUIService::FindObject(id) as the guide's arrows use it (Unk_BreakDialog&lt;UIInventoryDialog&gt;(0x4e2d),
@@ -1905,7 +1905,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>UIGuideEventArrowDialog::vfunc_2's gates (uiguideeventarrow.cpp:569-575): the cinematic sub scene or a
     /// shown message box.</summary>
     bool GuideCinematicOrBox() =>
-        Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId == 0x6200041 || MessageBoxLayer.Instance?.Shown == true;
+        Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId == 0x6200041 || MessageBoxLayer.Instance?.Shown == true || PhoneWindows.HasScreen;
 
     /// <summary>
     /// UIGuideEventArrow::vfunc_2's projection (@0x14195dee0): the camera's place of the point (FUN_140af0700) at the

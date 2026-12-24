@@ -133,6 +133,14 @@ public partial class HudScene
     }
 
     /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
+    /// <summary>A guide's tip and arrows lie over everything, and their places are a PC's: with the phone's chat or a window over a
+    /// phone's screen they wait until it is closed.</summary>
+    void FoldGuide()
+    {
+        bool away = phoneChatOpen || PhoneWindows.HasScreen;
+        if (guideEvent != null && guideEvent.Folded != away) FoldTouchMovie(guideEvent, away);
+    }
+
     const float BossAndMapW = 740f;
 
     bool TouchAway(TouchHudPart part) => (touchAway & 1u << (int)part) != 0;

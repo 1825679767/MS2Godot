@@ -51,7 +51,8 @@ Three lines of help show the first time, until they are tapped. Movies that are 
 A guide's arrows point only at what a phone shows. Of the arrows to the menu one shows at a time, the next step: while the menu is
 folded it stands over the menu's icon and says to open it, then come the arrow to a group and the one to an entry. An arrow to a
 skill in the quick bar stands over the skill's round button, and only while its page shows. The arrow to the keyboard help and
-those to parts that are put away stay hidden.
+those to parts that are put away stay hidden. While a large window or the open chat has a phone's screen, a guide's tip and
+arrows wait until it is closed.
 
 ## Where the HUD goes
 
