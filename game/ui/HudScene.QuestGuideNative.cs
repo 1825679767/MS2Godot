@@ -12,11 +12,12 @@ public partial class HudScene
     bool questGuideArtBroken;
     Ms2.Ui.UiModel questGuideModel;
 
-    /// <summary>The tracker's pictures are flattened on a worker, beside the other parts'.</summary>
+    /// <summary>The tracker's pictures are flattened on a worker, beside the other parts': it is made with the HUD and shows the
+    /// character's quests in the first frame.</summary>
     void PrepareQuestGuideArt()
     {
         if (!Settings.OriginalInventory && !questGuideArtBroken && questGuideArt == null && assets != null)
-            questGuideArtStarted ??= Native.NativeWindowArt.Start(assets, Native.QuestGuideCanvas.Movie, Native.QuestGuideCanvas.Ask);
+            questGuideArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.QuestGuideCanvas.Movie, Native.QuestGuideCanvas.Ask);
     }
 
     /// <summary>The tracker's pictures, null when the movie is shown.</summary>

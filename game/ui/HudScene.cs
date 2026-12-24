@@ -6983,7 +6983,27 @@ public partial class HudScene : Node, IUiStageHost
             bagArtStarted = Native.NativeWindowArt.Start(assets, InventoryController.MovieName, Native.BagCanvas.Ask);
     }
 
-    bool tooltipArtAsked;
+    bool fieldDrawn, tooltipArtAsked;
+    int phoneArtIn = 60;      // frames: the phone windows' pictures, the longest work, come behind the others
+
+    /// <summary>The one place that starts the art of the windows nobody has opened yet, each once: from the second frame of the
+    /// first field on. The first one is the longest of the session (the whole field appears) and needs the cores itself. A part
+    /// of the HUD is not started here: its art is on the screen with that first frame (<see cref="PrepareBuffArt"/>).</summary>
+    void PrepareWindowArts()
+    {
+        if (!fieldDrawn) { fieldDrawn = true; return; }
+        if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
+        if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
+        if (shopArt == null && shopArtStarted == null) PrepareShopArt();
+        PrepareStoreArt();
+        PrepareGroupWindowArt();
+        PreparePartyWindowArt();
+        World.NpcTalk.PrepareArt(assets);
+        if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());
+        if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
+    }
+
     bool bagArtBroken;      // the player's UI packs lack a part of the native bag
 
     /// <summary>The native bag's art; null when the movie's window is to open, because the player chose it or because their UI
@@ -8214,13 +8234,7 @@ public partial class HudScene : Node, IUiStageHost
             inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
-        if (bagArt == null && bagArtStarted == null) PrepareBagArt();
-        if (shopArt == null && shopArtStarted == null) PrepareShopArt();
-        PrepareStoreArt();
-        if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
-        if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
-        World.NpcTalk.PrepareArt(assets);
-        if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
+        PrepareWindowArts();
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();

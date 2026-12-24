@@ -92,13 +92,13 @@ public sealed partial class GameTables
     public static int NumberLanguageOf(GameTables tables, Func<int> language) =>
         tables != null ? tables.NumberLanguageFor(language?.Invoke() ?? tables.LanguageId) : language?.Invoke() ?? NumberText.DefaultLanguage;
 
-    static readonly string[] NumberStringKeys = Enumerable.Range(1, 15)
-        .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToArray();
+    static readonly HashSet<string> NumberStringKeys = Enumerable.Range(1, 15)
+        .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToHashSet(StringComparer.Ordinal);
 
     bool ReadEnglishNumberTable()
     {
         if (packs == null || !packs.Exists("Xml", "string/en/stringcommon.xml")) return false;
-        var en = new GameStrings(packs, "en").Table("stringcommon", "value");
+        var en = new GameStrings(packs, "en").Table("stringcommon", "value", only: NumberStringKeys);
         return IsEnglishNumberTable(common, k => en.GetValueOrDefault(k));
     }
 

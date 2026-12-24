@@ -15,7 +15,7 @@ public partial class HudScene
     void PrepareTargetBarArt()
     {
         if (!Settings.OriginalInventory && !targetBarArtBroken && targetBarArt == null && assets != null)
-            targetBarArtStarted ??= Native.NativeWindowArt.Start(assets, Native.TargetBarCanvas.Movie, Native.TargetBarCanvas.Ask);
+            targetBarArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.TargetBarCanvas.Movie, Native.TargetBarCanvas.Ask);
     }
 
     /// <summary>The bar's pictures, null when the movie is shown. The effects over the bar are drawn with the own buffs' pictures,
