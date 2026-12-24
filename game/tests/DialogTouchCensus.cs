@@ -9,6 +9,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Shop;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui;
 
@@ -153,6 +154,9 @@ public partial class DialogCloseAllDriver
         InventoryController { Native: BagWindow w } => (x, y) => w.HitTest(x, y) is { Part: not BagPart.None } h ? (h.Part == BagPart.Button ? w.Buttons[h.Index].Name : h.Part.ToString(), h.Index) : default,
         SkillBookTreeController { Native: SkillWindow w } => (x, y) => w.HitTest(x, y) is { Part: not SkillPart.None } h ? (h.Part.ToString(), h.Index) : default,
         MyInfoController { Native: CharacterWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (CharacterSpot.None or CharacterSpot.Body or CharacterSpot.DragBar) } h ? (h.Part.ToString(), h.Index) : default,
+        ShopController { Native: ShopWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (ShopPart.None or ShopPart.Body or ShopPart.DragBar) } h ? (h.Part.ToString(), h.Index) : default,
+        StoreDialogController { Native: StoreWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (StorePart.None or StorePart.Body or StorePart.DragBar) } h ? (h.Part.ToString(), h.Index) : default,
+        QuestDialogController { Native: QuestWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (QuestSpot.None or QuestSpot.Body or QuestSpot.DragBar or QuestSpot.Panel) } h ? (h.Part.ToString(), h.Index) : default,
         _ => null,
     };
 
@@ -185,7 +189,7 @@ public partial class DialogCloseAllDriver
         if (touchOut == null || (dc.ShownPart ?? md.Host?.Entity as AsDisplayObject) is not { } e) return;
         var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Mat.Identity);
         var partAt = PartsOf(dc);
-        var page = (dc as InventoryController)?.Native as PhoneWindow;
+        var page = md.PhonePage;
         if (md.IsNative && partAt == null && page == null) Fail($"{dc.GetType().Name}: the census does not know the parts of this window");
         if (b.IsEmpty)
         {
