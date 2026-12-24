@@ -438,11 +438,13 @@ public partial class HudScene
             };
             if (popupLayer == null) AddChild(popupLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs });
             // over the HUD's local player: SendRequestHome (Invite to My Home, FUN_1418fd580) sends only with GetLocalPlayer set
-            var m = new MovieDialog(assets, c, popupMenuModel = NewModel(hudModel), ScreenMode.PixelSize(GetWindow()));
+            popupMenuModel = NewModel(hudModel);
+            var m = NewPopupMenuView(c);
             popupMenu = c; popupMovie = m;
             if (live != null) WatchFieldPopup(live);
             popupLayer.AddChild(m);
         }
+        else FollowPopupMenuForm();
         popupMenu.Field = SlotFieldData();
         popupMenu.TradeBook = Trades;                               // Trade (500): UIPopUpMenu::SendTradeRequest; live only
         popupMenu.Buddies = CommunityBook();                        // CBuddyManager: live, or the offline book

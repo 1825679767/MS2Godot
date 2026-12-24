@@ -19,6 +19,9 @@ public partial class PhoneWindows
     /// <summary>Where the last press was: the finger's point (the engine's own mouse place does not follow it) or the mouse.</summary>
     Vector2 Pointer => byFinger ? fingerAt : GetViewport().GetMousePosition();
 
+    /// <summary>The same for what opens at it; null while no window is made larger.</summary>
+    public static Vector2? LastPress => Active && instance is { } i && i.IsInsideTree() ? i.Pointer : null;
+
     // ---- the popup menu ----
 
     MovieDialog menuDialog;
@@ -44,7 +47,7 @@ public partial class PhoneWindows
             if (i is not { Shown: true }) return;
             i.Shown = false;
             menuList = null;
-            d.FitTo(null);
+            if (!d.PlacesItself) d.FitTo(null);
             return;
         }
         i ??= d.Phone = new Info();
@@ -53,6 +56,7 @@ public partial class PhoneWindows
             (menuDialog, menuList, menuAt) = (d, list, Pointer);
             (i.Shown, i.Form, i.Age) = (true, form, 0);
         }
+        if (d.PlacesItself) return;
         i.Age += GetProcessDeltaTime();
         if (i.Age > SettleSeconds && !look) return;
         var b = list.GetBounds(null);
