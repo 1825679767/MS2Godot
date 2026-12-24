@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Godot;
 
 namespace Ms2Godot.Ui.Native;
@@ -24,16 +26,34 @@ public sealed class NativeWindowArt
     NativeWindowArt(UiAssets assets, string movie, Action<NativePictures> ask)
     {
         (this.assets, this.movie) = (assets, movie);
+        long bytes = GC.GetAllocatedBytesForCurrentThread(), from = Stopwatch.GetTimestamp();
         var layouts = new NativeArt(assets);
         Pictures = new NativePictures(layouts, movie);
         Text = new TextPainter(assets);
         Pictures.Prepare(ask);
         files = Pictures.AtlasFiles();      // the pictures of the shared symbols lie in other movies' atlases
+        work.Enqueue((movie, Pictures.Made.Count(), GC.GetAllocatedBytesForCurrentThread() - bytes, Stopwatch.GetElapsedTime(from).TotalMilliseconds));
     }
 
     /// <summary>Makes the art of <paramref name="movie"/>'s window on a worker.</summary>
-    public static Task<NativeWindowArt> Start(UiAssets assets, string movie, Action<NativePictures> ask) =>
+    public static Task<NativeWindowArt> Start(UiAssets assets, string movie, Action<NativePictures> ask)
+    {
+        Interlocked.Increment(ref windowsStarted);
+        return StartPart(assets, movie, ask);
+    }
+
+    /// <summary>The same for a part of the HUD: it is on the screen with the first frame, so its art belongs to the field load.</summary>
+    public static Task<NativeWindowArt> StartPart(UiAssets assets, string movie, Action<NativePictures> ask) =>
         Task.Run(() => new NativeWindowArt(assets, movie, ask));
+
+    static int windowsStarted;
+    static readonly ConcurrentQueue<(string Movie, int Pictures, long Bytes, double Ms)> work = new();
+
+    /// <summary>The windows (not the parts of the HUD) whose art was started so far. The perf gate's field.*.window_arts.</summary>
+    public static int WindowsStarted => Volatile.Read(ref windowsStarted);
+
+    /// <summary>What each finished art took on its worker.</summary>
+    public static (string Movie, int Pictures, long Bytes, double Ms)[] Work => work.ToArray();
 
     /// <summary>The art for the window that opens now: the worker's (waited for, or run here when none took it yet). What kept it
     /// from being made is thrown; what it lacks is <see cref="NativePictures.Broken"/>.</summary>

@@ -24,3 +24,18 @@ Screens:
 | `native_widgets.tscn` | a test bench for the widgets | `--native-shots DIR` |
 
 These scenes do not touch the Flash UI path (`LoginScene`, `HudScene`).
+
+## The pictures of a window
+
+The windows and HUD parts that replace a movie in the game (`*Canvas`) draw flattened pictures (`NativePictures`): rectangles of
+the client's atlases and texts, made from the movie's layout. `NativeWindowArt` makes them on a worker, once a session:
+
+- A window starts its art in `HudScene.PrepareWindowArts` with `NativeWindowArt.Start`. That runs from the second frame of the first
+  field on, never during the field load. The perf gate's `field.*.window_arts` counts what started earlier; its limit is 0.
+- A part of the HUD is on the screen with the first frame. It starts its art with `NativeWindowArt.StartPart` when the HUD is built.
+- The canvas's `Ask` names every picture the window can need, so no open makes one on the main thread.
+- The atlases themselves are loaded at the first open.
+
+Pictures are flattened from the typed layout (`LayoutSymbol`), not from its JSON form, which cost five times the managed bytes.
+`res://tests/native_art_cost.tscn` holds a cap in managed bytes for each art; a new one gets a row there and in
+`res://tests/native_picture_census.tscn`.

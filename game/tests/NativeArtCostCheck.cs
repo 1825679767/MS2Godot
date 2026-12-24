@@ -12,7 +12,7 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Headless guard (res://tests/native_art_cost.tscn) of what the pictures of the native windows and HUD parts cost to flatten. Every
 /// session makes them, so their managed bytes are garbage of each start: flattening through the layouts' JSON form took 30 MB
-/// for the six, 20 of them for the skill book. For each art it prints the pieces and the time (not judged) and fails when
+/// for the first six, 20 of them for the skill book. For each art it prints the pieces and the time (not judged) and fails when
 /// <list type="bullet">
 /// <item>the pictures take more managed bytes than the art's cap, about 1.4 times what they need;</item>
 /// <item>the same pictures asked for again take more than <see cref="AgainKb"/>: they are made once.</item>
@@ -34,6 +34,7 @@ public partial class NativeArtCostCheck : Node
         ("character", CharacterCanvas.Movie, CharacterCanvas.Ask, 2650),
         ("skill", SkillCanvas.Movie, SkillCanvas.Ask, 4400),
         ("item tooltip", "CommonTooltip", ItemTooltipCanvas.Ask, 230),
+        ("npc talk", TalkCanvas.Movie, TalkCanvas.Ask, 1),
     };
 
     public override void _Ready()

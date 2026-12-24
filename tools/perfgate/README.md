@@ -29,7 +29,7 @@ Exit codes, for `run.sh` and every `PerfGate` command:
 
 `run.sh` does a fresh install (`setup.tscn` into `SCRATCH/xdg`). Then it runs three sessions of the offline field with the HUD (`hud.tscn` with `MS2_PERF_GATE`; `game/ui/HudScene.PerfGate.cs`). The first session is `install` (the first launch after setup). The next is `session` (a later launch); `--full` runs two of those. Each session runs with `--fixed-fps 60`, so it follows the same frame schedule whatever the frames' wall time:
 
-- `field.<case>.*`: the field load, from process start to the first HUD frame. It covers wall time, bytes allocated on all threads, collections, engine objects and nodes, and JIT-compiled methods.
+- `field.<case>.*`: the field load, from process start to the first HUD frame. It covers wall time, bytes allocated on all threads, collections, engine objects and nodes, and JIT-compiled methods. `window_arts` is the number of native windows whose pictures were started by then (`NativeWindowArt.Start`): 0, they start after that frame. The session's log names what each art took on its worker.
 - `idle.<case>.*`: 300 frames with no dialog open. `idle_3_open.<case>.*`: 300 frames with inventory, myinfo and skill open, and every frame the lookup a guide arrow at the open inventory makes (`FindGuideDialogOf(0x4e2d)` and its `Root`, one kept wrapper each). Each records:
   - bytes per frame on the main thread and on all threads, and collections;
   - the field effects' bytes per effect frame (`EffectInstance.Count`) and their µs per effect frame;
@@ -118,6 +118,7 @@ The baseline is built from several runs (`PerfGate baseline OUT RUN...`). A coun
 | kept objects: the later repeats (`open.<dialog>.repeat.kept_objects`) | 3% or 16 |
 | JIT methods (main thread) | 2% or 8 |
 | collections | 2 |
+| native windows whose pictures were started in the field load (`field.*.window_arts`) | 0 |
 | wrappers and finalized per frame (300-frame windows) | 5% or 0.1 a frame |
 | wrappers kept after a full collection per window (opens) | 5% or 16 |
 | draw calls, objects drawn (`gpu.*`) | 1% or 8 |
