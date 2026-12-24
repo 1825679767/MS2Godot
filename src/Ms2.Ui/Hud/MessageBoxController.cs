@@ -256,6 +256,7 @@ public static class MessageBoxQueue
 public sealed class MessageBoxController : UiController
 {
     public override string Movie => "uimessagebox";
+    public override bool OpensKeyboard => true;
     public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "closeCurrent";
     protected override bool IsDialog => false;
@@ -725,6 +726,8 @@ public sealed class MessageBoxController : UiController
         var obj = data.FillObj(allModaless, RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);
         Host.Invoke(Host.Entity, "open", obj);
         if (KeyHints) FitKeyHints(data);
+        if (data.InputDigits && Host.Child("m_textInput", MovieBox()) is { } input
+            && Host.Get(input, "textField") is Avm2.Flash.AsTextField field) field.KeyboardDigits = true;
         SetShown(true);
     }
 

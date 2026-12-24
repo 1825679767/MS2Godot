@@ -348,6 +348,9 @@ public sealed class MessageBoxData
     /// <summary>SetCheckbox1 @0x141a02560.</summary>
     public void SetCheckbox1(string label, bool selected) { Flags |= 8; Check1 = label ?? ""; Check1Selected = selected; }
 
+    /// <summary>The answer is refused with anything but digits, though the input takes all: <see cref="Avm2.Flash.AsTextField.KeyboardDigits"/>.</summary>
+    public bool InputDigits;
+
     /// <summary>SetInput @0x141a01d30.</summary>
     public void SetInput(int mode, string def, int max, int showLimit, int maxLine)
     {

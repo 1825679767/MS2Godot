@@ -59,7 +59,7 @@ public sealed class PadVirtualKeyboard
         SelectionStart: tf.SelBegin,
         // Android's keyboard takes any end as a selection, and then sends one delete for a whole replaced word
         SelectionEnd: tf.SelEnd > tf.SelBegin ? tf.SelEnd : -1,
-        Numeric: OskPlatform.DigitsOnly(tf.restrict),
+        Numeric: tf.KeyboardDigits || OskPlatform.DigitsOnly(tf.restrict),
         Amount: OskPlatform.AmountOnly(tf.restrict));
 
     /// <summary>

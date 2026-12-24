@@ -105,6 +105,9 @@ public class AsTextField : AsInteractiveObject
     /// <summary>The last htmlText assigned (kept for the renderer).</summary>
     public string Html { get => html; set { if (html != value) { html = value; MarkChanged(); } } }
     public bool IsHtml { get => isHtml; set { if (isHtml != value) { isHtml = value; MarkChanged(); } } }
+    /// <summary>Only digits are of use here although the field takes every character: a phone shows its digits, and those are not
+    /// learned as a word.</summary>
+    public bool KeyboardDigits;
     /// <summary>The text itself has the size the player chose (its markup says so), so the view does not enlarge the field again.
     /// Set before the text, whose change draws the field.</summary>
     public bool HasChosenSize;
