@@ -182,6 +182,8 @@ public partial class HudScene
     Ms2.Formats.World.SeasonDataTable.Season SurvivalSeason() =>
         hudModel?.Tables?.SeasonTable("MapleSurvival")?.Current(GuildServerTime(), Ms2.Net.MsTime.CalcZoneOffset);
 
+    bool HasMerets(long price) => hudModel is { HasLocalPlayer: true } && Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player) >= price;
+
     /// <summary>The global pass window's OnFadeInComplete (<see cref="MapleSurvivalManager.OpensPassAt"/>).</summary>
     public void SurvivalPassOnFadeIn()
     {
@@ -213,6 +215,9 @@ public partial class HudScene
                 OpenSkinWindow = OpenMapleSurvivalSkin,
                 PassBundleActive = () => Net.LiveSession.Instance?.MapleSurvivalPassBundle.On == true,
                 OpenBuyBundle = OpenMapleSurvivalBuyBundle,
+                CurrentSeason = SurvivalSeason,
+                Now = () => hudModel?.Now ?? DateTime.UnixEpoch,
+                HasMerets = HasMerets,
             };
             c.Unloaded += () =>
             {
@@ -237,7 +242,14 @@ public partial class HudScene
         if (GuideRefusesOpen(MapleSurvivalBuyBundleDialogController.Name)) return;
         unwatchMapleSurvivalBuyBundle?.Invoke();
         if (mapleSurvivalBuyBundleMovie != null) { mapleSurvivalBuyBundleMovie.Host.Unload(); mapleSurvivalBuyBundleMovie.QueueFree(); mapleSurvivalBuyBundleMovie = null; }
-        var c = mapleSurvivalBuyBundle = new MapleSurvivalBuyBundleDialogController(Survival) { Bundle = live.MapleSurvivalPassBundle };
+        var c = mapleSurvivalBuyBundle = new MapleSurvivalBuyBundleDialogController(Survival)
+        {
+            Bundle = live.MapleSurvivalPassBundle,
+            CommonByKey = key => hudModel?.Tables?.Common(key) ?? "",
+            SystemNotice = (text, kind) => { if (!string.IsNullOrEmpty(text)) ChatLog.ShowSystemNotice?.Invoke(text, kind, true); },
+            SeasonPrice = () => hudModel?.Tables?.MapleSurvival?.OnSale(hudModel.Now, Survival.SeasonId)?.PassPrice ?? 0,
+            HasMerets = HasMerets,
+        };
         Action changed = () => { if (!c.IsClosed) c.Refresh(); };
         live.MapleSurvivalPassBundle.Changed += changed;
         unwatchMapleSurvivalBuyBundle = () =>

@@ -55,6 +55,12 @@ public sealed class MapleSurvivalPassDialogController : UiController
     /// opens the buy bundle window (<see cref="OpenBuyBundle"/>, <see cref="MapleSurvivalBuyBundleDialogController"/>) instead of the box.</summary>
     public Func<bool> PassBundleActive = () => false;
     public Action OpenBuyBundle;
+    /// <summary>The running season of the season table (the global client's season texts).</summary>
+    public Func<SeasonDataTable.Season> CurrentSeason = () => null;
+    /// <summary>The server's time, for the period whose pass the global client sells.</summary>
+    public Func<DateTime> Now = () => DateTime.UnixEpoch;
+    /// <summary>The global client's wallet check before a buy (vfunc_40 of its platform).</summary>
+    public Func<long, bool> HasMerets = _ => true;
 
     object mainInfo, skinInfo, itemInfo, levelInfo, rewardInfo, modeSelector;
     object register, unregister, seasonRewardButton, rankButton, settingButton, soloButton, squadButton, selectorClose;
@@ -316,7 +322,8 @@ public sealed class MapleSurvivalPassDialogController : UiController
     {
         if (!Loaded) return;
         string title, period;
-        if (Survival.SeasonId == 0 || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var p))
+        if (Survival.Gms2()) (title, period) = MapleSurvivalDialogController.GlobalSeasonTexts(CurrentSeason(), CommonByKey);
+        else if (Survival.SeasonId == 0 || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var p))
         {
             title = CommonByKey("s_maple_survival_ui_free_season_title");
             period = CommonByKey("s_maple_survival_ui_free_season_period");
@@ -534,7 +541,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void OnBuyPaidPass()
     {
         if (Survival.GoldPass) return;
-        if (Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var period)) return;
+        if (BuyPeriod() is not { } period) return;
         if (PassBundleActive()) { OpenBuyBundle?.Invoke(); return; }
         string text = Fmt("s_maple_survival_ui_buy_paid_pass", period.PassPrice);
         MessageBoxQueue.CreateWithCallback(text, 1, OnBuyBox);
@@ -546,10 +553,15 @@ public sealed class MapleSurvivalPassDialogController : UiController
         return true;
     }
 
-    /// <summary>OnBuyBox (GMS 0x7a03d0): OK buys at the season's price, looked up again (the season may have changed).</summary>
+    MapleSurvivalTable.Period BuyPeriod() => Survival.Gms2()
+        ? Table()?.OnSale(Now(), Survival.SeasonId) : Table()?.Periods.GetValueOrDefault(Survival.SeasonId);
+
+    /// <summary>OnBuyBox (GMS 0x7a03d0): OK buys at the season's price, looked up again (the season may have changed). The global
+    /// client checks the merets first and says when they do not reach.</summary>
     public void ConfirmBuy()
     {
-        if (Survival.GoldPass || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var period)) return;
+        if (Survival.GoldPass || BuyPeriod() is not { } period) return;
+        if (Survival.Gms2() && !HasMerets(period.PassPrice)) { SystemNotice(CommonByKey("s_err_lack_merat"), 1); return; }
         Survival.BuySeasonPass(period.PassPrice);
     }
 

@@ -193,6 +193,11 @@ public class SurvivalGlobalRulesTests
             Is.EqualTo(new[] { false, true, false, true }));
         Assert.That(t.NextOpen(new DateTime(2026, 1, 1)), Is.EqualTo(new MapleSurvivalTable.OpenTime(new(2030, 1, 2, 3, 4, 0), new(2030, 2, 3, 4, 5, 0))));
         Assert.That(t.NextOpen(new DateTime(2031, 1, 1)), Is.Null);
+        // the period on sale: the running one, else the server's season
+        Assert.That((t.Running(new DateTime(2018, 8, 1)), t.Running(new DateTime(2018, 9, 1))?.Id, t.Running(new DateTime(2031, 1, 1))),
+            Is.EqualTo(((MapleSurvivalTable.Period)null, (int?)1, (MapleSurvivalTable.Period)null)));
+        Assert.That((t.OnSale(new DateTime(2018, 9, 1), 77)?.Id, t.OnSale(new DateTime(2031, 1, 1), 1)?.Id, t.OnSale(new DateTime(2031, 1, 1), 77)?.Id),
+            Is.EqualTo(((int?)1, (int?)1, (int?)null)));
     }
 
     [Test]

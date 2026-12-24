@@ -147,6 +147,23 @@ public sealed class MapleSurvivalTable
         return false;
     }
 
+    /// <summary>Global CSurvivalTable::GetPeriod(now): the period running now, found as <see cref="IsOpen"/> does; null without one.</summary>
+    public Period Running(DateTime now)
+    {
+        foreach (var p in periods.Values)
+        {
+            var v = PeriodParts(p.StartTime, p.EndTime);
+            if (Time(v, 0) is not { } start || Time(v, 5) is not { } end) continue;
+            if (start > now) return null;
+            if (now < end) return p;
+        }
+        return null;
+    }
+
+    /// <summary>The period whose pass is on sale on the global client: the one running now, else the one of the season the server
+    /// sent (its table's only period ended in 2018, the same choice as the manager's open rule).</summary>
+    public Period OnSale(DateTime now, int seasonId) => Running(now) ?? periods.GetValueOrDefault(seasonId);
+
     /// <summary>Global CSurvivalTable::GetOpenTime (@0x14048a8c0): the first period not begun yet, null without one.</summary>
     public OpenTime? NextOpen(DateTime now)
     {

@@ -70,7 +70,7 @@ public class MapleSurvivalPassDialogTests
     /// with the pass mode feature).</summary>
     static int PassSeason(MapleSurvivalTable t) => t.Periods.Keys.OrderBy(k => k).FirstOrDefault(k => t.PassRewards(false, k).Count > 0);
 
-    static Rig Open(bool queueSeason = true, MapleSurvivalManager.SquadParty? party = null)
+    static Rig Open(bool queueSeason = true, MapleSurvivalManager.SquadParty? party = null, Action<Rig> prepare = null)
     {
         var (packs, src) = Data();
         var r = new Rig();
@@ -93,6 +93,7 @@ public class MapleSurvivalPassDialogTests
             Table = () => r.Model.Tables.MapleSurvival,
             FeatureEnabled = r.Model.IsFeatureEnabled,
         };
+        prepare?.Invoke(r);
         r.M.StateChanged += c.RefreshState;
         r.M.PassSeasonChanged += c.RefreshSeason;
         r.M.RecordChanged += c.RefreshRecord;
@@ -335,6 +336,37 @@ public class MapleSurvivalPassDialogTests
         Record(r, gold: true, level: 1, exp: 0, silver: 0, goldClaimed: 0);
         r.C.OnBuyPaidPass(); r.C.ConfirmBuy();
         Assert.That(r.Sent, Is.Empty);
+    }
+
+    static MapleSurvivalTable TwoPeriods() => new(null, null, System.Xml.Linq.XDocument.Parse(
+        "<ms2><period id='1' survivalLevelID='1' survivalRewardID='1' startTime='2018-08-22-15-00' endTime='2018-10-01-15-00' passPrice='800'/>" +
+        "<period id='2' survivalLevelID='1' survivalRewardID='1' startTime='2030-01-01-00-00' endTime='2030-02-01-00-00' passPrice='950'/></ms2>"), null);
+
+    /// <summary>The global pass window sells the pass of the period running now, asks the wallet before the send, and takes the season's
+    /// name from the season table.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalPassIsBoughtAtTheRunningPeriodsPriceWhenTheMeretsReach()
+    {
+        long merets = 949;
+        var now = new DateTime(2030, 1, 5);
+        var r = Open(queueSeason: false, prepare: r =>
+        {
+            r.M.Gms2 = () => true;
+            r.C.Table = TwoPeriods;
+            r.C.Now = () => now;
+            r.C.HasMerets = p => merets >= p;
+            r.C.CurrentSeason = () => new SeasonDataTable.Season { Id = 1, DisplayName = "First Season" };
+        });
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.SeasonMode) { Season = new SurvivalSeason(1, 1, 0, "Server name", 0, new int[6]) });
+        Assert.That(r.Text(r.Find("m_seasonNameText", r.Main)), Is.EqualTo("First Season"));
+        r.C.ConfirmBuy();
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Notices, Is.EqualTo(new[] { r.Model.Tables.Common("s_err_lack_merat") }));
+        merets = 950;
+        r.C.ConfirmBuy();
+        Assert.That(r.Sent, Is.EqualTo(new[] { new MapleSurvivalBuyPass(true, 950) { PassBox = true } }));
+        Assert.That(r.Notices, Has.Count.EqualTo(1));
     }
 
     /// <summary>A larger UI text size draws the label wider than its textWidth: the info icon goes behind the drawn text.</summary>
