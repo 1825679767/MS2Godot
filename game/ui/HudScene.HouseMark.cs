@@ -68,9 +68,8 @@ public partial class HudScene
             SoldForMerets = region != 2 ? null : group => Net.LiveSession.Instance is { FieldId: int f } ls
                 && ls.UgcMaps()?.GroupOf(f, group) is { } row ? DropPickup.IsMeratId(row.ContractPriceItemCode) : null,
             IconState = HouseMarkIconState,
-            SaleState = group => Net.LiveSession.Instance is { } ls && ls.FieldId is int f
-                && ls.FieldPlots?.SaleState(group, ls.UgcMaps()?.SellTypeOf(f, group) == 1 ? 1 : 0) is { } s && s.State is 4 or 1
-                ? (s.State, s.Value) : null,
+            SaleState = group => Net.LiveSession.Instance is { FieldId: int f } ls
+                ? RealEstateDialogController.SaleStateOf(region == 2, ls.UgcMaps(), ls.FieldPlots, f, group) : null,
             Address = HouseMarkAddress,
             ContractOpen = () => RealEstateOpen,
             ToggleContract = group => { if (Net.LiveSession.Instance?.FieldId is int f) ToggleRealEstate(group, f); },

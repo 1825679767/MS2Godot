@@ -99,6 +99,38 @@ public class RealEstateDialogTests
     }
 
     [Test]
+    public void AnApartmentHouseHasNoSaleStateOnTheGlobalClient()
+    {
+        var plots = new CubePlots();
+        plots.SetSaleState(Group, 0, 4, 77);
+        (int, long)? State(bool global, UgcMapTable maps) => RealEstateDialogController.SaleStateOf(global, maps, plots, Map, Group);
+        Assert.That(State(true, ApartmentMaps()), Is.Null, "the global client reads no record of an apartment house");
+        Assert.That(State(false, ApartmentMaps()), Is.EqualTo((4, 77L)), "the Korean client reads it");
+        Assert.That(State(true, Maps()), Is.EqualTo((4, 77L)), "a plot of its own keeps its state on both");
+        plots.SetSaleState(Group, 0, 2, 0);
+        Assert.That(State(true, Maps()), Is.Null, "a plot for sale is no state");
+    }
+
+    [Test]
+    [GameData]
+    public void AnApartmentHouseShowsNoWaitDateOnGlobalData()
+    {
+        List<string> Shown(bool global)
+        {
+            var (c, _, _) = OpenPlot(null, ApartmentMaps(), load: false);
+            var plots = new CubePlots();
+            plots.SetSaleState(Group, 0, 4, Now);
+            c.Plots = () => plots;
+            c.CubeMapId = () => Map;
+            c.Global = global;
+            Load(c);
+            return StreamerRig.Texts(c.Host.Entity).ToList();
+        }
+        Assert.That(Shown(false), Has.Some.Contains("c7dd"), "the Korean client shows the date the plot is free");
+        Assert.That(Shown(true), Has.None.Contains("c7dd"));
+    }
+
+    [Test]
     [GameData]
     public void ASoldOutApartmentHouseShowsItsTwoTextsOnGlobalDataOnly()
     {

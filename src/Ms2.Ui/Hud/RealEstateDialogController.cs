@@ -352,14 +352,17 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
 
     /// <summary>
     /// CubeMapInformationService::FUN_1410c8470 (@0x1410c8470, cubemapinformationservice_3.cpp:1864-1877): the group's sale record
-    /// (block 1 when the sell type is 1, else 0) when its state is 4 or 1.
+    /// (block 1 when the sell type is 1, else 0) when its state is 4 or 1. On the global client an apartment house (sell type 2) has
+    /// no state of its own: a record the server sends for it is not read. The house mark asks the same function.
     /// </summary>
-    (int State, long Time)? SaleState()
+    public static (int State, long Time)? SaleStateOf(bool global, UgcMapTable maps, CubePlots plots, int map, int group)
     {
-        int block = Maps()?.SellTypeOf(MapId, Group) == 1 ? 1 : 0;
-        if (Plots()?.SaleState(Group, block) is { } s && s.State is 4 or 1) return (s.State, s.Value);
-        return null;
+        int? sellType = maps?.SellTypeOf(map, group);
+        if (global && sellType == 2) return null;
+        return plots?.SaleState(group, sellType == 1 ? 1 : 0) is { State: 4 or 1 } s ? (s.State, s.Value) : null;
     }
+
+    (int State, long Time)? SaleState() => SaleStateOf(Global, Maps(), Plots(), MapId, Group);
 
     /// <summary>
     /// SetExpireDate (@0x141ab4040): a time of 0 sets nothing; else the date of 0x7d9 (year, month, day), yyyy/mm/dd for a
