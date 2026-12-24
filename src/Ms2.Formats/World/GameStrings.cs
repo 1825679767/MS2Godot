@@ -542,6 +542,14 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Pick the gear you want to take past its cap.</font>",
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
+        // the quest journal for touch
+        ["$s_ms2godot_quest_track"] = "Track",
+        ["$s_ms2godot_quest_tracked"] = "Tracked",
+        ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
+        ["$s_ms2godot_quest_tracked_quests"] = "Tracked quests",
+        ["$s_ms2godot_quest_of"] = "{0} of {1}",
+        ["$s_ms2godot_quest_chapter"] = "{0} of {1} quests",
+        ["$s_ms2godot_quest_ready"] = "Ready to hand in",
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         // login and character select, while the chosen language's tables are written (the first time only)

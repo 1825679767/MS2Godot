@@ -313,7 +313,6 @@ public class SessionResetTests
         ["floatSyncOut"] = "reusable per-frame outbound GuideObjectSyncOut packet scratch",
         ["floatSyncRecord"] = "reusable per-frame StateSync scratch for fishing float",
         ["guideSyncOut"] = "reusable per-frame outbound GuideObjectSyncOut packet scratch",
-        ["guideSyncRecord"] = "reusable per-frame StateSync scratch for magic guide",
 
         // Live-test harness scratch (only populated by automated test-run scripts)
         ["buddySeen"] = "live-test CommunityRuns scratch list",

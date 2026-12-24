@@ -48,4 +48,20 @@ public static class CubeGuide
         if (len <= 0f || elapsedMs >= SlideMs) return cell;
         return from + (cell - from) / len * (EaseOut(elapsedMs / SlideMs) * len);
     }
+
+    /// <summary>m_tPulse.Start(200) (cubecraft_2.cpp:703): the guide's scale pulse after a refused placement, in milliseconds.</summary>
+    public const int PulseMs = 200;
+
+    /// <summary>
+    /// The guide's scale (CNifCubeGuide::vfunc_9) <paramref name="elapsedMs"/> after the pulse's start (Update,
+    /// cubecraft_2.cpp:1624-1640): in the first half 1 to 1.2 by <see cref="EaseOut"/>, in the second back to 1 by
+    /// Unk_C2Ease::FUN_1410af700 (@0x1410af700: 1 - sqrt(1 - t^2), t clamped to 0..1).
+    /// </summary>
+    public static float Pulse(float elapsedMs)
+    {
+        float r = elapsedMs / PulseMs;
+        if (r <= 0.5f) return 1f + 0.2f * EaseOut(r * 2f);
+        float t = MathF.Min((r - 0.5f) * 2f, 1f);
+        return 1.2f - 0.2f * (1f - MathF.Sqrt(1f - t * t));
+    }
 }

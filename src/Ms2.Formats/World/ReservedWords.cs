@@ -56,6 +56,8 @@ public sealed class ReservedWords
             ["$dungeonTitle"] = (_, a, _) => Atoi(a) == 0 ? "" : Lookup("stringfieldenterance", Atoi(a)),
             ["$script"] = (_, a, _) => ParseUInt64(a) == 0 ? "" : script?.Invoke(ParseUInt64(a)) ?? "",
             ["$itemPlural"] = (_, a, _) => Lookup(singular ? "itemname" : "itemnameplural", Atoi(a)),
+            // DEPARTURE: a slip of $itemPlural in the shipped German and Portuguese npc talks; the client's map has no such name and shows it raw
+            ["$itemPlayer"] = (_, a, _) => Lookup(singular ? "itemname" : "itemnameplural", Atoi(a)),
             ["$npcPlural"] = (_, a, _) => singular ? NpcDisplayName(Atoi(a)) : NpcDisplayName(Atoi(a), "npcnameplural"),
             ["$npcNamePlural"] = (_, a, _) => Lookup(singular ? "npcname" : "npcnameplural", Atoi(a)),
             // Rw_Maview @0x1416ff420 and Rw_ExternalWeb @0x1416ff670: the link words
@@ -78,7 +80,7 @@ public sealed class ReservedWords
     /// <summary>The names ReplaceValueWords knows.</summary>
     public static readonly string[] ValueWordNames =
     {
-        "$MyPCName", "$male", "$female", "$ppr", "$pp", "$pp2", "$MyPCHp", "$MyPCLevel", "$paneltyPrice", "$key",
+        "$MyPCName", "$MyPcName", "$male", "$malechateado", "$female", "$ppr", "$pp", "$pp2", "$MyPCHp", "$MyPCLevel", "$paneltyPrice", "$key",
         "$rouletteTotal", "$rouletteCurrent", "$roulettePrev",
     };
 
@@ -129,7 +131,11 @@ public sealed class ReservedWords
     string ValueWords(string s, string playerName, int? playerGender) => Replace(s, new Dictionary<string, Word>(StringComparer.Ordinal)
     {
         ["$MyPCName"] = (_, _, _) => playerName,
+        // DEPARTURE: a slip of $MyPCName in a shipped English and Portuguese world quest talk; the client's map is case sensitive and shows it raw
+        ["$MyPcName"] = (_, _, _) => playerName,
         ["$male"] = (t, _, _) => Gender(t, playerGender ?? LocalPlayerGender?.Invoke()),
+        // DEPARTURE: a slip in one Portuguese npc talk, "$malechateado:,female:chateada$", which the client shows raw
+        ["$malechateado"] = (_, _, _) => Gender("$male:chateado,female:chateada$", playerGender ?? LocalPlayerGender?.Invoke()),
         ["$female"] = (t, _, _) => Gender(t, playerGender ?? LocalPlayerGender?.Invoke()),
         ["$ppr"] = Ppr,
         ["$pp"] = Ppr,

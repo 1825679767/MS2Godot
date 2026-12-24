@@ -39,6 +39,10 @@ public sealed partial class GameTables
     /// other profile fields (CheckMaidName; the maid dialog's maxChars2).</summary>
     public int MaidDescLengthMin = 1, MaidDescLengthMax = 16;
 
+    /// <summary>Client::Constants PeriodOfMaidEmployment (+0x50d0, constantsblocks.cpp:965): the days one salary adds to a maid's
+    /// employment.</summary>
+    public int PeriodOfMaidEmployment = 30;
+
     Dictionary<int, MaidDescData> maidDescs;
     /// <summary>CMaidDescTable::Find (maid.cpp:505): the row of a maid id, null for none. With several string languages the
     /// first that has the row is used. Read on first use.</summary>

@@ -78,6 +78,11 @@ public sealed class CubeCellMap : ICubeCells
 
     public int Count => cubes.Count;
 
+    long revision;
+    /// <summary>Goes up whenever a cube comes, goes, hides or returns, a plot's owner changes or the house's height does: a
+    /// value counted over the cubes (<see cref="PlaceCount"/>) holds while it stays the same.</summary>
+    public long Revision => revision + Plots.Revision;
+
     /// <summary>The cubes with an entity position (the climb lookups' cubes).</summary>
     public int EntityCount => mapEntities.Count + cubeEntities.Count;
     public IEnumerable<KeyValuePair<(int X, int Y, int Z), Vector3>> Entities => mapEntities.Concat(cubeEntities);
@@ -87,6 +92,7 @@ public sealed class CubeCellMap : ICubeCells
     public bool AddMapCube(int key, CubeTraits t = default)
     {
         if (!cubes.TryAdd(key, MapCubeItem)) return false;
+        revision++;
         t.Placed = false;
         traits[key] = t;
         if (!groupKeys.TryGetValue(t.Group, out var set)) groupKeys[t.Group] = set = new HashSet<int>();
@@ -523,7 +529,7 @@ public sealed class CubeCellMap : ICubeCells
     /// <summary>
     /// FUN_1410d27c0 (@0x1410d27c0, :4603-4665): the first group in fd8's (ascending) order whose (group, field) plot is the
     /// owner's and that the field's UGC map has (<paramref name="groupRow"/>) gives the limit (<paramref name="limitOf"/>) and
-    /// the count: over the group's cells, each (x, y) once, the cubes 1 to the height above it that <paramref name="counts"/>
+    /// the count: over the group's cells, each (x, y) once from its lowest key, the cubes 1 to the height above it that <paramref name="counts"/>
     /// takes; the height is the house's indoors, the group's heightLimit outdoors. Without the map's table: 0 / 0 (false).
     /// True when the limit is above the count.
     /// </summary>
@@ -542,11 +548,13 @@ public sealed class CubeCellMap : ICubeCells
         if (row == null) return false;
         int height = indoor ? Height : heightOf(row);
         limit = limitOf(row);
-        var seen = new HashSet<(int, int)>();
+        // fd8's set is a std::set<int>: of a column's keys the client takes the smallest, ours holds them in the map's order
+        var columns = new Dictionary<int, int>();
         foreach (int key in groupKeys[best])
+            if (!columns.TryGetValue(key & 0xffff, out int first) || key < first) columns[key & 0xffff] = key;
+        foreach (int key in columns.Values)
         {
             var c = CubeCell.Unpack(key);
-            if (!seen.Add((c.X, c.Y))) continue;
             for (int h = 1; h <= height; h++)
                 if (TryCubeItemAtKey(CubeCell.Key(c.X, c.Y, c.Z + h), out var item) && counts(item.ItemId)) count++;
         }
@@ -649,6 +657,7 @@ public sealed class CubeCellMap : ICubeCells
         PlotMode = plotMode;
         Area = area;
         Height = height;
+        revision++;
         if (ownerChanged) OwnerChanged?.Invoke();
         if (hasInfo) ApplyArea();
     }
@@ -660,7 +669,7 @@ public sealed class CubeCellMap : ICubeCells
         if (m == null || m.Error != 0) return false;
         bool changed = false;
         if (m.Area is byte a && a != Area) { Area = a; changed = true; }
-        if (m.Height is byte h && h != Height) { Height = h; changed = true; }
+        if (m.Height is byte h && h != Height) { Height = h; revision++; changed = true; }
         if (changed) ApplyArea();
         return changed;
     }
@@ -816,6 +825,7 @@ public sealed class CubeCellMap : ICubeCells
     public bool SendAway(int key, int respawnTick, int serverTick)
     {
         if (!cubes.TryGetValue(key, out var item) || away.ContainsKey(key)) return false;
+        revision++;
         away[key] = (serverTick, unchecked((uint)(respawnTick - serverTick)), StaticSet(key), TransparencySet(key));
         visibleSet[key] = false;
         Changed?.Invoke(new CubeChange(CubeChangeKind.Away, key, item, 0f));
@@ -840,6 +850,7 @@ public sealed class CubeCellMap : ICubeCells
         {
             int key = back[i];
             away.Remove(key, out var was);
+            revision++;
             Restore(transparencySet, key, was.Transparency);
             Restore(staticSet, key, was.Static);
             visibleSet[key] = true;
@@ -1028,6 +1039,7 @@ public sealed class CubeCellMap : ICubeCells
         if (!keep && mapCells.TryGetValue(key, out var c) && !cubes.ContainsKey(key))
         {
             cubes[key] = MapCubeItem;
+            revision++;
             var t = mapTraits[key];
             t.Group = wasAway ? 0 : gone.Group;
             t.Floor = wasAway ? 0 : gone.Floor;
@@ -1145,6 +1157,7 @@ public sealed class CubeCellMap : ICubeCells
     void Remove(int key)
     {
         if (!cubes.Remove(key, out var item)) return;
+        revision++;
         notices.Remove(key);
         // :5203-5212: a cube attached to another leaves that cube's side map
         if (traits.Remove(key, out var t) && t.House != 0 && attached.TryGetValue(t.House, out var sides))
@@ -1178,6 +1191,7 @@ public sealed class CubeCellMap : ICubeCells
         if (cubes.ContainsKey(key)) return false;
         if (!itemExists(item.ItemId)) return false;
         cubes[key] = item;
+        revision++;
         var t = new CubeTraits { Placed = true, Group = group, Floor = floor, House = house, Rotation = rotation };
         if (item.ItemId != 0 && ItemDataOf?.Invoke(item.ItemId) is { } d)
         {
