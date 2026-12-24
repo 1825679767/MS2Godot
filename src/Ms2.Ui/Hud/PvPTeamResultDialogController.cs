@@ -225,7 +225,7 @@ public sealed class PvPTeamResultDialogController : UiController
     {
         string key = TypeName + "_" + itemId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (slots.Contains(key)) return key;
-        if (Host?.Model is not { } model || Tables == null || Item.Create(Tables.Items, itemId, 1) is not { } item) return "";
+        if (Host?.Model is not { } model || Tables == null || Item.CreatePlain(Tables.Items, itemId, 1) is not { } item) return "";
         item.SetCountClamped(amount);
         model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, RewardIconType, 0);
         slots.Add(key);

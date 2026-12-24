@@ -118,8 +118,9 @@ public static class ItemTradeRules
 
     /// <summary>
     /// FUN_140633e40 (itemsocketsystemutil.cpp:2422), CanTradeItem: the transfer's trade rule (reason 1), the gems
-    /// (reason 2), the enchant's IsEnabled (reason 1). False without a record. The GMS2 client (@0x1403ae220) first refuses a worn item that
-    /// loses a trade by it; the bag's items asked here are not worn, the tooltip's are (<see cref="ItemTooltip.SetNotExchange"/>).
+    /// (reason 2), the enchant's IsEnabled (reason 1). False without a record. The GMS2 client (@0x1403ae220) first refuses a preview of an
+    /// item id that would lose a trade when worn; the bag's items asked here are no previews, the tooltip's may be
+    /// (<see cref="ItemTooltip.SetNotExchange"/>).
     /// </summary>
     public static bool CanTrade(Item item, Func<int, ItemData> data, long now, out int reason)
     {

@@ -473,6 +473,7 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
                 rec.Socket = new ItemSocket { MaxSlot = socket.MaxSlot };          // FUN_14052b420(open count)
                 for (int i = 0; i < socket.Gems.Count; i++) rec.Socket.Gems.Add(new SocketGem());
                 equipItem.Record = rec;
+                equipItem.MadeFromId = true;
             }
         }
         CreateItemInfoSlot(IngredientEquipName, equipItem, icon, flags);

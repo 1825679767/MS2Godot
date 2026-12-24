@@ -219,12 +219,16 @@ public static class ItemLevels
     /// Lua CalcOHItemAdditionalLevel(low, high, low max, high max) of the two hands' levels is added, here
     /// <paramref name="oneHanded"/>, by default <see cref="OneHandedAdditionalLevel"/> with the data's <paramref name="locale"/>. Null when an item level is not known
     /// or a given <paramref name="oneHanded"/> returns null.
+    /// The GMS2 client (PC::vfunc_126 @0x140a4ad70, locale NA) divides nothing: with a one-handed weapon in slot 5, or one in
+    /// slot 4 while slot 5 gives no level, the script's level of the pair is added (slot 4's minimum only counts as one-handed, its
+    /// maximum always); else slot 5's levels.
     /// </summary>
     public static (uint Total, uint Additional)? Worn(IReadOnlyDictionary<int, Item> layer0, float divisor, string locale, Func<Item, bool> canUse,
         Func<int, int, int, int> unlimitedEnchant = null, Func<uint, uint, uint, uint, (int Min, int Max)?> oneHanded = null)
     {
         uint min = 0, max = 0, slot4Min = 0, slot5Min = 0, slot4Max = 0, slot5Max = 0;
         int oneHandedCount = 0;
+        bool right = false, left = false;
         foreach (var (slot, item) in layer0)
         {
             if (item == null || !canUse(item)) continue;
@@ -233,18 +237,23 @@ public static class ItemLevels
             if (slot == 4)
             {
                 slot4Min = nMin; slot4Max = nMax;
-                if (item.Data.EquipSubtype is 0x1f or 0x22) oneHandedCount++;
+                if (item.Data.EquipSubtype is 0x1f or 0x22) { oneHandedCount++; right = true; }
             }
             else if (slot == 5)
             {
                 slot5Min = nMin; slot5Max = nMax;
-                if (item.Data.EquipSubtype is 0x1f or 0x22) oneHandedCount++;
+                if (item.Data.EquipSubtype is 0x1f or 0x22) { oneHandedCount++; left = true; }
             }
             else
             {
                 min += nMin;
                 max += nMax;
             }
+        }
+        if (locale == "NA")
+        {
+            oneHandedCount = left || right && slot5Min == 0 ? 2 : 0;
+            if (!right) slot4Min = 0;
         }
         switch (oneHandedCount)
         {

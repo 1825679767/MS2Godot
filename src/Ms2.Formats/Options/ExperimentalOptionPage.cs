@@ -1252,7 +1252,7 @@ public static class ExperimentalOptionPage
             B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
                 "Full-length toasts, no repeat count. Applies at once."),
             B("original_inventory", "m_originalInventory", "Original windows",
-                "Bag, character, npc talk, item tooltips. Applies at next open."),
+                "Bag, shop, skills, chat, npc talk, tooltips, minimap and more."),
             B("system_cursor", "m_systemCursor", "System cursor",
                 "OS draws the game cursor (no lag). Applies at once."),
             Drop("cursor_size", "m_cursorSize", "Cursor size",

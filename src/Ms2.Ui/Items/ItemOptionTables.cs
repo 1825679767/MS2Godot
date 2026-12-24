@@ -187,6 +187,7 @@ public sealed partial class ItemOptionTables
         var t = new ItemOptionTables(packs, new(), new());
         bool built = store.Ensure(ConstantPiece, CacheConfig(packs), CacheBuild, t.IndexConstants);
         built |= store.Ensure(StaticPickPiece, CacheConfig(packs), CacheBuild, t.ParseStaticPicks);
+        built |= store.Ensure(StaticRowPiece, CacheConfig(packs), CacheBuild, t.IndexStaticRows);
         return store.Ensure(RandomPiece, CacheConfig(packs), CacheBuild, t.IndexRandoms) | built;
     }
 
@@ -195,7 +196,7 @@ public sealed partial class ItemOptionTables
     internal string CheckCache()
     {
         var r = ParseRandoms();
-        return Snapshot.Diff(Constants().All(), ParseConstants()) ?? Snapshot.Diff(Randoms().All(), r.Rows)
+        return Snapshot.Diff(Constants().All(), ParseConstants()) ?? Snapshot.Diff(Randoms().All(), r.Rows) ?? Snapshot.Diff(StaticRows().All(), ParseStaticRows())
             ?? (gms2Randoms == r.Gms2 ? null : "gms2Randoms");
     }
 

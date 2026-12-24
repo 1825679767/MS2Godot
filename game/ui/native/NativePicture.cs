@@ -1,5 +1,6 @@
-using System.Text.Json.Nodes;
+using System.Runtime.CompilerServices;
 using Godot;
+using Ms2.Swf;
 
 namespace Ms2Godot.Ui.Native;
 
@@ -134,7 +135,7 @@ public sealed partial class NativePictures
     readonly NativeArt art;
     readonly string movie;
     readonly Dictionary<(string Symbol, int Frame, Transform2D Place, int Nested, string Part, string Within, int Outer), NativePicture> cache = new();
-    readonly Dictionary<JsonObject, Kid[]> kids = new();
+    readonly List<PictureQuad> pieces = new();      // the ones of the picture being flattened
 
     public NativePictures(NativeArt art, string movie) { this.art = art; this.movie = movie; }
 
@@ -179,6 +180,9 @@ public sealed partial class NativePictures
     /// <summary>The pictures made so far (for the scene test).</summary>
     internal IEnumerable<(string Name, NativePicture Picture)> Made =>
         cache.Select(p => ($"{p.Key.Symbol} {p.Key.Frame} {p.Key.Place} {p.Key.Nested} {p.Key.Part} {p.Key.Within} {p.Key.Outer}", p.Value));
+
+    /// <summary>How many of them there are, without making their names.</summary>
+    public int MadeCount => cache.Count;
 
     /// <summary>Runs <paramref name="ask"/>, which asks for the pictures a window will draw, without making a texture.</summary>
     public void Prepare(Action<NativePictures> ask)
@@ -226,15 +230,30 @@ public sealed partial class NativePictures
         return t;
     }
 
+    /// <summary>How many times a symbol was walked into a picture so far (for the cost check).</summary>
+    internal int Flattened { get; private set; }
+
     NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to,
         Vector2? fit = null, int outer = 0)
     {
         var p = new NativePicture();
         if (Found(symbol) is { } f)
-            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame, Fit = fit }.Symbol(f.Scope, f.Id, within == null ? frame : outer, place, place, Colors.White, false, null, null, 0);
+            Walk(new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame, Fit = fit }, f.Scope, f.Id, within == null ? frame : outer, place);
         else p.Left.Add("no symbol " + symbol);
         return p;
     }
+
+    /// <summary>Walks the symbol into the walker's picture, whose list is then as long as its pieces.</summary>
+    void Walk(Walker w, UiScope scope, int id, int frame, Transform2D place)
+    {
+        Flattened++;
+        pieces.Clear();
+        w.Symbol(scope, id, frame, place, place, Colors.White, false, null, null, 0);
+        w.To.Quads.AddRange(pieces);
+    }
+
+    LayoutSymbol Read(string symbol) => Found(symbol) is { } f ? f.Scope.Read(f.Id) : null;
+    static string ClassOf(UiScope scope, LayoutSymbol.Child k) => k.Class ?? (k.Id < 0 ? null : scope.Read(k.Id)?.Class);
 
     readonly Dictionary<string, (UiScope Scope, int Id)?> found = new();
     (UiScope Scope, int Id)? Found(string symbol) => found.TryGetValue(symbol, out var f) ? f : found[symbol] = art.Find(movie, symbol);
@@ -249,22 +268,21 @@ public sealed partial class NativePictures
     /// <summary>How the symbol's first frame places a child, null when it has none of that name.</summary>
     public Transform2D? TransformOf(string symbol, string child)
     {
-        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
-            foreach (var k in Kids(sym)) if (k.Name == child && k.First == 0) return k.Xf;
+        foreach (var k in Read(symbol)?.Children ?? [])
+            if (k.Name == child && k.First == 0) return NativeArt.Matrix(k.Place);
         return null;
     }
 
     /// <summary>How a frame of the symbol (from 0) places a child, null when that frame has none of that name.</summary>
     public Transform2D? TransformAt(string symbol, string child, int frame)
     {
-        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
-        foreach (var k in Kids(sym))
+        foreach (var k in Read(symbol)?.Children ?? [])
         {
             if (k.Name != child || k.First > frame || k.Last < frame) continue;
-            var xf = k.Xf;
-            foreach (var mv in k.Moves ?? [])
-                if (mv.Frame <= frame && mv.Xf is { } to) xf = to;
-            return xf;
+            var xf = k.Place;
+            foreach (var mv in k.Moves)
+                if (mv.Frame <= frame && mv.Place is { } to) xf = to;
+            return NativeArt.Matrix(xf);
         }
         return null;
     }
@@ -272,14 +290,14 @@ public sealed partial class NativePictures
     /// <summary>The colour a frame of the symbol (from 0) gives a child, null when that frame has none of that name.</summary>
     public Color? ColorAt(string symbol, string child, int frame)
     {
-        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
-        foreach (var k in Kids(sym))
+        if (Read(symbol) is not { } sym) return null;
+        foreach (var k in sym.Children)
         {
             if (k.Name != child || k.First > frame || k.Last < frame) continue;
-            var color = k.Color.Mul;
-            foreach (var mv in k.Moves ?? [])
-                if (mv.Frame <= frame && mv.Color is { } to) color = to.Mul;
-            return color;
+            var color = k.Color;
+            foreach (var mv in k.Moves)
+                if (mv.Frame <= frame && mv.Color is { } to) color = to;
+            return NativeArt.Mul(color);
         }
         return null;
     }
@@ -287,18 +305,18 @@ public sealed partial class NativePictures
     /// <summary>The colour the symbol gives its first child that is a <paramref name="cls"/>, null when it has none.</summary>
     public Color? ColorOf(string symbol, string cls)
     {
-        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
-            foreach (var k in Kids(sym))
-                if ((k.Class ?? (k.Id < 0 ? null : (string)f.Scope.Symbol(k.Id)?["class"])) == cls) return k.Color.Mul;
+        if (Found(symbol) is { } f)
+            foreach (var k in f.Scope.Read(f.Id)?.Children ?? [])
+                if (ClassOf(f.Scope, k) == cls) return NativeArt.Mul(k.Color);
         return null;
     }
 
     /// <summary>The box a child of the symbol's first frame takes, null when it has none of that name.</summary>
     public Rect2? BoundsOf(string symbol, string child)
     {
-        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
-            foreach (var k in Kids(sym))
-                if (k.Name == child && k.First == 0 && k.Id >= 0 && UiBuilder.Rc(f.Scope.Symbol(k.Id)?["bounds"]) is { } b) return k.Xf * b;
+        if (Found(symbol) is { } f)
+            foreach (var k in f.Scope.Read(f.Id)?.Children ?? [])
+                if (k.Name == child && k.First == 0 && k.Id >= 0) return NativeArt.Matrix(k.Place) * NativeArt.Box(f.Scope.Read(k.Id)?.Bounds);
         return null;
     }
 
@@ -306,18 +324,18 @@ public sealed partial class NativePictures
     /// of its own can only be reached this way.</summary>
     public int FramesOf(string symbol, string child)
     {
-        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
-            foreach (var k in Kids(sym))
-                if (k.Name == child && k.First == 0) return k.Id < 0 ? Timeline(k.Class).Frames : (int?)f.Scope.Symbol(k.Id)?["timeline"]?["frames"] ?? 1;
+        if (Found(symbol) is { } f)
+            foreach (var k in f.Scope.Read(f.Id)?.Children ?? [])
+                if (k.Name == child && k.First == 0) return k.Id < 0 ? Timeline(k.Class).Frames : f.Scope.Read(k.Id)?.Frames ?? 1;
         return 0;
     }
 
     /// <summary>The class of a named child, null when it has none: the number in a generated name differs between the data sets.</summary>
     public string ClassOf(string symbol, string child)
     {
-        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
-            foreach (var k in Kids(sym))
-                if (k.Name == child && (k.Class ?? (k.Id < 0 ? null : (string)f.Scope.Symbol(k.Id)?["class"])) is { } c) return c;
+        if (Found(symbol) is { } f)
+            foreach (var k in f.Scope.Read(f.Id)?.Children ?? [])
+                if (k.Name == child && ClassOf(f.Scope, k) is { } c) return c;
         return null;
     }
 
@@ -358,7 +376,7 @@ public sealed partial class NativePictures
         if (p == null)
         {
             if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
-            var natural = Found(symbol) is { } f && UiBuilder.Rc(f.Scope.Symbol(f.Id)?["bounds"]) is { } b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
+            var natural = NativeArt.Box(Read(symbol)?.Bounds) is var b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
             p = Flatten(symbol, frame, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
             stretched[symbol] = new Stretched(part, -1 - frame, w, h, p, last);
             stretchedCount++;
@@ -392,7 +410,7 @@ public sealed partial class NativePictures
 
     /// <summary>The parts asked of a symbol that has children, where no picture made so far took one of them: a name the symbol does not
     /// have (for the scene test).</summary>
-    internal IEnumerable<string> Unknown => cache.Where(p => p.Key.Part != null && Found(p.Key.Symbol) is { } f && Kids(f.Scope.Symbol(f.Id)).Length > 0)
+    internal IEnumerable<string> Unknown => cache.Where(p => p.Key.Part != null && Read(p.Key.Symbol) is { Children.Length: > 0 })
         .GroupBy(p => (p.Key.Symbol, p.Key.Part, p.Key.Within)).Where(g => !g.Any(p => p.Value.Took)).Select(g => $"{g.Key.Symbol} {g.Key.Part} {g.Key.Within}".TrimEnd());
 
     /// <summary>The frames of a part's state: the label's, and the one its animation rests at.</summary>
@@ -417,64 +435,27 @@ public sealed partial class NativePictures
         return t;
     }
 
-    struct Move { public int Frame; public Transform2D? Xf; public NativeArt.ColorXf? Color; public bool? Visible, Grey; }
-
-    /// <summary>A child of a sprite's timeline, read once: an effect asks for each of its frames.</summary>
-    sealed class Kid
+    /// <summary>A shape's paths as rectangles in their colours and its fills' matrices, worked out once for every picture (of any
+    /// window) that has the shape in it. A path that no rectangle draws has no box.</summary>
+    sealed class Filled
     {
-        public string Name, Class;
-        public int Id = -1, Depth, First, Last, Clip = -1;
-        public bool Visible, Add, Grey;
-        public Transform2D Xf;
-        public NativeArt.ColorXf Color;
-        public JsonNode Filters;
-        public Move[] Moves;
+        public (Color Color, Rect2? Box)[] Paths;
+        public Transform2D[] Fills;
+
+        static readonly ConditionalWeakTable<LayoutSymbol, Filled> made = new();
+        public static Filled Of(LayoutSymbol shape) => made.GetValue(shape, static s => new Filled
+        {
+            Paths = Array.ConvertAll(s.Paths, static p => (UiBuilder.ParseColor(p.Fill, Colors.White), ShapeDraw.FillRect(Points(p)))),
+            Fills = Array.ConvertAll(s.Fills, static f => new Transform2D(new Vector2(f.Place.A, f.Place.B) / 20f, new Vector2(f.Place.C, f.Place.D) / 20f,
+                new Vector2(f.Place.X, f.Place.Y))),
+        });
     }
 
-    Kid[] Kids(JsonObject sprite)
+    static Vector2[] Points(in LayoutSymbol.Path p)
     {
-        if (kids.TryGetValue(sprite, out var list)) return list;
-        var children = sprite["timeline"]?["children"] as JsonArray;
-        list = new Kid[children?.Count ?? 0];
-        for (int i = 0; i < list.Length; i++)
-        {
-            var c = children[i];
-            var moves = c["moves"] as JsonArray;
-            var k = list[i] = new Kid
-            {
-                Name = (string)c["name"], Class = (string)c["class"], Id = (int?)c["id"] ?? -1, Depth = (int?)c["depth"] ?? 0,
-                First = (int?)c["first"] ?? 0, Last = (int?)c["last"] ?? int.MaxValue, Clip = (int?)c["clipDepth"] ?? -1,
-                Visible = (bool?)c["visible"] != false, Add = (int?)c["blend"] == 8,   // SWF blend mode 8: add
-                Xf = NativeArt.Matrix(c["matrix"]), Color = NativeArt.ColorXf.From(c["color"]), Filters = c["filters"], Grey = TakesColour(c["filters"]),
-                Moves = new Move[moves?.Count ?? 0],
-            };
-            for (int j = 0; j < k.Moves.Length; j++)
-            {
-                var m = moves[j];
-                k.Moves[j] = new Move
-                {
-                    Frame = (int)m["frame"], Xf = (bool?)m["hasMatrix"] == true ? NativeArt.Matrix(m["matrix"]) : null,
-                    Color = m["color"] is { } mc ? NativeArt.ColorXf.From(mc) : null, Visible = (bool?)m["visible"],
-                    Grey = m["filters"] is { } mf ? TakesColour(mf) : null,
-                };
-            }
-        }
-        // a stable order: what the timeline places at one depth stays in its order
-        return kids[sprite] = list.OrderBy(k => k.Depth).ToArray();
-    }
-
-    /// <summary>Whether a colour matrix is among the filters that gives red, green and blue the same.</summary>
-    static bool TakesColour(JsonNode filters)
-    {
-        if (filters is not JsonArray list) return false;
-        foreach (var f in list)
-        {
-            if ((string)f["type"] != "colorMatrix" || f["matrix"] is not JsonArray { Count: 20 } m) continue;
-            bool same = true;
-            for (int i = 0; i < 5; i++) same &= NativeArt.Num(m[i], 0) == NativeArt.Num(m[5 + i], 0) && NativeArt.Num(m[i], 0) == NativeArt.Num(m[10 + i], 0);
-            if (same) return true;
-        }
-        return false;
+        var pts = new Vector2[p.Points.Length / 2];
+        for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(p.Points[2 * i], p.Points[2 * i + 1]);
+        return pts;
     }
 
     /// <summary>A scale-9 sprite's grid at one placement: the placement's lengths stretch the grid, its turn stays outside.</summary>
@@ -507,10 +488,11 @@ public sealed partial class NativePictures
 
         public void Symbol(UiScope scope, int id, int frame, Transform2D xf, Transform2D own, Color mul, bool add, Grid grid, Rect2? clip, int depth)
         {
-            var sym = scope.Symbol(id);
+            var sym = scope.Read(id);
             if (sym == null || depth > MaxDepth) return;
-            if (UiBuilder.Rc(sym["scale9"]) is { } g && g.Size.X > 0 && g.Size.Y > 0 && UiBuilder.Rc(sym["bounds"]) is { } b)
+            if (NativeArt.Box(sym.Scale9) is var g && g.Size.X > 0 && g.Size.Y > 0)
             {
+                var b = NativeArt.Box(sym.Bounds);
                 // as in the view: a grid ends the reach of the grid around it, and maps by its sprite's own scale only
                 grid = null;
                 float sx = own.X.Length(), sy = own.Y.Length();
@@ -522,17 +504,17 @@ public sealed partial class NativePictures
                         Shift = b.Position * new Vector2(sx, sy) - b.Position,
                     };
             }
-            switch ((string)sym["kind"])
+            switch (sym.Kind)
             {
-                case "shape": Shape(sym, scope, xf, mul, add, grid, clip); break;
-                case "sprite": Sprite(sym, scope, frame, xf, mul, add, grid, clip, depth); break;
+                case LayoutSymbol.Kinds.Shape: Shape(sym, scope, xf, mul, add, grid, clip); break;
+                case LayoutSymbol.Kinds.Sprite: Sprite(sym, scope, frame, xf, mul, add, grid, clip, depth); break;
             }
         }
 
-        void Sprite(JsonObject sym, UiScope scope, int frame, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip, int depth)
+        void Sprite(LayoutSymbol sym, UiScope scope, int frame, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip, int depth)
         {
             List<(int Until, Rect2 Rect)> masks = null;
-            foreach (var c in Owner.Kids(sym))
+            foreach (var c in sym.Children)
             {
                 if (c.First > frame || c.Last < frame) continue;
                 if (depth == 0 && Within != null && c.Name != Within) continue;
@@ -541,17 +523,18 @@ public sealed partial class NativePictures
                     if (Keep != null && (c.Depth < From || c.Depth > UpTo || !Keep(c.Name, c.Class))) continue;
                     To.Took = true;
                 }
-                var m = c.Xf;
+                var placed = c.Place;
                 var col = c.Color;
                 bool visible = c.Visible, takes = c.Grey, before = grey;
                 foreach (var mv in c.Moves)
                 {
                     if (mv.Frame > frame) break;
-                    if (mv.Xf is { } mx) m = mx;
+                    if (mv.Place is { } mx) placed = mx;
                     if (mv.Color is { } mc) col = mc;
                     if (mv.Visible is { } v) visible = v;
                     if (mv.Grey is { } g) takes = g;
                 }
+                var m = NativeArt.Matrix(placed);
                 var childScope = scope;
                 int id = c.Id;
                 // an image a movie exports, placed by its name (the "new" mark's icon_new.png): the sprite's own movie is asked
@@ -563,9 +546,9 @@ public sealed partial class NativePictures
                     else if (c.Class != null && Owner.art.Assets.ExportedImageRegion(scope.MovieKey, Owner.movie, c.Class) is { File: not null } named) image = named;
                     else { if (c.Class != null) To.Left.Add("no class " + c.Class); continue; }
                 }
-                var cs = image == null ? childScope.Symbol(id) : null;
+                var cs = image == null ? childScope.Read(id) : null;
                 if (cs == null && image == null && (image = childScope.AtlasPiece(id)) == null) continue;
-                if (depth == 0 && Fit is { } fit && cs != null && UiBuilder.Rc(cs["bounds"]) is { } natural && natural.HasArea())
+                if (depth == 0 && Fit is { } fit && cs != null && NativeArt.Box(cs.Bounds) is var natural && natural.HasArea())
                 {
                     var k = fit / natural.Size;
                     m = new Transform2D(new Vector2(k.X, 0), new Vector2(0, k.Y), -natural.Position * k);
@@ -573,76 +556,75 @@ public sealed partial class NativePictures
                 var at = xf * m;
                 if (c.Clip >= 0)
                 {
-                    Rect2? box = image is { } mask ? new Rect2(Vector2.Zero, mask.Region.Size) : cs["bounds"] is { } bounds ? UiBuilder.Rc(bounds) : null;
+                    Rect2? box = image is { } mask ? new Rect2(Vector2.Zero, mask.Region.Size) : cs.Bounds != null ? NativeArt.Box(cs.Bounds) : null;
                     if (box is not { } mb || !Straight(at)) { To.Left.Add("mask"); continue; }
                     (masks ??= new()).Add((c.Clip, (at * mb).Abs()));
                     continue;
                 }
-                if (!visible || col.Mul.A <= 0) continue;
+                if (!visible || col.MulA <= 0) continue;
+                bool childAdd = add || c.Blend == 8;       // SWF blend mode 8: add
                 // an additive light painted over by one colour: the lights of the packs are white, so that colour is what is left
-                if ((add || c.Add) && col.Mul is { R: 0, G: 0, B: 0 } && col.Add.A == 0) { col.Mul = new Color(col.Add, col.Mul.A); col.Add = new Color(0, 0, 0, 0); }
-                if (col.Add != new Color(0, 0, 0, 0)) To.Left.Add(c.Name is { Length: > 0 } ? $"colour offset on {c.Name}" : $"colour offset at depth {c.Depth}");
+                if (childAdd && col is { MulR: 0, MulG: 0, MulB: 0, AddA: 0 }) col = new(col.AddR / 255, col.AddG / 255, col.AddB / 255, col.MulA, 0, 0, 0, 0);
+                if (col.AddR != 0 || col.AddG != 0 || col.AddB != 0 || col.AddA != 0) To.Left.Add(c.Name is { Length: > 0 } ? $"colour offset on {c.Name}" : $"colour offset at depth {c.Depth}");
+                var tint = mul * NativeArt.Mul(col);
                 var cut = clip;
                 if (masks != null)
                     foreach (var (until, rect) in masks)
                         if (c.Depth <= until) cut = cut is { } old ? old.Intersection(rect) : rect;
-                bool childAdd = add || c.Add;
-                if (cs != null && (string)cs["kind"] == "text")
+                if (cs is { Kind: LayoutSymbol.Kinds.Text })
                 {
-                    if (UiBuilder.Rc(cs["bounds"]) is { } tb)
-                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters), (string)cs["text"]?["initial"] ?? "")
-                        {
-                            Turned = at.X.Y != 0 || at.Y.X != 0 ? (tb, at) : null,
-                            Margins = new Vector2(UiBuilder.F(cs["text"]?["leftMargin"], 0), UiBuilder.F(cs["text"]?["rightMargin"], 0)),
-                        });
+                    if (cs.Bounds == null) continue;
+                    var tb = NativeArt.Box(cs.Bounds);
+                    To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs.Text, c.Filters), (string)cs.Text?["initial"] ?? "")
+                    {
+                        Turned = at.X.Y != 0 || at.Y.X != 0 ? (tb, at) : null,
+                        Margins = new Vector2(UiBuilder.F(cs.Text?["leftMargin"], 0), UiBuilder.F(cs.Text?["rightMargin"], 0)),
+                    });
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };
                 grey |= takes;
-                if (image is { } im) { Bitmap(null, im.File, im.Region, Transform2D.Identity, at, mul * col.Mul, childAdd, inner, cut); grey = before; continue; }
-                int frames = Nested == 0 ? 1 : (int?)cs["timeline"]?["frames"] ?? 1;
-                Symbol(childScope, id, depth == 0 && Within != null ? Frame : frames > 1 ? Nested % frames : 0, at, m, mul * col.Mul, childAdd, inner, cut, depth + 1);
+                if (image is { } im) { Bitmap(null, im.File, im.Region, Transform2D.Identity, at, tint, childAdd, inner, cut); grey = before; continue; }
+                int frames = Nested == 0 ? 1 : cs.Frames;
+                Symbol(childScope, id, depth == 0 && Within != null ? Frame : frames > 1 ? Nested % frames : 0, at, m, tint, childAdd, inner, cut, depth + 1);
                 grey = before;
             }
         }
 
         static bool Straight(Transform2D t) => Math.Abs(t.X.Y) < 1e-4f && Math.Abs(t.Y.X) < 1e-4f;
 
-        void Shape(JsonObject sym, UiScope scope, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip)
+        void Shape(LayoutSymbol sym, UiScope scope, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip)
         {
-            if (sym["paths"] is JsonArray paths)
-                foreach (var p in paths)
-                {
-                    var color = UiBuilder.ParseColor((string)p["fill"], Colors.White) * mul;
-                    if (color.A < 1.5f / 255) continue;      // hit areas
-                    var a = (JsonArray)p["pts"];
-                    var pts = new Vector2[a.Count / 2];
-                    for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(NativeArt.Num(a[2 * i], 0), NativeArt.Num(a[2 * i + 1], 0));
-                    if (ShapeDraw.FillRect(pts) is not { } r) { To.Left.Add("polygon"); continue; }
-                    r = r.Abs();
-                    if (grid != null)
-                    {
-                        var gr = (grid.Inner * r).Abs();
-                        Vector2 p0 = grid.Point(gr.Position.X, gr.Position.Y), p1 = grid.Point(gr.End.X, gr.End.Y);
-                        Put(null, null, default, new Rect2(p0, p1 - p0), grid.Outer, color, add, clip);
-                    }
-                    else Put(null, null, default, r, xf, color, add, clip);
-                }
-            if (sym["bitmaps"] is not JsonArray fills) return;
-            foreach (var f in fills)
+            var filled = Filled.Of(sym);
+            foreach (var (fill, box) in filled.Paths)
             {
+                var color = fill * mul;
+                if (color.A < 1.5f / 255) continue;      // hit areas
+                if (box is not { } r) { To.Left.Add("polygon"); continue; }
+                r = r.Abs();
+                if (grid != null)
+                {
+                    var gr = (grid.Inner * r).Abs();
+                    Vector2 p0 = grid.Point(gr.Position.X, gr.Position.Y), p1 = grid.Point(gr.End.X, gr.End.Y);
+                    Put(null, null, default, new Rect2(p0, p1 - p0), grid.Outer, color, add, clip);
+                }
+                else Put(null, null, default, r, xf, color, add, clip);
+            }
+            for (int i = 0; i < sym.Fills.Length; i++)
+            {
+                int id = sym.Fills[i].Bitmap;
                 Texture2D tex = null;
                 string file = null;
                 Rect2 region;
-                if (scope.AtlasPiece((int)f["id"]) is { } piece) (file, region) = piece;
+                if (scope.AtlasPiece(id) is { } piece) (file, region) = piece;
                 else if (Owner.preparing) { To.NeedsTexture = true; continue; }
-                else if (scope.Bitmap((int)f["id"]) is { } whole)
+                else if (scope.Bitmap(id) is { } whole)
                 {
                     (tex, region) = whole;
-                    Owner.pages[file = scope.AtlasFile((int)f["id"])] = tex;
+                    Owner.pages[file = scope.AtlasFile(id)] = tex;
                 }
                 else { To.Left.Add("no bitmap"); continue; }
-                Bitmap(tex, file, region, ShapeNode.FillMatrix(f["matrix"]), xf, mul, add, grid, clip);
+                Bitmap(tex, file, region, filled.Fills[i], xf, mul, add, grid, clip);
             }
         }
 
@@ -698,7 +680,7 @@ public sealed partial class NativePictures
                     q.Dst = d;
                 }
             }
-            if (q.Dst.Size.X != 0 && q.Dst.Size.Y != 0) To.Quads.Add(q);
+            if (q.Dst.Size.X != 0 && q.Dst.Size.Y != 0) Owner.pieces.Add(q);
         }
     }
 }

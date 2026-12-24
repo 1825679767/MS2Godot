@@ -71,6 +71,15 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     /// </summary>
     public bool ServerListEnabled = true;
     /// <summary>
+    /// m_regionlist's enabled and visible, or null where the client leaves the button alone. The global client's OnLoadComplete sets
+    /// it with region 2 and feature 2 (Develop), and there shows m_serverlist only for region 0; both buttons run the same handler.
+    /// </summary>
+    public bool? RegionListEnabled;
+
+    /// <summary><see cref="RegionListEnabled"/> and <see cref="ServerListEnabled"/> for the data's region (GameOptionLocale.RegionId)
+    /// and its Develop feature: only global data (2) has the region button in the server button's place.</summary>
+    public static (bool? Region, bool Server) ListButtonsFor(int region, bool develop) => region == 2 ? (develop, false) : (null, true);
+    /// <summary>
     /// The platform's vfunc_1 is set, as on the KMS client's Nexon Korea platform (4; CreateClientPlatform makes it for
     /// country 0, ms2clientplatform.cpp:26-44): the server list button goes to the lobby's server scene (FUN_1418f11c0
     /// :1432-1440, m_1d4 0x620001a). Unset (the Tencent platform, 0) it quits to the login scene (m_1d4 0x6200009). The host
@@ -208,6 +217,11 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         {
             Host.Set(server, "enabled", ServerListEnabled);
             Host.Set(server, "visible", ServerListEnabled);
+        }
+        if (RegionListEnabled is { } on && Host.Get(Host.Entity, "m_regionlist") is { } region)
+        {
+            Host.Set(region, "enabled", on);
+            Host.Set(region, "visible", on);
         }
     }
 

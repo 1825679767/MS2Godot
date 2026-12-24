@@ -107,6 +107,39 @@ public class HomeReturnTests
     }
 
     [Test]
+    public void TheHomeInfoLeaveIsTheSystemMenusOnKoreanData()
+    {
+        foreach (bool player in new[] { false, true })
+        foreach (int mode in new[] { 0, 1, 2, 3 })
+        foreach (bool changed in new[] { false, true })
+        foreach (int map in new[] { 0, 2000062 })
+            Assert.That(LeaveFromHomeInfo(false, player, mode, changed, map), Is.EqualTo(LeaveHome(player, mode, changed, map)));
+    }
+
+    [Test]
+    public void TheHomeInfoLeaveOnGlobalDataAlwaysAsksAndSendsModeThree()
+    {
+        // 0x140a07cf0: no mode 1, no save question and no leave without a box
+        foreach (int mode in new[] { 0, 1, 2, 3 })
+        foreach (bool changed in new[] { false, true })
+        foreach (int map in new[] { 0, 2000062 })
+            Assert.That(LeaveFromHomeInfo(true, true, mode, changed, map),
+                Is.EqualTo(new Leave(mode == 2 ? 0x877 : 0x876, null, map, 3, false, false)), $"mode {mode} changed {changed} map {map}");
+    }
+
+    [Test]
+    public void TheLeaveBoxNamesThePlace()
+    {
+        string Text(Leave l, string last = "back?") => BoxText(l, id => id == 0x876 ? "back to {0}?" : last, key => key, id => "map " + id);
+        Assert.That(Text(new Leave(0x876, null, 5, 3, false, false)), Is.EqualTo("back to map 5?"));
+        Assert.That(Text(new Leave(0x876, null, 0, 3, false, false)), Is.EqualTo("back to ?"), "no place: the empty name, never the raw mark");
+        Assert.That(Text(new Leave(0x877, null, 0, 1, false, false)), Is.EqualTo("back?"));
+        Assert.That(Text(new Leave(0x877, null, 5, 3, false, false), "off to {0}?"), Is.EqualTo("off to map 5?"));
+        Assert.That(Text(new Leave(0x877, null, 0, 3, false, false), "off to {0}?"), Is.EqualTo("off to ?"), "the second text's mark neither");
+        Assert.That(Text(new Leave(0, "k", 0, 3, false, true)), Is.EqualTo("k"));
+    }
+
+    [Test]
     public void TheHomeTextsAreTheReturnableStrings()
     {
         Assert.That(Ms2.Formats.Text.CommonStringIds.Key(InvalidState), Is.EqualTo("s_home_returnable_invalid_state"));

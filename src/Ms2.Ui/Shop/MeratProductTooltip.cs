@@ -38,6 +38,7 @@ public static class MeratProductTooltip
         if (data == null) return null;
         var item = CreateItem(data, ItemGrade(model.Tables, u.ItemId));
         var rec = item.Record ??= NewRecord(item);
+        item.MadeFromId = true;
         if (music && u.Music is { } m)
         {
             rec.HasMusic = true;
@@ -67,6 +68,7 @@ public static class MeratProductTooltip
         var item = Item.Create(data, grade);
         if (!data.IsScoreItem) return item;
         item.Record = NewRecord(item);
+        item.MadeFromId = true;
         item.Record.RemainUses = data.MusicPlayCount;
         item.Record.HasMusic = data.CustomNote;
         return item;

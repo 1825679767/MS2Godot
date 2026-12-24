@@ -151,6 +151,28 @@ public class SystemMenuTests
         Assert.That(SystemMenuController.LeaveButtonText(8, Common), Is.Not.Null, "no name formats with \"\" as the client's empty string");
     }
 
+    /// <summary>The global client's leave texts (0x140e67490, 0x140e676f0): the survival map types 15 and 16 have the entry and one text
+    /// each for the button and the box; Korean data keeps the numbered keys and no entry.</summary>
+    [Test]
+    [GameData]
+    public void TheSurvivalMapsHaveOneLeaveTextOnGlobalData()
+    {
+        Load();   // fills tables
+        bool global = LobbyFeatures.RegionOf(packs) == 2;
+        string Common(string k) => tables.Common(k);
+        foreach (int type in new[] { 15, 16 })
+        {
+            Assert.That(SystemMenuController.HasLeaveEntry(type), Is.False);
+            Assert.That(SystemMenuController.HasLeaveEntry(type, true), Is.True);
+            string button = SystemMenuController.LeaveButtonText(type, Common, global: global);
+            string box = SystemMenuController.LeaveBoxText(type, i => tables.Common(i), Common, "NAME", false, global);
+            Assert.That(button, Is.EqualTo(Common(global ? "s_room_exit_maple_survival" : "s_room_exit_name_" + type)), $"button {type}");
+            Assert.That(box, Is.EqualTo(global ? Common("s_room_exit_msg_maple_survival")
+                : Ms2.Quest.ClientFormat.Format(Common("s_room_exit_msg_" + type) ?? "", "NAME")), $"box {type}");
+            if (global) Assert.That(new[] { button, box }, Has.All.Not.Empty.And.All.Not.Null, $"map type {type}");
+        }
+    }
+
     /// <summary>OnLeaveFieldClick: no field data shows no box and sends nothing.</summary>
     [Test]
     [GameData]

@@ -34,7 +34,7 @@ public sealed partial class ItemTooltip
         if ((Flags & 0x40) == 0) Data["itemMovie"] = Tables.TooltipMovie(d);       // SetItemMovie(int) (:2855)
         SetHousingSetItem(itemId);                                                // FUN_1409c8df0
         Data["iconPath"] = d.IconPath;                                            // FUN_1409d5770
-        var made = Item.Create(d, rank);
+        var made = Item.CreatePlain(d, rank);
         if (made != null)                                                         // FUN_1409d5860: SetItemSellPrice of a new CItem at the rank
         {
             SetSellPrice(made);

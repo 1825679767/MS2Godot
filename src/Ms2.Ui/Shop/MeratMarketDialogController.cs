@@ -64,6 +64,8 @@ public sealed partial class MeratMarketDialogController : UiController
     /// <summary>A GMS2 connection: its server answers neither the sale settings (0x6b) nor the ads (0x67) of the MeretMarket request
     /// (its handler has no case for either mode), so those two are not sent and the limited tab waits on no answer.</summary>
     public bool Gms2;
+    /// <summary>What decides whether an item is for the player: which rows are greyed out and which figure wears it.</summary>
+    public MeratWeaponFilter WeaponFilter;
     /// <summary>The feature switches: 0x108 (the home tab layout), 0xec (the model house button).</summary>
     public Func<int, bool> Feature = _ => false;
     bool Shutdown(int content) => Model?.IsContentShutdown(content) == true;
@@ -486,51 +488,15 @@ public sealed partial class MeratMarketDialogController : UiController
         }
     }
 
-    /// <summary>
-    /// SplitEquipItems (@0x1412f7590) -> FUN_141b48a20 (uiugcitemeditdialog.cpp:2348) with no item data: for the local player,
-    /// the side (nResult) is the player's gender at the first item that passes the weapon filter and has that gender, else the
-    /// other gender after any item that fails it; the items match when that side is not the other gender or every item
-    /// looked at allows both. An item that passes the filter goes to <paramref name="matched"/> when it has the player's gender
-    /// or the items match, else to <paramref name="others"/>. The filter (WeaponType::FUN_140ebb780, uimeratmarketcommon.cpp:101)
-    /// has its two weapon categories 0 in this client (the ctor's FUN_140ebb730 sets none), so it is IsJobRecommended and
-    /// IsGenderAllowed.
-    /// </summary>
+    /// <summary>SplitEquipItems (@0x1412f7590) -> FUN_141b48a20 with no item data, for the local player and
+    /// <see cref="WeaponFilter"/>: <see cref="Hud.ItemPackagePreview.SplitEquips"/>.</summary>
     void SplitEquipItems(List<ItemData> items, List<ItemData> matched, List<ItemData> others) => SplitEquipItems(null, items, matched, others);
 
-    /// <summary>FUN_141b48a20 with item data (<paramref name="data"/>, PreviewBoxProduct's box): a data with a job limit
-    /// (ItemLimit::HasJobLimit) gives the player's gender when the player passes the filter for it, else the other one; a data
-    /// with a gender limit gives that gender; either way the items match only on the player's gender. A data with neither
-    /// falls back to the items as <see cref="SplitEquipItems(List{ItemData}, List{ItemData}, List{ItemData})"/> does.</summary>
+    /// <summary>FUN_141b48a20 with item data (<paramref name="data"/>, PreviewBoxProduct's box).</summary>
     void SplitEquipItems(ItemData data, List<ItemData> items, List<ItemData> matched, List<ItemData> others)
     {
         if (!Model.HasLocalPlayer) return;
-        int gender = Model.Player.Gender, other = gender == 0 ? 1 : 0, job = Model.Player.JobGroup;
-        bool Passes(ItemData d) => d.IsJobRecommended(job) && d.IsGenderAllowed(gender);
-        int side = 2;
-        bool match;
-        if (data != null && (data.HasJobLimit || data.GenderLimit != 2))
-        {
-            side = data.HasJobLimit ? (Passes(data) ? gender : other) : data.GenderLimit;
-            match = side == gender;
-        }
-        else
-        {
-            bool allAny = true;
-            foreach (var d in items)
-            {
-                if (d == null) continue;
-                if (d.GenderLimit != 2) allAny = false;
-                if (Passes(d)) { if (gender == d.GenderLimit) { side = gender; break; } }
-                else side = other;
-            }
-            match = side != other || allAny;
-        }
-        foreach (var d in items)
-        {
-            if (d == null) continue;
-            if (Passes(d) && (gender == d.GenderLimit || match)) matched.Add(d);
-            else others.Add(d);
-        }
+        Hud.ItemPackagePreview.SplitEquips(data, items, matched, others, Model.Player.Gender, Model.Player.JobGroup, WeaponFilter);
     }
 
     /// <summary>HasLimitedTab (@0x14130b330, uimeratmarketdialog.cpp:5726): an ad product available strictly that is a limited one.</summary>
