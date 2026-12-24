@@ -58,6 +58,28 @@ public class ServerListTests
         Assert.That(ServerList.Load(StorePath).Count, Is.EqualTo(0));
     }
 
+    /// <summary>A newer version may keep more in the file: this one gives it back, also after a name or an address was changed.</summary>
+    [Test]
+    public void WhatTheFileHoldsBesideIsWrittenBack()
+    {
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(StorePath, """{"later":[1,2],"servers":[{"name":"A","address":"192.0.2.1:6553","files":{"path":"x"}},{"name":"B","address":"192.0.2.2:6553"}]}""");
+        var list = ServerList.Load(StorePath);
+        Assert.That(list.Edit(0, "A2", "192.0.2.9:6553", out string problem), Is.True, problem);
+        Assert.That(list.Add("C", "192.0.2.3:6553", out problem), Is.True, problem);
+        list.Use(0, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        Assert.That(list.Save(StorePath, out problem), Is.True, problem);
+        Assert.That(ServerList.Load(StorePath).Save(StorePath, out problem), Is.True, problem);
+
+        var file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(StorePath));
+        Assert.That(file["later"].ToJsonString(), Is.EqualTo("[1,2]"));
+        Assert.That((string)file["servers"][0]["name"], Is.EqualTo("A2"));
+        Assert.That((string)file["servers"][0]["address"], Is.EqualTo("192.0.2.9:6553"));
+        Assert.That((string)file["servers"][0]["files"]["path"], Is.EqualTo("x"));
+        Assert.That(file["servers"][1].AsObject(), Has.Count.EqualTo(2));
+        Assert.That(file["servers"].AsArray(), Has.Count.EqualTo(3));
+    }
+
     [Test]
     public void MissingFileIsAnEmptyList()
     {

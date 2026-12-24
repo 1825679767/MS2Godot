@@ -13,6 +13,8 @@ public sealed record ServerEntry(string Name, string Host, int Port)
     public ServerKind Kind { get; init; }
     /// <summary>When the player last connected to it (UTC), null = never.</summary>
     public DateTime? LastUsed { get; init; }
+    /// <summary>What the file says of it that this version does not know: written back as it was. Null = nothing.</summary>
+    internal Dictionary<string, JsonElement> Unknown { get; init; }
 
     /// <summary>The address as the list shows it and the store saves it.</summary>
     public string Address => Host + ":" + Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -95,6 +97,7 @@ public sealed class ServerList
     public sealed class FileFormat
     {
         [JsonPropertyName("servers")] public List<FileEntry> Servers { get; set; } = new();
+        [JsonExtensionData] public Dictionary<string, JsonElement> Unknown { get; set; }
     }
 
     public sealed class FileEntry
@@ -103,6 +106,7 @@ public sealed class ServerList
         [JsonPropertyName("address")] public string Address { get; set; }
         [JsonPropertyName("game"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Game { get; set; }
         [JsonPropertyName("last_used"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string LastUsed { get; set; }
+        [JsonExtensionData] public Dictionary<string, JsonElement> Unknown { get; set; }
     }
 
     static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
@@ -110,6 +114,9 @@ public sealed class ServerList
     readonly List<ServerEntry> entries = new();
     public IReadOnlyList<ServerEntry> Entries => entries;
     public int Count => entries.Count;
+
+    /// <summary>What the file holds beside the servers that this version does not know: a newer one's, written back.</summary>
+    Dictionary<string, JsonElement> unknown;
 
     /// <summary>The file the list came from did not read whole: <see cref="Save"/> keeps a copy of it.</summary>
     string damagedPath;
@@ -128,6 +135,7 @@ public sealed class ServerList
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return list;
             var file = JsonSerializer.Deserialize<FileFormat>(File.ReadAllText(path));
             if (file?.Servers == null) { list.damagedPath = path; return list; }
+            list.unknown = file.Unknown;
             foreach (var row in file.Servers)
             {
                 string name = (row?.Name ?? "").Trim();
@@ -136,7 +144,7 @@ public sealed class ServerList
                     list.damagedPath = path;   // the row is not shown, and the next save writes only the rows that are
                     continue;
                 }
-                list.entries.Add(new ServerEntry(name, host, port) { Kind = KindOf(row.Game), LastUsed = TimeOf(row.LastUsed) });
+                list.entries.Add(new ServerEntry(name, host, port) { Kind = KindOf(row.Game), LastUsed = TimeOf(row.LastUsed), Unknown = row.Unknown });
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { list.unreadPath = path; }
@@ -163,9 +171,10 @@ public sealed class ServerList
             }
             var file = new FileFormat
             {
+                Unknown = unknown,
                 Servers = entries.Select(e => new FileEntry
                 {
-                    Name = e.Name, Address = e.Address, Game = GameOf(e.Kind),
+                    Name = e.Name, Address = e.Address, Game = GameOf(e.Kind), Unknown = e.Unknown,
                     LastUsed = e.LastUsed?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
                 }).ToList(),
             };
@@ -223,9 +232,9 @@ public sealed class ServerList
         problem = null;
         if (index < 0 || index >= entries.Count) { problem = LaunchText.Gone; return false; }
         if (!TryEntry(name, address, out var entry, out problem)) return false;
-        // another address is another server: what was known of the old one goes
+        // another address is another server: what was learned of the old one goes
         var old = entries[index];
-        entries[index] = old.Host == entry.Host && old.Port == entry.Port ? old with { Name = entry.Name } : entry;
+        entries[index] = old.Host == entry.Host && old.Port == entry.Port ? old with { Name = entry.Name } : entry with { Unknown = old.Unknown };
         return true;
     }
 
