@@ -241,7 +241,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     UiModel NameModel => Host?.Model ?? browser?.Host?.Model;
     string ShownMember(string name) => NameModel is { } m ? m.StreamerNames.Label(name, name == browser.LocalName(), m.IsStreamerMode) : name ?? "";
     /// <summary>The name inside a system line, which is markup: the name's own is shown as text.</summary>
-    string MemberHtml(string name) => PlayerText.Escape(ShownMember(name));
+    string ShownMemberHtml(string name) => PlayerText.Escape(ShownMember(name));
     string ShownGroup(string name) => NameModel is { } m ? m.StreamerNames.GroupLabel(name, m.IsStreamerMode) : name ?? "";
 
     static string FindMemberNameById(GroupChat chat, long characterId)
@@ -443,20 +443,20 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     string F(int id, params object[] args) => ClientFormat.Format(browser.Common(id), args);
 
     /// <summary>AddInvitedMessage (@0x14194a340, :760): the header, then line 0x80e with the inviter and the other name.</summary>
-    public void AddInvitedMessage(string name, string other) { RefreshWindow(); AddSystemMessage(name, F(0x80e, MemberHtml(name), MemberHtml(other))); }
+    public void AddInvitedMessage(string name, string other) { RefreshWindow(); AddSystemMessage(name, F(0x80e, ShownMemberHtml(name), ShownMemberHtml(other))); }
 
     /// <summary>FUN_14194a3c0 (:769): the header, then line 0x810 (left, 0) or 0x813 (refused, 1), "" for another mode.</summary>
     public void AddMemberRemovedMessage(string name, int mode)
     {
         RefreshWindow();
-        AddSystemMessage(name, mode == 0 ? F(0x810, MemberHtml(name)) : mode == 1 ? F(0x813, MemberHtml(name)) : "");
+        AddSystemMessage(name, mode == 0 ? F(0x810, ShownMemberHtml(name)) : mode == 1 ? F(0x813, ShownMemberHtml(name)) : "");
     }
 
     /// <summary>AddMemberOnlineMessage (@0x14194a4d0, :782): the header, then line 0x811.</summary>
-    public void AddMemberOnlineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x811, MemberHtml(name))); }
+    public void AddMemberOnlineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x811, ShownMemberHtml(name))); }
 
     /// <summary>AddMemberOfflineMessage (@0x14194a540, :791): the header, then line 0x812.</summary>
-    public void AddMemberOfflineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x812, MemberHtml(name))); }
+    public void AddMemberOfflineMessage(string name) { RefreshWindow(); AddSystemMessage(name, F(0x812, ShownMemberHtml(name))); }
 
     /// <summary>
     /// AddMessageLine (@0x14194d3d0, :1335): an item on m_textOutput: frame (GetMessageFrameName: "notify" for a system
