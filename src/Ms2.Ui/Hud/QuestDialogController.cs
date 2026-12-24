@@ -23,7 +23,7 @@ public sealed class QuestDialogController : UiController
 
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
-    protected override bool CoversStage => Native is { CoversStage: true };
+    public override bool CoversStage => Native is { CoversStage: true };
 
     protected override bool AlignEntity(double stageW, double stageH)
     {
