@@ -7803,6 +7803,7 @@ public partial class HudScene : Node, IUiStageHost
         var c = new Ms2.Ui.Hud.SkillBookTreeController
         {
             JobChange01 = hudModel.IsFeatureEnabled(0xca),
+            IsGms2 = live?.GameProfile.IsGms2 == true,
             Jobs = jobs,
             Points = live?.SkillPoints ?? new Ms2.Ui.Skills.SkillPoints(),
             IsQuestRewarded = id => live?.Quests.Get((int)id)?.State == 2,
