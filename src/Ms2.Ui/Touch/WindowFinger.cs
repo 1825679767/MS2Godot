@@ -9,8 +9,9 @@ public enum FingerHit : byte { None, Target, Risky }
 
 /// <summary>How a finger that moves is read. <see cref="Raw"/>: no window there, the finger is the mouse. <see cref="Plain"/>: a
 /// drag is the mouse's (a map, a text). <see cref="Slot"/>: its item is dragged after a long press only. <see cref="Handle"/>: a
-/// scroll bar, a slider, an arrow that repeats while it is held.</summary>
-public enum FingerSpot : byte { Raw, Plain, Slot, Handle }
+/// scroll bar, a slider, an arrow that repeats while it is held. <see cref="Turn"/>: a figure, which the mouse turns with its right button.
+/// <see cref="TurnMove"/>: one that the left button moves; that takes a long press.</summary>
+public enum FingerSpot : byte { Raw, Plain, Slot, Handle, Turn, TurnMove }
 
 /// <summary>What is at a point. <see cref="Row"/>: pixels of one wheel step of what scrolls there, 0 when nothing does.
 /// <see cref="Unit"/>: pixels of one unit of the movie. <see cref="Double"/>, <see cref="Right"/>: a double click and the right
@@ -27,6 +28,8 @@ public enum FingerAct : byte
     Cancel,
     RightPress,
     RightRelease,
+    /// <summary>The right button goes up and nothing is clicked.</summary>
+    RightCancel,
     /// <summary><see cref="FingerEvent.N"/> wheel steps at (X, Y), above 0 up.</summary>
     Wheel,
     /// <summary>The mouse leaves the windows: nothing stays lit and no tooltip stays.</summary>
@@ -45,7 +48,7 @@ public readonly record struct FingerEvent(FingerAct Act, float X, float Y, int N
 /// with <see cref="Next"/>.
 /// <para>A tap is a click where the finger lifts, on the nearest target within <see cref="SnapMm"/>. A finger that moves scrolls what
 /// is under it. A long press shows the tooltip; a slot's item can then be dragged, and a lift opens the menu of its other
-/// functions. Two fingers scroll too, or zoom where nothing scrolls. Two quick taps are never a double click.</para>
+/// functions. A drag on a figure turns it. Two fingers scroll too, or zoom where nothing scrolls. Two quick taps are never a double click.</para>
 /// </summary>
 public sealed class WindowFinger
 {
@@ -58,7 +61,7 @@ public sealed class WindowFinger
     const double StillMs = 80, GlideSeconds = 0.325;
     const float GlideStopMm = 12f, GlideMostMm = 900f;
 
-    enum Phase : byte { Idle, Wait, Dead, Scroll, Held, Mouse, Two }
+    enum Phase : byte { Idle, Wait, Dead, Scroll, Held, Mouse, Turn, Two }
 
     readonly Func<float, float, FingerPlace> at;
     readonly List<FingerEvent> queue = new();
@@ -84,7 +87,7 @@ public sealed class WindowFinger
 
     public bool AnyFinger => first >= 0;
     /// <summary>The mouse button is down for a finger.</summary>
-    public bool Pressed => phase == Phase.Mouse;
+    public bool Pressed => phase is Phase.Mouse or Phase.Turn;
     /// <summary>A finger is down or a list still moves.</summary>
     public bool Moving => first >= 0 || speed != 0f;
     /// <summary>A finger is down, a list still moves or events wait.</summary>
@@ -149,6 +152,7 @@ public sealed class WindowFinger
         {
             if (second >= 0 || id == first || phase is Phase.Mouse or Phase.Idle) return;
             (second, x2, y2) = (id, fx, fy);
+            if (phase == Phase.Turn) Send(FingerAct.RightCancel, x, y);   // the second finger of a zoom came a little later
             StartTwo();
             return;
         }
@@ -172,6 +176,15 @@ public sealed class WindowFinger
         Send(FingerAct.Move, fx, fy);
         Send(FingerAct.Press, fx, fy);
         Send(FingerAct.Frame);
+    }
+
+    void StartTurn()
+    {
+        phase = Phase.Turn;
+        Send(FingerAct.Move, x0, y0);
+        Send(FingerAct.RightPress, x0, y0);
+        Send(FingerAct.Frame);
+        Send(FingerAct.Move, x, y);
     }
 
     void StartScroll()
@@ -208,10 +221,11 @@ public sealed class WindowFinger
             case Phase.Held:
                 if (!Slipped()) break;
                 if (place.Hit == FingerHit.Risky && place.Spot != FingerSpot.Slot) { phase = Phase.Dead; Send(FingerAct.Away); break; }
+                if (place.Spot == FingerSpot.Turn) { StartTurn(); break; }
                 StartMouse(px, py);
                 Send(FingerAct.Move, x, y);
                 break;
-            case Phase.Mouse:
+            case Phase.Mouse or Phase.Turn:
                 Send(FingerAct.Move, x, y);
                 break;
             case Phase.Scroll:
@@ -232,6 +246,7 @@ public sealed class WindowFinger
     void Slip()
     {
         if (place.Spot == FingerSpot.Handle) { StartMouse(px, py); Send(FingerAct.Move, x, y); }
+        else if (place.Spot is FingerSpot.Turn or FingerSpot.TurnMove) StartTurn();
         else if (place.Row > 0f) { StartScroll(); Scroll(y - y0, clock); speed = 0f; }
         else if (place.Spot == FingerSpot.Slot || place.Hit == FingerHit.Risky) phase = Phase.Dead;
         else { StartMouse(x0, y0); Send(FingerAct.Move, x, y); }
@@ -317,6 +332,11 @@ public sealed class WindowFinger
                 Send(FingerAct.Frame);
                 Send(FingerAct.Away);
                 break;
+            case Phase.Turn:
+                Send(lost ? FingerAct.RightCancel : FingerAct.RightRelease, x, y);
+                Send(FingerAct.Frame);
+                Send(FingerAct.Away);
+                break;
             case Phase.Scroll:
                 float most = GlideMostMm * PxPerMm;
                 speed = lost || now - movedAt > StillMs ? 0f : Math.Clamp(speed, -most, most);
@@ -391,11 +411,12 @@ public sealed class WindowFinger
     /// clicked. The fingers still down do nothing until they are lifted.</summary>
     public void ReleaseAll()
     {
-        bool pressed = phase == Phase.Mouse, any = first >= 0 || speed != 0f;
+        bool pressed = phase == Phase.Mouse, right = phase == Phase.Turn, any = first >= 0 || speed != 0f;
         // a click that waits for its next frame is not finished either
         for (int i = head; i < queue.Count; i++)
         {
             if (queue[i].Act == FingerAct.Release) pressed = true;
+            if (queue[i].Act == FingerAct.RightRelease) right = true;
             if (queue[i].Act != FingerAct.Frame) any = true;
         }
         queue.Clear();
@@ -403,6 +424,7 @@ public sealed class WindowFinger
         (first, second, phase) = (-1, -1, Phase.Idle);
         speed = rest = pending = 0f;
         if (pressed) Send(FingerAct.Cancel, x, y);
+        if (right) Send(FingerAct.RightCancel, x, y);
         if (any) Send(FingerAct.Away);
     }
 }

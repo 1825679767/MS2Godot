@@ -43,10 +43,10 @@ public sealed class GroupChatBarHost : NativeWindowHost, IGroupBarView
     protected override (double Width, double Height, double BarWidth, double BarHeight) Sizes =>
         (Bar.Width, GroupChatBar.Height, Bar.Width, GroupChatBar.GripHeight);
 
-    /// <summary>It is part of the game's own picture and no large window: a finger is its mouse.</summary>
-    protected override WindowLook? Finds(double x, double y) => null;
-
     protected override bool BarAt(double x, double y) => Bar.HitTest(x, y).Part == GroupBarPart.Grip;
+
+    protected override WindowLook? Finds(double x, double y) =>
+        new(Bar.HitTest(x, y).Part is GroupBarPart.Window or GroupBarPart.New ? FingerHit.Target : FingerHit.None, FingerSpot.Plain);
 
     void OnHover(GroupBarHit from, GroupBarHit to)
     {

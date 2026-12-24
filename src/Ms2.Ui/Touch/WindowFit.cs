@@ -19,6 +19,13 @@ public readonly record struct FitBox(float X, float Y, float W, float H)
         return new(x, y, MathF.Max(Right, o.Right) - x, MathF.Max(Bottom, o.Bottom) - y);
     }
 
+    /// <summary>The part it has in common with <paramref name="o"/>, where there is one.</summary>
+    public FitBox Within(FitBox o)
+    {
+        float x = MathF.Max(X, o.X), y = MathF.Max(Y, o.Y);
+        return new(x, y, MathF.Max(0f, MathF.Min(Right, o.Right) - x), MathF.Max(0f, MathF.Min(Bottom, o.Bottom) - y));
+    }
+
     /// <summary>The area it has in common with <paramref name="o"/>.</summary>
     public float Common(FitBox o) =>
         MathF.Max(0f, MathF.Min(Right, o.Right) - MathF.Max(X, o.X)) * MathF.Max(0f, MathF.Min(Bottom, o.Bottom) - MathF.Max(Y, o.Y));
@@ -41,8 +48,6 @@ public readonly record struct FitPlace(float Scale, float X, float Y)
 /// </summary>
 public static class WindowFit
 {
-    /// <summary>A touch screen whose short side is below this is a phone.</summary>
-    public const float PhoneShortSideMm = 100f;
     /// <summary>The largest a stage unit is drawn on a phone, so a small box does not fill the screen: a slot is 7.5 mm then.</summary>
     public const float MaxMmPerUnit = 0.14f;
     /// <summary>Free space between a window and the safe area's edge, and between two windows beside each other.</summary>
@@ -56,16 +61,14 @@ public static class WindowFit
     /// each other.</summary>
     public const float FullShort = 720f, FullLong = 1024f;
 
-    /// <summary>Pixels in a millimetre, never fewer than a screen 150 mm high has (a desktop's density says nothing about how far
-    /// away it stands).</summary>
-    public static float PxPerMm(float width, float height, float dpi) =>
-        MathF.Max(MathF.Max(1f, dpi / 25.4f), MathF.Min(width, height) / 150f);
+    /// <summary>Pixels in a millimetre, as the controls count them.</summary>
+    public static float PxPerMm(float width, float height, float dpi) => TouchLayout.Density(width, height, dpi);
 
     public static WindowForm FormOf(TouchOptions.Mode mode, bool touchDevice, float shortSideMm) => mode switch
     {
         TouchOptions.Mode.Off => WindowForm.Pc,
         TouchOptions.Mode.On => WindowForm.Phone,
-        _ => !touchDevice ? WindowForm.Pc : shortSideMm < PhoneShortSideMm ? WindowForm.Phone : WindowForm.Tablet,
+        _ => !touchDevice ? WindowForm.Pc : TouchOptions.IsPhone(shortSideMm) ? WindowForm.Phone : WindowForm.Tablet,
     };
 
     /// <summary>Whether a window with a layout of its own for a phone opens in it: never while the player asks for the original
@@ -105,9 +108,22 @@ public static class WindowFit
     const float TalkWidest = 1.98f;
 
     /// <summary>The part of a window the eye takes for its edges: its own size (<paramref name="own"/>) where the movie tells it well,
-    /// what it shows (<paramref name="shown"/>) otherwise. Ornaments that hang over the edge do not count.</summary>
-    public static FitBox Frame(FitBox own, FitBox shown) =>
-        own.Common(shown) >= FramePart * MathF.Max(own.W * own.H, shown.W * shown.H) ? own : shown;
+    /// what it shows (<paramref name="shown"/>) otherwise. Ornaments that hang over the edge do not count, nor does a side of its
+    /// size where nothing is drawn (the trade window's right one). A size told right but beside what is drawn (the treasure map's)
+    /// is where it is drawn.</summary>
+    public static FitBox Frame(FitBox own, FitBox shown)
+    {
+        if (own.Common(shown) < FramePart * MathF.Max(own.W * own.H, shown.W * shown.H)) return shown;
+        var frame = own.Within(shown);
+        if (Beside(own.X, own.Right, shown.X, shown.Right)) frame = frame with { X = shown.X, W = shown.W };
+        if (Beside(own.Y, own.Bottom, shown.Y, shown.Bottom)) frame = frame with { Y = shown.Y, H = shown.H };
+        return frame;
+    }
+
+    // both ends lie off to the same side, and the length is the same: an ornament over one edge makes it another
+    static bool Beside(float from, float to, float shownFrom, float shownTo) =>
+        (from - shownFrom) * (to - shownTo) > 0f && MathF.Abs(to - from - (shownTo - shownFrom)) <= SameLength;
+    const float SameLength = 1f;
     const float FramePart = 0.7f;
 
     /// <summary>A window alone, with its frame in the middle of the area and all it shows inside it: an ornament over one edge

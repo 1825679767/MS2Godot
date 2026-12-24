@@ -68,7 +68,7 @@ public partial class QuestWindowMovieTests
         Sweep();
         Assert.Multiple(() =>
         {
-            foreach (var part in new[] { QuestSpot.Close, QuestSpot.Settings, QuestSpot.Filter })
+            foreach (var part in new[] { QuestSpot.Close, QuestSpot.Settings, QuestSpot.Filter, QuestSpot.Search, QuestSpot.SearchButton })
                 Assert.That(seen[new(part)], Is.EqualTo(new WindowLook(FingerHit.Target, FingerSpot.Plain)), part.ToString());
             Assert.That(seen[new(QuestSpot.Tab, 0)].Hit, Is.EqualTo(FingerHit.Target));
             Assert.That(seen[new(QuestSpot.SubTab, 0)].Hit, Is.EqualTo(FingerHit.Target));

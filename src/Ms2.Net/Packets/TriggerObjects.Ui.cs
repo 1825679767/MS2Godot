@@ -177,8 +177,12 @@ public static partial class TriggerObjects
     }
 
     /// <summary>The body of a type 0xf packet after its type byte; an unknown kind reads nothing more.</summary>
-    public static TriggerDialogCommand ReadDialog(ByteReader r)
+    public static TriggerDialogCommand ReadDialog(ByteReader r) => ReadDialog(r, ProtocolProfile.Kms2525);
+
+    /// <summary>The body for a profile: the GMS2 client (@0x140427840) reads no centre team after the two sides of a duel.</summary>
+    public static TriggerDialogCommand ReadDialog(ByteReader r, ProtocolProfile profile)
     {
+        bool gms2 = profile?.IsGms2 == true;
         byte kind = r.ReadByte();
         var c = new TriggerDialogCommand(kind);
         if (kind is < TriggerDialogCommand.Timer or > TriggerDialogCommand.PvpDuel) return c;
@@ -186,18 +190,18 @@ public static partial class TriggerObjects
         switch (kind)
         {
             case TriggerDialogCommand.Timer: return c with { OffsetY = r.ReadInt(), Align = r.ReadUnicodeString() };
-            case TriggerDialogCommand.PvpObserver: return c with { Match = ReadMatch(r, false) };
-            case TriggerDialogCommand.PvpDuel: return c with { Match = ReadMatch(r, true) };
+            case TriggerDialogCommand.PvpObserver: return c with { Match = ReadMatch(r, false, gms2) };
+            case TriggerDialogCommand.PvpDuel: return c with { Match = ReadMatch(r, true, gms2) };
             default: return c;
         }
     }
 
-    static TriggerPvpMatch ReadMatch(ByteReader r, bool duel)
+    static TriggerPvpMatch ReadMatch(ByteReader r, bool duel, bool gms2)
     {
         TriggerPvpSide Side() => new(r.ReadLong(), r.ReadInt(), r.ReadInt(), r.ReadByte(), duel ? r.ReadInt() : 0);
         var first = Side();
         var second = Side();
-        return new TriggerPvpMatch(first, second, duel ? r.ReadInt() : 0);
+        return new TriggerPvpMatch(first, second, duel && !gms2 ? r.ReadInt() : 0);
     }
 
     /// <summary>The body of a type 0x13 packet after its type byte.</summary>

@@ -97,6 +97,18 @@ public static class WindowTargets
         return null;
     }
 
+    /// <summary>What lies under the finger is the picture of a figure, not a button on it: every movie with one (AvatarController) calls it
+    /// m_mouseArea and turns it with the right button.</summary>
+    static bool OnFigure(AsDisplayObject hit, AsDisplayObject target, AsDisplayObject window)
+    {
+        for (var o = hit; o != null && o != window; o = o.Parent)
+        {
+            if (o.name == "m_mouseArea" && Listens(o, RightEvents)) return true;
+            if (o == target) return false;
+        }
+        return false;
+    }
+
     /// <summary>The object does something of its own on a double click. Every CLIK button listens for it only to take a fast second click.</summary>
     static bool HasOwnDouble(AsDisplayObject o) =>
         o.hasEventListener("doubleClick") && !UiScrollPolicy.HasClass(o, "Button") && !UiScrollPolicy.HasClass(o, "ListItemRendererExtend");
@@ -106,6 +118,9 @@ public static class WindowTargets
         var hit = p.MouseTarget(x, y);
         if (hit == null || window == null) return default;
         var target = TargetOf(hit, window);
+        // the left button moves the picture in the design window only
+        if (OnFigure(hit, target, window))
+            return new WindowLook(FingerHit.None, movie == "uiugcitemeditdialog" ? FingerSpot.TurnMove : FingerSpot.Turn);
         var slotType = p.RT.GetClass(UiStage.DragSlotInterface);
         bool handle = false, slot = false, twice = false, own = false, right = false;
         double row = 0;

@@ -85,8 +85,8 @@ public sealed class ShopWindowHost : NativeWindowHost
                 return new(FingerHit.Target, FingerSpot.Plain);
             case ShopPart.ScrollUp or ShopPart.ScrollDown or ShopPart.Thumb or ShopPart.Track:
                 return new(Window.Answers(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
-            case ShopPart.Figure:   // a drag turns the character
-                return new(FingerHit.Target, FingerSpot.Handle);
+            case ShopPart.Figure:
+                return new(FingerHit.None, FingerSpot.Turn);
             default:
                 return new(FingerHit.None, FingerSpot.Plain, row);
         }

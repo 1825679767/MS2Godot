@@ -26,7 +26,8 @@ public partial class HudScene
     {
         if (Settings.OriginalInventory || phoneArtBroken) return false;
         bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
-        return touch && TouchOptions.CompactChat(Settings.TouchCompactChat, touch, TouchDisplay.Read(GetViewport()).ShortSideMm);
+        if (!touch) return false;
+        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, TouchDisplay.Read(GetWindow()).ShortSideMm);
     }
 
     /// <summary>The phone's pictures are flattened on a worker while the rest of the display is made.</summary>
@@ -71,6 +72,7 @@ public partial class HudScene
             if (chat != phoneChat || groupMessenger is not { } m || !IsInstanceValid(m)) return;
             m.SwapDepthLayer(Ms2.Ui.CommonDepth.Dialog);
             if (touchOpen != TouchOpen.None) SetTouchOpen(TouchOpen.None);      // one of them is open at a time
+            if (compactOn) compactPanel.OpenList(false);
         };
         return chat;
     }
@@ -137,7 +139,7 @@ public partial class HudScene
         if (phoneChatRevision != Settings.TouchRevision) ShowChat();
         if (phoneChatOpen != (phoneChat?.IsOpen == true))
         {
-            phoneChatOpen = !phoneChatOpen;
+            compactPanel.Chat = phoneChatOpen = !phoneChatOpen;
             FoldTouchMovies();      // the quest guide and the side popup stand where the window opens
         }
         if (phoneChat == null || !IsInstanceValid(groupMessenger) || groupMessenger.View is not { } view) return;

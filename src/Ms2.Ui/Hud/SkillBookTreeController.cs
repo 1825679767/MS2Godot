@@ -22,6 +22,8 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
 {
     /// <summary>Feature 0xca (JobChange_01): the jobchange01 movie and its rank 1 / rank 2 trees.</summary>
     public bool JobChange01;
+    /// <summary>A global session: its reset box asks for a rank only when there are two (0x1407fb9d0).</summary>
+    public bool IsGms2;
 
     public override string Movie => JobChange01 ? "uiskillbooktreedialog_jobchange01" : "uiskillbooktreedialog";
     protected override bool TweenEnabled => true;   // UISkillBookTreeDialog ctor: SetTweenEnabled(1) (uiskillbookautodistributedialog.cpp:461)
@@ -133,6 +135,13 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
         return true;
+    }
+
+    /// <summary>The drawn window's frame reaches past the panel and the X, which are its size on the stage.</summary>
+    public override DialogRect ShownBounds()
+    {
+        var b = base.ShownBounds();
+        return Native is SkillWindow && b.Width > 0f ? b with { Width = (float)SkillWindow.FrameWidth, Height = (float)SkillWindow.FrameHeight } : b;
     }
 
     SkillTables T => Model.Tables.Skills;
@@ -1136,7 +1145,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     }
 
     /// <summary>PromptReset @0x140ec9610 (:1235): CanApply, then only with pending changes, then CheckApply(true). With feature 0xca the box carries the sub job rank; a rank above 0 adds the two
-    /// rank checkboxes. OnResetConfirm answers it.</summary>
+    /// rank checkboxes (the global client's rank counts from 0, so there only a second rank does). OnResetConfirm answers it.</summary>
     void PromptReset()
     {
         if (!CanApply()) return;
@@ -1147,7 +1156,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         {
             if (Jobs == null) return;
             int rank = JobTable.GetJobRank(Jobs.SubJob);
-            if (rank > 0)
+            if (rank > (IsGms2 ? 1 : 0))
             {
                 box = MessageBoxQueue.CreateWithCallback(Common("s_msg_skillbook_reset_desc"), 0x19, OnResetConfirm);
                 box.SetButtonPreset(1);

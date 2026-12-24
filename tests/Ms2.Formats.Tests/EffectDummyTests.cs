@@ -227,11 +227,15 @@ public class EffectDummyTests
     public void NpcRowPicksTagColour()
     {
         NpcRow Row(string env) => NpcTable.ParseRow(XElement.Parse($"<npc id='4'><environment {env} /></npc>"), DefaultRows());
-        Assert.That(Row("friendly='2' class='5'").ClassColorKey, Is.EqualTo("NameTagColorFriendly"));
-        Assert.That(Row("").ClassColorKey, Is.EqualTo("NameTagColorMob"), "class 1 when absent");
-        Assert.That((Row("class='3'").ClassColorKey, Row("class='7'").ClassColorKey), Is.EqualTo(("NameTagColorNamed", "NameTagColorNamed")));
-        Assert.That((Row("class='4'").ClassColorKey, Row("class='6'").ClassColorKey), Is.EqualTo(("NameTagColorBoss", "NameTagColorBoss")));
-        Assert.That((Row("class='2'").ClassColorKey, Row("class='5'").ClassColorKey), Is.EqualTo(((string)null, (string)null)));
+        Assert.That(Row("friendly='2' class='5'").ClassColorKey(), Is.EqualTo("NameTagColorFriendly"));
+        Assert.That(Row("").ClassColorKey(), Is.EqualTo("NameTagColorMob"), "class 1 when absent");
+        Assert.That((Row("class='3'").ClassColorKey(), Row("class='7'").ClassColorKey()), Is.EqualTo(("NameTagColorNamed", "NameTagColorNamed")));
+        Assert.That((Row("class='4'").ClassColorKey(), Row("class='6'").ClassColorKey()), Is.EqualTo(("NameTagColorBoss", "NameTagColorBoss")));
+        Assert.That((Row("class='2'").ClassColorKey(), Row("class='5'").ClassColorKey()), Is.EqualTo(((string)null, (string)null)));
+        Assert.That((Row("class='2'").ClassColorKey(global: true), Row("class='5'").ClassColorKey(global: true)),
+            Is.EqualTo(("NameTagColorLeader", (string)null)), "the global client has a colour for class 2");
+        Assert.That(Row("class='2'").TagColorKey(hostile: true, dead: false, global: true), Is.EqualTo("NameTagColorLeader"));
+        Assert.That(Row("class='2' friendly='1'").ClassColorKey(global: true), Is.EqualTo("NameTagColorFriendly"));
         var mob = Row("class='1'");
         Assert.That(mob.TagColorKey(hostile: true, dead: false), Is.EqualTo("NameTagColorMob"));
         Assert.That(mob.TagColorKey(hostile: true, dead: true), Is.EqualTo("NameTagColorDead"));

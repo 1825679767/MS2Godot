@@ -134,6 +134,19 @@ public abstract class NativeWindowHost : INativeWindowHost
 
     protected T Make<T>(string cls) where T : AsObject => (T)rt.GetClass(cls).Construct();
 
+    /// <summary>A field for typed white text of a size in the window's clip. The size is the window's own: a field the text size option
+    /// makes larger would have its caret where the letters of 100 % end.</summary>
+    protected AsTextField TextInput(AsMovieClip e, string name, double size, int maxChars)
+    {
+        var f = Make<AsTextField>("flash.text.TextField");
+        (f.name, f.type, f.maxChars, f.HasChosenSize) = (name, "input", maxChars, true);
+        var format = Make<AsTextFormat>("flash.text.TextFormat");
+        (format.font, format.size, format.color, format.align) = ("$Font_SD_Neo_1", size, 0xffffffu, "left");
+        f.defaultTextFormat = format;
+        e.addChild(f);
+        return f;
+    }
+
     protected AsSprite Box(AsContainer parent, string name, double width, double height)
     {
         var s = Make<AsSprite>("flash.display.Sprite");
@@ -412,6 +425,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     void StartMotion(bool open)
     {
         if (motion != Motion.None) StopMotion();
+        if (!open && Player.Focus is AsTextField) Player.SetFocus(null, null);     // the keys are the game's again
         bool snappy = Host?.Model.EffectiveWindowAnimation == WindowAnimationMode.Snappy;
         motionScale = snappy ? WindowMotionOptions.SnappyDurationScale : 1;
         startOffset = StartOffset * (snappy ? WindowMotionOptions.SnappyStartOffsetScale : 1);

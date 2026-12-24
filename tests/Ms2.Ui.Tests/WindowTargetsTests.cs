@@ -5,6 +5,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 using Ms2.Ui.Touch;
 using NUnit.Framework;
 
@@ -69,6 +70,46 @@ public class WindowTargetsTests
                 rows.Add(Math.Round(WindowTargets.At(h.Player, (AsDisplayObject)h.Entity, h.Controller.Movie, x, y).Row, 3));
         var m = panel.ToGlobalMatrix();
         Assert.That(rows, Does.Contain(Math.Round(m.Apply(0, step).Item2 - m.Apply(0, 0).Item2, 3)), string.Join(", ", rows));
+    }
+
+    /// <summary>The picture of a figure is turned; the buttons on it stay buttons.</summary>
+    [Test, GameData]
+    public void AFigureIsTurned()
+    {
+        var me = UiFixture.Character();
+        packs.Value ??= TestData.Packs(DataSets.Dir());
+        tables.Value ??= GameTables.Shared(packs.Value, "en");
+        // without an item the preview closes itself before its figure is made
+        var model = new UiModel(tables.Value) { HasLocalPlayer = true };
+        var preview = new ItemPreviewController { Notice = _ => { }, Now = () => 1000 };
+        Assert.That(ItemFunctionSweepTests.ItemIds(packs.Value).Any(id => tables.Value.Items.Get(id) is { IsEquip: true, DoNotPreview: 0 }
+            && Item.Create(tables.Value.Items, id, 1) is { } item && preview.Open(model, item, 1) && preview.Avatar == ItemPreviewController.AvatarKind.Pc), Is.True, "no item to preview");
+        foreach (var c in new UiController[] { new MyInfoController { Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints }, preview, new UgcItemEditDialogController(new UgcManager(null, tables.Value)) { Gender = () => 0 } })
+        {
+            var h = Open(c);
+            // the design window makes its figure once a model is chosen
+            if (c is UgcItemEditDialogController)
+            {
+                c.OnCallback("onChangeModel", new object[] { 1 });
+                for (int i = 0; i < 10; i++) h.Player.Tick();
+            }
+            var area = All((AsDisplayObject)h.Entity).FirstOrDefault(o => o.name == "m_mouseArea");
+            Assert.That(area, Is.Not.Null, c.Movie);
+            var b = area.GetBounds(null);
+            var seen = new Dictionary<FingerSpot, int>();
+            int buttons = 0;
+            for (double y = b.Y + 4; y < b.Y + b.H; y += 8)
+                for (double x = b.X + 4; x < b.X + b.W; x += 8)
+                {
+                    var look = WindowTargets.At(h.Player, (AsDisplayObject)h.Entity, c.Movie, x, y);
+                    seen[look.Spot] = seen.GetValueOrDefault(look.Spot) + 1;
+                    if (look.Hit != FingerHit.None) buttons++;
+                    if (look.Spot is FingerSpot.Turn or FingerSpot.TurnMove) Assert.That((look.Hit, look.Row), Is.EqualTo((FingerHit.None, 0d)), c.Movie);
+                }
+            var want = c is UgcItemEditDialogController ? FingerSpot.TurnMove : FingerSpot.Turn;
+            TestContext.WriteLine($"{c.Movie}: {string.Join(", ", seen)}, on a button {buttons}");
+            Assert.That(seen.GetValueOrDefault(want), Is.GreaterThan(seen.Values.Sum() / 2), c.Movie);
+        }
     }
 
     /// <summary>A button of the bag is found in its middle; with its mouse off, as a disabled one has it, nothing is pressed there.</summary>

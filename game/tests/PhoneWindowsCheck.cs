@@ -25,6 +25,7 @@ namespace Ms2Godot.Tests;
 /// - two windows that belong together stand side by side;
 /// - a tapped text field stands over the keyboard, and loses the focus with it;
 /// - the back key closes the windows one by one, then opens the game menu and closes that;
+/// - a window the client draws under the HUD lies over the chat, the minimap and the rest of it, and only while it is large;
 /// - an npc's talk covers the screen with its text and buttons between the safe edges, and taps on its buttons take it to its end, in the
 ///   original's window and in the one made for a phone, which the back key ends too;
 /// - on a tablet the two stand side by side too, and one is moved without the other;
@@ -119,13 +120,17 @@ public partial class PhoneWindowsDriver : Node
     static AsDisplayObject X(MovieDialog d) =>
         new[] { "m_close", "m_btnClose", "m_closeBtn" }.Select(n => d.Host.Child(n) as AsDisplayObject).FirstOrDefault(o => o is { IsVisible: true });
 
-    void InArea(MovieDialog d, string what, bool middle)
+    /// <param name="asDrawn">The movie tells its size right but at another place than it is drawn at: only what it draws counts.</param>
+    void InArea(MovieDialog d, string what, bool middle, bool asDrawn = false)
     {
-        var r = Box(d);
+        var drawn = d.IsNative ? default : WindowBounds.Shown(d.Host.Controller.ShownPart, d.Player.StageW, d.Player.StageH);
+        var r = asDrawn ? Px(d, drawn.X, drawn.Y, drawn.W, drawn.H) : Box(d);
         var a = screen.Area;
         Note($"{what}: {r.Position.X:F0},{r.Position.Y:F0} {r.Size.X:F0}x{r.Size.Y:F0} at {d.View.PixelsPerUnit:F2}");
         Check(r.Position.X >= a.X - 1 && r.Position.Y >= a.Y - 1 && r.End.X <= a.Right + 1 && r.End.Y <= a.Bottom + 1, $"{what} leaves the safe area");
         if (!middle) return;
+        // a movie can tell a side it draws nothing in (the game menu does above its title): what the eye sees stands in the middle
+        if (!d.IsNative && !drawn.IsEmpty) r = r.Intersection(Px(d, drawn.X, drawn.Y, drawn.W, drawn.H));
         var c = r.GetCenter();
         Check(Mathf.Abs(c.X - (a.X + a.Right) / 2) <= 1f && Mathf.Abs(c.Y - (a.Y + a.Bottom) / 2) <= 1f, $"{what} is not in the middle: {c}");
     }
@@ -171,6 +176,8 @@ public partial class PhoneWindowsDriver : Node
         GetTree().Root.AddChild(new FieldEscape());
         GetTree().Root.MoveChild(GetTree().Root.GetChild(-1), 0);
         Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "the large windows are on at a desktop");
+        var windows = GetTree().Root.GetChildren().OfType<PhoneWindows>().First();
+        Check(!windows.IsProcessingInput(), "off, every input event still comes to the large windows");
         Call("OpenGameOption", 0);
         yield return Settle;
         var options = Of<GameOptionController>();
@@ -193,7 +200,6 @@ public partial class PhoneWindowsDriver : Node
         yield return 1;
         yield return 0;
         // the idle frame
-        var windows = GetTree().Root.GetChildren().OfType<PhoneWindows>().First();
         for (int i = 0; i < 60; i++) windows._Process(1.0 / 60);
         long bytes = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 600; i++) windows._Process(1.0 / 60);
@@ -315,15 +321,27 @@ public partial class PhoneWindowsDriver : Node
             for (ulong until = Time.GetTicksMsec() + 1200; Time.GetTicksMsec() < until;) yield return 1;
             yield return 5;
             Check(TooltipLayer.Instance is { } tips && (tips.Controller.Open.Count > 0 || tips.Items.Tips.Shown.Count > 0), "a long press shows no tooltip");
+            if (TooltipLayer.Instance?.Items?.Tips.Shown is { Count: > 0 } shown)
+            {
+                var (tip, view) = (shown[0], TooltipLayer.LayerMovie.View);
+                var side = view.GetGlobalTransformWithCanvas();
+                float left = (side * new Vector2((float)tip.X, 0f)).X, right = (side * new Vector2((float)(tip.X + tip.Layout.Width), 0f)).X;
+                Note($"the ware's tooltip: {left:F0} to {right:F0} of {screen.Area.X:F0} to {screen.Area.Right:F0}");
+                Check(left >= screen.Area.X - 1f && right <= screen.Area.Right + 1f, "the ware's tooltip lies in the strip at the screen's side");
+            }
             Shot("tooltip");
             yield return 1;
             Finger(0, at, false);
+            Finger(1, at, true);        // the other hand lands before the menu is there
             yield return 5;
+            Finger(1, at, false);
+            yield return 1;
             bool menu = windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible);
             Note($"a long press on a ware: {(menu ? "a menu" : "no menu")}");
             Check(menu, "a long press on a ware opens no menu");
             Shot("menu");
             yield return 1;
+            Check(!((WindowFinger)typeof(PhoneWindows).GetField("finger", Private)!.GetValue(windows)).AnyFinger, "a finger that was lifted with the menu open still counts as down");
             Back();
             yield return Settle;
             Check(!windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible) && Of<ShopController>() == shop, "the back key does not close the menu alone");
@@ -356,6 +374,18 @@ public partial class PhoneWindowsDriver : Node
             Check(Px(bag, field).End.Y <= screen.Size.Y - keyboard + 1 && Px(bag, field).Position.Y >= 0, "the keyboard covers the text field");
             Shot("keyboard");
             yield return 1;
+            Back();
+            yield return 5;
+            Check(As3View.FocusedInputField(out _) == null && Of<InventoryController>() == bag, "the back key with the keyboard up does not take the keyboard alone");
+            TouchDisplay.TestKeyboard = 0f;
+            yield return 40;
+            Finger(0, at, true);
+            yield return 2;
+            Finger(0, at, false);
+            yield return 5;
+            Check(As3View.FocusedInputField(out _) == field, "the text field is not taken again");
+            TouchDisplay.TestKeyboard = keyboard;
+            yield return 5;
             TouchDisplay.TestKeyboard = 0f;
             yield return 40;
             Check(As3View.FocusedInputField(out _) == null, "the closed keyboard left the field its focus");
@@ -387,6 +417,10 @@ public partial class PhoneWindowsDriver : Node
         if (book?.Host.Controller is SkillBookTreeController { Native: SkillWindow skills })
         {
             InArea(book, "the skill window", true);
+            var frame = Ms2Godot.Ui.Native.SkillCanvas.FrameOf(((Ms2Godot.Ui.Native.NativeWindowArt)typeof(HudScene).GetField("skillArt", Private)!.GetValue(hud)).Pictures);
+            var shown = book.Host.Controller.ShownBounds();
+            Note($"the skill window's frame: {frame}, told {shown.Width}x{shown.Height}");
+            Check(Mathf.Abs(frame.Position.X) <= 1f && Mathf.Abs(frame.End.X - shown.Width) <= 1f && Mathf.Abs(frame.End.Y - shown.Height) <= 1f, "the skill window is not placed by the frame it draws");
             Vector2 On(double px, double py) { var (sx, sy) = ((AsDisplayObject)book.Host.Entity).LocalToGlobal(px, py); return Px(book, sx, sy, 0, 0).Position; }
             var last = On(SkillWindow.CloseX + SkillWindow.CloseWidth, SkillWindow.Height);
             Check(last.X <= screen.Area.Right + 1 && last.Y <= screen.Area.Bottom + 1, "the skill window's X leaves the safe area");
@@ -428,6 +462,28 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         Check(Of<SystemMenuController>() == null, "the back key does not close the game menu");
         Check(!PhoneWindows.Covers && MovieDialog.Open.All(d => !d.Dimmed), "the screen stays dark");
+
+        // a window the client draws under the HUD: over all of it while it is large, and in its own layer at a desktop
+        Settings.TouchWindows = TouchOptions.Mode.Off;
+        yield return Settle;
+        var card = OpenMap();
+        yield return Settle;
+        Check(card.Fitted == null && Over(card) != null, "off, the treasure map is not in its own layer under the HUD");
+        card.Host.Unload();
+        card.QueueFree();
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        yield return Settle;
+        card = OpenMap();
+        yield return Settle;
+        Check(card is { Fitted: not null, Dimmed: true } && card.IsVisibleInTree(), "the treasure map is not drawn for a finger");
+        Check(Over(card) == null, $"{Over(card)} lies over the treasure map");
+        InArea(card, "the treasure map", true, true);
+        Shot("low-layer");
+        yield return 1;
+        card.Host.Unload();
+        card.QueueFree();
+        yield return Settle;
+        Check(!PhoneWindows.Covers, "the screen stays dark after the treasure map");
 
         // a message box over an open window: in the middle over the dark, a finger on its button answers it, the back key closes it alone
         Call("OpenGameOption", 0);
@@ -627,11 +683,54 @@ public partial class PhoneWindowsDriver : Node
             yield return Settle;
         }
         TouchDisplay.TestDevice = false;
+
+        // turned off with a large window open: it stays as it is and closes as one, and nothing of it is left for the next
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        yield return Settle;
+        Call("OpenGameOption", 0);
+        yield return Settle;
+        options = Of<GameOptionController>();
+        Check(options is { Fitted: not null, Dimmed: true }, "the options are not large before the option goes off");
         Settings.TouchWindows = TouchOptions.Mode.Off;
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle;
-        Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "turned off, the engine's mouse from touch is not back");
+        Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch && !windows.IsProcessingInput(), "turned off, the engine's mouse from touch is not back");
+        options?.Host.Controller.Close();
+        yield return Settle;
+        Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");
+        // a second message box in the movie of a large one: that movie stays for the whole session, so it would never be small again
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        yield return Settle;
+        MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (_, _) => true);
+        yield return Settle;
+        Check(Asked() is { Fitted: not null, Dimmed: true }, "the message box is not large before the option goes off");
+        Settings.TouchWindows = TouchOptions.Mode.Off;
+        yield return Settle;
+        MessageBoxQueue.ShowWithCallback("Phone windows too?", 1, (_, _) => true);
+        yield return Settle;
+        Check(Asked() is { Fitted: null, Dimmed: false }, "turned off, a second message box still has the place of the large one");
+        MessageBoxQueue.Clear(0);
+        yield return Settle;
+        GetTree().Root.Size = new Vector2I(1280, 720);
+        yield return Settle;
+        Call("OpenGameOption", 0);
+        yield return Settle;
+        options = Of<GameOptionController>();
+        Check(options is { Fitted: null, Dimmed: false, Host.Controller.DragTaken: null } && Box(options) == pc, "turned off, the options are not as at a desktop");
     }
+
+    MovieDialog OpenMap()
+    {
+        T Get<T>(string name) => (T)typeof(HudScene).GetField(name, Private)!.GetValue(hud);
+        var map = new MovieDialog(Get<UiAssets>("assets"), new ItemTreasureMapDialogController(), Get<UiModel>("hudModel"), ScreenMode.PixelSize(GetWindow()));
+        Get<Control>("uiRoot").AddChild(map);
+        return map;
+    }
+
+    /// <summary>A shown piece of the dialogs' layers and lower that is drawn over the window, null with none (the cast bar is over every window).</summary>
+    static string Over(MovieDialog window) =>
+        window.GetParent().GetChildren().OfType<MovieDialog>().FirstOrDefault(d => d != window && !d.Released && d.IsVisibleInTree()
+            && d.GetIndex() > window.GetIndex() && MovieDialog.LayerOf(d) is >= 0 and <= CommonDepth.Dialog)?.Host.Id;
 
     /// <summary>The object is a button of the movies' own kind, and a press on its middle reaches it.</summary>
     static bool IsButton(MovieDialog d, AsDisplayObject o)

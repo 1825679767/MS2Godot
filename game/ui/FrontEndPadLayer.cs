@@ -240,6 +240,7 @@ public partial class FrontEndPadLayer : Node
             if (padInUse && !shared.CursorMode && !hud.PadKeysTakenBeforeTyping
                 && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
                 ReopenSteamKeyboard();
+            // a device with its own keyboard shows it for every field, with the touch controls up or not
             SyncVirtualKeyboard(padInUse || NativeKeyboard);
             return;
         }

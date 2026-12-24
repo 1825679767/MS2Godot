@@ -33,18 +33,23 @@ version. The option "Compact controls" switches between the two at any time.
 | menu | one icon in the menu's corner. A tap opens the other icons, the portrait, the row of buttons at the top, the map's bar and the level-up icon. A second tap, a tap into the world or a window that opens closes them. A red mark on the icon says that something in there wants a look (unread mail, points to spend, a finished mission, a new entry); new items in the bag alone do not count |
 | minimap | small and without names. A tap opens the large one over the left half, a second tap closes it |
 | buffs | at most five beside the health globe, the harmful ones first and then by the time left; the last place counts the rest. A tap on the globe shows all, a second tap puts them away |
-| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill) |
+| buttons | the large one is the attack. Round it are jump and two skills, then the dodge and four skills: six skills on four pages. A flick along the arc turns the page, a dot stands for each. The page stays (option "Return to page 1": 5 seconds after the last skill, not while the skill window or the bag is open) |
 | next target | a flick on the attack button, or a tap on the monster |
 | items | one button. A tap uses the first item, holding it the second one |
 | use | shows only when there is something to use |
-| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
+| fade | 3 seconds after a fight (the client's own battle stance, or a boss bar) the skills go faint within half a second. A touch on a faint one counts at once. A hit on the player and little health bring them back too, and with little health they stay. The attack and the jump stay. The option "Fade skills after a fight" turns it off |
 
 A short flick outward uses the skill in the same place on the next page, inward the one on the page before. The skill window
-and the bag bring the original's quick bar back while they are open, for moving and removing; a skill or an item can also be dropped on
-a round button and goes to that button's slot on the page that shows.
+and the bag bring the original's quick bar back while they are open, for moving and removing, unless it would reach a skill button (a large interface); a skill or an item can also be dropped on
+a round button and goes to that button's slot on the page that shows. While one of the two windows is open, a skill or an item dragged
+off its round button (or held for a moment first) and let go beside the buttons is taken out of its slot; a tap and a flick use it as always.
 
-Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`), and a guide's
-arrow to a menu entry points at the menu's icon until the menu is open.
+Three lines of help show the first time, until they are tapped. Movies that are put away run on (`MovieDialog.Folded`).
+
+A guide's arrows point only at what a phone shows. Of the arrows to the menu one shows at a time, the next step: while the menu is
+folded it stands over the menu's icon and says to open it, then come the arrow to a group and the one to an entry. An arrow to a
+skill in the quick bar stands over the skill's round button, and only while its page shows. The arrow to the keyboard help and
+those to parts that are put away stay hidden.
 
 ## Where the HUD goes
 
@@ -52,7 +57,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 
 | part | place |
 |---|---|
-| chat | beside the stick; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
+| chat | beside the stick, or beside the compact quests and party where they reach down to it; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
 | quest tracker | at the top beside the party, or beside the chat where the boss bar or the mission panel leaves no room; it shows as many quests as fit, the others are on its next page |
 | buffs, debuffs | beside the health globe, the buffs on the stick's side; with "Original windows" the strip on the buttons' side goes above the other one |
 | menu icons | two rows of six in the corner below the stick, each icon at least 7 mm for a finger; with the option "Below the skills" the bottom row stays there and the upper icons take its place below the stick |
@@ -107,7 +112,7 @@ chat. Holding a tab opens its menu: for a group its members, an invitation, its 
 
 The line's place comes from the table above, so it moves with the button size, the hand, the menu's place and "Compact
 controls". It is left out while the table has no room for it. The sizes are in `PhoneChatSizes` (`src/Ms2.Ui/Hud/PhoneChat.cs`),
-the places in `PhoneChatTable.cs` beside it. The window of the chat and the opened touch menu or large map close each other.
+the places in `PhoneChatTable.cs` beside it. The window of the chat and the opened touch menu, large map or quest list close each other.
 With "Original windows" on, the chat is the original's movie and this option does nothing.
 
 These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
@@ -120,6 +125,32 @@ with the interface size, so with the icons below the skill buttons those go up a
 The buffs and debuffs end on the line of the menu's icons and grow outward, a second row above the first. Their icons are at
 least 4.6 mm large and the time in them is 1.7 mm high; when not all find a place, the last one says how many more there are.
 A finger held on an icon shows its tooltip until it is lifted.
+
+## Quests and party on a phone
+
+On a phone the quest tracker and the party stand in one corner, at the top left inside the safe area, at one size in
+millimetres whatever the interface size is. They are the native parts, with the original's pictures, fonts and colours.
+Where a large interface has the boss bar reach into that corner, they stand under the bar.
+
+- Folded, the quests are one strip: the title and the current goal with its count, of the traced quest, else of the newest one.
+  A new or finished goal shows there for 4 seconds.
+- A tap on the strip opens the list. It ends at a whole quest; an arrow says that more follow, a swipe or the arrows turn the page.
+  A tap beside it, or the original's fold button, closes it. A tap on a quest opens its window as a click does, and a long
+  press shows the button that takes it off the list.
+  A quest that needs more height than a small screen has there reaches over the controls beside it and has the finger until the
+  list closes.
+- A party of up to four keeps the original's rows. A larger one, and any party beside the open list, has health bars; the names of
+  members who are low on health, dead or offline stay, and a long press shows all of them.
+- A tap on a member opens the menu of a right click. "Summon Party" and "Create Club" are in it, under the rules of their buttons.
+- The goals of a mission or a dungeon show for 8 seconds, then only their head. Its button, with the original's sign for folded goals, shows them again. Where the place is too small for both, the quest
+  strip gets lower, down to what a finger needs, then gives way to them.
+
+Opening the list closes the compact controls' menu and buffs and the chat window, and opening one of those closes the list. While
+the chat window is open the strip and the goals are away and the members are bars above it. The large map puts the panel away
+until it closes.
+
+The open list and the open goals are kept over a field change and a restart. "Compact quests and party" switches the panel;
+"Auto" is on for phones only. With "Original windows" the two parts are the original's movies, and the panel is not used.
 
 ## Using a skill
 
@@ -157,6 +188,7 @@ screen with its text and buttons clear of the rounded corners.
 | tap | presses the nearest button, slot or row within 3 mm |
 | tap on something that buys, sells, deletes or confirms | only when the finger is on it |
 | drag on a list | scrolls it, a flick runs on, a tap stops it |
+| drag on a figure (character, shop, previews) | turns it; two fingers zoom it. In the design window a long press first moves it |
 | two fingers | scroll, also where one finger would drag something |
 | hold | shows the tooltip; let go for the menu with what the double click and the right button do |
 | hold, then drag | carries an item |
@@ -179,6 +211,7 @@ a tablet the grown ones, and a PC gets neither. The option counts from the next 
 | Button opacity | `touch_opacity` (30 to 100) | 80 |
 | Left-handed layout | `touch_left_handed` | off |
 | Menu icons | `touch_menu_side` (0 beside the stick, 1 below the skills) | 0 |
+| Compact quests and party | `touch_compact` (0 on a phone only, 1 on, 2 off) | 0 |
 | Stay on the skill page | `touch_keep_page` | off |
 | Compact controls | `touch_compact_controls` (0 on phones, 1 always, 2 never) | 0 |
 | Fade skills after a fight | `touch_fade` | on |
@@ -212,6 +245,19 @@ window instead. When the window closes, a bag that was open before it covers the
 
 Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.
 
+## The quest journal on a phone
+
+With phone windows the quest journal has a layout of its own too: the quest on the left, the list, and the categories at the right edge.
+
+- **Search:** the magnifier in the title bar opens a field over the list, in place of the tracked count and the options. The open
+  list shows the quests whose name has the text, and every quest of a chapter whose name has it. Capitals do not matter, and a half
+  typed Korean syllable finds the whole one. The keyboard's Enter puts the keyboard away and keeps the search.
+- **Clearing it:** the cross at the field's end brings the list back with the chapters as they were open, and the bar as it was. The
+  way back empties the field first, then shuts it, then the window. A chosen quest stays chosen while the search hides it.
+
+The desktop's journal has the same search over its list: Esc empties the field, then leaves it. With "Original windows" on, the
+original's journal opens, which has no search.
+
 ## Trying it at a desktop
 
 Set "On-screen controls" to On. The mouse then is one finger. A key press or a game pad hides the controls, and the
@@ -225,6 +271,7 @@ button or on another part, that the menu icons take a tap and leave a drag to th
 own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
+`--part quests` runs the panel of the quests and the party alone.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the focus, and the calls that show and
 hide it are noted (never the text). `res://tests/text_entry_touch.tscn` taps each kind of field with a finger and checks the kind of keyboard, the length
@@ -242,7 +289,7 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 
 ## Not covered yet
 
-- Layouts made for a phone, but for the bag and the character window. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
+- Layouts made for a phone, but for the bag, the character window and the quest journal. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
 - The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
@@ -257,6 +304,8 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - `src/Ms2.Ui/Touch/TouchHudPlaces.cs`: the table of the HUD's places (part, screen, hand, anchor and offset; the first free
   row counts). A new place is a new row, not code in a controller.
 - `game/ui/HudScene.TouchPlaces.cs`: measures the parts, moves them there and back, and scrolls the chat.
+- `src/Ms2.Ui/Hud/CompactPanel.cs`: what the quests and the party show in a phone's corner, and who gives way when the room is short.
+- `game/ui/HudScene.CompactPanel.cs`: puts the panel there and takes it away.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
 - `game/ui/HudScene.TouchCompact.cs`: what the compact controls fold away and open; `game/ui/TouchCorner.cs` draws their menu icon and help.
 - `game/ui/PhoneWindows*.cs`: the large windows: their place, the dark behind them, the fingers on them, the back key and the keyboard.

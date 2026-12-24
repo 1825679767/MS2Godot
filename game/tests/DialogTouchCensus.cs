@@ -9,6 +9,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Shop;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui;
 
@@ -44,7 +45,7 @@ public partial class DialogCloseAllDriver
             _ => Ms2.Formats.Options.TouchOptions.Mode.Auto,
         };
         if (touchOut != null)
-            System.IO.File.AppendAllText(touchOut, "window\tmovie\tform\tx\ty\tw\th\twmm\thmm\tedges\tscale\ttargets\tout\tminmm\tsmallest\tunder7\toutside\n");
+            System.IO.File.AppendAllText(touchOut, "window\tmovie\tform\tx\ty\tw\th\twmm\thmm\tedges\tscale\ttargets\tout\tminmm\tsmallest\tunder7\toutside\ttold\tframe\n");
     }
 
     bool addedBare;
@@ -153,6 +154,9 @@ public partial class DialogCloseAllDriver
         InventoryController { Native: BagWindow w } => (x, y) => w.HitTest(x, y) is { Part: not BagPart.None } h ? (h.Part == BagPart.Button ? w.Buttons[h.Index].Name : h.Part.ToString(), h.Index) : default,
         SkillBookTreeController { Native: SkillWindow w } => (x, y) => w.HitTest(x, y) is { Part: not SkillPart.None } h ? (h.Part.ToString(), h.Index) : default,
         MyInfoController { Native: CharacterWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (CharacterSpot.None or CharacterSpot.Body or CharacterSpot.DragBar) } h ? (h.Part.ToString(), h.Index) : default,
+        ShopController { Native: ShopWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (ShopPart.None or ShopPart.Body or ShopPart.DragBar) } h ? (h.Part.ToString(), h.Index) : default,
+        StoreDialogController { Native: StoreWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (StorePart.None or StorePart.Body or StorePart.DragBar) } h ? (h.Part.ToString(), h.Index) : default,
+        QuestDialogController { Native: QuestWindow w } => (x, y) => w.HitTest(x, y) is { Part: not (QuestSpot.None or QuestSpot.Body or QuestSpot.DragBar or QuestSpot.Panel) } h ? (h.Part.ToString(), h.Index) : default,
         _ => null,
     };
 
@@ -185,7 +189,7 @@ public partial class DialogCloseAllDriver
         if (touchOut == null || (dc.ShownPart ?? md.Host?.Entity as AsDisplayObject) is not { } e) return;
         var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Mat.Identity);
         var partAt = PartsOf(dc);
-        var page = (dc as InventoryController)?.Native as PhoneWindow;
+        var page = md.PhonePage;
         if (md.IsNative && partAt == null && page == null) Fail($"{dc.GetType().Name}: the census does not know the parts of this window");
         if (b.IsEmpty)
         {
@@ -230,10 +234,13 @@ public partial class DialogCloseAllDriver
         }
         if (touchNames != null)
             System.IO.File.AppendAllLines(touchNames, targets.Select(t => $"{dc.Movie}\t{t.Path}\t{(WindowTargets.IsRiskyName(t.Name) ? "risky" : "-")}\t{Clicks(md, t.B)}").Distinct());
+        // from where to where the size its movie tells and the frame put in the middle reach, on the screen
+        string Side(float x, float w) => Px(new RectD(x, 0, w, 1)) is var p ? $"{F(p.Position.X)}..{F(p.End.X)}" : "-";
         string F(double v, string f = "F0") => v.ToString(f, CultureInfo.InvariantCulture);
         var form = page != null ? "Phone-page" : md.Phone is { Shown: true } i ? i.Form.ToString() + (i.Full ? "-full" : "") : "Pc";
         System.IO.File.AppendAllText(touchOut, string.Join('\t', k.Bare != null ? k.Name : dc.GetType().Name, dc.Movie, form + (k.Bare != null ? "-bare" : ""), F(w.Position.X), F(w.Position.Y), F(w.Size.X), F(w.Size.Y),
             F(w.Size.X / mm, "F1"), F(w.Size.Y / mm, "F1"), edges.Length == 0 ? "in" : edges, F(xf.Scale.X, "F2"), targets.Count, outside,
-            targets.Count == 0 ? "-" : F(least, "F1"), who, small, beyond) + "\n");
+            targets.Count == 0 ? "-" : F(least, "F1"), who, small, beyond,
+            Side(dc.ShownBounds().X, dc.ShownBounds().Width), md.Phone is { Shown: true } fit ? Side(fit.Frame.X, fit.Frame.W) : "-") + "\n");
     }
 }

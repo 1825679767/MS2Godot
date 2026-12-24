@@ -70,6 +70,7 @@ public partial class PhoneWindows : Node
 
     int seen = -1, frame;
     bool wanted, started;
+    bool left;                      // a large window is open: it stays one until it closes, also with the option turned off
     double screenWait;
     TouchDisplay.Measure screen;
     FitBox area;
@@ -102,12 +103,17 @@ public partial class PhoneWindows : Node
             wanted = mode == TouchOptions.Mode.On || (mode == TouchOptions.Mode.Auto && TouchDisplay.Device);
             screenWait = 0;
         }
-        if (!wanted && form == WindowForm.Pc) { started = true; return; }
+        if (!wanted && form == WindowForm.Pc && !left) { started = true; return; }
         ReadScreen(delta);
         bool look = ++frame % MeasureFrames == 0;
         bool changed = look;
         var open = MovieDialog.Open;
-        for (int i = 0; i < open.Count; i++) changed |= Follow(open[i], delta, look);
+        left = false;
+        for (int i = 0; i < open.Count; i++)
+        {
+            changed |= Follow(open[i], delta, look);
+            left |= open[i].Phone is { Shown: true } p && (p.Own || p.Form != WindowForm.Pc);
+        }
         Drag();
         if (changed) Arrange();
         if (Active) FollowKeyboard(delta);
@@ -144,7 +150,7 @@ public partial class PhoneWindows : Node
     {
         foreach (var d in MovieDialog.Open)
         {
-            if (!ShownNow(d)) continue;
+            if (!ShownNow(d) || d.Phone is { Shown: true, Form: not WindowForm.Pc }) continue;
             var i = d.Phone ??= new Info();
             (i.Shown, i.Form, i.Own, i.Canvas) = (true, WindowForm.Pc, d.TakesScreen, CanvasOf(d));
         }
@@ -194,7 +200,16 @@ public partial class PhoneWindows : Node
         };
         (i.Age, i.Still, i.Box, i.Moved, i.Full, i.Marks, i.Over) = (0, false, default, null, false, -1, default);
         i.Canvas = CanvasOf(d);
-        if (i.Form == WindowForm.Pc) { d.SetStageScale(0f); d.SetClientPart(default); return; }
+        if (i.Form == WindowForm.Pc)
+        {
+            // another box in a movie that was large until the option went off
+            LetGo(d, i);
+            d.SetStageScale(0f);
+            d.SetClientPart(default);
+            return;
+        }
+        // the client draws some windows under the HUD: the chat and the minimap would lie over the buttons of one this large
+        if (kind == WindowKind.Window && d.DepthLayer < CommonDepth.Dialog) d.Raise(CommonDepth.Dialog);
         if (Partner(i.Left) == null && Partner(i.Right) == null) BesideAgain(d, c.GetType());
         c.DragTaken = i.DragTaken ??= () => TakeDrag(d);
         Measure(d, i, true);
@@ -205,11 +220,17 @@ public partial class PhoneWindows : Node
         Unlink(d, i);
         (i.LeftKind, i.RightKind) = (null, null);
         if (dragged == d) dragged = null;
-        if (i.Form == WindowForm.Pc) return;
-        if (d.Host?.Controller is { } c && c.DragTaken == i.DragTaken) c.DragTaken = null;
+        // a full screen keeps its stage for the next open, so that one is not laid out twice
+        if (i.Form != WindowForm.Pc) LetGo(d, i);
+    }
+
+    /// <summary>The window has the client's place, layer and drag again.</summary>
+    static void LetGo(MovieDialog d, Info i)
+    {
+        if (i.DragTaken != null && d.Host?.Controller is { } c && c.DragTaken == i.DragTaken) c.DragTaken = null;
         d.FitTo(null);
         d.SetDim(false);
-        // a full screen keeps its stage for the next open, so that one is not laid out twice
+        d.Raise(-1);
     }
 
     /// <summary>

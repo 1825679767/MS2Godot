@@ -130,6 +130,16 @@ public sealed class OwnOptionSlice
         savedApplies = ExperimentalOptionPage.OptionApplies.Now;
         return a;
     }
+
+    bool reload;
+    /// <summary>Whether a change stored since the last call gave rows of other keys another value or lock (the handheld
+    /// preset); the next call starts over.</summary>
+    public bool TakeReload()
+    {
+        bool r = reload;
+        reload = false;
+        return r;
+    }
     readonly ExperimentalOptionPage.IntOption[] ints;
     readonly ExperimentalOptionPage.SliderOption[] sliders;
     readonly ExperimentalOptionPage.ChoiceOption[] choices;
@@ -629,10 +639,26 @@ public sealed class OwnOptionSlice
         SyncDependents(tab);
     }
 
+    /// <summary>A custom value's field shows only while its dropdown stands on the entry after the presets (Custom), and then
+    /// never empty: with no value of its own yet it starts with the one that entry would save.</summary>
+    void SyncCustomFields(IOptionTab tab)
+    {
+        for (int i = 0; i < ints.Length; i++)
+        {
+            var o = ints[i];
+            if (o.CustomControl == null || !intShown[i]) continue;
+            bool custom = tab.GetSelectedIndex(o.Control) is int idx && idx >= o.ChoiceValues.Length;
+            if (custom && string.IsNullOrEmpty(tab.GetText(o.CustomControl)))
+                tab.SetText(o.CustomControl, FrameLimiter.ForegroundFromControls(FrameLimiter.CustomPresetIndex, null, intValues[i]).ToString());
+            tab.SetClipShown(o.CustomControl, custom);
+        }
+    }
+
     /// <summary>The FSR sharpness slider only does something while FSR 1 runs: it is greyed out while the FSR dropdown shows
     /// Off (a lock on the row, such as path tracing, keeps it greyed).</summary>
     void SyncDependents(IOptionTab tab)
     {
+        SyncCustomFields(tab);
         int f = -1, sh = -1;
         for (int i = 0; i < choices.Length; i++) if (choices[i].Key == "fsr") f = i;
         for (int i = 0; i < ints.Length; i++) if (ints[i].Key == "fsr_sharpness") sh = i;
@@ -710,8 +736,17 @@ public sealed class OwnOptionSlice
         Array.Copy(choiceStringStored, choiceStringValues, choiceStringValues.Length);
     }
 
+    /// <summary>A number row's default. The idle frame cap's follows the handheld preset as its row stands now, so a reset of
+    /// the whole tab, which switches the preset off, leaves the cap off too.</summary>
     int DefaultOf(ExperimentalOptionPage.IntOption o) =>
-        int.TryParse(store.DeviceDefault(o.Key), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : o.Default;
+        o.Key == IdleFrameCap.Key && HandheldRowOn() ? HandheldPreset.IdleMinutes
+        : int.TryParse(store.DeviceDefault(o.Key), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : o.Default;
+
+    bool HandheldRowOn()
+    {
+        for (int i = 0; i < bools.Length; i++) if (bools[i].Key == HandheldPreset.Key) return values[i];
+        return false;
+    }
 
     /// <summary>Resets every shown unlocked row on this tab back to its default (without writing to the store until Save).</summary>
     public void ResetToDefaults()
@@ -824,6 +859,7 @@ public sealed class OwnOptionSlice
                 (changedInts ??= new()).Add(new(ints[i].Key, intValues[i]));
         if (changed != null)
         {
+            reload |= HandheldPreset.In(changed);
             store.Save(changed);
             Array.Copy(values, stored, values.Length);
         }
@@ -937,12 +973,16 @@ public static class ExperimentalOptionPage
                 "Save keybinds, UI layout, options and settings.cfg."),
             new ActionItem("import_settings", "m_importSettings", "Import settings...",
                 "Restore backup after saving a copy of current files."),
+            new ActionItem("settings_profiles", "m_settingsProfiles", "Settings profiles...",
+                "Save, load and remove named sets of settings."),
             new ActionItem("bug_report_copy", "m_bugReportCopy", "Copy info for a bug report",
                 "Version, system and display; no names or paths."),
             new ActionItem("open_log_folder", "m_openLogFolder", "Open log folder",
                 "Opens the folder with the game's log files."),
             new ActionItem("quick_setup", "m_quickSetup", "Quick setup",
                 "Display, controls and text size in three short pages."),
+            new ActionItem("whats_new", "m_whatsNew", "What's new",
+                "What has changed in the last versions."),
         }),
         (OwnOptionTab.Screenshots, "Screenshots", new[]
         {
@@ -957,6 +997,11 @@ public static class ExperimentalOptionPage
                 "Show a saved layout as a plan in your house."),
             new ActionItem("clear_house_layout", "m_clearHouseLayout", "Clear house layout plan",
                 "Remove the plan's guide cubes."),
+        }),
+        (OwnOptionTab.Windows, "Windows", new[]
+        {
+            new ActionItem("map_pins", "m_mapPins", "Map pins...",
+                "Your own marks on the minimap of this map."),
         }),
         (OwnOptionTab.GamePad, "Gamepad", new[]
         {
@@ -975,7 +1020,7 @@ public static class ExperimentalOptionPage
         for (int i = 0; i < ActionSections.Length; i++) if (IsBackupSection(i)) n += ActionSections[i].Items.Length;
         var all = new ActionItem[n];
         // in the order they had in the one Client section: export, import, bug report, screenshot folder, log folder, setup
-        string[] order = { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup" };
+        string[] order = { "export_settings", "import_settings", "settings_profiles", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup", "whats_new" };
         n = 0;
         for (int k = 0; k < order.Length; k++)
             for (int i = 0; i < ActionSections.Length; i++)
@@ -987,10 +1032,10 @@ public static class ExperimentalOptionPage
 
     /// <summary>The settings backup buttons; in lobby Simple Mode they come first on Graphics, then the support buttons,
     /// quick setup last.</summary>
-    public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings";
+    public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings" or "settings_profiles";
 
     /// <summary>The lobby Graphics place of lobby button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
-    public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key == "quick_setup" ? 2 : 1;
+    public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key is "quick_setup" or "whats_new" ? 2 : 1;
     const int LobbyPasses = 3;
 
     /// <summary>The lobby buttons (<see cref="BackupActions"/>): lobby Simple Mode moves these, and only these, to Graphics.
@@ -1070,6 +1115,8 @@ public static class ExperimentalOptionPage
         // ---- Graphics: Performance, HDR Monitor, Lighting (own entries) ----
         (OwnOptionTab.Performance, "Frame rate", new[]
         {
+            B(HandheldPreset.Key, "m_handheldPreset", "Handheld preset",
+                "30 FPS, FSR, no lamp shadows. Off gives yours back."),
             Drop("frame_limit", "m_frameLimit", "Frame limit",
                 "Foreground FPS cap (Custom 10-1000). Applies at once.",
                 0, FrameLimiter.PresetLabels, FrameLimiter.Presets, "m_frameLimitCustom"),
@@ -1078,6 +1125,9 @@ public static class ExperimentalOptionPage
             Drop("bg_frame_limit", "m_bgFrameLimit", "Background limit",
                 "Background FPS cap (default 30). Applies at once.",
                 FrameLimiter.DefaultBgFps, FrameLimiter.BgPresetLabels, FrameLimiter.BgPresets),
+            Drop(IdleFrameCap.Key, "m_idleFrameCap", "Limit when idle",
+                "15 FPS until the next input. Applies at once.",
+                0, IdleFrameCap.Labels, IdleFrameCap.Minutes),
         }),
         (OwnOptionTab.Performance, "Quality", new[]
         {
@@ -1292,6 +1342,9 @@ public static class ExperimentalOptionPage
                 "Write chat to disk (user://chatlogs). Applies at once."),
             B("chat_web_links", "m_chatWebLinks", "Clickable web links",
                 "Chat URLs ask before opening. Applies at once.", def: true),
+            Drop("chat_name_mark", "m_chatNameMark", "Own name in chat",
+                "Marks your name in others' lines. Applies at once.",
+                1, new[] { "Off", "Name", "Whole line" }, new[] { 0, 1, 2 }),
         }),
         (OwnOptionTab.Notifications, "Notifications", new[]
         {
@@ -1314,6 +1367,8 @@ public static class ExperimentalOptionPage
                 "Alerts on guild invitations. Applies at once.", def: true),
             B("alert_own_death", "m_alertOwnDeath", "Alert on own death",
                 "Alerts when your character dies. Applies at once.", def: true),
+            B("alert_chat_name", "m_alertChatName", "Alert on own name in chat",
+                "Flashes the taskbar for your name. Applies at once.", def: true),
         }),
         (OwnOptionTab.Privacy, "Privacy", new[]
         {
@@ -1381,6 +1436,9 @@ public static class ExperimentalOptionPage
             Drop(TouchOptions.MenuSideKey, "m_touchMenuSide", "Menu icons",
                 "The corner of the game menu's icons. Applies at once.",
                 (int)TouchOptions.MenuSide.Stick, TouchOptions.MenuSideLabels, TouchOptions.MenuSideValues),
+            Drop(TouchOptions.CompactKey, "m_touchCompact", "Compact quests and party",
+                "Auto folds them into one corner on a phone.",
+                (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
             B(TouchOptions.KeepPageKey, "m_touchKeepPage", "Stay on the skill page",
                 "Off = back to page 1 after a cast or 3 s. Applies at once."),
             Drop(TouchOptions.CompactControlsKey, "m_touchCompactControls", "Compact controls",
@@ -1491,7 +1549,7 @@ public static class ExperimentalOptionPage
         }),
         (OwnOptionTab.Performance, "Quality", new[]
         {
-            ChoiceOption.First("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
+            ChoiceOption.First("fsr", "m_fsr", "3D world resolution (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once.", "off"),
         }),
         (OwnOptionTab.SoundOutput, "Output", new[]
@@ -1775,7 +1833,7 @@ public static class ExperimentalOptionPage
 
     /// <summary>Builds the row list for <paramref name="tab"/> as the client lays out its pages (the Sound tab's Basic
     /// Settings): a section is a run of check boxes, then its dropdowns, then each slider, buttons last; one line between
-    /// two neighbouring blocks (a check run, a dropdown run, a slider, a button); a group label only where
+    /// two neighbouring blocks (a check run, a dropdown run, a slider, a group of buttons, <see cref="LobbyPass"/>); a group label only where
     /// <see cref="IsGroupLabel"/> lists the section. Rows carry their tooltip (<see cref="OptionTooltips"/>, else the
     /// note); a row greyed when the layout is built (<paramref name="boolLocks"/> and the other lock arrays, indexed as the
     /// tab's options) gets the client's grey one-line text with the reason under it. Sections with no shown options are
@@ -1898,21 +1956,22 @@ public static class ExperimentalOptionPage
                         sliderLocks?[idx]);
                 }
             if (acts != null)
-                for (int j = 0; j < acts.Length; j++)
+                for (int j = 0, group = -1; j < acts.Length; j++)
                 {
                     var a = acts[j];
                     if (actionShown != null && !actionShown[TabActionIndexOf(meta.Actions, a.Key)]) continue;
-                    Block();
+                    if (LobbyPass(a.Key) != group) Block();
+                    group = LobbyPass(a.Key);
                     Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
         }
         if (lobbyBackup)
             for (int pass = 0; pass < LobbyPasses; pass++)
-                for (int j = 0; j < BackupActions.Length; j++)
+                for (int j = 0, n = 0; j < BackupActions.Length; j++)
                 {
                     var a = BackupActions[j];
                     if (LobbyPass(a.Key) != pass) continue;
-                    Block();
+                    if (n++ == 0) Block();
                     Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
         return rows.ToArray();

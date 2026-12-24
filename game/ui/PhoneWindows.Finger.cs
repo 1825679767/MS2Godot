@@ -19,6 +19,7 @@ public partial class PhoneWindows
     WindowFinger finger;
     FingerMenu menu;
     MovieDialog under, front;       // the lowest of the lit windows, and the front one
+    bool fingersOn;                 // the touches come here
     bool mouseOff;                  // the engine's mouse from touch was turned off here
     bool outsideDown;               // a press beside the windows was taken: its release is too
     bool onControl;                 // the finger landed on one of the engine's own controls
@@ -34,8 +35,10 @@ public partial class PhoneWindows
     {
         instance = this;
         finger = new WindowFinger(PlaceAt);
-        SetProcessInput(false);
     }
+
+    /// <summary>Not before: the engine turns a node's input on when it is ready.</summary>
+    public override void _Ready() => SetProcessInput(false);
 
     void EndFingers()
     {
@@ -49,16 +52,18 @@ public partial class PhoneWindows
     {
         if (!Active)
         {
-            if (!mouseOff) return;
+            if (!fingersOn) return;
+            fingersOn = byFinger = false;
             LetGo();
             SetProcessInput(false);
+            // the touch controls that turned it off themselves still want it off
+            if (mouseOff) Input.EmulateMouseFromTouch = true;
             mouseOff = false;
-            Input.EmulateMouseFromTouch = true;
             return;
         }
         // the touch controls turn it on again when they go
         if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; mouseOff = true; }
-        if (!IsProcessingInput()) SetProcessInput(true);
+        if (!fingersOn) { fingersOn = true; SetProcessInput(true); }
         if (!finger.Busy) return;
         finger.PxPerMm = screen.PxPerMm;
         finger.Tick(Time.GetTicksMsec());
@@ -194,8 +199,8 @@ public partial class PhoneWindows
             case FingerAct.RightPress:
                 SendButton(vp, at, MouseButton.Right, true, false);
                 break;
-            case FingerAct.RightRelease:
-                SendButton(vp, at, MouseButton.Right, false, false);
+            case FingerAct.RightRelease or FingerAct.RightCancel:
+                SendButton(vp, at, MouseButton.Right, false, e.Act == FingerAct.RightCancel);
                 break;
             case FingerAct.Wheel:
                 As3View.TopAt(vp, at, Floor)?.FingerWheel(at, e.N);
@@ -207,6 +212,7 @@ public partial class PhoneWindows
                 var place = PlaceAt(e.X, e.Y);
                 if (!place.Double && !place.Right) break;
                 if (menu == null) AddChild(menu = new FingerMenu());
+                finger.ReleaseAll();        // one that landed since: its lift goes to the menu
                 menu.Open(at, place.Double, place.Right, screen.PxPerMm, area);
                 break;
         }

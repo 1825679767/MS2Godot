@@ -34,6 +34,22 @@ public class WindowFitTests
         Assert.That(WindowFit.FormOf(TouchOptions.Mode.On, false, 300f), Is.EqualTo(WindowForm.Phone));
     }
 
+    /// <summary>The windows, the controls and the chat take the same screens for a phone's, up to the very edge.</summary>
+    [TestCase(3120, 1440, 512)]
+    [TestCase(1280, 720, 226)]
+    [TestCase(2560, 1600, 302)]
+    [TestCase(1600, 1000, 254)]
+    [TestCase(1600, 999, 254)]
+    [TestCase(1920, 1080, 96)]
+    public void OneTestTellsAPhone(int w, int h, int dpi)
+    {
+        float side = MathF.Min(w, h) / WindowFit.PxPerMm(w, h, dpi);
+        bool phone = WindowFit.FormOf(TouchOptions.Mode.Auto, true, side) == WindowForm.Phone;
+        Assert.That(TouchHudPlaces.IsPhone(w, h, dpi), Is.EqualTo(phone));
+        Assert.That(TouchOptions.CompactChat(TouchOptions.Mode.Auto, true, side), Is.EqualTo(phone));
+        Assert.That(phone, Is.EqualTo(h is 1440 or 720 or 999));
+    }
+
     /// <summary>A large monitor's low density does not make its windows tiny: it counts as 150 mm high.</summary>
     [Test]
     public void MillimetresComeFromTheDensity()
@@ -138,6 +154,41 @@ public class WindowFitTests
         Assert.That(l.Of(frame).Y, Is.EqualTo(r.Of(other).Y).Within(0.01f));
         Inside(l.Of(shown), Phone);
         Inside(r.Of(other), Phone);
+    }
+
+    /// <summary>A size that counts an empty strip beside the window does not move what is seen out of the middle.</summary>
+    [Test]
+    public void AnEmptySideOfTheToldSizeIsNoPartOfTheFrame()
+    {
+        FitBox told = new(100f, 100f, 604f, 780f), shown = new(100f, 80f, 561f, 790f);
+        var frame = WindowFit.Frame(told, shown);
+        Assert.That(frame, Is.EqualTo(new FitBox(100f, 100f, 561f, 770f)));
+        var at = WindowFit.One(shown, frame, Phone, 2f).Of(shown);
+        Inside(at, Phone);
+        Assert.That(at.X + at.Right, Is.EqualTo(Phone.X + Phone.Right).Within(1.01f));
+    }
+
+    /// <summary>A size told right but at another place than the window is drawn at: the drawn place is the frame.</summary>
+    [TestCase(80f, 0f)]
+    [TestCase(-60f, 30f)]
+    [TestCase(3f, -2f)]
+    public void ASizeToldBesideTheWindowIsTheFrameWhereItIsDrawn(float dx, float dy)
+    {
+        FitBox shown = new(300f, 100f, 400f, 300f), told = new(300f + dx, 100f + dy, 400.5f, 299.5f);
+        var frame = WindowFit.Frame(told, shown);
+        Assert.That((frame.X, frame.W), Is.EqualTo((shown.X, shown.W)));
+        var at = WindowFit.One(shown, frame, Phone, 2f).Of(shown);
+        Assert.That(at.X + at.Right, Is.EqualTo(Phone.X + Phone.Right).Within(1.01f));
+        Assert.That(at.Y + at.Bottom, Is.EqualTo(Phone.Y + Phone.Bottom).Within(2.01f));
+    }
+
+    /// <summary>An emblem over the upper edge and a told size that ends a little below the drawn one (the options) are no window that is
+    /// drawn elsewhere: the emblem stays out of the frame.</summary>
+    [Test]
+    public void AnEmblemOverTheEdgeIsNoWindowBesideItsSize()
+    {
+        FitBox told = new(0f, 0f, 686f, 686f), shown = new(0f, -15f, 686f, 696f);
+        Assert.That(WindowFit.Frame(told, shown), Is.EqualTo(new FitBox(0f, 0f, 686f, 681f)));
     }
 
     /// <summary>A size the movie tells wrongly (a screen's width for a box in its middle, or an origin in the middle) is not the frame.</summary>

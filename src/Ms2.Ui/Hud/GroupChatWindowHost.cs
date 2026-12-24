@@ -47,9 +47,6 @@ public sealed class GroupChatWindowHost : NativeWindowHost
 
     protected override (double X, double Y, double BarX, double BarY) Places => (0, 0, 0, 0);
 
-    /// <summary>A phone has a page of its own instead; elsewhere a finger is its mouse.</summary>
-    protected override WindowLook? Finds(double x, double y) => null;
-
     protected override void Built(AsMovieClip entity)
     {
         Window.EmoticonOffered = ChatWindowHost.OffersEmoticons(Host);
@@ -65,6 +62,24 @@ public sealed class GroupChatWindowHost : NativeWindowHost
     }
 
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == GroupPart.Bar;
+
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var part = Window.HitTest(x, y).Part;
+        double row = part switch
+        {
+            GroupPart.Log when Window.Log.Scroll.Last > 0 => Window.LogRect.H / Window.Log.Scroll.ShownRows,
+            GroupPart.Member when Window.MemberScroll.Last > 0 => GroupChatWindow.RowStep,
+            _ => 0,
+        };
+        return part switch
+        {
+            GroupPart.None or GroupPart.Panel or GroupPart.Bar or GroupPart.Preview => new(FingerHit.None, FingerSpot.Plain),
+            GroupPart.Log => new(Window.LinkAt(x, y) != null ? FingerHit.Target : FingerHit.None, FingerSpot.Plain, row),
+            GroupPart.ScrollThumb or GroupPart.ScrollTrack or GroupPart.MemberThumb or GroupPart.MemberTrack or GroupPart.Resize => new(FingerHit.Target, FingerSpot.Handle),
+            _ => new(FingerHit.Target, FingerSpot.Plain, row, Right: part == GroupPart.Member),
+        };
+    }
 
     protected override uint CursorAt(double x, double y) => Window.HitTest(x, y).Part switch
     {

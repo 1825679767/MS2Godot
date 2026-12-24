@@ -24,9 +24,9 @@ namespace Ms2Godot.Tests;
 ///   turning the page, and a tap that slips is still a tap;
 /// - a held button holds its key and lets go with the finger; a drag aims the cast, and a drag onto the cancel mark uses nothing;
 /// - the stick walks, a finger on free space turns the camera, and a third casts at the same time;
-/// - the bag opened in the middle lets go of everything, and takes the finger that lands on it; a key hides the controls and a
+/// - the bag opened in the middle lets go of everything, and takes the finger that lands on it, not one that waited there; a key hides the controls and a
 ///   finger brings them back;
-/// - the guide's arrow at a quick slot is at its round button, or at the page button;
+/// - the guide's arrow at a quick slot is at its round button, or at the page button (compact: the page's dot);
 /// - the idle controls' tick allocates 0 B.
 /// <c>--compact 1</c> does the same with the compact layout and its four pages. <c>--shot-dir DIR</c> (on a display) saves pictures, <c>--size WxH</c> sizes the window, <c>--safe L,T,R,B</c> gives a safe area's insets. Needs <c>--options-file</c> after
 /// "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
@@ -91,6 +91,15 @@ public partial class TouchControlsDriver : Node
     {
         var p = GetViewport().GetFinalTransform() * at;
         Input.ParseInputEvent(new InputEventScreenTouch { Index = id, Position = p, Pressed = down, Canceled = lost });
+    }
+
+    int waited;
+
+    /// <summary>Counts the left button's presses of the engine's mouse.</summary>
+    sealed partial class MousePresses : Node
+    {
+        public int Count;
+        public override void _Input(InputEvent e) { if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) Count++; }
     }
 
     void Drag(int id, Vector2 at)
@@ -400,6 +409,31 @@ public partial class TouchControlsDriver : Node
         yield return 2;
         Call("ToggleInventory");
         yield return 20;
+        // a finger that rests on the chat or a HUD piece while a window opens is no click on the window
+        var presses = new MousePresses();
+        AddChild(presses);
+        foreach (var owner in new[] { TouchOwner.Scroll, TouchOwner.Either, TouchOwner.Own })
+        {
+            Vector2? spot = null;
+            for (float y = 2 * Mm; y < layout.Height && spot == null; y += 2 * Mm)
+                for (float x = 2 * Mm; x < layout.Width && spot == null; x += 2 * Mm)
+                    if ((TouchOwner)Call("TouchOwnerAt", GetViewport(), new Vector2(x, y)) == owner) spot = new Vector2(x, y);
+            GD.Print($"touch controls: a finger of kind {owner} at {spot}");
+            if (spot is not { } rest) continue;
+            waited++;
+            Finger(3, rest, true);
+            yield return 3;
+            Call("ToggleInventory");
+            yield return 6;
+            presses.Count = 0;
+            Finger(3, rest, false);
+            yield return 4;
+            Check(presses.Count == 0, $"a finger that rested ({owner}) while the bag opened clicked when it was lifted");
+            Call("ToggleInventory");
+            yield return 20;
+        }
+        Check(waited > 0, "no place on the screen where a finger waits to be a tap");
+        presses.QueueFree();
         Settings.TouchCameraDrag = false;
         yield return 3;
         Check((float)typeof(Field).GetField("camYaw", Private)!.GetValue(Field.Active)! == 0f, "the camera stays turned with its option off");

@@ -631,9 +631,13 @@ public sealed class GameOptionController : UiController, IOptionTab
         var runDd = new List<AsObject>();
         var runInputs = new List<AsObject>();   // a custom value's field, right of its dropdown
         double runLabelW = 0;
+        // nothing of ours goes past where the page's section lines end
+        double pageEnd = Rt.ToNumber(Host.Get(line, "x")) + Rt.ToNumber(Host.Get(line, "width"));
         void AlignRunDropdowns()
         {
-            double x = labelX + Math.Ceiling(runLabelW) + DropdownLabelGap;
+            double x = labelX + Math.Ceiling(runLabelW) + DropdownLabelGap, w = DropdownWidth;
+            for (int i = 0; i < runInputs.Count; i++) w = Math.Max(w, DropdownWidth + DropdownLabelGap + Rt.ToNumber(Host.Get(runInputs[i], "width")));
+            if (x + w > pageEnd) x = Math.Max(labelX, pageEnd - w);
             for (int i = 0; i < runDd.Count; i++) Host.Set(runDd[i], "x", x);
             for (int i = 0; i < runInputs.Count; i++) Host.Set(runInputs[i], "x", x + DropdownWidth + DropdownLabelGap);
             runDd.Clear();
@@ -776,7 +780,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     var lbl = Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, dy + DropdownToLabel, labelX);
                     if (lbl != null)
                     {
-                        double tw = Rt.ToNumber(Host.Get(lbl, "textWidth"));
+                        double tw = Accessibility.DrawnText.Width(Host, lbl);   // as wide as it is drawn at the player's text size
                         if (!double.IsNaN(tw) && tw > runLabelW) runLabelW = tw;
                     }
                     if (lbl != null) AddTipArea(lbl, row, children, Add, textOnly: true);   // the label shows the tip too

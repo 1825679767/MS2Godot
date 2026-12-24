@@ -188,7 +188,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         get
         {
             var b = SearchBox;
-            return new PhoneRect(b.X + M.Button, b.Y, b.W - M.Button - (searchText.Length > 0 ? M.Button : 2 * M.Gap), b.H);
+            return new PhoneRect(b.X + M.Button, b.Y, b.W - M.Button - (Clears ? M.Button : 2 * M.Gap), b.H);
         }
     }
     string searchText = "", searchHint = "";
@@ -201,6 +201,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Mark(Bar);
     }
     public bool SearchFocused => searchFocused;
+    /// <summary>The field has its cross without a text too: it shuts the search.</summary>
+    protected bool SearchShuts;
+    bool Clears => SearchShuts || searchText.Length > 0;
     protected virtual void SearchTapped() { }
     protected virtual void SearchCleared() { }
 
@@ -247,7 +250,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
             field.Texts.Add(new PhoneText(field.Label, field.LabelSize, searchText.Length > 0 ? PhoneKit.White : PhoneKit.InField, t.X, middle));
         }
         Bar.Parts.Add(field);
-        if (searchText.Length == 0) return;
+        if (!Clears) return;
         var clear = new PhonePart { Name = "clear search", Kind = PhoneKind.Button, Look = PhoneLook.None, Box = new PhoneRect(b.Right - M.Button, b.Y, M.Button, b.H), Tap = SearchCleared };
         Bar.Parts.Add(Kit.Face(clear, null, 0, 0, "close", M.S(44), iconColor: PhoneKit.OnCell));
     }
@@ -285,14 +288,21 @@ public abstract partial class PhoneWindow : IDrawnWindow
         }
     }
 
+    /// <summary>The back gesture's step out of an open search; false when none is open.</summary>
+    protected virtual bool LeaveSearch() => false;
+
     protected virtual void AskClose() => CloseAsked?.Invoke();
 
-    /// <summary>The back gesture: first what lies over the window goes, then the window.</summary>
-    public void Back()
+    /// <summary>The back gesture: first what lies over the window goes, then an open search, then the window.</summary>
+    public void Back() { if (!StepBack()) AskClose(); }
+
+    /// <summary>One step back inside the window; false when only the window itself is left to close.</summary>
+    protected bool StepBack()
     {
         if (placing != null) StopPlacing();
         else if (!Popup.Hidden) ClosePopup();
-        else AskClose();
+        else return LeaveSearch();
+        return true;
     }
 
     // ---- the finger

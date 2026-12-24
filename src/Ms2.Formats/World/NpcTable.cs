@@ -282,10 +282,13 @@ public sealed class NpcRow
     /// <summary>
     /// NpcDataCli::GetClassConstant, the name tag colour of the row: NameTagColorFriendly for friendly rows, else by class:
     /// 1 NameTagColorMob, 3 and 7 NameTagColorNamed, 4 and 6 NameTagColorBoss; null for any other class (the colour 0).
+    /// The global client (<paramref name="global"/>, @0x1403fd670) has a colour for class 2, NameTagColorLeader (named @0x14025eaf8);
+    /// the Korean data has the row too, but the Korean client does not use it.
     /// </summary>
-    public string ClassColorKey => Friendly != 0 ? "NameTagColorFriendly" : Class switch
+    public string ClassColorKey(bool global = false) => Friendly != 0 ? "NameTagColorFriendly" : Class switch
     {
         1 => "NameTagColorMob",
+        2 when global => "NameTagColorLeader",
         3 or 7 => "NameTagColorNamed",
         4 or 6 => "NameTagColorBoss",
         _ => null,
@@ -295,7 +298,8 @@ public sealed class NpcRow
     /// CNpc's per-frame name tag colour: an npc hostile to the local player (CNpc::vfunc_122) shows NameTagColorDead once
     /// dead, else <see cref="ClassColorKey"/>; any other npc shows NameTagColorFriendly.
     /// </summary>
-    public string TagColorKey(bool hostile, bool dead) => !hostile ? "NameTagColorFriendly" : dead ? "NameTagColorDead" : ClassColorKey;
+    public string TagColorKey(bool hostile, bool dead, bool global = false) =>
+        !hostile ? "NameTagColorFriendly" : dead ? "NameTagColorDead" : ClassColorKey(global);
 
     /// <summary>The npc's effect dummy of this name (exact case), or null.</summary>
     public EffectDummy Dummy(string name) => EffectDummyTable.Find(EffectDummies, name);

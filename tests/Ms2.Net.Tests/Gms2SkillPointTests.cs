@@ -20,7 +20,7 @@ public class Gms2SkillPointTests {
         var p = SkillPointPacket.Read(r, ProtocolProfile.Gms2);
         Assert.That(p.First, Is.EqualTo(8));
         Assert.That(p.Sources, Has.Count.EqualTo(2));
-        Assert.That(p.Sources[0].Entries[0], Is.EqualTo((0, 8)));
+        Assert.That(p.Sources[0].Entries[0], Is.EqualTo((1, 8)));
         Assert.That(p.Extra, Is.EqualTo(0));
         Assert.That(r.Available, Is.EqualTo(0));
         Assert.Catch<Exception>(() => SkillPointPacket.Read(new ByteReader(Frame())));   // the KMS reader runs past the end
@@ -35,6 +35,7 @@ public class Gms2SkillPointTests {
             var p = SkillPointPacket.Read(r, ProtocolProfile.Gms2);
             Assert.That(r.Available, Is.EqualTo(0), file);
             Assert.That(p.First, Is.EqualTo(p.Sources.Sum(s => s.Entries.Sum(e => e.Points))), file);
+            Assert.That(p.Sources.SelectMany(s => s.Entries).Select(e => e.Rank), Is.All.InRange(1, 2), file);   // 0 and 1 on the wire
         }
     }
 }

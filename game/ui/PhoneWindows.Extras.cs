@@ -3,6 +3,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Touch;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Ui;
 
@@ -63,9 +64,12 @@ public partial class PhoneWindows
 
     // ---- the tooltips ----
 
-    /// <summary>The tooltips' movie at the windows' scale; it can be made after the screen was read.</summary>
-    void ScaleTooltips() =>
-        TooltipLayer.SetScale(Active ? WindowFit.FullScale(form, UiScale.For(screen.Size), screen.PxPerMm, screen.Size.X, screen.Size.Y) : 0f);
+    /// <summary>The tooltips' movie at the windows' scale and inside the safe sides; it can be made after the screen was read.</summary>
+    void ScaleTooltips()
+    {
+        if (Active) TooltipLayer.SetScale(WindowFit.FullScale(form, UiScale.For(screen.Size), screen.PxPerMm, screen.Size.X, screen.Size.Y), area.X, screen.Size.X - area.Right);
+        else TooltipLayer.SetScale(0f, 0f, 0f);
+    }
 
     /// <summary>A point of a movie's stage in the tooltip movie's units, wherever the two are drawn.</summary>
     static (double X, double Y) TooltipPoint(UiHost host, double x, double y)
@@ -146,13 +150,15 @@ public partial class PhoneWindows
     /// the game menu comes. It never ends the program, so it does nothing in the launcher outside its own box.</summary>
     void GoBack()
     {
+        if (OwnWindow.GoBack(GetTree().Root)) return;
         if (CloseMenu()) return;
         if (GetTree().CurrentScene is LauncherScene { DialogOpen: false }) return;
         if (As3View.FocusedInputField(out var view) != null)
         {
             bool window = view.GetParent() is MovieDialog { Phone: { Form: not WindowForm.Pc } or { Own: true } };
             view.Player.SetFocus(null, "mouse");
-            if (!window) return;
+            // one step for each press: with the keyboard up that is the keyboard
+            if (!window || TouchDisplay.Keyboard(GetViewport()) > 0f) return;
         }
         SendKey(true);
         SendKey(false);

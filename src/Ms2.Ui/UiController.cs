@@ -725,7 +725,7 @@ public abstract class UiController
 
     /// <summary>The place and size of <see cref="ShownPart"/>: the dialog's own where that is its entity and its movie tells a size (a
     /// component keeps the width of its first frame, which can be empty), else what it shows.</summary>
-    public DialogRect ShownBounds()
+    public virtual DialogRect ShownBounds()
     {
         if (Host?.Entity == null) return default;
         if (ShownPart is not { } part) return default;

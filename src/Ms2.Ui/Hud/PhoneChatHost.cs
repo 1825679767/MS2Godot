@@ -45,9 +45,6 @@ public sealed class PhoneChatHost : NativeWindowHost
         ReadLatest();
     }
 
-    /// <summary>It is made for fingers.</summary>
-    protected override WindowLook? Finds(double x, double y) => null;
-
     // ---- the closed chat: its line, the lines that fade, the whispers
 
     /// <summary>What the player got (mesos, experience, items) fades beside the chat's line and does not take its place.</summary>
@@ -106,6 +103,8 @@ public sealed class PhoneChatHost : NativeWindowHost
             return (r.X, r.Y, r.X, r.Y);
         }
     }
+
+    protected override WindowLook? Finds(double x, double y) => null;
 
     protected override void Built(AsMovieClip entity)
     {
