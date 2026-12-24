@@ -171,6 +171,8 @@ public partial class PhoneWindowsDriver : Node
         GetTree().Root.AddChild(new FieldEscape());
         GetTree().Root.MoveChild(GetTree().Root.GetChild(-1), 0);
         Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "the large windows are on at a desktop");
+        var windows = GetTree().Root.GetChildren().OfType<PhoneWindows>().First();
+        Check(!windows.IsProcessingInput(), "off, every input event still comes to the large windows");
         Call("OpenGameOption", 0);
         yield return Settle;
         var options = Of<GameOptionController>();
@@ -193,7 +195,6 @@ public partial class PhoneWindowsDriver : Node
         yield return 1;
         yield return 0;
         // the idle frame
-        var windows = GetTree().Root.GetChildren().OfType<PhoneWindows>().First();
         for (int i = 0; i < 60; i++) windows._Process(1.0 / 60);
         long bytes = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 600; i++) windows._Process(1.0 / 60);
@@ -627,10 +628,27 @@ public partial class PhoneWindowsDriver : Node
             yield return Settle;
         }
         TouchDisplay.TestDevice = false;
+
+        // turned off with a large window open: it stays as it is and closes as one, and nothing of it is left for the next
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        yield return Settle;
+        Call("OpenGameOption", 0);
+        yield return Settle;
+        options = Of<GameOptionController>();
+        Check(options is { Fitted: not null, Dimmed: true }, "the options are not large before the option goes off");
         Settings.TouchWindows = TouchOptions.Mode.Off;
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle;
-        Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "turned off, the engine's mouse from touch is not back");
+        Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch && !windows.IsProcessingInput(), "turned off, the engine's mouse from touch is not back");
+        options?.Host.Controller.Close();
+        yield return Settle;
+        Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");
+        GetTree().Root.Size = new Vector2I(1280, 720);
+        yield return Settle;
+        Call("OpenGameOption", 0);
+        yield return Settle;
+        options = Of<GameOptionController>();
+        Check(options is { Fitted: null, Dimmed: false, Host.Controller.DragTaken: null } && Box(options) == pc, "turned off, the options are not as at a desktop");
     }
 
     /// <summary>The object is a button of the movies' own kind, and a press on its middle reaches it.</summary>

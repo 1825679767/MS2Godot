@@ -19,6 +19,7 @@ public partial class PhoneWindows
     WindowFinger finger;
     FingerMenu menu;
     MovieDialog under, front;       // the lowest of the lit windows, and the front one
+    bool fingersOn;                 // the touches come here
     bool mouseOff;                  // the engine's mouse from touch was turned off here
     bool outsideDown;               // a press beside the windows was taken: its release is too
     bool onControl;                 // the finger landed on one of the engine's own controls
@@ -34,8 +35,10 @@ public partial class PhoneWindows
     {
         instance = this;
         finger = new WindowFinger(PlaceAt);
-        SetProcessInput(false);
     }
+
+    /// <summary>Not before: the engine turns a node's input on when it is ready.</summary>
+    public override void _Ready() => SetProcessInput(false);
 
     void EndFingers()
     {
@@ -49,16 +52,18 @@ public partial class PhoneWindows
     {
         if (!Active)
         {
-            if (!mouseOff) return;
+            if (!fingersOn) return;
+            fingersOn = byFinger = false;
             LetGo();
             SetProcessInput(false);
+            // the touch controls that turned it off themselves still want it off
+            if (mouseOff) Input.EmulateMouseFromTouch = true;
             mouseOff = false;
-            Input.EmulateMouseFromTouch = true;
             return;
         }
         // the touch controls turn it on again when they go
         if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; mouseOff = true; }
-        if (!IsProcessingInput()) SetProcessInput(true);
+        if (!fingersOn) { fingersOn = true; SetProcessInput(true); }
         if (!finger.Busy) return;
         finger.PxPerMm = screen.PxPerMm;
         finger.Tick(Time.GetTicksMsec());

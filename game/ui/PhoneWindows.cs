@@ -70,6 +70,7 @@ public partial class PhoneWindows : Node
 
     int seen = -1, frame;
     bool wanted, started;
+    bool left;                      // a large window is open: it stays one until it closes, also with the option turned off
     double screenWait;
     TouchDisplay.Measure screen;
     FitBox area;
@@ -102,12 +103,17 @@ public partial class PhoneWindows : Node
             wanted = mode == TouchOptions.Mode.On || (mode == TouchOptions.Mode.Auto && TouchDisplay.Device);
             screenWait = 0;
         }
-        if (!wanted && form == WindowForm.Pc) { started = true; return; }
+        if (!wanted && form == WindowForm.Pc && !left) { started = true; return; }
         ReadScreen(delta);
         bool look = ++frame % MeasureFrames == 0;
         bool changed = look;
         var open = MovieDialog.Open;
-        for (int i = 0; i < open.Count; i++) changed |= Follow(open[i], delta, look);
+        left = false;
+        for (int i = 0; i < open.Count; i++)
+        {
+            changed |= Follow(open[i], delta, look);
+            left |= open[i].Phone is { Shown: true } p && (p.Own || p.Form != WindowForm.Pc);
+        }
         Drag();
         if (changed) Arrange();
         if (Active) FollowKeyboard(delta);
@@ -144,7 +150,7 @@ public partial class PhoneWindows : Node
     {
         foreach (var d in MovieDialog.Open)
         {
-            if (!ShownNow(d)) continue;
+            if (!ShownNow(d) || d.Phone is { Shown: true, Form: not WindowForm.Pc }) continue;
             var i = d.Phone ??= new Info();
             (i.Shown, i.Form, i.Own, i.Canvas) = (true, WindowForm.Pc, d.TakesScreen, CanvasOf(d));
         }
