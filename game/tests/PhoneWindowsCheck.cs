@@ -409,8 +409,12 @@ public partial class PhoneWindowsDriver : Node
             Check(bag != null && Box(bag).Position.DistanceTo(was.Position) <= 1f, "the bag opened again stands somewhere else");
         }
 
-        // the skill window: alone in the middle over the two, a tap on a skill does nothing to the points, a tap beside its X closes it
+        // the desktop's skill window, which a phone shows when the packs lack a picture of its own: alone in the middle over the two, a
+        // tap on a skill does nothing to the points, a tap beside its X closes it
+        var noPhoneSkills = typeof(HudScene).GetField("skillPhoneBroken", Private)!;
+        noPhoneSkills.SetValue(hud, true);
         Call("OpenSkillBook");
+        noPhoneSkills.SetValue(hud, false);
         yield return Settle;
         var book = Of<SkillBookTreeController>();
         Check(book?.Host.Controller is SkillBookTreeController { Native: SkillWindow }, "the skill window is not the one the engine draws");
