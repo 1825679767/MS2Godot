@@ -164,6 +164,7 @@ public partial class HudScene
                 SeasonRewardUrl = () => hudModel?.Tables?.MapleSurvivalSeasonRewardUrl ?? "",
                 // OpenMapleSurvivalRanking: UIGameRankingDialog::SelectCategory(type, sub), then OpenDialog(0x4f24).
                 OpenRanking = (type, sub) => { EnsureGameRanking().SelectCategory(type, sub); OpenGameRanking(null); },
+                CurrentSeason = SurvivalSeason,
             };
             c.Unloaded += () =>
             {
@@ -176,6 +177,10 @@ public partial class HudScene
         mapleSurvivalMovie = new MovieDialog(assets, mapleSurvivalLobby, hudModel, ScreenMode.PixelSize(GetWindow()));
         uiRoot.AddChild(mapleSurvivalMovie);
     }
+
+    /// <summary>The running season of SeasonData_MapleSurvival.</summary>
+    Ms2.Formats.World.SeasonDataTable.Season SurvivalSeason() =>
+        hudModel?.Tables?.SeasonTable("MapleSurvival")?.Current(GuildServerTime(), Ms2.Net.MsTime.CalcZoneOffset);
 
     /// <summary>The global pass window's OnFadeInComplete (<see cref="MapleSurvivalManager.OpensPassAt"/>).</summary>
     public void SurvivalPassOnFadeIn()
