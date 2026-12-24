@@ -2086,14 +2086,14 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     /// <summary>
     /// SellItem (@0x1419f8920, uimessagebox.cpp:670): asks once more (box 0x11, tag "sellconfirm,&lt;count&gt;", message 0x28c,
-    /// buttons 0x47e/0x476) when rarity &gt; 3, skin item, or sellPrice * count &gt;= ShopSellConfirmPrice; otherwise calls
+    /// buttons 0x47e/0x476) when rarity &gt; 3 (GMS2 @0x140dc8800: rarity 3 or more), skin item, or sellPrice * count &gt;= ShopSellConfirmPrice; otherwise calls
     /// RequestSellItem directly.
     /// </summary>
     void SellItemConfirmedStep(Item item, int count)
     {
         if (item == null || Model == null) return;
         long total = SellPriceOf(item) * count;
-        bool ask = item.Rarity > 3 || item.Data.HasSkinType || total >= Model.Tables.ShopSellConfirmPrice;
+        bool ask = item.Rarity > (Shop()?.IsGms2 == true ? 2 : 3) || item.Data.HasSkinType || total >= Model.Tables.ShopSellConfirmPrice;
         if (ask)
         {
             var box = MessageBoxQueue.Create(0x11, Model.Tables.Common(0x28c), null, $"{SellConfirmBox},{count}");
