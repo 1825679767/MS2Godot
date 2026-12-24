@@ -156,6 +156,10 @@ public sealed class SkillMotion
     /// </summary>
     public string LoopEffect, SplashInvokeEffect, SplashEndEffect, SplashDurationCastEffect;
     public bool IgnoreOptimalHideCastEffect, SplashCastEffectStartDelay;
+    /// <summary>Whether <see cref="EndEffect"/> also shows on a player the optimizer hides: the GMS2 data's own
+    /// "IgnoreOptimalHideEndEffect" (CSkillRecord::IgnoresOptimalHideEndEffect, @gms 0x140c36130). The Korean data has no such
+    /// attribute, and that client asks the cast effect's flag (stateskill.cpp:543), so it stands in.</summary>
+    public bool IgnoreOptimalHideEndEffect;
     /// <summary>Whether any &lt;attack&gt;&lt;range applyTarget&gt; of this motion targets friendly units (bit 2 of
     /// CBaseCollision::FilterTarget @0x1409ff8d0, basecollision.cpp:784; Unk_RangeProperty::LoadElement @0x140800b50,
     /// unit_1408001f0_skillrangeandtarget.cpp:158).</summary>
@@ -292,6 +296,7 @@ public sealed class SkillMotion
             && x.IgnoreCollisionGroups == y.IgnoreCollisionGroups && x.LoopEffect == y.LoopEffect && x.SplashInvokeEffect == y.SplashInvokeEffect
             && x.SplashEndEffect == y.SplashEndEffect && x.SplashDurationCastEffect == y.SplashDurationCastEffect
             && x.IgnoreOptimalHideCastEffect == y.IgnoreOptimalHideCastEffect && x.SplashCastEffectStartDelay == y.SplashCastEffectStartDelay
+            && x.IgnoreOptimalHideEndEffect == y.IgnoreOptimalHideEndEffect
             && x.FriendlyTarget == y.FriendlyTarget
             && x.EndEffect == y.EndEffect && x.LoopKeepEffect == y.LoopKeepEffect && x.LoopEndEffect == y.LoopEndEffect
             && F(x.PushCylinder.VelH, y.PushCylinder.VelH) && F(x.PushCylinder.VelV, y.PushCylinder.VelV) && F(x.PushCylinder.Outer, y.PushCylinder.Outer)
@@ -552,6 +557,8 @@ public sealed class SkillTable
                     EndEffect = (string)m.Attribute("endEffect"), LoopKeepEffect = (string)m.Attribute("loopKeepEffect"),
                     LoopEndEffect = (string)m.Attribute("loopEndEffect"),
                 };
+                mo.IgnoreOptimalHideEndEffect = m.Attribute("IgnoreOptimalHideEndEffect") != null
+                    ? Flag(m, "IgnoreOptimalHideEndEffect") : mo.IgnoreOptimalHideCastEffect;
                 if (int.TryParse((string)m.Attribute("loopCount"), out int loops)) mo.LoopCount = loops;
                 if (int.TryParse((string)m.Attribute("holdWeapon"), out int hold)) mo.HoldWeapon = hold;
                 if (int.TryParse((string)m.Attribute("faceTarget"), out int face)) mo.FaceTarget = face;

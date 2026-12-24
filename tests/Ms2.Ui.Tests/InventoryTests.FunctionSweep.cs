@@ -118,6 +118,17 @@ public partial class InventoryTests
         "SuperWorldChat", "UGCMapPackage", "WeddingChat",
     };
 
+    /// <summary>invenslot.cpp:1751: a skill book of the global data shows the skill it teaches beside it.</summary>
+    [Test, GameData("gms2")]
+    public void ASkillBookSlotShowsItsSkill()
+    {
+        int id = Gms2SkillBookTooltipTests.Book;
+        var (c, model, _, _, _, _) = UseSetup(NewModel().Tables.Items.Get(id).FunctionName, id);
+        Gms2SkillBookTooltipTests.SetPlayer(model);
+        Assert.That(c.ShowTab(id / 10000000), Is.True);
+        Gms2SkillBookTooltipTests.IsBook(c.GetSlotTooltip("InventoryDialog.0"), model, id);
+    }
+
     /// <summary>InvenSlot::vfunc_0 (invenslot.cpp:1521-1548): an ItemExchangeScroll item's tooltip is the compare tooltip of its
     /// exchange result (left, flags 0x800, "itemEquip" = s_word_compose_result) and the scroll (right, flags 0x80, the
     /// enablePuton hint of Common 0x75a). The row is found by the scroll's item id (GetData(GetItemId)).</summary>

@@ -12,6 +12,9 @@ public sealed class SkillLevelData
 {
     public ushort Level;
     public int Sp, Ep;
+    /// <summary>The GMS2 level's &lt;glideProperty onGroundDisable&gt; (SkillGlideData::LoadGlideProperty @gms 0x1404665c0,
+    /// skillglidedata_gms2.cpp:27): the skill is refused on or near the ground. A KMS row has it in its glide table row.</summary>
+    public bool OnGroundDisable;
     /// <summary>m_nCooldown in ms; GetCooldown (:917) is it times 0.001.</summary>
     public uint CooldownMs;
     public string StringParam = "";
@@ -411,13 +414,30 @@ public sealed class SkillCondition
     public float DefaultRechargingCooldownTime;
     public readonly List<uint> RequireEffect = new(), RequireMapCodes = new();
     public readonly List<int> HasNotAdditionalEffectGroup = new();
-    /// <summary>The GMS2 &lt;beginCondition&gt;&lt;item id count rank&gt; rows: items the bag must hold. Empty on a KMS row, whose
-    /// client has no such element.</summary>
-    public readonly List<SkillNeedItem> NeedItems = new();
+
+    // The rest only a GMS2 <beginCondition> has (skill::BeginCondition, tested by CSkillSystem::CheckConditions
+    // @gms 0x140c42c60, skillsystem_gms2.cpp:499); a Korean row keeps the defaults, which its check does not read.
+    /// <summary>"level": the lowest player level.</summary>
+    public int Level;
+    /// <summary>"gender": the only gender that may cast it; 2 for both.</summary>
+    public int Gender = 2;
+    /// <summary>"target": the skill needs a target in its range.</summary>
+    public bool Target;
+    /// <summary>&lt;stat hp&gt; and &lt;stat ep&gt;: what the player must have (with <see cref="Sp"/> the only stats the data uses).</summary>
+    public int Hp, Ep;
+    /// <summary>&lt;job code&gt;: the job groups, one of which the player must have.</summary>
+    public readonly List<int> Jobs = new();
+    /// <summary>&lt;item id count rank&gt;: items the bag must hold; rank 0 for any rarity.</summary>
+    public readonly List<SkillNeedItem> Items = new();
+    /// <summary>&lt;requireAchieveCodes id&gt; with the &lt;requireAchieveGrades grade&gt; of the same place; grade 0 (none given) is
+    /// the trophy's highest one.</summary>
+    public readonly List<SkillNeedAchieve> Achieves = new();
 }
 
-/// <summary>An item a GMS2 skill needs in the bag (rank 0 = any).</summary>
-public readonly record struct SkillNeedItem(int Id, int Count, int Rank);
+/// <summary>An item a GMS2 skill needs in the bag (skill::NeedItem).</summary>
+public readonly record struct SkillNeedItem(int Id, int Rarity, int Count);
+/// <summary>A trophy grade a GMS2 skill needs; grade 0 is the highest one.</summary>
+public readonly record struct SkillNeedAchieve(int Id, int Grade);
 
 /// <summary>
 /// A &lt;combo&gt; block (Unk_SkillBlockA4::Load @0x140802ef0, skillleveldata.cpp:493): inputSkill, outputSkill, comboSkill,
@@ -654,6 +674,16 @@ public sealed class SkillData
     /// (<see cref="JobSystem.IsBookSkillKind"/>). Read from the GMS2 x64 dump's disassembly (not decompiled).
     /// </summary>
     public bool? Gms2NotBookKind;
+    /// <summary>The GMS2 &lt;kinds subType&gt; (Kinds::Load @gms 0x14045d110, skillbasic_gms2.cpp:176); 0 on a KMS row.</summary>
+    public int Gms2SubType;
+    /// <summary>The GMS2 &lt;kinds type&gt;: 0 active, 1 passive, 2 move, 3 a free skill; 0 on a KMS row.</summary>
+    public int Gms2Type;
+    /// <summary>kinds weaponDependency of a GMS2 row (SkillBasic::Kinds::Load @gms 0x14045d110): the skill stands for the normal
+    /// attack of the weapon in the hand (<see cref="SlotWorld.WeaponSkill"/>). The KMS client reads no such attribute.</summary>
+    public bool WeaponDependency;
+    /// <summary>The bit of a "skillUseDisable" mask (a field's or an effect's) that forbids the skill: the main type in the KMS
+    /// client (skillslot.cpp:3318), the sub type in the global one (skillsystem_gms2.cpp, CheckConditions).</summary>
+    public uint DisableBit => 1u << (IsGms2Row ? Gms2SubType : MainType);
     /// <summary>The &lt;basic&gt;&lt;combo&gt; block (Unk_SkillBlockA4::Load, loaded from &lt;basic&gt;, skilloverlapcompare.cpp:874);
     /// <see cref="SkillCombo.None"/> on a GMS2 row, whose blocks are per level (<see cref="SkillLevelData.Combo"/>, which a
     /// cast reads).</summary>
@@ -732,10 +762,8 @@ public sealed class SkillData
     static XElement Gms2Condition(List<XElement> levels, bool gms2Row) =>
         gms2Row ? levels.Select(l => l.Element("beginCondition")).FirstOrDefault(b => b != null) : null;
 
-    static void LoadConditionInto(XElement cond, SkillCondition c, List<SkillWeapon> weapons = null)
+    static void LoadConditionInto(XElement cond, SkillCondition c, List<SkillWeapon> weapons = null, bool gms2Row = false)
     {
-        if (cond.Name.LocalName == "beginCondition")
-            foreach (var i in cond.Elements("item")) c.NeedItems.Add(new SkillNeedItem(Xml.Int(i, "id"), Xml.Int(i, "count"), Xml.Int(i, "rank")));
         c.UseCoolDownShowUI = Xml.Bool(cond, "useCoolDownShowUI");
         c.OnlyShadowWorld = Xml.Bool(cond, "onlyShadowWorld");
         c.OnlyFlyableMap = Xml.Bool(cond, "onlyFlyableMap");
@@ -751,6 +779,22 @@ public sealed class SkillData
         foreach (var r in cond.Elements("hasNotAdditionalEffectGroup")) c.HasNotAdditionalEffectGroup.Add(Xml.Int(r, "id"));
         if (weapons != null)
             foreach (var w in cond.Elements("weapon")) weapons.Add(new SkillWeapon(Xml.Int(w, "lh"), Xml.Int(w, "rh")));
+        if (!gms2Row) return;
+        c.Level = Xml.Int(cond, "level");
+        c.Gender = cond.Attribute("gender") != null ? Xml.Int(cond, "gender") : 2;
+        c.Target = Xml.Bool(cond, "target");
+        if (cond.Element("stat") is { } stat) (c.Hp, c.Ep) = (Xml.Int(stat, "hp"), Xml.Int(stat, "ep"));
+        foreach (var j in cond.Elements("job")) c.Jobs.Add(Xml.Int(j, "code"));
+        foreach (var i in cond.Elements("item"))
+            if (Xml.Int(i, "id") is var id && id != 0) c.Items.Add(new SkillNeedItem(id, Xml.Int(i, "rank"), Xml.Int(i, "count")));
+        var grades = cond.Elements("requireAchieveGrades").Select(g => Xml.Int(g, "grade")).ToList();
+        int place = 0;
+        foreach (var a in cond.Elements("requireAchieveCodes"))
+        {
+            int grade = place < grades.Count ? grades[place] : 0;
+            place++;
+            if (Xml.Int(a, "id") is var id && id != 0) c.Achieves.Add(new SkillNeedAchieve(id, grade));
+        }
     }
 
     static bool SameCondition(SkillCondition a, SkillCondition b) =>
@@ -759,7 +803,9 @@ public sealed class SkillData
         && a.OnlyBattleRidingState == b.OnlyBattleRidingState && a.AllowMapleSurvival == b.AllowMapleSurvival && a.Sp == b.Sp
         && a.DefaultRechargingCooldownTime == b.DefaultRechargingCooldownTime
         && a.RequireEffect.SequenceEqual(b.RequireEffect) && a.RequireMapCodes.SequenceEqual(b.RequireMapCodes)
-        && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup) && a.NeedItems.SequenceEqual(b.NeedItems);
+        && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup)
+        && a.Level == b.Level && a.Gender == b.Gender && a.Target == b.Target && a.Hp == b.Hp && a.Ep == b.Ep
+        && a.Jobs.SequenceEqual(b.Jobs) && a.Items.SequenceEqual(b.Items) && a.Achieves.SequenceEqual(b.Achieves);
 
     /// <summary>The rechargeMaxCount a &lt;skill&gt; element itself holds (basic/stateAttr); 0 without one.</summary>
     internal static uint OwnRechargeMaxCount(XElement skill) =>
@@ -820,6 +866,7 @@ public sealed class SkillData
             s.OffsetNameTag = Xml.Int(kinds, "offsetNameTag");
             s.SpRecoverySkill = gms2Row && Xml.Int(kinds, "spRecoverySkill") != 0;
             s.OffsetHpBar = gms2Row ? Xml.Int(kinds, "offsetHPBar") : s.OffsetNameTag;
+            if (gms2Row) (s.Gms2Type, s.Gms2SubType, s.WeaponDependency) = (Xml.Int(kinds, "type"), Xml.Int(kinds, "subType"), Xml.Int(kinds, "weaponDependency") != 0);
             if (gms2Row)
                 s.Gms2NotBookKind = Xml.Int(kinds, "type") == 3
                     || Xml.Int(kinds, "emotionType") is 1 or 2 && !string.IsNullOrEmpty((string)kinds.Attribute("emotion"));
@@ -854,7 +901,7 @@ public sealed class SkillData
         var levelRows = collect(e, "level", "value");
         bool hasBasicCondition = basic.Element("condition") != null;
         if ((basic.Element("condition") ?? Gms2Condition(levelRows, gms2Row)) is { } cond)
-            LoadConditionInto(cond, s.Condition, s.Weapons);
+            LoadConditionInto(cond, s.Condition, s.Weapons, gms2Row);
         foreach (var l in levelRows)
         {
             var lv = new SkillLevelData
@@ -902,9 +949,10 @@ public sealed class SkillData
             if (!hasBasicCondition && gms2Row && l.Element("beginCondition") is { } lbc)
             {
                 var lc = new SkillCondition();
-                LoadConditionInto(lbc, lc);
+                LoadConditionInto(lbc, lc, gms2Row: true);
                 if (!SameCondition(lc, s.Condition)) lv.Condition = lc;
             }
+            if (gms2Row && l.Element("glideProperty") is { } glide) lv.OnGroundDisable = Xml.Bool(glide, "onGroundDisable");
             if (s.OriginIdRaw == 0 && s.Gms2OriginSkill == 0)
                 s.Gms2OriginSkill = lv.Change.OriginSkill != 0 ? lv.Change.OriginSkill : lv.Combo.OriginSkill;
             if (lv.Level < 1) return s;

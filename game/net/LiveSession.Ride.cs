@@ -132,6 +132,7 @@ public partial class LiveSession
         // Mounted ladder/rope/wall-climb auto-dismount (stateidle.cpp:249-262, statewalk.cpp:295-303, statejump.cpp:229-261, statefall.cpp:180-215)
         p.RequestRideOffTakeLR = SendRideOffTakeLR;
         p.RequestRideOffAutoClimb = SendRideOffAutoClimb;
+        p.ClimbLearnt = () => OwnClimbLearnt?.Invoke() != false;
         p.RequestRideOffWater = SendRideOffWater;
     }
 

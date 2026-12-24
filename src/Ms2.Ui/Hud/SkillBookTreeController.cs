@@ -405,6 +405,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     /// level, then RefreshJob and RefreshTree.</summary>
     public void OnLevelChanged(int level)
     {
+        Jobs?.FollowLevel(level);
         if (sim == null) return;
         sim.SetLevel(level);
         RefreshJob();

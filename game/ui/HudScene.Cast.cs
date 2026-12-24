@@ -214,6 +214,9 @@ public partial class HudScene
         me.GlideHeightNotice ??= () => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.CommonByKey("s_err_skill_maximum_Height"));
     }
 
+    /// <summary>The own climbing is learnt, for a wall met in the air (<see cref="Player.ClimbLearnt"/>).</summary>
+    bool OwnClimbLearnt() => SkillCast.StateSkillLearnt(SkillCast.ClimbState, EnsureSlotJobs());
+
     /// <summary>What MyPC::FUN_141527650 reads (<see cref="StateSkillGate"/>): the state, the field's climb / fly flags, the
     /// GM level, and the climb wall and hold target tests on the own body. 0 B after the first call.</summary>
     StateSkillGate OwnStateSkillGate(Player me, Net.LiveSession live)
@@ -334,14 +337,14 @@ public partial class HudScene
 
     /// <summary>A refusal's notice: the text (and for the not-learnt skill, the sound) of <see cref="SkillCast.NoticeOf"/>.
     /// <paramref name="preGate"/>: the two FUN_141764e30 notices are ShowSystemNotice(text, 1, 1) (the warning line and its chat line),
-    /// the reason notices the center line.</summary>
+    /// the reason notices the center line, on the global client most with the chat line (<see cref="CastNotice.Logged"/>).</summary>
     void ShowCastNotice(CastNotice.Notice n, int why = 0, bool preGate = false)
     {
         if (!n.Shows) return;
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: refusal notice {why} {n.Key} shown");
         // FUN_141275260 / BlockFormat: the stringcommon text of the id; 29 and 32: GetStringCommonByKey
         string text = n.Key != null ? Ms2.Ui.Hud.MessageBoxData.CommonByKey(n.Key) : Ms2.Ui.Hud.MessageBoxData.Common(n.StringId);
-        if (preGate) SystemNoticeText(text);
+        if (preGate || CastNotice.Logged(why, hudModel.Tables.Skills.Skills.IsGms2)) SystemNoticeText(text);
         else if (!string.IsNullOrEmpty(text)) ShowSystemText(text);
         if (n.Sound != null) FieldAudio.Instance?.PlayUi(n.Sound);
     }
@@ -459,6 +462,7 @@ public partial class HudScene
         castItemAtLevel ??= uid => Net.LiveSession.Instance?.ItemAtOwnLevel(uid);
         var res = SkillCast.Request(w, castWorld, req, _ => SkillCast.NormalAttackSkillId(held, weaponActions, w.RightHandSkill),
             key != 0 ? castKeyItemUid : null, castItemAtLevel);
+        if (res.First != 0) ShowCastNotice(SkillCast.FirstNoticeOf(castWorld, res), res.First);
         if (res.Record is not { } r)
         {
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {skillId} refused, reason {res.Why}{(res.Notice != null ? " " + res.Notice : "")}");
@@ -1056,7 +1060,7 @@ public partial class HudScene
         uint id = (uint)hudModel.Tables.HoldAttackSkillId;
         var w = QuickSlotWorld();
         if (w.Tables.Skills.GetSkillLevelData(id, 1) is not { } row) return null;
-        var req = OwnCastRequest(player, id, 1, 0);
+        var req = OwnCastRequest(player, w.WeaponSkill(id), 1, 0);   // @gms 0x140463cb0 (stateholddata.cpp:559, stateskill.cpp:2750)
         req.HasSequence = row.HasSequenceName;
         FillCastWorld(w, player, false);
         return HoldAttack.Attach(SkillCast.CreateRecord(w, castWorld, req).Record, targetId, node);
@@ -1097,7 +1101,7 @@ public partial class HudScene
     SkillCast.Outcome PeekHoldAttack()
     {
         var w = OwnPollWorld();
-        if (w.Tables.Skills.GetSkillLevelData((uint)hudModel.Tables.HoldAttackSkillId, 1) is not { } row) return default;
+        if (w.Tables.Skills.GetSkillLevelData(w.WeaponSkill((uint)hudModel.Tables.HoldAttackSkillId), 1) is not { } row) return default;
         FillCastWorld(w, player, false);
         return holdAsk.PeekRecord(w, castWorld, row);
     }
@@ -1409,8 +1413,9 @@ public partial class HudScene
         // cast's StateSkillData (vfunc_59, :2059) before the 0x21 send; it returns nStarted 0, so no first attack fires
         int kind = r.Skill.ActionKind;
         bool glideHeld = false;
-        bool stateRefused = kind != 0 && !SkillCast.StateSkillAllowed(kind, OwnStateSkillGate(me, live));
-        if (stateRefused) ShowCastRefusal(15);
+        bool stateLearnt = kind == 0 || SkillCast.StateSkillLearnt(kind, EnsureSlotJobs());   // the global client's, without a notice
+        bool stateRefused = kind != 0 && (!stateLearnt || !SkillCast.StateSkillAllowed(kind, OwnStateSkillGate(me, live)));
+        if (stateRefused) { if (stateLearnt) ShowCastNotice(CastNotice.Of(15), 15, preGate: true); }   // ShowSystemNotice(text, 1, 1), mypc.cpp:1962
         else if (kind == SkillCast.SwimDashState)
         {
             me.SkillKeyHeld = ownSkillKeyHeld ??= OwnSkillKeyHeld;   // StateSwimDash::vfunc_36's IsSkillKeyDown
@@ -2276,6 +2281,21 @@ public partial class HudScene
         ownPointTime = OwnPointTime(me);
     }
 
+    /// <summary>The own cast check's target of a global skill that needs one (<see cref="SkillAttackFire.HasCastTarget"/>).</summary>
+    bool OwnCastHasTarget(SkillLevelData level)
+    {
+        if (player is not { } me || !IsInstanceValid(me)) return true;
+        var pos = FillHitObjects(me);
+        return SkillAttackFire.HasCastTarget(level, pos, me.FacingRotZ, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects),
+            crtRand, hitQueried, hitIds, (slotField?.PkMode ?? 0) != 0);
+    }
+
+    /// <summary>The number of targets of an own attack with the own effects' cut (<see cref="SkillHit.TargetCount"/>).</summary>
+    int OwnTargetLimit(SkillAttackData attack, int skillId) => attack.Gms2Row
+        ? SkillHit.TargetCount(attack, (uint)skillId, Net.LiveSession.Instance?.SkillRows?.Invoke((uint)skillId)?.GroupIds ?? 0, ownBuffs)
+        : attack.TargetCount;
+    Func<SkillAttackData, int, int> ownTargetLimit;
+
     /// <summary>
     /// StateSkill::FUN_1417ecce0 @0x1417ecce0 for the own record <paramref name="r"/>'s attack <paramref name="attack"/>: the
     /// area pick and the send (<see cref="SkillAttackFire.Fire"/>, LiveSession.SendDamage), a magic model per target record
@@ -2288,7 +2308,7 @@ public partial class HudScene
         nextSerial ??= () => serialIds.Next(Net.LiveSession.Instance?.SelfObjectId ?? 0);
         var req = SkillAttackFire.Fire(r, attack, pos, me.FacingRotZ,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects), crtRand, nextSerial, hitQueried, hitIds,
-            (slotField?.PkMode ?? 0) != 0);
+            (slotField?.PkMode ?? 0) != 0, ownTargetLimit ??= OwnTargetLimit);
         if (req != null)
         {
             ownNodePosition ??= OwnNodePosition;
@@ -2364,6 +2384,7 @@ public partial class HudScene
         var live = Net.LiveSession.Instance;
         if (player == null || live == null) { ownTagMagics.Clear(); return; }
         ownTagMagics.HitEffects = live.HitEffects;
+        ownTagMagics.TargetLimit ??= ownTargetLimit ??= OwnTargetLimit;
         ownTagMagics.BounceEffectShutdown ??= () => DamageHitEffects.WithoutThrottle(Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x73) == true, player?.Gms2Data == true);
         ownTagMagics.Guides = live.MagicGuides;   // FindRefObject: the field's magic guides the magic control arrows follow
         int now = (int)Time.GetTicksMsec();

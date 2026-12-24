@@ -1420,25 +1420,26 @@ public sealed partial class GameTables
     /// which FUN_14081c880 (specialability.cpp:101) fills from the rows 1-0xce of LoadSpecialAbilityStringTable (:131,
     /// table/specialAbilityStringTable.xml &lt;key id option valueType&gt;) by case-insensitive option name, a name's first row
     /// kept (std::map insert). The resolver gives 0 for an unknown name and for a row whose valueType is 0 (the
-    /// m_bAllowAdditional test, additionalactionadditional.cpp:1240). A pack without the table (the GMS2 data) takes the
-    /// STAND-IN rows of <see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows"/>.
+    /// m_bAllowAdditional test, additionalactionadditional.cpp:1240). A pack without the table (the GMS2 data) takes all rows of
+    /// <see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows"/>, those past the client's numbers too.
     /// </summary>
     internal static Func<string, int> SpecialAbilityTypes(PackSet packs)
     {
         const string table = "table/specialabilitystringtable.xml";
         return SpecialAbilityTypes(packs.Exists("Xml", table) ? GameStrings.Parse(packs.Read("Xml", table))
-            : Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable());
+            : Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable(), packs.Exists("Xml", table) ? 0xcf : Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows.Length + 1);
     }
 
-    internal static Func<string, int> SpecialAbilityTypes(XDocument doc)
+    /// <summary>The names of the rows with an id below <paramref name="end"/>: 0xcf for the client's table.</summary>
+    internal static Func<string, int> SpecialAbilityTypes(XDocument doc, int end = 0xcf)
     {
         var rows = new Dictionary<int, (string Option, int ValueType)>();
         if (doc?.Root != null)
             foreach (var e in doc.Root.Elements("key"))
-                if (int.TryParse((string)e.Attribute("id"), out int id) && id is > 0 and < 0xcf)
+                if (int.TryParse((string)e.Attribute("id"), out int id) && id > 0 && id < end)
                     rows[id] = ((string)e.Attribute("option") ?? "", Ms2.Ui.Skills.Xml.Int(e, "valueType"));
         var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 1; i < 0xcf; i++)
+        for (int i = 1; i < end; i++)
             byName.TryAdd(rows.TryGetValue(i, out var r) ? r.Option : "", i);
         return name => byName.TryGetValue(name, out int t) && rows.TryGetValue(t, out var r) && r.ValueType != 0 ? t : 0;
     }
@@ -1693,17 +1694,17 @@ public sealed partial class GameTables
     /// The GMS2 data's skill description of a level: it has no stringSkillDescription.xml in any language, only
     /// string/&lt;lang&gt;/korskilldescription*.xml (13 files) with a &lt;key id level uiDescription&gt; row per skill level, the text
     /// already filled (no {n} field in any of the 5943 rows). The available rows (one per id and level, as LoadLevelDescFiles
-    /// keeps them) are read as one file; the level's row is taken, else the row of the highest level not above it
-    /// (FUN_141815330's rule for the level descriptions); "\n" is a line break. Null for data with a stringSkillDescription.xml
+    /// keeps them) are read as one file; only the level's own row is taken (CStringTable::FUN_141815160 of the global client
+    /// has no fall back to a lower level, stringtable.cpp:1526); "\n" is a line break. Null for data with a stringSkillDescription.xml
     /// (the KMS data, whose korskilldescription files the client does not read) and for a skill or level without a row.
-    /// INFERRED from the data: the GMS2 exe's string table is not in the decompiled source.
+    /// The tooltip asks for the tag "uiDescription" (ASTooltip::SetSkillDescription @gms 0x1405413a0; "name" in the Korean one).
     /// </summary>
     public string Gms2SkillDescription(uint id, ushort level)
     {
         if (gms2SkillDescs == null)
         {
             // built whole, then published by one write: a thread that finds the field set reads every row (GameTables.Shared)
-            var built = new Dictionary<uint, SortedDictionary<ushort, string>>();
+            var built = new Dictionary<uint, Dictionary<ushort, string>>();
             var langs = strings?.Languages ?? Array.Empty<string>();
             if (packs != null && !langs.Any(l => packs.Exists("Xml", $"string/{l}/stringskilldescription.xml")))
                 foreach (var lang in langs)
@@ -1713,13 +1714,13 @@ public sealed partial class GameTables
                         && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && n.IndexOf('/', prefix.Length) < 0).OrderBy(n => n, StringComparer.Ordinal).ToList();
                     if (files.Count == 0) continue;
                     var root = new XElement("ms2", files.SelectMany(n => GameStrings.Parse(packs.Read("Xml", n)).Root?.Elements() ?? Enumerable.Empty<XElement>()));
-                    var file = new Dictionary<uint, SortedDictionary<ushort, string>>();
+                    var file = new Dictionary<uint, Dictionary<ushort, string>>();
                     foreach (var e in FeatureElements.Collect(packs, root, "key", "id", "level"))
                     {
                         if ((string)e.Attribute("uiDescription") is not { Length: > 0 } text) continue;
                         uint key = (uint)ReservedWords.Atoi((string)e.Attribute("id") ?? "");
                         ushort lv = e.Attribute("level") is { } la ? (ushort)ReservedWords.Atoi((string)la) : (ushort)1;
-                        if (!file.TryGetValue(key, out var levels)) file[key] = levels = new SortedDictionary<ushort, string>();
+                        if (!file.TryGetValue(key, out var levels)) file[key] = levels = new Dictionary<ushort, string>();
                         levels[lv] = text.Replace("\\n", "\n");
                     }
                     foreach (var (k, v) in file) built.TryAdd(k, v);    // the first language that has the skill
@@ -1727,16 +1728,9 @@ public sealed partial class GameTables
             gms2SkillDescs = built;
         }
         if (!gms2SkillDescs.TryGetValue(id, out var byLevel)) return null;
-        if (byLevel.TryGetValue(level, out var exact)) return exact;
-        string below = null;
-        foreach (var (lv, t) in byLevel)
-        {
-            if (level < lv) break;
-            below = t;
-        }
-        return below;
+        return byLevel.GetValueOrDefault(level);
     }
-    Dictionary<uint, SortedDictionary<ushort, string>> gms2SkillDescs;
+    Dictionary<uint, Dictionary<ushort, string>> gms2SkillDescs;
 
     /// <summary>
     /// CStringTable::GetItemDescription (stringtable.cpp:737): the <paramref name="tag"/> text of the item's row in
