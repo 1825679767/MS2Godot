@@ -395,8 +395,13 @@ public static class SkillCast
     public static bool AutoTargetRuns(int cameraMode) => cameraMode is not (9 or 10);
 
     /// <summary>The own player's PCBase::IsDead for FUN_14176a380's 0xc (<see cref="CastGate.Why"/>): the dead flag of DeadUser and
-    /// FieldAddUser, not the body's state. A world taken once per state is brought up to date at each request.</summary>
-    public static void OwnDead(SlotWorld w, MyCharacter me) => w.IsDead = me?.Dead ?? false;
+    /// FieldAddUser, not the body's state, and its gender (a GMS2 skill may be for one
+    /// only). A world taken once per state is brought up to date at each request.</summary>
+    public static void OwnDead(SlotWorld w, MyCharacter me)
+    {
+        w.IsDead = me?.Dead ?? false;
+        w.Gender = me?.User?.Gender ?? -1;
+    }
 
     /// <summary>
     /// PCBase::vfunc_99(0) (pcbase.cpp:2544-2556) for the cast gate: the fall timer is past 100 ms (and the body more than 30
@@ -853,6 +858,8 @@ public static class SkillCast
     ///   0x20; any other skill: 1 within CastReuse of the last cast (with CastRepeat, only for the same skill);
     /// - main type 5 with cube state 4: 0x12;
     /// - an item kind: 1 when the key's item is gone, then <see cref="RecoveryFull"/> (8 / 9 / 10);
+    /// - a GMS2 row (CSkillSystem::CheckUse @gms 0x140c3eaa0, skillsystem_gms2.cpp:277): the held item's own skill (kinds subType 4)
+    ///   and the cooldown (<see cref="CastGate.Gms2Cooldown"/>) are tested before the item and every condition;
     /// - then FUN_14176a380 (<see cref="CastGate.Why"/> with <see cref="CastWorld.CastAllowed"/> and the request's item).
     /// </summary>
     public static int Check(SlotWorld w, CastWorld c, SkillLevelData level, CastRequest req)
@@ -874,13 +881,19 @@ public static class SkillCast
                 if (c.LastCastSkill == d.Id) return 1;
             }
         }
-        if (d.MainType == 5 && w.CubeState(4)) return 0x12;
+        if (d.IsGms2Row)
+        {
+            if (d.Gms2SubType == 4 && w.HeldItemSkill != (int)d.Id) return 0x21;
+            if (d.Gms2SubType == 5 && w.CubeState(4)) return 0x12;
+            if (CastGate.Gms2Cooldown(w, level, c.CastAllowed) is var cooling && cooling != 0) return cooling;
+        }
+        else if (d.MainType == 5 && w.CubeState(4)) return 0x12;
         if (d.IsItemKind)
         {
             if (req.Key != 0 && !c.KeyItemPresent(req.Key)) return 1;
             if (RecoveryFull(w, level) is int full) return full;
         }
-        return CastGate.Why(w, level, c.CastAllowed, req.ItemUid);
+        return CastGate.Why(w, level, c.CastAllowed, req.ItemUid, c.ShowError);
     }
 
     /// <summary>

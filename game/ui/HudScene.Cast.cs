@@ -1402,7 +1402,7 @@ public partial class HudScene
             // stateskill.cpp:2023-2052: the item's glide id (no item: nothing, no send); the same glide again ends it (no send),
             // else vfunc_59(0x1e, StateGlideData, 0, 1) and the send
             var gw = OwnHoldWorld();
-            int glideId = CastGate.GlideItemId(gw, r.ItemUid);
+            int glideId = r.Skill.IsGms2Row ? (int)r.Skill.Id : CastGate.GlideItemId(gw, r.ItemUid);   // a global row's glide values are its own
             if (glideId == 0 || me.GlideToggles((int)r.Skill.Id, glideId)) glideHeld = true;
             else
             {
@@ -2244,6 +2244,21 @@ public partial class HudScene
         }
         ownPointTime = OwnPointTime(me);
     }
+
+    /// <summary>The own cast check's target of a global skill that needs one (<see cref="SkillAttackFire.HasCastTarget"/>).</summary>
+    bool OwnCastHasTarget(SkillLevelData level)
+    {
+        if (player is not { } me || !IsInstanceValid(me)) return true;
+        var pos = FillHitObjects(me);
+        return SkillAttackFire.HasCastTarget(level, pos, me.FacingRotZ, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects),
+            crtRand, hitQueried, hitIds, (slotField?.PkMode ?? 0) != 0);
+    }
+
+    /// <summary>The number of targets of an own attack with the own effects' cut (<see cref="SkillHit.TargetCount"/>).</summary>
+    int OwnTargetLimit(SkillAttackData attack, int skillId) => attack.Gms2Row
+        ? SkillHit.TargetCount(attack, (uint)skillId, Net.LiveSession.Instance?.SkillRows?.Invoke((uint)skillId)?.GroupIds ?? 0, ownBuffs)
+        : attack.TargetCount;
+    Func<SkillAttackData, int, int> ownTargetLimit;
 
     /// <summary>
     /// StateSkill::FUN_1417ecce0 @0x1417ecce0 for the own record <paramref name="r"/>'s attack <paramref name="attack"/>: the

@@ -7687,6 +7687,9 @@ public partial class HudScene : Node, IUiStageHost
         world.LapenshardEquipMask = id => (int)(hudModel.Tables.Lapenshards.Mask(id) ?? 0);
         // Unk_SsBuffs::FUN_140970bf0 and IsSkillUseDisabled (skillslot.cpp:1370-1380, :3311-3325): the own buffs' silence
         world.BuffSkillMask = ownBuffs?.SkillUseDisableMask ?? 0;
+        // the global rows' trophies and target (CSkillSystem::CheckConditions, skillsystem_gms2.cpp:499)
+        world.AchieveCleared = slotAchieveCleared ??= SlotAchieveCleared;
+        world.HasTarget = slotHasTarget ??= OwnCastHasTarget;
         world.SkillUseDisabled = slotSkillUseDisabled ??= id => ownBuffs?.IsSkillUseDisabled(id) == true;
         world.ItemSlotDisabled = slotItemSlotDisabled ??= slot => ownBuffs?.IsItemSlotDisabled(slot) == true;   // Unk_SsBuffs::IsItemSlotDisabled (skillslot.cpp:3285, :3293)
         SlotCooldowns(world);
@@ -7702,6 +7705,14 @@ public partial class HudScene : Node, IUiStageHost
         world.GameMode = live?.CurrentEntry?.InstanceType ?? 0;
         world.PetNearby = live != null && Ms2Godot.Net.LiveTamingBars.Live?.TamingPetInTrapArea() == true;
     }
+
+    Func<int, int, bool> slotAchieveCleared;
+    Func<Ms2.Ui.Skills.SkillLevelData, bool> slotHasTarget;
+
+    /// <summary>CAchieveManager::IsGradeCleared for a skill that needs a trophy; grade 0 is the trophy's highest one, a trophy
+    /// without data is never cleared.</summary>
+    static bool SlotAchieveCleared(int id, int grade) => Ms2Godot.Net.LiveSession.Instance?.Achieves is not { } book
+        || book.Find(id) is { } a && book.IsGradeCleared(id, grade != 0 ? grade : a.Data.MaxGrade);
 
     Func<uint, bool> slotSkillUseDisabled;     // the slot worlds' own-buff checks, made once (they read ownBuffs at the call)
     Func<int, bool> slotItemSlotDisabled;

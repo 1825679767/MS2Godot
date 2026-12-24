@@ -60,6 +60,29 @@ public static class SkillAttackFire
     }
 
     /// <summary>
+    /// StateSkill::FUN_1417e93a0 (stateskill.cpp:1447) as the global client's cast check calls it (n60 1, attack 0) for a skill
+    /// whose &lt;beginCondition target&gt; is set: over the level's motions, the area of attack 0 holds an object the caster may
+    /// target by its "castTarget" kind (FUN_1417e95a0 :1477 with m_n60 set, no z offset).
+    /// </summary>
+    public static bool HasCastTarget(SkillLevelData level, Vector3 ownerPos, float ownerRotZ, ReadOnlySpan<HitCandidate> objects,
+        Func<int> rand, List<HitCandidate> queried, List<int> hits, bool pkMode = false)
+    {
+        for (int m = 0; m < level.Motions.Count; m++)
+        {
+            if (level.Motions[m].Attacks.Count == 0) continue;
+            var a = level.Motions[m].Attacks[0];
+            if (a.Range.Shape is < 1 or > 4) continue;
+            SkillHit.AreaPose(a, ownerPos, new Vector3(0, 0, ownerRotZ), out var pos, out var areaRot);
+            var shape = SkillHitShape.Pose(a.Range, 0f, pos, areaRot);
+            SkillHit.Query(objects, a.Range.CastTarget, a.Range.IgnoreNpcRanks, queried, pkMode);
+            SkillHit.Detect(shape, pos, areaRot, a.Direction, a.Range.IncludeCaster != 0, false,
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queried), rand, hits, a.Range, SkillHit.OwnerOf(objects));
+            if (hits.Count != 0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// StateSkill::FUN_1417ecce0 @0x1417ecce0 (stateskill.cpp:1326) for an own attack: the direction
     /// (GameObject::RotationToDirection of the record's rotation, gameobject.cpp:669), the area pick
     /// (StateSkill::PickAttackTargets @0x1417f3180 then FUN_1417e95a0, the caster at <paramref name="ownerPos"/> facing
