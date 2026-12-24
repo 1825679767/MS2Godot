@@ -434,6 +434,7 @@ public partial class HudScene
         if (above == 0) return;
         (float w, h) = (Math.Min(above, TouchMenu.Columns) * cell, TouchMenu.Rows(above) * TouchMenu.RowStep * scale);
         touchPlaces.Set(TouchHudPart.MenuIcons, right - w, end - h, w, h);
+        if (touchLayout.IsCompact) touchPlaces.SetOuterIcon(cell, above);
     }
 
     AsContainer touchGround;        // the shadows under the menu's bottom row: one picture of six, below the icons

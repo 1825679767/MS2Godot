@@ -307,6 +307,27 @@ public sealed class TouchHudPlaces
     {
         Array.Clear(box);
         Array.Clear(placed);
+        (outerCell, outerIndex, outer) = (0f, 0, default);
+    }
+
+    /// <summary>The compact menu's button has the place of the bottom row's outermost icon: that one is the last of the icons above, and
+    /// may stand alone over them.</summary>
+    /// <param name="cell">An icon's width.</param>
+    /// <param name="index">How many come before it, from the window's edge and from below.</param>
+    public void SetOuterIcon(float cell, int index) => (outerCell, outerIndex) = (cell, index);
+    float outerCell;
+    int outerIndex;
+    Box outer;
+
+    void PlaceOuterIcon()
+    {
+        ref readonly var icons = ref box[(int)TouchHudPart.MenuIcons];
+        outer = default;
+        if (outerCell <= 0f || !icons.Shown) return;
+        float h = icons.H / TouchMenu.Rows(outerIndex);
+        int column = outerIndex % TouchMenu.Columns, row = outerIndex / TouchMenu.Columns;
+        outer = new Box { X = MenuOnLeft(TouchHudPart.MenuIcons) ? icons.X + column * outerCell : icons.Right - (column + 1) * outerCell,
+            Y = icons.Bottom - (row + 1) * h, W = outerCell, H = h, Shown = true };
     }
 
     /// <summary>A part that shows: its box at home. With <paramref name="minH"/> the part may be cut down to that height
@@ -394,6 +415,7 @@ public sealed class TouchHudPlaces
             bool portraitLater = !free || layout.IsCompact;
             if (part == TouchHudPart.Portrait && portraitLater) continue;
             Place(part, phone);
+            if (part == TouchHudPart.MenuIcons) PlaceOuterIcon();
             if (part == TouchHudPart.Debuffs && portraitLater) Place(TouchHudPart.Portrait, phone);
         }
     }
@@ -611,6 +633,7 @@ public sealed class TouchHudPlaces
         for (var i = TouchButton.Slot1; i < TouchButton.Cancel; i++)   // shown or not: a page or an item may bring one back
             if (layout.Radius(i) > 0f && Meets(at, layout.X(i), layout.Y(i), layout.Radius(i) + gap - .05f)) return false;   // a part right beside a button is free of it
         if (!overStick && Meets(at, layout.StickX, layout.StickY, layout.StickRadius + between)) return false;
+        if (outer.Shown && at.X < outer.Right + gap - .05f && at.Right + gap - .05f > outer.X && at.Y < outer.Bottom + gap - .05f && at.Bottom + gap - .05f > outer.Y) return false;
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++)
         {
             ref readonly var b = ref box[(int)i];
@@ -634,6 +657,7 @@ public sealed class TouchHudPlaces
         Under(at, box[(int)TouchHudPart.Stick], gap, ref end);
         Under(at, Player, gap, ref end);
         Under(at, Gauge, gap, ref end);
+        Under(at, outer, gap, ref end);
         for (var i = TouchHudPart.BossBar; (int)i < Parts; i++) Under(at, box[(int)i], gap, ref end);
         return end - at.Y;
     }

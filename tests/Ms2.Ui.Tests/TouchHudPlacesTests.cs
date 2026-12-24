@@ -562,6 +562,34 @@ public class TouchHudPlacesTests
         }
     }
 
+    /// <summary>The icon that stands alone over the compact menu's upper row is under nothing: the notices' handle was on it.</summary>
+    [Test]
+    public void Nothing_lies_on_the_menus_seventh_icon([ValueSource(nameof(Tight))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        float cell = TouchMenu.Cell(u, l.PxPerMm), row = 66f * TouchMenu.Scale(u, l.PxPerMm) * u, above = row * 60f / 66f;
+        for (float y = 0f; y < s.H; y += 60 * u)
+        {
+            p.Forget();
+            p.Clear();
+            p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+            p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+            p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+            p.Set(P.MenuRow, s.W - 6 * u - 6 * cell, s.H - 40 * u - row, 6 * cell, row);
+            p.Set(P.MenuIcons, s.W - 6 * u - 6 * cell, s.H - 40 * u - above, 6 * cell, above);
+            p.SetOuterIcon(cell, 6);
+            p.Set(P.Notice, 0, y, 40 * u, 100 * u);
+            p.Resolve(l, u);
+            if (!p.HasPlace(P.Notice)) continue;
+            float x = left ? p.X(P.MenuIcons) + p.Width(P.MenuIcons) - cell : p.X(P.MenuIcons), top = p.Y(P.MenuIcons) - above;
+            Assert.That(p.X(P.Notice) >= x + cell || p.X(P.Notice) + p.Width(P.Notice) <= x || p.Y(P.Notice) >= top + above || p.Y(P.Notice) + p.Height(P.Notice) <= top,
+                $"the handle from {y} is at {p.Y(P.Notice)}, on the icon at {x}, {top}");
+        }
+    }
+
     /// <summary>The kill list of a survival round is at home on the left, or clear of the left-handed buttons.</summary>
     [Test]
     public void The_kill_list_is_under_no_button([ValueSource(nameof(Tight))] Screen s, [Values] bool left, [Values] bool compact)
