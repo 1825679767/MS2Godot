@@ -165,6 +165,7 @@ public sealed class PhoneArt
     public static Task<PhoneArt> Start(UiAssets assets, PhoneMetrics m, IEnumerable<string> icons, bool slots = true)
     {
         var pictures = slots ? NativeWindowArt.Start(assets, SlotMovie, AskSlots) : null;
+        if (!slots) NativeWindowArt.CountWindow();
         var names = icons.ToArray();
         return Task.Run(() => new PhoneArt(assets, m, names) { startedSlots = pictures });
     }

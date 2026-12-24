@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, bank, storage cube,
-/// shop, quest journal, target bar, item tooltip, npc talk, minimap)
+/// shop, quest journal, target bar, own buffs, item tooltip, npc talk, minimap, chat, group chats and their bar, phone chat)
 /// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
 /// <list type="bullet">
@@ -59,6 +59,12 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, "CommonTooltip", ItemTooltipCanvas.Ask, typeof(ItemTooltipCanvas), typeof(ItemTooltipLayout));
         Walk(set, assets, TalkCanvas.Movie, TalkCanvas.Ask, typeof(TalkCanvas));
         Walk(set, assets, MinimapCanvas.Movie, MinimapCanvas.Ask, typeof(MinimapCanvas));
+        Walk(set, assets, BuffStripCanvas.Movie, BuffStripCanvas.Ask, typeof(BuffStripCanvas));
+        Walk(set, assets, ChatCanvas.Movie, ChatCanvas.Ask, typeof(ChatCanvas));
+        Walk(set, assets, GroupChatCanvas.Movie, GroupChatCanvas.Ask, typeof(GroupChatCanvas));
+        Walk(set, assets, GroupChatBarCanvas.Movie, GroupChatBarCanvas.Ask, typeof(GroupChatBarCanvas));
+        Walk(set, assets, ChatCanvas.Movie, PhoneChatCanvas.Ask, typeof(PhoneChatCanvas));
+        Walk(set, assets, PhoneChatCanvas.ButtonMovie, PhoneChatCanvas.AskButton, typeof(PhoneChatCanvas));
     }
 
     /// <summary>Whether the symbol is a slot's cooldown clock, or has one somewhere inside.</summary>

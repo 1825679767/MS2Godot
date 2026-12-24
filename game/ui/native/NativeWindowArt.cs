@@ -38,15 +38,20 @@ public sealed class NativeWindowArt
     /// <summary>Makes the art of <paramref name="movie"/>'s window on a worker.</summary>
     public static Task<NativeWindowArt> Start(UiAssets assets, string movie, Action<NativePictures> ask)
     {
-        Interlocked.Increment(ref windowsStarted);
+        CountWindow();
         return StartPart(assets, movie, ask);
     }
 
-    /// <summary>The same for a part of the HUD: it is on the screen with the first frame, so its art belongs to the field load.</summary>
+    /// <summary>The same for a part of the HUD: it is on the screen with the first frame, so its art belongs to the field load.
+    /// The parts are listed in NativeArtSiteTests.</summary>
     public static Task<NativeWindowArt> StartPart(UiAssets assets, string movie, Action<NativePictures> ask) =>
         Task.Run(() => new NativeWindowArt(assets, movie, ask));
 
     static int windowsStarted;
+
+    /// <summary>Counts a window whose art is made in another way (<see cref="PhoneArt"/>).</summary>
+    internal static void CountWindow() => Interlocked.Increment(ref windowsStarted);
+
     static readonly ConcurrentQueue<(string Movie, int Pictures, long Bytes, double Ms)> work = new();
 
     /// <summary>The windows (not the parts of the HUD) whose art was started so far. The perf gate's field.*.window_arts.</summary>
