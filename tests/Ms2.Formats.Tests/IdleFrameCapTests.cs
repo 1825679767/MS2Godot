@@ -44,6 +44,18 @@ public class IdleFrameCapTests
         Assert.That(cap.Idle, Is.False);
     }
 
+    [Test]
+    public void ASlowRideIsAMoveToo()
+    {
+        var cap = new IdleFrameCap(0);
+        cap.Moved(100, 20, 0);
+        Assert.That(cap.Moved(100, 20, 0.4), Is.False);
+        int moves = 0;
+        for (int s = 1; s <= 60; s++) if (cap.Moved(100 + 0.2 * s, 20, 0)) moves++;   // 0.2 m a second for a minute
+        Assert.That(moves, Is.EqualTo(20));
+        for (int s = 0; s < 60; s++) Assert.That(cap.Moved(112 + 0.3 * (s % 2), 20, 0), Is.False, "swaying in one place");
+    }
+
     [TestCase(0, false, true, 15)]
     [TestCase(144, false, true, 15)]
     [TestCase(10, false, true, 10)]

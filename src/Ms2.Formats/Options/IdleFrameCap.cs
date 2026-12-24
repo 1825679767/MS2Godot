@@ -56,4 +56,18 @@ public sealed class IdleFrameCap
         Idle = true;
         return true;
     }
+
+    /// <summary>The player who gets further than this from where they last counted as moving (a ride, a moving platform) moves.</summary>
+    public const double MovedMetres = 0.5;
+    double placeX, placeY, placeZ;
+
+    /// <summary>Whether the player moved. The place stays the same until they are <see cref="MovedMetres"/> away from it, so a
+    /// slow ride counts too, only not at every look.</summary>
+    public bool Moved(double x, double y, double z)
+    {
+        double dx = x - placeX, dy = y - placeY, dz = z - placeZ;
+        if (dx * dx + dy * dy + dz * dz <= MovedMetres * MovedMetres) return false;
+        (placeX, placeY, placeZ) = (x, y, z);
+        return true;
+    }
 }

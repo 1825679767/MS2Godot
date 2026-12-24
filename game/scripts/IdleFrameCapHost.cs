@@ -78,5 +78,5 @@ public partial class IdleFrameCapHost : Node
     bool Busy() =>
         Input.IsAnythingPressed()   // a held key repeats no event on every system
         || Flow.GameFlow.IsLoading
-        || (GetTree().CurrentScene as Ui.HudScene)?.SomethingGoesOn() == true;
+        || (GetTree().CurrentScene as Ui.HudScene)?.SomethingGoesOn(cap) == true;
 }
