@@ -28,6 +28,9 @@ public sealed class KeyInputLayers
     // The game changes the layers on its main thread only (a dialog's show or hide); the lock is uncontended there. Tests
     // that run side by side can show dialogs at once outside a test's own layers (a fixture's one-time setup).
     readonly object gate = new();
+    /// <summary>The window that holds each layer, with its channels. The client has one dialog object per type id; ours can be two for a
+    /// while (one closing or replaced, one just opened), which share the id: the one that took the layer last is that dialog.</summary>
+    readonly Dictionary<int, (object Owner, uint Channels)> owners = new();
 
     /// <summary>m_nMode of the CKeyTable (SetMode, @0x14142bad0; 1 by default).</summary>
     public int ActionKeyMode { get; private set; } = 1;
@@ -104,6 +107,37 @@ public sealed class KeyInputLayers
     /// <summary>FUN_141901470 (@0x141901470): move and attack (UIModalDialog::vfunc_47).</summary>
     public void MoveAndAttack(bool release, int layer) { Move(release, layer); Attack(release, layer); }
 
+    /// <summary>A window takes <paramref name="channels"/> (a mask) under <paramref name="layer"/>. A window that held the layer before is
+    /// replaced: what it took is this one's to give back.</summary>
+    public void Take(object owner, uint channels, int layer)
+    {
+        lock (gate) owners[layer] = (owner, channels | (owners.TryGetValue(layer, out var old) ? old.Channels : 0));
+        Channels(false, channels, layer);
+    }
+
+    /// <summary>A window gives back the layer it took last (<see cref="Take"/>). Nothing for a window that holds none or was replaced by
+    /// a newer one. True when no window is left on the layer.</summary>
+    public bool Give(object owner, int layer)
+    {
+        uint free;
+        lock (gate)
+        {
+            if (!owners.TryGetValue(layer, out var held)) return true;
+            if (!ReferenceEquals(held.Owner, owner)) return false;
+            free = held.Channels;
+            owners.Remove(layer);
+        }
+        Channels(true, free, layer);
+        return true;
+    }
+
+    /// <summary><paramref name="owner"/> holds <paramref name="layer"/> (<see cref="Take"/>); false after <see cref="ReleaseAll"/> or
+    /// <see cref="Clear"/>, and once another window took it.</summary>
+    public bool Holds(object owner, int layer)
+    {
+        lock (gate) return owners.TryGetValue(layer, out var held) && ReferenceEquals(held.Owner, owner);
+    }
+
     /// <summary>The held layers by their dialog ids, for a log line: "move 0x4e48, attack 0x4e48".</summary>
     public string Describe()
     {
@@ -117,7 +151,7 @@ public sealed class KeyInputLayers
     {
         lock (gate)
         {
-            move.Clear(); skill.Clear(); attack.Clear();
+            move.Clear(); skill.Clear(); attack.Clear(); owners.Clear();
             nAttack = 0; nMove = 0; nSkill = 0;
         }
     }
@@ -129,7 +163,7 @@ public sealed class KeyInputLayers
     public void ReleaseAll()
     {
         int[] m, s, a;
-        lock (gate) { m = move.ToArray(); s = skill.ToArray(); a = attack.ToArray(); }
+        lock (gate) { m = move.ToArray(); s = skill.ToArray(); a = attack.ToArray(); owners.Clear(); }
         foreach (var l in m) Move(true, l);
         foreach (var l in s) Skill(true, l);
         foreach (var l in a) Attack(true, l);
@@ -181,6 +215,12 @@ public static class KeyInput
 
     /// <summary>FUN_141901310 (@0x141901310).</summary>
     public static void Channels(bool release, uint channels, int layer) => Shared.Channels(release, channels, layer);
+
+    /// <summary><see cref="KeyInputLayers.Take"/>.</summary>
+    public static void Take(object owner, uint channels, int layer) => Shared.Take(owner, channels, layer);
+
+    /// <summary><see cref="KeyInputLayers.Give"/>.</summary>
+    public static bool Give(object owner, int layer) => Shared.Give(owner, layer);
 
     /// <summary>Every held layer given back (<see cref="KeyInputLayers.ReleaseAll"/>), at the HUD's teardown.</summary>
     public static void ReleaseAll() => Shared.ReleaseAll();

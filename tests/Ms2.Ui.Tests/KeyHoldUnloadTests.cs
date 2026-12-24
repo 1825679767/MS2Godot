@@ -63,6 +63,69 @@ public class KeyHoldUnloadTests
         Assert.That(Held, Is.EqualTo((false, false, false)));
     }
 
+    /// <summary>A window opened again before the old one closed: both have the same type id, and so the same member of the layer's set.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AnOldWindowThatClosesLateLeavesTheNewOnesKeys(bool unload)
+    {
+        Window a = new(), b = new();
+        var old = Host(a);
+        var now = Host(b);
+        a.Keys.Take();
+        b.Keys.Take();
+        if (unload) old.Unload(); else a.Keys.Give();
+        Assert.That((Held, a.Keys.Held, b.Keys.Held), Is.EqualTo(((true, false, true), false, true)));
+        a.Keys.Give();
+        Assert.That(Held, Is.EqualTo((true, false, true)), "a second give-back frees nothing");
+        now.Unload();
+        Assert.That(Held, Is.EqualTo((false, false, false)));
+    }
+
+    /// <summary>The replaced window may never be told that it closed: the keys go back with the new one, whole.</summary>
+    [Test]
+    public void AWindowThatReplacesAnotherGivesItsKeysBackToo()
+    {
+        KeyLayerHold old = new(7, 0x1234), now = new(1, 0x1234), other = new(7, 0x4321);
+        old.Take();
+        now.Take();
+        Assert.That((Held, old.Held, now.Held), Is.EqualTo(((true, true, true), false, true)));
+        now.Give();
+        Assert.That(Held, Is.EqualTo((false, false, false)));
+        now.Take();
+        other.Take();
+        now.Give();
+        Assert.That(Held, Is.EqualTo((true, true, true)), "another id's layer is its own");
+        other.Give();
+        Assert.That(Held, Is.EqualTo((false, false, false)));
+    }
+
+    [Test]
+    public void AHoldTakesItsKeysAgainAfterEverythingWasGivenBack()
+    {
+        var hold = new KeyLayerHold(KeyLayerHold.MoveAndAttack, 0x1234);
+        hold.Take();
+        KeyInput.ReleaseAll();
+        Assert.That((Held, hold.Held), Is.EqualTo(((false, false, false), false)));
+        hold.Take();
+        Assert.That(Held, Is.EqualTo((true, false, true)));
+        hold.Give();
+        Assert.That(Held, Is.EqualTo((false, false, false)));
+    }
+
+    [Test]
+    public void AModalDialogOpenedAgainStaysTheModalOneWhenTheOldGoes()
+    {
+        var t = typeof(BillDialogController);
+        var old = (ModalDialogController)RuntimeHelpers.GetUninitializedObject(t);
+        var now = (ModalDialogController)RuntimeHelpers.GetUninitializedObject(t);
+        old.SetEntityVisible(true);
+        now.SetEntityVisible(true);
+        old.GiveKeys();
+        Assert.That((Held, ModalDialogController.IsModalDialogShown), Is.EqualTo(((true, false, true), true)));
+        now.GiveKeys();
+        Assert.That((Held, ModalDialogController.IsModalDialogShown), Is.EqualTo(((false, false, false), false)));
+    }
+
     [Test]
     public void EveryControllerWithAKeyHoldGivesItBackWithItsMovie()
     {
@@ -111,7 +174,7 @@ public class KeyHoldUnloadTests
     /// <see cref="UiController.GiveKeys"/>, the cut scene and the cinematic through their stop.</summary>
     static readonly string[] BareCallers =
     {
-        "GameOptionController.cs", "GameOptionHost.cs", "MessageBoxController.cs", "ModalDialogController.cs", "CutSceneMovie.cs", "CutSceneCinematic.cs",
+        "GameOptionController.cs", "GameOptionHost.cs", "MessageBoxController.cs", "CutSceneMovie.cs", "CutSceneCinematic.cs",
     };
 
     [Test]
