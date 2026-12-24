@@ -60,6 +60,18 @@ public class MeratMarketErrorTests
     [TestCase(0x4d2, "notice a0c 1234")]
     public void EveryCodeShowsItsOwnText(int code, params string[] expected) => Assert.That(Run(code), Is.EqualTo(expected));
 
+    /// <summary>The global client's numbers are other ones from 0x8c on: an unnamed error shows the number the server sent.</summary>
+    [Test]
+    public void AnUnnamedErrorShowsTheServersNumber()
+    {
+        var shown = new List<string>();
+        new MeratMarketErrors { Text = id => id.ToString("x") + " {0}", Notice = shown.Add }.OnError(Error(0xc8) with { WireCode = 0xc4 });
+        var queue = new MeratPurchaseQueue { Text = id => id.ToString("x") + " {0}" };
+        shown.Add(queue.ErrorText(0xc8, new MeratPurchaseQueue.Pending { State = 0xc8, WireState = 0xc4 }));
+        shown.Add(queue.ErrorText(0xc8, new MeratPurchaseQueue.Pending { State = 0xc8 }));
+        Assert.That(shown, Is.EqualTo(new[] { "a0c 196", "9f2 196", "9f2 200" }));
+    }
+
     /// <summary>A run of several purchases ends with its own refusal; a refused search, listing or profit request leaves it running.</summary>
     [TestCase(0x1e, true)]
     [TestCase(0x0d, false)]
