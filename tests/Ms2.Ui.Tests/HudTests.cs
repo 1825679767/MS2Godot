@@ -1017,6 +1017,52 @@ public partial class HudTests
         Assert.That(Enumerable.Range(0, 25).Where(i => !c.ShownEntry(i).IsEmpty), Is.EqualTo(new[] { 9 }), "the table's page");
     }
 
+    /// <summary>CKeyTable @gms 0x14142f870 and 0x14142f830: the slots of a set show the item of the worn mount or glider skin, and the
+    /// saved layout names the default item, so another skin finds it again.</summary>
+    [Test]
+    [GameData]
+    public void ASurvivalSkinStandsInForItsItemInTheQuickSlots()
+    {
+        const int Ride = Ms2.Ui.Skills.SurvivalSkins.RideItem, Glider = Ms2.Ui.Skills.SurvivalSkins.GliderItem;
+        var m = Model();
+        var t = TwoPages();
+        m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
+        var table = Ms2.Ui.Skills.SkillSetTable.Load(System.Xml.Linq.XDocument.Parse(
+            $"""<ms2><skillSet id="5" version="5" slotLock="0" skillIDs="10500001" skillLevels="1" itemIDs="{Ride},{Glider}" /></ms2>"""), _ => true);
+        var skills = new Dictionary<int, int> { [Ride] = 10500010, [Glider] = 10500011, [901] = 10500012, [902] = 10500020 };
+        var c = new MainPlayerInfoController
+        {
+            SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = m.SkillSets.Current != null,
+                ItemData = id => skills.TryGetValue(id, out int s) ? new Ms2.Ui.Items.ItemData { Id = id, SkillId = s } : null },
+        };
+        m.SkillSets = new Ms2.Ui.Skills.SkillSetList { SaveKeySetting = c.SaveKeySetting };
+        c.Send = _ => { };
+        var h = Load(c, m);
+        var folder = new Folder();
+        h.Folder = folder;
+
+        m.SkillSets.Add(5, table);
+        c.ApplySkillSet();
+        Assert.That((c.ShownEntry(5).ItemId, c.ShownEntry(6).ItemId), Is.EqualTo((Ride, Glider)), "no skin: the items themselves");
+
+        void Wear(int ride, int glider) => m.SurvivalSkins.Apply(new SyncValueMessage(1, 1, [(1, ride.ToString()), (2, glider.ToString())]));
+        Wear(901, 902);
+        c.ApplySkillSet();
+        Assert.That((c.ShownEntry(5), c.ShownEntry(6)), Is.EqualTo((new QuickSlotEntry(10500012, 901, 0), new QuickSlotEntry(10500020, 902, 0))),
+            "the skins' items with their skills");
+
+        m.SkillSets.Remove(5, table);
+        var saved = System.Xml.Linq.XDocument.Parse(folder.Files["keySetting_SkillSet5_5.xml"]).Root.Elements("setting").Select(e => (int)e.Attribute("itemId"));
+        Assert.That(saved.Where(i => i != 0), Is.EqualTo(new[] { Ride, Glider }), "saved without the skins");
+        c.ApplySkillSet();
+
+        Wear(902, 901);
+        m.SkillSets.Add(5, table);
+        c.ApplySkillSet();
+        Assert.That((c.ShownEntry(5).ItemId, c.ShownEntry(6).ItemId), Is.EqualTo((902, 901)), "the loaded layout with the skins of now");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void AnOpenSkillSetKeepsThePlayersLayoutInTheCharacterFolder()

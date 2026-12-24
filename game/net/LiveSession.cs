@@ -734,7 +734,7 @@ public partial class LiveSession : Node
         var list = OwnBuffList;
         list?.SumIfDirty();
         list?.UpdateBody((float)GetProcessDeltaTime());   // FUN_140972770 (additionalcli_2.cpp:453): the body alpha, hide reason 3 and the name tag
-        if (ownTailsAgain && remote != null && player != null && IsInstanceValid(player)) { ownTailsAgain = false; list?.AddHeldTails(); }
+        if (ownTailsAgain && remote != null && player != null && IsInstanceValid(player)) { ownTailsAgain = false; list?.AddHeldTails(); ApplyOwnTail(); }
         if (ownTails != null && player != null && IsInstanceValid(player)) ownTails.Tick(player.Visual, SelfObjectId);   // PC::Update's tail loop (pc.cpp:4478-4484)
         if (player == null || !IsInstanceValid(player) || Me.DeathOnlyStates || OwnBuffStun() is not { } s || !OwnStunMayEnter()) return;
         list?.LatchStun(s.Stun);   // :829
@@ -3533,6 +3533,7 @@ public partial class LiveSession : Node
         hideAndSeekRecords.Clear();
         mentoring?.ClearRoles();   // WorldService::FUN_141bbc580 destroys every PC with its role (worldservice_1.cpp:10072) and the MyPC (:10104)
         WaterGunInfos.Clear();   // the record is the PC's (PC::GetWaterGunInfo)
+        OwnSkins.Clear();        // and so are the skins (PC m_kSkinValues, m_spTailCount)
         ResetBannerAction();
         Home.Clear();   // ~MyPC: m_sp1618 = 0 (mypc.cpp:897)
         HomeReturnMap = 0;   // a new MyPC starts with m_n1640 0 (mypc.cpp:880)
@@ -3966,6 +3967,8 @@ public partial class LiveSession : Node
         player.FurnitureExited += key => { if (game != null && !string.IsNullOrEmpty(key)) Send(new FunctionCubeUseRequest(key)); };
         player.MoveStateEntered += id => { if (player == found) BodyStateEntered(id); };   // ChangeState: the body's own state replaces the server's (a dropped body's does not)
         player.HoldLookup = (id, node) => remote?.FindHoldTarget(selfObject, id, node) ?? default;
+        player.HoldItemUse = UseHeldGlider;
+        player.SurvivalGround = () => GlobalSurvivalKind != 0;
         player.GrabLookup = (id, node) => remote?.FindGrabTarget(id, node) ?? default;
         player.HoldRideeCarry = id => remote?.RideeOf(id)?.Carry;
         player.HoldCameraOnRidee += HoldCameraOnRidee;
@@ -4118,6 +4121,7 @@ public partial class LiveSession : Node
                     OwnBuff(null);
                     foreach (var b in u.Buffs) OwnBuff(BuffPacket.FromAdd(b) with { FromList = true });
                 }
+                if (self) AddOwnSkins(u);
                 if (self && u.Book != null) { SkillBook = u.Book; ListOwnBook(); SkillBookChanged?.Invoke(-1); }
                 Mentoring.AddUser(u.ObjectId, u.User.MentorRole);   // PC::FUN_14165ffc0(proxy.m_180), scenestategame.cpp:11155, before OnObjectCreated (:11214)
                 if (self) OwnPcCreated?.Invoke();
@@ -4669,6 +4673,10 @@ public partial class LiveSession : Node
                 OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
             else if (game.Is(p, Inbound.WaterGunSkill))
                 OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
+            else if (game.Is(p, Inbound.SyncValue))
+            {
+                if (game.Profile.IsGms2) OnSyncValue(SyncValueMessage.Read(p.Reader()));   // the Korean handler is empty (@0x14173ddf0)
+            }
             else if (game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator))
             {
                 // the client reads both for its debug tools only and shows the player nothing: FUN_141720c60 (scenestategame.cpp:7677,

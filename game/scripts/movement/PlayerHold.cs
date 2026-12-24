@@ -35,6 +35,13 @@ public partial class Player
     /// <summary>StateHold::vfunc_5 left the hold while the camera was on the ridee: SendRequestRideMode4.</summary>
     public event Action HoldLeft;
 
+    /// <summary>The global client's use of the glider item as the hold on this npc ends (true: by the state itself, not the action
+    /// key): true when the item was used, no jump then.</summary>
+    public Func<int, bool, bool> HoldItemUse;
+
+    bool HoldItemUsed(in HoldTarget t, bool ownExit) =>
+        t.Kind == HoldKind.Npc && HoldItemUse != null && HoldItemUse(t.NpcId, ownExit);
+
     /// <summary>StateHoldData's skill (0x1312d1f, stateholddata.cpp:108).</summary>
     public const int HoldSkillId = 20000031;
 
@@ -79,6 +86,7 @@ public partial class Player
     public void HoldLetGo()
     {
         if (State != MoveState.Hold) return;
+        if (HoldItemUsed(HoldLookup?.Invoke(holdTargetId, holdNode) ?? default, false)) return;
         StartJump(Vector3.Zero, false, 0);
     }
 
@@ -131,11 +139,13 @@ public partial class Player
         var t = HoldLookup?.Invoke(holdTargetId, holdNode) ?? default;
         if (jumpPressed && !(t.Kind == HoldKind.Pc && t.HasRidee))
         {
+            if (HoldItemUsed(t, true)) return;
             StartJump(dir, hasInput, 0);
             return;
         }
         if (!t.HasNode || t.Kind == HoldKind.None || t.Dead)
         {
+            if (HoldItemUsed(t, true)) return;
             StartJump(Vector3.Zero, false, 0x22);
             return;
         }

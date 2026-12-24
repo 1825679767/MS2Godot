@@ -26,6 +26,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         public HashSet<Ms2.Net.Packets.EquipSlot> GemHidden;
         /// <summary>CostumeManager (costumemanager.cpp:46): active layer-4 costume set items from buff CostumeSetId.</summary>
         public readonly Ms2.Ui.Skills.CostumeManager Costume = new();
+        /// <summary>The Mushking Royale skins it wears and its tail's length (a global session's).</summary>
+        public readonly Ms2.Ui.Skills.SurvivalSkins Skins = new();
         /// <summary>Which of its SkillUse packets insert a no-sequence cast-start effect (one per cast on a server that sends each twice).</summary>
         public Ms2.Ui.Skills.CastStartEchoGate CastStartEcho;
         /// <summary>The body on the baked pose route (<see cref="RemoteBakes"/>) and the face texture it takes off and puts
@@ -53,9 +55,9 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         /// <summary>The PC's CEquipment set name (PC::vfunc_60 returns it while the weapons are not held), made once.</summary>
         public readonly Ms2.Ui.Items.SetNameWatch SetNames = new();
         public PcHpBar Bar;
+        public PcHpBar RideeBar;   // a battle mount's own bar on a Mushking Royale field
         public byte Gender;
         /// <summary>FieldAddUser's skin colour (the user block's), which the model was built with.</summary>
-        public PcHpBar RideeBar;   // a battle mount's own bar on a Mushking Royale field
         public Ms2.Net.Packets.SkinColor Skin;
         /// <summary>PC's invincible time (m_n1054/m_n1058/m_n105c, the effect m_n1060), from OnRevival.</summary>
         public readonly RemoteInvincible Invincible = new();
@@ -966,10 +968,10 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 : users.TryGetValue(id, out var u) ? u.PetItem?.Rarity : null,
             PcHidden = (id, buffHidden) => users.TryGetValue(id, out var u) && u.Pc is { } pc
                 ? Ms2.Ui.Hud.PcNameTagRules.Hidden(pc.States.Cur, pc.States.Dead, pc.BarCulled, buffHidden) : buffHidden,
-        });
-        npcs.Tags = tags;
             SurvivalKind = SurvivalKind,
             PcSight = id => users.TryGetValue(id, out var u) && u.Pc is { } pc ? (pc.States.Cur, pc.HasHideReason(Ms2.Ui.FieldSightBand.HideReason)) : default,
+        });
+        npcs.Tags = tags;
         field.AddChild(bars = new LiveHpBars(packs)
         {
             // FUN_1419923f0 re-reads the party per frame for a player's bar; the same lookup the client's IsMemberByCharId does
@@ -979,11 +981,11 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
             BuffHidden = id => users.TryGetValue(id, out var u) && (u.Buffs?.IsHidden ?? false),
             Culled = id => users.TryGetValue(id, out var u) && u.Pc is { BarCulled: true },
             Observer = id => users.TryGetValue(id, out var u) && u.Pc is { } pc && pc.States.Cur == Ms2.Ui.FieldSightBand.StateObserver,
-            NpcCulled = npcs.IsHidden,
-            NpcBuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
             SurvivalKind = SurvivalKind,
             AnyHidden = id => users.TryGetValue(id, out var u) && u.Pc is { IsHidden: true },
             RideeHidden = id => users.TryGetValue(id, out var u) && u.Ridee is { } ridee && (ridee.IsHidden || ridee.Mount is { Hidden: true }),
+            NpcCulled = npcs.IsHidden,
+            NpcBuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
         });
         npcs.Bars = bars;
         // UIBuffBalloon (0x4ea4): each actor's balloon, asked for by its buff list (PC::vfunc_84, CNpc::vfunc_84)
@@ -1629,6 +1631,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
             Stances = stances ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Stances,
             StanceBar = StanceBarLive, StanceUpperTargetId = UpperTargetLive,
         };
+        r.Skins.Apply(u); ApplyTail(r);
         r.Death.BuffsDisableRevival = () => r.Buffs.IsDisableRevivalHere;
         pc.CubeState = r.Cube;              // PC::IsInCubeMode (pc.cpp:1845): no ladder or rope in cube mode
         pc.SwimKfOf = () => LiveSession.Instance?.SwimGemOf(r.ObjectId)?.Kf;   // PC::GetSwimAnimName (pc.cpp:3509-3527)
@@ -2066,10 +2069,10 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 }
                 foreach (var (id, v) in st.Stat.Values)
                     for (int k = 0; k < 3; k++) SetStat(su, k, id, v[k]);
+                su.RideeBar?.Stat(su.HpCur, su.HpMax);   // the global client's OnStat (@gms 0x140c12720): the battle mount shows its rider's hp
                 EnsureBar(su)?.Stat(su.HpCur, su.HpMax);
                 SyncTargetBar(su);
                 break;
-                su.RideeBar?.Stat(su.HpCur, su.HpMax);   // the global client's OnStat (@gms 0x140c12720): the battle mount shows its rider's hp
             case UserBattleEvent bat:
                 // OnUserBattle -> SetEmotion, skipped in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276):
                 // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. The ridee's emotion (spRidee) shows

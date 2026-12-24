@@ -1176,7 +1176,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             }
             else if (item < set.ItemIds.Count)
             {
-                int itemId = set.ItemIds[item++];                               // FUN_14142f870 keeps the id
+                int itemId = Model.SurvivalSkins.Shown(set.ItemIds[item++]);    // FUN_14142f870 keeps the id in the Korean client
                 if (w.ItemData(itemId) is not { } d)
                 {
                     t.SetEntry(t.CurrentPage, i, default);
@@ -1269,7 +1269,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     /// <summary>
     /// CKeyTable::SaveKeySetting @0x14142f8b0 (keytable.cpp:2064-2091): the 25 slots' own item and skill ids in index order as
-    /// &lt;ms2&gt;&lt;setting index itemId skillId/&gt; (FUN_14142f830 keeps the item id) in the character folder. Nothing without the
+    /// &lt;ms2&gt;&lt;setting index itemId skillId/&gt; (FUN_14142f830: a survival skin's item as the default one) in the character folder. Nothing without the
     /// slot bar or a folder.
     /// </summary>
     public void SaveKeySetting(string name)
@@ -1278,13 +1278,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         var root = new System.Xml.Linq.XElement("ms2");
         for (int i = 0; i < SlotCount; i++)
         {
-            var e = Shown(i);
+            var e = WithItem(Shown(i), Model.SurvivalSkins.Saved(Shown(i).ItemId));
             root.Add(new System.Xml.Linq.XElement("setting", new System.Xml.Linq.XAttribute("index", i),
                 new System.Xml.Linq.XAttribute("itemId", (uint)e.ItemId), new System.Xml.Linq.XAttribute("skillId", (uint)e.SkillId)));
         }
         var doc = new System.Xml.Linq.XDocument(new System.Xml.Linq.XDeclaration("1.0", "utf-8", null), root);
         Host.Folder.Write(KeySettingFile(name), doc.Declaration + "\n" + root);
     }
+
+    /// <summary>The entry with another item in the item's place (a survival skin's or its default one) and that item's skill.</summary>
+    Ms2.Net.Packets.QuickSlotEntry WithItem(Ms2.Net.Packets.QuickSlotEntry e, int itemId) =>
+        itemId == e.ItemId ? e : e with { ItemId = itemId, SkillId = World().ItemData(itemId) is { } d ? d.SkillId : e.SkillId };
 
     /// <summary>
     /// CKeyTable::LoadKeySetting @0x14142fc10 (keytable.cpp:2094-2145): with the file and its &lt;ms2&gt; root the pages are emptied
@@ -1308,7 +1312,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             if (index < 0 || index >= SlotCount) continue;                    // above 25, or 25 (no slot)
             ClearSlot(index);                                                   // vfunc_11
             if (itemId == 0 && skillId == 0) continue;
-            var e = new Ms2.Net.Packets.QuickSlotEntry(skillId, itemId, 0);
+            var e = WithItem(new Ms2.Net.Packets.QuickSlotEntry(skillId, itemId, 0), Model.SurvivalSkins.Shown(itemId));
             t.SetEntry(t.CurrentPage, index, e);
             slotFields[index] = e;
             Host.Push(SlotBag + "." + index);                                   // vfunc_10

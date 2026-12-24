@@ -240,6 +240,28 @@ public sealed class BuffTailSet
         this.rowOf = rowOf;
     }
 
+    TailEffectChain own;
+    TailEffectData ownRow;     // the row the next Update gives the own tail
+
+    /// <summary>The PC's own tail (m_spTailEffect1270), which only the global client gives a length (PC::ReadTailCount
+    /// @gms 0x140ba8020) and a skin's row (PC::ApplySkin); null until it has had a length.</summary>
+    public TailEffectChain Own => own;
+
+    /// <summary>SetCount, then the row change (FUN_140ad0120): an id without a row keeps the one before.</summary>
+    public void SetOwn(int count, int tailId)
+    {
+        if (own == null && count <= 0) return;
+        if ((rowOf(tailId) ?? (own == null ? rowOf(SurvivalSkins.DefaultTail) : null)) is { } row) ownRow = row;
+        if (own == null)
+        {
+            if (ownRow == null) return;
+            own = new TailEffectChain(links, ownRow);
+            own.SetAlpha(alpha);
+            own.SetVisible(visible);
+        }
+        own.SetCount(count);
+    }
+
     public int Count => tails.Count;
     public TailEffectChain Of(uint additionalId) => tails.GetValueOrDefault(additionalId);
 
@@ -268,23 +290,32 @@ public sealed class BuffTailSet
 
     public void Update(in TailOwner owner)
     {
+        if (own != null)
+        {
+            if (own.Data != ownRow) own.SetData(ownRow, owner);
+            own.Update(owner);
+        }
         foreach (var t in tails.Values) t.Update(owner);
     }
 
     public void SetAlpha(float a)
     {
         alpha = a;
+        own?.SetAlpha(a);
         foreach (var t in tails.Values) t.SetAlpha(a);
     }
 
     public void SetVisible(bool on)
     {
         visible = on;
+        own?.SetVisible(on);
         foreach (var t in tails.Values) t.SetVisible(on);
     }
 
     public void Clear()
     {
+        own?.Clear();
+        own = null;
         foreach (var t in tails.Values) t.Clear();
         tails.Clear();
     }

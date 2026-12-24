@@ -5322,7 +5322,7 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
         SettingsBackupHost.ConsumePendingKeybinds(hudModel.Keys);
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
-        if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
+        if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) (hudModel.SkillSets, hudModel.SurvivalSkins) = (setOwner.OwnSkillSets, setOwner.OwnSkins);
         var p = hudModel.Player;
         p.Name = data.Player.Name; p.Level = data.Player.Level;
         SeedWallet(p);
@@ -7116,7 +7116,7 @@ public partial class HudScene : Node, IUiStageHost
         c.RevertOpen = OpenItemRevert;
         c.BlackMarketRegisterPageSelected = () => BlackMarketOpen && blackMarket.IsRegisterPageSelected;
         c.BlackMarketRegister = (item, slot) => { if (BlackMarketOpen) blackMarket.RegisterFromBag(item, slot); };
-        c.UseItemSkill = CastItemSkill;
+        c.UseItemSkill = item => CastItemSkill(item);
         // invenslot.cpp:859-866: an item with a shop id asks the server for its system shop (the answer opens it, HudScene.Shop.cs)
         if (live != null)
         {

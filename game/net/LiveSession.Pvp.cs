@@ -447,6 +447,9 @@ public partial class LiveSession
                 if (LiveCheck) GD.Print($"live: pvp kill notice {k.StringId} {k.Name}");
                 PvpKillNoticeReceived?.Invoke(k);
                 break;
+            case PvpTailCount tail:
+                OnTailCount(tail);
+                break;
             case PvpDamage dmg:
             {
                 var (from, to) = PvpRanking.SetDamage(dmg.CharacterId, dmg.Damage);

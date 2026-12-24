@@ -348,4 +348,30 @@ public class TailEffectTests
             Assert.That(row.Distance, Is.GreaterThan(0f), $"tail {id} spacing");
         }
     }
+
+    /// <summary>PC::ReadTailCount (@gms 0x140ba8020) and ApplySkin (0x140ba8f50): the player's own tail has the length and the row
+    /// the server gives, beside the tails of its buffs; without a row of its own it is the default tail.</summary>
+    [Test]
+    public void APlayersOwnTailTakesItsLengthAndItsSkin()
+    {
+        var links = new Links();
+        var skin = new TailEffectData { Id = 105, EffectPath = "skin.xml", EndEffectPath = "end.xml", Distance = 30f, Speed = 0.5f };
+        var plain = new TailEffectData { Id = SurvivalSkins.DefaultTail, EffectPath = "plain.xml", EndEffectPath = "end.xml", Distance = 30f, Speed = 0.5f };
+        var set = new BuffTailSet(links, id => id == 105 ? skin : id == SurvivalSkins.DefaultTail ? plain : null);
+        set.SetOwn(0, 105);
+        Assert.That(set.Own, Is.Null, "no length, no tail");
+        set.SetOwn(2, 7);
+        set.Update(At(0, 0));
+        Assert.That((set.Own.LinkCount, set.Own.Data.EffectPath), Is.EqualTo((2, "plain.xml")), "an id without a row");
+        Assert.That(set.Count, Is.Zero, "it is no buff's tail");
+        set.SetOwn(3, 105);
+        set.Update(At(0, 0));
+        Assert.That((set.Own.LinkCount, set.Own.Data.EffectPath), Is.EqualTo((3, "skin.xml")));
+        Assert.That(links.Log.Count(l => l.StartsWith("spawn skin.xml")), Is.EqualTo(3));
+        set.SetOwn(1, 105);
+        set.Update(At(0, 0));
+        Assert.That(set.Own.LinkCount, Is.EqualTo(1));
+        set.Clear();
+        Assert.That(set.Own, Is.Null);
+    }
 }

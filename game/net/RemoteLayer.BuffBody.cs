@@ -44,14 +44,15 @@ public sealed partial class RemoteLayer
             if (r.Costume.Clear() && r.GearDressed)
                 layer.Redress(r);
         }
-        public void AddTail(uint additionalId, int tailId, int overlapCount)
+        public void AddTail(uint additionalId, int tailId, int overlapCount) => MakeTails().Set.Add(additionalId, tailId, overlapCount);
+        /// <summary>The PC's own tail of the survival fields (<see cref="Ms2.Ui.Skills.BuffTailSet.SetOwn"/>).</summary>
+        public void SetOwnTail(int count, int tailId) { if (Tails != null || count > 0) MakeTails().Set.SetOwn(count, tailId); }
+        PcTails MakeTails()
         {
-            if (Tails == null)
-            {
-                Tails = layer.NewTails();
-                Tails.Set.SetVisible(r.Visual.Visible);
-            }
-            Tails.Set.Add(additionalId, tailId, overlapCount);
+            if (Tails != null) return Tails;
+            Tails = layer.NewTails();
+            Tails.Set.SetVisible(r.Visual.Visible);
+            return Tails;
         }
         public void SetTailCount(uint additionalId, int overlapCount) => Tails?.Set.SetCount(additionalId, overlapCount);
         public void RemoveTail(uint additionalId) => Tails?.Set.Remove(additionalId);

@@ -300,25 +300,31 @@ public partial class HudScene
     /// Unk_Inventory::FUN_140a635f0 (inventory.cpp:1379-1400), a used bag item's skill: its record goes to MyPC::vfunc_102
     /// (<see cref="UseOwnRecord"/>) directly, also while the own skill state runs (not StateSkill::FUN_1417eeb10's press).
     /// </summary>
-    void CastItemSkill(Ms2.Ui.Items.Item item)
+    bool CastItemSkill(Ms2.Ui.Items.Item item)
     {
-        if (item == null) return;
-        if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return;
+        if (item == null) return false;
+        if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return false;
         // :1383, the guide's item limit (IsRestricted(8)) refuses with its notice after the player and before the item's type
-        if (hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true) { hudModel.Keys.ShortcutsRestrictedNotice?.Invoke(); return; }
-        if (item.Data is not { Type: 2 or 5 or 9 } data || item.Uid == 0) return;
+        if (hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true) { hudModel.Keys.ShortcutsRestrictedNotice?.Invoke(); return false; }
+        if (item.Data is not { Type: 2 or 5 or 9 } data || item.Uid == 0) return false;
         var w = QuickSlotWorld();
         int skill = QuickSlotEdit.ItemSkillId(w, data);
-        if (skill == 0) return;
+        if (skill == 0) return false;
         var req = OwnCastRequest(me, 0, 1, 0);
         FillCastWorld(w, me, false);   // the bag's use runs outside any state's input step: the ctor's flags
         var res = SkillCast.ItemRequest(w, castWorld, req, (uint)skill, item.Uid);
-        if (res.Record is { } r) UseOwnRecord(me, r);
-        else
-        {
-            if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: item skill {skill} refused, reason {res.Why}{(res.Notice != null ? " " + res.Notice : "")}");
-            if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
-        }
+        if (res.Record is { } r) return UseOwnRecord(me, r);
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: item skill {skill} refused, reason {res.Why}{(res.Notice != null ? " " + res.Notice : "")}");
+        if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
+        return false;
+    }
+
+    /// <summary>FUN_140a5e2e0(id) then <see cref="CastItemSkill"/>, not for an expired item (CItem::FUN_140528980).</summary>
+    bool UseUsableItemSkill(int itemId)
+    {
+        if (BagFirstById(itemId) is not { } item || Ms2Godot.Net.LiveSession.Instance is not { } live) return false;
+        long now = live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        return live.Items.Get(item.Uid) is { } e && !(e.ExpiryTime > 0 && e.ExpiryTime <= now) && CastItemSkill(item);
     }
 
     /// <summary>The center notice and system sound of a refused cast (FUN_141769440: FUN_141275260(id, 1, 0) or
