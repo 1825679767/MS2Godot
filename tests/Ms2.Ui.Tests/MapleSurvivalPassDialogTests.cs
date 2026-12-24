@@ -54,6 +54,7 @@ public class MapleSurvivalPassDialogTests
         public readonly List<MessageBoxData> Boxes = new();
         public readonly List<(string Text, int Kind)> Refusals = new();
         public int SeasonId;
+        public ICharacterFolder Folder;
         public object Find(string n, object parent = null) => Host.Child(n, parent);
         public bool Visible(object o) => o != null && Rt.ToBoolean(Host.Get(o, "visible"));
         public string Text(object o) => Rt.ToString(Host.Get(o, "text"));
@@ -100,7 +101,7 @@ public class MapleSurvivalPassDialogTests
         r.M.SkinsChanged += c.RefreshSkins;
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
-        r.Host = new UiHost(p, c, r.Model);
+        r.Host = new UiHost(p, c, r.Model) { Folder = r.Folder };
         Assert.That(r.Host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 30; i++) p.Tick();
         Assert.That(rt.Errors, Is.Empty);
@@ -367,6 +368,86 @@ public class MapleSurvivalPassDialogTests
         r.C.ConfirmBuy();
         Assert.That(r.Sent, Is.EqualTo(new[] { new MapleSurvivalBuyPass(true, 950) { PassBox = true } }));
         Assert.That(r.Notices, Has.Count.EqualTo(1));
+    }
+
+    sealed class Bag : IInvenSlotOwner
+    {
+        public readonly Dictionary<long, Ms2.Ui.Items.Item> Items = new();
+        public readonly List<string> Refreshed = new();
+        public long? InvenSlotUid(string name) => long.TryParse(name, out long uid) ? uid : null;
+        public Ms2.Ui.Items.Item FindItem(long uid) => Items.GetValueOrDefault(uid);
+        public bool CanEquipItem(Ms2.Ui.Items.Item item, int slot, int layer) => false;
+        public void RequestEquipItem(Ms2.Ui.Items.Item item, int slot, int layer) { }
+        public bool IsDragSlot(string name) => true;
+        public void RefreshSlot(string name) => Refreshed.Add(name);
+        public void SlotDropUnresolved(string name) { }
+    }
+
+    sealed class Folder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.GetValueOrDefault(file);
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    /// <summary>The item slot of the global window: only a firework of the bag goes in, right click empties it, it is kept in the
+    /// window's settings file, and an item that left the bag leaves the slot. The Korean window has no such slot.</summary>
+    [Test]
+    [GameData]
+    public void TheItemSlotTakesAFireworkOfTheBagAndKeepsIt()
+    {
+        const string Slot = MapleSurvivalPassDialogController.ItemSlotName, File = MapleSurvivalPassDialogController.Name + ".xml";
+        var (packs, _) = Data();
+        var table = GameTables.Shared(packs, "en").Items;
+        var known = ItemFunctionSweepTests.ItemIds(packs).Select(table.Get).Where(d => d != null);
+        var firework = known.FirstOrDefault(Ms2.Ui.Items.SurvivalItemRule.IsFirework);
+        if (firework == null) Assert.Ignore("the data set has no firework item");
+        var other = known.First(d => !Ms2.Ui.Items.SurvivalItemRule.IsFirework(d));
+        var bag = new Bag();
+        bag.Items[70] = Ms2.Ui.Items.Item.Create(firework, 1);
+        bag.Items[71] = Ms2.Ui.Items.Item.Create(other, 1);
+        bag.Items[70].Uid = 70;
+        bag.Items[71].Uid = 71;
+        var folder = new Folder();
+        Rig Window(bool global) => Open(prepare: r =>
+        {
+            r.M.Gms2 = () => global;
+            r.C.BagItem = bag.FindItem;
+            r.Model.HasLocalPlayer = true;
+            r.Folder = folder;
+        });
+
+        var r = Window(true);
+        var clip = r.Find("m_slot", r.Find("m_killUseItem", r.Find("m_itemInfo")));
+        Assert.That(Rt.ToString(r.Host.Get(clip, "binding")), Is.EqualTo(Slot));
+        Assert.That(r.C.GetBinding(Slot), Is.Null);
+        r.C.SlotDroppedOn(Slot, "71", bag);
+        Assert.That(r.M.PassItemUid, Is.Zero);
+        Assert.That(r.Notices, Is.EqualTo(new[] { r.Model.Tables.Common("s_item_err_not_match_slot_item") }));
+        r.C.SlotDroppedOn(Slot, "70", bag);
+        Assert.That(r.M.PassItemUid, Is.EqualTo(70));
+        Assert.That(bag.Refreshed, Is.EqualTo(new[] { "71", "70" }));
+        Assert.That(r.C.GetBinding(Slot), Is.Not.Null);
+        Assert.That(r.C.GetSlotTooltip(Slot)["tooltipAlign"], Is.EqualTo(2));
+        r.C.OnCallback("notifySlotUse", new object[] { Slot, 0 });
+        Assert.That(r.M.PassItemUid, Is.EqualTo(70), "left click");
+        r.C.SaveTransform();
+        Assert.That(folder.Files[File], Does.Contain("firework=\"70\""));
+
+        r = Window(true);
+        Assert.That(r.M.PassItemUid, Is.EqualTo(70), "read back");
+        r.C.OnCallback("notifySlotUse", new object[] { Slot, 1 });
+        Assert.That(r.M.PassItemUid, Is.Zero, "right click");
+
+        r.C.SlotDroppedOn(Slot, "70", bag);
+        bag.Items.Remove(70);
+        r.C.RefreshPassItem();
+        Assert.That(r.C.GetBinding(Slot), Is.Null);
+        Assert.That(r.M.PassItemUid, Is.Zero, "gone from the bag");
+
+        r = Window(false);
+        Assert.That(r.C.IsDragSlot(Slot), Is.False);
+        Assert.That(r.M.PassItemUid, Is.Zero, "the Korean window reads no item");
     }
 
     /// <summary>A larger UI text size draws the label wider than its textWidth: the info icon goes behind the drawn text.</summary>

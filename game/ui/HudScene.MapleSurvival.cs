@@ -108,9 +108,17 @@ public partial class HudScene
         m.SkinsChanged += passSkins;
         Action menuState = () => gameMenu?.OnSurvivalState();       // UIGameMenuDialog::OnNotifySurvivalState
         m.StateChanged += menuState;
+        Action passItem = () => CastItemSkill(BagItem(m.PassItemUid));
+        m.PassItemDue += passItem;
+        var items = Net.LiveSession.Instance?.Items;
+        Action<long> passItemChanged = _ => MapleSurvivalPass?.RefreshPassItem();
+        Action<Ms2.Net.Packets.EquipItem, bool> passItemRemoved = (_, _) => MapleSurvivalPass?.RefreshPassItem();
+        if (items != null) { items.Changed += passItemChanged; items.Removed += passItemRemoved; }
         WatchSurvivalGame(m);
         unwatchMapleSurvival = () =>
         {
+            m.PassItemDue -= passItem;
+            if (items != null) { items.Changed -= passItemChanged; items.Removed -= passItemRemoved; }
             UnwatchSurvivalGame();
             m.StateChanged -= onState;
             m.LobbySeasonChanged -= onSeason;
@@ -218,6 +226,7 @@ public partial class HudScene
                 CurrentSeason = SurvivalSeason,
                 Now = () => hudModel?.Now ?? DateTime.UnixEpoch,
                 HasMerets = HasMerets,
+                BagItem = BagItem,
             };
             c.Unloaded += () =>
             {

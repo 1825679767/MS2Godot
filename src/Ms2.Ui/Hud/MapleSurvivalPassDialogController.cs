@@ -17,7 +17,7 @@ namespace Ms2.Ui.Hud;
 /// equipped skin slots. Solo mode queues through the manager's match request, squad mode through the squad register of the party
 /// (<see cref="MapleSurvivalManager.RequestSquadMatch"/>).
 /// </summary>
-public sealed class MapleSurvivalPassDialogController : UiController
+public sealed class MapleSurvivalPassDialogController : UiController, IDragSlotOwner
 {
     public MapleSurvivalPassDialogController(MapleSurvivalManager survival) => Survival = survival ?? new MapleSurvivalManager();
 
@@ -61,6 +61,9 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public Func<DateTime> Now = () => DateTime.UnixEpoch;
     /// <summary>The global client's wallet check before a buy (vfunc_40 of its platform).</summary>
     public Func<long, bool> HasMerets = _ => true;
+
+    /// <summary>Unk_Inventory::FindItemByUid, for the item slot.</summary>
+    public Func<long, Item> BagItem = _ => null;
 
     object mainInfo, skinInfo, itemInfo, levelInfo, rewardInfo, modeSelector;
     object register, unregister, seasonRewardButton, rankButton, settingButton, soloButton, squadButton, selectorClose;
@@ -143,6 +146,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
         PlaceIconAfterText(skinInfo, "m_skinInfoTitle", "m_skinInfoButton");
         PlaceIconAfterText(itemInfo, "m_itemInfoTitle", "m_itemInfoButton");
         Click(rankButton, "pass rank", OnRank);
+        if (Survival.Gms2() && Child("m_slot", Child("m_killUseItem", itemInfo)) is { } itemSlot) Host.Set(itemSlot, "binding", ItemSlotName);
 
         if (modeSelector != null) Host.SetVisible(modeSelector, false);
         var bar = Child("m_survivalLevelGauge", Child("m_expGauge", levelInfo));
@@ -192,7 +196,8 @@ public sealed class MapleSurvivalPassDialogController : UiController
 
     // ---- the info icons (GMS 0x7a0510) ----
 
-    /// <summary>The icon right of a text centered in its field: x = textWidth / 2 + width / 2 + 5.</summary>
+    /// <summary>The icon right of a text centered in its field: x = textWidth / 2 + width / 2 + 5, with the text's width as drawn (the
+    /// UI text size makes it wider).</summary>
     void PlaceIconAfterCenteredText(object panel, string text, string icon)
     {
         var t = Child(text, panel);
@@ -514,6 +519,66 @@ public sealed class MapleSurvivalPassDialogController : UiController
         tip?.SetTooltipAlign(5);
         return tip;
     }
+
+    // ---- the item slot of the global client: a firework that is used after a kill ----
+
+    /// <summary>The binding of m_itemInfo.m_killUseItem.m_slot.</summary>
+    public const string ItemSlotName = "UIMapleSurvivalPassDialog_Firework";
+    /// <summary>The slot's ASSlot flags and its tooltip's align.</summary>
+    const int ItemSlotFlags = 0x415, ItemTooltipAlign = 2;
+
+    /// <summary>The slot shows the bag's item of the kept uid; an item that is gone empties it.</summary>
+    public override object GetBinding(string name)
+    {
+        if (!IsDragSlot(name)) return base.GetBinding(name);
+        if (Model is not { HasLocalPlayer: true } || Survival.PassItemUid == 0) return null;
+        if (BagItem(Survival.PassItemUid) is not { } item) { Survival.PassItemUid = 0; return null; }
+        var slot = new List<(string, object)>();
+        if (!ItemSlot.Build(slot, item, true, ItemSlotFlags, Model, Model.ItemSlotSources)) return null;
+        slot.Add(("useRightClick", true));
+        return Host.Obj(slot.ToArray());
+    }
+
+    public override IDictionary<string, object> GetSlotTooltip(string name)
+    {
+        if (!IsDragSlot(name)) return base.GetSlotTooltip(name);
+        if (Model is not { HasLocalPlayer: true } || BagItem(Survival.PassItemUid) is not { } item) return new AsTooltip();
+        var tip = new ItemTooltip(Model, 0x20) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
+        if (!tip.Fill(item)) return new AsTooltip();
+        tip.Data.SetTooltipAlign(ItemTooltipAlign);
+        return tip.Data;
+    }
+
+    /// <summary>NotifyDragSlot::SlotUse: button 0 pushes the slot again, button 1 empties it. Own choice: the emptied slot forgets its
+    /// item at once, the original goes on using it until the bag changes.</summary>
+    public override bool OnCallback(string name, object[] args)
+    {
+        if (!name.Equals("notifySlotUse", StringComparison.OrdinalIgnoreCase) || args.Length == 0 || !IsDragSlot(args[0] as string)) return false;
+        if (args.Length > 1 && InventoryController.ArgInt(args[1]) == 1) Survival.PassItemUid = 0;
+        RefreshPassItem();
+        return true;
+    }
+
+    /// <summary>The bag changed: the slot is pushed again while the window is loaded.</summary>
+    public void RefreshPassItem() { if (Loaded && Survival.Gms2()) Host.Push(ItemSlotName); }
+
+    public bool IsDragSlot(string name) => name == ItemSlotName && Survival.Gms2();
+    public void RefreshSlot(string name) { if (IsDragSlot(name)) RefreshPassItem(); }
+    public void SlotDropUnresolved(string name) => RefreshSlot(name);
+
+    /// <summary>A bag slot dropped on the slot: a firework goes in, anything else is refused with a notice. The source is pushed again.</summary>
+    public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
+    {
+        if (IsDragSlot(name) && sourceOwner is IInvenSlotOwner bag && bag.InvenSlotUid(source) is long uid and not 0 && bag.FindItem(uid) is { } item)
+        {
+            if (SurvivalItemRule.IsFirework(item.Data)) { Survival.PassItemUid = uid; RefreshPassItem(); }
+            else SystemNotice(CommonByKey("s_item_err_not_match_slot_item"), 1);
+        }
+        sourceOwner?.RefreshSlot(source);
+    }
+
+    protected override void LoadSettings(DialogSettings s) { if (Survival.Gms2()) s.Get("Items", "firework", ref Survival.PassItemUid); }
+    protected override void SaveSettings(DialogSettings s) { if (Survival.Gms2()) s.Set("Items", "firework", Survival.PassItemUid); }
 
     // ---- claim and buy ----
 

@@ -163,6 +163,9 @@ public sealed class MapleSurvivalManager
 
     /// <summary>UsePassItem (global @0x140583150, after mode 0x1a): the item in the pass window's slot is used.</summary>
     public event Action PassItemDue;
+    /// <summary>The uid of the item in that slot, 0 for an empty one; known once the pass window was opened, as in the original, which
+    /// reads it from the window's settings file.</summary>
+    public long PassItemUid;
     /// <summary>KillLog_OnKill (mode 0x19).</summary>
     public event Action<SurvivalKill> Killed;
     /// <summary>KillLog_OnAlive (mode 0x1a).</summary>

@@ -17,6 +17,10 @@ public sealed class SurvivalItemRule
     /// <summary>The item tag that keeps an item usable (HasStringTag(0x7e), numbered as the global client does).</summary>
     public static readonly string OpenTag = ItemTags.NameOf(0x7e, true);
 
+    /// <summary>HasStringTag(0x7e): the item is a firework.</summary>
+    public static bool IsFirework(ItemData d) =>
+        d != null && ItemTags.ByName(d.StringTag) is int tag and not 0 && tag == ItemTags.ByName(OpenTag);
+
     /// <summary>The own field is a Mushking Royale field of the global client; null: the rule does not exist.</summary>
     public Func<bool> OnSurvivalField;
     /// <summary>The item's data and its bag tab (FUN_140a617f0).</summary>
@@ -36,7 +40,7 @@ public sealed class SurvivalItemRule
     public bool Refused(int itemId)
     {
         if (OnSurvivalField?.Invoke() != true) return false;
-        if (Data(itemId) is { } d && ItemTags.ByName(d.StringTag) is int tag and not 0 && tag == ItemTags.ByName(OpenTag)) return false;
+        if (IsFirework(Data(itemId))) return false;
         int tab = TabOf(itemId);
         if (!IsClosedTab(tab)) return false;
         Notice?.Invoke(ClientFormat.Format(Common(ClosedTabKey) ?? "", TabName(tab)));
