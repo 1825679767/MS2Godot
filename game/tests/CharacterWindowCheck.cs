@@ -712,7 +712,8 @@ public partial class CharacterWindowDriver : Node
         using var image = GetViewport().GetTexture().GetImage();
         Vector2 a = At(x, y), b = At(x + w, y + h);
         // rounded: a size of 49.9999 pixels cut off to 49 shifts every row of the piece against another piece's
-        using var piece = image.GetRegion(new Rect2I((Vector2I)a.Round(), (Vector2I)(b - a).Round()));
+        // a place on half a pixel (1280x720) comes out a hair above it or below: both have to round to the same side
+        using var piece = image.GetRegion(new Rect2I((Vector2I)(a + new Vector2(0.01f, 0.01f)).Round(), (Vector2I)(b - a).Round()));
         return piece.GetData();
     }
 
