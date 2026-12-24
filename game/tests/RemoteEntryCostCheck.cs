@@ -28,6 +28,8 @@ namespace Ms2Godot.Tests;
 public partial class RemoteEntryCostCheck : Node3D
 {
     static readonly int[] Groups = { 1, 5, 15, 30 };
+    /// <summary>The rules of the entry instead of its cost (res://tests/remote_entry.tscn, <see cref="Rules"/>).</summary>
+    [Export] public bool Watch;
     const int Self = 1, Settle = 90;
     readonly List<string> fails = new();
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
@@ -51,10 +53,11 @@ public partial class RemoteEntryCostCheck : Node3D
 
     async System.Threading.Tasks.Task Guarded()
     {
-        try { SetUp(); await Run(); }
+        try { SetUp(); if (Watch) await Rules(); else await Run(); }
         catch (Exception ex) { fails.Add($"run: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}"); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
-        GD.Print(fails.Count == 0 ? "remote entry cost: ALL OK" : $"remote entry cost: {fails.Count} failed");
+        string what = Watch ? "remote entry" : "remote entry cost";
+        GD.Print(fails.Count == 0 ? $"{what}: ALL OK" : $"{what}: {fails.Count} failed");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 
@@ -182,6 +185,7 @@ public partial class RemoteEntryCostCheck : Node3D
         var ticks = new long[SpawnCost.Parts]; var bytes = new long[SpawnCost.Parts]; var calls = new long[SpawnCost.Parts];
         double worst = 0, swap0 = RemoteBakes.SwapMs; int frames = 0, shownAt = -1, firstAt = -1;
         var order = new List<int>();
+        RemoteLayer.DressedAtOnce = 0;
         var clock = Stopwatch.StartNew();
         double shownMs = 0;
         SpawnCost.Reset(); SpawnCost.On = true;
@@ -206,7 +210,7 @@ public partial class RemoteEntryCostCheck : Node3D
         double sum = ticks.Sum() * 1000.0 / Stopwatch.Frequency;
         var parts = Enumerable.Range(0, SpawnCost.Parts).Where(p => calls[p] > 0).OrderByDescending(p => ticks[p])
             .Select(p => string.Create(ci, $"{(SpawnCost.Part)p} {ticks[p] * 1000.0 / Stopwatch.Frequency:0.00}ms/{bytes[p] / 1024.0:0}K/{calls[p]}"));
-        GD.Print(string.Create(ci, $"entry cost [{group.Count} {name}] sum {sum:0.00} ms, {bytes.Sum() / 1024.0:0} KB, worst frame {worst:0.00} ms, bake swaps {RemoteBakes.SwapMs - swap0:0.00} ms, first at frame {firstAt}, all at frame {shownAt} ({shownMs:0} ms): {string.Join(", ", parts)}"));
+        GD.Print(string.Create(ci, $"entry cost [{group.Count} {name}] sum {sum:0.00} ms, {bytes.Sum() / 1024.0:0} KB, worst frame {worst:0.00} ms, bake swaps {RemoteBakes.SwapMs - swap0:0.00} ms, most at once {RemoteLayer.DressedAtOnce}, first at frame {firstAt}, all at frame {shownAt} ({shownMs:0} ms): {string.Join(", ", parts)}"));
     }
 
     async System.Threading.Tasks.Task Shot(string file)
@@ -245,6 +249,7 @@ public partial class RemoteEntryCostCheck : Node3D
             if (n == Groups[^1] && shot != null) await Shot(shot.Replace(".png", ".back.png"));
             await Leave(g, false, "gone");
         }
+        await FirstCasts();
         Check(layer.UserCount == 0, $"{layer.UserCount} players left");
         if (int.TryParse(System.Environment.GetEnvironmentVariable("MS2_ENTRY_LOOPS"), out int loops) && loops > 0) await Loops(five, loops);
     }
