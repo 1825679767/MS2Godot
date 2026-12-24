@@ -413,12 +413,15 @@ public abstract record ItemPutOnOrOff {
     public sealed record MoveWorn(int ObjectId, long Uid, byte Slot, byte Type) : ItemPutOnOrOff;
     public sealed record Other(int Mode) : ItemPutOnOrOff;
 
-    public static ItemPutOnOrOff Read(ByteReader r) {
+    public static ItemPutOnOrOff Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
+
+    /// <summary>The packet for a profile. In mode 5 the GMS2 client (@0x140c0feb0) reads the slot as its name ("LH"), an unknown name is no slot.</summary>
+    public static ItemPutOnOrOff Read(ByteReader r, ProtocolProfile profile) {
         int mode = r.ReadByte();
         return mode switch {
             2 => new Equip(r.ReadLong()),
             3 => new Unequip(r.ReadLong()),
-            5 => new MoveWorn(r.ReadInt(), r.ReadLong(), r.ReadByte(), r.ReadByte()),
+            5 => new MoveWorn(r.ReadInt(), r.ReadLong(), profile?.IsGms2 == true ? (byte) ItemReader.ParseSlotName(r.ReadUnicodeString()) : r.ReadByte(), r.ReadByte()),
             _ => new Other(mode),
         };
     }
