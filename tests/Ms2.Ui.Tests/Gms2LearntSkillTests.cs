@@ -87,11 +87,12 @@ public class Gms2LearntSkillTests
         foreach (bool gms2 in new[] { true, false })
         {
             var t = Tables(gms2);
-            var w = new SlotWorld { Tables = t, Jobs = Jobs(t), Inventory = [new EquipItem { Id = 1, Amount = 1 }], SkillSetActive = true, Level = 60, Hp = 100, MaxHp = 100 };
-            var keyless = SkillSlotState.DisableReasonOf(w, Attack, 0, 0, 0);
             Assert.That(t.GetSkillData(Free).GetLevelData(1).HasSequenceName);
-            if (gms2) Assert.That(SkillSlotState.DisableReasonOf(w, Free, 0, 0, 0), Is.EqualTo(SlotDisableReason.Locked), "GMS2");
-            else Assert.That(keyless, Is.EqualTo(SlotDisableReason.None), "KMS");
+            var w = new SlotWorld { Tables = t, Jobs = Jobs(t), Field = new SlotField(), SkillSetActive = true, Level = 60, Hp = 100, MaxHp = 100 };
+            SlotDisableReason Reason(int hotkey) => SkillSlotState.DisableReasonOf(w, Free, 0, 0, hotkey);
+            Assert.That((Reason(30), Reason(0)), Is.EqualTo((SlotDisableReason.None, gms2 ? SlotDisableReason.Locked : SlotDisableReason.None)), $"a set, GMS2 {gms2}");
+            w.SkillSetActive = false;
+            Assert.That((Reason(30), Reason(0)), Is.EqualTo((SlotDisableReason.None, SlotDisableReason.Locked)), $"no set, GMS2 {gms2}");
         }
     }
 
