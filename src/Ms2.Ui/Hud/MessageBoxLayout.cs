@@ -66,6 +66,8 @@ public sealed class MessageBoxLayout
     double BarRight { get; init; } = 3;
     double BarAbove { get; init; }
     double BarBelow { get; init; }
+    /// <summary>A bar that has nothing to scroll is not there; the other papers show it grey.</summary>
+    bool BarWhenNeeded { get; init; }
     /// <summary>A text keeps this much more than its lines, a message that grows a little more.</summary>
     const double TextRoom = 4, MessageRoom = 10;
     /// <summary>A line of our font is this much higher than the one the fields were drawn for; it still fits, its letters are lower.</summary>
@@ -159,12 +161,12 @@ public sealed class MessageBoxLayout
         [0x10] = new()
         {
             Symbol = "msgbox_scrollText", Width = 448, Height = 313, Scrolls = true, Sized = true,
-            Elements = [Title(8, 9, 431, 22), Dark(34, 221, 434), Message(16, 40, 392, 209) with { Middle = false }, .. Buttons(261, 448)],
+            Elements = [Title(8, 9, 431, 22), Dark(34, 221, 434), Message(16, 40, 392, 209) with { Middle = false }, .. Buttons(261, 448)], BarRight = 4, BarAbove = 3, BarBelow = 2,
         },
         [0x11] = Box("msgbox_itemNotify", 358, 216, Buttons(166, 358), Dark(8, 152), Slot(149, 26), Text("m_name", 11, 88, 337, 26), Message(11, 114, 337, 44)),
         [0x12] = Box("msgbox_shopTrade", 358, 358, Buttons(307, 358), [Dark(35, 266), Title(8, 8, 341, 24), Slot(149, 53.2), Text("m_name", 11, 118, 337, 28), Message(24, 144, 310, 28),
             .. Quantity(174, 258, 52, 50.2, 51.45), Total(), new BoxElement(BoxItem.Price, "m_price", 74, 230, 204, 28)]),
-        [0x13] = Paper("msgbox_maintenance", 896, 626, Buttons(568, 896, "msgbox_maintenance_btn", 127.2, 50.4), Title(8, 14, 862, 44), Dark(62, 500, 868, 14), Message(23, 72, 800, 476)).WithBar(1.5, 8, 4.2, 10),
+        [0x13] = Paper("msgbox_maintenance", 896, 626, Buttons(568, 896, "msgbox_maintenance_btn", 127.2, 50.4), Title(8, 14, 862, 44), Dark(62, 500, 868, 14), Message(23, 72, 800, 476)).WithBar(1.5, 8, 4.2, 10.8),
         [0x14] = Box("msgbox_profile_ok", 358, 189, Buttons(139, 358), Dark(7, 126), new BoxElement(BoxItem.Portrait, "m_profileImage", 91, 22.5, 44, 44),
             Text("m_charName", 139, 23.5, 203, 26), Text("m_charDetail", 139, 46.5, 202, 23), Message(7, 68, 344, 64)),
         [0x16] = Box("msgbox_groupList", 358, 179, Buttons(129, 358), Dark(7, 116), Message(24, 19, 310, 54), List(78)),
@@ -173,14 +175,14 @@ public sealed class MessageBoxLayout
         [0x1a] = Box("msgbox_checkbox_slot", 358, 248, Buttons(198, 358), Dark(7, 186), Message(8, 19, 342, 42), Slot(154.5, 62.5), Text("m_name", 8, 127.5, 342, 26),
             Text("m_title", 8, 152, 342, 38), Check(0, 21, 155, 320)),
         [0x1b] = Paper("msgbox_terms", 448, 290, Buttons(238, 448), Dark(8, 115, 434), Message(16, 10, 392, 112), Check(0, 11, 127, 421, "export_checkbox"), Text("m_title", 16, 180, 410, 48),
-            Line(3, 231, 442)),
+            Line(3, 231, 442)).WithBar(1, 3, -1, -1),
         [0x1c] = Paper("msgbox_terms_coupon", 448, 340, Buttons(288, 448), Dark(8, 115, 434), Message(16, 10, 392, 112), Check(0, 9, 127, 421, "export_checkbox"), Text("m_title", 16, 180, 414, 48),
-            Line(3, 231, 442), Check(1, 13, 239.9, 420, "export_checkboxt_black"), Line(3, 272.4, 442, "m_split2")),
+            Line(3, 231, 442), Check(1, 13, 239.9, 420, "export_checkboxt_black"), Line(3, 272.4, 442, "m_split2")).WithBar(1, 3, -1, -1),
         [0x1d] = Box("msgbox_market_retract", 358, 304, Buttons(253, 358), Dark(8, 240), Slot(141, 26, 0, 84), Text("m_name", 12, 114, 334, 30), Message(12, 153, 334, 48),
             new BoxElement(BoxItem.Retract, "m_retraction", 244, 210, 100, 31, 0, "export_btn_type_d")),
         [0x1e] = Paper("msgbox_ugcterms", 708, 364, new[] { Fixed(0, 198, 313, 156, "export_btn_type_b_156"), Fixed(1, 354, 313, 156, "export_btn_type_a_156") },
             Dark(7, 300, 694), Title(32, 32, 646, 46, "m_msgTitle"), Message(36, 74, 630, 170, "m_msgMain") with { Middle = false },
-            new BoxElement(BoxItem.Page, "m_button2", 32, 251, 170, 31, 0, "btn_ch_home"), new BoxElement(BoxItem.Page, "m_button3", 206, 251, 170, 31, 1, "btn_ch_home")),
+            new BoxElement(BoxItem.Page, "m_button2", 32, 251, 170, 31, 0, "btn_ch_home"), new BoxElement(BoxItem.Page, "m_button3", 206, 251, 170, 31, 1, "btn_ch_home")).WithBar(1, 15, 0, 0, true),
         [0x1f] = Box("msgbox_simple_terms", 448, 197, Buttons(145, 448), Dark(8, 92, 434), Message(16, 14, 415, 80), Check(0, 13, 104, 420, "export_checkboxt_black"), Line(3, 138, 442)),
         [0x20] = Box("msgbox_buffNotify", 358, 238, Buttons(188, 358), Dark(7, 176), Icon(25), Text("m_buffDesc", 19, 92, 320, 24), Message(19, 122, 320, 50)),
         [0x21] = Box("msgbox_itemlock_confirm", 358, 426, Buttons(375, 358, "export_btn_type_a_106"), Dark(7, 362), Message(21, 22, 316, 264), Line(7, 298, 344, "m_line"),
@@ -191,7 +193,7 @@ public sealed class MessageBoxLayout
             .. Needed(168), .. Quantity(233, 293, 80, 39, 40), new BoxElement(BoxItem.Price, "m_price", 85, 265, 170, 26), new BoxElement(BoxItem.Payment, "m_paymentIcon", 257, 267, 20, 21, 0, "export_icon_payment")]),
         [0x24] = Packages(false, 3),
         [0x25] = Box("msgbox_clubbuff", 358, 269, Buttons(219, 358), Dark(7, 206), Message(17, 22, 324, 70), Icon(93), List(161)),
-        [0x27] = Paper("msgbox_ugcevent", 448, 250, Buttons(198, 448), Dark(8, 115, 434), Message(16, 12, 392, 108), Text("m_title", 16, 140, 410, 48), Line(3, 191, 442)),
+        [0x27] = Paper("msgbox_ugcevent", 448, 250, Buttons(198, 448), Dark(8, 115, 434), Message(16, 12, 392, 108), Text("m_title", 16, 140, 410, 48), Line(3, 191, 442)).WithBar(1, 3, 1, 1),
         // its picture is a painted one that keeps its size; a longer message scrolls in it
         [0x28] = Paper("msgbox_monologue", 588, 401, [Fixed(0, 194, 255, 100, "export_btn_type_d_b") with { Height = 31 }, Fixed(1, 294, 255, 100, "export_btn_type_d_a") with { Height = 31 }],
             Title(139, 126.5, 292.5, 26), Message(138, 151, 314, 93)).AsPainted(),
@@ -207,9 +209,9 @@ public sealed class MessageBoxLayout
     /// <summary>The layout of a box: that of its type, or the one for the parts it has.</summary>
     public static MessageBoxLayout For(MessageBoxContent box) => box.Type == MessageBoxContent.Packages ? Packages(box.Checks[0] != null, box.Rows.Count) : Of(box.Type);
 
-    MessageBoxLayout WithBar(double by, double right, double above, double below) => new()
+    MessageBoxLayout WithBar(double by, double right, double above, double below, bool whenNeeded = false) => new()
     {
-        Symbol = Symbol, Width = Width, Height = Height, Scrolls = Scrolls, Painted = Painted, Sized = Sized, Elements = Elements, BarBy = by, BarRight = right, BarAbove = above, BarBelow = below,
+        Symbol = Symbol, Width = Width, Height = Height, Scrolls = Scrolls, Painted = Painted, Sized = Sized, Elements = Elements, BarBy = by, BarRight = right, BarAbove = above, BarBelow = below, BarWhenNeeded = whenNeeded,
     };
     MessageBoxLayout AsPainted() => new() { Symbol = Symbol, Width = Width, Height = Height, Scrolls = Scrolls, Painted = true, Elements = Elements };
 
@@ -350,7 +352,7 @@ public sealed class MessageBoxLayout
         if (!Scrolls && over <= 0) return laid;
         var dark = laid.Find(BoxItem.Dark);
         // only a paper shows a bar that has nothing to scroll, and a picture without a dark field has no place for one
-        if ((dark == null || !Scrolls) && m.Content + TextTop <= m.Height) return laid;
+        if ((dark == null || !Scrolls || BarWhenNeeded) && m.Content + TextTop <= m.Height) return laid;
 
         // the bar stands inside the dark field's right edge; the message is narrower beside it
         double right = dark != null ? dark.X + dark.Width : m.X + m.Width;

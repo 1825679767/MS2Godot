@@ -167,7 +167,7 @@ public partial class MessageBoxTests
     /// <summary>The places at 100 %: with one line, and with a message of several lines, whose height is taken from the movie.</summary>
     [Test]
     [GameData]
-    public void ADrawnBoxStandsAndGrowsAsTheMoviesDoes([Values(1, 3)] int lines)
+    public void ADrawnBoxStandsAndGrowsAsTheMoviesDoes([Values(1, 3, 40)] int lines)
     {
         var (h, c) = Load();
         var (window, _, _) = Native(c, h);
@@ -178,6 +178,8 @@ public partial class MessageBoxTests
             MessageBoxData Make(string text) { var b = Sample(type, text); more?.Invoke(b); return b; }
             // with several lines the movie writes over what is under them in these two
             if (lines > 1 && type is 0x24 or 0x28) continue;
+            // more than any field shows: only the papers' bar is compared, the others grow
+            if (lines > 3 && MessageBoxLayout.Of(type)?.Scrolls != true) continue;
             string msg = lines == 1 ? "Sure?" : string.Join("\n", Enumerable.Repeat("Sure?", lines));
             MessageBoxQueue.Clear(0);
             c.Native = null;
@@ -209,6 +211,22 @@ public partial class MessageBoxTests
             var frame = theirs.TryGetValue("m_bg", out var bg) ? bg : (X: 0, Y: 0, W: whole.W, H: whole.H);
             Compare("width", window.Laid.Width, frame.W, 3);
             Compare("height", window.Laid.Height, frame.H, 3);
+            if (MessageBoxLayout.Of(type)?.Scrolls == true)
+            {
+                // without its two pages' buttons the movie's paper cuts a long text off; here it scrolls as with them
+                if (lines > 3 && name == "1e pages 00") continue;
+                Compare("has a bar", window.Laid.Scroll != null ? 1 : 0, theirs.ContainsKey("m_scroll") ? 1 : 0, 0);
+                if (window.Laid.Scroll is { } bar && theirs.TryGetValue("m_scroll", out var scroll))
+                {
+                    Compare("bar x", bar.X, scroll.X, 0.6);
+                    // from its message: the letters of this host move what stands under a title
+                    Compare("bar y", bar.Y - window.Laid.Message.Y, scroll.Y - theirs[window.Laid.Message.Of.Name].Y, 0.6);
+                    Compare("bar width", bar.Width, scroll.W, 0.6);
+                    // of a field cut to whole lines the bar keeps the height
+                    Compare("bar height", bar.Height, scroll.H, 0.6);
+                }
+            }
+            if (lines > 3) continue;
             foreach (var p in window.Laid.Places)
             {
                 // the movie leaves its list where a longer message runs into it
@@ -223,7 +241,7 @@ public partial class MessageBoxTests
             }
         }
         foreach (var s in off) TestContext.WriteLine(s);
-        Assert.That(compared, Is.GreaterThan(150));
+        Assert.That(compared, Is.GreaterThan(lines > 3 ? 20 : 150));
         Assert.That(off, Is.Empty);
     }
 }
