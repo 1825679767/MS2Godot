@@ -1310,7 +1310,10 @@ void fragment() {
             if (em.Master) continue;
             // a skin with a moving bone, or a bone posed away from the held place, is drawn on a skeleton of its bones
             // (FollowBones); a skin whose bones all keep the file's pose and give the held place stays a mesh there
-            bool moving = em.SkinNodes != null && (Dyn(em.SkinRoot) || Array.Exists(em.SkinNodes, Dyn));
+            bool moving = em.SkinNodes != null && Dyn(em.SkinRoot);
+            if (em.SkinNodes != null)
+                foreach (int n in em.SkinNodes)
+                    if (moving |= Dyn(n)) break;
             bool follow = moving || (em.SkinNodes != null && em.SkinPosed);
             var ms = BuildMeshState(em, null, follow);
             KeyOf(ms, false);
