@@ -88,6 +88,13 @@ public sealed class NineCtx
         ? c.AffineInverse() * new Vector2((p.X + Bounds.Position.X * (Sx - 1)) / Sx, (p.Y + Bounds.Position.Y * (Sy - 1)) / Sy)
         : p - Offset;
 
+    public Vector2[] MapPoints(Vector2[] pts)
+    {
+        var mapped = new Vector2[pts.Length];
+        for (int i = 0; i < pts.Length; i++) mapped[i] = MapPoint(pts[i]);
+        return mapped;
+    }
+
     public Vector2 MapPoint(Vector2 q)
     {
         var p = ToGrid(q);
@@ -210,7 +217,7 @@ public sealed class ShapeDraw
                 if (clearFills < 0) clearFills = (ask != null ? ask() : known) ? 1 : 0;
                 if (clearFills == 0) continue;
             }
-            var poly = nine == null ? pts : pts.Select(nine.MapPoint).ToArray();
+            var poly = nine == null ? pts : nine.MapPoints(pts);
             if (FillRect(poly) is { } r) RenderingServer.CanvasItemAddRect(ci, r.Abs(), color, false);
             else if (Geometry2D.TriangulatePolygon(poly).Length > 0) { polyColor[0] = color; RenderingServer.CanvasItemAddPolygon(ci, poly, polyColor); }
         }
