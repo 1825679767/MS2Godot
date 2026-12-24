@@ -116,6 +116,21 @@ public partial class QuestWindowMovieTests
         Assert.That(RowsOf(w).Where(n => n.Renderer == QuestWindowState.ChapterRow).Select(n => (n.Chapter, w.Opened(n))), Is.EqualTo(chapters));
     }
 
+    /// <summary>A window that closes has let go of the keys before it is gone; Enter is the chat's while somebody writes there.</summary>
+    [Test, GameData]
+    public void TheKeysAreTheGamesAgainWhenTheWindowCloses([Values] bool phone)
+    {
+        var j = Journal.Open(!phone, false, phone);
+        var w = StateOf(j);
+        w.SearchFocus(true);
+        j.P.TypeText("a");
+        Assert.That((j.C.EnterKey(chatTyping: true), w.SearchFocused), Is.EqualTo((false, true)));
+        w.CloseAsked();
+        Assert.That((w.SearchFocused, j.P.Focus, j.C.KeysWhileTextFocused), Is.EqualTo((false, (object)null, false)));
+        j.Pass(40);
+        Assert.That(j.C.IsClosed, Is.True);
+    }
+
     /// <summary>A quest the tracker opens the journal on shows, whatever is searched for; the shown quest stays when a search hides it.</summary>
     [Test, GameData]
     public void AQuestAskedForFromOutsideEndsTheSearch([Values] bool phone)

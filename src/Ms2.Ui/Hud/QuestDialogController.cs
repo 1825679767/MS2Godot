@@ -25,8 +25,8 @@ public sealed class QuestDialogController : UiController
     public override bool KeysWhileTextFocused => Native is { SearchFocused: true };
     /// <summary>Escape empties the search and leaves its field before it closes the journal.</summary>
     public override bool EscapeKey() => !IsClosed && Native?.LeaveSearch() == true || base.EscapeKey();
-    /// <summary>Enter ends the typing in the native window's search field. True = the key was the field's.</summary>
-    public bool EnterKey() => Native?.EndSearch() == true;
+    /// <summary>Enter ends the typing in the native window's search field, unless somebody writes in the chat. True = the key was the field's.</summary>
+    public bool EnterKey(bool chatTyping = false) => !chatTyping && Native?.EndSearch() == true;
     /// <summary>A quest's name without its level; null before the log is there.</summary>
     public string QuestName(int id) => Log?.QuestTitle(id);
 

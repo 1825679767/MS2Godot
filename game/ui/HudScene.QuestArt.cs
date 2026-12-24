@@ -59,7 +59,7 @@ public partial class HudScene
     /// <summary>Enter while the native journal's search field has the focus ends the typing; it would open the chat else.</summary>
     bool QuestSearchEnterKey(InputEvent e) =>
         e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.KpEnter } && !UiFocus.IsTyping
-        && questLog != null && questLogSide is { IsClosed: false } side && ViewShown(questLog) && side.EnterKey();
+        && questLog != null && questLogSide is { IsClosed: false } side && ViewShown(questLog) && side.EnterKey(AnyChatInputActive());
 
     bool questPhoneBroken;               // the journal for fingers lacked a picture: the desktop's window opens instead
 
