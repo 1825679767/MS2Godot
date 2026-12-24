@@ -204,6 +204,29 @@ public class BeautyShopDialogTests
         Assert.That(r.NoticeLogs, Is.EqualTo(new[] { true, true, true }), "modes 0x10, 0x11, 0xc log to chat (bLog = 1)");
     }
 
+    /// <summary>The global client (0x1406171f0) has no result 7: its colour, silent, slot and unavailable results are one lower, and the
+    /// Korean numbers it does not know show the error box with the number.</summary>
+    [GameData("gms2")]
+    [Test]
+    public void TheGlobalBuyResultsAreOneLower()
+    {
+        var r = new Rig();
+        r.C.IsGms2 = true;
+        r.C.OnPacket(Rig.Open());
+        void Result(int result) => r.C.OnPacket(new BeautyShopPacket(8) { Result = result });
+        Result(0x11);
+        Assert.That(r.Boxes, Is.Empty);
+        Result(BeautyResult.NotEnough);
+        Result(0x13);
+        Assert.That((r.NotEnoughCalls, r.UnavailableCalls, r.Boxes.Count), Is.EqualTo((1, 1, 0)));
+        Result(0xb);
+        Result(0x12);
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[] { r.Model.Tables.Common("s_beauty_msg_error_color"), r.Model.Tables.Common("s_beauty_msg_error_style_slot_max") }));
+        r.Boxes.Clear();
+        foreach (int code in new[] { 7, 0xc, 0x14 }) Result(code);
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[] { 7, 0xc, 0x14 }.Select(code => Ms2.Quest.ClientFormat.Format(r.Model.Tables.Common(0x272), code))));
+    }
+
     [GameData]
     [Test]
     public void ModeEightBoxesAndNotEnough()
