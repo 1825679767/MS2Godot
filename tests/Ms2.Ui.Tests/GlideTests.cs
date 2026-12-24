@@ -369,8 +369,8 @@ public class GlideDataTests
             Glides = glides,
             Inventory = new[]
             {
-                new EquipItem { Id = 40400001, Uid = 101, Amount = 1 },
-                new EquipItem { Id = 40400002, Uid = 102, Amount = 1 },
+                new EquipItem { Id = 40400001, Uid = 101, Amount = 1, Rarity = 3 },
+                new EquipItem { Id = 40400002, Uid = 102, Amount = 1, Rarity = 3 },
             },
             TabOf = _ => 2,
         };
@@ -380,6 +380,9 @@ public class GlideDataTests
         Assert.That(eagleSkill, Is.EqualTo(80010002));
         Assert.That(CastGate.Why(w, CastGate.LevelData(w, (uint)balloonSkill), true, 101), Is.EqualTo(0));
         Assert.That(CastGate.Why(w, CastGate.LevelData(w, (uint)eagleSkill), true, 102), Is.EqualTo(0));
+        // <item id="40400001" count="1" rank="3"/>: the items are counted by their rank (skillsystem_gms2.cpp:826)
+        w.Inventory = new[] { new EquipItem { Id = 40400001, Uid = 101, Amount = 1, Rarity = 2 } };
+        Assert.That(CastGate.Why(w, CastGate.LevelData(w, (uint)balloonSkill), true, 101), Is.EqualTo(CastGate.NeedItem), "another rank");
     }
 }
 
