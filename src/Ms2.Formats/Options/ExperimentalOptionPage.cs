@@ -1820,7 +1820,7 @@ public static class ExperimentalOptionPage
 
     /// <summary>Builds the row list for <paramref name="tab"/> as the client lays out its pages (the Sound tab's Basic
     /// Settings): a section is a run of check boxes, then its dropdowns, then each slider, buttons last; one line between
-    /// two neighbouring blocks (a check run, a dropdown run, a slider, a button); a group label only where
+    /// two neighbouring blocks (a check run, a dropdown run, a slider, a group of buttons, <see cref="LobbyPass"/>); a group label only where
     /// <see cref="IsGroupLabel"/> lists the section. Rows carry their tooltip (<see cref="OptionTooltips"/>, else the
     /// note); a row greyed when the layout is built (<paramref name="boolLocks"/> and the other lock arrays, indexed as the
     /// tab's options) gets the client's grey one-line text with the reason under it. Sections with no shown options are
@@ -1943,21 +1943,22 @@ public static class ExperimentalOptionPage
                         sliderLocks?[idx]);
                 }
             if (acts != null)
-                for (int j = 0; j < acts.Length; j++)
+                for (int j = 0, group = -1; j < acts.Length; j++)
                 {
                     var a = acts[j];
                     if (actionShown != null && !actionShown[TabActionIndexOf(meta.Actions, a.Key)]) continue;
-                    Block();
+                    if (LobbyPass(a.Key) != group) Block();
+                    group = LobbyPass(a.Key);
                     Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
         }
         if (lobbyBackup)
             for (int pass = 0; pass < LobbyPasses; pass++)
-                for (int j = 0; j < BackupActions.Length; j++)
+                for (int j = 0, n = 0; j < BackupActions.Length; j++)
                 {
                     var a = BackupActions[j];
                     if (LobbyPass(a.Key) != pass) continue;
-                    Block();
+                    if (n++ == 0) Block();
                     Row(new OwnRow(OwnRowKind.Button, a.Control, a.Label), a.Key, a.Note, null);
                 }
         return rows.ToArray();

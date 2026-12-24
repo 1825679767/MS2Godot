@@ -281,6 +281,31 @@ public class OptionDividerTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The Backup and Support buttons stand in three groups (settings, support, setup and news) with one line between two
+    /// groups and none inside one, and the buttons of a group do not touch. Before, a line stood under every button.</summary>
+    [Test]
+    [GameData]
+    public void SupportButtonsStandInGroups()
+    {
+        var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(new GameOptionTests.Store()));
+        int index = host.Dialog.MovieIndexOf(host.Dialog.PageOf(OwnOptionTab.Backup));
+        var rows = host.Dialog.GetPageByIndex(index).Extras.Rows;
+        Assert.That(string.Join(' ', rows.Select(r => r.Kind == OwnRowKind.Line ? "|" : r.Name)), Is.EqualTo(
+            "m_updateCheck | m_exportSettings m_importSettings m_settingsProfiles | m_bugReportCopy m_openLogFolder | m_quickSetup m_whatsNew"));
+        var at = GameOptionTests.MapTabs(h, host)[index];
+        GameOptionTests.SelectAt(h, at.Opt, at.Cat);
+        var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
+        double bottom = double.NaN;
+        foreach (var r in rows)
+        {
+            if (r.Kind != OwnRowKind.Button) continue;
+            var b = h.Invoke(tab, "getChildByName", r.Name) as AsDisplayObject;
+            TestContext.WriteLine($"{r.Name}: y {Num(h, b, "y")}, {Num(h, b, "height")} high");
+            if (!double.IsNaN(bottom)) Assert.That(Num(h, b, "y") - bottom, Is.GreaterThan(0), $"{r.Name}: clear of the one above");
+            bottom = Num(h, b, "y") + Num(h, b, "height");
+        }
+    }
+
     /// <summary>The reason line under a locked row starts below the row's control, a dropdown's too (its text touched the
     /// box's lower edge, at the 27 a check box takes).</summary>
     [Test]
