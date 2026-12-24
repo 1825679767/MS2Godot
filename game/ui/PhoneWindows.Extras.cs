@@ -86,13 +86,9 @@ public partial class PhoneWindows
 
     // ---- the text field and the phone's keyboard ----
 
-    /// <summary>The time the keyboard is down before its field loses the focus: it goes and comes when the field changes.</summary>
-    const double KeyboardGoneSeconds = 0.3;
-
     MovieDialog lifted;
     float lift;
-    bool keyboardUp;
-    double keyboardGone;
+    readonly KeyboardEnd keyboardEnd = new();
 
     /// <summary>The movie with the text field goes up while the keyboard would cover the field. A keyboard the player closed takes
     /// the field's focus with it, so the next tap on the field opens it again.</summary>
@@ -101,21 +97,15 @@ public partial class PhoneWindows
         float height = TouchDisplay.Keyboard(GetViewport());
         MovieDialog d = null;
         float by = 0f;
-        if (height > 0f)
+        var field = As3View.FocusedInputField(out var view);
+        if (keyboardEnd.Tick(field, field == null ? 0 : FrontEndPadLayer.KeyboardVersion(field), height > 0f, delta)) view.Player.SetFocus(null, "mouse");
+        else if (height > 0f && field != null && Lifts(view))
         {
-            (keyboardUp, keyboardGone) = (true, 0);
-            if (As3View.FocusedInputField(out var view) is { } field && view.GetParent() is MovieDialog { Released: false, TakesScreen: false } owner)
-            {
-                var r = view.FieldScreenRect(field);
-                float now = Raise(owner);
-                by = WindowFit.Lift(r.Position.Y + now, r.End.Y + now + WindowFit.MarginMm * screen.PxPerMm, area.Y, screen.Size.Y - height);
-                if (by > 0f) d = owner;
-            }
-        }
-        else if (keyboardUp && (keyboardGone += delta) >= KeyboardGoneSeconds)
-        {
-            keyboardUp = false;
-            if (As3View.FocusedInputField(out var view) != null) view.Player.SetFocus(null, "mouse");
+            var owner = (MovieDialog)view.GetParent();
+            var r = view.FieldScreenRect(field);
+            float now = Raise(owner);
+            by = WindowFit.Lift(r.Position.Y + now, r.End.Y + now + WindowFit.MarginMm * screen.PxPerMm, area.Y, screen.Size.Y - height);
+            if (by > 0f) d = owner;
         }
         if (d == lifted && by == lift) return;
         var old = lifted;
@@ -123,6 +113,9 @@ public partial class PhoneWindows
         PutBack(old);
         if (d != old) PutBack(d);
     }
+
+    /// <summary>The movie with the field goes up here; for any other field the whole picture does (<see cref="FrontEndPadLayer"/>).</summary>
+    internal static bool Lifts(As3View view) => Active && view?.GetParent() is MovieDialog { Released: false, TakesScreen: false };
 
     /// <summary>The pixels the movie is up: the one with the field, and the window beside it.</summary>
     float Raise(MovieDialog d) =>

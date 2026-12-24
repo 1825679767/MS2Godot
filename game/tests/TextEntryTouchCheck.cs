@@ -1,0 +1,267 @@
+using System;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
+using Ms2Godot.Ui;
+using Kind = Godot.DisplayServer.VirtualKeyboardType;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Check (res://tests/text_entry_touch.tscn, game data) of the phone's keyboard: scripted fingers through Godot's own touch events tap a
+/// text field of every kind, and a stand-in for the system's keyboard (<see cref="SystemKeyboard.Test"/>, 45 % of the screen's height)
+/// notes what it is asked for. The login's id and password, a Godot line, a hidden line and a number box, then in the offline field a
+/// message box for a name and one for a number and the shop's search field. For each: a tap asks for the keyboard with the field's kind,
+/// length limit and text length; the field and its whole height stand over the keyboard; typed keys arrive and ask for nothing; a tap on
+/// the field whose keyboard the player closed asks again; a tap beside it puts the keyboard away and the picture back. Enter in the
+/// password sends one login. A steady frame with the keyboard up allocates nothing in the layer.
+/// <c>--part login|field</c> runs one half, <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--".
+/// Quits 0 when all hold, 1 on a failure.
+/// </summary>
+public partial class TextEntryTouchCheck : Node
+{
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        string Arg(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
+        if (Arg("--options-file") == null)
+        {
+            GD.Print("text entry touch: FAIL no --options-file after \"--\": the check would write the shared user option files");
+            GetTree().Quit(2);
+            return;
+        }
+        System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", "226");       // 1280x720 on 6.5 inches
+        TouchDisplay.TestDevice = true;
+        GetTree().Root.Size = new Vector2I(1280, 720);
+        SystemKeyboard.Test(this, 0.45f * 720);
+        var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        if (!packs.Exists("Xml", "table/loginbgbgm.xml")) Flow.GameFlow.SelectLoginBackdrop(packs, null, _ => 0);   // as LoginTypingCheck
+        MessageBoxLayer.Ensure(this);
+        TooltipLayer.Ensure(this);
+        var driver = new TextEntryTouchDriver { Part = Arg("--part"), ShotDir = Arg("--shot-dir") };
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, driver);
+        if (driver.Part != "field") GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, Flow.GameFlow.LoginScene);
+    }
+}
+
+/// <summary>The check's steps; under the tree's root, so it outlives the scene changes.</summary>
+public partial class TextEntryTouchDriver : Node
+{
+    const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    public string Part, ShotDir;
+    int failures, fields;
+
+    void Check(bool ok, string what) { if (ok) return; failures++; GD.Print("text entry touch: FAIL " + what); }
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+    async Task Seconds(double s) { for (ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); Time.GetTicksMsec() < end;) await Frames(1); }
+
+    async Task<bool> Until(Func<bool> done, string what, double seconds = 120)
+    {
+        for (ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); !done();)
+        {
+            if (Time.GetTicksMsec() > end) { Check(false, what + " did not come"); return false; }
+            await Frames(1);
+        }
+        return true;
+    }
+
+    /// <summary>A place in the picture as it is drawn without a lift.</summary>
+    async Task Tap(Vector2 at)
+    {
+        var p = GetViewport().GetFinalTransform() * at;
+        Input.ParseInputEvent(new InputEventScreenTouch { Position = p, Pressed = true });
+        await Seconds(0.1);     // a movie takes the press at the mouse sample
+        Input.ParseInputEvent(new InputEventScreenTouch { Position = p, Pressed = false });
+        await Seconds(0.15);
+    }
+
+    static void Press(Key key, char ch)
+    {
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Unicode = ch, Pressed = true });
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
+    }
+
+    async Task TypeText(string text)
+    {
+        foreach (char ch in text) { Press(char.IsAsciiLetter(ch) ? (Key)char.ToUpperInvariant(ch) : (Key)ch, ch); await Frames(2); }
+        await Frames(3);
+    }
+
+    void Shot(string name)
+    {
+        if (ShotDir == null || DisplayServer.GetName() == "headless") return;
+        DirAccess.MakeDirRecursiveAbsolute(ShotDir);
+        GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(ShotDir, name + ".png"));
+    }
+
+    static bool KeyboardUp => SystemKeyboard.Height > 0f;
+    float KeyboardTop => GetViewport().GetVisibleRect().Size.Y - TouchDisplay.Keyboard(GetViewport());
+    float Lifted => -GetTree().Root.GlobalCanvasTransform.Origin.Y;
+    static AsTextField FieldOf(Ms2.Ui.UiHost h, AsObject of, string name) => h.Get(of, name) is { } input && h.Get(input, "textField") is AsTextField tf ? tf : null;
+
+    /// <summary>One field through all of it. <paramref name="rect"/> is its place without a lift, <paramref name="text"/> what it holds;
+    /// <paramref name="beside"/> a place that belongs to no field.</summary>
+    async Task Field(string name, Func<Rect2> rect, Func<string> text, Kind kind, int max, string typed, Vector2? beside)
+    {
+        fields++;
+        int failed = failures;
+        var calls = SystemKeyboard.Calls;
+        int n = calls.Count;
+        await Tap(rect().GetCenter());
+        Check(calls.Count > n && calls[^1].Show && KeyboardUp, $"{name}: a tap asked for no keyboard");
+        if (calls.Count > n && calls[^1] is { Show: true } c)
+        {
+            Check(c.Kind == kind, $"{name}: the keyboard is {c.Kind}, not {kind}");
+            Check(c.MaxLength == max, $"{name}: the keyboard takes {c.MaxLength} characters, the field {max}");
+            Check(c.TextLength == text().Length, $"{name}: the keyboard has {c.TextLength} characters, the field {text().Length}");
+        }
+        await Seconds(0.2);
+        var r = rect();
+        Check(r.End.Y - Lifted <= KeyboardTop && r.Position.Y - Lifted >= 0, $"{name}: at {r.Position.Y}..{r.End.Y}, up by {Lifted}, the keyboard begins at {KeyboardTop}");
+        n = calls.Count;
+        int length = text().Length;
+        await TypeText(typed);
+        Check(text().Length == length + typed.Length, $"{name}: {typed.Length} keys made {text().Length - length} characters");
+        Check(calls.Count == n, $"{name}: typing asked for the keyboard {calls.Count - n} times");
+        Shot(name.Replace(' ', '_'));
+        FrontEndPadLayer.Instance._Process(0.016);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) FrontEndPadLayer.Instance._Process(0.016);
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Check(bytes == 0, $"{name}: 100 steady frames with the keyboard up allocate {bytes} B");
+        SystemKeyboard.CloseByPlayer();
+        await Frames(6);        // sooner than a large window takes the closed keyboard as the end of the entry
+        Check(Lifted == 0, $"{name}: the picture stays up by {Lifted} without the keyboard");
+        n = calls.Count;
+        await Tap(rect().GetCenter());
+        Check(calls.Count > n && calls[^1].Show && KeyboardUp, $"{name}: a tap did not open the closed keyboard again");
+        if (calls.Count > n) Check(calls[^1].TextLength == text().Length, $"{name}: opened again it has {calls[^1].TextLength} characters, the field {text().Length}");
+        if (beside is { } at)
+        {
+            await Seconds(0.2);
+            await Tap(at + new Vector2(0, Lifted));
+            Check(!KeyboardUp && Lifted == 0, $"{name}: a tap beside it left the keyboard {(KeyboardUp ? "up" : "down")}, the picture up by {Lifted}");
+        }
+        GD.Print($"text entry touch: {name}: {(failures == failed ? "ok" : "FAIL")}");
+    }
+
+    /// <summary>The view that draws the field: the one whose stage it is on.</summary>
+    static Func<Rect2> Place(AsTextField tf)
+    {
+        AsDisplayObject top = tf;
+        while (top.Parent != null) top = top.Parent;
+        var views = (System.Collections.Generic.HashSet<As3View>)typeof(As3View).GetField("inTree", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null);
+        var view = views.First(v => v.Player != null && ReferenceEquals(v.Player.Stage, top));
+        return () => view.FieldScreenRect(tf);
+    }
+
+    public override async void _Ready()
+    {
+        try
+        {
+            if (Part != "field") await Login();
+            if (Part != "login") await InField();
+        }
+        catch (Exception e) { Check(false, e.ToString()); }
+        Check(fields > 0, "no field was tapped");
+        GD.Print($"text entry touch: {fields} fields, {failures} failures -> {(failures == 0 ? "ok" : "FAIL")}");
+        GetTree().Quit(failures == 0 ? 0 : 1);
+    }
+
+    async Task Login()
+    {
+        LoginScene login = null;
+        if (!await Until(() => (login = GetTree().CurrentScene as LoginScene)?.Controller?.Host?.Entity is { } e && login.Controller.Host.Get(e, "m_inputID") != null, "the login dialog")) return;
+        await Seconds(1);
+        var h = login.Controller.Host;
+        AsTextField id = FieldOf(h, h.Entity, "m_inputID"), password = FieldOf(h, h.Entity, "m_inputPW");
+        if (id == null || password == null) { Check(false, "the login dialog has no id or password field"); return; }
+        int logins = 0;
+        login.Controller.Connect += () => logins++;
+        var corner = new Vector2(20, 60);
+        int Max(AsTextField f) => f.maxChars > 0 ? f.maxChars : -1;
+        await Field("login id", Place(id), () => id.text, Kind.Default, Max(id), "abc12", null);
+        await Field("login password", Place(password), () => password.text, Kind.Password, Max(password), "secret", corner);
+        // a tap on a field at any time after the last field's keyboard went
+        for (int wait = 0; wait <= 160; wait += 20)
+        {
+            await Tap(Place(password)().GetCenter());
+            await Seconds(0.1);
+            await Tap(corner + new Vector2(0, Lifted));
+            await Seconds(wait / 1000.0);
+            await Tap(Place(id)().GetCenter());
+            await Seconds(0.2);
+            Check(KeyboardUp && ReferenceEquals(id.stage?.focus, id), $"the id, tapped {wait} ms after the password's keyboard went, has {(KeyboardUp ? "a" : "no")} keyboard");
+        }
+        // from field to field, as Tab goes
+        await Tap(Place(id)().GetCenter());
+        Press(Key.Tab, '\t');
+        await Until(() => SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Password } && KeyboardUp, "Tab from the id to the password: its keyboard", 3);   // the movie takes the key in its own frame
+        Check(logins == 0, "a login was sent before Enter");
+        Press(Key.Enter, '\r');
+        await Frames(10);
+        Check(logins == 1, $"Enter in the password sent {logins} logins");
+
+        // Godot's own controls, at the screen's lower edge
+        var box = new CanvasLayer { Layer = 100 };
+        GetTree().Root.AddChild(box);
+        var line = new LineEdit { Position = new Vector2(100, 660), Size = new Vector2(200, 40), MaxLength = 20 };
+        var hidden = new LineEdit { Position = new Vector2(400, 660), Size = new Vector2(200, 40), Secret = true };
+        var amount = new SpinBox { Position = new Vector2(700, 660), Size = new Vector2(200, 40), MinValue = 0, MaxValue = 1_000_000, Step = 1 };
+        var shown = new LineEdit { Position = new Vector2(100, 600), Size = new Vector2(200, 40), Editable = false };
+        foreach (var c in new Control[] { line, hidden, amount, shown }) box.AddChild(c);
+        await Frames(2);
+        await Field("Godot line", () => line.GetGlobalRect(), () => line.Text, Kind.Default, 20, "name", corner);
+        await Field("Godot hidden line", () => hidden.GetGlobalRect(), () => hidden.Text, Kind.Password, -1, "word", corner);
+        await Field("Godot number", () => amount.GetLineEdit().GetGlobalRect(), () => amount.GetLineEdit().Text, Kind.Number, -1, "12", corner);
+        int n = SystemKeyboard.Calls.Count;
+        await Tap(shown.GetGlobalRect().GetCenter());
+        Check(!KeyboardUp && SystemKeyboard.Calls.Count == n, "a line that takes no text opened the keyboard");
+        box.QueueFree();
+        await Frames(2);
+    }
+
+    sealed class BoxListener : IMessageBoxListener
+    {
+        public bool OnMessageBox(MessageBoxController sender, int button, string tag) { MessageBoxQueue.Next(); return true; }
+    }
+
+    async Task InField()
+    {
+        GetTree().ChangeSceneToFile("res://ui/hud.tscn");
+        HudScene hud = null;
+        if (!await Until(() => (hud = GetTree().CurrentScene as HudScene) != null && Ms2Godot.Field.LoadComplete, "the field", 300)) return;
+        await Seconds(1);
+        foreach (var (name, mode, max, kind, typed) in new[] { ("box for a name", 0, 16, Kind.Default, "imk"), ("box for a number", 1, 5, Kind.Number, "123") })
+        {
+            var box = MessageBoxQueue.Create(5, "text", new BoxListener(), "t");
+            box.SetInput(mode, "", max, 0, 0);
+            MessageBoxQueue.Show(box);
+            AsTextField tf = null;
+            if (!await Until(() => MessageBoxLayer.Instance?.Shown == true && MessageBoxLayer.LayerMovie is { } m && (tf = FieldOf(m.Host, MessageBoxLayer.Instance.Controller.MovieBox() as AsObject, "m_textInput")) != null, name, 30)) continue;
+            await Seconds(1);
+            await Field(name, Place(tf), () => tf.text, kind, max, typed, null);
+            Press(Key.Enter, '\r');
+            await Seconds(0.5);
+            Check(MessageBoxLayer.Instance?.Shown != true, $"{name}: Enter left the box open");
+            Check(!KeyboardUp && Lifted == 0, $"{name}: the closed box left the keyboard {(KeyboardUp ? "up" : "down")}, the picture up by {Lifted}");
+        }
+        typeof(HudScene).GetMethod("OpenShop", Private, System.Type.EmptyTypes)!.Invoke(hud, null);
+        var shop = (MovieDialog)typeof(HudScene).GetField("shopMovie", Private)!.GetValue(hud);
+        await Seconds(1.5);
+        var search = Inputs((AsDisplayObject)shop.Host.Entity).FirstOrDefault();
+        if (search == null) { Check(false, "the shop has no search field"); return; }
+        await Field("shop search", Place(search), () => search.text, Kind.Default, 15, "abc", new Vector2(4, 360));
+    }
+
+    static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o)
+    {
+        if (!o.IsVisible) yield break;
+        if (o is AsTextField { type: "input" } tf) yield return tf;
+        if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var f in Inputs(k)) yield return f;
+    }
+}

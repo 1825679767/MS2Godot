@@ -17,6 +17,8 @@ namespace Ms2Godot.Tests;
 /// </summary>
 public partial class PhoneChatCheck : Node
 {
+    internal static float KeyboardHeight;
+
     public override void _Ready()
     {
         var size = new Vector2I(3120, 1440);
@@ -30,7 +32,7 @@ public partial class PhoneChatCheck : Node
         float dpi = size.Length() / (size.X == 3120 ? 6.7f : 6.5f);
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", dpi.ToString(System.Globalization.CultureInfo.InvariantCulture));
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", PhoneChatDriver.Arg("--safe") ?? "145,0,0,0");
-        System.Environment.SetEnvironmentVariable("MS2_TOUCH_KEYBOARD", PhoneChatDriver.Arg("--keyboard") ?? (size.Y * 0.45f).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SystemKeyboard.Test(this, KeyboardHeight = PhoneChatDriver.Arg("--keyboard")?.ToFloat() ?? size.Y * 0.45f);
         GetTree().Root.Size = size;
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new PhoneChatDriver());
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
@@ -391,7 +393,7 @@ public partial class PhoneChatDriver : Node
         Check(chat.Shown.Field.Text == "hello all", $"the typed line is \"{chat.Shown.Field.Text}\"");
         BarAway("a line is typed");
         await Look("typed");
-        float keys = System.Environment.GetEnvironmentVariable("MS2_TOUCH_KEYBOARD").ToFloat();
+        float keys = PhoneChatCheck.KeyboardHeight;
         var above = OnScreen(chat.WindowRect);
         Check(above.End.Y <= screen.End.Y - keys, $"the window ends at {above.End.Y}, the keyboard begins at {screen.End.Y - keys}");
         Check(above.End.Y < window.End.Y, "the keyboard does not make the window lower");

@@ -163,7 +163,8 @@ screen with its text and buttons clear of the rounded corners.
 | back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
 
 Two quick taps are two taps, never a double click, so nothing is worn or used by accident. A tap on the dark beside a
-window does nothing to it. A text field opens the phone's keyboard, and its window moves up until the field is above it.
+window does nothing to it. A text field opens the phone's keyboard, and its window moves up until the field is above it. That is so for every field, also
+before the game: the login, the server list's windows and a new character's name.
 
 "Phone windows" on Auto is on where the on-screen controls can show: a phone (short side under 100 mm) gets the large windows,
 a tablet the grown ones, and a PC gets neither. The option counts from the next window on.
@@ -225,7 +226,10 @@ own quests and party. `--part compact` plays the compact controls (`--boss NPC` 
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
-`MS2_TOUCH_KEYBOARD` (pixels) stands for the height of the phone's keyboard while the open chat's line is typed in.
+`MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the focus, and the calls that show and
+hide it are noted (never the text). `res://tests/text_entry_touch.tscn` taps each kind of field with a finger and checks the kind of keyboard, the length
+limit, that the field is above the keyboard, that enter does what the original's does, and that the keyboard goes: by a tap beside the field,
+by closing the window, by the back key, and comes again with the next tap. `--part login` and `--part field` run half of it.
 `res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
 announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
@@ -269,14 +273,20 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 A native window's text line is a `NativeTextField` (`src/Ms2.Ui/Hud/NativeTextField.cs`) drawn by a `NativeFieldView`. The
 same line takes a desktop keyboard, a desktop input method and the phone's keyboard. A phone needs these beyond a desktop:
 
-- **Asking for the keyboard.** It opens when a field gets the focus and touch is played with, and closes when the focus goes.
+- **Asking for the keyboard.** It opens when a field gets the focus, and closes when the focus goes. One place asks for all of
+  them, `FrontEndPadLayer`, through `SystemKeyboard`: a movie's field, a native window's line and a Godot text control, with
+  the text, the length limit and the kind (password, number, several lines). A new window needs nothing of its own.
 - **The keyboard's own copy.** Android's keyboard edits a copy of the text and sends the difference as key events: deletes,
   then characters. A corrected word or a changed Korean syllable comes as that too, so the line always holds finished text
   and has nothing to underline there. When the text changes in any other way (sent, history, a link put in, the caret moved
   with a finger) the copy is old, so the keyboard is shown again with the new text (`PadVirtualKeyboard.Follow`).
+- **A keyboard the player closed.** The field keeps the focus, so a tap on it is told as a new version of the field
+  (`KeyboardVersion`) and shows the keyboard again.
 - **No false selection.** Any selection end given to Android counts as a selection, also an empty one; it then sends one
   delete for a whole replaced word. Without a selection the end is -1.
-- **The room it takes.** The window ends above the keyboard, whose height only the phone knows.
+- **The room it takes.** The chat ends above the keyboard, whose height only the phone knows, and a large window moves up by itself
+  (`PhoneWindows.Lifts`). For any other field the whole picture goes up as far as needed (`src/Ms2.Ui/KeyboardLift.cs`); the
+  3D picture stays.
 
 On a desktop the syllable being composed is in the line, underlined; a button that uses the text finishes it first, and the
 characters the system then sends for it are not typed twice.
