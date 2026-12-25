@@ -11,6 +11,10 @@ The expected places come from the controller library the original is linked with
 The original moves in the frame after the one whose keys it read and we move in the same one, so the right answer is its path one frame
 earlier. `game/tests/recorded_walks.tscn` walks recorded ways on the fields themselves (`MS2_WALKS`).
 
+Force zones (a skill that pushes or pulls everyone around it) have scenes of their own: `game/tests/force_states.tscn` runs every state with a
+zone and without it, `force_map_push.tscn` and `force_map_pull.tscn` do the same on the walls, ropes and ladders of two fields. The original
+pushes a body in its shared per-frame move, so a state is pushed as often as it makes that move: a wall climb is, a ladder and a rope are not.
+
 ## Where we count in time and the original in frames
 
 The original's ladder, rope, wall climb, dash and hit wait for the end of a sequence, and such an end is seen a frame or two late: a ladder
