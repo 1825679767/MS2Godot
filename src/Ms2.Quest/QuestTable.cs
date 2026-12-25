@@ -327,6 +327,7 @@ public sealed partial class QuestTable
     public static QuestTable Load(PackSet packs, string[] languages, string locale, Func<string, bool> featureOn)
     {
         var t = new QuestTable(locale, featureOn);
+        languages = Ms2.Formats.World.GameStrings.WithOwnFolder(packs, languages);
         bool koreanGivesWay = languages.Length == 0 || !string.Equals(languages[0], "kr", StringComparison.OrdinalIgnoreCase);   // the game's own order is kr first: its folder is the one it reads
         var entries = packs.List("Xml").ToList();
         if (packs.Exists("Xml", QuestDataFile))

@@ -62,7 +62,7 @@ public sealed class GuideStrings
         var s = new GuideStrings();
         if (packs == null) return s;
         byte[] xml = null;
-        foreach (var path in new[] { $"String/{language}/stringGuide.xml", "String/stringGuide.xml" })
+        foreach (var path in new[] { $"String/{GameStrings.Folder(packs, language)}/stringGuide.xml", "String/stringGuide.xml" })
             if (packs.Exists("Xml", path))
             {
                 try { xml = packs.Read("Xml", path); } catch { }

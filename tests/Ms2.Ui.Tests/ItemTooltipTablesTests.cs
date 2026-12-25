@@ -17,13 +17,13 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class ItemTooltipTablesTests
 {
-    static readonly string[] Languages = { "en", "kr" };   // GameStrings.Languages of "en"
+    static string[] LanguagesOf(PackSet packs) => GameStrings.WithOwnFolder(packs, new[] { "en", "kr" });   // GameStrings.Languages of "en"
 
     // the parse GameTables.ItemDescription did before the table (XDocument per language file)
     static Dictionary<int, Dictionary<string, string>> OldItemDescriptions(PackSet packs)
     {
         var built = new Dictionary<int, Dictionary<string, string>>();
-        foreach (var lang in Languages)
+        foreach (var lang in LanguagesOf(packs))
         {
             string entry = $"string/{lang}/koritemdescription.xml";
             if (!packs.Exists("Xml", entry)) continue;
@@ -47,7 +47,7 @@ public class ItemTooltipTablesTests
     {
         var packs = new PackSet(DataSets.Dir());
         var old = OldItemDescriptions(packs);
-        var table = ItemDescriptionTable.Parse(packs, Languages);
+        var table = ItemDescriptionTable.Parse(packs, LanguagesOf(packs));
         Assert.That(old, Is.Not.Empty);
         Assert.That(table.Count, Is.EqualTo(old.Count));
         Assert.That(table.Ids, Is.EquivalentTo(old.Keys));
@@ -78,12 +78,12 @@ public class ItemTooltipTablesTests
         var (of, logged) = (CacheStore.Of, CacheStore.Logged);
         try
         {
-            var parsed = ItemDescriptionTable.Parse(packs, Languages);
+            var parsed = ItemDescriptionTable.Parse(packs, LanguagesOf(packs));
             CacheStore.Of = p => p == packs ? store : null;
             CacheStore.Logged = outcomes.Add;
-            Assert.That(ItemDescriptionTable.BuildCache(packs, Languages, store), Is.True);
-            Assert.That(ItemDescriptionTable.BuildCache(packs, Languages, store), Is.False, "built once");
-            var cached = ItemDescriptionTable.Load(packs, Languages);
+            Assert.That(ItemDescriptionTable.BuildCache(packs, LanguagesOf(packs), store), Is.True);
+            Assert.That(ItemDescriptionTable.BuildCache(packs, LanguagesOf(packs), store), Is.False, "built once");
+            var cached = ItemDescriptionTable.Load(packs, LanguagesOf(packs));
             Assert.That(outcomes.Select(o => (o.Piece, o.Source)), Is.EqualTo(new[] { ("itemdescription", "cache") }));
             Assert.That(ItemDescriptionTable.FirstDifference(parsed, cached), Is.Null);
             Assert.That(cached.Count, Is.EqualTo(parsed.Count).And.GreaterThan(0));
@@ -93,7 +93,7 @@ public class ItemTooltipTablesTests
             {
                 var store2 = new CacheStore(dir2);
                 Assert.That(GameTables.BuildCache(packs, "en", store2), Is.True);
-                Assert.That(ItemDescriptionTable.BuildCache(packs, Languages, store2), Is.False, "built by GameTables.BuildCache");
+                Assert.That(ItemDescriptionTable.BuildCache(packs, LanguagesOf(packs), store2), Is.False, "built by GameTables.BuildCache");
                 // and the tooltip's lookup reads that cache file, not the language files
                 CacheStore.Of = p => p == packs ? store2 : null;
                 outcomes.Clear();

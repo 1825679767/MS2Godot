@@ -1041,7 +1041,7 @@ public class GuideEventTests
         var (rt, menuPlayer) = src.Open(menu.Movie, r => r.Budget = 20_000_000);
         menuPlayer.StageW = 1280; menuPlayer.StageH = 720;
         var strs = new Dictionary<string, string>();
-        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(packs.Read("Xml", "string/en/korflash.xml"))))
+        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(packs.Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(packs, "en")}/korflash.xml"))))
             while (xr.Read())
                 if (xr.NodeType == System.Xml.XmlNodeType.Element && xr.Name == "key" && xr.GetAttribute("id") is { } id && xr.GetAttribute("value") is { } v)
                     strs[id] = v.Replace("\\n", "\n");
