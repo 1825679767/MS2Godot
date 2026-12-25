@@ -398,9 +398,14 @@ public abstract class NativeWindowHost : INativeWindowHost
         Tooltip(tip, x, y, width, height);
     }
 
+    /// <summary>What a tooltip's place takes a part's size times. The original's movies give the part's own size, also when they are scaled;
+    /// only a window that we draw smaller than the original gives its scale.</summary>
+    protected virtual double PartScale => 1;
+
     protected void Tooltip(object what, double x, double y, double width, double height)
     {
         var (gx, gy) = Entity.LocalToGlobal(x, y);
+        (width, height) = (width * PartScale, height * PartScale);
         tooltipShown = true;
         Player.External?.Invoke("Tooltip", new[] { "createTooltip", TooltipId, what, Host.Obj(("x", gx), ("y", gy), ("width", width), ("height", height)) });
     }

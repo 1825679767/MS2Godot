@@ -106,6 +106,22 @@ public partial class CommunityNearbyCheck : Node
         Check(live.PlayerProxy(Other) is { ObjectId: 41, Level: 23 }, "a player that came back lost its proxy with the old id");
         Proxy(new ProxyGameObj { Command = 4, ObjectId = 41 });
 
+        // the field is left, here for another server: its players go, and the list that stays open shows the next field's alone
+        Proxy(new ProxyGameObj { Command = 3, ObjectId = 42, CharacterId = Other, Name = "Eve" });
+        var lists = new List<int>();
+        void Listed(object target, string method, object[] args)
+        {
+            if (method == "buildBuddyList") lists.Add(Rows().Length);
+        }
+        c.Host.Invoked += Listed;
+        typeof(LiveSession).GetMethod("LeaveField", hidden)!.Invoke(live, null);
+        Check(Rows().Length == 0 && live.PlayerProxy(Other) == null && live.PlayerProxy(Own) == null, "left behind with the field: " + string.Join(",", Rows()));
+        Proxy(new ProxyGameObj { Command = 3, ObjectId = 21, CharacterId = Own, Name = "Me", Level = 50 });
+        Check(Rows().SequenceEqual(new[] { Own }), "the next field's rows are " + string.Join(",", Rows()));
+        Proxy(new ProxyGameObj { Command = 3, ObjectId = 21, CharacterId = Own, Name = "Me", Level = 50 });
+        Check(lists.SequenceEqual(new[] { 0, 1 }), "the open list was built for " + string.Join(",", lists));
+        c.Host.Invoked -= Listed;
+
         // a full field: rows are built only where one is written
         const int Crowd = 50;
         for (int i = 0; i < Crowd; i++) Proxy(new ProxyGameObj { Command = 3, ObjectId = 100 + i, CharacterId = 1000 + i, Name = $"P{i}" });

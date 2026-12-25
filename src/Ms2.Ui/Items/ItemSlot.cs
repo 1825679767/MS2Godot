@@ -90,9 +90,12 @@ public static class ItemSlot
             slot.Add(("iconPath", item.GetIconPath(model.Tables)));                // SetIconPathString: SetWStringMember
             if (item.UgcTag != 0) slot.Add(("ugctag", item.UgcTag));               // SetUgcTag (:1000): not for 0
             if (hasPlayer) SkillCooldown(slot, item, model, sources);
-            // SetItemEnchant (:1081): CItemEnchantInfo::FUN_14058c8a0 is always false (itemenchantinfo.cpp:138), so no
-            // "enchantBroken"; a level above 0 is "enchant"
-            if (item.EnchantLevel > 0) slot.Add(("enchant", item.EnchantLevel));
+            // SetItemEnchant (:1081): a level above 0 is "enchant", with "enchantBroken" for a damaged item
+            if (item.EnchantLevel > 0)
+            {
+                if (ItemOptionReader.IsDamaged(item.Record, model)) slot.Add(("enchantBroken", 1));
+                slot.Add(("enchant", item.EnchantLevel));
+            }
             if (item.UnlimitedEnchantLevel > 0) slot.Add(("unlimited", item.UnlimitedEnchantLevel));   // SetItemUnlimitedEnchant (:1101)
             IconLock(slot, item, model);
             slot.Add(("itemPiece", data.IsPieceItem ? 1 : 0));

@@ -71,18 +71,26 @@ public abstract class PhoneWindowHost : NativeWindowHost
     /// <summary>The window's pixels lie elsewhere on the stage: what the host has on the stage itself (a text field) follows.</summary>
     protected virtual void Placed(double x, double y, double scale) { }
 
+    /// <summary>The empty edge of a text field around its text.</summary>
+    protected const double FieldMargin = 2;
+
+    /// <summary>Where a field stands so that its first letter's room begins at <paramref name="x"/> and its first line is as high as the page
+    /// draws a text in the middle of a line <paramref name="high"/> pixels high.</summary>
+    protected (double X, double Y) TextAt(AsTextField f, double x, double y, double high, int size)
+    {
+        var ink = Shown.Kit.Font;
+        double ascent = TextMeasure.AscentRatio?.Invoke(f.FontClass) is { } a and > 0 ? a : 0.9;
+        return (x - FieldMargin, y + (high + ink.Cap(size)) / 2 - ink.Drop(size) - ascent * size - FieldMargin);
+    }
+
     /// <summary>Puts a text field where the window writes the same text, its capitals halfway down the box, with the text's size in the
     /// window's pixels whatever the stage's scale is.</summary>
     protected void PlaceField(AsTextField f, PhoneRect box, int size)
     {
-        const double Margin = 2;   // of a text field around its text
-        var ink = Shown.Kit.Font;
-        string font = f.FontClass;
-        double ascent = TextMeasure.AscentRatio?.Invoke(font) is { } a and > 0 ? a : 0.9;
-        double x = box.X - ink.Ink("H", size).Left, y = box.Y + (box.H + ink.Cap(size)) / 2 - ascent * size;
+        var (x, y) = TextAt(f, box.X - Shown.Kit.Font.Ink("H", size).Left, box.Y, box.H, size);
         f.scaleX = f.scaleY = 1 / finger.Scale;
-        (f.x, f.y) = ((x - Margin - finger.X) / finger.Scale, (y - Margin - finger.Y) / finger.Scale);
+        (f.x, f.y) = ((x - finger.X) / finger.Scale, (y - finger.Y) / finger.Scale);
         // a field's width and height are those of the box inside it, which its scale makes smaller
-        (f.width, f.height) = (box.W, Math.Max(TextMeasure.LineHeight(font, size, 0), size * 1.25) + 2 * Margin);
+        (f.width, f.height) = (box.W, Math.Max(TextMeasure.LineHeight(f.FontClass, size, 0), size * 1.25) + 2 * FieldMargin);
     }
 }

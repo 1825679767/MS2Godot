@@ -21,7 +21,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
     const string Menu = "component_v1#export_common_mainmanu", Movie = "uiquestdialog#";
     public const string TitlePicture = Menu + "@30";
     static readonly string[] TabPictures = { Menu + "@530", Menu + "@550", Menu + "@20", Menu + "@50" };
-    const string BoxOff = Movie + "export_checkbox@up:all", BoxOn = Movie + "export_checkbox@selected_up:all";
+    internal const string BoxOff = Movie + "export_checkbox@up:all", BoxOn = Movie + "export_checkbox@selected_up:all";
     const string ShutPicture = Movie + "qd_renderer_chapter/icon@0", OpenPicture = Movie + "qd_renderer_chapter/icon@10";
     static readonly string[] States = { "satisfied", "satisfied_epic", "satisfied_repeat", "satisfied_event", "complete" };
     /// <summary>The sign of a quest's state, as in the journal's list; null for a state without one.</summary>

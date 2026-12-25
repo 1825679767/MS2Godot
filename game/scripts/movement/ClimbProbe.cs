@@ -15,6 +15,13 @@ readonly struct ClimbProbe
     /// </summary>
     public const uint ClimbGroups = 0x201;
 
+    /// <summary>The same on a Mushking Royale field of the global client (IsSurvivalField in its StateClimb::FUN_1417bc010): group 9
+    /// alone, so a prop of group 0 is neither a wall to climb nor in the way of one.</summary>
+    public const uint SurvivalClimbGroups = 0x200;
+
+    /// <summary>StateClimb::FUN_1417bc010's groups; <paramref name="survival"/>: the field is a global session's survival one.</summary>
+    public static uint GroupsOn(bool survival) => survival ? SurvivalClimbGroups : ClimbGroups;
+
     /// <summary>StateClimb::FUN_1417bda60's top-of-wall rays set m_groups = 1: group 0 only, so a cube (group 9) or water
     /// (group 8) above the hands is no more wall there.</summary>
     public const uint TopGroups = 1;
@@ -33,9 +40,11 @@ readonly struct ClimbProbe
     readonly PhysicsDirectSpaceState3D space;
     readonly Rid self;
     readonly CubeGrid cubes;
+    readonly uint climbGroups;
 
-    public ClimbProbe(RayQuery q, PhysicsDirectSpaceState3D space, Rid self, CubeGrid cubes)
+    public ClimbProbe(RayQuery q, PhysicsDirectSpaceState3D space, Rid self, CubeGrid cubes, bool survival = false)
     {
+        climbGroups = GroupsOn(survival);
         this.q = q;
         this.space = space;
         this.self = self;
@@ -63,11 +72,11 @@ readonly struct ClimbProbe
         if (cubes == null) return null;
         var d = (Mathf.PosMod(yawDeg, 360f) < 135f ? WallDirsX : WallDirsY)[i];
         var origin = feet + new Vector3(0, MoveConfig.ClimbHigh, 0);
-        if (Ray(origin, d, MoveConfig.ClimbSnapReach, ClimbGroups) is not var (_, n1)) return null;
-        if (Ray(origin, -n1, MoveConfig.ClimbSnapReach, ClimbGroups) is not var (p2, n2)) return null;
+        if (Ray(origin, d, MoveConfig.ClimbSnapReach, climbGroups) is not var (_, n1)) return null;
+        if (Ray(origin, -n1, MoveConfig.ClimbSnapReach, climbGroups) is not var (p2, n2)) return null;
         if (cubes.CubeAt(p2 - n2) == null) return null;
         var target = p2 + n2 * MoveConfig.ClimbSnapGap - new Vector3(0, MoveConfig.ClimbHigh, 0);
-        if (Ray(target + new Vector3(0, MoveConfig.ClimbLow, 0), forward, MoveConfig.ClimbRay, ClimbGroups) == null) return null;
+        if (Ray(target + new Vector3(0, MoveConfig.ClimbLow, 0), forward, MoveConfig.ClimbRay, climbGroups) == null) return null;
         return (target, n2);
     }
 
@@ -81,7 +90,7 @@ readonly struct ClimbProbe
     /// invisible cube (an MS2CubeProp with no NifAsset, its own box unseen) is none.
     /// </summary>
     public bool WallInFront(Vector3 feet, Vector3 forward) =>
-        Ray(feet + new Vector3(0, MoveConfig.ClimbHigh, 0), forward, MoveConfig.ClimbRay, ClimbGroups, seenOnly: true) != null;
+        Ray(feet + new Vector3(0, MoveConfig.ClimbHigh, 0), forward, MoveConfig.ClimbRay, climbGroups, seenOnly: true) != null;
 
     /// <summary>StateClimb::FUN_1417bd030 (MoveLeft / MoveRight's test): a cube within 50 ahead, 30 to that
     /// <paramref name="side"/> and 54 up.</summary>
@@ -89,7 +98,7 @@ readonly struct ClimbProbe
     {
         if (cubes == null) return false;
         var from = feet + side * MoveConfig.ClimbSide + new Vector3(0, MoveConfig.ClimbLow, 0);
-        return Ray(from, forward, MoveConfig.ClimbRay, ClimbGroups) is var (p, n) && cubes.CubeAt(p - n) != null;
+        return Ray(from, forward, MoveConfig.ClimbRay, climbGroups) is var (p, n) && cubes.CubeAt(p - n) != null;
     }
 
     /// <summary>HasClimbableWallAhead: a cube with no cube on it, whose top the hands (feet + 90) reach, and
@@ -97,7 +106,7 @@ readonly struct ClimbProbe
     public bool HasClimbableWallAhead(Vector3 feet, Vector3 forward)
     {
         if (cubes == null) return false;
-        if (Ray(feet + new Vector3(0, MoveConfig.ClimbLow, 0), forward, MoveConfig.ClimbRay, ClimbGroups) is not var (p, n)) return false;
+        if (Ray(feet + new Vector3(0, MoveConfig.ClimbLow, 0), forward, MoveConfig.ClimbRay, climbGroups) is not var (p, n)) return false;
         if (cubes.CubeAt(p - n) is not { } wall) return false;
         if (cubes.Neighbour(wall, 0, 0, 1) != null) return false;
         var top = cubes.Position(wall);
@@ -125,7 +134,7 @@ readonly struct ClimbProbe
 
     /// <summary>StateClimb::FUN_1417bd310 (state.cpp:1254-1266): the normal of a wall within 50 ahead at +54, or null.</summary>
     public Vector3? WallNormal(Vector3 feet, Vector3 forward) =>
-        Ray(feet + new Vector3(0, MoveConfig.ClimbLow, 0), forward, MoveConfig.ClimbRay, ClimbGroups) is var (_, n) ? n : null;
+        Ray(feet + new Vector3(0, MoveConfig.ClimbLow, 0), forward, MoveConfig.ClimbRay, climbGroups) is var (_, n) ? n : null;
 
     /// <summary>GetGroundDistance(feet, 5): ground within 5 under the feet.</summary>
     public bool GroundWithin5(Vector3 feet) => Ray(feet, Vector3.Down, 5f, GroundGroups) != null;

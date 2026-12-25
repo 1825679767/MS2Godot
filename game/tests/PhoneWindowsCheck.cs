@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Godot;
+using Ms2.Net.Packets;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Formats.World;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
@@ -23,11 +25,13 @@ namespace Ms2Godot.Tests;
 ///   moves nothing, a tap on the dark closes nothing, and a tap beside the X closes them;
 /// - a long press on a ware of the shop shows its tooltip and one with a double click its small menu, and buys nothing;
 /// - two windows that belong together stand side by side;
+/// - the field's name waits while a phone's own window has the whole screen;
 /// - a tapped text field stands over the keyboard, and loses the focus with it;
 /// - the back key closes the windows one by one, then opens the game menu and closes that;
 /// - a window the client draws under the HUD lies over the chat, the minimap and the rest of it, and only while it is large;
 /// - an npc's talk covers the screen with its text and buttons between the safe edges, and taps on its buttons take it to its end, in the
 ///   original's window and in the one made for a phone, which the back key ends too;
+/// - a guide's text tip is over none of a phone's pages, takes no back key meant for one, and is back after it;
 /// - on a tablet the two stand side by side too, and one is moved without the other;
 /// - an open window's idle frame allocates nothing here; turned off again, the engine's mouse from touch is back.
 /// <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2
@@ -251,6 +255,17 @@ public partial class PhoneWindowsDriver : Node
         var options = Of<GameOptionController>();
         Check(options is { Fitted: null, Dimmed: false }, "off, the options are not drawn as at a desktop");
         var pc = Box(options);
+        // the words of a text: the client's own but while the last input was a finger (docs/touch-controls.md, "Texts")
+        const string worded = "$s_tooltip_myinfo_tab_equip";
+        var assets = (UiAssets)typeof(HudScene).GetField("assets", Private)!.GetValue(hud);
+        var rim = new Vector2(4f, screen.Size.Y / 2);
+        string asRead = assets.Str(worded);
+        Check(TouchWords.NamesMouse(asRead), "the text for the words' check names no mouse: " + asRead);
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        Check(assets.Str(worded) == asRead, "off, a finger changes the words");
         Settings.TouchMode = TouchOptions.Mode.On;
         Settings.TouchWindows = TouchOptions.Mode.On;
         yield return Settle;
@@ -265,6 +280,21 @@ public partial class PhoneWindowsDriver : Node
         InArea(options, "the options", true);
         Check(Box(options).Size.Y > pc.Size.Y && options.Dimmed && PhoneWindows.Covers, "the options are not larger over a dark screen");
         Shot("options");
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        string touched = assets.Str(worded);
+        Note("a text after a finger: " + touched);
+        Check(touched != asRead && !TouchWords.NamesMouse(touched), "after a finger a text still names the mouse");
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = rim, GlobalPosition = rim, Relative = Vector2.One });
+        yield return 2;
+        Check(assets.Str(worded) == asRead, "after the mouse a text still has the words for a finger");
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        Check(assets.Str(worded) == touched, "a second finger does not bring its words back");
         yield return 1;
         yield return 0;
         // the idle frame
@@ -320,13 +350,35 @@ public partial class PhoneWindowsDriver : Node
         }
         else Check(false, "the options have no X");
 
-        // the bag alone is the window made for a phone: it covers the screen itself, nothing here enlarges, places or darkens it. While
-        // a shop is open the desktop's bag stands beside the shop; after it the phone's comes back at the same tab. Back closes it whole
+        // the bag alone is the window made for a phone: it covers the screen itself, nothing here enlarges, places or darkens it. The phone's
+        // shop takes its place, with the bag to sell from inside. While the desktop's shop, which a phone shows when the packs lack a
+        // picture of its own, is open, the desktop's bag stands beside the shop; after it the phone's comes back at the same tab. Back closes it whole
         InventoryController BagNow() => Of<InventoryController>()?.Host.Controller as InventoryController;
+        var noPhoneShop = typeof(HudScene).GetField("shopPhoneBroken", Private)!;
+        Call("OpenInventory");
+        yield return Settle;
+        Call("OpenShop");
+        yield return Settle;
+        Check(Of<ShopController>() is { Fitted: null, Dimmed: false, View.Native: Ms2Godot.Ui.Native.PhoneShopCanvas } && PhoneWindows.Covers, "the shop is not the phone's");
+        Check(BagNow() == null, $"the phone's bag stayed open under the phone's shop ({BagNow()?.Native?.GetType().Name})");
+        Check(Of<MyInfoController>() == null, "the character's half of the phone's bag stayed open under the phone's shop");
+        Back();
+        yield return Settle;
+        yield return Settle;
+        Check(Of<ShopController>() == null && Of<SystemMenuController>() == null, "the back key does not close the phone's shop alone");
+        for (int i = 0; i < 2 && BagNow() != null; i++) { Back(); yield return Settle; }
+        noPhoneShop.SetValue(hud, true);
         Call("OpenInventory");
         yield return Settle;
         Check(BagNow() is { Native: PhoneBagWindow } && PhoneWindows.Covers, "the bag alone is not the phone's");
         Check(Of<InventoryController>() is { Fitted: null, Dimmed: false } && Of<MyInfoController>() is { Fitted: null, Dimmed: false }, "the phone's bag is enlarged or darkened");
+        // a move's field name comes over every window: it waits until the screen is the field's again
+        bool NameSeen() => hud.SystemText.Host.Child("m_fieldMessage") is { } banner && hud.SystemText.Host.Get(banner, "visible") is true;
+        var namePending = typeof(HudScene).GetField("fieldNamePending", Private)!;
+        namePending.SetValue(hud, true);
+        yield return 5;
+        Check((bool)namePending.GetValue(hud), "the field's name is shown over the phone's bag");
+        Check(!NameSeen(), "a field name already playing lies over the phone's bag");
         if (BagNow() is { Native: PhoneBagWindow } alone)
         {
             alone.ShowTab(2);
@@ -361,6 +413,8 @@ public partial class PhoneWindowsDriver : Node
             Back();
             yield return Settle;
             Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
+            Check(!(bool)namePending.GetValue(hud), "the field's name does not come after the phone's bag");
+            Check(NameSeen(), "the field's name stays hidden after the phone's bag");
             Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
         }
         // with no bag open the shop brings one along, and that one leaves with it: alone it would be the desktop's bag on a phone
@@ -379,6 +433,7 @@ public partial class PhoneWindowsDriver : Node
         // the shop: it opens the bag, which stands beside it, not under it; the bag closed, the shop alone
         Call("OpenShop");
         yield return Settle;
+        noPhoneShop.SetValue(hud, false);
         var shop = Of<ShopController>();
         var bag = Of<InventoryController>();
         Check(bag != null, "the shop opened no bag");
@@ -773,6 +828,8 @@ public partial class PhoneWindowsDriver : Node
             Check(Talk() == null, $"{how} do not end the phone's talk");
         }
 
+        foreach (int f in GuideUnderPages()) yield return f;
+
         // a tablet, told by its size: the two stand beside each other and can be moved
         TouchDisplay.TestDevice = true;
         GetTree().Root.Size = new Vector2I(1600, 1000);
@@ -882,6 +939,7 @@ public partial class PhoneWindowsDriver : Node
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle;
         Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch && !windows.IsProcessingInput(), "turned off, the engine's mouse from touch is not back");
+        Check(assets.Str(worded) == asRead, "turned off, a text still has the words for a finger");
         options?.Host.Controller.Close();
         yield return Settle;
         Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");
@@ -910,6 +968,80 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         options = Of<GameOptionController>();
         Check(options is { Fitted: null, Dimmed: false, Host.Controller.DragTaken: null } && Box(options) == pc, "turned off, the options are not as at a desktop");
+    }
+
+    /// <summary>A guide's text tip is up and each of a phone's pages opens over it: nothing of the guide is over the page, the first back
+    /// key closes the page and not the unseen tip, and the tip is back after it. The quests in the corner lie under every page.</summary>
+    IEnumerable<int> GuideUnderPages()
+    {
+        const int Tip = 10080;
+        object Of(string name) => typeof(HudScene).GetField(name, Private)!.GetValue(hud);
+        static int LayerOf(Node n) { while (n != null && n is not CanvasLayer) n = n.GetParent(); return (n as CanvasLayer)?.Layer ?? 0; }
+        // of one canvas the later node is drawn over the earlier one
+        static bool Over(Node a, Node b) => LayerOf(a) != LayerOf(b) ? LayerOf(a) > LayerOf(b) : a.IsGreaterThan(b);
+        bool MenuOpen() => Of("popupMenu") is PopupMenuController { IsClosed: false };
+        // no session here: the window over an empty bank, as in a banker's talk (out of one it asks before it closes)
+        void OpenBank()
+        {
+            var tables = ((Ms2.Ui.UiModel)Of("hudModel")).Tables;
+            var book = new StorageBook { MaxExtended = () => tables.StoreExpandMaxSlotCount, MaxStackOf = _ => 1000 };
+            book.Apply(new StorageMessage.Begin(0, 0));
+            Call("ShowStoreWindow", new StoreDialogController { Book = book, IsTalking = () => true, Sender = new StorageSender(book) { Send = _ => { } } });
+        }
+        void OpenMenu()
+        {
+            var c = (PopupMenuController)Call("EnsurePopupMenu");
+            c.Party ??= new Ms2.Net.Packets.PartyBook();
+            c.WorldToMovie = _ => (900, 500);
+            c.PlayerInField = _ => true;
+            c.OpenOnFieldPc(77, 2, new PopupMenuTarget { Name = "Archer", CharacterId = 4002, Alive = true });
+        }
+        if (Of("guideEvent") is not MovieDialog guide || hud.GuideEvent is not { Loaded: true } tips) { Check(false, "no guide"); yield break; }
+        while (tips.SkipTextTip()) yield return 1;
+        yield return 80;
+        tips.QueueOrShowTextTip(Tip, Tip);
+        yield return 5;
+        Check(tips.IsTextTipShowing && !guide.Folded, "the guide's tip does not show with no page open");
+        foreach (var (name, open) in new (string, Action)[]
+        {
+            ("the bag", () => Call("OpenInventory")), ("the shop", () => Call("OpenShop")), ("the bank", OpenBank),
+            ("the enchant window", () => Call("OpenItemEnchantShot")), ("the skills", () => Call("OpenSkillBook")),
+            ("the quests", () => Call("ToggleQuestLog")), ("the map", () => Call("ToggleWorldMap")), ("the player menu", OpenMenu),
+            ("the mailbox", () => Call("ToggleMail")), ("the letter page", () => Call("OpenMailSendShot")),
+            ("the friends", () => Call("ToggleCommunity")),
+            ("the question for a name", () => ((CommunityQueryController)Call("CommunityQuery")).OnQuery(0, 1)),
+        })
+        {
+            open();
+            yield return Settle;
+            bool menu = MenuOpen();
+            Check(menu ? name == "the player menu" : PhoneWindows.HasScreen, $"{name} is not open over the guide");
+            Check(guide.Folded && !tips.IsTextTipShowing, $"{name}: the guide's tip lies over it (folded {guide.Folded}, showing {tips.IsTextTipShowing})");
+            var front = menu ? (MovieDialog)Of("popupMovie") : MovieDialog.Open.Last(d => d.Phone is { Shown: true } p && (p.Own || p.Form == WindowForm.Phone));
+            var list = Of("questGuide") as MovieDialog;
+            Check(list != null && Over(front, list), $"{name} (canvas {LayerOf(front)}) is not over the quests in the corner ({LayerOf(list)})");
+            Shot("guide-" + name.Replace("the ", "").Replace(' ', '-'));
+            yield return 1;
+            // one that comes meanwhile waits behind it
+            tips.QueueOrShowTextTip(Tip + 1, Tip + 1);
+            yield return 5;
+            Check(!tips.IsTextTipShowing, $"{name}: a tip that comes meanwhile shows");
+            tips.AdvanceTextTip(Tip + 1);
+            // the enchant window passes the key on (the end of its talk closes it), and the shop and the bank opened the bag beside them
+            if (name == "the enchant window") front.Host.Controller.Close(); else Back();
+            yield return Settle;
+            if (name is "the shop" or "the bank" && PhoneWindows.HasScreen)
+            {
+                Check(front.Released || front.Host.Controller.IsClosed, $"{name}: the first back key closes nothing");
+                Back();
+                yield return Settle;
+            }
+            Check(!MenuOpen() && !PhoneWindows.HasScreen, $"{name}: the first back key does not close it");
+            for (int i = 0; i < 40 && !tips.IsTextTipShowing; i++) yield return 5;
+            Check(tips.IsTextTipShowing && !guide.Folded, $"{name}: the tip is not back after it");
+        }
+        Check(MovieDialog.Open.All(d => d.Host?.Controller is not SystemMenuController { IsClosed: false }), "a back key went on to the game menu");
+        while (tips.SkipTextTip()) yield return 1;
     }
 
     MovieDialog OpenMap()

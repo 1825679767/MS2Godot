@@ -121,6 +121,7 @@ public partial class MyInfoTests
         field = true;
         c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
         c.OnCallback("onAddStatPoint", new object[] { 1 });
+        c.OnCallback("onAddStatPointStop", new object[] { 1 });        // let go: the point that waited is dropped
         Assert.That(sent, Is.Empty, "nothing is spent on the field");
         Assert.That(Buttons(), Is.EqualTo((false, false)), "entered the field with the window open");
         me.StatPoints.Apply(new AttributePointMessage.Stats(10, new[] { ((byte)0, 2) }));

@@ -1735,7 +1735,8 @@ public sealed partial class GameTables
     /// <summary>
     /// CStringTable::GetItemDescription (stringtable.cpp:737): the <paramref name="tag"/> text of the item's row in
     /// korItemDescription.xml (<see cref="ItemDescriptions"/>), "" without one. The text is returned with its object words
-    /// replaced (CDesc::FUN_141813a30, :574: ReplaceObjectWords on first use); a text read once is kept.
+    /// replaced (CDesc::FUN_141813a30, :574: ReplaceObjectWords on first use); a text read once is kept. The words for a finger
+    /// (<see cref="TouchWords"/>, ours) come after that, so what is kept is the data's.
     /// </summary>
     public string ItemDescription(int id, string tag)
     {
@@ -1743,12 +1744,12 @@ public sealed partial class GameTables
         if (t < 0) return "";
         long key = (long)id << 3 | (uint)t;
         lock (itemDescTexts)
-            if (itemDescTexts.TryGetValue(key, out var kept)) return ReservedWords.ReplaceGenderForms(kept);
+            if (itemDescTexts.TryGetValue(key, out var kept)) return TouchWords.Shown(ReservedWords.ReplaceGenderForms(kept));
         var up = updated;
         string text = (up != null && up.Items.TryGetValue(id, out var row) ? row.GetValueOrDefault(tag) : ItemDescriptions.Text(id, t)) ?? "";
         if (text.Contains('$')) text = ReservedWords.ReplaceObjectWords(text);
         lock (itemDescTexts) if (up == updated && !itemDescTexts.TryAdd(key, text)) text = itemDescTexts[key];
-        return ReservedWords.ReplaceGenderForms(text);
+        return TouchWords.Shown(ReservedWords.ReplaceGenderForms(text));
     }
     readonly Dictionary<long, string> itemDescTexts = new();
     Ms2.Ui.Items.ItemDescriptionTable itemDescriptions;

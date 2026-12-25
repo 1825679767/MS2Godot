@@ -277,26 +277,36 @@ public class AsTextField : AsInteractiveObject
         return kept;
     }
 
+    /// <summary>CR LF and LF as the paragraph ends they are, one CR each. <paramref name="map"/>: index in that text -> index in
+    /// <paramref name="raw"/>; null for a text without LF, which is its own paragraph text (no copy).</summary>
+    static string Fold(string raw, out List<int> map)
+    {
+        map = null;
+        if (!raw.Contains('\n')) return raw;
+        var sb = new StringBuilder(raw.Length);
+        map = new List<int>(raw.Length + 1);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] == '\n' && i > 0 && raw[i - 1] == '\r') continue;
+            sb.Append(raw[i] == '\n' ? '\r' : raw[i]);
+            map.Add(i);
+        }
+        map.Add(raw.Length);
+        return sb.ToString();
+    }
+
+    /// <summary>The lines another text would have in this field, each with its place in that text: what the field shows while an
+    /// input method composes in it. The field itself keeps its text and its lines.</summary>
+    public List<(string Line, int Start)> LinesOf(string text)
+    {
+        var lines = new List<(string Line, int Start)>();
+        LayParagraphs(Fold(text, out var map), 0, map, lines, false, Box.W - 4 - MarginLeft - MarginRight, null);
+        return lines;
+    }
+
     List<(string Line, int Start)> MakeSpans()
     {
-        // CR LF and LF are paragraph ends as CR; map: index in that text -> index in Text
-        string raw = DrawnText;
-        // a text with no LF has none to fold: it is its own paragraph text and every index maps to itself (no map, no copy)
-        List<int> map = null;
-        string src = raw;
-        if (raw.Contains('\n'))
-        {
-            var sb = new StringBuilder(raw.Length);
-            map = new List<int>(raw.Length + 1);
-            for (int i = 0; i < raw.Length; i++)
-            {
-                if (raw[i] == '\n' && i > 0 && raw[i - 1] == '\r') continue;
-                sb.Append(raw[i] == '\n' ? '\r' : raw[i]);
-                map.Add(i);
-            }
-            map.Add(raw.Length);
-            src = sb.ToString();
-        }
+        string src = Fold(DrawnText, out var map);
         spansFolded = map != null;
         var lines = new List<(string, int)>();
         double max = Box.W - 4 - MarginLeft - MarginRight;
@@ -976,8 +986,30 @@ public class AsTextField : AsInteractiveObject
         if (!appended) formatGen++;
     }
 
+    /// <summary>
+    /// After the user's edit put <paramref name="typed"/> characters in the place of those from <paramref name="b"/> to
+    /// <paramref name="e"/>: they have the field's own format, the others keep theirs (StyledText::InsertString without a format
+    /// takes the default one, sfr_render_01c.cpp:1629; RemoveText cuts the format runs with the text).
+    /// </summary>
+    void KeepFormats(HtmlFormat[] was, int b, int e, int typed)
+    {
+        int n = Text.Length;
+        if (was == null || n == 0) return;
+        var now = new HtmlFormat[n];
+        Array.Copy(was, now, Math.Min(b, Math.Min(n, was.Length)));
+        int rest = Math.Min(n - b - typed, was.Length - e);
+        if (rest > 0) Array.Copy(was, e, now, b + typed, rest);
+        List<(int, ParaFormat)> paras = null;
+        foreach (var (start, format) in paraFormats ?? [])
+            if (start <= b || start > e) (paras ??= []).Add((start <= b ? start : start - (e - b) + typed, format));
+        SetFormats(now, false, paras);
+    }
+
     /// <summary>The colour a character was given by html, or null: it has the field's.</summary>
     public uint? ColorOf(int index) => Formats is { } f && index >= 0 && index < f.Length ? f[index].Color : null;
+
+    /// <summary>Some of its characters may have a colour of their own (<see cref="ColorOf"/>).</summary>
+    public bool HasColours => Formats != null;
 
     HtmlFormat[] Formats => formats != null && ReferenceEquals(formatsText, Text) ? formats : null;
 
@@ -1689,6 +1721,7 @@ public class AsTextField : AsInteractiveObject
         var (begin, end, left) = (SelBegin, SelEnd, CaretAtBegin);
         Select(Math.Clamp(b, 0, Text.Length), Math.Clamp(e, 0, Text.Length));
         if ((begin, end, left) != (SelBegin, SelEnd, CaretAtBegin)) keyboardVersion++;
+        ShowCaret();
     }
     [As] public int selectionBeginIndex => SelBegin;
     [As] public int selectionEndIndex => SelEnd;
@@ -1755,7 +1788,121 @@ public class AsTextField : AsInteractiveObject
     {
         if (mouseWheelEnabled) scrollV = scrollV - delta;
     }
-    [As] public int scrollH { get; set; }
+    /// <summary>How far the lines are moved to the left, in whole pixels (TextField::scrollHGet / scrollHSet, sfr_as3_13.cpp:1424).</summary>
+    [As] public int scrollH { get => (int)ScrolledX; set => ScrollToX(value); }
+
+    double scrolledX;
+    /// <summary>How far the lines are moved to the left, in field pixels (DocView::GetHScrollOffset). A text that became shorter takes
+    /// it back (DocView::ForceReformat, sfr_render_03b.cpp:1017). 0 in a field that was never moved, at no cost.</summary>
+    public double ScrolledX => scrolledX <= 0 ? 0 : Math.Min(scrolledX, MaxScrolledX);
+
+    void ScrollToX(double x)
+    {
+        x = x <= 0 ? 0 : Math.Min(Math.Floor(x * 20) / 20, MaxScrolledX);
+        if (x == ScrolledX) return;
+        scrolledX = x;
+        MarkChanged();
+        Send("flash.events.Event", "scroll");
+    }
+
+    /// <summary>GFX_EDIT_HSCROLL_DELTA: the room kept free beside the caret when a line moves sideways, in pixels.</summary>
+    const double CaretRoom = 60;
+
+    // DocView::GetMaxHScrollValue (sfr_render_03b.cpp:409 @0x142613060)
+    double MaxScrolledX
+    {
+        get
+        {
+            if (wordWrap) return 0;
+            double widest = 0;
+            foreach (var (line, start) in composing ?? Spans()) widest = Math.Max(widest, MarginLeft + LineWidth(line, start) * WidthScale + MarginRight);
+            return Math.Max(0, widest - (Box.W - 4) + (type == "input" ? CaretRoom : 0));
+        }
+    }
+
+    /// <summary>How much wider than its own size the view draws a line that does not wrap (the text size option).</summary>
+    public double WidthScale = 1;
+
+    // the lines with the text an input method composes, while it does
+    List<(string Line, int Start)> composing;
+
+    /// <summary>An input method composes: <paramref name="text"/> is the field's text with it, <paramref name="caret"/> the place in
+    /// that text the field scrolls to (CompositionString::SetCursorPosition @0x142619e80). Returns the lines the field shows.</summary>
+    public List<(string Line, int Start)> Compose(string text, int caret)
+    {
+        bool first = composing == null;
+        composing = LinesOf(text);
+        ShowPlace(composing, caret);
+        if (first) ComposingChanged?.Invoke();
+        return composing;
+    }
+
+    /// <summary>An input method composes in the field: what it shows is more than its text.</summary>
+    public bool IsComposing => composing != null;
+    /// <summary>An input method began to compose in the field, or is done.</summary>
+    public event Action ComposingChanged;
+
+    /// <summary>The input method is done or was left: the field's own lines count again.</summary>
+    public void EndCompose()
+    {
+        if (composing == null) return;
+        composing = null;
+        MarkChanged();
+        ShowCaret();
+        ComposingChanged?.Invoke();
+    }
+
+    // EditorKit::SetCursorPos ends with ScrollToCursor: every way to set the caret scrolls the field to it
+    void ShowCaret() { if (HasEditor) ShowPlace(composing ?? Spans(), caretIndex); }
+
+    /// <summary>
+    /// EditorKit::ScrollToPosition (sfr_gfx_07.cpp:452 @0x1426199a0): scrolls so that the caret at <paramref name="at"/> is in the text
+    /// rect, not in a field that takes its text's size. Sideways a left-aligned line leaves <see cref="CaretRoom"/> beside the caret and
+    /// keeps the character before it; up and down the caret's line becomes the first shown line or the last.
+    /// </summary>
+    void ShowPlace(List<(string Line, int Start)> lines, int at)
+    {
+        double room = Box.W - 4;
+        if (autoSizeMode != "none" || TextAutoSize != "none" || room <= 0 || lines.Count == 0) return;
+        int k = LineOfCaret(lines, at);
+        if (!wordWrap)
+        {
+            var (line, start) = lines[k];
+            int col = Math.Clamp(at - start, 0, line.Length);
+            double from = AlignOffset(LineWidth(line, start) * WidthScale), was = ScrolledX, delta = LeftAligned ? CaretRoom : 0;
+            double x = from + LineWidth(line[..col], start) * WidthScale - was;
+            if (x + 1 > room)
+            {
+                double to = was + x - room + delta;
+                if (col > 0) to = Math.Min(to, from + LineWidth(line[..(col - 1)], start) * WidthScale);
+                ScrollToX(to);
+            }
+            else if (x < 0) ScrollToX(was + x - delta);
+        }
+        int first = scrollV - 1, last = bottomScrollV - 1;
+        if (k < first) scrollV = k + 1;
+        else if (k > last)
+        {
+            scrollV = k + 1 - (last - first);
+            // lines of different heights: fewer may fit there
+            for (int was = -1; bottomScrollV - 1 < k && scrollV != was;) { was = scrollV; scrollV = was + 1; }
+        }
+    }
+
+    bool LeftAligned => (Format?.align as string)?.ToLowerInvariant() is not ("center" or "right");
+
+    // the line the caret stands on: at a soft break the one that begins there
+    static int LineOfCaret(List<(string Line, int Start)> lines, int at)
+    {
+        int lo = 0, hi = lines.Count - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) / 2;
+            if (lines[mid].Start <= at) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+    }
+
     /// <summary>With IMG chars the lines are not one height, so what fits is counted by the formatter's heights, as the
     /// renderer pins the end of the field (Ms2.Ui.ScrolledLines.LastPosition; LineBuffer::IsLineVisible, sfr_render_04d.cpp:365: a line
     /// is shown when its bottom is within the field's text height). Null without IMG chars or font ratios: the uniform count.</summary>
@@ -1779,10 +1926,10 @@ public class AsTextField : AsInteractiveObject
         {
             if (ImageMetrics(out int n) is { } m && n > 0) return Ms2.Ui.ScrolledLines.LastPosition(n, m, Box.H - 4 + 1) + 1;
             int vis = Math.Max(1, (int)((Box.H - 4) / TextMeasure.LineHeight(FontName, Size, Leading)));
-            return Math.Max(1, numLines - vis + 1);
+            return Math.Max(1, (composing?.Count ?? numLines) - vis + 1);
         }
     }
-    [As] public int maxScrollH => 0;
+    [As] public int maxScrollH => (int)MaxScrolledX;
     [As] public int bottomScrollV
     {
         get
@@ -1793,7 +1940,7 @@ public class AsTextField : AsInteractiveObject
                 return first + Ms2.Ui.ScrolledLines.Fit(n, m, Box.H - 4 + 1, first);
             }
             int vis = Math.Max(1, (int)((Box.H - 4) / TextMeasure.LineHeight(FontName, Size, Leading)));
-            return Math.Min(numLines, scrollV + vis - 1);
+            return Math.Min(composing?.Count ?? numLines, scrollV + vis - 1);
         }
     }
     [As] public AsObject getImageReference(string id) => null;
@@ -1815,9 +1962,12 @@ public class AsTextField : AsInteractiveObject
         if (s != typed) KeyRefused();
         if (s.Length == 0) return;
         var b = Math.Min(SelBegin, Text.Length); var e = Math.Min(SelEnd, Text.Length);
-        WriteTyped(Text[..b] + s + Text[e..]); Html = null; EditorChanged();
+        var was = Formats;
+        WriteTyped(Text[..b] + s + Text[e..]); Html = null; EditorChanged(); KeepFormats(was, b, e, s.Length);
         SelBegin = SelEnd = b + s.Length;
+        composing = null;       // it is in the text now
         Changed();
+        ShowCaret();
         Send("flash.events.Event", "change", true);
     }
 
@@ -1831,7 +1981,11 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) return;
         int b = SelBegin, e = SelEnd;
         if (b == e && b > 0) b--;
-        if (b != e) { WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); Changed(); }
+        if (b != e)
+        {
+            var was = Formats;
+            WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); KeepFormats(was, b, e, 0); Changed(); ShowCaret();
+        }
         Send("flash.events.Event", "change", true);
     }
 
@@ -1845,12 +1999,13 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) return;
         var (b, e) = SelRange();
         if (b == e) { if (b >= Text.Length) return; e = b + 1; }
-        WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; Html = null; EditorChanged(); Changed();
+        var was = Formats;
+        WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; Html = null; EditorChanged(); KeepFormats(was, b, e, 0); Changed(); ShowCaret();
         Send("flash.events.Event", "change", true);
     }
 
     /// <summary>Ctrl+A (KeyAct_SelectAll, EditorKit's key handler, sfr_gfx_07.cpp:821): the whole text is selected, nothing changes.</summary>
-    public void SelectAll() => Select(0, Text.Length);
+    public void SelectAll() { Select(0, Text.Length); ShowCaret(); }
 
     /// <summary>
     /// EditorKit::ClearSelection on a lost focus: DocView::SetSelection(0, 0), the cursor kept. Here the selection collapses
@@ -1927,9 +2082,10 @@ public class AsTextField : AsInteractiveObject
             if (shift) Select(CaretAtBegin ? e : b, pos);
             else { SelBegin = SelEnd = pos; CaretAtBegin = false; }
             keptCaretX = x; keptCaretPos = pos; keptCaretText = Text;
+            ShowCaret();
             return true;
         }
-        if (!shift && sel) { SelBegin = SelEnd = pos; CaretAtBegin = false; keptCaretX = -1; return true; }
+        if (!shift && sel) { SelBegin = SelEnd = pos; CaretAtBegin = false; keptCaretX = -1; ShowCaret(); return true; }
         return false;
     }
 
@@ -2038,6 +2194,7 @@ public class AsTextField : AsInteractiveObject
         keptCaretX = -1;
         if (selectable && (ShiftPressed || MouseCaptured)) Select(Anchor, pos);
         else { SelBegin = SelEnd = pos; CaretAtBegin = false; }
+        ShowCaret();
     }
 
     // the paragraph holding text index i: its first index and the index past its new line (StyledText's paragraph, whose
@@ -2085,8 +2242,8 @@ public class AsTextField : AsInteractiveObject
             k = Math.Clamp(k, 0, lines.Count - 1);
         }
         var l = lines[k];
-        double lineX = Box.X + 2 + AlignOffset(LineWidth(l.Line, l.Start));
-        return PosAtX(l, x - lineX);
+        double lineX = Box.X + 2 + AlignOffset(LineWidth(l.Line, l.Start) * WidthScale) - ScrolledX;
+        return PosAtX(l, (x - lineX) / WidthScale);
     }
 
     // the char boundary nearest x on the line: past a char's middle the caret goes after it
@@ -2125,9 +2282,11 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) { Copy(clipboard); return; }
         Copy(clipboard);
         var (b, e) = SelRange();
-        Text = Text[..b] + Text[e..]; Html = null; EditorChanged();
+        var was = Formats;
+        Text = Text[..b] + Text[e..]; Html = null; EditorChanged(); KeepFormats(was, b, e, 0);
         SelBegin = SelEnd = b;
         Changed();
+        ShowCaret();
         Send("flash.events.Event", "change", true);
     }
 
@@ -2172,11 +2331,13 @@ public class AsTextField : AsInteractiveObject
             t = sb.ToString();
         }
         if (t == Text && src.Length == 0) return false;
-        Text = t; Html = null; EditorChanged();
+        var was = t.Length == Text.Length - (e - b) + ins.Length ? Formats : null;      // a paste that lost characters to the restrict set starts plain
+        Text = t; Html = null; EditorChanged(); KeepFormats(was, b, e, ins.Length);
         if (src.Length > 0) SelBegin = SelEnd = Math.Min(b + ins.Length, Text.Length);
         else { SelBegin = Math.Min(SelBegin, Text.Length); SelEnd = Math.Min(SelEnd, Text.Length); }
         Changed();
         if (src.Length == 0) return false;
+        ShowCaret();
         Send("flash.events.Event", "change", true);
         return true;
     }

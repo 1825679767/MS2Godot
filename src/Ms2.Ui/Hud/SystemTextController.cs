@@ -60,6 +60,8 @@ public sealed class SystemTextController : UiController
     public UiController UpperHpBar;
     /// <summary>PlaySystemSound(key, ""): the emergency line plays "emergency_notice" (s_emergencyNotice, :160).</summary>
     public event Action<string> SystemSound;
+    /// <summary>A window over the whole screen that says the warnings itself takes one; false = the line shows it as ever.</summary>
+    public Func<string, bool> SaidByWindow;
     /// <summary>Raised whenever a system message (including timed AI warnings) is shown on screen, with its resolved text.</summary>
     public event Action<string> MessageShown;
 
@@ -347,6 +349,7 @@ public sealed class SystemTextController : UiController
     {
         base.OnLoadComplete();
         CacheMovieRefs();
+        fieldNameHidden = false;        // a new movie shows it
         if (parkedType == 0) return;
         if (parkedType == AiWarning)
         {
@@ -591,6 +594,19 @@ public sealed class SystemTextController : UiController
         Host.Align(Host.Entity, 1, 0, top);
     }
 
+    bool fieldNameHidden;
+
+    /// <summary>
+    /// Ours: takes the field name's banner off the screen while a phone's window has all of it, also one already playing;
+    /// the notices of the same movie stay. The banner's time runs on, so a window closed early shows the rest.
+    /// </summary>
+    public void HideFieldName(bool hide)
+    {
+        if (hide == fieldNameHidden || !Loaded || Host.Child("m_fieldMessage") is not { } clip) return;
+        fieldNameHidden = hide;
+        Host.Set(clip, "visible", !hide);
+    }
+
     /// <summary>
     /// GFxSceneService::FUN_1422b9ea0 (@0x1422B9EA0, gfxsceneservice.cpp:91-99): true while a cutscene (0x6200041) or
     /// in-game cinematic play (0x620007f) sub-scene is active, which makes CUIService::GetFieldNameId return 0.
@@ -641,6 +657,7 @@ public sealed class SystemTextController : UiController
         // Scaleform's Invoke("", ...) returns false silently (chatemoticoncli.cpp:235, scenestategame.cpp:9340 pass type 0 for chat-only notices).
         if (method.Length == 0) return;
         string filtered = ReplaceValueWords(text);
+        if (type == Warning && filtered.Length > 0 && SaidByWindow?.Invoke(filtered) == true) { MessageShown?.Invoke(filtered); return; }
         SyncBannerMode();
         if (!lastClassic)
         {

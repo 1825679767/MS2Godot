@@ -271,8 +271,14 @@ public class PoolThreadEngineCallTests
         new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(batch))", null,
             "entering players' worn models ahead of the dress, each model once for every prep that lists it: KfmFile, NifFile and " +
             "ModelData from PackSet reads (ModelBuilder.ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the " +
-            "model and pushed by the main thread in its first Take) and ModelBuilder.FindQuiet (PackSet lookups, no warning); the " +
-            "main thread only reads a model after the task ends"),
+            "model and pushed by the main thread in its first Take) and ModelBuilder.FindQuiet (PackSet lookups, no warning), the " +
+            "worn items' effect files and nifs (EffectTable, EffectNif.ReadOff) and the ridden mount's files (Mount.ReadOff), read " +
+            "the same way; the main thread only reads a model after the task ends"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(read)", null,
+            "the item table files of entering players' gear ahead of the models' list, each file once for every prep that needs it: " +
+            "PackSet lookups, and the itemdata and itemmodel files parsed into a result of the read's own (ReadItems, ReadItem, " +
+            "ReadModels; PackXml, no engine), which the main thread puts into the tables after the task ends; or ItemDataTable.Get, " +
+            "which any thread may ask (each file read once behind its Lazy)"),
         new("net/EquipApplier.Prep.cs", "Task.Run(() => DecodeGear(decode))", null,
             "entering players' texture pixels ahead of the dress, each texture once for every prep that needs it: ModelBuilder." +
             "DecodeOffThread reads the entry, then builds and loads the Image under EngineCalls.Gate while the quit has not closed " +
@@ -342,6 +348,8 @@ public class PoolThreadEngineCallTests
             "static initialiser)"),
         new("ui/LauncherScene.cs", "Task.Run(phone ? CompilePhone : CompileDesktop)", null,
             "code compiled ahead of its first run, as CompileBackdrop"),
+        new("ui/PhoneUi.cs", "Task.Run(CompileShop)", null,
+            "the npc shop's phone page and the parts all phone windows share, compiled ahead of the first open, as CompileBackdrop"),
         new("ui/native/NativeWindowArt.cs", "Task.Run(() => new NativeWindowArt(assets, movie, ask))", null,
             "a native window's pictures laid out before its first open: reads the movie's layout (UiAssets.ReadLayout under its lock: " +
             "one copy for all of them, read only, its symbols kept in a concurrent map) " +

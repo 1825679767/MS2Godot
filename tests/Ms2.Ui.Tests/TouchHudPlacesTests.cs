@@ -511,6 +511,32 @@ public class TouchHudPlacesTests
             Assert.That(p.Width(o) > 0f && p.X(o) < x + w && p.X(o) + p.Width(o) > x && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
     }
 
+    /// <summary>With three quests and four party members on the strip the talk has no room under them: it opens beside them, clear of
+    /// everything, or stays where there is no room for that either.</summary>
+    [Test]
+    public void The_open_side_talk_is_beside_a_long_strip([ValueSource(nameof(Screens))] Screen s, [Values] bool byStick, [Values(16f, 26f, 30f)] float used)
+    {
+        var l = Layout(s, false, byStick);
+        if (!TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, mapH: 170f, boss: false, free: true, compact: true, outer: true);
+        float u = s.Unit, home = 182f * u, w = 600f * u, h = 502f * u, side = Math.Max(s.Side, s.L), end = p.Y(P.QuestStrip) + used * l.PxPerMm;
+        var (across, down) = p.PopupShift(side, home, w, h, used * l.PxPerMm);
+        if (s.W == 2400 && used >= 26f) Assert.That(across, Is.GreaterThan(0f));
+        if (across == 0f) return;
+        float x = side + across, top = home + down;
+        Assert.That(end, Is.GreaterThan(home), "nothing was in its way");
+        Assert.That(x, Is.GreaterThanOrEqualTo(p.X(P.QuestStrip) + p.Width(P.QuestStrip)));
+        Assert.That((x + w, top + h), Is.LessThanOrEqualTo(((float)s.W - s.R, (float)s.H)));
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+        {
+            float dx = l.X(b) - Math.Clamp(l.X(b), x, x + w), dy = l.Y(b) - Math.Clamp(l.Y(b), top, top + h);
+            Assert.That(l.Radius(b) > 0f && dx * dx + dy * dy < l.Radius(b) * l.Radius(b), Is.False, $"it meets {b}");
+        }
+        foreach (var o in new[] { P.MenuRow, P.BossBar, P.StatBar, P.Buffs, P.Debuffs, P.Minimap, P.CastBar, P.ChatLine })
+            Assert.That(p.Width(o) > 0f && p.X(o) < x + w && p.X(o) + p.Width(o) > x && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
+    }
+
     /// <summary>A button that comes or goes moves nothing; a new layout does.</summary>
     [Test]
     public void A_button_that_hides_is_no_new_layout()
@@ -733,6 +759,118 @@ public class TouchHudPlacesTests
                 Assert.That(!p.HasPlace(part) || p.X(part) >= x1 || p.X(part) + p.Width(part) <= x0 || p.Y(part) >= y1 || p.Y(part) + p.Height(part) <= y0,
                     $"{part}, boss {fight}: {p.X(part)}, {p.Y(part)}, {p.Width(part)} x {p.Height(part)}");
             }
+        }
+    }
+
+    static readonly Screen[] Large = Tight.Append(new("2400x1080 at 150 %", 2400, 1080, 405, 1.5f)).Append(new("2400x1080", 2400, 1080, 405, 1f)).ToArray();
+
+    /// <summary>A chat made smaller is moved wherever it stands, also on the very spot of its own place: the scene gives back the size
+    /// of a moved part only.</summary>
+    [Test]
+    public void A_smaller_chat_on_the_spot_of_its_home_is_moved([ValueSource(nameof(Large))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        float x = 3 * u, y = s.H - 300 * u;
+        for (int round = 0; round < 2; round++)
+        {
+            p.Clear();
+            p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+            p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+            p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+            p.Set(P.CastBar, s.W / 2 - 194 * u, s.H - 331 * u, 388 * u, 44 * u);
+            p.Set(P.Chat, x, y, 408 * u, 270 * u);
+            p.Resolve(l, u);
+            if (!p.HasPlace(P.Chat) || p.Scale(P.Chat) == 1f) return;
+            if (round == 1) Assert.That((p.X(P.Chat), p.Y(P.Chat)), Is.EqualTo((x, y)), "the test's chat is not on its home");
+            Assert.That(p.Moved(P.Chat));
+            (x, y) = (p.X(P.Chat), p.Y(P.Chat));
+        }
+    }
+
+    /// <summary>The original's chat window beside the compact controls is clear of a field's timer and of a stance's gauge, on both
+    /// hands. A large interface makes it smaller for that, one of the usual size does not; a second round changes nothing.</summary>
+    [Test]
+    public void The_chat_window_keeps_clear_of_the_timer_and_the_gauge([ValueSource(nameof(Large))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        (float, float, float, float) first = default;
+        for (int round = 0; round < 3; round++)
+        {
+            p.Clear();
+            p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+            p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+            p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+            p.Set(P.CastBar, s.W / 2 - 194 * u, s.H - 331 * u, 388 * u, 44 * u);
+            p.Set(P.Chat, 3 * u, s.H - 300 * u, 408 * u, 270 * u);
+            p.Resolve(l, u);
+            // a very large interface has no room for it at all with some hands: it is put away
+            Assert.That(p.HasPlace(P.Chat) || u > 1f && !(s.W == 2400 && byStick));
+            if (!p.HasPlace(P.Chat)) return;
+            Assert.That(p.Scale(P.Chat), u > 1f ? Is.InRange(.75f, 1f) : Is.EqualTo(1f));
+            Assert.That(p.Width(P.Chat), Is.EqualTo(408 * u * p.Scale(P.Chat)).Within(.1f));
+            float x0 = p.X(P.Chat), y0 = p.Y(P.Chat), x1 = x0 + p.Width(P.Chat), y1 = y0 + p.Height(P.Chat);
+            Assert.That(x0 >= s.W / 2 + 129 * u || x1 <= s.W / 2 - 136 * u || y0 >= 262 * u || y1 <= 183 * u, "on the timer");
+            Assert.That(x0 >= s.W / 2 + 130 * u || x1 <= s.W / 2 - 110 * u || y0 >= s.H - 322 * u || y1 <= s.H - 394 * u, "on the gauge");
+            if (round == 0) first = (x0, y0, x1, y1);
+            Assert.That((x0, y0, x1, y1), Is.EqualTo(first));
+        }
+    }
+
+    /// <summary>With all the buttons shown a large interface on a phone has no room for the chat window in its own size: it is made
+    /// smaller for a place clear of them. With the usual size it is not, and further rounds change nothing.</summary>
+    [Test]
+    public void With_all_buttons_the_chat_is_made_smaller_before_it_lies_under_them([ValueSource(nameof(Large))] Screen s, [Values] bool left,
+        [Values] bool byStick, [Values(0, 60, 224)] int partyH)
+    {
+        var (l, p) = Place(s, left, partyH > 0, byStick: byStick, partyH: partyH, free: true);
+        if (s is { W: 2400, Unit: 1.5f, L: 0, R: 0 }) Assert.That(p.HasPlace(P.Chat));
+        if (s.Unit <= 1.25f) Assert.That((p.HasPlace(P.Chat), p.Scale(P.Chat)), Is.EqualTo((true, 1f)));
+        if (!p.HasPlace(P.Chat)) return;       // the other hand's or a cut-out's edge leaves none: at home, as before
+        Assert.That(p.Scale(P.Chat), Is.InRange(.7f, 1f));
+        Assert.That(p.Width(P.Chat), Is.EqualTo(408 * s.Unit * p.Scale(P.Chat)).Within(.1f));
+        var first = (p.X(P.Chat), p.Y(P.Chat), p.Width(P.Chat));
+        for (int round = 0; round < 3; round++)
+        {
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.Chat, l, b), Is.False, $"{b}");
+            foreach (var o in new[] { P.BossBar, P.StatBar, P.Party, P.Minimap, P.MenuRow, P.MenuIcons, P.Buffs, P.Debuffs, P.CastBar, P.Portrait })
+                Assert.That(Overlap(p, P.Chat, o), Is.False, $"{o}");
+            Round(p, l, s, partyH > 0, partyH: partyH, free: true);
+            Assert.That((p.X(P.Chat), p.Y(P.Chat), p.Width(P.Chat)), Is.EqualTo(first));
+        }
+    }
+
+    /// <summary>A quest to take makes the portrait higher: the smaller chat still has a place, and its old one again after that.</summary>
+    [Test]
+    public void The_smaller_chat_has_a_place_beside_the_quest_button([Values] bool left, [Values] bool byStick, [Values(0, 60, 224)] int partyH)
+    {
+        var s = Large.First(x => x is { W: 2400, Unit: 1.5f, L: 0, R: 0 });
+        var (l, p) = Place(s, left, partyH > 0, byStick: byStick, partyH: partyH, free: true);
+        for (int round = 0; round < 3; round++)
+        {
+            Round(p, l, s, partyH > 0, partyH: partyH, free: true, quest: round != 2);
+            // a left hand with the menu by the stick and a party has no room beside the higher portrait: only until the button goes
+            if (left && byStick && partyH > 0 && round != 2) continue;
+            Assert.That(p.HasPlace(P.Chat), $"round {round}");
+        }
+    }
+
+    /// <summary>The chat made smaller gives way where the quest tracker has a place without it.</summary>
+    [Test]
+    public void The_smaller_chat_does_not_take_the_trackers_place([Values(3120, 2400)] int width)
+    {
+        var s = Large.First(x => x.W == width && x.L > 0 && x.Unit == (width == 3120 ? 2f : 1.5f));
+        var (l, p) = Place(s, false, party: false, free: true);
+        for (int round = 0; round < 3; round++)
+        {
+            Assert.That(p.HasPlace(P.Quests));
+            if (p.HasPlace(P.Chat)) Assert.That(Overlap(p, P.Chat, P.Quests), Is.False);
+            Round(p, l, s, false, free: true);
         }
     }
 

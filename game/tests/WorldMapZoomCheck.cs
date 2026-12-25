@@ -24,6 +24,7 @@ public partial class WorldMapZoomCheck : Node
     public override void _Ready()
     {
         GetTree().Root.Size = new Vector2I(1280, 720);   // a headless window is 64x64
+        Settings.OriginalInventory = true;               // the movie's zoom; the native window's is world_map_window.tscn's
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new WorldMapZoomDriver());
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }

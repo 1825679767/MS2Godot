@@ -45,7 +45,7 @@ public partial class As3View : Node2D
     public double FrameSpeed = 1;
     readonly TextCaret caret = new();
     AsTextField selField;                                     // the field whose selection was last shown (ShowSelection)
-    FieldText selContent;
+    Node2D selContent;
     readonly FieldText.Pool textPool = new();                 // the text nodes of fields that left the view (FieldText.Release)
     readonly List<AsDisplayObject> scaleHeld = new(4);        // HoldScale: objects whose matrix change does not walk their subtree
     readonly List<AsDisplayObject> scaleDeferred = new(4);    // the held objects a sync found marked deep (ReleaseScale marks them again)
@@ -355,7 +355,7 @@ public partial class As3View : Node2D
         var activeComp = focus != null && ReferenceEquals(focus, imeField) && imeComp.Active ? imeComp : null;
         if (fe?.Content is FieldText ft && (activeComp != null || ft.HasIme)) ft.SyncIme(activeComp);
         else if (fe?.Content is FieldNode fn && (activeComp != null || fn.HasIme)) fn.SetIme(activeComp);
-        ShowSelection(focus, fe?.Content as FieldText);
+        ShowSelection(focus, fe?.Content);
         caret.Update(focus, Rs ? fe?.Proxy : fe?.Holder, fe?.Content, caretTime, activeComp);
         if (focus != null && ReferenceEquals(focus, imeField) && caret.TryGetScreenRect(out var sr))
             SyncImeRect(sr);
@@ -458,7 +458,7 @@ public partial class As3View : Node2D
     /// (alwaysShowSelection), else without one (Player.SetFocus dropped it). Only a selectable field shows one
     /// (EditorKit::SetSelection passes IsSelectable to DocView::SetSelection).
     /// </summary>
-    void ShowSelection(AsTextField focus, FieldText content)
+    void ShowSelection(AsTextField focus, Node2D content)
     {
         if (focus != selField)
         {
@@ -469,12 +469,15 @@ public partial class As3View : Node2D
         if (focus != null && content != null) ShowSelection(focus, content, true);
     }
 
-    static readonly Color ActiveSelectionBack = new(0, 0, 0), InactiveSelectionBack = new(0x80 / 255f, 0x80 / 255f, 0x80 / 255f), SelectionText = new(1, 1, 1);
+    static readonly Color ActiveSelectionBack = new(0, 0, 0), InactiveSelectionBack = new(0x80 / 255f, 0x80 / 255f, 0x80 / 255f);
+    internal static readonly Color SelectionText = new(1, 1, 1);
 
-    static void ShowSelection(AsTextField tf, FieldText content, bool active)
+    static void ShowSelection(AsTextField tf, Node2D content, bool active)
     {
-        if (content.Node is not TextNode node) return;
-        if (tf.selectable && tf.SelBegin != tf.SelEnd && (active || tf.alwaysShowSelection))
+        bool shown = tf.selectable && tf.SelBegin != tf.SelEnd && (active || tf.alwaysShowSelection);
+        if (content is FieldNode own) { own.SetSelection(shown ? tf.SelBegin : 0, shown ? tf.SelEnd : 0, active ? ActiveSelectionBack : InactiveSelectionBack); return; }
+        if ((content as FieldText)?.Node is not TextNode node) return;
+        if (shown)
             node.SetSelection(tf.SelBegin, tf.SelEnd, active ? ActiveSelectionBack : InactiveSelectionBack, SelectionText);
         else node.SetSelection(0, 0, default, default);
     }
@@ -2580,9 +2583,12 @@ public partial class FieldNode : Node2D
     void DrawFace()
     {
         var (fittedLines, fit) = tf.Fitted();
-        IReadOnlyList<string> lines = imeComp is { Active: true }
-            ? imeComp.Compose(tf.DrawnText, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
-            : fittedLines;
+        // what an input method composes stands in the text where it will be typed, and the lines break around it
+        int compStart = 0, compEnd = 0;
+        var composed = imeComp is { Active: true }
+            ? tf.LinesOf(imeComp.Compose(tf.DrawnText, tf.SelBegin, tf.SelEnd, out compStart, out compEnd, out _, out _, out _))
+            : null;
+        int count = composed?.Count ?? fittedLines.Count, replaced = composed != null ? tf.SelEnd - tf.SelBegin : 0;
         var box = tf.Box;
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
@@ -2590,7 +2596,7 @@ public partial class FieldNode : Node2D
         float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent && !tf.HasChosenSize
             ? Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, (float)tf.FontSize,
                 (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
-                tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count)
+                tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, count)
             : 1f;
         float size = (float)(tf.FontSize * fit) * textScale;
         // Scaleform's glyph cache rasterizes at the ramp size of the screen size (SnapFontSizeToRamp) and draws that raster
@@ -2604,24 +2610,77 @@ public partial class FieldNode : Node2D
         float lineH = (float)TextMeasure.LineHeight(tf.FontClass, size, tf.Leading);
         float ascent = assets.AscentRatio(tf.FontClass) * size;
         face.DrawSetTransform(Vector2.Zero, 0, new Vector2(k, k));
-        float y = textScale > 1.001f ? (float)tf.FirstLineTop(lines.Count, textScale) : (float)tf.FirstLineTop(lines.Count), width = 0;
-        foreach (var line in lines)
+        float y = textScale > 1.001f ? (float)tf.FirstLineTop(count, textScale) : (float)tf.FirstLineTop(count), width = 0;
+        bool coloured = tf.HasColours || (composed == null && selBegin != selEnd);
+        // a field that is typed into shows its whole lines from the first shown one on (LineBuffer::IsLineVisible)
+        int first = Math.Min(tf.FirstShownLine, count - 1), end = tf.type == "input" && tf.maxScrollV > 1 ? Math.Min(count, tf.bottomScrollV) : count;
+        tf.WidthScale = tf.wordWrap ? 1 : textScale;
+        double scrolled = tf.ScrolledX;
+        for (int i = 0; i < count; i++)
         {
+            string line = composed != null ? composed[i].Line : fittedLines[i];
             float w = TextWidths.Of(font, line, px) * k;
             width = Math.Max(width, w);
-            float x = (float)(box.X + 2 + tf.AlignOffset(w));        // the align and the format's margins (AsTextField.AlignOffset)
-            face.DrawString(font, new Vector2(x, y + ascent) / k, line, HorizontalAlignment.Left, -1, px, color);
-            y += lineH;
+            if (i < first || i >= end) continue;
+            float x = (float)(box.X + 2 + tf.AlignOffset(w) - scrolled);        // the align and the format's margins (AsTextField.AlignOffset)
+            var at = new Vector2(x, y + (i - first) * lineH);
+            if (coloured && (composed != null || i < tf.numLines))
+                DrawColours(font, line, new Placed(composed != null ? composed[i].Start : tf.getLineOffset(i), compStart, compEnd, replaced), at, ascent, lineH, k, px, color);
+            else face.DrawString(font, new Vector2(at.X, at.Y + ascent) / k, line, HorizontalAlignment.Left, -1, px, color);
         }
         face.DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-        if (As3View.SyncCheck) DrawnKey = $"{string.Join("\n", lines)}|{col:x}|{size}|{px}|{tf.Format?.align}|{tf.MarginLeft}|{tf.MarginRight}|{box}";
+        if (As3View.SyncCheck) DrawnKey = $"{string.Join("\n", composed != null ? composed.ConvertAll(l => l.Line) : fittedLines)}|{first}|{scrolled}|{col:x}|{size}|{px}|{tf.Format?.align}|{tf.MarginLeft}|{tf.MarginRight}|{box}";
         // the text is as tall as its lines less the last one's leading (DocView::Format); an auto-sized field grows to it
-        float textHeight = lines.Count * lineH - (float)tf.Leading;
+        float textHeight = count * lineH - (float)tf.Leading;
         var field = new Rect2((float)box.X, (float)box.Y, (float)box.W, (float)box.H);
         bool on = tf.autoSizeMode == "none" && !TextClip.Fits(tf.type != "input", width, textHeight, field.Size);
         var rect = TextClip.TextRect(field);
         if (on != clip.ClipContents || (on && (clip.Position != rect.Position || clip.Size != rect.Size)))
             Callable.From(() => { if (GodotObject.IsInstanceValid(clip)) clip.Set(on, rect); }).CallDeferred();
+    }
+
+    int selBegin, selEnd;
+    Color selBack;
+
+    /// <summary>The characters shown as selected, over a box of the colour; none when both are the same.</summary>
+    internal void SetSelection(int begin, int end, Color back)
+    {
+        if (begin == selBegin && end == selEnd && (begin == end || back == selBack)) return;
+        (selBegin, selEnd, selBack) = (begin, end, back);
+        face.QueueRedraw();
+    }
+
+    internal bool Selected(int index) => index >= selBegin && index < selEnd;
+
+    /// <summary>Where a drawn line's characters are in the field's text: its first one's place in the drawn text, and the part of that
+    /// text an input method composes over so many of the field's characters.</summary>
+    readonly record struct Placed(int Start, int CompStart, int CompEnd, int Replaced)
+    {
+        /// <summary>The character's place in the field's text; -1 for a composed one, which is not in it yet.</summary>
+        public int Of(int i) => (i += Start) < CompStart || CompEnd <= CompStart ? i : i < CompEnd ? -1 : i - (CompEnd - CompStart) + Replaced;
+    }
+
+    /// <summary>A line whose characters have colours of their own (html) or are selected. A composed text takes the place of the
+    /// selection and has the field's colour, as its characters will.</summary>
+    void DrawColours(Font font, string line, Placed place, Vector2 at, float ascent, float height, float k, int px, Color plain)
+    {
+        float Pen(int i) => i == 0 ? 0 : TextWidths.Of(font, line[..i], px) * k;
+        bool Marked(int i) => place.CompEnd <= place.CompStart && Selected(place.Of(i));
+        uint? Own(int i) => tf.ColorOf(place.Of(i));
+        int first = 0, last = 0;
+        if (place.CompEnd <= place.CompStart) (first, last) = (Math.Clamp(selBegin - place.Start, 0, line.Length), Math.Clamp(selEnd - place.Start, 0, line.Length));
+        if (first < last) face.DrawRect(new Rect2(new Vector2(at.X + Pen(first), at.Y) / k, new Vector2(Pen(last) - Pen(first), height) / k), selBack);
+        for (int from = 0; from < line.Length;)
+        {
+            var own = Own(from);
+            bool selected = Marked(from);
+            int to = from + 1;
+            // a character of two halves (an emoji) is drawn in one
+            while (to < line.Length && (char.IsLowSurrogate(line[to]) || (Own(to) == own && Marked(to) == selected))) to++;
+            var color = selected ? As3View.SelectionText : own is { } c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : plain;
+            face.DrawString(font, new Vector2(at.X + Pen(from), at.Y + ascent) / k, line[from..to], HorizontalAlignment.Left, -1, px, color);
+            from = to;
+        }
     }
 }
 
@@ -2696,6 +2755,8 @@ public partial class FieldText : Node2D
         node.RefreshClip();
     }
 
+    double shownX;
+
     void ApplyTextScale()
     {
         // TextFieldEx.setTextAutoSize(SHRINK / FIT): LineBuffer::Scale (sfr_render_04d.cpp:394) scales every line's offsets and
@@ -2711,7 +2772,8 @@ public partial class FieldText : Node2D
         var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
         node.Scale = new Vector2(scale, scale);
         node.RecenterScaled(scale, nativeAuto);
-        node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale, autoMode != null ? node.FlashMetrics() : null) - (tf.Box.Y + 2)));
+        shownX = tf.ScrolledX;
+        node.Position = origin - origin * scale + new Vector2(-(float)shownX, (float)(tf.FirstLineTop(node.NumLines, scale, autoMode != null ? node.FlashMetrics() : null) - (tf.Box.Y + 2)));
     }
 
     public FieldText(AsTextField tf, UiScope scope, Pool pool = null)
@@ -2741,6 +2803,7 @@ public partial class FieldText : Node2D
                 (float)box.W, (float)box.H, scope.Assets.LineRatios(fontClass).Height,
                 tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, scope.RootKey ?? tf.Scope?.Key, CountLines(tf.Text));
         }
+        tf.WidthScale = tf.wordWrap ? 1 : textScale;
         // what the node is built from; the box is not in it: a box that changed moves and resizes the node
         var key = new Look(N(f?.font), N(f?.size), N(f?.color), N(f?.align), N(f?.leading), tf.wordWrap, tf.multiline,
             (int)MathF.Round(sx * 1000), (int)MathF.Round(sy * 1000), FiltersKey(), tf.antiAliasType, tf.TextAutoSize,
@@ -2820,6 +2883,7 @@ public partial class FieldText : Node2D
             if (rebuilt || textChanged) SyncLinkRegistration();
             ApplyTextScale();
         }
+        else if (tf.ScrolledX != shownX) ApplyTextScale();
         else if (tf.FirstShownLine == shownLine && tf.AtScrollEnd == shownAtEnd) return rebuilt;
         // the script's first line is its own wrap's: the label draws from the line that holds its character (TextNode.FirstLineFor).
         // When global text scaling enlarges the font (> 1.0x), map the script's scroll range proportionally onto the scaled

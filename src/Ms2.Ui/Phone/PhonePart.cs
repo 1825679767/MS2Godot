@@ -31,6 +31,8 @@ public interface IPhoneInk
 {
     /// <summary>The height of the capitals.</summary>
     double Cap(int size);
+    /// <summary>How far under the line of the text the capitals reach.</summary>
+    double Drop(int size);
     /// <summary>Where the ink of a text begins and ends, from the place its first letter is set at.</summary>
     (double Left, double Right) Ink(string text, int size);
     /// <summary>The size of a picture's visible part, width over height; 0 when there is no such picture.</summary>
@@ -62,6 +64,9 @@ public sealed class PhonePart
     public string Why;
     /// <summary>A long press.</summary>
     public Action Hold;
+    /// <summary>What a finger that stays on the part does again and again, in place of the tap (a step, a point);
+    /// <see cref="RepeatEnd"/>: the finger left it after that.</summary>
+    public Action Repeat, RepeatEnd;
     /// <summary>The finger lies or moves on it: where, 0 at its left end to 1 at its right one.</summary>
     public Action<double> Slide;
     /// <summary>The number of the slot the owner draws the content of, -1 for none.</summary>
@@ -115,8 +120,14 @@ public sealed class PhoneList
     {
         if (!View.Has(x, y)) return null;
         double lx = x - View.X, ly = y - View.Y + Scroll.Offset;
-        for (int i = Parts.Count - 1; i >= 0; i--) if (Parts[i].Takes(lx, ly)) return Parts[i];
-        return null;
+        PhonePart at = null;
+        for (int i = Parts.Count - 1; i >= 0; i--)
+        {
+            if (!Parts[i].Takes(lx, ly)) continue;
+            if (Parts[i].Tap != null || Parts[i].Slide != null) return Parts[i];
+            at ??= Parts[i];        // a picture lying on a card: the card takes the finger
+        }
+        return at;
     }
 
     /// <summary>Moves the list so that a part shows whole.</summary>

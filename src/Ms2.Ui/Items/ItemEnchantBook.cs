@@ -34,6 +34,8 @@ public sealed class ItemEnchantBook
     }
     /// <summary>CItemEnchantLimitTable::CanEnchant (@0x14058df90): <see cref="ItemOptionTables.CanEnchant"/> in the game; default none.</summary>
     public Func<Item, bool> CanEnchantItem { get; set; } = _ => false;
+    /// <summary>CItem::FUN_140527030, <see cref="ItemOptionReader.IsDamaged(EquipItem, UiModel)"/> in the game; default none.</summary>
+    public Func<Item, bool> IsDamaged { get; set; } = _ => false;
     /// <summary>The dialog is open (FUN_141924630, not closed): a result body is then kept in <see cref="Shown"/> and the
     /// inventory item stays until <see cref="Restore"/>.</summary>
     public bool IsOpen { get; set; }
@@ -89,6 +91,8 @@ public sealed class ItemEnchantBook
     public int ResultCount { get; private set; }
     /// <summary>The failure type of the last mode 11 packet (FUN_1419c2e30 reads it for failDesc); 0 after a success.</summary>
     public int FailType { get; private set; }
+    /// <summary>m_2b0 of the info packet.</summary>
+    public int InfoFlags { get; private set; }
     bool infoRead;
     long refundUid;
 
@@ -163,8 +167,7 @@ public sealed class ItemEnchantBook
         if (NeedsRefund(item)) { refundUid = uid; return EnchantStep.AskRefund; }
         if (item.Record?.Enchant == null) return EnchantStep.NoItem;
         EnchantStep r;
-        // CItem::FUN_140527030 -> CItemEnchantInfo::FUN_14058c8a0 always returns 0 (itemenchantinfo.cpp:138).
-        if (CanEnchantItem(item)) { Out(new ItemEnchantSelectRequest(ExpMode, item.Uid)); r = EnchantStep.Sent; }
+        if (CanEnchantItem(item) && !IsDamaged(item)) { Out(new ItemEnchantSelectRequest(ExpMode, item.Uid)); r = EnchantStep.Sent; }
         else { SlotReset?.Invoke(); r = EnchantStep.Reset; }
         var (withoutNpc, npc) = Talk();
         Out(new ItemEnchantTalkRequest(withoutNpc, npc, TalkConstant, item.Uid));
@@ -361,7 +364,7 @@ public sealed class ItemEnchantBook
             case ItemEnchantMessage.Info x:
                 Reset();
                 if (x.ExpMode != ExpMode) { CloseRequested?.Invoke(); return; }
-                SelectedUid = x.Uid; Ingredients = x.Ingredients; Options = x.Options; OptionRates = x.OptionRates ?? new Dictionary<int, float>(); Rates = x.Rates;
+                SelectedUid = x.Uid; Ingredients = x.Ingredients; Options = x.Options; OptionRates = x.OptionRates ?? new Dictionary<int, float>(); Rates = x.Rates; InfoFlags = x.InfoFlags;
                 if (FindProtector(x.Protector0) is { } p0) { ProtectorId0 = p0.ItemId; Protector0 = x.Protector0; }
                 if (FindProtector(x.Protector1) is { } p1) { ProtectorId1 = p1.ItemId; Protector1 = x.Protector1; }
                 FailStackMode = x.FailStackMode;

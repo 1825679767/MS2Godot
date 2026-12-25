@@ -134,8 +134,12 @@ public partial class HudScene
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }
 
-    /// <summary>A guide's tip and arrows lie over everything, and their places are a PC's: with the phone's chat or a window over a
-    /// phone's screen they wait until it is closed. So do the talking guide at the side and an event's entrance.</summary>
+    /// <summary>The phone's chat, a window over a phone's screen, the map's page or the player menu for fingers is open: the guide waits
+    /// until it is closed (<see cref="GuideEventController.TipsWait"/>).</summary>
+    bool GuideWaits() => phoneChatOpen || PhoneWindows.HasScreen || PhoneMapPage != null || phoneMenuFor != null && popupMenu is { IsClosed: false };
+
+    /// <summary>A guide's tip and arrows lie over everything, and their places are a PC's: they are away while <see cref="GuideWaits"/>.
+    /// So are the talking guide at the side and an event's entrance under a window.</summary>
     void FoldGuide()
     {
         if (windowOver != PhoneWindows.HasScreen)
@@ -143,7 +147,7 @@ public partial class HudScene
             windowOver = !windowOver;
             FoldTouchMovies();
         }
-        bool away = phoneChatOpen || windowOver;
+        bool away = GuideWaits();
         if (guideEvent != null && guideEvent.Folded != away) FoldTouchMovie(guideEvent, away);
     }
 

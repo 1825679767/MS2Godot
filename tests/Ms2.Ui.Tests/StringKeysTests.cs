@@ -108,7 +108,7 @@ public class StringKeysTests
     /// wrapper that adds the "$" (Loc), is a GFxManager::Localize key of the Flash table (<see cref="GameStrings.FlashTable"/>); any other
     /// plain "s_" literal is a GetStringByKey / GetStringCommonByKey key of the common table (stringcommon.xml). A key that only the
     /// other table has is looked up in the wrong one (it shows as the raw key or as nothing). Keys in neither table are the data's
-    /// (the client shows the same) and are not checked; neither are generated files. A Flash row that is only our own English
+    /// (the client shows the same) and are not checked; neither are generated files and the list of rows with touch words. A Flash row that is only our own English
     /// (<see cref="GameStrings.OwnFlashText"/>) does not make a common lookup of the same key a wrong one.
     /// </summary>
     [Test]
@@ -153,7 +153,8 @@ public class StringKeysTests
             {
                 var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
                 if (rel.Contains("/contracts/") || rel.Contains("/obj/") || rel.Contains("/bin/") || rel.Contains("/.godot/") || rel.EndsWith(".g.cs")
-                    || rel.EndsWith("/CommonStringIds.cs") || rel.EndsWith("/Gms2CommonStringIds.cs")) continue;
+                    || rel.EndsWith("/CommonStringIds.cs") || rel.EndsWith("/Gms2CommonStringIds.cs")
+                    || rel.EndsWith("/TouchWords.Keys.cs")) continue;     // the names of rows whose words it changes, in every table: no lookup
                 var lines = File.ReadAllLines(f);
                 for (int i = 0; i < lines.Length; i++)
                     foreach (Match m in KeyLiteral.Matches(lines[i]))
@@ -248,6 +249,10 @@ public class StringKeysTests
                 files++;
                 GameStrings.FlashKeys(packs.Read("Xml", entry), locale, attr, expect);
             }
+            // our own words in the folder's language come before any other language's: Korean where the kr folder is mostly in Korean
+            // (the kr folder of a translated data set can be in another language), the phone windows' texts in the others
+            if (l == "kr" && expect.Values.Count(GameStrings.IsKorean) * 2 > expect.Count) GameStrings.FillMissing(expect, OwnKoreanText.Rows);
+            if (OwnPhoneText.Languages.TryGetValue(l, out var ours)) GameStrings.FillMissing(expect, ours);
             // a row left as the localisation marker takes the kr folder's text, from its whole map (FillUntranslated)
             // (a data set without the kr folder's table, the GMS2 data, has nothing to fill from)
             var kr = packs.List("Xml").FirstOrDefault(e => string.Equals(e, "string/kr/korflash.xml", StringComparison.OrdinalIgnoreCase));

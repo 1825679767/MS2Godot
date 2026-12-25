@@ -251,6 +251,10 @@ def lint(root, census):
         helper = index_statics(files + list(walk(tests, "Shared")))
         def serial(sc, seen=()):
             if NONPAR.search(attrs_of(sc.pre)): return True
+            top = lambda t: t.parent is None or t.parent.kind == "namespace"
+            part = lambda t: top(t) and re.search(r"\bpartial\b", no_attrs(t.pre.strip()))
+            # an attribute on one part of a partial class holds for the class
+            if part(sc) and any(NONPAR.search(attrs_of(t.pre)) for t in types[sc.name] if part(t)): return True
             for b in re.findall(r"\b(\w+)\b(?:<[^>]*>)?", sc.bases):
                 if b in types and b not in seen:
                     if any(serial(t, seen + (b,)) for t in types[b]): return True

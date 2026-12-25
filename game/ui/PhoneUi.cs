@@ -6,6 +6,7 @@ using Godot;
 using Ms2.Formats.Options;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Shop;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui.Native;
 
@@ -30,15 +31,18 @@ static class PhoneUi
     static readonly (int Width, string[] Pictures)[] Windows =
     {
         (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
-        (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
+        (PhoneMapWindow.LayoutWidth, PhoneMapWindow.Pictures), (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures),
+        (PhoneShopWindow.LayoutWidth, PhoneShopWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
+        (PhoneCommunityWindow.LayoutWidth, PhoneCommunityWindow.Pictures),
         (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
+        (PhoneMailWindow.LayoutWidth, PhoneMailWindow.Pictures), (PhoneMailSendWindow.LayoutWidth, PhoneMailSendWindow.Pictures),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
     static readonly Dictionary<double, (PhoneArt Art, PhoneInk Ink)> ready = new();
-    /// <summary>Whether the pictures of any size are made or being made, and whether a worker still makes some. For the check.</summary>
+    /// <summary>Whether the pictures of any size are made or being made, and whether a worker is still at it. For the check.</summary>
     internal static bool Made => started.Count > 0 || ready.Count > 0;
-    internal static bool Working => started.Values.Any(t => !t.IsCompleted);
+    internal static bool Working => started.Values.Any(t => !t.IsCompleted) || code is { IsCompleted: false };
     static PhoneScreen screen;
     static UiAssets source;
 
@@ -70,7 +74,16 @@ static class PhoneUi
     {
         if (assets == null || !Chosen(window)) return;
         foreach (var (width, _) in Windows) Begin(assets, MetricsFor(window, width));
+        code ??= Task.Run(CompileShop);
     }
+
+    // the shop is the largest of these windows; its code and that of the shared parts was a third of its first open
+    static Task code;
+    static void CompileShop() => CodeAhead.Compile(typeof(PhoneShopWindow), typeof(PhoneShopHost), typeof(PhoneShopBag), typeof(PhoneShopBagHost), typeof(PhoneShopCanvas), typeof(ShopController),
+        typeof(ShopWindow), typeof(PhoneWindow), typeof(PhoneWindowHost), typeof(PhoneKit), typeof(PhoneSheet), typeof(PhoneArea), typeof(PhonePart), typeof(PhoneList), typeof(PhoneScroll), typeof(PhoneMarkup),
+        typeof(PhoneMetrics), typeof(PhoneArt), typeof(PhoneInk), typeof(PhonePainter), typeof(PhoneCanvas), typeof(NativeWindowCanvas), typeof(NativePictures), typeof(NativePicture),
+        typeof(DrawLayer), typeof(TextPainter), typeof(TextNode), typeof(ShapedGlyphs), typeof(GlyphShadow), typeof(PaintStyle),
+        typeof(PhoneSet), typeof(StyleBoxFlat), typeof(List<ShopPurse>), typeof(List<ShopPurse>.Enumerator), typeof(List<PhoneMoney>), typeof(List<ShopCategoryLine>), typeof(Dictionary<(int, int), int>));
 
     static void Begin(UiAssets assets, PhoneMetrics m)
     {
@@ -99,6 +112,7 @@ static class PhoneUi
             PhoneArt art = null;
             try { art = PhoneArt.Finish(started[m.K]); }
             catch (Exception e) { GD.PushWarning($"phone windows: the desktop's open, their pictures cannot be made ({e.Message})"); }
+            art?.Missing.Remove(PhoneCommunityWindow.HomePicture);      // not in every data set, nor is its tab
             if (art?.Missing.Count > 0)
             {
                 GD.PushWarning($"phone windows: the desktop's open, the UI packs lack {string.Join(", ", art.Missing)}");

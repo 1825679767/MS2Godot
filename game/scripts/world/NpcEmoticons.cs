@@ -276,6 +276,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             Distance = constants.Float("ChatBalloonDistance", 2000),
             LocalPlayer = () => { SyncPcs(); return MyPc()?.Balloon; },
             FindPc = name => pcs.Values.FirstOrDefault(p => p.Name == name)?.Balloon,
+            Awaited = static name => Ms2Godot.Net.LiveSession.Instance?.AwaitsDress(name) ?? false,
             Talking = () => talk?.TalkingNpc != null,
             Status = () => GameOptions.Current.StatusOption,
             Common = tables.Common,
@@ -636,6 +637,8 @@ public sealed partial class NpcEmoticons : CanvasLayer
                     IsMyPc = v.Me,
                     ActorAdded = true,
                     Offset = constants.Float("OffsetPcChatballoon", 210),
+                    // a line shown before the next frame's distances (a speaker just dressed) reads its own
+                    Distance = !v.Me && Viewer != null && IsInstanceValid(Viewer) ? Viewer.GlobalPosition.DistanceTo(v.Root.GlobalPosition) : 0,
                 };
                 pcs[id] = x = new Pc { Id = id, Balloon = b, Gems = new GemEquip(balloons, b) { GemSystem = GemSystem } };
                 pcOrder.Clear(); pcOrder.AddRange(pcs.Values);
@@ -938,6 +941,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
                 x.Balloon.Distance = eye.DistanceTo(x.Root.GlobalPosition);
                 if (x.Emo != null) x.Emo.Distance = x.Balloon.Distance;
             }
+        speakers?.ShowWaiting();
         foreach (var (a, anchor) in spawnAnchors) a.Distance = eye.DistanceTo(anchor());
         if (profiles != null)
             foreach (var x in pcOrder)

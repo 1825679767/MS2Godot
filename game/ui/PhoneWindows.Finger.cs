@@ -61,6 +61,7 @@ public partial class PhoneWindows
         {
             if (!fingersOn) return;
             fingersOn = byFinger = false;
+            FollowWords(false);
             As3View.FingerMouse = null;
             LetGo();
             SetProcessInput(false);
@@ -71,7 +72,7 @@ public partial class PhoneWindows
         }
         // the touch controls turn it on again when they go
         if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; mouseOff = true; }
-        if (!fingersOn) { fingersOn = true; SetProcessInput(true); }
+        if (!fingersOn) { fingersOn = true; SetProcessInput(true); FollowWords(true); }
         if (!finger.Busy) return;
         finger.PxPerMm = screen.PxPerMm;
         finger.Tick(Time.GetTicksMsec());
@@ -211,7 +212,7 @@ public partial class PhoneWindows
         var p = top.ToStage(at);
         float unit = top.PixelsPerUnit;
         var look = d.LookAt(p.X, p.Y);
-        return new(look.Hit, look.Spot, (float)look.Row * unit, unit, look.Double, look.Right);
+        return new(look.Hit, look.Spot, (float)look.Row * unit, unit, look.Double, look.Right, look.Off);
     }
 
     void Deliver(Viewport vp, FingerEvent e)

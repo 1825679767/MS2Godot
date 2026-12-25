@@ -16,6 +16,8 @@ public readonly record struct PhoneMoney(string Name, string Icon, string Amount
 public abstract partial class PhoneWindow : IDrawnWindow
 {
     const double HoldTime = 0.45, PressShown = 0.08, NoteTime = 3, AgainTime = 0.35;
+    // the times of the original's plus button at the stat points (MyInfoDialog.REPEAT_DELAY, m_repeatAddStatTimer)
+    const double RepeatDelay = 0.7, RepeatEvery = 0.05;
 
     public PhoneKit Kit { get; }
     public PhoneMetrics M => Kit.M;
@@ -93,6 +95,14 @@ public abstract partial class PhoneWindow : IDrawnWindow
     protected PhoneRect FootOf(PhoneArea a) => new(a.Box.X + M.Gap, FootTop, a.Box.W - 2 * M.Gap, M.Foot);
     protected PhoneRect ContentOf(PhoneArea a) => new(a.Box.X + M.Gap, ContentTop, a.Box.W - 2 * M.Gap, ContentHeight);
 
+    /// <summary>A finger that went down in an area, beside its list and its parts, moves on: whether the window goes with it
+    /// (<see cref="Dragged"/> until <see cref="DragEnded"/>).</summary>
+    protected virtual bool DragBegun(PhoneArea area, double x, double y) => false;
+    protected virtual void Dragged(double x, double y) { }
+    protected virtual void DragEnded() { }
+    /// <summary>A tap in an area where no part is.</summary>
+    protected virtual void Tapped(PhoneArea area, double x, double y) { }
+
     /// <summary>Lays out an area's parts from the window's state.</summary>
     protected abstract void Build(PhoneArea area);
 
@@ -119,7 +129,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Changed?.Invoke();
     }
 
-    public void MarkAll()
+    public virtual void MarkAll()
     {
         foreach (var a in areas) a.Stale = a.Dirty = true;
         Changed?.Invoke();
@@ -317,7 +327,10 @@ public abstract partial class PhoneWindow : IDrawnWindow
     int pressedPopup;
     PhoneRect pressedBox;
     double downX, downY, downAt, tapAt = double.NegativeInfinity;
-    bool down, swiped, stopped, acted, shown;
+    bool down, swiped, stopped, acted, shown, dragging;
+    bool repeating;         // the part under the finger has repeated: its tap is spent
+    double repeatAt;
+    Action repeatEnd;
 
     /// <summary>The part under the finger that a tap would act on, for the canvas to show; null for none.</summary>
     public (PhoneArea Area, PhonePart Part) Pressed => shown && pressedArea != null && pressedArea.Find(pressedName) is { } p ? (pressedArea, p) : default;
@@ -343,6 +356,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (down) Lose();
         (down, swiped, stopped, acted, shown) = (true, false, false, false, false);
         (downX, downY, downAt) = (x, y, Clock());
+        repeatAt = downAt + RepeatDelay;
         pressedArea = AreaAt(x, y);
         (pressedName, pressedPopup) = (null, popups);
         if (pressedArea == null) { acted = Second(x, y, downAt); return; }
@@ -354,7 +368,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (p == null || stopped) return;
         (pressedName, pressedBox, pressedKey, pressedOff) = (p.Name, p.Box, p.Key, p.Off);
         if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
-        if (!inList) Show(true);
+        if (inList) Wake();        // a window at rest counts no time: neither the press would show nor the hold end
+        else Show(true);
     }
 
     /// <summary>The window opened by a tap on something else: a quick second one there is not for the window.</summary>
@@ -378,6 +393,11 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (!down || pressedArea == null) return;
         if (pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
+        if (repeating)
+        {
+            if (!Near(x, y, downX, downY, M.Swipe)) StopRepeat();
+            return;
+        }
         var list = pressedArea.List;
         if (!swiped)
         {
@@ -385,8 +405,10 @@ public abstract partial class PhoneWindow : IDrawnWindow
             swiped = true;
             Show(false);
             if (list != null && list.Scroll.Held) list.Scroll.Take(y, Clock());
+            else if (pressedName == null && !stopped) dragging = DragBegun(pressedArea, x, y);
             return;
         }
+        if (dragging) { Dragged(x, y); return; }
         if (list != null && list.Scroll.Drag(y, Clock())) ListMoved?.Invoke(pressedArea);
     }
 
@@ -397,7 +419,11 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public void MouseUp(double x, double y, bool shift)
     {
         if (!down) return;
+        if (dragging) Dragged(x, y);
         down = false;
+        EndDrag();
+        StopRepeat();
+        repeating = false;
         var area = pressedArea;
         string name = pressedName;
         bool tap = !swiped && !stopped && !acted && Near(x, y, downX, downY, M.Swipe);
@@ -418,7 +444,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
         var p = name == null ? null : area.At(downX, downY);
         if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
         if (placing != null && !area.Popup && p is not { Keeps: true, Off: false }) { Placed(area, p); return; }
-        if (p == null || p.Slide != null) return;
+        if (p == null) { Tapped(area, x, y); return; }
+        if (p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
         if (p.Tap != null && (p.Clicks || p.Kind is not (PhoneKind.Slot or PhoneKind.Field))) Click?.Invoke();
         p.Tap?.Invoke();
@@ -430,9 +457,27 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (!down) return;
         down = false;
+        EndDrag();
+        StopRepeat();
+        repeating = false;
         Show(false);
         if (pressedArea?.List is { } list) { list.Scroll.Cancel(); if (list.Scroll.Running) Wake(); }
         (pressedArea, pressedName) = (null, null);
+    }
+
+    /// <summary>A finger that already lies on an area goes on dragging there; letting it go is no tap.</summary>
+    protected void Carry(PhoneArea area, double x, double y)
+    {
+        Lose();
+        (down, swiped, pressedArea, pressedName, downX, downY) = (true, true, area, null, x, y);
+        dragging = DragBegun(area, x, y);
+    }
+
+    void EndDrag()
+    {
+        if (!dragging) return;
+        dragging = false;
+        DragEnded();
     }
 
     public void MouseGone() { }
@@ -440,7 +485,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public void RightUp(double x, double y) { }
     public void PressedOutside() { }
 
-    public bool Wheel(double x, double y, int notches)
+    public virtual bool Wheel(double x, double y, int notches)
     {
         Settle();
         if (AreaAt(x, y)?.List is not { } list || !list.View.Has(x, y) || list.Scroll.Max <= 0) return false;
@@ -470,13 +515,37 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         for (int i = 0; i < areas.Count; i++)
             if (areas[i].List is { } l && l.Scroll.Advance(dt)) ListMoved?.Invoke(areas[i]);
+        if (down && !swiped && !stopped && (!acted || repeatEnd != null) && pressedName != null) Repeat();
         if (down && !swiped && !stopped && !acted && pressedName != null)
         {
             double held = Clock() - downAt;
             if (held >= PressShown) Show(true);
-            if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { acted = true; Show(false); hold(); }
+            if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { (acted, LastTap) = (true, (downX, downY)); Show(false); hold(); }
         }
         if (noteLeft > 0 && (noteLeft -= dt) <= 0) { Note.Hidden = true; Mark(Note); }
+    }
+
+    void Repeat()
+    {
+        double now = Clock();
+        if (now < repeatAt) return;
+        var p = pressedPopup == popups && placing == null ? pressedArea.Find(pressedName) : null;
+        if (p?.Repeat == null || p.Off || p.Key != pressedKey) { StopRepeat(); return; }
+        if (!repeating) Click?.Invoke();
+        repeating = acted = true;
+        repeatEnd = p.RepeatEnd ?? Nothing;
+        repeatAt = now + RepeatEvery;      // one a frame at most: a standstill of the game adds none
+        p.Repeat();
+    }
+
+    static readonly Action Nothing = () => { };
+
+    void StopRepeat()
+    {
+        var end = repeatEnd;
+        repeatEnd = null;
+        end?.Invoke();
+        if (end != null) Show(false);
     }
 
     // ---- a place for what was chosen
@@ -547,7 +616,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     }
 
     /// <summary>What was said is over: something else begins.</summary>
-    void Hush()
+    protected void Hush()
     {
         noteLeft = 0;
         if (Note.Hidden) return;
@@ -563,7 +632,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
         int pitch = PhoneKit.LinePitch(size), w, h;
         void Wrap(double room)
         {
-            lines = Kit.Wrap(new[] { new PhoneRun(note, PhoneKit.White) }, size, room);
+            lines = new List<PhoneRun[]>();
+            foreach (string given in note.Split('\n')) lines.AddRange(Kit.Wrap(new[] { new PhoneRun(given, PhoneKit.White) }, size, room));
             double widest = 0;
             foreach (var l in lines) widest = Math.Max(widest, Kit.Width(l[0].Text, size));
             w = (int)Math.Ceiling(widest) + 2 * side;

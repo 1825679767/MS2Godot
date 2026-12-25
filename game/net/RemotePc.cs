@@ -682,7 +682,8 @@ public sealed partial class RemotePc : IRemotePc
     public float ClimbSpeedH => MoveConfig.ClimbVelocityH * 100f;
 
     /// <summary>The climb's wall tests on this body's rays and the field's cubes (the own player's grid).</summary>
-    ClimbProbe Probe => new(rayQ, Body.GetWorld3D().DirectSpaceState, Body.GetRid(), LiveSession.Instance?.OwnPlayer?.Cubes);
+    ClimbProbe Probe => new(rayQ, Body.GetWorld3D().DirectSpaceState, Body.GetRid(), LiveSession.Instance?.OwnPlayer?.Cubes, OnSurvivalField);
+    static bool OnSurvivalField => LiveSession.Instance is { GlobalSurvivalKind: not 0 };
     Vector3 WorldOf(System.Numerics.Vector3 feet) => Body.GlobalPosition + (G(feet) - Body.Position);
     static Vector3 GodotForward(float rotZ)
     {
@@ -736,7 +737,7 @@ public sealed partial class RemotePc : IRemotePc
         if (Platforms == null || !Body.IsInsideTree()) return false;
         var w = WorldOf(from);
         var to = w + (up ? Vector3.Up : Vector3.Down) * 50f;
-        if (rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, w, to, Body.GetRid(), ClimbProbe.ClimbGroups) is not { } h) return false;
+        if (rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, w, to, Body.GetRid(), ClimbProbe.GroupsOn(OnSurvivalField)) is not { } h) return false;
         var collider = GodotObject.InstanceFromId(h.ColliderId);
         if (!ColliderTags.Owner(collider, h.Shape, out ulong id, out int sub) || (id == hitOwner && sub == hitSub)) return false;
         var marker = Platforms.Find(ColliderTags.Of(collider, h.Shape).Breakable);

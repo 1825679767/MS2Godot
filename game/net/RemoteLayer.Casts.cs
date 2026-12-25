@@ -439,7 +439,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// The body's &lt;sequence&gt;.kf as an animation (the replay's SkillAnim), cached per gender and name and added
     /// once, under its own name, to the body's library that every PC of the gender shares.
     /// </summary>
-    (Godot.Animation an, string name) SkillAnim(byte gender, string seq)
+    internal (Godot.Animation an, string name) SkillAnim(byte gender, string seq)
     {
         if (skillAnims.TryGetValue((gender, seq), out var sk)) return sk;
         sk = default;

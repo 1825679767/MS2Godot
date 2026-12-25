@@ -44,6 +44,42 @@ public class TextFormatRangeTests
         Assert.That(tf.text, Is.EqualTo("say red words now"));
     }
 
+    /// <summary>What draws a field asks for the colour of each character, and first whether any has one.</summary>
+    [Test]
+    public void HtmlGivesEachCharacterItsColourUntilTheTextIsAnother()
+    {
+        var tf = Field("plain");
+        Assert.That(tf.HasColours, Is.False);
+        tf.htmlText = "say <font color=\"#808080\">gray</font> now";
+        Assert.That((tf.HasColours, tf.ColorOf(4), tf.ColorOf(7)), Is.EqualTo((true, (uint?)0x808080u, (uint?)0x808080u)));
+        Assert.That(tf.ColorOf(100), Is.Null);
+        tf.text = "other words";
+        Assert.That((tf.HasColours, tf.ColorOf(4)), Is.EqualTo((false, (uint?)null)));
+    }
+
+    /// <summary>What the user types has the field's own format, the characters around it keep theirs (StyledText::InsertString).</summary>
+    [Test]
+    public void AnEditKeepsTheFormatsOfTheOtherCharacters()
+    {
+        const uint Gray = 0x808080;
+        var tf = Field("");
+        tf.type = "input";
+        tf.htmlText = "a<font color=\"#808080\">bcd</font>e";
+        string Grays() => string.Concat(Enumerable.Range(0, tf.text.Length).Select(i => tf.ColorOf(i) == Gray ? 'g' : '-'));
+        tf.setSelection(0, 0); tf.TypeText("xy");
+        Assert.That((tf.text, Grays()), Is.EqualTo(("xyabcde", "---ggg-")));
+        tf.setSelection(4, 4); tf.TypeText("z");
+        Assert.That((tf.text, Grays()), Is.EqualTo(("xyabzcde", "---g-gg-")));
+        tf.Backspace();
+        Assert.That((tf.text, Grays()), Is.EqualTo(("xyabcde", "---ggg-")));
+        tf.setSelection(2, 4); tf.Delete();
+        Assert.That((tf.text, Grays()), Is.EqualTo(("xycde", "--gg-")));
+        tf.setSelection(2, 3); tf.TypeText("q");
+        Assert.That((tf.text, Grays()), Is.EqualTo(("xyqde", "---g-")));
+        tf.setSelection(0, 5); tf.Backspace();
+        Assert.That((tf.text, tf.HasColours), Is.EqualTo(("", false)));
+    }
+
     [Test]
     public void ReadModifyWriteTheKeywordPattern()
     {

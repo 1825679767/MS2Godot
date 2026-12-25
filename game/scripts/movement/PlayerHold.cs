@@ -113,13 +113,15 @@ public partial class Player
     /// <summary>
     /// StateHold::vfunc_5 (@0x1417cbe70, stateholddata.cpp:188-201): StopJump, the entry direction back (vfunc_21(m_kDir)),
     /// FUN_141676060(pos) (the fall start when none is kept), and SendRequestRideMode4 while the camera is not on the own
-    /// pc.
+    /// pc. The global client is done after the direction on a Mushking Royale field (IsSurvivalField): no fall start, and the
+    /// camera stays where it is without a mode 4.
     /// </summary>
     void HoldExit()
     {
         StopJump();
         FieldShadows.SetShadowEnabled(this, true);          // vfunc_31(true)
         yawDeg = FixRotZ(targetYawDeg = holdEntryYaw);   // vfunc_21 (stateholddata.cpp:193)
+        if (OnSurvivalGround) return;
         if (float.IsNaN(fallStartY)) fallStartY = GlobalPosition.Y;
         // the request is not sent by the load's entry (LoadEnter): the old body is dropped without this vfunc_5
         if (holdCameraOnRidee) { holdCameraOnRidee = false; HoldCameraOwn?.Invoke(); if (!loadEntry) HoldLeft?.Invoke(); }

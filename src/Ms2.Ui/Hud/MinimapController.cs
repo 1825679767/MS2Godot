@@ -549,6 +549,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         Notify();
         if (Host?.Entity == null) return;
+        if (Model.Field.HouseName.Length > 0) BuildUIData();
         bool sm = IsStreamerMode;
         for (int i = 0; i < others.Count; i++)
         {
@@ -995,7 +996,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         try
         {
             Host.Invoke("initData", Host.Obj(
-                ("fieldname", f.Name),
+                ("fieldname", FieldLabel),
                 ("minimize", Minimize),
                 ("fullmap", FullMap),
                 ("forceMinimize", force),
@@ -1064,12 +1065,20 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     /// <summary>Updates <see cref="ReportVisible"/> and re-runs <see cref="BuildUIData"/> when the movie is loaded so the
     /// house report button reflects a late LoadUgcMap / UgcMapHomeSet update.</summary>
-    public void SetReportVisible(bool visible)
+    public void SetReportVisible(bool visible) => SetHouse(Model.Field.HouseName, visible);
+
+    /// <summary>The house of the field, its name and its report button, when it comes after the window (a late LoadUgcMap).</summary>
+    public void SetHouse(string name, bool reportVisible)
     {
-        if (ReportVisible == visible) return;
-        ReportVisible = visible;
+        name ??= "";
+        if (ReportVisible == reportVisible && Model.Field.HouseName == name) return;
+        (ReportVisible, Model.Field.HouseName) = (reportVisible, name);
         if (Host?.Entity != null) BuildUIData();
     }
+
+    /// <summary>The name over the map: the house's, else the map's (CubeMapInformationService::FUN_1410c3330). A house is named by
+    /// a player, so streamer mode shows the map's name.</summary>
+    string FieldLabel => !IsStreamerMode && Model.Field.HouseName is { Length: > 0 } house ? house : Model.Field.Name;
     /// <summary>OnToggleMode (uiminimapentity.cpp:1239-1245, FUN_141a458d0 -> vfunc_63): fired after Minimize changes.</summary>
     public event Action<bool> ToggleModeChanged;
     /// <summary>OnCheckIcon (uiminimapentity.cpp:1264-1273): fired after a known m_showAttrs entry changes.</summary>

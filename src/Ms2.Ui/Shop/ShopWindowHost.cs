@@ -12,7 +12,7 @@ namespace Ms2.Ui.Shop;
 /// </summary>
 public sealed class ShopWindowHost : NativeWindowHost
 {
-    const double StageWidth = 1680, StageHeight = 1050;
+    internal const double StageWidth = 1680, StageHeight = 1050;
     const double TextX = 7, TextY = 6;
 
     readonly ShopController controller;
@@ -84,7 +84,7 @@ public sealed class ShopWindowHost : NativeWindowHost
                 or ShopPart.Pose or ShopPart.UnequipAll or ShopPart.MyEquip or ShopPart.MainItems or ShopPart.WornDelete:
                 return new(FingerHit.Target, FingerSpot.Plain);
             case ShopPart.ScrollUp or ShopPart.ScrollDown or ShopPart.Thumb or ShopPart.Track:
-                return new(Window.Answers(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+                return new(Window.Answers(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !Window.Answers(h));
             case ShopPart.Figure:
                 return new(FingerHit.None, FingerSpot.Turn);
             default:
