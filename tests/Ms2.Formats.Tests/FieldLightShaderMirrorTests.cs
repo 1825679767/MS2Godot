@@ -97,13 +97,15 @@ public class FieldLightShaderMirrorTests
         }
     }
 
-    /// <summary>character_lit writes its two light loops out the same way (ms2_char_lights, ms2_std_lights): every light read
-    /// with its own six rows, in order, each behind the count; no mask (a character takes every light).</summary>
-    [TestCase("ms2_char_lights", "ms2_char_light(p, n, v, ht, rim, {0}, diffuse, spec_light);")]
-    [TestCase("ms2_std_lights", "ms2_std_light(p, n, v, nis, {0}, diffuse, ambient, spec_light);")]
-    public void CharacterLoopsReadEveryLight(string loop, string call)
+    /// <summary>The character materials' two light loops are written out the same way: every light read with its own six rows,
+    /// in order, each behind the count. ms2_char_lights serves npcs (which take every light, mask 0) and placed models, so it
+    /// takes the mask of the lights the client does not affect with the mesh; ms2_std_lights is character_lit's alone and
+    /// has none.</summary>
+    [TestCase("ms2_char_light.gdshaderinc", "ms2_char_lights", "if ((off & {1}) == 0) {{ ms2_char_light(p, n, v, ht, rim, {0}, diffuse, spec_light); }}")]
+    [TestCase("character_lit.gdshader", "ms2_std_lights", "ms2_std_light(p, n, v, nis, {0}, diffuse, ambient, spec_light);")]
+    public void CharacterLoopsReadEveryLight(string file, string loop, string call)
     {
-        string src = Flat(GameFile("shaders", "character_lit.gdshader"));
+        string src = Flat(GameFile("shaders", file));
         int start = src.IndexOf($"void {loop}(", StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThanOrEqualTo(0), $"{loop} not found");
         int end = src.IndexOf(" void ", start + 1, StringComparison.Ordinal);   // the next function
@@ -112,9 +114,27 @@ public class FieldLightShaderMirrorTests
         for (int i = 0; i < MaxLights; i++)
         {
             string args = string.Join(", ", Enumerable.Range(0, Rows).Select(r => $"ms2_l{i}_{r}"));
-            expect.Append($"if (count < {i + 1}) {{ return; }} ").Append(string.Format(call, args)).Append(' ');
+            expect.Append($"if (count < {i + 1}) {{ return; }} ").Append(string.Format(call, args, 1 << i)).Append(' ');
         }
         Assert.That(body, Does.Contain(Flat(expect.ToString())), $"{loop}: every light 0-{MaxLights - 1} in order, each behind the count");
+    }
+
+    /// <summary>A placed model with a character material (type 1-3) takes the character light in field_lit, from the one include
+    /// the npc's shader reads (the client picks the light by the material's type, MS2StandardMaterial::Init @0x142754010).
+    /// The pixels are compared in game/tests/LightFormRenderCheck.cs (a scene that needs a display).</summary>
+    [Test]
+    public void PlacedModelsAndNpcsReadOneCharacterLight()
+    {
+        string builder = Flat(GameFile("scripts", "ModelBuilder.cs"));
+        foreach (string shader in new[] { "field_lit.gdshader", "character_lit.gdshader" })
+        {
+            string src = Flat(GameFile("shaders", shader));
+            Assert.That(src, Does.Contain("ms2_char_light.gdshaderinc"), shader);
+            Assert.That(src, Does.Contain("ms2_char_sun("), shader);
+            Assert.That(src, Does.Contain("ms2_char_lights("), shader);
+        }
+        Assert.That(builder, Does.Contain("if (m.TakesCharacterLight()) SetCharacterLight(sm, m);"), "the field material's own values");
+        Assert.That(builder, Does.Contain(Flat("static string CharacterDefines(ModelMesh m) => !m.TakesCharacterLight() ? \"\"")), "the field shader's form");
     }
 
     internal static string Flat(string s) => string.Join(" ", s.Split((char[])null!, StringSplitOptions.RemoveEmptyEntries));

@@ -26,7 +26,7 @@
 // Per-vertex or per-pixel (NiStandardMaterial::GenerateDescriptor, NiStandardMaterial.cpp:648-666): the lights are
 // evaluated per pixel (PERVERTEXFORLIGHTS 0) only when a light has a shadow map for the mesh (SHADOWMAPFORLIGHT), when
 // the material forces per-pixel lighting (MS2StandardMaterial::Init does that for the character types 1-3 alone,
-// ms2standardmaterial.cpp:1850-1851; field meshes are type 0), or when the mesh has a normal or parallax map with tangents
+// ms2standardmaterial.cpp:1850-1851; the CHARACTER form below), or when the mesh has a normal or parallax map with tangents
 // (NORMALMAPCOUNT / PARALLAXMAPCOUNT, set only with NORMAL_NBT, NiStandardMaterialDescriptor.cpp:695-728). Otherwise the
 // vertex shader lights the vertices and the pixel shader multiplies the interpolated colour by the textures. So a mesh lights
 // per pixel here only when the sun casts a shadow map (ms2_sun_shadow) that it receives (ms2_receive), or with pixel_lit;
@@ -39,6 +39,10 @@
 // between its first and last key over the controller's start..stop range, looping.
 // A sphere-mapped environment map (NiTextureEffect on the mesh's node or an ancestor) adds to the specular, and
 // MS2GlassMaterial turns that specular into opacity too (see fragment()).
+// CHARACTER: a placed model whose material is of type 1-3 (MeshDye.TakesCharacterLight; ModelBuilder.CharacterDefine). The
+// client picks the light fragment by the material alone (MS2StandardMaterial::HandleMS2Light, ms2standardmaterial.cpp:852-875),
+// so it takes MS2CharacterLight as an npc does: the sun's colours from the camera's side with the rim, the material's
+// specular, its normal map and the skin and hair terms, always per pixel (ms2_char_light.gdshaderinc).
 shader_type spatial;
 #include "res://shaders/ms2_lights.gdshaderinc"
 #include "res://shaders/ms2_lamps.gdshaderinc"
@@ -106,6 +110,10 @@ render_mode ambient_light_disabled, specular_disabled, MS2_CULL;
 // the forms that light: per vertex or per pixel (per_vertex() below)
 #if defined(LIT) || (defined(OWN_LIGHTS) && !defined(SHIMMER) && !defined(SHELL))
 #define LIGHTS
+#endif
+// the character light's form; a shadow caster draws no colour and keeps the plain one
+#if defined(CHARACTER) && defined(LIGHTS) && !defined(CASTER)
+#define CHAR_LIGHT
 #endif
 
 global uniform vec3 ms2_ambient;     // ambient light colour * dimmer
@@ -228,6 +236,9 @@ uniform float flip_period = 1.0;
 #include "res://shaders/field_morph.gdshaderinc"
 #define ALPHA_ANIM_TIME anim_time()
 #include "res://shaders/ms2_alpha_anim.gdshaderinc"
+#ifdef CHAR_LIGHT
+#include "res://shaders/ms2_char_light.gdshaderinc"
+#endif
 
 // Godot counts each varying as one of the device's slots whatever its size (ShaderLanguage: 32 on desktop Vulkan, of which
 // the forward renderers take 15 for their own; fragment-to-light varyings count too), so the vec2 and float ones are
@@ -272,9 +283,15 @@ instance uniform float ms2_receive = 1.0;
 #endif
 #endif
 #ifdef LIGHTS
+#ifdef CHAR_LIGHT
+// the normal and hair maps' frame, in the place of the per-vertex form's two colours, which this form never has
+varying vec3 world_tangent;
+varying vec3 world_binormal;
+#else
 // the per-vertex form: the lit colour and the same in the sun's full shadow, from the vertex shader
 varying vec3 vert_lit;
 varying vec3 vert_lit0;
+#endif
 #ifdef LAMP_TERM
 // the lamp shadows (game/scripts/LampShadows.cs, light() below): the colour without the sun before the lamps (linear), the
 // lamps' light added to it, the albedo they light (linear, times their dimmer) and the share of the colour the fog leaves
@@ -286,7 +303,9 @@ varying vec3 lamp_alb;
 
 // The lights are evaluated per vertex (PERVERTEXFORLIGHTS 1, see the top).
 bool per_vertex() {
-#ifdef OWN_LIGHTS
+#if defined(CHAR_LIGHT)
+	return false;   // types 1-3 force per-pixel lighting
+#elif defined(OWN_LIGHTS)
 	return !pixel_lit;   // no light of a model view has a shadow map
 #else
 	return !pixel_lit && (ms2_sun_shadow < 0.5 || ms2_receive < 0.5);
@@ -320,6 +339,34 @@ void ms2_light(vec3 p, vec3 n, vec3 amb, vec3 dif, out vec3 lit, out vec3 lit0) 
 #endif
 }
 
+#ifdef CHAR_LIGHT
+// MS2CharacterLight's sum at p for the mapped normal n: lit and lit0 as ms2_light gives them, the lights' specular
+// (before the material's) with and without the sun's, and the sun's intensity (half-lambert plus rim). fwd is the camera's
+// forward axis, v the direction to the camera. The field's lights take their own mask, the sun's shadow scales its diffuse,
+// skin and specular shares.
+void ms2_character(vec3 p, vec3 n, vec3 v, vec3 ht, vec3 fwd, vec3 amb, vec3 dif,
+		out vec3 lit, out vec3 lit0, out vec3 spec_lit, out vec3 spec_lit0, out float intensity) {
+	vec3 light_dir, rim_dir;
+	ms2_char_dirs(fwd, light_dir, rim_dir);
+	float rim, band, sun_spec;
+	ms2_char_sun(n, v, ht, light_dir, rim_dir, intensity, rim, band, sun_spec);
+#ifdef OWN_LIGHTS
+	spec_lit0 = vec3(0.0);
+	lit0 = emissive + own_dimmer * amb;
+	lit = lit0 + dif * (own_dimmer * (vec3(intensity) + sss_color * band));
+	spec_lit = vec3(own_dimmer * sun_spec);
+#else
+	vec3 field = ms2_own_light_at(p, n);
+	spec_lit0 = vec3(0.0);
+	ms2_char_lights(p, n, v, ht, rim, int(ms2_light_off), field, spec_lit0);
+	vec3 unsun = emissive + ms2_ambient * amb + dif * field;
+	lit = unsun + dif * (ms2_sun_color * (vec3(intensity) + sss_color * band) + ms2_sun_ambient * (1.0 - intensity));
+	lit0 = unsun + dif * ms2_sun_ambient;
+	spec_lit = spec_lit0 + ms2_sun_specular * sun_spec;
+#endif
+}
+#endif
+
 // The SPHERICAL texture effect uv (NiStandardMaterial::HandleTextureEffectUVSetGen): the world reflection
 // R = normalize(reflect(-(CameraPos - WorldPos), normalize(WorldNrm))) (CalculateViewVector, WorldReflect) projected by
 // the effect's world projection matrix (ProjectTextureCoordinates with SCM_OBJ_WORLDPROJECTIONTRANSFORM, made by
@@ -340,6 +387,10 @@ void vertex() {
 		mat4 f = bb_matrix(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX);
 		VERTEX = (f * vec4(VERTEX, 1.0)).xyz;
 		NORMAL = normalize(mat3(f) * NORMAL);
+#ifdef CHAR_LIGHT
+		TANGENT = normalize(mat3(f) * TANGENT);
+		BINORMAL = normalize(mat3(f) * BINORMAL);
+#endif
 	}
 	// the packed varyings are written whole: Godot reads a swizzle write as a use, and a varying may not be used in
 	// vertex() before it is assigned
@@ -358,7 +409,10 @@ void vertex() {
 #ifdef SHIMMER
 	shimmer_far = ms2_shimmer_far(MODEL_MATRIX[3].xyz);
 #endif
-#ifdef LIGHTS
+#if defined(CHAR_LIGHT)
+	world_tangent = (MODEL_MATRIX * vec4(TANGENT, 0.0)).xyz;
+	world_binormal = (MODEL_MATRIX * vec4(BINORMAL, 0.0)).xyz;
+#elif defined(LIGHTS)
 	vert_lit = vec3(0.0);
 	vert_lit0 = vec3(0.0);
 	if (per_vertex()) {
@@ -432,10 +486,37 @@ void fragment() {
 	// (TextureRGBSample) times the glossiness, the gloss map's rgb (HandleGlossMap; no gloss map: the env alone), times the
 	// first directional light's specular * dimmer (SCM_OBJ_SPECULAR, HandleMS2Light) when the pixel shader lights; added
 	// to the specular accumulator. Per-pixel lighting (a copy that receives the sun's shadow) has that light; per-vertex
-	// lighting (a blended copy that receives none) leaves it out. This shader draws no light specular (NiSpecularProperty) to add it to.
+	// lighting (a blended copy that receives none) leaves it out. The plain form draws no light
+	// specular (NiSpecularProperty) to add it to; the CHARACTER form adds its own (spec_lit).
 	vec3 spec = vec3(0.0);
+#ifdef CHAR_LIGHT
+	// the normal map's normal lights the character light and turns the reflection; the occlusion, sky and lamp terms
+	// below keep the mesh's own
+	vec3 char_n = normalize(world_normal);
+	vec3 char_tg = normalize(world_tangent), char_bn = normalize(world_binormal);
+	vec3 char_ht = ms2_char_hair(char_tg, char_bn, UV);
+	if (has_normal) {
+		char_n = ms2_char_normal(char_tg, char_bn, char_n, UV);
+	}
+	vec3 char_fwd = -INV_VIEW_MATRIX[2].xyz;
+#ifdef RT
+	vec3 char_v = normalize(mat3(INV_VIEW_MATRIX) * VIEW);
+	// a hit seen from elsewhere than the camera (a mirror, a bounce) is lit for the ray that sees it, as character_lit does
+	if (dot(normalize(world_pos - INV_VIEW_MATRIX[3].xyz), char_v) > -0.99999) {
+		char_fwd = -char_v;
+	}
+#else
+	vec3 char_v = normalize(INV_VIEW_MATRIX[3].xyz - world_pos);
+#endif
+	vec3 char_gloss = has_gloss && (specular_on || has_env) ? clamp(filter_sample(gloss_tex, 6, UV).rgb, 0.0, 1.0) : vec3(1.0);
+#endif
 	if (has_env) {
-		vec2 euv = env_sphere_uv(world_pos, world_normal, INV_VIEW_MATRIX[3].xyz, normalize(env_u_world), normalize(env_v_world));
+#ifdef CHAR_LIGHT
+		vec3 env_n = char_n;
+#else
+		vec3 env_n = world_normal;
+#endif
+		vec2 euv = env_sphere_uv(world_pos, env_n, INV_VIEW_MATRIX[3].xyz, normalize(env_u_world), normalize(env_v_world));
 #ifdef LIGHTS
 		if (per_vertex()) {
 			euv = env_uv;   // per-vertex lighting: the uv from the vertex shader
@@ -444,9 +525,13 @@ void fragment() {
 		euv = env_uv;
 #endif
 		spec = clamp(texture(env_tex, euv).rgb, 0.0, 1.0);
+#ifdef CHAR_LIGHT
+		spec *= char_gloss;
+#else
 		if (has_gloss) {
 			spec *= clamp(filter_sample(gloss_tex, 6, UV).rgb, 0.0, 1.0);
 		}
+#endif
 #ifdef LIGHTS
 		if (!per_vertex()) {
 #ifdef OWN_LIGHTS
@@ -476,14 +561,54 @@ void fragment() {
 	ALBEDO = clamp(dif * t.rgb, 0.0, 1.0);
 	ALPHA = clamp(a, 0.0, 1.0);
 #else
-	// Field meshes are MS2StandardMaterial type 0, whose light node is "MS2Light", not Gamebryo's "Light"
+	// The plain form is MS2StandardMaterial type 0, whose light node is "MS2Light" (types 1-3: ms2_character), not Gamebryo's "Light"
 	// (MS2StandardMaterial::HandleMS2Light, ms2standardmaterial.cpp:852-875). MS2Light (ms2materialnodelibrary.cpp:316-328)
 	// puts the light's ambient into the diffuse accumulator, not the ambient one:
 	// DiffuseAccumOut += LightDiffuse * LightIntensity * Attenuate; DiffuseAccumOut += LightAmbient * (1 - LightIntensity * Shadow)
 	// with LightIntensity = max(0, N.L) and Attenuate = Shadow for a directional light. Lit: sun * N.L + sun ambient * (1 - N.L);
 	// fully in shadow: sun ambient alone.
 	// lit0: the same colour fully in the sun's shadow (Shadow = 0)
-#if defined(LIT) && defined(RT) && !defined(ADD)
+#ifdef CHAR_LIGHT
+	// ColorBoost (HandleColorBoost, types 1-3 alone, ms2standardmaterial.cpp:652-662) scales the lit composite before the albedo
+	t.rgb *= color_boost;
+#if !(defined(LIT) && defined(RT) && !defined(ADD))
+	vec3 lit, lit0, spec_lit, spec_lit0;
+	float char_i;
+	ms2_character(world_pos, char_n, char_v, char_ht, char_fwd, amb, dif, lit, lit0, spec_lit, spec_lit0, char_i);
+	spec_lit *= mat_specular * char_gloss;
+	spec_lit0 *= mat_specular * char_gloss;
+#endif
+#endif
+#if defined(LIT) && defined(RT) && !defined(ADD) && defined(CHAR_LIGHT)
+	// character_lit's split for the path tracer: the light follows the camera, so it stays analytic in the emission (the
+	// traced sun leaves the mesh out, Field.KeyLitLayer), less the ambient share the traced sky stands for; the field's
+	// point lights and lamps are traced
+	{
+		vec3 ld, rd;
+		ms2_char_dirs(char_fwd, ld, rd);
+		float ki, krim, kband, kspec;
+		ms2_char_sun(char_n, char_v, char_ht, ld, rd, ki, krim, kband, kspec);
+		vec3 sky_part = (ms2_ambient * amb + ms2_sun_ambient * (1.0 - ki) * dif) * t.rgb;
+		vec3 full = emissive * t.rgb + sky_part + ms2_sun_color * (vec3(ki) + sss_color * kband) * dif * t.rgb;
+		vec3 extra = spec + ms2_sun_specular * kspec * mat_specular * char_gloss;
+		if (has_glow) {
+			extra += map_sample(glow_tex, 2, glow_uv).rgb;
+		}
+		if (night_glow.x > 0.0 && ms2_night_glow > 0.0) {
+			float nm = night_glow.y < 0.0 ? 1.0 : smoothstep(night_glow.y, night_glow.z, max(max(t.r, t.g), t.b));
+			extra += t.rgb * (night_glow.x * ms2_night_glow * nm);
+		}
+		EMISSION = max(ms2_rt_lin(full) - ms2_rt_lin(sky_part), vec3(0.0)) + ms2_rt_lin(extra);
+	}
+	EMISSION_INDIRECT = rt_lamp_part == 2 ? clamp(1.0 - ms2_night_glow, 0.0, 1.0) : (rt_lamp_part == 1 ? 0.0 : 1.0);
+	ALBEDO = clamp(ms2_rt_lin(dif * t.rgb), 0.0, 1.0);
+	ROUGHNESS = specular_on ? 0.6 : 1.0;
+	METALLIC = 0.0;
+	SPECULAR = 0.0;
+#ifdef BLEND
+	ALPHA = a;
+#endif
+#elif defined(LIT) && defined(RT) && !defined(ADD)
 	// Path traced: the albedo is lit by the field's traced lights (sun, map point and spot lights, the ambient as the
 	// sky, Field.Pt.cs); the material's own emissive, glow map and environment specular are emission. Linear outputs;
 	// the client fog is applied on the traced image (PtEncode), the hit shaders write no FOG.
@@ -530,6 +655,7 @@ void fragment() {
 	ALPHA = a;
 #endif
 #else
+#ifndef CHAR_LIGHT
 	vec3 lit, lit0;
 #ifdef LIGHTS
 	if (per_vertex()) {
@@ -538,6 +664,7 @@ void fragment() {
 	} else
 #endif
 	ms2_light(world_pos, normalize(world_normal), amb, dif, lit, lit0);
+#endif
 	vec3 c = lit * t.rgb;
 	vec3 c0 = lit0 * t.rgb;
 	float sky_keep = 1.0;   // the share the traced occlusion left of the ambient (the night's sky visibility takes it)
@@ -556,7 +683,11 @@ void fragment() {
 		if (all(lessThan(ao_p, textureSize(ms2_ao, 0)))) {
 			float occ = 1.0 - texelFetch(ms2_ao, ao_p, 0).r;
 			sky_keep = 1.0 - occ;
+#ifdef CHAR_LIGHT
+			float ao_ndl = min(char_i, 1.0);   // the sun's share here is the character light's intensity
+#else
 			float ao_ndl = max(dot(normalize(world_normal), -ms2_sun_dir), 0.0);
+#endif
 			vec3 amb0 = ms2_ambient * amb + dif * ms2_sun_ambient;
 			c -= occ * (amb0 - dif * ms2_sun_ambient * ao_ndl) * t.rgb;
 			c0 -= occ * amb0 * t.rgb;
@@ -578,7 +709,11 @@ void fragment() {
 		vec4 sky_v = texture(ms2_sky_vis, sky_p.xzy);   // the texture's depth is the field's height (SkySight: a slice a height)
 		float sky_open = clamp(sky_v.x + (2.0 / 3.0) * dot(sky_v.yzw, sky_n), 0.0, 1.0);
 		float sky_lose = ms2_sky_night * (1.0 - sky_open);
+#ifdef CHAR_LIGHT
+		float sky_ndl = min(char_i, 1.0);
+#else
 		float sky_ndl = max(dot(sky_n, -ms2_sun_dir), 0.0);
+#endif
 		vec3 sky_amb = ms2_ambient * amb + dif * ms2_sun_ambient;
 		vec3 sky_l = ms2_lamp_lin(c), sky_r = ms2_lamp_lin(c - sky_keep * (sky_amb - dif * ms2_sun_ambient * sky_ndl) * t.rgb);
 		c = ms2_lamp_gamma(sky_l - sky_lose * (sky_l - sky_r));
@@ -634,6 +769,10 @@ void fragment() {
 #endif
 	c += spec;
 	c0 += spec;
+#ifdef CHAR_LIGHT
+	c += spec_lit;
+	c0 += spec_lit0;
+#endif
 	// Height fog (mapxblock heightfog), the engine's CalculateHeightFog fragment (NiStandardMaterialNodeLibrary, MS2 patch):
 	// HeightFogOut = 1 above UpperZ, Weight * (z - LowerZ) / (UpperZ - LowerZ) + 1 - Weight between, 1 - Weight below LowerZ;
 	// ApplyFog then lerps from the fog colour to the colour by it. Weight = percentage / 100 (ApplyEffect::SetFogEffect,

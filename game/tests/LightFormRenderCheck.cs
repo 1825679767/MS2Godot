@@ -21,7 +21,10 @@ namespace Ms2Godot.Tests;
 /// <item>MS2AlphaBoostMaterial (the swap of a blended mesh at an opacity above 1): MS2Light, the colour times the opacity;</item>
 /// <item>an own light pair (PortraitView.OwnLights): type 0 takes the pair's direction, not the field's;</item>
 /// <item>through a field camera (Field.FogLayer) with the Godot environment fog on: the depth fog applied by the shader once,
-/// before the saturate, and no environment fog on top.</item>
+/// before the saturate, and no environment fog on top;</item>
+/// <item>the same mesh placed in a field (ModelBuilder.BuildMesh with the instance colour, field_lit): a type 1-3 material
+/// reads the npc's own pixel (the character light, its rim, ColorBoost, specular with the gloss map, skin band, normal map,
+/// environment map), since the client picks the light by the material alone; type 0 still reads MS2Light.</item>
 /// </list>
 /// The quad faces Godot +z (file -y) at the origin; the camera looks at it from +z, so the view vector is the normal.
 /// Quits with 0 when all hold, else 1.
@@ -77,6 +80,31 @@ public partial class LightFormRenderCheck : Node
         cam.LookAtFromPosition(at + (camPos ?? new Vector3(0, 0, 10)), at, Vector3.Up);
         cases.Add((name, vp, check));
         return root;
+    }
+
+    // a mesh as an npc's and as a placed model's, drawn from the same camera under the same fog: the two views must match
+    readonly List<(string Name, float Apart)> pairs = new();
+
+    /// <summary>Two views of a mesh made by <paramref name="make"/>: through the npc build and through the field build, both by
+    /// a field camera. <paramref name="apart"/>: the least green difference from the type 0 pixel, so that a pair both of
+    /// whose sides fell back to MS2Light fails too.</summary>
+    void Pair(string name, Func<ModelMesh> make, Vector3? camPos = null, Vector3 turn = default, float apart = 0.02f)
+    {
+        void Turn(Node3D n) => n.RotationDegrees = turn;
+        Turn(Model(name + "_npc", null, make(), camPos, fog: true));
+        foreach (var (tag, material) in new[] { ("_placed", (string)null), ("_type0", "MS2StandardMaterial") })
+        {
+            var m = make();
+            if (material != null) m.Material = material;
+            var holder = Model(name + tag, null, m, camPos, fog: true);
+            // the field's own build in the place of the npc's: no MaterialColor (alpha 0), the file's axes turned as the field's root does
+            foreach (var c in holder.GetChildren()) { holder.RemoveChild(c); c.QueueFree(); }
+            holder.AddChild(new MeshInstance3D { Mesh = mb.BuildMesh(m, skin: false, instanceColor: true, fieldColor: new Color(1, 1, 1, 0)), RotationDegrees = new Vector3(-90, 0, 0) });
+            Turn(holder);
+            // field_lit adds the sun's share in light(), by the field sun's shadow: a sun without a shadow map
+            holder.GetParent().AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, 30, 0) });
+        }
+        pairs.Add((name, apart));
     }
 
     /// <summary>
@@ -317,6 +345,27 @@ public partial class LightFormRenderCheck : Node
         up.RotationDegrees = new Vector3(-90, 0, 0);
         PortraitView.OwnLights(up, ownDir);
 
+        // models placed in a field with a character material: the npc's light
+        cache["tilt.dds"] = SolidTex(new Color(0.75f, 0.5f, 0.93f));   // a normal map leaning along the tangent
+        ModelMesh Char(string material, Action<ModelMesh> more = null)
+        {
+            var m = Quad(material, ambient: 0.5f, emissive: 0.1f, tex: "half.dds");
+            m.Tangents = new float[] { 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0 };
+            m.Binormals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 };
+            more?.Invoke(m);
+            return m;
+        }
+        void Shiny(ModelMesh m) { m.SpecularOn = true; m.Specular = new float[] { 1, 1, 1 }; m.Glossiness = 4; m.Textures["gloss"] = "half.dds"; }
+        Pair("pair_character", () => Char("MS2CharacterMaterial"));
+        Pair("pair_skin", () => Char("MS2CharacterSkinMaterial"));
+        Pair("pair_hair", () => Char("MS2CharacterHairMaterial"));
+        Pair("pair_boost", () => Char("MS2CharacterMaterial", m => m.ExtraFloats["ColorBoost"] = 2));
+        Pair("pair_specular", () => Char("MS2CharacterMaterial", Shiny));
+        Pair("pair_normal", () => Char("MS2CharacterMaterial", m => { Shiny(m); m.Textures["normal"] = "tilt.dds"; }));
+        Pair("pair_env", () => Char("MS2CharacterMaterial", m => { m.EnvMap = "env60.dds"; m.EnvU = new float[] { 1, 0, 0 }; m.EnvV = new float[] { 0, 0, 1 }; m.Textures["gloss"] = "half.dds"; }));
+        Pair("pair_rim", () => Char("MS2CharacterMaterial", m => { m.ExtraFloats["FresnelBoost"] = 5; m.ExtraFloats["FresnelExponent"] = 1; }), camPos, new Vector3(-90, 0, 0), 0.1f);
+        Pair("pair_blend", () => Char("MS2CharacterMaterial", m => { m.AlphaFlags = 0x10ED; }));
+
         for (int i = 0; i < 4; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var px = new Dictionary<string, Color>();
         foreach (var (name, vp, _) in cases) px[name] = vp.GetTexture().GetImage().GetPixel(Size / 2, Size / 2);
@@ -330,6 +379,14 @@ public partial class LightFormRenderCheck : Node
             var err = check(px[name]);
             GD.Print($"light_form_render: {name} {G(px[name]):F3} {(err == null ? "ok" : "FAIL")}");
             if (err != null) fails.Add($"{name}: {err}");
+        }
+        foreach (var (name, apart) in pairs)
+        {
+            Color a = px[name + "_npc"], b = px[name + "_placed"], c = px[name + "_type0"];
+            float d = Mathf.Max(Mathf.Abs(Lin(a.R) - Lin(b.R)), Mathf.Max(Mathf.Abs(Lin(a.G) - Lin(b.G)), Mathf.Abs(Lin(a.B) - Lin(b.B))));
+            bool ok = d <= 0.008f && Mathf.Abs(G(a) - G(c)) >= apart;
+            GD.Print($"light_form_render: {name} npc ({Lin(a.R):F3}, {G(a):F3}, {Lin(a.B):F3}) placed ({Lin(b.R):F3}, {G(b):F3}, {Lin(b.B):F3}) type 0 {G(c):F3} {(ok ? "ok" : "FAIL")}");
+            if (!ok) fails.Add($"{name}: a placed model's pixel is {d:F3} from the npc's (type 0 reads {G(c):F3}, the npc {G(a):F3})");
         }
         float off = G(px["boost_off"]), on = G(px["boost_on"]);
         // without the swap the mesh is type 1 (the character light); with it MS2Light times the opacity, at an

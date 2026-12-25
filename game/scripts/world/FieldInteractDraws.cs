@@ -1060,7 +1060,7 @@ public sealed class FieldInteractDraws
                     node.AddChild(new MultiMeshInstance3D { Multimesh = sm, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
                 continue;
             }
-            node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local });
+            node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local, Layers = 1u | Field.KeyLit(mesh) });
             if (built.Glow != null)
                 node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }

@@ -175,9 +175,9 @@ public class LampShadowSlotsTests
         // the drawn copies (opaque cells, blended objects, their per-object form) and the casters carry it
         foreach (string line in new[]
         {
-            "var node = new MultiMeshInstance3D { Name = $\"{name}_c{c}\", Multimesh = mm, Layers = LampShadows.StaticLayers,",
-            "var node = new MultiMeshInstance3D { Name = $\"{ents[0].ModelName}{mi++}\", Multimesh = mm, Layers = LampShadows.StaticLayers,",
-            "var on = new MultiMeshInstance3D { Name = $\"{ents[0].ModelName}{mi}_o{k}\", Multimesh = om, Layers = LampShadows.StaticLayers,",
+            "var node = new MultiMeshInstance3D { Name = $\"{name}_c{c}\", Multimesh = mm, Layers = LampShadows.StaticLayers | Field.KeyLit(mesh),",
+            "var node = new MultiMeshInstance3D { Name = $\"{ents[0].ModelName}{mi++}\", Multimesh = mm, Layers = LampShadows.StaticLayers | Field.KeyLit(mesh),",
+            "var on = new MultiMeshInstance3D { Name = $\"{ents[0].ModelName}{mi}_o{k}\", Multimesh = om, Layers = LampShadows.StaticLayers | Field.KeyLit(mesh),",
             "Layers = ownShadowFree ? 1u : LampShadows.StaticLayers,",
         })
             Assert.That(builder, Does.Contain(Flat(line)), line);

@@ -649,7 +649,7 @@ public sealed partial class FieldCubes : Node
             // per-cell twins only because a MultiMesh is culled as a whole)
             bool canCast = !mesh.AlphaBlendOn && !mesh.NoShadow;
             bool casts = shadows && canCast;
-            var colour = new MultiMeshInstance3D { Multimesh = mm, CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
+            var colour = new MultiMeshInstance3D { Multimesh = mm, Layers = 1u | Field.KeyLit(mesh), CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
             if (canCast) colour.SetMeta(CubeCanCastMeta, true);
             node.AddChild(colour);
             fadeDraws?.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = mesh, Parent = node, Caster = canCast ? colour : null });
