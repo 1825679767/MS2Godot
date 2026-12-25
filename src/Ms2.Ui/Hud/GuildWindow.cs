@@ -57,7 +57,7 @@ public struct GuildPart
 /// (<see cref="GuildWindowState"/> holds what they show). It has no engine reference: the canvas reads it, <see cref="GuildWindowHost"/>
 /// feeds it. The numbers are the places of the player's file (symbol guild_dialog and those of its pages).
 /// </summary>
-public sealed class GuildWindow : GuildWindowState, IDrawnWindow
+public sealed partial class GuildWindow : GuildWindowState, IDrawnWindow
 {
     public const double Width = 780, Height = 717, BarHeight = 55;
     /// <summary>Where the pages have their corner.</summary>
