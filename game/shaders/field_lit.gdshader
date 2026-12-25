@@ -126,6 +126,13 @@ uniform float own_dimmer = 0.9;
 
 uniform sampler2D base_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dark_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+#ifdef DYE
+// the dye of a character material on a field mesh (ModelMesh.DyeMap): the control map's weights and the mesh's OverrideColor0..2
+uniform sampler2D ctrl_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 color0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 color1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 color2 = vec3(0.0, 0.0, 1.0);
+#endif
 uniform bool has_tex = false;
 uniform bool has_dark = false;
 uniform sampler2D decal_tex : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -397,6 +404,11 @@ void fragment() {
 		vec4 d = map_sample(decal_tex, 3, decal_uv);
 		t.rgb = mix(t.rgb, d.rgb, d.a);
 	}
+#ifdef DYE
+	// MS2StandardMaterial::HandleColorOverride (ms2standardmaterial.cpp:85-110), as character_lit's
+	vec4 ctrl = filter_sample(ctrl_tex, 7, UV);
+	t.rgb = mix(t.rgb, color0 * ctrl.r + color1 * ctrl.g + color2 * (1.0 - ctrl.r), ctrl.a);
+#endif
 	if (has_dark) {
 		t.rgb *= sample_slot(dark_tex, 1, dark_uv).rgb;
 	}

@@ -385,6 +385,11 @@ public sealed class ModelMesh
     /// <summary>The material the mesh draws with: MS2AlphaBoostMaterial where <see cref="AlphaBoost"/>
     /// swapped it, else <see cref="Material"/> (null: the renderer's default NiStandardMaterial).</summary>
     public string ActiveMaterial => AlphaBoost ? "MS2AlphaBoostMaterial" : Material;
+    /// <summary>The dye control map of a mesh whose material recolours its base map with OverrideColor0..2: custom map 0 (or the one
+    /// ColorOverrideMapIndex names) under a material of type 1-3 (MS2StandardMaterial::HandleColorOverride, ms2standardmaterial.cpp:85-110,
+    /// called for those types alone, :673-674). Null: no dye.</summary>
+    public string DyeMap => ModelData.StandardMaterialType(ActiveMaterial) is >= 1 and <= 3
+        ? Textures.GetValueOrDefault("shader" + ExtraInts.GetValueOrDefault("ColorOverrideMapIndex", 0)) : null;
     public Dictionary<string, float> ExtraFloats = new();      // NiFloatExtraData by name (FresnelBoost, ColorBoost, ...)
     public Dictionary<string, float[]> ExtraColors = new();    // NiColorExtraData by name, rgba (OverrideColor0..2, ...)
     public Dictionary<string, int> ExtraInts = new();          // NiIntegerExtraData by name (ColorOverrideMapIndex, ...)
