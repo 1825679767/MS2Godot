@@ -106,8 +106,8 @@ public class PoolThreadEngineCallTests
             "PackSet reads: no engine), published through Lazy entries; the string language (an options read) is taken on the " +
             "main thread first (Field), a failed build is dropped and built again at the window's open, and the warnings go " +
             "through EngineCalls"),
-        new("scripts/NavDebug.cs", "FieldNavigation.Load(", null,
-            "Ms2.Navigation (no engine); the folder is globalized on the main thread"),
+        new("scripts/NavDebug.cs", "FieldNavigation.Build(", null,
+            "Ms2.Navigation (no engine)"),
         new("ui/TooltipLayer.cs", "layerModel.Tables.WarmMovies", null,
             "GameTables.WarmMovies, the indexes of the movie and image archives before the first item tooltip that names a film or a " +
             "picture: PackSet lookups only (it takes calls from any thread), no engine; the one field it sets is the data's region, " +

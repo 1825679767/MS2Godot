@@ -242,7 +242,6 @@ public partial class SetupScreen : Control
     {
         var data = Settings.DataDir;
         var nif = Settings.NifXml;
-        var navDir = ProjectSettings.GlobalizePath("user://navmesh");
         var servers = new UiCode.ServerFolders(ProjectSettings.GlobalizePath("user://" + Ms2.Ui.Launch.ServerList.DefaultFileName), Settings.CommonDataDir);
         if (backdrop == null)
         {
@@ -341,18 +340,6 @@ public partial class SetupScreen : Control
                     else if (Ui.PerfLog.On) EngineCalls.Print($"lamp heads: all {rep.Held} current, checked in {rep.Seconds * 1000:F1} ms");
                 }
                 catch (System.Exception e) { EngineCalls.Warn("lamp head build failed: " + e.GetBaseException().Message); }
-            // the start field's navmesh, once per install (NavConfig.Version): else the first session builds it while it plays
-            if (packs != null)
-                try
-                {
-                    uiPhase = "Building the start field's navigation";
-                    var sw = System.Diagnostics.Stopwatch.StartNew();
-                    long b0 = System.GC.GetTotalAllocatedBytes();
-                    double s = NavDebug.BuildStart(packs, nif, navDir);
-                    if (s >= 0) EngineCalls.Print($"navmesh {Field.StartField} built in {s:F1} s");
-                    else if (Ui.PerfLog.On) EngineCalls.Print($"navmesh {Field.StartField}: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms, {(System.GC.GetTotalAllocatedBytes() - b0) >> 10} KB allocated");
-                }
-                catch (System.Exception e) { EngineCalls.Warn("navmesh build failed: " + e.GetBaseException().Message); }
             try { UiCode.NoteUse(data, servers); }
             catch (System.Exception e) { EngineCalls.Warn("per-install files: the folder's use is not noted: " + e.GetType().Name); }
             return r;

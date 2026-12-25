@@ -188,7 +188,7 @@ them. CI (`.github/workflows/ci.yml`) builds on .NET 8 and 10 and runs the suite
 | `src/Ms2.Quest` | quest conditions, quest marks and field missions |
 | `src/Ms2.Audio` | sound banks, music and sound decoding |
 | `src/Ms2.Video` | USM movie and MPEG-1 decoding |
-| `src/Ms2.Navigation`, `src/DotRecast.Recast` | the field navigation mesh |
+| `src/Ms2.Navigation`, `src/DotRecast.Recast` | the field navigation mesh of the debug view (F9) |
 | `src/Ms2.Devtools` | the in-game debug endpoint |
 | `game/` | the Godot project: flow, field, player, UI drawing |
 | `engine/` | the patched engine build, the denoiser plugin, the web page host, the Satori GC pins |
