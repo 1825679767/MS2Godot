@@ -7,7 +7,7 @@ namespace Ms2.Ui.Hud;
 /// The character window drawn by the engine (one's own and another player's), on the stage of the dialogs
 /// (<see cref="NativeWindowHost"/>). What the window reports reaches <see cref="MyInfoController"/> as the movie's callbacks do.
 /// </summary>
-public sealed class CharacterWindowHost : NativeWindowHost
+public sealed partial class CharacterWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1600, StageHeight = 800;
 

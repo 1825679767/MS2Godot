@@ -222,6 +222,15 @@ public sealed partial class MessageBoxContent
     /// <summary>The buttons under the number: the least, one more, ten more, a hundred more, the most.</summary>
     public const int Steps = 5;
     public string StepLabel(int at) => L(at switch { 0 => "$s_msgbox_min", 4 => "$s_msgbox_max", _ => "$s_msgbox_addsome" + at });
+
+    /// <summary>One more or less, for the pad's left and right.</summary>
+    public void StepBy(int by)
+    {
+        if (!Open || !Counts) return;
+        SetAmount(Amount + by);
+        EntrySet?.Invoke(0);
+    }
+
     public void Step(int at)
     {
         if (!Open || !Counts) return;

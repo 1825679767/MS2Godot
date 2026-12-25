@@ -2092,9 +2092,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     void SellItemConfirmedStep(Item item, int count)
     {
         if (item == null || Model == null) return;
-        long total = SellPriceOf(item) * count;
-        bool ask = item.Rarity > (Shop()?.IsGms2 == true ? 2 : 3) || item.Data.HasSkinType || total >= Model.Tables.ShopSellConfirmPrice;
-        if (ask)
+        if (SellAsksOnce(item, count))
         {
             var box = MessageBoxQueue.Create(0x11, Model.Tables.Common(0x28c), null, $"{SellConfirmBox},{count}");
             box.ItemUid = item.Uid;
@@ -2115,6 +2113,14 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             Shop()?.RequestSellItem(item, count);
         }
     }
+
+    bool SellAsksOnce(Item item, int count) =>
+        item.Rarity > (Shop()?.IsGms2 == true ? 2 : 3) || item.Data.HasSkinType || SellPriceOf(item) * count >= Model.Tables.ShopSellConfirmPrice;
+
+    /// <summary>The click sells this item without any question: one plain cheap piece, or an item with a time limit
+    /// (<see cref="TrySellItem"/>, <see cref="ShowSellDialog"/>).</summary>
+    public bool SellsUnasked(Item item) => item != null && Model != null
+        && (ShiftHeld() || ItemTradeRules.HasPeriod(item) || item.Count <= 1 && QuestLinks(item).Count == 0 && !SellAsksOnce(item, 1));
 
     /// <summary>FUN_141a002b0 (uimessagebox.cpp:2390; the sell, sell confirm and drop boxes' yes): uid 0 passes; otherwise
     /// 1 &lt;= count &lt;= item.Count, else notice 0xee formatted with (1, have) and returns false.</summary>

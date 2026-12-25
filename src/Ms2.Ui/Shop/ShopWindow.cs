@@ -58,7 +58,7 @@ public sealed class ShopWorn
 /// The npc shop without its movie: what it shows, what the mouse is on and what a click asks of <see cref="ShopController"/>. It
 /// knows nothing of drawing: a canvas takes what changed (<see cref="TakeDirty"/>, <see cref="TakeCells"/>).
 /// </summary>
-public sealed class ShopWindow : IShopWindow, IDrawnWindow
+public sealed partial class ShopWindow : IShopWindow, IDrawnWindow
 {
     const uint AllCells = (1u << ShopLayout.Cells) - 1;
 
