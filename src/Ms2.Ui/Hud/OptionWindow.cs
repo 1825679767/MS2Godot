@@ -506,6 +506,13 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     {
         MouseMove(x, y);
         var h = hover;
+        if (FinishComposing(FieldAt(h)))
+        {
+            // the filter knows more now: the row of the key list that was aimed at may be another key's
+            if (h.Part is OptionSpot.Cell or OptionSpot.Unbind) { FocusField(null); return; }
+            MouseMove(x, y);
+            h = hover;
+        }
         (openedBefore, hitsBefore) = (menuOf, menuHits);
         if (h.Part < OptionSpot.Menu) CloseMenu();
         if (h.Part != OptionSpot.Cell) Form.LeaveCell();
@@ -731,6 +738,18 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         OptionSpot.Row when Rows[h.Index] is { Kind: OptionKind.Input, Takes: true } c => FieldOf(c),
         _ => null,
     };
+
+    /// <summary>Puts what an input method is composing in a field into its text.</summary>
+    public Action<NativeTextField> FinishTyping;
+
+    /// <summary>The syllable being composed belongs to what is looked for: a press beside the field ends it. True when there was one.</summary>
+    bool FinishComposing(NativeTextField to)
+    {
+        var from = search is { Composing: true } ? search : filter is { Composing: true } ? filter : null;
+        if (from == null || from == to) return false;
+        FinishTyping?.Invoke(from);
+        return true;
+    }
 
     void FocusField(NativeTextField to)
     {

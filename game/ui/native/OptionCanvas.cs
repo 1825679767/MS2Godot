@@ -45,6 +45,7 @@ public sealed partial class OptionCanvas : NativeWindowCanvas
         : base(Movie, host, host.Window, assets, art, image, missing)
     {
         (this.host, win) = (host, host.Window);
+        win.FinishTyping = As3View.FinishComposition;
         Name = NodeName;
     }
 

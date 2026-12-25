@@ -199,6 +199,40 @@ public partial class OptionWindowTests
         Assert.That(w.MenuText(0), Is.EqualTo("words of s_ms2godot_option_no_match"));
     }
 
+    /// <summary>The last syllable is still being composed when the button of the search or a key of the filtered list is pressed: it
+    /// belongs to what is looked for. The list under the mouse is another one then, so no key of it is taken up.</summary>
+    [Test, GameData]
+    public void WhatIsBeingComposedIsLookedForToo()
+    {
+        var b = Open(features: true);
+        var comp = new ImeComposition();
+        b.W.FinishTyping = f => f.Finish(comp);
+        string text = b.Form.Read(b.W.Rows.First(c => c.Kind == OptionKind.Check && c.Takes && c.Label.Length > 0).Label);
+        void Compose(NativeTextField f, string end)
+        {
+            f.Pens = t => Enumerable.Range(0, t.Length + 1).Select(i => i * 8.0).ToArray();
+            f.Focus(true);
+            comp.Update(end, end.Length, 0);
+            f.Update(comp);
+            Assert.That(f.Composing);
+        }
+        b.W.SearchField.SetText(text[..^1]);
+        Compose(b.W.SearchField, text[^1..]);
+        var go = OptionWindow.GoBox;
+        b.W.MouseDown(go.X + go.Width / 2, go.Y + go.Height / 2);
+        b.W.MouseUp(go.X + go.Width / 2, go.Y + go.Height / 2, false);
+        Assert.That((b.Form.Query, b.W.SearchField.Focused, comp.Active), Is.EqualTo((text, false, false)));
+
+        b.Show(b.P.Tabs.Keys.First(t => { b.Show(t); return b.W.OnKeys; }));
+        int all = b.W.Page.KeyRows.Count;
+        string name = b.Form.Read(b.W.Page.KeyRows[^1].Label);
+        Compose(b.W.FilterField, name);
+        var cell = b.W.Box(new(OptionSpot.Cell, b.W.Scroll.First * 4));
+        b.W.MouseDown(cell.X + 5, cell.Y + 5);
+        b.W.MouseUp(cell.X + 5, cell.Y + 5, false);
+        Assert.That((b.W.FilterField.Text, b.W.FilterField.Focused, b.W.Page.KeyRows.Count < all, b.Form.Cell == null), Is.EqualTo((name, false, true, true)));
+    }
+
     /// <summary>A key table with one skill slot that has a key or none.</summary>
     sealed class OneSlot : IKeyTable
     {
