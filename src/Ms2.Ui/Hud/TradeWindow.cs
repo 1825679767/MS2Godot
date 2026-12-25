@@ -28,6 +28,8 @@ public abstract class TradeState : ITradeWindow
     /// <summary>My mesos are another number by typing, and are done with: the last gives false when the number was refused.</summary>
     public Action MesoTyped;
     public Func<bool> MesoDone;
+    /// <summary>The mesos the player has besides those laid in.</summary>
+    public Action<long> OwnedChanged;
     /// <summary>A slot was filled again.</summary>
     public Action Filled;
 
@@ -106,7 +108,9 @@ public abstract class TradeState : ITradeWindow
     public bool ChangedMeso => (changed & MesoBit) != 0;
     public bool AnyChanged => changed != 0;
 
-    public void MarkChanged(int slot)
+    public void SetOwned(long mesos) => OwnedChanged?.Invoke(mesos);
+
+    public virtual void MarkChanged(int slot)
     {
         changed |= slot < 0 ? MesoBit : 1 << slot;
         if (slot >= 0) MarkSlot(slot);
@@ -147,7 +151,7 @@ public abstract class TradeState : ITradeWindow
 
     public virtual void SlotChanged(bool mine, int slot)
     {
-        if (mine) removing &= ~(1 << slot);
+        if (mine) { removing &= ~(1 << slot); Adding = false; }
         MarkSlot(Numbered(mine, slot));
         Filled?.Invoke();
     }
@@ -164,6 +168,10 @@ public abstract class TradeState : ITradeWindow
         Await();
         Report("notifySlotUse", [BindingOf(slot), 1]);
     }
+
+    /// <summary>An item of the bag is on its way into my side: the next one waits, for its slot is known only with the answer.</summary>
+    public bool Adding { get; private set; }
+    public void AddBegan() { Adding = true; Await(); }
 
     /// <summary>Puts the item into the chat line, from either side.</summary>
     public void Link(int slot) { if (ItemIn(slot) != 0) Report("notifySlotShiftClick", [BindingOf(slot)]); }
@@ -197,10 +205,26 @@ public abstract class TradeState : ITradeWindow
         };
     }
 
+    string mesoText = "0";      // without a field to type in
     public string MesoText
     {
-        get => Meso?.Text ?? "0";
-        set { if (Meso != null && Meso.Text != value) { Meso.SetText(value ?? "0"); Mark(TradeDirty.Mesos); } }
+        get => Meso?.Text ?? mesoText;
+        set
+        {
+            if (MesoText == value) return;
+            if (Meso != null) Meso.SetText(value ?? "0"); else mesoText = value ?? "0";
+            Mark(TradeDirty.Mesos);
+        }
+    }
+
+    /// <summary>A number that was asked for elsewhere: checked and sent as a typed one.</summary>
+    public void GiveMeso(long mesos)
+    {
+        string text = NumberText.Group(mesos.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (!Editable || text == MesoText) return;
+        MesoText = text;
+        MesoTyped?.Invoke();
+        MesoDone?.Invoke();
     }
 
     public void SetMesoMax(int chars) { mesoMax = chars; if (Meso != null) Meso.Field.maxChars = chars; }
@@ -294,18 +318,18 @@ public abstract class TradeState : ITradeWindow
 
     public void AnswerCame()
     {
-        lockOut = ConfirmOut = false;
+        lockOut = ConfirmOut = Adding = false;
         removing = 0;
         Mark(TradeDirty.Buttons | TradeDirty.Mesos);
     }
 
     void Await() { waited = 0; WaitBegan(); }
     /// <summary>An answer is waited for that some servers do not give: the button comes back by itself.</summary>
-    protected bool Awaits => lockOut || removing != 0;
+    protected bool Awaits => lockOut || removing != 0 || Adding;
     protected void PassTime(double dt)
     {
         if (!Awaits || (waited += dt) < LongestWait) return;
-        (lockOut, removing) = (false, 0);
+        (lockOut, removing, Adding) = (false, 0, false);
         Mark(TradeDirty.Buttons | TradeDirty.Mesos);
     }
 }

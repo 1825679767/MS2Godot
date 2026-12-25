@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The trade window drawn by the engine, over its real controller: every press sends what it stands for once, what the partner
 /// changes takes the locks away and is marked, and nothing of an open trade is lost when the window becomes another one.</summary>
 [DataFixture]
-public class TradeWindowTests
+public partial class TradeWindowTests
 {
     static Item Offered(long uid, uint count = 1)
     {

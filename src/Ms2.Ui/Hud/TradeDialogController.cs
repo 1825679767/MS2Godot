@@ -448,7 +448,14 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     // ---- the mesos ---------------------------------------------------------------------------------------------------
 
     /// <summary>SetMyMeso @0x141b27d90: m_nMyMeso = min(mesos, TradeMaxMeso).</summary>
-    void SetMyMeso(long meso) => myMeso = Math.Min(meso, MaxMeso);
+    void SetMyMeso(long meso)
+    {
+        myMeso = Math.Min(meso, MaxMeso);
+        Native?.SetOwned(Owned);
+    }
+
+    /// <summary>The most mesos that can be laid in.</summary>
+    public long MostMesos => myMeso;
 
     /// <summary>vfunc_oa0_11 @0x141b28440 (the meso status): SetMyMeso(the mesos sent last + the owned mesos).</summary>
     public override void OnStatus(StatusEvent e)

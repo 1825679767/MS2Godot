@@ -25,6 +25,8 @@ public interface ITradeWindow
     /// <summary>What stands in my meso field, and the most characters it takes.</summary>
     string MesoText { get; set; }
     void SetMesoMax(int chars);
+    /// <summary>The mesos the player has besides those laid in.</summary>
+    void SetOwned(long mesos) { }
     /// <summary>The mesos the server says a side offers, grouped.</summary>
     void SetSideMeso(bool mine, string text);
     /// <summary>A slot is filled again.</summary>

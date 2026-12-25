@@ -714,6 +714,7 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneSkills();
         RelayoutPhoneShop();
         RelayoutPhoneMail();
+        RelayoutPhoneTrade();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -1980,7 +1981,7 @@ public partial class HudScene : Node, IUiStageHost
             UpperHpBar = TargetBar,
             TickMs = () => (uint)Time.GetTicksMsec(),
             IsClassicBanners = () => Settings.ClassicSystemBanners,
-            SaidByWindow = SayInPhoneShop,
+            SaidByWindow = text => SayInPhoneShop(text) || SayInPhoneTrade(text),
         };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
         SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
@@ -7105,6 +7106,7 @@ public partial class HudScene : Node, IUiStageHost
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
         if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }     // it covers the screen and sells from the bag inside it
+        if (PhoneTrade is { } offers) { ShowShopBag(c, offers); return; }
         BindBoxAnswers();
         if (PhoneBagSet() is { } phone) { ShowPhoneBag(c, phone); return; }
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one

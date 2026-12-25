@@ -131,7 +131,7 @@ public partial class HudScene
         tradeMovie = NewTradeView(c);
         GD.Print($"trade: load={tradeMovie.Loaded} in {t.ElapsedMilliseconds} ms with {book.PartnerName}");
         uiRoot.AddChild(tradeMovie);
-        c.PlaceBesideInventory();
+        ShowTradeBag();
     }
 
     void DropTradeView()

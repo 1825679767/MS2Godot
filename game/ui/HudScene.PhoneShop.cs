@@ -19,11 +19,13 @@ public partial class HudScene
 
     /// <summary>The server's refusal of a purchase or sale is said beside the button that was pressed: the line for it is small and lies
     /// over the shop's tabs. False when the shop is not in front.</summary>
-    bool SayInPhoneShop(string text)
+    bool SayInPhoneShop(string text) => PhoneShop is { } open && SayInPhone(shopMovie, open, text);
+
+    /// <summary>Says it in a phone window with the bag inside; false when another window lies over it.</summary>
+    bool SayInPhone(MovieDialog movie, Ms2.Ui.Phone.PhoneWindow open, string text)
     {
-        if (PhoneShop is not { } open) return false;
         foreach (var d in MovieDialog.Open)
-            if (d != shopMovie && d != inventoryMovie && !d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } && d.IsGreaterThan(shopMovie)) return false;
+            if (d != movie && d != inventoryMovie && !d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } && d.IsGreaterThan(movie)) return false;
         open.Say(Ms2.Ui.Phone.PhoneMarkup.Text(text));
         return true;
     }
@@ -55,8 +57,8 @@ public partial class HudScene
         return view == null ? null : CreateInventoryController(live, view);
     }
 
-    /// <summary>The bag's controller for the shop's page: open as a dialog without a picture, so that it follows the bag as ever.</summary>
-    void ShowShopBag(InventoryController c, PhoneShopWindow win)
+    /// <summary>The bag's controller for the page of the shop or the trade: open as a dialog without a picture, so that it follows the bag as ever.</summary>
+    void ShowShopBag(InventoryController c, IPhoneBagPage win)
     {
         if (c == null) return;
         DropPhoneBag();

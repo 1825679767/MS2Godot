@@ -12,7 +12,7 @@ namespace Ms2.Ui.Shop;
 /// checks and packets are the same ones. A tap on a product only chooses it; its button buys. PhoneShopWindow.Goods.cs has the lists,
 /// PhoneShopWindow.Sheet.cs the details and what costs money.
 /// </summary>
-public sealed partial class PhoneShopWindow : PhoneWindow
+public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
 {
     /// <summary>The window's width at the size the layout is given in.</summary>
     public const int LayoutWidth = 2826;
