@@ -9,22 +9,25 @@ public static class OldNpcBakes
     const string Stamp = "npcbakes.stamp", Bake = "animbake-", PlayerBake = "animbake-pc-";
 
     /// <summary>Removes them from the per-install folders under <paramref name="root"/>; a start after that finds none. The player
-    /// bodies' own bakes stay. The stamp goes first: with it an earlier version would take a half emptied folder for whole.
-    /// The files removed.</summary>
+    /// bodies' own bakes stay, and so does what a linked folder holds: that is somewhere else, and may be another's. The stamp goes
+    /// first: with it an earlier version would take a half emptied folder for whole. What cannot be removed now (another client has
+    /// it open) is left for the next start. The files removed.</summary>
     public static int Remove(string root)
     {
         if (!Directory.Exists(root)) return 0;
         int gone = 0;
-        foreach (var dir in Directory.GetDirectories(root))
+        foreach (var dir in new DirectoryInfo(root).GetDirectories())
         {
-            File.Delete(Path.Combine(dir, Stamp));
-            foreach (var f in Directory.EnumerateFiles(dir, Bake + "*"))
-            {
-                if (Path.GetFileName(f).StartsWith(PlayerBake, StringComparison.Ordinal)) continue;
-                File.Delete(f);
-                gone++;
-            }
+            if (dir.LinkTarget != null || !Deleted(Path.Combine(dir.FullName, Stamp))) continue;
+            foreach (var f in Directory.GetFiles(dir.FullName, Bake + "*"))
+                if (!Path.GetFileName(f).StartsWith(PlayerBake, StringComparison.Ordinal) && Deleted(f)) gone++;
         }
         return gone;
+    }
+
+    static bool Deleted(string file)
+    {
+        try { File.Delete(file); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 }
