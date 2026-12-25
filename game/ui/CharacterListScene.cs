@@ -495,8 +495,8 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
     public static MovieDialog OpenList(UiAssets assets, CharacterListController controller, Vector2 window)
     {
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the character list runs interpreted");
-        var model = new UiModel(GameTables.Shared(assets.Packs, assets.Language)) { OpenExternalWeb = WebBrowser.OpenExternal };
-        return new MovieDialog(assets, controller, StreamerView.Model(model), window);
+        var model = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)) { OpenExternalWeb = WebBrowser.OpenExternal });
+        return new MovieDialog(assets, controller, model, window);
     }
 
     /// <summary>The select preview's equipment applier. The preview is a full MyPC (unit_14107ac30_tcreatecharinfo.cpp:364-439),
