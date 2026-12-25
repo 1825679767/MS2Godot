@@ -337,8 +337,8 @@ public sealed class HighlightGameMenuController : UiController
     /// FUN_140c237a0 (:709): the scroll and target are reset; the scroll is the first bag item of <see cref="ScrollIds"/>
     /// (in order), an EnchantScroll item whose scroll row (the function's first argument) exists. The targets are bag tab
     /// 0, then the worn items of layer 0: required level 50 or more, rarity 3, an equip subtype the scroll lists, enchantable
-    /// (CItemEnchantLimitTable::CanEnchant) and an enchant level under the scroll's grade (the stable flag FUN_140527030 is
-    /// always 0). The first keeps the scroll and target uids.
+    /// (CItemEnchantLimitTable::CanEnchant) and an enchant level under the scroll's grade, and not damaged
+    /// (FUN_140527030). The first keeps the scroll and target uids.
     /// </summary>
     bool HasEnchantTarget()
     {
@@ -373,7 +373,7 @@ public sealed class HighlightGameMenuController : UiController
         if (e.Rarity != 3) return false;                      // ToItem keeps the record's rarity
         if (!Lists(ench.Slots, (uint)d.EquipSubtype)) return false;
         if (Model?.Tables.ItemOptions.CanEnchant(d, e.ExpiryTime, e.LimitBreak.Level, e.Enchant.Level) != true) return false;
-        return e.Enchant.Level < ench.Grade;
+        return e.Enchant.Level < ench.Grade && !ItemOptionReader.IsDamaged(e, Model);
     }
 
     static bool Lists(IReadOnlyList<uint> slots, uint slot)

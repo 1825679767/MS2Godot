@@ -248,8 +248,8 @@ public class CombatOptionsTests
     public void QuickSlotFeedbackOverlayTracksBarMinimizeAndSlotVisibility()
     {
         string overlay = File.ReadAllText(Path.Combine(GameDir(), "ui", "QuickSlotFeedbackOverlay.cs"));
-        Assert.That(overlay, Does.Contain("controller.SkillMinimize"));
-        Assert.That(overlay, Does.Contain("controller.CommonMinimize"));
+        Assert.That(overlay, Does.Contain("controller.SkillRowFolded"));
+        Assert.That(overlay, Does.Contain("controller.CommonRowFolded"));
         Assert.That(overlay, Does.Contain("controller.VisibleSlotMask()"));
     }
 

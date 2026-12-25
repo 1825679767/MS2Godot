@@ -384,6 +384,13 @@ public partial class HighlightGameMenuTests
         Update(g);
         AssertShows(g, "enchantscroll", $"scroll {scroll.Id} and target {target.Id}");
         Assert.That((g.C.ScrollItem, g.C.TargetItem), Is.EqualTo((31L, 32L)));
+        it.Options = ItemOptions.ForGms2();
+        it.Enchant.HistoryItemId = 11;
+        Update(g);
+        AssertClear(g, "enchantscroll", "a target its enchant damaged");
+        it.Enchant.HistoryItemId = 0;
+        Update(g);
+        AssertShows(g, "enchantscroll", "the target whole again");
         it.Enchant.Level = ench.Grade;
         Update(g);
         AssertClear(g, "enchantscroll", "the target at the scroll's grade");

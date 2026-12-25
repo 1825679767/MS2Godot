@@ -150,16 +150,17 @@ public partial class Player
             under = CubeUnder(feet + o * MoveConfig.ClimbEdgeOut);
         }
         if (under is not { } cube) return false;
+        uint climbGroups = ClimbProbe.GroupsOn(OnSurvivalGround);
         foreach (var (dir, dx, dy) in EdgeFaces)
         {
             if (Cubes.Neighbour(cube, dx, dy, 0) != null) continue;
             var outside = feet - dir * MoveConfig.ClimbEdgeOut;
-            if (Ray(outside - new Vector3(0, MoveConfig.ClimbEdgeDown, 0), dir, MoveConfig.ClimbRay, ClimbGroups) is not var (p, n)) continue;
+            if (Ray(outside - new Vector3(0, MoveConfig.ClimbEdgeDown, 0), dir, MoveConfig.ClimbRay, climbGroups) is not var (p, n)) continue;
             if (Cubes.CubeAt(p - n) != cube) continue;
-            if (Ray(outside, Vector3.Down, MoveConfig.ClimbHigh, ClimbGroups | 0x100) != null) continue;
+            if (Ray(outside, Vector3.Down, MoveConfig.ClimbHigh, climbGroups | 0x100) != null) continue;
             var target = p + n * MoveConfig.ClimbSnapGap + new Vector3(0, MoveConfig.ClimbEdgeUp, 0);
             // PC::FUN_14165c090 (pc.cpp:2991): failing it ends the test
-            if (Ray(target + new Vector3(0, MoveConfig.ClimbLow, 0), Forward, MoveConfig.ClimbRay, ClimbGroups) == null || Overlaps(target)) return false;
+            if (Ray(target + new Vector3(0, MoveConfig.ClimbLow, 0), Forward, MoveConfig.ClimbRay, climbGroups) == null || Overlaps(target)) return false;
             if (!snap) return true;
             // vfunc_19(kTarget); SetLookDirection(-m_hitNormal, 1, 1) (pc.cpp:3950-3951)
             GlobalPosition = target;
@@ -211,10 +212,11 @@ public partial class Player
     /// <summary>The longest part of a frame the climb moves before it checks the wall again (10 up at 300/s).</summary>
     const float ClimbPartDt = 1f / 30;
 
-    const uint ClimbGroups = ClimbProbe.ClimbGroups, GroundGroups = ClimbProbe.GroundGroups;
+    const uint GroundGroups = ClimbProbe.GroundGroups;
+    bool OnSurvivalGround => SurvivalGround?.Invoke() == true;
 
     /// <summary>The climb's wall tests on this body's rays and the field's cubes.</summary>
-    ClimbProbe Probe => new(rayQ, GetWorld3D().DirectSpaceState, GetRid(), Cubes);
+    ClimbProbe Probe => new(rayQ, GetWorld3D().DirectSpaceState, GetRid(), Cubes, OnSurvivalGround);
 
     /// <summary>The nearest hit of a ray on a collider whose PropCollisionGroup bit is in <paramref name="groups"/>
     /// (a collider without one is group 0); the client's CastRay passes the groups to raycastAllShapes. A direction that

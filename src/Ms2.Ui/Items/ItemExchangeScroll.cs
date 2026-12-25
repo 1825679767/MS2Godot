@@ -18,15 +18,20 @@ public static class ItemExchangeScroll
 {
     /// <summary>
     /// A made slot item shown for the upgrade target (FUN_140f53c00's not-required branch, uiitemexchangescrolldialog.cpp:282-292):
-    /// the target's enchant level (SetEnchantLevel; FUN_14058c870 runs only on FUN_140527030, which is always 0) and its group 4
-    /// (merge) options (CItemStatus::CopyGroup4From). The made item's status is the one a made CItem has
-    /// (<paramref name="madeRecord"/>, <see cref="ItemTooltip.MadeRecord"/>); it is built only when there is an option to copy,
+    /// the target's enchant level (SetEnchantLevel), its damage (FUN_140527030 on the target, then FUN_14058c870 on the made one: ours
+    /// is <paramref name="damaged"/>) and its group 4 (merge) options (CItemStatus::CopyGroup4From). The made item's status is the one a made CItem has
+    /// (<paramref name="madeRecord"/>, <see cref="ItemTooltip.MadeRecord"/>); it is built only when there is something to copy,
     /// as a status without one shows the same.
     /// </summary>
-    public static void TakeTargetStatus(Item made, Item target, Func<Item, Ms2.Net.Packets.EquipItem> madeRecord)
+    public static void TakeTargetStatus(Item made, Item target, Func<Item, Ms2.Net.Packets.EquipItem> madeRecord, bool damaged = false)
     {
         if (made == null || target == null) return;
         made.EnchantLevel = target.EnchantLevel;
+        if (damaged)
+        {
+            made.Record ??= madeRecord(made);
+            if (made.Record.Enchant.HistoryItemId == 0) made.Record.Enchant.HistoryItemId = long.MaxValue;
+        }
         var from = target.Record?.Options;
         if (from == null || from.Stat.Length <= 4 || (from.Stat[4].Count == 0 && from.Special[4].Count == 0)) return;
         made.Record ??= madeRecord(made);
