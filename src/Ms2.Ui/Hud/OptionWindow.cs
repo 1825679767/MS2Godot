@@ -362,7 +362,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     public OptionBox MenuBox => menu;
     public ListScroll MenuBar => menuBar;
     /// <summary>An entry's text; the matches have their number over them.</summary>
-    public string MenuText(int row) => menuOf != null ? Form.Read(menuOf.Items[row]) : row == 0 ? Form.HitsTitle : OptionForm.HitText(Form.Hits[row - 1]);
+    public string MenuText(int row) => menuOf != null ? Form.Read(menuOf.Items[row]) : row == 0 ? Form.HitsTitle : Form.HitLine(Form.Hits[row - 1]);
     public int MenuIndex => menuOf?.Index ?? 0;
 
     void OpenMenu(OptionControl c)
@@ -636,8 +636,8 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     public IReadOnlyList<OptionControl> InputRows => inputRows;
     public NativeTextField InputField(int i) => inputs[i];
 
-    public const string DefaultsText = "$s_gameoption_button_init", UnbindText = "Unbind";
-    public const string SearchHint = "$s_common_input_search_default", FilterHint = "Filter keys...";
+    public const string DefaultsText = "$s_gameoption_button_init", UnbindText = OptionForm.OwnKey + "unbind";
+    public const string SearchHint = "$s_common_input_search_default", FilterHint = OptionForm.OwnKey + "filter_keys";
     /// <summary>From a box's edge to its text.</summary>
     public const double TextRim = 7;
 
@@ -729,8 +729,8 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         OptionSpot.Group => Form.Groups[h.Index].Tip,
         OptionSpot.Sheet => Form.CurrentGroup.Sheets[h.Index].Tip,
         OptionSpot.Row or OptionSpot.Name => Rows[h.Index].Tip,
-        OptionSpot.SearchGo => "Go to the first match",
-        OptionSpot.FilterClear => "Clear filter",
+        OptionSpot.SearchGo => OptionForm.OwnKey + "first_match",
+        OptionSpot.FilterClear => OptionForm.OwnKey + "filter_clear",
         OptionSpot.Unbind => UnbindText,
         _ => null,
     };

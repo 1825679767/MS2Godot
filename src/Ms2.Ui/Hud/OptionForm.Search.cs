@@ -31,8 +31,18 @@ public sealed partial class OptionForm
 
     /// <summary>The line over the matches.</summary>
     public string HitsTitle => HitsText(Query, hits.Count);
-    public static string HitsText(string query, int count) => query.Length == 0 ? "Search results" : count == 0 ? "No matches" : count == 1 ? "1 match" : count + " matches";
+    public string HitsText(string query, int count) => query.Length == 0 ? Read(OwnKey + "results") : count switch
+    {
+        0 => Read(OwnKey + "no_match"),
+        1 => Read(OwnKey + "one_match"),
+        _ => Read(OwnKey + "matches").Replace("{0}", count.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+    };
+    internal const string OwnKey = "$s_ms2godot_option_";
+    /// <summary>A match as the movie's list has it, its page with the English name.</summary>
     public static string HitText(OptionSearchHit hit) => hit.Page + ": " + hit.Label;
+    /// <summary>A match with the name its page has in the window's own lists.</summary>
+    public string HitLine(OptionSearchHit hit) => SheetAt(hit.TabIndex) is { } s ? NameOf(s) + ": " + hit.Label : HitText(hit);
+    string NameOf(OptionSheet s) => Plain(s.Group.Sheets.Count > 1 ? s.Label : s.Group.Label);
 
     /// <summary>Opens a match's page with its row in view.</summary>
     public bool GoTo(OptionSearchHit hit)
@@ -85,7 +95,7 @@ public sealed partial class OptionForm
         var parts = sheet.rows.FindAll(c => c.Def != null && c.Shown && c.Kind != OptionKind.Note);
         parts.Sort((a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X.CompareTo(b.X));
         string name = OptionSearch.PageName(page);
-        if (string.IsNullOrEmpty(name)) name = Plain(sheet.Group.Sheets.Count > 1 ? sheet.Label : sheet.Group.Label);
+        if (string.IsNullOrEmpty(name)) name = NameOf(sheet);
 
         void Add(string section, string label, string note, OptionControl[] controls, IEnumerable<OptionControl> drawn)
         {

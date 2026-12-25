@@ -547,7 +547,7 @@ public sealed partial class OptionCanvas : NativeWindowCanvas
     {
         RenderingServer.CanvasItemSetVisible(filterBox.Layer.Id, win.OnKeys);
         var box = win.Box(new(OptionSpot.Filter));
-        PlaceField(filter, box, win.OnKeys ? OptionWindow.TextOf(box, box.Right) : new(-9999, 0, 10, 10), OptionWindow.FilterHint);
+        PlaceField(filter, box, win.OnKeys ? OptionWindow.TextOf(box, box.Right) : new(-9999, 0, 10, 10), assets.Str(OptionWindow.FilterHint));
         while (inputs.Count < win.InputRows.Count)
         {
             var l = NewLayer(inside: view);
