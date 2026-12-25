@@ -34,6 +34,10 @@ public sealed class PackSet : IDisposable
         public Dictionary<string, PackIndex.Head> ByName;
         public HashSet<string> ByBaseName;                // the entry names, keyed by file name ignoring case (first wins)
         public SafeFileHandle Handle;                     // the archive file, opened on the first read of its own
+        public string[] Parts;                            // a split archive's files (CMS2FileString::Open @0x1406bd250); null: one file
+        public SafeFileHandle[] Handles;
+        public M2dReader[] Readers;
+        public string Index;
     }
 
     static PackSet session;
@@ -180,22 +184,44 @@ public sealed class PackSet : IDisposable
         {
             lock (gate) if (open.TryGetValue(archive, out var done)) return done;
             var rel = archive.Replace('\\', '/') + ".m2d";
-            var path = ResolveFile(DataDir, rel) ?? throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
-            var entries = PackIndex.Load(this, archive, path);
+            var path = ResolveFile(DataDir, rel);
+            string index = ResolveFile(DataDir, archive.Replace('\\', '/') + ".m2h");
+            string own = path;
+            if (path == null && index != null)
+                path = Directory.EnumerateFiles(Path.GetDirectoryName(index), Path.GetFileNameWithoutExtension(index) + "_*.m2d").OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault();
+            if (path == null) throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
+            bool split = index != null && PackIndex.IsSplit(index);
+            var entries = split ? PackIndex.FromIndex(path, index) : PackIndex.Load(this, archive, path);
+            string[] codes = split ? entries.Select(e => e.Part).Distinct().ToArray() : null;
             var a = new Archive
             {
                 Path = path,
                 ByName = new Dictionary<string, PackIndex.Head>(entries.Length, StringComparer.OrdinalIgnoreCase),
                 ByBaseName = new HashSet<string>(entries.Length, FileNameComparer.Instance),
             };
+            if (codes != null)
+            {
+                a.Index = index;
+                a.Parts = codes.Select(c => PartFile(index, c)).ToArray();
+                a.Handles = new SafeFileHandle[codes.Length];
+                a.Readers = new M2dReader[codes.Length];
+            }
+            var at = codes?.Select((c, i) => (c, i)).ToDictionary(t => t.c, t => (short)t.i);
             foreach (var e in entries)
             {
-                a.ByName[e.Name] = new PackIndex.Head(e);
+                a.ByName[e.Name] = new PackIndex.Head(e) with { Part = at?[e.Part] ?? 0 };
                 a.ByBaseName.Add(e.Name);
             }
             lock (gate) open[archive] = a;
             return a;
         }
+    }
+
+    static string PartFile(string index, string code)
+    {
+        if (index == null) return null;
+        var f = Path.ChangeExtension(index, null) + (code == "" ? "" : "_" + code) + ".m2d";
+        return File.Exists(f) ? f : null;
     }
 
     readonly Dictionary<string, object> opening = new(StringComparer.OrdinalIgnoreCase);
@@ -234,7 +260,7 @@ public sealed class PackSet : IDisposable
         a = Get(archive);
         if (!a.ByName.TryGetValue(entry.Replace('\\', '/'), out var e))
             throw new FileNotFoundException($"{entry} not in {archive}");
-        ulong length = (ulong)RandomAccess.GetLength(HandleOf(a));
+        ulong length = (ulong)RandomAccess.GetLength(HandleOf(a, e));
         if (e.Offset > length || e.EncodedFileSize > length - e.Offset || e.FileSize > (ulong)e.EncodedFileSize * MaxInflate)
             throw new InvalidDataException($"{entry}: its header does not fit {archive} (a damaged or incomplete game data file)");
         return e;
@@ -317,7 +343,7 @@ public sealed class PackSet : IDisposable
     {
         var e = Find(archive, entry, out var a);
         if (((uint)e.BufferFlag & XorFlag) == XorFlag && ((uint)e.BufferFlag & ZlibFlag) != ZlibFlag)
-            return new XorStream(HandleOf(a), e.Version, (long)e.Offset, (long)e.EncodedFileSize);
+            return new XorStream(HandleOf(a, e), e.Version, (long)e.Offset, (long)e.EncodedFileSize);
         if (((uint)e.BufferFlag & XorFlag) != XorFlag && ((uint)e.BufferFlag & ZlibFlag) == ZlibFlag && Decrypted(a, e, out int length, out bool pooled) is { } plain)
             return new InflateStream(plain, length, (long)e.FileSize, pooled);
         return new MemoryStream(Read(archive, entry), false);
@@ -548,21 +574,32 @@ public sealed class PackSet : IDisposable
     bool ReadEncoded(Archive a, in PackIndex.Head h, Span<byte> buf)
     {
         Interlocked.Increment(ref EncodedReads);
-        return RandomAccess.Read(HandleOf(a), buf, (long)h.Offset) == buf.Length;
+        return RandomAccess.Read(HandleOf(a, h), buf, (long)h.Offset) == buf.Length;
     }
 
     // only the handle's first open takes the set's lock: a positioned read needs none, and a worker's read of a big
     // entry (tens of milliseconds on a busy disk) would otherwise hold up every lookup and read the main thread makes
-    SafeFileHandle HandleOf(Archive a)
+    SafeFileHandle HandleOf(Archive a, in PackIndex.Head h)
     {
+        int part = h.Part;
+        if (a.Parts != null)
+            lock (gate) return a.Handles[part] ??= File.OpenHandle(PathOf(a, h), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         lock (gate) return a.Handle ??= File.OpenHandle(a.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
     }
+
+    static string PathOf(Archive a, in PackIndex.Head h) =>
+        a.Parts == null ? a.Path : a.Parts[h.Part] ?? throw new FileNotFoundException("a part of the archive is missing", a.Index);
 
     byte[] Fallback(Archive a, PackIndex.Head e)
     {
         Interlocked.Increment(ref Fallbacks);
         lock (gate)
         {
+            if (a.Parts != null)
+            {
+                using var m = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateFromFile(PathOf(a, e), FileMode.Open);
+                return Maple2.File.IO.Crypto.CryptoManager.DecryptData(e.ToEntry(""), m);
+            }
             a.Reader ??= PackIndex.OpenReader(a.Path);
             return a.Reader.GetBytes(PackIndex.PackageEntry(a.Reader, e));
         }
@@ -577,7 +614,7 @@ public sealed class PackSet : IDisposable
     {
         var h = e;
         var buf = new byte[h.EncodedFileSize];
-        using (var fs = new FileStream(a.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var fs = new FileStream(PathOf(a, h), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
             fs.Position = (long)h.Offset;
             fs.ReadExactly(buf);

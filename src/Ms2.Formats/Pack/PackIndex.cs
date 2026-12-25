@@ -30,6 +30,8 @@ public static class PackIndex
         public uint EncodedFileSize { get; set; }
         public ulong CompressedFileSize { get; set; }
         public ulong FileSize { get; set; }
+        /// <summary>The part file of a split archive the entry lies in (CMS2FileString m_archive), "" for the archive's own file.</summary>
+        public string Part { get; init; } = "";
         public void Encode(BinaryWriter pWriter) => throw new NotSupportedException("an index entry is read only");
 
         public override string ToString() =>
@@ -37,17 +39,19 @@ public static class PackIndex
     }
 
     /// <summary>The entries the package's reader lists, in its order.</summary>
-    public static Entry[] FromReader(M2dReader r)
+    public static Entry[] FromReader(M2dReader r) => FromFiles(r.Files);
+
+    static Entry[] FromFiles(IReadOnlyList<PackFileEntry> files)
     {
-        var list = new Entry[r.Files.Count];
+        var list = new Entry[files.Count];
         for (int i = 0; i < list.Length; i++)
         {
-            var e = r.Files[i];
+            var e = files[i];
             var h = e.FileHeader;
             list[i] = new Entry
             {
                 Name = e.Name.Replace('\\', '/'), Ordinal = i, Version = h.Version, BufferFlag = h.BufferFlag, FileIndex = h.FileIndex,
-                Offset = h.Offset, EncodedFileSize = h.EncodedFileSize, CompressedFileSize = h.CompressedFileSize, FileSize = h.FileSize,
+                Offset = h.Offset, EncodedFileSize = h.EncodedFileSize, CompressedFileSize = h.CompressedFileSize, FileSize = h.FileSize, Part = e.Hash ?? "",
             };
         }
         return list;
@@ -82,6 +86,7 @@ public static class PackIndex
         public Encryption BufferFlag { get; init; }
         public uint EncodedFileSize { get; init; }
         public int Ordinal { get; init; }
+        public short Part { get; init; }
         public ulong Offset { get; init; }
         public ulong CompressedFileSize { get; init; }
         public ulong FileSize { get; init; }
@@ -175,6 +180,29 @@ public static class PackIndex
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>The version 3 and 4 archives name a part file per entry (CMS2FileString::Open @0x1406bd250); 1 and 2 are one file.</summary>
+    internal static bool IsSplit(string m2h)
+    {
+        Span<byte> head = stackalloc byte[4];
+        using var fs = File.OpenRead(m2h);
+        return fs.ReadAtLeast(head, 4, false) == 4 && BinaryPrimitives.ReadUInt32LittleEndian(head) is MagicV3 or MagicV4;
+    }
+
+    internal static Entry[] FromIndex(string m2d, string m2h)   // a split archive: no cache in this trial
+    {
+        using var br = new BinaryReader(File.OpenRead(m2h));
+        var s = IPackStream.CreateStream(br);
+        // CPackStreamVer3Data (ms2filestring.h): table compressed, encoded; list size, compressed, encoded; table size. The package takes
+        // the list's three for "compressed, encoded, table size".
+        (s.CompressedHeaderSize, s.EncodedHeaderSize, s.DataSize, s.HeaderSize) = (s.EncodedHeaderSize, s.DataSize, s.HeaderSize, s.CompressedHeaderSize);
+        var text = Encoding.UTF8.GetString(Maple2.File.IO.Crypto.CryptoManager.DecryptFileString(s, br.BaseStream));
+        s.FileList.AddRange(PackFileEntry.CreateFileList(text));
+        s.FileList.Sort();
+        using var tr = new BinaryReader(new MemoryStream(Maple2.File.IO.Crypto.CryptoManager.DecryptFileTable(s, br.BaseStream)));
+        s.InitFileList(tr);
+        return FromFiles(s.FileList);
     }
 
     static Entry[] Parse(string m2d)
