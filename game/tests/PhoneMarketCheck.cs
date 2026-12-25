@@ -413,7 +413,16 @@ public partial class PhoneMarketDriver : Node
                 break;
             case "no": hud.ClickMessageBox(1); break;
             case "back": await Back(); break;
-            default: await Press(Key.Enter); await Press(Key.Enter); break;
+            default:
+                if (MessageBoxQueue.Current().Extra == "terms")
+                {
+                    await Press(Key.Enter);
+                    Check(MessageBoxQueue.Current()?.Extra == "terms", "the terms wait for their tick");
+                    MessageBoxLayer.Instance?.Tick(0);
+                    await Seconds(0.2);
+                }
+                await Press(Key.Enter); await Press(Key.Enter);
+                break;
         }
         await Seconds(0.5);
     }
