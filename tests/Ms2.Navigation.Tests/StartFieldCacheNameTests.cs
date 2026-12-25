@@ -23,7 +23,7 @@ public class StartFieldCacheNameTests
         Assert.That(helper, Does.Contain("FieldData.FindByXBlock(packs, xblock)?.XBlock"),
             "the cache name is the field table's casing of the xblock");
         var setup = Body(text, "public static double BuildStart(");
-        Assert.That(setup, Does.Contain("CacheName(packs, Field.StartField)"),
+        Assert.That(setup, Does.Contain("CacheName(packs, Field.StartFieldOf(packs))"),
             "the setup build names the start field as the field table does");
         Assert.That(setup, Does.Not.Contain("Current(Field.StartField").And.Not.Contain("Field.StartField, dir"),
             "the cache is checked and written under the table's name, not the lower-case constant");
@@ -46,7 +46,11 @@ public class StartFieldCacheNameTests
         var packs = new PackSet(data);
         var live = FieldData.XBlockOf(packs, 2000001);
         Assert.That(live, Is.Not.Null);
-        Assert.That(FieldData.FindByXBlock(packs, "02000001_tw_tria")?.XBlock, Is.EqualTo(live));
+        // Field.StartFieldOf: the constant where the table has it, else the map id's own xblock (the Chinese files)
+        bool named = FieldData.EntryByXBlock(packs, "02000001_tw_tria") != null;
+        Assert.That(named, Is.EqualTo(DataSets.Name != "cms2"), "only the Chinese files have a Tria map under another name");
+        if (named) Assert.That(FieldData.FindByXBlock(packs, "02000001_tw_tria").XBlock, Is.EqualTo(live));
+        else Assert.That(FieldData.FindByXBlock(packs, live)?.Id, Is.EqualTo(2000001), "the map id's xblock is found by its name");
         TestContext.Out.WriteLine($"field 2000001 xblock {live}");
     }
 

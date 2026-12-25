@@ -19,6 +19,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 {
     /// <summary>The field a session opens in when nothing names another (Tria): the setup step builds its navmesh.</summary>
     public const string StartField = "02000001_tw_tria";
+    /// <summary>The start field's map id.</summary>
+    public const int StartFieldId = 2000001;
+
+    /// <summary>The start field in these files: <see cref="StartField"/>, or the xblock the field table gives its map id when no
+    /// entry has that name (the Chinese files' Tria has a map of its own, and a server's move goes there).</summary>
+    public static string StartFieldOf(PackSet packs)
+    {
+        try { return packs == null || FieldData.EntryByXBlock(packs, StartField) != null ? StartField : FieldData.XBlockOf(packs, StartFieldId) ?? StartField; }
+        catch (Exception) { return StartField; }
+    }
 
     /// <summary>The scene-tree group every field joins, so the HUD finds it without walking the tree.</summary>
     public static readonly StringName Group = "field";   // one interned name: a string here made a new tracked StringName at each lookup
@@ -280,6 +290,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             try { fieldName = FieldData.FindById(packs, fieldId)?.XBlock ?? fieldName; }
             catch (Exception ex) { GD.PushWarning("fielddata: " + ex.Message); }
         }
+        else if (!fieldArg && fieldName == StartField) fieldName = StartFieldOf(packs);
         BeginLoad();
         if (coverStarted) await NextFrame();         // the new loading screen enters the tree and is drawn before the build
         bgmReadAhead = FieldAudio.ReadAheadFieldBgm(data, packs, fieldName);   // its cue starts at the load's end (FieldAudio.Start)

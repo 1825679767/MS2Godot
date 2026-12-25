@@ -40,7 +40,7 @@ public partial class NavDebug : Node3D
     }
 
     /// <summary>
-    /// Builds the start field's navmesh (<see cref="Field.StartField"/>) into <paramref name="dir"/> (user://navmesh,
+    /// Builds the start field's navmesh (<see cref="Field.StartFieldOf"/>) into <paramref name="dir"/> (user://navmesh,
     /// globalized) unless the file its load looks for is there (<see cref="FieldNavigation.Prepare"/>: the same name and
     /// key, so a data patch builds it again; the field's files of another key are deleted). The setup step's, so the first
     /// session after an install loads it like a later one rather than building it (seconds of CPU and some 700 MB of
@@ -52,7 +52,7 @@ public partial class NavDebug : Node3D
     public static double BuildStart(PackSet packs, string nifXml, string dir)
     {
         var inputs = Inputs(packs.DataDir, nifXml);
-        var xblock = CacheName(packs, Field.StartField);
+        var xblock = CacheName(packs, Field.StartFieldOf(packs));
         if (FieldNavigation.Current(xblock, dir, inputs)) return -1;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var built = FieldNavigation.Prepare(packs, AssetIndex.For(packs), Ms2Godot.ModelBuilder.SharedSpec(nifXml), new FlatLibrary(packs),

@@ -349,8 +349,8 @@ public partial class SetupScreen : Control
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     long b0 = System.GC.GetTotalAllocatedBytes();
                     double s = NavDebug.BuildStart(packs, nif, navDir);
-                    if (s >= 0) EngineCalls.Print($"navmesh {Field.StartField} built in {s:F1} s");
-                    else if (Ui.PerfLog.On) EngineCalls.Print($"navmesh {Field.StartField}: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms, {(System.GC.GetTotalAllocatedBytes() - b0) >> 10} KB allocated");
+                    if (s >= 0) EngineCalls.Print($"navmesh {Field.StartFieldOf(packs)} built in {s:F1} s");
+                    else if (Ui.PerfLog.On) EngineCalls.Print($"navmesh {Field.StartFieldOf(packs)}: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms, {(System.GC.GetTotalAllocatedBytes() - b0) >> 10} KB allocated");
                 }
                 catch (System.Exception e) { EngineCalls.Warn("navmesh build failed: " + e.GetBaseException().Message); }
             try { UiCode.NoteUse(data, servers); }
