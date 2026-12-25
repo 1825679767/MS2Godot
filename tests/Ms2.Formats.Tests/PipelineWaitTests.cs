@@ -22,7 +22,7 @@ public class PipelineWaitTests
         var w = new PipelineWait();
         int f = 0;
         for (; f < 5; f++) Assert.That(w.Step(true, f * 16), Is.True, $"frame {f} compiles");
-        for (int i = 1; i < PipelineWait.IdleFrames; i++, f++) Assert.That(w.Step(false, f * 16), Is.True, $"idle frame {i}");
+        for (int i = 1; i < PipelineWait.QuietFrames; i++, f++) Assert.That(w.Step(false, f * 16), Is.True, $"idle frame {i}");
         Assert.That(w.Step(false, f * 16), Is.False, "the last idle frame lets go");
         Assert.That(w.Capped, Is.False);
         Assert.That(w.Compiling, Is.EqualTo(5));
@@ -33,9 +33,9 @@ public class PipelineWaitTests
     {
         var w = new PipelineWait();
         w.Step(true, 0);
-        for (int i = 1; i < PipelineWait.IdleFrames; i++) w.Step(false, i * 16);
+        for (int i = 1; i < PipelineWait.QuietFrames; i++) w.Step(false, i * 16);
         Assert.That(w.Step(true, 200), Is.True, "a new specialization starts the idle frames over");
-        for (int i = 1; i < PipelineWait.IdleFrames; i++) Assert.That(w.Step(false, 200 + i * 16), Is.True);
+        for (int i = 1; i < PipelineWait.QuietFrames; i++) Assert.That(w.Step(false, 200 + i * 16), Is.True);
         Assert.That(w.Step(false, 400), Is.False);
     }
 
@@ -79,7 +79,7 @@ public class PipelineWaitTests
     public void FromFirstDrawReadsTheIdleFrames()
     {
         var w = new PipelineWait(1800, 30000);
-        for (int i = 1; i < PipelineWait.IdleFrames; i++) Assert.That(w.StepFromFirstDraw(false, i * 16), Is.True, $"frame {i} before the field drew");
+        for (int i = 1; i < PipelineWait.QuietFrames; i++) Assert.That(w.StepFromFirstDraw(false, i * 16), Is.True, $"frame {i} before the field drew");
         Assert.That(w.StepFromFirstDraw(false, 160), Is.False, "no compile in the first idle frames: nothing to wait for");
     }
 
@@ -89,12 +89,12 @@ public class PipelineWaitTests
         var w = new PipelineWait(1800, 30000);
         w.StepFromFirstDraw(true, 0);
         // minimized: no frame is drawn, so none compiles; each undrawn frame starts the wait over
-        for (int i = 0; i < 3 * PipelineWait.IdleFrames; i++) w.Restart();
+        for (int i = 0; i < 3 * PipelineWait.QuietFrames; i++) w.Restart();
         Assert.That(w.Frames, Is.Zero);
         Assert.That(w.Seen, Is.False);
-        for (int i = 1; i < PipelineWait.IdleFrames; i++) Assert.That(w.StepFromFirstDraw(false, i * 16), Is.True, $"drawn again, frame {i}");
+        for (int i = 1; i < PipelineWait.QuietFrames; i++) Assert.That(w.StepFromFirstDraw(false, i * 16), Is.True, $"drawn again, frame {i}");
         Assert.That(w.StepFromFirstDraw(true, 200), Is.True, "the compiles start once drawn");
-        for (int i = 1; i < PipelineWait.IdleFrames; i++) Assert.That(w.StepFromFirstDraw(false, 200 + i * 16), Is.True);
+        for (int i = 1; i < PipelineWait.QuietFrames; i++) Assert.That(w.StepFromFirstDraw(false, 200 + i * 16), Is.True);
         Assert.That(w.StepFromFirstDraw(false, 400), Is.False);
         Assert.That(w.Compiling, Is.EqualTo(1));
     }
