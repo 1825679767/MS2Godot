@@ -163,6 +163,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         if (Page == null) return;
         CloseMenu();
         held = focused = null;
+        PadBegin();
         shown = Page;
         placing = true;
         try
@@ -205,6 +206,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         if (Page.Height > ViewHeight) Scroll.MoveTo((int)Math.Round(Scroll.Last * Math.Clamp((c.Y - JumpRim) / most, 0, 1) / PageStep) * PageStep);
         FocusField(null);
         SetFocused(c);
+        PadBegin();
         if (c.Kind == OptionKind.Input && FieldOf(c) is { } f) f.Focus(true);
     }
 
@@ -537,21 +539,26 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         LetGo();
         MouseMove(x, y);
         if (from.Part == OptionSpot.None || hover != from || !Enabled(from)) return;
-        switch (from.Part)
+        Click(from);
+    }
+
+    void Click(OptionHit on)
+    {
+        switch (on.Part)
         {
             case OptionSpot.Close: CloseAsked?.Invoke(); break;
             case OptionSpot.Ok: CloseAsked?.Invoke(); break;
             case OptionSpot.Defaults: Form.Defaults(); break;
             case OptionSpot.Apply: Form.Apply(); break;
-            case OptionSpot.Group: Form.Open(Form.Groups[from.Index]); break;
-            case OptionSpot.Sheet: Form.Open(Form.CurrentGroup.Sheets[from.Index]); break;
+            case OptionSpot.Group: Form.Open(Form.Groups[on.Index]); break;
+            case OptionSpot.Sheet: Form.Open(Form.CurrentGroup.Sheets[on.Index]); break;
             case OptionSpot.SearchGo: Form.GoToFirst(); break;
             case OptionSpot.Hits: if (!hitsBefore) OpenMenu(null); break;
-            case OptionSpot.MenuRow: Pick(from.Index); break;
+            case OptionSpot.MenuRow: Pick(on.Index); break;
             case OptionSpot.FilterClear: Form.FilterKeys(""); break;
-            case OptionSpot.Unbind: Form.ClearKeys(Page.KeyRows[from.Index]); break;
+            case OptionSpot.Unbind: Form.ClearKeys(Page.KeyRows[on.Index]); break;
             case OptionSpot.Row:
-                var c = Rows[from.Index];
+                var c = Rows[on.Index];
                 if (c.Kind == OptionKind.Drop) { if (openedBefore != c) OpenMenu(c); }
                 else Form.Press(c);
                 break;
@@ -629,6 +636,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     public IReadOnlyList<OptionControl> InputRows => inputRows;
     public NativeTextField InputField(int i) => inputs[i];
 
+    public const string DefaultsText = "$s_gameoption_button_init", UnbindText = "Unbind";
     public const string SearchHint = "$s_common_input_search_default", FilterHint = "Filter keys...";
     /// <summary>From a box's edge to its text.</summary>
     public const double TextRim = 7;
@@ -723,7 +731,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         OptionSpot.Row or OptionSpot.Name => Rows[h.Index].Tip,
         OptionSpot.SearchGo => "Go to the first match",
         OptionSpot.FilterClear => "Clear filter",
-        OptionSpot.Unbind => "Unbind",
+        OptionSpot.Unbind => UnbindText,
         _ => null,
     };
 }

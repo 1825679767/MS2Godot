@@ -11,7 +11,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The options window drawn by the engine beside its movie: the same mouse on the same stage has to do the same.</summary>
 [TestFixture]
 [DataFixture]
-public class OptionWindowTests
+public partial class OptionWindowTests
 {
     /// <summary>Both windows: the movie's of a <see cref="OptionFormTests.Pair"/> and the native one on its own stage.</summary>
     internal sealed class Both

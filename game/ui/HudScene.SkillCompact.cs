@@ -127,11 +127,18 @@ public partial class HudScene
     /// pad option is on; a shoulder key alone binds once it is let go. No allocation.</summary>
     void OptionPadKeys()
     {
-        if (!ViewShown(optionMovie) || optionDialog is not { IsEditingKey: true } d || !appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !GameOptions.GamePad.Use) return;
+        if (!ViewShown(optionMovie) || optionDialog is not { IsEditingKey: true } d) { optionCellNew = true; return; }
+        if (!appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !GameOptions.GamePad.Use) return;
         var keys = hudModel?.Keys;
         if (keys == null) return;
-        d.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));
+        int prefix = Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), active = keys.FindActivePadKey(padKeyDown);
+        // the button that began the edit is still held: it is not the key
+        if (optionCellNew && (prefix | active) != 0) return;
+        optionCellNew = false;
+        d.OnPadKeys(prefix, active);
     }
+
+    bool optionCellNew = true;
 
     /// <summary>A window's key field is reading the pad's keys (<see cref="OptionPadKeys"/>, <see cref="SkillCompactPadKeys"/>): the
     /// press is the key it binds and runs no action (the client's key dispatch gives the dialog's vfunc_13 the key first).</summary>

@@ -6,7 +6,7 @@ using Ms2.Ui.Touch;
 namespace Ms2.Ui.Hud;
 
 /// <summary>The options window drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>).</summary>
-public sealed class OptionWindowHost : NativeWindowHost
+public sealed partial class OptionWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1280, StageHeight = 720;
 
