@@ -12,7 +12,7 @@ namespace Ms2.Ui.Hud;
 /// UIWorldMapDialog (ms2/client/ms2/uiworldmapdialog.cpp, UI id 0x4e42, "WorldMapDialog"), the C++ side of the world map
 /// movie uiworldmapdialog: it opens on the world of the field the player is in, asks the server for the icons (packet
 /// RequestWorldmap mode 0) and on the answer queues the world's tiles, sorted by distance to the current tile, which go to
-/// the movie's createMap five a frame. The radio buttons, the world tabs, a tile click and the search land here.
+/// the movie's createMap five a frame (all at once to a window without a movie, <see cref="IWorldMapWindow"/>). The radio buttons, the world tabs, a tile click and the search land here.
 /// The tile data is WorldMapManager's (<see cref="WorldMapTable"/>).
 /// </summary>
 public sealed class WorldMapController : UiController, IMessageBoxListener
@@ -24,7 +24,43 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public const int UiId = 0x4e42;
     protected override string EntityMethod => "initializeIsland";
     public override string TypeName => "WorldMapDialog";
+
+    /// <summary>The window drawn by the engine instead of the movie (<see cref="WorldMapWindowHost"/>), null with the movie.</summary>
+    public IWorldMapWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
+    public override bool CoversStage => Native is { CoversStage: true };
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.CentredSize;
+        Place((stageW - w * Native.Fit) / 2, (stageH - h * Native.Fit) / 2);
+        return true;
+    }
+
+    void Place(double x, double y)
+    {
+        Host.Set(Host.Entity, "x", x);
+        Host.Set(Host.Entity, "y", y);
+    }
+
+    /// <summary>A native window that is drawn smaller to fit the stage stays whole on it, also where the player left it.</summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        Native?.FitTo(stageW, stageH);
+        base.Layout(stageW, stageH);
+        if (Native is not { Fit: < 1 } || Host.Entity == null) return;
+        var (x, y) = Position();
+        var (nx, ny) = Native.Inside(x, y, stageW, stageH);
+        if (nx != x || ny != y) Place(nx, ny);
+    }
+
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uiworldmapdialog.cpp:262)
+    /// <summary>In the page for fingers Escape first leaves its menu, its search or its panel.</summary>
+    public override bool EscapeKey() => !IsClosed && Native?.LeaveSearch() == true || base.EscapeKey();
 
     public WorldMapTable Table;
     public FieldMeta Meta;
@@ -63,7 +99,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// </summary>
     public Action<int, int, int> SendRequestWorldmap;
     /// <summary>g_143ab2a90.FUN_140a5f7b0(10 / 0xb): the air taxi tickets (setAirTaxiCount).</summary>
-    public int AirTaxiTickets, AdvancedAirTaxiTickets;
+    public int AirTaxiTickets => TicketCount(CashCall.AirTaxiTag);
+    public int AdvancedAirTaxiTickets => TicketCount(CashCall.AdvancedAirTaxiTag);
     /// <summary>QuestDataTable's field mission quests (questType 4): their number is the exploration total.</summary>
     public FieldMissions Missions;
     /// <summary>CQuestManager's records (vfunc_o10_3), read by the tiles' field mission counts; null counts none cleared.</summary>
@@ -191,6 +228,17 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     {
         base.OnLoadComplete();
         if (Table == null) return;
+        if (Native != null)
+        {
+            Native.SetIslands(Model.IsFeatureEnabled(3), islandIndex[0]);
+            Native.SetFilters(DisplayProperQuest, DisplayProperDungeon);
+            Native.ZoomGlide = zoomGlide;
+            ReadQuestDisplayOptions();
+            field = GetFieldToShow();
+            Native.SetPlace(MapName((uint)field));
+            ShowField();
+            return;
+        }
         // the boss icon tooltip (GetBossIconTooltip :779): its argument is the icon's key, the field
         Func<object[], object> bossTooltip = args => BossIconTooltip(UInt(args, 0));
         Host.Invoke("setTooltipFunctionBossIcon", bossTooltip);
@@ -203,6 +251,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         zoom.Attach();
         field = GetFieldToShow();
         AddLocateButton();
+        ShowField();
+    }
+
+    /// <summary>The rest of the load: the world and the details of the field the map opens on, and the exploration panel.</summary>
+    void ShowField()
+    {
         if (Table.FindField((uint)field) is not { } f) return;
         world = Table.WorldOfField(f.Continent);
         // uiworldmapdialog.cpp:393-396: m_170 == "missionAttack" sets m_214 before initial tiles are built
@@ -211,7 +265,9 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         SetFieldSearchInfo((uint)field, missionMode);
         UpdateFieldMission();
         if (missionMode) Select((uint)field);
-        if (missionAttack) Host.Invoke("setMissionAttackMode", 1, RemainingMissionAttackCount());
+        if (!missionAttack) return;
+        if (Native != null) Native.SetMissionAttack(RemainingMissionAttackCount());
+        else Host.Invoke("setMissionAttackMode", 1, RemainingMissionAttackCount());
     }
 
     /// <summary>The movie is unloaded without a close (a field change that drops it): the zoom view lets go of its layers,
@@ -227,7 +283,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>vfunc_67 (:298): the island indices are kept for the next open; the queue and the search are dropped.</summary>
     public override void Close()
     {
-        for (int i = 0; i < 2; i++) islandIndex[i] = Rt.ToInt32(Host.Invoke("getCachedIslandIndex", (uint)i));
+        if (Native != null) islandIndex[0] = Native.Island;
+        else for (int i = 0; i < 2; i++) islandIndex[i] = Rt.ToInt32(Host.Invoke("getCachedIslandIndex", (uint)i));
         zoom?.Detach();
         zoom = null;
         locateButton = null;
@@ -278,8 +335,19 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     {
         var o = FieldMissionData();
         if (o == null) return;
-        if (Host.Child("m_fieldMission") is { } panel) Host.Invoke(panel, "setData", o);
-        if (missionMode) Host.Invoke("setFieldMissionMode", 1);
+        SetFieldMissionData(o);
+        if (missionMode) ShowFieldMissionMode();
+    }
+
+    void SetFieldMissionData(Dictionary<string, object> o)
+    {
+        if (Native != null) Native.SetMissions(o);
+        else if (Host.Child("m_fieldMission") is { } panel) Host.Invoke(panel, "setData", o);
+    }
+
+    void ShowFieldMissionMode()
+    {
+        if (Native != null) Native.SetMissionMode(true); else Host.Invoke("setFieldMissionMode", 1);
     }
 
     /// <summary>SetFieldMissionMode (@0x141b5c230, :1696): the field mission mode is on; an open map switches to it now. A shut
@@ -287,7 +355,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public void SetFieldMissionMode()
     {
         missionMode = true;
-        if (Host?.Entity != null && !IsClosed) Host.Invoke("setFieldMissionMode", 1);
+        if (Host?.Entity != null && !IsClosed) ShowFieldMissionMode();
     }
 
     /// <summary>
@@ -341,7 +409,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             ["next"] = MissionRewards.GetNextRound(round) != 0,
         };
         SetFieldMissionReward(round, o);
-        if (Host.Child("m_fieldMission") is { } panel) Host.Invoke(panel, "setData", o);
+        SetFieldMissionData(o);
     }
 
     /// <summary>
@@ -607,14 +675,15 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// </summary>
     void OnBoss(uint field)
     {
-        if (!bossIcons.TryGetValue(field, out var b) || b.Npc == 0) return;
-        if (b.Type == 1)
-        {
-            if (FeatureEnabled(DungeonRoomFeature) && (HasBossRewardPreview?.Invoke(b.Npc) ?? Model?.Tables.RewardPreviews.GetBoss(b.Npc) != null))
-                OpenBossRewardPreview?.Invoke(b.Npc);
-        }
+        if (!BossOpens(field)) return;
+        var b = bossIcons[field];
+        if (b.Type == 1) OpenBossRewardPreview?.Invoke(b.Npc);
         else if (b.Type == 2) WorldChampionReward?.Invoke();
     }
+
+    /// <summary>Whether a press on the field's boss shows something, for a window that only then offers it.</summary>
+    public bool BossOpens(uint field) => bossIcons.TryGetValue(field, out var b) && b.Npc != 0 && (b.Type == 2
+        || b.Type == 1 && FeatureEnabled(DungeonRoomFeature) && (HasBossRewardPreview?.Invoke(b.Npc) ?? Model?.Tables.RewardPreviews.GetBoss(b.Npc) != null));
 
     void SelectPendingField()
     {
@@ -624,10 +693,16 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         pending = 0;
     }
 
+    void SetSearchText(string text)
+    {
+        if (Native != null) Native.SearchText = text;
+        else if (Host.Child("m_fieldSearch") is { } input) Host.Set(input, "text", text);
+    }
+
     void ApplyPendingSearch()
     {
         if (pendingSearch.Length == 0) return;
-        if (Host.Child("m_fieldSearch") is { } input) Host.Set(input, "text", pendingSearch);
+        SetSearchText(pendingSearch);
         NameSearch(pendingSearch);
         pendingSearch = "";
     }
@@ -672,12 +747,15 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         queue.Clear();
         var groups = Table.Worlds.Where(kv => kv.Key == world).Select(kv => kv.Value).ToList();
         int count = groups.Sum(g => g.Count);
-        Host.Invoke("clearMapTile");
-        Host.Invoke("selectWorld", world);
-        Host.Invoke("makeDisplayTile", count);
-        Host.Invoke("setInitalRadioBtn", mode);
-        Host.Invoke("setVisibleRadioGroup", 0);
-        Host.Invoke("setAirTaxiCount", AirTaxiTickets, AdvancedAirTaxiTickets);
+        if (Native == null)
+        {
+            Host.Invoke("clearMapTile");
+            Host.Invoke("selectWorld", world);
+            Host.Invoke("makeDisplayTile", count);
+            Host.Invoke("setInitalRadioBtn", mode);
+            Host.Invoke("setVisibleRadioGroup", 0);
+            Host.Invoke("setAirTaxiCount", AirTaxiTickets, AdvancedAirTaxiTickets);
+        }
         int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
         foreach (var g in groups)
         {
@@ -703,7 +781,15 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             }
             TilesQueued(images);
         }
-        Host.Invoke("precalculateSize", minX, maxX, minY, maxY);
+        if (Native != null)
+        {
+            // the movie makes a clip for each field and gets five a frame; the window takes them all at once
+            Native.Begin(world, mode, AirTaxiTickets, AdvancedAirTaxiTickets, minX, maxX, minY);
+            foreach (var t in queue) { CreateMapTile(t); UpdateAdditionalInfo(t); }
+            queue.Clear();
+            Native.Complete();
+        }
+        else Host.Invoke("precalculateSize", minX, maxX, minY, maxY);
         FocusTile(cur);
     }
 
@@ -735,7 +821,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>CreateMapTile (:1597): the tile's object goes to createMap.</summary>
     void CreateMapTile(WorldMapTable.Tile t)
     {
-        if (TileObject(t) is { } o) Host.Invoke("createMap", o);
+        if (TileObject(t) is not { } o) return;
+        if (Native != null) Native.AddField(o); else Host.Invoke("createMap", o);
     }
 
     /// <summary>CreateMapTile's object (:1597-1624), null for a tile that is not shown.</summary>
@@ -1446,6 +1533,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>UpdateAdditionalInfo (:1029): the radio mode's part of a tile (updateAdditional).</summary>
     void UpdateAdditionalInfo(WorldMapTable.Tile t)
     {
+        if (Native != null) { Native.UpdateField(AdditionalObject(t)); return; }
         Host.Invoke("updateAdditional", AdditionalObject(t));
         zoom?.AdjustTile(t.Index);      // makeRank's offset is zoomout's below scale 1 (GitHub issue #177)
     }
@@ -1514,9 +1602,23 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// empty object for a field it does not know; ours sets nothing then.)</summary>
     void SetFieldSearchInfo(uint id, bool mission)
     {
-        if (Host.Child("m_searchInfo") is not { } info) return;
         var o = mission ? MissionSearch(id) : FieldDetails(id);
-        if (o != null) Host.Invoke(info, "setData", o);
+        if (o != null) SetDetails(o);
+    }
+
+    /// <summary>The field chosen before the page was laid out anew is chosen again, with its details when they stood open. The player pressed
+    /// nothing: the mission attack's question and a tile's dungeon room, which "OnMouseClickTile" opens, stay out.</summary>
+    public void ChooseAgain(uint id, bool details)
+    {
+        if (details && Table.FindField(id) != null) SetFieldSearchInfo(id, false);
+        Select(id);
+    }
+
+    /// <summary>What the list beside the map shows.</summary>
+    void SetDetails(Dictionary<string, object> o)
+    {
+        if (Native != null) Native.SetDetails(o);
+        else if (Host.Child("m_searchInfo") is { } info) Host.Invoke(info, "setData", o);
     }
 
     /// <summary>
@@ -1764,7 +1866,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         };
         if (maps.Count + dungeons.Count + monsters.Count + elites.Count + bosses.Count + gates.Count + npcs.Count + indoors.Count == 0)
             o["title"] = Common("s_err_worldmap_search_none");
-        if (Host.Child("m_searchInfo") is { } panel) Host.Invoke(panel, "setData", o);   // FUN_141b60d40 (:2371)
+        SetDetails(o);   // FUN_141b60d40 (:2371)
         return o;
     }
 
@@ -1798,6 +1900,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 FocusTile(tile);
             }
         }
+        else if (Native != null) { Native.SetSkyFortress(true); skyFortress = true; }
         else if (Host.Child("m_skyFortressMode") is { } sky && Host.Child("m_toggle", sky) is { } toggle)
         {
             Host.Set(toggle, "selected", true);
@@ -1818,7 +1921,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>setInitalPos (the movie centres the field at its open scale) at whatever scale the map is at now.</summary>
     void FocusTile(WorldMapTable.Tile t)
     {
-        if (zoom is { Attached: true }) zoom.Focus(t.X, t.Y, t.Z, t.Size);
+        if (Native != null) Native.Focus(t.X, t.Y, t.Z, t.Size);
+        else if (zoom is { Attached: true }) zoom.Focus(t.X, t.Y, t.Z, t.Size);
         else Host.Invoke("setInitalPos", t.X, t.Y, t.Z, t.Size);
     }
 
@@ -1827,12 +1931,21 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
 
     /// <summary>The map's zoom and pan (null before the first open).</summary>
     public WorldMapZoomView Zoom => zoom;
+    /// <summary>A gliding zoom ends at its step at once.</summary>
+    public void SettleZoom() { zoom?.Settle(); Native?.SettleZoom(); }
+
+    /// <summary>What a slot shows, written into <paramref name="members"/> (emptied first); false for an empty one.</summary>
+    public bool SlotMembers(string name, List<(string, object)> members)
+    {
+        members.Clear();
+        return Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Members(members, Model, Model.ItemSlotSources);
+    }
 
     /// <summary>Whether a zoom step glides (the world map zoom animation option); an open map follows at once.</summary>
     public bool ZoomGlide
     {
         get => zoomGlide;
-        set { zoomGlide = value; if (zoom != null) zoom.Glide = value; }
+        set { zoomGlide = value; if (zoom != null) zoom.Glide = value; if (Native != null) Native.ZoomGlide = value; }
     }
     bool zoomGlide;
 
@@ -1949,6 +2062,13 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public bool EnterKey()
     {
         if (Host?.Entity == null || IsClosed) return false;
+        if (Native != null)
+        {
+            if (!Native.SearchFocused) { if (!missionMode) Native.FocusSearch(true); return true; }
+            Native.FocusSearch(false);
+            SearchFieldByName(Native.SearchText);
+            return true;
+        }
         if (Host.Child("m_fieldSearch") is not { } input) return true;
         if (Rt.ToBoolean(Host.Get(input, "focused")))
         {
@@ -1987,7 +2107,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 uint key = UInt(args, 0);
                 SetFieldSearchInfo(key, Bool(args, 1));
                 Select(key);
-                if (Host.Child("m_fieldSearch") is { } input) Host.Set(input, "text", "");
+                SetSearchText("");
                 // uiworldmapdialog.cpp:654-656: mission attack confirmation prompt when m_214 is set and the tile has an active mission-attack quest
                 if (missionAttack && IsMissionAttackField(key))
                     ShowBox(MessageBoxQueue.Create(1, Fill(Common("s_worldmap_mission_attack_msg"), MapName(key)), this, "missionAttack"));
