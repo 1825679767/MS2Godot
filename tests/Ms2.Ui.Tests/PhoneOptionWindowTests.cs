@@ -284,6 +284,27 @@ public class PhoneOptionWindowTests
     }
 
     [Test, GameData]
+    public void ThePageUnderAMatchStandsClearOfTheLettersAboveIt()
+    {
+        foreach (double text in new[] { 1, 1.25, 1.5 })
+        {
+            var c = new Win(text: text);
+            c.W.Opened(asked: false);
+            c.W.SearchChanged("shake");
+            c.W.Settle();
+            var p = c.W.Rows.List.Parts.First(p => p.Name == "hit 0");
+            var (label, page) = (p.Texts[^2], p.Texts[^1]);
+            double Cap(int size) => new PhonePartsTests.Letters().Cap(size);
+            // a letter hangs a fifth of its size under the line, a Chinese or Korean one is a tenth taller than a capital
+            double hangs = label.Y + Cap(label.Size) / 2 + label.Size * 0.2, tall = page.Y - Cap(page.Size) / 2 - page.Size * 0.1;
+            Assert.That(tall - hangs, Is.GreaterThanOrEqualTo(c.W.M.Gap / 3.0), $"text {text}");
+            double above = label.Y - Cap(label.Size) / 2 - p.Box.Y, below = p.Box.Bottom - page.Y - Cap(page.Size) / 2;
+            Assert.That(above - below, Is.InRange(-2, 2), $"text {text}: as much room above as below");
+            Assert.That(below, Is.GreaterThanOrEqualTo(c.W.M.Gap), $"text {text}");
+        }
+    }
+
+    [Test, GameData]
     public void AMatchNamesItsPageAsTheListOfThePagesDoes()
     {
         var c = new Win(words: s => "words of " + s[1..]);

@@ -324,9 +324,10 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
             int pitch = PhoneKit.LinePitch(RowText), under = PhoneKit.LinePitch(small);
             int h = Math.Max(M.Button, (lines.Count - 1) * pitch + (int)Math.Ceiling(Kit.Font.Cap(RowText)) + under + M.Gap + 2 * side);
             p.Box = new PhoneRect(0, y, l.View.W, h);
-            double cap = Kit.Font.Cap(RowText), block = (lines.Count - 1) * pitch + cap + M.Gap + Kit.Font.Cap(small), first = y + (h - block) / 2 + cap / 2;
+            // the letters hang down under the label, and those of the page's name can be taller than capitals: half of its line's own room goes between them
+            double cap = Kit.Font.Cap(RowText), named = Kit.Font.Cap(small), block = (lines.Count - 1) * pitch + cap + M.Gap + (under - named) / 2 + named, first = y + (h - block) / 2 + cap / 2;
             for (int k = 0; k < lines.Count; k++) p.Texts.Add(new PhoneText(lines[k], RowText, PhoneKit.White, side, (int)Math.Round(first + k * pitch)));
-            p.Texts.Add(new PhoneText(Kit.Cut(Form.Read(NameOf(Form.SheetAt(hit.TabIndex))), small, room), small, Soft, side, (int)Math.Round(y + (h + block) / 2 - Kit.Font.Cap(small) / 2)));
+            p.Texts.Add(new PhoneText(Kit.Cut(Form.Read(NameOf(Form.SheetAt(hit.TabIndex))), small, room), small, Soft, side, (int)Math.Round(y + (h + block) / 2 - named / 2)));
             (p.Label, p.LabelSize) = (hit.Label, RowText);
             l.Parts.Add(p);
             y += h + Between;
