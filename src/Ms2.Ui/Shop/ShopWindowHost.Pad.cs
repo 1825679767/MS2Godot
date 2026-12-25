@@ -33,6 +33,7 @@ public sealed partial class ShopWindowHost
 
     protected override void PadPress(in PadPart p, PadMenu menu)
     {
+        if (!Window.Enabled) return;    // it waits for an answer; cancel still closes it
         var hit = HitOf(p);
         switch (hit.Part)
         {

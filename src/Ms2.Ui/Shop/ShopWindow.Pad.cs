@@ -2,7 +2,8 @@ using Ms2.Ui.Pad;
 
 namespace Ms2.Ui.Shop;
 
-/// <summary>The shop's places for the pad's focus. A product is one place: confirm buys, its list shows it.</summary>
+/// <summary>The shop's places for the pad's focus. A product is one place: confirm buys, its list shows it. The places
+/// stay while the shop waits for an answer, or the focus would go to another one and be there when the shop is back.</summary>
 public sealed partial class ShopWindow
 {
     internal void PadPlaces(PadParts into)
@@ -12,7 +13,6 @@ public sealed partial class ShopWindow
         void Add(ShopPart part, ShopBox at, int index = 0) => into.Add(part, index, at.X, at.Y, at.Width, at.Height);
         into.Begin();
         Add(ShopPart.Close, l.Close);
-        if (!Enabled) return;
         if (GuideShown) Add(ShopPart.Guide, l.Guide);
         into.Begin();
         for (int i = 0; i < Tabs.Count; i++) Add(ShopPart.Tab, l.TabMouse(i), i);
@@ -36,11 +36,15 @@ public sealed partial class ShopWindow
         if (MainItemsShown) Add(ShopPart.MainItems, l.MainItems);
     }
 
+    // the pad's part: a shop that waits lights none, and this one again after the answer
+    ShopHit padLit;
+
     /// <summary>A part looks as under the mouse.</summary>
     internal void Light(ShopHit on, double x, double y)
     {
         (mouseX, mouseY) = (x, y);
-        SetHover(on);
+        SetHover(Enabled ? on : ShopHit.None);
+        padLit = on;
         if (on.Part != ShopPart.Search) EndSearch();
     }
 
