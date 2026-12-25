@@ -310,7 +310,7 @@ public class PhonePartsTests
         w.MouseDown(1600, 900);
         w.MouseMove(1600, 850);
         w.MouseMove(1600, 840);
-        Assert.That((moved, w.Grid.List.Scroll.Offset, w.Dirty), Is.EqualTo((1, 10, false)));
+        Assert.That((moved, w.Grid.List.Scroll.Offset, w.Dirty), Is.EqualTo((2, 60 - w.M.Swipe, false)), "all of the way but what made it a swipe");
         w.MouseUp(1600, 840, false);
         Assert.That(w.Taps, Is.Zero);
     }
