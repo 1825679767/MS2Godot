@@ -117,27 +117,6 @@ public partial class QuestWindowDriver
 
     // ---- the texts
 
-    /// <summary>The layers of the canvas with a text that is cut at its field, by the name of the canvas' field that has the layer.</summary>
-    static List<string> Cut(QuestCanvas canvas)
-    {
-        var used = typeof(DrawLayer).GetField("cutsUsed", Private)!;
-        bool Has(DrawLayer l) => l != null && (int)used.GetValue(l)! > 0;
-        var names = new List<string>();
-        foreach (var f in typeof(QuestCanvas).GetFields(Private))
-            switch (f.GetValue(canvas))
-            {
-                case DrawLayer l when Has(l): names.Add(f.Name); break;
-                case System.Collections.IEnumerable list and not string:
-                    int i = 0;
-                    foreach (var o in list) { if (Has(o as DrawLayer ?? LayerOf(o))) names.Add($"{f.Name} {i}"); i++; }
-                    break;
-                case { } o when Has(LayerOf(o)): names.Add(f.Name); break;
-            }
-        return names;
-    }
-
-    static DrawLayer LayerOf(object part) => part?.GetType().GetField("Layer")?.GetValue(part) as DrawLayer;
-
     async Task CheckTexts()
     {
         var tips = new Dictionary<int, bool>();     // by quest: does its row explain a cut name
@@ -151,7 +130,7 @@ public partial class QuestWindowDriver
             {
                 await Seconds(0.15);
                 looked++;
-                foreach (string part in Cut(canvas))
+                foreach (string part in CutTexts.Of(canvas))
                 {
                     // a name too long for its row has a tooltip with the whole of it
                     if (part.StartsWith("rows ", StringComparison.Ordinal) && Win.TooltipText(new QuestHit(QuestSpot.Row, Win.List.First + int.Parse(part[5..]))) != null) continue;
@@ -198,7 +177,7 @@ public partial class QuestWindowDriver
             {
                 // nothing is drawn between the end of the options' texts and the panel's edge
                 double right = QuestWindow.BoxX + QuestWindow.BoxWidth;
-                var ink = new DrawnInk(all).Box(Screen(Unit(right, QuestWindow.BoxY + 4, 8, QuestWindowState.Settings * QuestWindow.BoxStep - 4)));
+                var ink = new DrawnInk(all).Box(Drawn.Screen(Unit(right, QuestWindow.BoxY + 4, 8, QuestWindowState.Settings * QuestWindow.BoxStep - 4)));
                 Check(ink == null, $"text {size}: an option's text runs out of the panel ({ink})");
             }
             GD.Print($"quest window texts: size {size}, {looked} places, {named} names, tooltips at {tips.Values.Count(v => v)} of {tips.Count}");

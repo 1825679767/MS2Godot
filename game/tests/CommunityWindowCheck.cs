@@ -15,8 +15,8 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/community_window.tscn; args after `--`: --size WxH, --shot-dir DIR, --only TEXT for the steps whose name
-/// has it): the friends window and its small question window of a HudScene without a session, opened natively and as the original's movie
-/// one after the other and taken through the same steps with real mouse events. After each step both are compared pixel by pixel; the
+/// has it, --part LIST of steps, align, texts, reopen; without it steps): the friends window and its small question window of a
+/// HudScene without a session, opened natively and as the original's movie one after the other and taken through the same steps with real mouse events. After each step both are compared pixel by pixel; the
 /// parts that differ are listed with their places. Quits with 0 when every step holds.
 /// </summary>
 public partial class CommunityWindowCheck : Node
@@ -47,7 +47,7 @@ public partial class CommunityWindowDriver : Node
 
     readonly List<string> fails = new();
     readonly Dictionary<string, Image> native = new();
-    string shotDir, only;
+    string shotDir, only, parts = "steps";
     HudScene hud;
     bool gms2;
     Vector2 mouse;
@@ -125,6 +125,7 @@ public partial class CommunityWindowDriver : Node
         if (memo) ((CommunityQueryController)Call("CommunityQuery")).OnQuery(0, question, question == 4 ? "BlockedOne" : "Visitor0", id.ToString(), "");
         else ((CommunityQueryController)Call("CommunityQuery")).OnQuery(0, question);
         await Seconds(0.3);
+        if (QuestionMovie?.Host.Entity is AsDisplayObject e) GD.Print($"community window: question {question} stands at {e.x},{e.y}, centred by {Question?.Native?.CentredSize}");
         Check(Question?.Native == null == Settings.OriginalInventory, $"question {question} is of the kind that was chosen");
         await Away();
     }
@@ -247,6 +248,7 @@ public partial class CommunityWindowDriver : Node
         {
             if (args[i] == "--shot-dir") shotDir = args[i + 1];
             if (args[i] == "--only") only = args[i + 1];
+            if (args[i] == "--part") parts = args[i + 1];
         }
         if (shotDir != null) DirAccess.MakeDirRecursiveAbsolute(shotDir);
         _ = Guarded();
@@ -270,24 +272,37 @@ public partial class CommunityWindowDriver : Node
         GetViewport().Disable3D = true;     // the field moves behind the frame's edges, which are half transparent
         gms2 = (bool)Call("Gms2Community");
         plan = new CommunityWindow(!gms2);
-        Fill();
+        Fill(hud, gms2);
         bool was = Settings.OriginalInventory;
+        int textSize = Settings.TextSize;
         try
         {
-            foreach (bool original in new[] { false, true })
+            foreach (string part in parts.Split(','))
             {
-                Settings.OriginalInventory = original;
-                await Walk(original);
+                Settings.OriginalInventory = false;
+                switch (part)
+                {
+                    case "align": await CheckAlign(); break;
+                    case "texts": await CheckTexts(); break;
+                    case "reopen": await CheckReopen(); break;
+                    default:
+                        foreach (bool original in new[] { false, true })
+                        {
+                            Settings.OriginalInventory = original;
+                            await Walk(original);
+                        }
+                        break;
+                }
             }
         }
-        finally { Settings.OriginalInventory = was; }
+        finally { (Settings.OriginalInventory, Settings.TextSize) = (was, textSize); }
     }
 
     /// <summary>Eight players of each kind: short and long names, with and without a home, a message, trophies, a place.</summary>
-    void Fill()
+    internal static void Fill(HudScene hud, bool gms2)
     {
-        var book = (BuddyBook)Call("CommunityBook");
-        var homes = (HomeBlockBook)Call("HomeBlocks");
+        var book = (BuddyBook)typeof(HudScene).GetMethod("CommunityBook", Private)!.Invoke(hud, null);
+        var homes = (HomeBlockBook)typeof(HudScene).GetMethod("HomeBlocks", Private)!.Invoke(hud, null);
         book.Clear();
         homes.Clear();
         for (int kind = 1; kind <= 3; kind++)
@@ -310,18 +325,24 @@ public partial class CommunityWindowDriver : Node
             new HomeBlockEntry(900401 + i, 9100 + i, 9200 + i, "Visitor" + i, (ushort)(20 + i), 10, 10, "", i == 1 ? "" : "A noisy visitor")).ToArray()));
     }
 
-    IEnumerable<NearbyPlayer> Nearby() => Enumerable.Range(0, 8).Select(i => new NearbyPlayer(i == 3 ? 1001 : 7000 + i, i == 2 ? "WWWWWWWWWWWW" : "Nearby" + i, "", 5 + i * 9,
+    internal static IEnumerable<NearbyPlayer> Nearby() => Enumerable.Range(0, 8).Select(i => new NearbyPlayer(i == 3 ? 1001 : 7000 + i, i == 2 ? "WWWWWWWWWWWW" : "Nearby" + i, "", 5 + i * 9,
         10, i % 2 == 0 ? "The house on the hill" : "", i == 1 ? "Looking for friends" : "", (i * 50, i * 7, i)));
 
-    async Task Walk(bool original)
+    /// <summary>Opens the window for the first time and closes it, with the players of this check around.</summary>
+    async Task Prepare()
     {
-        string kind = original ? "original" : "native";
         typeof(HudScene).GetField("community", Private)!.SetValue(hud, null);
         Call("ToggleCommunity"); await Frames(3);
         List.NearbyPlayers = Nearby;
         List.SelfCharacterId = () => 1005;
         List.IsPartyMember = id => id is 1001 or 1003 or 7001;
         Call("ToggleCommunity"); await Seconds(0.6);
+    }
+
+    async Task Walk(bool original)
+    {
+        string kind = original ? "original" : "native";
+        await Prepare();
         List.SetTab(0);
         ulong t = Time.GetTicksUsec();
         Call("ToggleCommunity");
@@ -338,7 +359,11 @@ public partial class CommunityWindowDriver : Node
             if (only != null && !step.Name.Contains(only)) continue;
             await step.Do();
             await Seconds(0.25);
-            if (step.Name.StartsWith("over") || step.Name.StartsWith("note")) SayTooltips(step.Name, kind);
+            if (step.Name.StartsWith("over") || step.Name.StartsWith("note"))
+            {
+                await Seconds(0.4);     // a tooltip comes in slowly, on a busy machine more so
+                SayTooltips(step.Name, kind);
+            }
             await Take(step, original);
         }
         if (original && OS.GetCmdlineUserArgs().Contains("--probe")) await ProbeQuestions();
