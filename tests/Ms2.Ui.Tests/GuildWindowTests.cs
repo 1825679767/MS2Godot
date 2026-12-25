@@ -47,7 +47,7 @@ public class GuildWindowTests
         public readonly GameTables Tables;
         public GuildWindow W => (GuildWindow)C.Native;
 
-        public Box(GuildBook book, bool na = false, Action<GuildDialogController> before = null)
+        public Box(GuildBook book, bool na = false, Action<GuildDialogController> before = null, Func<int, bool> features = null)
         {
             Book = book;
             Tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
@@ -55,7 +55,7 @@ public class GuildWindowTests
             book.ClockMs = () => Ms;
             C = new GuildDialogController(book)
             {
-                Common = id => $"c{id:x}", CommonByKey = k => k, LevelByExp = _ => 3, PlayerName = () => "Ma", PlayerCharId = () => 12, FeatureEnabled = _ => true, JobName = j => "job" + j,
+                Common = id => $"c{id:x}", CommonByKey = k => k, LevelByExp = _ => 3, PlayerName = () => "Ma", PlayerCharId = () => 12, FeatureEnabled = features ?? (_ => true), JobName = j => "job" + j,
                 MapName = _ => "map", ImagePath = (_, _) => "x.png", AccumExp = l => l * 100, MaxLevel = () => 9, RegionNA = na, ShowBox = Boxes.Add,
             };
             before?.Invoke(C);
@@ -106,6 +106,8 @@ public class GuildWindowTests
     }
 
     static readonly string[] Nothing = Array.Empty<string>();
+    /// <summary>Everything but the newer guild levels.</summary>
+    static readonly Func<int, bool> OldGuilds = static f => f != GuildDialogController.GuildLevelsFeature;
 
     /// <summary>Every label the window shows is in the player's data: a key that is not there would be drawn as it is.</summary>
     [Test, GameData]
@@ -141,18 +143,23 @@ public class GuildWindowTests
     [Test, GameData]
     public void TheTabsAreThoseOfTheRanksRights()
     {
-        string Names(GuildBook book, bool na = false) => string.Join(" ", new Box(book, na).W.Tabs.Select(t => t.Name));
+        string Names(GuildBook book, bool na = false, params int[] without) => string.Join(" ", new Box(book, na, null, f => !without.Contains(f)).W.Tabs.Select(t => t.Name));
+        const int Levels = GuildDialogController.GuildLevelsFeature;
         Assert.That(Names(Outside()), Is.EqualTo("Join Create"));
-        Assert.That(Names(Guild(false)), Is.EqualTo("Info Member Skill Event"));
-        Assert.That(Names(Guild(false, GuildWindowState.InviteRight)), Is.EqualTo("Info Member Skill Event AcceptMember"));
-        Assert.That(Names(Guild(true)), Is.EqualTo("Info Member Skill Event AcceptMember Manager"));
-        Assert.That(Names(Guild(true), true), Is.EqualTo("Info Member Skill Event ChampionShip ChampionShipHistroy AcceptMember Manager"));
+        Assert.That(Names(Guild(false)), Is.EqualTo("Info Member Skill MemberSkill Event House Storage Raid"));
+        Assert.That(Names(Guild(false, GuildWindowState.InviteRight)), Is.EqualTo("Info Member Skill MemberSkill Event House Storage Raid AcceptMember"));
+        Assert.That(Names(Guild(true)), Is.EqualTo("Info Member Skill MemberSkill Event House Storage Raid AcceptMember Manager"));
+        // the older guilds: the championship's pages, no skills of one's own
+        Assert.That(Names(Guild(true), false, Levels), Is.EqualTo("Info Member Skill Event ChampionShip ChampionShipHistroy House Storage Raid AcceptMember Manager"));
+        Assert.That(Names(Guild(false), false, Levels, GuildDialogController.ChampionshipFeature), Is.EqualTo("Info Member Skill Event House Storage Raid"));
+        Assert.That(Names(Guild(false), true, Levels, GuildDialogController.ChampionshipFeature, GuildDialogController.HouseFeature, GuildDialogController.StorageFeature, GuildDialogController.RaidFeature),
+            Is.EqualTo("Info Member Skill Event ChampionShip ChampionShipHistroy"));
     }
 
     [Test, GameData]
     public void WhatARankMayNotDoIsGrayAndDoesNothing()
     {
-        var b = new Box(Guild(false));
+        var b = new Box(Guild(false), features: OldGuilds);
         foreach (var spot in new[] { GuildSpot.Invite, GuildSpot.Mail, GuildSpot.ChangeMark, GuildSpot.ChangeNotice, GuildSpot.Capacity })
         {
             Assert.That(b.Enabled(spot), Is.False, spot.ToString());
@@ -307,7 +314,8 @@ public class GuildWindowTests
         b.C.OpenCategoryPage("Storage");
         Assert.That(b.W.Page, Is.EqualTo(GuildPage.Storage));
         Assert.That(b.W.ShownSlots, Is.EqualTo((0, 2)));
-        Assert.That(b.Enabled(GuildSpot.Gift), Is.False, "nothing is chosen");
+        b.Click(GuildSpot.Gift);
+        Assert.That((b.W.Popup, b.Sent.Count), Is.EqualTo((GuildPopup.None, 0)), "nothing is chosen");
         b.Click(GuildSpot.Slot, 0);
         b.Click(GuildSpot.Gift);
         Assert.That((b.W.Popup, b.Enabled(GuildSpot.PopupOk)), Is.EqualTo((GuildPopup.Gift, false)), "nobody is chosen");
@@ -319,7 +327,7 @@ public class GuildWindowTests
         b.Type(GuildField.Count, "4");
         b.Told.Clear();
         b.Click(GuildSpot.PopupOk);
-        Assert.That(b.TakeTold(), Is.EqualTo(new[] { $"onGiftGuildItem({b.W.Members[1].Name},20000004,1,4)" }));
+        Assert.That(b.TakeTold(), Is.EqualTo(new[] { $"onGiftGuildItem({b.W.Receivers[1].Name},20000004,1,4)" }));
     }
 
     [Test, GameData]
@@ -341,6 +349,38 @@ public class GuildWindowTests
         b.Refuse();
         b.Click(GuildSpot.Mail);
         Assert.That(b.Host.Fields.Of(GuildField.MailBody).text, Is.EqualTo(""));
+    }
+
+    /// <summary>The place in the guild that the older guilds sell and the newer ones get with their level.</summary>
+    [Test, GameData]
+    public void OnlyTheOlderGuildsSellRoomAndTheRightsThatGoWithThem()
+    {
+        var (old, now) = (new Box(Guild(true), features: OldGuilds), new Box(Guild(true)));
+        Assert.That((old.Enabled(GuildSpot.Capacity), now.W.PartOf(new(GuildSpot.Capacity))), Is.EqualTo((true, (GuildPart?)null)));
+        int Rights(Box b)
+        {
+            b.Tab(GuildPage.Manage);
+            b.Click(GuildSpot.EditGrades);
+            return Enumerable.Range(0, GuildWindowState.GradeRights.Length).Count(i => b.W.PartOf(new(GuildSpot.Right, i)) != null);
+        }
+        Assert.That((Rights(old), Rights(now)), Is.EqualTo((GuildWindowState.GradeRights.Length, GuildWindowState.GradeRights.Length - 2)));
+    }
+
+    /// <summary>The order by raid points comes with the raids; whoever has the most is first, and those who are away stay behind.</summary>
+    [Test, GameData]
+    public void TheMembersCanBeSortedByTheirRaids()
+    {
+        var without = new Box(Guild(true), features: static f => f != GuildDialogController.RaidFeature);
+        without.W.SetSort((int)GuildSort.Raid);
+        Assert.That((without.W.SortCount, without.W.Sort), Is.EqualTo((GuildWindowState.SortLabels.Length - 1, 0)));
+        var book = Guild(true);
+        for (int i = 0; i < book.Info.Members.Count; i++) book.Info.Members[i].Raid[1] = i * 7 % 10;
+        var b = new Box(book);
+        b.Tab(GuildPage.Member);
+        b.W.SetSort((int)GuildSort.Raid);
+        var here = b.W.Members.Where(m => !m.Offline).Select(m => m.Raid).ToArray();
+        Assert.That(here, Is.EqualTo(here.OrderByDescending(r => r)).And.Some.GreaterThan(0));
+        Assert.That(b.W.Members.Select(m => m.Offline), Is.Ordered);
     }
 
     /// <summary>Escape closes the list, then the small window, then the guild window.</summary>

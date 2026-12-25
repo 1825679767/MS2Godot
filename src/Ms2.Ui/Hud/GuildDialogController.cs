@@ -422,6 +422,13 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Book.MarkRefresh -= SetGuildMarkFromCode;
         Book.WaitingRefresh -= UpdateWaiting;
         Book.ClearSearchResults();
+        DropPages();
+    }
+
+    /// <summary>The pages belong to the window they were made in: they go with it when it closes, and when another one takes its
+    /// place while the dialog stays open.</summary>
+    public void DropPages()
+    {
         createPage = null;
         joinPage = null;
         infoPage = null;
@@ -659,8 +666,17 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public (int Id, int Rank, int Count, string Name)? StorageItemOf(string name) =>
         name != null && Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Item is { } i ? (i.ItemId, i.Rarity, (int)Math.Min(i.Count, int.MaxValue), Model.Tables.ItemDisplayName(i.ItemId)) : null;
 
-    /// <summary>The window has the two tabs of the guild championship: only the global client's shows them.</summary>
-    public bool ChampionshipTabs => RegionNA;
+    /// <summary>What the window's tabs and buttons go by, watched on the original window with each switch on and off. The championship
+    /// belongs to the older system of guilds; the Korean client has a switch of its own for it too.</summary>
+    public GuildFeatures Features =>
+        (FeatureEnabled(GuildLevelsFeature) ? GuildFeatures.Levels : 0)
+        | (!FeatureEnabled(GuildLevelsFeature) && (RegionNA || FeatureEnabled(ChampionshipFeature)) ? GuildFeatures.Championship : 0)
+        | (FeatureEnabled(HouseFeature) ? GuildFeatures.House : 0) | (FeatureEnabled(StorageFeature) ? GuildFeatures.Storage : 0)
+        | (FeatureEnabled(RaidFeature) ? GuildFeatures.Raid : 0);
+    /// <summary>GuildSystem01: guilds have levels, and their members skills of their own.</summary>
+    public const int GuildLevelsFeature = 0x73;
+    /// <summary>GuildBank01.</summary>
+    public const int StorageFeature = 0x85;
 
     /// <summary>The last history text handed to the page's text area, raised just before it is set.</summary>
     public event Action<string> StorageHistoryTextBuilt;
@@ -1314,6 +1330,13 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             info += ClientFormat.Format(CommonByKey("s_guild_ui_skill_cooldown"), ShortTimeText((uint)s.Cooltime));
         }
         return info;
+    }
+
+    /// <summary>The time a skill in use has left, in its largest unit.</summary>
+    public string SkillLeftText(int seconds)
+    {
+        var (n, unit) = seconds switch { < 60 => (seconds, "s_word_sec"), < 3600 => (seconds / 60, "s_word_min"), < 86400 => (seconds / 3600, "s_word_hour"), _ => (seconds / 86400, "s_word_day") };
+        return n + " " + CommonByKey(unit);
     }
 
     /// <summary>FUN_141b708a0 (@0x141b708a0, util.cpp:999) without the seconds: s_common ids 0x97b-0x97f.</summary>

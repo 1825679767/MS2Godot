@@ -18,15 +18,19 @@ public sealed partial class GuildCanvas
         SkillRow = "guild_skill_renderer", EventRow = "UIGuildDialog_EventRenderer", NpcRow = "GuildDialog_house_npc_renderer", FacilityRow = "GuildDialog_house_facility_renderer",
         RaidRow = "guild_renderer_raid_history", MatchRow = "guild_list_match_renderer", MatchDetail = MatchRow + "/m_detail", MatchRound = MatchDetail + "/m_detailInfo1",
         SeasonRow = "guild_list_prev_match_renderer";
-    const string Trophy = MemberRow + "/m_symbolIcon", Activity = "gulidactivityIcon", Money = SkillRow + "/m_moneyIcon", SkillState = SkillRow + "/m_state", SkillDisc = SkillRow + "/m_icon/m_duration",
+    const string Trophy = MemberRow + "/m_symbolIcon", Activity = "gulidactivityIcon", Money = SkillRow + "/m_moneyIcon", SkillState = SkillRow + "/m_state", SkillPicture = SkillRow + "/m_icon", SkillDisc = SkillPicture + "/m_duration",
         SaleTag = SkillRow + "/m_saleTag", SkillGlow = "export_effect_particle3", OpenMark = EventRow + "/m_openMark", RoundMark = MatchRound + "/m_result", SeasonGrade = SeasonRow + "/m_rankIcon",
         CupGround = CupGauge + "/m_gague_bg", CupFill = CupGauge + "/m_gague", ChosenSlot = Storage + "/m_slotSelectEffect";
     const float PhotoSize = 40;
     static readonly Vector2 PageAt = At(GuildWindow.PageX, GuildWindow.PageY);
     static readonly string[] Totals = { "m_totalTrophy", "m_totalItemLevel", "m_totalCharLevel" }, TotalFrames = { "trophy", "itemLevel", "charLevel" };
-    static readonly string[] CreateTexts = { "m_createGuildText1", "m_createGuildText2", "m_createGuildText3", "m_createGuildText4" };
+    static readonly (string Clip, string Text)[] CreateTexts =
+    {
+        ("m_createGuildText1", "$s_guild_join_create_detail_01"), ("m_createGuildText2", "$s_guild_join_create_detail_02"),
+        ("m_createGuildText3", "$s_guild_join_create_detail_03"), ("m_createGuildText4", "$s_guild_join_create_detail_04"),
+    };
     static readonly string[] CupGrades = { "_1", "_2", "_3", "_4", "_5", "_6", "_7" }, SeasonGrades = { "_rank1", "_rank2", "_rank3", "_rank4", "_rank5", "_rank6", "_rank7" };
-    static readonly string[] SortFrames = { "contribution_", "accumContribution_", "trophy_", "itemLevel_" };
+    static readonly string[] SortFrames = { "contribution_", "accumContribution_", "trophy_", "itemLevel_", "raid_" };
 
     static string Text(long n) => n.ToString("#,0", CultureInfo.InvariantCulture);
 
@@ -35,27 +39,28 @@ public sealed partial class GuildCanvas
     /// <summary>Everything the window can show.</summary>
     public static void Ask(NativePictures p)
     {
-        foreach (string s in new[] { Dialog, SearchTab, MyTab, CreatePage, JoinPage, InfoPage, MemberPage, ManagePage, AcceptPage, SkillPage, EventPage, Headline, House, HouseInfo, HouseNpcs, StoragePage, Storage,
+        foreach (var (clip, _) in CreateTexts) Own(p, CreatePage + "/" + clip);
+        foreach (string s in new[] { SearchTab, MyTab, CreatePage, JoinPage, InfoPage, ManagePage, AcceptPage, SkillPage, EventPage, Headline, House, HouseInfo, HouseNpcs, StoragePage, Storage,
                      RaidInfo, RaidHistory, CupPage, CupGauge, HistoryPage, CurrentHead, PastHistory, LevelGauge, SearchRow, AcceptRow, MemberRow, SkillRow, EventRow, RaidRow, MatchDetail, MatchRound })
             Own(p, s);
         for (var w = GuildPopup.Grades; w <= GuildPopup.Gift; w++) Own(p, SymbolOf(w));
-        AskTitleLight(p);
+        AskTitleLight(p); GaugeFrame(p); GaugeMarks(p); MembersGround(p); MembersBand(p); Frame(p); Castle(p);
         Only(p, Dialog, "m_attendBG");
+        Only(p, "export_slot", "m_defaultSlotBg");
         Only(p, SkillPage, "m_bgMovie");
         Only(p, HousePage, "m_bgMovie");
-        Only(p, MemberRow, "m_bg");
         Only(p, SkillRow, "m_disableBG");
         Only(p, MatchRow, "m_scoreText");
         foreach (string s in new[] { MemberRow, ManageRow }) Only(p, s, "m_masterIcon");
         ViewerFrame(p); ViewerHints(p);
-        foreach (string s in new[] { Title, SaleTag, OpenMark, ChosenSlot, Participate, RaidRow + "/m_icon", TextBox, MenuGround, SliderSymbol + "/m_statusBar" }) p.Get(s);
+        foreach (string s in new[] { Title, SaleTag, OpenMark, ChosenSlot, Participate, RaidRow + "/m_icon", TextBox, MenuGround }) p.Get(s);
         foreach (string s in new[] { Trophy, Activity, Money, SkillState, InfoPage + "/m_totalTrophy/m_totalIcon", CupMark, RoundMark, SeasonGrade }) foreach (int f in p.Timeline(s).Labels.Values) p.Get(s, f);
         foreach (string s in new[] { CupGround, CupFill }) foreach (int f in p.Timeline(s).Labels.Values) p.Get(s, f, CupWide);
         foreach (string s in new[] { ManageRow, MatchRow }) foreach (string state in new[] { "up", "selected_up" }) Own(p, s, p.State(s, state).End);
         Rests(p, ManageRow, f => Own(p, ManageRow, f));
         for (int f = p.Timeline(SkillGlow).Frames - 1; f >= 0; f--) p.Get(SkillGlow, f, GlowPlace);
+        Own(p, SkillPicture);
         p.Get(SkillDisc, 1);
-        p.Fitted(SliderSymbol, "track", 0, SliderTrack);
         Rests(p, SliderThumb);
         foreach (var bar in BarSets)
         {
@@ -80,8 +85,10 @@ public sealed partial class GuildCanvas
         (GuildWindow.MenuFace, 152), (GuildWindow.MenuFace, 128), (GuildWindow.MenuFace, 202), (GuildWindow.MenuFace, 178), (GuildWindow.MenuFace, 198), (GuildWindow.MenuFace, 174),
     };
 
+    /// <summary>The sign for dragging has no name of its own in the file.</summary>
+    const string MouseDrag = "__id29_";
     static NativePicture ViewerFrame(NativePictures p) => p.Part(Viewer, "frame", static (n, c) => n == null && c == null, 0, Transform2D.Identity);
-    static NativePicture ViewerHints(NativePictures p) => p.Part(Viewer, "hints", static (n, c) => n is "m_mouseBg" or "m_mouseWheel" || c == "export_btn_mouse_lclick_move", 0, Transform2D.Identity);
+    static NativePicture ViewerHints(NativePictures p) => p.Part(Viewer, "hints", static (n, c) => n is "m_mouseBg" or "m_mouseWheel" or MouseDrag, 0, Transform2D.Identity);
 
     // ---- the page
 
@@ -93,30 +100,30 @@ public sealed partial class GuildCanvas
         foreach (var t in own.Texts) Label(l, t, at);
     }
 
-    /// <summary>A label: one line, or as many as its field is made for.</summary>
+    /// <summary>A label of the game's own text, which may be marked up: one line, or as many as its field is made for.</summary>
     void Label(DrawLayer l, PictureText t, Vector2 at, double room = 0)
     {
         string s = assets.Str(t.Initial);
-        if (t.Style.Wrap && t.Rect.Size.Y > 2 * assets.LineRatios(t.Style.FontClass).Height * t.Style.Size && TextWidth(t, s) > t.Rect.Size.X - 4) Lines(l, t, Escape(s), at);
+        if (t.Style.Wrap && t.Rect.Size.Y > 2 * assets.LineRatios(t.Style.FontClass).Height * t.Style.Size && TextWidth(t, s) > t.Rect.Size.X - 4) Lines(l, t, s, at);
         else One(l, t, s, at, room);
     }
 
     void DrawPage()
     {
-        page.Clear(); photo.Clear(); over.Clear();
+        band.Clear(); page.Clear(); photo.Clear(); over.Clear();
         drawnPage = (win.Page, win.Inner);
         switch (win.Page)
         {
             case GuildPage.Join: DrawJoin(); break;
             case GuildPage.Create:
                 Ground(page, CreatePage, PageAt);
-                foreach (string s in CreateTexts) if (pics.PlaceOf(CreatePage, s) is { } place) One(page, CreatePage + "/" + s, "m_text", win.TextOf(s), PageAt + place);
+                foreach (var (clip, text) in CreateTexts) if (pics.PlaceOf(CreatePage, clip) is { } place) DrawPoint(CreatePage + "/" + clip, text, PageAt + place);
                 break;
             case GuildPage.Info: DrawInfo(); break;
             case GuildPage.Member: DrawMembers(); break;
             case GuildPage.Manage:
                 Ground(page, ManagePage, PageAt);
-                One(page, ManagePage, "m_memberCount", win.MemberCount, PageAt);
+                One(page, ManagePage, "m_memberCount", Said("$s_guild_manage_guild_count", win.MemberTotal), PageAt);
                 break;
             case GuildPage.Accept:
                 Ground(page, AcceptPage, PageAt);
@@ -141,13 +148,20 @@ public sealed partial class GuildCanvas
             case GuildPage.Championship: DrawCup(); break;
             case GuildPage.History:
                 Ground(page, HistoryPage, PageAt);
-                var head = PageAt + (pics.PlaceOf(HistoryPage, win.Inner == 0 ? "m_currentHeader" : "m_prevHistory") ?? At(7, 54));
-                if (win.Inner == 0) One(page, CurrentHead, "m_totalHistory", win.TextOf("m_totalHistory"), Ground2(CurrentHead, head));
-                else Ground(page, PastHistory, head);
+                One(page, CurrentHead, "m_totalHistory", win.TextOf(win.Inner == 0 ? "m_totalHistory" : "m_prevTotal"), Ground2(CurrentHead, PageAt + (pics.PlaceOf(HistoryPage, "m_currentHeader") ?? At(7, 54))));
+                // the columns' heads were never written: they say "text" in every version
+                if (win.Inner == 1) DrawPicture(page, Own(pics, PastHistory), PageAt + (pics.PlaceOf(HistoryPage, "m_prevHistory") ?? default));
                 break;
         }
 
         Vector2 Ground2(string symbol, Vector2 at) { Ground(page, symbol, at); return at; }
+    }
+
+    /// <summary>A line with its dot.</summary>
+    void DrawPoint(string symbol, string text, Vector2 at)
+    {
+        DrawPicture(page, Own(pics, symbol), at);
+        One(page, symbol, "m_text", assets.Str(text), at);
     }
 
     void PageNumber(string symbol, int number, Vector2 at) => One(page, symbol, "m_pageText", number.ToString(CultureInfo.InvariantCulture), at);
@@ -184,13 +198,16 @@ public sealed partial class GuildCanvas
     void DrawInfo()
     {
         DrawLabelled(InfoPage, PageAt, ("m_guildNameText", win.TextOf("m_guildNameText")), ("m_createdDayText", win.TextOf("m_createdDayText")), ("m_guildMemberCountText", win.TextOf("m_guildMemberCountText")),
-            ("m_guildCommonPurseText", win.TextOf("m_guildCommonPurseText")), ("m_guildMasterNameText", win.MasterName), ("m_guildMasterInfoText", win.MasterInfo));
+            ("m_guildMasterNameText", win.MasterName), ("m_guildMasterInfoText", win.MasterInfo));
+        // the number ends before the picture of the fund
+        DrawRich(page, Line(Field(InfoPage, "m_guildCommonPurseText")), Said("$s_guild_info_fund", win.TextOf("m_guildCommonPurseText")), PageAt, middle: true, shrinks: true);
         DrawImage(page, win.TextOf("m_guildMarkImage"), PageAt + MarkAt, MarkSize, MarkSize);
         DrawImage(page, win.MasterPhoto, PageAt + (pics.PlaceOf(InfoPage, "m_profilePhoto") ?? At(237, 255)), PhotoSize, PhotoSize);
         var gauge = PageAt + (pics.PlaceOf(InfoPage, "m_guildLevelGauge") ?? At(230, 90));
         DrawPicture(page, Own(pics, LevelGauge), gauge);
         double full = GaugeWidth * win.LevelRate;
         if (full >= 1) DrawPicture(page, pics.Get(LevelGauge + "/gauge", 0, Scaled(full / 24, 1)), gauge + At(3, 3));
+        if (win.Level > 0) One(page, LevelGauge, "m_guildLevelText", Said(win.MaxLevel ? "$s_guild_info_max_level" : "$s_common_level", win.Level), gauge);
         for (int i = 0; i < Totals.Length; i++)
         {
             if (pics.PlaceOf(InfoPage, Totals[i]) is not { } place) continue;
@@ -203,12 +220,19 @@ public sealed partial class GuildCanvas
     static readonly Vector2 MarkAt = new(43, 84);
     const double MarkSize = 146, GaugeWidth = 296;
 
+    /// <summary>The page without the band behind the count, its deepest part, which darkens the paper instead of covering it.</summary>
+    static NativePicture MembersGround(NativePictures p) => p.Part(MemberPage, "ground", Unnamed_, 0, Transform2D.Identity, from: 2);
+    static NativePicture MembersBand(NativePictures p) => p.Part(MemberPage, "band", Unnamed_, 0, Transform2D.Identity, to: 1);
+    /// <summary>Half of the band's colour multiplied into what is under it.</summary>
+    static readonly ColorMap Darkens = new(new Vector4(0.5f, 0, 0, 0), new Vector4(0, 0.5f, 0, 0), new Vector4(0, 0, 0.5f, 0), new Vector4(0, 0, 0, 1), new Vector4(0.5f, 0.5f, 0.5f, 0));
+
     void DrawMembers()
     {
-        var own = Own(pics, MemberPage);
+        var own = MembersGround(pics);
+        DrawPicture(band, MembersBand(pics), PageAt);
         DrawPicture(page, own, PageAt);
         foreach (var t in own.Texts) Label(page, t, PageAt);
-        One(page, MemberPage, "m_memberCount", win.MemberCount, PageAt);
+        DrawRich(page, Line(Field(MemberPage, "m_memberCount")), Said("$s_guild_member_guild_count", win.Online, win.MemberTotal), PageAt, middle: true, shrinks: true);
     }
 
     void DrawSkills()
@@ -217,34 +241,36 @@ public sealed partial class GuildCanvas
         bool member = win.Page == GuildPage.MemberSkill;
         DrawPicture(page, Only(pics, SkillPage, "m_bgMovie"), PageAt);
         Ground(page, SkillPage, PageAt);
-        double end = 560;
-        Fund("m_guildFund", "m_moneyType", member ? "meso" : "guildFund");
-        if (pics.PlaceOf(SkillPage, "m_moneyType2") != null) Fund("m_guildEventFund", "m_moneyType2", "guildEventFund");
+        double end = 551 + CoinSize;
+        Fund("m_guildFund", member ? "meso" : "guildFund");
+        if (pics.PlaceOf(SkillPage, "m_moneyType2") != null) Fund("m_guildEventFund", "guildEventFund");   // the global client's page has one fund
         var title = Field(SkillPage, "m_title");
         string name = assets.Str(member ? "$s_guild_member_skill_title" : "$s_guild_skill_title");
         double icons = skills.Active.Count * ActiveStep, room = Math.Max(60, end - icons - title.Rect.Position.X - 30);
         One(page, title, name, PageAt, room);
         double x = title.Rect.Position.X + WidthOf(title, name, room) + 20;
         foreach (string path in skills.Active) { DrawImage(page, path, PageAt + At(x, 7), ActiveSize, ActiveSize); x += ActiveStep; }
-        if (!skills.CanUse) Lines(page, Field(SkillPage, "m_notYetText"), Escape(assets.Str("$s_guild_skill_not_enough_join_date")), PageAt);
+        if (!skills.CanUse) Lines(page, Field(SkillPage, "m_notYetText"), assets.Str("$s_guild_skill_not_enough_join_date"), PageAt);
 
-        void Fund(string child, string sign, string frame)
+        // a number and its coin, before what stands to the right of it
+        void Fund(string child, string frame)
         {
             string text = win.TextOf(child);
             if (text.Length == 0) return;
+            DrawPicture(page, pics.Get(Money, pics.FrameOf(Money, frame)), PageAt + At(end - CoinSize, 13));
             var t = Field(SkillPage, child);
+            t = Wide(t, end - CoinSize - 1 - t.Rect.Size.X, t.Rect.Size.X);
             One(page, t, text, PageAt);
-            DrawPicture(page, pics.Get(Money, pics.FrameOf(Money, frame)), PageAt + (pics.PlaceOf(SkillPage, sign) ?? t.Rect.End));
-            end = Math.Min(end, t.Rect.End.X - WidthOf(t, text) - 8);
+            end -= CoinSize + 3 + WidthOf(t, text) + 3;
         }
     }
-    const double ActiveStep = 32, ActiveSize = 30;
+    const double ActiveStep = 32, ActiveSize = 30, CoinSize = 18;
 
     void DrawHeadline(Vector2 at)
     {
         Ground(page, Headline, at);
         DrawImage(page, win.TextOf("m_guildEventImageArea"), at + At(7, 7), 524, 116);
-        One(page, Headline, "m_eventName", win.TextOf("m_eventName"), at, win.VsGameOn ? 350 : 0);
+        One(page, Headline, "m_eventName", win.TextOf("m_eventName"), at, EventNameRoom);
         One(page, Headline, "m_maxUserCount", win.TextOf("m_maxUserCount"), at);
         Lines(page, Field(Headline, "m_eventDesc"), win.TextOf("m_eventDesc"), at);
     }
@@ -274,30 +300,37 @@ public sealed partial class GuildCanvas
     static readonly Transform2D CupWide = Scaled(14.875, 1);
     const double CupWidth = 476;
 
+    /// <summary>The bar's frame, and the marks on it, which lie over its colour.</summary>
+    static NativePicture GaugeFrame(NativePictures p) => p.Part(CupGauge, "frame", Unnamed_, 0, Transform2D.Identity, to: 7);
+    static NativePicture GaugeMarks(NativePictures p) => p.Part(CupGauge, "marks", Unnamed_, 0, Transform2D.Identity, from: 8);
+
     void DrawCup()
     {
         Ground(page, CupPage, PageAt);
         foreach (string s in new[] { "m_titleText", "m_periodText", "m_belongGuildText", "m_seasonResult" }) One(page, CupPage, s, win.TextOf(s), PageAt);
-        One(page, Participate, TextField, win.TextOf("m_participate"), PageAt + (pics.PlaceOf(CupPage, "m_participate") ?? At(52, 425)));
+        // with a sign in front of the words
+        DrawRich(page, Line(Field(Participate, TextField)), win.TextOf("m_participate"), PageAt + (pics.PlaceOf(CupPage, "m_participate") ?? At(52, 425)), null, middle: true, shrinks: true);
         string grade = CupGrades[Math.Clamp(win.RatingGrade, 1, CupGrades.Length) - 1];
         DrawPicture(page, pics.Get(CupMark, pics.FrameOf(CupMark, grade)), PageAt + (pics.PlaceOf(CupPage, "m_championMark") ?? At(133, 61)));
         var at = PageAt + (pics.PlaceOf(CupPage, "m_ratingGague") ?? At(31, 328));
         var bar = at + At(23, 23);
-        DrawPicture(over, Own(pics, CupGauge), at);
+        DrawPicture(over, GaugeFrame(pics), at);
         DrawPicture(over, pics.Get(CupGround, pics.FrameOf(CupGround, grade), CupWide), bar);
+        DrawPicture(over, GaugeMarks(pics), at);
         string text = win.TextOf("rating");
-        One(over, CupGauge, "m_blackText", text, at);
+        One(over, CupGauge, "m_whiteText", text, at);
         // the part of the bar that is full, and of the text on it
-        photoOver(new Rect2(bar, At(CupWidth * win.RatingRate, 34)));
+        Full(new Rect2(bar, At(CupWidth * win.RatingRate, 34)));
 
-        void photoOver(Rect2 full)
+        void Full(Rect2 full)
         {
             fill.Clear();
             RenderingServer.CanvasItemSetCustomRect(fill.Id, true, full);
             RenderingServer.CanvasItemSetClip(fill.Id, true);
             if (full.Size.X < 1) return;
             DrawPicture(fill, pics.Get(CupFill, pics.FrameOf(CupFill, grade), CupWide), bar);
-            One(fill, CupGauge, "m_whiteText", text, at);
+            DrawPicture(fill, GaugeMarks(pics), at);
+            One(fill, CupGauge, "m_blackText", text, at);
         }
     }
 
@@ -391,6 +424,7 @@ public sealed partial class GuildCanvas
     {
         var (x, y) = win.RowPlace(p.Index);
         var at = At(x, y);
+        if (p.Symbol == NpcRow) at.Y += 2;
         switch (p.Symbol)
         {
             case SearchRow: DrawSearchRow(p.Layer, win.JoinRows[p.Index], at); break;
@@ -400,8 +434,8 @@ public sealed partial class GuildCanvas
             case SkillRow: DrawSkillRow(p.Layer, rowSets[p.Index - win.List.First], win.Skills(win.Page).Rows[p.Index], at); break;
             case EventRow: DrawEventRow(p.Layer, win.Events[p.Index], at); break;
             case NpcRow:
-                One(p.Layer, NpcRow, "m_shopName", win.Npcs[p.Index].Name, at);
-                One(p.Layer, NpcRow, "m_condition", win.Npcs[p.Index].Condition, at);
+                Stacked(p.Layer, Field(NpcRow, "m_shopName"), win.Npcs[p.Index].Name, at);
+                Stacked(p.Layer, Field(NpcRow, "m_condition"), win.Npcs[p.Index].Condition, at);
                 break;
             case FacilityRow:
                 One(p.Layer, FacilityRow, "m_facility1", win.Facilities[p.Index].One, at);
@@ -420,6 +454,7 @@ public sealed partial class GuildCanvas
     {
         DrawPicture(l, Own(pics, SearchRow), at);
         One(l, SearchRow, "m_guildName", r.Guild, at);
+        One(l, SearchRow, "m_levelText", Said("$s_common_level", r.Level), at);
         One(l, SearchRow, "m_masterName", r.Master, at);
         One(l, SearchRow, "m_capacity", r.Capacity, at);
         One(l, SearchRow, "m_trophyPoint", Text(r.Trophy), at);
@@ -448,15 +483,12 @@ public sealed partial class GuildCanvas
 
     static readonly Color Offline = Color.Color8(0x70, 0x70, 0x70);
     /// <summary>The master's crown moves the name to the right.</summary>
-    const double Crown = 36, NameRoom = 200, PlaceRoom = 194;
+    const double Crown = 36, NameRoom = 200, PlaceRoom = 194, EventNameRoom = 320;
 
     PictureText NameField(string row, bool master) => Field(row, "m_name") is var t && master ? Wide(t, t.Rect.Position.X + Crown, t.Rect.Size.X) : t;
 
-    double NameWidth(string name) => WidthOf(Field(MemberRow, "m_name"), name, NameRoom);
-
     void DrawMemberRow(DrawLayer l, GuildMemberRow m, Vector2 at)
     {
-        DrawPicture(l, Only(pics, MemberRow, "m_bg"), at);
         DrawPicture(l, Own(pics, MemberRow), at);
         DrawImage(l, m.Photo, at + At(10, 11), PhotoSize, PhotoSize);
         if (m.Master) DrawPicture(l, Only(pics, MemberRow, "m_masterIcon"), at);
@@ -468,7 +500,14 @@ public sealed partial class GuildCanvas
             end = Counted(l, Field(MemberRow, "m_symbolPoint"), number, Trophy, SortFrames[win.Sort - (int)GuildSort.Contribution] + (m.Offline ? "offline" : "online"), 522, 25, 31, at, gray);
         var info = Field(MemberRow, "m_info");
         if (m.Master) info = Wide(info, info.Rect.Position.X + Crown, info.Rect.Size.X);
-        One(l, info, m.Info, at, end - info.Rect.Position.X - 8, gray);
+        One(l, info, m.Info, at + At(0, 3), end - info.Rect.Position.X - 8, gray);
+    }
+
+    /// <summary>Lines that are broken by hand, each in the whole width of the field.</summary>
+    void Stacked(DrawLayer l, PictureText t, string s, Vector2 at)
+    {
+        float step = assets.LineRatios(t.Style.FontClass).Height * t.Style.Size + (t.Style.Leading ?? 0);
+        foreach (string line in s.Split('\n')) { One(l, t, line.TrimEnd('\r'), at); at.Y += step; }
     }
 
     void DrawManageRow(Part p, GuildMemberRow m, Vector2 at)
@@ -479,11 +518,11 @@ public sealed partial class GuildCanvas
         if (m.Master) DrawPicture(l, Only(pics, ManageRow, "m_masterIcon"), at);
         Color? gray = m.Offline ? Offline : null;
         One(l, NameField(ManageRow, m.Master), m.Name, at, 0, gray);
-        double end = Counted(l, Field(ManageRow, "m_trophyPoint"), m.Trophy, Trophy, m.Offline ? "trophy_offline" : "trophy_online", 522, 25, 31, at, gray);
-        end = Counted(l, Field(ManageRow, "m_guildContributionPoint"), m.Contribution, Activity, m.Offline ? "offline" : "online", Math.Min(476, end - 3), 21, 31, at, gray);
+        double end = Counted(l, Field(ManageRow, "m_trophyPoint"), m.Trophy, Trophy, m.Offline ? "trophy_offline" : "trophy_online", 521, 26, 31, at, gray);
+        end = Counted(l, Field(ManageRow, "m_guildContributionPoint"), m.Contribution, Activity, m.Offline ? "offline" : "online", end - 6, 25, 31, at, gray);
         var info = Field(ManageRow, "m_info");
         if (m.Master) info = Wide(info, info.Rect.Position.X + Crown, info.Rect.Size.X);
-        One(l, info, m.Info, at, end - info.Rect.Position.X - 8, gray);
+        One(l, info, m.Info, at + At(0, 3), end - info.Rect.Position.X - 8, gray);
     }
 
     static readonly Color Lacking = Color.Color8(0xC0, 0, 0);
@@ -493,6 +532,7 @@ public sealed partial class GuildCanvas
     void DrawSkillRow(DrawLayer l, RowSet set, GuildSkillRow r, Vector2 at)
     {
         DrawPicture(l, Own(pics, SkillRow), at);
+        DrawPicture(l, Own(pics, SkillPicture), at + SkillIcon - At(2, 2));
         DrawImage(l, r.Icon, at + SkillIcon, 60, 60);
         var price = Field(SkillRow, "m_requireFund");
         One(l, price, r.Price, at, 0, r.Enough ? null : Lacking);
@@ -526,13 +566,15 @@ public sealed partial class GuildCanvas
         }
     }
 
-    /// <summary>The time a skill in use has left: the dark disc grows as it goes.</summary>
+    /// <summary>The time a skill in use has left: the dark disc grows and darkens as it goes.</summary>
     void DrawDisc(RowSet set, GuildSkillRow r, Vector2 at)
     {
         set.Disc.Clear();
         if (r.State != 3) return;
         var disc = pics.Get(SkillDisc, 1);
-        if (disc.Quads.Count > 0) DrawDisc(set.Disc, disc.Quads[0], at + SkillIcon, 0, (float)Math.Clamp(r.Rate, 0, 1) * MathF.Tau);
+        float gone = (float)Math.Clamp(r.Rate, 0, 1);
+        if (disc.Quads.Count > 0) DrawDisc(set.Disc, disc.Quads[0] with { Mul = new Color(1, 1, 1, 0.3f + 0.4f * gone) }, at + SkillIcon, 0, gone * MathF.Tau);
+        if (r.Left > 0 && disc.Texts.Count > 0) One(set.Disc, disc.Texts[0], win.LeftText(r.Left), at + SkillIcon);
     }
 
     void DrawTimes()
@@ -563,11 +605,11 @@ public sealed partial class GuildCanvas
     void DrawSeasonRow(DrawLayer l, GuildSeasonRow r, Vector2 at)
     {
         DrawPicture(l, Own(pics, SeasonRow), at);
-        One(l, SeasonRow, "m_seasonName", r.Season, at);
+        One(l, SeasonRow, "m_seasonName", r.Season, at + At(15, 0));
         One(l, SeasonRow, "m_combatHistory", r.Result, at);
         var icon = pics.PlaceOf(SeasonRow, "m_rankIcon") ?? At(397, -1);
         var rank = Field(SeasonRow, "m_rank");
-        One(l, rank, r.Rank, at, rank.Rect.End.X - icon.X - 24);
+        One(l, rank, r.Rank, at - At(38, 0), rank.Rect.End.X - 38 - icon.X - 24);
         if (r.Grade >= 1 && r.Grade <= SeasonGrades.Length) DrawPicture(l, pics.Get(SeasonGrade, pics.FrameOf(SeasonGrade, SeasonGrades[r.Grade - 1])), at + icon);
     }
 
@@ -579,7 +621,7 @@ public sealed partial class GuildCanvas
         DrawPicture(moved, Own(pics, MatchRow, pics.State(MatchRow, open ? "selected_up" : "up").End), at);
         DrawImage(moved, win.MarkOf(r.LeftId), at + (pics.PlaceOf(MatchRow, "m_leftMark") ?? At(159, 3.75)), PhotoSize, PhotoSize);
         DrawImage(moved, win.MarkOf(r.RightId), at + (pics.PlaceOf(MatchRow, "m_rightMark") ?? At(298, 3.75)), PhotoSize, PhotoSize);
-        One(moved, MatchRow, "m_scoreText", r.Score, at);
+        One(moved, MatchRow, "m_scoreText", r.Score, at + At(0, 9));
         One(moved, MatchRow, "m_leftGuildName", r.LeftGuild, at);
         One(moved, MatchRow, "m_rightGuildName", r.RightGuild, at);
         One(moved, MatchRow, "m_timeText", r.Time, at);
@@ -590,10 +632,11 @@ public sealed partial class GuildCanvas
         DrawPicture(moved, Own(pics, MatchDetail), at);
         for (int i = 0; i < r.Won.Count; i++)
         {
+            if (r.Left[i].Length + r.Right[i].Length == 0) continue;        // a round nobody came to
             var line = at + At(0, 12 + 34 * i);
             DrawPicture(moved, pics.Get(RoundMark, pics.FrameOf(RoundMark, r.Won[i] ? "win" : "lose"), Scaled(2.17, 1)), line + (pics.PlaceOf(MatchRound, "m_result") ?? At(232, 2)));
             DrawPicture(moved, Own(pics, MatchRound), line);
-            One(moved, MatchRound, "m_resultText", assets.Str(r.Won[i] ? "$s_guild_championship_history_win" : "$s_guild_championship_history_lose"), line);
+            One(moved, MatchRound, "m_resultText", assets.Str(r.Won[i] ? "$s_guild_championship_history_detail_winText" : "$s_guild_championship_history_detail_loseText"), line);
             DrawRich(moved, Line(Field(MatchRound, "m_left")), r.Left[i], line, null, middle: true, shrinks: true);
             DrawRich(moved, Line(Field(MatchRound, "m_right")), r.Right[i], line, null, middle: true, shrinks: true);
         }

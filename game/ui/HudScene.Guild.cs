@@ -173,7 +173,7 @@ public partial class HudScene
         if (GuildOpen) return;
         if (guildMovie != null) { guildMovie.Host.Unload(); guildMovie.QueueFree(); guildMovie = null; }
         var book = EnsureGuildDialog().Book;
-        guildMovie = new MovieDialog(assets, guild, hudModel, ScreenMode.PixelSize(GetWindow()));
+        guildMovie = NewGuildView(guild);
         GD.Print($"guild: load={guildMovie.Loaded} (in guild {book.InGuild})");
         uiRoot.AddChild(guildMovie);
         gameMenu?.OnDialogOpened(0x4e4f);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ms2.Avm2;
 
 namespace Ms2.Ui.Hud;
@@ -13,8 +14,12 @@ public enum GuildPopup { None, Grades, MemberGrade, Donate, Propensity, Mail, Gi
 /// <summary>A tab: the page it opens, the name the controller knows it by, and its label.</summary>
 public readonly record struct GuildTab(GuildPage Page, string Name, string Label);
 
+/// <summary>What the player's data has for guilds. <see cref="Levels"/>: the newer guilds with levels, else the older ones.</summary>
+[Flags]
+public enum GuildFeatures { None = 0, Levels = 1, Championship = 2, House = 4, Storage = 8, Raid = 16 }
+
 /// <summary>The order of the members, by its place in the list of orders.</summary>
-public enum GuildSort { Grade, Name, Level, Job, Contribution, TotalContribution, Trophy, ItemLevel }
+public enum GuildSort { Grade, Name, Level, Job, Contribution, TotalContribution, Trophy, ItemLevel, Raid }
 
 /// <summary>
 /// The guild window without its places: what it shows, what a click does to it and what it reports, the same for every layout of the
@@ -43,8 +48,8 @@ public abstract class GuildWindowState : IGuildWindow
     public Func<int> ScrollSpeed;
     /// <summary>Gives the text of a "$key" in the player's language.</summary>
     public Func<string, string> Translate = static k => k;
-    /// <summary>The player's data has the guild championship: the global client's window has its two tabs, the Korean one's never shows them.</summary>
-    public bool ChampionshipTabs;
+    /// <summary>What the player's data has for guilds; some tabs and buttons go by it.</summary>
+    public GuildFeatures Features;
 
     AsObject IGuildWindow.Open(UiHost host) => Opening(host);
     public abstract (double Width, double Height) CentredSize { get; }
@@ -153,7 +158,7 @@ public abstract class GuildWindowState : IGuildWindow
 
     static object At(object[] a, int i) => i < a.Length ? a[i] : null;
     static int Int(object[] a, int i) => At(a, i) is { } v && Rt.ToNumber(v) is var n && !double.IsNaN(n) ? (int)n : 0;
-    static double Num(object[] a, int i) => At(a, i) is { } v && Rt.ToNumber(v) is var n && !double.IsNaN(n) ? n : 0;
+    static double Num(object[] a, int i) => GuildRows.Number(At(a, i));
     static string Str(object[] a, int i) => At(a, i) is { } v ? Rt.ToString(v) ?? "" : "";
     static bool Flag(object[] a, int i) => At(a, i) is { } v && Rt.ToBoolean(v);
 
@@ -198,7 +203,7 @@ public abstract class GuildWindowState : IGuildWindow
             case "setGuildMark" when s.Page == GuildPage.Info: SetText(s, "m_guildMarkImage", Str(a, 0)); break;
             case "setGuildMark": marks[Str(a, 0)] = Str(a, 1); if (Page == s.Page) Mark(GuildDirty.List); break;
             case "setGuildExpEvent": ExpEvent = Flag(a, 0); Mark(GuildDirty.Page); break;
-            case "setGuildExp": Level = Int(a, 0); MaxLevel = Int(a, 1); LevelRate = Math.Clamp(Num(a, 2), 0, 1); Mark(GuildDirty.Page); break;
+            case "setGuildExp": Level = Int(a, 0); MaxLevel = Flag(a, 1); LevelRate = Math.Clamp(Num(a, 2), 0, 1); Mark(GuildDirty.Page); break;
             case "setGuildFund": SetText(s, "m_guildCommonPurseText", Str(a, 0)); break;
             case "onChangedFund": break;            // the skills are built again with it
             case "buildSearchGuild":
@@ -279,20 +284,28 @@ public abstract class GuildWindowState : IGuildWindow
         if (!inGuild) Tell("OnCategoryChanged", tabs[0].Name);
     }
 
+    /// <summary>The label with the number of those who ask to be taken in, and the one for nobody.</summary>
+    protected const string AskingTab = "$s_guild_main_tab_accept_member_with_count", QuietTab = "$s_guild_main_tab_menu16";
+
     GuildTab[] TabsNow()
     {
         if (!InGuild) return Outside;
         var all = new List<GuildTab>
         {
             new(GuildPage.Info, "Info", "$s_guild_main_tab_menu10"), new(GuildPage.Member, "Member", "$s_guild_main_tab_menu11"),
-            new(GuildPage.Skill, "Skill", "$s_guild_main_tab_menu12"), new(GuildPage.Event, "Event", "$s_guild_main_tab_menu13"),
+            new(GuildPage.Skill, "Skill", "$s_guild_main_tab_menu12"),
         };
-        if (ChampionshipTabs)
+        if (Features.HasFlag(GuildFeatures.Levels)) all.Add(new(GuildPage.MemberSkill, "MemberSkill", "$s_guild_main_tab_menu_member_skill"));
+        all.Add(new(GuildPage.Event, "Event", "$s_guild_main_tab_menu13"));
+        if (Features.HasFlag(GuildFeatures.Championship))
         {
             all.Add(new(GuildPage.Championship, "ChampionShip", "$s_guild_main_tab_menu14"));
             all.Add(new(GuildPage.History, "ChampionShipHistroy", "$s_guild_main_tab_menu15"));     // the client's spelling
         }
-        if (Has(InviteRight) || IsMaster) all.Add(new(GuildPage.Accept, "AcceptMember", "$s_guild_main_tab_menu16"));
+        if (Features.HasFlag(GuildFeatures.House)) all.Add(new(GuildPage.House, "House", "$s_guild_main_tab_menu_house"));
+        if (Features.HasFlag(GuildFeatures.Storage)) all.Add(new(GuildPage.Storage, "Storage", "$s_guild_main_tab_storage"));
+        if (Features.HasFlag(GuildFeatures.Raid)) all.Add(new(GuildPage.Raid, "Raid", "$s_guild_main_tab_raid"));
+        if (Has(InviteRight) || IsMaster) all.Add(new(GuildPage.Accept, "AcceptMember", QuietTab));
         if (IsMaster) all.Add(new(GuildPage.Manage, "Manager", "$s_guild_main_tab_menu_manage"));
         return all.ToArray();
     }
@@ -361,15 +374,21 @@ public abstract class GuildWindowState : IGuildWindow
     public IReadOnlyList<GuildMemberRow> Members => sorted;
     /// <summary>The members of the master's page: the player first, then by grade.</summary>
     public IReadOnlyList<GuildMemberRow> Managed => managed;
+    /// <summary>Those an item can be given to, by name.</summary>
+    public IReadOnlyList<GuildMemberRow> Receivers => receivers;
+    GuildMemberRow[] receivers = Array.Empty<GuildMemberRow>();
     public int Online => members.Count(static m => !m.Offline);
-    public string MemberCount => Online + "/" + members.Count;
+    public int MemberTotal => members.Count;
     public int Sort { get; private set; }
 
     public static readonly string[] SortLabels =
     {
         "$s_guild_member_sort_grade", "$s_guild_member_sort_name", "$s_guild_member_sort_level", "$s_guild_member_sort_job",
         "$s_guild_member_sort_constribute", "$s_guild_member_sort_total_constribute", "$s_guild_member_sort_trophy", "$s_guild_member_sort_item_level",
+        "$s_guild_member_sort_raid",
     };
+    /// <summary>The orders there are: the one by raid points, the last, comes with the raids.</summary>
+    public int SortCount => Features.HasFlag(GuildFeatures.Raid) ? SortLabels.Length : SortLabels.Length - 1;
 
     /// <summary>The number a member's row shows on its right under an order that has one.</summary>
     public static long? SortNumber(GuildMemberRow m, GuildSort sort) => sort switch
@@ -378,6 +397,7 @@ public abstract class GuildWindowState : IGuildWindow
         GuildSort.TotalContribution => m.TotalContribution,
         GuildSort.Trophy => m.Trophy,
         GuildSort.ItemLevel => m.ItemLevel,
+        GuildSort.Raid => m.Raid,
         _ => null,
     };
 
@@ -391,9 +411,9 @@ public abstract class GuildWindowState : IGuildWindow
             GuildSort.Level => b.Level.CompareTo(a.Level),
             GuildSort.Job => a.Job.CompareTo(b.Job),
             _ when SortNumber(a, sort) is { } x && SortNumber(b, sort) is { } y => y.CompareTo(x),
-            _ => 0,
+            _ => a.Grade.CompareTo(b.Grade),
         };
-        return c != 0 ? c : ByGrade(a, b);
+        return c != 0 ? c : string.CompareOrdinal(a.Name, b.Name);
     }
 
     void Arrange()
@@ -403,6 +423,8 @@ public abstract class GuildWindowState : IGuildWindow
         Array.Sort(sorted, (a, b) => Compare(a, b, order));
         managed = members.ToArray();
         Array.Sort(managed, static (a, b) => a.Me != b.Me ? a.Me ? -1 : 1 : ByGrade(a, b));
+        receivers = members.ToArray();
+        Array.Sort(receivers, static (a, b) => string.CompareOrdinal(a.Name, b.Name));
         Me = members.Find(m => m.Name == Player);
         SetTabs();
         if (Page is GuildPage.Member or GuildPage.Manage) RowsChanged();
@@ -436,7 +458,7 @@ public abstract class GuildWindowState : IGuildWindow
 
     public void SetSort(int sort)
     {
-        if ((uint)sort >= SortLabels.Length || sort == Sort) return;
+        if ((uint)sort >= SortCount || sort == Sort) return;
         Sort = sort;
         Arrange();
     }
@@ -480,7 +502,8 @@ public abstract class GuildWindowState : IGuildWindow
     public string MasterPhoto { get; private set; } = "";
     void SetMaster(string name, string info, string photo) { (MasterName, MasterInfo, MasterPhoto) = (name, info, photo); Mark(GuildDirty.Page); }
     public int Level { get; private set; }
-    public int MaxLevel { get; private set; }
+    /// <summary>There is no higher level.</summary>
+    public bool MaxLevel { get; private set; }
     public double LevelRate { get; private set; }
     /// <summary>More experience for the guild runs as an event.</summary>
     public bool ExpEvent { get; private set; }
@@ -488,7 +511,9 @@ public abstract class GuildWindowState : IGuildWindow
     public void PickMark() { if (CanChangeMark) Tell("OnChangeMark"); }
     public void PickNotice() { if (Free && CanChangeNotice) Tell("OnChangeNotify"); }
     public void PickPropensity() => Tell("OnChangePropensity");
-    public void PickCapacity() { if (IsMaster) Tell("OnExtendCapacity"); }
+    /// <summary>Only a guild without levels buys room for members.</summary>
+    public bool SellsRoom => !Features.HasFlag(GuildFeatures.Levels);
+    public void PickCapacity() { if (IsMaster && SellsRoom) Tell("OnExtendCapacity"); }
     /// <summary>The master breaks the guild up, everyone else leaves it.</summary>
     public void PickLeave() { if (Free) Tell(IsMaster ? "onBreakGuild" : "onLeaveGuild"); }
     public void PickRank() => Tell("OnOpenGuildRank");
@@ -580,6 +605,8 @@ public abstract class GuildWindowState : IGuildWindow
     }
     readonly SkillSet guildSkills = new(), memberSkills = new();
     public SkillSet Skills(GuildPage page) => page == GuildPage.MemberSkill ? memberSkills : guildSkills;
+    /// <summary>The time a skill in use has left, as its icon shows it.</summary>
+    public Func<int, string> LeftText = static seconds => seconds.ToString(CultureInfo.InvariantCulture);
     void SetSkillTimes(Sheet s, List<(int, int, int, double)> times) { if (Skills(s.Page).SetTimes(times) && Page == s.Page) Mark(GuildDirty.Time); }
 
     public void PickSkill(int id, bool upgrade)
@@ -636,10 +663,11 @@ public abstract class GuildWindowState : IGuildWindow
         else if (Popup == GuildPopup.Gift) TypeGiftCount(GiftCount);
     }
     readonly List<(string, object)> slotMembers = new();
-    public void ReadSlot(string binding, BagSlotLook look)
+    public void ReadSlot(string binding, BagSlotLook look, bool count = true)
     {
         slotMembers.Clear();
         look.Read(SlotMembers != null && SlotMembers(binding, slotMembers) ? slotMembers : null);
+        if (!count) look.Over.RemoveAll(static o => o.Text != null);
     }
 
     // ---- the championship
@@ -699,6 +727,8 @@ public abstract class GuildWindowState : IGuildWindow
         OpenPopup(GuildPopup.Grades);
     }
     public void PickEditGrade(int grade) { if ((uint)grade < (uint)edited.Length && grade != EditGrade) { EditGrade = grade; Mark(GuildDirty.Popup); FieldsDue(); } }
+    /// <summary>The rights shown: the newer guilds have no use for the ones to the championship and to the guild's skills.</summary>
+    public bool RightShown(int check) => !Features.HasFlag(GuildFeatures.Levels) || GradeRights[check] is not (0x100 or 0x200);
     /// <summary>The first grade is the master's: it keeps every right.</summary>
     public bool RightEditable => EditGrade != 0;
     public bool RightOn(int check) => EditGrade == 0 || EditGrade < edited.Length && (edited[EditGrade].Rights & GradeRights[check]) != 0;
@@ -726,7 +756,7 @@ public abstract class GuildWindowState : IGuildWindow
     {
         if (!Free || Chosen is not { } m) return;
         if (m.Me) { Tell("onChageGradeError", 2); return; }
-        NewGrade = 1;
+        NewGrade = Math.Max(1, m.Grade);
         OpenPopup(GuildPopup.MemberGrade);
     }
     public void PickNewGrade(int grade) { if (grade > 0 && GradeOf(grade) != null && grade != NewGrade) { NewGrade = grade; Mark(GuildDirty.Popup); } }

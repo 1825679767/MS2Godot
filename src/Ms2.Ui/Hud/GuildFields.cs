@@ -9,7 +9,7 @@ namespace Ms2.Ui.Hud;
 public sealed class GuildFields
 {
     /// <summary>What a letter can hold: the client sends no longer one.</summary>
-    public const int TitleMax = 100, BodyMax = 2000;
+    public const int TitleMax = 100, BodyMax = 1000;
     public const double TextSize = 15, Leading = 5;
     const double Gutter = 2;
     const string Face = "$Font_SD_Neo_1";
@@ -129,6 +129,7 @@ public sealed class GuildFields
         double size = TextSize * Percent / 100, line = TextMeasure.LineHeight(Face, size, 0), leading = f == GuildField.MailBody ? Leading : 0;
         var format = (AsTextFormat)player.RT.GetClass("flash.text.TextFormat").Construct();
         (format.size, format.leading) = (size, leading);
+        if (f == GuildField.Count) format.align = "right";
         field.defaultTextFormat = format;
         field.setTextFormat(format);
         if (f == GuildField.MailBody) LineHeight = line + leading;

@@ -7057,6 +7057,7 @@ public partial class HudScene : Node, IUiStageHost
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
         PrepareStoreArt();
         PrepareMailArt();
+        PrepareGuildArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         World.NpcTalk.PrepareArt(assets);

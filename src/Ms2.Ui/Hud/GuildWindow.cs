@@ -1,3 +1,5 @@
+using Ms2.Quest;
+
 namespace Ms2.Ui.Hud;
 
 /// <summary>What the mouse can be on in the guild window.</summary>
@@ -72,8 +74,8 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
 
     /// <summary>How high a page's text is drawn (the notice, the storage's history). The canvas sets it.</summary>
     public Func<GuildPage, string, double> TextHeight = static (_, text) => text.Length == 0 ? 0 : 19;
-    /// <summary>How wide the player's own name is drawn in the member list. The canvas sets it.</summary>
-    public Func<string, double> NameWidth = static name => name.Length * 10;
+    /// <summary>How wide a name is drawn that has a sign behind it: a member's in the list, the game's of the event page. The canvas sets it.</summary>
+    public Func<GuildPage, string, double> NameWidth = static (_, name) => name.Length * 10;
     /// <summary>The part under the mouse changed: from, to. The host shows and takes down the tooltip.</summary>
     public Action<GuildHit, GuildHit> Hovered;
     /// <summary>A place of the window on the stage.</summary>
@@ -85,7 +87,8 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
     public Action<int> TextMoved;
     public Action Changed { get; set; }
 
-    public override (double Width, double Height) CentredSize => (Width, Height);
+    /// <summary>The movie's frame reaches further down than its pictures.</summary>
+    public override (double Width, double Height) CentredSize => (Width, 733);
 
     public readonly ListScroll List = new(), Letter = new(), MenuBar = new();
     /// <summary>The house's picture, moved and enlarged with the mouse.</summary>
@@ -163,8 +166,8 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         (GuildPage.Storage, _) => Of(At(6, 56, 545, 443, 1, 1, 551, 56, 443), GuildPage.Storage, TextOf("m_history")),
         (GuildPage.Raid, 1) => At(12, 44, 530, 62, 8, Raids.Count, 553, 48, 495),
         (GuildPage.Info, _) => Of(At(232, 417, 318, 82, 1, 1, 551, 386, 113), GuildPage.Info, TextOf("m_guildNotifyText")),
-        (GuildPage.History, 0) => At(10, 115, 537, 433, 1, (int)Math.Ceiling(MatchTop(Matches.Count) + 8), 551, 113, 435) with { Text = true },
-        (GuildPage.History, _) => At(9, 142, 537, 31, 13, Seasons.Count, 551, 113, 435),
+        (GuildPage.History, 0) => At(10, 115, 537, 434, 1, (int)Math.Ceiling(MatchTop(Matches.Count)), 551, 113, 435) with { Text = true },
+        (GuildPage.History, _) => At(15, 149, 531, 31, 13, Seasons.Count, 551, 113, 435),
         _ => default,
     };
 
@@ -205,7 +208,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
 
     public const string Button = "guild_btn_ch_home", GradeButton = "guild_grade_manage_btn", RankButton = "guild_rank_btn", ShowRank = "show_rank", CancelJoin = "guild_btn_type_d_c",
         SmallButton = "export_btn_type_d_b", TypeA = "export_btn_type_a", TypeB = "export_btn_type_b", Exit = "export_btn_exit", InfoSign = "export_btn_info", TabFace = "guild_renderer_tab",
-        InnerFace = "export_btn_tab", Back = "export_btn_page_prev", On = "export_btn_page_next", BlackBox = "export_checkboxt_black", WhiteBox = "export_checkbox_white",
+        InnerFace = "tab_guild_report", Back = "export_btn_page_prev", On = "export_btn_page_next", BlackBox = "export_checkboxt_black", WhiteBox = "export_checkbox_white",
         Drop = "export_dropdown_ani", MenuFace = "export_renderer_dropdown", UpgradeSign = "guild_skill_upgrade_button", MemoSign = "guildMemoButton", UnfoldSign = "guild_button_expand",
         GradeSign = "guild_chamiponship_tooltip", CreateFace = "guild_button_create", HouseFace = "UIguildhousetheme_btn_a", RaidFace = "guild_raid_enter_btn", SendFace = "export_btn_type_b_186",
         InputFace = "export_input_text_common", CountFace = "UIGuildDialog_Storage_popup_cnt_textbox";
@@ -232,12 +235,14 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         else List.SetRows(l.Count, Math.Max(1, l.Shown));
     }
 
+    bool Asks(int tab) => Tabs[tab].Page == GuildPage.Accept && Asking > 0;
+
     void LayFrame()
     {
         const GuildArea f = GuildArea.Frame;
         Add(f, GuildSpot.DragBar, 0, 0, 0, Width, BarHeight);
         Add(f, GuildSpot.Close, 0, 740, 16, 26, 27, Exit);
-        for (int i = 0; i < Tabs.Count; i++) Add(f, GuildSpot.Tab, i, TabX, TabY + i * TabStep, TabWidth, TabStep, TabFace, Tabs[i].Label, selected: i == Category);
+        for (int i = 0; i < Tabs.Count; i++) Add(f, GuildSpot.Tab, i, TabX, TabY + i * TabStep, TabWidth, TabStep, TabFace, Asks(i) ? ClientFormat.Format(Translate(AskingTab), Asking) : Tabs[i].Label, selected: i == Category, plain: Asks(i));
         if (!InGuild) return;
         Add(f, GuildSpot.EnterHouse, 0, 19, 667, 140, 32, "GuildDialog_EnterHouseButton", "$s_guild_main_join_house", asks: true);
         Add(f, GuildSpot.Donate, 0, 171, 667, 140, 32, "GuildDialog_DonateButton", "$s_guild_main_donate", asks: true);
@@ -337,7 +342,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         Put(GuildSpot.ChangeMark, 20, 513, 100, 31, Button, "$s_guild_info_button_change_mark", CanChangeMark);
         Put(GuildSpot.ChangeNotice, 123, 513, 100, 31, Button, "$s_guild_info_button_change_master", CanChangeNotice, asks: true);
         Put(GuildSpot.Propensity, 226, 513, 110, 31, Button, "$s_guild_info_button_change_propensity");
-        Put(GuildSpot.Capacity, 339, 513, 110, 31, Button, "$s_guild_info_button_extend_capacity", IsMaster);
+        if (SellsRoom) Put(GuildSpot.Capacity, 339, 513, 110, 31, Button, "$s_guild_info_button_extend_capacity", IsMaster);
         Put(GuildSpot.Leave, 462, 513, 100, 31, Button, IsMaster ? "$s_guild_info_button_break_guild" : "$s_guild_info_button_leave_guild", asks: true);
     }
 
@@ -348,8 +353,8 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         {
             InRow(GuildSpot.Row, i, 0, 0, 536, 61);
             var m = Members[i];
-            if (!m.Me) return;
-            double x = Math.Min((m.Master ? 98 : 62) + NameWidth(m.Name) + 4, MemoEnd);
+            if (m.Memo.Length == 0 && !m.Me) return;
+            double x = Math.Min((m.Master ? 98 : 62) + NameWidth(Page, m.Name) + 4, MemoEnd);
             InRow(GuildSpot.Memo, i, x, 7, 24, 25, MemoSign, selected: m.Memo.Length > 0);
         });
     }
@@ -379,7 +384,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
 
     void LayEvents()
     {
-        Put(GuildSpot.VsInfo, 5 + 341, 48 + 136, 22, 22, InfoSign);
+        Put(GuildSpot.VsInfo, 5 + 12 + NameWidth(Page, TextOf("m_eventName")) + 9, 48 + 136, 22, 22, InfoSign);
         if (VsGameOn)
             Put(GuildSpot.VsGame, 380, 185, 156, 42, VsGameRegistered ? "export_btn_type_bb_156" : "export_btn_type_b_156",
                 VsGameRegistered ? "$s_guild_event_vsGame_unregister" : "$s_guild_event_vsGame_register", asks: true);
@@ -399,7 +404,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
             Put(GuildSpot.UpgradeHouse, 197, 253, 189, 60, HouseFace, "$s_guild_house_upgrade_view");
             return;
         }
-        EachRow(i => InRow(GuildSpot.Npc, i, 365, 4, 148, 38, "export_btn_type_b_148", Npcs[i].Cost, Npcs[i].CanUpgrade, asks: true));
+        EachRow(i => InRow(GuildSpot.Npc, i, 365, 6, 148, 38, "export_btn_type_b_148", Npcs[i].Cost, Npcs[i].CanUpgrade, asks: true));
     }
 
     /// <summary>The place of a shown slot in the window.</summary>
@@ -416,13 +421,13 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
             var (x, y) = SlotPlace(i);
             Add(GuildArea.List, GuildSpot.Slot, i, x, y, SlotSize, SlotSize, selected: StorageSlots()[i] == Slot);
         }
-        Put(GuildSpot.Gift, 242, 516, 101, 31, SmallButton, "$s_guild_stroage_gift", CanGift, asks: true);
+        Put(GuildSpot.Gift, 242, 516, 101, 31, SmallButton, "$s_guild_stroage_gift", asks: true);
     }
 
     void LayChampionship()
     {
         Put(GuildSpot.Counts, 52, 425, 478, 30);
-        Put(GuildSpot.Inform, 10, 473, 180, 31, BlackBox, "$s_guild_championship_notify_matching", selected: InformArena);
+        Put(GuildSpot.Inform, 10, 476, 180, 31, BlackBox, "$s_guild_championship_notify_matching", selected: InformArena);
         if (PvpState is >= 0 and <= 2)
             Put(GuildSpot.Pvp, 196, 473, 189, 60, PvpState switch { 0 => "guild_button_a", 1 => "guild_button_b", _ => "guild_button_c" },
                 PvpState switch { 0 => "$s_guild_championship_regist_pvp_button", 1 => "$s_guild_championship_unregist_pvp_button", _ => "$s_guild_championship_join_pvp_button" }, asks: true);
@@ -432,8 +437,8 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
 
     void LayHistory()
     {
-        if (Inner != 0) return;
         Put(GuildSpot.PvpRank, 466, 64, 80, 31, ShowRank, "$s_guild_championship_view_rank");
+        if (Inner != 0) return;
         var l = ListNow;
         for (int i = 0; i < Matches.Count; i++)
         {
@@ -452,11 +457,11 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
     /// <summary>The size of the small window on show and where it opens.</summary>
     static (double X, double Y, double Width, double Height) PopupPlace(GuildPopup popup) => popup switch
     {
-        GuildPopup.Grades => (155, 127, 470, 473),
+        GuildPopup.Grades => (155, 130, 470, 473),
         GuildPopup.MemberGrade => (211, 272, 358, 189),
         GuildPopup.Donate => (211, 261, 358, 210),
-        GuildPopup.Propensity => (161, 112, 458, 496),
-        GuildPopup.Mail => (155, 144, 470, 442),
+        GuildPopup.Propensity => (161, 119, 458, 496),
+        GuildPopup.Mail => (155, 146, 470, 442),
         GuildPopup.Gift => (211, 206, 358, 318),
         _ => default,
     };
@@ -521,8 +526,8 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
                 InPopup(GuildSpot.PopupClose, 0, 433, 11, 26, 27, Exit);
                 for (int i = 0; i < Edited.Count; i++) InPopup(GuildSpot.GradeTab, i, 11, 58 + i * TabStep, 137, TabStep, TabFace, Edited[i].Name, selected: i == EditGrade, plain: true);
                 InPopup(GuildSpot.Field, (int)GuildField.GradeName, 157, 88, 204, 30, InputFace);
-                for (int i = 0; i < GradeRights.Length; i++)
-                    InPopup(GuildSpot.Right, i, RightsX, RightsY + i * RightsStep, 300, RightsStep, WhiteBox, "$s_guild_grade_popup_auth_0" + (char)('1' + i), RightEditable, RightOn(i));
+                for (int i = 0, line = 0; i < GradeRights.Length; i++)
+                    if (RightShown(i)) InPopup(GuildSpot.Right, i, RightsX, RightsY + line++ * RightsStep, 300, RightsStep, WhiteBox, "$s_guild_grade_popup_auth_0" + (char)('1' + i), RightEditable, RightOn(i));
                 Answers(129, 423);
                 break;
             case GuildPopup.MemberGrade:
@@ -549,7 +554,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
                 InPopup(GuildSpot.PopupOk, 0, 138, 392, 186, 42, SendFace, "$s_guild_mail_send", asks: true);
                 var box = PopupBox;
                 Letter.Place(box.X + 416, box.Y + 108, 24, 25, 240 - 50);
-                if (Letter.Last > 0) Bar(Letter, GuildArea.Popup, GuildSpot.PopupUp);
+                Bar(Letter, GuildArea.Popup, GuildSpot.PopupUp);
                 break;
             case GuildPopup.Gift:
                 InPopup(GuildSpot.Receiver, 0, 80, 167, 200, 30, Drop, GiftTo?.Name ?? PickReceiverText, selected: Menu == GuildMenu.Receiver, plain: GiftTo != null);
@@ -577,10 +582,12 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
 
     public GuildMenu Menu { get; private set; }
 
-    int MenuCount => Menu switch { GuildMenu.Sort => SortLabels.Length, GuildMenu.Grade => Math.Max(0, GradeRows.Count - 1), GuildMenu.Receiver => Members.Count, _ => 0 };
-    string MenuLabel(int row) => Menu switch { GuildMenu.Sort => SortLabels[row], GuildMenu.Grade => GradeOf(row + 1)?.Name ?? "", GuildMenu.Receiver => Members[row].Name, _ => "" };
+    /// <summary>The orders are shown all at once.</summary>
+    int MenuShown => Math.Min(Menu == GuildMenu.Sort ? SortLabels.Length : MenuRows, MenuCount);
+    int MenuCount => Menu switch { GuildMenu.Sort => SortCount, GuildMenu.Grade => Math.Max(0, GradeRows.Count - 1), GuildMenu.Receiver => Receivers.Count, _ => 0 };
+    string MenuLabel(int row) => Menu switch { GuildMenu.Sort => SortLabels[row], GuildMenu.Grade => GradeOf(row + 1)?.Name ?? "", GuildMenu.Receiver => Receivers[row].Name, _ => "" };
     int MenuChosen => Menu switch { GuildMenu.Sort => Sort, GuildMenu.Grade => NewGrade - 1, _ => -1 };
-    bool MenuPick(int row) => Menu == GuildMenu.Receiver ? Members[row] == GiftTo : row == MenuChosen;
+    bool MenuPick(int row) => Menu == GuildMenu.Receiver ? Receivers[row] == GiftTo : row == MenuChosen;
 
     /// <summary>The open list, below its box, or above it where the window ends; its bar takes the right end.</summary>
     public (double X, double Y, double Width, double Height) MenuBox
@@ -590,7 +597,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
             if (Menu == GuildMenu.None) return default;
             var p = PopupBox;
             var (x, y, w) = Menu switch { GuildMenu.Sort => (PageX + 419, PageY + 5, 154.0), GuildMenu.Grade => (p.X + 77, p.Y + 79, 204.0), _ => (p.X + 80, p.Y + 167, 200.0) };
-            double h = Math.Min(MenuRows, MenuCount) * MenuRowHeight + 2;
+            double h = MenuShown * MenuRowHeight + 2;
             return (x, y + 30 + h > Height ? y - h : y + 30, w, h);
         }
     }
@@ -600,7 +607,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         if (Menu == menu) { CloseMenu(); return; }
         Menu = menu;
         if (MenuCount == 0) { Menu = GuildMenu.None; return; }
-        MenuBar.SetRows(MenuCount, MenuRows);
+        MenuBar.SetRows(MenuCount, MenuShown);
         MenuBar.MoveTo(0);
         Mark(GuildDirty.Page | GuildDirty.Popup);
         FieldsDue();
@@ -618,9 +625,9 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
     void LayMenu()
     {
         var (x, y, w, h) = MenuBox;
-        MenuBar.SetRows(MenuCount, MenuRows);
+        MenuBar.SetRows(MenuCount, MenuShown);
         bool bar = MenuBar.Last > 0;
-        for (int i = 0; i < Math.Min(MenuRows, MenuCount); i++)
+        for (int i = 0; i < MenuShown; i++)
         {
             int row = i + MenuBar.First;
             Add(GuildArea.Menu, GuildSpot.MenuRow, row, x + 1, y + 1 + i * MenuRowHeight, bar ? w - 26 : w - 2, MenuRowHeight, MenuFace, MenuLabel(row), selected: MenuPick(row), plain: Menu != GuildMenu.Sort);
@@ -636,7 +643,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         {
             case GuildMenu.Sort: SetSort(row); break;
             case GuildMenu.Grade: PickNewGrade(row + 1); break;
-            case GuildMenu.Receiver when (uint)row < (uint)Members.Count: PickReceiver(Members[row].Name); break;
+            case GuildMenu.Receiver when (uint)row < (uint)Receivers.Count: PickReceiver(Receivers[row].Name); break;
         }
         CloseMenu();
     }

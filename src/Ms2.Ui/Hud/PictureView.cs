@@ -19,28 +19,26 @@ public sealed class PictureView
 
     double Least => wide <= 0 || high <= 0 ? 1 : Math.Max(Width / wide, Height / high);
 
-    /// <summary>The size of the picture, once it is known.</summary>
+    /// <summary>The size of the picture, once it is known: when it is drawn, so nobody is told of the new place.</summary>
     public void SetSize(double width, double height)
     {
         if (wide == width && high == height) return;
         (wide, high) = (width, height);
-        Reset();
+        Whole();
     }
 
     /// <summary>The picture as a whole, in the middle.</summary>
-    public void Reset()
+    public void Reset() { Whole(); Moved?.Invoke(); }
+
+    void Whole()
     {
         held = false;
         scale = Least;
-        Set((Width - wide * scale) / 2, (Height - high * scale) / 2);
+        Put((Width - wide * scale) / 2, (Height - high * scale) / 2);
     }
 
-    void Set(double x, double y)
-    {
-        (x, y) = (Math.Clamp(x, Math.Min(0, Width - wide * scale), 0), Math.Clamp(y, Math.Min(0, Height - high * scale), 0));
-        (left, top) = (x, y);
-        Moved?.Invoke();
-    }
+    void Put(double x, double y) => (left, top) = (Math.Clamp(x, Math.Min(0, Width - wide * scale), 0), Math.Clamp(y, Math.Min(0, Height - high * scale), 0));
+    void Set(double x, double y) { Put(x, y); Moved?.Invoke(); }
 
     public void Take(double x, double y) => (held, grabX, grabY) = (true, x - left, y - top);
     public void Drag(double x, double y) { if (held) Set(x - grabX, y - grabY); }

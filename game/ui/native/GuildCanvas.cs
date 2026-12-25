@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Quest;
 using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui.Native;
@@ -11,7 +12,7 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
 {
     public const string Movie = "uiguilddialog";
     const string Dialog = "guild_dialog", Title = "export_label_title", TextField = "textField";
-    const string TextBox = "export_input_textarea", SliderSymbol = "export_slider_gauge", SliderThumb = "export_btn_spread", MenuGround = "export_scrollinglist_black";
+    const string TextBox = "export_input_textarea", SliderThumb = "export_btn_spread", MenuGround = "export_scrollinglist_black";
     static readonly StringName NodeName = "GuildCanvas";
 
     /// <summary>A scroll bar's four parts.</summary>
@@ -23,7 +24,7 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
     static readonly BarSet[] BarSets = { PageBar, HistoryBar, SmallBar };
 
     readonly GuildWindow win;
-    DrawLayer back, light, lightSweep, title, page, photo, over, view, rowsBox, moved, listBox, pageBox, popup, popupSlot, popupBox, menu, menuBox;
+    DrawLayer back, light, lightSweep, title, band, page, photo, over, view, rowsBox, moved, listBox, pageBox, popup, popupSlot, popupBox, menu, menuBox;
     Pool frameParts, pageParts, listParts, popupParts, menuParts;
     (GuildPage Page, int Inner) drawnPage;
 
@@ -33,10 +34,13 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
         win = host.Window;
         Name = NodeName;
         win.TextHeight = (p, text) => BlockOf(LongField(p), p == GuildPage.Storage ? text : Escape(text)).Height + 4;
-        win.NameWidth = NameWidth;
+        win.NameWidth = (p, name) => p == GuildPage.Event ? WidthOf(Field(Headline, "m_eventName"), name, EventNameRoom) : WidthOf(Field(MemberRow, "m_name"), name, NameRoom);
         SetTextPercent = host.Fields.SetPercent;
     }
     readonly Action<int> SetTextPercent;
+
+    /// <summary>A text of the game with its values.</summary>
+    string Said(string key, params object[] values) => ClientFormat.Format(assets.Str(key), values);
 
     static Vector2 At(double x, double y) => new((float)x, (float)y);
     static Transform2D Scaled(double x, double y) => new(new Vector2((float)x, 0), new Vector2(0, (float)y), Vector2.Zero);
@@ -55,7 +59,7 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
     {
         GuildWindow.Button or GuildWindow.CancelJoin or GuildWindow.GradeButton or GuildWindow.ShowRank or GuildWindow.SmallButton => 70,
         GuildWindow.RankButton => 50,
-        GuildWindow.InnerFace => 72,
+        GuildWindow.InnerFace => 80,
         GuildWindow.BlackBox or GuildWindow.WhiteBox => 120,
         GuildWindow.Drop => 90,
         GuildWindow.MenuFace => 171,
@@ -207,26 +211,33 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
         t = p.Symbol switch
         {
             GuildWindow.Drop => t with { Rect = new Rect2(5, 5, width - 34, 21) },
-            GuildWindow.InnerFace => Wide(t, 1, width - 2),
             _ when natural > 0 => Wide(t, t.Rect.Position.X, t.Rect.Size.X + width - natural),
             _ => t,
         };
-        // a symbol's grid has made this label two lines high
-        if (p.Symbol == GuildWindow.GradeSign) { Lines(p.Layer, t, Escape(assets.Str(g.Label)), at); return; }
         One(p.Layer, t, g.Plain ? g.Label : assets.Str(g.Label), at);
     }
 
     /// <summary>The letter's box goes on under its scroll bar.</summary>
     const float LetterBar = 32;
-    static readonly Vector2 SliderTrack = new(285, 8.6f);
+    static readonly Color SliderFill = Color.Color8(0xFF, 0xBC, 0x0B), SliderGround = Color.Color8(0x2F, 0x2F, 0x2F), SliderEdge = Color.Color8(0x69, 0x69, 0x69);
+
+    /// <summary>A bar with its corners cut. The file has the slider's as outlines, stretched from ten points.</summary>
+    static void Bar(DrawLayer l, Vector2 at, double width, double height, Color color)
+    {
+        if (width < 3) return;
+        RenderingServer.CanvasItemAddRect(l.Id, new Rect2(at + At(1, 0), At(width - 2, 1)), color);
+        RenderingServer.CanvasItemAddRect(l.Id, new Rect2(at + At(0, 1), At(width, height - 2)), color);
+        RenderingServer.CanvasItemAddRect(l.Id, new Rect2(at + At(1, height - 1), At(width - 2, 1)), color);
+    }
 
     void DrawSlider(Part p)
     {
         var box = win.PopupBox;
         var corner = At(box.X, box.Y);
-        DrawPicture(p.Layer, pics.Fitted(SliderSymbol, "track", 0, SliderTrack), corner + At(38, 130));
+        Bar(p.Layer, corner + At(38, 130), 285, 8, SliderEdge);
+        Bar(p.Layer, corner + At(39, 131), 283, 6, SliderGround);
         double x = GuildWindow.SliderX + GuildWindow.SliderWidth * (win.DonateMax > 1 ? (win.DonateCount - 1.0) / (win.DonateMax - 1) : 1);
-        if (x - 39 >= 1) DrawPicture(p.Layer, pics.Get(SliderSymbol + "/m_statusBar", 0, Scaled((x - 39) / 10, .75)), corner + At(39, 131));
+        Bar(p.Layer, corner + At(39, 131), x - 39, 6, SliderFill);
         DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), corner + At(x - 18, 124));
     }
 
@@ -239,6 +250,8 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
         lightSweep = NewLayer(true);
         title = NewLayer();
         frameParts = new Pool(this, NewLayer());
+        band = NewLayer();
+        if (ColorMap.Shared(Darkens, 2) is { } darkens) RenderingServer.CanvasItemSetMaterial(band.Id, darkens.GetRid());
         page = NewLayer();
         photo = NewLayer();
         over = NewLayer();
@@ -278,16 +291,22 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
 
     // ---- the frame
 
+    /// <summary>The castle stands in front of the light on the title bar, the rest of the frame behind it.</summary>
+    static NativePicture Frame(NativePictures p) => p.Part(Dialog, "frame", Unnamed_, 0, Transform2D.Identity, to: LightDepth);
+    static NativePicture Castle(NativePictures p) => p.Part(Dialog, "castle", Unnamed_, 0, Transform2D.Identity, from: LightDepth + 1);
+    const int LightDepth = 37;
+
     void DrawTitle()
     {
         title.Clear();
+        DrawPicture(title, Castle(pics), Vector2.Zero);
         One(title, Title, TextField, assets.Str("$s_guild_header_name"), pics.PlaceOf(Dialog, "m_guild_header") ?? At(78, 19));
     }
 
     void DrawFrame()
     {
         back.Clear();
-        DrawPicture(back, Own(pics, Dialog), Vector2.Zero);
+        DrawPicture(back, Frame(pics), Vector2.Zero);
         if (win.AttendOpen) DrawPicture(back, Only(pics, Dialog, "m_attendBG"), Vector2.Zero);
     }
 
@@ -347,12 +366,13 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
                 break;
             case GuildPopup.Donate: Lines(popup, Field(symbol, "m_text"), win.DonateText, at); break;
             case GuildPopup.Mail:
-                One(popup, symbol, "m_letterLength", win.Mail.Body.Length + "/" + GuildFields.BodyMax, at);
+                One(popup, symbol, "m_letterLength", Said("$s_guild_mail_content_desc", win.Mail.Body.Length, GuildFields.BodyMax), at);
                 break;
             case GuildPopup.Gift:
                 Lines(popup, Field(symbol, "m_itemNameText"), Escape(win.Slot is { } slot && win.StorageItem(slot) is { } item ? item.Name : ""), at, middle: true);
                 RenderingServer.CanvasItemSetTransform(popupSlot.Id, new Transform2D(0, at + At(149, 35)));
-                if (win.Slot != null) win.ReadSlot(win.Slot, looks[GiftSlot]); else looks[GiftSlot].Read(null);
+                DrawPicture(popup, Only(pics, "export_slot", "m_defaultSlotBg"), at + At(149, 35));
+                if (win.Slot != null) win.ReadSlot(win.Slot, looks[GiftSlot], count: false); else looks[GiftSlot].Read(null);
                 DrawSlot(GiftSlot);
                 break;
         }

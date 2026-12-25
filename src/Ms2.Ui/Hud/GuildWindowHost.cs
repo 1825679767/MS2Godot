@@ -49,7 +49,8 @@ public sealed class GuildWindowHost : NativeWindowHost
         w.StorageItem = controller.StorageItemOf;
         w.Translate = localize;
         w.ScrollSpeed = () => controller.Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
-        w.ChampionshipTabs = controller.ChampionshipTabs;
+        w.LeftText = controller.SkillLeftText;
+        w.Features = controller.Features;
     }
 
     protected override void Built(AsMovieClip e) => Fields.Make(name => TextInput(e, name, GuildFields.TextSize, 0), Player, Listen);

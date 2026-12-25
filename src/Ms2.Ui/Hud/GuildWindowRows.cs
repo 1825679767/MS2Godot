@@ -42,7 +42,9 @@ static class GuildRows
 {
     static object Get(object o, string key) => (o as AsObject)?.GetDynamic(key);
     static string Text(object o, string key) => Get(o, key) is { } v && v is not Undefined ? Rt.ToString(v) ?? "" : "";
-    static double Number(object o, string key) => Get(o, key) is { } v && Rt.ToNumber(v) is var n && !double.IsNaN(n) ? n : 0;
+    static double Number(object o, string key) => Number(Get(o, key));
+    /// <summary>A number of the controller; the script's own numbers have no float.</summary>
+    public static double Number(object v) => v is float f ? f : v != null && Rt.ToNumber(v) is var n && !double.IsNaN(n) ? n : 0;
     static int Int(object o, string key) => (int)Number(o, key);
     static bool Flag(object o, string key) => Rt.ToBoolean(Get(o, key));
 
