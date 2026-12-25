@@ -192,6 +192,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     /// <summary>Per gender: the body model, its action sequences and the animation library they are in, shared by the PCs
     /// of that gender (the first one's player loads them).</summary>
     readonly Dictionary<byte, (ModelData md, ActionAnims anims, AnimationLibrary lib)> bodies = new();
+    /// <summary>The bodies' meshes, one set per gender whatever the number of players.</summary>
+    readonly Dictionary<byte, BuilderMeshes> bodyMeshes = new();
     /// <summary>The other players' baked pose route (null with it off).</summary>
     readonly RemoteBakes bakes;
     public RemoteBakes Bakes => bakes;
@@ -637,7 +639,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     public int NpcSequenceId(int id, Func<string, bool> pick) => npcs.SequenceId(id, pick);
     public bool NpcDead(int objectId) => npcs.IsDead(objectId);
     /// <summary>Another PC's PCBase IsDead (its state set); false without the PC.</summary>
-    public bool PcDead(int objectId) => users.TryGetValue(objectId, out var r) && (r.Pc?.States.Dead ?? false);
+    public bool PcDead(int objectId) => users.TryGetValue(objectId, out var r) ? r.Pc?.States.Dead ?? false : HeldDead(objectId);
     /// <summary>An npc's level (the add packet's, else its row's); 0 without the npc.</summary>
     public int NpcLevel(int objectId) => npcs.KillTarget(objectId, out _, out _, out _, out int level) ? level : 0;
 
@@ -1568,10 +1570,14 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         string dir = BodyDir(gender);
         bodies.TryGetValue(gender, out var body);
         var md = body.md ??= builder.LoadModel($"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}");
-        var visual = builder.Build(md, gender == 0 ? "Male" : "Female");
+        if (!bodyMeshes.TryGetValue(gender, out var meshes)) bodyMeshes[gender] = meshes = new BuilderMeshes();
+        var visual = builder.Build(md, gender == 0 ? "Male" : "Female", meshes.For(builder));
         var rule = RuleOf(u, out var itemUse);
         Func<Ms2.Net.Packets.EquipItem, bool> canUse = rule.Covers;
+        SpawnCost.Enter(SpawnCost.Part.Dress);
         equip.Apply(visual, md, gender, WornOf(u), u.Skin.Primary, u.Skin.Secondary, rule: rule);
+        SpawnCost.Leave();
+        SpawnCost.Enter(SpawnCost.Part.Anims);
         var anim = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
         if (body.anims == null)
         {
@@ -1586,8 +1592,16 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
             anim.RemoveAnimationLibrary(DefaultLib);
             anim.AddAnimationLibrary(DefaultLib, body.lib);
         }
+        SpawnCost.Leave();
+        SpawnCost.Enter(SpawnCost.Part.Casts);
         PrefetchCasts(u, gender, body.anims);   // its first cast's sequences, effects and sounds, on the worker paths
-        var pc = RemotePc.Create($"Pc{u.ObjectId}", visual, anim, body.anims, gravity, SpawnPoint(G(u.Position)), u.Rotation.Z, faceGrids);
+        SpawnCost.Leave();
+        SpawnCost.Enter(SpawnCost.Part.Ground);
+        var at = SpawnPoint(G(u.Position));
+        SpawnCost.Leave();
+        SpawnCost.Enter(SpawnCost.Part.Body);
+        var pc = RemotePc.Create($"Pc{u.ObjectId}", visual, anim, body.anims, gravity, at, u.Rotation.Z, faceGrids);
+        SpawnCost.Leave();
         equip.SetWindStill(visual, () => pc.States.Cur == RemotePcStates.StateCrawl);   // the cape wind skips a crawler
         pc.Gms2Data = Gms2Data;
         pc.JobGroup = u.User.JobCode;          // the user block's job group (CharacterInfo maps JobGroup from it)
@@ -1607,10 +1621,16 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         pc.HoldLookup = (id, node) => FindHoldTarget(asker, id, node);
         pc.GrabLookup = FindGrabTarget;
         var root = pc.Body;
+        SpawnCost.Enter(SpawnCost.Part.Body);
         AddChild(root);
+        SpawnCost.Leave();
         // the other player's CObjectShadow, of the PC row (PC::vfunc_49, pc.cpp:3028-3035; the same size as the player's)
+        SpawnCost.Enter(SpawnCost.Part.Shadow);
         FieldShadows.Character(root, visual, Ms2.Formats.Options.GraphicOptionTable.PC, 100f, 3f);
+        SpawnCost.Leave();
+        SpawnCost.Enter(SpawnCost.Part.NameTag);
         tags.AddPc(root, visual.GetNodeOrNull<Node3D>("Model"), md.RootName, u, false);
+        SpawnCost.Leave();
         var r = new Remote { Pc = pc, Root = root, Visual = visual, Name = u.User.Name, Motto = u.User.Motto, ItemUse = itemUse, CanUse = canUse };
         r.ObjectId = u.ObjectId; r.CharacterId = u.User.CharacterId; r.GuildName = u.User.GuildName ?? ""; r.Picture = u.User.Picture ?? ""; r.Gems = u.Badges; r.Equips = u.Equips; r.Outfit2 = u.Outfit2; r.CodiStart = u.SkinTabStart; r.CodiEnd = u.SkinTabEnd;
         r.Gender = u.User.Gender; r.Skin = u.User.Skin;
@@ -1994,7 +2014,10 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     void DrainFrame()
     {
         if (spreadUntil != 0 && Time.GetTicksMsec() >= spreadUntil) spreadUntil = 0;
-        Drain(200, spreadUntil != 0 ? SpreadMs : 0);
+        dressMs = 0; dressed = 0; inFrame = true;
+        try { Drain(200, spreadUntil != 0 ? SpreadMs : 0); }
+        finally { inFrame = false; }
+        if (dressed > DressedAtOnce) DressedAtOnce = dressed;
     }
 
     void Apply(ReplayEvent ev)
@@ -2007,22 +2030,42 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 // ~PC drops its m_spRandomTarget12c8 (pc.cpp:738), and the new PC's starts at 1 (randomtargeteffect.cpp:149)
                 if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); LiveSession.Instance?.RandomTargetPcGone(old.ObjectId); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                 if (old != null) { DropMagicGuide(old); TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
-                var gear = TakeGear(add);
-                Remote added;
-                try { added = users[add.User.ObjectId] = Spawn(add.User); }
-                finally { if (gear != null) equip.Release(gear); }
-                UsersSpawned++; ArmCodi();
-                OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
-                added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
-                TargetBar()?.Track(added.ObjectId);
-                SyncTargetBar(added);
-                // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
-                // (PCBase::vfunc_10 -> vfunc_120(GetRideOnAction()), pcbase.cpp:921)
-                if (add.User.Ride != null) Ms2.Ui.RidePassengers.Load(add.User.Passengers, added.Passengers);
-                RideOn(added, add.User.Ride);
-                AddUserBuffs(added, add.User);
-                PcShown?.Invoke(Shown(added));
-                if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}");
+                long dressAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                bool parts = LiveSession.LiveCheck && !SpawnCost.On;
+                var paused = GC.GetTotalPauseDuration();
+                if (parts) { SpawnCost.On = true; SpawnCost.Reset(); }
+                try
+                {
+                    var gear = TakeGear(add);
+                    Remote added;
+                    SpawnCost.Enter(SpawnCost.Part.Hooks);
+                    try { added = users[add.User.ObjectId] = Spawn(add.User); }
+                    finally { if (gear != null) equip.Release(gear); }
+                    UsersSpawned++; ArmCodi();
+                    OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
+                    added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
+                    TargetBar()?.Track(added.ObjectId);
+                    SyncTargetBar(added);
+                    // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
+                    // (PCBase::vfunc_10 -> vfunc_120(GetRideOnAction()), pcbase.cpp:921)
+                    if (add.User.Ride != null) Ms2.Ui.RidePassengers.Load(add.User.Passengers, added.Passengers);
+                    SpawnCost.Enter(SpawnCost.Part.Mount);
+                    RideOn(added, add.User.Ride);
+                    SpawnCost.Leave();
+                    SpawnCost.Enter(SpawnCost.Part.Buffs);
+                    AddUserBuffs(added, add.User);
+                    SpawnCost.Leave();
+                    SpawnCost.Enter(SpawnCost.Part.Shown);
+                    PcShown?.Invoke(Shown(added));
+                    SpawnCost.Leave();
+                    SpawnCost.Leave();
+                }
+                finally { if (parts) SpawnCost.On = false; }
+                double took = System.Diagnostics.Stopwatch.GetElapsedTime(dressAt).TotalMilliseconds;
+                dressMs += took; dressed++;
+                if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}, dressed in {took:0.0} ms" +
+                    $" ({(parts ? SpawnCost.Longest() : "")}; collector {(GC.GetTotalPauseDuration() - paused).TotalMilliseconds:0.0} ms)" +
+                    $" (main thread reads so far: {EquipApplier.TableMainReads} item tables, {EquipApplier.ItemDataMainReads} item data, {EquipApplier.GearMainReads} gear models, {Mount.ModelsRead} mounts)");
                 break;
             case UserRemovedEvent rem:
                 // PCBase::vfunc_14 rides a riding PC off (vfunc_121(null), pcbase.cpp:855-859), whose ride-off effect
@@ -2031,6 +2074,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 // nothing shows, so FreeRidee plays no effect
                 if (users.TryGetValue(rem.ObjectId, out var gone))
                 {
+                    SpawnCost.Enter(SpawnCost.Part.Leave);
                     gone.Buffs?.ClearAll(); ReleaseSetEffects(gone);   // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
                     damageCarry?.FlushBoxOnly();             // the records read before the removal run first (PickCarry)
                     users.Remove(rem.ObjectId);
@@ -2049,6 +2093,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                     TargetBar()?.Untrack(gone.ObjectId);      // UIUpperHpBar::vfunc_o70_2: the shown PC's bar goes
                     PcLeft?.Invoke(gone.ObjectId);
                     PcDestroyed?.Invoke(gone.Name ?? "");
+                    SpawnCost.Leave();
                     if (LiveSession.LiveCheck) GD.Print($"live: other player {gone.Name} (object {rem.ObjectId}) left");
                 }
                 break;
@@ -2225,7 +2270,9 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 break;
             case NpcAddedEvent na:
                 if (npcs.Placed(na.Npc.ObjectId) != null) hitEffects.Remove(na.Npc.ObjectId);
+                SpawnCost.Enter(SpawnCost.Part.Pet);
                 npcs.Add(na); NpcsAdded++;
+                SpawnCost.Leave();
                 AddNpcBuffs(na.Npc);
                 // the talkable byte FieldAddNpc reads (FUN_14174a560, scenestategame.cpp:3561) for InteractNpcAction
                 LiveSession.Instance?.InteractNpcs?.Add(na.Npc.ObjectId, npcTable.Find(na.Npc.NpcId), na.Npc.Talkable,
