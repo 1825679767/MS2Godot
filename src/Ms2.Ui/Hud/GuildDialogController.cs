@@ -135,6 +135,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>The guild each of the dialog's tagged questions was asked in, by tag.</summary>
     readonly Dictionary<string, long> askedInGuild = new();
 
+    /// <summary>The text of a question about the whole guild. On a phone its button is as large as its neighbours: the question names the guild first.</summary>
+    string AboutGuild(int common) => CoversStage && Ms2.Formats.Options.StreamerMode.GuildName(Book.GuildName, IsStreamerMode) is { Length: > 0 } name
+        ? PlayerText.Escape(name) + "\n\n" + Common(common) : Common(common);
+
     /// <summary>Shows a question about the character's guild. A yes counts for that guild only: the client keeps no guild with its box,
     /// so a box left open while the character leaves and joins another guild would break up, leave or change the new one.</summary>
     void AskInGuild(MessageBoxData box)
@@ -2168,7 +2172,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 OpenDungeonRoomDialog?.Invoke(DungeonRoomGroupType);
                 return true;
             case "onbreakguild":
-                AskInGuild(MessageBoxQueue.Create(1, Common(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
+                AskInGuild(MessageBoxQueue.Create(1, AboutGuild(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
                 return true;
             case "onleaveguild":
                 ConfirmLeave();
@@ -2512,7 +2516,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>The leave-guild question, ShowMessageBox(BlockFormat(0x3e0), 1, this dialog, "leaveGuild"): the dialog's own
     /// onLeaveGuild and the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992, @0x14136c880) both ask it, so the answer is
     /// this dialog's (<see cref="OnMessageBox"/>, SendGuildMode7) whether its movie is open or not.</summary>
-    public void ConfirmLeave() => AskInGuild(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));
+    public void ConfirmLeave() => AskInGuild(MessageBoxQueue.Create(1, AboutGuild(0x3e0), this, "leaveGuild"));
 
     /// <summary>OnMessage (:560): a box's answer. The client closes the box (FUN_14151f200) unless an answer of 0
     /// with a one-part tag (which closes it first) or a two-part tag whose handler says to keep it; here the box closes

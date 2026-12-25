@@ -114,6 +114,7 @@ public class PhoneGuildWindowTests
             var p = new Page(GuildWindowTests.Guild(master, 0, what == "break up" ? 1 : 10));
             ask(p);
             Assert.That((p.Boxes.Count, p.Sent.Count), Is.EqualTo((1, 0)), what + ": asks, sends nothing");
+            if (what is "leave" or "break up") Assert.That(p.Boxes[0].Msg, Does.StartWith("Gd\n"), what + ": names the guild");
             p.Say(1);
             Assert.That(p.Sent, Is.Empty, what + ": no");
             ask(p);

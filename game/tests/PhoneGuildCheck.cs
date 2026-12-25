@@ -381,6 +381,17 @@ public partial class PhoneGuildDriver : Node
         asked.Clear(); box = null;
         await Tap(Win.Detail, "leave", 2);
         Check(Boxes == 1 && Sent == 0, "disband asks once");
+        Check(box?.Msg.StartsWith(book.GuildName) == true, "the question names the guild");
+        if (shotDir != null && box != null)
+        {
+            var question = box;
+            MessageBoxQueue.Show(question);
+            await Seconds(1);
+            await Look("disband");
+            MessageBoxLayer.Instance?.Click(1);
+            await Seconds(1);
+            box = question;
+        }
         Answer(0); await Frames(3);
         Check(Boxes == 2 && Sent == 0, "and says that there are members: " + string.Join(", ", asked));
         await GoTo("AcceptMember");

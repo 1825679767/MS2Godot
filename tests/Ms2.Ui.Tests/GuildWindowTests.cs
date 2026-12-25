@@ -142,6 +142,16 @@ public class GuildWindowTests
         Assert.That(missing, Is.Empty, () => string.Join(" ", texts.Where(t => t.Key.StartsWith("$s_guild_event") || t.Key.StartsWith("$s_guild_info_b") || t.Key.StartsWith("$s_guild_main_t") || t.Key.StartsWith("$s_guild_member_t")).Select(t => t.Key + "=" + t.Value)));
     }
 
+    /// <summary>The jobs the server sends for a member or an applicant (the first and the second advancement) all have a name.</summary>
+    [Test, GameData]
+    public void EveryJobOfAMemberHasAName()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        var jobs = Enumerable.Range(1, 11).SelectMany(static j => new[] { j * 100, j * 100 + 1 }).Append(10).ToArray();
+        Assert.That(jobs.Where(j => tables.JobName(j) is not { Length: > 0 } n || char.IsDigit(n[0])), Is.Empty);
+        Assert.That(jobs.Select(tables.JobName).Distinct().Count(), Is.GreaterThanOrEqualTo(12), "and they are those of the jobs");
+    }
+
     internal static GuildBook Outside() => new() { Common = id => $"c{id:x}", CommonByKey = k => k, PlayerName = () => "Ma", ServerTime = () => 1_700_000_000 };
 
     [Test, GameData]
@@ -195,6 +205,7 @@ public class GuildWindowTests
             var b = new Box(Guild(master, 0, what == "break up" ? 1 : 10));   // only a guild without others can be broken up
             ask(b);
             Assert.That((b.Boxes.Count, b.Sent.Count), Is.EqualTo((1, 0)), what + ": asks, sends nothing");
+            if (what is "leave" or "break up") Assert.That(b.Boxes[0].Msg, Is.EqualTo(what == "leave" ? "c3e0" : "c3df"), what + ": the original's words");
             b.Say(1);
             Assert.That(b.Sent, Is.Empty, what + ": no");
             ask(b);

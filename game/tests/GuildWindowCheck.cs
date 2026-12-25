@@ -58,7 +58,7 @@ static class GuildFixture
         for (int i = 0; i <= Names.Length; i++)
             info.Members.Add(new GuildMember
             {
-                Mode = 3, Grade = i == 0 ? (master ? 0 : 1) : i == 1 ? (master ? 1 : 0) : 2 + i % 3, Name = i == 0 ? me : Names[i - 1], CharId = 12 + i, Level = 10 + i * 13 % 50, JobCode = 10 * (1 + i * 3 % 9),
+                Mode = 3, Grade = i == 0 ? (master ? 0 : 1) : i == 1 ? (master ? 1 : 0) : 2 + i % 3, Name = i == 0 ? me : Names[i - 1], CharId = 12 + i, Level = 10 + i * 13 % 50, JobCode = 100 * (1 + i * 3 % 11) + i % 2,
                 Triple = (i * 5123 % 7000, 40, 7), ItemLevel = i * 1100 % 13000, Contribution = i * 1300 % 17000, TotalContribution = i * 17000 % 190000, Offline = i % 3 == 2 ? 1 : 0, MapId = 2000062, Channel = 1 + i % 4,
                 Memo = i is 1 or 5 ? "Back on Monday" : "", LastSeen = now - i * 7200, Fc8 = now - 90 * 86400L, Raid = { [1] = i * 7 % 40 },
             });
@@ -81,7 +81,7 @@ static class GuildFixture
         if (quiet) return;
         b.Apply(new GuildMessage(0x55)
         {
-            GuildRequests = Enumerable.Range(0, 11).Select(i => new GuildJoinRequestForGuild { Id = 900 + i, GuildId = 7, CharId = 300 + i, Name = i == 3 ? "WWWWWWWWWWWW" : "Applicant" + i, JobCode = 10 * (1 + i % 9), Level = 20 + i, Trophy = (i * 700, 3, 4), Time = now }).ToList(),
+            GuildRequests = Enumerable.Range(0, 11).Select(i => new GuildJoinRequestForGuild { Id = 900 + i, GuildId = 7, CharId = 300 + i, Name = i == 3 ? "WWWWWWWWWWWW" : "Applicant" + i, JobCode = 10 * (1 + i % 11), Job = 100 * (1 + i % 11) + i % 2, Level = 20 + i, Trophy = (i * 700, 3, 4), Time = now }).ToList(),
         });
         b.Apply(new GuildMessage(0x27) { PvpState = 1 });
         b.Apply(new GuildMessage(0x29) { Score = 1450, Wins = 7, Losses = 3 });
