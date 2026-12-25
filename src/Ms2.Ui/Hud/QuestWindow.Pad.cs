@@ -36,9 +36,9 @@ public sealed partial class QuestWindow
             if (goalPlaces[i].Slot >= 0) PadSlot(into, new(QuestSpot.Goal, i));
         if (rewardsY >= 0) for (int i = 0; i < Rewards.Slots.Count; i++) PadSlot(into, new(QuestSpot.Reward, i));
         FindLinks();
-        for (int i = 0; i < padLinks.Count; i++)
+        for (int i = 0; i < links.Count; i++)
         {
-            var l = padLinks[i];
+            var l = links[i];
             double y = ContentY + l.Top - Content.First;
             if (InView(y, l.Bottom - l.Top)) into.Add(QuestSpot.Link, i, ContentX + l.Left, y, l.Right - l.Left, l.Bottom - l.Top);
         }
@@ -57,39 +57,18 @@ public sealed partial class QuestWindow
 
     // ---- the links of the story and the goals, found once for each content by asking the drawn texts
 
-    readonly record struct PadLink(int Text, string Address, double Left, double Top, double Right, double Bottom);
-    readonly List<PadLink> padLinks = new();
-    bool padLinksKnown;
-    const double LinkStepX = 6, LinkStepY = 6;
+    readonly PadLinks links = new();
 
     void FindLinks()
     {
-        if (padLinksKnown) return;
-        padLinks.Clear();
+        if (links.Known) return;
+        links.Clear();
         if (LinkAt == null) return;
-        LinksOf(-1, 0, 0, StoryWidth, storyHeight);
+        links.Find(LinkAt, -1, 0, 0, StoryWidth, storyHeight);
         var (left, top) = goalsY >= 0 ? GoalsCorner : default;
-        for (int i = 0; i < goalPlaces.Count; i++) LinksOf(i, left, top + goalPlaces[i].Y, GoalWidth, goalPlaces[i].Height);
+        for (int i = 0; i < goalPlaces.Count; i++) links.Find(LinkAt, i, left, top + goalPlaces[i].Y, GoalWidth, goalPlaces[i].Height);
         // texts not drawn yet have no links yet
-        padLinksKnown = !Dirty;
-    }
-
-    void LinksOf(int text, double left, double top, double width, double height)
-    {
-        int first = padLinks.Count;
-        for (double y = LinkStepY / 2; y < height; y += LinkStepY)
-            for (double x = LinkStepX / 2; x < width; x += LinkStepX)
-            {
-                if (LinkAt(text, x, y) is not { Length: > 0 } address) continue;
-                double l = left + x - LinkStepX / 2, t = top + y - LinkStepY / 2, r = l + LinkStepX, b = t + LinkStepY;
-                int at = padLinks.FindIndex(first, p => p.Address == address);
-                if (at < 0) padLinks.Add(new(text, address, l, t, r, b));
-                else
-                {
-                    var p = padLinks[at];
-                    padLinks[at] = new(text, address, Math.Min(p.Left, l), Math.Min(p.Top, t), Math.Max(p.Right, r), Math.Max(p.Bottom, b));
-                }
-            }
+        links.Known = !Dirty;
     }
 
     // ---- what the pad does on a place
@@ -98,7 +77,7 @@ public sealed partial class QuestWindow
     internal void Light(QuestHit on, double x, double y)
     {
         (mouseX, mouseY) = (x, y);
-        if (on.Part == QuestSpot.Link && (uint)on.Index < (uint)padLinks.Count) on = new(QuestSpot.Link, padLinks[on.Index].Text);
+        if (on.Part == QuestSpot.Link && (uint)on.Index < (uint)links.Count) on = new(QuestSpot.Link, links[on.Index].Text);
         SetHover(on);
         if (SearchFocused && on.Part != QuestSpot.Search) SearchFocus?.Invoke(false);
     }
@@ -107,7 +86,7 @@ public sealed partial class QuestWindow
     internal void PadClick(QuestHit on)
     {
         if (on.Part == QuestSpot.Search) SearchFocus?.Invoke(true);
-        else Click(on, on.Part == QuestSpot.Link && (uint)on.Index < (uint)padLinks.Count ? padLinks[on.Index].Address : null);
+        else Click(on, on.Part == QuestSpot.Link ? links.AddressOf(on.Index) : null);
     }
 
     internal void StepTab(int by) => PickTab((Tab + by + Tabs) % Tabs);

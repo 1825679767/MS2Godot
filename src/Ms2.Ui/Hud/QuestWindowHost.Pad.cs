@@ -14,6 +14,14 @@ public sealed partial class QuestWindowHost
         : ((int)QuestSpot.Tab, Window.Tab);
     protected override object PadPage => Window.SettingsOpen ? settingsPage : null;
     static readonly object settingsPage = new();
+    protected override long PadThing(in PadPart p) => (QuestSpot)p.Kind switch
+    {
+        QuestSpot.Row => Window.Row(p.Index).Id,
+        QuestSpot.Link => Window.Id,
+        QuestSpot.Action => (long)Window.Id << 32 | (uint)Window.Actions[p.Index].Name.GetHashCode(),
+        _ => 0,
+    };
+    protected override int PadPlaceOf(int kind, long thing) => (QuestSpot)kind == QuestSpot.Row ? Window.RowOf((int)thing) : -1;
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
 
     protected override string PadWord(in PadPart p) => (QuestSpot)p.Kind switch

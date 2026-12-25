@@ -24,6 +24,8 @@ public sealed partial class WorldMapWindowHost
     object page;
     (int World, bool Settings) pageOf;
 
+    protected override long PadThing(in PadPart p) =>
+        (WorldMapSpot)p.Kind == WorldMapSpot.Row && Window.Rows[p.Index] is var row ? (long)row.Field << 32 | row.ButtonId : 0;
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
     protected override (double X, double Y, double Width, double Height) PadMark(in PadPart p) =>
         Window.FieldOf(HitOf(p)) is { } f ? Window.PadGround(f) : base.PadMark(p);
@@ -41,10 +43,14 @@ public sealed partial class WorldMapWindowHost
 
     protected override bool PadHasLines(in PadPart p) => (WorldMapSpot)p.Kind switch
     {
-        WorldMapSpot.Map => Window.FieldOf(HitOf(p)) is { } f && (f.Has(MapMark.AirTaxi) || f.Has(MapMark.Boss) || f.Has(MapMark.Portal)),
+        WorldMapSpot.Map => Window.FieldOf(HitOf(p)) is { } f && (TakesTaxi(f) || f.Has(MapMark.AirTaxi) || f.Has(MapMark.Portal) || BossOpens(f)),
         WorldMapSpot.Row => Window.Rows[p.Index].Button != null,
         _ => false,
     };
+
+    static bool TakesTaxi(MapField f) => f.Has(MapMark.Taxi) && WorldMapState.TakesTaxi(f);
+    // a boss without a page of its own is only a sign on the map
+    bool BossOpens(MapField f) => f.Has(MapMark.Boss) && controller.BossOpens(f.Field);
 
     /// <summary>The taxi's name: the coloured title its tooltip begins with, without the sentence about the click on its sign.</summary>
     string AirTaxiName => TitleOf(Localize(WorldMapTips.AirTaxi));
@@ -65,10 +71,10 @@ public sealed partial class WorldMapWindowHost
         }
         if (Window.FieldOf(on) is not { } f) return;
         menu.Title = f.Name;
-        if (f.Has(MapMark.Taxi) && WorldMapState.TakesTaxi(f)) menu.Add(f.TaxiTitle, () => Window.AskTaxi(f));
+        if (TakesTaxi(f)) menu.Add(f.TaxiTitle, () => Window.AskTaxi(f));
         if (f.Has(MapMark.AirTaxi)) menu.Add(AirTaxiName, () => Window.AskAirTaxi(f));
         if (f.Has(MapMark.Portal)) menu.Add(PadOwn("portal"), () => Window.AskPortal(f));
-        if (f.Has(MapMark.Boss)) menu.Add(PadOwn("boss"), () => Window.AskBoss(f));
+        if (BossOpens(f)) menu.Add(PadOwn("boss"), () => Window.AskBoss(f));
     }
 
     protected override bool PadCancel()

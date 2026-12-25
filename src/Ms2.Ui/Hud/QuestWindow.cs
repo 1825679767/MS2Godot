@@ -170,7 +170,7 @@ public sealed partial class QuestWindow : QuestWindowState, IDrawnWindow
     {
         if (placed) return;
         placed = true;
-        padLinksKnown = false;
+        links.Known = false;
         PlaceContent();
     }
 

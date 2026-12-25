@@ -69,6 +69,44 @@ public partial class WorldMapTests
         Assert.That(a.P.RT.Errors, Is.Empty);
     }
 
+    /// <summary>On every field the label for its list stands there exactly when the list has a line, and the boss's line opens its page.</summary>
+    [Test, GameData]
+    public void AFieldOffersOnlyWhatDoesSomething([Values] bool rewards)
+    {
+        int opened = 0, bosses = 0, taxis = 0;
+        var a = Atlas.Open(true, c =>
+        {
+            Travelled(c);
+            c.HasBossRewardPreview = _ => rewards;
+            c.OpenBossRewardPreview = _ => opened++;
+            c.WorldChampionReward = () => opened++;
+        });
+        var known = BossFields();
+        a.C.OnWorldmap(Icons(known.Select(b => Rec(b.Npc, (int)b.Field, 1)).ToList()));
+        a.Drain();
+        var f = PadWalk.On(a.Native);
+        string boss = PadMenu.Plain(a.Native.Window.Translate(PadWords.KeyOf("boss")));
+        var labels = new List<PadLabel>();
+        for (int i = 0; i < a.W.Fields.Count; i++)
+        {
+            if (!f.StandOn((int)WorldMapSpot.Map, i)) continue;
+            f.Labels(labels, k => k, 1);
+            bool offered = labels.Any(l => l.Sign == PadSign.Menu);
+            Assert.That(f.Act(PadAct.Menu), Is.EqualTo(offered), a.W.Fields[i].Name);
+            if (!offered) continue;
+            if (a.W.Fields[i].Has(MapMark.Taxi)) taxis++;
+            int line = f.Menu.Lines.FindIndex(l => l.Label == boss);
+            if (line < 0) { f.Act(PadAct.Cancel); continue; }
+            bosses++;
+            while (f.Menu.At != line) f.Move(0, 1);
+            int before = opened;
+            f.Act(PadAct.Confirm);
+            Assert.That(opened, Is.EqualTo(before + 1), a.W.Fields[i].Name);
+        }
+        TestContext.Out.WriteLine($"{bosses} boss lines, {taxis} taxis");
+        if (rewards) Assert.That(bosses, Is.Positive);
+    }
+
     [Test, GameData]
     public void AFrameWithTheFocusOnTheMapCostsNoMemory() => PadWalk.CostsNothing(PadWalk.On(Atlas.Open(true, Travelled).Native));
 }
