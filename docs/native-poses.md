@@ -53,3 +53,74 @@ meshes and materials draw it unchanged.
 Checked against the C# reader for every npc clip of two data sets (30,618 and 30,221 clips, 111 million channel samples):
 none refused, none different; largest error 0.002 units in position (at 738 units), 3.6e-6 in rotation, 9.4e-7 in scale. A
 clip is read in about 80 microseconds (C#: 320), a pose of all its bones takes about 5.
+
+### Its cost
+
+The three routes in turn, five rounds, medians; milliseconds of CPU a frame and thread, 1920x1080, drawn without being shown. The PC
+was full (a load of 100 to 145 on 16 threads), so again: against each other.
+
+| crowd | main: skeleton / bake / engine | render: skeleton / bake / engine | pose tasks | draws |
+|---|---|---|---|---|
+| 30 npcs | 0.69 / 0.29 / 0.43 | 0.50 / 0.37 / 0.52 | 0.10 | 31 / 31 / 31 |
+| 100 npcs | 1.89 / 0.77 / 0.80 | 1.04 / 0.58 / 0.65 | 0.23 | 105 / 102 / 102 |
+| 300 npcs | 6.72 / 2.15 / 1.99 | 3.31 / 1.03 / 1.18 | 0.65 | 315 / 303 / 303 |
+| 10 Black Beans | 0.56 / 0.14 / 0.24 | 0.80 / 0.32 / 0.51 | 0.05 | 80 / 24 / 24 |
+
+First sight of a model (20 models, each alone, six rounds, the bake with its files; one of its rounds could not be used): main thread 4.6 / 6.2 / 3.5 ms, workers
+4.8 / 14.8 / 6.1 ms, longest frame 14.6 / 31.7 / 15.8 ms, and the body is on its route after 15 / 515 / 15 ms. Memory added by
+100 npcs: textures 0 / 8.1 / 0 MB, buffers 2.9 / 1.9 / 1.1, engine heap 10.8 / 4.9 / 6.5; the bake keeps its pose arrays on
+the .NET heap besides (8 MB; 41 for the Black Bean).
+
+### Verdict
+
+**The engine's route can replace the npc bake.** It costs the main thread what the bake costs (+0.03 ms at 100 npcs, the mark was
++0.2), draws with the same number of calls, uses less memory, and a model is on it 15 ms after it is first seen instead of half a
+second. The setup's bake of 2,290 models and its 338 MB go away, and 22 models the bake refuses play on it. It needs no compute
+shader and no skinning pass, so phones can take the same route: their share is the pose tasks, 2 microseconds a body here. Both cores build for 64-bit and 32-bit Android; the time on a phone's processor is not measured yet.
+
+What a full version still needs:
+
+* **Players.** The table of palette entries is made per model; a player needs one per body, as the gear decides what hangs where. The
+  clips stay with the skeleton. That takes away `RemoteBakes` with its swaps between two routes, its converted meshes and its 26 MB,
+  and the making of a Godot `Animation` of every action (120 to 190 ms at the first player of a gender).
+* **Mounts** like npcs: their models are read the same way; the rider hangs on a bone, which is asked for (`Bone`). **Pets** are npcs.
+* **Outline and shadow passes** draw the same instances, as with the bake: nothing to add.
+* **Picking** asks for the bones when the ray is near the body. Now such a body counts as near everywhere; its box is known and
+  should be used.
+* **Hair and capes** that swing are moved by the game on the skeleton. They need the pose before the swing and their own bones after:
+  a body keeps such parts on a small skeleton until the engine does the swing too.
+* Then `AnimBake`, `NpcBakes`, `RemoteBakes` and their setup steps can go.
+
+The patches are 3,400 lines in new files of two folders; an engine update has nothing to merge in them.
+
+## The engine's own reader of model files
+
+The module `ms2_nif` takes a nif's bytes, reads its block table and, for a mesh, the vertex, skin and index streams through the
+regions and semantics the file names, and makes the engine's mesh of them on the worker that read the file. No array of a mesh
+exists in C# any more, unless code asks for one (`ModelMesh.Positions` and the others copy it out then, once).
+
+* **What stays in C#**: the pack read (the engine gets plain bytes), the block tree, materials, controllers, tags and every rule
+  of the game about them. These read a few numbers of a file, not its bulk.
+* **What a check compares**: every array of every mesh of every nif of two data sets (57,604 files, 185,698 meshes): none
+  refused, none different, but for 6,579 meshes with a morph modifier, which stay on the C# path; and the finished surfaces of the
+  npc and item models against those `ModelBuilder` makes (`tests/native_mesh_check.tscn`).
+* **What it saves**: 97 npc models read and built take 0.5 to 0.6 ms of the main thread each (median) instead of 0.95 and make 85 KB
+  of garbage instead of 1,070. The meshes and textures of gear and mounts are made by the workers too: 30 players coming into view
+  take 369 ms of the main thread's processor time instead of 467, three rounds in turn.
+* **Not reached yet**: no frame over 25 ms while 30 players appear (now up to about 100). What is left is the game's own work: idle effects of
+  the gear, dressing, materials, name tags, and once a gender the action clips.
+* **Off** (`[render] native_meshes`, `MS2_NATIVE_MESHES=1`): the C# reader does it all, as before.
+
+## Why a module and not an extension
+
+* An extension would leave the engine build alone, but this project ships its own engine build anyway, and an extension is one more
+  binary per platform, loaded at the start, that has to match the engine's version.
+* The pose module needs a place in the frame (after the game's step, before the draw) and a texture the render thread fills
+  without a copy; the nif module packs a surface with the engine's own function. An extension reaches the first only through
+  Godot's public callbacks and the second not at all.
+* Both are new folders under `modules/`: they change no line of the engine, so an engine update has nothing to merge. What can break
+  are the few engine functions they call, and the compiler says so.
+* Both parts that hold the formats (`ms2_pose_core`, `ms2_nif_core`) do not include any engine header; they build alone, and the checks
+  against the C# readers run on them without the engine.
+
+C# reaches both through one call that returns a table of function pointers, so the .NET side of the engine stays as it ships.
