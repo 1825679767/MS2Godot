@@ -208,10 +208,14 @@ public sealed class PhoneMeasure
         int from = room.Y, to = room.Bottom, start = room.X, end = room.Right;
         void Other(double l, double t, double r, double b)
         {
-            if (b <= top + 1) from = Math.Max(from, (int)Math.Ceiling(b));
-            else if (t >= bottom - 1) to = Math.Min(to, (int)Math.Floor(t));
-            else if (r <= left + 1) start = Math.Max(start, (int)Math.Ceiling(r));
-            else if (l >= right - 1) end = Math.Min(end, (int)Math.Floor(l));
+            // on the side it is farthest away: a tail that hangs a pixel into this line at the row's other end cuts nothing above it
+            double over = top - b, under = t - bottom, before = left - r, after = l - right;
+            double most = Math.Max(Math.Max(over, under), Math.Max(before, after));
+            if (most < -1) return;
+            if (most == over) from = Math.Max(from, (int)Math.Ceiling(b));
+            else if (most == under) to = Math.Min(to, (int)Math.Floor(t));
+            else if (most == before) start = Math.Max(start, (int)Math.Ceiling(r));
+            else end = Math.Min(end, (int)Math.Floor(l));
         }
         foreach (var t in s.Part.Texts)
         {
