@@ -46,12 +46,16 @@ public sealed class CharacterFolder : ICharacterFolder
 
     public void Write(string file, string text)
     {
+        if (IsKeys(file) && CheckProfile.Refuses(dir + "/" + file)) return;
         try { Ms2.Formats.Options.AtomicFile.Write(ProjectSettings.GlobalizePath(dir + "/" + file), text ?? "", flush: false); }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
             GD.PushWarning($"{file} not saved: {e.Message}");
         }
     }
+
+    /// <summary>The key table files (UIMainPlayerInfo's keySetting files); the others are places of windows, which a check reads back.</summary>
+    static bool IsKeys(string file) => file.StartsWith("keySetting_", StringComparison.Ordinal);
 
     public void Delete(string file)
     {

@@ -59,7 +59,7 @@ public sealed class PadParts
     }
 
     /// <summary>The place nearest to a point, -1 in a window without one.</summary>
-    /// <param name="area">Only of this area; -1: of all.</param>
+    /// <param name="area">Only of this area, one beyond the view only when none of it shows; -1: of all that show.</param>
     public int Nearest(double x, double y, int area = -1) => Nearest(x, y, area, null);
 
     /// <summary>Where the focus goes from a place that is gone: the nearest one of its kind (the item beside it, not the button that
@@ -75,7 +75,7 @@ public sealed class PadParts
         {
             var p = parts[i];
             if (kind is { } k && p.Kind != k || (area >= 0 ? p.Area != area : p.Out)) continue;
-            double dx = p.MiddleX - x, dy = p.MiddleY - y, d = dx * dx + dy * dy;
+            double dx = p.MiddleX - x, dy = p.MiddleY - y, d = dx * dx + dy * dy + (p.Out ? 1e12 : 0);
             if (d < least) (best, least) = (i, d);
         }
         return best;

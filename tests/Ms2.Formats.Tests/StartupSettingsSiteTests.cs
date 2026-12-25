@@ -58,7 +58,7 @@ public class StartupSettingsSiteTests
     public void EverySaveOfTheOptionsKeepsTheStartupWindowCurrent()
     {
         var options = Read("scripts/GameOptions.cs");
-        int save = options.IndexOf("public static void Save()", StringComparison.Ordinal);
+        int save = options.IndexOf("public static void Save(", StringComparison.Ordinal);
         Assert.That(save, Is.GreaterThanOrEqualTo(0));
         int end = options.IndexOf("\n    }\n", save, StringComparison.Ordinal);
         Assert.That(options[save..end], Does.Contain("StartupDisplay.Write("), "Save() writes the startup window file");

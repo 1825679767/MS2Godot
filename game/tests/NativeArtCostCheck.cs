@@ -47,6 +47,7 @@ public partial class NativeArtCostCheck : Node
         ("change attributes film", EnchantCanvas.Movie, RemakeFilm.Ask, 3600),
         ("black market", BlackMarketCanvas.Movie, BlackMarketCanvas.Ask, 4900),
         ("quest journal", QuestCanvas.Movie, QuestCanvas.Ask, 1350),
+        ("options", OptionCanvas.Movie, OptionCanvas.Ask, 1120),
         ("friends", CommunityCanvas.Movie, CommunityCanvas.Ask, 1250),
         ("friends question", CommunityQueryCanvas.Movie, CommunityQueryCanvas.Ask, 200),
         ("guild", GuildCanvas.Movie, GuildCanvas.Ask, 4300), ("guild house", GuildHouseCanvas.Movie, GuildHouseCanvas.Ask, 2000),

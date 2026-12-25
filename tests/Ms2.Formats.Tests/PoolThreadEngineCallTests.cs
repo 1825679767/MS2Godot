@@ -394,6 +394,9 @@ public class PoolThreadEngineCallTests
         new("tests/UiAssetsShareCheck.cs", "new Ui.Native.NativeArt(new UiAssets(packs))).Symbol(movie", null,
             "the shared layout check: four readers on purpose at once, as NativeWindowArt's worker reads (UiAssets.ReadLayout under " +
             "its lock, LayoutSymbols; pack reads and JSON, no engine); the check waits for all four"),
+        new("tests/OptionNativeCheck.cs", "copy.SavePng(path)", null,
+            "the options window check: packs a picture into its file from a copy of the bytes that only the worker has; the check " +
+            "waits for all of them before it quits, and one that could not be written fails it"),
     };
 
     static readonly Regex Entry = new(

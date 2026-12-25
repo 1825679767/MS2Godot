@@ -38,7 +38,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     // ---- the movie --------------------------------------------------------------------------------------------------
 
-    public IOptionTab Tab => (IOptionTab)Movie ?? NoTab.Instance;
+    public IOptionTab Tab => Movie?.Controls ?? NoTab.Instance;
     public void Invoke(string method, params object[] args) => Movie?.Invoke(method, args);
     public string InvokeString(string method) => Movie?.InvokeString(method) ?? "";
     public void SetApplyEnabled(bool enabled) => Movie?.SetApplyEnabled(enabled);
@@ -188,6 +188,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
         && Ms2.Ui.Guide.GuideManager.Current?.IsRestricted((Ms2.Ui.Guide.GuideLimit)n) == true;
 
     public void SaveGameSettings() => GameOptions.Save();
+    public int FailedWrites => SettingsFile.FailedWrites;
     public void SaveCharacterSettings() => GameOptions.SaveCharacterSettings();
     /// <summary>CBuddyManager::SendBuddyMode20 (@0x140ae55a0, buddymanager.cpp:243): Buddy mode 20 with auto-reject flag.</summary>
     public Action<bool> BuddyMode20Sent;

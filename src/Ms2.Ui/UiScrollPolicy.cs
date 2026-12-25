@@ -75,6 +75,7 @@ public static class UiScrollPolicy
     /// </summary>
     public static bool IsOptionsPageTarget(AsDisplayObject target)
     {
+        for (var cur = target; cur != null; cur = cur.Parent) if (pages.TryGetValue(cur, out var there)) return there();
         for (AsDisplayObject cur = target; cur != null; cur = cur.Parent)
         {
             // a label has the wheel enabled but nothing to scroll: only a text field that scrolls keeps the wheel
@@ -132,7 +133,10 @@ public static class UiScrollPolicy
         return IsScrollExempt(target) ? 1 : linesPerNotch;
     }
 
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AsDisplayObject, Func<bool>> zooming = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AsDisplayObject, Func<bool>> zooming = new(), pages = new();
+
+    /// <summary>An options window drawn by the game: <paramref name="there"/> says whether a page of rows is under the mouse.</summary>
+    public static void PagesWhere(AsDisplayObject window, Func<bool> there) => pages.AddOrUpdate(window, there);
 
     /// <summary>A window drawn by the game is one object for its lists and what zooms: <paramref name="zooms"/> says whether the wheel zooms
     /// where the mouse is, which keeps 1 step per notch.</summary>

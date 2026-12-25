@@ -250,6 +250,7 @@ public partial class PhoneWindowsDriver : Node
         Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "the large windows are on at a desktop");
         var windows = GetTree().Root.GetChildren().OfType<PhoneWindows>().First();
         Check(!windows.IsProcessingInput(), "off, every input event still comes to the large windows");
+        Settings.OriginalInventory = true;      // the original options window: a movie made large (the one made for a phone is option_native's)
         Call("OpenGameOption", 0);
         yield return Settle;
         var options = Of<GameOptionController>();
@@ -349,6 +350,7 @@ public partial class PhoneWindowsDriver : Node
             Check(Of<GameOptionController>() == null, "a tap beside the X did not close the options");
         }
         else Check(false, "the options have no X");
+        Settings.OriginalInventory = false;
 
         // the bag alone is the window made for a phone: it covers the screen itself, nothing here enlarges, places or darkens it. The phone's
         // shop takes its place, with the bag to sell from inside. While the desktop's shop, which a phone shows when the packs lack a
@@ -627,6 +629,7 @@ public partial class PhoneWindowsDriver : Node
         Check(!PhoneWindows.Covers, "the screen stays dark after the treasure map");
 
         // a message box over an open window: in the middle over the dark, a finger on its button answers it, the back key closes it alone
+        Settings.OriginalInventory = true;
         Call("OpenGameOption", 0);
         yield return Settle;
         options = Of<GameOptionController>();
@@ -636,6 +639,8 @@ public partial class PhoneWindowsDriver : Node
         {
             string box1 = original ? "the original message box" : "the message box";
             Settings.OriginalInventory = original;
+            yield return Settle;
+            options = Of<GameOptionController>();      // the options window changes with it
             answer = -1;
             MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (button, _) => { answer = button; return true; });
             yield return Settle;
@@ -945,6 +950,7 @@ public partial class PhoneWindowsDriver : Node
         // turned off with a large window open: it stays as it is and closes as one, and nothing of it is left for the next
         Settings.TouchWindows = TouchOptions.Mode.On;
         yield return Settle;
+        Settings.OriginalInventory = true;
         Call("OpenGameOption", 0);
         yield return Settle;
         options = Of<GameOptionController>();
@@ -957,6 +963,7 @@ public partial class PhoneWindowsDriver : Node
         options?.Host.Controller.Close();
         yield return Settle;
         Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");
+        Settings.OriginalInventory = false;
         // a second message box in the movie of a large one: that movie stays for the whole session, so it would never be small again
         foreach (bool original in new[] { false, true })
         {
@@ -978,10 +985,12 @@ public partial class PhoneWindowsDriver : Node
         Settings.OriginalInventory = false;
         GetTree().Root.Size = new Vector2I(1280, 720);
         yield return Settle;
+        Settings.OriginalInventory = true;
         Call("OpenGameOption", 0);
         yield return Settle;
         options = Of<GameOptionController>();
         Check(options is { Fitted: null, Dimmed: false, Host.Controller.DragTaken: null } && Box(options) == pc, "turned off, the options are not as at a desktop");
+        Settings.OriginalInventory = false;
     }
 
     /// <summary>A guide's text tip is up and each of a phone's pages opens over it: nothing of the guide is over the page, the first back

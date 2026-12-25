@@ -68,7 +68,7 @@ public partial class PadRebindHoldDriver : Node
     // the own key poll's gate (HudScene.PollOwnKey: OwnKeysBlocked reads nothing) over the held pad key
     bool HeldReads => KeyIdDown(padKey) && !InputBlock.OwnKeysBlocked;
 
-    bool OptionOpen => typeof(HudScene).GetField("optionMovie", Private)!.GetValue(hud) != null;
+    bool OptionOpen => typeof(HudScene).GetProperty("optionMovie", Private)!.GetValue(hud) != null;
 
     void FocusInAttackPadCell()
     {

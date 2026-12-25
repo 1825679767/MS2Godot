@@ -94,6 +94,7 @@ public partial class HudScene
         ShowTradeWindow();
         ShowPartySearchWindows();
         ShowWorldMap();
+        optionView?.DrawingChanged();
         ShowEnchantWindow();
         ShowMarketWindow();
     }

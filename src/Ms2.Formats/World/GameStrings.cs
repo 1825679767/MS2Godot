@@ -650,6 +650,19 @@ public sealed class GameStrings
         ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
         ["$s_ms2godot_touch_main"] = "Main action",
         ["$s_ms2godot_touch_other"] = "Other action",
+        ["$s_ms2godot_option_in_game"] = "Available after you enter the game",
+        ["$s_ms2godot_option_go_there"] = "Accessibility",
+        ["$s_ms2godot_option_keep"] = "Cancel",
+        ["$s_ms2godot_option_reset_row"] = "Set this option back to its default?",
+        // the search and the key list of the options window
+        ["$s_ms2godot_option_results"] = "Search results",
+        ["$s_ms2godot_option_no_match"] = "No matches",
+        ["$s_ms2godot_option_one_match"] = "1 match",
+        ["$s_ms2godot_option_matches"] = "{0} matches",
+        ["$s_ms2godot_option_first_match"] = "Go to the first match",
+        ["$s_ms2godot_option_filter_keys"] = "Filter keys...",
+        ["$s_ms2godot_option_filter_clear"] = "Clear filter",
+        ["$s_ms2godot_option_unbind"] = "Unbind",
         // the help shown once with the controls of a phone, a line each
         ["$s_ms2godot_touch_help_page"] = "Flick along the skills to turn the page.",
         ["$s_ms2godot_touch_help_potion"] = "Hold the potion button for the second item.",
@@ -706,6 +719,7 @@ public sealed class GameStrings
         ["$s_ms2godot_setup_frames"] = "Compiling the field's graphics: {0} frames so far",
         ["$s_ms2godot_language_preparing"] = "Preparing the new language. It is used as soon as it is ready.",
         ["$s_ms2godot_options_next_map"] = "Some changes take effect on the next map.",
+        ["$s_ms2godot_options_not_saved"] = "The settings could not be written to the disk. They are lost when you close the game.",
         ["$s_ms2godot_settings_not_ours"] = "This is not a settings archive of this client. Only an archive or folder made with Export settings can be imported.",
         // the phone bag: short words for its buttons, and why one of them cannot be used
         ["$s_ms2godot_bag_trade"] = "Trade",
