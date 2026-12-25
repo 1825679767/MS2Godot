@@ -22,6 +22,8 @@ public partial class MovementReferenceCheck
     float face;
     ulong frame;
     int acted;
+    double heldTo = double.MaxValue;
+    Action<Player.MoveState> enter;
 
     /// <summary>The own body of the data with its action table, as <see cref="ClimbTopHitchCheck"/> builds it.</summary>
     Player DataBody()
@@ -32,7 +34,19 @@ public partial class MovementReferenceCheck
         var (visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs);
         var body = Player.Create(visual, anim, faceGrids);
         body.Anims = ActionAnims.Load(packs, builder, md, anim, bodyDir);
+        if (System.Environment.GetEnvironmentVariable("MS2_MOVE_BLENDS") == "1") PrintBlends(body.Anims);
         return body;
+    }
+
+    /// <summary>The body's transitions between the sequences 0 to 43 that are not its default one: what the reference's own table holds.</summary>
+    static void PrintBlends(ActionAnims anims)
+    {
+        GD.Print($"blend default {anims.DefaultTransition?.Type} {anims.DefaultTransition?.Duration}");
+        for (int a = 0; a <= 43; a++)
+            for (int b = 0; b <= 43; b++)
+                if (a != b && anims.Transition(anims.Name((ActionAnims.Act)a), anims.Name((ActionAnims.Act)b)) is { } t
+                    && (t.Type != anims.DefaultTransition?.Type || Math.Abs(t.Duration - anims.DefaultTransition.Duration) > 1e-4f))
+                    GD.Print($"blend {a} {b} {t.Type} {t.Duration}");
     }
 
     void ClearStates()
@@ -50,6 +64,9 @@ public partial class MovementReferenceCheck
         {
             case "ladder":
                 pc.Climbs.All.Add(new Climbables.Climb { Name = "ladder" + pc.Climbs.All.Count, Position = Up(F(t[1]), F(t[2]), F(t[3])), YawDeg = F(t[4]), Extrude = F(t[5]), Usable = true });
+                return true;
+            case "rope":
+                pc.Climbs.All.Add(new Climbables.Climb { Name = "rope" + pc.Climbs.All.Count, Position = Up(F(t[1]), F(t[2]), F(t[3])), IsRope = true, Usable = true });
                 return true;
             case "cube":
                 float x = F(t[1]) * MoveConfig.CubeSize, y = F(t[2]) * MoveConfig.CubeSize, z = (F(t[3]) - 1) * MoveConfig.CubeSize;
@@ -83,6 +100,8 @@ public partial class MovementReferenceCheck
         pc.Push.Reset();
         frame = 1;
         acted = 0;
+        heldTo = double.MaxValue;
+        enter ??= typeof(Player).GetMethod("Enter", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(Player.MoveState) }).CreateDelegate<Action<Player.MoveState>>(pc);
         for (int i = 0; i < 2; i++) pc.Anim.Advance(1);
         if (markerLines.Count == 0) return;
         // the blocks from their start, as BreakableObjects.Attach sets a marker up from its entity's properties
@@ -113,15 +132,27 @@ public partial class MovementReferenceCheck
     }
 
     /// <summary>The frame's blocks, before the pc moves, then what a skill or the server starts in it.</summary>
-    void BeforeStep(int i, double dt)
+    void BeforeStep(double at, double dt)
     {
-        int now = (int)((i + 1) * dt * 1000 + .001);
+        int now = (int)((at + dt) * 1000 + .001);
+        if (at >= heldTo - 1e-6)
+        {
+            heldTo = double.MaxValue;
+            enter(Player.MoveState.Idle);
+        }
         pc.Platforms?.UpdateOnce(frame++, now, now);
-        for (; acted < acts.Count && i * dt >= acts[acted].At - 1e-6; acted++)
+        for (; acted < acts.Count && at >= acts[acted].At - 1e-6; acted++)
         {
             var t = acts[acted].Line;
             if (t[2] == "dash") pc.StartDash();
             else if (t[2] == "glide") pc.StartGlide(1, 1, glideRow);
+            else if (t[2] == "edge") pc.StartClimbSkill();
+            else if (t[2] == "held")
+            {
+                // a cut scene's emotion without a sequence: the body is held where it is until the state changes
+                pc.EnterTriggerEmotion(new Ms2.Ui.Guide.TriggerEmotionData(Array.Empty<string>(), 0, 0, 0, false));
+                heldTo = at + F(t[3]);
+            }
             else if (t[2] == "hit")
             {
                 // x y distance seconds curve up fall pause down

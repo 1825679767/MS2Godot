@@ -21,9 +21,12 @@ namespace Ms2Godot.Tests;
 /// (StateIdle, StateWalk, StateJump, StateFall, StateLand; PCBase::vfunc_68; GameObjectController::Move) in these courses.
 /// With <see cref="States"/> (res://tests/movement_states.tscn, needs MS2_DATA and MS2_NIFXML or local.cfg) the body has its sequences
 /// and the courses are those of the other states: "ladder" (place, yaw, extrude), "cube" (a grid cell), "gliderow" and "marker"
-/// (a moving block: bottom centre, size, direction, speed, wait, way and wait in ms) in the world, "climbs", "face" and "at"
-/// (seconds, then dash, glide or hit with its push) in a course; see MovementReferenceStates.cs.
-/// Env: MS2_MOVE_COURSES (another course file) and MS2_MOVE_OUT (writes one line per frame: course, frame, state, x, y, z, on the ground).
+/// (a moving block: bottom centre, size, direction, speed, wait, way and wait in ms) in the world, "climbs", "slow" (the walk key), "face" and "at"
+/// (seconds, then dash, glide, held, edge: the climb skill, or hit with its push) in a course; see MovementReferenceStates.cs. Such a course is walked at each of
+/// its "rates" (frames per second) and held to the original at 60, by the time: "expect" counts frames of 1/60 second, and the keys
+/// come that much later, so a moving block or a hit meets both bodies at the same time. "stall" (at, seconds) puts one long frame into it.
+/// Env: MS2_MOVE_COURSES (another course file), MS2_MOVE_OUT (writes one line per frame: course, frame, state, x, y, z, on the ground)
+/// and MS2_MOVE_COST=1 (time and allocations of a frame per state).
 /// </summary>
 public partial class MovementReferenceCheck : Node3D
 {
@@ -157,6 +160,9 @@ public partial class MovementReferenceCheck : Node3D
         catch (Exception e) { fails.Add(e.ToString()); }
         SetPhysicsProcess(false);
         output?.Dispose();
+        if (cost != null)
+            foreach (var (s, c) in cost)
+                GD.Print($"step cost {s}: {c.Frames} frames, {c.Ticks * 1e6 / System.Diagnostics.Stopwatch.Frequency / c.Frames:0.00} us, {(double)c.Bytes / c.Frames:0.0} bytes a frame, state changes {c.Entries} bytes");
         GD.Print($"movement reference: {courses} courses, {(fails.Count == 0 ? "ok" : $"{fails.Count} FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
@@ -185,6 +191,95 @@ public partial class MovementReferenceCheck : Node3D
     int courses;
     string failed;
 
+    /// <summary>The same for a course of the states: the way may be this far from the original's place at a time, looked for within
+    /// <see cref="Slack"/> of it.</summary>
+    const float StatesWithin = 6f;
+    /// <summary>At 30 frames a second one frame's move is twice as long, and so is what a turn a frame later or earlier leaves.</summary>
+    static float RateWithin(float within, double fps) => within * (float)Math.Max(1, 60 / fps);
+    /// <summary>The states wait for the ends of sequences, and each such end falls on a frame, the original's and ours: a frame of each
+    /// is what one course may be early or late, and a frame of the original's more at a rate whose frames do not fall on its own.</summary>
+    static double Slack(double fps) => 1 / 60.0 + 1 / fps + (Math.Abs(fps - 60) < 1 ? 0 : 1 / 60.0) + 1e-6;
+    readonly List<(double Fps, List<(double At, Vector3 Place)> Way)> ways = new();
+
+    /// <summary>The nearest the way comes to <paramref name="want"/> within the slack of the time <paramref name="at"/>, or up to
+    /// <paramref name="late"/> after it: a sequence's end is seen in the frame after it, so a long frame there is lost, in the original too.</summary>
+    static float OffAt(List<(double At, Vector3 Place)> way, double at, double slack, double late, Vector3 want)
+    {
+        float best = float.MaxValue;
+        double from = at - slack, to = at + slack + late;
+        for (int i = 1; i < way.Count; i++)
+        {
+            var (a, pa) = way[i - 1];
+            var (b, pb) = way[i];
+            if (b < from || a > to) continue;
+            if (a < from) pa = pa.Lerp(pb, (float)((from - a) / (b - a)));
+            if (b > to) pb = way[i - 1].Place.Lerp(pb, (float)((to - a) / (b - a)));
+            best = Math.Min(best, Geometry3D.GetClosestPointToSegment(want, pa, pb).DistanceTo(want));
+        }
+        return best;
+    }
+
+    /// <summary>Walks the course at each of its rates and keeps the ways.</summary>
+    void WalkRates(string name, Vector3 start, double seconds, List<Key> keys, double[] rates, double stallAt, double stall)
+    {
+        ways.Clear();
+        foreach (double fps in rates)
+        {
+            Place(start);
+            PlaceStates();
+            var way = new List<(double, Vector3)> { (0, start) };
+            bool stalled = stall <= 0;
+            double at = 0;
+            for (int i = 0; at < seconds - 1e-6; i++)
+            {
+                double dt = 1 / fps;
+                if (!stalled && at >= stallAt - 1e-6) { dt = stall; stalled = true; }
+                Walk(name + "@" + fps.ToString(CultureInfo.InvariantCulture), i, at, dt, keys);
+                at += dt;
+                way.Add((at, pc.GlobalPosition));
+            }
+            ways.Add((fps, way));
+        }
+    }
+
+    /// <summary>One frame with the keys held at its start.</summary>
+    void Walk(string name, int i, double at, double dt, List<Key> keys)
+    {
+        var input = Vector2.Zero;
+        bool jump = false;
+        // the original moves by a key in the frame after, and the blocks and hits do not wait: ours takes it in the frame nearest to that;
+        // the glide alone moves by the last frame's key in ours too
+        double read = States && pc.State != Player.MoveState.Glide ? at - 1 / 60.0 + Math.Min(dt, 1 / 30.0) / 2 : at;
+        foreach (var k in keys)
+            if (read >= k.From - 1e-6 && read < k.To - 1e-6)
+            {
+                if (k.Dir != Vector2.Zero) input = k.Dir;
+                jump |= k.Jump;
+            }
+        pc.Input2 = input;
+        pc.JumpHeld = jump;
+        if (States) BeforeStep(at, dt);
+        var before = pc.State;
+        long bytes = GC.GetAllocatedBytesForCurrentThread(), ticks = System.Diagnostics.Stopwatch.GetTimestamp();
+        step(dt);
+        if (cost != null)
+        {
+            ticks = System.Diagnostics.Stopwatch.GetTimestamp() - ticks;
+            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            cost.TryGetValue(before, out var c);
+            bool entered = pc.State != before;
+            cost[before] = (c.Frames + 1, c.Ticks + ticks, c.Bytes + (entered ? 0 : bytes), c.Entries + (entered ? bytes : 0));
+        }
+        if (States) pc.Anim.Advance(dt);
+        var p = pc.GlobalPosition;
+        output?.Write(string.Format(CultureInfo.InvariantCulture, "{0}\t{1}\t{2}\t{3:F4}\t{4:F4}\t{5:F4}\t{6}\t{7:F5}\n", name, i, pc.State, p.X, -p.Z, p.Y, pc.Grounded ? 4 : 0, at + dt));
+    }
+
+    readonly HashSet<string> failedRuns = new();
+    // MS2_MOVE_COST=1: what Player.Step costs per state (a frame that changes the state counted on its own)
+    readonly Dictionary<Player.MoveState, (int Frames, long Ticks, long Bytes, long Entries)> cost =
+        System.Environment.GetEnvironmentVariable("MS2_MOVE_COST") == "1" ? new() : null;
+
     readonly record struct Key(double From, double To, Vector2 Dir, bool Jump);
 
     void Courses(List<string[]> lines)
@@ -193,6 +288,8 @@ public partial class MovementReferenceCheck : Node3D
         var start = Vector3.Zero;
         double fps = 60;
         float within = Within;
+        double[] rates = null;
+        double stallAt = 0, stall = 0;
         var keys = new List<Key>();
         var way = new List<Vector3>();
         foreach (var t in lines)
@@ -206,12 +303,17 @@ public partial class MovementReferenceCheck : Node3D
                     keys.Clear();
                     Rate(1, 1);
                     within = Within;
+                    rates = null;
+                    stall = 0;
                     courses++;
                     acts.Clear();
-                    pc.CheckClimb = false;
+                    pc.CheckClimb = pc.WalkMode = false;
                     face = 0;
                     break;
+                case "rates": rates = Array.ConvertAll(t[1..], v => (double)F(v)); within = StatesWithin; break;
+                case "stall": stallAt = F(t[1]); stall = F(t[2]); break;
                 case "climbs": pc.CheckClimb = true; break;
+                case "slow": pc.WalkMode = true; break;
                 case "face": face = Mathf.RadToDeg(Mathf.Atan2(F(t[1]), -F(t[2]))); break;
                 case "at": acts.Add((F(t[1]), t)); break;
                 case "speed": Rate(F(t[2]), F(t[3])); break;
@@ -220,6 +322,20 @@ public partial class MovementReferenceCheck : Node3D
                 case "expect":
                     int at0 = int.Parse(t[1]);
                     var want = Up(F(t[2]), F(t[3]), F(t[4]));
+                    if (rates != null)
+                    {
+                        foreach (var (rate, walked) in ways)
+                        {
+                            double time = at0 / 60.0, slack = Slack(rate);
+                            if (stall > 0 && time > stallAt - slack && time < stallAt + stall + slack) continue;   // the long frame is one straight step
+                            float away = OffAt(walked, time, slack, stall > 0 && time > stallAt ? stall : 0, want);
+                            string run = $"{name}@{rate}";
+                            if (away <= RateWithin(within, rate) || failedRuns.Contains(run)) continue;
+                            failedRuns.Add(run);
+                            fails.Add($"{run}: {away:0.#} off the original's place at {time:0.###} s ({t[2]}, {t[3]}, {t[4]})");
+                        }
+                        break;
+                    }
                     // a fall without a key has no frame between the key and the move: its height is the same frame's
                     float off = Math.Min(way[Math.Max(at0 - 1, 0)].DistanceTo(want), way[Math.Max(at0 - 1, 0)].DistanceTo(want with { Y = want.Y + way[Math.Max(at0 - 1, 0)].Y - way[at0].Y }));
                     if (off > within && failed != name)
@@ -230,30 +346,15 @@ public partial class MovementReferenceCheck : Node3D
                     }
                     break;
                 case "end":
+                    if (rates != null) { WalkRates(name, start, F(t[1]), keys, rates, stallAt, stall); break; }
                     Place(start);
-                    if (States) PlaceStates();
                     way.Clear();
                     double dt = 1 / fps;
                     int frames = (int)(F(t[1]) * fps + 0.5);
                     for (int i = 0; i < frames; i++)
                     {
-                        double at = i * dt;
-                        var input = Vector2.Zero;
-                        bool jump = false;
-                        foreach (var k in keys)
-                            if (at >= k.From - 1e-6 && at < k.To - 1e-6)
-                            {
-                                if (k.Dir != Vector2.Zero) input = k.Dir;
-                                jump |= k.Jump;
-                            }
-                        pc.Input2 = input;
-                        pc.JumpHeld = jump;
-                        if (States) BeforeStep(i, dt);
-                        step(dt);
-                        if (States) pc.Anim.Advance(dt);
-                        var p = pc.GlobalPosition;
-                        way.Add(p);
-                        output?.Write(string.Format(CultureInfo.InvariantCulture, "{0}\t{1}\t{2}\t{3:F4}\t{4:F4}\t{5:F4}\t{6}\n", name, i, pc.State, p.X, -p.Z, p.Y, pc.Grounded ? 4 : 0));
+                        Walk(name, i, i * dt, dt, keys);
+                        way.Add(pc.GlobalPosition);
                     }
                     break;
             }
