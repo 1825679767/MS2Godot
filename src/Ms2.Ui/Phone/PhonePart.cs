@@ -127,8 +127,14 @@ public sealed class PhoneList
     {
         if (!View.Has(x, y)) return null;
         double lx = x - View.X, ly = y - View.Y + Scroll.Offset;
-        for (int i = Parts.Count - 1; i >= 0; i--) if (Parts[i].Takes(lx, ly)) return Parts[i];
-        return null;
+        PhonePart at = null;
+        for (int i = Parts.Count - 1; i >= 0; i--)
+        {
+            if (!Parts[i].Takes(lx, ly)) continue;
+            if (Parts[i].Tap != null || Parts[i].Slide != null) return Parts[i];
+            at ??= Parts[i];        // a picture lying on a card: the card takes the finger
+        }
+        return at;
     }
 
     /// <summary>Moves the list so that a part shows whole.</summary>
