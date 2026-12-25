@@ -27,8 +27,8 @@ public partial class EnchantWindowDriver
         if (!still) { area.List.Show(p); Phone.Mark(area); await Frames(2); }
         var b = still ? p.Box : p.Box.Moved(area.List.View.X, area.List.View.Y - area.List.Scroll.Offset);
         Move(GetWindow().GetFinalTransform().AffineInverse() * new Vector2(b.X + b.W / 2f, b.Y + b.H / 2f)); await Frames(3);
-        Button(MouseButton.Left, true); await Frames(2);
-        if (hold > 0) await Seconds(hold);
+        Button(MouseButton.Left, true);
+        if (hold > 0) { await Frames(2); await Seconds(hold); }      // a tap is over in one frame: a slow machine's two are a long press
         Button(MouseButton.Left, false); await Frames(2);
     }
 
