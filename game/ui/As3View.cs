@@ -272,6 +272,10 @@ public partial class As3View : Node2D
     /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
     public double MaxAdvanceDelta;
 
+    /// <summary>Called each frame after the movie's frames and before its display list is drawn: what its owner sets here shows with
+    /// what the movie's scripts set in the same frame.</summary>
+    public Action Ticked;
+
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -298,6 +302,7 @@ public partial class As3View : Node2D
         }
         caretTime += delta;
         if (retired) return;        // released by a handler this frame's tick ran (the close's end): nothing left to show
+        Ticked?.Invoke();
         Sync();
         long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
         SampleMouseOver();

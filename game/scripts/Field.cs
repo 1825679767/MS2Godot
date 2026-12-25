@@ -369,6 +369,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             {
                 shownPct = pct;
                 World.FieldContents.CoverProgress(scaled, Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
+                SetupCover?.Invoke(scaled / (double)Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
             }
         }
         contents.Load.Changed += (c, t) => ReportScaledProgress(Ms2.Ui.LoadingProgressController.StaticProgress(c, t));
@@ -912,6 +913,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>Main-thread time a field load takes per frame before it gives the frame back.</summary>
     const long BudgetMs = 10;
+    /// <summary>The same behind setup's own cover: nothing moves there but its bar and its cube, so the frames are longer
+    /// and the load loses less time between them.</summary>
+    const long SetupBudgetMs = 60;
+    /// <summary>Ours, not in the client: set while setup's pipeline warm-up (PipelineWarmup) covers the field's load. The
+    /// load is then staged as behind a loading screen, and tells how much of the field is built (0 to 1).</summary>
+    internal static Action<double> SetupCover;
     readonly System.Diagnostics.Stopwatch frameClock = new();
     ProcessModeEnum loadProcessMode;
     bool loadVisible;
@@ -933,7 +940,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Visible = false;
         loadMove = World.Travel.Pending;
         coverStarted = World.FieldContents.CoverLoad(packs, this);
-        staged = World.FieldContents.Covered;
+        staged = World.FieldContents.Covered || SetupCover != null;
         frameClock.Restart();
     }
     bool coverStarted, staged;
@@ -948,11 +955,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     World.Travel.Move loadMove;   // the move this load took (FieldContents.Start consumes it)
 
     /// <summary>Gives the frame back once this frame's share of the load has run; the field stays hidden meanwhile. Only
-    /// behind a loading screen: a field built without one (no move: the character creation scene, a replay, a dev run)
+    /// behind a loading screen or setup's cover: a field built without one (no move: the character creation scene, a replay, a dev run)
     /// is built in one frame as before, with nothing drawn until it is whole.</summary>
     async System.Threading.Tasks.Task Budget()
     {
-        if (!staged || frameClock.ElapsedMilliseconds < BudgetMs) return;
+        if (!staged || frameClock.ElapsedMilliseconds < (SetupCover != null ? SetupBudgetMs : BudgetMs)) return;
         await NextFrame();
     }
 
