@@ -144,6 +144,27 @@ public class MailWindowTests
         Assert.That((b.W.Letter.Slots, b.Page.PopupName), Is.EqualTo((2, (string)null)));
     }
 
+    /// <summary>A title may have 100 letters, more than the line over the letter has room for.</summary>
+    [Test, GameData]
+    public void OnAPhoneATitleThatIsCutStandsWholeOverTheText()
+    {
+        if (!phone) return;
+        string title = string.Join(" ", Enumerable.Range(1, 25).Select(i => $"w{i:00}"));
+        var cut = M(1, 1, 5, read: 1);
+        cut.Title = title;
+        var b = new Box(true, cut, M(1, 2, 6, read: 1));
+        string Shown(long id)
+        {
+            b.Pick(id);
+            b.Page.Settle();
+            return string.Join(" ", b.Page.LetterArea.List.Parts.Where(p => p.Name.StartsWith("line ")).Select(p => string.Concat(p.Texts.Select(t => t.Text)).Trim()));
+        }
+        b.W.PickTab(MailWindowState.PlayerTab);
+        Assert.That(b.W.Rows, Has.Count.EqualTo(2));
+        Assert.That(Shown(1), Is.EqualTo(title + " c1"));
+        Assert.That(Shown(2), Is.EqualTo("c2"), "one that fits is not said twice");
+    }
+
     /// <summary>The answer for one letter does not open it over another one that is read meanwhile.</summary>
     [Test, GameData]
     public void AnAnswerForAnotherLetterLeavesTheOpenOne()

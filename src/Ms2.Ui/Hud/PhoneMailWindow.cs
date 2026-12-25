@@ -245,13 +245,13 @@ public sealed class PhoneMailWindow : PhoneWindow
             return;
         }
         var content = ContentOf(letter);
-        BuildHead(open, new PhoneRect(content.X, content.Y, content.W, M.Foot));
+        bool cut = BuildHead(open, new PhoneRect(content.X, content.Y, content.W, M.Foot));
         int top = content.Y + M.Foot + M.Gap;
         letter.Parts.Add(Kit.Divider(content.X, top, content.W));
         top += M.S(3) + M.Gap;
         int bottom = BuildThings(open, new PhoneRect(content.X, top, content.W, FootTop - M.Gap - top));
         l.View = new PhoneRect(content.X, top, content.W, bottom - top);
-        BuildText(open, l);
+        BuildText(open, l, cut);
         BuildActs(open, FootOf(letter));
         // a finger held on one of them means the letter it was put on
         string key = Id(open.Id) + Mail.Act;
@@ -259,7 +259,8 @@ public sealed class PhoneMailWindow : PhoneWindow
         foreach (var p in l.Parts) p.Key = key;
     }
 
-    void BuildHead(MailLetter open, PhoneRect box)
+    /// <summary>Title, sender and date. True when the title did not fit: a finger has no tip that shows the rest, so the text begins with it.</summary>
+    bool BuildHead(MailLetter open, PhoneRect box)
     {
         int x = box.X + M.Gap, end = box.Right - M.Gap;
         if (open.SenderMenu)
@@ -275,6 +276,7 @@ public sealed class PhoneMailWindow : PhoneWindow
         (string Text, int Size, uint Color)[] lines = { (PhoneMarkup.Text(open.Title), M.Big, PhoneKit.White), (PhoneMarkup.Text(open.Sender), M.S(38), Gold), (date, M.S(36), Soft) };
         for (int i = 0; i < lines.Length; i++)
             letter.Parts.Add(Kit.Text("head " + i, lines[i].Text, lines[i].Size, lines[i].Color, x, box.Y + (int)Math.Round((i + 0.5) * box.H / lines.Length), width: end - x));
+        return letter.Parts[^lines.Length].Label != lines[0].Text;
     }
 
     /// <summary>The large button and the one that deletes.</summary>
@@ -348,7 +350,7 @@ public sealed class PhoneMailWindow : PhoneWindow
     }
 
     /// <summary>The offer or the wedding card, the text with its links as buttons; all of it swipes when it is more than fits.</summary>
-    void BuildText(MailLetter open, PhoneList l)
+    void BuildText(MailLetter open, PhoneList l, bool titleCut)
     {
         int g = M.Gap, line = M.Text(58), size = M.Text(40), width = l.View.W, y = 0, n = 0;
         l.Row = 0;
@@ -372,6 +374,11 @@ public sealed class PhoneMailWindow : PhoneWindow
             y += line;
         }
         void Rule() { y += g; l.Parts.Add(Kit.Divider(0, y, width)); y += M.S(3) + g; }
+        if (titleCut)
+        {
+            Lines(open.Title, PhoneKit.White);
+            Rule();
+        }
         if (open.Ad && open.Product.Length > 0 && !open.AdSold)
         {
             Lines(open.Product, Gold);
