@@ -22,4 +22,15 @@ public class RunHeapTests
         Assert.That(lines, Has.Length.EqualTo(2), "above it");
         Assert.That(lines[1], Does.StartWith("HEAP NEAR ITS LIMIT: over 85 %"));
     }
+
+    [Test]
+    public void AReleaseForcesACollectionOnlyForLargeLiveDataAndNotTwiceInARow()
+    {
+        const long t0 = 1_000_000;
+        Assert.That(FixtureReleaseAttribute.ShouldCollect(1024 * MB, t0, 0), Is.False, "1 GB alive: the collector's own budget does it");
+        Assert.That(FixtureReleaseAttribute.ShouldCollect(0, t0, 0), Is.False, "before the first full collection nothing is known");
+        Assert.That(FixtureReleaseAttribute.ShouldCollect(2048 * MB, t0, 0), Is.True, "2 GB alive");
+        Assert.That(FixtureReleaseAttribute.ShouldCollect(4000 * MB, t0, t0 - 19_999), Is.False, "a second one within 20 s");
+        Assert.That(FixtureReleaseAttribute.ShouldCollect(4000 * MB, t0, t0 - 20_000), Is.True, "after 20 s");
+    }
 }
