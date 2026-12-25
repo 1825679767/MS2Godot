@@ -108,6 +108,26 @@ public class ImeCompositionTests
         Assert.That(pos, Has.Count.EqualTo(3));
     }
 
+    /// <summary>Android's display server has no window IME and prints a warning for each call: none is made.</summary>
+    [Test]
+    public void ADisplayServerWithoutAWindowImeIsAskedNothing()
+    {
+        int asked = 0;
+        var w = new WindowIme(_ => asked++, supported: false);
+        w.Sync(true, () => false);
+        for (int i = 0; i <= WindowIme.ConfirmFrames; i++)
+        {
+            w.Sync(true, () => false, mousePressed: i == 3);
+            w.SyncRect(10 + i, 20, 1, 16, (_, _) => asked++, (_, _, _, _) => asked++);
+        }
+        w.Drop();
+        w.Sync(false, () => false);
+        Assert.That(asked, Is.Zero);
+
+        var view = File.ReadAllText(Path.Combine(Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..")), "game", "ui", "As3View.cs"));
+        Assert.That(view, Does.Contain("DisplayServer.HasFeature(DisplayServer.Feature.Ime)"), "the view asks the display server for it");
+    }
+
     [Test]
     public void IdleImePathAllocatesNothing()
     {

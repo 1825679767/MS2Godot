@@ -168,13 +168,22 @@ public class CubeCraftStateTests
     public void CarryingALiftHoldsTheSkillPickAndPuttingItDownFreesIt()
     {
         var c = Loaded();
-        Assert.That(c.HoldsSkillPick, Is.False, "no cube mode");
+        Assert.That(c.HoldsSkillPick(1), Is.False, "no cube mode");
         c.Set(1, 2, Item, dead: false);
-        Assert.That(c.HoldsSkillPick, Is.True, "the lift's craft");
+        Assert.That(c.HoldsSkillPick(1), Is.True, "the lift's craft");
         c.Set(0, 0, null, dead: false);
-        Assert.That(c.HoldsSkillPick, Is.False, "put down");
+        Assert.That(c.HoldsSkillPick(1), Is.False, "put down");
         var waiting = new CubeCraftState();
         waiting.Set(1, 2, Item, dead: false);
-        Assert.That(waiting.HoldsSkillPick, Is.True, "the mode alone, before the craft is made");
+        Assert.That(waiting.HoldsSkillPick(1), Is.True, "the mode alone, before the craft is made");
+    }
+
+    /// <summary>MyPC::vfunc_104's second refusal (mypc.cpp:1675): GetCurStateId 0x2f.</summary>
+    [Test]
+    public void PlayingAnInstrumentHoldsTheSkillPick()
+    {
+        var c = Loaded();
+        Assert.That(c.HoldsSkillPick(0x2f), Is.True);
+        Assert.That(c.HoldsSkillPick(0x10), Is.False, "the skill state");
     }
 }

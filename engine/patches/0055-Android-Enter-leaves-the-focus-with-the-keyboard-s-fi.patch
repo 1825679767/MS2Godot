@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 21:37:01 -0600
+Subject: [PATCH] Android: Enter leaves the focus with the keyboard's field
+
+After Enter the focus went to the view that draws the game. That view
+takes no text, and a keyboard that fills the screen, as in landscape,
+hides itself when such a view gets the focus. A game that goes from one
+text to the next on Enter lost the keyboard that way. The field now
+keeps the focus until the game closes the keyboard.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotTextInputWrapper.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotTextInputWrapper.java b/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotTextInputWrapper.java
+index e545669..b3b322e 100644
+--- a/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotTextInputWrapper.java
++++ b/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotTextInputWrapper.java
+@@ -137,7 +137,8 @@ public class GodotTextInputWrapper implements TextWatcher, OnEditorActionListene
+ 			// Enter key has been pressed
+ 			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_ENTER, 0, 0, true, false);
+ 			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_ENTER, 0, 0, false, false);
+-			mRenderView.getView().requestFocus();
++			// The focus stays here until the keyboard is closed: Enter may have moved on to the next text, and a keyboard over
++			// the whole screen, as in landscape, goes away by itself when a view without text gets the focus.
+ 			return true;
+ 		}
+ 		return false;
+-- 
+2.54.0

@@ -53,6 +53,22 @@ public class KeyboardAskTests
     }
 
     [Test]
+    public void TheKeyboardWaitsForTheNextField()
+    {
+        Tick(id, FieldPress.On, false);
+        Assert.That(ask.Carries, Is.False);
+        Tick(null, FieldPress.None, false);
+        Assert.That(ask.Carries, Is.True);
+        Tick(password, FieldPress.None, false);
+        Assert.That(ask.Carries, Is.False);
+        Wait(null, 20);
+        Assert.That(ask.Carries, Is.False, "no field came");
+        Tick(id, FieldPress.None, false);
+        Tick(null, FieldPress.None, false);
+        Assert.That(ask.Carries, Is.False, "a quiet field has no keyboard to keep");
+    }
+
+    [Test]
     public void AFieldThatComesLaterIsQuiet()
     {
         Tick(id, FieldPress.On, false);

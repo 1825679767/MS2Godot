@@ -26,13 +26,16 @@ public sealed class WindowIme
     public const int ConfirmFrames = 15;
 
     readonly Action<bool> set;
+    readonly bool supported;
     bool on;                    // what the window was last asked
     int confirm;                // frames until it is asked again, 0: not
     bool hasRect;
     int lastX, lastY, lastW, lastH;
 
     /// <param name="set">Switches the window's IME (DisplayServer.WindowSetImeActive).</param>
-    public WindowIme(Action<bool> set) => this.set = set;
+    /// <param name="supported">Whether the display server has a window IME (DisplayServer.HasFeature). Android's has none, its
+    /// on-screen keyboard composes by itself: nothing is asked of it, for each call there would print a warning.</param>
+    public WindowIme(Action<bool> set, bool supported = true) => (this.set, this.supported) = (set, supported);
 
     /// <summary>Whether a movie's focus takes typed text: an input field still on its stage.</summary>
     public static bool TakesText(object focus) => focus is AsTextField { type: "input" } tf && tf.OnStage;
@@ -49,6 +52,7 @@ public sealed class WindowIme
     /// </summary>
     public void Sync(bool want, Func<bool> otherOwnsIt, bool mousePressed = false)
     {
+        if (!supported) return;
         if (want != on)
         {
             on = want;

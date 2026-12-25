@@ -30,14 +30,15 @@
     <Compile Include="../src/Ms2.Devtools/*.cs" LinkBase="devtools-lib" />
   </ItemGroup>
   <!-- The commit the game was built from, for the bug report text (ui/HudScene.DebugInfo.cs, scripts/DebugLogTail.cs): the assembly's informational version
-       becomes "<version>+<sha>", with "-dirty" after the sha when tracked files had changes. Without git (a source archive)
+       becomes "<version>+<sha>", with "-dirty" after the sha when tracked files had changes, but for the export presets,
+       which tools/release/export.sh rewrites for its run. Without git (a source archive)
        nothing is set and the report says "unknown". -->
   <Target Name="Ms2SourceRevision" BeforeTargets="GetAssemblyVersion;GenerateAssemblyInfo;AddSourceRevisionToInformationalVersion" Condition="'$(SourceRevisionId)' == ''">
     <Exec Command="git rev-parse --short=12 HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
       <Output TaskParameter="ConsoleOutput" PropertyName="Ms2GitSha" />
       <Output TaskParameter="ExitCode" PropertyName="Ms2GitShaExit" />
     </Exec>
-    <Exec Command="git status --porcelain --untracked-files=no" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+    <Exec Command="git status --porcelain --untracked-files=no -- :/ &quot;:(top,exclude)game/export_presets.cfg&quot;" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
       <Output TaskParameter="ConsoleOutput" PropertyName="Ms2GitStatus" />
     </Exec>
     <PropertyGroup Condition="'$(Ms2GitShaExit)' == '0' And '$(Ms2GitSha)' != ''">
