@@ -259,8 +259,8 @@ public sealed partial class OptionForm : IOptionTab
 
     public string InvokeString(string method) => method switch
     {
-        "getCurrentTabName" => CurrentGroup?.Label ?? "",
-        "getCurrentCategoryName" => Current?.Label ?? "",
+        "getCurrentTabName" => Read(CurrentGroup?.Label),
+        "getCurrentCategoryName" => Read(Current?.Label),
         _ => "",
     };
 

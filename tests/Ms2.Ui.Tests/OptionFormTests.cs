@@ -103,6 +103,23 @@ public class OptionFormTests
     [ThreadStatic] static AsTextField ruler;
     [ThreadStatic] static UiHost rulerHost;
 
+    [Test, GameData]
+    public void TheResetQuestionNamesThePageInWords()
+    {
+        var p = Open(features: true);
+        p.H.Player.Translate = key => key.StartsWith("$s_gameoption_") ? "words of " + key[1..] : null;
+        foreach (int tab in p.Tabs.Keys)
+        {
+            p.Show(tab);
+            foreach (string name in new[] { "getCurrentTabName", "getCurrentCategoryName" })
+            {
+                string words = p.Native.InvokeString(name);
+                Assert.That(words, Is.EqualTo(p.Movie.InvokeString(name)), $"page {tab}, {name}");
+                Assert.That(words, Is.Not.Empty.And.Not.StartWith("$"), $"page {tab}, {name}");
+            }
+        }
+    }
+
     sealed record Seen(OptionKind Kind, string Name, string Label, double X, double Y, bool Shown, bool Enabled, bool Selected, double Value, double Min, double Max, int Index, string Items);
 
     static OptionKind? KindOf(AsObject o)
