@@ -99,6 +99,9 @@ public sealed partial class FieldCubes : Node
     /// <summary>The field's alpha sort: a placed cube's see-through meshes take their key there as the map's do; null: they keep
     /// Godot's own order. Set before the layer enters the tree.</summary>
     public AlphaSort Sort { get; init; }
+    /// <summary>The session's lifts: a placed cube with the liftable byte is one of them (FieldCubes.Lifts.cs); null: none is. Set
+    /// before the layer enters the tree.</summary>
+    public LiftableObjects Lifts { get; init; }
     /// <summary>Called when a placed cube's drawn node is added, replaced or removed (cell key): lets
     /// <see cref="FieldInteractDraws.RefreshPlaced"/> keep a highlighted cube's outline in sync on rotate or late actor spawn.</summary>
     public Action<int> NodeChanged { get; set; }
@@ -140,6 +143,9 @@ public sealed partial class FieldCubes : Node
         public bool ByProps;
         // its see-through draws in the field's alpha sort (Sort); null: it has none
         public List<AlphaSort.Entry> Sorted;
+        // a lift's cube: its draws, which its lift's state fades (FieldCubes.Lifts.cs); null: no lift's
+        public TriggerFade.Target Lift;
+        public int LiftId;
     }
 
     static readonly StringName CubeCanCastMeta = "ms2_cube_can_cast";
@@ -202,6 +208,7 @@ public sealed partial class FieldCubes : Node
         attached = true;
         cells.Changed += OnChanged;
         cells.AreaApplied += OnArea;
+        AttachLifts();   // before the cubes below: a lift cube is added as its lift stands
         if (cells.Functions != null) cells.Functions.StateChanged += OnCubeState;
         Net.ProfileImageService.Looks.Ready += OnLookReady;
         // what the map holds already (a LoadCubes or a LoadUgcMap before the field was ready)
@@ -221,6 +228,7 @@ public sealed partial class FieldCubes : Node
         attached = false;
         cells.Changed -= OnChanged;
         cells.AreaApplied -= OnArea;
+        DetachLifts();
         if (cells.Functions != null) cells.Functions.StateChanged -= OnCubeState;
         Net.ProfileImageService.Looks.Ready -= OnLookReady;
         ClearSets();   // the field's clear stops the set and house effects (:5519-5530)
@@ -377,6 +385,8 @@ public sealed partial class FieldCubes : Node
         bool generate = d.InstallGeneratePhysX != 0;
         if (me == null && !isKfmFunc && !generate) { NoModel++; return; }
         var p = new Placed { Entity = e, Group = GroupOf(d, e), Generated = generate };
+        bool lift = Lifts != null && cells.TryTraits(key, out var traits) && traits.Lift;
+        List<FieldBuilder.FadeDraw> liftDraws = null;
         p.LayerGroup = p.Group;
         if (generate) p.StateGroup = cells.Functions?.AtCell(key)?.CollisionGroup ?? 0;
         var xf = ModelBuilder.ToGodot(e.Transform);
@@ -399,11 +409,13 @@ public sealed partial class FieldCubes : Node
             }
             else
             {
-                var fadeDraws = Fade != null && FieldBuilder.IsFadeTarget(e) ? new List<FieldBuilder.FadeDraw>() : null;
+                bool fades = Fade != null && FieldBuilder.IsFadeTarget(e);
+                var fadeDraws = fades || lift ? new List<FieldBuilder.FadeDraw>() : null;
                 p.Node = Draw(e, me, xf, target, out p.LookTarget, fadeDraws, ref p.Sorted);
                 if (p.Sorted != null && Sort != null)
                     foreach (var o in p.Sorted) Sort.Add(o);
-                if (p.Node != null && fadeDraws != null) Fade.AddPlaced(e, fadeDraws, byProps: false);
+                if (p.Node != null && fades) Fade.AddPlaced(e, fadeDraws, byProps: false);
+                if (lift) liftDraws = fadeDraws;
             }
             p.Model = me.Data;
             if (p.LookTarget != null)
@@ -449,6 +461,7 @@ public sealed partial class FieldCubes : Node
         // a cube away already (sent away before the layer attached)
         p.Away = cells.IsAway(key);
         p.AwayOff = p.Away && !cells.AwayCollides(key);
+        if (lift) AddLift(key, p, liftDraws);
         ApplyPlaced(p);
         placed[key] = p;
     }
@@ -663,6 +676,7 @@ public sealed partial class FieldCubes : Node
         turns.Remove(key);
         if (!keepActor) RemoveAnimatedCube(key);
         if (!placed.Remove(key, out var p)) return;
+        if (p.Lift != null) lifted.Stop(p.LiftId, p.Lift, true);   // a fade's copies, and the instances before the node goes
         Fade?.RemovePlaced(p.Entity);
         if (p.Sorted != null && Sort != null)
             foreach (var o in p.Sorted) Sort.Remove(o);

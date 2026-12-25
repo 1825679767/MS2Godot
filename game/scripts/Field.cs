@@ -552,10 +552,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
-        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, Sort = alphaSort, OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
+        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, Sort = alphaSort, Lifts = Net.LiveSession.Instance?.Liftables, OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
         if (Interacts != null)
         {
-            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline
+            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline, and a lift cube's
+            Interacts.LiftCube = name => Net.LiveSession.Instance?.Liftables.Find(name)?.CubeKey;
             if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
         }
         BindRainColumns();

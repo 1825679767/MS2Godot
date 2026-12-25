@@ -526,7 +526,6 @@ public sealed class BreakableObjects
 /// every SetState of a lift with an entity, and for all lifts when a quest changed (<see cref="UpdateLiftConditions"/>).</para>
 /// <para>The host moves a field lift's colliders with <see cref="ActiveSet"/> (SetState's SetEntityCollisionGroup) and draws
 /// the action key's outline with <see cref="HighlightSet"/>.</para>
-/// STILL-OPEN: the cube cell clear of a removed field lift (CubeMapInformationService::FUN_1410c4b50(cell, 0)) has no port.
 /// </summary>
 public sealed class LiftableObjects
 {
@@ -564,8 +563,11 @@ public sealed class LiftableObjects
         }
         /// <summary>m_bC2 (FUN_141447aa0); the ctor sets it (liftableobject.cpp:121).</summary>
         public bool Flag { get; internal set; } = true;
-        /// <summary>A field lift has an entity; a mode 3 lift has none.</summary>
+        /// <summary>A field lift has an entity; a mode 3 lift has one while it is bound to its cube's (<see cref="CubeKey"/>).</summary>
         public bool HasEntity { get; internal set; }
+        /// <summary>The key of the placed cube whose entity the lift is bound to (m_bFixed, <see cref="BindCube"/>); null for a
+        /// field lift and for one whose cube is not there.</summary>
+        public int? CubeKey { get; internal set; }
         /// <summary>The field entity (m_ent); null for a mode 3 lift and for one added by name.</summary>
         public FieldEntity Entity { get; internal set; }
         /// <summary>m_fRange (GetRange @0x141447ac0): 150 from the ctor (liftableobject.cpp:127), else property 0xf39fa2a1
@@ -675,8 +677,7 @@ public sealed class LiftableObjects
     /// WorldService::FindNearestLiftableObject (@0x141bd51a0, worldservice_1.cpp:7505-7537): over the lifts in state 0 whose
     /// item id (FUN_141447cc0, m_nA8) is in <paramref name="ids"/>, the one nearest the player in the xy plane
     /// (GetPlanarDistance @0x140966ea0), with its position. The first of equal distances keeps. Null without an id or a hit.
-    /// A lift made by name has no entity here, so no position and no item id: it is never a hit (the client binds it to its
-    /// cube's entity; STILL-OPEN, see <see cref="LiftableObjects"/>).
+    /// A lift made by name is one once it is bound to its cube (<see cref="BindCube"/>).
     /// </summary>
     public (double X, double Y, double Z, float Dist)? FindNearest(HashSet<int> ids, double px, double py)
     {
@@ -767,8 +768,47 @@ public sealed class LiftableObjects
         Holding = false;
         for (int i = 0; i < held.Count; i++) Apply(held[i]);
         held.Clear();
+        FieldAttached?.Invoke();
         return n;
     }
+
+    /// <summary><see cref="AttachField"/> ended, the updates it held applied: the lifts made by name may have their cubes now.</summary>
+    public event Action FieldAttached;
+
+    /// <summary>A list left the lift's name out and its entity goes: its position, whose cell loses its cube too
+    /// (CubeMapInformationService::FUN_1410c4b50(cell, 0), scenestategame.cpp:11985-11988), just before the lift.</summary>
+    public event Action<Vec3> ListRemoved;
+
+    /// <summary>
+    /// CLiftableObject::BindEntity (@0x141447410, liftableobject.cpp:180-212) with a placed cube's entity
+    /// (CubeMapInformationService::FUN_1410cf5c0, cubemapinformationservice_3.cpp:5689-5696), for a lift made by name (m_bFixed,
+    /// so it keeps its name): the entity's place, its range, the cube's item (:201-208), then UpdateConditions and
+    /// NotifyAddLiftable. The state does not run again: it comes with the next update. False without a lift of the name or
+    /// when it has an entity.
+    /// </summary>
+    public bool BindCube(string name, int key, Vec3 position, float range, int itemId)
+    {
+        if (Find(name) is not { HasEntity: false } l) return false;
+        l.HasEntity = true;
+        l.CubeKey = key;
+        l.Position = position;
+        l.Range = range;
+        l.ItemId = itemId;
+        UpdateConditions(l);
+        FieldLiftAdded?.Invoke(l);
+        return true;
+    }
+
+    /// <summary>The cube's entity went, and its lift with it (worldservice_1.cpp:3526-3533): the quest effect and the outline
+    /// end first.</summary>
+    public void CubeGone(string name)
+    {
+        if (Find(name) is { CubeKey: not null } l) Drop(l);
+    }
+
+    /// <summary>A lift bound to a cube was destroyed by name (DestroyLiftByName) while the cube stays in the cube map: the
+    /// cube's key, whose entity is gone.</summary>
+    public Action<int> CubeDestroyed;
 
     /// <summary>The field is left: its entities go, and with each its lift (worldservice_1.cpp:3526-3533). A lift without an
     /// entity stays.</summary>
@@ -806,11 +846,15 @@ public sealed class LiftableObjects
                     l.Flag = e.Flag;
                     StateSet(l, e.State);
                 }
-                // :11973-11991: the field lift entities whose name the list doesn't hold are removed
+                // :11973-11991: the field lift entities (model MS2Liftable, so no cube's) whose name the list doesn't hold are removed
                 gone.Clear();
                 foreach (var (name, l) in lifts)
-                    if (l.HasEntity && !listed.Contains(name)) gone.Add(name);
-                foreach (var name in gone) Destroy(name);
+                    if (l.HasEntity && l.CubeKey == null && !listed.Contains(name)) gone.Add(name);
+                foreach (var name in gone)
+                {
+                    ListRemoved?.Invoke(lifts[name].Position);
+                    Destroy(name);
+                }
                 break;
             case LiftableUpdate.ModeUpdate:
             {
@@ -890,12 +934,18 @@ public sealed class LiftableObjects
     void Destroy(string name)
     {
         if (name == null || !lifts.TryGetValue(name, out var l) || !l.HasEntity) return;
-        if (l.EffectOn) { l.EffectOn = false; QuestEffectSet?.Invoke(name, false); }
+        Drop(l);
+        if (l.CubeKey is { } key) CubeDestroyed?.Invoke(key);
+        else Removed?.Invoke(name);
+    }
+
+    void Drop(Lift l)
+    {
+        if (l.EffectOn) { l.EffectOn = false; QuestEffectSet?.Invoke(l.Name, false); }
         // the entity goes, and its outline with it (the next poll finds no lift of the polled name to switch off)
-        if (l.Highlighted) { l.Highlighted = false; HighlightSet?.Invoke(name, false); }
-        lifts.Remove(name);
+        if (l.Highlighted) { l.Highlighted = false; HighlightSet?.Invoke(l.Name, false); }
+        lifts.Remove(l.Name);
         orderStale = true;
-        Removed?.Invoke(name);
     }
 }
 

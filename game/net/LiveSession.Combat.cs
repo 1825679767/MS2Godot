@@ -3030,6 +3030,24 @@ public partial class LiveSession
                 await until(() => !live.CubeCraft.InCubeMode, 60 * 5);
                 await frames(30);
                 Check($"{step}: the put-down ended the carry and the put-down tooltip is gone", !live.CubeCraft.InCubeMode && tip.ShownAction != 0xc);
+                // the cube it stands as is the lift again (CubeLifts)
+                await until(() => live.Liftables.Find(live.Liftables.Polled)?.CubeKey != null && live.ActionKeyCode(tfc.CurrentAction) == 0x15, 60 * 5);
+                await frames(20);
+                var down = live.Liftables.Find(live.Liftables.Polled);
+                GD.Print($"live: combat {step}: put down: lift '{live.Liftables.Polled}' item {down?.ItemId} cube {down?.CubeKey}, action {tfc.CurrentAction}");
+                Shot("lift_down.png");
+                Check($"{step}: the thing put down is the current lift, a cube's", down?.CubeKey != null && live.ActionKeyCode(tfc.CurrentAction) == 0x15);
+                if (down?.CubeKey is not { } cube) continue;
+                await PressActionKey(frames);
+                await until(() => live.CubeCraft.InCubeMode, 60 * 5);
+                await frames(60);
+                var cubes = triggerFieldOf(live)?.PlacedCubes;
+                GD.Print($"live: combat {step}: lifted again: cube mode {live.CubeCraft.InCubeMode}, state {down.State}, shown {cubes?.LiftShown(cube)}");
+                Shot("lift_again.png");
+                Check($"{step}: it is lifted again and gone from its cell", live.CubeCraft.InCubeMode && cubes?.LiftShown(cube) != true);
+                if (!live.CubeCraft.InCubeMode) continue;
+                await PressActionKey(frames);
+                await until(() => !live.CubeCraft.InCubeMode, 60 * 5);
                 continue;
             }
             if (step == "tooltip:taxi" || step == "tooltip:portal")      // tooltip:taxi|portal: the own pc put at the nearest taxi station (TaxiStationAction 8) or in the nearest shown portal with a box and a target (PortalAction 0x13; not a kind 1 portal, which moves at once) until that is the current action; the action tooltip shows its vfunc_6 caption (the portal's at its point lifted 75), a shot
