@@ -15,10 +15,27 @@ public partial class Player
     enum DashSub { Rush = 0x1d, Far = 0x1e, Skid = 0x1f }
     DashSub dsub;
     Vector3 dashFrom;
-    float dashStopT, dashStopDur, skidFullT;
-    float skidWait;                       // the rush sequence's blend still runs: the skid's waits for it
-    bool dashSkidding;
-    const float GroundRushTime = 2f / FrameRate.Reference - 1e-5f;
+    float dashT, dashStop;                // the time to the speed's fall (below 0: at full speed till then), and how long it falls (0: never)
+    bool dashSkidding, dashGround;
+    const float DashFrame = 1f / FrameRate.Reference;
+
+    /// <summary>The dash stands: its speed fell to 0. StateDash::vfunc_3 moves by vfunc_68 only until the stop timer is out
+    /// (state.cpp:1837-1846), so no gravity either: over an edge the body hangs until the sequence ends.</summary>
+    bool DashStands => State == MoveState.Dash && dsub == DashSub.Skid && dashStop > 0 && dashT >= dashStop - DashFrame / 2;
+
+    /// <summary>The time at full speed that covers what the dash covers from <paramref name="t"/> on in <paramref name="dt"/>. Once
+    /// the timer runs, the original sets 20 * (1 - ratio) before each move (state.cpp:1842), so its path at 60 frames a second is
+    /// a stair; this is the parabola through its frames, the same at every frame rate.</summary>
+    float DashWay(float t, float dt)
+    {
+        if (dashStop <= 0) return dt;                                           // no stop key: full speed to the end (:1838-1840)
+        float Fallen(float at)
+        {
+            at = Mathf.Clamp(at, 0, dashStop - DashFrame / 2);
+            return at - at * (at + DashFrame) / (2 * dashStop);
+        }
+        return Mathf.Max(Mathf.Min(t + dt, 0) - Mathf.Min(t, 0), 0) + Fallen(t + dt) - Fallen(t);
+    }
 
     /// <summary>StateDash::vfunc_4: the dash speed along the facing; any jump stops.</summary>
     public void StartDash()
@@ -29,8 +46,13 @@ public partial class Player
         baseSpeed = MoveConfig.DashSpeed;
         dsub = DashSub.Rush;
         dashFrom = GlobalPosition;
-        skidWait = 0;
         dashSkidding = false;
+        // started on the ground it skids after its first step (vfunc_3 comes before vfunc_9, so the rush sequence never shows): that
+        // step, the skid sequence's blend and the frame the timer starts in are at full speed
+        dashGround = Grounded;
+        float stop = Anims?.TextKey(Anims.Name(Act.JumpDashLand), "stop") ?? -1;
+        dashStop = stop > DashFrame ? stop : 0;
+        dashT = dashGround ? -(2 * DashFrame + SkidBlend()) : 0;
         kVel = Forward * RatedSpeed(baseSpeed);
     }
 
@@ -38,13 +60,18 @@ public partial class Player
     {
         // StateDash::vfunc_8: in the rush a held up key takes a ladder, a pressed one a rope (kind 0)
         if (dsub == DashSub.Rush && input.Y > 0 && (TryLadder(3) || (upPressed && TryRope(1)))) return;
-        // no stop key: the skid moves at the dash speed for what is left of its first 60 fps frame (skidFullT), the
-        // last frame cut to the time left, so the distance does not grow with the frame count
-        if (dsub == DashSub.Skid && skidWait > 0) kVel = Forward * RatedSpeed(MoveConfig.DashSpeed);
-        else if (dsub == DashSub.Skid && dashStopDur <= 0)
-            kVel = Forward * (RatedSpeed(MoveConfig.DashSpeed) * Mathf.Clamp((skidFullT - dashStopT) / Mathf.Max(dt, 1e-6f), 0f, 1f));
-        else if (dsub == DashSub.Skid) kVel = Forward * RatedSpeed(baseSpeed);
-        else kVel = Forward * RatedSpeed(MoveConfig.DashSpeed);   // every sub moves by vfunc_95 (state.cpp:1815, :1833, :1839, :1843)
+        // every sub moves by vfunc_95 (state.cpp:1815, :1833, :1839, :1843)
+        kVel = Forward * RatedSpeed(MoveConfig.DashSpeed);
+        if (dt > 0 && (dsub == DashSub.Skid || dsub == DashSub.Rush && dashGround)) kVel *= DashWay(dashT, dt) / dt;
+    }
+
+    /// <summary>The blend into the skid's sequence from the one that plays.</summary>
+    float SkidBlend()
+    {
+        string land = Anims?.Name(Act.JumpDashLand);
+        if (land == null) return 0;
+        var tr = Anims.Transition(CurrentAnim, land) ?? Anims.DefaultTransition;
+        return tr is { Type: Ms2.Formats.Model.KfmFile.TransitionType.Blend } ? tr.Duration : 0;
     }
 
     /// <summary>StateDash::vfunc_3 after the move: the stop checks and the skid's falling speed.</summary>
@@ -57,10 +84,9 @@ public partial class Player
             case DashSub.Rush:
                 // the client's stop test is 2 units per frame at its 60 fps (a blocked rush): kept per 60 fps frame of dt
                 if (moved.Length() < MoveConfig.DashMinStep * FrameRate.Frames(dt)) { Enter(MoveState.Idle); return; }
-                // StateDash::vfunc_3 skids once FUN_141671a30 (IsOnGround) holds after a rush step, so a dash started on the
-                // ground rushes one frame; this port's test came one frame later (stateTime > dt), two 60 fps frames. Kept
-                // as that time, so the ground rush covers the same distance at any frame rate.
-                if (Grounded && stateTime >= GroundRushTime) { DashSkid(stateTime - 2f / FrameRate.Reference); return; }
+                if (dashGround) dashT += dt;
+                if (Grounded) { DashSkid(); return; }                         // FUN_141671a30, IsOnGround
+                dashGround = false;                                             // over an edge in its first step: a dash in the air
                 var d = GlobalPosition - dashFrom;
                 d.Y = 0;
                 if (d.Length() >= MoveConfig.DashDistance) dsub = DashSub.Far;
@@ -69,59 +95,32 @@ public partial class Player
                 if (Grounded) DashSkid();
                 break;
             case DashSub.Skid:
-            {
-                if (skidWait > 0)
-                {
-                    skidWait -= dt;
-                    if (skidWait <= 1e-5f) SkidStart(-skidWait);
-                    break;
-                }
-                // the stop timer runs to the sequence's "stop" key; the speed falls as 20 * (1 - ratio)
-                if (dashStopDur > 0)
-                {
-                    dashStopT += dt;
-                    float r = Mathf.Min(dashStopT / dashStopDur, 1f);
-                    baseSpeed = MoveConfig.DashSpeed * (1f - Mathf.Max(r, 0f));
-                }
-                else
-                {
-                    // no stop key: the skid's first frame still moves at the dash speed (the speed drops after the move),
-                    // kept as 1/60 s of skid time less the rush's overshoot past its two 60 fps frames
-                    dashStopT += dt;
-                    if (dashStopT >= skidFullT) baseSpeed = 0;
-                }
-                if (!Anim.IsPlaying() || CurrentAnim != Anims?.Name(Act.JumpDashLand)) Enter(MoveState.Idle);
+                // the stop timer runs to the sequence's "stop" key; the fall timer goes on while the body hangs
+                if (DashStands && fallTimerRunning) airTime += dt;
+                dashT += dt;
+                if (CurrentAnim != Anims?.Name(Act.JumpDashLand) || SequenceEnded(dt)) Enter(MoveState.Idle);
                 break;
-            }
         }
     }
 
     /// <summary>
     /// The skid (m_n10 = 0x1f). StateDash::vfunc_9 (0x1417c0180, state.cpp:1855-1861) on the first frame animation 7 is not
     /// current: PlayAnimationById(7), vfunc_93(true) (the ground material refresh, with no StateLand ray) and PlayEffects
-    /// "land".
+    /// "land". A transition that runs is not cut short by the next one (NiActorManager.cpp:452-775), so the stop timer, armed when
+    /// the sequence is activated (StateDash::AnimActivated), waits for the rest of the rush sequence's blend. The frame it is
+    /// armed in is at full speed too.
+    /// The original keeps the last dash's timer until then (only its start sets it), so there every dash after the first stands still
+    /// during the blend; ours goes on, as the first one does.
     /// </summary>
-    void DashSkid(float rushOver = 0)
+    void DashSkid()
     {
         dsub = DashSub.Skid;
         dashSkidding = true;
         ground.Refresh(OnOrAboveGround);
         Landed?.Invoke();
-        skidWait = CurrentAnim != null && CurrentAnim == Anims?.Name(Act.JumpDashDown) ? Mathf.Max(blendHold, 0f) : 0f;
-        if (skidWait <= 0) SkidStart(rushOver);
-    }
-
-    /// <summary>The skid's sequence starts. A transition that runs is not cut short by the next one (NiActorManager.cpp:452-775), so
-    /// after a dash started on the ground it waits for the end of the rush sequence's blend, and the stop timer, armed when the
-    /// sequence is activated (StateDash::AnimActivated), with it: the body goes on at the full speed until then.</summary>
-    void SkidStart(float over)
-    {
-        skidWait = 0;
-        skidFullT = Mathf.Max(1f / FrameRate.Reference - over, 0f);
+        if (!dashGround)
+            dashT = -(DashFrame + (CurrentAnim != null && CurrentAnim == Anims?.Name(Act.JumpDashDown) ? Mathf.Max(blendHold, 0f) : 0f));
         PlayAct(Act.JumpDashLand, restart: true);
-        dashStopT = -Mathf.Max(blendHold, 0f);     // its own blend, when the rush sequence was not shown yet (a long frame)
-        float stop = Anims?.TextKey(CurrentAnim, "stop") ?? -1;
-        dashStopDur = stop > 0 ? stop : 0;
     }
 
     void DashAnimation()
