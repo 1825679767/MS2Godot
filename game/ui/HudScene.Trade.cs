@@ -79,7 +79,10 @@ public partial class HudScene
     {
         switch (id)
         {
-            case ShopController.UiId: if (ShopOpen) shop.Close(); break;
+            case ShopController.UiId:
+                PhoneShop?.ShutBag?.Invoke();        // the bag inside a phone's shop has no window of its own: the trade opens one that has
+                if (ShopOpen) shop.Close();
+                break;
             case MeratMarketDialogController.UiId: MeratMarketDialog?.Close(); break;
             case StoreDialogController.UiId: if (BankOpen) store.Close(); break;
         }
