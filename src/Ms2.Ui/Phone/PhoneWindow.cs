@@ -576,7 +576,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     }
 
     /// <summary>What was said is over: something else begins.</summary>
-    void Hush()
+    protected void Hush()
     {
         noteLeft = 0;
         if (Note.Hidden) return;

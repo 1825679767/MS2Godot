@@ -116,9 +116,10 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     /// <summary>Shows what the window showed that this one replaces on a changed screen.</summary>
     public void Follow(PhoneShopWindow before)
     {
-        (kind, serial, count, startSelling) = (before.kind, before.serial, before.count, before.Selling);
+        (kind, serial, count, startSelling) = (before.kind, before.serial, before.count, before.Selling || before.startSelling);
         foreach (var (item, sale) in before.sales) sales[item] = sale;       // still on their way
-        follow = (before.Shop.SelectedTab, before.Shop.SelectedLine, before.Shop.SearchText, before.Shop.UsableOnly);
+        // a window that never had its goods still has what it was to show itself
+        follow = before.follow ?? (before.Shop.SelectedTab, before.Shop.SelectedLine, before.Shop.SearchText, before.Shop.UsableOnly);
     }
     bool startSelling;
     (int Tab, int Line, string Search, bool Usable)? follow;
@@ -321,6 +322,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     public void Choose(int kind, int serial)
     {
         if (kind != this.kind || serial != this.serial) { Details.List.Scroll.Jump(0); (sheetTab, count) = (0, 1); }
+        if (serial != 0 && serial != this.serial) Hush();
         (this.kind, this.serial) = (kind, serial);
         moneyOld = true;
         Mark(Goods);
@@ -331,6 +333,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     public void ChooseItem(long item)
     {
         if (item != uid) { Details.List.Scroll.Jump(0); sheetTab = 0; }
+        if (item != 0 && item != uid) Hush();
         uid = item;
         count = item != 0 ? (int)Math.Max(1, Bag?.Controller.FindItem(item)?.Count ?? 1) : 1;
         Mark(Goods);

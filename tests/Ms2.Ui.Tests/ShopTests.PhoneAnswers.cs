@@ -169,6 +169,19 @@ public partial class ShopTests
     }
 
     [Test, GameData]
+    public void ARefusalOfOneItemDoesNotStandBesideAnother()
+    {
+        var s = new Stall();
+        s.Choose(14);
+        s.Tap(s.W.Details, "main");
+        Assert.That(Said(s), Is.Not.Empty);
+        s.Choose(14);
+        Assert.That(Said(s), Is.Not.Empty, "the same item again");
+        s.Choose(11);
+        Assert.That(Said(s), Is.Empty);
+    }
+
+    [Test, GameData]
     public void AReasonIsReadableWholeAndACategoryIsCalledByItsName()
     {
         var s = new Stall();

@@ -81,10 +81,15 @@ public partial class ShopTests
         }
 
         /// <summary>The screen changes: the same controller gets a window made for the new one.</summary>
-        public void Turn(PhoneScreen to)
+        public void Turn(PhoneScreen to, int times = 1)
         {
-            var (old, w) = (W, Window(to));
-            w.Follow(old);
+            var w = W;
+            for (int i = 0; i < times; i++)
+            {
+                var old = w;
+                w = Window(to);
+                w.Follow(old);       // more than once: the screen changed again before the window was drawn
+            }
             Host.Unload();
             Shell.Release();
             Load(w);
@@ -493,6 +498,19 @@ public partial class ShopTests
         s.W.Shop.SearchChanged("boots");
         s.Turn(new PhoneScreen(1280, 720, 267));
         Assert.That((s.W.Shop.SearchText, s.Shell.Search.text, s.Shell.Search.caretIndex), Is.EqualTo(("boots", "boots", 5)));
+    }
+
+    [Test, GameData]
+    public void AScreenThatChangesTwiceAtOnceLosesNothing()
+    {
+        var s = new Stall();
+        s.W.Shop.SearchChanged("boots");
+        s.Turn(new PhoneScreen(1280, 720, 267), 2);
+        Assert.That((s.W.Shop.SearchText, s.Shell.Search.text), Is.EqualTo(("boots", "boots")));
+        s = new Stall();
+        s.Tap(s.W.Goods, "tab sell");
+        s.Turn(new PhoneScreen(1280, 720, 267), 2);
+        Assert.That(s.W.Selling, Is.True);
     }
 
     [Test, GameData]
