@@ -525,7 +525,7 @@ public sealed class PhoneMeasure
             for (int y = from; y < to; y += air)
             {
                 // the ground beside the list: near it, the frame of a wide area is wider; further out where a slot's own frame is there
-                var ground = At(view.X - (framed.Any(b => b.Has(view.X - m.Rim / 2, y)) ? m.Rim + 2 : m.Rim / 2), y);
+                var ground = At(view.X - (framed.Any(b => b.Has(view.X - m.Rim / 2, y)) ? m.Rim : m.Rim / 2), y);
                 for (int x = view.X; x < view.Right; x += 2)
                 {
                     if (Differ(At(x, y), ground) <= Far || framed.Any(b => b.Has(x, y)) || a.Parts.Any(p => p.Box.Has(x, y))) continue;
