@@ -145,7 +145,7 @@ public partial class HudScene
     {
         if (GuideRefusesOpen("MailListDialog")) return;
         if (MailOpen) return;
-        if (mailMovie != null) { mailMovie.Host.Unload(); mailMovie.QueueFree(); mailMovie = null; }
+        DropMailView();
         var live = Ms2Godot.Net.LiveSession.Instance;
         var book = live != null ? live.Mails : (offlineMails ??= new MailBook(MailTexts()));
         book.Texts = MailTexts();
@@ -168,13 +168,10 @@ public partial class HudScene
             c.ReplyRequested += m => ToggleMailSend(m);   // ReplyToMail (uimaillistdialog.cpp:585): an open window closes
             c.SenderMenuRequested += (name, x, y) => EnsurePopupMenu().OpenForMailSender(x, y, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.OpenMarketBill += OpenMarketBill;
-            c.Unloaded += () => { mailMovie?.Host.Unload(); mailMovie?.QueueFree(); mailMovie = null; gameMenu?.OnDialogClosed(0x4e49); };
+            c.Unloaded += () => { DropMailView(); gameMenu?.OnDialogClosed(0x4e49); };
             mail = c;
         }
-        var t = System.Diagnostics.Stopwatch.StartNew();
-        mailMovie = new MovieDialog(assets, mail, hudModel, ScreenMode.PixelSize(GetWindow()));
-        GD.Print($"mail: load={mailMovie.Loaded} in {t.ElapsedMilliseconds} ms ({book.Mails.Count} mails)");
-        uiRoot.AddChild(mailMovie);
+        ShowMailView();
         gameMenu?.OnDialogOpened(0x4e49);
     }
 
@@ -200,6 +197,7 @@ public partial class HudScene
     public bool ClickMail(params string[] path)
     {
         if (!MailOpen || mailMovie is not { } m) return false;
+        if (mail.Native is MailWindowState own) return ClickOwnMail(m, own, path[^1]);
         object at = m.Host.Entity;
         foreach (var step in path)
         {
@@ -212,6 +210,26 @@ public partial class HudScene
         if (at is not Ms2.Avm2.Flash.AsDisplayObject o) return false;
         var b = o.GetBounds(null);
         m.Player.Click(b.X + b.W * 0.5, b.Y + b.H * 0.5);
+        return true;
+    }
+
+    /// <summary>The same on the window drawn by the engine: a click of the mouse where the part stands; the layout for fingers takes the
+    /// tap itself, its parts swipe.</summary>
+    static bool ClickOwnMail(MovieDialog m, MailWindowState own, string part)
+    {
+        int n = part.IndexOf(':') is >= 0 and var colon && int.TryParse(part.AsSpan(colon + 1), out int index) ? index : 0;
+        bool row = part.StartsWith("row:"), tab = part.StartsWith("tab:");
+        if (row ? n >= own.Rows.Count : tab ? n >= MailWindowState.Tabs : part switch { "ok" => !own.ActEnabled, "remove" => !own.RemoveEnabled, _ => true }) return false;
+        if (own is not MailWindow w)
+        {
+            if (row) own.PickRow(n); else if (tab) own.PickTab(n); else if (part == "ok") own.PickAct(); else own.PickRemove();
+            return true;
+        }
+        (double X, double Y, double Width, double Height) b = row ? (MailWindow.ListX + MailWindow.SenderX + MailWindow.SenderWidth, MailWindow.ListY + n * MailWindow.RowHeight, 200, MailWindow.RowHeight)
+            : tab ? (MailWindow.TabX + n * MailWindow.TabWidth, MailWindow.TabY, MailWindow.TabWidth, MailWindow.TabHeight)
+            : part == "ok" ? w.ActBox : w.RemoveBox;
+        var (x, y) = QuestPoint(m, b.X + b.Width / 2, b.Y + b.Height / 2);
+        m.Player.Click(x, y);
         return true;
     }
 

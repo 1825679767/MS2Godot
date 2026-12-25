@@ -31,6 +31,8 @@ public interface IPhoneInk
 {
     /// <summary>The height of the capitals.</summary>
     double Cap(int size);
+    /// <summary>How far under the line of the text the capitals reach.</summary>
+    double Drop(int size);
     /// <summary>Where the ink of a text begins and ends, from the place its first letter is set at.</summary>
     (double Left, double Right) Ink(string text, int size);
     /// <summary>The size of a picture's visible part, width over height; 0 when there is no such picture.</summary>

@@ -371,7 +371,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
             if (inList) pressedBox = p.Box.Moved(list.View.X, 0); else p.Slide(Along(p.Box, x));
             return;
         }
-        if (!inList) Show(true); else Wake();      // a finger that stays shows its press, and may be meant to stay
+        if (inList) Wake();        // a window at rest counts no time: neither the press would show nor the hold end
+        else Show(true);
     }
 
     /// <summary>The window opened by a tap on something else: a quick second one there is not for the window.</summary>
@@ -518,7 +519,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         {
             double held = Clock() - downAt;
             if (held >= PressShown && !inSlide) Show(true);
-            if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { acted = true; Show(false); hold(); }
+            if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { (acted, LastTap) = (true, (downX, downY)); Show(false); hold(); }
         }
         if (noteLeft > 0 && (noteLeft -= dt) <= 0) { Note.Hidden = true; Mark(Note); }
     }

@@ -208,10 +208,14 @@ public sealed class PhoneMeasure
         int from = room.Y, to = room.Bottom, start = room.X, end = room.Right;
         void Other(double l, double t, double r, double b)
         {
-            if (b <= top + 1) from = Math.Max(from, (int)Math.Ceiling(b));
-            else if (t >= bottom - 1) to = Math.Min(to, (int)Math.Floor(t));
-            else if (r <= left + 1) start = Math.Max(start, (int)Math.Ceiling(r));
-            else if (l >= right - 1) end = Math.Min(end, (int)Math.Floor(l));
+            // on the side it is farthest away: a tail that hangs a pixel into this line at the row's other end cuts nothing above it
+            double over = top - b, under = t - bottom, before = left - r, after = l - right;
+            double most = Math.Max(Math.Max(over, under), Math.Max(before, after));
+            if (most < -1) return;
+            if (most == over) from = Math.Max(from, (int)Math.Ceiling(b));
+            else if (most == under) to = Math.Min(to, (int)Math.Floor(t));
+            else if (most == before) start = Math.Max(start, (int)Math.Ceiling(r));
+            else end = Math.Min(end, (int)Math.Floor(l));
         }
         foreach (var t in s.Part.Texts)
         {
@@ -305,7 +309,7 @@ public sealed class PhoneMeasure
             if (t.Size < m.Least) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
             var seen = Drawn(e.Position.X, e.Position.Y, e.End.X, e.End.Y, Between(s, room, e.Position.X, e.Position.Y, e.End.X, e.End.Y), t.Color);
             bool Beside((double X, double Y, double Right, double Bottom) d) => Math.Abs(d.X - e.Position.X) > Thin || Math.Abs(d.Right - e.End.X) > Thin
-                || Math.Abs(d.Y - e.Position.Y) > Thin || Math.Abs(d.Bottom - e.End.Y) > Thin;
+                || Math.Abs(d.Y - e.Position.Y) > Thin || Math.Abs(d.Bottom - e.End.Y) > Thin + 0.25;      // the tail of a small letter fades out
             if (seen is not { } d) Fault(a, NameOf(p), $"\"{t.Text}\" is not drawn");
             else
             {
@@ -490,7 +494,11 @@ public sealed class PhoneMeasure
         for (int i = 0; i < free.Count; i++)
         {
             foreach (var s in solid)
-                if (free[i].Box.Intersects(new Rect2(s.Box.X, s.Box.Y, s.Box.W, s.Box.H))) Fault(a, NameOf(free[i].Part), $"runs over {NameOf(s.Part)}");
+            {
+                var (box, solidBox) = (free[i].Box, new Rect2(s.Box.X, s.Box.Y, s.Box.W, s.Box.H));
+                if (s.Part.Kind == PhoneKind.Field && solidBox.Encloses(box)) continue;     // the lines typed into a field of several lines
+                if (box.Intersects(solidBox)) Fault(a, NameOf(free[i].Part), $"runs over {NameOf(s.Part)}");
+            }
             for (int k = i + 1; k < free.Count; k++)
                 if (free[i].Box.Intersects(free[k].Box)) Fault(a, NameOf(free[i].Part), $"runs over {NameOf(free[k].Part)}");
         }
@@ -585,12 +593,14 @@ public sealed class PhoneMeasure
         if (areas[^1].Box.Right != all.Right) Fault(areas[^1], "area", $"ends at {areas[^1].Box.Right}, the window at {all.Right}");
     }
 
-    /// <summary>Whether the part is one of several that fill the width over an area, a gap between each two.</summary>
-    bool Shares(PhoneRect area, PhoneRect part)
+    /// <summary>Whether the part is one of several that fill the width over an area, or from one of its tabs or fields on, a gap between each two.</summary>
+    bool Shares(PhoneArea below, PhoneRect part) =>
+        Shares(below.Box, below.Box.X, part) || below.Parts.Any(p => p.Kind is PhoneKind.Tab or PhoneKind.Field && Shares(below.Box, p.Box.X, part));
+
+    bool Shares(PhoneRect area, int x, PhoneRect part)
     {
-        int x = area.X;
         bool found = false;
-        foreach (var b in window.Bar.Parts.Where(p => p.Kind is PhoneKind.Field or PhoneKind.Button && p.Box.X >= area.X && p.Box.Right <= area.Right
+        foreach (var b in window.Bar.Parts.Where(p => p.Kind is PhoneKind.Field or PhoneKind.Button && p.Box.X >= x && p.Box.Right <= area.Right
             && !window.Bar.Parts.Any(o => o.Kind == PhoneKind.Field && o != p && o.Box.X <= p.Box.X && o.Box.Right >= p.Box.Right)).Select(p => p.Box).OrderBy(b => b.X))
         {
             if (b.X != x) return false;
@@ -617,7 +627,7 @@ public sealed class PhoneMeasure
                 if (!stacked)
                 {
                 bool begins = below.Any(a => a.Box.X == b.X) || p.Name == "close" && b.W == m.S(248);
-                if ((!begins || !below.Any(a => a.Box.Right == b.Right)) && !below.Any(a => Shares(a.Box, b))) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
+                if ((!begins || !below.Any(a => a.Box.Right == b.Right)) && !below.Any(a => Shares(a, b))) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
                 }
                 if (b.Y - bar.Y != bar.Bottom - b.Bottom) Fault(window.Bar, NameOf(p), $"{b.Y - bar.Y} above and {bar.Bottom - b.Bottom} below");
             }

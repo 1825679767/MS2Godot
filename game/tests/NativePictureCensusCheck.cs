@@ -58,6 +58,8 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, StoreCanvas.CubeMovie, StoreCanvas.AskCube, typeof(StoreCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, ShopCanvas.Movie, ShopCanvas.Ask, typeof(ShopCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, MailCanvas.Movie, MailCanvas.Ask, typeof(MailCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, MailSendCanvas.Movie, MailSendCanvas.Ask, typeof(MailSendCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, WorldMapCanvas.Movie, WorldMapCanvas.Ask, typeof(WorldMapCanvas), typeof(MapPainter), typeof(NativeWindowCanvas));
         Walk(set, assets, WorldMapCanvas.Movie, PhoneMapCanvas.Ask, typeof(PhoneMapCanvas), typeof(MapPainter));
         Walk(set, assets, TargetBarCanvas.Movie, TargetBarCanvas.Ask, typeof(TargetBarCanvas));
@@ -104,6 +106,9 @@ public partial class NativePictureCensusCheck : Node
             || !pics.Part(symbol, "seen", (name, _) => Array.IndexOf(areas, name) < 0, frame, Transform2D.Identity, nested: frame).Left.Contains("polygon");
     }
 
+    /// <summary>A text colour ("#0000FF") among a window's names; a symbol without a class is "#" and its number.</summary>
+    static bool IsColour(string name) => name.Length == 7 && name[0] == '#' && name.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
+
     static readonly string[] Areas = { "hitarea", "m_hitarea", "m_mask", "m_strike" };
 
     /// <summary>The main bar's: the areas of the HP and the SP half, whose alpha is 0 (the export gives them these names), and the
@@ -123,9 +128,9 @@ public partial class NativePictureCensusCheck : Node
         var symbols = new HashSet<string>(art.Pictures.Made.Select(m => m.Name.Split(' ')[0]));
         foreach (var type in naming)
             foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-                if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && (name[0] != '#' || int.TryParse(name[1..], out _)) && art.Pictures.Has(name)) symbols.Add(name);
+                if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && !IsColour(name) && art.Pictures.Has(name)) symbols.Add(name);
 
-        if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie or QuestCanvas.Movie)
+        if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie or QuestCanvas.Movie or MailCanvas.Movie)
             foreach (string name in BagSlotLook.Symbols) if (!art.Pictures.Has(name)) fails.Add($"{at}: no slot picture {name}");
 
         var layouts = new NativeArt(assets);

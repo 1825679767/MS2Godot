@@ -713,6 +713,7 @@ public partial class HudScene : Node, IUiStageHost
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
         optionView?.ScreenChanged();
+        RelayoutPhoneMail();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -7053,6 +7054,7 @@ public partial class HudScene : Node, IUiStageHost
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
         PrepareStoreArt();
         OptionArt.Prepare(assets, PhoneUi.Chosen(GetWindow()));
+        PrepareMailArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         World.NpcTalk.PrepareArt(assets);
