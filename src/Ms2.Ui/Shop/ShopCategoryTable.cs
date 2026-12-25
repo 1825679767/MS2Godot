@@ -48,6 +48,9 @@ public sealed class ShopCategoryTable
 
     static readonly PackCache<ShopCategoryTable> shared = new();
 
+    /// <summary>The shops that have a category list of their own.</summary>
+    public IReadOnlyCollection<int> ShopIds() => tabs.Keys;
+
     /// <summary>The ctor (@0x1407ca7a0, :195) and Load (:214): both files at their GetXmlPath entry (the locale folder first:
     /// meratmarketcategory.xml is only under table/kr or table/na), each &lt;ms2&gt; root and the environment FUN_14028f8d0
     /// selects under it.</summary>

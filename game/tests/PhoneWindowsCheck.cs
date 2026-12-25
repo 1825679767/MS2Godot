@@ -322,9 +322,24 @@ public partial class PhoneWindowsDriver : Node
         }
         else Check(false, "the options have no X");
 
-        // the bag alone is the window made for a phone: it covers the screen itself, nothing here enlarges, places or darkens it. While
-        // a shop is open the desktop's bag stands beside the shop; after it the phone's comes back at the same tab. Back closes it whole
+        // the bag alone is the window made for a phone: it covers the screen itself, nothing here enlarges, places or darkens it. The phone's
+        // shop takes its place, with the bag to sell from inside. While the desktop's shop, which a phone shows when the packs lack a
+        // picture of its own, is open, the desktop's bag stands beside the shop; after it the phone's comes back at the same tab. Back closes it whole
         InventoryController BagNow() => Of<InventoryController>()?.Host.Controller as InventoryController;
+        var noPhoneShop = typeof(HudScene).GetField("shopPhoneBroken", Private)!;
+        Call("OpenInventory");
+        yield return Settle;
+        Call("OpenShop");
+        yield return Settle;
+        Check(Of<ShopController>() is { Fitted: null, Dimmed: false, View.Native: Ms2Godot.Ui.Native.PhoneShopCanvas } && PhoneWindows.Covers, "the shop is not the phone's");
+        Check(BagNow() == null, $"the phone's bag stayed open under the phone's shop ({BagNow()?.Native?.GetType().Name})");
+        Check(Of<MyInfoController>() == null, "the character's half of the phone's bag stayed open under the phone's shop");
+        Back();
+        yield return Settle;
+        yield return Settle;
+        Check(Of<ShopController>() == null && Of<SystemMenuController>() == null, "the back key does not close the phone's shop alone");
+        for (int i = 0; i < 2 && BagNow() != null; i++) { Back(); yield return Settle; }
+        noPhoneShop.SetValue(hud, true);
         Call("OpenInventory");
         yield return Settle;
         Check(BagNow() is { Native: PhoneBagWindow } && PhoneWindows.Covers, "the bag alone is not the phone's");
@@ -381,6 +396,7 @@ public partial class PhoneWindowsDriver : Node
         // the shop: it opens the bag, which stands beside it, not under it; the bag closed, the shop alone
         Call("OpenShop");
         yield return Settle;
+        noPhoneShop.SetValue(hud, false);
         var shop = Of<ShopController>();
         var bag = Of<InventoryController>();
         Check(bag != null, "the shop opened no bag");

@@ -22,6 +22,7 @@ public partial class HudScene
     bool shopWatched;
     readonly ShopOpenGate openGate = new();
     Action unwatchShop;
+    ShopPacketLine shopLine;
 
     bool ShopOpen => shop != null && !shop.IsClosed;
 
@@ -101,6 +102,7 @@ public partial class HudScene
         c.OpenInventoryState = () => (inventory, inventory != null && !inventory.IsClosed);
         c.InventoryWindowPos += _ =>
         {
+            if (c.CoversStage) return;      // a phone's shop has the bag inside it; it asks while it loads, before it is the open shop
             if (inventory == null || inventory.IsClosed) OpenInventory();
             shop?.PlaceBesideOpenedInventory(inventory);
         };
@@ -112,11 +114,12 @@ public partial class HudScene
         if (shopWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         shopWatched = true;
         liveShop ??= CreateShopController(live);
-        void OnPacket(ShopPacket p)
+        void Take(ShopPacket p)
         {
             liveShop.OnShopPacket(p);
             if (p.Command == 0 && openGate.OnHeader(ShopOpen)) OpenLiveShop();       // the header only fills the shop (uishopdialog.cpp:1580)
         }
+        var line = shopLine = new ShopPacketLine(id => hudModel.Tables.Items.HasLoaded(id), ids => hudModel.Tables.PrefetchItems(ids), Take);
         void OnOpen(int id)
         {
             if (id == ShopController.UiId && openGate.OnAnswer(liveShop.Info.ShopId != 0, ShopOpen)) OpenLiveShop();
@@ -129,7 +132,7 @@ public partial class HudScene
         }
         void OnSystemShop(SystemShopPacket p) => SystemShopFlow.OnSystemShop(p, liveShop, key => hudModel.Tables.Common(key),
             () => { if (openGate.OnAnswer(liveShop.Info.ShopId != 0, ShopOpen)) OpenLiveShop(); }, MessageBoxQueue.Show);
-        live.ShopReceived += OnPacket;
+        live.ShopReceived += line.Add;
         live.MeretMarketReceived += liveShop.OnMeretMarket;
         live.SystemShopReceived += OnSystemShop;
         live.TalkUiOpen += OnOpen;
@@ -149,7 +152,8 @@ public partial class HudScene
         {
             held.BuyFailedRefresh -= buyFailedRefresh;
             liveShop.BuyFailed = null;
-            live.ShopReceived -= OnPacket;
+            live.ShopReceived -= line.Add;
+            line.Clear();
             live.MeretMarketReceived -= liveShop.OnMeretMarket;
             live.SystemShopReceived -= OnSystemShop;
             live.EventStates.Changed -= liveShop.GameEventChanged;
@@ -166,7 +170,7 @@ public partial class HudScene
         if (GuideRefusesOpen("ShopDialog") || liveShop == null) return;
         if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         BindBoxAnswers();
-        var m = NewShopView(liveShop, OpenLiveShop);
+        var m = NewShopView(liveShop, ReplaceShopView);
         // CItemBreakManager::ForwardPacketToDialog (itembreakmanager.cpp:360): a dismantle result refreshes the open shop's coin count
         var unfollow = Ms2Godot.Net.LiveSession.Instance is { } session ? liveShop.FollowItemBreak(session.BreakManager) : null;
         liveShop.Unloaded += OnLiveShopUnloaded;
@@ -174,9 +178,7 @@ public partial class HudScene
         {
             unfollow?.Invoke();
             liveShop.Unloaded -= OnLiveShopUnloaded;
-            m.Host.Unload();
-            m.QueueFree();
-            if (shopMovie == m) shopMovie = null;
+            FreeShopMovie();
         }
         shop = liveShop; shopMovie = m;
         HookShopAvatar(m, liveShop);
@@ -184,15 +186,29 @@ public partial class HudScene
         liveShop.PlaceBesideInventory(inventory, inventory != null && !inventory.IsClosed);
     }
 
-    /// <summary>UIShopDialog::vfunc_72 each frame (timer rollover, zero allocations).</summary>
-    void ShopTick() { if (ShopOpen) shop.Process(); }
+    /// <summary>The closed shop's view goes: the one it has now, which a changed screen may have put in place of its first.</summary>
+    void FreeShopMovie()
+    {
+        if (shopMovie is not { } m) return;
+        shopMovie = null;
+        m.Host.Unload();
+        m.QueueFree();
+    }
+
+    /// <summary>The packets whose items are read by now, then UIShopDialog::vfunc_72 each frame (timer rollover, zero allocations).</summary>
+    void ShopTick()
+    {
+        shopLine?.Step();
+        if (ShopOpen) shop.Process();
+    }
 
     /// <summary>UIShopDialog's keys: Enter searches when m_inputSearch is focused (vfunc_13).</summary>
     bool ShopKeys(InputEventKey k)
     {
         if (!ShopOpen || !ViewShown(shopMovie)) return false;
-        if (k.Keycode == Key.Enter) return shop.OnEnterKey();
-        return false;
+        if (k.Keycode != Key.Enter || !shop.OnEnterKey()) return false;
+        PhoneShop?.Sought();
+        return true;
     }
 
     /// <summary>
@@ -214,15 +230,10 @@ public partial class HudScene
         if (shopMovie != null) { ReleaseShopAvatar(); shopMovie.Host.Unload(); shopMovie.QueueFree(); shopMovie = null; }
         var c = CreateShopController(null);
         c.ReadShopInfo(info);
-        var m = NewShopView(c, () => ShowShop(info, products));
+        var m = NewShopView(c, ReplaceShopView);
         c.ReadProducts(products);
         // the movie goes when the close tween ends (OnEndClose -> Unload), as the other dialogs' movies do
-        c.Unloaded += () =>
-        {
-            m.Host.Unload();
-            m.QueueFree();
-            if (shopMovie == m) shopMovie = null;
-        };
+        c.Unloaded += () => { if (shop == c) FreeShopMovie(); };
         shop = c; shopMovie = m;
         HookShopAvatar(m, c);
         uiRoot.AddChild(m);
