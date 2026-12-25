@@ -247,7 +247,7 @@ public class PhonePartsTests
         Assert.That(s.Offset, Is.EqualTo(2000));
     }
 
-    [TestCase(60), TestCase(120), TestCase(30)]
+    [TestCase(60), TestCase(120), TestCase(30), TestCase(5)]
     public void ASwipeRunsOnAndRestsOnARow(int rate)
     {
         var s = new PhoneScroll();
