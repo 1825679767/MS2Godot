@@ -22,8 +22,8 @@ public partial class MessageBoxWindow
             if (SpotOf(p.Of.Item) == BoxSpot.Button) into.Add(BoxSpot.Button, p.Of.Index, p.X, p.Y, p.Width, p.Height);
     }
 
-    /// <summary>Where the pad begins: the line to fill in; the first button where the Enter key gives it
-    /// (<see cref="MessageBoxData.HasDefaultButton"/>); else the button Escape answers with, which changes nothing.</summary>
+    /// <summary>Where the pad begins: the line to fill in; else the button Escape answers with, which changes nothing. Ours: also where
+    /// the Enter key says yes, as when a rare item is sold or bag slots are bought.</summary>
     internal BoxHit PadFirst
     {
         get
@@ -31,12 +31,12 @@ public partial class MessageBoxWindow
             if (Box is not { } box) return default;
             if (ListOpen) return new(BoxSpot.Row, box.Chosen);
             if (box.Entries.Count > 0 && typing.Length > 0) return new(BoxSpot.Input);
-            return new(BoxSpot.Button, EnterTaken && box.Data.HasDefaultButton ? 0 : Math.Max(0, box.EscapeResult));
+            var no = new BoxHit(BoxSpot.Button, Math.Max(0, box.EscapeResult));
+            foreach (var p in Laid?.Places ?? [])
+                if (SpotOf(p.Of.Item) == no.Part && p.Of.Index == no.Index) return no;
+            return new(BoxSpot.Button, 0);      // the only button
         }
     }
-
-    /// <summary>The Enter key answers this box (<see cref="MessageBoxData.EnterAllowed"/>): not the ones that spend or lose something.</summary>
-    internal bool EnterTaken => Box is { EnterAnswers: true, Data.EnterButton: 0 };
 
     /// <summary>A part looks as under the mouse.</summary>
     internal void Light(BoxHit on, double x, double y)

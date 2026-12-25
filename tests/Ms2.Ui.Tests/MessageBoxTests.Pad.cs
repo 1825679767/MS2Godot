@@ -18,26 +18,27 @@ public partial class MessageBoxTests
     static void Wait(PadFocus f) { for (int i = 0; i < 30; i++) f.Tick(0, 0, 0, 0.016); }
 
     [Test, GameData]
-    public void AQuestionBeginsOnItsDefaultAndTakesOneAnswer()
+    public void AQuestionTakesOneAnswer()
     {
         var s = Drawn();
         var l = Ask();
         var f = PadOn(s);
         Assert.That(((IPadWindow)s.Shell).TakesAll, Is.True);
-        Assert.That(((BoxSpot)f.At.Kind, f.At.Index), Is.EqualTo((BoxSpot.Button, 0)), "Enter gives it, so the pad begins there");
-        f.Move(1, 0);
-        Assert.That(f.At.Index, Is.EqualTo(1));
+        f.Move(-1, 0);
+        Assert.That(((BoxSpot)f.At.Kind, f.At.Index), Is.EqualTo((BoxSpot.Button, 0)));
         f.Act(PadAct.Confirm);
         f.Act(PadAct.Confirm);
-        Assert.That(l.Answers, Is.EqualTo(new[] { (1, "tag") }));
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag") }));
     }
 
-    /// <summary>A box that Enter does not answer spends or loses something: the pad begins on the button that changes nothing.</summary>
-    [Test, GameData]
-    public void AQuestionWithoutADefaultBeginsOnNo()
+    /// <summary>The pad begins on the button that changes nothing, also where the Enter key says yes (a rare item's sale, bag slots).</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void AQuestionBeginsOnNo(bool enter)
     {
         var s = Drawn();
-        var l = Ask(more: b => b.EnterAllowed = false);
+        var l = Ask(more: b => b.EnterAllowed = enter);
         var f = PadOn(s);
         int no = s.Window.Box.EscapeResult;
         Assert.That(((BoxSpot)f.At.Kind, f.At.Index), Is.EqualTo((BoxSpot.Button, no)));
@@ -57,18 +58,18 @@ public partial class MessageBoxTests
         var top = Ask(msg: "top", more: b => b.Extra = "invite");
         now += 5000;
         var f = PadOn(s);
-        f.Move(1, 0);
+        f.Move(-1, 0);
         f.Act(PadAct.Confirm);
-        Assert.That(top.Answers.Select(a => a.Item1), Is.EqualTo(new[] { 1 }));
+        Assert.That(top.Answers.Select(a => a.Item1), Is.EqualTo(new[] { 0 }));
         s.Run(0.6);
         for (int i = 0; i < 5; i++) { f.Tick(0, 0, 0, 0.016); f.Act(PadAct.Confirm); }
         Wait(f);
         f.Act(PadAct.Confirm);
         Assert.That(under.Answers, Is.Empty, "the same press, or one a moment later, is not for this question");
-        Assert.That(f.At.Index, Is.Zero, "on its own first answer again");
+        Assert.That(f.At.Index, Is.EqualTo(1), "on its own first answer again");
         now += MessageBoxController.DefaultInputGraceMs;
         f.Act(PadAct.Confirm);
-        Assert.That(under.Answers, Is.EqualTo(new[] { (0, "tag") }));
+        Assert.That(under.Answers, Is.EqualTo(new[] { (1, "tag") }));
     }
 
     /// <summary>Left and right give the quantity; the line itself buys and sells nothing, also where Enter would.</summary>

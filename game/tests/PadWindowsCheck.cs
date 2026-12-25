@@ -296,8 +296,7 @@ public partial class PadWindowsDriver : Node
         await Seconds(0.8);
         await Shot("question");
         Check(!Labels.Contains("Window: "), "labels: " + Labels);
-        await Press(Right);
-        await Press(South);
+        await Press(South);     // it stands on the answer that sells nothing
         Check(await Until(() => l.Got.Count > 0) && l.Got.SequenceEqual(new[] { 1 }), "answered once: " + string.Join(",", l.Got));
         Check(await Until(In<CharacterWindowHost>), "and the focus is back: " + Where);
     }
