@@ -613,7 +613,7 @@ public partial class FieldCubesCheck : Node3D
     {
         if (cubes?.MapCubeDraws(key) is not { Count: > 0 } draws) return 0f;
         var (mm, at, xf) = draws[0];
-        return mm.GetInstanceTransform(at).Basis.X.Length() / xf.Basis.X.Length();
+        return InstanceRows.Transform(mm, at).Basis.X.Length() / xf.Basis.X.Length();
     }
 
     bool? MapDrawn(int key)
