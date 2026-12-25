@@ -2021,6 +2021,8 @@ public partial class LiveSession : Node
     public IEnumerable<RemoteLayer.Pc> FieldPcs => remote?.Pcs ?? Enumerable.Empty<RemoteLayer.Pc>();
     /// <summary><see cref="FieldPcs"/> without the iterator (the chat balloons ask every frame).</summary>
     public RemoteLayer.PcWalk FieldPcsNow => remote?.PcsNow ?? default;
+    /// <summary><see cref="RemoteLayer.AwaitsDress"/>: a player of that name is here and its body still comes.</summary>
+    public bool AwaitsDress(string name) => remote?.AwaitsDress(name) ?? false;
     /// <summary>The other pcs the field shows now, as the minimap's proxies read them.</summary>
     public IEnumerable<RemoteLayer.ShownPc> ShownPcs => remote?.ShownPcs ?? Enumerable.Empty<RemoteLayer.ShownPc>();
     /// <summary>Adds the other pcs' roots (field space) to the list: <see cref="RemoteLayer.AddPcPositions"/>.</summary>
@@ -2609,6 +2611,12 @@ public partial class LiveSession : Node
     /// not once per reader.</summary>
     static Ms2.Ui.Items.ItemDataTable SharedItemTable() =>
         Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).Items;
+    /// <summary>The table <see cref="ItemDataOf"/> reads, for a worker that reads items ahead of it (its reads are for any
+    /// thread); null when the item data is missing. Main thread.</summary>
+    internal static Ms2.Ui.Items.ItemDataTable ItemTable() {
+        try { return itemData ??= SharedItemTable(); }
+        catch (Exception) { return null; }   // ItemDataOf says so at the lookup
+    }
     /// <summary>The worn layer of an item (ItemDataTable.WornLayer); null when the item data is missing.</summary>
     public static int? WornLayer(int itemId) {
         try { return (itemData ??= SharedItemTable()).WornLayer(itemId); }

@@ -15,8 +15,8 @@ public enum FingerSpot : byte { Raw, Plain, Slot, Handle, Turn, TurnMove }
 
 /// <summary>What is at a point. <see cref="Row"/>: pixels of one wheel step of what scrolls there, 0 when nothing does.
 /// <see cref="Unit"/>: pixels of one unit of the movie. <see cref="Double"/>, <see cref="Right"/>: a double click and the right
-/// button do something there.</summary>
-public readonly record struct FingerPlace(FingerHit Hit, FingerSpot Spot, float Row = 0f, float Unit = 1f, bool Double = false, bool Right = false);
+/// button do something there. <see cref="Off"/>: a disabled button, which takes the finger from what is beside it and does nothing.</summary>
+public readonly record struct FingerPlace(FingerHit Hit, FingerSpot Spot, float Row = 0f, float Unit = 1f, bool Double = false, bool Right = false, bool Off = false);
 
 public enum FingerAct : byte
 {
@@ -117,13 +117,13 @@ public sealed class WindowFinger
         queue.Add(new FingerEvent(act, ex, ey, n));
     }
 
-    /// <summary>The point a finger at (<paramref name="fx"/>, <paramref name="fy"/>) stands for: itself when it hits something, else
+    /// <summary>The point a finger at (<paramref name="fx"/>, <paramref name="fy"/>) stands for: itself when it hits something, a disabled button too, else
     /// the nearest target within <see cref="SnapMm"/>. Something risky is only ever hit itself, and where it is the nearest the
     /// finger hits nothing rather than what lies behind it.</summary>
     public static (float X, float Y, FingerPlace Place) Nearest(Func<float, float, FingerPlace> at, float fx, float fy, float pxPerMm)
     {
         var here = at(fx, fy);
-        if (here.Hit != FingerHit.None || here.Spot == FingerSpot.Raw) return (fx, fy, here);
+        if (here.Hit != FingerHit.None || here.Off || here.Spot == FingerSpot.Raw) return (fx, fy, here);
         for (int ring = 1; ring <= (int)SnapMm; ring++)
         {
             int around = ring == 1 ? 8 : 12;

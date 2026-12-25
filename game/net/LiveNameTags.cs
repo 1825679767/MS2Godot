@@ -124,6 +124,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         u = UiScale.For(GetViewport().GetVisibleRect().Size);
         tagScale = NpcPresence.TagScale(u);
         fontRev = Settings.UiFontRevision;
+        if (movie != null) kept ??= NpcPresence.BuildTag(movie, u, " ", " ", pcColor);
         AddToGroup(IMovieLayer.Group);
         AddToGroup(Group);
         Settings.StreamerModeChanged += OnStreamerModeChanged;
@@ -132,7 +133,14 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public override void _ExitTree()
     {
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
+        kept?.Free();
+        kept = null;
     }
+
+    /// <summary>A tag of no actor, never drawn: the movie's pictures are let go with the last tag that uses them, so without it
+    /// the first player or npc in view after the last one left reads them again. Made with the layer, behind the loading
+    /// screen.</summary>
+    MovieClipNode kept;
 
     void OnStreamerModeChanged(bool _)
     {

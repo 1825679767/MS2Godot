@@ -60,7 +60,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 
 | part | place |
 |---|---|
-| chat | beside the stick, or beside the compact quests and party where they reach down to it; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
+| chat | beside the stick, or beside the compact quests and party where they reach down to it; a finger scrolls its lines, and a drag that starts on it does not turn the camera; the original's window is made up to a quarter smaller where a large interface would put it under the timer or a stance's gauge |
 | quest tracker | at the top beside the party, or beside the chat where the boss bar or the mission panel leaves no room; it shows as many quests as fit, the others are on its next page |
 | buffs, debuffs | beside the health globe, the buffs on the stick's side; with "Original windows" the strip on the buttons' side goes above the other one |
 | menu icons | two rows of six in the corner below the stick, each icon at least 7 mm for a finger; with the option "Below the skills" the bottom row stays there and the upper icons take its place below the stick |
@@ -196,12 +196,13 @@ screen with its text and buttons clear of the rounded corners.
 
 | finger | what it does |
 |---|---|
-| tap | presses the nearest button, slot or row within 3 mm |
+| tap | presses the nearest button, slot or row within 3 mm; on a greyed-out button it presses nothing |
 | tap on something that buys, sells, deletes or confirms | only when the finger is on it |
 | drag on a list | scrolls it, a flick runs on, a tap stops it |
 | drag on a figure (character, shop, previews) | turns it; two fingers zoom it. In the design window a long press first moves it |
 | two fingers | scroll, also where one finger would drag something |
 | hold | shows the tooltip; let go for the menu: "Main action" is the double click, "Other action" the right mouse button |
+| hold on a plus or minus | goes on adding or taking away until the finger leaves it |
 | hold, then drag | carries an item |
 | back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
 
@@ -211,6 +212,25 @@ before the game: the login, the server list's windows and a new character's name
 
 "Phone windows" on Auto is on where the on-screen controls can show: a phone (short side under 100 mm) gets the large windows,
 a tablet the grown ones, and a PC gets neither. The option counts from the next window on.
+
+## Texts
+
+Tooltips, hints, item descriptions, guides, mails and what NPCs say name the mouse and the keys: "Double-click to open". While
+the last input was a finger and the large windows are on, such a text is shown with the words for a finger: a long touch for the
+double click and the right button, a tap for the left one, two fingers for the wheel. A key's name behind a button's words
+("Accept (Space)") is left out. After a mouse, a keyboard or a pad the next text has the client's words again; one that is on the
+screen already keeps its words until it is drawn anew.
+
+- The rules are `src/Ms2.Formats/World/TouchWords*.cs`, one list for all languages. The client's data has no text for a finger,
+  so the words are ours. The data and the tables read from it are never changed: a table hands out the swapped text.
+- A text keeps the client's words whole when a finger cannot do what it asks for: Shift with a click, the pad's mouse
+  mode. So does a sentence that names a key ("Press the Z key"). A loading tip of either kind gives way to another tip.
+- The guides' own sentences and key caps do change (`TouchWords.Guide.cs`): a key's cap becomes the touch button with the action's
+  name from the key settings, the arrow keys become the stick (the arrows stay drawn), Esc becomes the window's X or the back
+  key, Tab a tap on the minimap. A guide keeps its key where a finger has no fixed button: a quickslot by its number, the pad's
+  mouse mode. `GuideTouchWordsTests` draws every guide text with a key and looks at its caps.
+- `TouchWordsTests` goes through every text of both data sets in every language: none may be half changed, lose a colour or a
+  mark, or name the mouse in a way the rules do not know. A new wording fails there; it gets a rule in `Swaps`.
 
 ## Options (Controls > Touch)
 
@@ -296,7 +316,7 @@ opened window (`--compact 1`: with the compact controls). `MS2_TOUCH_DPI` sets t
 without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayout.ShortSideMm`).
 `res://tests/touch_hud.tscn` fills the HUD (quests, party, boss bar, buffs, cast bar, chat) and checks that nothing lies under a
 button or on another part, that the menu icons take a tap and leave a drag to the stick, and that everything goes back. It brings its
-own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
+own quests and party. `--part compact` plays the compact controls (`--boss NPC` puts a boss into its fight), `--part compact-places` measures them for both hands and both menu corners. `--part compact-guests` shows the timers and gauges a field brings, `--chat off` with the original's chat window. `--part hud`, `right` or `left` runs a third of it, so that three can run side by side. `--window-ui=classic` runs it
 with the movie's own buffs. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
 equal gaps, equal margins.
 `--part quests` runs the panel of the quests and the party alone, `--part field-event` an event's entrance and an NPC's side talk while
@@ -309,7 +329,7 @@ limit, that the field is above the keyboard, that enter does what the original's
 by closing the window, by the back key, and comes again with the next tap. `--part login` and `--part field` run half of it,
 `--part off` the fields of the game with the touch controls and the large windows both turned off.
 `res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
-announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
+announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. It needs `--groupchat-fixture`, the group chat to play with. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 `res://tests/dialog_close_all.tscn` with `MS2_DIALOG_TOUCH` (`off`, `phone` or `tablet`) opens every window once and writes its place,

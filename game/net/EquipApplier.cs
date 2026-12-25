@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using Godot;
 using Ms2.Formats.Model;
@@ -63,7 +64,15 @@ public sealed partial class EquipApplier
         public readonly HashSet<int> RowsRead = new();                                 // GMS2: items whose per-item file was read
         public readonly Dictionary<int, string> UccMeshes = new();                     // item -> its <ucc mesh> (cubeTextureName)
         Ms2.Ui.Items.ItemFiles files;
-        public Ms2.Ui.Items.ItemFiles Files(PackSet packs) => files ??= new Ms2.Ui.Items.ItemFiles(packs);
+        readonly object filesLock = new();
+        /// <summary>The item's row (<see cref="Ms2.Ui.Items.ItemFiles.Item"/>); a worker of a gear prep asks too, so one at a time.</summary>
+        public XElement Item(PackSet packs, int id)
+        {
+            lock (filesLock) return (files ??= new Ms2.Ui.Items.ItemFiles(packs)).Item(id);
+        }
+        /// <summary>The reads a gear prep gave to the workers and nobody took yet, by the file they read (main thread): the
+        /// table's first lookup takes the result, waiting for it when it must, and does not read the file again.</summary>
+        public readonly Dictionary<(TableKind Kind, int Id), Task> Reads = new();
     }
     static readonly PackCache<ItemTables> tables = new();
     readonly ItemTables shared;
@@ -84,7 +93,9 @@ public sealed partial class EquipApplier
         /// <summary>Slot 0's effect in the stance (FUN_141202bd0, equipmodel.cpp:1123-1127).</summary>
         public string Slot0(bool inBattle) => inBattle ? BattleIdle : Idle;
     }
-    Ms2.Formats.World.EffectTable effects;
+    /// <summary>The data set's effect table: an effect file is parsed once, not once per applier.</summary>
+    Ms2.Formats.World.EffectTable Effects => effects ??= Ms2.Formats.World.EffectTable.For(packs);
+    volatile Ms2.Formats.World.EffectTable effects;
     readonly List<Ms2.Formats.World.EffectPart> idleParts = new();
     public int IdleEffects, IdleEffectsOpen;
     /// <summary>Swoosh and chaoslight parts of item idle effects made since start (<see cref="StripOrLight"/>).</summary>
@@ -103,51 +114,179 @@ public sealed partial class EquipApplier
     XElement FindItem(int id)
     {
         int prefix = id / 100000;
-        if (!presets.TryGetValue(prefix, out var byItem))
-        {
-            byItem = new Dictionary<int, int>();
-            string entry = $"itemdata/{prefix}.xml";
-            if (packs.Exists("Xml", entry))
-            {
-                var x = PackXml.Parse(packs.Read("Xml", entry));
-                foreach (var e in x.Root.Elements("item"))
-                    if (int.TryParse((string)e.Attribute("id"), out int i)) ReadItemRow(i, e, byItem);
-            }
-            presets[prefix] = byItem;
-        }
-        // GMS2 keeps one file per item (item/{a}/{bb}/{id}.xml), no itemdata/{prefix}.xml: read the row of this item once.
-        if (!packs.Exists("Xml", $"itemdata/{prefix}.xml") && shared.RowsRead.Add(id) && shared.Files(packs).Item(id) is { } row)
-            ReadItemRow(id, row, byItem, true);
+        var byItem = RowsOf(prefix);
+        if (!packs.Exists("Xml", $"itemdata/{prefix}.xml")) OwnRow(id, byItem);
         return FindModel(byItem.TryGetValue(id, out int preset) ? preset : id);
     }
 
-    /// <summary>The tool itemPreset redirect, the weapon subtype and the idle effect names of one item row.</summary>
-    void ReadItemRow(int i, XElement e, Dictionary<int, int> byItem, bool perItemFile = false)
+    /// <summary>The itemPreset redirects of an id prefix, its rows in the tables.</summary>
+    Dictionary<int, int> RowsOf(int prefix)
     {
-        if (int.TryParse((string)e.Descendants("tool").FirstOrDefault()?.Attribute("itemPreset"), out int p) && p != 0)
-            byItem[i] = p;
-        var prop = e.Descendants("property").FirstOrDefault();
-        if ((string)prop?.Attribute("type") == "1" && int.TryParse((string)prop.Attribute("subtype"), out int st))
-            shared.Subtypes[i] = perItemFile ? Ms2.Ui.Items.ItemData.Gms2EquipSubtype(i, 1, st) : st;   // the GMS2 file's subtype is not the kind
+        if (presets.TryGetValue(prefix, out var byItem)) return byItem;
+        // GMS2 has no such file: its items' rows join one by one (OwnRow)
+        var rows = packs.Exists("Xml", $"itemdata/{prefix}.xml") ? TakeRead(TableKind.Items, prefix, () => ReadItems(packs, prefix)) : null;
+        presets[prefix] = byItem = new Dictionary<int, int>();
+        if (rows != null) AddRows(rows, byItem);
+        return byItem;
+    }
+
+    /// <summary>GMS2 keeps one file per item (item/{a}/{bb}/{id}.xml), no itemdata/{prefix}.xml: the row of this item is read once.</summary>
+    void OwnRow(int id, Dictionary<int, int> byItem)
+    {
+        if (shared.RowsRead.Add(id)) AddRows(TakeRead(TableKind.Item, id, () => ReadItem(packs, shared, id)), byItem);
+    }
+
+    /// <summary>The files the item tables are read from: an id prefix's items (KMS), one item (GMS2), an id prefix's models;
+    /// and the item data table's file of an item (read into that table, <see cref="LiveSession.ItemDataOf"/>);
+    /// and the lists of the model archives the gear is looked up in.</summary>
+    internal enum TableKind { Items, Item, Models, Data, Archives }
+
+    /// <summary>What the tables keep of item rows, read without touching them (a gear prep's worker, or the lookup itself).</summary>
+    sealed class ItemRows
+    {
+        public readonly List<(int Id, int Preset)> Presets = new();
+        public readonly Dictionary<int, int> Subtypes = new();
+        public readonly List<(int Id, int Shape)> EnchantShapes = new();
+        public readonly List<(int Id, ItemEffectNames Names)> IdleNames = new();
+        public readonly List<int> Glows = new(), Skins = new();
+        public readonly List<(int Id, string Mesh)> UccMeshes = new();
+    }
+
+    /// <summary>The attributes the tables read of one item row: each from the row's first element of that name.</summary>
+    struct ItemRow
+    {
+        public bool Tool, Property, Effect, Ucc;
+        public string Preset, Type, Subtype, SkinType, Skin, Idle, BattleIdle, CharacterIdle, CharacterBattleIdle, EnchantShape, UccMesh;
+
+        /// <summary>Takes an element of the row, by its name and attributes.</summary>
+        public void Take(string element, Func<string, string> of)
+        {
+            switch (element)
+            {
+                case "tool" when !Tool: Tool = true; Preset = of("itemPreset"); break;
+                case "property" when !Property:
+                    Property = true; Type = of("type"); Subtype = of("subtype"); SkinType = of("skinType"); Skin = of("skin"); break;
+                case "effect" when !Effect:
+                    Effect = true; Idle = of("idle"); BattleIdle = of("battleIdle"); CharacterIdle = of("characterIdle");
+                    CharacterBattleIdle = of("characterBattleIdle"); EnchantShape = of("enchantShape"); break;
+                case "ucc" when !Ucc: Ucc = true; UccMesh = of("mesh"); break;
+            }
+        }
+    }
+
+    /// <summary>The rows of itemdata/{prefix}.xml, none when the pack has no such file (GMS2). Read forward only: these are
+    /// large files and the tables keep a dozen attributes of a row. Any thread.</summary>
+    static ItemRows ReadItems(PackSet packs, int prefix)
+    {
+        string entry = $"itemdata/{prefix}.xml";
+        if (!packs.Exists("Xml", entry)) return new ItemRows();
+        var data = packs.Read("Xml", entry);
+        try
+        {
+            var rows = new ItemRows();
+            using var r = XmlRows.Open(data);
+            Func<string, string> of = r.GetAttribute;
+            var row = new ItemRow();
+            int id = 0;
+            bool inItem = false;
+            while (r.Read())
+            {
+                if (r.NodeType != System.Xml.XmlNodeType.Element) continue;
+                if (r.Depth == 1)
+                {
+                    if (inItem) AddRow(id, row, rows);
+                    row = new ItemRow();
+                    inItem = r.Name == "item" && int.TryParse(r.GetAttribute("id"), out id);
+                }
+                else if (inItem) row.Take(r.Name, of);
+            }
+            if (inItem) AddRow(id, row, rows);
+            return rows;
+        }
+        catch (System.Xml.XmlException) { return ReadItemElements(data); }   // a file only the client's own reader takes
+    }
+
+    static ItemRows ReadItemElements(byte[] data)
+    {
+        var rows = new ItemRows();
+        foreach (var e in PackXml.Parse(data).Root.Elements("item"))
+            if (int.TryParse((string)e.Attribute("id"), out int i)) AddRow(i, RowOf(e), rows);
+        return rows;
+    }
+
+    static ItemRow RowOf(XElement item)
+    {
+        var row = new ItemRow();
+        foreach (var e in item.Descendants()) row.Take(e.Name.LocalName, name => (string)e.Attribute(name));
+        return row;
+    }
+
+    /// <summary>For the checks: whether the forward read of a prefix's rows keeps what the document's rows give, and how many
+    /// rows it kept something of.</summary>
+    internal static (bool Same, int Kept) RowsAsDocument(PackSet packs, int prefix)
+    {
+        string entry = $"itemdata/{prefix}.xml";
+        if (!packs.Exists("Xml", entry)) return (true, 0);
+        var a = ReadItems(packs, prefix); var b = ReadItemElements(packs.Read("Xml", entry));
+        bool same = a.Presets.SequenceEqual(b.Presets) && a.Subtypes.SequenceEqual(b.Subtypes) && a.EnchantShapes.SequenceEqual(b.EnchantShapes)
+            && a.IdleNames.SequenceEqual(b.IdleNames) && a.Glows.SequenceEqual(b.Glows) && a.Skins.SequenceEqual(b.Skins) && a.UccMeshes.SequenceEqual(b.UccMeshes);
+        return (same, a.Presets.Count + a.Subtypes.Count + a.EnchantShapes.Count + a.IdleNames.Count + a.Glows.Count + a.Skins.Count + a.UccMeshes.Count);
+    }
+
+    /// <summary>The row of one item's own file (GMS2). Any thread.</summary>
+    static ItemRows ReadItem(PackSet packs, ItemTables shared, int id)
+    {
+        var rows = new ItemRows();
+        if (shared.Item(packs, id) is { } row) AddRow(id, RowOf(row), rows, true);
+        return rows;
+    }
+
+    /// <summary>A read's result: the workers' when a gear prep started it (one that failed is read again here, which throws
+    /// as it always did), else read now.</summary>
+    T TakeRead<T>(TableKind kind, int id, Func<T> read) where T : class
+    {
+        if (shared.Reads.Remove((kind, id), out var t))
+            try { return ((Task<T>)t).GetAwaiter().GetResult(); } catch (Exception) { }
+        TableMainReads++;
+        return read();
+    }
+
+    /// <summary>Item table files read on the main thread, and by the workers of the gear preps (logs and checks).</summary>
+    public static int TableMainReads, TableReadsOff;
+    /// <summary>Worn items a finished gear prep left to the main thread's read of the item data table (logs and checks).</summary>
+    public static int ItemDataMainReads;
+
+    /// <summary>The rows join the tables (main thread).</summary>
+    void AddRows(ItemRows rows, Dictionary<int, int> byItem)
+    {
+        foreach (var (i, p) in rows.Presets) byItem[i] = p;
+        foreach (var (i, st) in rows.Subtypes) shared.Subtypes[i] = st;
+        foreach (var i in rows.Glows) shared.Glows.Add(i);
+        foreach (var i in rows.Skins) shared.Skins.Add(i);
+        foreach (var (i, names) in rows.IdleNames) idleNames[i] = names;
+        foreach (var (i, shape) in rows.EnchantShapes) shared.EnchantShapes[i] = shape;
+        foreach (var (i, mesh) in rows.UccMeshes) shared.UccMeshes[i] = mesh;
+    }
+
+    /// <summary>The tool itemPreset redirect, the weapon subtype and the idle effect names of one item row.</summary>
+    static void AddRow(int i, in ItemRow e, ItemRows rows, bool perItemFile = false)
+    {
+        if (int.TryParse(e.Preset, out int p) && p != 0) rows.Presets.Add((i, p));
+        if (e.Type == "1" && int.TryParse(e.Subtype, out int st))
+            rows.Subtypes[i] = perItemFile ? Ms2.Ui.Items.ItemData.Gms2EquipSubtype(i, 1, st) : st;   // the GMS2 file's subtype is not the kind
         // CItemData::FUN_14053d2f0 (itemdata.cpp:853-921) on the property type and the weapon kind; type 23's model group test
         // is not read here (no worn type 23 item draws a weapon Point01)
-        int.TryParse((string)prop?.Attribute("type"), out int type);
-        if (Ms2.Formats.World.EnchantEffectTable.CanGlow(type, shared.Subtypes.GetValueOrDefault(i))) shared.Glows.Add(i);
+        int.TryParse(e.Type, out int type);
+        if (Ms2.Formats.World.EnchantEffectTable.CanGlow(type, rows.Subtypes.GetValueOrDefault(i))) rows.Glows.Add(i);
         // HasSkinType (itemdata.cpp:756): skinType set; the GMS2 outfits write property@skin="1" instead (ItemData.HasSkinType)
-        if (int.TryParse((string)prop?.Attribute("skinType"), out int skin) && skin != 0
-            || int.TryParse((string)prop?.Attribute("skin"), out skin) && skin != 0) shared.Skins.Add(i);
+        if (int.TryParse(e.SkinType, out int skin) && skin != 0 || int.TryParse(e.Skin, out skin) && skin != 0) rows.Skins.Add(i);
         // ItemEffect::Load (itemdatastruct.cpp:1609-1625): the <effect> idle names and enchantShape (default 1) of the item itself
-        var effect = e.Descendants("effect").FirstOrDefault();
-        if (effect != null)
-        {
-            string A(string name) => (string)effect.Attribute(name) ?? "";
-            var names = new ItemEffectNames(A("idle"), A("battleIdle"), A("characterIdle"), A("characterBattleIdle"));
-            if (names.Idle.Length + names.BattleIdle.Length + names.CharacterIdle.Length + names.CharacterBattleIdle.Length > 0)
-                idleNames[i] = names;
-        }
-        if (int.TryParse((string)effect?.Attribute("enchantShape"), out int shape) && shape != 1) shared.EnchantShapes[i] = shape;
+        var names = new ItemEffectNames(e.Idle ?? "", e.BattleIdle ?? "", e.CharacterIdle ?? "", e.CharacterBattleIdle ?? "");
+        if (names.Idle.Length + names.BattleIdle.Length + names.CharacterIdle.Length + names.CharacterBattleIdle.Length > 0)
+            rows.IdleNames.Add((i, names));
+        if (int.TryParse(e.EnchantShape, out int shape) && shape != 1) rows.EnchantShapes.Add((i, shape));
         // CItemData +0x208 (HasCubeTextureMesh): the <ucc mesh> of a designable item (ItemData.UccMesh)
-        if ((string)e.Descendants("ucc").FirstOrDefault()?.Attribute("mesh") is { Length: > 0 } ucc) shared.UccMeshes[i] = ucc;
+        if (e.UccMesh is { Length: > 0 }) rows.UccMeshes.Add((i, e.UccMesh));
     }
 
     /// <summary>The item's cubeTextureName (its &lt;ucc mesh&gt;, CItemData +0x208), "" for an item that is not designable.</summary>
@@ -182,20 +321,22 @@ public sealed partial class EquipApplier
 
     XElement FindModel(int id)
     {
-        int prefix = id / 100000;
-        if (!docs.TryGetValue(prefix, out var byId))
-        {
-            byId = new Dictionary<int, XElement>();
-            string entry = $"itemmodel/{prefix}.xml";
-            var x = packs.Exists("Xml", entry) ? PackXml.Parse(packs.Read("Xml", entry)) : Ms2.Formats.World.PerFileTable.ItemModels(packs, prefix);   // GMS2: itempreset/
-            if (x != null)
-            {
-                foreach (var e in x.Descendants("ItemModel"))
-                    if (int.TryParse((string)e.Attribute("id"), out int i)) byId[i] = e;
-            }
-            docs[prefix] = byId;
-        }
-        return byId.GetValueOrDefault(id);
+        return ModelsOf(id / 100000).GetValueOrDefault(id);
+    }
+
+    Dictionary<int, XElement> ModelsOf(int prefix) =>
+        docs.TryGetValue(prefix, out var byId) ? byId : docs[prefix] = TakeRead(TableKind.Models, prefix, () => ReadModels(packs, prefix));
+
+    /// <summary>The ItemModel rows of an id prefix: itemmodel/{prefix}.xml, or GMS2's itempreset/ files. Any thread.</summary>
+    static Dictionary<int, XElement> ReadModels(PackSet packs, int prefix)
+    {
+        var byId = new Dictionary<int, XElement>();
+        string entry = $"itemmodel/{prefix}.xml";
+        var x = packs.Exists("Xml", entry) ? PackXml.Parse(packs.Read("Xml", entry)) : Ms2.Formats.World.PerFileTable.ItemModels(packs, prefix);
+        if (x != null)
+            foreach (var e in x.Descendants("ItemModel"))
+                if (int.TryParse((string)e.Attribute("id"), out int i)) byId[i] = e;
+        return byId;
     }
 
     /// <summary>An asset's nif by its path (ModelPart::Load, itemdatastruct.cpp:287-303, loads the name as written): the Model
@@ -531,8 +672,10 @@ public sealed partial class EquipApplier
         SaveRig(visual, look);
         ApplySkinDecal(look, list);
         ApplyUgcLooks(look);
+        SpawnCost.Enter(SpawnCost.Part.ItemEffects);
         PlayIdleEffects(visual, look, items);
         PlayEnchantGlows(visual, look, EnchantEffectShown());
+        SpawnCost.Leave();
         Ms2Godot.FieldShadows.Recast(visual);   // a body dressed again after its casters were cleared
         BoostMaterials.Swapped(visual);         // a colour boost running on the body gathers the meshes put on
     }
@@ -1247,7 +1390,7 @@ public sealed partial class EquipApplier
         if (sm == null || !ModelBuilder.IsCharacterShader(sm.Shader)) return;
         var copy = over ?? MaterialCopy.Of(sm);
         var cust = CustomizeOverride?.Invoke(item.Id)
-            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Files(packs).Item(item.Id));
+            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Item(packs, item.Id));
         bool tint = cust != null && Ms2.Ui.Items.ItemModelTable.HeadOf(cust, Array.Empty<int>()).ColorEnabled;
         var (x, y, angle, scale) = t.Value;
         copy.SetShaderParameter(ShaderParam.HasDecal, true);
@@ -1572,7 +1715,6 @@ public sealed partial class EquipApplier
         var model = visual.GetNodeOrNull<Node3D>("Model");
         if (model == null) return;
         foreach (var old in model.FindChildren("itemfx_*", "", true, false)) { old.Name = "old_" + old.Name; old.QueueFree(); }
-        effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
         foreach (var item in Drawn(items, look)) IdleEffectsOf(model, look, item, names, inBattle);
@@ -1621,10 +1763,9 @@ public sealed partial class EquipApplier
     void SlotEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml)
     {
         if (string.IsNullOrEmpty(xml)) return;
-        effects ??= new Ms2.Formats.World.EffectTable(packs);
         string prefix = SlotPrefix(item.Id);
         var owner = look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id ? p : null;
-        var all = effects.Get(xml);
+        var all = Effects.Get(xml);
         foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
             if (part.TypeId is Ms2.Formats.World.EffectSkipTable.TypeSwoosh or Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
@@ -1732,9 +1873,8 @@ public sealed partial class EquipApplier
     {
         var skel = look.Skel;
         if (string.IsNullOrEmpty(xml)) return;
-        effects ??= new Ms2.Formats.World.EffectTable(packs);
         prefix ??= CharacterPrefix(item.Id);
-        var all = effects.Get(xml);
+        var all = Effects.Get(xml);
         // a random part makes one child (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
         foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
@@ -2006,8 +2146,7 @@ public sealed partial class EquipApplier
             string xml = EnchantNif(look, part.Item);
             if (xml.Length == 0) continue;
             look.GlowNifs[slot] = xml;
-            effects ??= new Ms2.Formats.World.EffectTable(packs);
-            var parts = Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts);
+            var parts = Ms2.Formats.World.EffectRandom.PlayList(Effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts);
             if (parts.Count == 0) continue;
             glowPoints.Clear();
             rig?.WeaponPoints(slot, glowPoints);
@@ -2102,7 +2241,7 @@ public sealed partial class EquipApplier
     {
         if (Palettes == null) return null;
         var cust = CustomizeOverride?.Invoke(item.Id)
-            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Files(packs).Item(item.Id));
+            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Item(packs, item.Id));
         if (cust == null) return null;
         var head = Ms2.Ui.Items.ItemModelTable.HeadOf(cust, Array.Empty<int>());
         if (!head.MultiColor || head.Palette == 0) return null;
@@ -2117,7 +2256,7 @@ public sealed partial class EquipApplier
         if (c.IsDyed) return c;                // a colour set by hand has alpha 0 (EquipColor.IsDyed)
         // a preset that names no palette: the item's own customize (GMS2's item files; ItemModelTable.ForItem)
         // (only the per-item layout has such rows: the KMS itemdata files are not parsed again here)
-        var cust = Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Files(packs).Item(item.Id));
+        var cust = Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Item(packs, item.Id));
         if (Palettes == null || cust == null || (string)cust.Attribute("color") != "1") return null;
         if (!int.TryParse((string)cust.Attribute("colorPalette"), out int pal)) return null;
         int.TryParse((string)cust.Attribute("defaultColorIndex"), out int idx);
@@ -2267,6 +2406,7 @@ public sealed partial class EquipApplier
                 // (as ModelBuilder.SkinOf), not through the item file's node pose; by the file's name: an item holding a
                 // second copy of the skeleton (11400479_f_strikerredtop has three Bip01 trees) binds every copy to the
                 // body's bone of that name; binds only for the bones the mesh is weighted to (ModelBuilder.SkinOf)
+                SpawnCost.Enter(SpawnCost.Part.Skin);
                 skin = new Skin();
                 int binds = ModelBuilder.SkinBindCount(md, m);
                 for (int k = 0; k < binds; k++)
@@ -2275,6 +2415,7 @@ public sealed partial class EquipApplier
                     int bi = ModelBuilder.FindBone(skel, md.Bones[i].FileName ?? md.Bones[i].Name);
                     skin.AddBind(bi >= 0 ? bi : 0, ModelBuilder.BindOf(md, m, i));
                 }
+                SpawnCost.Leave();
                 skel.AddChild(mi);
                 mi.Skin = skin; mi.Skeleton = "..";
             }
