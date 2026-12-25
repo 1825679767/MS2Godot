@@ -156,11 +156,14 @@ public partial class FrontEndPadLayer : Node
     /// <summary>The game changed the text of the Godot control being typed in: the keyboard's copy is old.</summary>
     public static void ControlTextChanged() { if (instance is { } layer) layer.controlVersion++; }
 
-    void NotePress(Vector2 at)
+    /// <summary>A finger or the left button went down or up. The release comes from where the press was made: the window may stand at the next
+    /// field's height by then, so the height stays the press's.</summary>
+    void NotePress(Vector2 at, bool pressed)
     {
         // for the box, not for the field behind it
         if (MessageBoxLayer.Instance?.Shown == true && As3View.FocusedInputField(out var view) != null && !MessageBoxLayer.Draws(view)) return;
-        (pressAt, pressLift, pressFrame, pressMs) = (at, PhoneWindows.LiftNow, Engine.GetProcessFrames(), Time.GetTicksMsec());
+        if (pressed) pressLift = PhoneWindows.LiftNow;
+        (pressAt, pressFrame, pressMs) = (at, Engine.GetProcessFrames(), Time.GetTicksMsec());
     }
 
     FieldPress PressOn(object field)
@@ -179,7 +182,7 @@ public partial class FrontEndPadLayer : Node
     {
         if (NativeKeyboard && e is InputEventScreenTouch touch)
         {
-            NotePress(touch.Position);
+            NotePress(touch.Position, touch.Pressed);
             if (touch.Pressed) leftControl = FocusedTextControl() is { } ctrl && !Covers(ctrl, touch.Position) ? ctrl : null;
             return;
         }
@@ -191,7 +194,7 @@ public partial class FrontEndPadLayer : Node
         }
         if (NativeKeyboard && e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse)
         {
-            NotePress(mouse.Position);
+            NotePress(mouse.Position, mouse.Pressed);
             return;
         }
         if (e is InputEventJoypadButton { Device: 0 } jb)

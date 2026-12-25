@@ -246,7 +246,8 @@ public partial class TextEntryTouchDriver : Node
         // a phone's keyboard is slow: one that is sent away between two fields is not back in time and counts as closed by the player
         SystemKeyboard.TestSlow = (100, 700);
         foreach (var (to, how, act) in new (AsTextField, string, Func<Task>)[] {
-            (password, "a tap", () => Tap(Place(password)().GetCenter())), (id, "a tap", () => Tap(Place(id)().GetCenter())), (password, "Tab", () => { Press(Key.Tab, '\t'); return Task.CompletedTask; }) })
+            (password, "a tap", () => Tap(Place(password)().GetCenter())), (id, "a tap", () => Tap(Place(id)().GetCenter())), (password, "Tab", () => { Press(Key.Tab, '\t'); return Task.CompletedTask; }),
+            (id, "a tap held until the window moved", () => HeldTap(id)), (password, "a tap held until the window moved", () => HeldTap(password)) })
         {
             int asked = SystemKeyboard.Calls.Count;
             await act();
@@ -255,6 +256,18 @@ public partial class TextEntryTouchDriver : Node
             Check(SystemKeyboard.Calls.Skip(asked).All(c => c.Show), $"a slow keyboard: {how} from one field to the next sent it away");
         }
         SystemKeyboard.TestSlow = default;
+
+        // the finger goes up in the frame after the field got the focus and the window went to its height
+        async Task HeldTap(AsTextField to)
+        {
+            float was = PhoneWindows.LiftNow;
+            var at = GetViewport().GetFinalTransform() * Place(to)().GetCenter();
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = true });
+            await Until(() => ReferenceEquals(to.stage?.focus, to) && PhoneWindows.LiftNow != was, "the window at the next field's height with the finger still down", 1);
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = false });
+            Input.FlushBufferedEvents();        // in this frame, before the keyboard's next field is looked at
+        }
+
         // Enter in the id while the password is empty: on to the password, no login
         string word = password.text;
         await Tap(Place(password)().GetCenter());
