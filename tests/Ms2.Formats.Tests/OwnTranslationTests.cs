@@ -48,6 +48,80 @@ public class OwnTranslationTests
         Assert.That(map[Key], Is.EqualTo("en"), "the kr folder takes the en folder's row before the built-in English");
     }
 
+    [Test]
+    public void AKoreanFolderTakesOurKoreanTextsBeforeAnyEnglish()
+    {
+        const string Own = "$s_ms2godot_shop_price";
+        string Fill(string file, bool korean) => GameStrings.FillFlashTable(new(), file == null ? null : new System.Collections.Generic.Dictionary<string, string> { [Own] = file },
+            null, new System.Collections.Generic.Dictionary<string, string> { [Own] = "en" }, korean)[Own];
+        Assert.That(Fill(null, true), Is.EqualTo("\uAC00\uACA9"));
+        Assert.That(Fill("file", true), Is.EqualTo("file"), "a translation file wins over ours");
+        Assert.That(Fill(null, false), Is.EqualTo("en"), "a kr folder in another language keeps it");
+    }
+
+    [Test]
+    public void EveryPhoneWindowTextIsThereInKorean()
+    {
+        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_skill_" };
+        var english = GameStrings.OwnFlashText.Where(r => windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
+        Assert.That(OwnKoreanText.Rows.Keys, Is.EquivalentTo(english.Select(r => r.Key)));
+        static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
+        foreach (var (key, text) in english)
+        {
+            Assert.That(GameStrings.IsKorean(OwnKoreanText.Rows[key]), key);
+            Assert.That(Places(OwnKoreanText.Rows[key]), Is.EqualTo(Places(text)), key);
+        }
+    }
+
+    [Test]
+    public void TheShopsPhonePageHasItsTextsInEveryLanguage()
+    {
+        string[] folders = Enumerable.Range(0, 8).Select(GameOptionLocale.StringDirectory).Distinct().Where(f => f != "kr" && f != "en").ToArray();
+        Assert.That(OwnPhoneText.Languages.Keys, Is.EquivalentTo(folders));
+        var english = GameStrings.OwnFlashText.Where(r => r.Key.StartsWith("$s_ms2godot_shop_") || r.Key.StartsWith("$s_ms2godot_touch_")).ToList();
+        static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
+        foreach (var (folder, rows) in OwnPhoneText.Languages)
+        {
+            var map = GameStrings.FillFlashTable(new(), null, new System.Collections.Generic.Dictionary<string, string> { ["$s_ms2godot_shop_price"] = "Price" }, null, ours: rows);
+            foreach (var (key, _) in english) Assert.That(rows.ContainsKey(key), $"{folder}: {key}");
+            foreach (var (key, text) in rows)
+            {
+                Assert.That(map[key], Is.EqualTo(text), "our text comes before any English");
+                Assert.That(Places(text), Is.EqualTo(Places(GameStrings.OwnFlashText[key])), $"{folder}: {key}");
+            }
+        }
+    }
+
+    /// <summary>The name of a text of ours is put together in the code, so nothing else notices when a text is taken away that a
+    /// window still asks for: the player then reads its key.</summary>
+    [Test]
+    public void EveryTextThatAPhoneWindowAsksForIsThere()
+    {
+        string ui = Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "Ms2.Ui");
+        var asked = new System.Collections.Generic.SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (folder, files, prefix) in new[]
+        {
+            ("Shop", "PhoneShopWindow*.cs", "shop_"), ("Shop", "ShopController*.cs", "shop_"), ("Hud", "PhoneBagWindow*.cs", "bag_"),
+            ("Hud", "InventoryController.Offers.cs", "bag_"), ("Hud", "PhoneSkillWindow*.cs", "skill_"), ("Hud", "PhoneMapWindow*.cs", "map_"),
+            ("Hud", "PhoneQuestWindow*.cs", "quest_"),
+        })
+        {
+            int before = asked.Count;
+            foreach (string file in Directory.GetFiles(Path.Combine(ui, folder), files))
+            {
+                string code = File.ReadAllText(file);
+                foreach (System.Text.RegularExpressions.Match call in System.Text.RegularExpressions.Regex.Matches(code, @"\b(?:(?<how>Own|With|Amount|Bags|Why)\((?<args>[^()]*)|Word\(""[a-z_]+"", (?<args>""[a-z_]+""))"))
+                    foreach (System.Text.RegularExpressions.Match name in System.Text.RegularExpressions.Regex.Matches(call.Groups["args"].Value, "\"(?<name>[a-z_]+)\""))
+                        asked.Add("$s_ms2godot_" + (call.Groups["how"].Value == "Bags" ? "bag_" : prefix) + name.Groups["name"].Value);
+            }
+            Assert.That(asked.Count, Is.GreaterThan(before), files + ": no text found, so nothing is checked");
+        }
+        Assert.That(asked.Where(k => !GameStrings.OwnFlashText.ContainsKey(k)), Is.Empty);
+        Assert.That(asked, Does.Contain("$s_ms2godot_shop_locked"));
+    }
+
+    static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = null) => path;
+
     static (System.Collections.Generic.Dictionary<string, string> Rows, System.Collections.Generic.List<string> Warnings) ReadUntrusted(byte[] xml)
     {
         var warnings = new System.Collections.Generic.List<string>();
