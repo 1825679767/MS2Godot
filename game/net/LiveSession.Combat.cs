@@ -5499,6 +5499,34 @@ public partial class LiveSession
                 GD.Print($"live: combat {step}: {(cast ? "cast" : "refused")} at frame {castFrame}, right pressed at frame {rightFrame}, cast at {at}, end {end}");
                 continue;
             }
+            // state:<body entry>: the body's state as the server's user state packet sets it (Dash, Hit: no key starts the dash)
+            if (step.StartsWith("state:"))
+            {
+                live.player.EnterServerState(System.Enum.Parse<Ms2.Ui.BodyEntry>(step[6..]));
+                GD.Print($"live: combat {step}: at {FieldPortals.ToMs2(live.player.GlobalPosition)}, {live.player.State}");
+                continue;
+            }
+            // ladder:<ms>: put (/coord) in front of the nearest usable ladder and driven at it that long
+            if (step.StartsWith("ladder:"))
+            {
+                Movement.Climbables.Climb near = null;
+                foreach (var c in live.player.Climbs.All)
+                    if (!c.IsRope && c.Usable && (near == null || c.Base.DistanceSquaredTo(live.player.GlobalPosition) < near.Base.DistanceSquaredTo(live.player.GlobalPosition))) near = c;
+                if (near == null) { GD.Print($"live: combat {step}: none on this field"); continue; }
+                var front = Movement.Climbables.Direction(near.YawDeg);
+                bool put = await live.PlaceAt(near.Base + front * 60f + new Vector3(0, 30, 0), hud, until);
+                await live.Settle(until);
+                GD.Print($"live: combat {step}: {near.Name} at {FieldPortals.ToMs2(near.Base)}, placed {put}");
+                step = System.FormattableString.Invariant($"go:{-front.X:0.###}:{front.Z:0.###}:{step[7..]}");
+            }
+            // go:<x>:<y>:<ms>[:<jump ms>]: drive along a direction of the map's axes whatever way the camera looks
+            if (step.StartsWith("go:"))
+            {
+                var gp = step[3..].Split(':');
+                float gx = float.Parse(gp[0], System.Globalization.CultureInfo.InvariantCulture), gz = -float.Parse(gp[1], System.Globalization.CultureInfo.InvariantCulture);
+                float sin = Mathf.Sin(live.player.CameraYaw), cos = Mathf.Cos(live.player.CameraYaw);
+                step = System.FormattableString.Invariant($"drive:{gx * cos - gz * sin:0.###}:{-gx * sin - gz * cos:0.###}:{string.Join(':', gp[2..])}");
+            }
             if (step.StartsWith("drive:"))      // drive:<x>:<y>:<ms>[:<jump ms>]: the move input held that long (wall clock), the jump pressed each <jump ms>; the next step follows at once, so a list of them is one route without stops (0:0 stands)
             {
                 var dp = step[6..].Split(':');
