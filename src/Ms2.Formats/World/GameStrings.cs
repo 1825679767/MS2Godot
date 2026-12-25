@@ -663,6 +663,7 @@ public sealed class GameStrings
         ["$s_ms2godot_skill_add_build"] = "Add a build",
         ["$s_ms2godot_skill_choose"] = "Choose a skill",
         ["$s_ms2godot_shop_not_now"] = "Not possible now.",
+        ["$s_ms2godot_shop_locked"] = "This item is locked.",
         ["$s_ms2godot_shop_wait"] = "One moment, please.",
         ["$s_ms2godot_shop_price_changed"] = "The price has changed. Please look again.",
         ["$s_ms2godot_shop_price"] = "Price",

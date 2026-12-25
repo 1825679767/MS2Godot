@@ -92,6 +92,36 @@ public class OwnTranslationTests
         }
     }
 
+    /// <summary>The name of a text of ours is put together in the code, so nothing else notices when a text is taken away that a
+    /// window still asks for: the player then reads its key.</summary>
+    [Test]
+    public void EveryTextThatAPhoneWindowAsksForIsThere()
+    {
+        string ui = Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "Ms2.Ui");
+        var asked = new System.Collections.Generic.SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (folder, files, prefix) in new[]
+        {
+            ("Shop", "PhoneShopWindow*.cs", "shop_"), ("Shop", "ShopController*.cs", "shop_"), ("Hud", "PhoneBagWindow*.cs", "bag_"),
+            ("Hud", "InventoryController.Offers.cs", "bag_"), ("Hud", "PhoneSkillWindow*.cs", "skill_"), ("Hud", "PhoneMapWindow*.cs", "map_"),
+            ("Hud", "PhoneQuestWindow*.cs", "quest_"),
+        })
+        {
+            int before = asked.Count;
+            foreach (string file in Directory.GetFiles(Path.Combine(ui, folder), files))
+            {
+                string code = File.ReadAllText(file);
+                foreach (System.Text.RegularExpressions.Match call in System.Text.RegularExpressions.Regex.Matches(code, @"\b(?:(?<how>Own|With|Amount|Bags|Why)\((?<args>[^()]*)|Word\(""[a-z_]+"", (?<args>""[a-z_]+""))"))
+                    foreach (System.Text.RegularExpressions.Match name in System.Text.RegularExpressions.Regex.Matches(call.Groups["args"].Value, "\"(?<name>[a-z_]+)\""))
+                        asked.Add("$s_ms2godot_" + (call.Groups["how"].Value == "Bags" ? "bag_" : prefix) + name.Groups["name"].Value);
+            }
+            Assert.That(asked.Count, Is.GreaterThan(before), files + ": no text found, so nothing is checked");
+        }
+        Assert.That(asked.Where(k => !GameStrings.OwnFlashText.ContainsKey(k)), Is.Empty);
+        Assert.That(asked, Does.Contain("$s_ms2godot_shop_locked"));
+    }
+
+    static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = null) => path;
+
     static (System.Collections.Generic.Dictionary<string, string> Rows, System.Collections.Generic.List<string> Warnings) ReadUntrusted(byte[] xml)
     {
         var warnings = new System.Collections.Generic.List<string>();
