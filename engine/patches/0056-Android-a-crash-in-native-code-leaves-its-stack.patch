@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 23:22:00 -0600
+Subject: [PATCH] Android: a crash in native code leaves its stack
+
+Mono answered a crash in native code with exit(-1). The app was gone
+without a stack in the log and without a tombstone. Its handlers now
+pass the signal on to the ones that were there before them, Android's
+own, which write both.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ modules/mono/mono_gd/gd_mono.cpp         | 18 ++++++++++++++++++
+ modules/mono/thirdparty/mono_delegates.h |  4 ++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/modules/mono/mono_gd/gd_mono.cpp b/modules/mono/mono_gd/gd_mono.cpp
+index 442c80a..76c41d9 100644
+--- a/modules/mono/mono_gd/gd_mono.cpp
++++ b/modules/mono/mono_gd/gd_mono.cpp
+@@ -85,6 +85,8 @@ mono_assembly_name_get_culture_fn mono_assembly_name_get_culture = nullptr;
+ mono_image_open_from_data_with_name_fn mono_image_open_from_data_with_name = nullptr;
+ mono_assembly_load_from_full_fn mono_assembly_load_from_full = nullptr;
+ mono_threads_enter_gc_safe_region_unbalanced_fn mono_threads_enter_gc_safe_region_unbalanced = nullptr;
++mono_set_signal_chaining_fn mono_set_signal_chaining = nullptr;
++mono_set_crash_chaining_fn mono_set_crash_chaining = nullptr;
+ #endif
+ #endif
+ 
+@@ -359,6 +361,14 @@ bool load_coreclr(void *&r_coreclr_dll_handle) {
+ 	err = OS::get_singleton()->get_dynamic_library_symbol_handle(lib, "mono_threads_enter_gc_safe_region_unbalanced", symbol);
+ 	ERR_FAIL_COND_V(err != OK, false);
+ 	mono_threads_enter_gc_safe_region_unbalanced = (mono_threads_enter_gc_safe_region_unbalanced_fn)symbol;
++
++	err = OS::get_singleton()->get_dynamic_library_symbol_handle(lib, "mono_set_signal_chaining", symbol);
++	ERR_FAIL_COND_V(err != OK, false);
++	mono_set_signal_chaining = (mono_set_signal_chaining_fn)symbol;
++
++	err = OS::get_singleton()->get_dynamic_library_symbol_handle(lib, "mono_set_crash_chaining", symbol);
++	ERR_FAIL_COND_V(err != OK, false);
++	mono_set_crash_chaining = (mono_set_crash_chaining_fn)symbol;
+ #endif
+ 
+ 	return (coreclr_initialize &&
+@@ -591,6 +601,14 @@ godot_plugins_initialize_fn initialize_coreclr_and_godot_plugins(bool &r_runtime
+ 	if (mono_install_assembly_preload_hook != nullptr) {
+ 		mono_install_assembly_preload_hook(&load_assembly_from_pck, nullptr);
+ 	}
++
++	// Without this Mono answers a crash in native code with exit(-1): the app is gone without a word.
++	// Chained, the signal goes on to Android's own handler, which writes the stack to the log and a tombstone.
++	// It has to be set before the runtime starts, that is when Mono remembers the handlers it replaces.
++	if (mono_set_signal_chaining != nullptr && mono_set_crash_chaining != nullptr) {
++		mono_set_signal_chaining(true);
++		mono_set_crash_chaining(true);
++	}
+ #endif
+ 
+ 	void *coreclr_handle = nullptr;
+diff --git a/modules/mono/thirdparty/mono_delegates.h b/modules/mono/thirdparty/mono_delegates.h
+index 078bbc6..eed5fdc 100644
+--- a/modules/mono/thirdparty/mono_delegates.h
++++ b/modules/mono/thirdparty/mono_delegates.h
+@@ -37,4 +37,8 @@ typedef MonoAssembly *(*mono_assembly_load_from_full_fn)(
+ 
+ typedef void *(*mono_threads_enter_gc_safe_region_unbalanced_fn)(void **stackdata);
+ 
++typedef void (*mono_set_signal_chaining_fn)(mono_bool chain_signals);
++
++typedef void (*mono_set_crash_chaining_fn)(mono_bool chain_signals);
++
+ #endif // _MONO_DELEGATES_H_
+-- 
+2.54.0
+

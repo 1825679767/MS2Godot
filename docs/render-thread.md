@@ -531,6 +531,19 @@ the median of 12 runs, base and patch in turn, of the fastest of 1500 rounds, wi
 
 For the instances the difference is smaller than the range between runs. The camera's 8 ns is real, once a frame.
 
+### 15. The audio thread can read bus details that are freed (patch 0057)
+
+Setting a playing sound's volume or bus swaps its bus details, and the main loop deleted the old ones one iteration later. The
+mix copies those details on the audio thread with nothing that holds them. An audio thread that is held up in that copy for
+longer than one main loop iteration, a few ms at a high frame rate, read freed memory. With the patch they are deleted only
+when the mix is not inside the playback list, the rule the playbacks themselves already had.
+
+This was found by reading the code, after one crash on the audio thread while a map was entered on Android left no stack.
+That this was its cause is **unproven**.
+
+Repro: `engine/repro/busdetails/run.sh <Godot source> <out dir>` runs the source's own list and cleanup under the address
+sanitizer, with an audio thread that is held up for 5 ms in each copy: a heap-use-after-free without the patch, clean with it.
+
 ### Results
 
 `engine/repro/run.sh` on Linux (X11, Vulkan), the official 4.8-rc2 build against the patched build. A run fails when it

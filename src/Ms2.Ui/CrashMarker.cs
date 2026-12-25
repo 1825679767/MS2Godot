@@ -127,6 +127,26 @@ public static class CrashMarker
         }
     }
 
+    /// <summary>
+    /// Takes the runs out that Android ended or that ended themselves on its word, and returns whether any is left. A run in the
+    /// background has no marker (<see cref="Suspend"/>), but a pause reaches the game only between two frames: while it loads, it can
+    /// be closed, or made anew for a new theme, before it hears of it. <paramref name="endOf"/> gives what the system wrote down of a run's end:
+    /// ApplicationExitInfo's reason and status, null when it knows nothing.
+    /// </summary>
+    public static bool DropPlanned(List<CrashedRun> runs, Func<CrashedRun, (int Reason, int Status)?> endOf)
+    {
+        runs.RemoveAll(r => r is { Pid: > 0, StartTicks: > 0 } && endOf(r) is { } end && PlannedEnd(end.Reason, end.Status));
+        return runs.Count > 0;
+    }
+
+    /// <summary>
+    /// Whether an ApplicationExitInfo tells of a planned end: the player closed the app or stopped it in the settings (10, 11), a
+    /// permission was taken away (8), it was updated or switched off (15, 16), or it was killed by signal 9 (2), which is how the
+    /// engine leaves when its window is destroyed. A crash (4, 5), a hang (6), another signal, an exit of its own (1) and a kill for want
+    /// of memory (3) are none: with a marker the game was on the screen.
+    /// </summary>
+    public static bool PlannedEnd(int reason, int status) => reason is 8 or 10 or 11 or 15 or 16 || reason == 2 && status == 9;
+
     static int PidOfFile(string path)
     {
         string name = Path.GetFileNameWithoutExtension(path);
