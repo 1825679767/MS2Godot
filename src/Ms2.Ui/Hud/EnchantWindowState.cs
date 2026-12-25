@@ -49,6 +49,8 @@ public abstract class EnchantWindowState : IEnchantWindow
     public const double Rate = 60;
     /// <summary>An answer that takes longer shows on the buttons; a shorter one would only flicker.</summary>
     public const double WaitShows = 0.25;
+    /// <summary>A press this soon after the last one is its double click. The answer can be here by then, and it would pay a second time.</summary>
+    public const double DoublePress = 0.5;
     /// <summary>A longer frame counts as this much, so the film is seen after a hitch too.</summary>
     const double LongestStep = 0.1;
 
@@ -66,7 +68,7 @@ public abstract class EnchantWindowState : IEnchantWindow
 
     readonly List<string> items = new(), catalysts = new();
     readonly HashSet<long> put = new();
-    double frame, film = -1, charge = -1, waited;
+    double frame, film = -1, charge = -1, waited, pressed = DoublePress;
     int rest = EmptyRest;
     bool asked;
     EnchantWait last;
@@ -242,7 +244,8 @@ public abstract class EnchantWindowState : IEnchantWindow
     /// <summary>The large button: the enchant, or after a film the same item again.</summary>
     public void Press()
     {
-        if (!ButtonOn || Wait() != EnchantWait.None || Shown?.Uid is not { } uid) return;
+        if (!ButtonOn || pressed < DoublePress || Wait() != EnchantWait.None || Shown?.Uid is not { } uid) return;
+        pressed = 0;
         if (Phase == EnchantPhase.Done) { Ask(uid, true); return; }
         Report?.Invoke("onEnchant", new object[] { Text(uid) });
         Poll(0);
@@ -256,11 +259,12 @@ public abstract class EnchantWindowState : IEnchantWindow
     // ---- time
 
     /// <summary>Something moves, or an answer is out.</summary>
-    protected bool Runs => frame < rest || film >= 0 && film < FilmTicks || charge >= 0 || last != EnchantWait.None || Wait() != EnchantWait.None;
+    protected bool Runs => frame < rest || film >= 0 && film < FilmTicks || charge >= 0 || pressed < DoublePress || last != EnchantWait.None || Wait() != EnchantWait.None;
 
     protected void Step(double dt)
     {
         double ticks = Math.Min(dt, LongestStep) * Rate;
+        if (pressed < DoublePress) pressed += dt;
         if (frame < rest) { frame = Math.Min(rest, frame + ticks); Mark(EnchantDirty.Motion); }
         if (charge >= 0)
         {

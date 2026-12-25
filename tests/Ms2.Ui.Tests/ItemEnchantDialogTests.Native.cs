@@ -1,3 +1,4 @@
+using Ms2.Ui.Phone;
 using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
@@ -121,6 +122,43 @@ public partial class ItemEnchantDialogTests
         r.Book.Apply(new ItemEnchantMessage.Error(3));
         Ticks(r, 2);
         Assert.That(r.N.Window.Items, Has.Count.EqualTo(2));
+    }
+
+    /// <summary>A peachy try has no film: its answer can be here before the second click of a double click.</summary>
+    [GameData]
+    [Test]
+    public void NativeWindow_ADoubleClickPaysForOnePeachyTry()
+    {
+        var r = new Rig(2, x => x.Add(5, 3), native: true);
+        r.Book.Select(5);
+        r.Book.Apply(r.Info(5, exp: 2));
+        Ticks(r, 60);
+        ClickOn(r, EnchantPart.Enchant);
+        r.Book.Apply(new ItemEnchantMessage.ChargeChanged(5, 2000));
+        Ticks(r, 6);
+        ClickOn(r, EnchantPart.Enchant);
+        Assert.That(r.Sent.OfType<ItemEnchantExpRequest>().Count(), Is.EqualTo(1));
+        Ticks(r, 30);
+        ClickOn(r, EnchantPart.Enchant);
+        Assert.That(r.Sent.OfType<ItemEnchantExpRequest>().Count(), Is.EqualTo(2));
+    }
+
+    [GameData]
+    [Test]
+    public void NativeWindow_ADoubleClickOnTheRetryPaysNothing()
+    {
+        var r = new Rig(before: x => x.Add(5, 3), native: true);
+        r.Book.Select(5);
+        r.Book.Apply(r.Info(5));
+        Ticks(r, 60);
+        ClickOn(r, EnchantPart.Enchant);
+        r.Book.Apply(new ItemEnchantMessage.Failure(5, r.Inv[5].Record, 0, 0, 0, 1));
+        Ticks(r, 240);
+        ClickOn(r, EnchantPart.Enchant);
+        r.Book.Apply(r.Info(5));
+        Ticks(r, 6);
+        ClickOn(r, EnchantPart.Enchant);
+        Assert.That(r.Sent.OfType<ItemEnchantRequest>().Count(), Is.EqualTo(1), "the new chance was not seen yet");
     }
 
     [GameData]
