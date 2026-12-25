@@ -30,8 +30,10 @@ static class PhoneUi
     static readonly (int Width, string[] Pictures)[] Windows =
     {
         (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
+        (PhoneMapWindow.LayoutWidth, PhoneMapWindow.Pictures),
         (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
         (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
+        (PhoneMailWindow.LayoutWidth, PhoneMailWindow.Pictures), (PhoneMailSendWindow.LayoutWidth, PhoneMailSendWindow.Pictures),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();

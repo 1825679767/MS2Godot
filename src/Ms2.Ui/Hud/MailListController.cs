@@ -69,6 +69,65 @@ public sealed class MailListController : UiController
 
     public MailListController(MailBook book) => Book = book;
 
+    /// <summary>The window drawn by the engine; null: the movie's.</summary>
+    public IMailListWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+    public override bool CoversStage => Native is { CoversStage: true };
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true || base.EscapeKey();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
+    // ---- one request at a time
+
+    /// <summary>How long a request that changes the letters waits for its answer.</summary>
+    public const int AnswerMs = 5000;
+    Func<bool> unanswered;      // what the request asks for has not happened yet
+    long askedAt;
+
+    /// <summary>A request that changes the letters is out and not answered: no second one is sent. The client sends one for each press
+    /// and has the server refuse the later ones.</summary>
+    public bool Waits => unanswered != null;
+
+    /// <summary>Sends such a request. It is answered when <paramref name="open"/> is false, when the server refuses it or, at the latest,
+    /// after <see cref="AnswerMs"/>.</summary>
+    void Ask(IOutPacket request, Func<bool> open)
+    {
+        (unanswered, askedAt) = (open, Milliseconds());
+        Native?.SetWaiting(true);
+        Send(request);
+    }
+
+    void Answered()
+    {
+        if (unanswered == null) return;
+        unanswered = null;
+        Native?.SetWaiting(false);
+    }
+
+    void Refused(int code) { if (!MailBook.RefusesSending(code)) Answered(); }
+
+    bool AnyLeft(IReadOnlyList<long> ids, Func<MailInfo, bool> still)
+    {
+        foreach (long id in ids) if (Book.Find(id) is { } m && still(m)) return true;
+        return false;
+    }
+
+    protected internal override void OnUnload()
+    {
+        Book.ErrorCode -= Refused;
+        unanswered = null;
+        base.OnUnload();
+    }
+
     /// <summary>The page shown (m_nPage).</summary>
     public int Page => page;
 
@@ -76,10 +135,45 @@ public sealed class MailListController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        Book.ErrorCode -= Refused;
+        Book.ErrorCode += Refused;
+        unanswered = null;
         checkedMails.Clear();
         page = 0;
         UpdatePageText();
         SendListRequest();
+    }
+
+    /// <summary>What a window that takes the place of the open one needs: what is shown and marked, and the request that is out.</summary>
+    public sealed class View
+    {
+        internal int Tab, Page;
+        internal long Open, AskedAt;
+        internal long[] Checked;
+        internal Func<bool> Unanswered;
+        public bool Is(int tab, int page, long open) => (Tab, Page, Open) == (tab, page, open);
+    }
+
+    /// <summary>What the open window shows. To be read before it goes.</summary>
+    public View Shown => new()
+    {
+        Tab = SelectedTab(), Page = page, Open = OpenMailId(), Checked = checkedMails.Where(static c => c.Value).Select(static c => c.Key).ToArray(),
+        Unanswered = unanswered, AskedAt = askedAt,
+    };
+
+    /// <summary>Puts a window that took the place of another one on what that one showed. A request that is out stays the only one.</summary>
+    public void ShowAgain(View was)
+    {
+        if (Host?.Entity == null) return;
+        if (Native != null) Native.SetTab(was.Tab); else if (Child("m_tab") is { } bar) Host.Set(bar, "selectedIndex", was.Tab);
+        page = IsPageValid(was.Page) ? was.Page : 0;
+        checkedMails.Clear();       // the movie's tab told itself above, which drops the marks
+        foreach (long id in was.Checked) checkedMails[id] = true;
+        UpdatePageText();
+        SetMailInfo(was.Open);
+        RefreshMailList(was.Open);  // the movie takes the open letter from the chosen row, and has none yet
+        (unanswered, askedAt) = (was.Unanswered, was.AskedAt);
+        Native?.SetWaiting(Waits);
     }
 
     /// <summary>vfunc_67 (@0x1419e36b0): the attachment slots dropped, UIDialog's close, then no refresh due.</summary>
@@ -107,7 +201,10 @@ public sealed class MailListController : UiController
         }
         if (Book.ListInfoId != 0)
         {
-            SetMailInfo(Book.ListInfoId);
+            // the client shows the letter the answer is about, also when another one was opened meanwhile, whose row and buttons
+            // it leaves as they are; here the open letter stays and the other one's row says what is left in it
+            if (Native == null || Book.ListInfoId == OpenMailId()) SetMailInfo(Book.ListInfoId);
+            else RefreshMailList();
             Book.ListInfoId = 0;
         }
         if (Book.ListRemoved)
@@ -119,6 +216,38 @@ public sealed class MailListController : UiController
         // m_timer.Check(1000). STILL-OPEN: whether Check restarts the timer; it is only read once per RequestRefresh, as
         // SendMailMode0 clears m_bRefresh.
         if (refresh && Milliseconds() - timerStart >= 1000) SendListRequest();
+        if (unanswered != null && (!unanswered() || Milliseconds() - askedAt >= AnswerMs)) Answered();
+        if (Native != null) WatchTime();
+    }
+
+    /// <summary>How often the times on the page are told anew.</summary>
+    public const int TimesMs = 60000;
+    long timesAt, nextEnd;
+
+    /// <summary>The client tells the time left, and takes a letter from the list whose time is over, only when a packet comes or the
+    /// page is turned. The window drawn by the engine does it as time passes: a letter that ends while it is open closes, as one that
+    /// was removed.</summary>
+    void WatchTime()
+    {
+        bool ended = ServerTime() >= nextEnd;
+        if (!ended && Milliseconds() - timesAt < TimesMs) return;
+        ShowRows();
+        if (!ended || Native.OpenId is not (> 0 and var open)) return;
+        if (Book.Find(open) is not { } m || m.IsExpired(ServerTime())) SetMailInfo(0);
+        else if (m.AdExpired(ServerTime())) SetMailInfo(open);
+    }
+
+    void ShowRows()
+    {
+        timesAt = Milliseconds();
+        nextEnd = long.MaxValue;
+        long now = ServerTime();
+        foreach (var m in Book.Mails)
+        {
+            if (!m.IsExpired(now)) nextEnd = Math.Min(nextEnd, m.ExpireTime);
+            if (m.AdEnd != 0 && !m.AdExpired(now)) nextEnd = Math.Min(nextEnd, m.AdEnd + 1);
+        }
+        Native.SetRows(PageRows());
     }
 
     /// <summary>The rows and the open mail are written again with the names the mode shows (the book's texts are resolved before
@@ -148,7 +277,7 @@ public sealed class MailListController : UiController
     public void OnReadMail(long id)
     {
         if (Host?.Entity == null) return;
-        Host.Invoke(Host.Entity, "readMail", MailTexts.IdText(id));
+        if (Native != null) Native.MarkRead(id); else Host.Invoke(Host.Entity, "readMail", MailTexts.IdText(id));
         UpdateMailCount();
     }
 
@@ -156,7 +285,7 @@ public sealed class MailListController : UiController
     /// OnMail.</summary>
     public void OnReceiveMail(long id)
     {
-        if (Host?.Entity == null) return;
+        if (Host?.Entity == null || Native != null) return;
         Host.Invoke(Host.Entity, "receiveMail", MailTexts.IdText(id));
     }
 
@@ -174,7 +303,7 @@ public sealed class MailListController : UiController
         int user = 0, system = 0;
         for (int k = 1; k < 4; k++) user += Book.CountUnreadByKind(k);
         for (int k = 100; k < 0x71; k++) system += Book.CountUnreadByKind(k);
-        Host.Invoke("onMailCount", user, system);
+        if (Native != null) Native.SetUnread(user, system); else Host.Invoke("onMailCount", user, system);
     }
 
     static bool IsSystemKind(int kind) => kind >= 100 && kind < 0x71;
@@ -200,7 +329,35 @@ public sealed class MailListController : UiController
     {
         ClearAttachmentTooltips();
         if (Host?.Entity == null) return;
+        if (Native != null) { Native.ShowLetter(LetterOf(id)); return; }
         Host.Invoke("setMailInfo", Host.Obj(MailInfoMembers(id).ToArray()));
+    }
+
+    /// <summary>A letter for a window drawn by the engine, from the members the movie gets; null when it is gone. Its item slots are
+    /// bound.</summary>
+    MailLetter LetterOf(long id)
+    {
+        if (Book.Find(id) is not { } m) return null;
+        var members = MailInfoMembers(id);
+        string Text(string name) => members.Find(p => p.Item1 == name).Item2 as string ?? "";
+        var tokens = new List<string>();
+        foreach (var (name, value) in members)      // a kind without a sign has an empty text, others can follow it
+            if (name.StartsWith("token", StringComparison.Ordinal) && value is string { Length: > 0 } token) tokens.Add(token);
+        MailWedding wedding = null;
+        if (m.Kind == 0x70)
+        {
+            var card = ReadTicketMail(m).ToDictionary(p => p.Item1, p => p.Item2);
+            string Of(string name) => card.TryGetValue(name, out object v) ? v as string ?? "" : "";
+            wedding = new MailWedding(Of("groom"), Of("bride"), Of("date"), Of("hall"), card.TryGetValue("cancelMail", out object c) && c is true);
+        }
+        return new MailLetter(id, Text("sender"), Text("title"), Text("content"), Text("date"))
+        {
+            Holds = m.HasAttachment(), Slots = (int)members.Find(p => p.Item1 == "binding").Item2,
+            Meso = Text("meso"), Merat = Text("merat"), MeratRed = Text("meratRed"), Tokens = tokens,
+            FromPlayer = m.Kind is 1 or 2, SenderMenu = m.Kind == 1, Answerable = m.Kind != 3,
+            Ad = IsAdMail(m), Product = Text("productName"), Price = IsAdMail(m) ? Thousands(m.AdPrice) : "", SalePrice = IsAdMail(m) ? Thousands(m.AdSalePrice) : "",
+            AdSold = IsAdMail(m) && IsAdSoldOut(m), AdExpired = m.AdExpired(ServerTime()), Wedding = wedding,
+        };
     }
 
     /// <summary>The GMS2 movie's mail page takes the three amounts as uint and groups the digits itself, and the GMS2 client's
@@ -399,6 +556,13 @@ public sealed class MailListController : UiController
         return n;
     }
 
+    /// <summary>The members of a letter's item slot, for a window that draws it; false = no item.</summary>
+    public bool SlotMembers(string name, List<(string, object)> members)
+    {
+        members.Clear();
+        return Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Members(members, Model, Model.ItemSlotSources);
+    }
+
     /// <summary>The flags of the slot tooltip (MailItemSlot::vfunc_0 builds ASTooltip(player, 0x80, 2), mailitemslot.cpp:86).</summary>
     const int SlotTooltipFlags = 0x80;
 
@@ -429,14 +593,15 @@ public sealed class MailListController : UiController
     long OpenMailId()
     {
         if (Host?.Entity == null) return 0;
+        if (Native != null) return Native.OpenId;
         string s = Rt.ToString(Host.Invoke("getMailID")) ?? "";
         return s.Length != 0 ? ReservedWords.Atoi(s) : 0;
     }
 
     /// <summary>GetSelectedTab (@0x1419e7fd0): m_tab's selectedIndex (-1 without it).</summary>
-    int SelectedTab() => Child("m_tab") is { } bar ? Rt.ToInt32(Host.Get(bar, "selectedIndex")) : -1;
+    int SelectedTab() => Native != null ? Native.Tab : Child("m_tab") is { } bar ? Rt.ToInt32(Host.Get(bar, "selectedIndex")) : -1;
 
-    object Child(string name) => Host?.Entity == null ? null : Host.Child(name);
+    object Child(string name) => Host?.Entity == null || Native != null ? null : Host.Child(name);
 
     /// <summary>IsMailInCurrentTab (@0x1419e6ec0).</summary>
     bool InCurrentTab(MailInfo m, int tab) =>
@@ -477,6 +642,7 @@ public sealed class MailListController : UiController
     /// <summary>UpdatePageText (@0x1419e73f0): m_page shows the page + 1.</summary>
     void UpdatePageText()
     {
+        if (Host?.Entity != null && Native != null) Native.SetPage(page);
         if (Child("m_page") is { } t) Host.Set(t, "text", (page + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -485,49 +651,39 @@ public sealed class MailListController : UiController
     /// the page not given to another), the open mail's row selected (-1 when not on the page), the counts, the page buttons
     /// and m_checkAll cleared.
     /// </summary>
-    public void RefreshMailList()
+    public void RefreshMailList(long? shown = null)
     {
-        long open = OpenMailId();
+        if (Host?.Entity == null) return;
+        if (Native != null)
+        {
+            ShowRows();
+            UpdateMailCount();
+            Native.SetPageButtons(IsPageValid(page - 1), IsPageValid(page + 1));
+            return;
+        }
+        long open = shown ?? OpenMailId();
         int select = -1;
         if (Child("m_list") is { } list)
         {
             var dp = Host.Get(list, "dataProvider");
             Host.Invoke(dp, "cleanUp");                                 // FUN_1422dd1d0
-            long now = ServerTime();
-            int index = -1, row = 0;
-            foreach (var m in GetTabMails())
+            var rows = PageRows();
+            for (int row = 0; row < rows.Count; row++)
             {
-                index++;
-                if (index < page * PageSize) continue;
-                if (index >= page * PageSize + PageSize) break;
-                if (m.IsExpired(now)) continue;
-                checkedMails.TryGetValue(m.Id, out bool sel);
-                string sender = m.Sender, title = m.Title;
-                if (IsSystemKind(m.Kind))
-                {
-                    sender = Texts.ReplaceObjectAndValueWords(sender);
-                    title = Texts.ReplaceObjectAndValueWords(title);
-                }
-                else if (IsPlayerText(m.Kind))
-                {
-                    // the row's sender and title are html too: a player's are shown as typed, as on the mail page
-                    sender = MessengerController.Escape(ShownName(sender));
-                    title = MessengerController.Escape(title);
-                }
+                var r = rows[row];
                 Host.Invoke(dp, "push", Host.Obj(
-                    ("mailSN", MailTexts.IdText(m.Id)),
-                    ("sender", sender),
-                    ("content", title),
-                    ("date", DaysLeft(m, false)),
-                    ("dateTooltip", DaysLeft(m, true)),
-                    ("read", m.IsRead ? 1 : 0),
-                    ("attachment", m.HasAttachment() ? 1 : 0),
-                    ("select", sel ? 1 : 0),
-                    ("adMail", IsAdMail(m) ? 1 : 0),
-                    ("adSoldout", IsAdSoldOut(m) ? 1 : 0),
-                    ("adExpired", m.AdExpired(now) ? 1 : 0)));
-                if (m.Id == open) select = row;
-                row++;
+                    ("mailSN", MailTexts.IdText(r.Id)),
+                    ("sender", r.Sender),
+                    ("content", r.Title),
+                    ("date", r.Left),
+                    ("dateTooltip", r.LeftTooltip),
+                    ("read", r.Read ? 1 : 0),
+                    ("attachment", r.Holds ? 1 : 0),
+                    ("select", r.Checked ? 1 : 0),
+                    ("adMail", r.Ad ? 1 : 0),
+                    ("adSoldout", r.AdSold ? 1 : 0),
+                    ("adExpired", r.AdExpired ? 1 : 0)));
+                if (r.Id == open) select = row;
             }
             Host.Invoke(list, "invalidate");
             Host.Invoke(list, "validateNow");                           // vfunc_24(true)
@@ -537,6 +693,36 @@ public sealed class MailListController : UiController
         if (Child("m_prev") is { } prev) Host.Set(prev, "enabled", IsPageValid(page - 1));
         if (Child("m_next") is { } next) Host.Set(next, "enabled", IsPageValid(page + 1));
         if (Child("m_checkAll") is { } all) Host.Set(all, "selected", false);
+    }
+
+    /// <summary>The rows of the page: the tab's letters 14 at a time, without the expired ones.</summary>
+    List<MailRow> PageRows()
+    {
+        var rows = new List<MailRow>();
+        long now = ServerTime();
+        int index = -1;
+        foreach (var m in GetTabMails())
+        {
+            index++;
+            if (index < page * PageSize) continue;
+            if (index >= page * PageSize + PageSize) break;
+            if (m.IsExpired(now)) continue;
+            checkedMails.TryGetValue(m.Id, out bool sel);
+            string sender = m.Sender, title = m.Title;
+            if (IsSystemKind(m.Kind))
+            {
+                sender = Texts.ReplaceObjectAndValueWords(sender);
+                title = Texts.ReplaceObjectAndValueWords(title);
+            }
+            else if (IsPlayerText(m.Kind))
+            {
+                // the row's sender and title are html too: a player's are shown as typed, as on the mail page
+                sender = MessengerController.Escape(ShownName(sender));
+                title = MessengerController.Escape(title);
+            }
+            rows.Add(new MailRow(m.Id, sender, title, DaysLeft(m, false), DaysLeft(m, true), m.IsRead, m.HasAttachment(), sel, IsAdMail(m), IsAdSoldOut(m), m.AdExpired(now)));
+        }
+        return rows;
     }
 
     /// <summary>SendMailMode0 (@0x1419e90d0): the list request (u8 0) while the movie is there, and no refresh due. Its second
@@ -560,9 +746,11 @@ public sealed class MailListController : UiController
     /// <summary>SendMailMode11 (@0x1419e6290): take what the mail holds, when it holds something (FUN_140690b80).</summary>
     void SendCollect(long id)
     {
-        if (Book.Find(id) is not { } m || !m.HasClaimable(ServerTime())) return;
-        Send(new MailCollectRequest(m.Id));                             // u8 0xb, i64 GetId
+        if (Waits || Book.Find(id) is not { } m || !m.HasClaimable(ServerTime())) return;
+        Ask(new MailCollectRequest(m.Id), () => AnyLeft(new[] { id }, Claimable));       // u8 0xb, i64 GetId
     }
+
+    bool Claimable(MailInfo m) => m.HasClaimable(ServerTime());
 
     /// <summary>
     /// FUN_1419e6410 (onRemove): no id gives box 0x23d; an expired ad mail goes at once (u8 0xd, count 1, the id); else
@@ -581,7 +769,7 @@ public sealed class MailListController : UiController
         {
             if (m.AdExpired(ServerTime()))
             {
-                Send(new MailDeleteRequest(new[] { m.Id }));
+                if (!Waits) AskDelete(new[] { m.Id });
                 return;
             }
             if (!IsAdSoldOut(m)) str = 0x236;
@@ -590,7 +778,7 @@ public sealed class MailListController : UiController
         var box = MessageBoxQueue.Create(1, Texts.Common(str), null, "");
         box.Args.Add(MailTexts.IdText(id));
         box.Callback = OnRemoveAnswer;
-        ShowBox(box);
+        Question(box);
     }
 
     /// <summary>HasLockedAttachment (@0x1419e74e0): an attachment not received whose item is locked
@@ -632,34 +820,40 @@ public sealed class MailListController : UiController
 
     static string Arg0(MessageBoxData d) => d.Args.Count > 0 ? d.Args[0] : "";     // FUN_141a02fd0(0, "")
 
+    // of a drawn window a question that was open while another request went out sends no second one, as its buttons do (Waits)
+
     /// <summary>SendMailMode13 (@0x1419e7c80): OK deletes the one mail (u8 0xd, count 1, GetId) unless an attachment is
     /// locked (box s_itemlock_mail_remove).</summary>
     bool OnRemoveAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
+        if (button != 0 || Native != null && Waits) return true;
         long id = unchecked((long)ReservedWords.ParseUInt64(Arg0(d)));
         if (HasLockedAttachment(id))
         {
             ShowBox(MessageBoxQueue.Create(0, Texts.CommonByKey("s_itemlock_mail_remove"), null, ""));
             return true;
         }
-        if (Book.Find(id) is { } m) Send(new MailDeleteRequest(new[] { m.Id }));
+        if (Book.Find(id) is { } m) AskDelete(new[] { m.Id });
         return true;
     }
+
+    void AskDelete(IReadOnlyList<long> ids) => Ask(new MailDeleteRequest(ids), () => AnyLeft(ids, static _ => true));
 
     /// <summary>SendMailMode18 (@0x1419e7640): OK marks the listed mails read (u8 0x12).</summary>
     bool OnReadListAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
-        Send(new MailReadListRequest(ParseMailIds(Arg0(d), false)));
+        if (button != 0 || Native != null && Waits) return true;
+        var ids = ParseMailIds(Arg0(d), false);
+        Ask(new MailReadListRequest(ids), () => AnyLeft(ids, static m => !m.IsRead));
         return true;
     }
 
     /// <summary>SendMailMode19 (@0x1419e77c0): OK takes what the listed mails hold (u8 0x13).</summary>
     bool OnReceiveListAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
-        Send(new MailCollectListRequest(ParseMailIds(Arg0(d), false)));
+        if (button != 0 || Native != null && Waits) return true;
+        var ids = ParseMailIds(Arg0(d), false);
+        Ask(new MailCollectListRequest(ids), () => AnyLeft(ids, Claimable));
         return true;
     }
 
@@ -669,7 +863,7 @@ public sealed class MailListController : UiController
     /// </summary>
     bool OnDeleteListAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
+        if (button != 0 || Native != null && Waits) return true;
         bool found = (d.ClickedTag ?? "").Contains("true", StringComparison.Ordinal);
         var ids = ParseMailIds(Arg0(d), !found);
         if (ids.Any(HasLockedAttachment))
@@ -677,7 +871,7 @@ public sealed class MailListController : UiController
             ShowBox(MessageBoxQueue.Create(0, Texts.CommonByKey("s_itemlock_mail_remove"), null, ""));
             return true;
         }
-        Send(new MailDeleteRequest(ids));
+        AskDelete(ids);
         return true;
     }
 
@@ -751,7 +945,7 @@ public sealed class MailListController : UiController
                         box.SetCheckbox0(Texts.Common(0x232), false);
                         box.Args.Add(ids);
                         box.Callback = OnDeleteListAnswer;
-                        ShowBox(box);
+                        Question(box);
                     }
                     else ShowIdsBox(Texts.Common(0x22e), ids, OnDeleteListAnswer);
                 }
@@ -864,7 +1058,8 @@ public sealed class MailListController : UiController
             LackMerat?.Invoke();
             return false;
         }
-        Send(new MailBuyAdRequest(mail.Id));
+        if (Waits) return true;
+        Ask(new MailBuyAdRequest(mail.Id), () => AnyLeft(new[] { mailId }, static m => m.AdSold == 0));
         return true;
     }
 
@@ -874,6 +1069,15 @@ public sealed class MailListController : UiController
         var box = MessageBoxQueue.Create(1, text, null, "");
         box.Args.Add(ids);
         box.Callback = answer;
+        Question(box);
+    }
+
+    MessageBoxData question;
+    /// <summary>One question at a time: the client puts a second box over the first for a second press.</summary>
+    void Question(MessageBoxData box)
+    {
+        if (MessageBoxQueue.Contains(question)) return;
+        question = box;
         ShowBox(box);
     }
 }

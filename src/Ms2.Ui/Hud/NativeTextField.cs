@@ -137,6 +137,8 @@ public sealed class NativeTextField
     /// losing the focus, and asks for it again with a tap.
     /// </summary>
     public int KeyboardVersion { get { if (typed) { typed = false; keyboard++; } return keyboard; } }
+    /// <summary>The player tapped the field and nothing else came of it: the on-screen keyboard is wanted.</summary>
+    public void AskKeyboard() => keyboard++;
     int keyboard;
     bool typed;      // a character came and the field has not said it took it
 

@@ -124,6 +124,11 @@ def main():
         res.append(check("an assembly without parallel fixtures is not checked", "Seq.Tests" not in out))
         put(root, "tests/Par.Tests/Fixtures.cs", "using NUnit.Framework;\nusing Prod;\n[NonParallelizable]\npublic class A { [Test] public void T() { Hooks.Sound = null; } }\npublic class B { [Test] public void T() { var x = Hooks.Mode; } }\n")
         rc, out = lint(root); res.append(check("a clean tree: rc 0", rc == 0 and "clean" in out))
+        put(root, "tests/Par.Tests/Parts.cs", "using NUnit.Framework;\nusing Prod;\npublic partial class A { [Test] public void U() { Hooks.Sound = null; } }\n")
+        put(root, "tests/Par.Tests/Fixtures.cs", "using NUnit.Framework;\nusing Prod;\n[NonParallelizable]\npublic partial class A { [Test] public void T() { Hooks.Sound = null; } }\n")
+        rc, out = lint(root); res.append(check("[NonParallelizable] on one part of a partial class holds for its other files", rc == 0))
+        put(root, "tests/Par.Tests/Fixtures.cs", "using NUnit.Framework;\nusing Prod;\npublic partial class A { [Test] public void T() { var x = Hooks.Mode; } }\n")
+        rc, out = lint(root); res.append(check("a partial class without it on any part is a hit", rc == 1 and "Parts.cs:3" in out))
         res.append(check("bad flag rc 2, no tests directory rc 2", lint(root, "--bogus")[0] == 2 and lint(os.path.join(root, "src"))[0] == 2))
     finally:
         shutil.rmtree(root, ignore_errors=True)

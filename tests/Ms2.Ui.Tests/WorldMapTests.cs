@@ -1149,6 +1149,18 @@ public partial class WorldMapTests
         return text;
     }
 
+    /// <summary>The numbers at the air taxi are those of the bag, counted by the tags the question counts by.</summary>
+    [Test]
+    [GameData]
+    public void TheMapIsToldTheBagsAirTaxiTickets()
+    {
+        var r = CashTaxiRig(true);
+        Assert.That((r.C.AirTaxiTickets, r.C.AdvancedAirTaxiTickets), Is.EqualTo((0, 0)));
+        r.Tickets[CashCall.AirTaxiTag] = 4;
+        r.Tickets[CashCall.AdvancedAirTaxiTag] = 2;
+        Assert.That((r.C.AirTaxiTickets, r.C.AdvancedAirTaxiTickets), Is.EqualTo((4, 2)));
+    }
+
     [Test]
     [GameData]
     public void OnCashTaxiRefusesInTheClientsOrder()

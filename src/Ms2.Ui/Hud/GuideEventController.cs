@@ -115,6 +115,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public void Process()
     {
         if (!Loaded) return;
+        HoldTips();
         ChooseMenuArrow();
         foreach (var a in arrows.Values) a.Push();          // vfunc_1 per arrow: updateArrow, or hideArrow when the lookup fails
         ArrangeBalloons();
@@ -182,6 +183,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         }
         tip = 0;
         tipQueue.Clear();
+        tipsHeld = false;
         guide = 0;
         expiry = 0;
         tutorialLine = summaryLine = 0;           // a Layout while hidden lays the emptied panes out unscaled
@@ -322,11 +324,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public void QueueOrShowTextTip(int entityId, int textId)
     {
         if (!Loaded) return;
-        if (IsTextTipShowing) tipQueue.Enqueue((entityId, textId));
+        if (tipsHeld || TipsWait() || IsTextTipShowing) tipQueue.Enqueue((entityId, textId));
         else
         {
             Host.Invoke(Host.Entity, "showTextTip", TipText(GetGuideText((uint)textId)));
-            tip = entityId;
+            (tip, tipText) = (entityId, textId);
             SystemSound?.Invoke(TextTipSound);
         }
     }
@@ -358,7 +360,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>AdvanceTextTip (@0x14195b600): the next queued tip, or the showing one closes.</summary>
     public void AdvanceTextTip(int id)
     {
-        if (id != 0 && tip != id) return;
+        if (id != 0 && tip != id)
+        {
+            if (tipsHeld || TipsWait()) DropWaiting(id);
+            return;
+        }
         if (tipQueue.Count != 0)
         {
             var (next, textId) = tipQueue.Dequeue();
@@ -371,6 +377,50 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             tip = 0;
         }
         lastTip = tip;
+    }
+
+    /// <summary>
+    /// DEVIATION from the client, for fingers: true while a page stands that the text tip would lie over (its words are tiny on a
+    /// phone, its close button too small for a finger, and it takes the taps of what is under it). The tips wait then: one that shows
+    /// is put away, a new one is queued, and one whose guide event ends meanwhile is dropped. The rest show once the page is gone.
+    /// </summary>
+    public Func<bool> TipsWait = static () => false;
+
+    /// <summary>How long the tips wait after the page: the guide steps every 250 ms (<see cref="GuideManager.Tick"/>), and the events
+    /// that end with the page take their tips along.</summary>
+    public const uint TipsWaitMs = 1000;
+
+    bool tipsHeld;
+    uint tipsHeldAt;                                // the last tick the page stood
+    int tipText;                                    // the showing tip's text id
+
+    void HoldTips()
+    {
+        if (TipsWait())
+        {
+            (tipsHeld, tipsHeldAt) = (true, NowMs());
+            if (tip == 0) return;
+            if (IsTextTipShowing)
+            {
+                var rest = tipQueue.ToArray();
+                tipQueue.Clear();
+                tipQueue.Enqueue((tip, tipText));
+                foreach (var t in rest) tipQueue.Enqueue(t);
+                Host.Invoke("removeTextTip");
+            }
+            tip = 0;
+        }
+        else if (tipsHeld && NowMs() - tipsHeldAt >= TipsWaitMs)
+        {
+            tipsHeld = false;
+            if (tipQueue.TryDequeue(out var next)) QueueOrShowTextTip(next.Id, next.TextId);
+        }
+    }
+
+    void DropWaiting(int id)
+    {
+        for (int i = tipQueue.Count; i > 0; i--)
+            if (tipQueue.Dequeue() is var t && t.Id != id) tipQueue.Enqueue(t);
     }
 
     /// <summary>IsTextTipShowing (@0x14195b8c0).</summary>
