@@ -1455,7 +1455,7 @@ public partial class HudScene : Node, IUiStageHost
         if (OptionShot("option category") is not { } c) return;
         if (c.Form is { } form)
         {
-            if (form.CurrentGroup?.Sheets.Where(s => s.Listed).ElementAtOrDefault(index) is { } sheet) form.Open(sheet);
+            if (form.CurrentGroup?.Sheets.Where(s => s.Listed).ElementAtOrDefault(index) is { } sheet) form.Open(sheet); // perf-ok: a picture option, once per run
             return;
         }
         var h = c.Host;
