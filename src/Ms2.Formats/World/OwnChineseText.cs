@@ -161,7 +161,6 @@ public static class OwnChineseText
         ["$s_ms2godot_setup_machine"] = "\u6B63\u5728\u4E3A\u672C\u673A\u7F16\u8BD1\u754C\u9762\u4EE3\u7801",
         ["$s_ms2godot_setup_layouts"] = "\u6B63\u5728\u8BFB\u53D6\u754C\u9762\u5E03\u5C40",
         ["$s_ms2godot_setup_images"] = "\u6B63\u5728\u8BFB\u53D6\u754C\u9762\u56FE\u7247",
-        ["$s_ms2godot_setup_npcs"] = "\u6B63\u5728\u51C6\u5907NPC\u52A8\u4F5C",
         ["$s_ms2godot_setup_players"] = "\u6B63\u5728\u51C6\u5907\u89D2\u8272\u52A8\u4F5C",
         ["$s_ms2godot_setup_lamps"] = "\u6B63\u5728\u8BFB\u53D6\u8DEF\u706F",
         ["$s_ms2godot_setup_done"] = "\u5B8C\u6210",

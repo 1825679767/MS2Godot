@@ -347,6 +347,7 @@ public sealed partial class KfAnimation
         if (g == null || g.IntOr("Num Keys", 0) == 0) return null;
         long it = g.Int("Interpolation");
         if (it != 1 && it != 2 && it != 3 && it != 5) throw new NotSupportedException("key interpolation " + it);
+        if (g["Keys"] is KeyRows rows) return KeyGroup(rows, it);
         var src = g.Structs("Keys");
         int n = src.Length, dim = 0;
         Keys keys = null;
@@ -367,6 +368,26 @@ public sealed partial class KfAnimation
             if (it == 3) { var c = k.Struct("TBC"); tbc[3 * i] = c.Float("t"); tbc[3 * i + 1] = c.Float("b"); tbc[3 * i + 2] = c.Float("c"); }
         }
         if (keys == null) return null;
+        return Finish(keys, it, tbc);
+    }
+
+    /// <summary><see cref="KeyGroup(NifStruct, Func{object, double[]})"/> of keys left in the file's bytes.</summary>
+    static Keys KeyGroup(KeyRows rows, long it)
+    {
+        int n = rows.Count, dim = (rows.Width - 1 - (it == 3 ? 3 : 0)) / (it == 2 ? 3 : 1);
+        var keys = new Keys { Dim = dim, Time = new float[n], V = new float[n * dim] };
+        if (it == 2 || it == 3) { keys.Fwd = new double[n * dim]; keys.Bwd = new double[n * dim]; }
+        var tbc = it == 3 ? new float[3 * n] : null;
+        for (int i = 0; i < n; i++)
+        {
+            keys.Time[i] = rows.At(i, 0);
+            for (int d = 0; d < dim; d++)
+            {
+                keys.V[i * dim + d] = rows.At(i, 1 + d);
+                if (it == 2) { keys.Fwd[i * dim + d] = rows.At(i, 1 + dim + d); keys.Bwd[i * dim + d] = rows.At(i, 1 + 2 * dim + d); }
+            }
+            if (it == 3) for (int k = 0; k < 3; k++) tbc[3 * i + k] = rows.At(i, 1 + dim + k);
+        }
         return Finish(keys, it, tbc);
     }
 
@@ -480,6 +501,34 @@ public sealed partial class KfAnimation
         public Keys[] Euler;
     }
 
+    /// <summary>Quaternion keys, with their tension, bias and continuity when they are TBC keys.</summary>
+    static (QuatKeys, float[]) RotationKeys(NifStruct[] qk, long rt)
+    {
+        var keys = new QuatKeys { Time = new float[qk.Length], Q = new float[4 * qk.Length] };
+        var tbc = rt == 3 ? new float[3 * qk.Length] : null;
+        for (int i = 0; i < qk.Length; i++)
+        {
+            keys.Time[i] = qk[i].Float("Time"); keys.Set(i, QuatOf(qk[i].Struct("Value")));
+            if (tbc != null) { var c = qk[i].Struct("TBC"); tbc[3 * i] = c.Float("t"); tbc[3 * i + 1] = c.Float("b"); tbc[3 * i + 2] = c.Float("c"); }
+        }
+        return (keys, tbc);
+    }
+
+    /// <summary><see cref="RotationKeys(NifStruct[], long)"/> of keys left in the file's bytes.</summary>
+    static (QuatKeys, float[]) RotationKeys(KeyRows rows, long rt)
+    {
+        int n = rows.Count;
+        var keys = new QuatKeys { Time = new float[n], Q = new float[4 * n] };
+        var tbc = rt == 3 ? new float[3 * n] : null;
+        for (int i = 0; i < n; i++)
+        {
+            keys.Time[i] = rows.At(i, 0);
+            for (int k = 0; k < 4; k++) keys.Q[4 * i + k] = rows.At(i, 1 + k);
+            if (tbc != null) for (int k = 0; k < 3; k++) tbc[3 * i + k] = rows.At(i, 5 + k);
+        }
+        return (keys, tbc);
+    }
+
     /// <summary>A keyed transform channel (NiTransformData keys, or the constant pose value when a channel has no keys).</summary>
     static void KeyedChannel(List<NifStruct> B, NifStruct v, long di, KfChannel ch, bool tOn, bool rOn, bool sOn)
     {
@@ -495,15 +544,8 @@ public sealed partial class KfAnimation
                 else
                 {
                     if (rt < 1 || rt > 5) throw new NotSupportedException("rotation key type " + rt);
-                    var qk = data.Structs("Quaternion Keys");
-                    var keysR = new QuatKeys { Time = new float[qk.Length], Q = new float[4 * qk.Length] };
-                    for (int i = 0; i < qk.Length; i++) { keysR.Time[i] = qk[i].Float("Time"); keysR.Set(i, QuatOf(qk[i].Struct("Value"))); }
-                    if (rt == 3)
-                    {
-                        d.RTbc = new float[3 * qk.Length];
-                        for (int i = 0; i < qk.Length; i++) { var c = qk[i].Struct("TBC"); d.RTbc[3 * i] = c.Float("t"); d.RTbc[3 * i + 1] = c.Float("b"); d.RTbc[3 * i + 2] = c.Float("c"); }
-                    }
-                    d.R = keysR; d.Rt = rt;
+                    (d.R, d.RTbc) = data["Quaternion Keys"] is KeyRows rows ? RotationKeys(rows, rt) : RotationKeys(data.Structs("Quaternion Keys"), rt);
+                    d.Rt = rt;
                 }
             }
             d.T = KeyGroup(data.TryGetValue("Translations", out var tg) ? tg as NifStruct : null, VecConv);

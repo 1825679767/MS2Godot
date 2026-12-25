@@ -33,7 +33,7 @@ public class FieldCharacterMaterialSweepTests
                 {
                     var a = m.ActiveMaterial;
                     if (a == null || a is "MS2StandardMaterial" or "MS2AlphaBoostMaterial" or "MS2GlassMaterial") continue;
-                    (rows ??= new()).Add((m.Name, a, m.TakesCharacterLight(), m.Tangents != null));
+                    (rows ??= new()).Add((m.Name, a, m.TakesCharacterLight(), m.HasTangents));
                 }
                 if (rows != null) found[archive + ":" + entry] = rows;
             });

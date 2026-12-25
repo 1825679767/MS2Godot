@@ -87,7 +87,7 @@ public sealed class ModelBuilder
     /// <summary>Archives searched (in order) for a texture file name.</summary>
     public string[] TextureArchives = { TextureArchive };
 
-    public ModelBuilder(NifSpec spec, PackSet packs) { this.spec = spec; this.packs = packs; }
+    public ModelBuilder(NifSpec spec, PackSet packs) { this.spec = spec; this.packs = packs; NativeMeshes.Start(); }
 
     /// <summary>The day and night cycle runs on the field this builder builds: only then do lamp materials take their night
     /// glow parameter (<see cref="ModelMesh.NightGlow"/>).</summary>
@@ -484,6 +484,24 @@ public sealed class ModelBuilder
         return own;
     }
 
+    /// <summary>A mesh of one face with no size, with the material, the marks and the kinds of arrays of <see cref="SharedMesh"/>'s
+    /// (<see cref="AnimBake.StandIns"/>).</summary>
+    internal ArrayMesh StandInMesh(ModelMesh m)
+    {
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = new Vector3[3];
+        arrays[(int)Mesh.ArrayType.TexUV] = new Vector2[3];
+        if (DetailOnUv2(m)) arrays[(int)Mesh.ArrayType.TexUV2] = new Vector2[3];
+        var mesh = new ArrayMesh();
+        using (arrays) mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        SpawnCost.Enter(SpawnCost.Part.Material);
+        mesh.SurfaceSetMaterial(0, BuildMaterial(m, false));
+        SpawnCost.Leave();
+        TagMaterialType(mesh, m);
+        return mesh;
+    }
+
     ArrayMesh KeptMesh(ModelMesh m)
     {
         if (keep == null) return OwnMesh(m);
@@ -720,9 +738,15 @@ public sealed class ModelBuilder
     /// field mesh drawn as no MultiMesh instance</param>
     public ArrayMesh BuildMesh(ModelMesh m, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null, Color? fieldColor = null)
     {
-        var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
+        // the character form of a mesh the engine read itself is made there, with no array of it here
+        var mesh = m.Geometry != null && !instanceColor && !vertexColor && effectMorph == null
+            ? NativeMeshes.Take(m, skin, uv2) : null;
+        if (mesh == null)
+        {
+            var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
+            mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
+        }
         SpawnCost.Enter(SpawnCost.Part.Material);
         mesh.SurfaceSetMaterial(0, BuildMaterial(m, instanceColor));
         SpawnCost.Leave();
@@ -870,7 +894,7 @@ public sealed class ModelBuilder
             // character_lit and field_lit's CHARACTER form read TANGENT/BINORMAL, so every surface they draw needs a tangent array (Godot warns otherwise).
             // Godot keeps the tangent and a handedness sign; it rebuilds the binormal as cross(normal, tangent) * sign.
             // Meshes without the NIF's tangent frame get a placeholder frame; their normal map and hair term stay off
-            // (SetCharacterLight gates both on m.Tangents).
+            // (SetCharacterLight gates both on m.HasTangents).
             var t = new float[nv * 4];
             for (int i = 0; i < nv; i++)
             {
@@ -1368,7 +1392,7 @@ public sealed class ModelBuilder
         // character_lit's (ModelMesh.VertexColors) for a character mesh
         sm.SetShaderParameter(ShaderParam.MatAlpha, m.MaterialAlpha);
         SetAlphaAnim(sm, m);
-        sm.SetShaderParameter(ShaderParam.VcSource, m.Colors == null ? 0 : field ? 1 : m.VertexColors.Any ? 2 : 0);
+        sm.SetShaderParameter(ShaderParam.VcSource, !m.HasColors ? 0 : field ? 1 : m.VertexColors.Any ? 2 : 0);
         sm.SetShaderParameter(ShaderParam.VcOpacity, field ? m.VertexColorsAmbDiff : m.VertexColors.Opacity);
         sm.SetShaderParameter(ShaderParam.AlphaTest, m.AlphaTests);
         sm.SetShaderParameter(ShaderParam.AlphaRef, m.AlphaTestRef);
@@ -1807,7 +1831,7 @@ public sealed class ModelBuilder
             var dark = m.Textures.TryGetValue("dark", out var darkName) ? Texture(darkName) : null;
             sm.SetShaderParameter(ShaderParam.HasDark, dark != null);
             if (dark != null) sm.SetShaderParameter(ShaderParam.DarkTex, dark);
-            sm.SetShaderParameter(ShaderParam.DarkUv2, m.Uvs1 != null);
+            sm.SetShaderParameter(ShaderParam.DarkUv2, m.HasUvs1);
             var decal = m.Textures.TryGetValue("decal0", out var decalName) ? Texture(decalName) : null;
             sm.SetShaderParameter(ShaderParam.HasDecal, decal != null);
             if (decal != null) sm.SetShaderParameter(ShaderParam.DecalTex, decal);
@@ -1819,9 +1843,9 @@ public sealed class ModelBuilder
             {
                 sm.SetShaderParameter(ShaderParam.DetailTex, detail);
                 sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial));
-                sm.SetShaderParameter(ShaderParam.DetailUv2, m.Uvs1 != null && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1);
+                sm.SetShaderParameter(ShaderParam.DetailUv2, m.HasUvs1 && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1);
             }
-            sm.SetShaderParameter(ShaderParam.HasVcolor, m.Colors != null);
+            sm.SetShaderParameter(ShaderParam.HasVcolor, m.HasColors);
             sm.SetShaderParameter(ShaderParam.VcolorAmbDiff, m.VertexColorsAmbDiff);
             sm.SetShaderParameter(ShaderParam.MatAlpha, m.MaterialAlpha);
             SetAlphaAnim(sm, m);
@@ -1988,7 +2012,7 @@ public sealed class ModelBuilder
     /// <summary>The hair tangent map character_lit reads (hair_tex): custom map 1 of a mesh drawn with
     /// MS2CharacterHairMaterial that has tangents.</summary>
     internal static string HairMap(ModelMesh m) =>
-        m.ActiveMaterial == "MS2CharacterHairMaterial" && m.Tangents != null ? "shader1" : null;
+        m.ActiveMaterial == "MS2CharacterHairMaterial" && m.HasTangents ? "shader1" : null;
 
     /// <summary>
     /// field_uv's uv_filter: per map (<see cref="FilterMaps"/> order) its filter mode (TexMap.Filter), 2 bits a map: 1 NEAREST,
@@ -2060,7 +2084,7 @@ public sealed class ModelBuilder
 
     /// <summary>Whether the mesh's standard detail map reads the second uv set (its map's UvSet 1), which its mesh then carries.</summary>
     internal static bool DetailOnUv2(ModelMesh m) =>
-        m.Uvs1 != null && HasStandardDetail(m) && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
+        m.HasUvs1 && HasStandardDetail(m) && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
 
     static string BlendModes(BlendForm blend, string state) =>
         $"{blend switch { BlendForm.Mix => "blend_mix", BlendForm.Add => "blend_add", _ => "blend_premul_alpha" }}, {state}";
@@ -2584,7 +2608,7 @@ public sealed class ModelBuilder
         sm.SetShaderParameter(ShaderParam.Skin, m.ActiveMaterial == "MS2CharacterSkinMaterial");
         // normal map and specular (on with an enabled NiSpecularProperty; the gloss map scales it; hair adds the
         // anisotropic term from its tangent map, custom map 1)
-        var normal = m.Tangents != null && m.Textures.TryGetValue("normal", out var nn) ? Texture(nn) : null;
+        var normal = m.HasTangents && m.Textures.TryGetValue("normal", out var nn) ? Texture(nn) : null;
         sm.SetShaderParameter(ShaderParam.HasNormal, normal != null);
         if (normal != null) sm.SetShaderParameter(ShaderParam.NormalTex, normal);
         sm.SetShaderParameter(ShaderParam.SpecularOn, m.SpecularOn && m.Specular != null);
@@ -2776,8 +2800,7 @@ public sealed class ModelBuilder
             // worker decoded for it (Stage) are taken in place of a read and decode here
             if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
             SpawnCost.Enter(SpawnCost.Part.Texture);
-            Texture2D made;
-            using (img) made = img == null ? null : ImageTexture.CreateFromImage(img);
+            Texture2D made = img == null ? null : TextureOf(img);
             SpawnCost.Leave();
             return made;
         });
@@ -2849,7 +2872,7 @@ public sealed class ModelBuilder
         }
         if (string.IsNullOrEmpty(entry) || !packs.Exists(archive, entry)) return true;
         if (preloads.Count >= PreloadSweepAt) SweepPreloads();
-        preloads[key] = System.Threading.Tasks.Task.Run(() => DecodeOffThread(archive, entry));
+        preloads[key] = System.Threading.Tasks.Task.Run(() => DecodeOffThread(archive, entry, true));
         Preloads++;
         return false;
     }
@@ -2915,12 +2938,35 @@ public sealed class ModelBuilder
         FindQuiet(fileName) is { Entry: not null } at ? DecodeOffThread(at.Archive, at.Entry) : null;
 
     /// <summary>A texture entry's pixels decoded on a worker, as <see cref="Dds"/> decodes them: the read off the gate, the
-    /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).</summary>
-    internal Image DecodeOffThread(string archive, string entry)
+    /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).
+    /// <paramref name="texture"/>: the pixels are drawn as a texture of their own (not a flipbook's frame); with
+    /// <see cref="NativeMeshes.On"/> the worker then makes that texture too and <see cref="Dds"/> finds it made.</summary>
+    internal Image DecodeOffThread(string archive, string entry, bool texture = false)
     {
         var bytes = packs.ReadRented(archive, entry, out int length, out bool rented);
-        try { lock (EngineCalls.Gate) return EngineCalls.Closed ? null : Decode(bytes.AsSpan(0, length), entry); }
+        try
+        {
+            if (!NativeMeshes.On) { lock (EngineCalls.Gate) return EngineCalls.Closed ? null : Decode(bytes.AsSpan(0, length), entry); }
+            if (!EngineCalls.Enter()) return null;
+            try
+            {
+                var img = Decode(bytes.AsSpan(0, length), entry);
+                if (img != null && texture) uploaded.AddOrUpdate(img, ImageTexture.CreateFromImage(img));
+                return img;
+            }
+            finally { EngineCalls.Leave(); }
+        }
         finally { if (rented) PackSet.Return(bytes); }
+    }
+
+    /// <summary>The textures workers made of the pixels they decoded (<see cref="DecodeOffThread"/>), for as long as the pixels wait.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, ImageTexture> uploaded = new();
+
+    /// <summary>The texture of decoded pixels, which are let go: the one a worker made of them already, or a new one.</summary>
+    static ImageTexture TextureOf(Image img)
+    {
+        using (img)
+            return uploaded.TryGetValue(img, out var made) && uploaded.Remove(img) ? made : ImageTexture.CreateFromImage(img);
     }
 
     Image Decode(string archive, string entry)

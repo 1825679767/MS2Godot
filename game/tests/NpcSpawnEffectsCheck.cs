@@ -47,7 +47,7 @@ public partial class NpcSpawnEffectsCheck : Node3D
     string keepXml;
     readonly List<(uint Id, ushort Lv, string Xml)> starts = new();
     Func<bool> covered;
-    bool baked, keepScene, workers = true;
+    bool keepScene, workers = true;
     NpcRow[] keepRows;
     int frames, arrivedFrame = -1, capped0, waits0;
     readonly List<(string Xml, int Handle, int Frame)> played = new(), gonePlayed = new();
@@ -61,10 +61,8 @@ public partial class NpcSpawnEffectsCheck : Node3D
 
     public override void _Ready()
     {
-        covered = NpcBakes.Covered;
-        NpcBakes.Covered = () => false;     // in play, after the loading screen
-        baked = Settings.BakedNpcAnimation;
-        Settings.BakedNpcAnimation = false;
+        covered = NpcLayer.Covered;
+        NpcLayer.Covered = () => false;     // in play, after the loading screen
         NifCache.Clear();
         var packs = PackSet.Shared(Settings.DataDir);
         var table = new NpcTable(packs);
@@ -249,8 +247,7 @@ public partial class NpcSpawnEffectsCheck : Node3D
         RemoteLayer.BuffEffectPlayed -= Played;
         try { npcs?.DropModelPrep(); NifCache.Clear(); }
         catch (Exception e) { fails.Add(e.ToString()); }
-        if (covered != null) NpcBakes.Covered = covered;
-        Settings.BakedNpcAnimation = baked;
+        if (covered != null) NpcLayer.Covered = covered;
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "npc spawn effects: ok" : $"npc spawn effects: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);

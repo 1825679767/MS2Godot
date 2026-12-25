@@ -1,6 +1,6 @@
 namespace Ms2.Formats.Model;
 
-/// <summary>What the character materials add to a mesh: their light and the dye step (kept out of the model reader, which the npc bake's version is pinned to).</summary>
+/// <summary>What the character materials add to a mesh: their light and the dye step (kept out of the model reader, whose version the players' bakes carry).</summary>
 public static class MeshDye
 {
     /// <summary>Whether the client lights the mesh with the character light: the material it draws with is of type 1-3

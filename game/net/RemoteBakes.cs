@@ -145,7 +145,7 @@ public sealed partial class RemoteBakes : Node
         this.packs = packs;
         this.builder = builder;
         spec = builder.Spec;
-        (store, config, build) = NpcBakes.Where(packs, spec, "Character");
+        (store, config, build) = Where(packs, spec);
         // the bodies' setup keys and seen keys, read on workers at the field's load: the first spawn takes them made.
         // Pool workers, not threads of their own (TaskCreationOptions.LongRunning): with those started here, at the field
         // load, the perf gate's first skill dialog open (after the load) read its largest atlas on the main thread
