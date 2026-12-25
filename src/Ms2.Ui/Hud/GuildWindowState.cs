@@ -365,7 +365,7 @@ public abstract class GuildWindowState : IGuildWindow
         if (Page == GuildPage.Storage && tab == 1) Tell("RequestStorageHistory");
     }
 
-    public void PickInvite() { if (CanInvite) Tell("onClickInviteMember"); }
+    public void PickInvite() { if (Free && CanInvite) Tell("onClickInviteMember"); }
     public void PickAttend() { if (Free) Tell("onClickAttend"); }
     public void PickDonate() { if (Free) Tell("onClickDonate"); }
     public void PickHouse() { if (Free) Tell("onClickEnterHouse"); }
@@ -491,7 +491,7 @@ public abstract class GuildWindowState : IGuildWindow
 
     /// <summary>The member's menu, at a place of the stage.</summary>
     public void PickMemberMenu(string name, double x, double y) => Tell("OnGuildMemberPopupMenu", x, y, name);
-    public void PickMemo() { if (Me is { } me) Tell("OnClickMemoButton", me.Name); }
+    public void PickMemo() { if (Free && Me is { } me) Tell("OnClickMemoButton", me.Name); }
 
     // ---- the master's page
 

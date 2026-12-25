@@ -143,7 +143,7 @@ public sealed partial class PhoneGuildWindow : PhoneGuildPages
         Kit.ButtonRow(Bar.Parts, "title bar", box, new PhoneKit.Cell[]
         {
             new("house", T("$s_guild_main_join_house"), Guild.PickHouse, Wait), new("donate", T("$s_guild_main_donate"), Guild.PickDonate, Wait),
-            new("invite", T("$s_guild_main_invite"), Guild.PickInvite, Why(Guild.CanInvite, false)), new("mail", T("$s_guild_main_guild_mail"), Guild.PickMail, Why(Guild.CanMail, false)),
+            new("invite", T("$s_guild_main_invite"), Guild.PickInvite, Why(Guild.CanInvite)), new("mail", T("$s_guild_main_guild_mail"), Guild.PickMail, Why(Guild.CanMail, false)),
             new("attend", T("$s_guild_main_attend"), Guild.PickAttend, Wait, Look: Guild.AttendOpen ? PhoneLook.Yellow : PhoneLook.Grey),
         }, M.Big);
     }

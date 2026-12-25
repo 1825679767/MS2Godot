@@ -252,7 +252,7 @@ public sealed partial class PhoneGuildWindow
         string name = m.Name;
         int top = Head(name, Plain(m.Info), m.Photo, key: name, gray: m.Offline);
         var menu = new PhoneKit.Cell("menu", More, Menu((x, y) => Guild.PickMemberMenu(name, x, y)), Look: PhoneLook.Yellow);
-        int bottom = LastRow(name, m.Me ? [new("memo", Own("memo"), Guild.PickMemo), menu] : [menu]);
+        int bottom = LastRow(name, m.Me ? [new("memo", Own("memo"), Guild.PickMemo, Wait), menu] : [menu]);
         var t = Beside(top, bottom);
         Facts(ref t, m);
         if (m.Location.Length > 0) t.Say(Plain(m.Location), Soft);

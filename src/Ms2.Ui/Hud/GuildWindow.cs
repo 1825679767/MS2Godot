@@ -246,7 +246,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         if (!InGuild) return;
         Add(f, GuildSpot.EnterHouse, 0, 19, 667, 140, 32, "GuildDialog_EnterHouseButton", "$s_guild_main_join_house", asks: true);
         Add(f, GuildSpot.Donate, 0, 171, 667, 140, 32, "GuildDialog_DonateButton", "$s_guild_main_donate", asks: true);
-        Add(f, GuildSpot.Invite, 0, 322, 667, 140, 32, "GuildDialog_InviteButton", "$s_guild_main_invite", CanInvite);
+        Add(f, GuildSpot.Invite, 0, 322, 667, 140, 32, "GuildDialog_InviteButton", "$s_guild_main_invite", CanInvite, asks: true);
         Add(f, GuildSpot.Mail, 0, 473, 667, 140, 32, "GuildDialog_MailButton", "$s_guild_main_guild_mail", CanMail);
         Add(f, GuildSpot.Attend, 0, 624, 667, 140, 32, "GuildDialog_AttendButton", "$s_guild_main_attend", asks: true);
     }
@@ -355,7 +355,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
             var m = Members[i];
             if (m.Memo.Length == 0 && !m.Me) return;
             double x = Math.Min((m.Master ? 98 : 62) + NameWidth(Page, m.Name) + 4, MemoEnd);
-            InRow(GuildSpot.Memo, i, x, 7, 24, 25, MemoSign, selected: m.Memo.Length > 0);
+            InRow(GuildSpot.Memo, i, x, 7, 24, 25, MemoSign, selected: m.Memo.Length > 0, asks: true);
         });
     }
     /// <summary>The memo's sign stands before the place of the member's map.</summary>

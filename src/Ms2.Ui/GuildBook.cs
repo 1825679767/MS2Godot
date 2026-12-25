@@ -765,7 +765,7 @@ public sealed class GuildBook
         if (Houses?.Get(HouseLevel, HouseTheme) is not { } house) return false;
         if (FieldId() is int field && (uint)field == house.FieldId) return NoticeKey("s_common_cant_move_from_here");
         if (!FieldHomeReturnable() && !InHomeField()) return NoticeKey("s_common_cant_move_from_here");
-        Send(new GuildHouseEnterRequest());
+        Ask(new GuildHouseEnterRequest());
         return true;
     }
 

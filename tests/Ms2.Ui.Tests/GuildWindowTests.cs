@@ -101,11 +101,11 @@ public class GuildWindowTests
         public void Refuse() => Answer(new GuildMessage(0x4f) { ErrorKind = 1, ErrorCode = 1 });
         public string[] TakeTold() { var t = Told.ToArray(); Told.Clear(); return t; }
         public IOutPacket[] TakeSent() { var t = Sent.ToArray(); Sent.Clear(); return t; }
-        public void Say(int button)
+        public void Say(int button, string typed = null)
         {
             var b = Boxes.Single();
             Boxes.Clear();
-            if (b.Callback is { } answer) answer(button, b); else b.Listener.OnMessageBox(null, button, b.Extra);
+            if (b.Callback is { } answer) answer(button, b); else b.Listener.OnMessageBox(null, button, typed == null ? b.Extra : b.Extra + "," + typed);
         }
     }
 
@@ -210,6 +210,115 @@ public class GuildWindowTests
             ask(b);
             Assert.That(b.Boxes, Has.Count.EqualTo(1), what + ": can be asked again");
         }
+    }
+
+    /// <summary>A master's guild that can pay for everything: the player's own tables, every skill, event and request there is.</summary>
+    static GuildBook RichGuild(Action<GuildInfo> change = null)
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        bool Available(System.Xml.Linq.XElement e) => FeatureElements.IsAvailable(packs, e);
+        var b = Guild(true);
+        (b.SkillTable, b.Events, b.Houses, b.Npcs) = (new GuildSkillTable(packs, Available), new GuildEventTable(packs, Available), new GuildHouseTable(packs, Available), new GuildNpcTable(packs, Available));
+        (b.LevelByExp, b.Level, b.LocalPlayer, b.FeatureEnabled) = (_ => 99, () => 50, () => (false, false), _ => true);
+        b.Mesos = () => int.MaxValue;
+        var info = b.Info;
+        (info.Fund, info.EventFund, info.HouseLevel, info.HouseTheme, info.CreateTime) = (int.MaxValue, int.MaxValue, 1, 1, 1_600_000_000);
+        foreach (int id in b.SkillTable.GuildSkillIds().Concat(b.SkillTable.PersonalSkillIds())) info.Skills.Add(new GuildSkillState(id, 1, 0));
+        foreach (int id in b.Events.Ids()) info.CustomEvents.Add((id, 0));
+        change?.Invoke(info);
+        b.Apply(new GuildMessage(0) { GuildId = 7, Info = info });
+        b.Apply(new GuildMessage(0x55) { GuildRequests = Enumerable.Range(0, 3).Select(i => new GuildJoinRequestForGuild { Id = 900 + i, GuildId = 7, CharId = 300 + i, Name = "Asks" + i, JobCode = 10, Level = 20, Time = 1_700_000_000 }).ToList() });
+        return b;
+    }
+
+    static GuildBook Seeking()
+    {
+        var b = Outside();
+        (b.Level, b.Mesos, b.Property, b.LevelByExp) = (() => 50, () => 1_000_000, _ => new GuildProperty(100_000, 4, 60), _ => 3);
+        return b;
+    }
+
+    /// <summary>The first button of its kind that can be clicked.</summary>
+    static void First(Box b, GuildSpot spot)
+    {
+        int row = Enumerable.Range(0, 12).FirstOrDefault(i => b.Enabled(spot, i), -1);
+        if (row >= 0) b.Click(spot, row);
+    }
+
+    // the button, what is typed in its question (null: it does not ask), and what it sends
+    static IEnumerable<(string What, Func<GuildBook> Of, GuildPage Page, Action<Box> Do, string Asks, Type Sends)> Sending()
+    {
+        yield return ("attend", () => Guild(false), GuildPage.Info, b => b.Click(GuildSpot.Attend), null, typeof(GuildAttendRequest));
+        yield return ("enter the house", () => RichGuild(), GuildPage.Info, b => b.Click(GuildSpot.EnterHouse), null, typeof(GuildHouseEnterRequest));
+        yield return ("use a skill", () => RichGuild(), GuildPage.Skill, b => First(b, GuildSpot.UseSkill), "", typeof(GuildSkillUseRequest));
+        yield return ("raise a skill", () => RichGuild(), GuildPage.Skill, b => First(b, GuildSpot.UpgradeSkill), "", typeof(GuildSkillUpgradeRequest));
+        yield return ("use a skill of one's own", () => RichGuild(), GuildPage.MemberSkill, b => First(b, GuildSpot.UseSkill), "", typeof(GuildPersonalSkillUseRequest));
+        yield return ("raise a skill of one's own", () => RichGuild(), GuildPage.MemberSkill, b => First(b, GuildSpot.UpgradeSkill), "", typeof(GuildSkillUpgradeRequest));
+        yield return ("open an event", () => RichGuild(), GuildPage.Event, b => First(b, GuildSpot.Event), null, typeof(GuildEventOpenRequest));
+        yield return ("join an event", () => RichGuild(i => { for (int e = 0; e < i.CustomEvents.Count; e++) i.CustomEvents[e] = (i.CustomEvents[e].Id, 1_700_000_000); }), GuildPage.Event, b => First(b, GuildSpot.Event), null, typeof(GuildEventJoinRequest));
+        yield return ("raise a helper", () => RichGuild(), GuildPage.House, b => { b.W.PickInner(1); First(b, GuildSpot.Npc); }, "", typeof(GuildNpcUpgradeRequest));
+        yield return ("take a member in", () => RichGuild(), GuildPage.Accept, b => b.Click(GuildSpot.Accept, 1), null, typeof(GuildRespondRequest));
+        yield return ("turn someone away", () => RichGuild(), GuildPage.Accept, b => b.Click(GuildSpot.Reject, 1), null, typeof(GuildRespondRequest));
+        yield return ("ask to join", Seeking, GuildPage.Join, b => b.Click(GuildSpot.Join, 1), null, typeof(GuildJoinRequestSend));
+        yield return ("found a guild", Seeking, GuildPage.Create, b => b.Click(GuildSpot.Create), "Maple", typeof(GuildCreateRequest));
+        yield return ("invite", () => RichGuild(), GuildPage.Info, b => b.Click(GuildSpot.Invite), "Friend", typeof(GuildInviteRequest));
+        yield return ("notice", () => RichGuild(), GuildPage.Info, b => b.Click(GuildSpot.ChangeNotice), "Hello", typeof(GuildTextRequest));
+        yield return ("memo", () => RichGuild(), GuildPage.Member, b => b.Click(GuildSpot.Memo), "Back soon", typeof(GuildMemoRequest));
+    }
+
+    /// <summary>Every other button that sends something: no sends nothing, yes sends once, the second click of a double click nothing, and a
+    /// refusal or an answer that does not come lets it be clicked again.</summary>
+    [Test, GameData]
+    public void EveryButtonSendsItsRequestOnce()
+    {
+        var wrong = new List<string>();
+        foreach (var (what, of, page, act, asks, sends) in Sending())
+        {
+            var guild = of();
+            var b = new Box(guild, before: c => { c.EffectIcon = (_, _) => "x.png"; c.EffectText = (_, _, what) => what; c.FieldCapacity = _ => 50; c.Events = guild.Events; });
+            uint tick = 10_000;
+            var said = new List<string>();
+            b.Book.TickMs = () => tick;
+            b.Book.Notice += (text, _, _) => said.Add(text);
+            if (b.W.Page != page) b.Tab(page);
+            if (page == GuildPage.Join)
+                b.Book.Apply(new GuildMessage(0x57) { SearchCount = 2, Results = Enumerable.Range(0, 2).Select(i => new GuildSearchEntry { GuildId = 50 + i, Name = "Guild" + i, MemberCount = 5, Capacity = 60, MasterId = 70 + i, MasterName = "Master" + i }).ToList() });
+            b.TakeSent();
+            foreach (string end in new[] { "refused", "no answer", "refused again" })
+            {
+                tick += 2000;   // some are sent at most once a second
+                if (asks != null)
+                {
+                    act(b);
+                    if (!Is(b.Boxes.Count, 1, "questions")) break;
+                    b.Say(1);
+                    Is(b.TakeSent().Length, 0, "sent after no");
+                }
+                act(b);
+                if (asks != null)
+                {
+                    Is(b.TakeSent().Length, 0, "sent before the answer");
+                    if (!Is(b.Boxes.Count, 1, "questions after no")) break;
+                    b.Say(0, asks.Length > 0 ? asks : null);
+                }
+                if (!Is(string.Join(" ", b.TakeSent().Select(p => p.GetType().Name)), sends.Name, "sent")) break;
+                Is(b.W.Waiting, true, "waits");
+                act(b);
+                Is((b.TakeSent().Length, b.Boxes.Count), (0, 0), "clicked while it waits");
+                if (end == "no answer") { b.Ms += GuildBook.WaitMs + 1; b.Book.Update(); }
+                else b.Refuse();
+                Is(b.W.Waiting, false, "still waits");
+                b.Boxes.Clear();
+
+                bool Is<T>(T got, T want, string of)
+                {
+                    bool same = EqualityComparer<T>.Default.Equals(got, want);
+                    if (!same) wrong.Add($"{what}, {end}: {of} {got}, not {want} ({string.Join(" ", said)})");
+                    return same;
+                }
+            }
+        }
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
     }
 
     [Test, GameData]
