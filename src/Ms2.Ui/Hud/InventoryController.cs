@@ -1908,14 +1908,16 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return false;
     }
 
+    /// <summary><see cref="CanRegisterToBlackMarket"/> without its notice and box.</summary>
+    public bool BlackMarketTakes(Item item) => item != null && Model != null && ItemTradeRules.NotLocked(item, Now, out _) && ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _);
+
     /// <summary>The id of the first item on the shown tab that <see cref="CanRegisterToBlackMarket"/> takes (a scripted run's pick); 0 for none.
     /// The items it passes over raise no notice and no lock box: nobody clicked them.</summary>
     public int FirstRegisterableItemId()
     {
         if (View == null || Model == null) return 0;
         for (int i = 0; i < slotCount; i++)
-            if (ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item && ItemTradeRules.NotLocked(item, Now, out _)
-                && ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _)) return e.Id;
+            if (ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item && BlackMarketTakes(item)) return e.Id;
         return 0;
     }
 

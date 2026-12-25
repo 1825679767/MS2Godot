@@ -279,8 +279,8 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
     /// <summary>A text without markup, for the calls that read markup.</summary>
     static string Marked(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
 
-    /// <summary>A one-line text at its own place, or smaller and in the middle of its field when it is wider than that. Larger letters stay
-    /// halfway down the line they have at their own size, beside what they name.</summary>
+    /// <summary>A one-line text at its own place, smaller when it is wider than its field. Letters of another size stay halfway down the line
+    /// they have at their own, beside what they name.</summary>
     void DrawFitted(DrawLayer l, PictureText t, string s, Vector2 at)
     {
         float room = t.Rect.Size.X - 4;
@@ -506,7 +506,7 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         if (win.Setup.PriceWords) DrawRich(sale, Field(Sheet, "m_totalpriceNumberString"), win.Told(MarketText.PriceWords), SheetAt, shrinks: true);
         DrawLabel(sale, Field(Sheet, "m_textMaxPrice"), assets.Str("$s_blackmarket_max_sell_price"), SheetAt + up);
         Number("m_maxPrice", win.Sale?.MaxPrice ?? assets.Str("$s_blackmarket_max_sell_price_default"), up);
-        DrawLow(sale, Field(Sheet, "m_noticeFee"), win.Setup.Fee, SheetAt);
+        DrawLow(sale, Field(Sheet, "m_noticeFee"), win.Told(MarketText.Fee), SheetAt);
 
         void Number(string child, string s, Vector2 moved = default) => DrawRich(sale, Field(Sheet, child), s, SheetAt + moved, shrinks: true);
     }

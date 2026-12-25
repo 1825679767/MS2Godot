@@ -238,4 +238,65 @@ public partial class BlackMarketWindowTests
         Assert.That((r.Boxes.Count, r.Sent.Count), Is.EqualTo((0, 0)));
         Assert.That(r.Shown, Has.Some.Contains("s_blackmarket_error_purchase_count"));
     }
+
+    [Test, GameData]
+    public void TheCounterHoldsWhatTheBagHolds()
+    {
+        var r = new Rig();
+        long uid = r.LayOut(30);
+        r.Type(MarketField.Price, "5000"); r.Type(MarketField.Amount, "20");
+        r.Bag[0].SetCountClamped(8);
+        r.C.BagChanged(uid);
+        r.Pass(100);
+        Assert.That((r.W.Sale?.Count, r.W.Pieces, r.W.PriceEach, r.Shown.Count), Is.EqualTo(((int?)8, 8, 5000L, 0)));
+        r.Locked.Add(uid);
+        r.C.BagChanged(uid);
+        r.Pass(100);
+        Assert.That((r.W.Sale, r.Shown.Count), Is.EqualTo(((MarketSale)null, 0)), "locked: off the counter, without a word");
+        r.Locked.Clear();
+        r.W.PickTab(false);
+        r.LayOut(5);
+        r.Bag.RemoveAt(1);
+        r.C.BagChanged(0);
+        r.Pass(100);
+        Assert.That(r.W.Sale, Is.Null, "used up");
+    }
+
+    [Test, GameData]
+    public void TheNewestOwnGoodsStayOnTop()
+    {
+        var r = new Rig();
+        BlackMarketProduct P(long id, long listed) { var p = r.Product(id, seller: 77); return new() { Id = id, Count = 1, UnitPrice = 1000, ListedTime = listed, ExpireTime = 100, ItemId = p.ItemId, SellerAccountId = 77, Item = p.Item }; }
+        r.Own(P(1, 10), P(2, 11));
+        r.W.PickTab(true);
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnAdded(P(3, 12)) { Mode = 2 });
+        long[] before = { r.W.IdAt(0), r.W.IdAt(1), r.W.IdAt(2) };
+        r.Own(P(1, 10), P(2, 11), P(3, 12));
+        Assert.That((before, new[] { r.W.IdAt(0), r.W.IdAt(1), r.W.IdAt(2) }), Is.EqualTo((new[] { 3L, 2, 1 }, new[] { 3L, 2, 1 })));
+    }
+
+    [Test, GameData]
+    public void TheFeeIsTheOneOfNow()
+    {
+        var r = new Rig(x => x.Book.Common = id => id == 0x92a ? "{0}|{1}|{2}|{3}" : $"#{id:x}");
+        r.LayOut(3);
+        string before = r.W.Told(MarketText.Fee);
+        r.Book.FeeDiscountRate = () => 100;
+        r.LayOut(4);
+        Assert.That((before.Split('|')[1], r.W.Told(MarketText.Fee).Split('|')[1]), Is.EqualTo(("5", "1")));
+    }
+
+    [Test, GameData]
+    public void TheCounterStaysLaidOutBehindTheSearch()
+    {
+        var r = new Rig();
+        r.C.CanRegister = _ => true;
+        long uid = r.LayOut(30);
+        r.Type(MarketField.Price, "5000"); r.Type(MarketField.Amount, "3");
+        r.W.PickTab(false);
+        var filled = r.W.Fill;
+        r.Replace();
+        r.W.Fill = filled;
+        Assert.That((r.W.Page, r.W.Sale?.Uid, r.W.PriceEach, r.W.Pieces), Is.EqualTo((0, (long?)uid, 5000L, 3)));
+    }
 }

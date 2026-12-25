@@ -102,7 +102,7 @@ public sealed partial class PhoneMarketWindow
         }
         First(Flat(T("$s_blackmarket_price_in_shop")).Trim('(', ')'), State.ReferencePrice);
         First(Flat(T("$s_blackmarket_max_sell_price")).Trim('(', ')'), sale.MaxPrice);
-        foreach (var l in PhoneMarkup.Plain(State.Setup.Fee, PhoneKit.OnCell, PhoneLineKind.Main)) sheet.Lines.Insert(at++, l);
+        foreach (var l in PhoneMarkup.Plain(State.Told(MarketText.Fee), PhoneKit.OnCell, PhoneLineKind.Main)) sheet.Lines.Insert(at++, l);
         int top = LayHead(), bottom = FootTop - M.Gap;
         bottom = LayPrice(bottom, "total", T("$s_blackmarket_sell_totalprice"), PhoneBagWindow.MesoPicture, null, State.Total, false, PhoneKit.Yellow);
         if (State.Setup.PriceWords)

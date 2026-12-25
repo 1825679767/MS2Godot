@@ -21,6 +21,7 @@ public partial class BlackMarketWindowTests
         public readonly List<MessageBoxData> Boxes = new();
         public readonly List<string> Shown = new();
         public readonly List<Item> Bag = new();
+        public readonly HashSet<long> Locked = new();
         public readonly BlackMarketDialogController C;
         public readonly GameTables Tables;
         public readonly ItemData Data;
@@ -49,7 +50,7 @@ public partial class BlackMarketWindowTests
             {
                 MesoBook = Meso, ShowBox = Boxes.Add, ShowText = t => Shown.Add("box " + t), Notice = t => Shown.Add("notice " + t),
                 ShowTerms = (_, _, _, cb) => { Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb }); return Boxes[^1]; },
-                CloseBox = b => Boxes.Remove(b),
+                CloseBox = b => Boxes.Remove(b), StaysRegistrable = i => !Locked.Contains(i.Uid),
                 AgreeTerms = _ => { }, ServerTime = () => Now, OwnAccountId = () => 77, Table = Tables.BlackMarket, Milliseconds = () => Ms,
                 FeatureEnabled = id => id is 0x15 or 0xf3 or 0x2e,
             };
@@ -190,10 +191,11 @@ public partial class BlackMarketWindowTests
         var r = new Rig();
         r.Own(r.Product(1, seller: 77), r.Product(2, seller: 77));
         r.W.PickTab(true);
-        r.Down(Rig.RowButton(0));
+        r.Down(Rig.RowButton(1));
         r.Own(r.Product(2, seller: 77));
-        var b = Rig.RowButton(0);
+        var b = Rig.RowButton(1);
         r.W.MouseUp(b.Item1 + 5, b.Item2 + 5, false);
+        b = Rig.RowButton(0);
         Assert.That((r.W.GoodsAt(0).Id, r.Boxes.Count, r.Take().OfType<BlackMarketCancelRequest>().Count()), Is.EqualTo((2L, 0, 0)), "other goods came under the mouse");
         r.Click(b);
         Assert.That(r.Boxes, Has.Count.EqualTo(1), "a new press is for them");

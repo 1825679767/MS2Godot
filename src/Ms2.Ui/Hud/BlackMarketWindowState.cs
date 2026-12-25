@@ -411,11 +411,11 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
     }
 
     /// <summary>All the player filled in, for another view of the same window.</summary>
-    public sealed record Filled(string[] Texts, int[] Picks, bool Details, string SortColumn, bool SortUp, bool LevelUp, bool PriceUp, int MesoFrom, int MesoTo, int MesoUnit, long Sale);
+    public sealed record Filled(string[] Texts, int[] Picks, bool Details, string SortColumn, bool SortUp, bool LevelUp, bool PriceUp, int MesoFrom, int MesoTo, int MesoUnit, long Sale, int[] Pages);
 
     public Filled Fill
     {
-        get => new((string[])texts.Clone(), (int[])picks.Clone(), Details, SortColumn, SortUp, levelUp, priceUp, MesoFrom, MesoTo, MesoUnit, Sale?.Uid ?? 0);
+        get => new((string[])texts.Clone(), (int[])picks.Clone(), Details, SortColumn, SortUp, levelUp, priceUp, MesoFrom, MesoTo, MesoUnit, Sale?.Uid ?? 0, (int[])firstPage.Clone());
         set
         {
             if (value == null) return;
@@ -428,13 +428,14 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
             int units = Math.Max(0, Setup.SearchUnits.Count - 1);
             (MesoFrom, MesoTo, MesoUnit) = (Math.Min(value.MesoFrom, units), Math.Min(value.MesoTo, units), Math.Min(value.MesoUnit, Math.Max(0, Setup.SaleUnits.Count - 1)));
             for (var f = MarketField.Name; f <= MarketField.SocketMax; f++) Put(f, value.Texts[(int)f]);
-            if (value.Sale != 0 && Page == 1 && Actions?.LayOutItem(value.Sale) == true)
+            if (value.Sale != 0 && Actions?.LayOutItem(value.Sale) == true)
             {
                 Enter(MarketField.Amount, value.Texts[(int)MarketField.Amount]);
                 Enter(MarketField.Price, value.Texts[(int)MarketField.Price]);
             }
             Put(MarketField.MesoPrice, value.Texts[(int)MarketField.MesoPrice]);
             Actions?.MesoSaleChanged();
+            foreach (int own in OwnPages) firstPage[own] = Math.Clamp(value.Pages[own], 0, Math.Max(0, (CountOf(own) - 1) / PageRows));
             names = Array.Empty<string>();
             PageChanged();
             Mark(MarketDirty.All);
@@ -498,6 +499,7 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
     IReadOnlyList<MarketGoods> own = Array.Empty<MarketGoods>();
     IReadOnlyList<MarketMesos> ownMesos = Array.Empty<MarketMesos>(), saleMesos = Array.Empty<MarketMesos>();
     readonly int[] firstPage = new int[5];
+    static readonly int[] OwnPages = { 1, 3 };
 
     public void SetOwnGoods(IReadOnlyList<MarketGoods> goods) { own = goods; Changed(1); }
     public void SetMesos(bool own, IReadOnlyList<MarketMesos> rows)
@@ -607,7 +609,7 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
         Priced();
         Mark(MarketDirty.Sale | MarketDirty.Motion);
         RowsChanged();
-        if (sale != null && Page == 1 && AsksPriceAtOnce) Focus(MarketField.Price, true);
+        if (sale != null && !same && Page == 1 && AsksPriceAtOnce) Focus(MarketField.Price, true);
     }
 
     /// <summary>The price is asked for as soon as an item lies on the counter; not where that would bring up a keyboard over it.</summary>

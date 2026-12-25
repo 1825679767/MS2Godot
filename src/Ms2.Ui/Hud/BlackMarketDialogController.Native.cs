@@ -26,6 +26,10 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         return true;
     }
 
+    bool bagMoved;
+    /// <summary>An item of the bag came, went or changed (0: any of them).</summary>
+    public void BagChanged(long uid) { if (register.LaidOut is { } sale && (uid == 0 || uid == sale.Uid)) bagMoved = true; }
+
     bool Usable => Native != null && !Down && !CloseAsked;
 
     void StartNative()
@@ -35,7 +39,7 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
             LevelCap = LevelCap(), Sockets = FeatureEnabled(0x2e), Mesos = FeatureEnabled(0x15), PriceWords = FeatureEnabled(0xc5),
             OneMesoUnit = FeatureEnabled(0xf4) && Units.Count == 1, MesoHelp = FeatureEnabled(0xf4),
             MinPrice = Book.SellMinPrice(), MaxPrice = Book.SellMaxPrice(),
-            PriceTooltip = ClientFormat.Format(Common(0x94a), Grp(Book.SellMinPrice()), Grp(Book.SellMaxPrice())), Fee = register.FeeText(),
+            PriceTooltip = ClientFormat.Format(Common(0x94a), Grp(Book.SellMinPrice()), Grp(Book.SellMaxPrice())),
             PriceIcon = IconHtml(BuyPayType), ProfitIcon = IconHtml(ProfitCurrency),
             SearchUnits = Units.Select(u => KeyFormat("s_mesoMarket_sellMesoText", NumberWord(u))).ToList(),
             SaleUnits = FeatureEnabled(0xf4) && Units.Count == 1 ? new List<string> { Grp(Units[0]) } : Units.Select(u => KeyFormat("s_mesoMarket_sellMeso_dropdownItem", NumberWord(u))).ToList(),
@@ -179,7 +183,7 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
     void IBlackMarketActions.PriceTyped(long total) { if (Usable) register.PriceTyped(total); }
     void IBlackMarketActions.Register(long uid, long price, int count) { if (Usable && curPage == 1 && !Locked) register.OnClickRegister(uid, price, count); }
     void IBlackMarketActions.LayOut(string slotBinding) { if (Usable && curPage == 1) register.LayOut(SlotItemUid(slotBinding)); }
-    bool IBlackMarketActions.LayOutItem(long uid) => Usable && curPage == 1 && register.LayOut(uid);
+    bool IBlackMarketActions.LayOutItem(long uid) => Usable && register.LayOut(uid);
     void IBlackMarketActions.ClearSale() { if (Usable) register.ClearSale(); }
     void IBlackMarketActions.SearchMesos(int from, int to) { if (Usable && curPage is 2 or 4) (curPage == 4 ? mesoSingle : mesoSearch).SearchUnits(from, to); }
     void IBlackMarketActions.PickMesos(long id) { if (Usable && curPage >= 2 && !Locked) OnCallback("OnClickListItem", new object[] { ((ulong)id).ToString(System.Globalization.CultureInfo.InvariantCulture) }); }
@@ -357,6 +361,14 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
             d.Native.SetNotice(1, rows.Count > 0 ? MarketNotice.None : MarketNotice.Own);
         }
 
+        /// <summary>The bag is another one: what lies on the counter is what the bag holds of it now, or nothing.</summary>
+        public void CheckLaidOut()
+        {
+            if (LaidOut == null) return;
+            if (d.Book.FindItem(LaidOut.Uid) is { } item && d.StaysRegistrable(item)) LayOut(item);
+            else ClearSale();
+        }
+
         public bool LayOut(long uid)
         {
             if (Registrable(uid) is not { } item) return false;
@@ -370,6 +382,7 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
             ItemSlot.Build(slot, item, true, 0x4415, d.Model, d.Model.ItemSlotSources);
             string known = IsSame(item.ItemId, item.Rarity) && regPrice != 0 ? Grp(regPrice) : "";
             LaidOut = new MarketSale(item.Uid, d.ColoredName(item), (int)Math.Min(item.Count, int.MaxValue), known, Grp(d.Book.SellMaxPrice()), slot);
+            d.Native.SetText(MarketText.Fee, FeeText());     // a fee sale may have begun or ended since
             d.Native.SetSale(LaidOut);
             SelectItem(item);
         }

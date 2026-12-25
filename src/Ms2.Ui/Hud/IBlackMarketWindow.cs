@@ -61,14 +61,14 @@ public sealed record MarketSetup
     public int LevelCap = 99;
     public bool Sockets, Mesos, OneMesoUnit, MesoHelp, PriceWords;
     public long MinPrice, MaxPrice;
-    public string PriceTooltip = "", Fee = "", PriceIcon = "", ProfitIcon = "";
+    public string PriceTooltip = "", PriceIcon = "", ProfitIcon = "";
     public IReadOnlyList<string> SearchUnits = Array.Empty<string>(), SaleUnits = Array.Empty<string>();
 }
 
 /// <summary>The texts the pages write beside their lists, as the client words them (html).</summary>
 public enum MarketText
 {
-    OwnCount, PriceWords,
+    OwnCount, PriceWords, Fee,
     MesoExplain, MesoAverage, MesoBought, Merats, Tokens,
     MesoPriceTitle, HeldMesos, MesoRange, MesoFee, MesoListedToday, MesoListCount, MesoTotal, MesoProfit,
     Count,

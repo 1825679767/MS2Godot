@@ -85,6 +85,8 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     public Func<string, long> SlotItemUid = _ => 0;
     /// <summary>InvenSlot::CanRegisterToBlackMarket (<see cref="InventoryController.CanRegisterToBlackMarket"/>); the default keeps every slot out.</summary>
     public Func<Item, bool> CanRegister = _ => false;
+    /// <summary>The same test without its notices, for an item that lies on the counter already.</summary>
+    public Func<Item, bool> StaysRegistrable = _ => true;
     /// <summary>JobOffered (FUN_140222be0's filter) of a job code.</summary>
     public Func<int, bool> JobOffered = code => code switch { 1 or 90 or 100 or 110 => false, _ => true };
     /// <summary>String table 0x4d: a job's name.</summary>
@@ -397,6 +399,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         CheckDead();
         if (Root == null || IsClosed) return;
         WatchAnswer();
+        if (bagMoved && Native != null && !AnswerAwaited) { bagMoved = false; register.CheckLaidOut(); }
         if (curPage == 0) search.Tick();
         else if (curPage == 1) register.Tick();
     }
@@ -481,7 +484,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         search.UpdateItem(entry, entry.GetState(false, ServerTime()));
     }
 
-    public void ReferencePrice(int itemId, int rarity, long price) { if (!Down && curPage == 1) register.ReferencePrice(itemId, rarity, price); }
+    public void ReferencePrice(int itemId, int rarity, long price) { if (!Down && (curPage == 1 || Native != null)) register.ReferencePrice(itemId, rarity, price); }
     public void SearchNotice(int type, int result, long value) { if (!Down) search.SearchNotice(type, result, value); }
 
     /// <summary>vfunc_79: the register page's OnReplyReceived, then the search page's.</summary>
@@ -1861,7 +1864,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         /// m_textMaxPrice take its y; then the page's changeTotalPrice runs <see cref="UpdateTotalPriceNumber"/>.</summary>
         public void OnInit()
         {
-            if (d.Native != null) { d.Native.SetText(MarketText.PriceWords, d.MesoNumber(0)); return; }
+            if (d.Native != null) { d.Native.SetText(MarketText.PriceWords, d.MesoNumber(0)); d.Native.SetText(MarketText.Fee, FeeText()); return; }
             page = Host.Child("m_registerPage");
             Host.Invoke(page, "initData", Host.Obj(
                 ("minPrice", d.Book.SellMinPrice()), ("maxPrice", d.Book.SellMaxPrice()),
@@ -1980,7 +1983,15 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             if (Host?.Entity == null) return;
             // The engine-drawn window counts again here: a sale brings a new list only (mode 7, then mode 1), and the
             // original, which sets the flag for one row added or removed, keeps the old count over it.
-            if (d.Native != null) { shownOwn.Clear(); shownOwn.AddRange(own); ShowOwn(); filled = true; return; }
+            if (d.Native != null)
+            {
+                // the newest on top, where a new listing comes in too
+                shownOwn.Clear();
+                shownOwn.AddRange(own.OrderByDescending(static e => e.Product.ListedTime).ThenByDescending(static e => e.Id));
+                ShowOwn();
+                filled = true;
+                return;
+            }
             Host.Invoke("buildOwnerItemList", OwnRows(own));
         }
 

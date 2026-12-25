@@ -50,6 +50,10 @@ public partial class HudScene
         // a black market npc's talk without a script opens the dialog (CNpc::OpenTalkUi @0x141094200), ResetTalk closes it (CloseTalkUi)
         void TalkOpen(int id) { if (id == BlackMarketDialogController.UiId) OpenBlackMarket(); }
         void TalkClose(int id) { if (id == BlackMarketDialogController.UiId && BlackMarketOpen) blackMarket.Close(); }
+        void BagChanged(long uid) => blackMarket?.BagChanged(uid);
+        void LocksChanged() => blackMarket?.BagChanged(0);
+        live.Items.Changed += BagChanged;
+        live.LockBook.BagChanged += LocksChanged;
         live.TalkUiOpen += TalkOpen;
         live.TalkUiClose += TalkClose;
         var meso = live.MesoMarket;
@@ -62,6 +66,8 @@ public partial class HudScene
         unwatchBlackMarket = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.OpenDialog -= Open;
+            live.Items.Changed -= BagChanged;
+            live.LockBook.BagChanged -= LocksChanged;
             live.TalkUiOpen -= TalkOpen; live.TalkUiClose -= TalkClose;
             book.Dialog = () => null;
             meso.Notice -= Notice; meso.Box -= Box; meso.LackMeratAsk -= LackMerat; meso.LackTokenAsk -= LackToken;
@@ -164,6 +170,7 @@ public partial class HudScene
                 SellEndDay = () => t.BlackMarketSellEndDay,
                 SlotItemUid = key => inventory?.FindSlotItem(key)?.Uid ?? 0,      // the drag path's FindBinding(slot)->GetInvenSlot()->GetItemUid()
                 CanRegister = item => inventory?.CanRegisterToBlackMarket(item) ?? false,   // InvenSlot::CanRegisterToBlackMarket
+                StaysRegistrable = item => inventory?.BlackMarketTakes(item) ?? true,
                 Sound = key => FieldAudio.Instance?.PlayUi(key),
                 ItemMessage = (item, text) => SystemNoticeText(text),
                 LinkItem = ChatLog.LinkItem,              // a row's Shift+click links its item into the chat input
