@@ -9,7 +9,8 @@ namespace Ms2.Formats.Pack;
 /// <summary>
 /// The file list of an archive read straight from its .m2h, as the client opens it (CPackFile::Open @0x1406af680): the stream's
 /// header after the magic, then two coded blocks, the names ("index,hash,name" or "index,name" lines, CMS2FileString::Load) and the
-/// table with one fixed header per file, joined by index. The headers are the client's structs (ms2filestring.h).
+/// table with one fixed header per file, joined by index. The headers are the client's structs (ms2filestring.h). The hash is the name
+/// of the part file an entry of version 3 or 4 lies in (<see cref="PackIndex.IsSplit"/>); versions 1 and 2 have one file and no use for it.
 /// </summary>
 static class ArchiveList
 {
@@ -31,6 +32,7 @@ static class ArchiveList
             case PackIndex.MagicV3: case PackIndex.MagicV4: size = 0x38; sizes = 8; tableSizeAt = 0x30; row = 0x28; break;
             default: return null;
         }
+        bool split = row == 0x28;
         ulong At(int i) => BinaryPrimitives.ReadUInt64LittleEndian(file.AsSpan(4 + i));
         ulong tablePacked = At(sizes), tableCoded = At(sizes + 8), listLength = At(sizes + 16), listPacked = At(sizes + 24), listCoded = At(sizes + 32);
         ulong tableLength = At(tableSizeAt);
@@ -42,6 +44,8 @@ static class ArchiveList
 
         int count = table.Length / row;
         var names = new string[count];
+        var parts = split ? new string[count] : null;
+        string part = "";
         int found = 0;
         for (var rest = list.AsSpan(); rest.Length > 0;)
         {
@@ -53,10 +57,21 @@ static class ArchiveList
             if (comma < 0 || !Utf8Parser.TryParse(line[..comma], out int index, out int used) || used != comma) return null;
             var name = line[(comma + 1)..];
             int second = name.IndexOf((byte)',');
+            if (split)
+            {
+                // the entries of a part mostly follow each other: one string for them
+                var of = second < 0 ? default : name[..second];
+                if (!Ascii.Equals(of, part))
+                {
+                    part = Encoding.UTF8.GetString(of);
+                    if (!PartNameFits(part)) return null;
+                }
+            }
             if (second >= 0) name = name[(second + 1)..];
             if (name.Contains((byte)',') || index < 1 || index > count || names[index - 1] != null) return null;
             name.Replace((byte)'\\', (byte)'/');
             names[index - 1] = Encoding.UTF8.GetString(name);
+            if (split) parts[index - 1] = part;
             found++;
         }
         if (found != count) return null;
@@ -78,10 +93,18 @@ static class ArchiveList
             PackIndex.Entry Made(uint flags, ulong offset, uint coded, ulong packed, ulong length) => new()
             {
                 Name = names[index - 1], Ordinal = index - 1, Version = version, BufferFlag = (Encryption)flags, FileIndex = index,
-                Offset = offset, EncodedFileSize = coded, CompressedFileSize = packed, FileSize = length,
+                Offset = offset, EncodedFileSize = coded, CompressedFileSize = packed, FileSize = length, Part = parts?[index - 1] ?? "",
             };
         }
         return entries;
+    }
+
+    /// <summary>A part's name goes into a file name: letters and digits only (the Chinese files' are digits), so that no list names a file
+    /// outside its folder.</summary>
+    static bool PartNameFits(string name)
+    {
+        foreach (char c in name) if (!char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')) return false;
+        return name.Length <= 200;
     }
 
     /// <summary>One coded block, decoded in place and inflated; null when it does not give <paramref name="length"/> bytes.</summary>

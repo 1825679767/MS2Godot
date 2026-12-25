@@ -1,8 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Text;
 using Maple2.File.IO;
-using Maple2.File.IO.Crypto;
 using Maple2.File.IO.Crypto.Common;
 using Maple2.File.IO.Crypto.Stream;
 
@@ -36,20 +34,17 @@ public static class PackIndex
     }
 
     /// <summary>The entries the package's reader lists, in its order.</summary>
-    public static Entry[] FromReader(M2dReader r) => FromFiles(r.Files, split: false);
-
-    static Entry[] FromFiles(IReadOnlyList<PackFileEntry> files, bool split)
+    public static Entry[] FromReader(M2dReader r)
     {
-        var list = new Entry[files.Count];
+        var list = new Entry[r.Files.Count];
         for (int i = 0; i < list.Length; i++)
         {
-            var e = files[i];
+            var e = r.Files[i];
             var h = e.FileHeader;
             list[i] = new Entry
             {
                 Name = e.Name.Replace('\\', '/'), Ordinal = i, Version = h.Version, BufferFlag = h.BufferFlag, FileIndex = h.FileIndex,
                 Offset = h.Offset, EncodedFileSize = h.EncodedFileSize, CompressedFileSize = h.CompressedFileSize, FileSize = h.FileSize,
-                Part = split ? e.Hash ?? "" : "",
             };
         }
         return list;
@@ -210,23 +205,9 @@ public static class PackIndex
     internal static string PartName(string m2h, string name) =>
         Path.GetFileNameWithoutExtension(m2h) + (name == "" ? "" : "_" + name) + ".m2d";
 
-    /// <summary>The entries of a split archive, from its index file alone. The package's reader has the versions' keys, but opens one
-    /// data file and takes the header's list sizes for the table's: the six sizes stand in CPackStreamVer3Data's order
-    /// (ms2filestring.h) as table compressed, table encoded, list size, list compressed, list encoded, table size.</summary>
-    static Entry[] FromSplitIndex(string m2h)
-    {
-        using var br = new BinaryReader(new FileStream(m2h, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
-        var s = IPackStream.CreateStream(br);
-        (s.CompressedHeaderSize, s.EncodedHeaderSize, s.DataSize, s.HeaderSize) = (s.EncodedHeaderSize, s.DataSize, s.HeaderSize, s.CompressedHeaderSize);
-        s.FileList.AddRange(PackFileEntry.CreateFileList(Encoding.UTF8.GetString(CryptoManager.DecryptFileString(s, br.BaseStream))));
-        s.FileList.Sort();
-        using var table = new BinaryReader(new MemoryStream(CryptoManager.DecryptFileTable(s, br.BaseStream)));
-        s.InitFileList(table);
-        return FromFiles(s.FileList, split: true);
-    }
-
     /// <summary>The entries of the archive at <paramref name="m2d"/>, read from its .m2h (<see cref="ArchiveList"/>); by the package's
-    /// reader when the list is not laid out as the client's are. None for an archive the client does not open.</summary>
+    /// reader when the list is not laid out as the client's are. None for an archive the client does not open. The package's reader opens
+    /// one data file, so a split archive's list that does not read is damaged: that throws.</summary>
     public static Entry[] Load(string m2d)
     {
         // The package's reader sets the opening thread's culture to en-US; this open does the same, so the threads
@@ -234,9 +215,10 @@ public static class PackIndex
         CultureInfo.CurrentCulture = new CultureInfo("en-US");
         var m2h = CompanionPath(m2d, ".m2h");
         if (m2h == null || !Opens(m2h)) return Array.Empty<Entry>();
-        if (IsSplit(m2h)) return FromSplitIndex(m2h);
+        Exception why = null;
         try { if (ArchiveList.Read(m2h) is { } list) return list; }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { why = e; }
+        if (IsSplit(m2h)) throw new InvalidDataException($"{Path.GetFileName(m2h)}: the archive's list does not read (a damaged or incomplete game data file)", why);
         using var r = OpenReader(m2d, m2h);
         return FromReader(r);
     }

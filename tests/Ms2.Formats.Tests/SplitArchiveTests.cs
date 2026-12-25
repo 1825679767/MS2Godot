@@ -92,7 +92,7 @@ public class SplitArchiveTests
     }
 
     /// <summary>Writes the archive: CPackStreamVer3Data (ms2filestring.h), the file list, the table; each part with its entries in order.</summary>
-    void WriteArchive(string archive, PackVersion v, IReadOnlyList<File_> files)
+    void WriteArchive(string archive, PackVersion v, IReadOnlyList<File_> files, Func<string, string> relist = null, Action<byte[]> retable = null, Action<byte[]> rehead = null)
     {
         var path = Path.Combine(root, archive);
         var parts = new Dictionary<string, MemoryStream>();
@@ -109,9 +109,11 @@ public class SplitArchiveTests
             part.Write(enc);
             list.Append(f.Part == "" ? $"{i + 1},{f.Name}\r\n" : $"{i + 1},{f.Part},{f.Name}\r\n");
         }
-        var l = Encoding.UTF8.GetBytes(list.ToString());
+        var l = Encoding.UTF8.GetBytes(relist == null ? list.ToString() : relist(list.ToString()));
+        var rows = table.ToArray();
+        retable?.Invoke(rows);
         var (le, lp) = Encode(v, AesZlib, l);
-        var (te, tp) = Encode(v, AesZlib, table.ToArray());
+        var (te, tp) = Encode(v, AesZlib, rows);
         using (var w = new BinaryWriter(File.Create(path + ".m2h")))
         {
             w.Write((uint)v); w.Write(files.Count); w.Write(0);
@@ -119,6 +121,12 @@ public class SplitArchiveTests
             w.Write((ulong)l.Length); w.Write((ulong)lp); w.Write((ulong)le.Length);
             w.Write((ulong)table.Length);
             w.Write(le); w.Write(te);
+        }
+        if (rehead != null)
+        {
+            var all = File.ReadAllBytes(path + ".m2h");
+            rehead(all);
+            File.WriteAllBytes(path + ".m2h", all);
         }
         foreach (var (name, ms) in parts) File.WriteAllBytes(path + (name == "" ? "" : "_" + name) + ".m2d", ms.ToArray());
     }
@@ -211,6 +219,100 @@ public class SplitArchiveTests
         using var packs = new PackSet(root);
         Assert.That(() => packs.Read(Map, "map/b.nif"), Throws.InstanceOf<InvalidDataException>());
         ReadsAll(packs, only: f => f.Name != "map/b.nif");
+    }
+
+    /// <summary>A part a copy or a download left short is named as one that is missing is: the check of a picked folder asks this.</summary>
+    [Test]
+    public void ACutPartIsNamed()
+    {
+        WriteArchive(Map, PackVersion.OS2F, Files);
+        using (var fs = File.OpenWrite(Path.Combine(root, Map + "_f21.m2d"))) fs.SetLength(fs.Length - 1);
+        using var packs = new PackSet(root);
+        Assert.That(packs.MissingPart(), Is.EqualTo("Resource/Model/Map_f21.m2d"));
+    }
+
+    /// <summary>Two parts in each other's place, as two versions' files mixed in one folder are: the reads say which file, in one
+    /// kind of exception, and give no wrong bytes.</summary>
+    [Test]
+    public void SwappedPartsAreSaidToBeWrong()
+    {
+        var files = new[] { Files[0], Files[0] with { Name = "map/z.nif", Part = "f21", Bytes = Bytes(9, 5400) }, Files[1] with { Name = "map/y.nif", Part = "0b9", Bytes = Bytes(8, 900) } };
+        WriteArchive(Map, PackVersion.OS2F, files);
+        string a = Path.Combine(root, Map + "_0b9.m2d"), b = Path.Combine(root, Map + "_f21.m2d");
+        File.Move(a, a + "x"); File.Move(b, a); File.Move(a + "x", b);
+        using var packs = new PackSet(root);
+        foreach (var f in files)
+            Assert.That(() => packs.Read(Map, f.Name), Throws.InstanceOf<InvalidDataException>().With.Message.Contains("Map"), f.Name);
+    }
+
+    static readonly TestCaseData[] BadLists =
+    {
+        new TestCaseData((Func<string, string>)(l => l.Replace("2,0b9,", "1,0b9,")), null, null) { TestName = "ADamagedIndexSaysSo(two entries of one number)" },
+        new TestCaseData((Func<string, string>)(l => l.Replace("2,0b9,", "0,0b9,")), null, null) { TestName = "ADamagedIndexSaysSo(number 0)" },
+        new TestCaseData((Func<string, string>)(l => l.Replace("2,0b9,", "2000000000,0b9,")), null, null) { TestName = "ADamagedIndexSaysSo(number out of range)" },
+        new TestCaseData((Func<string, string>)(l => l.Replace("2,0b9,", "-2,0b9,")), null, null) { TestName = "ADamagedIndexSaysSo(number below 0)" },
+        new TestCaseData((Func<string, string>)(l => l[..l.IndexOf("3,")]), null, null) { TestName = "ADamagedIndexSaysSo(names missing)" },
+        new TestCaseData((Func<string, string>)(l => l.Replace("2,0b9,", "2,/../../0b9,")), null, null) { TestName = "ADamagedIndexSaysSo(part outside the folder)" },
+        new TestCaseData((Func<string, string>)(l => l.Replace("2,0b9,", "2,..\\0b9,")), null, null) { TestName = "ADamagedIndexSaysSo(part outside the folder, other slash)" },
+        new TestCaseData(null, (Action<byte[]>)(t => BinaryPrimitives.WriteInt32LittleEndian(t.AsSpan(4), 7000)), null) { TestName = "ADamagedIndexSaysSo(header number out of range)" },
+        new TestCaseData(null, null, (Action<byte[]>)(h => BinaryPrimitives.WriteUInt64LittleEndian(h.AsSpan(4 + 0x18), 1UL << 40))) { TestName = "ADamagedIndexSaysSo(list of a terabyte)" },
+        new TestCaseData(null, null, (Action<byte[]>)(h => BinaryPrimitives.WriteUInt64LittleEndian(h.AsSpan(4 + 0x18), int.MaxValue))) { TestName = "ADamagedIndexSaysSo(list of two gigabytes)" },
+        new TestCaseData(null, null, (Action<byte[]>)(h => BinaryPrimitives.WriteUInt64LittleEndian(h.AsSpan(4 + 0x30), 0x28UL << 30))) { TestName = "ADamagedIndexSaysSo(table of forty gigabytes)" },
+        new TestCaseData(null, null, (Action<byte[]>)(h => BinaryPrimitives.WriteUInt64LittleEndian(h.AsSpan(4 + 0x10), ulong.MaxValue))) { TestName = "ADamagedIndexSaysSo(coded table past the file)" },
+    };
+
+    /// <summary>An index that does not hold together opens nothing: one exception that names the file, and no memory by a size it states.</summary>
+    [TestCaseSource(nameof(BadLists))]
+    public void ADamagedIndexSaysSo(Func<string, string> relist, Action<byte[]> retable, Action<byte[]> rehead)
+    {
+        WriteArchive(Map, PackVersion.OS2F, Files, relist, retable, rehead);
+        using var packs = new PackSet(root);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.That(() => packs.List(Map), Throws.InstanceOf<InvalidDataException>().With.Message.Contains("Map.m2h"));
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(8 << 20));
+    }
+
+    /// <summary>The index cut at every length and with every byte changed once: it lists nothing, reads as it was, or says it is damaged.</summary>
+    [Test]
+    public void AnyDamageToTheIndexIsAnswered()
+    {
+        WriteArchive(Map, PackVersion.PS2F, Files);
+        var path = Path.Combine(root, Map + ".m2h");
+        var good = File.ReadAllBytes(path);
+        var other = new List<string>();
+        void Try(byte[] bytes, string what)
+        {
+            File.WriteAllBytes(path, bytes);
+            using var packs = new PackSet(root);
+            try
+            {
+                foreach (var name in packs.List(Map).ToList())
+                    try { packs.Read(Map, name); }
+                    catch (Exception e) when (e is IOException or InvalidDataException) { }
+            }
+            catch (InvalidDataException) { }
+            catch (FileNotFoundException) { }                  // the magic of an archive of one file, which is not there
+            catch (Exception e) { other.Add($"{what}: {e.GetType().Name} {e.Message}"); }
+        }
+        for (int n = 0; n < good.Length; n++) Try(good[..n], "cut at " + n);
+        for (int i = 0; i < good.Length; i++) { var b = (byte[])good.Clone(); b[i] ^= (byte)(1 + i * 37 % 255); Try(b, "byte " + i); }
+        Assert.That(other, Is.Empty);
+    }
+
+    /// <summary>An entry past the first four gigabytes of its part (the file has a hole there, no such space is taken).</summary>
+    [Test]
+    public void AnEntryPastFourGigabytesReads()
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Ignore("makes a file with a hole");
+        const long far = 5L << 30;
+        WriteArchive(Map, PackVersion.OS2F, Files, retable: t => BinaryPrimitives.WriteInt64LittleEndian(t.AsSpan(0x28 + 0x20), far));
+        var path = Path.Combine(root, Map + "_0b9.m2d");
+        var all = File.ReadAllBytes(path);
+        int at = Encode(PackVersion.OS2F, AesZlib, Files[0].Bytes).Encoded.Length;
+        using (var fs = File.OpenWrite(path)) { fs.Position = far; fs.Write(all.AsSpan(at)); }
+        using var packs = new PackSet(root);
+        ReadsAll(packs);
+        Assert.That(packs.MissingPart(), Is.Null);
     }
 
     [Test]

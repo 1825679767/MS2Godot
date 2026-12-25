@@ -230,8 +230,8 @@ public sealed class PackSet : IDisposable
         return a.Parts.Select(p => PackIndex.PartPath(a.Index, p) ?? MissingPath(a, p)).Append(a.Index).ToArray();
     }
 
-    /// <summary>The first part file that a split archive's index names and the folder lacks, relative to the folder; null when all are
-    /// there. The client opens no archive that lacks one (CMS2FileString::Open @0x1406bd250 says so in a message box). Here the archive
+    /// <summary>The first part file that a split archive's index names and the folder lacks or has only the beginning of (a copy or a
+    /// download that stopped), relative to the folder; null when all are there. The client opens no archive that lacks one (CMS2FileString::Open @0x1406bd250 says so in a message box). Here the archive
     /// opens and the reads of the missing part's entries fail; the check of a picked folder asks this first.</summary>
     public string MissingPart()
     {
@@ -239,8 +239,11 @@ public sealed class PackSet : IDisposable
         {
             if (SplitIndex(archive) == null) continue;
             var a = Get(archive);
-            foreach (var p in a.Parts ?? Array.Empty<string>())
-                if (PackIndex.PartPath(a.Index, p) == null) return Path.GetRelativePath(DataDir, MissingPath(a, p)).Replace('\\', '/');
+            var ends = new ulong[a.Parts.Length];
+            foreach (var h in a.ByName.Values) ends[h.Part] = Math.Max(ends[h.Part], h.Offset > long.MaxValue ? ulong.MaxValue : h.Offset + h.EncodedFileSize);
+            for (int i = 0; i < ends.Length; i++)
+                if (PackIndex.PartPath(a.Index, a.Parts[i]) is not { } file || (ulong)new FileInfo(file).Length < ends[i])
+                    return Path.GetRelativePath(DataDir, MissingPath(a, a.Parts[i])).Replace('\\', '/');
         }
         return null;
     }
@@ -645,7 +648,12 @@ public sealed class PackSet : IDisposable
         if (!ReadEncoded(a, e, encoded)) throw new EndOfStreamException("the archive ends inside the entry");
         using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, Math.Max(1, encoded.Length));
         using (var view = map.CreateViewStream()) view.Write(encoded);
-        return CryptoManager.DecryptData((e with { Offset = 0 }).ToEntry(""), map);
+        try { return CryptoManager.DecryptData((e with { Offset = 0 }).ToEntry(""), map); }
+        // the part does not belong to this index (another version's, or two swapped) or is damaged: whatever the package makes of its bytes
+        catch (Exception why) when (why is not OutOfMemoryException)
+        {
+            throw new InvalidDataException($"{PackIndex.PartName(a.Index, a.Parts[e.Part])}: an entry does not read (a damaged file, or one of another version)", why);
+        }
     }
 
     // Encryption.Xor (0xff000000) contains the Aes bits (0xee000000), so the reader's decrypt takes such entries for
