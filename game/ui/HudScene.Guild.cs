@@ -120,11 +120,17 @@ public partial class HudScene
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"live: guild chat kind {kind}: {text}");
             ChatLog.AddSystemLine(text, kind);
         }
+        void NoticeLine(string text, string hidden, int kind)
+        {
+            if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"live: guild chat kind {kind}: {text}");
+            ChatLog.AddSystemLine(text, kind, hidden);
+        }
         void Box(string text) => MessageBoxQueue.ShowMessageBox(text, 0, null, "");
         void Sound(string key) => FieldAudio.Instance?.PlayUi(key);
         void CloseDialog() { if (GuildOpen) guild.Close(); }
         book.Notice += Notice;
         book.ChatLine += Chat;
+        book.NoticeLine += NoticeLine;
         book.Box += Box;
         book.Sound += Sound;
         void InviteBox(Ms2.Net.Packets.GuildInviteInfo invite)
@@ -151,7 +157,7 @@ public partial class HudScene
         book.ShowHeldLines();   // the login's expulsion lines
         unwatchGuild = () =>
         {
-            book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
+            book.Notice -= Notice; book.ChatLine -= Chat; book.NoticeLine -= NoticeLine; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
             book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.VsGameBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
             if (guildEvents != null) guildEvents.ExpEventChanged -= ExpEvent;
             if (buffs != null) buffs.OwnEffectAdded -= OwnEffect;

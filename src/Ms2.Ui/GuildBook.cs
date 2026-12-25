@@ -1817,11 +1817,18 @@ public sealed class GuildBook
     /// <summary>The kept notice's chat line, once a chat log listens.</summary>
     public void SayHeldNotice()
     {
-        if (heldNotice.Length == 0 || ChatLine == null) return;
+        if (heldNotice.Length == 0 || ChatLine == null && NoticeLine == null) return;
         string notice = heldNotice;
         heldNotice = "";
-        ChatLine(ClientFormat.Format(CommonByKey("s_guild_notify_notify_message"), notice), 0xd);
+        if (NoticeLine != null) NoticeLine(Line(notice), Line(Ms2.Formats.Options.StreamerMode.GuildNotice(notice, true)), 0xd);
+        else ChatLine(Line(notice), 0xd);
+
+        // typed by a member: its signs are no markup of the chat's
+        string Line(string text) => ClientFormat.Format(CommonByKey("s_guild_notify_notify_message"), PlayerText.Escape(text));
     }
+
+    /// <summary>The notice's chat line as it is, as streamer mode shows it, and its chat kind; without a listener it is a <see cref="ChatLine"/>.</summary>
+    public event Action<string, string, int> NoticeLine;
 
     /// <summary>m_nextRefreshTime: the last day check's server time, set by the guild info (:1546) and by Update, 0 after
     /// LeaveGame.</summary>

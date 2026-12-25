@@ -1422,6 +1422,13 @@ public class GuildBookTests {
         b.NotifyNoticeIfChanged(2);
         Assert.That(lines.Count, Is.EqualTo(2), "another character");
 
+        // what a member typed is no markup of the chat's, and streamer mode has a line without it
+        var told = new List<(string, string, int)>();
+        var typed = In("<b>8</b>");
+        typed.NoticeLine += (t, hidden, k) => told.Add((t, hidden, k));
+        typed.NotifyNoticeIfChanged(1);
+        Assert.That(told, Is.EqualTo(new[] { ("s_guild_notify_notify_message &lt;b&gt;8&lt;/b&gt;", "s_guild_notify_notify_message " + Ms2.Formats.Options.StreamerMode.HiddenNoticeText, 0xd) }));
+
         lines.Clear();
         var empty = In("");
         empty.ChatLine += (t, k) => lines.Add((t, k));
