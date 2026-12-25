@@ -357,11 +357,15 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     public override AsObject FindEntity() => Native != null ? Native.Open(Host, Form) : base.FindEntity();
 
+    public override bool CoversStage => Native is { CoversStage: true };
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true || base.EscapeKey();
+
     ShopForm Form => info.ShopType is >= 1 and <= 4 ? (ShopForm)info.ShopType : ShopForm.Plain;
 
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
@@ -619,6 +623,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     {
         if (e == null) return;
         EnableShop(true);
+        Refused?.Invoke();
         switch (IsGms2 && e.Error >= 7 ? e.Error + 1 : e.Error)
         {
             case 8: case 9: case 29: break;
@@ -709,6 +714,9 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             }
         }
     }
+
+    /// <summary>The header announced more goods than have come: the shop is not empty, it is still being filled.</summary>
+    public bool GoodsOnTheWay => info.ShopId != 0 && info.ProductCount > products[0].Count;
 
     /// <summary>Unk_SplitA(m_b0, ","): the non-empty parts.</summary>
     static string[] Split(string tag) => (tag ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -1491,19 +1499,11 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// </summary>
     public bool BuyMeratItem(int serial)
     {
-        if (!HasStarEvent()) { ShowSimpleBox(Common("s_shop_no_star_point_event")); return false; }
+        if (!StarShopOpen()) return false;
         var m = FindMeratItem(serial);
         var prem = m?.Product;
-        if (prem == null || group != 0) return false;
-        long price = MeratSalePrice(prem);
-        if (MeratBuyLimitReached(prem)) { SystemNotice?.Invoke(Common(0xa17)); return false; }
-        if (!CanBuyMerat(prem)) return false;   // CanBuyPremiumProduct(product, 1) before the price check (uishopdialog.cpp:2495)
+        if (prem == null || group != 0 || !MayBuyMerat(prem)) return false;
         int currency = MeratUiCurrency(prem);
-        if (!HasEnoughCurrency(currency, price, 0))
-        {
-            SystemNotice?.Invoke(Common(currency == 9 ? "s_err_lack_redmerat" : "s_err_lack_merat"));
-            return false;
-        }
         var preview = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);
         var row = new MarketBillRow
         {
@@ -1634,7 +1634,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             Pc.JobGroup, Pc.Level, LevelCap(), PcBangGrade(),
             HasAchieve, TaggedAchieveTitle,
             (k, a) => Common(k, a), (id, a) => Common(id, a),
-            msg => SystemNotice?.Invoke(msg));
+            Notice);
     }
 
     /// <summary>
@@ -2142,7 +2142,10 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     // ---- currency, buy, sell and reset flows -----------------------------------------------------------------------
 
-    void ShowSimpleBox(string text) => ShowBox?.Invoke(Hud.MessageBoxQueue.Create(0, text ?? "", null, ""));
+    void ShowSimpleBox(string text)
+    {
+        if (asked != null) asked.Add(text ?? ""); else ShowBox?.Invoke(Hud.MessageBoxQueue.Create(0, text ?? "", null, ""));
+    }
 
     /// <summary>UIShopDialog::HasStarEvent (@0x141aff180, uishopdialog.cpp:2690): star shop requires active event.</summary>
     public bool HasStarEvent() => !(info.ShopType == 2 && !Pc.StarPointEvent);
@@ -2181,24 +2184,25 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// <summary>ShowLackCurrencyMessage (@0x1418ff710, uicommon.cpp:1068) via FUN_14134a120 (unit_141347b10.cpp:594).</summary>
     public void ShowLackCurrency(int shopKind, int itemId, long amount)
     {
+        Short();
         int currency = CurrencyOf(shopKind);
         switch (currency)
         {
-            case 1: SystemNotice?.Invoke(Common(0x34)); break;
+            case 1: Notice(Common(0x34)); break;
             // uicommon.cpp:1078-1080: ReplaceObjectAndValueWords expands $item:<id>$ before ShowSystemNotice
-            case 2: SystemNotice?.Invoke(ReplaceWords(Common(0x38, (uint)itemId))); break;
-            case 4: SystemNotice?.Invoke(Common(0x39)); break;
-            case 5: SystemNotice?.Invoke(Common(0x3a)); break;
-            case 6: SystemNotice?.Invoke(Common(0x3b)); break;
-            case 7: SystemNotice?.Invoke(Common(0x3c)); break;
-            case 9: SystemNotice?.Invoke(Common("s_err_lack_redmerat")); break;
-            case 0xb: SystemNotice?.Invoke(Common("s_guild_err_not_enough_guild_fund")); break;
-            case 0xc: SystemNotice?.Invoke(Common("s_err_lack_reverse_coin")); break;
-            case 0xd: SystemNotice?.Invoke(Common("s_err_lack_mentor_token")); break;
-            case 0xe: SystemNotice?.Invoke(Common("s_err_lack_mentee_token")); break;
-            case 0xf: SystemNotice?.Invoke(Common("s_err_lack_star_point")); break;
-            case 0x10: SystemNotice?.Invoke(Common(0x41)); break;
-            case 3: case 10: ShowLackMeratAsk?.Invoke(); break;   // nOpt 1 (FUN_14134a120): CUIService::ShowLackMeratAsk (uicommon.cpp:1086)
+            case 2: Notice(ReplaceWords(Common(0x38, (uint)itemId))); break;
+            case 4: Notice(Common(0x39)); break;
+            case 5: Notice(Common(0x3a)); break;
+            case 6: Notice(Common(0x3b)); break;
+            case 7: Notice(Common(0x3c)); break;
+            case 9: Notice(Common("s_err_lack_redmerat")); break;
+            case 0xb: Notice(Common("s_guild_err_not_enough_guild_fund")); break;
+            case 0xc: Notice(Common("s_err_lack_reverse_coin")); break;
+            case 0xd: Notice(Common("s_err_lack_mentor_token")); break;
+            case 0xe: Notice(Common("s_err_lack_mentee_token")); break;
+            case 0xf: Notice(Common("s_err_lack_star_point")); break;
+            case 0x10: Notice(Common(0x41)); break;
+            case 3: case 10: LacksMerat(); break;   // nOpt 1 (FUN_14134a120): CUIService::ShowLackMeratAsk (uicommon.cpp:1086)
         }
     }
 
@@ -2307,11 +2311,11 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (GuildMemberJoinTime() is not { } joinTime) return false;
         if (joinTime + 604800 > ServerTime())
         {
-            if (notify) SystemNotice?.Invoke(Common("s_err_lack_guild_require_date"));
+            if (notify) Notice(Common("s_err_lack_guild_require_date"));
             return false;
         }
         if (trophy <= GuildTotalTrophy()) return true;
-        if (notify) SystemNotice?.Invoke(Common(0x5b));
+        if (notify) Notice(Common(0x5b));
         return false;
     }
 
@@ -2324,7 +2328,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (Model == null || !Model.HasLocalPlayer) return false;
             if (!IsInGuild() || !IsGuildMaster())
             {
-                if (notify) SystemNotice?.Invoke(Common("s_guild_err_buy_no_master"));
+                if (notify) Notice(Common("s_guild_err_buy_no_master"));
                 return false;
             }
         }
@@ -2339,7 +2343,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (id == 0) return true;
         int grade = p.Record.AchieveGrade;
         if (HasAchieve(id, grade)) return true;
-        if (notify) SystemNotice?.Invoke(Common(0x5c, RequireAchieveText(id, grade) ?? ""));
+        if (notify) Notice(Common(0x5c, RequireAchieveText(id, grade) ?? ""));
         return false;
     }
 
@@ -2356,7 +2360,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             // GetAllianceName (questmasktable.cpp:556-558) and FUN_140762f50 (:571, GetStringByKey s_fame_grade_<n>)
             string allianceText = Common($"s_quest_alliance_{FameTable.AllianceName(alliance)}");
             string gradeText = StripTags(Common($"s_fame_grade_{grade}"));
-            SystemNotice?.Invoke(Common("s_err_lack_fame_alliance", allianceText, gradeText));
+            Notice(Common("s_err_lack_fame_alliance", allianceText, gradeText));
         }
         return false;
     }
@@ -2371,14 +2375,14 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (!IsInGuild()) return false;
         if (GuildChampionshipRank() < rank)
         {
-            if (notify) SystemNotice?.Invoke(Common(0x5d, GuildChampionshipRankName(rank) ?? ""));
+            if (notify) Notice(Common(0x5d, GuildChampionshipRankName(rank) ?? ""));
             return false;
         }
         if (Model == null || !Model.HasLocalPlayer) return false;
         if (GuildMemberChampionshipScore() is not { } have) return false;
         if (have < score)
         {
-            if (notify) SystemNotice?.Invoke(Common(0x5e, score));
+            if (notify) Notice(Common(0x5e, score));
             return false;
         }
         return true;
@@ -2394,7 +2398,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (!IsInGuild()) return false;
         if (level > GuildNpcLevel(npc))
         {
-            if (notify) SystemNotice?.Invoke(Common("s_err_lack_guild_npc_level"));
+            if (notify) Notice(Common("s_err_lack_guild_npc_level"));
             return false;
         }
         return true;
@@ -2429,17 +2433,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (!CheckGuildTrophy(p, true)) return;
         if (group != 1)
         {
-            if (!CheckBuyPeriod(p, out string periodError)) { ShowSimpleBox(periodError); return; }
-            if (!CheckStarPointEvent(p)) return;
-            if (!CanPayProduct(p, 1)) return;
-            if (!CheckGuildMaster(p, true)) return;
-            if (!CheckAchieve(p, true)) return;
-            if (!CheckFameGrade(p, true)) return;
-            if (!CheckGuildTrophy(p, true)) return;
-            if (!CheckChampionship(p, true)) return;
-            if (!CheckGuildNpc(p, true)) return;
-            if (p.Record.SoldOut) { ShowSimpleBox(Common(0x49)); return; }
-            ShowPurchaseBill(p, rowIndex);
+            if (MayBuy(p, 1)) ShowPurchaseBill(p, rowIndex);
         }
         else
         {
@@ -2449,6 +2443,22 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                 selection.Set(serial, rowIndex, 3);
             }
         }
+    }
+
+    /// <summary>The checks of a purchase in the client's order; the first that fails says why.</summary>
+    bool MayBuy(Product p, int count)
+    {
+        if (!CheckBuyPeriod(p, out string periodError)) { ShowSimpleBox(periodError); return false; }
+        if (!CheckStarPointEvent(p)) return false;
+        if (!CanPayProduct(p, count)) return false;
+        if (!CheckGuildMaster(p, true)) return false;
+        if (!CheckAchieve(p, true)) return false;
+        if (!CheckFameGrade(p, true)) return false;
+        if (!CheckGuildTrophy(p, true)) return false;
+        if (!CheckChampionship(p, true)) return false;
+        if (!CheckGuildNpc(p, true)) return false;
+        if (p.Record.SoldOut) { ShowSimpleBox(Common(0x49)); return false; }
+        return true;
     }
 
     /// <summary>
@@ -2479,8 +2489,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         else
         {
-            bool confirm = p.Record.Currency != 0 || p.Record.Price >= Model.Tables.ShopBuyConfirmPrice;
-            if (confirm)
+            if (AsksToBuy(p, 1))
             {
                 selection.Set(serial, rowIndex, 4);
                 var box = Hud.MessageBoxQueue.Create(0x11, Common(0x28d), this, $"buyItem,{serial},1");
@@ -2502,12 +2511,15 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public string BuyQuestion(ShopRow row)
     {
         if (row is not { Kind: not 1 } || info.ShopType != 4 && IsPreviewHudOn() || FindCurrentProduct(row.Serial) is not { Item: not null } p) return null;
-        if (group != 1 && (MaxBuyCount(p) > 1 || p.Record.Currency != 0 || p.Record.Price >= Model.Tables.ShopBuyConfirmPrice)) return null;
+        if (group != 1 && (MaxBuyCount(p) > 1 || AsksToBuy(p, 1))) return null;
         return $"{ItemName(p.Item)}  {Number(p.Record.Price)}\n{Common(0x28d)}";
     }
 
     /// <summary>What new products cost now, as the button tells it.</summary>
     public string ResetPriceText => Number(resetPrice);
+
+    /// <summary>A purchase is asked for once more when it costs anything but mesos, or many of them (uishopdialog.cpp:3136).</summary>
+    bool AsksToBuy(Product p, int count) => p.Record.Currency != 0 || p.Record.Price * count >= Model.Tables.ShopBuyConfirmPrice;
 
     /// <summary>UIShopDialog::OnPriceChanged (@0x141b03240, uishopdialog.cpp:3217): updates the shopTrade box's price HTML text.</summary>
     object OnPriceChanged(object[] args)
@@ -2536,17 +2548,10 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                 int count = Hud.MessageBoxData.WToI(parts[2]);
                 var p = FindCurrentProduct(serial);
                 if (p?.Item == null) return false;
-                if (p.Item.Data.FunctionName == "UGCMapPackage" && NeedsUgcAgreement(p.Item.Data))
+                if (NeedsAgreement(p))
                 {
                     CloseBox?.Invoke();
-                    var box = Hud.MessageBoxQueue.CreateWithCallback(Common(0x6ec), 0x1f, ConfirmUgcPurchase);
-                    box.Append(serial);
-                    box.Append(count);
-                    box.SetButtonPreset(2);
-                    box.SetCheckbox0(Common(0x9d1), false);
-                    box.SetAgreement(false);
-                    box.SetSize(0x1c0, 400);
-                    ShowBox?.Invoke(box);
+                    AskUgcAgreement(serial, count);
                 }
                 else if (SendPurchase(serial, count))
                 {
@@ -2557,6 +2562,20 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             return true;
         }
         return false;
+    }
+
+    bool NeedsAgreement(Product p) => p.Item.Data.FunctionName == "UGCMapPackage" && NeedsUgcAgreement(p.Item.Data);
+
+    void AskUgcAgreement(int serial, int count)
+    {
+        var box = Hud.MessageBoxQueue.CreateWithCallback(Common(0x6ec), 0x1f, ConfirmUgcPurchase);
+        box.Append(serial);
+        box.Append(count);
+        box.SetButtonPreset(2);
+        box.SetCheckbox0(Common(0x9d1), false);
+        box.SetAgreement(false);
+        box.SetSize(0x1c0, 400);
+        ShowBox?.Invoke(box);
     }
 
     /// <summary>ConfirmUgcPurchase (@0x141af8660, uishopdialog.cpp:1506): sends purchase of a UGCMapPackage after the 0x1f
@@ -2617,12 +2636,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public bool CanSellItem(Item item)
     {
         if (shop == null || item?.Data == null || Model == null) return false;
-        if (ShopShutdown) { SystemNotice?.Invoke(Common(0x2f7)); return false; }
-        if (info.SellOnly) { SystemNotice?.Invoke(Common("s_msg_cant_sell_to_only_sell_shop")); return false; }
+        if (ShopShutdown) { Notice(Common(0x2f7)); return false; }
+        if (info.SellOnly) { Notice(Common("s_msg_cant_sell_to_only_sell_shop")); return false; }
         if (!HasStarEvent()) { ShowSimpleBox(Common("s_shop_no_star_point_event")); return false; }
         long now = ServerTime();
         if (!ItemTradeRules.NotLocked(item, now, out int lockReason))
         {
+            if (asked != null) { asked.Add(Own("locked")); return false; }
             var box = Hud.MessageBoxQueue.Create(0x22, "", null, "");
             if (lockReason == 2) box.Values["confirmMsg"] = "$s_itemlock_msgbox_lock_gemstone_notice";
             ShowBox?.Invoke(box);
@@ -2640,12 +2660,12 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         if (!ItemTradeRules.CanSellToShop(item, Model.Tables.Items.Get, now))
         {
-            SystemNotice?.Invoke(Common(0xec));
+            Notice(Common(0xec));
             return false;
         }
         if (IsSaleRestricted(item.ItemId))
         {
-            SystemNotice?.Invoke(Common(0x30b));
+            Notice(Common(0x30b));
             return false;
         }
         return true;
@@ -2727,6 +2747,23 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     // ---- tooltips --------------------------------------------------------------------------------------------------
 
+    /// <summary>How long it is until the next restock, to the second, and whether the whole account shares it; null without one.</summary>
+    public string RestockTimeText()
+    {
+        long now = ServerTime();
+        if (now == 0 || info.ResetTime < now) return null;
+        long left = info.ResetTime - now;
+        if (left <= 0) return null;
+        var span = TimeSpan.FromSeconds(left);
+        // SplitSeconds (@0x141b05100); GetStringCommon 0x304-0x307 = s_shop_reset_remain_* (commonstringtable.cpp)
+        string text = span.Days > 0 ? Common(CommonKey(0x304), span.Days, span.Hours, span.Minutes, span.Seconds)
+            : span.Hours > 0 ? Common(CommonKey(0x305), span.Hours, span.Minutes, span.Seconds)
+            : span.Minutes > 0 ? Common(CommonKey(0x306), span.Minutes, span.Seconds)
+            : Common(CommonKey(0x307), span.Seconds);
+        if (info.ResetByAccount) text += Common("s_shop_tooltip_notice_reset_by_account");
+        return text;
+    }
+
     /// <summary>
     /// vfunc_49 (@0x141af6b10): m_resetAni the time to the reset (days / hours / minutes / seconds strings 0x304-0x307), plus
     /// the by-account note; m_resetListButton the restock text; m_coinInfo the gacha coin's name; a product row (types 0 and 2,
@@ -2738,17 +2775,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         string name = Arg(args, 0) as string ?? "";
         if (name == "m_resetAni")
         {
-            long now = ServerTime();
-            if (now == 0 || info.ResetTime < now) return null;
-            long left = info.ResetTime - now;
-            if (left <= 0) return null;
-            var span = TimeSpan.FromSeconds(left);
-            // SplitSeconds (@0x141b05100); GetStringCommon 0x304-0x307 = s_shop_reset_remain_* (commonstringtable.cpp)
-            string text = span.Days > 0 ? Common(CommonKey(0x304), span.Days, span.Hours, span.Minutes, span.Seconds)
-                : span.Hours > 0 ? Common(CommonKey(0x305), span.Hours, span.Minutes, span.Seconds)
-                : span.Minutes > 0 ? Common(CommonKey(0x306), span.Minutes, span.Seconds)
-                : Common(CommonKey(0x307), span.Seconds);
-            if (info.ResetByAccount) text += Common("s_shop_tooltip_notice_reset_by_account");
+            if (RestockTimeText() is not { } text) return null;
             var tip = AsTooltip.Text(text);
             tip?.SetTooltipAlign(5);
             return tip;

@@ -42,7 +42,9 @@ The rows use the same format as the data's `korflash.xml`:
 For each key the client takes the first of:
 
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
-2. this folder's `ms2godot.xml`;
+2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows
+   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
+   menu after a held finger (`src/Ms2.Formats/World/OwnPhoneText.cs`);
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -295,6 +297,23 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_skill_no_save` | Skills on a phone: "Nothing to save.", said on the save button |
 | `$s_ms2godot_skill_add_build` | Skills on a phone: "Add a build", button that adds one more tab of skills |
 | `$s_ms2godot_skill_choose` | Skills on a phone: "Choose a skill", in the empty details |
+| `$s_ms2godot_shop_not_now` | Shop on a phone: "Not possible now.", why a button is grey when the game gives no reason of its own |
+| `$s_ms2godot_shop_locked` | Shop on a phone: "This item is locked.", why a locked item cannot be sold |
+| `$s_ms2godot_shop_wait` | Shop on a phone: "One moment, please.", why the buttons are grey while the server's answer is awaited |
+| `$s_ms2godot_shop_price_changed` | Shop on a phone: "The price has changed. Please look again.", said instead of buying when the price is another one than the one shown |
+| `$s_ms2godot_shop_price` | Shop on a phone: "Price", word left of the price of a chosen product |
+| `$s_ms2godot_shop_total` | Shop on a phone: "Total", the same, when more than one can be bought at once |
+| `$s_ms2godot_shop_you_get` | Shop on a phone: "You get", word left of what the shop pays for the chosen item |
+| `$s_ms2godot_shop_your_money` | Shop on a phone: "You have", heading of the list of the player's currencies |
+| `$s_ms2godot_shop_take` | Shop on a phone: "OK", button that takes the number typed for the amount |
+| `$s_ms2godot_shop_try_on` | Shop on a phone: "Try on", button that shows the product on the character |
+| `$s_ms2godot_shop_recipe` | Shop on a phone: "Recipe", button that opens the recipe list of a maid's product |
+| `$s_ms2godot_shop_empty` | Shop on a phone: "Nothing here.", an empty list |
+| `$s_ms2godot_shop_none_found` | Shop on a phone: "Nothing found.", an empty list after a search |
+| `$s_ms2godot_shop_restocks` | Shop on a phone: "New goods soon", below the goods, when the time to the restock is over |
+| `$s_ms2godot_shop_time_days` | Shop on a phone: "New goods: {0} d {1} h", time to the restock: days and hours |
+| `$s_ms2godot_shop_time_hours` | Shop on a phone: "New goods: {0} h {1} min", time to the restock: hours and minutes |
+| `$s_ms2godot_shop_time_minutes` | Shop on a phone: "New goods: {0} min", time to the restock: minutes |
 | `$s_ms2godot_server_connect` | The big button of the server page before the login: connect to the chosen server |
 | `$s_ms2godot_server_single` | Its button to play alone, without a server |
 | `$s_ms2godot_server_add` | Button: add a server to the list; also the button of the dialog that adds it |
