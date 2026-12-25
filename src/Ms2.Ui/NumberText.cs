@@ -98,6 +98,8 @@ public static class NumberText
     /// "%I64d", which suits the 4-digit tables' unit words ("{1}\uB9CC {0}") but drops the zeros the English separators need
     /// (37035 as "37,35"); below the highest non-zero group each group is padded to 3 digits, and a zero group between two
     /// non-zero ones counts as present, so "{2},{1},{0}" prints it as "000" (the English row 0101 "{2},{0}" has no place for it).
+    /// The client gives the text the first three groups only, so the English word for a billion, "{3}B", stands there unfilled
+    /// from 1,000,000,000 on; here the fourth group is given too.
     /// </summary>
     public static string NumberString(string number, Func<string, string> common, int lang = DefaultLanguage)
     {
@@ -128,7 +130,7 @@ public static class NumberText
             }
         }
         string key = "s_number_string_" + Convert.ToString(mask, 2).PadLeft(4, '0');   // StringFormat("{0:04b}")
-        return ClientFormat.Format(common(key) ?? "", groups[0], groups[1], groups[2]);
+        return ClientFormat.Format(common(key) ?? "", groups[0], groups[1], groups[2], groups[3]);
     }
 
     /// <summary>GetNumberText (unnamed/unit_141274d10_uihelpers.cpp:447): below 10000 grouped (FUN_1409404f0), else

@@ -482,9 +482,6 @@ public class PadFocusTests
     {
         var (f, _) = Entered();
         void Frames() { for (int i = 0; i < 500; i++) f.Tick(0, 0, 0, 0.016); }
-        Frames();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Frames();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(Alloc.Least(Frames), Is.Zero);
     }
 }

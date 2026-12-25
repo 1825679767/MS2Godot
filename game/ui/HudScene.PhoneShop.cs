@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2.Ui.Shop;
 
 namespace Ms2Godot.Ui;
@@ -18,12 +19,14 @@ public partial class HudScene
     PhoneShopWindow PhoneShop => ShopOpen && shopMovie?.View?.Native is Native.PhoneShopCanvas c ? c.Window : null;
 
     /// <summary>The server's refusal of a purchase or sale is said beside the button that was pressed: the line for it is small and lies
-    /// over the shop's tabs. False when the shop is not in front.</summary>
-    bool SayInPhoneShop(string text)
+    /// over the tabs. False when neither the shop nor the market is in front.</summary>
+    bool SayInPhoneShop(string text) => SayInPhone(PhoneShop, shopMovie, text) || SayInPhone(PhoneMarket, blackMarketMovie, text);
+
+    bool SayInPhone(PhoneTradeWindow open, MovieDialog view, string text)
     {
-        if (PhoneShop is not { } open) return false;
+        if (open == null) return false;
         foreach (var d in MovieDialog.Open)
-            if (d != shopMovie && d != inventoryMovie && !d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } && d.IsGreaterThan(shopMovie)) return false;
+            if (d != view && d != inventoryMovie && !d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } && d.IsGreaterThan(view)) return false;
         open.Say(Ms2.Ui.Phone.PhoneMarkup.Text(text));
         return true;
     }
@@ -35,7 +38,7 @@ public partial class HudScene
         var win = new PhoneShopWindow(set.Kit(), c);
         if (shopPhoneBefore != null) win.Follow(shopPhoneBefore);
         win.OpenBag = () => ShowShopBag(CreateShopBag(), win);
-        win.ShutBag = () => { if (win.Bag is { } bag && inventory == bag.Controller && !inventory.IsClosed) inventory.CloseAtOnce(); };
+        win.ShutBag = () => ShutShopBag(win);
         var host = new PhoneShopHost(c, win);
         win.SearchMoved = host.PlaceSearch;
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
@@ -55,8 +58,10 @@ public partial class HudScene
         return view == null ? null : CreateInventoryController(live, view);
     }
 
-    /// <summary>The bag's controller for the shop's page: open as a dialog without a picture, so that it follows the bag as ever.</summary>
-    void ShowShopBag(InventoryController c, PhoneShopWindow win)
+    void ShutShopBag(PhoneTradeWindow win) { if (win.Bag is { } bag && inventory == bag.Controller && !inventory.IsClosed) inventory.CloseAtOnce(); }
+
+    /// <summary>The bag's controller for the window's page: open as a dialog without a picture, so that it follows the bag as ever.</summary>
+    void ShowShopBag(InventoryController c, PhoneTradeWindow win)
     {
         if (c == null) return;
         DropPhoneBag();

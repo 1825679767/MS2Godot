@@ -91,7 +91,7 @@ public class BlackMarketDialogTests
             {
                 MesoBook = Meso,
                 ShowBox = Boxes.Add, ShowText = t => Shown.Add("box " + t), Notice = t => Shown.Add("notice " + t),
-                ShowTerms = (bit, title, text, cb) => Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb }),
+                ShowTerms = (bit, title, text, cb) => { Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb }); return Boxes[^1]; },
                 AgreeTerms = _ => { }, ServerTime = () => 50, OwnAccountId = () => 77,
                 Table = tables.BlackMarket,   // the categories the client has loaded before initData (blackmarkettable.xml)
             };
@@ -532,6 +532,7 @@ public class BlackMarketDialogTests
             {
                 terms.Add((bit, title, text));
                 r.Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb });
+                return r.Boxes[^1];
             };
             r.C.OnCallback("onChangeTab", new object[] { 1 });
             r.C.OnCallback("OnClickRegister", new object[] { "500", "100", 2 });
@@ -1352,6 +1353,7 @@ public class BlackMarketDialogTests
         public void Bought(long id, int count)
         {
             R.Book.OnBlackMarket(new BlackMarketMessage.Bought(id, count));
+            R.C.ReplyReceived(5);
             Settle();
         }
 
@@ -1515,8 +1517,7 @@ public class BlackMarketDialogTests
             Assert.That(s.R.Boxes, Has.Count.EqualTo(i + 1));
             s.R.Answer(i, 0);
             Assert.That(s.R.Buys.Select(b => (b.Id, b.Count)).Last(), Is.EqualTo((8L + i, 1)), $"row {i} of page 2");
-            s.R.Book.OnBlackMarket(new BlackMarketMessage.Bought(8 + i, 1));
-            s.Settle();
+            s.Bought(8 + i, 1);
             s.Wait();
         }
         Assert.That(s.R.Buys.Count(), Is.EqualTo(3));

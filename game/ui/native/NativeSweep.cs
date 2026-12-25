@@ -15,8 +15,8 @@ public sealed class NativeSweep
         /// <summary>The child's instance name, null when it has none, and its depth.</summary>
         public string Name;
         public int Depth;
-        /// <summary>The shape it shows through, null for a picture no mask covers.</summary>
-        public Vector2[] Mask;
+        /// <summary>The shape it shows through in convex pieces, null for a picture no mask covers.</summary>
+        public Vector2[][] Mask;
         /// <summary>What it shows: one picture, or those of a clip with frames of its own, which plays from the frame it comes in on; null in a
         /// track the canvas draws itself (<see cref="NativePictures.Tracks"/>).</summary>
         public NativePicture[] Pictures;
@@ -37,68 +37,63 @@ public sealed class NativeSweep
     public void DrawFrame(DrawLayer layer, int frame, Vector2 at = default)
     {
         foreach (var part in Parts)
+            if (part.Mask == null && frame < part.Frames.Length) DrawPart(layer, part, frame, part.At(frame), at);
+    }
+
+    /// <summary>One child in one frame of the clip, cut to its mask, showing <paramref name="picture"/>: a canvas that steps through the
+    /// clip itself says which frame the child's own clip is in. <paramref name="before"/> comes ahead of each piece that is drawn.</summary>
+    public static void DrawPart(DrawLayer layer, Part part, int frame, NativePicture picture, Vector2 at = default, Action before = null)
+    {
+        var (xf, mul) = part.Frames[frame];
+        if (mul.A <= 0) return;
+        foreach (var q in picture.Quads)
         {
-            if (part.Mask != null || frame >= part.Frames.Length) continue;
-            var (xf, mul) = part.Frames[frame];
-            if (mul.A <= 0) continue;
-            foreach (var q in part.At(frame).Quads)
-                if (q.Tex != null) Whole(layer, q, q.Turned ? xf * q.Xf : xf, mul, at);
+            if (q.Tex == null) continue;
+            var to = q.Turned ? xf * q.Xf : xf;
+            if (part.Mask == null)
+            {
+                before?.Invoke();
+                RenderingServer.CanvasItemAddSetTransform(layer.Id, new Transform2D(to.X, to.Y, to.Origin + at));
+                q.Tex.DrawRectRegion(layer.Id, q.Dst, q.Src, mul * q.Mul);
+                RenderingServer.CanvasItemAddSetTransform(layer.Id, Transform2D.Identity);
+                layer.Pages.Add(q.Tex);
+                continue;
+            }
+            var corners = new[] { to * q.Dst.Position, to * new Vector2(q.Dst.End.X, q.Dst.Position.Y), to * q.Dst.End, to * new Vector2(q.Dst.Position.X, q.Dst.End.Y) };
+            foreach (var shape in part.Mask) foreach (var piece in Geometry2D.IntersectPolygons(corners, shape))
+            {
+                if (piece.Length < 3) continue;
+                var back = to.AffineInverse();
+                var size = q.Tex.GetSize();
+                var uvs = new Vector2[piece.Length];
+                for (int i = 0; i < piece.Length; i++)
+                    uvs[i] = (q.Src.Position + (back * piece[i] - q.Dst.Position) / q.Dst.Size * q.Src.Size) / size;
+                if (at != Vector2.Zero) for (int i = 0; i < piece.Length; i++) piece[i] += at;
+                before?.Invoke();
+                RenderingServer.CanvasItemAddPolygon(layer.Id, piece, new[] { mul * q.Mul }, uvs, q.Tex.GetRid());
+                layer.Pages.Add(q.Tex);
+            }
         }
     }
 
-    static void Whole(DrawLayer layer, in PictureQuad q, Transform2D to, Color mul, Vector2 at)
-    {
-        RenderingServer.CanvasItemAddSetTransform(layer.Id, new Transform2D(to.X, to.Y, to.Origin + at));
-        q.Tex.DrawRectRegion(layer.Id, q.Dst, q.Src, mul * q.Mul);
-        RenderingServer.CanvasItemAddSetTransform(layer.Id, Transform2D.Identity);
-        layer.Pages.Add(q.Tex);
-    }
-
     /// <summary>Issues every frame into <paramref name="layer"/>, moved by <paramref name="at"/>; with <paramref name="add"/> only the
-    /// parts of that blend mode.</summary>
-    public void Draw(DrawLayer layer, Vector2 at = default, bool? add = null)
+    /// parts of that blend mode, with <paramref name="child"/> only the child of that name.</summary>
+    public void Draw(DrawLayer layer, Vector2 at = default, bool? add = null, string child = null)
     {
         double length = Frames / Fps;
-        for (int f = 0; f < Frames; f++)
+        bool sliced = false;
+        int f = 0;
+        Action slice = () =>
         {
-            bool sliced = false;
+            if (!sliced) RenderingServer.CanvasItemAddAnimationSlice(layer.Id, length, f / Fps, (f + 1) / Fps);
+            sliced = true;
+        };
+        for (; f < Frames; f++)
+        {
+            sliced = false;
             foreach (var part in Parts)
-            {
-                if (f >= part.Frames.Length || add is { } only && part.Add != only) continue;
-                var (xf, mul) = part.Frames[f];
-                if (mul.A <= 0) continue;
-                foreach (var q in part.At(f).Quads)
-                {
-                    if (q.Tex == null) continue;
-                    var to = q.Turned ? xf * q.Xf : xf;
-                    if (part.Mask == null)
-                    {
-                        Slice();
-                        Whole(layer, q, to, mul, at);
-                        continue;
-                    }
-                    var corners = new[] { to * q.Dst.Position, to * new Vector2(q.Dst.End.X, q.Dst.Position.Y), to * q.Dst.End, to * new Vector2(q.Dst.Position.X, q.Dst.End.Y) };
-                    foreach (var piece in Geometry2D.IntersectPolygons(corners, part.Mask))
-                    {
-                        if (piece.Length < 3) continue;
-                        var back = to.AffineInverse();
-                        var size = q.Tex.GetSize();
-                        var uvs = new Vector2[piece.Length];
-                        for (int i = 0; i < piece.Length; i++)
-                            uvs[i] = (q.Src.Position + (back * piece[i] - q.Dst.Position) / q.Dst.Size * q.Src.Size) / size;
-                        if (at != Vector2.Zero) for (int i = 0; i < piece.Length; i++) piece[i] += at;
-                        Slice();
-                        RenderingServer.CanvasItemAddPolygon(layer.Id, piece, new[] { mul * q.Mul }, uvs, q.Tex.GetRid());
-                        layer.Pages.Add(q.Tex);
-                    }
-                }
-            }
-
-            void Slice()
-            {
-                if (!sliced) RenderingServer.CanvasItemAddAnimationSlice(layer.Id, length, f / Fps, (f + 1) / Fps);
-                sliced = true;
-            }
+                if (f < part.Frames.Length && (add == null || part.Add == add) && (child == null || part.Name == child))
+                    DrawPart(layer, part, f, part.At(f), at, slice);
         }
     }
 }
@@ -126,11 +121,11 @@ public sealed partial class NativePictures
         var s = new NativeSweep { Fps = art.Fps(movie, symbol) };
         if (Found(symbol) is not { } f || f.Scope.Read(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
         s.Frames = Math.Max(1, sym.Frames);
-        Vector2[] mask = null;
-        int until = -1;
+        Vector2[][] mask = null;
+        int over = -1, until = -1;
         foreach (var c in sym.Children)
         {
-            if (c.Clip >= 0) { mask = Outline(f.Scope.Read(c.Id), NativeArt.Matrix(c.Place)); until = c.Clip; continue; }
+            if (c.Clip >= 0) { mask = Outline(f.Scope.Read(c.Id), NativeArt.Matrix(c.Place)); (over, until) = (c.Depth, c.Clip); continue; }
             var (scope, id, count) = (f.Scope, c.Id, 1);
             if (id < 0)         // a clip of the shared library, placed by its class: it has no script and plays its frames
             {
@@ -147,7 +142,7 @@ public sealed partial class NativePictures
                 if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
             }
             var (frames, adds) = FramesOf(c, s.Frames);
-            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = frames, Adds = adds });
+            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth > over && c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Blend == 8, Frames = frames, Adds = adds });
         }
         return s;
     }
@@ -198,6 +193,7 @@ public sealed partial class NativePictures
         s.Frames = Math.Max(1, sym.Frames);
         foreach (var c in sym.Children)
         {
+            if (c.Clip >= 0) continue;          // a mask shows nothing itself; the canvas clips
             NativePicture[] pictures = null;
             if (string.IsNullOrEmpty(c.Name) && c.Id >= 0 && (f.Scope.Read(c.Id)?.Frames ?? 1) <= 1)
             {
@@ -212,27 +208,53 @@ public sealed partial class NativePictures
         return s;
     }
 
-    /// <summary>A mask's shape: the hull of its outline, which has far fewer corners than the outline's pixel steps. A single outline
-    /// that leaves much of its hull free (the plus of a pad's cross button) is taken as it is.</summary>
-    static Vector2[] Outline(LayoutSymbol shape, Transform2D xf)
+    /// <summary>A mask's shape in convex or simple pieces: the hull of its outline, which has far fewer corners than the outline's pixel
+    /// steps. A frame is taken as the four sides round its hole, a single outline that leaves much of its hull free (the plus of a pad's
+    /// cross button) as it is.</summary>
+    static Vector2[][] Outline(LayoutSymbol shape, Transform2D xf)
     {
         var all = new List<Vector2>();
         var paths = shape?.Paths ?? [];
+        float filled = 0;
         foreach (var p in paths)
+        {
+            int first = all.Count;
             foreach (var at in Points(p)) all.Add(xf * at);
+            filled += Area(all, first);
+        }
         var hull = Open(Geometry2D.ConvexHull(all.ToArray()));
-        if (paths.Length != 1) return hull;
-        var own = Open(all.ToArray());
-        return Area(own) < Area(hull) * 0.85f ? own : hull;
+        float full = Area(hull, 0);
+        if (filled < full / 2) return Sides(hull, all);
+        return new[] { paths.Length == 1 && filled < full * 0.85f ? Open(all.ToArray()) : hull };
 
         // closed: its first point is its last again
         static Vector2[] Open(Vector2[] line) => line.Length > 1 && line[0] == line[^1] ? line[..^1] : line;
+    }
 
-        static float Area(Vector2[] line)
+    static float Area(IReadOnlyList<Vector2> points, int first)
+    {
+        float twice = 0;
+        for (int i = first; i < points.Count; i++) twice += points[i].Cross(points[i + 1 < points.Count ? i + 1 : first]);
+        return Math.Abs(twice) / 2;
+    }
+
+    /// <summary>The sides of a frame: its outline cut along the hole, whose points are those away from the outline.</summary>
+    static Vector2[][] Sides(Vector2[] hull, List<Vector2> all)
+    {
+        const float Far = 5000;
+        Rect2? hole = null;
+        foreach (var p in all)
         {
-            float sum = 0;
-            for (int i = 0; i < line.Length; i++) sum += line[i].Cross(line[(i + 1) % line.Length]);
-            return Math.Abs(sum) / 2;
+            float near = float.MaxValue;
+            for (int i = 0; i < hull.Length; i++)
+                near = Math.Min(near, p.DistanceTo(Geometry2D.GetClosestPointToSegment(p, hull[i], hull[(i + 1) % hull.Length])));
+            if (near > 1) hole = hole?.Expand(p) ?? new Rect2(p, Vector2.Zero);
         }
+        if (hole is not { } h) return new[] { hull };
+        var sides = new List<Vector2[]>();
+        foreach (var side in new[] { new Rect2(-Far, -Far, h.Position.X + Far, 2 * Far), new Rect2(h.End.X, -Far, Far, 2 * Far),
+            new Rect2(h.Position.X, -Far, h.Size.X, h.Position.Y + Far), new Rect2(h.Position.X, h.End.Y, h.Size.X, Far) })
+            sides.AddRange(Geometry2D.IntersectPolygons(hull, new[] { side.Position, new(side.End.X, side.Position.Y), side.End, new(side.Position.X, side.End.Y) }));
+        return sides.ToArray();
     }
 }
