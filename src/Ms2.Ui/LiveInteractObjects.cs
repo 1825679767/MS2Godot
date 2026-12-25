@@ -137,7 +137,6 @@ public interface IInteractHost
     void CloseDialog(int dialogId) { }
     /// <summary>CGuideManager::AddTrigger(9, rowId, 0) (stateinteractdata.cpp:484).</summary>
     void OnGuideTrigger(int triggerType, int rowId);
-    void StillOpen(string what);
     /// <summary>CUgcManager::OpenGuildPosterUpload(object name, house poster id) (@0x141880230).</summary>
     void OpenGuildPosterUpload(string name, int housePosterId) { }
     /// <summary>SSG_INTERACT_WEAPON for another pc (scenestategame.cpp:6482-6490): FindPCById(pcId), then
@@ -247,10 +246,8 @@ public sealed class LiveInteractObject
 /// allocations.
 /// </para>
 /// <para>
-/// STILL-OPEN: ShutdownInteractObjectId event gate, CInteractMeshObject dynamic PhysX box toggle / NIF asset swap,
-/// CInteractBillBoardObject owner dialog check, RideOffActionInteract dismount-then-interact, and OnInteractObject
-/// mode 15 (field weapon equip PC::FUN_14165f1f0), and the react animation's asset type 1 case for a URN that is neither the mesh's asset A
-/// nor asset B (CInteractMeshObject::PlayReactAni, interactobject.cpp:909-937).
+/// STILL-OPEN: the react animation's asset type 1 case for a URN that is neither the mesh's asset A nor asset B
+/// (CInteractMeshObject::PlayReactAni, interactobject.cpp:909-937).
 /// </para>
 /// </summary>
 public sealed class LiveInteractObjects : ICastingEventListener

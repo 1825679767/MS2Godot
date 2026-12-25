@@ -131,8 +131,8 @@ public partial class LiveSession
     /// <summary>The running rock paper scissors event (GameEventRpsCli, CGameRule's rps context), kept across fields.</summary>
     public readonly HeldEventContexts<RpsEvent> Rps = new(e => e.Id);
 
-    /// <summary>What UIRpsEventDialog reads: the held event, its user values and the packet sender; the banner minigame hooks stay at their
-    /// defaults (not in the game), see RpsEventDialogController's STILL-OPEN.</summary>
+    /// <summary>What UIRpsEventDialog reads: the held event, its user values and the packet sender; the HUD sets the banner minigame's hooks
+    /// (HudScene.Rps).</summary>
     public Ms2.Ui.RpsBoard RpsBoard => rpsBoard ??= new Ms2.Ui.RpsBoard
     {
         Event = () => Rps.Current,

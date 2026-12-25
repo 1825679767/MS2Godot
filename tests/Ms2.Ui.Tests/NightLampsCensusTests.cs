@@ -7,12 +7,11 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// The field models the night lamp pass takes (FieldBuilder.AddNightLamps: a shown map-archive model that is a lamp,
-/// <see cref="NightGlow.LampModel"/>, or has a self-lit part, <see cref="NightGlow.LightTexture"/>) and that the path tracer
-/// leaves out because the effect runtime plays them (<see cref="NightLamps.LightsTracer"/>). A placed effect registers no
-/// glow light, so the tracer gives these no light at all, while the raster's lamp grid still lights from them at night on
-/// the fields with the day and night cycle (<see cref="DayNightFields.Applies(FieldData, string)"/>). The day and night fields
-/// are pinned here with their entity counts; none of the models left out is a lamp.
+/// The field models with a lamp's name (<see cref="NightGlow.LampModel"/>) or a self-lit part (<see cref="NightGlow.LightTexture"/>)
+/// that are no night lamps because the effect runtime plays them (<see cref="NightLamps.IsCandidate"/>): the aurora, the galaxy
+/// ribbons, the portals, the mirror balls and dark lights of a club. A placed effect registers no glow light in the client. The
+/// day and night fields that place one (<see cref="DayNightFields.Applies(FieldData, string)"/>) are pinned here with their
+/// entity counts; none of the models left out is a lamp. That the lamp pass leaves them out is LampHeadCacheCheck's (game/tests).
 /// </summary>
 [DataFixture]
 public class NightLampsCensusTests
@@ -36,7 +35,7 @@ public class NightLampsCensusTests
 
         public int Lamps;
 
-        /// <summary>The night lamp candidates of xblock <paramref name="xblock"/> the tracer leaves out, by model name.</summary>
+        /// <summary>The night lamp candidates of xblock <paramref name="xblock"/> left out, by model name.</summary>
         public SortedDictionary<string, int> LeftOut(string xblock)
         {
             var byModel = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -56,7 +55,7 @@ public class NightLampsCensusTests
                 if (md == null) continue;
                 bool lamp = NightGlow.LampModel(archive, entry);
                 if (!lamp && !md.Meshes.Any(m => NightGlow.LightTexture(m) != null)) continue;
-                if (NightLamps.LightsTracer(e, archive, md)) continue;
+                if (NightLamps.IsCandidate(e, archive, md)) continue;
                 if (lamp) Lamps++;
                 var name = Path.GetFileNameWithoutExtension(entry);
                 byModel[name] = byModel.GetValueOrDefault(name) + 1;
@@ -65,11 +64,11 @@ public class NightLampsCensusTests
         }
     }
 
-    /// <summary>The day and night fields where the raster's night lamp grid lights from models the tracer leaves out.</summary>
+    /// <summary>The day and night fields that place such a model.</summary>
     [GameData]
     [DataCase("MS2_DATA", 91, "02000146 02000394 02000414 02000496 02000554 02020001 02020003 02020009 02020010 02020018 02020029 02020032 02020034 02020037 02020051")]
     [DataCase("MS2_GMS2_DATA", 89, "02000146 02000394 02000414 02000496 02000499 02020001 02020003 02020009 02020010 02020018 02020029 02020032 02020034 02020037 02020051")]
-    public void DayNightFieldsLightFromEffectModelsOnTheRasterOnly(string variable, int entities, string fields)
+    public void DayNightFieldsPlaceNoLampThatPlaysAsAnEffect(string variable, int entities, string fields)
     {
         if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS field census (the GMS2 case holds its own)");
         using var packs = new PackSet(RcGap.Data(variable));
@@ -91,14 +90,14 @@ public class NightLampsCensusTests
             TestContext.Out.WriteLine($"{fd.Id:D8} {fd.XBlock}: " + string.Join(" ", left.Select(kv => $"{kv.Key} x{kv.Value}")));
         }
         hit.Sort(StringComparer.Ordinal);
-        Assert.That(walk.Lamps, Is.Zero, "a lamp model is left out of the tracer");
+        Assert.That(walk.Lamps, Is.Zero, "a lamp model is left out");
         Assert.That(string.Join(" ", hit), Is.EqualTo(fields));
         Assert.That(count, Is.EqualTo(entities));
     }
 
-    /// <summary>Every field (slow: every map, every lit map model loaded once): the entities and maps the tracer leaves out.</summary>
+    /// <summary>Every field (slow: every map, every lit map model loaded once): the entities and maps left out.</summary>
     [Explicit, GameData, DataCase("MS2_DATA", 801, 118), DataCase("MS2_GMS2_DATA", 756, 105)]
-    public void EveryFieldEffectModelsLeftOutOfTheTracer(string variable, int entities, int maps)
+    public void EveryFieldEffectModelsLeftOut(string variable, int entities, int maps)
     {
         using var packs = new PackSet(RcGap.Data(variable));
         var walk = new Walk(packs);
@@ -112,7 +111,7 @@ public class NightLampsCensusTests
             count += left.Values.Sum();
         }
         TestContext.Out.WriteLine($"{variable}: {count} entities on {hit} maps");
-        Assert.That(walk.Lamps, Is.Zero, "a lamp model is left out of the tracer");
+        Assert.That(walk.Lamps, Is.Zero, "a lamp model is left out");
         Assert.That((count, hit), Is.EqualTo((entities, maps)));
     }
 }

@@ -124,6 +124,30 @@ public class TradeSummaryBoxTests
         Assert.That(c.SummaryShown, Is.False);
     }
 
+    /// <summary>The bag fills up while the question is open: its Yes confirms nothing, the question comes again and says so.</summary>
+    [Test] [GameData]
+    public void ABagThatFillsUpUnderTheBoxIsAskedAboutAgain()
+    {
+        LoadBox();
+        var (h, c, sent) = LoadTrade();
+        bool takes = true;
+        c.BagTakes = _ => takes;
+        ClickConfirm(h);
+        Ticks(60);
+        Assert.That(MessageBoxQueue.Current()?.Msg, Does.StartWith(TradeSummary.Title).And.Not.Contain(TradeSummary.NoRoomWarning));
+        takes = false;
+        box.ProcessKey("enter");
+        h.Player.Tick();
+        Ticks(60);
+        Assert.That((sent.Count, c.SummaryShown), Is.EqualTo((0, true)));
+        Assert.That(MessageBoxQueue.Current()?.Msg, Does.StartWith(TradeSummary.Title).And.Contain(TradeSummary.NoRoomWarning));
+        box.ProcessKey("enter");
+        h.Player.Tick();
+        Ticks(30);
+        Assert.That(sent, Is.EqualTo(new[] { TradeRequest.Confirm() }), "told, and still wanted");
+        Assert.That((c.SummaryShown, MessageBoxQueue.IsIdle), Is.EqualTo((false, true)));
+    }
+
     [Test] [GameData]
     public void ABoxShownOverTheSummaryLeavesItQueuedAndUnanswered()
     {
@@ -219,8 +243,8 @@ public class TradeSummaryBoxTests
         var get = new TradeSummary.Offer(Enumerable.Range(0, 5).Select(i => E(11400048 + i, 200 + i)).ToList(), 999_999_999);
         var atLock = new TradeSummary.Offer(Enumerable.Range(0, 5).Select(i => E(11500048 + i, 300 + i)).ToList(), 888_888_888);
         // the longest meso line too: a fee (with the premium note, shown only with a fee) and the mesos at the first lock
-        string text = TradeSummary.Text(give, get, atLock, 99_999_999, _ => itemName, r => 0xffe5a300u, "(Premium Discount)");
-        Assert.That(text, Does.Contain(TradeSummary.ChangedWarning).And.Contain(TradeSummary.RemovedHeader)
+        string text = TradeSummary.Text(give, get, atLock, 99_999_999, _ => itemName, r => 0xffe5a300u, "(Premium Discount)", noRoom: true);
+        Assert.That(text, Does.Contain(TradeSummary.ChangedWarning).And.Contain(TradeSummary.RemovedHeader).And.Contain(TradeSummary.NoRoomWarning)
             .And.Contain("(fee 99,999,999) (Premium Discount)").And.Contain("(was 888,888,888)"));
         Assert.That(text.Split("<br>").Sum(TradeSummary.Lines), Is.LessThanOrEqualTo(TradeSummary.MaxLines),
             "the budget counts every line, the long meso line too (the stage has room past the budget, so the box alone would not show it)");

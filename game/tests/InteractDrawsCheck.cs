@@ -1660,7 +1660,6 @@ public partial class InteractDrawsCheck : Node
         public void OnObjectSuccessEffect(LiveInteractObject obj, string effectAsset) { }
         public int OnOpenUiDialog(string swf, string value) => 0;
         public void OnGuideTrigger(int triggerType, int rowId) { }
-        public void StillOpen(string what) { }
         public FieldInteractDraws Draws;
     }
 }

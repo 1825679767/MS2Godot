@@ -13,7 +13,7 @@ public enum EnchantWait { None, Select, Material, Enchant }
 /// <summary>
 /// UIItemEnchantDialog's model and the client's checks before each send (client ms2/uiitemenchantdialog.cpp; UI id 0x4e92).
 /// The recv side is <see cref="ItemEnchantMessage"/> through <see cref="Apply"/>.
-/// <para>STILL-OPEN: the failure reward page (inventory 0x4e40) and OriginOrItemId (origin id is not in item data).</para>
+/// <para>STILL-OPEN: OriginOrItemId (origin id is not in item data).</para>
 /// </summary>
 public sealed class ItemEnchantBook
 {

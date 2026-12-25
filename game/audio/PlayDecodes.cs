@@ -14,9 +14,13 @@ static class PlayDecodes
 {
     static readonly Dictionary<string, (int Count, double Ms, double Max)> byBank = new();
 
-    /// <summary>The decode of <paramref name="clip"/> for a play (<paramref name="where"/>: "ui", "3d", ...).</summary>
+    /// <summary>The main thread's decodes so far, for the checks.</summary>
+    internal static int Count;
+
+    /// <summary>The decode of <paramref name="clip"/> for a play (<paramref name="where"/>: "3d", "footstep", ...).</summary>
     public static Pcm16 Decode(SoundClip clip, string where)
     {
+        Count++;
         if (!Ms2Godot.Net.LiveSession.LiveCheck) return SafeDecode.Decode(clip);
         long t0 = Stopwatch.GetTimestamp();
         var pcm = SafeDecode.Decode(clip);

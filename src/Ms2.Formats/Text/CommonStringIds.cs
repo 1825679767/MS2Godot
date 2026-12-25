@@ -11,7 +11,10 @@ public static class CommonStringIds
     /// <summary>The key of a common string id; null when the client registers none.</summary>
     public static string Key(int id) => (uint)id < (uint)Keys.Length ? Keys[id] : null;
 
-    static readonly string[] Keys =
+    static readonly string[] Keys = [.. Keys1(), .. Keys2(), .. Keys3(), .. Keys4()];
+
+    // Keys in 4 parts: one method with all of it has a stack frame Mono on ARM64 may not handle (docs/stack-frames.md)
+    static string[] Keys1() => new string[]
     {
         /* 0 */ "s_empty_string", "s_char_input_name", "s_char_level_job", "s_char_delete_waiting", "s_char_ask_delete", "s_char_ask_delete_with_wait", "s_char_ask_delete_final", "s_char_ask_delete_confirm_checkbox", "s_char_ask_revival_char", "s_char_err_char_count",
         /* 10 */ "s_char_err_char_count_by_gameevent", "s_char_err_name", "s_char_err_system", "s_char_err_input", "s_char_err_ban_any", "s_char_err_ban_all", "s_char_err_already_taken", "s_char_err_invalid_def_item", "s_char_err_job_forbidden", "s_char_err_creation_restriction",
@@ -99,6 +102,9 @@ public static class CommonStringIds
         /* 830 */ "s_party_err_wrong_recruit", "s_party_check_change_chief", "s_party_check_expel_member", "s_party_expel_boss_room", "s_party_someone_get_high_item", "s_party_auto_join_confirm", "s_club_create", "s_club_create_ask", "s_club_break", "s_club_invite_someone",
         /* 840 */ "s_club_invite_me", "s_club_invite_cant_me", "s_club_invite_invalid_charname", "s_club_join", "s_club_join_reject", "s_club_join_reject_invite", "s_club_join_reject_timeout", "s_club_join_reject_logout", "s_club_leave", "s_club_notify_leave",
         /* 850 */ "s_club_notify_accept_invite", "s_club_notify_login_member", "s_club_notify_logout_member", "s_club_notify_change_master", "s_club_notify_change_master_me", "s_club_notify_change_buff", "s_club_notify_change_name", "s_club_ui_offline_time_day", "s_club_ui_offline_time_hour", "s_club_ui_offline_time_min",
+    };
+    static string[] Keys2() => new string[]
+    {
         /* 860 */ "s_club_ui_offline_time_sec", "s_club_ui_offline_unknown", "s_club_ui_offline", "s_club_ui_member_location", "s_club_ui_member_detail", "s_club_ui_invite_member", "s_club_ui_create", "s_club_ui_leave", "s_club_ui_change_master", "s_club_ui_create_time",
         /* 870 */ "s_club_ui_select_target_member", "s_club_ui_current_member", "s_club_err_unknown", "s_club_err_create", "s_club_err_create_reject", "s_club_err_null_club", "s_club_err_create_no_party", "s_club_err_already_exist", "s_club_err_wait_inviting", "s_club_err_blocked",
         /* 880 */ "s_club_err_has_guild", "s_club_err_invalid_guild", "s_club_err_null_user", "s_club_err_name_exist", "s_club_err_name_value", "s_club_err_null_member", "s_club_err_exist_member", "s_club_err_full_member", "s_club_err_not_join_member", "s_club_err_cannot_leave_master",
@@ -184,6 +190,9 @@ public static class CommonStringIds
         /* 1680 */ "s_html_quest_reward", "s_ugcmap_ok", "s_ugcmap_create_on_non_empty_area", "s_ugcmap_not_exist_craft_item", "s_ugcmap_not_owned_item", "s_ugcmap_cant_be_created", "s_ugcmap_cant_create_on_place", "s_ugcmap_no_base_cube", "s_ugcmap_dont_have_ownership", "s_ugcmap_cant_create_ground_on_ground",
         /* 1690 */ "s_ugcmap_cant_create_on_ground", "s_ugcmap_only_be_created_on_ground", "s_ugcmap_cant_stack_on", "s_ugcmap_db", "s_ugcmap_center", "s_ugcmap_no_wall_to_attach", "s_ugcmap_not_wall_attachable", "s_ugcmap_only_be_created_on_wall", "s_ugcmap_cant_attached_to_this_wall", "s_ugcmap_have_already_attached",
         /* 1700 */ "s_ugcmap_no_cube_to_remove", "s_ugcmap_cant_be_removed", "s_ugcmap_cant_remove_before_remove_all_stacked", "s_ugcmap_cant_remove_building_with_indoor_items", "s_ugcmap_can_be_remove_from_wall", "s_ugcmap_no_attached_object", "s_ugcmap_no_cube_to_rotate", "s_ugcmap_cant_rotate_default_cube", "s_ugcmap_no_cube_to_replace", "s_ugcmap_cant_be_replaced",
+    };
+    static string[] Keys3() => new string[]
+    {
         /* 1710 */ "s_ugcmap_attached_cube_exist", "s_ugcmap_cant_replace_stackable_with_not_stackable", "s_ugcmap_not_a_buyable", "s_ugcmap_not_enough_money", "s_ugcmap_already_owned", "s_ugcmap_salable", "s_ugcmap_no_cube_to_lift", "s_ugcmap_cant_lift_ugc_cube", "s_ugcmap_cant_lift_salable", "s_ugcmap_cant_remove_default_cube",
         /* 1720 */ "s_ugcmap_cant_remove_cube_with_attached", "s_ugcmap_null_cube_item_info", "s_ugcmap_height_limit", "s_ugcmap_area_limit", "s_ugcmap_building_count", "s_ugcmap_not_for_sale", "s_ugcmap_no_more_room", "s_ugcmap_no_home", "s_ugcmap_my_house", "s_ugcmap_already_expired",
         /* 1730 */ "s_ugcmap_system_error", "s_ugcmap_have_equipitems", "s_ugcmap_cant_replace_same_cube", "s_ugcmap_cant_buy_more_than_two_house", "s_ugcmap_need_trophy", "s_ugcmap_cant_guide_build", "s_ugcmap_wall_direction_error", "s_ugcmap_lift_error_msg", "s_ugcmap_try_place_empty", "s_ugcmap_cant_replace_type",
@@ -270,6 +279,9 @@ public static class CommonStringIds
         /* 2540 */ "s_meratmarket_error_result_buy_sold_out", "s_meratmarket_error_result_buy_sold_out_premium_buylimit", "s_meratmarket_error_result_buy_change_price", "s_meratmarket_error_result_buy_count", "s_meratmarket_error_result_buy_not_sale", "s_meratmarket_error_result_already_add", "s_meratmarket_error_result_buy_error", "s_meratmarket_error_result_check_balance_delay_time", "s_meratmarket_buy_format", "s_meratmarket_buy_title",
         /* 2550 */ "s_meratmarket_buy_success_row", "s_meratmarket_buy_fail_row", "s_meratmarket_buy_success_all", "s_meratmarket_buy_success_with_fail", "s_meratmarket_buy_fail_all", "s_meratmarket_gift_title", "s_meratmarket_gift_success_row", "s_meratmarket_gift_fail_row", "s_meratmarket_gift_success_all", "s_meratmarket_gift_success_with_fail",
         /* 2560 */ "s_meratmarket_gift_fail_all", "s_meratmarket_error_lack_invenslot", "s_meratmarket_error_already_add_bookmark", "s_meratmarket_error_remove_state_sale", "s_meratmarket_error_calculating", "s_meratmarket_error_register_price", "s_meratmarket_error_register_invalid_category", "s_meratmarket_error_register_disable_ugcitem", "s_meratmarket_error_register_blocked_ugcitem", "s_meratmarket_error_bancheck_desc",
+    };
+    static string[] Keys4() => new string[]
+    {
         /* 2570 */ "s_meratmarket_error_bancheck_tags", "s_meratmarket_error_bancheck_desc_or_tags", "s_meratmarket_error_common", "s_meratmarket_error_already_sale", "s_meratmarket_error_not_sale", "s_meratmarket_error_not_sale_expired", "s_meratmarket_error_search_result_empty", "s_meratmarket_error_search_result_empty_by_itemlink", "s_meratmarket_error_search_result_empty_by_banner", "s_meratmarket_error_search_result_with_ban",
         /* 2580 */ "s_meratmarket_error_buy_owner_product", "s_meratmarket_error_buy_soldout", "s_meratmarket_error_add_basket_by_buylimit", "s_meratmarket_error_buy_soldout_premium_buylimit", null, null, null, null, null, "s_meratmarket_bookmark_add_complete",
         /* 2590 */ "s_meratmarket_bookmark_limit_maxcount", "s_meratmarket_bookmark_input_search", "s_meratmarket_bookmark_empty_products", "s_meratmarket_basket_limit_maxcount", "s_meratmarket_basket_empty_buyall", "s_meratmarket_basket_complete_add", "s_meratmarket_myshop_notice_sell_restrict", "s_meratmarket_myshop_notice_sell_restrict_title", "s_meratmarket_myshop_notice_restrict_by_sellingamount", "s_meratmarket_myshop_sell_count",

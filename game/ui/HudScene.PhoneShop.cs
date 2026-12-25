@@ -20,13 +20,13 @@ public partial class HudScene
 
     /// <summary>The server's refusal of a purchase or sale is said beside the button that was pressed: the line for it is small and lies
     /// over the tabs. False when neither the shop nor the market is in front.</summary>
-    bool SayInPhoneShop(string text) => SayInPhone(PhoneShop, shopMovie, text) || SayInPhone(PhoneMarket, blackMarketMovie, text);
+    bool SayInPhoneShop(string text) => PhoneShop is { } shop && SayInPhone(shopMovie, shop, text) || PhoneMarket is { } market && SayInPhone(blackMarketMovie, market, text);
 
-    bool SayInPhone(PhoneTradeWindow open, MovieDialog view, string text)
+    /// <summary>Says it in a phone window with the bag inside; false when another window lies over it.</summary>
+    bool SayInPhone(MovieDialog movie, Ms2.Ui.Phone.PhoneWindow open, string text)
     {
-        if (open == null) return false;
         foreach (var d in MovieDialog.Open)
-            if (d != view && d != inventoryMovie && !d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } && d.IsGreaterThan(view)) return false;
+            if (d != movie && d != inventoryMovie && !d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } && d.IsGreaterThan(movie)) return false;
         open.Say(Ms2.Ui.Phone.PhoneMarkup.Text(text));
         return true;
     }
@@ -60,8 +60,8 @@ public partial class HudScene
 
     void ShutShopBag(PhoneTradeWindow win) { if (win.Bag is { } bag && inventory == bag.Controller && !inventory.IsClosed) inventory.CloseAtOnce(); }
 
-    /// <summary>The bag's controller for the window's page: open as a dialog without a picture, so that it follows the bag as ever.</summary>
-    void ShowShopBag(InventoryController c, PhoneTradeWindow win)
+    /// <summary>The bag's controller for the page of the shop, the market or the trade: open as a dialog without a picture, so that it follows the bag as ever.</summary>
+    void ShowShopBag(InventoryController c, IPhoneBagPage win)
     {
         if (c == null) return;
         DropPhoneBag();

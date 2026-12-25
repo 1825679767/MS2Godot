@@ -65,7 +65,7 @@ public interface IHomeMenuHost
 /// OnScreenshot (@0x140c29c70, uihomemenudialog.cpp:442-457) takes a plain screenshot unless the publisher's platform is 1: that branch asks
 /// (s_msg_ugc_home_upload_screenshot) and FUN_140c2b180 uploads the picture to the publisher's home page, which no server has, so it is left out.
 /// </summary>
-public class HomeMenuDialogController : UiController, IMessageBoxListener
+public class HomeMenuDialogController : UiController
 {
     public const int UiId = 0x4f7c;
     /// <summary>The dialogs ToggleDialog reaches (OnHomePriority, OnHomeAttribute, OnBlueprintExport).</summary>
@@ -360,6 +360,4 @@ public class HomeMenuDialogController : UiController, IMessageBoxListener
         if (result == 0) host.SendRequestMoveFieldMode(3);
         return true;
     }
-
-    public bool OnMessageBox(MessageBoxController sender, int button, string tag) => true;
 }
