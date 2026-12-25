@@ -458,17 +458,18 @@ public sealed class BingoEventDialogController : UiController, IMessageBoxListen
 
     string ReplaceWords(string text) => Model?.Tables.ReplaceObjectAndValueWords(text, Model.ShownSelfName) ?? text;
 
-    /// <summary>OnMessage (@0x140baf990): yes (button 0) on a number not yet checked sends EventReward 0x16 and starts the mark's animation.</summary>
+    /// <summary>OnMessage (@0x140baf990): yes (button 0) on a number not yet checked sends EventReward 0x16 and starts the mark's animation.
+    /// Never handled (it returns 0 on every path), so the message box closes itself.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
         msgOpen = false;
         int index = Ms2.Formats.World.ReservedWords.Atoi(tag ?? "");
-        if (button != 0 || state == 0 || index < 0 || index >= cardNumbers.Count || checkedNumbers.Contains(cardNumbers[index])) return true;
-        if (!board.SendCheck(state, cardNumbers[index])) return true;
+        if (button != 0 || state == 0 || index < 0 || index >= cardNumbers.Count || checkedNumbers.Contains(cardNumbers[index])) return false;
+        if (!board.SendCheck(state, cardNumbers[index])) return false;
         if (cells[index] != null) Host.Set(cells[index], "enabled", false);
         clickable[index] = false;
         StartMarkAnimation(index);
-        return true;
+        return false;
     }
 
     // ---- the animation ----

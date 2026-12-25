@@ -397,6 +397,8 @@ public partial class LiveSession
 
     RemoveConfirmListener removeConfirm;
 
+    /// <summary>UIMainPlayerInfo::OnMessage @0x1419ef400 (uimainplayerinfo.cpp:544-579): yes on "remove" removes the cube, then
+    /// every answer takes the next box (FUN_14151f200) and is handled.</summary>
     sealed class RemoveConfirmListener : IMessageBoxListener
     {
         readonly LiveSession s;
@@ -404,6 +406,7 @@ public partial class LiveSession
         public bool OnMessageBox(MessageBoxController sender, int button, string tag)
         {
             if (tag == "remove" && button == 0) s.CubeRemove();
+            MessageBoxQueue.Next();
             return true;
         }
     }
