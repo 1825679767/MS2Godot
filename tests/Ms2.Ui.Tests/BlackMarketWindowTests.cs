@@ -15,6 +15,8 @@ public partial class BlackMarketWindowTests
 {
     sealed partial class Rig
     {
+        /// <summary>Common texts that a test needs in a true length.</summary>
+        public readonly Dictionary<int, string> Words = new();
         public readonly BlackMarketBook Book = new();
         public readonly MesoMarketBook Meso;
         public readonly List<IOutPacket> Sent = new();
@@ -35,7 +37,7 @@ public partial class BlackMarketWindowTests
             for (int id = 20000001; id < 20000500 && Data == null; id++) if (Tables.Items.Get(id) is { SlotMax: >= 30 } d) Data = d;
             if (Data == null) Assert.Ignore("no stackable item found");
             Book.Send = Sent.Add;
-            Book.Common = id => $"#{id:x}";
+            Book.Common = id => Words.TryGetValue(id, out var w) ? w : $"#{id:x}";
             Book.CommonKey = k => "$" + k;
             Book.ItemName = id => $"item{id}";
             Book.ItemData = Tables.Items;
@@ -43,7 +45,7 @@ public partial class BlackMarketWindowTests
             Book.FindItem = uid => Bag.Find(i => i.Uid == uid);
             Meso = new MesoMarketBook
             {
-                Send = Sent.Add, CommonKey = k => "$" + k, Common = id => $"#{id:x}", Mesos = () => Mesos, BasePrice = () => Tables.MesoMarketBasePrice, ServerTime = () => Now,
+                Send = Sent.Add, CommonKey = k => "$" + k, Common = id => Words.TryGetValue(id, out var w) ? w : $"#{id:x}", Mesos = () => Mesos, BasePrice = () => Tables.MesoMarketBasePrice, ServerTime = () => Now,
             };
             Meso.OnMesoMarket(new MesoMarketMessage.Limits(new MesoMarketLimits(0.1f, 0.2f, 500, 3, 2, 4, 2, 50, 100, 1000)));
             C = new BlackMarketDialogController(Book)

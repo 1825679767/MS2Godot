@@ -81,9 +81,13 @@ public sealed partial class PhoneMarketWindow
         Put(card, name, M.S(40), gone ? PhoneKit.OffInk : color, x, Middle(0), room);
         int left = PutMoney(card, PhoneBagWindow.MesoPicture, null, goods.Each * Math.Max(1, goods.Count), M.S(42), gone ? PhoneKit.OffInk : PhoneKit.White, right, Middle(1), room);
         Put(card, T("$s_blackmarket_search_level") + " " + Shown(goods.Level), M.Small, PhoneKit.Quiet, x, Middle(1), left - g - x);
-        double used = goods.Count > 1 ? Put(card, "\u00d7 " + Shown(goods.Count) + "  " + Flat(goods.UnitPrice), M.Small, PhoneKit.Quiet, right, Middle(2), room * 0.6, PhoneAlign.Right) : 0;
         var (note, noteColor) = goods.State == 4 ? (T("$s_shop_soldout"), PhoneKit.Bad) : Coloured(T(State.NoteOf(i)), PhoneKit.Quiet);
         if (note.Length == 0 && goods.State == 3) (note, noteColor) = (T(State.ButtonOf(i)), PhoneKit.Bad);
+        // where both do not fit, the end of an own sale stays whole: the picture has the count, the details the price of a piece
+        string each = Flat(goods.UnitPrice), pieces = "\u00d7 " + Shown(goods.Count) + "  " + each;
+        bool Cuts(string beside) => note.Length > 0 && Kit.Width(beside, M.Small) + g + Kit.Width(note, M.Small) > room;
+        if (Cuts(pieces)) pieces = goods.Own && Cuts(each) ? "" : each;
+        double used = goods.Count > 1 ? Put(card, pieces, M.Small, PhoneKit.Quiet, right, Middle(2), room * 0.6, PhoneAlign.Right) : 0;
         Put(card, note, M.Small, noteColor, x, Middle(2), room - (used > 0 ? used + g : 0));
         Goods.List.Parts.Add(Kit.SlotAt("goods slot " + i, i, new PhoneRect(box.X + g, box.Y + g, slot, slot), null));
     }

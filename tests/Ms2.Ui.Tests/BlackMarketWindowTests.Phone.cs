@@ -152,4 +152,26 @@ public partial class BlackMarketWindowTests
         var card = r.Phone.Goods.Find("listing " + id);
         Assert.That((card.Box.Y >= list.Scroll.Offset, card.Box.Y + card.Box.H <= list.Scroll.Offset + list.View.H), Is.EqualTo((true, true)), "in sight");
     }
+
+    [Test, GameData]
+    public void OnAPhoneTheEndOfASaleIsNotCutForTheCount([ValueSource(nameof(Phones))] PhoneScreen screen, [Values(1.0, 1.5)] double text)
+    {
+        string[] NoteWith(int count)
+        {
+            var r = new Rig { Words = { [0x91d] = "Zu haben bis {0}-{1}-{2}, {3}:{4} Uhr", [0x91b] = "1 for {0} mesos" } }.OnPhone(screen, text);
+            r.Own(r.Product(4, count, seller: 77));
+            r.Phone.Open(true, false);
+            r.Phone.ShowOwn(true);
+            r.Phone.Settle();
+            var texts = r.Phone.Goods.Find("listing 4").Texts;
+            int last = texts.Max(t => t.Y);
+            return texts.Where(t => t.Y == last).OrderBy(t => t.Align).Select(t => t.Text).ToArray();
+        }
+        string whole = NoteWith(1).Single();
+        foreach (int count in new[] { 2, 345, 12345 })
+        {
+            var many = NoteWith(count);
+            Assert.That(many[0], Is.EqualTo(whole), $"{screen.Width} {count}: {string.Join(" | ", many)}");
+        }
+    }
 }
