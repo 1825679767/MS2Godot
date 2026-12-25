@@ -55,6 +55,7 @@ public sealed class CommunityQueryWindowHost : NativeWindowHost
         }
         name = Box("m_inputID", CommunityQueryModel.NameMaxChars, CommunityQueryPart.Name);
         memo = Box("m_inputMemo", CommunityQueryModel.MemoMaxChars, CommunityQueryPart.Memo);
+        name.ComposingChanged += Window.MarkAll;     // the hint gives way to the letters of an input method
         memo.wordWrap = true;
         Window.Model.TakeFields(Player, name, memo);
         PlaceFields();

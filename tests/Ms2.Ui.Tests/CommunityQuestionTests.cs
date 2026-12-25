@@ -259,7 +259,14 @@ public class CommunityQuestionTests
     {
         var r = new Run().Open(1);
         Assert.That(r.N.Player.Focus, Is.SameAs(r.Asked.NameField));
-        Assert.That(r.C.HoldsLetters, Is.True);
+        Assert.That((r.C.HoldsLetters, r.Asked.NameHinted), Is.EqualTo((true, true)), "the empty box still tells what belongs into it");
+        r.N.Window.TakeDirty();
+        r.Asked.NameField.Compose("k", 1);
+        Assert.That((r.Asked.NameHinted, r.N.Window.TakeDirty()), Is.EqualTo((false, true)), "not under the letters of an input method");
+        r.Asked.NameField.EndCompose();
+        Assert.That((r.Asked.NameHinted, r.N.Window.TakeDirty()), Is.EqualTo((true, true)));
+        r.Asked.Name = "k";
+        Assert.That(r.Asked.NameHinted, Is.False);
         r.Asked.Cancel();
         Assert.That((r.Gone(), r.C.HoldsLetters), Is.EqualTo((true, false)));
         r = new Run().Open(4, "Cy", "3");

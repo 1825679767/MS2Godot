@@ -73,6 +73,8 @@ public sealed class CommunityQueryModel(bool homeBlocks) : ICommunityQueryWindow
         CommunityQuestion.Block or CommunityQuestion.BlockHome => "$s_buddy_input_banID_title",
         _ => "$s_buddy_input_memo_title",
     };
+    /// <summary>What belongs into the empty name box is told until a letter stands there: the box has the keys from the start.</summary>
+    public bool NameHinted => NameTyped && !NameField.IsComposing && Name.Length == 0;
     /// <summary>What the empty name box says.</summary>
     public string NameHintKey => Question == CommunityQuestion.AddFriend ? "$s_buddy_input_userID_defualt" : "$s_buddy_input_banID_default";
 

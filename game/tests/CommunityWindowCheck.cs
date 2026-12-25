@@ -130,6 +130,12 @@ public partial class CommunityWindowDriver : Node
         await Away();
     }
 
+    /// <summary>The drawn question's box has the keys from the start, the original's after a click: without them the two look the same.</summary>
+    void LeaveBoxes()
+    {
+        if (Question?.Native != null) QuestionMovie.Host.Player.SetFocus(null, null);
+    }
+
     // the marks stand behind texts: where, only the drawn window tells
     readonly Dictionary<string, ChatRect> marks = new();
     ChatRect Seen(string name, Func<CommunityWindow, ChatRect> where)
@@ -234,7 +240,7 @@ public partial class CommunityWindowDriver : Node
         foreach (int q in gms2 ? new[] { 4, 2, 1 } : new[] { 3, 4, 5, 2, 1 })
         {
             int question = q;
-            list.Add(new("ask" + q, () => Ask(question), true));
+            list.Add(new("ask" + q, async () => { await Ask(question); LeaveBoxes(); await Seconds(0.3); }, true));
         }
         list.Add(new("ask-over-ok", () => Move(Ask(QuestionOk)), true));
         list.Add(new("ask-over-cancel", () => Move(Ask(QuestionCancel)), true));

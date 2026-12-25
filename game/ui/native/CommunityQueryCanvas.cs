@@ -108,7 +108,7 @@ public sealed partial class CommunityQueryCanvas : NativeWindowCanvas
             var field = new Rect2(warningText.Rect.Position.X, (float)win.WarningY, warningText.Rect.Size.X, (float)win.Warning);
             DrawWrapped(words, warningText with { Rect = field }, warning, Vector2.Zero);
         }
-        if (win.Model.NameTyped && win.Focused != CommunityQueryPart.Name && win.Model.Name.Length == 0)
+        if (win.Model.NameHinted)
         {
             var f = win.Model.NameField;
             var line = nameText with { Rect = new Rect2((float)f.x, (float)f.y, (float)f.width, (float)f.height), Scale = Vector2.One, Start = Vector2.Zero };
