@@ -134,6 +134,13 @@ public partial class StartupBackdropCheck : Control
         if (shotDir != null) System.IO.Directory.CreateDirectory(shotDir);
         if (cubeDir != null) System.IO.Directory.CreateDirectory(cubeDir);
 
+        _ = Start();
+    }
+
+    async System.Threading.Tasks.Task Start()
+    {
+        try { await SameSizeInWindowPixels(); }
+        catch (Exception e) { Fail(e.ToString()); }
         ApplyNextSizeAndMode();
     }
 
@@ -159,6 +166,35 @@ public partial class StartupBackdropCheck : Control
                 if (wide > 2 * 560) Fail($"{folder} {key}: {wide:0} wide");
             }
         Check(lines == 8 * 15, $"status lines of the first start in eight languages ({lines})");
+    }
+
+    /// <summary>The play scene opens under the warm-up's cover and lays out in window pixels: the cover's text and bar keep
+    /// their part of the screen, on a phone, a PC and a 4:3 window.</summary>
+    async System.Threading.Tasks.Task SameSizeInWindowPixels()
+    {
+        primary.Visible = false;
+        foreach (var (design, pixels) in new[] { (new Vector2(1560, 720), new Vector2(3120, 1440)), (new Vector2(1280, 720), new Vector2(1920, 1080)),
+                                                 (new Vector2(1280, 960), new Vector2(1024, 768)) })
+        {
+            var cover = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
+            cover.ShowProgress(PipelineWarmup.LabelText + "\n" + PipelineWarmup.FieldText);
+            cover.SetTipSource(() => "A tip.");
+            AddChild(cover);
+            async System.Threading.Tasks.Task<(float Text, float Bar, float Width)> Part(Vector2 canvas)
+            {
+                cover.FitTo(canvas);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                cover.LogoCube?.UpdateLayoutIfNeeded();
+                VerifyLayout(cover, $"in window pixels {canvas}", canvas);
+                return (cover.PhaseLabel.GetGlobalRect().Size.Y / canvas.Y, cover.ProgressBar.GetGlobalRect().Size.Y / canvas.Y, cover.ProgressBar.GetGlobalRect().Size.X / canvas.X);
+            }
+            var a = await Part(design);
+            var b = await Part(pixels);
+            Check(a.Text > 0.03f && Math.Abs(a.Text - b.Text) < 0.002f && Math.Abs(a.Bar - b.Bar) < 0.002f && Math.Abs(a.Width - b.Width) < 0.002f,
+                $"the cover keeps its size when the window's scale goes off, {design} to {pixels} ({a} and {b})");
+            RemoveChild(cover);
+            cover.QueueFree();
+        }
     }
 
     void ApplyNextSizeAndMode()

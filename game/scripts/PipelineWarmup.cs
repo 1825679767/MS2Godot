@@ -171,6 +171,7 @@ public sealed partial class PipelineWarmup : Node
     {
         // the scene change adds the play scene after this node: moved back to the root's end, it reads input first
         if (GetIndex() != GetParent().GetChildCount() - 1) GetParent().MoveChild(this, -1);
+        backdrop.FitTo(GetViewport().GetVisibleRect().Size);   // the play scene lays out in window pixels
         if (finished)
         {
             // the frame after the scene change: the field's audio left at it and carried its music to the next field's

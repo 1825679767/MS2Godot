@@ -191,6 +191,7 @@ public sealed partial class StartupLogoCube : Control
         {
             var xf = rootVp.GetFinalTransform();
             scale = MathF.Max(xf.X.Length(), xf.Y.Length());
+            scale *= GetGlobalTransform().Scale.X;   // StartupBackdrop.FitTo
             if (scale <= 0f) scale = 1f;
         }
 
