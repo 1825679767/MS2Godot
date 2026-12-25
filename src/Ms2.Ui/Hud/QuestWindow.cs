@@ -26,7 +26,7 @@ public readonly record struct QuestHit(QuestSpot Part, int Index = 0)
 /// <see cref="QuestWindowHost"/> feeds it. The numbers are the window's places at its layout's own size (the player's file, symbol
 /// qd_dialog_body) and those measured on the running window for the detail pane, whose parts stand under each other.
 /// </summary>
-public sealed class QuestWindow : QuestWindowState, IDrawnWindow
+public sealed partial class QuestWindow : QuestWindowState, IDrawnWindow
 {
     public const double Width = 1046, Height = 665, BarHeight = 54;
     public const double TabX = 12, TabY = 64, TabWidth = 125, TabStep = 126, TabHeight = 32;
@@ -170,6 +170,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     {
         if (placed) return;
         placed = true;
+        padLinksKnown = false;
         PlaceContent();
     }
 
@@ -466,6 +467,11 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
         LetGo();
         MouseMove(x, y);
         if (from.Part == QuestSpot.None || hover != from) return;
+        Click(from, from.Part == QuestSpot.Link ? LinkUnderMouse(from.Index) : null);
+    }
+
+    void Click(QuestHit from, string link)
+    {
         switch (from.Part)
         {
             case QuestSpot.Close: CloseAsked?.Invoke(); break;
@@ -483,7 +489,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
             case QuestSpot.Row: PickRow(from.Index); break;
             case QuestSpot.Check: PickCheck(from.Index); break;
             case QuestSpot.Action: PickAction(from.Index); break;
-            case QuestSpot.Link: if (LinkUnderMouse(from.Index) is { Length: > 0 } link) LinkAsked?.Invoke(link); break;
+            case QuestSpot.Link: if (link is { Length: > 0 }) LinkAsked?.Invoke(link); break;
         }
     }
 

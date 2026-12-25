@@ -21,7 +21,7 @@ public readonly record struct WorldMapHit(WorldMapSpot Part, int Index = 0, MapM
 /// (<see cref="WorldMapState"/> holds what they show). It has no engine reference: the canvas reads it, <see cref="WorldMapWindowHost"/>
 /// feeds it. The numbers are the window's places at its layout's own size, measured on the running window.
 /// </summary>
-public sealed class WorldMapWindow : WorldMapState, IDrawnWindow
+public sealed partial class WorldMapWindow : WorldMapState, IDrawnWindow
 {
     public const double Width = 1699, Height = 993, BarHeight = 60;
     public const double CloseX = 1659, CloseY = 15.5, CloseSize = 28;
@@ -276,7 +276,7 @@ public sealed class WorldMapWindow : WorldMapState, IDrawnWindow
     }
 
     /// <summary>What is under the resting mouse may be another part now.</summary>
-    void Look() { if (hover.Part != WorldMapSpot.None && !View.Dragging) SetHover(HitTest(mouseX, mouseY)); }
+    void Look() { if (!padOnField && hover.Part != WorldMapSpot.None && !View.Dragging) SetHover(HitTest(mouseX, mouseY)); }
     protected override void ViewMoved() { if (hover.Part == WorldMapSpot.Map) Look(); }
     protected override void PartsChanged() => Look();
 
@@ -290,7 +290,7 @@ public sealed class WorldMapWindow : WorldMapState, IDrawnWindow
 
     public void MouseMove(double x, double y)
     {
-        (mouseX, mouseY) = (x, y);
+        (mouseX, mouseY, padOnField) = (x, y, false);
         if (List.Dragging) { List.Drag(y); return; }
         if (pressed.Part == WorldMapSpot.Map)
         {
@@ -318,7 +318,7 @@ public sealed class WorldMapWindow : WorldMapState, IDrawnWindow
     }
 
     /// <summary>The mouse left the window, or something else took it: nothing stays lit or held.</summary>
-    public void MouseGone() { SetHover(WorldMapHit.None); LetGo(); }
+    public void MouseGone() { padOnField = false; SetHover(WorldMapHit.None); LetGo(); }
     public void PressedOutside() { }
 
     static readonly PressSounds PartSounds = PressSounds.Of(
@@ -366,6 +366,11 @@ public sealed class WorldMapWindow : WorldMapState, IDrawnWindow
         if (from.Part == WorldMapSpot.None || dragged) return;
         // the map moved by itself, or a sign was put beside the one that was pressed: the same field is meant
         if (hover != from && !(hover.Part == WorldMapSpot.Map && from.Part == WorldMapSpot.Map && hover.Index == from.Index && hover.Mark == from.Mark)) return;
+        Click(from);
+    }
+
+    void Click(WorldMapHit from)
+    {
         switch (from.Part)
         {
             case WorldMapSpot.Close: CloseAsked?.Invoke(); break;

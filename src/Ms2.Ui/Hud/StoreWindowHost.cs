@@ -11,7 +11,7 @@ namespace Ms2.Ui.Hud;
 /// input method. What the window reports reaches <see cref="StoreDialogController"/> as the movie's callbacks do, so the store's
 /// rules and its packets are the same ones.
 /// </summary>
-public sealed class StoreWindowHost : NativeWindowHost
+public sealed partial class StoreWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1680, StageHeight = 1050;
     const uint TextColor = 0xffffff;
