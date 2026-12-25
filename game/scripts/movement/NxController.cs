@@ -22,6 +22,7 @@ public sealed class NxController
     const int RefineStages = 3;                 // the start-overlap path's casts: each bracket cast again
 
     readonly CharacterBody3D body;
+    readonly Rid bodyRid;                       // the body's for its whole life (CollisionObject3D)
     readonly CollisionShape3D shapeNode;
     readonly float skin = MoveConfig.SkinWidth;
     readonly float slopeLimit = Mathf.Cos(Mathf.DegToRad(MoveConfig.SlopeLimitDeg));
@@ -41,7 +42,7 @@ public sealed class NxController
     PhysicsShapeQueryParameters3D Query(uint mask, bool ignoreBody)
     {
         excludeList.Clear();
-        excludeList.Add(body.GetRid());
+        excludeList.Add(bodyRid);
         if (ignoreBody && IgnoreBody.IsValid) excludeList.Add(IgnoreBody);
         for (int i = 0; ignoreBody && i < startSkips; i++) excludeList.Add(startSkip[i]);
         var q = shapeQuery;
@@ -86,6 +87,17 @@ public sealed class NxController
     /// <see cref="HitController"/> leaves it out). A jump's rise under another character is no ceiling.</summary>
     public bool UpHitController { get; private set; }
 
+    // the body's position through a move: read once, written once at its end. The motion tests take their start from the
+    // sweep, not from the body, and no hit handler reads the body's position
+    Vector3 position;
+
+    // the body's shape as the sweeps use it, read when the controller is made (CreateController's capsule, never changed
+    // afterwards): its transform in the body, and a capsule's half segment and radius
+    readonly Transform3D shapeLocal;
+    readonly Vector3 capHalf;
+    readonly float capRadius;
+    readonly bool isCapsule;
+
     // SweepTest state
     bool validateCallback, walkExperiment, normalizeResponse, hitNonWalkable, validTri;
     Vector3 touchedNormal;
@@ -95,7 +107,15 @@ public sealed class NxController
     public NxController(CharacterBody3D body, CollisionShape3D shape, FaceGrids faces = null)
     {
         this.body = body;
+        bodyRid = body.GetRid();
         shapeNode = shape;
+        shapeLocal = shape.Transform;
+        if (shape.Shape is CapsuleShape3D cap)
+        {
+            isCapsule = true;
+            capRadius = cap.Radius;
+            capHalf = shapeLocal.Basis.Y.Normalized() * (cap.Height / 2 - capRadius);
+        }
         faceGrids = faces ?? new FaceGrids();
     }
 
@@ -104,7 +124,7 @@ public sealed class NxController
     public Hit Move(Vector3 disp, uint exclude = 0)
     {
         ApplyGroups(IgnoreGroups | exclude);
-        var backup = body.GlobalPosition;
+        var backup = position = body.GlobalPosition;
         HitController = false;
         UpHitController = false;
         walkExperiment = false;
@@ -113,10 +133,11 @@ public sealed class NxController
         {
             // :1300-1312: "a bit slow, but everything else I tried was less convincing"
             walkExperiment = true;
-            body.GlobalPosition = backup;
+            position = backup;
             flags = MoveCharacter(disp);
             walkExperiment = false;
         }
+        if (disp != Vector3.Zero) body.GlobalPosition = position;               // no pass runs for a zero move
         return flags;
     }
 
@@ -126,7 +147,7 @@ public sealed class NxController
         hitNonWalkable = false;
         var flags = Hit.None;
         float stepOffset = MoveConfig.StepOffset;
-        float originalHeight = body.GlobalPosition.Y;
+        float originalHeight = position.Y;
         if (direction.Y > 0) stepOffset = 0;                                    // :985-986
 
         var up = Vector3.Zero;
@@ -142,7 +163,7 @@ public sealed class NxController
         {
             flags |= Hit.Up;
             // clamp the step offset so the down pass doesn't undo more than was done
-            float delta = body.GlobalPosition.Y - originalHeight;
+            float delta = position.Y - originalHeight;
             if (delta < stepOffset) stepOffset = delta;
         }
 
@@ -161,7 +182,7 @@ public sealed class NxController
             hitNonWalkable = true;
             if (!walkExperiment) return flags;                                  // :1145, run again by Controller::move
             normalizeResponse = true;
-            float pos = body.GlobalPosition.Y;
+            float pos = position.Y;
             float recover = (pos > originalHeight ? pos - originalHeight : 0) + Mathf.Abs(direction.Y);
             float md = recover < MinDist ? recover / MaxIter : MinDist;
             DoSweepTest(new Vector3(0, -recover, 0), MaxIter, out _, false, md);
@@ -177,7 +198,7 @@ public sealed class NxController
         if (direction == Vector3.Zero) return false;
         bool hasMoved = false;
         validTri = false;
-        var current = body.GlobalPosition;
+        var current = position;
         var target = current + direction;
         while (maxIter-- > 0)
         {
@@ -223,7 +244,8 @@ public sealed class NxController
                 current = target;
                 break;
             }
-            if (IsController(c.Collider))
+            bool controller = IsController(c.Collider);
+            if (controller)
             {
                 // another character controller: UserHitCallback, which leaves the shape hit report alone; a first down hit
                 // on one gets more iterations so the body slides off it (:891-903)
@@ -246,7 +268,7 @@ public sealed class NxController
                 // one-sided front and passes it (SweepFromInside). So the gap is raised to MinGap off the plane. This push is ours,
                 // not the client's (DoSweepTest has none).
                 float gap = skin * -dir.Dot(c.Normal);
-                if (gap < MinGap && gap > 0 && !IsController(c.Collider)) current += c.Normal * (MinGap - gap);
+                if (gap < MinGap && gap > 0 && !controller) current += c.Normal * (MinGap - gap);
             }
 
             var normal = c.Normal;
@@ -258,7 +280,7 @@ public sealed class NxController
             }
             CollisionResponse(ref target, current, dir, normal);
         }
-        body.GlobalPosition = current;
+        position = current;
         return hasMoved;
     }
 
@@ -402,26 +424,50 @@ public sealed class NxController
     // reused. It is the one physics query whose result is not a new managed object (CastMotion returns a float[],
     // GetRestInfo a Dictionary), and it sweeps the body's own shapes against its own mask. Its first step frees a body that
     // starts inside something; the sweep reads that as a start overlap (see Sweep).
-    readonly PhysicsTestMotionParameters3D motion = new() { MaxCollisions = 1 };
+    readonly MotionTest cast = new(1);
+    readonly MotionTest rest = new(1);          // the contact at a point: the motion objects differ in what each test keeps the same
     // the end test's probe (InsideSolid): up to 8 contacts, all read, so an end inside both a one-sided triangle from
     // behind and a solid shape is not decided by whichever is deepest
-    readonly PhysicsTestMotionParameters3D endMotion = new() { MaxCollisions = 8 };
+    readonly MotionTest endMotion = new(8);
     readonly PhysicsTestMotionResult3D motionResult = new();
     readonly Godot.Collections.Array<Rid> motionExclude = new();
     Rid motionExcluded;
+
+    /// <summary>A motion test's parameters, each written only when it differs from the last test's: a write is an engine
+    /// call, and a bisection's tests or a move's casts share all but the start.</summary>
+    sealed class MotionTest
+    {
+        readonly PhysicsTestMotionParameters3D parameters;
+        Vector3 motion;
+        float margin;
+        bool recoveryAsCollision;
+
+        public MotionTest(int maxCollisions)
+        {
+            parameters = new() { MaxCollisions = maxCollisions };
+            motion = parameters.Motion;
+            margin = parameters.Margin;
+            recoveryAsCollision = parameters.RecoveryAsCollision;
+        }
+
+        public Godot.Collections.Array<Rid> ExcludeBodies { set => parameters.ExcludeBodies = value; }
+
+        public bool Run(Rid body, Vector3 at, Vector3 move, float freeMargin, bool restAtStart, PhysicsTestMotionResult3D result)
+        {
+            parameters.From = new Transform3D(Basis.Identity, at);
+            if (move != motion) parameters.Motion = motion = move;
+            if (freeMargin != margin) parameters.Margin = margin = freeMargin;
+            if (restAtStart != recoveryAsCollision) parameters.RecoveryAsCollision = recoveryAsCollision = restAtStart;
+            return PhysicsServer3D.BodyTestMotion(body, parameters, result);
+        }
+    }
 
     const float CastMargin = 1e-4f;             // test_body_motion's least margin (TEST_MOTION_MARGIN_MIN_VALUE)
     const float ProbeMotion = 1e-4f;            // a probe's own motion: test_body_motion divides by the motion's length
     const float OverlapTolerance = 1e-3f;       // a start or probe the test frees by more than this is inside a shape
 
-    bool TestMotion(Vector3 at, Vector3 move, float margin, bool restAtStart)
-    {
-        motion.From = new Transform3D(Basis.Identity, at);
-        motion.Motion = move;
-        motion.Margin = margin;
-        motion.RecoveryAsCollision = restAtStart;
-        return PhysicsServer3D.BodyTestMotion(body.GetRid(), motion, motionResult);
-    }
+    bool EndTest(Vector3 at, Vector3 move, float margin = CastMargin, bool restAtStart = true) =>
+        endMotion.Run(bodyRid, at, move, margin, restAtStart, motionResult);
 
     /// <summary>True when stepping <paramref name="step"/> along <paramref name="outN"/> meets an opposing collider
     /// (normal opposing <paramref name="outN"/>, ignoring one-sided mesh back faces and start-touch contacts on the
@@ -430,11 +476,7 @@ public sealed class NxController
     /// start-touch on the grazed wall or a GJK box cast miss.</summary>
     bool GrazeBlocked(Vector3 at, Vector3 outN, float step)
     {
-        endMotion.From = new Transform3D(Basis.Identity, at);
-        endMotion.Motion = outN * step;
-        endMotion.Margin = CastMargin;
-        endMotion.RecoveryAsCollision = false;
-        if (PhysicsServer3D.BodyTestMotion(body.GetRid(), endMotion, motionResult))
+        if (EndTest(at, outN * step, restAtStart: false))
         {
             int n = motionResult.GetCollisionCount();
             if (n == 0) return true;
@@ -444,7 +486,7 @@ public sealed class NxController
                 var rid = motionResult.GetColliderRid(i);
                 int shapeIdx = motionResult.GetColliderShape(i);
                 var shape = PhysicsServer3D.BodyGetShape(rid, shapeIdx);
-                if (PhysicsServer3D.ShapeGetType(shape) == PhysicsServer3D.ShapeType.ConcavePolygon && !TwoSided(shape) &&
+                if (IsMesh(shape) && !TwoSided(shape) &&
                     !(FaceNormal(rid, shapeIdx, motionResult.GetCollisionPoint(i), outN) is { } f && f.Dot(outN) < 0))
                     continue;
                 return true;
@@ -459,15 +501,10 @@ public sealed class NxController
     bool GrazeOverlap(Vector3 at, Vector3 pushDir)
     {
         var probe = pushDir * ProbeMotion;
-        endMotion.From = new Transform3D(Basis.Identity, at);
-        endMotion.Motion = probe;
-        endMotion.Margin = CastMargin;
-        endMotion.RecoveryAsCollision = true;
-        bool collided = PhysicsServer3D.BodyTestMotion(body.GetRid(), endMotion, motionResult);
-        if (!StartedInside(collided, probe)) return false;
+        if (!StartedInside(EndTest(at, probe), probe, out float safeF)) return false;
         int n = motionResult.GetCollisionCount();
         if (n == 0) return true;
-        var freed = motionResult.GetTravel() - probe * motionResult.GetCollisionSafeFraction();
+        var freed = motionResult.GetTravel() - probe * safeF;
         bool freedDeep = freed.LengthSquared() > OverlapTolerance * OverlapTolerance;
         for (int i = 0; i < n; i++)
         {
@@ -476,7 +513,7 @@ public sealed class NxController
             var rid = motionResult.GetColliderRid(i);
             int shapeIdx = motionResult.GetColliderShape(i);
             var shape = PhysicsServer3D.BodyGetShape(rid, shapeIdx);
-            if (PhysicsServer3D.ShapeGetType(shape) == PhysicsServer3D.ShapeType.ConcavePolygon && !TwoSided(shape) &&
+            if (IsMesh(shape) && !TwoSided(shape) &&
                 !(FaceNormal(rid, shapeIdx, motionResult.GetCollisionPoint(i), pushDir) is { } f && f.Dot(pushDir) < 0))
                 continue;
             return true;
@@ -486,9 +523,9 @@ public sealed class NxController
 
     /// <summary>The last test started inside a shape: its first step moved the body out, or it could not and the cast is
     /// stuck (safe and unsafe 0).</summary>
-    bool StartedInside(bool collided, Vector3 move)
+    bool StartedInside(bool collided, Vector3 move, out float safeF)
     {
-        float safeF = motionResult.GetCollisionSafeFraction();
+        safeF = motionResult.GetCollisionSafeFraction();
         var freed = motionResult.GetTravel() - move * safeF;
         return freed.LengthSquared() > OverlapTolerance * OverlapTolerance ||
                collided && safeF <= 0 && motionResult.GetCollisionUnsafeFraction() <= 0;
@@ -507,11 +544,7 @@ public sealed class NxController
     bool InsideSolid(Vector3 from, Vector3 at, Vector3 dir)
     {
         var probe = dir * ProbeMotion;
-        endMotion.From = new Transform3D(Basis.Identity, at);
-        endMotion.Motion = probe;
-        endMotion.Margin = CastMargin;
-        endMotion.RecoveryAsCollision = true;
-        if (!StartedInside(PhysicsServer3D.BodyTestMotion(body.GetRid(), endMotion, motionResult), probe)) return false;
+        if (!StartedInside(EndTest(at, probe), probe, out _)) return false;
         int n = motionResult.GetCollisionCount(), deep = 0;
         for (int i = 0; i < n; i++)
         {
@@ -521,7 +554,7 @@ public sealed class NxController
             var rid = motionResult.GetColliderRid(i);
             int shapeIdx = motionResult.GetColliderShape(i);
             var shape = PhysicsServer3D.BodyGetShape(rid, shapeIdx);
-            if (PhysicsServer3D.ShapeGetType(shape) == PhysicsServer3D.ShapeType.ConcavePolygon && !TwoSided(shape) &&
+            if (IsMesh(shape) && !TwoSided(shape) &&
                 !(FaceNormal(rid, shapeIdx, motionResult.GetCollisionPoint(i), dir) is { } f && f.Dot(dir) < 0))
                 return EndSolid(from, at, dir, out _, out _, out _);            // a back face: the contacts are the freed point's
         }
@@ -532,6 +565,15 @@ public sealed class NxController
     // move length, MinDist above); 0.1 is the value the house_wall_jump test passes with (0 fails it)
     const float MinGap = 0.1f;
     readonly System.Collections.Generic.Dictionary<Rid, bool> twoSided = new();
+    Rid typeOf;                                 // the shape last asked for its type; a shape's type never changes
+    bool typeIsMesh;
+
+    bool IsMesh(Rid shape)
+    {
+        if (shape == typeOf) return typeIsMesh;
+        typeOf = shape;
+        return typeIsMesh = PhysicsServer3D.ShapeGetType(shape) == PhysicsServer3D.ShapeType.ConcavePolygon;
+    }
 
     bool TwoSided(Rid shape)
     {
@@ -565,7 +607,8 @@ public sealed class NxController
         {
             motionExclude.Clear();
             if (IgnoreBody.IsValid) motionExclude.Add(IgnoreBody);
-            motion.ExcludeBodies = motionExclude;
+            cast.ExcludeBodies = motionExclude;
+            rest.ExcludeBodies = motionExclude;
             endMotion.ExcludeBodies = motionExclude;
             motionExcluded = IgnoreBody;
         }
@@ -583,10 +626,9 @@ public sealed class NxController
         if (length > 1e-7f)
         {
             var move = dir * length;
-            bool collided = TestMotion(from, move, CastMargin, false);
-            if (StartedInside(collided, move))
+            bool collided = cast.Run(bodyRid, from, move, CastMargin, false, motionResult);
+            if (StartedInside(collided, move, out float safeF))
                 return PastStartControllers(from, dir, length, out var past) ? past : SweepFromInside(from, dir, length);
-            float safeF = motionResult.GetCollisionSafeFraction();
             if (collided && safeF < 1f)
             {
                 hit = true;
@@ -620,7 +662,6 @@ public sealed class NxController
         // capsule's own gap to the touched point, (segment end lowest along the contact normal) . n - radius, is closed
         // along the move (a plane closes at -dir . n per unit; an edge or vertex converges in a few steps). The rest test is
         // the test's own: its last step, the deepest contact within the margin (GetRestInfo's callback).
-        var local = shapeNode.Transform;
         float t1 = safe;
         bool found = false;
         for (int it = 0; it < 4; it++)
@@ -628,16 +669,15 @@ public sealed class NxController
             if (!have)
             {
                 float margin = Mathf.Max(unsafeD - t1, 0) + 0.01f;
-                if (TestMotion(from + dir * t1, dir * ProbeMotion, margin, true) && motionResult.GetCollisionCount() > 0)
+                if (rest.Run(bodyRid, from + dir * t1, dir * ProbeMotion, margin, true, motionResult) && motionResult.GetCollisionCount() > 0)
                     ReadContact(0, out normal, out point, out rid, out shapeIdx, out colliderId);
                 else if (it > 0 || castHit || !TouchAt(from + dir * t1, dir, unsafeD - t1, out normal, out point, out rid, out shapeIdx, out colliderId)) break;
             }
             have = false;
             found = true;
-            if (shapeNode.Shape is not CapsuleShape3D cap) break;
-            var centre = from + dir * t1 + local.Origin;
-            var half = local.Basis.Y.Normalized() * (cap.Height / 2 - cap.Radius);
-            float gap = Mathf.Min((centre + half - point).Dot(normal), (centre - half - point).Dot(normal)) - cap.Radius;
+            if (!isCapsule) break;
+            var centre = from + dir * t1 + shapeLocal.Origin;
+            float gap = Mathf.Min((centre + capHalf - point).Dot(normal), (centre - capHalf - point).Dot(normal)) - capRadius;
             float rate = -dir.Dot(normal);
             if (rate < 0.05f) break;
             float tn = Mathf.Clamp(t1 + gap / rate, 0, length);
@@ -672,15 +712,8 @@ public sealed class NxController
         rid = default;
         shapeIdx = -1;
         colliderId = 0;
-        if (shapeNode.Shape is not CapsuleShape3D cap) return false;
-        endMotion.From = new Transform3D(Basis.Identity, at);
-        endMotion.Motion = dir * ProbeMotion;
-        endMotion.Margin = skin;
-        endMotion.RecoveryAsCollision = true;
-        if (!PhysicsServer3D.BodyTestMotion(body.GetRid(), endMotion, motionResult)) return false;
-        var local = shapeNode.Transform;
-        var centre = at + local.Origin;
-        var half = local.Basis.Y.Normalized() * (cap.Height / 2 - cap.Radius);
+        if (!isCapsule || !EndTest(at, dir * ProbeMotion, skin)) return false;
+        var centre = at + shapeLocal.Origin;
         float least = Mathf.Max(span, 0) + 0.01f;
         int best = -1;
         for (int i = 0, n = motionResult.GetCollisionCount(); i < n; i++)
@@ -688,7 +721,7 @@ public sealed class NxController
             var nor = motionResult.GetCollisionNormal(i);
             if (nor.Dot(dir) > -1e-3f) continue;
             var pt = motionResult.GetCollisionPoint(i);
-            float gap = Mathf.Abs(Mathf.Min((centre + half - pt).Dot(nor), (centre - half - pt).Dot(nor)) - cap.Radius);
+            float gap = Mathf.Abs(Mathf.Min((centre + capHalf - pt).Dot(nor), (centre - capHalf - pt).Dot(nor)) - capRadius);
             if (gap >= least) continue;
             least = gap;
             best = i;
@@ -711,7 +744,7 @@ public sealed class NxController
     {
         var collider = GodotObject.InstanceFromId(colliderId);
         var shape = PhysicsServer3D.BodyGetShape(rid, shapeIdx);
-        bool mesh = PhysicsServer3D.ShapeGetType(shape) == PhysicsServer3D.ShapeType.ConcavePolygon;
+        bool mesh = IsMesh(shape);
         var face = mesh ? FaceNormal(rid, shapeIdx, point, dir) ?? normal : normal;
         return new Contact(distance, normal, collider, mesh, face, shapeIdx, mesh && !TwoSided(shape));
     }
@@ -733,12 +766,7 @@ public sealed class NxController
     {
         contact = null;
         if (startSkips > 0) return false;                                       // already this sweep's second run
-        var probe = dir * ProbeMotion;
-        endMotion.From = new Transform3D(Basis.Identity, from);
-        endMotion.Motion = probe;
-        endMotion.Margin = CastMargin;
-        endMotion.RecoveryAsCollision = true;
-        PhysicsServer3D.BodyTestMotion(body.GetRid(), endMotion, motionResult);
+        EndTest(from, dir * ProbeMotion);
         int n = motionResult.GetCollisionCount(), k = 0;
         for (int i = 0; i < n; i++)
         {
@@ -754,12 +782,14 @@ public sealed class NxController
         }
         if (k == 0) return false;
         for (int j = 0; j < k; j++) motionExclude.Add(startSkip[j]);
-        motion.ExcludeBodies = motionExclude;
+        cast.ExcludeBodies = motionExclude;
+        rest.ExcludeBodies = motionExclude;
         endMotion.ExcludeBodies = motionExclude;
         startSkips = k;
         contact = SweepTests(from, dir, length);                                // inside something else too: SweepFromInside there
         for (int j = 0; j < k; j++) motionExclude.RemoveAt(motionExclude.Count - 1);
-        motion.ExcludeBodies = motionExclude;
+        cast.ExcludeBodies = motionExclude;
+        rest.ExcludeBodies = motionExclude;
         endMotion.ExcludeBodies = motionExclude;
         startSkips = 0;
         return true;
@@ -924,7 +954,7 @@ public sealed class NxController
         }
         var collider = GodotObject.InstanceFromId(id);
         var shape = PhysicsServer3D.BodyGetShape(rid, shapeIdx);
-        bool mesh = PhysicsServer3D.ShapeGetType(shape) == PhysicsServer3D.ShapeType.ConcavePolygon;
+        bool mesh = IsMesh(shape);
         // Contact normal at the last free point lo (PhysX 2.8.4 NxSweepCapsuleTriangles / SweepCapsuleBox): points from the
         // closest point on the entered triangle or box to the capsule axis, so an edge hit deflects the capsule around the
         // edge (CollisionResponse, CharacterController.cpp:28-53) instead of stalling on the flat face normal. FaceNormal
@@ -998,7 +1028,7 @@ public sealed class NxController
             var rid = endRid[i];
             int shapeIdx = endShape[i];
             var shape = PhysicsServer3D.BodyGetShape(rid, shapeIdx);
-            if (PhysicsServer3D.ShapeGetType(shape) != PhysicsServer3D.ShapeType.ConcavePolygon)
+            if (!IsMesh(shape))
             {
                 if (StartedInShape(from, rid, shapeIdx)) continue;
             }
@@ -1058,7 +1088,7 @@ public sealed class NxController
             var shape = PhysicsServer3D.BodyGetShape(rid, shapeIdx);
             sweptRid[i] = rid;
             sweptShape[i] = shapeIdx;
-            sweptMesh[i] = PhysicsServer3D.ShapeGetType(shape) == PhysicsServer3D.ShapeType.ConcavePolygon;
+            sweptMesh[i] = IsMesh(shape);
             if (sweptMesh[i]) sweptTwoSided[i] = TwoSided(shape);
             else if (!BoxOf(rid, shapeIdx, out sweptBox[i], out sweptHalf[i])) return false;
         }

@@ -543,10 +543,9 @@ public sealed partial class RemotePc : IRemotePc
     }
 
     /// <summary>onShapeHit (0x140cfade0): a touched shape's entity goes into the report (another controller's touch goes to
-    /// onControllerHit and leaves it).</summary>
+    /// onControllerHit and leaves it: NxController.ShapeHit reports no controller).</summary>
     void NoteHit(GodotObject collider, int shape)
     {
-        if (collider is CharacterBody3D || collider is Node c && c.HasMeta(MoveConfig.ControllerMeta)) return;
         moveShapeHit = true;
         SetHitEntity(collider, shape);
     }

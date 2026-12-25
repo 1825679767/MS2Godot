@@ -1165,8 +1165,7 @@ public partial class Player : CharacterBody3D
     void NoteHit(GodotObject collider, int shape)
     {
         // onShapeHit (0x140cfade0) sets the entity of a touched shape, or clears it when the shape has no entity; a touched
-        // controller goes to onControllerHit (0x140cfaec0), which only keeps the other controller
-        if (collider is CharacterBody3D || collider is Node c && c.HasMeta(MoveConfig.ControllerMeta)) return;
+        // controller goes to onControllerHit (0x140cfaec0), which only keeps the other controller (NxController.ShapeHit reports none)
         moveShapeHit = true;
         SetHitEntity(collider, shape);
     }
