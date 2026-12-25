@@ -264,7 +264,7 @@ public sealed partial class OptionForm
                     (next, end) = (c.Y + NoteToRow, c.Y + NoteToLine);
                     break;
             }
-            if (c.Kind != OptionKind.Note) last = c.Kind;
+            if (c.Kind is not (OptionKind.Note or OptionKind.Input)) last = c.Kind;     // a field belongs to the list before it
         }
         EndRun();
         return end;

@@ -255,7 +255,9 @@ public class GameOptionTests
         public readonly List<string> ReadKeys = new();
         public bool Get(string key) { Reads++; ReadKeys.Add(key); return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
         public float GetNumber(string key) { Reads++; ReadKeys.Add(key); return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
-        public string Lock(string key) => Locks.GetValueOrDefault(key);
+        /// <summary>Why no row can be changed, null when they can.</summary>
+        public string LockAll;
+        public string Lock(string key) => Locks.GetValueOrDefault(key) ?? LockAll;
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }

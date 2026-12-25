@@ -65,6 +65,23 @@ public partial class OptionWindowTests
     static string S(object o) => Rt.IsNullish(o) ? "" : Rt.ToString(o);
     static (double X, double Y) At(AsObject o) => ((AsDisplayObject)o).LocalToGlobal(0, 0);
 
+    /// <summary>Every page scrolls as far as the end of its last row.</summary>
+    [Test, GameData]
+    public void TheEndOfEveryPageCanBeSeen([Values] bool features)
+    {
+        var b = Open(features: features);
+        var bad = new List<string>();
+        foreach (int tab in b.P.Tabs.Keys)
+        {
+            b.Show(tab);
+            if (b.W.OnKeys) continue;
+            var last = b.Form.Current.Rows.Where(c => c.Shown && c.Kind != OptionKind.Line).MaxBy(c => c.Bottom);
+            double seen = b.W.Scroll.Last + OptionWindow.ViewY + OptionWindow.ViewHeight - OptionWindow.PageY;
+            if (last != null && last.Bottom > seen) bad.Add($"page {tab}: {last.Kind} {last.Name} ends at {last.Bottom:0}, the view at {seen:0}");
+        }
+        Assert.That(bad, Is.Empty, string.Join("\n", bad));
+    }
+
     [Test, GameData]
     public void EverythingStandsWhereTheMovieHasIt([Values(1280, 1920, 2560)] int width, [Values(720, 1080)] int height)
     {
@@ -251,7 +268,9 @@ public partial class OptionWindowTests
         void Compare(string when)
         {
             foreach (var d in OptionFormTests.Differences(b.P.H, b.Form, b.Form.Current.Index)) if (!bad.Exists(o => o.EndsWith(d))) bad.Add($"{when}: {d}");
-            if (Math.Abs(b.MovieOffset - b.W.Offset) > 1 && !b.W.OnKeys) bad.Add($"{when}: scrolled {b.W.Offset} is {b.MovieOffset:0.##} in the movie");
+            // at its end ours goes on as far as the last row does; the movie stops with that row cut
+            double past = b.W.Scroll.First == b.W.Scroll.Last ? 6 : 1;
+            if ((b.W.Offset - b.MovieOffset > past || b.MovieOffset - b.W.Offset > 1) && !b.W.OnKeys) bad.Add($"{when}: scrolled {b.W.Offset} is {b.MovieOffset:0.##} in the movie");
         }
         foreach (int tab in b.P.Tabs.Keys)
         {
@@ -351,8 +370,6 @@ public partial class OptionWindowTests
         Assert.That(seen, Is.GreaterThan(50));
     }
 
-    /// <summary>The window is made anew for the same form (another size, another kind of window): its page, its place and what is not
-    /// saved are the same, and the window before it has let go.</summary>
     /// <summary>The stage gets smaller around the open window, as a larger interface size does: the window is whole on it, with its buttons
     /// under the page. A place the player gave it stays as long as the stage does.</summary>
     [Test, GameData]
@@ -373,6 +390,8 @@ public partial class OptionWindowTests
         }
     }
 
+    /// <summary>The window is made anew for the same form (another size, another kind of window): its page, its place and what is not
+    /// saved are the same, and the window before it has let go.</summary>
     [Test, GameData]
     public void AnotherWindowGoesOnWhereTheFirstOneStood()
     {

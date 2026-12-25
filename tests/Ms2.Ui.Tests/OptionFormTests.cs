@@ -167,8 +167,8 @@ public class OptionFormTests
         c.Selected, c.Value, c.Min, c.Max, c.Kind == OptionKind.Drop ? c.Index : -1, string.Concat(c.Items.Select(i => i + "|")))).ToList();
 
     /// <summary>What differs between the open page and the movie's.</summary>
-    static List<string> Differences(Pair p, int tab) => Differences(p.H, p.Form, tab);
-    internal static List<string> Differences(UiHost h, OptionForm of, int tab)
+    static List<string> Differences(Pair p, int tab, double within = 1) => Differences(p.H, p.Form, tab, within);
+    internal static List<string> Differences(UiHost h, OptionForm of, int tab, double within = 1)
     {
         var bad = new List<string>();
         if (of.Current.IsKeys) return bad;
@@ -183,7 +183,7 @@ public class OptionFormTests
             else f = form.Where(x => x.Kind == m.Kind && (m.Kind == OptionKind.Line || Told(x.Label) == Told(m.Label))).OrderBy(x => Math.Abs(x.Y - m.Y)).FirstOrDefault();
             if (f == null) { if (m.Kind != OptionKind.Heading || m.Label != "") bad.Add(page + "missing " + m); continue; }
             form.Remove(f);
-            if (Math.Abs(f.Y - m.Y) > 1) bad.Add($"{page}{m.Kind} {m.Name} '{m.Label}' y {f.Y:0.##} is {m.Y:0.##} in the movie");
+            if (Math.Abs(f.Y - m.Y) > within) bad.Add($"{page}{m.Kind} {m.Name} '{m.Label}' y {f.Y:0.##} is {m.Y:0.##} in the movie");
             if (Math.Abs(f.X - m.X) > 1.5) bad.Add($"{page}{m.Kind} {m.Name} '{m.Label}' x {f.X:0.##} is {m.X:0.##} in the movie");
             if (Told(f.Label) != Told(m.Label) || f.Enabled != m.Enabled || f.Selected != m.Selected || f.Value != m.Value || f.Min != m.Min || f.Max != m.Max || f.Index != m.Index || f.Items != m.Items)
                 bad.Add(page + m.Name + ": " + string.Join(", ", typeof(Seen).GetProperties().Where(q => q.Name is not ("X" or "Y" or "Kind" or "Name") && !Equals(q.GetValue(f), q.GetValue(m)))
@@ -207,6 +207,34 @@ public class OptionFormTests
             bad.AddRange(Differences(p, tab));
         }
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
+    }
+
+    /// <summary>A row that something outside the player's settings holds (the environment, local.cfg) says so and takes nothing.</summary>
+    [Test, GameData]
+    public void AHeldRowSaysWhoHoldsIt()
+    {
+        const string who = "Set in local.cfg.";
+        var p = Open(own: false, setup: h => h.Dialog.AddOwnPages(new GameOptionTests.Store { LockAll = who }));
+        var bad = new List<string>();
+        int held = 0;
+        foreach (int tab in p.Tabs.Keys)
+        {
+            p.Show(tab);
+            bad.AddRange(Differences(p, tab, 1.5));
+            var rows = p.Form.Current.Rows;
+            foreach (var c in rows)
+            {
+                if (!c.Own || c.Kind is not (OptionKind.Check or OptionKind.Slider or OptionKind.Drop) || !c.Shown) continue;
+                held++;
+                if (c.Takes) bad.Add($"page {tab}: {c.Name} can be changed");
+                if (p.Form.Press(c) || p.Form.Slide(c, c.Value == c.Min ? c.Max : c.Min) || p.Form.Choose(c, c.Index == 0 ? 1 : 0) || p.Form.Reset(c)) bad.Add($"page {tab}: {c.Name} changed");
+                string note = ExperimentalOptionPage.NoteName(c.Name);
+                if (!rows.Any(n => n.Name == note && n.Shown && n.Label == who)) bad.Add($"page {tab}: {c.Name} does not say why");
+            }
+        }
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
+        Assert.That(held, Is.GreaterThan(20));
+        Assert.That(p.Form.ApplyEnabled, Is.False);
     }
 
     /// <summary>The options as they stand, every field of every group.</summary>

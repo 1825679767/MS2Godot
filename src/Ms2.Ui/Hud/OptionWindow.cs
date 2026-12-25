@@ -144,12 +144,20 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         MovedUnder();
     }
 
+    /// <summary>Where the last row ends: the movie's height of a page can stop short of it, and its last row stayed cut.</summary>
+    double LowestRow()
+    {
+        double end = 0;
+        foreach (var c in Page.Rows) if (c.Shown && c.Kind != OptionKind.Line) end = Math.Max(end, c.Bottom);
+        return end;
+    }
+
     void Measure()
     {
         bool keys = OnKeys;
         Scroll.Unit = keys ? 1 : PageStep;
         if (keys) Scroll.SetRows(Page.KeyRows.Count, KeysShown);
-        else Scroll.SetRows(Page.Height <= ViewHeight ? PageShown : (int)Math.Ceiling(Page.Height), PageShown);
+        else Scroll.SetRows(Page.Height <= ViewHeight ? PageShown : (int)Math.Ceiling(Math.Max(Page.Height, LowestRow() - (ViewY + ViewHeight - PageY) + PageShown)), PageShown);
         Mark(OptionDirty.Bar);
     }
 
