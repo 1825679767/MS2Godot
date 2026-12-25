@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Formats.Text;
 using Ms2.Formats.World;
@@ -35,6 +36,28 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     /// <summary>m_5c, which ChangeTab sets (FUN_1422dc3b0, uibuddyeventlistener.cpp:1061): on the blocked and home tabs (3, 4)
     /// the key walk asks the window while a text field has the focus. SetTab before the load leaves it.</summary>
     public override bool KeysWhileTextFocused => keysWhileTextFocused;
+
+    /// <summary>The drawn window in the movie's place; null while the client's own movie shows the dialog.</summary>
+    public ICommunityWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
+    public override bool CoversStage => Native is { CoversStage: true };
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.CentredSize;
+        // higher than the screen, as our interface size can make it: the title bar with the close button stays in reach
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", Math.Max(0, (stageH - h) / 2));
+        return true;
+    }
+
+    /// <summary>Escape in a note ends its typing, the next one closes the window.</summary>
+    public override bool EscapeKey() => !IsClosed && Native?.DropMemo() == true || base.EscapeKey();
+
     bool keysWhileTextFocused;
 
     /// <summary>IsFeatureEnabled(0x82): the VIP row on the nearby tab and OnVIPGMClick.</summary>
@@ -83,6 +106,11 @@ public sealed class CommunityController : UiController, IMessageBoxListener
 
     /// <summary>FUN_1418d6ed0(a, b): the query dialog (0x4e4e) gets a message of the two ints (OnAddBuddy 0, 1; OnAddBan 0, 2).</summary>
     public event Action<int, int> QueryRequested;
+    /// <summary>The window for touch writes a note in the query dialog, as the player menu does while the list is on another tab: its
+    /// question, and the player's name, entry and character.</summary>
+    public event Action<int, string, long, long> NoteRequested;
+    /// <summary>The window for touch begins a whisper to a player, by the name the server knows.</summary>
+    public event Action<string> WhisperRequested;
     /// <summary>OnBuddyPopupMenu: the popup 0x4e39 at (x, y) for the id on the tab (PopUpMenuForBuddy flags 0x63fe; the
     /// proxy popup 0x3f3fe on tab 0; PopUpMenuForHomeBlock 0x20046 on tab 4), which the scene opens on
     /// <see cref="PopupMenuController"/>.</summary>
@@ -91,6 +119,9 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     public Func<HomeVisitState> VisitState = () => default;
     /// <summary>ShowSystemNotice(id, 1, 0): FUN_1418fd330's refusal text.</summary>
     public Action<string> VisitNotice = _ => { };
+    /// <summary>The box is up or waits behind another one (<see cref="MessageBoxQueue.Contains"/>).</summary>
+    public Func<MessageBoxData, bool> BoxWaits = MessageBoxQueue.Contains;
+    MessageBoxData visitBox;
     /// <summary>FUN_1418fd740: OnHomeVisitConfirm's move.</summary>
     public HomeVisitMove Visit = new();
     /// <summary>OnVIPGMClick: FindWebBrowser(0x4e6a)->Navigate(the constant at +0x8838, true); the host opens the in-game web browser.</summary>
@@ -141,7 +172,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     void InitData()
     {
         if (NoMovie) return;
-        Host.Invoke(Host.Entity, "initData", tab);
+        if (Native != null) Native.SelectTab(tab); else Host.Invoke(Host.Entity, "initData", tab);
     }
 
     /// <summary>vfunc_72 (@0x1418d34a0), each frame: the online friend count again when asked on tab 1, then the count
@@ -151,7 +182,8 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         if (IsClosed) return;
         if (recount && tab == 1) online = FriendOnlineCount();
         recount = false;
-        if (dirty && Host?.Child("m_list") is { } list)
+        if (dirty && Native != null) SetCountText(online, Native.RowCount);
+        else if (dirty && Host?.Child("m_list") is { } list)
             SetCountText(online, Rt.ToInt32(Host.Get(Host.Get(list, "dataProvider"), "length")));
         dirty = false;
     }
@@ -178,8 +210,20 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     {
         if (editingId == 0) return false;
         if (!enter) return false;
-        if (!NoMovie) Host.Invoke(Host.Entity, "endEditBanMemo", MailTexts.IdText(editingId));
+        if (!NoMovie)
+        {
+            if (Native != null) Native.EndMemo(MailTexts.IdText(editingId));
+            else Host.Invoke(Host.Entity, "endEditBanMemo", MailTexts.IdText(editingId));
+        }
         return true;
+    }
+
+    /// <summary>Ends a note that is typed in the list, as a click elsewhere does: before the window goes for another one, or draws other
+    /// notes than the one it began with.</summary>
+    public void EndNote()
+    {
+        OnKey(true);
+        editingId = 0;
     }
 
     /// <summary>OnMessage (@0x1418d3720) from the popup: "editMemo" and the id runs the movie's editMemo (the id as a
@@ -188,7 +232,9 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     {
         if (IsClosed || NoMovie) return false;
         if (!string.Equals(command, "editMemo", StringComparison.OrdinalIgnoreCase)) return false;
-        Host.Invoke(Host.Entity, "editMemo", ReservedWords.ParseUInt64(id ?? ""));
+        ulong row = ReservedWords.ParseUInt64(id ?? "");
+        if (Native != null) Native.EditMemo(row.ToString(CultureInfo.InvariantCulture), false);
+        else Host.Invoke(Host.Entity, "editMemo", row);
         return true;
     }
 
@@ -202,7 +248,8 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         var parts = tag.Split(',');   // FUN_14025a680(text, parts, L",")
         if (parts.Length <= 1) return false;
         ulong id = ReservedWords.ParseUInt64(parts[1]);
-        if (id > 0) Host.Invoke(Host.Entity, "editMemoFail", id);
+        if (id > 0 && Native != null) Native.EditMemo(id.ToString(CultureInfo.InvariantCulture), true);
+        else if (id > 0) Host.Invoke(Host.Entity, "editMemoFail", id);
         return true;
     }
 
@@ -251,8 +298,10 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                     id = target; kind = 8;
                     if (Nearby(id) is { } p) who = p.Name;
                 }
+                if (BoxWaits(visitBox)) return true;     // a second press before the box took the mouse: one box, one move
                 // FUN_1418fd330(id) != 0, then FUN_1418fde20(0, id, kind, name) with OnHomeVisitConfirm (:944): 1; a refusal 0
-                return HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, ShownName(who, false), Common, VisitNotice, Visit.Move, ShowBox) != null;
+                visitBox = HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, ShownName(who, false), Common, VisitNotice, Visit.Move, ShowBox);
+                return visitBox != null;
             }
             case "onbuddypopupmenu":
             {
@@ -280,6 +329,22 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                 }
                 if (tab == 3) Send(BuddyRequest.EditMemo(id, who, memo));
                 else if (tab == 4) HomeBlocks.RequestMemo(id, memo);   // HomeBlockManager FUN_140a47c80
+                return true;
+            }
+            case "oneditnote":
+            {
+                if (!any) return false;
+                long id = U64Arg(0);
+                if (tab == 4) { if (HomeBlocks.FindById(id) is { } home) NoteRequested?.Invoke(5, home.Name, id, home.CharacterId); }
+                else if (tab == 3 && Book.FindById(id) is { } b) NoteRequested?.Invoke(4, b.Name, id, b.CharacterId);
+                return true;
+            }
+            case "onwhisper":
+            {
+                if (!any) return false;
+                long id = U64Arg(0);
+                string who = tab == 0 ? Nearby(id)?.Name : Book.FindById(id) is { Online: true } b ? b.Name : null;
+                if (!string.IsNullOrEmpty(who)) WhisperRequested?.Invoke(who);
                 return true;
             }
             case "oneditbanmemostart":
@@ -321,7 +386,9 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         string id = "";
         if (tab == 0) id = MailTexts.IdText(characterId);
         else if (Book.FindByAccount(characterId) is { } b) id = MailTexts.IdText(b.Id);
-        if (id.Length > 0) Host.Invoke(Host.Entity, "updateBuddyProfile", id, ProfileImagePath(characterId, path));
+        if (id.Length == 0) return;
+        if (Native != null) Native.SetPicture(id, ProfileImagePath(characterId, path));
+        else Host.Invoke(Host.Entity, "updateBuddyProfile", id, ProfileImagePath(characterId, path));
     }
 
     /// <summary>The UIBuddyEventListener calls, vfunc_buddy_1..11 (@0x1418d55e0..; 7 and 10 are not overridden).</summary>
@@ -374,7 +441,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                 break;
             case BuddyEventKind.MemoChanged:        // vfunc_buddy_11
                 if (tab == 3 && Book.FindById(id) is { Blocked: true } m)
-                    Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(id),
+                    ShowMemo(id,
                         Ms2.Formats.Options.StreamerMode.MemoOrAddress(m.Memo, IsStreamerMode));
                 break;
         }
@@ -389,7 +456,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         {
             if (p == null) return;
             dirty = true;
-            Host.Invoke(Host.Entity, "addBuddy", NearbyRow(p, true));
+            ShowAdded(NearbyRow(p, true));
         }
         else SetNew(0, 1, 1);
     }
@@ -399,7 +466,14 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     {
         if (IsClosed || NoMovie || !otherPlayer || tab != 0) return;
         dirty = true;
-        Host.Invoke(Host.Entity, "removeBuddy", MailTexts.IdText(characterId));
+        ShowRemoved(characterId);
+    }
+
+    /// <summary>The players nearby are other ones: a channel change can keep the field and this window (not the client's, which
+    /// closes it with the field). The nearby tab on screen is built again.</summary>
+    public void OnNearbyReplaced()
+    {
+        if (ShowsNearby) BuildBuddyList(0);
     }
 
     /// <summary>The nearby tab is on screen: a player that comes needs its row.</summary>
@@ -412,7 +486,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     /// set.</summary>
     public void OnPlayerUpdated(NearbyPlayer p, int flags)
     {
-        if (p != null && ShowsPlayerUpdate(flags)) Host.Invoke(Host.Entity, "updateBuddy", NearbyRow(p, false));
+        if (p != null && ShowsPlayerUpdate(flags)) ShowUpdated(NearbyRow(p, false));
     }
 
     /// <summary>ChangeTab (@0x1418d69f0).</summary>
@@ -453,7 +527,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
             rows.Add(BuddyRow(b, t));
         }
         online = n;
-        if (!skip) Host.Invoke(Host.Entity, "buildBuddyList", rows);
+        if (!skip) ShowRows(rows);
         for (int i = 0; i < 5; i++) SetNew(i, counts[i] > 0 ? 1 : 0, counts[i]);
     }
 
@@ -462,7 +536,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     {
         var rows = new List<object>();
         foreach (var b in HomeBlocks.Buddies()) rows.Add(BuddyRow(b, 4));
-        Host.Invoke(Host.Entity, "buildBuddyList", rows);
+        ShowRows(rows);
     }
 
     /// <summary>vfunc_buddy_12 (@0x1418d5c60): on tab 4 a known home block rebuilds the list.</summary>
@@ -476,7 +550,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     public void OnHomeBlockMemo(long id)
     {
         if (IsClosed || NoMovie || tab != 4 || HomeBlocks.FindById(id) is not { } h) return;
-        Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(h.Id),
+        ShowMemo(h.Id,
             Ms2.Formats.Options.StreamerMode.MemoOrAddress(h.Memo, IsStreamerMode));
     }
 
@@ -493,34 +567,65 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         var rows = new List<object>();
         if (FeatureEnabled(VipFeature)) rows.Add(new Dictionary<string, object> { ["isVIPGM"] = true });   // FUN_1418d8ac0
         foreach (var p in NearbyPlayers()) rows.Add(NearbyRow(p, false));
-        Host.Invoke(Host.Entity, "buildBuddyList", rows);
+        ShowRows(rows);
     }
 
     /// <summary>SetNew (@0x1418d6f80).</summary>
     void SetNew(int t, int isNew, int count)
     {
         if (NoMovie) return;
-        Host.Invoke(Host.Entity, "setNew", t, isNew, count);
+        if (Native != null) Native.SetNew(t, isNew != 0, count); else Host.Invoke(Host.Entity, "setNew", t, isNew, count);
     }
 
-    /// <summary>FUN_1418d71d0 and AddBuddyRow (@0x1418d7000): an online friend on tab 1 counts.</summary>
+    // The list calls: to the drawn window, else to the movie.
+    void ShowRows(List<object> rows)
+    {
+        if (Native != null) Native.SetRows(rows.Cast<Dictionary<string, object>>().Select(CommunityRow.Of));
+        else Host.Invoke(Host.Entity, "buildBuddyList", rows);
+    }
+
+    void ShowAdded(Dictionary<string, object> row)
+    {
+        if (Native != null) Native.AddRow(CommunityRow.Of(row)); else Host.Invoke(Host.Entity, "addBuddy", row);
+    }
+
+    void ShowUpdated(Dictionary<string, object> row)
+    {
+        if (Native != null) Native.UpdateRow(CommunityRow.Of(row)); else Host.Invoke(Host.Entity, "updateBuddy", row);
+    }
+
+    void ShowRemoved(long id)
+    {
+        if (Native != null) Native.RemoveRow(MailTexts.IdText(id)); else Host.Invoke(Host.Entity, "removeBuddy", MailTexts.IdText(id));
+    }
+
+    void ShowMemo(long id, string memo)
+    {
+        if (Native != null) Native.SetMemo(MailTexts.IdText(id), memo); else Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(id), memo);
+    }
+
+    /// <summary>FUN_1418d71d0 and AddBuddyRow (@0x1418d7000): an online friend on tab 1 counts. Every added or removed row
+    /// writes the count text again: the client's keeps the old number after some (a blocked friend, a request the other
+    /// side took back) until the tab is opened again.</summary>
     void AddRow(int t, long id)
     {
         if (Book.FindById(id) is not { } b) return;
         var row = BuddyRow(b, t);
-        if (tab == 1 && b.IsFriend && b.Online) { online++; dirty = true; }
-        Host.Invoke(Host.Entity, "addBuddy", row);
+        if (tab == 1 && b.IsFriend && b.Online) online++;
+        dirty = true;
+        ShowAdded(row);
     }
 
     /// <summary>RemoveBuddyRow (@0x1418d7240): an online friend on tab 1 leaves the count.</summary>
     void RemoveBuddyRow(long id)
     {
-        if (tab == 1 && Book.FindById(id) is { IsFriend: true, Online: true }) { online--; dirty = true; }
-        Host.Invoke(Host.Entity, "removeBuddy", MailTexts.IdText(id));
+        if (tab == 1 && Book.FindById(id) is { IsFriend: true, Online: true }) online--;
+        dirty = true;
+        ShowRemoved(id);
     }
 
     /// <summary>UpdateBuddyRow (@0x1418d73b0).</summary>
-    void UpdateBuddyRow(int t, BuddyInfo b) => Host.Invoke(Host.Entity, "updateBuddy", BuddyRow(b, t));
+    void UpdateBuddyRow(int t, BuddyInfo b) => ShowUpdated(BuddyRow(b, t));
 
     /// <summary>FUN_1418d76c0: the friends online.</summary>
     int FriendOnlineCount() => Book.Buddies.Count(b => b.IsFriend && b.Online);
@@ -538,7 +643,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
             4 => ClientFormat.Format(Common(0x611), total),
             _ => "",
         };
-        Host.Invoke(Host.Entity, "setOnline", text);
+        if (Native != null) Native.SetCount(text); else Host.Invoke(Host.Entity, "setOnline", text);
     }
 
     /// <summary>IsOtherCharacter: 0 when there is no local player or the id is the local character.</summary>
@@ -605,6 +710,10 @@ public sealed class CommunityController : UiController, IMessageBoxListener
 
     public override void OnStreamerModeChanged()
     {
-        if (!IsClosed && !NoMovie) BuildBuddyList(tab);
+        if (IsClosed || NoMovie) return;
+        // the typed note began as the one the row drew before: compared with the new one it would look changed, and an empty box would
+        // take the note away
+        EndNote();
+        BuildBuddyList(tab);
     }
 }

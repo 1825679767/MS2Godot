@@ -150,7 +150,8 @@ public partial class HudScene
         var goods = PhoneShop;
         var market = PhoneMarket;
         var map = PhoneMapPage?.Window;
-        if (phoneBag == null && quests == null && skills == null && goods == null && market == null && map == null && PhoneMail == null && PhoneMailSend == null) return;
+        if (phoneBag == null && quests == null && skills == null && goods == null && market == null && map == null && PhoneMail == null && PhoneMailSend == null
+            && PhoneCommunity == null && PhoneCommunityQuery == null) return;
         var screen = PhoneUi.ScreenOf(GetWindow());
         var layout = screen.Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
@@ -158,6 +159,8 @@ public partial class HudScene
         if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
         if (goods != null && layout != goods.M.Screen.Layout) RelayoutPhoneShop();
         if (market != null && layout != market.M.Screen.Layout) RelayoutPhoneMarket();
+        if (PhoneCommunity is { } community && layout != community.M.Screen.Layout) RelayoutPhoneCommunity();
+        if (PhoneCommunityQuery is { } question && layout != question.M.Screen.Layout) RelayoutPhoneCommunityQuery();
         if (map != null && layout != map.M.Screen.Layout) RelayoutPhoneMap();
         RelayoutPhoneMail(screen);
     }

@@ -713,6 +713,8 @@ public partial class HudScene : Node, IUiStageHost
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
         RelayoutPhoneShop();
+        RelayoutPhoneCommunity();
+        RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
         RelayoutPhoneMarket();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
@@ -3557,6 +3559,8 @@ public partial class HudScene : Node, IUiStageHost
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
         if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
+        if (CommunityEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for a name or a note of the friends window
+        if (CommunityLetterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (WorldMapEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for the world map's
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
         if (e is InputEventKey choiceKey && !Ms2.Ui.InputBlock.TextFieldFocused() && !UiFocus.IsTyping
@@ -7063,6 +7067,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareMarketArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
+        PrepareCommunityArt();
         World.NpcTalk.PrepareArt(assets);
         MessageBoxLayer.Instance?.PrepareArt();
         if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());

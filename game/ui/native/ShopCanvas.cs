@@ -26,7 +26,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     const string Field = "export_input_text_for_rbtn", SaleTag = "export_market_saletag", CellSlot = "export_slot", Emblem = "UIShopDialog_emblem_";
     const string PlainTab = "export_btn_tab", WoodTab = "UIShopDialog_tab_wander", Strike = "UIShopDialog_mc_textstrike", Talker = "m_npcImage", Truck = "m_resetAni";
     const string WornSlot = "UIShopDialog_equipslot", PoseIcon = "export_avatar_control_pose_0";
-    const int PulseFrames = 80, TalkerFrames = 200, SparkleFrames = 180, ShineFrames = 150, CoinPanels = 4;
+    const int TalkerFrames = 200, SparkleFrames = 180, ShineFrames = 150, CoinPanels = 4;
     /// <summary>The shop shows the ribbons a little smaller than their picture (measured in the original window, both data sets).</summary>
     static readonly Transform2D TagSize = new(0, new Vector2(0.86f, 0.86f), 0, Vector2.Zero);
     static readonly string[] SaleTags = { "None", "New", "Hot", "Event", "Sale" };
@@ -481,19 +481,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     {
         search.Clear(); searchAdd.Clear();
         var (corner, place) = (V(at.Search), SearchPlace(at));
-        if (win.SearchFocused)
-        {
-            int frame = pics.State(Field, "focused").End;
-            for (int f = 0; f < PulseFrames; f++)
-            {
-                var pic = pics.Get(Field, frame, place, f);
-                RenderingServer.CanvasItemAddAnimationSlice(search.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(search.Id, corner, Colors.White);
-                if (!pic.HasAdd) continue;
-                RenderingServer.CanvasItemAddAnimationSlice(searchAdd.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(searchAdd.Id, corner, Colors.White, true);
-            }
-        }
+        if (win.SearchFocused) DrawPulse(search, searchAdd, Field, place, corner);
         else
         {
             DrawPicture(search, pics.Get(Field, pics.State(Field, win.Hover.Part == ShopPart.Search ? "over" : "default").End, place), corner);

@@ -47,7 +47,11 @@ public abstract partial class PhoneWindow
         Popup.List.View = Popup.List.Bar = default;
         Mark(Popup);
         if (!Dims) TouchedChanged?.Invoke();
+        PopupClosed();
     }
+
+    /// <summary>The popup went away, by a button of its own, a tap beside it or Back.</summary>
+    protected virtual void PopupClosed() { }
 
     void BuildPopup()
     {
