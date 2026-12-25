@@ -1,0 +1,72 @@
+<Project>
+  <!-- Keep private text outside res://, Git and public release artifacts. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'MS2Godot'">
+    <MS2Localization Condition="'$(MS2Localization)' == '' and ('$(GITHUB_ACTIONS)' == 'true' or '$(GodotTargetPlatform)' == 'android' or '$(GodotTargetPlatform)' == 'ios')">false</MS2Localization>
+    <MS2Localization Condition="'$(MS2Localization)' == '' and ('$(OS)' == 'Windows_NT' or '$(MS2LocalizationRoot)' != '')">true</MS2Localization>
+    <_MS2Sibling>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))</_MS2Sibling>
+    <!-- Temporary source copies under MS2Build can share the same private checkout. -->
+    <_MS2Ancestor Condition="'$(MS2LocalizationRoot)' == '' and !Exists('$(_MS2Sibling)MS2Localization')">$([MSBuild]::GetDirectoryNameOfFileAbove('$(_MS2Sibling)', 'MS2Localization/manifest.sha256'))</_MS2Ancestor>
+    <MS2LocalizationRoot Condition="'$(MS2LocalizationRoot)' == '' and '$(_MS2Ancestor)' != ''">$(_MS2Ancestor)/MS2Localization</MS2LocalizationRoot>
+    <MS2LocalizationRoot Condition="'$(MS2LocalizationRoot)' == ''">$(_MS2Sibling)MS2Localization</MS2LocalizationRoot>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MS2Localization)' == 'true' and '$(MSBuildProjectName)' == 'MS2Godot'">
+    <_MS2Text Include="$(MS2LocalizationRoot)/KR/Xml.m2h.sha256;$(MS2LocalizationRoot)/KR/gameoptionlocale.xml">
+      <PackPath>%(Filename)%(Extension)</PackPath>
+    </_MS2Text>
+    <_MS2Text Include="$(MS2LocalizationRoot)/KR/cn/*.xml">
+      <PackPath>cn/%(Filename)%(Extension)</PackPath>
+    </_MS2Text>
+    <None Include="@(_MS2Text)" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" Visible="false">
+      <Link>Localization/KR/%(PackPath)</Link>
+    </None>
+  </ItemGroup>
+
+  <Target Name="CheckMS2Localization" BeforeTargets="PrepareForBuild;ComputeFilesToPublish"
+          Condition="'$(MS2Localization)' == 'true' and '$(MSBuildProjectName)' == 'MS2Godot' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(MS2LocalizationRoot)/manifest.sha256')"
+           Text="缺少独立汉化包 $(MS2LocalizationRoot)。请恢复 MS2Localization 或指定 MS2LocalizationRoot。仅构建原版时可传 -p:MS2Localization=false。" />
+    <ReadLinesFromFile File="$(MS2LocalizationRoot)/manifest.sha256">
+      <Output TaskParameter="Lines" ItemName="_MS2Expected" />
+    </ReadLinesFromFile>
+    <GetFileHash Files="@(_MS2Text)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_MS2Hashed" />
+    </GetFileHash>
+    <ItemGroup>
+      <_MS2Invalid Include="@(_MS2Hashed->'%(FileHash)  %(PackPath)')" />
+      <_MS2Invalid Remove="@(_MS2Expected)" />
+    </ItemGroup>
+    <Error Condition="'@(_MS2Invalid)' != '' or '@(_MS2Expected->Count())' != '146' or '@(_MS2Text->Count())' != '146'"
+           Text="韩服汉化包文件缺失或 SHA-256 不一致。实际 @(_MS2Text->Count()) 个文件，应为 146 个。请检查 $(MS2LocalizationRoot)/manifest.sha256。@(_MS2Invalid, ', ')" />
+    <Message Importance="High" Text="韩服简体中文资源校验通过，@(_MS2Text->Count()) 个文件来自 $(MS2LocalizationRoot)" />
+  </Target>
+
+  <!-- A publish runs Build internally. Wait for Publish in that case. -->
+  <Target Name="_MS2LocalReleaseBuild" AfterTargets="Build" Condition="'$(_IsPublishing)' != 'true' and '$(IsPublishing)' != 'true'"
+          DependsOnTargets="DeployMS2Localization" />
+  <Target Name="DeployMS2Localization" AfterTargets="Publish" DependsOnTargets="CheckMS2Localization"
+          Condition="'$(MS2Localization)' == 'true' and '$(MSBuildProjectName)' == 'MS2Godot'
+                     and '$(DesignTimeBuild)' != 'true' and '$(GITHUB_ACTIONS)' != 'true'
+                     and '$(OS)' == 'Windows_NT'
+                     and ('$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == ''
+                          and ('$(GodotTargetPlatform)' == '' or '$(GodotTargetPlatform)' == 'windows')))
+                     and ('$(Configuration)' == 'ExportRelease' or '$(Configuration)' == 'Release')
+                     and '$(MS2DeployLocalization)' != 'false' and Exists('$(MS2LocalizationRoot)/install.local')">
+    <PropertyGroup>
+      <_MS2Client>$([System.IO.File]::ReadAllText('$(MS2LocalizationRoot)/install.local').Trim())</_MS2Client>
+      <_MS2Runtime>$(_MS2Client)/data_MS2Godot_windows_x86_64</_MS2Runtime>
+    </PropertyGroup>
+    <Error Condition="!$([System.IO.Path]::IsPathFullyQualified('$(_MS2Client)')) or !Exists('$(_MS2Client)/MS2Godot.exe') or !Exists('$(_MS2Runtime)/Ms2.Formats.dll') or !Exists('$(_MS2Client)/Data/Xml.m2h')"
+           Text="install.local 指向的目录不是完整的 Windows 客户端。请检查 $(_MS2Client) 或使用 -p:MS2DeployLocalization=false 仅发布。" />
+    <GetFileHash Files="$(_MS2Client)/Data/Xml.m2h" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_MS2Header" />
+    </GetFileHash>
+    <ReadLinesFromFile File="$(MS2LocalizationRoot)/KR/Xml.m2h.sha256">
+      <Output TaskParameter="Lines" PropertyName="_MS2RequiredHeader" />
+    </ReadLinesFromFile>
+    <Error Condition="'$(_MS2Header)' != '$(_MS2RequiredHeader)'"
+           Text="本机客户端的 Xml.m2h 与汉化包版本不匹配，已停止同步。请检查 $(_MS2Client)/Data。" />
+    <Copy SourceFiles="@(_MS2Text)" DestinationFiles="@(_MS2Text->'$(_MS2Runtime)/Localization/KR/%(PackPath)')" />
+    <Message Importance="High" Text="已同步简体中文资源到 $(_MS2Runtime)/Localization/KR" />
+  </Target>
+</Project>
