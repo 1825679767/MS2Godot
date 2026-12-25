@@ -15,7 +15,8 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/hud_party_guild_answers.tscn) of two calls the managers make into the HUD's parts whether their window is
 /// open or not. The guild battle's match asks the champion box with the guild window never opened (FindGuildDialog finds the registered
 /// dialog, usercommandcli.cpp:2229) and its yes sends Pvp 4. A party leader change that takes or gives the own lead stops the ensemble the
-/// character plays in (OnPartyLeaderChange, partymanager.cpp:1092). Quits with 0 when all hold, else 1.
+/// character plays in (OnPartyLeaderChange, partymanager.cpp:1092). The championship's guild (Pvp 4) reaches the guild manager, so the next
+/// match asks to join instead of for a guild (guildmanager.cpp:2395). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class HudPartyGuildAnswersCheck : Node
 {
@@ -69,6 +70,7 @@ public partial class HudPartyGuildAnswersDriver : Node
         {
             if (GetTree().CurrentScene is not HudScene hud || !Field.LoadComplete || ++wait < 30) return;
             ChampionBox(hud);
+            TargetGuild();
             LeaderChange(hud);
             Finish();
         }
@@ -88,6 +90,19 @@ public partial class HudPartyGuildAnswersDriver : Node
         if (string.IsNullOrEmpty(box.Msg)) fails.Add("the champion box has no text");
         box.Listener.OnMessageBox(null, 0, box.Extra + ",checkbox0:1");       // the terms box adds its check box's state
         if (!sent.SequenceEqual(new IOutPacket[] { new PvpRequest(4) })) fails.Add($"the box's yes sent: {string.Join(", ", sent)}");
+    }
+
+    void TargetGuild()
+    {
+        var book = session.Guilds;
+        var joins = new List<MessageBoxData>();
+        int confirms = 0;
+        book.ArenaJoinBoxRequested += joins.Add;
+        book.ChampionGuildConfirmRequested += () => confirms++;
+        typeof(LiveSession).GetMethod("OnPvp", Private)!.Invoke(session, new object[] { new PvpTargetGuild(777, "Target") });
+        if (book.TargetGuildId != 777) fails.Add($"Pvp 4 left the guild manager's target guild at {book.TargetGuildId}");
+        book.Apply(new GuildMessage(0x28) { Accepted = true });
+        if ((joins.Count, confirms) != (1, 0)) fails.Add($"the match with a target guild: {joins.Count} join boxes and {confirms} champion boxes, want 1 and 0");
     }
 
     void LeaderChange(HudScene hud)

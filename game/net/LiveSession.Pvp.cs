@@ -51,9 +51,6 @@ public partial class LiveSession
     /// <summary>A TeamPvp packet (UIPvPGuildTeamDialog::vfunc_79, uipvpguildteamdialog.cpp:230).</summary>
     public event System.Action<TeamPvpMessage> TeamPvpReceived;
 
-    /// <summary>The last guild a guild battle pointed at (Pvp 4: m_targetGuildId and m_targetGuildName), 0 and null before.</summary>
-    public (long Id, string Name) PvpTargetGuild { get; private set; }
-
     Ms2.Ui.Skills.PvpManager pvpManager;
     /// <summary>CPVPManager (pvpmanager.h:140): the arena state and selection, the wait times, the rank duel and the field ranking.</summary>
     public Ms2.Ui.Skills.PvpManager PvpManager => pvpManager ??= NewPvpManager();
@@ -402,7 +399,8 @@ public partial class LiveSession
                 PvpDialogMessageReceived?.Invoke(m);
                 break;
             case PvpTargetGuild g:
-                PvpTargetGuild = (g.GuildId, g.Name);
+                Guilds.TargetGuildId = g.GuildId;
+                Guilds.TargetGuildName = g.Name;
                 if (LiveCheck) GD.Print($"live: pvp target guild {g.GuildId} {g.Name}");
                 PvpDialogMessageReceived?.Invoke(m);
                 break;

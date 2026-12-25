@@ -196,7 +196,7 @@ public partial class LiveSession
             pvpManager?.Clear();
             pvpRanking?.Clear();
             hideAndSeekRecords.Clear();
-            PvpTargetGuild = default;
+            if (guilds != null) (guilds.TargetGuildId, guilds.TargetGuildName) = (0, "");
             RankList0 = null;
             RankList1 = null;
             OwnHideAndSeek = null;
