@@ -240,6 +240,23 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return l;
     }
 
+    const int PulseFrames = 80;
+    /// <summary>The light round the box that has the keys. The renderer plays its frames, nothing is drawn again for them: what is
+    /// drawn into the same layers later shows with the last frame only.</summary>
+    protected void DrawPulse(DrawLayer l, DrawLayer add, string symbol, Transform2D place, Vector2 at)
+    {
+        int frame = pics.State(symbol, "focused").End;
+        for (int f = 0; f < PulseFrames; f++)
+        {
+            var pic = pics.Get(symbol, frame, place, f);
+            RenderingServer.CanvasItemAddAnimationSlice(l.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
+            pic.Draw(l.Id, at, Colors.White);
+            if (!pic.HasAdd) continue;
+            RenderingServer.CanvasItemAddAnimationSlice(add.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
+            pic.Draw(add.Id, at, Colors.White, true);
+        }
+    }
+
     readonly List<NativeFieldView> fields = new();
     /// <summary>A line of text entry that shows, moves and is cut with <paramref name="inside"/>, a layer of its own.</summary>
     protected NativeFieldView NewField(DrawLayer inside, NativeTextField field)
@@ -342,6 +359,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         room.Size = new Vector2(room.Size.X, Math.Max(1, MathF.Floor(room.Size.Y / block.LineHeight)) * block.LineHeight);
         text.Draw(block.Height < room.Size.Y + block.LineHeight / 2 ? l.Id : l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
     }
+
+    /// <summary>The height of a text whose lines break in its field.</summary>
+    protected float WrappedHeight(PictureText t, string s) => text.Rich(StyleOf(t), Plain(s), t.Rect.Size.X, static _ => default).Height;
 
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>, but not smaller
     /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field;
@@ -476,8 +496,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
     /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
     /// down the field. <paramref name="shrinks"/>: the movie's field makes any text smaller until it fits
-    /// (TextFieldEx.setTextAutoSize "shrink"). <paramref name="freely"/>: such a text breaks where its letters stay largest.</summary>
-    protected internal void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false, bool freely = false)
+    /// (TextFieldEx.setTextAutoSize "shrink"). <paramref name="freely"/>: such a text breaks where its letters stay largest.
+    /// <paramref name="bottom"/>: its last line stands on the field's lower edge.</summary>
+    protected internal void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false, bool freely = false, bool bottom = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
@@ -490,7 +511,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             if (larger > size) (block, size) = (fewer, larger);
             if (fewer.Count == 1 || wide > 8 * own.X) break;
         }
-        DrawBlock(l, t, style, block, size, at, color, middle ? null : 0);
+        DrawBlock(l, t, style, block, size, at, color, middle ? null : bottom ? Math.Max(0, own.Y - 4 - block.Height * size) : 0);
     }
 
     /// <summary>A text whose long lines go on in the next one, whatever the layout calls the field. At a larger text size it grows
