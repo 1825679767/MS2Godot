@@ -227,7 +227,7 @@ public class GameFilesTests
         (p.Restart, p.Ends) = (RestartAnswer.Cannot, false);
         Go(p, "S2");
         p.B.Yes();
-        Assert.That((p.B.Note, p.B.Leaving), Is.EqualTo((LaunchText.NotStarted, false)));
+        Assert.That((p.B.Note, p.B.NoteInforms, p.B.Leaving), Is.EqualTo((LaunchText.NotStarted, false, false)));
         Assert.That(ServerList.Load(StorePath).LastUsed, Is.EqualTo(-1), "it was not played");
     }
 
@@ -240,6 +240,7 @@ public class GameFilesTests
         p.Loaded = p.Common = Chinese;
         p.Folders[Global] = p.Folders[Chinese];
         Assert.That(p.B.Note, Is.EqualTo(LaunchText.FilesChinese), "the page says which servers they fit");
+        Assert.That(p.B.NoteInforms, Is.True, "nothing went wrong: not in the colour of an error");
         Go(p, "S2");
         Assert.That((p.B.Question, p.B.QuestionText), Is.EqualTo((ServerAsk.Files, LaunchText.AskChinese + " S2")));
         p.B.No();

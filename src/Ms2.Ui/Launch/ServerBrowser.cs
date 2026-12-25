@@ -172,6 +172,8 @@ public sealed class ServerBrowser
     /// <summary>What went wrong or why something cannot be done, "" for nothing.</summary>
     public string Note { get => note.Length == 0 && Chinese ? Text(LaunchText.FilesChinese) : note; private set => note = value; }
     string note = "";
+    /// <summary>The note only informs: nothing went wrong.</summary>
+    public bool NoteInforms => note.Length == 0;
     /// <summary>The loaded files are the Chinese ones: while there is nothing else to say, the page tells which servers they fit.</summary>
     bool Chinese => chinese ??= LoadedGame() == ServerKind.Chinese;
     bool? chinese;
