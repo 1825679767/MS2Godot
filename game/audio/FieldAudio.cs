@@ -1811,7 +1811,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         var clip = library.ResolveEvent(eventName);
         if (clip == null) return library.FindEvent(eventName) != null;
         // an item's own sound, of many: decoded for this play, as before the UI rows were kept; false when its event's limit drops it
-        bool played = ui.PlayClip(clip, keep: false) != null;
+        bool played = ui.PlayClip(clip, keep: false);
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: event {eventName} -> {clip.Name} volume {clip.Volume:F2}{(clip.Loops ? " loops" : "")}{(played ? "" : " not played")}");
         return played;
     }

@@ -19,6 +19,8 @@ en: The guild championship can be joined. The game always refused, as it did not
 ko: \uAE38\uB4DC \uCC54\uD53C\uC5B8\uC2ED\uC5D0 \uCC38\uAC00\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uCC38\uAC00\uD560 \uAE38\uB4DC\uB97C \uAC8C\uC784\uC774 \uAE30\uC5B5\uD558\uC9C0 \uBABB\uD574 \uD56D\uC0C1 \uAC70\uC808\uB418\uB358 \uBB38\uC81C\uB97C \uACE0\uCCE4\uC2B5\uB2C8\uB2E4.
 en: The skill of a worn red lapenshard counts as learned, at the lapenshard's level.
 ko: \uBD89\uC740 \uB77C\uD39C\uC0E4\uB4DC\uAC00 \uC8FC\uB294 \uC2A4\uD0AC\uC774 \uADF8 \uB77C\uD39C\uC0E4\uB4DC\uC758 \uB808\uBCA8\uB85C \uC801\uC6A9\uB429\uB2C8\uB2E4.
+en: The first play of a window's or a system sound no longer makes the picture stop for a moment.
+ko: \uC18C\uB9AC\uB97C \uCC98\uC74C \uC7AC\uC0DD\uD560 \uB54C \uD654\uBA74\uC774 \uC7A0\uAE50 \uBA48\uCD94\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
 
 [2026-12-25]
 en: Global servers: in Mushking Royale the extra skill rows stay in place, found items go into a free quick slot, and only blocks can be climbed.

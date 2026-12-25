@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 /// - a click burst decodes nothing after the first click and keeps to the UI players made at open; its bytes per click
 ///   are printed beside the old path's (resolve, decode and a new stream per click);
 /// - a long row (a 10 s jingle) plays without its stream being kept for the session, while the click's is kept;
+/// - no UI sound is decoded on the main thread: a first play, by key, by path or by handle, starts once its wave is decoded
+///   on a pool thread (a handle stopped before that stays silent);
 /// - a field's sound asked ahead (the sale sign popup's) and played before its pool decode has landed takes that decode: the
 ///   wave is decoded once, not again at the play;
 /// - the same long row asked as a HUD key (the low health voice's waves are over the kept-stream limit for some jobs) is
@@ -70,8 +72,10 @@ public partial class UiSoundCheck : Node
         if (UiSound.Player == null) { fails.Add("open did not set the UI's sound player"); return; }
         var bus = SoundBuses.Of(Ms2.Audio.SoundCategories.UiSound);
 
+        int mainDecodes = PlayDecodes.Count;
         foreach (var name in new[] { "button_click", UiController.OpenSound, UiController.CloseSound })
             if (!UiSound.Play(name)) fails.Add($"{name}: nothing played");
+        UiAudio.Instance.LandPlays();
         int playing = 0;
         for (int i = 0; i < FieldAudio.UiPlayerCount; i++)
             if (audio.UiPlayer(i) is { Playing: true } p)
@@ -130,25 +134,43 @@ public partial class UiSoundCheck : Node
 
         // a long row (a 10 s jingle, 1.7 MB of PCM) plays but its stream is not kept for the session; the click's is
         int keptBefore = players.DecodedStreams;
+        long longStart = System.Diagnostics.Stopwatch.GetTimestamp();
         bool longPlayed = UiSound.Play(LongRow);
+        GD.Print($"ui sound: the long row's play took {System.Diagnostics.Stopwatch.GetElapsedTime(longStart).TotalMilliseconds:F2} ms of its frame");
+        players.LandPlays();
         GD.Print($"ui sound: long row {LongRow} played {longPlayed}, streams kept {keptBefore} -> {players.DecodedStreams}");
         if (!longPlayed) fails.Add($"{LongRow}: nothing played");
-        if (players.DecodedStreams != keptBefore) fails.Add($"{LongRow}: its {players.DecodedStreams - keptBefore} stream(s) kept for the session");
+        if (players.KeptStream(LongRow) != null) fails.Add($"{LongRow}: its stream kept for the session");
         if (keptBefore == 0) fails.Add("button_click's stream was not kept");
 
         // a field's sound asked ahead (the sale sign popup's, on a field with a sale post) and played at once, before its pool
         // decode has landed (the results land on the main thread): the play takes that decode, the wave is decoded once
-        int atPlayBefore = players.StreamsDecodedAtPlay, takenBefore = players.StreamsTaken;
+        int atPlayBefore = players.StreamsDecodedForPlay, takenBefore = players.StreamsTaken;
         players.PredecodeSounds(new[] { Ms2.Ui.Hud.HouseMarkController.PopupSound });
         bool popupPlayed = UiSound.Play(Ms2.Ui.Hud.HouseMarkController.PopupSound);
+        players.LandPlays();
         int popupKept = players.DecodedStreams;
         UiSound.Play(Ms2.Ui.Hud.HouseMarkController.PopupSound);
         GD.Print($"ui sound: sale sign popup predecoded and played at once: played {popupPlayed}, took the pool's decode " +
-                 $"{players.StreamsTaken - takenBefore}, decoded at the play {players.StreamsDecodedAtPlay - atPlayBefore}");
+                 $"{players.StreamsTaken - takenBefore}, decoded for the play {players.StreamsDecodedForPlay - atPlayBefore}");
         if (!popupPlayed) fails.Add("sale sign popup: nothing played");
         if (players.StreamsTaken - takenBefore != 1) fails.Add($"sale sign popup: the play took {players.StreamsTaken - takenBefore} pool decodes, not 1");
-        if (players.StreamsDecodedAtPlay != atPlayBefore) fails.Add($"sale sign popup: {players.StreamsDecodedAtPlay - atPlayBefore} wave(s) decoded again at the play");
+        if (players.StreamsDecodedForPlay != atPlayBefore) fails.Add($"sale sign popup: {players.StreamsDecodedForPlay - atPlayBefore} wave(s) decoded again for the play");
         if (players.DecodedStreams != popupKept) fails.Add("sale sign popup: the second play decoded");
+
+        // by path and by handle: the first starts, the second is stopped on its way
+        long handle = audio.PlayUiHandle(LongRow), cut = audio.PlayUiHandle(LongRow);
+        audio.StopUi(cut);
+        players.LandPlays();
+        int byHandle = 0;
+        foreach (var n in audio.GetChildren()) if (n is AudioStreamPlayer { Playing: true, Stream: AudioStreamWav }) byHandle++;
+        GD.Print($"ui sound: handles {handle} and {cut} (stopped at once): {byHandle} playing, {audio.UiHandlesPlaying} held; " +
+                 $"decoded on the main thread since the open {PlayDecodes.Count - mainDecodes}");
+        if (handle == 0 || byHandle != 1 || audio.UiHandlesPlaying != 1) fails.Add($"handle sounds: {byHandle} playing and {audio.UiHandlesPlaying} held, not 1");
+        audio.StopUi(handle);
+        if (audio.SystemSoundPath(UiController.OpenSound) is not { } openPath || !audio.PlayEvent(openPath)) fails.Add("dialog_open by its path: nothing played");
+        players.LandPlays();
+        if (PlayDecodes.Count != mainDecodes) fails.Add($"{PlayDecodes.Count - mainDecodes} UI wave(s) decoded on the main thread");
 
         // the old path for the numbers: every click resolved, decoded and made a new stream
         var library = audio.Library;

@@ -59,6 +59,7 @@ public partial class UiVoiceLimitCheck : Node
                 int failedBefore = limits.Failed, before = Playing(), played = 0;
                 for (int i = 0; i < 8; i++) if (audio.PlayUi("PC_TitleGet")) played++;
                 // all of it in this frame: the claims have just been made
+                UiAudio.Instance.LandPlays();
                 int playing = Playing(), sounding = limits.SoundingOf(lineEvent, Now());
                 GD.Print($"ui voice: eight PC_TitleGet claims: {played} played, {playing - before} players playing, {sounding} of the event sounding, " +
                          $"{limits.Failed - failedBefore} dropped");
@@ -67,7 +68,9 @@ public partial class UiVoiceLimitCheck : Node
                 if (sounding != 1) fails.Add($"{sounding} instances of the voice event sound, not 1");
                 if (limits.Failed - failedBefore != 7) fails.Add($"{limits.Failed - failedBefore} claims dropped, not 7");
                 for (int i = 0; i < FieldAudio.UiPlayerCount; i++) if (audio.UiPlayer(i) is { Playing: true } p) linePlayer = p;
-                if (!audio.PlayUi("button_click") || Playing() != playing + 1) fails.Add("a click did not play beside the voice line");
+                bool click = audio.PlayUi("button_click");
+                UiAudio.Instance.LandPlays();
+                if (!click || Playing() != playing + 1) fails.Add("a click did not play beside the voice line");
                 if (linePlayer == null) { fails.Add("no player plays the voice line"); Finish(); return; }
                 // the line's own end frees its instance: connected after the accountant's handler, so it runs after it
                 linePlayer.Finished += () =>
@@ -86,8 +89,10 @@ public partial class UiVoiceLimitCheck : Node
                 if (!lineEnded) { if (waited > 20) { fails.Add("the voice line never ended"); Finish(); } break; }
                 int before = Playing();
                 bool again = audio.PlayUi("PC_TitleGet");
+                UiAudio.Instance.LandPlays();
                 if (!again || Playing() != before + 1) fails.Add("a claim after the line ended did not play");
                 bool other = audio.PlayUi("PC_SkillGet");   // another event of its own plays beside it
+                UiAudio.Instance.LandPlays();
                 int playing = Playing();
                 GD.Print($"ui voice: a claim after the line ended played {again}, PC_SkillGet beside it played {other}: {playing - before} new players");
                 if (!other || playing != before + 2) fails.Add($"PC_SkillGet did not play beside the line ({playing - before} new players, not 2)");

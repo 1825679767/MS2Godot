@@ -24,20 +24,29 @@ public partial class FieldAudio
     public long PlayEventHandle(string path, string key = null)
     {
         key ??= path;
-        if (library?.ResolveEvent(path) is not { } clip) return 0;
-        int ticket = ui?.AdmitEvent(clip, clip.Volume, clip.Rate) ?? 0;   // the event's max playbacks, as for every UI sound
-        if (ui != null && ticket == 0) return 0;
-        var pcm = PlayDecodes.Decode(clip, "ui handle");
-        if (pcm == null) { ui?.EventLimits.Release(ticket); return 0; }
-        var player = new AudioStreamPlayer { Stream = EventStream(pcm, clip), VolumeDb = Mathf.LinearToDb(clip.Volume), PitchScale = clip.Rate, Bus = SoundBuses.Of(clip) };
+        if (ui == null || library?.ResolveEvent(path) is not { } clip) return 0;
+        int ticket = ui.AdmitEvent(clip, clip.Volume, clip.Rate);   // the event's max playbacks, as for every UI sound
+        if (ticket == 0) return 0;
+        var player = new AudioStreamPlayer { VolumeDb = Mathf.LinearToDb(clip.Volume), PitchScale = clip.Rate, Bus = SoundBuses.Of(clip) };
         AddChild(player);
         long handle = ++lastUiHandle;
         uiHandles[handle] = (player, System.Environment.TickCount64);
-        if (ticket != 0) { handleTickets[handle] = ticket; ui.EventLimits.Bind(ticket, () => StopUi(handle)); }
+        handleTickets[handle] = ticket;
+        ui.EventLimits.Bind(ticket, () => StopUi(handle));
         player.Finished += () => StopUi(handle);
-        player.Play();
+        ui.WithStream(clip, keep: false, wav => StartUiHandle(handle, wav));
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: ui sound {key} handle {handle} -> {clip.Name}{(clip.Loops ? " loops" : "")}");
         return handle;
+    }
+
+    /// <summary>The handle's wave is decoded: it starts, unless the handle was stopped meanwhile; a wave that cannot be decoded
+    /// ends it.</summary>
+    void StartUiHandle(long handle, AudioStreamWav wav)
+    {
+        if (!uiHandles.TryGetValue(handle, out var h)) return;
+        if (wav == null) { StopUi(handle); return; }
+        h.Player.Stream = wav;
+        h.Player.Play();
     }
 
     /// <summary>The stop by handle (FUN_1411a6060): the handle's sound stopped and its player freed; nothing for 0 or a sound already ended.</summary>
