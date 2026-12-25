@@ -4,3 +4,5 @@ fe648597df45c15dbd4c4b68bf1d0103f9e431ef:game/ui/HudScene.cs:generic-api-key:190
 455f3f7c95efd4b99fa05d87f6848450280416a9:tests/Ms2.Ui.Tests/GuildMarksTests.cs:generic-api-key:47
 # False positive: the sale effect's common resource name (com_forsaleA_01), not a key.
 2048f576b3da2341f2906c519dad45f7b2ed8132:src/Ms2.Ui/SalePosts.cs:generic-api-key:17
+# False positive: a made-up cache file name in the old copies test, not a key.
+f88e5d6780955ff4f6628654a75edd1cec8dab9d:tests/Ms2.Formats.Tests/OldCopiesTests.cs:generic-api-key:30
