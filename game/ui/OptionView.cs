@@ -135,8 +135,12 @@ sealed class OptionView(UiAssets assets, GameOptionHost host, GameOptionDialog d
         return phone != null ? Draw(by, c, phone) : Draw(by, c, art);
     }
 
+    /// <summary>The size of the interface the window for a phone was laid on its stage with.</summary>
+    float phoneScale;
+
     MovieDialog Draw(Node by, GameOptionController c, PhoneSet set)
     {
+        phoneScale = UiScale.For(Pixels(by));
         var native = new PhoneOptionHost(c, new PhoneOptionWindow(set.Kit(), c.Form));
         var m = new MovieDialog(assets, c, model, Pixels(by), native: native);
         m.View?.ShowNative(new Native.PhoneOptionCanvas(native, assets, set, m.View.ResolveImage, what =>
@@ -148,13 +152,13 @@ sealed class OptionView(UiAssets assets, GameOptionHost host, GameOptionDialog d
         return m;
     }
 
-    /// <summary>The screen is another one, or the size of the texts: a window for a phone is laid out for one screen, so it is made anew
-    /// with the page, the place in it and everything not saved yet.</summary>
+    /// <summary>The screen is another one, or the size of the texts or of the interface: a window for a phone is laid out for one screen
+    /// and one stage, so it is made anew with the page, the place in it and everything not saved yet.</summary>
     public void ScreenChanged()
     {
         if (Movie is not { } m || !m.IsInsideTree() || host.Movie?.Form == null) return;
         var open = Phone;
-        if (open == null ? PhoneArt(m) != null : PhoneArt(m) is not { } set || !set.Metrics.Same(open.M)) Replace();
+        if (open == null ? PhoneArt(m) != null : PhoneArt(m) is not { } set || !set.Metrics.Same(open.M) || phoneScale != UiScale.For(Pixels(m))) Replace();
     }
 
     MovieDialog Draw(Node by, GameOptionController c, Native.NativeWindowArt art)

@@ -287,5 +287,16 @@ public partial class OptionNativeDriver
         await Seconds(1.5);
         open = null;
         Check(same() && First() == first, $"the first edges again: {first}, now {(Page == null ? "no page" : First())}");
+        float option = UiScale.OptionScale;
+        foreach (float other in new[] { 0.8f, 1.2f, option })
+        {
+            open = Page;
+            float was = UiScale.For(ScreenMode.PixelSize(GetWindow()));
+            UiScale.SetOptionScale(other);
+            await Seconds(1.5);
+            if (UiScale.For(ScreenMode.PixelSize(GetWindow())) == was) continue;
+            Check(same() && First() == first, $"interface size {other}: {first}, now {(Page == null ? "no page" : First())}");
+            await Look($"interface-{(int)(other * 100)}");
+        }
     }
 }

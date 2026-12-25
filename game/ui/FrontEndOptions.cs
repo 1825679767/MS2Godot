@@ -85,7 +85,7 @@ public sealed partial class FrontEndOptions : Node
         if (movie != null && IsInstanceValid(movie) && IsInsideTree())
         {
             movie.Relayout(ScreenMode.PixelSize(GetWindow()));
-            view.ScreenChanged();
+            Callable.From(view.ScreenChanged).CallDeferred();      // the change comes from the open window's own save
         }
     }
 
