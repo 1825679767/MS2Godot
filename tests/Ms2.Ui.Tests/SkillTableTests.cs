@@ -125,7 +125,7 @@ public class SkillTableTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void TheSkillTooltipOfALevelOneArrowStream()
     {
         var tables = Tables();

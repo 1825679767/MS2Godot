@@ -19,11 +19,11 @@ public class RegionOfDataTests
     public void TheRegionFollowsTheDataLocale()
     {
         var packs = Packs();
-        bool na = LobbyFeatures.LocaleOf(packs) == "NA";
-        Assert.That(LobbyFeatures.RegionOf(packs), Is.EqualTo(na ? 2 : 0));
-        // the region's language reset (Unk_LgState): NA is EN, KR is KR
+        var (region, folder) = LobbyFeatures.LocaleOf(packs) switch { "NA" => (2, "en"), "CN" => (3, "cn"), _ => (0, "kr") };
+        Assert.That(LobbyFeatures.RegionOf(packs), Is.EqualTo(region));
+        // the region's language reset (Unk_LgState): NA is EN, KR is KR, CN is CN
         var lang = new GameOption.Language(LobbyFeatures.RegionOf(packs));
-        Assert.That(GameOptionLocale.StringDirectory(lang.LanguageIndex), Is.EqualTo(na ? "en" : "kr"));
+        Assert.That(GameOptionLocale.StringDirectory(lang.LanguageIndex), Is.EqualTo(folder));
     }
 
     [Test]
@@ -31,6 +31,7 @@ public class RegionOfDataTests
     {
         Assert.That(LobbyFeatures.MismatchWarning(true, "NA"), Is.Null);
         Assert.That(LobbyFeatures.MismatchWarning(false, "KR"), Is.Null);
+        Assert.That(LobbyFeatures.MismatchWarning(false, "CN"), Is.Null, "the Chinese data goes with the Korean version");
     }
 
     [Test]

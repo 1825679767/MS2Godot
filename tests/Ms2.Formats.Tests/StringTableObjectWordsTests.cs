@@ -67,7 +67,7 @@ public class StringTableObjectWordsTests
         }
         int checkedRows = wants.Count;
         TestContext.Out.WriteLine($"{DataSets.Var}: {checkedRows} interact object names with an object word");
-        Assert.That(checkedRows, Is.GreaterThan(0));
+        if (DataSets.Name != "cms2") Assert.That(checkedRows, Is.GreaterThan(0));     // the Chinese texts hold no such word
     }
 
     [Test]

@@ -136,6 +136,16 @@ public class ReactorTableTests
             Assert.That(table.Get(10000003), Is.Null, "CN row excluded on NA");
             Assert.That(table.Get(10000004), Is.Null, "CN row excluded on NA");
         }
+        else if (locale == "CN")
+        {
+            Assert.That(table.Count, Is.EqualTo(5), "the CN rows 10000000, 10000001, 10000003, 10000004 and 10000005");
+            Assert.That(table.Get(10000000)?.GameEventId, Is.EqualTo(900051u));
+            Assert.That(table.Get(10000001)?.GameEventId, Is.EqualTo(900051u));
+            Assert.That(table.Get(10000003)?.GameEventId, Is.EqualTo(900070u));
+            Assert.That(table.Get(10000004)?.GameEventId, Is.EqualTo(900070u));
+            Assert.That(table.Get(10000005)?.GameEventId, Is.EqualTo(900071u));
+            Assert.That(table.Get(10000002), Is.Null, "KR/NA row excluded on CN");
+        }
         else
         {
             Assert.Fail($"Unexpected locale: {locale}");

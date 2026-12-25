@@ -109,7 +109,7 @@ public class NativeWindowSoundRowTests
         var soundDir = Path.Combine(d, "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore("no sound bank in the data set");
         var packs = TestData.Packs(d);
-        var bank = new SoundLibrary(soundDir, Ms2.Formats.Pack.TablePath.Region(e => packs.Exists("Xml", e)) == "kr" ? 0 : 2);
+        var bank = new SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir));
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
         var names = NativeWindowSoundTests.Windows().Select(t => NativeWindowSoundTests.New(t).Sounds)
             .Where(s => s != null).SelectMany(s => s.Names).Distinct().ToList();

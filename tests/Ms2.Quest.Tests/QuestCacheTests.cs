@@ -158,12 +158,12 @@ public class QuestCacheTests
             Assert.That(outcome.Source, Is.EqualTo("cache"));
             Assert.That(Snapshot.Diff(parsed, cached), Is.Null);
             Assert.That(cached.Available(locale, ""), Is.True);
-            Assert.That(cached.Available(locale, "QuestCN"), Is.False);
+            Assert.That(cached.Available(locale, "QuestCN"), Is.EqualTo(locale == "CN"));
             Assert.That(cached.Available(locale, "UnknownFeatureNotInTable"), Is.False);
-            Assert.That(cached.Quest(70000015), Is.Null, "CN-only Lv. 5 quest must not load under KR/NA features");
+            Assert.That(cached.Quest(70000015) != null, Is.EqualTo(locale == "CN"), "the CN-only Lv. 5 quest loads under the CN features alone");
             var guide = cached.CollectType3QuestsByGuideType(1);
-            Assert.That(guide.Count, Is.EqualTo(23));
-            Assert.That(guide.Min(q => q.Conditions[0].Target.FirstValue), Is.EqualTo(10));
+            Assert.That(guide.Count, Is.EqualTo(locale == "CN" ? 24 : 23));
+            Assert.That(guide.Min(q => q.Conditions[0].Target.FirstValue), Is.EqualTo(locale == "CN" ? 5 : 10));
             // empty enabled set must never turn unknown features on (unlike an empty blacklist)
             var empty = QuestTable.LoadEnabled(packs, languages, locale, Array.Empty<string>(), null, out _);
             Assert.That(empty.Quest(70000015), Is.Null);

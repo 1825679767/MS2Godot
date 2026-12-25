@@ -652,7 +652,9 @@ public partial class InventoryTests
         Packs();
         var p = LoadPhone();
         p.W.SearchFocus(true);
-        p.N.Player.TypeText("a");
+        // a letter some name in the bag has: the Chinese names have no "a"
+        string letter = DataSets.Name == "cms2" ? p.C.Model.Tables.ItemName(11400001).First(char.IsLetter).ToString() : "a";
+        p.N.Player.TypeText(letter);
         p.W.Settle();
         Assert.That(p.W.PopupName, Is.EqualTo("found"));
         string name = p.W.Popup.List.Parts[0].Texts[0].Text;
@@ -667,7 +669,7 @@ public partial class InventoryTests
         p.N.Player.MouseButton(true);
         p.N.Player.MouseButton(false);
         Assert.That(p.W.PopupName, Is.Null, $"the search is \"{p.W.State.Search}\"");
-        Assert.That((p.W.State.Search, p.N.Player.Focus == p.N.Search), Is.EqualTo((onName ? name : "a", false)));
+        Assert.That((p.W.State.Search, p.N.Player.Focus == p.N.Search), Is.EqualTo((onName ? name : letter, false)));
     }
 
     [Test, GameData]

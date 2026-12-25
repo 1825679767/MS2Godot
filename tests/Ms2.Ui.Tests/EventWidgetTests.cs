@@ -33,6 +33,9 @@ public class EventWidgetTests
 
     static bool Kr => LobbyFeatures.LocaleOf(Packs()) == "KR";
 
+    /// <summary>The Chinese data has one level guide quest before the others: 70000015 at level 5 (the QuestCN feature).</summary>
+    static int[] Before => LobbyFeatures.LocaleOf(Packs()) == "CN" ? new[] { 70000015 } : Array.Empty<int>();
+
     /// <summary>Data of another locale (GMS2, per quest file): the reward rows of the quest's environment the client takes, the one
     /// of its locale before the one without (IsElementAvailable). Those files give every job group the one row.</summary>
     static List<(int Item, uint Count)> LocaleRows(int questId)
@@ -65,6 +68,10 @@ public class EventWidgetTests
         return new LevelUpPackageWidgetController(model) { Table = Quests(), State = new Rewarded(rewarded) };
     }
 
+    /// <summary><see cref="LevelUp"/> with the quest of the Chinese data rewarded too.</summary>
+    static LevelUpPackageWidgetController LevelUpAfter(UiModel model, int level, int jobGroup, params int[] rewarded) =>
+        LevelUp(model, level, jobGroup, Before.Concat(rewarded).ToArray());
+
     [Test]
     public void BurningWidgetStaysClosedWithNoEventContexts()
     {
@@ -92,15 +99,17 @@ public class EventWidgetTests
     public void LevelUpQuestIsTheFirstLevelNotReachedOrNotRewarded()
     {
         // KR: the level guide quests 70000001 (level 10), 70000002 (15), 70000003 (20) ...; 70000015 (level 5) is a
-        // QuestCN quest, which the KR features leave out
+        // QuestCN quest, which the KR features leave out and the Chinese ones have
         var model = NewModel();
-        var w = LevelUp(model, 1, 10);
-        Assert.That((w.FindQuest(out int low, out int high), low, high), Is.EqualTo((70000001, 0, 10)));
+        int first = Before.Length > 0 ? 5 : 0;
+        var w = LevelUpAfter(model, first + 1, 10);
+        Assert.That((w.FindQuest(out int low, out int high), low, high), Is.EqualTo((70000001, first, 10)));
         // reached and not rewarded: still the first
-        w = LevelUp(model, 17, 10);
-        Assert.That((w.FindQuest(out low, out high), low, high), Is.EqualTo((70000001, 0, 10)));
+        w = LevelUpAfter(model, 17, 10);
+        Assert.That((w.FindQuest(out low, out high), low, high), Is.EqualTo((70000001, first, 10)));
+        if (Before.Length > 0) Assert.That((LevelUp(model, 17, 10).FindQuest(out low, out high), low, high), Is.EqualTo((70000015, 0, 5)));
         // the rewarded ones are passed over up to the first not reached
-        w = LevelUp(model, 17, 10, 70000001, 70000002);
+        w = LevelUpAfter(model, 17, 10, 70000001, 70000002);
         Assert.That((w.FindQuest(out low, out high), low, high), Is.EqualTo((70000003, 15, 20)));
         Assert.That(w.ShouldOpen(), Is.True);
     }
@@ -111,7 +120,7 @@ public class EventWidgetTests
     {
         var model = NewModel();
         var all = Quests().CollectType3QuestsByGuideType(1).Select(q => q.Id).ToArray();
-        Assert.That(all.Length, Is.EqualTo(23));       // 24 in QuestData.xml, less the QuestCN one
+        Assert.That(all.Length, Is.EqualTo(23 + Before.Length));       // 24 in QuestData.xml, less the QuestCN one
         var w = LevelUp(model, 99, 10, all);
         Assert.That(w.ShouldOpen(), Is.False);
         Assert.That(w.Data(), Is.Null);
@@ -122,17 +131,17 @@ public class EventWidgetTests
     public void LevelUpDataIsTheJobsRewardAndTheLevelProgress()
     {
         var model = NewModel();
-        var w = LevelUp(model, 12, 10, 70000001);
+        var w = LevelUpAfter(model, 12, 10, 70000001);
         var d = w.Data();
         Assert.That(d, Is.Not.Null);
         Assert.That(w.QuestId, Is.EqualTo(70000002));
         Assert.That(d["title"], Is.EqualTo("$s_levelup_package_widget"));
         Assert.That((d["max"], d["current"], d["text"]), Is.EqualTo((5, 2, "12/15")));
         // 70000002's last row with an item a knight (10) is recommended: its KR row, 12200297 rank 4 count 1; on GMS2 (no NA
-        // environment) the one row of the environment without a locale
+        // environment) the one row of the environment without a locale; on CN the one ItemCN row of every job
         var slot = model.ItemSlots[(string)d["binding"]];
         Assert.That(d["binding"], Is.EqualTo("LevelUpPackageWidget_1"));
-        var want = Kr ? (12200297, 1u) : LocaleRows(70000002).Single();
+        var want = Before.Length > 0 ? (20301179, 1u) : Kr ? (12200297, 1u) : LocaleRows(70000002).Single();
         Assert.That((slot.Item.ItemId, slot.Item.Count), Is.EqualTo(want));
         // a second build rebinds: the binder is cleared first
         d = w.Data();
@@ -172,14 +181,14 @@ public class EventWidgetTests
         // GitHub issue #34: the mini navigator's claim did nothing. onClickReward (vfunc_86 @0x140c59b30) sends Quest 0x18 with
         // the quest the widget shows, the request the level-up guide window sends for the same quest.
         var model = NewModel();
-        var w = LevelUp(model, 17, 10);
+        var w = LevelUpAfter(model, 17, 10);
         var sent = new List<int>();
         w.SendGuideReward += sent.Add;
         Assert.That(w.Data(), Is.Not.Null);
         Assert.That(w.OnCallback("onClickReward", Array.Empty<object>()), Is.True);
         Assert.That(sent, Is.EqualTo(new[] { 70000001 }));
         // with the earlier quests rewarded, the data the widget builds (vfunc_85) moves m_198 on and the click claims that
-        w = LevelUp(model, 17, 10, 70000001, 70000002);
+        w = LevelUpAfter(model, 17, 10, 70000001, 70000002);
         w.SendGuideReward += sent.Add;
         w.Data();
         w.OnCallback("onClickReward", Array.Empty<object>());
@@ -222,15 +231,17 @@ public class EventWidgetTests
         // 70000001's KR rows: one per job group; 13200167 (recommended for 1 and 10, rank 4, count 1) is a knight's and a
         // beginner's, 13100171 (70, count 2, clamped to its slot maximum 1) an assassin's, 15100163 (a bow) an archer's. On GMS2
         // the environment without a locale (it has no NA one) has one row, the same for every job group.
-        var cases = Kr ? new[] { (10, 13200167, 1u), (1, 13200167, 1u), (70, 13100171, 1u), (50, 15100163, 1u) }
+        var cases = Before.Length > 0 ? new[] { (10, 20301178, 1u), (1, 20301178, 1u), (70, 20301178, 1u), (50, 20301178, 1u) }   // the ItemCN row
+            : Kr ? new[] { (10, 13200167, 1u), (1, 13200167, 1u), (70, 13100171, 1u), (50, 15100163, 1u) }
             : new[] { 10, 1, 70, 50 }.Select(j => (j, LocaleRows(70000001).Single().Item, LocaleRows(70000001).Single().Count)).ToArray();
+        int first = Before.Length > 0 ? 5 : 0;
         foreach (var (job, item, count) in cases)
         {
             var model = NewModel();
-            var d = LevelUp(model, 3, job).Data();
+            var d = LevelUpAfter(model, 6, job).Data();
             var slot = model.ItemSlots[(string)d["binding"]];
             Assert.That((slot.Item.ItemId, slot.Item.Count), Is.EqualTo((item, count)), $"job group {job}");
-            Assert.That((d["max"], d["current"], d["text"]), Is.EqualTo((10, 3, "3/10")));
+            Assert.That((d["max"], d["current"], d["text"]), Is.EqualTo((10 - first, 6 - first, "6/10")));
         }
     }
 
@@ -247,7 +258,7 @@ public class EventWidgetTests
         table.AddQuests(XDocument.Parse($@"<ms2><quest id=""{OtherType}""><basic questType=""5""/><guide guideType=""level""/><condition type=""level"" value=""10""/></quest></ms2>"));
         var guide = table.CollectType3QuestsByGuideType(1).Select(q => (int)q.Id).ToArray();
         var model = NewModel();
-        var w = LevelUp(model, 12, 10, 70000001);
+        var w = LevelUpAfter(model, 12, 10, 70000001);
         w.Table = table;
         var (rt, player) = TestData.Movies(Packs()).Open(w.Movie, x => x.Budget = 50_000_000);
         player.StageW = 1280; player.StageH = 720;

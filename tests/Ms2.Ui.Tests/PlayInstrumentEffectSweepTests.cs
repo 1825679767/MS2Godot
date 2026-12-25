@@ -12,6 +12,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class PlayInstrumentEffectSweepTests
 {
+    static readonly int[] NoRowInChineseData = [34000111, 34000112];       // instruments 101 and 102: its table ends at 100
     static readonly int[] Subs = { PlayInstrumentState.SubIdle, PlayInstrumentState.SubNotes, PlayInstrumentState.SubScore, PlayInstrumentState.SubEnsemble, PlayInstrumentState.SubRemote };
 
     [Test, GameData]
@@ -23,13 +24,14 @@ public class PlayInstrumentEffectSweepTests
         var cache = new Dictionary<string, bool>();
         bool Resolves(string key) => !string.IsNullOrEmpty(key) && (cache.TryGetValue(key, out bool b) ? b : cache[key] = effects.Get(key).Count > 0);
 
+        bool cn = LobbyFeatures.LocaleOf(packs) == "CN";
         int items = 0, rows = 0, missingRow = 0, readyEmpty = 0, playEmpty = 0;
         var unresolved = new List<string>();
         foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
         {
             if (tables.Items.Get(id) is not { HasFunction: true } d || d.FunctionName != "OpenInstrument") continue;
             items++;
-            if (tables.Instruments.FindInstrument(d.InstrumentId) is not { } row) { missingRow++; unresolved.Add($"item {id}: no instrument row {d.InstrumentId}"); continue; }
+            if (tables.Instruments.FindInstrument(d.InstrumentId) is not { } row) { missingRow++; if (!(cn && NoRowInChineseData.Contains(id))) unresolved.Add($"item {id}: no instrument row {d.InstrumentId}"); continue; }
             rows++;
             if (row.ReadyEffect.Length == 0) readyEmpty++;
             if (row.PlayEffect.Length == 0) playEmpty++;
@@ -62,6 +64,7 @@ public class PlayInstrumentEffectSweepTests
         TestContext.Out.WriteLine($"{DataSets.Var}: OpenInstrument items {items}, rows {rows}, no row {missingRow}, empty ready effect {readyEmpty}, empty play effect {playEmpty}, unresolved {unresolved.Count}");
         foreach (string u in unresolved.Take(20)) TestContext.Out.WriteLine(u);
         Assert.That(items, Is.GreaterThan(0));
+        if (cn) Assert.That(missingRow, Is.EqualTo(NoRowInChineseData.Length), "items without an instrument row");
         Assert.That(tables.CommonResource(PlayInstrumentState.StartMusicKey), Is.Not.Empty, "CommonResource START_MUSIC");
         Assert.That(tables.CommonResource(PlayInstrumentState.StopMusicKey), Is.Not.Empty, "CommonResource STOP_MUSIC");
         Assert.That(unresolved, Is.Empty);

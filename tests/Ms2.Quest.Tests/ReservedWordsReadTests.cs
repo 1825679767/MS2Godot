@@ -186,8 +186,9 @@ public class ReservedWordsReadTests
         var dom = new ReservedWords(); var rows = new ReservedWords();
         int files = 0;
         foreach (var (table, file) in ReservedWords.Tables)
-            foreach (var lang in new[] { "en", "kr" })
+            foreach (var lang in new[] { "en", "kr", "cn" })
             {
+                if (lang == "cn" && DataSets.Name != "cms2") continue;
                 string entry = $"string/{lang}/{file}.xml";
                 if (!p.Exists("Xml", entry)) continue;
                 var bytes = p.Read("Xml", entry);

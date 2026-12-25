@@ -22,8 +22,8 @@ public class InteractObjectLocaleTests
         var icons = MinimapIcons.InteractRows(packs);
         string locale = LobbyFeatures.LocaleOf(packs);
 
-        Assert.That(table.Get(10001009), Is.Null, "CN-only interact object 10001009 excluded");
-        Assert.That(icons.ContainsKey(10001009), Is.False, "CN-only interact object 10001009 excluded from minimap rows");
+        Assert.That(table.Get(10001009) != null, Is.EqualTo(locale == "CN"), "the interact object 10001009 is there on CN only");
+        if (locale != "CN") Assert.That(icons.ContainsKey(10001009), Is.False, "CN-only interact object 10001009 excluded from minimap rows");
 
         if (locale == "KR")
         {
@@ -36,6 +36,12 @@ public class InteractObjectLocaleTests
             Assert.That(table.Get(10002119), Is.Not.Null, "NA interact object 10002119 kept on NA");
             Assert.That(table.Get(10003156), Is.Null, "KR-only interact object 10003156 excluded on NA");
             Assert.That(icons.ContainsKey(10003156), Is.False, "KR-only interact object 10003156 excluded from minimap rows on NA");
+        }
+        else if (locale == "CN")
+        {
+            Assert.That(table.Get(10002119), Is.Null, "the interact object 10002119 has rows of four other regions, none for CN");
+            Assert.That(table.Get(10003156), Is.Null, "KR-only interact object 10003156 excluded on CN");
+            Assert.That(icons.ContainsKey(10003156), Is.False, "KR-only interact object 10003156 excluded from minimap rows on CN");
         }
         else
         {

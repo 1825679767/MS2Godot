@@ -511,7 +511,7 @@ public partial class WorldMapTests
         Assert.That(c.IsClosed, Is.True);
         Assert.That(first.Attached, Is.False, "the closed movie's view let go");
 
-        uint henesys = table.FindSearch("Henesys").MappedId;
+        uint henesys = table.FindSearch(Henesys).MappedId;
         c.FieldId = (int)henesys;
         var (rt2, p2) = src.Open(c.Movie, r => r.Budget = 200_000_000);
         p2.StageW = 1280; p2.StageH = 720;

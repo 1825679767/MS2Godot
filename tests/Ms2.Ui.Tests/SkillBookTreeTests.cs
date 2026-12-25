@@ -128,7 +128,7 @@ public partial class SkillBookTreeTests
         c.OnSkillBookTree(NoTabs());
         Assert.That(Rt.ToBoolean(h.Get(h.Entity, "visible")), Is.True);
         Assert.That(c.Tabs.Count, Is.EqualTo(1));
-        Assert.That(c.Tabs[0].Name, Is.EqualTo("Build 1"));
+        Assert.That(c.Tabs[0].Name, DataSets.Name == "cms2" ? Does.EndWith("1") : Is.EqualTo("Build 1"));
 
         var tree = h.Child("m_treeSkills");
         int n = (int)Rt.ToNumber(h.Get(tree, "numChildren"));
@@ -1474,7 +1474,7 @@ public partial class SkillBookTreeTests
         c.CheckboxChecked = (b, n) => false;
         c.OnCallback("onAddTab", Array.Empty<object>());
         Assert.That(boxes.Single().Msg, Does.Contain("1234"));
-        Assert.That(boxes[0].Msg, Does.Contain("Src='export_common_icon_merat'").IgnoreCase.And.Not.Contain("<img"));
+        Assert.That(boxes[0].Msg, Does.Contain(DataSets.Name == "cms2" ? "Src='export_common_icon_rbmerat'" : "Src='export_common_icon_merat'").IgnoreCase.And.Not.Contain("<img"));
         boxes[0].Callback(0, boxes[0]);
         Assert.That(shorts, Is.EqualTo(1));
         Assert.That(sent, Is.Empty);

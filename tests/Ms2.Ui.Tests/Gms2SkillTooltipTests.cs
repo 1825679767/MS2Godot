@@ -22,7 +22,7 @@ public class Gms2SkillTooltipTests
         var needy = new SkillTooltipPlayer { Jobs = new JobSystem(tables.Skills), Level = 60, MissingAchieveText = (id, grade) => $"trophy {id} {grade}" };
         var done = new SkillTooltipPlayer { Jobs = new JobSystem(tables.Skills), Level = 60 };
         string active = tables.Common("s_word_skill_active"), passive = tables.Common("s_word_skill_passive"), move = tables.Common("s_word_skill_move");
-        Assert.That(new[] { active, passive, move }, Has.All.Not.Empty);
+        Assert.That(gms2 ? new[] { active, passive, move } : [active, passive], Has.All.Not.Null.And.All.Not.Empty);       // only the GMS2 skills have the third kind
         int trophies = 0, moves = 0, free = 0, shown = 0;
         var bad = new List<string>();
         foreach (var s in tables.Skills.Skills.Values)

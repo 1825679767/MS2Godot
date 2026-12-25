@@ -25,6 +25,7 @@ public class InstrumentItemTests
         foreach (var d in OpenInstrumentItems(packs, tables))
         {
             n++;
+            if (DataSets.Name == "cms2" && ItemPreviewCameraTests.WithoutInstrumentRowInCms2.Contains(d.Id)) { Assert.That(t.FindInstrument(d.InstrumentId), Is.Null, $"item {d.Id} has a row now"); continue; }
             Assert.That(t.FindInstrument(d.InstrumentId), Is.Not.Null, $"item {d.Id}: instrument {d.InstrumentId}");
             Assert.That(t.FindInstrument(d.FunctionParam1), Is.Null, $"item {d.Id}: the function's param1 is no instrument");
         }

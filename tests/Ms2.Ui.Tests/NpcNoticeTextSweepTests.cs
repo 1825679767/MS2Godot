@@ -19,7 +19,7 @@ public class NpcNoticeTextSweepTests
     {
         var packs = TestData.Packs(DataSets.Dir());
         var tables = new GameTables(packs, DataSets.Var == "MS2_DATA" ? "kr" : "en");
-        string path = new[] { "kr", "en" }.Select(l => $"string/{l}/stringnpcai.xml").FirstOrDefault(p => packs.Exists("Xml", p));
+        string path = new[] { "kr", "en", "cn" }.Select(l => $"string/{l}/stringnpcai.xml").FirstOrDefault(p => packs.Exists("Xml", p));
         Assert.That(path, Is.Not.Null, DataSets.Var);
         var group = tables.NpcAiStrings;
         var doc = GameStrings.Parse(packs.Read("Xml", path));

@@ -128,7 +128,7 @@ public class TooltipTableCacheTests
         var files = packs.List("Xml").Select(n => Regex.Match(n, @"^itemmodel/(\d+)\.xml$")).Where(m => m.Success)
             .Select(m => int.Parse(m.Groups[1].Value)).ToList();
         Assert.That(ItemModelTable.BuildCache(packs, store), Is.EqualTo(files.Count > 0));
-        Assert.That(files.Count > 0, Is.EqualTo(DataSets.Name == "kms"));
+        Assert.That(files.Count > 0, Is.EqualTo(DataSets.Name != "gms2"));
         Assert.That(ItemModelTable.BuildCache(packs, store), Is.False);
         var parsed = new ItemModelTable(new PackSet(DataSets.Dir()));
         var cached = new ItemModelTable(packs);

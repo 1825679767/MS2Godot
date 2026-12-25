@@ -591,8 +591,10 @@ public partial class InventoryTests
         Assert.That((herb["enablePuton"], herb["enableUseDbClick"]), Is.EqualTo((Common("s_msg_rclick_puton_qslot"), Common("s_msg_dclick_usable"))));
         var shown = TooltipTests.Draw(herb);
         TestContext.WriteLine("drawn: " + string.Join(" | ", shown));
-        Assert.That(shown, Has.Some.Contains("quick slots"));
-        Assert.That(shown, Has.Some.Contains("double-clicking"));
+        // a piece of each line as it is drawn: the Chinese files have no English texts, there the whole line without its tags
+        string Piece(string key, string english) => DataSets.Name == "cms2" ? System.Text.RegularExpressions.Regex.Replace(Common(key), "<[^>]*>", "") : english;
+        Assert.That(shown, Has.Some.Contains(Piece("s_msg_rclick_puton_qslot", "quick slots")));
+        Assert.That(shown, Has.Some.Contains(Piece("s_msg_dclick_usable", "double-clicking")));
 
         // a two-handed weapon against the worn RH item: the compare tooltip, the worn one on the left
         Show(1);
@@ -607,7 +609,7 @@ public partial class InventoryTests
         Assert.That(pair.ContainsKey("enablePuton"), Is.False);
         shown = TooltipTests.Draw(pair);
         TestContext.WriteLine("drawn: " + string.Join(" | ", shown));
-        Assert.That(shown, Has.Some.Contains("Equipped"));
+        Assert.That(shown, Has.Some.Contains(Piece("s_word_equiped", "Equipped")));
 
         // a CL item with nothing worn on CL: its own tooltip
         Assert.That(c.GetSlotTooltip("InventoryDialog.1")["tooltip"], Is.EqualTo("export_common_tooltip_kindsItem"));
@@ -1485,7 +1487,7 @@ public partial class InventoryTests
         // the flagged cases are the tests above and PcItemUseTests, on a made item.
         string dir = DataSets.Dir();
         bool raw = string.Equals(new DirectoryInfo(dir).Parent?.Name, "KMS2", StringComparison.OrdinalIgnoreCase);
-        int expected = LobbyFeatures.LocaleOf(Packs()) == "NA" ? 71 : raw ? 115 : 96;
+        int expected = LobbyFeatures.LocaleOf(Packs()) switch { "NA" => 71, "CN" => 103, _ => raw ? 115 : 96 };
         Assert.That((shop, bang, vip, wedding), Is.EqualTo((expected, 0, 0, 0)), $"the shop items and flagged ones of {dir}");
     }
 

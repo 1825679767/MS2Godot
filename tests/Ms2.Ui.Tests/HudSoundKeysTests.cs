@@ -29,8 +29,7 @@ public class HudSoundKeysTests
         var d = DataSets.Dir();
         using var packs = new PackSet(d);
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        bool kr = TablePath.Region(e => packs.Exists("Xml", e)) == "kr";
-        var lib = new SoundLibrary(System.IO.Path.Combine(d, "Sound"), kr ? 0 : 2);
+        var lib = new SoundLibrary(System.IO.Path.Combine(d, "Sound"), DataSets.VoiceLanguage(System.IO.Path.Combine(d, "Sound")));
         Assert.That(UiSound.HudKeys, Does.Contain(LowHpVoice.DangerSound), "the voice plays in a fight: it is decoded before one");
         int[] jobs = { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 };
         var common = new Dictionary<string, long>();                          // the keys that do not go by the job

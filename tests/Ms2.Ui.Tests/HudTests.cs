@@ -82,7 +82,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void TablesReadNextExpAndJobNames()
     {
         var m = Model();
@@ -140,7 +140,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ExpBarShowsPercentAndAnswersGetExp()
     {
         var m = Model();
@@ -182,7 +182,8 @@ public partial class HudTests
         double y = Rt.ToNumber(h.Get(h.Entity, "y"));
         Assert.That(y, Is.EqualTo(1080 - 19 - 21).Within(1));
         var ud = c.GetUserData("getExp", Array.Empty<object>());
-        Assert.That((string)ud["text"], Does.Contain($"{m.Player.AdventureExp:N0} / {m.Tables.AdventureLevelLvUpExp:N0}"));
+        // the Chinese text has no blanks round the stroke
+        Assert.That(((string)ud["text"]).Replace(" ", ""), Does.Contain($"{m.Player.AdventureExp:N0}/{m.Tables.AdventureLevelLvUpExp:N0}"));
     }
 
     [Test]
@@ -2074,7 +2075,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MainPlayerInfoInitAndStatusEvents()
     {
         var m = Model();
@@ -3234,7 +3235,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MinimapFieldNameTooltip()
     {
         var m = Model();
@@ -4145,7 +4146,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ChatSpaceKeyActsOnTheSlashCommandTypedSoFar()
     {
         // vfunc_13 (:834) key 0x39 with a text field focused: FUN_141a14600 (:1922) on GetInputChatType (:1969). A target type
@@ -4279,7 +4280,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MessengerWhisperCommand()
     {
         var (c, h, m, sent, notices) = ChatWindow();
@@ -4374,7 +4375,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ChatCommandTable()
     {
         var m = Model();
@@ -4512,7 +4513,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MessengerShowsTheSystemAndItemLinesOfItsTab()
     {
         var m = Model();
@@ -5319,7 +5320,7 @@ public partial class HudTests
     /// <summary>TalkAction::vfunc_6: the npc's actionName (string table 0xe, keyed in 8 digits) or common 0x62d, then common 0x649
     /// with the npc's name; "" without an npc. Table 0xf (mapNamePortalTooltip) finds a 7-digit map id by its padded key.</summary>
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void TalkCaptionIsTheActionNameOrTheTalkTextWithTheNpcName()
     {
         var m = Model();
@@ -5337,7 +5338,7 @@ public partial class HudTests
     /// entered, common 0x632 for a target missing from the field table. LiftCubeAction::vfunc_6: GetActionCaption(0x63a, the
     /// lift item's name).</summary>
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void PortalAndLiftCaptionsFollowTheirVfunc6()
     {
         var t = Model().Tables;
