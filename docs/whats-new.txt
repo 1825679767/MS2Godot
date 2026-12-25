@@ -7,6 +7,8 @@
 [2026-12-25.5]
 en: The first start after an install is minutes shorter: npcs, bosses and pets now move straight from the game's own files. About 340 MB of saved animation go.
 ko: \uAC8C\uC784\uC744 \uC124\uCE58\uD55C \uB4A4 \uCCAB \uC2E4\uD589\uC758 \uC900\uBE44 \uC2DC\uAC04\uC774 \uBA87 \uBD84 \uC904\uC5C8\uC2B5\uB2C8\uB2E4. NPC, \uBCF4\uC2A4, \uD3AB\uC758 \uB3D9\uC791\uC744 \uAC8C\uC784 \uD30C\uC77C\uC5D0\uC11C \uBC14\uB85C \uC77D\uC5B4 \uC7AC\uC0DD\uD558\uBA70, \uC800\uC7A5\uD574 \uB450\uC5C8\uB358 \uB3D9\uC791 \uD30C\uC77C \uC57D 340MB\uB294 \uC9C0\uC6CC\uC9D1\uB2C8\uB2E4.
+en: The gamepad's mark now also works in the guild window, the Black Market, trades, enchanting, changing attributes and the party search.
+ko: \uAC8C\uC784\uD328\uB4DC\uB85C \uAE38\uB4DC \uCC3D, \uBE14\uB799\uB9C8\uCF13, \uAC70\uB798, \uC778\uCC48\uD2B8, \uC635\uC158 \uBCC0\uACBD, \uD30C\uD2F0 \uCC3E\uAE30\uB3C4 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uBE44\uC6A9\uC774 \uB4DC\uB294 \uC77C\uC740 \uD56D\uC0C1 \uBA3C\uC800 \uBB3C\uC5B4\uBD05\uB2C8\uB2E4.
 
 [2026-12-25.4]
 en: The first start no longer spends a long time preparing the game's tables: they are read from your game files when needed. Maps need no preparation either.
@@ -25,8 +27,6 @@ en: The steps of the first setup are shown in the language of your game files.
 ko: \uCC98\uC74C \uC900\uBE44\uD560 \uB54C \uB098\uC624\uB294 \uC9C4\uD589 \uB2E8\uACC4\uAC00 \uAC8C\uC784 \uD30C\uC77C\uC758 \uC5B8\uC5B4\uB85C \uD45C\uC2DC\uB429\uB2C8\uB2E4.
 en: Rare Korean syllables are no longer blank in bold text.
 ko: \uAD75\uC740 \uAE00\uC528\uC5D0\uC11C \uB4DC\uBB3C\uAC8C \uC4F0\uB294 \uD55C\uAE00 \uAE00\uC790\uAC00 \uBE48\uCE78\uC73C\uB85C \uB098\uC624\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
-en: The gamepad's mark now also works in the guild window, the Black Market, trades, enchanting, changing attributes and the party search.
-ko: \uAC8C\uC784\uD328\uB4DC\uB85C \uAE38\uB4DC \uCC3D, \uBE14\uB799\uB9C8\uCF13, \uAC70\uB798, \uC778\uCC48\uD2B8, \uC635\uC158 \uBCC0\uACBD, \uD30C\uD2F0 \uCC3E\uAE30\uB3C4 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uBE44\uC6A9\uC774 \uB4DC\uB294 \uC77C\uC740 \uD56D\uC0C1 \uBA3C\uC800 \uBB3C\uC5B4\uBD05\uB2C8\uB2E4.
 
 [2026-12-25.3]
 en: When a trade starts, an open shop, Meret Market or bank window closes.
