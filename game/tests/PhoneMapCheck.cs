@@ -146,6 +146,9 @@ public partial class PhoneMapDriver : Node
         await Seconds(1.5);
         var have = ScreenMode.PixelSize(GetWindow());
         Check((int)have.X == Wanted.X && (int)have.Y == Wanted.Y, $"the window is {have}, not {Wanted}");
+        // a screen of so many pixels without a phone's density is as large as a table: the whole map fits on it, and nothing scales or drags
+        float dpi = TouchDisplay.Read(GetViewport()).Dpi;
+        if (dpi < 200) { Check(false, $"the density is {dpi:F0}, not a phone's: start the scene with MS2_TOUCH_DPI=512"); return; }
         table = (QuestTable)Call("SessionQuestTable");
         for (int i = 0; i < 1200 && !Ms2Godot.Field.LoadComplete; i++) await Frames(1);
         GetViewport().Disable3D = true;

@@ -104,6 +104,7 @@ dialog_close_all	headless			1500	--fixed-fps 60
 phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_friends	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part 1 --shot-dir @TMP@ ;; --size 3120x1440 --part 2 --shot-dir @TMP@ ;; --size 3120x1440 --part 3 --shot-dir @TMP@ ;; --size 3120x1440 --part 4 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part 1 --shot-dir @TMP@	600
+phone_map	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_mail	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_menu	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
