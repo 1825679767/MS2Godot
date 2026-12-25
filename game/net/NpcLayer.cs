@@ -57,6 +57,9 @@ public sealed partial class NpcLayer
         /// <summary>The nif's own controllers that go on beside the sequences (<see cref="FreeControllers"/>; the ghost stump's
         /// bats), null for none; read with <see cref="Clips"/>.</summary>
         public KfAnimation Free;
+        /// <summary>The model in the engine's pose player (<see cref="NativePoses"/>), its clips added as their kfs are read; null
+        /// when that route is off.</summary>
+        public AnimBake Live;
         /// <summary>The off-screen gate's reach under <see cref="Free"/>.</summary>
         public float FreeReach;
         /// <summary><see cref="Free"/> as the clip every body's second player plays, made by the first.</summary>
@@ -435,13 +438,14 @@ public sealed partial class NpcLayer
                     m = new Model { Data = mb.LoadModel(NpcArchive, nif), Kfm = kfm, Folder = folder, Row = row, KfmEntry = kfmEntry };
                     // its clips are read by a worker from here, not in the frame of each sequence's first play (a first cast)
                     var md = m.Data;
+                    var live = m.Live = NativePoses.On ? AnimBake.MakeLive(md, kfm.Root) : null;
                     companionKeys.TryGetValue(KfCompanionKeys.XmlEntry(kfmEntry), out var companion);
                     m.ClipRead = Task.Run(() =>
                     {
 #if MS2_TESTHOOKS
                         SpawnClipHold.Wait();
 #endif
-                        var set = ReadClips(kfmEntry, folder, md, kfm, companion);
+                        var set = ReadClips(kfmEntry, folder, md, kfm, companion, live);
                         Interlocked.Increment(ref spawnClipReadsDone);
                         return set;
                     });
@@ -510,7 +514,7 @@ public sealed partial class NpcLayer
         var seq = m.Kfm.ById(seqId);
         if (seq == null) return null;
         MainThreadClipReads++;
-        try { c = ReadClip(packs, mb.Spec, m.Folder, m.Data, m.Kfm.Root, seq, CompanionKeys(m)); }
+        try { c = ReadClip(packs, mb.Spec, m.Folder, m.Data, m.Kfm.Root, seq, CompanionKeys(m), m.Live, fill: true); }
         catch (Exception ex) { GD.PushWarning($"kf {ClipEntry(m.Folder, seq)}: {ex.Message}"); return null; }
         return MakeClip(m, seqId, c, bones);
     }
@@ -548,12 +552,15 @@ public sealed partial class NpcLayer
 
     /// <summary>The sequence's clip data from its kf (null when the kf is not in the pack), moving what lies under the kfm's model
     /// root <paramref name="root"/> only (<see cref="KfAnimation.On"/>); no engine call, so a worker may read it. Throws what the kf's load throws.</summary>
+    /// <param name="live">the model in the engine's pose player, which takes the clip too (<see cref="AnimBake.AddClip"/>); null for none</param>
     static ClipData ReadClip(PackSet packs, NifSpec spec, string folder, ModelData md, string root, KfmFile.Sequence seq,
-        Dictionary<string, List<(double time, string text)>> companion)
+        Dictionary<string, List<(double time, string text)>> companion, AnimBake live = null, bool fill = false)
     {
         string entry = ClipEntry(folder, seq);
         if (!packs.Exists(NpcArchive, entry)) return null;
-        var kf = KfAnimation.Read(spec, packs.Read(NpcArchive, entry), seq.Name).On(md, root);
+        var bytes = packs.Read(NpcArchive, entry);
+        var kf = KfAnimation.Read(spec, bytes, seq.Name).On(md, root);
+        live?.AddClip(seq.Id, bytes, seq.Name, fill);
         var c = new ClipData { Kf = kf, Reach = World.OffscreenAnimation.Reach(md, kf) };
         // the kf's keys with the kfm's companion xml's (NiTextKeyExtraData::LoadBinary): its "end" key may be there,
         // the first one in that order; then in time order once, as the sequence throws them, so a cast walks them
@@ -599,7 +606,7 @@ public sealed partial class NpcLayer
         // OnFieldAddNpc for a present object id: WorldService::OnObjectCreated only SetAt's the id maps over the old
         // object (@0x141718cf0); here the old npc is freed, so its id is dropped first like OnFieldRemoveNpc's
         // NotifyRemoveNpc, or a marker keyed by it outlives the npc
-        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); CameraSources.Remove(old.CameraSource); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); old.EffectKeys?.Clear(); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
+        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); CameraSources.Remove(old.CameraSource); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); old.EffectKeys?.Clear(); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Baked?.Rest(); old.Root.QueueFree(); }
         var row = table.Find(n.NpcId);
         if (LiveSession.LiveCheck) Godot.GD.Print($"live: npc add object {n.ObjectId} npc {n.NpcId} row {(row == null ? "no" : "yes")}");
         if (row == null) { NoRow++; return; }
@@ -788,12 +795,23 @@ public sealed partial class NpcLayer
         i.Root.AddChild(i.Visual);
         i.ModelNode = i.Visual.GetNodeOrNull<Node3D>(ModelPath);
         i.Skel = i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath);
+        i.Baked?.Rest();
         i.Baked = null;
         i.PoseFreeDone = false;   // a new player and model (ChangeModel): its clips are scanned again
         // the baked route (Settings.BakedNpcAnimation): once the model's bake is there, the body draws its clips from it and the
         // player keeps only the clock and the tracks that move no bone; until then (the bake runs on a worker) the skeleton's
         // (<see cref="MoveToBake"/> moves it over once the bake is there)
-        if (Settings.BakedNpcAnimation && i.Skel != null)
+        if (NativePoses.On)
+        {
+            // the engine plays the model's own keys from the first frame on; a model it has no form of stays on the skeleton
+            if (i.Skel != null && model.Live is { } live && live.FinishLive(mb) && NativePoses.Slot.Of(live.Live) is { } place)
+            {
+                i.Baked = live.Apply(i.Visual, false, place);
+                i.Baked.Bind(i.Skel);
+                BakedBodies++;
+            }
+        }
+        else if (Settings.BakedNpcAnimation && i.Skel != null)
         {
             if (Bakes().Get(model.KfmEntry, model.Data, model.Kfm, model.Folder, mb) is { } bake)
             {
@@ -1074,6 +1092,7 @@ public sealed partial class NpcLayer
             StopKeepEffect(l);                      // CNpc::~CNpc (:518-519): m_nE54
             l.EffectKeys?.Clear();                  // ~PCBase (pcbase.cpp:831): FUN_141679e90, the kept key effects
             StopCorpseEffect(l);                    // ~StateDeadNPC with the npc's states: m_nEffect
+            l.Baked?.Rest();
             if (GodotObject.IsInstanceValid(l.Root)) l.Root.QueueFree();
             break;
         }
@@ -1349,7 +1368,12 @@ public sealed partial class NpcLayer
     internal bool BakeReadDone(int id) => inst.TryGetValue(id, out var i) && i.Model != null && Bakes().Done(i.Model.KfmEntry);
 
     /// <summary>The field is left: its npc bakes' textures and meshes go (<see cref="NpcBakes.Drop"/>).</summary>
-    public void DropBakes() => bakes?.Drop(mb);
+    public void DropBakes()
+    {
+        bakes?.Drop(mb);
+        foreach (var m in models.Values) m?.Live?.Release();
+        foreach (var m in changedModels.Values) m?.Live?.Release();
+    }
 
     /// <summary>Bodies put on the baked route (for logs and checks).</summary>
     public static int BakedBodies;
@@ -4030,6 +4054,7 @@ public sealed partial class NpcLayer
         Now += dt;
         playout?.Update(Now, dt);
         AnimClock.Tick(dt);
+        if (NativePoses.On) NativePoses.View(parent.IsInsideTree() ? parent.GetViewport().GetCamera3D() : null);
         // after the clock's step: a player made here takes its first own step next frame
         if (pendingFree.Count > 0) PlayPendingFree();
         long nowMs = NowMs;
@@ -4044,8 +4069,9 @@ public sealed partial class NpcLayer
             if (i.Baked != null)
             {
                 i.Baked.Update(AnimClock.Now);
+                if (i.Baked.Live) i.Baked.Place(i.Root.Position, i.ScaleAc * i.BuffRatio);
                 // something hung on a bone (an effect, a held node) follows the pose: the bake's, each frame while it is there
-                if (Hung(i)) BakedPlayer.Pose(i.Skel);
+                if (i.Baked.Bake.PosesSkeleton || Hung(i)) BakedPlayer.Pose(i.Skel);
             }
             StepNpcKeys(i, nowMs);                            // PCBase::TextKeyEvent (pcbase.cpp:997-1041): effect_ / ani_eff_ / emo_ keys
             i.Face?.Tick(nowMs);                              // PCBase::vfunc_53 (pcbase.cpp:3729): the face first (FUN_14166f940)

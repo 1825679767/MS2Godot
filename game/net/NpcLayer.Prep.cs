@@ -41,6 +41,7 @@ public sealed partial class NpcLayer
         public Dictionary<int, ClipData> Clips;
         public KfAnimation Free;
         public float FreeReach;
+        public AnimBake Live;
         public List<string> ClipWarnings;
         /// <summary>The row has its model (a step or a spawn took the prep).</summary>
         public bool Taken;
@@ -162,7 +163,7 @@ public sealed partial class NpcLayer
                     textures.Add((ModelBuilder.TextureKey(at.Archive, at.Entry), at.Archive, at.Entry));
             p.KfmEntry = kfmEntry; p.Folder = folder; p.Kfm = kfm; p.NifEntry = nif; p.Textures = textures;
             p.Data = md;
-            var read = ReadClips(kfmEntry, folder, md, kfm, null);
+            var read = ReadClips(kfmEntry, folder, md, kfm, null, p.Live = NativePoses.On ? AnimBake.MakeLive(md, kfm.Root) : null);
             p.CompanionEntry = read.CompanionEntry; p.Companion = read.Companion;
             p.Clips = read.Clips;
             p.Free = read.Free; p.FreeReach = read.FreeReach;
@@ -187,7 +188,7 @@ public sealed partial class NpcLayer
     /// <summary>The clips of every sequence of <paramref name="kfm"/> (<see cref="ReadClip"/>, as BuildAnim reads them), the
     /// companion xml read once first unless <paramref name="companion"/> holds it. No engine call: a worker runs it; a field
     /// left stops it.</summary>
-    ClipSet ReadClips(string kfmEntry, string folder, ModelData md, KfmFile kfm, Dictionary<string, List<(double time, string text)>> companion)
+    ClipSet ReadClips(string kfmEntry, string folder, ModelData md, KfmFile kfm, Dictionary<string, List<(double time, string text)>> companion, AnimBake live = null)
     {
         var set = new ClipSet { Warnings = new List<string>(), Clips = new Dictionary<int, ClipData>() };
         string x = set.CompanionEntry = KfCompanionKeys.XmlEntry(kfmEntry);
@@ -201,15 +202,17 @@ public sealed partial class NpcLayer
         {
             if (prepDropped) break;
             if (set.Clips.ContainsKey(seq.Id)) continue;
-            try { set.Clips[seq.Id] = ReadClip(packs, mb.Spec, folder, md, kfm.Root, seq, set.Companion); }
+            try { set.Clips[seq.Id] = ReadClip(packs, mb.Spec, folder, md, kfm.Root, seq, set.Companion, live); }
             catch (Exception ex) { set.Clips[seq.Id] = null; set.Warnings.Add($"kf {ClipEntry(folder, seq)}: {ex.Message}"); }
         }
+        live?.FillFrom(kfm.ByName("Idle_A")?.Id ?? -1, set.Clips.Keys);
         if (prepDropped || md.Controlled.Count == 0) return set;
         try
         {
             var bodies = new List<KfAnimation>(set.Clips.Count);
             foreach (var c in set.Clips.Values) if (c != null) bodies.Add(c.Kf);
             set.Free = KfAnimation.FreeControllers(packs, mb.Spec, NpcArchive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies);
+            live?.SetFree(set.Free);
             if (set.Free != null) set.FreeReach = World.OffscreenAnimation.Reach(md, set.Free);
         }
         catch (Exception ex) { set.Warnings.Add($"{kfmEntry} controllers: {ex.Message}"); }
@@ -253,7 +256,7 @@ public sealed partial class NpcLayer
         else if (p.Data != null)
         {
             foreach (var w in p.Data.Warnings) GD.PushWarning($"model {NpcArchive}/{p.NifEntry}: {w}");
-            m = new Model { Data = p.Data, Kfm = p.Kfm, Folder = p.Folder, Row = p.Row, KfmEntry = p.KfmEntry, Clips = p.Clips, Free = p.Free, FreeReach = p.FreeReach };
+            m = new Model { Data = p.Data, Kfm = p.Kfm, Folder = p.Folder, Row = p.Row, KfmEntry = p.KfmEntry, Clips = p.Clips, Free = p.Free, FreeReach = p.FreeReach, Live = p.Live };
             PrepReadOff++;
             if (p.ClipWarnings != null) foreach (var w in p.ClipWarnings) GD.PushWarning(w);
             if (p.CompanionEntry != null) companionKeys.TryAdd(p.CompanionEntry, p.Companion);
@@ -269,11 +272,13 @@ public sealed partial class NpcLayer
         }
         if (m == null) return m;
         ListKeyEffects(m);
-        bool baked = Settings.BakedNpcAnimation && m.Data.Bones.Count > 0;
+        bool native = NativePoses.On;
+        bool baked = (native ? m.Live is { Refused: null } : Settings.BakedNpcAnimation) && m.Data.Bones.Count > 0;
         if (warm)
         {
             mb.Build(m.Data, p.Row.Kfm, m.Meshes).Free();
-            if (baked) Bakes().Get(m.KfmEntry, m.Data, m.Kfm, m.Folder, mb);
+            if (native) m.Live?.FinishLive(mb);
+            else if (baked) Bakes().Get(m.KfmEntry, m.Data, m.Kfm, m.Folder, mb);
             PrepBuilt++;
             ReleaseStaged();
         }

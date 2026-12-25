@@ -158,6 +158,18 @@ public static class Settings
     static bool? bakedNpc;
 
     /// <summary>
+    /// Npc models play the client's keyframe files in the engine (<see cref="NativePoses"/>), with nothing baked, in place of
+    /// <see cref="BakedNpcAnimation"/>. A prototype, off by default; MS2_NATIVE_POSES=1, or [render] native_npc_poses=true in
+    /// res://local.cfg or user://settings.cfg, turns it on in an engine that has the module. Read once.
+    /// </summary>
+    public static bool NativeNpcPoses
+    {
+        get => nativeNpc ??= Flag("MS2_NATIVE_POSES", "render", "native_npc_poses", false);
+        set => nativeNpc = value;
+    }
+    static bool? nativeNpc;
+
+    /// <summary>
     /// Other players' bodies draw the action clips from a pose texture baked once per install per body (RemoteBakes) while
     /// they play one of them; a clip outside the bake (a skill, an emote) or a part that cannot follow the bake puts that
     /// body back on the skeleton until it is quiet again. On by default; MS2_REMOTE_BAKE=0, or [render]

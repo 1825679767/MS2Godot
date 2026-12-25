@@ -266,7 +266,7 @@ public partial class SetupScreen : Control
         _ = Precompiled.AssemblyDirs();
         // the npc animation bake's threads: one per core but one, as many as the free memory holds (a bake holds its
         // model's clips while it runs), read here with the nif spec (engine calls)
-        bool bakeNpcs = Settings.BakedNpcAnimation && packs != null;
+        bool bakeNpcs = Settings.BakedNpcAnimation && !NativePoses.On && packs != null;
         bool bakePcs = Settings.BakedRemoteAnimation && packs != null;
         var spec = bakeNpcs || bakePcs ? ModelBuilder.SharedSpec(nif) : null;
         var lampSpec = packs != null ? spec ?? ModelBuilder.SharedSpec(nif) : null;
