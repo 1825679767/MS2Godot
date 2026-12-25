@@ -5517,14 +5517,15 @@ public partial class LiveSession
                 bool put = await live.PlaceAt(near.Base + front * 60f + new Vector3(0, 30, 0), hud, until);
                 await live.Settle(until);
                 GD.Print($"live: combat {step}: {near.Name} at {FieldPortals.ToMs2(near.Base)}, placed {put}");
-                step = System.FormattableString.Invariant($"go:{-front.X:0.###}:{front.Z:0.###}:{step[7..]}");
+                step = System.FormattableString.Invariant($"axis:{-front.X:0.###}:{front.Z:0.###}:{step[7..]}");
             }
-            // go:<x>:<y>:<ms>[:<jump ms>]: drive along a direction of the map's axes whatever way the camera looks
-            if (step.StartsWith("go:"))
+            // axis:<x>:<y>:<ms>[:<jump ms>]: drive along a direction of the map's axes whatever way the camera looks
+            if (step.StartsWith("axis:"))
             {
-                var gp = step[3..].Split(':');
+                var gp = step[5..].Split(':');
                 float gx = float.Parse(gp[0], System.Globalization.CultureInfo.InvariantCulture), gz = -float.Parse(gp[1], System.Globalization.CultureInfo.InvariantCulture);
                 float sin = Mathf.Sin(live.player.CameraYaw), cos = Mathf.Cos(live.player.CameraYaw);
+                GD.Print($"live: combat {step}: from {FieldPortals.ToMs2(live.player.GlobalPosition)}, {live.player.State}");
                 step = System.FormattableString.Invariant($"drive:{gx * cos - gz * sin:0.###}:{-gx * sin - gz * cos:0.###}:{string.Join(':', gp[2..])}");
             }
             if (step.StartsWith("drive:"))      // drive:<x>:<y>:<ms>[:<jump ms>]: the move input held that long (wall clock), the jump pressed each <jump ms>; the next step follows at once, so a list of them is one route without stops (0:0 stands)
