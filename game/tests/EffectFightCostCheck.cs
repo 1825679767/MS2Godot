@@ -413,9 +413,9 @@ public partial class EffectFightCostCheck : Node
         for (int m = 0; m < Modes.Length && rounds > 0; m++)
         {
             if (!ran.Contains(m)) continue;
-            double D(Func<CpuClock, double> of) => CpuClock.Med(Enumerable.Range(0, rounds).Select(i => runs[0][i]), of) - CpuClock.Med(runs[m], of);
+            double D(Func<CpuClock, double> of) => CpuClock.Median(Enumerable.Range(0, rounds).Select(i => runs[0][i]), of) - CpuClock.Median(runs[m], of);
             double Lo(Func<CpuClock, double> of) => runs[m].Min(of); double Hi(Func<CpuClock, double> of) => runs[m].Max(of);
-            GD.Print(F($"fight [{name}] {Modes[m]}: main {CpuClock.Med(runs[m], k => k.MainMs):F3} ({Lo(k => k.MainMs):F2}-{Hi(k => k.MainMs):F2}) render {CpuClock.Med(runs[m], k => k.RenderMs):F3} ({Lo(k => k.RenderMs):F2}-{Hi(k => k.RenderMs):F2}) other {CpuClock.Med(runs[m], k => k.OtherMs):F3} gpu {CpuClock.Med(runs[m], k => k.GpuMs):F3} ({Lo(k => k.GpuMs):F2}-{Hi(k => k.GpuMs):F2}) ms, {CpuClock.Med(runs[m], k => k.Bytes):F0} B; {draws[m, 0]:F0} objects {draws[m, 1]:F0} primitives {draws[m, 2]:F0} calls; less than all: main {D(k => k.MainMs):F3} render {D(k => k.RenderMs):F3} gpu {D(k => k.GpuMs):F3}, load {CpuClock.Load()}"));
+            GD.Print(F($"fight [{name}] {Modes[m]}: main {CpuClock.Median(runs[m], k => k.MainMs):F3} ({Lo(k => k.MainMs):F2}-{Hi(k => k.MainMs):F2}) render {CpuClock.Median(runs[m], k => k.RenderMs):F3} ({Lo(k => k.RenderMs):F2}-{Hi(k => k.RenderMs):F2}) other {CpuClock.Median(runs[m], k => k.OtherMs):F3} gpu {CpuClock.Median(runs[m], k => k.GpuMs):F3} ({Lo(k => k.GpuMs):F2}-{Hi(k => k.GpuMs):F2}) ms, {CpuClock.Median(runs[m], k => k.Bytes):F0} B; {draws[m, 0]:F0} objects {draws[m, 1]:F0} primitives {draws[m, 2]:F0} calls; less than all: main {D(k => k.MainMs):F3} render {D(k => k.RenderMs):F3} gpu {D(k => k.GpuMs):F3}, load {CpuClock.Load()}"));
         }
         if (Env("MS2_FIGHT_SHOT", "") is { Length: > 0 } shot)
         {

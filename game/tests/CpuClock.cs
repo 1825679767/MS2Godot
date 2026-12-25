@@ -59,5 +59,5 @@ sealed class CpuClock
     }
 
     public static string Load() => File.Exists("/proc/loadavg") ? File.ReadAllText("/proc/loadavg").Split(' ')[0] : "?";
-    public static double Med(IEnumerable<CpuClock> l, Func<CpuClock, double> of) { var v = l.Select(of).OrderBy(x => x).ToList(); return v.Count == 0 ? 0 : v[v.Count / 2]; }
+    public static double Median(IEnumerable<CpuClock> l, Func<CpuClock, double> of) { var v = l.Select(of).OrderBy(x => x).ToList(); return v.Count == 0 ? 0 : v[v.Count / 2]; }
 }
