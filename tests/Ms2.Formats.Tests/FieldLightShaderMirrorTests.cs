@@ -156,6 +156,16 @@ public class FieldLightShaderMirrorTests
     public void TheFieldMaterialAddsTheGlowByTheSameRule() =>
         Assert.That(Flat(GameFile("scripts", "ModelBuilder.cs")), Does.Contain("var glow = m.AddedGlow() != null ? Texture(m.Textures[\"glow\"]) : null;"));
 
+    /// <summary>Under the path tracer the traced sun leaves out what carries <c>Field.KeyLitLayer</c>, since the character light
+    /// is that mesh's sun. A copy of a placed draw (a camera or trigger fade, a housing guide) carries it as the draw does,
+    /// else it is lit twice while it shows.</summary>
+    [TestCase("FieldFade.cs", "Name = \"fade\", Multimesh = one, Layers = 1u | Field.KeyLit(d.Mesh)")]
+    [TestCase("TriggerFade.cs", "Name = CopyName, Multimesh = one, Layers = 1u | Field.KeyLit(d.Mesh)")]
+    [TestCase("FieldCubes.Plan.cs", "Multimesh = mm, Layers = 1u | Field.KeyLit(mesh)")]
+    [TestCase("PlotBuildGuideDraws.cs", "Multimesh = mm, Layers = 1u | Field.KeyLit(mesh)")]
+    public void TheCopiesOfAPlacedDrawKeepItsKeyLight(string file, string node) =>
+        Assert.That(Flat(GameFile("scripts", "world", file)), Does.Contain(node));
+
     internal static string Flat(string s) => string.Join(" ", s.Split((char[])null!, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>The shader lines each mirror above copies, whitespace-flattened. Edit the shader and these, and the mirror.</summary>
