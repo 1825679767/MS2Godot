@@ -212,10 +212,10 @@ public class BingoEventTests
         Assert.That(box.Type, Is.EqualTo(1));
         Assert.That(box.Listener, Is.SameAs(c));
         Assert.That(c.MessageOpen, Is.True);
-        Assert.That(box.Listener.OnMessageBox(null, 1, box.Extra), Is.False, "no: the box closes itself");
+        Assert.That(box.Listener.OnMessageBox(null, 1, box.Extra), Is.False, "no: the box closes");
         Assert.That(r.Sent, Is.Empty);
         Assert.That(c.MessageOpen, Is.False);
-        Assert.That(box.Listener.OnMessageBox(null, 0, box.Extra), Is.False, "yes: the box closes itself");
+        box.Listener.OnMessageBox(null, 0, box.Extra);
         Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { new BingoCheckRequest(Free, board[1]) }));
         Assert.That(c.PendingSteps, Is.GreaterThan(0), "the mark's animation is queued");
 

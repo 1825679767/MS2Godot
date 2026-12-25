@@ -459,7 +459,7 @@ public sealed class BingoEventDialogController : UiController, IMessageBoxListen
     string ReplaceWords(string text) => Model?.Tables.ReplaceObjectAndValueWords(text, Model.ShownSelfName) ?? text;
 
     /// <summary>OnMessage (@0x140baf990): yes (button 0) on a number not yet checked sends EventReward 0x16 and starts the mark's animation.
-    /// Never handled (it returns 0 on every path), so the message box closes itself.</summary>
+    /// It answers 0 either way (:476-494), so the box closes and the next one shows.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
         msgOpen = false;
