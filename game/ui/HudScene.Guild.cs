@@ -338,6 +338,7 @@ public partial class HudScene
     public bool ClickGuild(object at, params string[] path)
     {
         if (!GuildOpen || guildMovie is not { } m) return false;
+        if (guild.Native is GuildWindow native) return ClickGuildPart(native, path);
         if (at == null) at = m.Host.Entity;
         foreach (var step in path)
         {
@@ -350,6 +351,22 @@ public partial class HudScene
         if (at is not Ms2.Avm2.Flash.AsDisplayObject o) return false;
         var b = o.GetBounds(null);
         m.Player.Click(b.X + b.W * 0.5, b.Y + b.H * 0.5);
+        return true;
+    }
+
+    /// <summary>The same click in the window drawn by the engine, by the movie's name of the button.</summary>
+    static bool ClickGuildPart(GuildWindow w, string[] path)
+    {
+        int row = 0;
+        foreach (var step in path) if (step.StartsWith("row:") && int.TryParse(step.AsSpan(4), out int n)) row = n;
+        var spot = path[^1] switch
+        {
+            "m_createGuildButton" => GuildSpot.Create, "m_joinButton" => GuildSpot.Join, "m_accept" => GuildSpot.Accept, "m_attendButton" => GuildSpot.Attend,
+            "m_leaveGuild" or "m_breakGuild" => GuildSpot.Leave, _ => GuildSpot.None,
+        };
+        if (spot == GuildSpot.None || w.PartOf(new(spot, row)) is not { Enabled: true } part) return false;
+        w.MouseDown(part.X + part.Width / 2, part.Y + part.Height / 2);
+        w.MouseUp(part.X + part.Width / 2, part.Y + part.Height / 2, false);
         return true;
     }
 }
