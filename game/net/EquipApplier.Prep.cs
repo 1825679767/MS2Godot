@@ -421,6 +421,7 @@ public sealed partial class EquipApplier
                 var warnings = new List<string>();
                 m.Data = mb.ReadModelOff(m.Archive, m.Entry, warnings);
                 if (warnings.Count > 0) m.Warnings = warnings;
+                NativeMeshes.Ahead(m.Data);
                 System.Threading.Interlocked.Increment(ref GearWorkerReads);
                 (names ??= new(StringComparer.OrdinalIgnoreCase)).Clear();
                 (keys ??= new(StringComparer.Ordinal)).Clear();
@@ -445,7 +446,7 @@ public sealed partial class EquipApplier
         {
             if (t.Dropped) continue;
             Image img = null;
-            try { img = mb.DecodeOffThread(t.Archive, t.Entry); }
+            try { img = mb.DecodeOffThread(t.Archive, t.Entry, true); }
             catch (Exception ex) { t.Warning = $"gear prep: {t.Archive}/{t.Entry}: {ex.Message}"; }
             if (img == null) continue;
             System.Threading.Interlocked.Increment(ref GearWorkerDecodes);

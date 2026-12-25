@@ -28,8 +28,8 @@ namespace Ms2Godot.Tests;
 /// <item>A read of a stopped mob's sequence (NpcLayer.CurrentAnimation) pays the time it owes: its pose is its twin's.</item>
 /// <item>When the camera turns to take in all of them, the stopped mob runs again from its twin's pose.</item>
 /// </list>
-/// With baked npc animation on (Settings.BakedNpcAnimation) a body draws its pose from the clock, so its player stops on
-/// its idle in view too, and its skeleton is posed only when read: the poses compared are the bake's at the clock, after both
+/// With the engine's poses on (Settings.NativeNpcPoses) a body draws its pose from the clock, so its player stops on
+/// its idle in view too, and its skeleton is posed only when read: the poses compared are the engine's at the clock, after both
 /// players paid what they owe.
 /// Steps are timed on NpcLayer's clock, so the check holds at any frame rate. Needs MS2_DATA and MS2_NIFXML (or local.cfg).
 /// Quits with 0 when all hold, else 1.
@@ -65,9 +65,6 @@ public partial class NpcGateCheck : Node3D
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         var table = new Ms2.Formats.World.NpcTable(packs);
-        // a model without a current cache file bakes before its npc is added, so the npc is on the baked route from its first
-        // frame (in game it starts on its skeleton and moves over when the bake is done; tests/anim_bake_setup.tscn checks that)
-        NpcBakes.Blocking = true;
         cam = new Camera3D { Fov = 60, Far = 20000, Position = new Vector3(0, 1000, 0), Rotation = new Vector3(-Mathf.Pi / 2, 0, 0) };
         AddChild(cam);
         cam.MakeCurrent();
@@ -89,8 +86,8 @@ public partial class NpcGateCheck : Node3D
             for (int id = Subject; id <= FirstDead; id++) layer.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = id, NpcId = row.Id }));
             attack = found;
             baked = BakedPlayer.Of(Skeleton(layer, Twin)) != null;
-            if (baked != Settings.BakedNpcAnimation) fails.Add($"the setting is {(Settings.BakedNpcAnimation ? "on" : "off")}, the npc is {(baked ? "" : "not ")}baked");
-            GD.Print($"npc gate check: npc {row.Id} ({layer.ModelOf(Twin)?.Kfm}), one-shot {attack}{(baked ? ", baked" : "")}");
+            if (baked != NativePoses.On) fails.Add($"the engine's poses are {(NativePoses.On ? "on" : "off")}, the npc is {(baked ? "" : "not ")}posed by it");
+            GD.Print($"npc gate check: npc {row.Id} ({layer.ModelOf(Twin)?.Kfm}), one-shot {attack}{(baked ? ", posed by the engine" : "")}");
             break;
         }
         if (attack == null) { fails.Add("no mob with an idle and an attack"); return; }

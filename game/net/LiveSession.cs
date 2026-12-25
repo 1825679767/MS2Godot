@@ -245,8 +245,6 @@ public partial class LiveSession : Node
     Func<int, bool> objectInField, isRegionSkill;
     /// <summary>CPet::GetOwnerId of a pet of the field (WorldService::FindPetById), 0 for any other object.</summary>
     public int PetOwnerOf(int id) => remote?.Tracker.PetOwnerOf(id) ?? 0;
-    /// <summary>The field's npcs whose body waits for its model's bake (<see cref="NpcLayer.PendingBakes"/>).</summary>
-    public int NpcPendingBakes => remote?.NpcPendingBakes ?? 0;
     /// <summary>The field's npc models not built yet (<see cref="NpcLayer.ModelsQueued"/>).</summary>
     public int NpcModelsQueued => remote?.NpcModelsQueued ?? 0;
 

@@ -1,6 +1,6 @@
 namespace Ms2.Formats.Model;
 
-/// <summary>The dye step of a mesh's material (kept out of the model reader, which the npc bake's version is pinned to).</summary>
+/// <summary>The dye step of a mesh's material (kept out of the model reader, whose version the players' bakes carry).</summary>
 public static class MeshDye
 {
     /// <summary>The dye control map of a mesh whose material recolours its base map with OverrideColor0..2: custom map 0 (or the one
