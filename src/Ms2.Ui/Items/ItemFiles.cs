@@ -13,7 +13,7 @@ namespace Ms2.Ui.Items;
 /// CItemDataTable::LoadModelFile, itemdatatable.cpp:1569); GMS2 keeps one file per item (item/&lt;a&gt;/&lt;bb&gt;/&lt;id&gt;.xml) and per
 /// model (itempreset/&lt;a&gt;/&lt;bb&gt;/&lt;id&gt;.xml, whose &lt;ms2&gt; root holds the children of an &lt;ItemModel&gt; row). A file is
 /// listed at the first question about one of its rows (some milliseconds for the largest KMS file, a fraction of one for a
-/// GMS2 file) and kept. The KMS files are read where the pack has them, so the KMS data never touches the per-file folders. A
+/// GMS2 file) and kept; its rows as elements are kept while they are in use. The KMS files are read where the pack has them, so the KMS data never touches the per-file folders. A
 /// data-shape adapter: the GMS2 client's reader is unread (STILL-OPEN). Any thread; the elements are shared and read only.
 /// </summary>
 public sealed class ItemFiles
@@ -26,7 +26,8 @@ public sealed class ItemFiles
     // each file is read once: a thread that asks for it while it is read waits for that read
     readonly ConcurrentDictionary<int, Lazy<(TableXml File, Dictionary<int, TableXml.Node> Rows)>> dataFiles = new(), modelFiles = new();
     readonly ConcurrentDictionary<int, Lazy<TableXml.Node>> ownItems = new(), ownModels = new();     // GMS2, by id
-    readonly ConcurrentDictionary<int, XElement> items = new(), models = new();
+    // the same rows as elements, several times the size: held while someone uses them
+    readonly ConcurrentDictionary<int, WeakReference<XElement>> items = new(), models = new();
     readonly Lazy<Dictionary<int, string>> itemIndex;
 
     public ItemFiles(PackSet packs)
@@ -86,15 +87,28 @@ public sealed class ItemFiles
     }
 
     /// <summary><see cref="ItemRow"/> as an element, null when the data has none.</summary>
-    public XElement Item(int id) => items.TryGetValue(id, out var row) ? row : items.GetOrAdd(id, ItemRow(id).ToXElement());
+    public XElement Item(int id) => Held(items, id, ItemRow(id), static (_, row) => row.ToXElement());
 
     /// <summary><see cref="ModelRow"/> as an &lt;ItemModel id&gt; element, null when the data has none.</summary>
-    public XElement Model(int id) => models.TryGetValue(id, out var row) ? row : models.GetOrAdd(id, ModelElement(id));
+    public XElement Model(int id) => Held(models, id, ModelRow(id), ModelElement);
 
-    XElement ModelElement(int id)
+    // one element for all who hold it at a time
+    static XElement Held(ConcurrentDictionary<int, WeakReference<XElement>> all, int id, TableXml.Node row, Func<int, TableXml.Node, XElement> make)
     {
-        var e = ModelRow(id).ToXElement();
-        if (e == null || e.Name == "ItemModel") return e;
+        if (!row.Exists) return null;
+        var held = all.GetOrAdd(id, static _ => new WeakReference<XElement>(null));
+        if (held.TryGetTarget(out var e)) return e;
+        lock (held)
+        {
+            if (!held.TryGetTarget(out e)) held.SetTarget(e = make(id, row));
+            return e;
+        }
+    }
+
+    static XElement ModelElement(int id, TableXml.Node row)
+    {
+        var e = row.ToXElement();
+        if (e.Name == "ItemModel") return e;
         e.Name = "ItemModel";
         e.ReplaceAttributes(new XAttribute("id", id.ToString(CultureInfo.InvariantCulture)));
         return e;
