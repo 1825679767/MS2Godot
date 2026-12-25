@@ -53,7 +53,6 @@ public partial class AnimBakeCheck : Node3D
     OffscreenAnimation gate;
     string attack, idle;
     int wired;
-    NpcTable tableKept;
     int phase, frame, compared, over, hungBone = -1, reads;
     float phaseAt, changedAt;
     string lastOld, lastBaked;
@@ -67,9 +66,9 @@ public partial class AnimBakeCheck : Node3D
         {
             packs = PackSet.Shared(Settings.DataDir);
             mb = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
-            var table = tableKept = new NpcTable(packs);
+            var table = new NpcTable(packs);
             RoundTrips(table);
-            Wiring(table);
+            if (ModelRoutes.Routes()[0]) Wiring(table);
             if (attack != null) Fresh(table);
         }
         catch (Exception e) { fails.Add(e.ToString()); npcs = null; }

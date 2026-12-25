@@ -50,6 +50,8 @@ public class NifKeyRowsTests
     {
         var spec = new NifSpec(NifEnv.NifXml());
         Assert.That(() => new NifReader(spec, Bytes(7, 1, 7 * 4 - 1), 0).Struct("KeyGroup", "Vector3", null, null), Throws.Exception);
+        // a count whose bytes are more than an int holds is refused the same way: the callers catch that, not an overflow
+        Assert.That(() => new NifReader(spec, Bytes(0x3fffffff, 1, 7 * 4), 0).Struct("KeyGroup", "Vector3", null, null), Throws.InstanceOf<System.ArgumentException>());
     }
 
     [Test]

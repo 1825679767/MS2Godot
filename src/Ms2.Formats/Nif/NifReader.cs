@@ -53,7 +53,7 @@ public sealed class KeyRows
     public int Width { get; }
     internal KeyRows(NifSpec spec, byte[] file, int start, int count, int width, Func<NifReader, NifStruct> read)
     {
-        _ = file.AsSpan(start, checked(count * width * 4));
+        if ((long)count * width * 4 > file.Length - start) throw new ArgumentException("the keys go past the end of the file");
         this.spec = spec; this.file = file; this.start = start; this.read = read; Count = count; Width = width;
     }
     public float At(int key, int k) => BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(start + (key * Width + k) * 4));
