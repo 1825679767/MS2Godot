@@ -208,24 +208,94 @@ public class ItemEnchantBookTests {
         Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
     }
 
-    [Test] public void ARequestRefusedWithoutAWordIsOverWithTheSignSentBehindIt() {
-        var t = Selected(1, out _); long now = 0; bool came = false; int asked = 0;
+    [Test] public void AChoiceRefusedWithoutAWordIsOverWithTheSignSentBehindIt() {
+        var t = Selected(1, out _); t.Add(8); long now = 0; bool came = false; int asked = 0;
         t.B.Clock = () => now; t.B.AskSign = () => { asked++; return () => came; };
-        t.B.Enchant();
-        now = ItemEnchantBook.AnswerMs - 1; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 0)));
-        now = ItemEnchantBook.AnswerMs; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 1)));
-        now += 5000; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 1)), "a slow line is no refusal");
-        came = true; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Enchant));
+        t.B.Select(8);
+        now = ItemEnchantBook.AnswerMs - 1; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Select, 0)));
+        now = ItemEnchantBook.AnswerMs; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Select, 1)));
+        now += 5000; Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Select, 1)), "a slow line is no refusal");
+        came = true; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Select));
         now += ItemEnchantBook.SettleMs; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None));
         Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
     }
 
+    static ItemEnchantMessage.FailStackInfo Count(int charges, float chance = 40) => new(charges, 0, new long[0], new EnchantRates(chance, 0, 0, 0, 0));
+
+    /// <summary>The server answers the time ahead of what waits for its map (a save being written), so that is no sign for an enchant.</summary>
+    [Test] public void AnEnchantThatIsOnlySlowIsNotPaidTwice() {
+        var t = Selected(1, out _); long now = 0;
+        t.B.Clock = () => now; t.B.AskSign = () => () => true;
+        t.B.Apply(Count(3)); t.B.Enchant(); t.Sent.Clear();
+        for (now = 0; now <= 8000; now += 100) Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Enchant), $"{now} ms");
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Waiting));
+        Assert.That(t.Sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new ItemEnchantFailStackRequest(3) }), "asked once, and the count stays as it is");
+        t.B.Apply(new ItemEnchantMessage.Failure(5, new EquipItem { Id = 5, Uid = 5 }, 0, 0, 0, 1));
+        Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None));
+        int changes = 0; t.B.Changed += () => changes++;
+        t.B.Apply(Count(3, 5));
+        Assert.That((changes, t.B.Rates.Base, t.B.State), Is.EqualTo((0, 40f, 2)), "the count's answer behind the result is the next try's");
+        t.B.Complete(); t.B.Apply(Count(3, 5));
+        Assert.That((changes, t.B.Ended), Is.EqualTo((0, true)));
+    }
+
+    [Test] public void AnEnchantRefusedWithoutAWordIsOverWithTheCountsAnswer() {
+        var t = Selected(1, out _); long now = 0;
+        t.B.Clock = () => now; t.B.AskSign = () => () => false;
+        t.B.Enchant(); now = ItemEnchantBook.AnswerMs; _ = t.B.Waits;
+        t.B.Apply(Count(0)); Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Enchant));
+        now += ItemEnchantBook.SettleMs; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None));
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
+        now += ItemEnchantBook.AnswerMs; _ = t.B.Waits;
+        now += ItemEnchantBook.LostMs - 1; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Enchant));
+        now++; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None), "a server that never says anything");
+    }
+
+    [Test] public void AnEnchantWaitsForASlowCatalystToo() {
+        var t = Selected(1, out _); t.Add(8); t.Add(9); long now = 0;
+        t.B.Clock = () => now; t.B.AskSign = () => () => true;
+        t.B.SelectIngredient(8, 1); t.B.SelectIngredient(9, 1);
+        for (now = 0; now < 6000; now += 100) _ = t.B.Waits;
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Waiting));
+        t.B.Apply(List(8)); t.B.Apply(new ItemEnchantMessage.Error(3));
+        Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Material), "the count asked behind them is still out");
+        t.B.Apply(Count(0));
+        Assert.That(t.B.Enchant(), Is.EqualTo(EnchantStep.Sent));
+    }
+
+    [Test] public void ACatalystRefusedWithoutAWordGivesTheButtonBack() {
+        var t = Selected(1, out _); t.Add(8); t.Add(9); long now = 0;
+        t.B.Clock = () => now; t.B.AskSign = () => () => false;
+        t.B.SelectIngredient(8, 1); t.B.SelectIngredient(9, 1);
+        now = ItemEnchantBook.AnswerMs; _ = t.B.Waits;
+        t.B.Apply(Count(0));
+        now += ItemEnchantBook.SettleMs; Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None));
+        t.B.SelectIngredient(8, 1); t.B.Apply(List(8));
+        Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None), "nothing of the refused ones is counted any more");
+    }
+
+    /// <summary>The item's level changed on the server since it was chosen: it is told anew and nothing was tried.</summary>
+    [Test] public void AnItemToldAnewAnswersAnEnchant() {
+        var t = Selected(1, out _); t.B.Enchant();
+        var info = new ItemEnchantMessage.Info(1, 6, new EnchantIngredient[0], 0, new Dictionary<int, int>(), new EnchantRates(30, 0, 0, 0, 0), 0, 0, 0, 555, 3, 1);
+        t.B.Apply(info); Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.Enchant), "another item");
+        t.B.Apply(info with { Uid = 5 }); Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None));
+    }
+
+    [Test] public void ARefundAskedAtAChoiceChoosesThatItem() {
+        var t = Selected(1, out _); t.B.IsOpen = true; t.Add(6, charge: 4000, version: 0);
+        t.B.Select(6); t.B.ConfirmRefund(); t.Sent.Clear();
+        t.B.Apply(new ItemEnchantMessage.Refunded());
+        Assert.That(t.Sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new ItemEnchantSelectRequest(1, 6) }));
+        Assert.That(t.B.AskedFor, Is.EqualTo(6));
+    }
+
     [Test] public void ALostSignIsAskedForAgain() {
-        var t = Selected(1, out _); long now = 0; int asked = 0;
+        var t = Selected(1, out _); t.Add(8); long now = 0; int asked = 0;
         t.B.Clock = () => now; t.B.AskSign = () => { asked++; return () => false; };
-        t.B.Enchant();
+        t.B.Select(8);
         for (now = 0; now < ItemEnchantBook.AnswerMs * 2 + ItemEnchantBook.SignMs; now += 100) _ = t.B.Waits;
-        Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Enchant, 2)));
+        Assert.That((t.B.Waits, asked), Is.EqualTo((EnchantWait.Select, 2)));
         t.B.Load(); Assert.That(t.B.Waits, Is.EqualTo(EnchantWait.None), "a window opened anew waits for nothing");
     }
 
