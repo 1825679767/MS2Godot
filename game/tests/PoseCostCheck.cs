@@ -93,7 +93,9 @@ public partial class PoseCostCheck : Node3D
     void Begin(string route, bool blocking)
     {
         Settings.BakedNpcAnimation = route == "baked";
-        Settings.NativeNpcPoses = route == "native";
+        Settings.NativeNpcPoses = route is "native" or "engine";
+        if (route == "engine") { if (!NativeMeshes.Use(true)) fails.Add("this engine has no MS2NifServer"); }
+        else if (NativeMeshes.On) NativeMeshes.Use(false);
         NpcBakes.Blocking = blocking;
         screen.AddChild(stage = new Node3D { Name = "Stage" });
         gate = new OffscreenAnimation();
@@ -159,8 +161,8 @@ public partial class PoseCostCheck : Node3D
         c.End();
         GD.Print(string.Create(CultureInfo.InvariantCulture, $"pose cost [{what} {route}] {c}, {draws / c.Frames:F0} draws, {prims / c.Frames / 1000:F0}k primitives, {on} of {n} on the bake"));
         GD.Print($"pose cost [{what} {route}] memory: {ThreadCost.Memory()} (empty scene: {empty})");
-        if (route == "native" && NativePoses.Stats() is { Length: 6 } st)
-            GD.Print(string.Create(CultureInfo.InvariantCulture, $"pose cost [{what} native] {st[0]:F0} of {st[1]:F0} bodies posed, {st[2] / 1000:F3} ms on the pose tasks, texture {st[4]:F0}x{st[5]:F0}, {st[3] / 1048576:F2} MB"));
+        if (Settings.NativeNpcPoses && NativePoses.Stats() is { Length: 6 } st)
+            GD.Print(string.Create(CultureInfo.InvariantCulture, $"pose cost [{what} {route}] {st[0]:F0} of {st[1]:F0} bodies posed, {st[2] / 1000:F3} ms on the pose tasks, texture {st[4]:F0}x{st[5]:F0}, {st[3] / 1048576:F2} MB"));
         if (Env("MS2_POSE_SHOT", "") is { Length: > 0 } shot)
         {
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);

@@ -24,7 +24,8 @@ sealed class ThreadCost
     readonly Dictionary<int, long> at = new();
     long bytes0, started;
     int frames;
-    double gpu, renderCpu;
+    double gpu;
+    int gpuReads;
     readonly List<double> walls = new();
     long lastFrame;
 
@@ -45,7 +46,7 @@ sealed class ThreadCost
 
     public void Begin()
     {
-        frames = 0; gpu = renderCpu = 0; walls.Clear();
+        frames = gpuReads = 0; gpu = 0; walls.Clear();
         Read(at);
         bytes0 = GC.GetAllocatedBytesForCurrentThread();
         started = lastFrame = Stopwatch.GetTimestamp();
@@ -58,8 +59,10 @@ sealed class ThreadCost
         long now = Stopwatch.GetTimestamp();
         walls.Add((now - lastFrame) * 1000.0 / Stopwatch.Frequency);
         lastFrame = now;
+        // the read waits for the render thread, and one in many frames in a row writes a warning with its stack: now and then only
+        if (frames % 32 != 1) return;
         gpu += RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewport);
-        renderCpu += RenderingServer.ViewportGetMeasuredRenderTimeCpu(viewport);
+        gpuReads++;
     }
 
     public double Elapsed => Stopwatch.GetElapsedTime(started).TotalSeconds;
@@ -80,7 +83,7 @@ sealed class ThreadCost
         }
         int n = Math.Max(1, frames);
         MainTotal = main; OtherTotal = other;
-        MainMs = main / n; RenderMs = render / n; OtherMs = other / n; GpuMs = gpu / n; Bytes = (double)b / n;
+        MainMs = main / n; RenderMs = render / n; OtherMs = other / n; GpuMs = gpu / Math.Max(1, gpuReads); Bytes = (double)b / n;
         walls.Sort();
         WallMs = walls.Count > 0 ? walls[walls.Count / 2] : 0;
         WorstWall = walls.Count > 0 ? walls[^1] : 0;

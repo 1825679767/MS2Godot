@@ -52,6 +52,17 @@ public partial class ModelReadCostCheck : Node3D
 
     async Task Run()
     {
+        bool engine = NativeMeshes.Use(true);
+        for (int round = 1; round <= int.Parse(Env("MS2_READ_ROUNDS", "1"), CultureInfo.InvariantCulture); round++)
+            foreach (bool there in engine ? round % 2 == 1 ? new[] { false, true } : new[] { true, false } : new[] { false })
+            {
+                if (engine) NativeMeshes.Use(there);
+                await Read(there, there ? $"engine {round}" : $"game {round}");
+            }
+    }
+
+    async Task Read(bool engine, string who)
+    {
         var packs = PackSet.Shared(Settings.DataDir);
         var spec = ModelBuilder.SharedSpec(Settings.NifXml);
         int step = int.Parse(Env("MS2_READ_STEP", "24"), CultureInfo.InvariantCulture), warm = 20;
@@ -77,13 +88,15 @@ public partial class ModelReadCostCheck : Node3D
                 nif = Take(Step.Parse, () => NifFile.Load(spec, raw));
                 md = Take(Step.Model, () => ModelData.Load(nif));
             }
-            catch (Exception x) when (x is InvalidDataException or NotSupportedException or ArgumentException) { GD.Print($"model read cost: {e}: {x.Message}"); continue; }
+            catch (Exception x) when (x is InvalidDataException or NotSupportedException or ArgumentException) { GD.Print($"model read cost [{who}]: {e}: {x.Message}"); continue; }
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ModelBuilder.TextureNames(md, names);
             foreach (var name in names)
                 if (mb.FindQuiet(name) is { Entry: not null } at && Take(Step.Decode, () => mb.DecodeOffThread(at.Archive, at.Entry)) is { } img)
                     mb.Stage(ModelBuilder.TextureKey(at.Archive, at.Entry), img);
-            foreach (var m in md.Meshes) Take(Step.Arrays, () => ModelBuilder.MeshArrays(m, out _, uv2: ModelBuilder.DetailOnUv2(m))).Dispose();
+            foreach (var m in md.Meshes)
+                if (engine) Take(Step.Arrays, () => NativeMeshes.Make(m, m.Skinned ? NativeMeshes.JointMapOf(m, null) : null, ModelBuilder.DetailOnUv2(m)))?.Dispose();
+                else Take(Step.Arrays, () => ModelBuilder.MeshArrays(m, out _, uv2: ModelBuilder.DetailOnUv2(m))).Dispose();
             SpawnCost.Reset();
             body = Take(Step.Nodes, () => { var b = mb.Build(md, "body", new Dictionary<ModelMesh, ArrayMesh>()); AddChild(b); return b; });
             foreach (var (part, to) in new[] { (SpawnCost.Part.Mesh, Step.Mesh), (SpawnCost.Part.Material, Step.Material), (SpawnCost.Part.Texture, Step.Texture), (SpawnCost.Part.Skeleton, Step.Skeleton), (SpawnCost.Part.Skin, Step.Skin) })
@@ -94,19 +107,19 @@ public partial class ModelReadCostCheck : Node3D
             body.QueueFree();
             if (k < warm) continue;
             n++;
-            fileBytes += raw.Length; blocks += nif.Blocks.Count; meshes += md.Meshes.Count; bones += md.Bones.Count; verts += md.Meshes.Sum(m => (m.Positions?.Length ?? 0) / 3);
+            fileBytes += raw.Length; blocks += nif.Blocks.Count; meshes += md.Meshes.Count; bones += md.Bones.Count; verts += md.Meshes.Sum(m => m.VertexCount);
             for (int s = 0; s < Steps; s++) { sum[s] += ms[s]; sumB[s] += bytes[s]; }
             // the arrays are made on the main thread today, inside Mesh: Arrays is that step's share, not one more
             totals.Add((ms[0] + ms[1] + ms[2] + ms[3], ms[5..].Sum(), e));
         }
         var c = CultureInfo.InvariantCulture;
-        GD.Print(string.Create(c, $"model read cost: {n} models, each {fileBytes / 1024.0 / n:F0} KB, {(double)blocks / n:F0} blocks, {(double)meshes / n:F1} meshes, {(double)bones / n:F0} bones, {(double)verts / n:F0} vertices"));
+        GD.Print(string.Create(c, $"model read cost [{who}]: {n} models, each {fileBytes / 1024.0 / n:F0} KB, {(double)blocks / n:F0} blocks, {(double)meshes / n:F1} meshes, {(double)bones / n:F0} bones, {(double)verts / n:F0} vertices"));
         foreach (var s in Enum.GetValues<Step>())
-            GD.Print(string.Create(c, $"model read cost: {s,-9} {(s <= Step.Decode ? "worker" : s == Step.Arrays ? "(in Mesh)" : "main"),-9} {sum[(int)s] / n,7:F3} ms {sumB[(int)s] / 1024.0 / n,8:F0} KB"));
+            GD.Print(string.Create(c, $"model read cost [{who}]: {s,-9} {(s <= Step.Decode ? "worker" : s == Step.Arrays ? "(in Mesh)" : "main"),-9} {sum[(int)s] / n,7:F3} ms {sumB[(int)s] / 1024.0 / n,8:F0} KB"));
         void Of(string what, Func<(double Worker, double Main, string At), double> f)
         {
             var o = totals.OrderBy(f).ToList();
-            GD.Print(string.Create(c, $"model read cost: {what} mean {o.Average(f):F2}, median {f(o[n / 2]):F2}, 95% {f(o[n * 95 / 100]):F2}, slowest {f(o[^1]):F2} ms ({o[^1].At})"));
+            GD.Print(string.Create(c, $"model read cost [{who}]: {what} mean {o.Average(f):F2}, median {f(o[n / 2]):F2}, 95% {f(o[n * 95 / 100]):F2}, slowest {f(o[^1]):F2} ms ({o[^1].At})"));
         }
         Of("workers", t => t.Worker);
         Of("main thread", t => t.Main);
