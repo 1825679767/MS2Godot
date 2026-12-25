@@ -33,7 +33,7 @@ public partial class FrontEndPadLayer : Node
     int controlVersion;         // a Godot text control's KeyboardVersion
     readonly KeyboardAsk ask = new();
     Vector2 pressAt;
-    float pressLift;            // how far a large window stood up for the keyboard then: it comes down as its field loses the focus
+    float pressLift;            // how far a large window stood up for the keyboard then: it comes down as its field loses the focus, and stands at another height for the next
     ulong pressFrame, pressMs;
     bool watchesFocus;
     Control leftControl;        // the text control a finger was put down beside: loses the focus on the next frame
@@ -156,11 +156,14 @@ public partial class FrontEndPadLayer : Node
     /// <summary>The game changed the text of the Godot control being typed in: the keyboard's copy is old.</summary>
     public static void ControlTextChanged() { if (instance is { } layer) layer.controlVersion++; }
 
-    void NotePress(Vector2 at)
+    /// <summary>A finger or the left button went down or up. The release comes from where the press was made: the window may stand at the next
+    /// field's height by then, so the height stays the press's.</summary>
+    void NotePress(Vector2 at, bool pressed)
     {
         // for the box, not for the field behind it
         if (MessageBoxLayer.Instance?.Shown == true && As3View.FocusedInputField(out var view) != null && !MessageBoxLayer.Draws(view)) return;
-        (pressAt, pressLift, pressFrame, pressMs) = (at, PhoneWindows.LiftNow, Engine.GetProcessFrames(), Time.GetTicksMsec());
+        if (pressed) pressLift = PhoneWindows.LiftNow;
+        (pressAt, pressFrame, pressMs) = (at, Engine.GetProcessFrames(), Time.GetTicksMsec());
     }
 
     FieldPress PressOn(object field)
@@ -172,14 +175,14 @@ public partial class FrontEndPadLayer : Node
         if (ask.Press(field, FieldPress.Beside, now - pressFrame, ms) == FieldPress.None) return FieldPress.None;     // long over
         var r = FieldRect(field);
         r = r.Grow(r.Size.Y / 2);       // a movie's field has a frame that takes the press too
-        return ask.Press(field, r.HasPoint(pressAt) || r.HasPoint(pressAt + new Vector2(0, pressLift)) ? FieldPress.On : FieldPress.Beside, now - pressFrame, ms);
+        return ask.Press(field, r.HasPoint(pressAt) || r.HasPoint(pressAt + new Vector2(0, pressLift - PhoneWindows.LiftNow)) ? FieldPress.On : FieldPress.Beside, now - pressFrame, ms);
     }
 
     public override void _Input(InputEvent e)
     {
         if (NativeKeyboard && e is InputEventScreenTouch touch)
         {
-            NotePress(touch.Position);
+            NotePress(touch.Position, touch.Pressed);
             if (touch.Pressed) leftControl = FocusedTextControl() is { } ctrl && !Covers(ctrl, touch.Position) ? ctrl : null;
             return;
         }
@@ -191,7 +194,7 @@ public partial class FrontEndPadLayer : Node
         }
         if (NativeKeyboard && e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse)
         {
-            NotePress(mouse.Position);
+            NotePress(mouse.Position, mouse.Pressed);
             return;
         }
         if (e is InputEventJoypadButton { Device: 0 } jb)
@@ -390,7 +393,7 @@ public partial class FrontEndPadLayer : Node
                 ask.Quiet();
                 owner = null;
             }
-            if (owner != null || osk.Shown) osk.Sync(true, owner, readOskTarget);
+            if (owner != null || osk.Shown && !ask.Carries) osk.Sync(true, owner, readOskTarget);
             osk.Follow(owner, KeyboardVersion(owner), readOskTarget);
             TickLift();
         }

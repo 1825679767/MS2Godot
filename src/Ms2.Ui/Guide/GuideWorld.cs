@@ -301,6 +301,8 @@ public abstract class GuideNode
     public abstract (double X, double Y, double Z) Position { get; }
     /// <summary>ASDisplayObject::GetWidthCeil (asdisplayobject.cpp:539).</summary>
     public virtual double WidthCeil => 0;
+    /// <summary>Ours: how much larger the touch controls draw it and what is in it. 1 on a PC.</summary>
+    public virtual double Scale => 1;
     /// <summary>The child of a name.</summary>
     public abstract GuideNode Child(string name);
 }
