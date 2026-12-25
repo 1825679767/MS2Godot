@@ -367,7 +367,8 @@ public partial class TextEntryTouchDriver : Node
         typeof(HudScene).GetMethod("OpenShop", Private, System.Type.EmptyTypes)!.Invoke(hud, null);
         var shop = (MovieDialog)typeof(HudScene).GetField("shopMovie", Private)!.GetValue(hud);
         await Seconds(1.5);
-        var search = Inputs((AsDisplayObject)shop.Host.Entity).FirstOrDefault();
+        // the phone's page shows the field once it is tapped
+        var search = Inputs((AsDisplayObject)shop.Host.Entity, true).FirstOrDefault();
         if (search == null) { Check(false, "the shop has no search field"); return; }
         await Field("shop search", Place(search), () => search.text, Kind.Default, 15, "abc", new Vector2(4, 360));
 
