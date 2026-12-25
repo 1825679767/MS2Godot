@@ -119,7 +119,7 @@ public partial class HudScene
             return true;
         }
         if (padRadial.IsOpen && keys.GetKeyAction(id) == CancelAction) { ClosePadRadial(); return true; }   // the radial menu's cancel
-        if (GamePadMenuShown && gamePadMenu.KeyPressed(id)) return true;
+        if (GamePadMenuKey(id)) return true;
         if (ScreenReaderLayer.Instance?.PadKey(id) == true) return true;   // the screen reader's window (option)
         if (MessageBoxLayer.Instance is { Drawn: true } mb && mb.PadAction(keys.GetKeyAction(id))) return true;
         if (UiFocus.IsTyping) return false;

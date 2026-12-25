@@ -24,6 +24,17 @@ public partial class HudScene
     public bool PadKeysTakenBeforeTyping =>
         GamePadMenuShown || MessageBoxLayer.Instance is { Drawn: true } || Ms2.Ui.InputBlock.PhotoModeActive;
 
+    /// <summary>The bar has the action key now: the field's own poll, which comes before the bar's, leaves it alone.</summary>
+    internal bool GamePadMenuHasKeys => GamePadMenuShown;
+
+    /// <summary>One key for the open bar. Its confirm key is the field's action key: held on after the bar closed it starts no talk.</summary>
+    bool GamePadMenuKey(int id)
+    {
+        if (!GamePadMenuShown || !gamePadMenu.KeyPressed(id)) return false;
+        if (hudModel.Keys.IsKeyBoundToAction(id, GamePadMenuController.ConfirmAction)) MessageBoxLayer.ConsumedInteract = true;
+        return true;
+    }
+
     /// <summary>CUIService::ToggleDialog(0x4f63): closes the open bar, else opens it.</summary>
     void ToggleGamePadMenu()
     {
@@ -70,7 +81,7 @@ public partial class HudScene
     bool GamePadMenuInput(InputEvent e)
     {
         if (e is InputEventJoypadButton or InputEventJoypadMotion) return Movement.PadPoll.Enabled;
-        if (GamePadMenuShown && e is InputEventKey { Pressed: true, Echo: false } k) return gamePadMenu.KeyPressed(IdOfKey(k));
+        if (GamePadMenuShown && e is InputEventKey { Pressed: true, Echo: false } k) return GamePadMenuKey(IdOfKey(k));
         return false;
     }
 }
