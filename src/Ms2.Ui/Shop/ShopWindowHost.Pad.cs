@@ -12,6 +12,12 @@ public sealed partial class ShopWindowHost
     protected override bool HasPadPlaces => Window.Opened != null;
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
     protected override (int Kind, int Index) PadFirst => ((int)ShopPart.Cell, Window.FirstCell);
+    protected override long PadThing(in PadPart p) => (ShopPart)p.Kind switch
+    {
+        ShopPart.Cell when Window.RowAt(HitOf(p)) is { } row => (long)row.Kind << 32 | (uint)row.Serial,
+        ShopPart.WornDelete => Window.Worn[p.Index].Slot + 1,
+        _ => 0,
+    };
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
 
     protected override string PadWord(in PadPart p) => (ShopPart)p.Kind switch
@@ -37,7 +43,9 @@ public sealed partial class ShopWindowHost
                 else Buy();
                 return;
             case ShopPart.Reset:
-                menu.Ask($"{PadOwn("restock")}  {controller.ResetPriceText}", Common("s_word_no", "no"), Common("s_word_yes", "ok"), Window.Restock);
+                string price = controller.ResetPriceText;
+                menu.Ask($"{PadOwn("restock")}  {price}", Common("s_word_no", "no"), Common("s_word_yes", "ok"),
+                    () => { if (controller.ResetPriceText == price) Window.Restock(); });
                 return;
             default: Window.PadClick(hit); return;
         }

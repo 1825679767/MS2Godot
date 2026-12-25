@@ -20,7 +20,7 @@ public partial class ShopTests
         h.Model.Player.Mesos = 1_000_000;
         var f = new PadFocus();
         f.Enter(n);
-        f.Tick(0, 0, 0, 0.016);
+        PadWalk.Rest(f);
         return (n, c, f, sent, boxes);
     }
 

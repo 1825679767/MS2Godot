@@ -23,7 +23,8 @@ public partial class MessageBoxWindow
     }
 
     /// <summary>Where the pad begins: the line to fill in; else the button Escape answers with, which changes nothing. Ours: also where
-    /// the Enter key says yes, as when a rare item is sold or bag slots are bought.</summary>
+    /// the Enter key says yes, as when a rare item is sold or bag slots are bought. A list of buttons (the options' reset) has the one
+    /// that only closes it at its end, and Escape answers with none of them.</summary>
     internal BoxHit PadFirst
     {
         get
@@ -31,10 +32,14 @@ public partial class MessageBoxWindow
             if (Box is not { } box) return default;
             if (ListOpen) return new(BoxSpot.Row, box.Chosen);
             if (box.Entries.Count > 0 && typing.Length > 0) return new(BoxSpot.Input);
-            var no = new BoxHit(BoxSpot.Button, box.Data.YesIsFree ? 0 : Math.Max(0, box.EscapeResult));
+            int no = box.Data.YesIsFree ? 0 : box.EscapeResult, last = 0;
             foreach (var p in Laid?.Places ?? [])
-                if (SpotOf(p.Of.Item) == no.Part && p.Of.Index == no.Index) return no;
-            return new(BoxSpot.Button, 0);      // the only button
+            {
+                if (SpotOf(p.Of.Item) != BoxSpot.Button) continue;
+                if (p.Of.Index == no) return new(BoxSpot.Button, no);
+                last = Math.Max(last, p.Of.Index);
+            }
+            return new(BoxSpot.Button, no < 0 ? last : 0);      // or the only button
         }
     }
 

@@ -12,10 +12,13 @@ static class PadWalk
     {
         var f = new PadFocus();
         f.Enter(window);
-        f.Tick(0, 0, 0, 0.016);
+        Rest(f);
         Assert.That(f.On, Is.True, "the window has a place");
         return f;
     }
+
+    /// <summary>The player looks at what came: half a second without a press.</summary>
+    public static void Rest(PadFocus f) { for (int i = 0; i < 30; i++) f.Tick(0, 0, 0, 0.016); }
 
     public static List<PadPart> Places(IPadWindow window)
     {

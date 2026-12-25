@@ -47,6 +47,29 @@ public partial class MessageBoxTests
         Assert.That(no, Is.Not.Zero);
     }
 
+    /// <summary>The options' reset is a list of buttons: all pages, this page, cancel. Escape answers it with none of them.</summary>
+    [Test, GameData]
+    public void AListOfAnswersBeginsOnItsLastOne()
+    {
+        var s = Drawn();
+        var l = Ask(0x18, more: b => b.SetButtonLabels("All", "This page", "Cancel"));
+        var f = PadOn(s);
+        Assert.That(((BoxSpot)f.At.Kind, f.At.Index), Is.EqualTo((BoxSpot.Button, 2)));
+        f.Act(PadAct.Confirm);
+        Assert.That(l.Answers.Select(a => a.Item1), Is.EqualTo(new[] { 2 }));
+    }
+
+    /// <summary>Only the button the mark is on answers.</summary>
+    [Test, GameData]
+    public void TheOtherButtonsAnswerNoQuestion()
+    {
+        var s = Drawn();
+        var l = Ask(more: b => b.EnterAllowed = true);
+        var f = PadOn(s);
+        foreach (var act in Enum.GetValues<PadAct>()) if (act is not (PadAct.None or PadAct.Confirm or PadAct.Cancel)) Assert.That(f.Act(act), Is.False, act.ToString());
+        Assert.That(l.Answers, Is.Empty);
+    }
+
     /// <summary>Closing the bank asks each time and loses nothing.</summary>
     [Test, GameData]
     public void AFreeQuestionBeginsOnYes()

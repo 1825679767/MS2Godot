@@ -19,6 +19,11 @@ public abstract partial class NativeWindowHost : IPadWindow
     protected virtual object PadPage => null;
     /// <summary>The window's places as they stand now, in its own units.</summary>
     protected virtual void PadPlaces(PadParts into) { }
+    /// <summary>The number of what lies on a place now, 0 for nothing and for a place that is always the same (<see cref="IPadWindow.ThingAt"/>).
+    /// Asked each frame.</summary>
+    protected virtual long PadThing(in PadPart place) => 0;
+    /// <summary>The place in a list that moves up and down with its things, -1 elsewhere.</summary>
+    protected virtual int PadPlaceOf(int kind, long thing) => -1;
     /// <summary>The place the focus begins on.</summary>
     protected virtual (int Kind, int Index) PadFirst => default;
     /// <summary>The place looks as under the mouse, and its tooltip comes.</summary>
@@ -76,8 +81,12 @@ public abstract partial class NativeWindowHost : IPadWindow
         });
     }
 
+    /// <summary>Puts the lines of a player's menu into the pad's list, in the place of the menu itself, which only the mouse can use.</summary>
+    /// <param name="open">What the right click on the player sends.</param>
+    protected void PlayerLines(PadMenu menu, Action open) => PopupMenuController.ForPad(new(menu, Common("s_word_no", "no")), open);
+
     /// <summary>A word of the pad's own ($s_ms2godot_pad_&lt;name&gt;), which no data set has.</summary>
-    protected string PadOwn(string name) => Localize(PadWords.Key + name);
+    protected string PadOwn(string name) => Localize(PadWords.KeyOf(name));
     /// <summary>A word of the game, or the pad's own where the data set has none.</summary>
     protected string Common(string key, string own) => Host?.Model?.Tables?.Common(key) is { Length: > 0 } s ? s : PadOwn(own);
 
@@ -97,6 +106,8 @@ public abstract partial class NativeWindowHost : IPadWindow
     bool IPadWindow.EntersByItself => PadEntersByItself;
     object IPadWindow.Page => PadPage;
     void IPadWindow.ListPlaces(PadParts into) => PadPlaces(into);
+    long IPadWindow.ThingAt(in PadPart place) => PadThing(place);
+    int IPadWindow.PlaceOf(int kind, long thing) => PadPlaceOf(kind, thing);
     (int Kind, int Index) IPadWindow.FirstPlace => PadFirst;
 
     (double X, double Y, double Width, double Height) IPadWindow.MarkOf(in PadPart place) => PadMark(place);

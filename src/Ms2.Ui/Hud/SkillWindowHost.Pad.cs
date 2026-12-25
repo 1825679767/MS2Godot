@@ -11,6 +11,7 @@ public sealed partial class SkillWindowHost
     protected override bool HasPadPlaces => true;
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
     protected override (int Kind, int Index) PadFirst => ((int)SkillPart.Skill, 0);
+    protected override long PadThing(in PadPart p) => (SkillPart)p.Kind == SkillPart.Skill ? Window.Skill(p.Index).Id : 0;
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
 
     protected override string PadWord(in PadPart p) => (SkillPart)p.Kind switch

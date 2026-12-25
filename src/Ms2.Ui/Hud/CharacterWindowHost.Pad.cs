@@ -10,6 +10,7 @@ public sealed partial class CharacterWindowHost
     protected override bool HasPadPlaces => true;
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
     protected override (int Kind, int Index) PadFirst => Window.TitlesOpen ? ((int)CharacterSpot.TitleRow, Math.Max(Window.SelectedTitle, Window.FirstTitle)) : ((int)CharacterSpot.Slot, 0);
+    protected override long PadThing(in PadPart p) => (CharacterSpot)p.Kind == CharacterSpot.Slot ? ItemIn(Window.Binding(p.Index)) : 0;
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
 
     protected override string PadWord(in PadPart p) => (CharacterSpot)p.Kind switch

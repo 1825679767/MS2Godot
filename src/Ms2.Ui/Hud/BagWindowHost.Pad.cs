@@ -15,6 +15,7 @@ public sealed partial class BagWindowHost
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
     protected override (int Kind, int Index) PadFirst => Window.Candidates.Count > 0
         ? ((int)BagPart.Candidate, Window.FirstCandidate) : ((int)BagPart.Slot, Window.FirstRow * BagWindow.Columns);
+    protected override long PadThing(in PadPart p) => (BagPart)p.Kind == BagPart.Slot ? Window.ItemAt(p.Index) : 0;
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
 
     protected override string PadWord(in PadPart p)

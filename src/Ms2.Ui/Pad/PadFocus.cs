@@ -41,6 +41,14 @@ public sealed class PadFocus
     /// <summary>A question that came by itself takes no answer for this long: the press was meant for what was there before.</summary>
     public const double AnswerWait = 0.35;
     double deaf;
+    /// <summary>What the player saw on the focused place. When something else comes there, or the place goes and the focus with it to
+    /// another one, a press of that moment was meant for what was there: for <see cref="AnswerWait"/> nothing is confirmed or picked up.</summary>
+    long thing;
+    double strange;
+    // what the player has just put on the focused place: its coming is no surprise
+    long coming = -1;
+    // nothing was done in the window yet: when what it is for comes after it (the letters of the mailbox), the focus goes there
+    bool untouched;
 
     readonly PadParts parts = new();
     readonly PadRepeat steps = new(), scrolls = new();
@@ -51,7 +59,8 @@ public sealed class PadFocus
 
     /// <summary>The focus goes into a window: back on its place there when it only left it for another one, else on its first.</summary>
     /// <param name="shown">The mark shows at once; else the pad's next press brings it.</param>
-    public void Enter(IPadWindow window, bool shown = true)
+    /// <param name="asked">The player sent it there; else the first moment takes no confirm (<see cref="AnswerWait"/>).</param>
+    public void Enter(IPadWindow window, bool shown = true, bool asked = false)
     {
         if (window == Window) { if (shown) Show(); return; }
         Release();
@@ -65,14 +74,18 @@ public sealed class PadFocus
         scrolls.Rest();
         Version++;
         if (window == null) { PutBack(); return; }
+        // a question is answered with empty hands
+        if (window.TakesAll) PutBack();
         if (shown) window.BringForward();
         page = window.Page;
         deaf = window.TakesAll ? AnswerWait : 0;
+        strange = asked ? 0 : AnswerWait;
         List();
         var (kind, index) = window.FirstPlace;
         int at = parts.Find(kind, index);
         if (back.Window != null && Equals(back.Page, page) && parts.Count > 0)
             at = parts.Find(back.At.Kind, back.At.Index) is >= 0 and var there ? there : parts.Nearest(back.At.MiddleX, back.At.MiddleY);
+        untouched = back.Window == null;
         if (at < 0 && parts.Count > 0) at = 0;
         if (at >= 0) Stand(parts[at]);
     }
@@ -148,8 +161,27 @@ public sealed class PadFocus
             Stand(parts[Math.Max(0, parts.Find(kind, index))]);
             return;
         }
+        if (untouched && Window.FirstPlace is var first && first.Kind != At.Kind && parts.Find(first.Kind, first.Index) is >= 0 and var come)
+        {
+            strange = AnswerWait;
+            Stand(parts[come]);
+            return;
+        }
         int at = parts.Find(At.Kind, At.Index);
-        if (at < 0) { Menu.Close(); Stand(parts[parts.Nearest(At.MiddleX, At.MiddleY)]); return; }
+        long holds = at >= 0 ? Window.ThingAt(parts[at]) : 0;
+        if (at < 0 || holds != thing)
+        {
+            Menu.Close();
+            if (thing != 0 && Window.PlaceOf(At.Kind, thing) is >= 0 and var moved && parts.Find(At.Kind, moved) is >= 0 and var there)
+            {
+                Stand(parts[there]);
+                return;
+            }
+            strange = at >= 0 && holds == coming ? 0 : AnswerWait;
+            if (at < 0) { Stand(parts[parts.Nearest(At.MiddleX, At.MiddleY)]); return; }
+            thing = holds;
+            Version++;
+        }
         if (parts[at] == At) return;
         Take(parts[at]);        // it moved: the same place, so its light and tooltip stay
         Version++;
@@ -162,6 +194,8 @@ public sealed class PadFocus
         At = place;
         On = true;
         Version++;
+        thing = Window.ThingAt(place);
+        coming = -1;
         if (!Shown) return;
         Window.FocusOn(place);
         // the window may have gone there
@@ -183,6 +217,7 @@ public sealed class PadFocus
     /// <summary>Puts the focus on a place by name, for a window that opens something of its own.</summary>
     public bool StandOn(int kind, int index)
     {
+        untouched = false;
         if (Window == null) return false;
         List();
         if (parts.Find(kind, index) is not (>= 0 and var at)) return false;
@@ -193,6 +228,7 @@ public sealed class PadFocus
     /// <summary>Moves the focus one place: in its area, scrolling it along, then to another area, then round to the far side.</summary>
     public bool Move(int dx, int dy)
     {
+        untouched = false;
         if (Menu.Open) { if (dy != 0) { Menu.Move(dy); Version++; } return dy != 0; }
         if (Window == null) return false;
         Refresh();
@@ -223,6 +259,7 @@ public sealed class PadFocus
     /// <summary>The right stick: the rows move, the focus stays among those that show.</summary>
     public bool Roll(int rows)
     {
+        untouched = false;
         if (Menu.Open) { Menu.Move(rows); Version++; return true; }
         if (Window == null || !On || !Window.Scroll(At, rows)) return false;
         // where the same place on the screen is now
@@ -238,6 +275,7 @@ public sealed class PadFocus
     /// <summary>One press of a button. True: it did something here. A cancel that is not taken closes the window as the game's cancel does.</summary>
     public bool Act(PadAct act)
     {
+        untouched = false;
         if (Window is not { } window) return false;
         if (Menu.Open)
         {
@@ -260,7 +298,7 @@ public sealed class PadFocus
                 Version++;
                 return true;
             case PadAct.Confirm:
-                if (!On || deaf > 0) return false;
+                if (!On || deaf > 0 || strange > 0) return false;
                 if (Lifted != null) return Put();
                 if (window.WordFor(At) == null) return false;
                 window.Confirm(At, Menu);
@@ -272,7 +310,7 @@ public sealed class PadFocus
                 Version++;
                 return Menu.Show();
             case PadAct.Lift:
-                if (!On) return false;
+                if (!On || strange > 0) return false;
                 return Lifted != null ? Put() : PickUp();
             case PadAct.TabBefore or PadAct.TabAfter:
                 return Stepped(window.StepTab(act == PadAct.TabAfter ? 1 : -1));
@@ -283,7 +321,16 @@ public sealed class PadFocus
     }
 
     bool Close() { Menu.Close(); return true; }
-    bool Stepped(bool done) { if (done) { Version++; Refresh(); } return done; }
+    // the player asked for the other page: what lies on the place there is no surprise
+    bool Stepped(bool done)
+    {
+        if (!done) return false;
+        Version++;
+        double before = strange;
+        Refresh();
+        strange = before;
+        return true;
+    }
 
     // ---- an item carried from slot to slot
 
@@ -302,7 +349,11 @@ public sealed class PadFocus
         if (Window.DropSlot(At) is not { } to) return false;
         var (from, window, item) = (Lifted, LiftedFrom, liftedItem);
         PutBack();
-        if ((from != to || window != Window) && window.TakesPad && window.ItemIn(from) == item) Window.PutDown(from, to);
+        if ((from != to || window != Window) && window.TakesPad && window.ItemIn(from) == item)
+        {
+            coming = item;
+            Window.PutDown(from, to);
+        }
         return true;
     }
 
@@ -356,7 +407,10 @@ public sealed class PadFocus
     public void Tick(int dx, int dy, int roll, double seconds)
     {
         if (Window == null || !Shown) return;
-        if (deaf > 0) deaf -= seconds;
+        // a long frame is no time to look at what came
+        double seen = Math.Min(seconds, FrontEndPad.NavMaxFrame);
+        if (deaf > 0) deaf -= seen;
+        if (strange > 0) strange -= seen;
         if (Lifted != null && (!LiftedFrom.TakesPad || LiftedFrom.ItemIn(Lifted) != liftedItem)) PutBack();
         if (steps.Step(dx + 4 * dy, seconds)) Move(dy == 0 ? dx : 0, dy);
         if (scrolls.Step(roll, seconds)) Roll(roll);

@@ -17,6 +17,12 @@ public interface IPadWindow
     /// begins on its first place again. Null for a window that is always the same.</summary>
     object Page => null;
     void ListPlaces(PadParts into);
+    /// <summary>What lies on a place now, by its own number (an item, a quest, a letter): with another one there the next press is not for
+    /// it. 0 for an empty place and for one that is always the same thing (a button).</summary>
+    long ThingAt(in PadPart place) => 0;
+    /// <summary>The place such a thing is on now, for a list whose rows move up and down: the focus goes along with it. -1: it is gone, or
+    /// its places are slots that keep still.</summary>
+    int PlaceOf(int kind, long thing) => -1;
     /// <summary>The place the focus begins on, as (kind, index); one the window does not have now is the first in its list.</summary>
     (int Kind, int Index) FirstPlace { get; }
 

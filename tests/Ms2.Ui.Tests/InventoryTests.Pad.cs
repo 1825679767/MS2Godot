@@ -14,7 +14,7 @@ public partial class InventoryTests
     {
         var f = new PadFocus();
         f.Enter(window);
-        f.Tick(0, 0, 0, 0.016);
+        PadWalk.Rest(f);
         return f;
     }
 
@@ -67,6 +67,23 @@ public partial class InventoryTests
         book.Apply(new ItemMessage.Move(60, 1, 61, 0));
         Run();
         Assert.That(o.LastOrDefault(x => x.EndsWith("Tooltip")), Is.EqualTo("createTooltip"), string.Join(" ", o));
+    }
+
+    /// <summary>Another item comes into the focused slot in the moment of the press: the press was for the one before.</summary>
+    [TestCase(PadAct.Confirm), TestCase(PadAct.Lift)]
+    [GameData]
+    public void APressIsNotForTheItemThatJustCame(PadAct act)
+    {
+        Packs();
+        var book = new ItemBook();
+        int[] ids = null;
+        var (n, c, _, _) = NativeDragBag(48, m => (ids = Named(m, 2)) is { Length: > 1 } ? new[] { Bag(ids[0], 60, 0, 1), Bag(ids[1], 61, 1, 1) } : Array.Empty<EquipItem>(), book);
+        var f = PadOn(n);
+        book.Apply(new ItemMessage.Move(60, 1, 61, 0));
+        c.Process();
+        Assert.That((n.Window.ItemAt(0), f.Act(act), f.Lifted), Is.EqualTo((61L, false, (string)null)));
+        PadWalk.Rest(f);
+        Assert.That(f.Act(act), Is.True, "seen, it is taken");
     }
 
     [Test, GameData]

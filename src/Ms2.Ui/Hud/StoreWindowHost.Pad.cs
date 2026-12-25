@@ -12,6 +12,7 @@ public sealed partial class StoreWindowHost
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
     protected override (int Kind, int Index) PadFirst => Window.Candidates.Count > 0
         ? ((int)StorePart.Candidate, Window.List.First) : ((int)StorePart.Slot, Window.Scroll.First * StoreWindow.Columns);
+    protected override long PadThing(in PadPart p) => (StorePart)p.Kind == StorePart.Slot ? Window.ItemAt(p.Index) : 0;
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
 
     protected override string PadWord(in PadPart p) => (StorePart)p.Kind switch

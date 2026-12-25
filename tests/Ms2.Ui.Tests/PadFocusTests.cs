@@ -13,7 +13,7 @@ public class PadFocusTests
     sealed class Fake : IPadWindow
     {
         public int First, Rows = 10, LitAt = -1, Buttons = 2, Tabs;
-        public bool There = true, All;
+        public bool There = true, All, Moves;
         public object Shows;
         public readonly List<string> Did = new();
         public readonly Dictionary<string, long> Items = new() { ["s0"] = 7, ["s4"] = 8 };
@@ -30,7 +30,7 @@ public class PadFocusTests
             into.Begin();
             for (int i = 0; i < Buttons; i++) into.Add(Button, i, i * 100, 240, 60, 20);
         }
-        public (int, int) FirstPlace => (Cell, First * 3);
+        public (int, int) FirstPlace => Rows > 0 ? (Cell, First * 3) : (Tab, 0);
         public void FocusOn(in PadPart p) => LitAt = p.Kind * 100 + p.Index;
         public void FocusGone() => LitAt = -1;
         public void BringForward() => Did.Add("front");
@@ -47,11 +47,19 @@ public class PadFocusTests
             First = to;
             return was != to;
         }
-        public bool StepTab(int by) { Tabs += by; return true; }
+        public Action Tabbed;
+        public bool StepTab(int by) { Tabs += by; Tabbed?.Invoke(); return true; }
         public bool HasTabs => true;
-        public string ItemSlot(in PadPart p) => p.Kind == Cell ? "s" + p.Index : null;
+        public string ItemSlot(in PadPart p) => p.Kind == Cell ? Slots[p.Index] : null;
+        static readonly string[] Slots = Enumerable.Range(0, 60).Select(i => "s" + i).ToArray();
         public string DropSlot(in PadPart p) => ItemSlot(p);
-        public long ItemIn(string slot) => Items.GetValueOrDefault(slot);
+        public long ThingAt(in PadPart p) => ItemIn(ItemSlot(p));
+        public int PlaceOf(int kind, long thing)
+        {
+            if (Moves) foreach (var (slot, item) in Items) if (item == thing) return int.Parse(slot[1..]);
+            return -1;
+        }
+        public long ItemIn(string slot) => Items.GetValueOrDefault(slot ?? "");
         public void Lift(string slot) => Did.Add("lift " + (slot ?? "-"));
         public void PutDown(string from, string to) => Did.Add($"put {from} {to}");
         public string[] Take() { var d = Did.ToArray(); Did.Clear(); return d; }
@@ -62,7 +70,7 @@ public class PadFocusTests
         var (f, w) = (new PadFocus(), new Fake());
         with?.Invoke(w);
         f.Enter(w);
-        f.Tick(0, 0, 0, 0.016);     // nothing is held
+        PadWalk.Rest(f);
         w.Did.Clear();
         return (f, w);
     }
@@ -230,11 +238,11 @@ public class PadFocusTests
         var (f, w) = Entered();
         var other = new Fake();
         f.Act(PadAct.Lift);
-        f.Enter(other);
+        f.Enter(other, asked: true);
         f.Act(PadAct.Confirm);
         Assert.That(other.Take(), Is.EqualTo(new[] { "front", "put s0 s0" }));
         Assert.That(w.Take(), Is.EqualTo(new[] { "lift s0", "lift -" }));
-        f.Enter(w);
+        f.Enter(w, asked: true);
         f.Act(PadAct.Lift);
         f.Enter(other);
         w.There = false;
@@ -242,11 +250,115 @@ public class PadFocusTests
         Assert.That(f.Lifted, Is.Null, "its window closed");
     }
 
+    /// <summary>Another item in the focused slot, or its row gone and the focus on the neighbour: the press of that moment is for neither.</summary>
+    [Test]
+    public void APressIsForWhatThePlayerSaw([Values] bool gone, [Values] bool sameFrame)
+    {
+        var (f, w) = Entered(q => q.Items["s3"] = 9);
+        f.StandOn(Cell, gone ? 3 : 0);
+        if (gone) w.Rows = 1; else w.Items["s0"] = 70;
+        if (!sameFrame) f.Tick(0, 0, 0, 0.016);
+        Assert.That((f.Act(PadAct.Confirm), f.Act(PadAct.Lift), w.Did.Count), Is.EqualTo((false, false, 0)));
+        f.Tick(0, 0, 0, 5);
+        Assert.That(f.Act(PadAct.Confirm), Is.False, "one long frame shows nothing");
+        PadWalk.Rest(f);
+        Assert.That(f.Act(PadAct.Confirm), Is.True);
+        Assert.That(w.Take(), Is.EqualTo(new[] { "confirm 2.0" }));
+    }
+
+    /// <summary>The player's own step, tab and roll show another thing at once and take the next press.</summary>
+    /// <summary>What a window shows may come after it: the focus goes there, unless the player has done something meanwhile.</summary>
+    [Test]
+    public void TheFocusGoesToWhatComesAfterTheWindow([Values] bool moved)
+    {
+        var (f, w) = Entered(x => x.Rows = 0);
+        Assert.That(Place(f), Is.EqualTo((Tab, 0)));
+        if (moved) f.Move(1, 0);
+        w.Rows = 10;
+        f.Tick(0, 0, 0, 0.016);
+        Assert.That(Place(f), Is.EqualTo(moved ? (Tab, 1) : (Cell, 0)));
+        if (moved) return;
+        Assert.That(f.Act(PadAct.Confirm), Is.False, "the press was meant for the tab");
+        PadWalk.Rest(f);
+        Assert.That(f.Act(PadAct.Confirm), Is.True);
+    }
+
+    /// <summary>What the player puts down is picked up again at once, also when the slot is empty for a moment in between.</summary>
+    [Test]
+    public void WhatThePlayerPutDownIsNoSurprise([Values(0, 8)] int before, [Values] bool emptied)
+    {
+        var (f, w) = Entered(x => x.Items["s1"] = before);
+        f.Act(PadAct.Lift);
+        f.Move(1, 0);
+        f.Act(PadAct.Confirm);
+        Assert.That(w.Take(), Does.Contain("put s0 s1"));
+        if (emptied) { w.Items["s1"] = 0; f.Refresh(); }
+        (w.Items["s0"], w.Items["s1"]) = (before, 7);
+        f.Refresh();
+        Assert.That(f.Act(PadAct.Lift), Is.True);
+        Assert.That(f.Lifted, Is.EqualTo("s1"));
+        f.Act(PadAct.Cancel);
+        w.Items["s1"] = 9;
+        f.Refresh();
+        Assert.That(f.Act(PadAct.Lift), Is.False, "another thing is");
+    }
+
+    [Test]
+    public void TheWayToAnotherThingWaitsForNothing()
+    {
+        var (f, w) = Entered(q => q.Items["s1"] = 9);
+        f.Move(1, 0);
+        Assert.That(f.Act(PadAct.Confirm), Is.True);
+        w.Tabbed = () => w.Items["s1"] = 10;
+        f.Act(PadAct.TabAfter);
+        Assert.That(f.Act(PadAct.Confirm), Is.True);
+        f.Roll(1);
+        Assert.That(f.Act(PadAct.Confirm), Is.True);
+    }
+
+    /// <summary>A row came in over the focused one: the focus goes down with its quest or letter and the press is still for it.</summary>
+    [Test]
+    public void TheFocusGoesAlongWithARowThatMoves()
+    {
+        var (f, w) = Entered(q => { q.Moves = true; q.Items.Clear(); q.Items["s0"] = 7; });
+        w.Items.Clear();
+        (w.Items["s0"], w.Items["s3"]) = (6, 7);
+        Assert.That(f.Act(PadAct.Confirm), Is.True);
+        Assert.That((Place(f), w.Take()[0]), Is.EqualTo(((Cell, 3), "confirm 2.3")));
+    }
+
+    [Test]
+    public void AWindowThatComesByItselfTakesNoConfirmAtOnce([Values] bool asked)
+    {
+        var (f, _) = Entered();
+        var other = new Fake();
+        f.Enter(other, asked: asked);
+        Assert.That(f.Act(PadAct.Confirm), Is.EqualTo(asked));
+        PadWalk.Rest(f);
+        Assert.That(f.Act(PadAct.Confirm), Is.True);
+    }
+
+    /// <summary>A question comes while an item is carried: the item is back and the question takes its answer.</summary>
+    [Test]
+    public void AQuestionIsAnsweredWithEmptyHands()
+    {
+        var (f, w) = Entered();
+        f.Act(PadAct.Lift);
+        var ask = new Fake { All = true };
+        f.Enter(ask);
+        Assert.That((f.Lifted, w.Take()), Is.EqualTo(((string)null, new[] { "lift s0", "lift -" })).Using<(string, string[])>((a, b) => a.Item1 == b.Item1 && a.Item2.SequenceEqual(b.Item2)));
+        PadWalk.Rest(f);
+        f.Act(PadAct.Confirm);
+        Assert.That(ask.Take(), Is.EqualTo(new[] { "front", "confirm 2.0" }));
+    }
+
     /// <summary>A question comes while the player presses confirm for something else: that press is not its answer.</summary>
     [Test]
     public void AQuestionThatComesByItselfTakesNoAnswerAtOnce()
     {
-        var (f, w) = Entered(q => { q.All = true; q.Shows = "one"; });
+        var (f, w) = (new PadFocus(), new Fake { All = true, Shows = "one" });
+        f.Enter(w);
+        w.Did.Clear();
         Assert.That(f.Act(PadAct.Confirm), Is.False);
         Assert.That(f.Act(PadAct.Cancel), Is.True, "swallowed");
         for (int i = 0; i < 30; i++) f.Tick(0, 0, 0, 0.016);
