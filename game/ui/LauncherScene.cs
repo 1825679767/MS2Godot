@@ -23,7 +23,20 @@ public partial class LauncherScene : Control
 
     // The game's UI fallback font list (UiAssets.Fallback); the launcher drew no client movie, so it borrows neither
     // the movie font nor its art.
-    static readonly string[] FontNames = { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" };
+    static string[] FontNames => TextNode.FontNames;
+    static bool Chinese => GameOptions.StringLanguage == "cn";
+    static string L(string en, string cn) => Chinese ? cn : en;
+    static string Saved(int count) => Chinese || count == 0 ? "" : $"{count} server{(count == 1 ? "" : "s")} saved.";
+    static string Explain(string problem) => !Chinese ? problem : problem switch
+    {
+        "Enter a name." => "请输入服务器名称。",
+        "Enter the address as host:port." or "Use host:port, with one colon." => "请输入地址和端口，例如 127.0.0.1:20001。",
+        "The host is empty." => "请输入主机地址。",
+        "The host cannot contain spaces." => "主机地址不能含有空格。",
+        "The port must be a whole number from 1 to 65535." => "端口应为 1 到 65535 之间的整数。",
+        "That server is no longer in the list." => "这台服务器已被移除。",
+        _ => "无法保存服务器列表，请检查文件权限。"
+    };
 
     static readonly Color Background = new("14181f");
     static readonly Color PanelColor = new("1e242e");
@@ -130,10 +143,9 @@ public partial class LauncherScene : Control
         title.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(30));
         box.AddChild(title);
 
-        var subtitle = Muted("Choose a login server, or play offline. The server list is kept in your user data folder.");
-        box.AddChild(subtitle);
+        if (!Chinese) box.AddChild(Muted("Choose a login server, or play offline. The server list is kept in your user data folder."));
 
-        single = new Button { Text = "Single player" };
+        single = new Button { Text = L("Single player", "离线游玩") };
         single.CustomMinimumSize = new Vector2(0, 42);
         single.Pressed += () => SinglePlayer?.Invoke();
         box.AddChild(single);
@@ -142,18 +154,18 @@ public partial class LauncherScene : Control
 
         var header = new HBoxContainer();
         header.AddThemeConstantOverride("separation", 8);
-        var headerLabel = new Label { Text = "Servers", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var headerLabel = new Label { Text = L("Servers", "服务器"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         headerLabel.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(20));
         header.AddChild(headerLabel);
-        add = new Button { Text = "Add server" };
+        add = new Button { Text = L("Add server", "添加服务器") };
         add.Pressed += OpenAddDialog;
         header.AddChild(add);
-        refresh = new Button { Text = "Refresh" };
+        refresh = new Button { Text = L("Refresh", "刷新") };
         refresh.Pressed += RefreshStatuses;
         header.AddChild(refresh);
         box.AddChild(header);
 
-        empty = Muted("No servers saved yet. Add one with Add server.");
+        empty = Muted(L("No servers saved yet. Add one with Add server.", "暂无服务器"));
         box.AddChild(empty);
 
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 286), SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -166,9 +178,12 @@ public partial class LauncherScene : Control
         summary = Muted("");
         box.AddChild(summary);
 
-        var hint = Muted("Tab: move between controls  ·  Enter: connect or start  ·  Esc: quit");
-        hint.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(14));
-        box.AddChild(hint);
+        if (!Chinese)
+        {
+            var hint = Muted("Tab: move between controls  ·  Enter: connect or start  ·  Esc: quit");
+            hint.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(14));
+            box.AddChild(hint);
+        }
 
         BuildDialog();
     }
@@ -194,18 +209,18 @@ public partial class LauncherScene : Control
         box.AddThemeConstantOverride("separation", 10);
         panel.AddChild(box);
 
-        dialogTitle = new Label { Text = "Add server" };
+        dialogTitle = new Label { Text = L("Add server", "添加服务器") };
         dialogTitle.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(22));
         box.AddChild(dialogTitle);
-        box.AddChild(Muted("The address is the login server, as host:port."));
+        if (!Chinese) box.AddChild(Muted("The address is the login server, as host:port."));
 
-        box.AddChild(new Label { Text = "Name" });
-        nameEdit = new LineEdit { PlaceholderText = "Name" };
+        box.AddChild(new Label { Text = L("Name", "名称") });
+        nameEdit = new LineEdit { PlaceholderText = L("Name", "名称") };
         nameEdit.CustomMinimumSize = new Vector2(0, 38);
         box.AddChild(nameEdit);
 
-        box.AddChild(new Label { Text = "Address" });
-        addressEdit = new LineEdit { PlaceholderText = "host:port" };
+        box.AddChild(new Label { Text = L("Address", "地址") });
+        addressEdit = new LineEdit { PlaceholderText = L("host:port", "主机地址:端口") };
         addressEdit.CustomMinimumSize = new Vector2(0, 38);
         addressEdit.TextSubmitted += _ => OnDialogOk();
         box.AddChild(addressEdit);
@@ -217,9 +232,9 @@ public partial class LauncherScene : Control
         var buttons = new HBoxContainer();
         buttons.Alignment = BoxContainer.AlignmentMode.End;
         buttons.AddThemeConstantOverride("separation", 8);
-        var cancel = new Button { Text = "Cancel" };
+        var cancel = new Button { Text = L("Cancel", "取消") };
         cancel.Pressed += CloseDialog;
-        dialogOk = new Button { Text = "Add" };
+        dialogOk = new Button { Text = L("Add", "添加") };
         dialogOk.Pressed += OnDialogOk;
         buttons.AddChild(cancel);
         buttons.AddChild(dialogOk);
@@ -244,7 +259,7 @@ public partial class LauncherScene : Control
         rows.Clear();
         for (int i = 0; i < store.Count; i++) rows.Add(AddRow(i, store.Entries[i]));
         empty.Visible = store.Count == 0;
-        summary.Text = store.Count == 0 ? "" : $"{store.Count} server{(store.Count == 1 ? "" : "s")} saved.";
+        summary.Text = Saved(store.Count);
         RefreshStatuses();
     }
 
@@ -269,17 +284,17 @@ public partial class LauncherScene : Control
         row.Status.AddThemeColorOverride("font_color", MutedColor);
         box.AddChild(row.Status);
 
-        row.Connect = new Button { Text = "Connect" };
+        row.Connect = new Button { Text = L("Connect", "连接") };
         row.Connect.CustomMinimumSize = new Vector2(92, 34);
         row.Connect.Pressed += () => ConnectPressed(index);
         box.AddChild(row.Connect);
 
-        row.Edit = new Button { Text = "Edit" };
+        row.Edit = new Button { Text = L("Edit", "编辑") };
         row.Edit.CustomMinimumSize = new Vector2(70, 34);
         row.Edit.Pressed += () => OpenEditDialog(index);
         box.AddChild(row.Edit);
 
-        row.Remove = new Button { Text = "Remove" };
+        row.Remove = new Button { Text = L("Remove", "移除") };
         row.Remove.CustomMinimumSize = new Vector2(96, 34);
         row.Remove.Pressed += () => RemovePressed(index);
         box.AddChild(row.Remove);
@@ -298,7 +313,7 @@ public partial class LauncherScene : Control
         if (!store.RemoveAt(index)) return;
         bool saved = store.Save(storePath, out string problem);
         RebuildRows();
-        if (!saved) summary.Text = problem;
+        if (!saved) summary.Text = Explain(problem);
     }
 
     // ---- reachability ------------------------------------------------------------------------------------------------
@@ -311,13 +326,13 @@ public partial class LauncherScene : Control
     {
         int gen = ++generation;
         refresh.Disabled = true;
-        foreach (var row in rows) { row.Status.Text = "checking"; row.Status.AddThemeColorOverride("font_color", MutedColor); }
+        foreach (var row in rows) { row.Status.Text = L("checking", "检测中"); row.Status.AddThemeColorOverride("font_color", MutedColor); }
         var tasks = new List<Task>(rows.Count);
         for (int i = 0; i < rows.Count; i++) tasks.Add(Probe(i, gen));
         await Task.WhenAll(tasks);
         if (gen != generation || !IsInstanceValid(refresh) || !IsInstanceValid(summary)) return;
         refresh.Disabled = false;
-        summary.Text = rows.Count == 0 ? "" : $"{rows.Count} server{(rows.Count == 1 ? "" : "s")} saved.";
+        summary.Text = Saved(rows.Count);
     }
 
     public override void _ExitTree()
@@ -350,7 +365,7 @@ public partial class LauncherScene : Control
         var row = rows[index];
         if (!IsInstanceValid(row.Status)) return;
         // the time of a failed attempt is only how long the timeout ran, so it is shown for a reachable entry alone
-        row.Status.Text = reachable ? "reachable · " + watch.ElapsedMilliseconds + " ms" : "unreachable";
+        row.Status.Text = reachable ? L("reachable · ", "在线 · ") + watch.ElapsedMilliseconds + " ms" : L("unreachable", "离线");
         row.Status.AddThemeColorOverride("font_color", reachable ? ReachableColor : UnreachableColor);
     }
 
@@ -359,8 +374,8 @@ public partial class LauncherScene : Control
     void OpenAddDialog()
     {
         editingIndex = -1;
-        dialogTitle.Text = "Add server";
-        dialogOk.Text = "Add";
+        dialogTitle.Text = L("Add server", "添加服务器");
+        dialogOk.Text = L("Add", "添加");
         nameEdit.Text = "";
         addressEdit.Text = "";
         dialogError.Text = "";
@@ -373,13 +388,13 @@ public partial class LauncherScene : Control
         if (index < 0 || index >= store.Count) return;
         if (Settings.StreamerMode)
         {
-            summary.Text = "Disable Streamer Mode in Options to view or edit saved server addresses.";
+            summary.Text = L("Disable Streamer Mode in Options to view or edit saved server addresses.", "请先在设置中关闭直播模式，再查看或编辑地址。");
             return;
         }
         var entry = store.Entries[index];
         editingIndex = index;
-        dialogTitle.Text = "Edit server";
-        dialogOk.Text = "Save";
+        dialogTitle.Text = L("Edit server", "编辑服务器");
+        dialogOk.Text = L("Save", "保存");
         nameEdit.Text = entry.Name;
         addressEdit.Text = entry.Address;
         dialogError.Text = "";
@@ -400,10 +415,10 @@ public partial class LauncherScene : Control
             : store.Edit(editingIndex, nameEdit.Text, addressEdit.Text, out problem);
         if (!ok)
         {
-            dialogError.Text = problem;             // the dialog stays open with the message
+            dialogError.Text = Explain(problem);
             return;
         }
-        if (!store.Save(storePath, out string saveProblem)) summary.Text = saveProblem;
+        if (!store.Save(storePath, out string saveProblem)) summary.Text = Explain(saveProblem);
         CloseDialog();
         RebuildRows();
         add.GrabFocus();

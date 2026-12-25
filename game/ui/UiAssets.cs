@@ -108,7 +108,7 @@ public sealed class UiAssets
     FontSet Fonts => fontSet ??= fontSets.GetOrCreateValue(Packs);
 
     /// <summary>System font used where the game font has no glyph (and when gfxfontlib is missing).</summary>
-    public SystemFont Fallback => Fonts.Fallback ??= new SystemFont { FontNames = new[] { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" }, Antialiasing = TextServer.FontAntialiasing.Gray };
+    public SystemFont Fallback => Fonts.Fallback ??= new SystemFont { FontNames = TextNode.FontNames, Antialiasing = TextServer.FontAntialiasing.Gray };
 
     /// <summary>The game's UI font for a flash font class such as "$Font_SD_Neo_3", built from the glyph outlines in gfxfontlib. Falls back to a system font.</summary>
     public Font FontFor(string fontClass) => FontFor(fontClass, false);

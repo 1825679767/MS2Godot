@@ -21,7 +21,10 @@ public sealed class BanTextChecker
     }
 
     /// <summary>CheckerLimit: length bounds and the character class rules.</summary>
-    public readonly record struct Limit(int Min, int Max, bool AllowSpace, bool SkipTrimCheck, bool NoCharCheck, bool WideCountsTwice, bool AllowPunct);
+    public readonly record struct Limit(int Min, int Max, bool AllowSpace, bool SkipTrimCheck, bool NoCharCheck, bool WideCountsTwice, bool AllowPunct)
+    {
+        public bool CharacterName { get; init; }
+    }
 
     /// <summary>The client country (DAT_143ab0248) selects the extra letters ScanLimit accepts.</summary>
     public enum Country { Korea = 0, Region1 = 1, Region2 = 2, Region3 = 3 }
@@ -358,6 +361,7 @@ public sealed class BanTextChecker
                 if (limit.AllowPunct && ch is '\'' or '-' or '_' or '.') continue;
                 if (ch is >= '0' and <= '9' or >= 'a' and <= 'z' or >= 'A' and <= 'Z') continue;
                 if ((flags & 1) != 0 && ch >= 0xac00 && ch < 0xd7a4) { if (limit.WideCountsTwice) extra++; continue; }
+                if (limit.CharacterName && ClientCountry == Country.Korea && ch is >= '\u4e00' and <= '\u9fff') { extra++; continue; }
                 if ((flags & 8) != 0 && ch >= 0x4e00 && ch < 0x9faf) { if (limit.WideCountsTwice) extra++; continue; }
                 if ((flags & 2) != 0 && charClass.TryGetValue(ch, out int cls)) { if (cls != 0 && limit.WideCountsTwice) extra++; continue; }
                 if ((flags & 0x10) != 0 && ch is '\u00c4' or '\u00e4' or '\u00d6' or '\u00f6' or '\u00dc' or '\u00fc' or '\u00df') continue;
@@ -428,7 +432,7 @@ public sealed class BanTextChecker
     /// then every table but the UGC one (types 0xdf).
     /// </summary>
     public int CheckCharacterName(string name, out string message, bool shortForm = true) =>
-        Check(name, (Checks)0xdf, new Limit(2, shortForm ? 12 : 24, false, false, false, true, false), out message);
+        Check(name, (Checks)0xdf, new Limit(2, shortForm ? 12 : 24, false, false, false, true, false) { CharacterName = true }, out message);
 
     /// <summary>CBanTextChecker::CheckClubName (commonstringtable.cpp:988): CheckTypes(0xd8, true): the reserved words, the
     /// banned words, the start-with words and the whole banned words; no limit scan.</summary>

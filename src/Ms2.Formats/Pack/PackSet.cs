@@ -21,6 +21,7 @@ public sealed class PackSet : IDisposable
     public string DataDir { get; }
     readonly Dictionary<string, Archive> open = new(StringComparer.OrdinalIgnoreCase);
     readonly object gate = new();
+    readonly Dictionary<string, string> translations = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Values built from this pack set's data, keyed by their <see cref="PackCache{T}"/>; they live as long as the pack set.</summary>
     internal readonly System.Collections.Concurrent.ConcurrentDictionary<object, object> Owned = new(ReferenceEqualityComparer.Instance);
@@ -55,7 +56,23 @@ public sealed class PackSet : IDisposable
         if (ResolveDirectory(dataDir, "Resource") == null)
             throw new DirectoryNotFoundException($"not a client Data folder (no Resource/ in it): {dataDir}");
         DataDir = dataDir;
+        // Only a matching install can opt into the local text pack. Never redirect
+        // item, map, protocol or sound archives when switching data folders.
+        string root = Path.Combine(Path.GetDirectoryName(typeof(PackSet).Assembly.Location) ?? "", "Localization", "KR");
+        string manifest = Path.Combine(root, "Xml.m2h.sha256");
+        if (!File.Exists(manifest) || ResolveFile(dataDir, "Xml.m2h") is not { } header) return;
+        using var stream = File.OpenRead(header);
+        if (!Convert.ToHexString(SHA256.HashData(stream)).Equals(File.ReadAllText(manifest).Trim(), StringComparison.OrdinalIgnoreCase)) return;
+        string locale = Path.Combine(root, "gameoptionlocale.xml");
+        if (!File.Exists(locale) || !File.Exists(Path.Combine(root, "cn", "korflash.xml"))) return;
+        translations.Add("table/gameoptionlocale.xml", locale);
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "cn"), "*.xml"))
+            translations.Add("string/cn/" + Path.GetFileName(file), file);
     }
+
+    string Translation(string archive, string entry) =>
+        translations.Count > 0 && archive.Equals("Xml", StringComparison.OrdinalIgnoreCase)
+            ? translations.GetValueOrDefault(entry.Replace('\\', '/')) : null;
 
     /// <summary>
     /// Resolves a relative file path under <paramref name="root"/>, trying the exact path first and falling back to a
@@ -208,7 +225,9 @@ public sealed class PackSet : IDisposable
             System.Threading.Tasks.Task.Run(() => { try { Get(name); } catch (Exception) { } });
     }
 
-    public IEnumerable<string> List(string archive) => Get(archive).ByName.Keys;
+    public IEnumerable<string> List(string archive) =>
+        translations.Count > 0 && archive.Equals("Xml", StringComparison.OrdinalIgnoreCase)
+            ? Get(archive).ByName.Keys.Union(translations.Keys, StringComparer.OrdinalIgnoreCase) : Get(archive).ByName.Keys;
 
     /// <summary>The index entry of <paramref name="entry"/>, null when the archive has none.</summary>
     internal PackIndex.Entry EntryOf(string archive, string entry)
@@ -225,7 +244,7 @@ public sealed class PackSet : IDisposable
         lock (gate) a.ByName[name] = a.ByName[name] with { BufferFlag = flag };
     }
 
-    public bool Exists(string archive, string entry) => Get(archive).ByName.ContainsKey(entry.Replace('\\', '/'));
+    public bool Exists(string archive, string entry) => Translation(archive, entry) != null || Get(archive).ByName.ContainsKey(entry.Replace('\\', '/'));
 
     /// <summary>The entry, its sizes checked against the archive file. They come from the archive's header file, and in a
     /// damaged or cut-off install can say anything up to 4 GB: no buffer is sized by them before this.</summary>
@@ -245,6 +264,7 @@ public sealed class PackSet : IDisposable
 
     public byte[] Read(string archive, string entry)
     {
+        if (Translation(archive, entry) is { } file) return File.ReadAllBytes(file);
         var e = Find(archive, entry, out var a);
         if (((uint)e.BufferFlag & XorFlag) == XorFlag) return ReadXor(a, e);
         return ReadPlain(a, e);
@@ -256,6 +276,13 @@ public sealed class PackSet : IDisposable
     /// caller may change the bytes. Without it the array is the caller's, as from <see cref="Read"/>.</summary>
     public byte[] ReadRented(string archive, string entry, out int length, out bool rented)
     {
+        if (Translation(archive, entry) is { } file)
+        {
+            var bytes = File.ReadAllBytes(file);
+            length = bytes.Length;
+            rented = false;
+            return bytes;
+        }
         var e = Find(archive, entry, out var a);
         rented = false;
         if (((uint)e.BufferFlag & XorFlag) != XorFlag && e.FileSize > 0 && e.FileSize <= MaxRented && RentPlain(a, e) is { } got)
@@ -314,6 +341,7 @@ public sealed class PackSet : IDisposable
     /// at its end, where <see cref="Read"/> would fall back to the package's reader.</summary>
     public Stream OpenRead(string archive, string entry)
     {
+        if (Translation(archive, entry) is { } file) return File.OpenRead(file);
         var e = Find(archive, entry, out var a);
         if (((uint)e.BufferFlag & XorFlag) != XorFlag && ((uint)e.BufferFlag & ZlibFlag) == ZlibFlag && Decrypted(a, e, out int length, out bool pooled) is { } plain)
             return new InflateStream(plain, length, (long)e.FileSize, pooled);

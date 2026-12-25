@@ -423,7 +423,7 @@ public partial class ShapeNode : Node2D
 /// <summary>A flash text field drawn with a Godot Label. The game font is not loadable here, so a system font stands in.</summary>
 public partial class TextNode : Node2D
 {
-    public static readonly string[] FontNames = { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" };
+    public static readonly string[] FontNames = { "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" };
     public Label Label;
     public Rect2 Bounds;
     public JsonNode Def;

@@ -77,7 +77,7 @@ public partial class LoginScene : Control, ILanguageScene
         Controller.LocaleNameRequired += () =>
         {
             MessageBoxLayer.Ensure(this);
-            MessageBoxQueue.ShowWithCallback("You must log in with a locale account.", 0, (_, _) => { Controller.SelectLocaleName(); return true; });
+            MessageBoxQueue.ShowWithCallback(GameOptions.StringLanguage == "cn" ? "请使用本地账号登录。" : "You must log in with a locale account.", 0, (_, _) => { Controller.SelectLocaleName(); return true; });
         };
         model = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)));
         AddScene();
