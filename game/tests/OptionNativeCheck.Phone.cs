@@ -146,6 +146,7 @@ public partial class OptionNativeDriver
         await Tap("apply");
         await Frames(4);
         Check(!Page.Form.ApplyEnabled, "everything is saved");
+        foreach (var p in Host.Dialog.Pages) if (p.HasChanges() != 0) GD.Print($"option native: page {p.Id} (type {p.Type}, {p.GetType().Name}) reads back other values than it saved");
         await Tap("close");
         await Seconds(.6);
         Check(View.Movie == null, "the close button closes it");
@@ -216,12 +217,11 @@ public partial class OptionNativeDriver
         // a list with a number of its own beside it: the number shows when the last choice is taken
         foreach (var sheet in Page.Form.Groups.SelectMany(g => g.Sheets).ToArray())
         {
-            if (!Page.Form.Reachable(sheet)) continue;
+            if (!Page.Form.Reachable(sheet) || !Page.Form.Open(sheet)) continue;      // a page has its rows once it was opened
+            Page.Settle();
             var all = sheet.Rows;
             int i = Enumerable.Range(0, Math.Max(0, all.Count - 1)).FirstOrDefault(n => all[n].Kind == OptionKind.Drop && all[n].Takes && all[n + 1].Kind == OptionKind.Input, -1);
             if (i < 0) continue;
-            Page.Form.Open(sheet);
-            Page.Settle();
             if (Page.Rows.Find("list " + all[i].Name) == null) continue;
             await Tap("list " + all[i].Name);
             Page.Popup.List?.Scroll.Jump(int.MaxValue);

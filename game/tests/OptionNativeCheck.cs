@@ -15,9 +15,11 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/option_native.tscn, with --options-file; args after `--`: --part pages|phone, --window-ui=native|classic,
+/// Display check (res://tests/option_native.tscn, with --options-file; args after `--`: --part pages|align|phone, --plant UNITS, --window-ui=native|classic,
 /// --size WxH, --text PERCENT, --shot-dir DIR): the options window of a HudScene without a session.
 /// pages: every page opens and is drawn, from its top to its end; with --shot-dir a picture of each view.
+/// align: where the texts of the native window stand, measured by their pixels at three interface sizes; with --plant every place it
+/// measures at is moved, and it must fail.
 /// phone: the same in the layout for a phone (its density and safe edges from MS2_TOUCH_DPI and MS2_TOUCH_SAFE), taken through what
 /// fingers do there. Each picture is measured (<see cref="PhoneMeasure"/>): what is not in the middle, not in line, cut, too near or
 /// too small fails the check by its name.
@@ -97,6 +99,7 @@ public partial class OptionNativeDriver : Node
         {
             if (args[i] == "--shot-dir") shotDir = args[i + 1];
             if (args[i] == "--part") part = args[i + 1];
+            if (args[i] == "--plant") plant = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
         }
         if (shotDir != null) DirAccess.MakeDirRecursiveAbsolute(shotDir);
         _ = Guarded();
@@ -110,7 +113,7 @@ public partial class OptionNativeDriver : Node
             hud = GetTree().CurrentScene as HudScene;
             Check(hud != null, "the HUD is up");
             await Frames(60);
-            if (hud != null) await (part switch { "pages" => Pages(), "phone" => Phone(), _ => throw new ArgumentException("no part " + part) });
+            if (hud != null) await (part switch { "pages" => Pages(), "phone" => Phone(), "align" => Align(), _ => throw new ArgumentException("no part " + part) });
         }
         catch (Exception e) { Check(false, e.ToString()); }
         GD.Print($"option native {part}: " + (fails.Count == 0 ? "OK" : $"FAIL {fails.Count}"));

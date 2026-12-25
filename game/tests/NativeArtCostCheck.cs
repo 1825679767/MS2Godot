@@ -42,6 +42,7 @@ public partial class NativeArtCostCheck : Node
         ("storage cube", StoreCanvas.CubeMovie, StoreCanvas.AskCube, 560),
         ("shop", ShopCanvas.Movie, ShopCanvas.Ask, 4900),
         ("quest journal", QuestCanvas.Movie, QuestCanvas.Ask, 1350),
+        ("options", OptionCanvas.Movie, OptionCanvas.Ask, 1120),
         ("world map", WorldMapCanvas.Movie, WorldMapCanvas.Ask, 3900),
         ("phone world map", WorldMapCanvas.Movie, PhoneMapCanvas.Ask, 1950),
         ("quest tracker", QuestGuideCanvas.Movie, QuestGuideCanvas.Ask, 600),
