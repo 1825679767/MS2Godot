@@ -125,6 +125,15 @@ public sealed partial class RemoteLayer
             if (h.Add.User.User.Name == name) { TakeHeld(h); return; }
     }
 
+    /// <summary>A player of that name has come into the field and is not shown yet: its add is queued or held.</summary>
+    public bool AwaitsDress(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        foreach (var h in heldUsers.Values) if (h.Add.User.User.Name == name) return true;
+        foreach (var ev in Tracker.Events) if (ev is UserAddedEvent u && u.User.User?.Name == name) return true;
+        return false;
+    }
+
     readonly Dictionary<UserAddedEvent, EquipApplier.GearPrep> gearPreps = new(ReferenceEqualityComparer.Instance);
     int mainThread;
 

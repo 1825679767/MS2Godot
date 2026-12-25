@@ -182,6 +182,7 @@ public partial class RemoteGearPrepCheck : Node3D
         await Frame(); await Frame();
         bool drained = layer.Tracker.Events.IsEmpty, held = layer.HeldUsers == 1 && !layer.HasUser(80);
         Check(drained, "events behind a not-ready add did not drain");
+        Check(layer.AwaitsDress("r80") && !layer.AwaitsDress("r10") && !layer.AwaitsDress("r999"), "the names a chat line waits for: the held player only");
         Check(held, $"a not-ready add was not held: held {layer.HeldUsers}, shown {layer.HasUser(80)}");
         Check(layer.InBattle(10), "player 10's battle stance behind a not-ready add was not applied");
         // whether a held player is dead: its add's health, then what the packets behind it change
@@ -205,7 +206,9 @@ public partial class RemoteGearPrepCheck : Node3D
         Check(!layer.HasUser(91), "player 91 is not held any more");
         RemoteLayer.GearPrepPaused = false;
         await Settle(layer);
+        Check(layer.HasUser(91) && layer.PcDead(91) == heldDead, $"player 91: dead {heldDead} while held, {layer.PcDead(91)} once dressed");
         Check(layer.HasUser(80), "player 80 was not shown once its prep was ready");
+        Check(!layer.AwaitsDress("r80"), "player 80 still waits for its body after the dress");
         Check(layer.InBattle(80), "player 80's own battle stance (held behind its add) was not applied after the dress");
         Check(RemoteLayer.GearForcedTakes == forced0, $"player 80 was dressed by force ({RemoteLayer.GearForcedTakes - forced0}), not when ready");
         GD.Print($"remote gear prep: held add: queue drained {drained}, held {held}, player 10 in battle {layer.InBattle(10)}, player 80 shown {layer.HasUser(80)} in battle {layer.InBattle(80)}");

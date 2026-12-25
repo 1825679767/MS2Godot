@@ -2021,6 +2021,8 @@ public partial class LiveSession : Node
     public IEnumerable<RemoteLayer.Pc> FieldPcs => remote?.Pcs ?? Enumerable.Empty<RemoteLayer.Pc>();
     /// <summary><see cref="FieldPcs"/> without the iterator (the chat balloons ask every frame).</summary>
     public RemoteLayer.PcWalk FieldPcsNow => remote?.PcsNow ?? default;
+    /// <summary><see cref="RemoteLayer.AwaitsDress"/>: a player of that name is here and its body still comes.</summary>
+    public bool AwaitsDress(string name) => remote?.AwaitsDress(name) ?? false;
     /// <summary>The other pcs the field shows now, as the minimap's proxies read them.</summary>
     public IEnumerable<RemoteLayer.ShownPc> ShownPcs => remote?.ShownPcs ?? Enumerable.Empty<RemoteLayer.ShownPc>();
     /// <summary>Adds the other pcs' roots (field space) to the list: <see cref="RemoteLayer.AddPcPositions"/>.</summary>
