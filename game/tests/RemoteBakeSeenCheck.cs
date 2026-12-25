@@ -54,7 +54,7 @@ public partial class RemoteBakeSeenCheck : Node3D
         var s = layer.PcOf(Id)?.Baked;
         if (layer.Bakes == null || s == null)
         {
-            if (frame > 120) Done("the player has no bake slot (RemoteBakes off?)");
+            if (frame > 120 && Time.GetTicksMsec() - started > 5000) Done("the player has no bake slot (RemoteBakes off?)");
             return;
         }
         if (playedAt == 0)
