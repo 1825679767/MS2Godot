@@ -39,7 +39,7 @@ public partial class GameMenuTests
         Assert.That(t.UnknownNames, Is.Empty);
     }
 
-    /// <summary>The Korean table shows the mentoring entry only while a mentoring event runs; the global RegisterGameEvents
+    /// <summary>The Korean table shows the mentoring entry only while a mentoring event runs; the global RegisterDefs
     /// (@0x1406ea5c0 in its exe) sets no such condition.</summary>
     [Test]
     public void TheMentoringEntryNeedsItsEventInKoreaOnly()
