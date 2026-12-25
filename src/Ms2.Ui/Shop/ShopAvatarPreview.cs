@@ -55,6 +55,19 @@ public sealed class ShopAvatarPreview
     /// TryOnItem could make none).</summary>
     Item preview;
 
+    /// <summary>
+    /// The global client's list: InitWithItem (0x140711b30) and TryOnItem (0x140714610) only add the preview item, where the Korean client
+    /// replaces the one of its slot (AddWornItem). The earlier item stays in the list, so it can't be tried on again (IsItemWorn), but is
+    /// off the avatar (UIAvatarPC::UnequipSlot, <see cref="IsOffAvatar"/>) until the avatar is made again. For the item shop's avatar
+    /// (UIShopDialog::PreviewGachaItem) only: the merat market's is no ItemPreview.
+    /// </summary>
+    public bool KeepsEarlierItems;
+    /// <summary>The uids of the list items a later item of the same slot took off the avatar.</summary>
+    readonly HashSet<long> offAvatar = new();
+
+    /// <summary>A list item a later one of its slot took off the avatar (<see cref="KeepsEarlierItems"/>).</summary>
+    public bool IsOffAvatar(Item item) => item != null && offAvatar.Contains(item.Uid);
+
     /// <summary>The player's gender (the PC the avatar is a copy of).</summary>
     public Func<int> Gender = () => 1;
     /// <summary>The player's job group (ResolvePackage's matched items).</summary>
@@ -134,6 +147,7 @@ public sealed class ShopAvatarPreview
     {
         items.Clear();
         packages.Clear();
+        offAvatar.Clear();
         stripped.Clear();                    // CreatePcAvatar: the copy of the player starts again
         if (source != null)
             foreach (var item in source)
@@ -142,6 +156,7 @@ public sealed class ShopAvatarPreview
                 var shown = CreatePreviewItem(item);
                 if (shown == null || !shown.Data.IsGenderAllowed(Gender())) continue;
                 shown.Uid = nextUid++;
+                if (KeepsEarlierItems) TakeSlot(shown);
                 items.Add(shown);
                 KeepPackage(shown, Resolve(shown.Data));     // the avatar load's ResolvePackage per list item
                 preview = shown;
@@ -251,6 +266,7 @@ public sealed class ShopAvatarPreview
     {
         items.Clear();
         packages.Clear();
+        offAvatar.Clear();
         stripped.Clear();
         var package = Resolve(item?.Data);
         if (item?.Data != null) data = package?.Data ?? item.Data;
@@ -260,12 +276,27 @@ public sealed class ShopAvatarPreview
         return preview != null;
     }
 
-    /// <summary>ItemPreview::AddWornItem (@0x140d3fea0): the item of the same slot (FUN_140526c30) leaves the list, then the item is added.</summary>
+    /// <summary>ItemPreview::AddWornItem (@0x140d3fea0): the item of the same slot (FUN_140526c30) leaves the list, then the item is added.
+    /// The global client only adds it (<see cref="KeepsEarlierItems"/>).</summary>
     void AddWornItem(Item item)
     {
+        if (KeepsEarlierItems)
+        {
+            TakeSlot(item);
+            items.Add(item);
+            return;
+        }
         int at = items.FindIndex(i => i.Slot == item.Slot);
         if (at >= 0) { packages.Remove(items[at].Uid); items.RemoveAt(at); }
         items.Add(item);
+    }
+
+    /// <summary>The list's items of the slot <paramref name="item"/> goes on leave the avatar.</summary>
+    void TakeSlot(Item item)
+    {
+        if (item.Slot == 0) return;
+        foreach (var i in items)
+            if (i.Slot == item.Slot) offAvatar.Add(i.Uid);
     }
 
     /// <summary>ItemPreview::ResetAvatarOutfit (@0x140d3f9a0, onClickUnequipAll): ClearPreview, the pose again, ResetCamera, m_items cleared.
@@ -277,6 +308,7 @@ public sealed class ShopAvatarPreview
             foreach (int s in CoveredSlots(item)) stripped.Add(s);
         items.Clear();
         packages.Clear();
+        offAvatar.Clear();
         CameraReset?.Invoke();
         Changed?.Invoke();
     }
@@ -287,6 +319,7 @@ public sealed class ShopAvatarPreview
     {
         items.Clear();
         packages.Clear();
+        offAvatar.Clear();
         stripped.Clear();
         CameraReset?.Invoke();
         Changed?.Invoke();
@@ -305,14 +338,26 @@ public sealed class ShopAvatarPreview
         if (at < 0) return false;
         newAvatar = !items[at].Data.IsEquip;
         packages.Remove(uid);
+        offAvatar.Remove(uid);
         items.RemoveAt(at);
         if (newAvatar)
         {
             stripped.Clear();
+            RestackItems();
             if (items.Count > 0) preview = items[^1];
         }
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>The new avatar puts the list's items on one after the other: the last one of a slot is the one it wears.</summary>
+    void RestackItems()
+    {
+        offAvatar.Clear();
+        if (!KeepsEarlierItems) return;
+        for (int i = 0; i < items.Count; i++)
+            for (int k = i + 1; k < items.Count; k++)
+                if (items[i].Slot != 0 && items[i].Slot == items[k].Slot) { offAvatar.Add(items[i].Uid); break; }
     }
 
     /// <summary><see cref="Unequip(long, out bool)"/> without the rebuild flag.</summary>
@@ -388,13 +433,15 @@ public sealed class ShopAvatarPreview
         var tint = ColoringColour();
         var covered = new HashSet<int>(stripped);
         foreach (var item in items)
-            foreach (int s in CoveredSlots(item)) covered.Add(s);
+            if (!offAvatar.Contains(item.Uid))
+                foreach (int s in CoveredSlots(item)) covered.Add(s);
         var worn = new List<EquipItem>(own?.Count ?? 0);
         if (own != null)
             foreach (var e in own)
                 if (!covered.Contains((int)e.Slot)) worn.Add(e);
         foreach (var item in items)
         {
+            if (offAvatar.Contains(item.Uid)) continue;
             if (PackageOf(item) is { } package)
             {
                 // UIAvatarPC::FUN_1418bb3f0 (uiavatarbase.cpp:1108-1140): a new item of each (rarity 1) on its slot (FUN_140523c40),

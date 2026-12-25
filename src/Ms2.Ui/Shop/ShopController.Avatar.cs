@@ -26,6 +26,10 @@ public sealed partial class ShopController
     /// <summary>The weapon filter of the player now (<see cref="ShopAvatarPreview.WeaponFilter"/>), for the packages the avatar tries on.</summary>
     public Func<MeratWeaponFilter> WeaponFilter = () => default;
 
+    /// <summary>GetRegion (localepath.cpp:394, the data's region): the global client's avatar keeps the earlier items of a slot in its list
+    /// (<see cref="ShopAvatarPreview.KeepsEarlierItems"/>).</summary>
+    public Func<int> Region = () => 0;
+
     /// <summary>UIAvatarPC::vfunc_1's CLimitCharRotate; null: no limit.</summary>
     public AvatarRotateLimit RotateLimit;
 
@@ -50,7 +54,7 @@ public sealed partial class ShopController
     {
         // the client makes the preview only while there is none (uishopdialog.cpp:888, m_spPreview == 0)
         if (Preview != null || info.ShopType != 4 || shop == null || !Model.HasLocalPlayer) return;
-        Preview = new ShopAvatarPreview(Model.Tables.ItemModels, Model.Tables) { Gender = () => Pc.Gender, Job = () => Pc.JobGroup, Now = ServerTime, WeaponFilter = WeaponFilter };
+        Preview = new ShopAvatarPreview(Model.Tables.ItemModels, Model.Tables) { Gender = () => Pc.Gender, Job = () => Pc.JobGroup, Now = ServerTime, WeaponFilter = WeaponFilter, KeepsEarlierItems = Region() == 2 };
         Preview.Changed += OnPreviewChanged;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         Preview.CameraReset += Avatar.ResetCamera;

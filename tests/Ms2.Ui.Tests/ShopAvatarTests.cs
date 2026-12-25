@@ -98,6 +98,69 @@ public class ShopAvatarTests
         }
     }
 
+    /// <summary>Items of one slot the avatar can wear, the first ones of the caps' ids.</summary>
+    static List<Item> OfOneSlot(UiModel model, ShopAvatarPreview p, int count)
+    {
+        var found = new List<Item>();
+        for (int id = 11300001; id < 11301000 && found.Count < count; id++)
+            if (Make(model, id) is { Data: { } d } item && p.IsDressed(d) && d.IsGenderAllowed(1) && p.SlotOf(d) != 0
+                && (found.Count == 0 || p.SlotOf(d) == p.SlotOf(found[0].Data))) found.Add(item);
+        Assert.That(found, Has.Count.EqualTo(count), "the data has caps to change between");
+        return found;
+    }
+
+    [Test]
+    [GameData]
+    public void TheGlobalListKeepsTheEarlierItemOfASlotButTheAvatarWearsTheLast()
+    {
+        Packs();
+        var model = NewModel();
+        var p = NewPreview(model);
+        p.KeepsEarlierItems = true;
+        var caps = OfOneSlot(model, p, 3);
+        var own = new List<EquipItem> { Own(111, p.SlotOf(caps[0].Data)) };
+        int[] List() => p.Items.Select(i => i.ItemId).ToArray();
+        int[] Worn() => p.Dress(own, null).Select(e => e.Id).ToArray();
+
+        foreach (var cap in caps) Assert.That(p.TryOnItem(cap), Is.True);
+        Assert.That(List(), Is.EqualTo(caps.Select(i => i.ItemId)), "TryOnItem only adds to the list");
+        Assert.That(Worn(), Is.EqualTo(new[] { caps[2].ItemId }), "one item on a slot: the last");
+        Assert.That(p.TryOnItem(caps[0]), Is.False, "IsItemWorn: the earlier item is still in the list");
+        Assert.That(Worn(), Is.EqualTo(new[] { caps[2].ItemId }));
+
+        // OnUnEquip of an equipment item: the slot goes back to the player's own, not to the item before
+        Assert.That(p.Unequip(p.Items[^1].Uid, out bool newAvatar), Is.True);
+        Assert.That(newAvatar, Is.False);
+        Assert.That(List(), Is.EqualTo(new[] { caps[0].ItemId, caps[1].ItemId }));
+        Assert.That(Worn(), Is.EqualTo(new[] { 111 }));
+
+        p.ShowMyEquip();
+        Assert.That(p.TryOnItem(caps[0]), Is.True, "an empty list takes it again");
+        Assert.That(Worn(), Is.EqualTo(new[] { caps[0].ItemId }));
+
+        // a new avatar puts the whole list on, one after the other
+        p.InitWithItems(caps);
+        Assert.That(List(), Is.EqualTo(caps.Select(i => i.ItemId)));
+        Assert.That(Worn(), Is.EqualTo(new[] { caps[2].ItemId }));
+
+        // the Korean list: the item of the slot is replaced, and can be put on again
+        var korean = NewPreview(model);
+        Assert.That(korean.TryOnItem(caps[0]) && korean.TryOnItem(caps[1]), Is.True);
+        Assert.That(korean.Items.Select(i => i.ItemId), Is.EqualTo(new[] { caps[1].ItemId }));
+        Assert.That(korean.TryOnItem(caps[0]), Is.True);
+    }
+
+    [TestCase(0, false)]
+    [TestCase(2, true)]
+    [GameData]
+    public void TheShopsAvatarKeepsEarlierItemsOnTheGlobalDataOnly(int region, bool keeps)
+    {
+        Packs();
+        var (_, c) = LoadGacha(NewModel(), true, region);
+        Assert.That(c.Preview.KeepsEarlierItems, Is.EqualTo(keeps));
+        c.Close();
+    }
+
     [Test]
     [GameData]
     public void DressPutsThePreviewItemsOverTheOwnItemsOfTheSlotsTheyCover()
@@ -421,10 +484,10 @@ public class ShopAvatarTests
         Assert.That(dressedOnly + both, Is.GreaterThan(0), "the data has packages of equipment");
     }
 
-    static (UiHost, ShopController) LoadGacha(UiModel model, bool main)
+    static (UiHost, ShopController) LoadGacha(UiModel model, bool main, int region = 0)
     {
         int shopId = model.Tables.GachaBoxes.ShopIds().First();
-        var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()), ItemCount = (_, _) => 5 };
+        var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()), ItemCount = (_, _) => 5, Region = () => region };
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');
