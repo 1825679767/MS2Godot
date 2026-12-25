@@ -21,8 +21,10 @@ public partial class OptionNativeDriver
     async Task Seconds(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
     Vector2 At(Vector2 pixel) => GetWindow().GetFinalTransform().AffineInverse() * pixel;
 
+    bool held;      // a finger is on the screen: the page counts how long as long as it is
     async Task Finger(Vector2 pixel, bool down)
     {
+        held = down;
         Input.ParseInputEvent(new InputEventScreenTouch { Index = 0, Position = pixel, Pressed = down });
         await Frames(2);
     }
@@ -67,12 +69,13 @@ public partial class OptionNativeDriver
     async Task Look(string name)
     {
         await Seconds(.15);
-        for (int i = 0; i < 300 && Page.Counting && Page.Note.Hidden; i++) await Frames(1);
+        for (int i = 0; i < 300 && !held && Page.Counting && Page.Note.Hidden; i++) await Frames(1);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
         Save(image, $"{++shot:00}-{name}");
+        ulong t = Time.GetTicksMsec();
         var c = PhoneMeasure.Of(Page, Canvas.Set.Ink, Canvas.Set.Art, image);
-        GD.Print($"option native {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
+        GD.Print($"option native {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults, measured in {Time.GetTicksMsec() - t} ms");
         foreach (var f in c.Faults) Check(false, $"{name}: {f}");
     }
 
@@ -104,6 +107,8 @@ public partial class OptionNativeDriver
 
     async Task Walk()
     {
+        for (int i = 0; i < 6000 && (!PhoneUi.Made || PhoneUi.Working); i++) await Frames(1);
+        Check(PhoneUi.Made && !PhoneUi.Working, "the pictures of the phone windows are made before one opens");
         await OpenPage();
         if (Page == null) return;
         foreach (var name in Canvas.Set.Art.Missing) Check(false, "no picture for " + name);
@@ -148,8 +153,19 @@ public partial class OptionNativeDriver
         var after = ScreenMode.PixelSize(GetWindow());
         Check((int)after.X == Wanted.X && (int)after.Y == Wanted.Y, $"Apply leaves the screen alone: {after}, not {Wanted}");
         foreach (var p in Host.Dialog.Pages) if (p.HasChanges() != 0) GD.Print($"option native: page {p.Id} (type {p.Type}, {p.GetType().Name}) reads back other values than it saved");
+        await Idle("phone");
         await Tap("close");
         Check(await Until(() => View.Movie == null, 300), "the close button closes it");
+        await Frames(10);
+        var first = Kept();
+        for (int i = 0; i < 3; i++)
+        {
+            await OpenPage();
+            Host.Movie.Close();
+            Check(await Until(() => View.Movie == null, 300), "the dialog closes");
+            await Frames(10);
+        }
+        Freed("phone", first, Kept(), 3);
         await OpenPage();
         Settings.OriginalInventory = true;
         await Seconds(1);
@@ -202,12 +218,12 @@ public partial class OptionNativeDriver
             Check(Row("m_touchSize").Value == Row("m_touchSize").Max, "a finger that goes sideways slides");
         }
 
-        if (Middle("m_touchLeftHanded") is { } held)
+        if (Middle("m_touchLeftHanded") is { } row)
         {
-            last = held;
-            await Finger(held, true);
+            last = row;
+            await Finger(row, true);
             await Seconds(1);
-            await Finger(held, false);
+            await Finger(row, false);
             Check(!Page.Popup.Hidden, "a finger held on a row asks for its default");
             await Look("default");
             await Tap("no");

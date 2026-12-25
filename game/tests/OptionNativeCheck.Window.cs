@@ -186,11 +186,45 @@ public partial class OptionNativeDriver
 
     void Ask() => typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { 0 });
 
+    static (double Textures, double Objects, double Resources) Kept() => (RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed) / 1048576.0,
+        Performance.GetMonitor(Performance.Monitor.ObjectNodeCount), Performance.GetMonitor(Performance.Monitor.ObjectResourceCount));
+
+    /// <summary>What windows closed again leave behind: no picture, no node.</summary>
+    void Freed(string which, (double Textures, double Objects, double Resources) first, (double Textures, double Objects, double Resources) last, int times)
+    {
+        GD.Print($"   {which}, opened and closed {times} times more: textures {last.Textures - first.Textures:+0.0;-0.0;0} MB, nodes {last.Objects - first.Objects:+0;-0;0}, resources {last.Resources - first.Resources:+0;-0;0}");
+        Check(last.Textures - first.Textures < 2, $"{which}: closed windows keep {last.Textures - first.Textures:0.0} MB of textures");
+        Check(last.Objects - first.Objects < times, $"{which}: closed windows keep {last.Objects - first.Objects} nodes");
+    }
+
+    /// <summary>An open window nobody touches: its frames allocate nothing, and what it adds to the frame's draw calls.</summary>
+    async Task Idle(string which)
+    {
+        await Seconds(1);
+        double with = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+        if (View.Movie.View.Native is Node canvas)
+        {
+            for (int i = 0; i < 60; i++) canvas._Process(1 / 60.0);
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 600; i++) canvas._Process(1 / 60.0);
+            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            GD.Print($"   {which}: 600 idle frames allocate {bytes} B");
+            Check(bytes <= 600 * 48, $"{which}: 600 idle frames of the open window allocate {bytes} B");
+        }
+        View.Movie.Visible = false;
+        await Frames(4);
+        double without = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+        View.Movie.Visible = true;
+        await Frames(4);
+        GD.Print($"   {which}: {with - without:0} draw calls of its own ({with:0} with it, {without:0} without)");
+    }
+
     async Task Cost(bool movie)
     {
         Settings.OriginalInventory = movie;
         var ms = new double[10];
         var kb = new long[10];
+        var kept = new (double Textures, double Objects, double Resources)[10];
         for (int i = 0; i < ms.Length; i++)
         {
             await Seconds(.2);
@@ -200,9 +234,13 @@ public partial class OptionNativeDriver
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             (ms[i], kb[i]) = (watch.Elapsed.TotalMilliseconds, (GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024);
             await Frames(20);
+            if (i == ms.Length - 1) await Idle(movie ? "original" : "native");
             Host.Movie.Close();
             Check(await Until(() => View.Movie == null, 300), "the dialog closes");
+            await Frames(10);
+            kept[i] = Kept();
         }
+        Freed(movie ? "original" : "native", kept[1], kept[^1], ms.Length - 2);
         var again = ms[1..];
         Array.Sort(again);
         GD.Print($"   cost {(movie ? "original" : "native")}: {ms[0]:0.0} ms and {kb[0]} KB first, then {again[again.Length / 2]:0.0} ms (at most {again[^1]:0.0}), {kb[^1]} KB, up to the drawn frame");
