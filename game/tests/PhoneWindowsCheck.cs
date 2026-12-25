@@ -953,6 +953,7 @@ public partial class PhoneWindowsDriver : Node
             ("the bag", () => Call("OpenInventory")), ("the shop", () => Call("OpenShop")), ("the bank", OpenBank),
             ("the enchant window", () => Call("OpenItemEnchantShot")), ("the skills", () => Call("OpenSkillBook")),
             ("the quests", () => Call("ToggleQuestLog")), ("the map", () => Call("ToggleWorldMap")), ("the player menu", OpenMenu),
+            ("the mailbox", () => Call("ToggleMail")), ("the letter page", () => Call("OpenMailSendShot")),
         })
         {
             open();

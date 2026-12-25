@@ -15,6 +15,9 @@ public static class TokenCurrency
         0xf => ("export_common_icon_star_point", -6), _ => ("export_common_icon_meso_market_token", -4),
     };
 
+    /// <summary>The signs of all token currencies, as the texts name them.</summary>
+    public static readonly string[] Signs = { Icon(4).Icon, Icon(5).Icon, Icon(6).Icon, Icon(7).Icon, Icon(0xc).Icon, Icon(0xd).Icon, Icon(0xe).Icon, Icon(0xf).Icon, Icon(0x10).Icon };
+
     /// <summary>FUN_141900120(currency, icon false, newline false): the grouped amount, " / cap" after it when the cap is
     /// not 0; "" for a currency without a cap row.</summary>
     public static string AmountText(UiModel model, int currency)

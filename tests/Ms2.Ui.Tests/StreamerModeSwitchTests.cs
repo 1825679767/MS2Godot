@@ -102,7 +102,7 @@ public class StreamerModeSwitchTests
         string label = StreamerMode.LobbyCharacterName(First, 1, true);
         var c = new MailSendDialogController { FormatId = (id, a) => id == 0x805 ? "Re: " + a[0] : "<br>-----<br>From: " + a[0] + "<br>" + a[3], Names = () => new[] { First } };
         MailSendRequest sent = null;
-        c.Send = p => sent = (MailSendRequest)p;
+        c.Send = p => { sent = (MailSendRequest)p; c.OnMailError(2); };   // refused at once: the next one may go
         c.SetReplyMail(new MailInfo { Kind = 1, Id = 5, Sender = First, Title = "Hi", Content = "How are you", SentTime = 77 });
         var h = Load(c, model);
         string typed = label + " & " + label + "2 <b>\n";
