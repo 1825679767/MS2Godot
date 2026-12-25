@@ -50,9 +50,19 @@ public sealed class GameMenuController : UiController
         string shown = table.Find(table.FindTopId(def.Id))?.Name ?? element;
         var v = node.Host.Invoke(node.Target, "getChildObjectPos", shown, element);
         if (v is not AsObject o) return new Ms2.Ui.Guide.GuideMenuMoved(Fail: true, 0, 0, 0);
-        return new Ms2.Ui.Guide.GuideMenuMoved(Fail: false,
-            Rt.ToNumber(node.Host.Get(o, "x")), Rt.ToNumber(node.Host.Get(o, "y")),
-            Rt.ToNumber(node.Host.Get(o, "width")) / 2);
+        double x = Rt.ToNumber(node.Host.Get(o, "x")), y = Rt.ToNumber(node.Host.Get(o, "y")), half = Rt.ToNumber(node.Host.Get(o, "width")) / 2;
+        // ours: the touch controls draw the group's icon larger, not its list, and the movie counts the way from the icon to the
+        // list in the icon's own units
+        if (node.Child(shown) is Ms2.Ui.Guide.GuideObjectNode { Scale: > 0 and not 1, Target: AsDisplayObject icon } group
+            && group.Child("m_button") is Ms2.Ui.Guide.GuideObjectNode button
+            && node.Host.GetSlot(button.Target, "_dropdownRef") is AsDisplayObject { Parent: { } above } list)
+        {
+            var (gx, gy) = above.LocalToGlobal(list.Matrix.Tx, list.Matrix.Ty);
+            var (ix, iy) = icon.GlobalToLocal(gx, gy);
+            x += ix * (icon.Matrix.A - 1);
+            y += iy * (icon.Matrix.D - 1);
+        }
+        return new Ms2.Ui.Guide.GuideMenuMoved(Fail: false, x, y, half);
     }
     /// <summary>CGameMenuItem::IsVisible for an item with a filter (@0x140cf0bf0): a running game event by id or type, the
     /// attendance dialogs' active events, the current season. The HUD sets it; without it a filtered item is hidden.</summary>
