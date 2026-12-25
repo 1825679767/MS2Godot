@@ -4,7 +4,8 @@ namespace Ms2.Ui.Hud;
 
 /// <summary>What of a guild window changed since it was last drawn.</summary>
 [Flags]
-public enum GuildDirty { None = 0, Frame = 1, Page = 2, List = 4, Popup = 8, Time = 16, All = 31 }
+/// <remarks><see cref="Look"/>: only what the mouse is on; every part is where it was.</remarks>
+public enum GuildDirty { None = 0, Frame = 1, Page = 2, List = 4, Popup = 8, Time = 16, Look = 32, All = 63 }
 
 /// <summary>The small windows over the guild window; one is open at a time.</summary>
 public enum GuildPopup { None, Grades, MemberGrade, Donate, Propensity, Mail, Gift }
@@ -35,7 +36,7 @@ public abstract class GuildWindowState : IGuildWindow
     public Action<bool> VsGamePicked { get; set; }
     /// <summary>An item slot's members from the controller; false = no item.</summary>
     public Func<string, List<(string, object)>, bool> SlotMembers;
-    /// <summary>What a storage slot ("GuildStorage.0", ...) holds: the item, its rank, how many and its name.</summary>
+    /// <summary>What a storage slot ("GuildDialog_storageItems.0", ...) holds: the item, its rank, how many and its name.</summary>
     public Func<string, (int Id, int Rank, int Count, string Name)?> StorageItem = static _ => null;
     public Func<UiHost, AsObject> Opening;
     /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>).</summary>
@@ -64,8 +65,9 @@ public abstract class GuildWindowState : IGuildWindow
     protected virtual void PopupChanged() { }
     /// <summary>The rows of the open page are other ones.</summary>
     protected virtual void RowsChanged() { }
-    /// <summary>The letter was sent, or a new one begins: its two fields are empty.</summary>
-    protected virtual void MailCleared() { }
+    /// <summary>The typed fields of the small window on show have other texts or other places.</summary>
+    public Action FieldsDue = static () => { };
+    void ClearMail() { Mail = ("", ""); FieldsDue(); }
 
     void Tell(string callback, params object[] args) => Report(callback, args);
 
@@ -177,7 +179,7 @@ public abstract class GuildWindowState : IGuildWindow
             case "setAcceptMemberCount": SetAsking(Int(a, 0)); break;
             case "showDonatePopup": OpenDonate(Int(a, 0), Int(a, 1), Str(a, 2)); break;
             case "showPropensity": OpenPropensity(Int(a, 0), Int(a, 1), Flag(a, 2)); break;
-            case "closeSendMailPopup": MailCleared(); if (Popup == GuildPopup.Mail) ClosePopup(); break;
+            case "closeSendMailPopup": ClearMail(); if (Popup == GuildPopup.Mail) ClosePopup(); break;
         }
     }
 
@@ -221,7 +223,7 @@ public abstract class GuildWindowState : IGuildWindow
             case "setPreviewImage": SetText(s, "m_housePreviewImage", Str(a, 0)); break;
             case "setNpc": Npcs = GuildRows.Of(At(a, 0), GuildRows.Npc); Rows(s); break;
             case "setHistory": Raids = GuildRows.Of(At(a, 0), GuildRows.Raid); Rows(s); break;
-            case "initItemData": Rows(s); break;
+            case "initItemData": KeepSlot(); Rows(s); break;
             case "onGiftPopDown": if (Popup == GuildPopup.Gift) ClosePopup(); break;
             case "SetInformArena": InformArena = Flag(a, 0); Mark(GuildDirty.Page); break;
             case "SetPvPState": PvpState = Int(a, 0); Mark(GuildDirty.Page); break;
@@ -616,7 +618,23 @@ public abstract class GuildWindowState : IGuildWindow
 
     /// <summary>The storage's chosen slot, null for none.</summary>
     public string Slot { get; private set; }
-    public void PickSlot(string binding) { if (Slot != binding && StorageItem(binding) != null) { Slot = binding; Mark(GuildDirty.Page | GuildDirty.List); } }
+    (int Id, int Rank) slotItem;
+    /// <summary>The storage's slots, in the order of its items.</summary>
+    public Func<IReadOnlyList<string>> StorageSlots = static () => Array.Empty<string>();
+    public void PickSlot(string binding)
+    {
+        if (Slot == binding || StorageItem(binding) is not { } item) return;
+        (Slot, slotItem) = (binding, (item.Id, item.Rank));
+        Mark(GuildDirty.Page | GuildDirty.List);
+    }
+    /// <summary>The slots are filled anew: the chosen item may lie in another one, or be gone.</summary>
+    void KeepSlot()
+    {
+        if (Slot == null) return;
+        Slot = StorageSlots().FirstOrDefault(b => StorageItem(b) is { } i && (i.Id, i.Rank) == slotItem);
+        if (Slot == null) { if (Popup == GuildPopup.Gift) ClosePopup(); }
+        else if (Popup == GuildPopup.Gift) TypeGiftCount(GiftCount);
+    }
     readonly List<(string, object)> slotMembers = new();
     public void ReadSlot(string binding, BagSlotLook look)
     {
@@ -662,6 +680,7 @@ public abstract class GuildWindowState : IGuildWindow
         Popup = popup;
         PopupChanged();
         Mark(GuildDirty.Popup);
+        FieldsDue();
     }
     public void ClosePopup() => OpenPopup(GuildPopup.None);
 
@@ -679,7 +698,7 @@ public abstract class GuildWindowState : IGuildWindow
         EditGrade = 0;
         OpenPopup(GuildPopup.Grades);
     }
-    public void PickEditGrade(int grade) { if ((uint)grade < (uint)edited.Length && grade != EditGrade) { EditGrade = grade; PopupChanged(); Mark(GuildDirty.Popup); } }
+    public void PickEditGrade(int grade) { if ((uint)grade < (uint)edited.Length && grade != EditGrade) { EditGrade = grade; Mark(GuildDirty.Popup); FieldsDue(); } }
     /// <summary>The first grade is the master's: it keeps every right.</summary>
     public bool RightEditable => EditGrade != 0;
     public bool RightOn(int check) => EditGrade == 0 || EditGrade < edited.Length && (edited[EditGrade].Rights & GradeRights[check]) != 0;
@@ -781,8 +800,9 @@ public abstract class GuildWindowState : IGuildWindow
     public void PickGift()
     {
         if (!Free || !CanGift) return;
-        (GiftTo, GiftCount) = (sorted.FirstOrDefault(), 1);
+        (GiftTo, GiftCount) = (null, 1);
         OpenPopup(GuildPopup.Gift);
+        FieldsDue();
     }
     public void PickReceiver(string name) { if (members.Find(m => m.Name == name) is { } m) { GiftTo = m; Mark(GuildDirty.Popup); } }
     public void TypeGiftCount(int count)

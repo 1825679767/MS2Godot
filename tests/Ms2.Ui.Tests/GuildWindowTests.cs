@@ -1,0 +1,426 @@
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Net.Packets;
+using Ms2.Net.Wire;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The guild window drawn by the engine, over its real controller: every action asks once and is sent once, a rank that may
+/// not do something cannot, and an answer that refuses or comes late leaves the window right.</summary>
+[DataFixture]
+public class GuildWindowTests
+{
+    const int All = 4095;
+
+    /// <summary>The player in a guild of ten, its master or a member with the given rights.</summary>
+    internal static GuildBook Guild(bool master, int rights = 0, int members = 10)
+    {
+        var b = new GuildBook { Common = id => $"c{id:x}", CommonByKey = k => k, PlayerName = () => "Ma", ServerTime = () => 1_700_000_000, LevelByExp = _ => 3, Property = _ => new GuildProperty(100_000, 4, 60), Mesos = () => 1_000_000 };
+        var info = new GuildInfo { Id = 7, Name = "Gd", MaxMembers = 50, MasterCharId = master ? 12 : 13, Notice = "note", Fund = 5000 };
+        for (int i = 0; i < members; i++)
+            info.Members.Add(new GuildMember
+            {
+                Mode = 3, Grade = i == 0 ? (master ? 0 : 1) : i == 1 ? (master ? 1 : 0) : 2 + i % 3, Name = i == 0 ? "Ma" : i == 1 ? "Boss" : "N" + (char)('a' + i * 7 % 10), CharId = 12 + i,
+                Level = 10 + i * 13 % 50, JobCode = 10 * (1 + i * 3 % 9), Triple = (i * 5 % 7, 0, 0), ItemLevel = i * 11 % 13, Contribution = i * 13 % 17, TotalContribution = i * 17 % 19, Offline = i % 2,
+                Memo = i == 3 ? "memo" : "", LastSeen = 1_600_000_000,
+            });
+        for (int g = 0; g < 6; g++) info.Grades.Add(new GuildGrade(g, "G" + g, g == 0 ? All : g == 1 ? rights : 0));
+        info.StorageItems.Add(new GuildStorageItem(20000004, 1, 7, false, false, false, false));
+        info.StorageItems.Add(new GuildStorageItem(20000028, 1, 3, false, false, false, false));
+        b.Apply(new GuildMessage(0) { GuildId = 7, Info = info });
+        return b;
+    }
+
+    internal sealed class Box
+    {
+        public readonly GuildBook Book;
+        public readonly GuildDialogController C;
+        public readonly List<IOutPacket> Sent = new();
+        public readonly List<MessageBoxData> Boxes = new();
+        public readonly List<string> Told = new();
+        public GuildWindowHost Host;
+        public UiHost Ui;
+        public long Ms;
+        public readonly GameTables Tables;
+        public GuildWindow W => (GuildWindow)C.Native;
+
+        public Box(GuildBook book, bool na = false, Action<GuildDialogController> before = null)
+        {
+            Book = book;
+            Tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+            book.Send = Sent.Add;
+            book.ClockMs = () => Ms;
+            C = new GuildDialogController(book)
+            {
+                Common = id => $"c{id:x}", CommonByKey = k => k, LevelByExp = _ => 3, PlayerName = () => "Ma", PlayerCharId = () => 12, FeatureEnabled = _ => true, JobName = j => "job" + j,
+                MapName = _ => "map", ImagePath = (_, _) => "x.png", AccumExp = l => l * 100, MaxLevel = () => 9, RegionNA = na, ShowBox = Boxes.Add,
+            };
+            before?.Invoke(C);
+            Open();
+        }
+
+        public void Open()
+        {
+            C.Native = null;
+            Host = new GuildWindowHost(C);
+            (Host.Player.StageW, Host.Player.StageH) = (1920, 1080);
+            var report = Host.Window.Report;
+            Host.Window.Report = (name, args) => { Told.Add(name + "(" + string.Join(",", args.Select(static a => a is Array ? "[]" : Convert.ToString(a, System.Globalization.CultureInfo.InvariantCulture))) + ")"); report(name, args); };
+            Ui = new UiHost(Host.Player, C, new UiModel(Tables) { HasLocalPlayer = true });
+            Assert.That(Ui.Load(), Is.True);
+            for (int i = 0; i < 30; i++) Host.Advance(0.05);
+            Told.Clear(); Sent.Clear();
+        }
+
+        public void Tab(GuildPage page) { for (int i = 0; i < W.Tabs.Count; i++) if (W.Tabs[i].Page == page) { Click(GuildSpot.Tab, i); break; } Assert.That(W.Page, Is.EqualTo(page)); Told.Clear(); }
+
+        /// <summary>The left button down and up in the middle of a part.</summary>
+        public void Click(GuildSpot spot, int index = 0)
+        {
+            Assert.That(W.PartOf(new(spot, index)), Is.Not.Null, $"{spot} {index} is there");
+            var p = W.PartOf(new(spot, index)).Value;
+            Press(p.X + p.Width / 2, p.Y + p.Height / 2);
+        }
+        public void Press(double x, double y) { W.MouseDown(x, y); W.MouseUp(x, y, false); }
+        public bool Enabled(GuildSpot spot, int index = 0) => W.PartOf(new(spot, index)) is { Enabled: true };
+        public void Type(GuildField f, string text)
+        {
+            var field = Host.Fields.Of(f);
+            Assert.That(field.visible, Is.True, f + " can be typed in");
+            field.text = text;
+            Host.Player.Call(field, "dispatchEvent", new object[] { Host.Player.RT.GetClass("flash.events.Event").Construct("change") });
+        }
+        public void Answer(GuildMessage m) => Book.Apply(m);
+        public void Refuse() => Answer(new GuildMessage(0x4f) { ErrorKind = 1, ErrorCode = 1 });
+        public string[] TakeTold() { var t = Told.ToArray(); Told.Clear(); return t; }
+        public IOutPacket[] TakeSent() { var t = Sent.ToArray(); Sent.Clear(); return t; }
+        public void Say(int button)
+        {
+            var b = Boxes.Single();
+            Boxes.Clear();
+            if (b.Callback is { } answer) answer(button, b); else b.Listener.OnMessageBox(null, button, b.Extra);
+        }
+    }
+
+    static readonly string[] Nothing = Array.Empty<string>();
+
+    /// <summary>Every label the window shows is in the player's data: a key that is not there would be drawn as it is.</summary>
+    [Test, GameData]
+    public void EveryLabelIsInTheGamesTexts()
+    {
+        var missing = new SortedSet<string>();
+        var packs = TestData.Packs(DataSets.Dir());
+        bool na = LobbyFeatures.LocaleOf(packs) == "NA";
+        var texts = GameStrings.FlashTable(packs, "en", LobbyFeatures.LocaleOf(packs));
+        foreach (var b in new[] { new Box(Guild(true), na), new Box(Outside(), na) })
+        {
+            var keys = new List<string>(GuildWindowState.SortLabels);
+            foreach (string page in new[] { "Join", "Create", "Info", "Member", "Manager", "Skill", "MemberSkill", "Event", "House", "Storage", "Raid", "ChampionShip", "ChampionShipHistroy", "AcceptMember" })
+            {
+                b.C.OpenCategoryPage(page);
+                for (int inner = 0; inner == 0 || inner < GuildWindowState.InnerTabs(b.W.Page).Count; inner++) { b.W.PickInner(inner); Keys(); }
+            }
+            b.W.SetVsGame(true, false); b.C.OpenCategoryPage("Event"); Keys(); b.W.SetVsGame(true, true); Keys();
+            if (b.Book.InGuild)
+            {
+                b.C.OpenCategoryPage("Manager");
+                foreach (var open in new Action[] { b.W.PickGrades, b.W.PickMail, b.W.PickPropensity }) { open(); Keys(); b.W.ClosePopup(); }
+            }
+            foreach (string k in keys) if (!texts.ContainsKey(k)) missing.Add(k);
+
+            void Keys() { foreach (var p in b.W.Parts) if (p.Label is { Length: > 0 } l && !p.Plain && l.StartsWith('$')) keys.Add(l); }
+        }
+        Assert.That(missing, Is.Empty, () => string.Join(" ", texts.Where(t => t.Key.StartsWith("$s_guild_event") || t.Key.StartsWith("$s_guild_info_b") || t.Key.StartsWith("$s_guild_main_t") || t.Key.StartsWith("$s_guild_member_t")).Select(t => t.Key + "=" + t.Value)));
+    }
+
+    internal static GuildBook Outside() => new() { Common = id => $"c{id:x}", CommonByKey = k => k, PlayerName = () => "Ma", ServerTime = () => 1_700_000_000 };
+
+    [Test, GameData]
+    public void TheTabsAreThoseOfTheRanksRights()
+    {
+        string Names(GuildBook book, bool na = false) => string.Join(" ", new Box(book, na).W.Tabs.Select(t => t.Name));
+        Assert.That(Names(Outside()), Is.EqualTo("Join Create"));
+        Assert.That(Names(Guild(false)), Is.EqualTo("Info Member Skill Event"));
+        Assert.That(Names(Guild(false, GuildWindowState.InviteRight)), Is.EqualTo("Info Member Skill Event AcceptMember"));
+        Assert.That(Names(Guild(true)), Is.EqualTo("Info Member Skill Event AcceptMember Manager"));
+        Assert.That(Names(Guild(true), true), Is.EqualTo("Info Member Skill Event ChampionShip ChampionShipHistroy AcceptMember Manager"));
+    }
+
+    [Test, GameData]
+    public void WhatARankMayNotDoIsGrayAndDoesNothing()
+    {
+        var b = new Box(Guild(false));
+        foreach (var spot in new[] { GuildSpot.Invite, GuildSpot.Mail, GuildSpot.ChangeMark, GuildSpot.ChangeNotice, GuildSpot.Capacity })
+        {
+            Assert.That(b.Enabled(spot), Is.False, spot.ToString());
+            b.Click(spot);
+        }
+        Assert.That((b.Told.Count, b.Boxes.Count, b.Sent.Count, b.W.Popup), Is.EqualTo((0, 0, 0, GuildPopup.None)));
+        foreach (var (right, spot) in new[] { (GuildWindowState.InviteRight, GuildSpot.Invite), (GuildWindowState.MailRight, GuildSpot.Mail), (GuildWindowState.MarkRight, GuildSpot.ChangeMark), (GuildWindowState.NoticeRight, GuildSpot.ChangeNotice) })
+        {
+            b = new Box(Guild(false, right));
+            foreach (var other in new[] { GuildSpot.Invite, GuildSpot.Mail, GuildSpot.ChangeMark, GuildSpot.ChangeNotice }) Assert.That(b.Enabled(other), Is.EqualTo(other == spot), $"{right:x}: {other}");
+        }
+    }
+
+    // the question, what yes sends, and where its button is
+    static IEnumerable<(string What, bool Master, Action<Box> Ask, Type Sends)> Questions()
+    {
+        yield return ("leave", false, b => b.Click(GuildSpot.Leave), typeof(GuildLeaveRequest));
+        yield return ("break up", true, b => b.Click(GuildSpot.Leave), typeof(GuildBreakRequest));
+        yield return ("expel", true, b => { b.Tab(GuildPage.Manage); b.W.PickMember("Boss"); b.Click(GuildSpot.Expel); }, typeof(GuildExpelRequest));
+        yield return ("hand over", true, b => { b.Tab(GuildPage.Manage); b.W.PickMember("Boss"); b.Click(GuildSpot.ChangeMaster); }, typeof(GuildChangeMasterRequest));
+    }
+
+    /// <summary>What cannot be taken back asks first: no and closing the question send nothing, yes sends once, also for a double click.</summary>
+    [Test, GameData]
+    public void WhatCannotBeTakenBackAsksFirstAndIsSentOnce()
+    {
+        foreach (var (what, master, ask, sends) in Questions())
+        {
+            var b = new Box(Guild(master, 0, what == "break up" ? 1 : 10));   // only a guild without others can be broken up
+            ask(b);
+            Assert.That((b.Boxes.Count, b.Sent.Count), Is.EqualTo((1, 0)), what + ": asks, sends nothing");
+            b.Say(1);
+            Assert.That(b.Sent, Is.Empty, what + ": no");
+            ask(b);
+            var box = b.Boxes.Single();
+            b.Say(0);
+            Assert.That(b.TakeSent().Select(p => p.GetType()), Is.EqualTo(new[] { sends }), what + ": yes");
+            Assert.That(b.W.Waiting, Is.True, what);
+            // the buttons wait for the answer
+            b.Click(master && what != "break up" ? GuildSpot.Expel : GuildSpot.Leave);
+            Assert.That((b.Boxes.Count, b.Sent.Count), Is.EqualTo((0, 0)), what + ": no second question while the first has no answer");
+            b.Refuse();
+            Assert.That((b.W.Waiting, b.W.InGuild), Is.EqualTo((false, true)), what + ": refused");
+            ask(b);
+            Assert.That(b.Boxes, Has.Count.EqualTo(1), what + ": can be asked again");
+        }
+    }
+
+    [Test, GameData]
+    public void AnAnswerThatDoesNotComeFreesTheButtonsAgain()
+    {
+        var b = new Box(Guild(false));
+        b.Click(GuildSpot.Leave);
+        b.Say(0);
+        b.Ms += GuildBook.WaitMs - 1; b.Book.Update();
+        Assert.That(b.W.Waiting, Is.True);
+        b.Ms += 2; b.Book.Update();
+        Assert.That(b.W.Waiting, Is.False);
+        // and the late one still counts: the guild is left, which is said once and closes the window
+        int closed = 0;
+        var said = new List<string>();
+        b.Book.DialogClose += () => closed++;
+        b.Book.Box += said.Add;
+        b.Answer(new GuildMessage(2) { Result = 0 });
+        Assert.That((b.Book.InGuild, closed, string.Join(" ", said)), Is.EqualTo((false, 1, "c38a")));
+    }
+
+    /// <summary>The buttons turn gray only when an answer takes longer than a moment, so that a quick one does not flicker.</summary>
+    [Test, GameData]
+    public void AQuickAnswerDoesNotFlicker()
+    {
+        var b = new Box(Guild(false));
+        b.Click(GuildSpot.Attend);
+        Assert.That(b.Sent, Has.Count.EqualTo(1));
+        b.Click(GuildSpot.Attend);
+        Assert.That(b.Sent, Has.Count.EqualTo(1), "the second click of a double click sends nothing");
+        Assert.That(b.Enabled(GuildSpot.Attend), Is.True);
+        b.W.Advance(0.2);
+        Assert.That(b.Enabled(GuildSpot.Attend), Is.True);
+        b.W.Advance(0.2);
+        Assert.That(b.Enabled(GuildSpot.Attend), Is.False);
+        b.Refuse();
+        b.W.Advance(0.01);
+        Assert.That(b.Enabled(GuildSpot.Attend), Is.True);
+    }
+
+    [Test, GameData]
+    public void ADonationIsPickedOnTheSliderAndSentOnce()
+    {
+        var b = new Box(Guild(false));
+        b.Click(GuildSpot.Donate);
+        Assert.That((b.W.Popup, b.W.DonateCount, b.W.DonateMax), Is.EqualTo((GuildPopup.Donate, 1, 4)));
+        var s = b.W.PartOf(new(GuildSpot.Slider)).Value;
+        b.W.MouseDown(s.X + 14, s.Y + 10); b.W.MouseMove(s.X + 900, s.Y + 10); b.W.MouseUp(s.X + 900, s.Y + 10, false);
+        Assert.That(b.W.DonateCount, Is.EqualTo(4));
+        b.Click(GuildSpot.PopupOk);
+        Assert.That(b.TakeSent(), Is.EqualTo(new IOutPacket[] { new GuildDonateRequest(4) }));
+        Assert.That(b.W.Popup, Is.EqualTo(GuildPopup.None));
+        b.Click(GuildSpot.Donate);
+        Assert.That(b.W.Popup, Is.EqualTo(GuildPopup.None), "waits for the answer");
+        b.Refuse();
+        b.Click(GuildSpot.Donate); b.Click(GuildSpot.PopupCancel);
+        Assert.That((b.W.Popup, b.Sent.Count), Is.EqualTo((GuildPopup.None, 0)));
+    }
+
+    [Test, GameData]
+    public void TheGradesAreSentWithTheRightsThatWereTicked()
+    {
+        var b = new Box(Guild(true));
+        b.Tab(GuildPage.Manage);
+        b.Click(GuildSpot.EditGrades);
+        Assert.That(Enumerable.Range(0, 8).All(i => !b.Enabled(GuildSpot.Right, i) && b.W.RightOn(i)), Is.True, "the master's grade keeps all");
+        b.Click(GuildSpot.GradeTab, 2);
+        b.Click(GuildSpot.Right, 1);
+        b.Type(GuildField.GradeName, "Knights");
+        b.Click(GuildSpot.GradeTab, 1);
+        Assert.That(b.Host.Fields.Of(GuildField.GradeName).text, Is.EqualTo("G1"));
+        b.Click(GuildSpot.GradeTab, 2);
+        Assert.That((b.Host.Fields.Of(GuildField.GradeName).text, b.W.RightOn(1)), Is.EqualTo(("Knights", true)));
+        b.Click(GuildSpot.PopupOk);
+        Assert.That(b.Sent.OfType<GuildGradeRequest>().Select(r => (r.Index, r.Grade.Name, r.Grade.Permissions)), Does.Contain((2, "Knights", GuildWindowState.MarkRight)));
+        Assert.That(b.W.Popup, Is.EqualTo(GuildPopup.None));
+
+        b = new Box(Guild(true));
+        b.Tab(GuildPage.Manage);
+        b.Click(GuildSpot.EditGrades); b.Type(GuildField.GradeName, ""); b.Click(GuildSpot.PopupOk);
+        Assert.That((b.Told.Contains("onChangeGrade([])"), b.Sent.Count), Is.EqualTo((false, 0)), "a grade without a name is not sent");
+    }
+
+    [Test, GameData]
+    public void AMembersGradeIsPickedFromTheList()
+    {
+        var b = new Box(Guild(true));
+        b.Tab(GuildPage.Manage);
+        b.Click(GuildSpot.MemberGrade);
+        Assert.That((b.W.Popup, b.TakeTold().Single()), Is.EqualTo((GuildPopup.None, "onChageGradeError(2)")), "not the own one");
+        b.Boxes.Clear();
+        b.Click(GuildSpot.Row, 3);
+        string name = b.W.Chosen.Name;
+        b.Click(GuildSpot.MemberGrade); b.Click(GuildSpot.NewGrade);
+        Assert.That(b.W.Menu, Is.EqualTo(GuildMenu.Grade));
+        b.Click(GuildSpot.MenuRow, 2);
+        Assert.That((b.W.Menu, b.W.NewGrade), Is.EqualTo((GuildMenu.None, 3)));
+        b.Click(GuildSpot.PopupOk);
+        Assert.That(b.TakeTold(), Is.EqualTo(new[] { $"onChangeMemberGrade({name},3)" }));
+    }
+
+    [Test, GameData]
+    public void AGiftGoesToTheChosenMemberWithNoMoreThanThereAre()
+    {
+        var b = new Box(Guild(false, All));
+        b.C.OpenCategoryPage("Storage");
+        Assert.That(b.W.Page, Is.EqualTo(GuildPage.Storage));
+        Assert.That(b.W.ShownSlots, Is.EqualTo((0, 2)));
+        Assert.That(b.Enabled(GuildSpot.Gift), Is.False, "nothing is chosen");
+        b.Click(GuildSpot.Slot, 0);
+        b.Click(GuildSpot.Gift);
+        Assert.That((b.W.Popup, b.Enabled(GuildSpot.PopupOk)), Is.EqualTo((GuildPopup.Gift, false)), "nobody is chosen");
+        b.Click(GuildSpot.Receiver);
+        Assert.That(b.Host.Fields.Of(GuildField.Count).visible, Is.False, "the list lies over the number");
+        b.Click(GuildSpot.MenuRow, 1);
+        b.Type(GuildField.Count, "99");
+        Assert.That((b.W.GiftCount, b.Host.Fields.Of(GuildField.Count).text), Is.EqualTo((7, "7")));
+        b.Type(GuildField.Count, "4");
+        b.Told.Clear();
+        b.Click(GuildSpot.PopupOk);
+        Assert.That(b.TakeTold(), Is.EqualTo(new[] { $"onGiftGuildItem({b.W.Members[1].Name},20000004,1,4)" }));
+    }
+
+    [Test, GameData]
+    public void TheLetterIsAskedAboutAndClearedWhenItWasSent()
+    {
+        var b = new Box(Guild(false, GuildWindowState.MailRight));
+        b.Click(GuildSpot.Mail);
+        b.Click(GuildSpot.PopupOk);
+        Assert.That((b.Boxes.Count, b.Sent.Count), Is.EqualTo((0, 0)), "an empty letter is refused");
+        b.Type(GuildField.MailTitle, "Hello"); b.Type(GuildField.MailBody, "to all of you");
+        b.Click(GuildSpot.PopupOk);
+        Assert.That((b.Boxes.Count, b.Sent.Count), Is.EqualTo((1, 0)));
+        b.Say(1);
+        Assert.That((b.Sent.Count, b.W.Popup, b.W.Mail.Title), Is.EqualTo((0, GuildPopup.Mail, "Hello")), "no: the letter stays");
+        b.Click(GuildSpot.PopupOk);
+        b.Say(0);
+        Assert.That(b.TakeSent(), Is.EqualTo(new IOutPacket[] { new GuildMailRequest("Hello", "to all of you") }));
+        Assert.That((b.W.Popup, b.W.Mail), Is.EqualTo((GuildPopup.None, ("", ""))));
+        b.Refuse();
+        b.Click(GuildSpot.Mail);
+        Assert.That(b.Host.Fields.Of(GuildField.MailBody).text, Is.EqualTo(""));
+    }
+
+    /// <summary>Escape closes the list, then the small window, then the guild window.</summary>
+    [Test, GameData]
+    public void EscapeClosesTheInnermostFirst()
+    {
+        var b = new Box(Guild(true));
+        b.Tab(GuildPage.Manage);
+        b.W.PickMember("Boss");
+        b.Click(GuildSpot.MemberGrade); b.Click(GuildSpot.NewGrade);
+        Assert.That(b.C.EscapeKey(), Is.True);
+        Assert.That((b.W.Menu, b.W.Popup), Is.EqualTo((GuildMenu.None, GuildPopup.MemberGrade)));
+        Assert.That(b.C.EscapeKey(), Is.True);
+        Assert.That(b.W.Popup, Is.EqualTo(GuildPopup.None));
+        b.C.EscapeKey();
+        for (int i = 0; i < 30; i++) b.Host.Advance(0.05);
+        Assert.That(b.C.IsClosed, Is.True);
+        Assert.That(b.Sent, Is.Empty);
+    }
+
+    /// <summary>The place of a member can change between the button going down and up: nobody else is taken for them.</summary>
+    [Test, GameData]
+    public void APressEndsWhenAnotherRowTakesThePlace()
+    {
+        var b = new Box(Guild(true));
+        b.Tab(GuildPage.Manage);
+        var p = b.W.PartOf(new(GuildSpot.Row, 2)).Value;
+        string pressed = b.W.Managed[2].Name, chosen = b.W.Chosen.Name;
+        b.W.MouseDown(p.X + 40, p.Y + 20);
+        b.Answer(new GuildMessage(0x13) { Name = pressed });
+        Assert.That(b.W.Managed[2].Name, Is.Not.EqualTo(pressed));
+        b.W.MouseUp(p.X + 40, p.Y + 20, false);
+        Assert.That(b.W.Chosen.Name, Is.EqualTo(chosen));
+    }
+
+    /// <summary>Everything on a page is inside the window, and what can be clicked lies over nothing else that can.</summary>
+    [Test, GameData]
+    public void EveryPartIsInsideTheWindowAndCoversNoOther()
+    {
+        bool na = LobbyFeatures.LocaleOf(TestData.Packs(DataSets.Dir())) == "NA";
+        foreach (var b in new[] { new Box(Guild(true), na), new Box(Outside(), na) })
+        {
+            foreach (string page in new[] { "Join", "Create", "Info", "Member", "Manager", "Skill", "MemberSkill", "Event", "House", "Storage", "Raid", "ChampionShip", "ChampionShipHistroy", "AcceptMember" })
+            {
+                b.C.OpenCategoryPage(page);
+                for (int inner = 0; inner == 0 || inner < GuildWindowState.InnerTabs(b.W.Page).Count; inner++) { b.W.PickInner(inner); Check(page + " " + inner); }
+            }
+            if (!b.Book.InGuild) continue;
+            b.C.OpenCategoryPage("Manager");
+            b.W.PickMember("Boss");
+            foreach (var open in new Action[] { b.W.PickGrades, b.W.PickMail, b.W.PickPropensity, b.W.PickMemberGrade, b.W.PickDonate }) { open(); Check(b.W.Popup.ToString()); b.W.ClosePopup(); }
+
+            void Check(string where)
+            {
+                var parts = b.W.Parts.Where(p => p.Symbol != null).ToList();
+                foreach (var p in b.W.Parts) Assert.That(p.X >= 0 && p.Y >= 0 && p.X + p.Width <= GuildWindow.Width && p.Y + p.Height <= GuildWindow.Height, Is.True, $"{where}: {p.Hit} is inside the window");
+                for (int i = 0; i < parts.Count; i++)
+                    for (int j = 0; j < i; j++)
+                    {
+                        var (p, o) = (parts[i], parts[j]);
+                        if ((p.Area is GuildArea.Popup) != (o.Area is GuildArea.Popup)) continue;
+                        Assert.That(p.X + p.Width <= o.X + 0.5 || o.X + o.Width <= p.X + 0.5 || p.Y + p.Height <= o.Y + 0.5 || o.Y + o.Height <= p.Y + 0.5, Is.True, $"{where}: {p.Hit} and {o.Hit}");
+                    }
+            }
+        }
+    }
+
+    /// <summary>The option "Original windows" and a new layout replace the window while it is open: the new one has what the old one showed,
+    /// and closing right after opening leaves nothing behind.</summary>
+    [Test, GameData]
+    public void AWindowMadeAnewShowsTheGuildAgainAndTheOldOneIsLetGo()
+    {
+        var b = new Box(Guild(true));
+        var old = b.Host;
+        b.Open();
+        old.Release();
+        Assert.That(b.C.Native, Is.SameAs(b.Host.Window), "the old one's end does not take the new one away");
+        Assert.That((b.W.Page, b.W.Members.Count, b.W.IsMaster), Is.EqualTo((GuildPage.Info, 10, true)));
+        b.Host.Release();
+        Assert.That(b.C.Native, Is.Null);
+        b.C.Close();
+    }
+}

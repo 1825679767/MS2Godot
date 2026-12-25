@@ -648,6 +648,20 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         storageSlots.Clear();
     }
 
+    /// <summary>The members of a slot of the storage, for a window that draws it; false = no item.</summary>
+    public bool SlotMembers(string name, List<(string, object)> members)
+    {
+        members.Clear();
+        return Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Members(members, Model, Model.ItemSlotSources);
+    }
+
+    /// <summary>The item in a slot of the storage, null for none.</summary>
+    public (int Id, int Rank, int Count, string Name)? StorageItemOf(string name) =>
+        name != null && Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Item is { } i ? (i.ItemId, i.Rarity, (int)Math.Min(i.Count, int.MaxValue), Model.Tables.ItemDisplayName(i.ItemId)) : null;
+
+    /// <summary>The window has the two tabs of the guild championship: only the global client's shows them.</summary>
+    public bool ChampionshipTabs => RegionNA;
+
     /// <summary>The last history text handed to the page's text area, raised just before it is set.</summary>
     public event Action<string> StorageHistoryTextBuilt;
 
