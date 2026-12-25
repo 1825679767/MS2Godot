@@ -200,6 +200,25 @@ public class RemakeWindowTests
         }
     }
 
+    /// <summary>Larger texts stand further apart: the locks go with them, and the mouse finds each lock where it is drawn.</summary>
+    [Test]
+    public void TheLocksStandBesideTheRowsAsTheyAreDrawn()
+    {
+        var r = new Rig();
+        r.Answer(Rig.Info(options: 3));
+        var (_, before) = r.W.LockPlace(0);
+        r.W.RowsDrawn(RemakeWindow.FirstRow + 11, 28);
+        for (int i = 0; i < 3; i++)
+        {
+            var (x, y) = r.W.LockPlace(i);
+            Assert.That(y, Is.EqualTo(before + 11 + 28 * i).Within(0.01));
+            r.W.MouseMove(x + 12, y + 12);
+            Assert.That((r.W.Hover.Part, r.W.Hover.Index), Is.EqualTo((RemakePart.Lock, i)));
+        }
+        r.W.RowsDrawn(0, 0);
+        Assert.That(r.W.LockPlace(1).Y, Is.EqualTo(before + 11 + 28).Within(0.01), "an empty box moves nothing");
+    }
+
     [Test]
     public void TheBagScrollsByRowsAndTheItemUnderTheMouseIsTheShownOne()
     {

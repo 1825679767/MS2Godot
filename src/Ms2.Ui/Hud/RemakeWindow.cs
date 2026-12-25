@@ -31,7 +31,7 @@ public sealed class RemakeWindow : RemakeWindowState, IDrawnWindow
     public const double LockSize = 24, LockX = 19.4, LockY = 32;
     /// <summary>A box has room for its title and this many attributes; with more its lines stand higher.</summary>
     public const int RoomFor = 3;
-    public const double Raise = 8, RowStep = 19.5;
+    public const double Raise = 8, RowStep = 19.5, FirstRow = 28.5;
     public const int Columns = 4, ShownRows = 9, ShownSlots = Columns * ShownRows, MostIngredients = 3;
     public const double SlotSize = 60, SlotStep = 63, BagX = 478, ItemsY = 92, IngredientY = ListY + 100, IngredientStep = 100;
     public const double ScrollX = 729, ScrollWidth = 24, ArrowHeight = 25, TrackHeight = 515;
@@ -41,7 +41,17 @@ public sealed class RemakeWindow : RemakeWindowState, IDrawnWindow
     public static double SetTop(int set) => SetY + SetStep * set;
     /// <summary>How much higher the lines of a box stand.</summary>
     public static double Raised(uint options) => options > RoomFor ? Raise : 0;
-    public (double X, double Y) LockPlace(int i) => (BoxX + LockX, OptionY + LockY - Raised(Shown?.OptionCount ?? 0) + i * RowStep);
+    /// <summary>Where the item's attributes were drawn: the middle of the first one in its field, and the way from one to the next.
+    /// Larger texts stand further apart, and the locks stand beside them.</summary>
+    public void RowsDrawn(double first, double step)
+    {
+        if (step > 0) (firstRow, rowStep) = (first, step);
+    }
+
+    double firstRow = FirstRow, rowStep = RowStep;
+
+    public (double X, double Y) LockPlace(int i) =>
+        (BoxX + LockX, OptionY + LockY - Raised(Shown?.OptionCount ?? 0) + firstRow - FirstRow + i * rowStep);
 
     public readonly ListScroll ItemScroll = new();
     /// <summary>The mouse went from one part to another; the same part twice when what it shows changed.</summary>
@@ -157,7 +167,7 @@ public sealed class RemakeWindow : RemakeWindowState, IDrawnWindow
                     for (int i = 0; i < Shown.OptionCount; i++)
                     {
                         var (left, top) = LockPlace(i);
-                        if (In(x, y, left - 1, top - 1, LockSize, RowStep)) return new(RemakePart.Lock, i);
+                        if (In(x, y, left - 1, top - 1, LockSize, rowStep)) return new(RemakePart.Lock, i);
                     }
                 if (In(x, y, BoxX, OptionY, BoxWidth, BoxHeight)) return new(RemakePart.Option);
                 break;

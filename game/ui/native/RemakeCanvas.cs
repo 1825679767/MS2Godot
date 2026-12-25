@@ -306,15 +306,17 @@ public sealed partial class RemakeCanvas : NativeWindowCanvas
         if (Field(lines, "m_remakeCount") is { } times) DrawText(listText, times, info.Count ?? "", To(times, 4, 25));
         if (Field(lines, "m_remakeFee") is { } fee && !string.IsNullOrEmpty(info.Fee)) DrawRich(listText, fee, info.Fee, To(fee, 0, 205));
         if (Field(lines, "m_saleDesc") is { } sale && !string.IsNullOrEmpty(info.SaleDesc)) DrawRich(listText, sale, info.SaleDesc, To(sale, 4, 372));
-        DrawRows(boxText, info.Option, info.OptionCount);
+        var (first, step) = DrawRows(boxText, info.Option, info.OptionCount);
+        win.RowsDrawn(first + step, step);
     }
 
-    /// <summary>The attributes in a box. The movie cuts a fourth one off; here the rows stand a little higher then.</summary>
-    void DrawRows(DrawLayer l, string html, uint options)
+    /// <summary>The attributes in a box. The movie cuts a fourth one off; here the rows stand a little higher then. Returns the middle
+    /// of the first row, the title's, from the field's top and the way from row to row.</summary>
+    (float First, float Step) DrawRows(DrawLayer l, string html, uint options)
     {
         var field = SetField(pics);
         float raise = (float)RemakeWindow.Raised(options);
-        DrawRich(l, field with { Rect = new Rect2(field.Rect.Position, field.Rect.Size + new Vector2(0, 2 * raise)) }, html ?? "", new Vector2(0, -raise));
+        return DrawLines(l, field with { Rect = new Rect2(field.Rect.Position, field.Rect.Size + new Vector2(0, raise)) }, html, (int)options + 1, new Vector2(0, -raise));
     }
 
     void ShowLocks()
@@ -343,8 +345,8 @@ public sealed partial class RemakeCanvas : NativeWindowCanvas
         DrawRows(setTexts[0], o.Before, o.BeforeCount);
         DrawRows(setTexts[1], o.After, o.AfterCount);
         var lines = SetLinesOf(pics);
-        if (Field(lines, "m_desc") is { } top) DrawRich(setText, top, assets.Str("$s_itemremake_desc_top_select"), Vector2.Zero);
-        if (Field(lines, "m_descBottom") is { } bottom) DrawRich(setText, bottom, assets.Str("$s_itemremake_desc_bottom_warning"), Vector2.Zero, middle: true);
+        if (Field(lines, "m_desc") is { } top) DrawRich(setText, top, assets.Str("$s_itemremake_desc_top_select"), Vector2.Zero, shrinks: true);
+        if (Field(lines, "m_descBottom") is { } bottom) DrawRich(setText, bottom, assets.Str("$s_itemremake_desc_bottom_warning"), Vector2.Zero, middle: true, shrinks: true);
     }
 
     void ShowSets()

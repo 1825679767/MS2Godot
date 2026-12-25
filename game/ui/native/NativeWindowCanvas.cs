@@ -507,6 +507,33 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         DrawBlock(l, t, style, block, 1, at, null, 0);
     }
 
+    /// <summary>A break after the last line: it would count as one more.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"[\r\n]+((?:</\w+>)*)$")]
+    private static partial System.Text.RegularExpressions.Regex EndBreak();
+
+    /// <summary>A text with markup that is written in <paramref name="rows"/> lines, all of them whole: at a larger text size it grows
+    /// only as far as every line stays one line and all have room, and lines too long even then are made smaller. Returns the
+    /// middle of its first line from the field's top, and the way from line to line.</summary>
+    protected (float First, float Step) DrawLines(DrawLayer l, PictureText t, string html, int rows, Vector2 at)
+    {
+        if (string.IsNullOrEmpty(html)) return default;
+        html = EndBreak().Replace(html, "$1");
+        var style = StyleOf(t);
+        var own = t.Rect.Size / t.Scale;
+        bool Fits(RichText b) => b.Count <= rows && b.Height <= own.Y - 3 && b.Width <= own.X - 3;
+        var block = text.Rich(style, html, own.X, box);
+        while (!Fits(block) && style.Grown > 1)
+            block = text.Rich(style = style.Sized(MathF.Max(1, style.Grown - 0.05f)), html, own.X, box);
+        float size = 1;
+        if (!Fits(block))
+        {
+            block = text.Rich(style, html, OneLine, box);
+            size = SizeOf(style, block, own - new Vector2(4, 4), true);
+        }
+        DrawBlock(l, t, style, block, size, at, null, 0);
+        return ((TextPainter.Gutter + (block.Lines[0].Top + block.Lines[0].Height / 2) * size) * t.Scale.Y, block.Pitch * size * t.Scale.Y);
+    }
+
     /// <summary>A laid out text in its field, cut there when it has no room: the lines without room don't show. <paramref name="lower"/>: how far under the field's top
     /// it starts; null is halfway down.</summary>
     void DrawBlock(DrawLayer l, PictureText t, PaintStyle style, RichText block, float size, Vector2 at, Color? color, float? lower)
