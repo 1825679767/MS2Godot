@@ -33,6 +33,9 @@ public sealed partial class EnchantWindow
         into.Add(EnchantPart.Enchant, 0, ButtonX, ButtonY, ButtonWidth, ButtonHeight);
     }
 
+    /// <summary>The slots; with an item that came along from the bag, that item over the button.</summary>
+    internal EnchantHit PadFirst => Phase == EnchantPhase.Chosen && Shown != null ? new(EnchantPart.Chosen) : new(EnchantPart.Item, ItemScroll.First * Columns);
+
     /// <summary>What the large button works on: another item, other materials or another step is another thing.</summary>
     internal long PadWork => Shown == null ? 0 : Shown.Uid.GetValueOrDefault() * 512 + (PutCount & 63) * 8 + (int)Phase + 1;
 

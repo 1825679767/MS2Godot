@@ -32,6 +32,7 @@ static class PadWalk
     {
         var all = Places(f.Window).Select(p => (p.Kind, p.Index)).ToList();
         Assert.That(all, Is.Unique);
+        Assert.That(Places(f.Window).Select(p => f.Window.WordFor(p)).Where(w => w?.Contains('<') == true), Is.Empty, "a label is plain text");
         var seen = new HashSet<(int, int)> { (f.At.Kind, f.At.Index) };
         var next = new Queue<(int Kind, int Index)>(seen);
         while (next.TryDequeue(out var at))

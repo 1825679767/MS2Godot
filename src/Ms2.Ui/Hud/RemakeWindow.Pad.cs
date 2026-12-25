@@ -5,6 +5,9 @@ namespace Ms2.Ui.Hud;
 /// <summary>The attribute window's places for the pad's focus: the bag's slots in view, and of the panel what the mouse finds in its phase.</summary>
 public sealed partial class RemakeWindow
 {
+    /// <summary>The slots; with an item that came along from the bag, that item over the button.</summary>
+    internal RemakeHit PadFirst => Phase == RemakePhase.Chosen ? new(RemakePart.Chosen) : new(RemakePart.Item, ItemScroll.First * Columns);
+
     internal void PadPlaces(PadParts into)
     {
         void Slot(RemakePart part, int index = 0) { var (x, y) = PlaceOf(new(part, index)); into.Add(part, index, x, y, SlotSize, SlotSize); }

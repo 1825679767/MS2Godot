@@ -38,6 +38,7 @@ public partial class ItemRemakeOptionDialogTests
         if (!gms2) r.Accept(uid);
         r.Run(60);
         Assert.That(r.N.Window.Phase, Is.EqualTo(RemakePhase.Chosen));
+        Assert.That(((IPadWindow)r.N).FirstPlace, Is.EqualTo(((int)RemakePart.Chosen, 0)), "with an item chosen in the bag it begins on that one");
         Check();
         r.C.OnCallback("onClickRemake", new object[] { uid.ToString(), -1.0 });
         r.Rolled(uid);

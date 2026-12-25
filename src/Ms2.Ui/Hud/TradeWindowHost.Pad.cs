@@ -9,6 +9,8 @@ public sealed partial class TradeWindowHost
     static TradeHit HitOf(in PadPart p) => new((TradeSpot)p.Kind, p.Index);
     bool TakesBack(int slot) => TradeState.IsMine(slot) && Window.Editable && Window.ItemIn(slot) != 0;
 
+    string lockWord;   // the button's text without the picture of the lock in it
+
     protected override bool HasPadPlaces => true;
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
     protected override (int Kind, int Index) PadFirst => ((int)TradeSpot.Slot, TradeState.MySlots);
@@ -25,7 +27,7 @@ public sealed partial class TradeWindowHost
         TradeSpot.Close => PadOwn("close"),
         TradeSpot.Slot => TakesBack(p.Index) ? PadOwn("take") : null,
         TradeSpot.Meso when Window.Editable => Window.Meso is { Focused: true } ? base.PadWord(p) : PadOwn("type"),
-        TradeSpot.Lock when Window.CanLock => Localize("$s_trade_lock"),
+        TradeSpot.Lock when Window.CanLock => lockWord ??= Ms2.Formats.World.ReservedWords.StripTags(Localize("$s_trade_lock")).Trim(),
         TradeSpot.Confirm when Window.CanConfirm => Localize("$s_trade_confirm"),
         TradeSpot.Cancel when Window.CanCancel => Localize("$s_trade_cancel"),
         _ => null,

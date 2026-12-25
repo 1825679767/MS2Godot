@@ -9,7 +9,7 @@ public sealed partial class EnchantWindowHost
 
     protected override bool HasPadPlaces => true;
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
-    protected override (int Kind, int Index) PadFirst => ((int)EnchantPart.Item, Window.ItemScroll.First * EnchantWindow.Columns);
+    protected override (int Kind, int Index) PadFirst => Window.PadFirst is var h ? ((int)h.Part, h.Index) : default;
     protected override long PadThing(in PadPart p) => (EnchantPart)p.Kind switch
     {
         EnchantPart.Item or EnchantPart.Catalyst => EnchantWindowState.UidOf(Window.BindingOf(HitOf(p))),

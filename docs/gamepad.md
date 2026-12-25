@@ -17,7 +17,8 @@ and for changing attributes, the party search and the question boxes have it. A 
 | LT, RT | categories |
 | Right stick | scrolls; on the world map it moves closer and away |
 | Right stick pressed | the next open window; after the last one the buttons belong to the field again |
-| Select | the pad's mouse cursor on and off, as in the original |
+| Select | the pad's mouse cursor on and off, as in the original: the left stick moves it, pressed it is the left mouse button, the right stick pressed the right one |
+| Start | the original's menu of all windows; its entries are opened with the button of the action key (X) |
 
 The labels below the window name the buttons with the signs of your pad. A player who bound cancel to another face button cancels with
 that one here too; if it is A, then B confirms.

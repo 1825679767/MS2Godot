@@ -51,6 +51,8 @@ public partial class HudScene
         enchantSelectMovie = NewEnchantSelectView(c);
         GD.Print($"enchant select: load={enchantSelectMovie.Loaded} recommend={c.RecommendShown}");
         uiRoot.AddChild(enchantSelectMovie);
+        // the original's page is used with the pad's mouse cursor: the bag it came from does not keep the mark and its tooltip over it
+        if (c.Native == null) Callable.From(padFocus.Leave).CallDeferred();
     }
 
     /// <summary>The choice for fingers where the enchant window is one too, else the movie.</summary>

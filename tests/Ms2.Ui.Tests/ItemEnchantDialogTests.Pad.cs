@@ -33,6 +33,7 @@ public partial class ItemEnchantDialogTests
             r.Book.Apply(r.Info(uid));
             Ticks(r, 60);
         }
+        Assert.That(((IPadWindow)r.N).FirstPlace, Is.EqualTo(((int)EnchantPart.Chosen, 0)), "with an item chosen in the bag it begins on that one");
         // the bag is gone through to its last item
         f.StandOn((int)EnchantPart.Item, r.N.Window.ItemScroll.First * EnchantWindow.Columns);
         for (int i = 0; i < 40; i++) if ((EnchantPart)f.At.Kind == EnchantPart.Item && f.At.Index + EnchantWindow.Columns < 40) f.Move(0, 1);

@@ -169,6 +169,7 @@ public partial class TradeWindowTests
         IPadWindow w = t.Stage;
         string Word(TradeSpot s, int i = 0) => w.WordFor(PadWalk.Places(w).Single(p => p.Kind == (int)s && p.Index == i));
         Assert.That((Word(TradeSpot.Lock) != null, Word(TradeSpot.Confirm), Word(TradeSpot.Slot, TradeState.MySlots)), Is.EqualTo((true, (string)null, (string)null)));
+        Assert.That(Word(TradeSpot.Lock), Is.Not.Empty.And.Not.Contains("<"), "the text of the button without its picture's tag");
         t.BothLock();
         Assert.That((Word(TradeSpot.Lock), Word(TradeSpot.Meso), Word(TradeSpot.Confirm) != null), Is.EqualTo(((string)null, (string)null, true)));
     }
