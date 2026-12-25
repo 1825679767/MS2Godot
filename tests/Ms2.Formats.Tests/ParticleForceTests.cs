@@ -131,31 +131,55 @@ public class ParticleForceTests
         Assert.That(v.Z, Is.EqualTo(-1.6f * (float)gf.Strength).Within(1e-3));
     }
 
+    /// <summary>Turbulence spreads the particles alike at any update rate, as the client does at 60 updates a second: the
+    /// spread of the speeds after a second, over 4000 particles, and a paused update (0) pushes nothing.</summary>
+    [Test]
+    public void TurbulenceSpreadsAlikeAtAnyRate()
+    {
+        uint random = ParticleForces.RandomState(3);
+        var f = new List<ParticleForces.Step> { new() { Kind = ForceKind.Gravity, Dir = -Vector3.UnitZ, Turbulence = 750 } };
+        double want = 750.0 / 60 * Math.Sqrt(60 / 3.0);   // n uniform pushes of +- 750 / 60
+        foreach (int rate in new[] { 30, 60, 144, 240 })
+        {
+            double square = 0;
+            for (int p = 0; p < 4000; p++)
+            {
+                var v = Vector3.Zero;
+                for (int i = 0; i < rate; i++) v = ParticleForces.Apply(v, Vector3.Zero, f, 1f / rate, ref random);
+                square += v.X * v.X;
+            }
+            Assert.That(Math.Sqrt(square / 4000), Is.EqualTo(want).Within(5).Percent, $"{rate} updates a second");
+        }
+        Assert.That(ParticleForces.Apply(Vector3.One, Vector3.Zero, f, 0, ref random), Is.EqualTo(Vector3.One));
+    }
+
     /// <summary>Turbulence (NiPSForceHelpers.inl:786-800): each step a new push of up to Turbulence * Turbulence Scale * 500 along
-    /// each axis, both ways alike, on top of the pull and not weakened by the decay (:861-864).</summary>
+    /// each axis, scaled to the client's step at 60 updates a second (TurbulenceStep), both ways alike, on top of the pull and not weakened by the decay (:861-864).</summary>
     [TestCase(0, 0f)]
     [TestCase(0, 0.5f)]
     [TestCase(1, 0f)]
     public void GravityTurbulencePushesEachParticleAtRandom(int forceType, float decay)
     {
+        const float dt = 0.5f;
         uint random = ParticleForces.RandomState(0);
         float most = ParticleForces.TurbulenceAmount(0.2, 1.5);
         Assert.That(most, Is.EqualTo(150f).Within(1e-3));
         var pos = new Vector3(3, 4, 5); var axis = -Vector3.UnitZ;
-        var pull = ParticleForces.Gravity(Vector3.One, pos, Vector3.Zero, axis, 10, decay, forceType, 0.5f);
+        var pull = ParticleForces.Gravity(Vector3.One, pos, Vector3.Zero, axis, 10, decay, forceType, dt);
         var f = new List<ParticleForces.Step> { new() { Kind = ForceKind.Gravity, Dir = axis, Strength = 10, Decay = decay, ForceType = forceType, Turbulence = most } };
         const int n = 20000;
+        float side = most * MathF.Sqrt(dt * ParticleForces.TurbulenceStep);
         Vector3 sum = Vector3.Zero, square = Vector3.Zero, low = new(float.MaxValue), high = new(float.MinValue);
         for (int i = 0; i < n; i++)
         {
-            var push = ParticleForces.Apply(Vector3.One, pos, f, 0.5f, ref random) - pull;
+            var push = ParticleForces.Apply(Vector3.One, pos, f, dt, ref random) - pull;
             sum += push; square += push * push; low = Vector3.Min(low, push); high = Vector3.Max(high, push);
         }
         for (int a = 0; a < 3; a++)
         {
-            Assert.That(sum[a] / n, Is.EqualTo(0f).Within(1.5f), "no drift");
-            Assert.That(square[a] / n, Is.EqualTo(75f * 75f / 3f).Within(60f), "evenly spread");
-            Assert.That(low[a], Is.InRange(-75.01f, -74f)); Assert.That(high[a], Is.InRange(74f, 75.01f));
+            Assert.That(sum[a] / n, Is.EqualTo(0f).Within(0.4f), "no drift");
+            Assert.That(square[a] / n, Is.EqualTo(side * side / 3f).Within(2).Percent, "evenly spread");
+            Assert.That(low[a], Is.InRange(-side * 1.0001f, -side * 0.99f)); Assert.That(high[a], Is.InRange(side * 0.99f, side * 1.0001f));
         }
     }
 

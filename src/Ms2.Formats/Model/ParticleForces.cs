@@ -53,11 +53,17 @@ public static class ParticleForces
     {
         if (turbulence == 0f) return Gravity(vel, pos, gravPos, gravDir, strength, decay, forceType, dt);
         if (forceType != 0 && forceType != 1) return vel;
-        var push = new Vector3(Symmetric(ref random), Symmetric(ref random), Symmetric(ref random)) * (turbulence * dt);
+        var push = new Vector3(Symmetric(ref random), Symmetric(ref random), Symmetric(ref random)) * (turbulence * MathF.Sqrt(dt * TurbulenceStep));
         if (forceType == 1 && decay != 0f)
             return vel + push + gravDir * (strength * 1.6f * MathF.Exp(-decay * (gravPos - pos).Length()) * dt);
         return Gravity(vel, pos, gravPos, gravDir, strength, decay, forceType, dt) + push;
     }
+
+    /// <summary>The update length the turbulence is scaled to: 60 updates a second. The client adds one random push of
+    /// turbulence * dt per update, so the speeds it spreads the particles to grow with the square root of the update length
+    /// (n = t / dt pushes of turbulence * dt each): a player at 240 updates a second sees half the drift of one at 60. The
+    /// push here is turbulence * sqrt(dt * this), the client's own at 60 updates a second and the same spread at any rate.</summary>
+    public const float TurbulenceStep = 1f / 60f;
 
     /// <summary>The largest turbulent push along an axis, an acceleration: Turbulence * Turbulence Scale * 500
     /// (NiPSForceHelpers.inl:789, :837, :905, :947).</summary>
