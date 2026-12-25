@@ -95,6 +95,7 @@ public partial class LiveSession
                 ApplyLobbyBurning(o);
                 GD.Print($"live: back at character select, {o.Characters.Count} character(s)");
                 CharacterListReturned?.Invoke();
+                if (o.Notice is { } n && EntryNoticeBox(n, next.Profile.IsGms2, chosen) is { } said) Ms2.Ui.Hud.MessageBoxQueue.Show(said);
             }).CallDeferred();
         }
         catch (MoveRefusedException e)
@@ -103,6 +104,13 @@ public partial class LiveSession
             // the client's box over a login loading screen with no connection is a soft-lock (as MigrateAsync): the login scene
             ReturnToLoginScene();
             Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(e.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
+        }
+        catch (EntryNoticeException e) when (EntryNoticeBox(e.Notice, e.Gms2, chosen) is Ms2.Ui.Hud.MessageBoxData said)
+        {
+            if (Stale()) return;
+            GD.PushWarning($"live: return to character select failed: {e.Message}");
+            ReturnToLoginScene();
+            Ms2.Ui.Hud.MessageBoxQueue.Show(said);   // after the return's reset, which closes the open boxes
         }
         catch (ReconnectGaveUpException)
         {
