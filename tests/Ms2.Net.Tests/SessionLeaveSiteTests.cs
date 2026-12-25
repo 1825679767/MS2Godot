@@ -292,6 +292,21 @@ public class SessionLeaveSiteTests
         Assert.That(read, Is.GreaterThan(reset), "the login read ahead starts after the session reset");
     }
 
+    /// <summary>A server's message box notice that comes with the entry, before the HUD listens, waits for that HUD: the change to
+    /// the loading scene closes the boxes of the scene before. A new entry starts with none.</summary>
+    [Test]
+    public void AnEntrysNoticeWaitsForTheHud()
+    {
+        var game = GameDir();
+        var live = File.ReadAllText(Path.Combine(game, "net", "LiveSession.cs"));
+        Assert.That(live, Does.Match(@"if \(Notice != null\) Notice\(n\);\s*else if \(n\.IsEntryBox\) entryNotices\.Add\(n\);"));
+        Assert.That(Block(live, "void TakeEntry()"), Does.Contain("entryNotices.Clear();"));
+        var hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.cs"));
+        Assert.That(hud, Does.Match(@"live\.Notice \+= onNotice;\s*live\.ShowEntryNotices\(\);"));
+        var show = Block(File.ReadAllText(Path.Combine(game, "net", "LiveSession.FrontEnd.cs")), "public void ShowEntryNotices()");
+        Assert.That(show, Does.Match(@"(?s)MessageBoxQueue\.Show\(box\);.*entryNotices\.Clear\(\);"));
+    }
+
     /// <summary>The text from <paramref name="header"/> to the brace that closes the block it opens.</summary>
     static string Block(string text, string header)
     {
