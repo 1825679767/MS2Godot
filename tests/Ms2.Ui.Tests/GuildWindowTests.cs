@@ -34,6 +34,14 @@ public class GuildWindowTests
         return b;
     }
 
+    /// <summary>The window's controller over a guild, with the words and rules of the tests.</summary>
+    internal static GuildDialogController ControllerOf(GuildBook book, List<MessageBoxData> boxes, bool na = false, Func<int, bool> features = null) =>
+        new(book)
+        {
+            Common = id => $"c{id:x}", CommonByKey = k => k, LevelByExp = _ => 3, PlayerName = () => "Ma", PlayerCharId = () => 12, FeatureEnabled = features ?? (_ => true), JobName = j => "job" + j,
+            MapName = _ => "map", ImagePath = (_, _) => "x.png", AccumExp = l => l * 100, MaxLevel = () => 9, RegionNA = na, ShowBox = boxes.Add,
+        };
+
     internal sealed class Box
     {
         public readonly GuildBook Book;
@@ -53,11 +61,7 @@ public class GuildWindowTests
             Tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
             book.Send = Sent.Add;
             book.ClockMs = () => Ms;
-            C = new GuildDialogController(book)
-            {
-                Common = id => $"c{id:x}", CommonByKey = k => k, LevelByExp = _ => 3, PlayerName = () => "Ma", PlayerCharId = () => 12, FeatureEnabled = features ?? (_ => true), JobName = j => "job" + j,
-                MapName = _ => "map", ImagePath = (_, _) => "x.png", AccumExp = l => l * 100, MaxLevel = () => 9, RegionNA = na, ShowBox = Boxes.Add,
-            };
+            C = ControllerOf(book, Boxes, na, features);
             before?.Invoke(C);
             Open();
         }
@@ -402,6 +406,25 @@ public class GuildWindowTests
         var here = b.W.Members.Where(m => !m.Offline).Select(m => m.Raid).ToArray();
         Assert.That(here, Is.EqualTo(here.OrderByDescending(r => r)).And.Some.GreaterThan(0));
         Assert.That(b.W.Members.Select(m => m.Offline), Is.Ordered);
+    }
+
+    /// <summary>What lies behind an open small window takes no click: the tabs, the bottom's buttons, the page and the window's close button.</summary>
+    [Test, GameData]
+    public void NothingBehindASmallWindowTakesAClick()
+    {
+        var b = new Box(Guild(true));
+        foreach (var popup in new[] { GuildSpot.Donate, GuildSpot.Mail, GuildSpot.Propensity })
+        {
+            b.Click(popup);
+            var open = b.W.Popup;
+            Assert.That(open, Is.Not.EqualTo(GuildPopup.None));
+            b.Click(GuildSpot.Tab, 1); b.Click(GuildSpot.Attend); b.Click(GuildSpot.Close);
+            for (int i = 0; i < 30; i++) b.Host.Advance(0.05);
+            Assert.That((b.W.Page, b.W.Popup, b.Sent.Count, b.C.IsClosed), Is.EqualTo((GuildPage.Info, open, 0, false)), popup.ToString());
+            b.W.ClosePopup();
+        }
+        b.Click(GuildSpot.Attend);
+        Assert.That(b.Sent, Has.Count.EqualTo(1), "and does again when it is closed");
     }
 
     /// <summary>Escape closes the list, then the small window, then the guild window.</summary>

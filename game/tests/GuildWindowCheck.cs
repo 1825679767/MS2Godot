@@ -86,6 +86,13 @@ static class GuildFixture
         b.Apply(new GuildMessage(0x29) { Score = 1450, Wins = 7, Losses = 3 });
     }
 
+    /// <summary>The answer to the storage history's question: gifts out of the storage, and what the guild was given.</summary>
+    public static void Gifts(GuildBook b) => b.Apply(new GuildMessage(0x70)
+    {
+        StorageHistory = Enumerable.Range(0, 12).Select(i => new GuildStorageHistory(new GuildStorageParty(1, 12, "Player"), new GuildStorageParty(2 + i, 13 + i, i % 5 == 1 ? "WWWWWWWWWWWW" : "Boss"),
+            new GuildStorageItem(i % 2 == 0 ? 20000004 : 20000028, (ushort)(1 + i % 4), 1 + i * 3, false, false, false, false), Now - i * 40_000L)).ToList(),
+    });
+
     /// <summary>The answer to the history page's question.</summary>
     public static void History(GuildBook b)
     {
@@ -288,6 +295,10 @@ public partial class GuildWindowDriver : Node
                 case "away": await Away(); break;
                 case "wheel": for (int i = 0; i < Math.Abs((int)Num(1)); i++) { var w = Num(1) > 0 ? MouseButton.WheelDown : MouseButton.WheelUp; Button(w, true); Button(w, false); await Frames(2); } break;
                 case "type": await Type(line[5..]); break;
+                case "gifts": GuildFixture.Gifts(book); break;
+                case "key":
+                    foreach (bool down in new[] { true, false }) { Input.ParseInputEvent(new InputEventKey { Keycode = Enum.Parse<Key>(a[1]), PhysicalKeycode = Enum.Parse<Key>(a[1]), Pressed = down }); await Frames(2); }
+                    break;
                 case "wait": await Seconds(Num(1)); break;
                 case "answer": box?.Callback?.Invoke((int)Num(1), box); break;
                 case "refuse": book.Apply(new GuildMessage(0x4f) { ErrorKind = 1, ErrorCode = (int)Num(1) }); break;

@@ -657,7 +657,8 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
 
     // ---- places
 
-    /// <summary>The part at a place of the window. A small window takes everything on the page; the frame stays as it is.</summary>
+    /// <summary>The part at a place of the window. While a small window is open nothing behind it can be reached, the tabs, the buttons
+    /// at the bottom, the title bar and the window's own close button included.</summary>
     public GuildHit HitTest(double x, double y)
     {
         if (x < 0 || y < 0 || x >= Width || y >= Height) return GuildHit.None;
@@ -666,7 +667,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         for (int i = parts.Count - 1; i >= 0; i--)
         {
             var p = parts[i];
-            if (!p.Has(x, y) || Popup != GuildPopup.None && p.Area is (GuildArea.Page or GuildArea.List)) continue;
+            if (!p.Has(x, y) || Popup != GuildPopup.None && p.Area is (GuildArea.Frame or GuildArea.Page or GuildArea.List)) continue;
             if (p.Area == GuildArea.List && (y < list.Y || y >= list.Y + list.ViewHeight)) continue;
             return p.Hit;
         }

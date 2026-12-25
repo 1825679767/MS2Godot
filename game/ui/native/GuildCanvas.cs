@@ -201,7 +201,7 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
                 return;
             case GuildSpot.Slider: DrawSlider(p); return;
             case GuildSpot.Field when g.Symbol == null:
-                DrawPicture(p.Layer, pics.Stretch(TextBox, (float)g.Width + LetterBar, (float)g.Height), at);
+                DrawPicture(p.Layer, pics.Stretch(TextBox, (float)g.Width + LetterBar, (float)g.Height, frame: p.Frame), at);
                 return;
         }
         DrawPicture(p.Layer, Face(pics, p.Symbol, p.Frame, g.Width, g.Height), at);
