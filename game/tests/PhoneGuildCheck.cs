@@ -190,6 +190,10 @@ public partial class PhoneGuildDriver : Node
             var model = Field<UiModel>("hudModel");
             var byData = model.FeatureEnabledByName;
             model.FeatureEnabledByName = f => oldGuilds ? f == "GuildPvP" || f != "GuildSystem01" && byData(f) : byData(f);
+            // as in the game, where they are made once the field is in: the first open waits for none
+            PhoneUi.Prepare(Field<UiAssets>("assets"), GetWindow());
+            for (int i = 0; i < 6000 && PhoneUi.Working; i++) await Frames(1);
+            Check(!PhoneUi.Working, "a worker is still preparing the phone windows");
             string part = GuildWindowCheck.Arg("--part");
             if (part is null or "1") await Pages("master", InGuild);
             if (part is null or "2")
@@ -203,7 +207,7 @@ public partial class PhoneGuildDriver : Node
             if (part is null or "3") await SmallWindows();
             if (part is null or "4") await Sends();
             if (part is null or "6") await House();
-            if (part is null or "5") { await Ways(); await Rest(); await Classic(); await Shut(); }
+            if (part is null or "5") { await Pad(); await Ways(); await Rest(); await Classic(); await Shut(); }
         }
         finally { (Settings.OriginalInventory, Settings.TouchWindows, TouchDisplay.TestKeyboard) = (original, touch, 0); }
     }
@@ -475,6 +479,28 @@ public partial class PhoneGuildDriver : Node
     }
 
     // ---- the way back, other edges, the option
+
+    /// <summary>A pad has no places in this window: its cursor works the tabs, the rows and the buttons.</summary>
+    async Task Pad()
+    {
+        await Open("master");
+        await PadHand.Use(this, true);
+        async Task Press(PhoneArea area, string name)
+        {
+            await Seconds(0.36);
+            Front.Settle();
+            Check(Place(area, name) is { } at && await PadHand.Click(this, at), $"pad: the cursor reaches {name}");
+        }
+        await Press(Win.Tabs, "tab Manager");
+        await Seconds(0.3);
+        Check(Win.Guild.Page == GuildPage.Manage, "pad: a press opens the tab");
+        await Press(Win.List, "member 2");
+        Check(Win.Guild.Chosen == Win.Guild.Managed[2], "pad: a press picks the member");
+        asked.Clear();
+        await Press(Win.Detail, "expel");
+        Check(asked.Count == 1 && asked[0].StartsWith("box"), "pad: a press asks once: " + string.Join(", ", asked));
+        await PadHand.Use(this, false);
+    }
 
     async Task Ways()
     {

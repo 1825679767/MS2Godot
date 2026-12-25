@@ -24,7 +24,7 @@ public class GuildWindowTests
         for (int i = 0; i < members; i++)
             info.Members.Add(new GuildMember
             {
-                Mode = 3, Grade = i == 0 ? (master ? 0 : 1) : i == 1 ? (master ? 1 : 0) : 2 + i % 3, Name = i == 0 ? "Ma" : i == 1 ? "Boss" : "N" + (char)('a' + i * 7 % 10), CharId = 12 + i,
+                Mode = 3, Grade = i == 0 ? (master ? 0 : 1) : i == 1 ? (master ? 1 : 0) : 2 + i % 3, Name = i == 0 ? "Ma" : i == 1 ? "Boss" : "N" + (char)('a' + i * 7 % 10) + (i < 10 ? "" : (i / 10).ToString()), CharId = 12 + i,
                 Level = 10 + i * 13 % 50, JobCode = 10 * (1 + i * 3 % 9), Triple = (i * 5 % 7, 0, 0), ItemLevel = i * 11 % 13, Contribution = i * 13 % 17, TotalContribution = i * 17 % 19, Offline = i % 2,
                 Memo = i == 3 ? "memo" : "", LastSeen = 1_600_000_000,
             });
@@ -187,6 +187,59 @@ public class GuildWindowTests
             b = new Box(Guild(false, right));
             foreach (var other in new[] { GuildSpot.Invite, GuildSpot.Mail, GuildSpot.ChangeMark, GuildSpot.ChangeNotice }) Assert.That(b.Enabled(other), Is.EqualTo(other == spot), $"{right:x}: {other}");
         }
+    }
+
+    /// <summary>No right, each alone, each missing, and all.</summary>
+    internal static IEnumerable<int> RightSets()
+    {
+        yield return 0;
+        for (int bit = 1; bit <= All; bit <<= 1) { yield return bit; yield return All ^ bit; }
+        yield return All;
+    }
+
+    /// <summary>A rank's rights changed by the master, another rank, and another master are seen at once in the open window: the buttons, the tabs, and
+    /// the page that goes with its right.</summary>
+    [Test, GameData]
+    public void TheButtonsFollowTheRightsWhileTheWindowIsOpen()
+    {
+        var b = new Box(Guild(false), features: OldGuilds);
+        bool Tab(GuildPage page) => b.W.Tabs.Any(t => t.Page == page);
+        void Allowed(int rights, bool master, string when)
+        {
+            foreach (var (right, spot) in new[] { (GuildWindowState.InviteRight, GuildSpot.Invite), (GuildWindowState.MailRight, GuildSpot.Mail), (GuildWindowState.MarkRight, GuildSpot.ChangeMark), (GuildWindowState.NoticeRight, GuildSpot.ChangeNotice) })
+                Assert.That(b.Enabled(spot), Is.EqualTo((rights & right) != 0), $"{when}: {spot}");
+            Assert.That((b.Enabled(GuildSpot.Capacity), Tab(GuildPage.Manage), Tab(GuildPage.Accept)), Is.EqualTo((master, master, master || (rights & GuildWindowState.InviteRight) != 0)), when);
+        }
+        foreach (int rights in RightSets())
+        {
+            b.Answer(new GuildMessage(0x1d) { Grade = 1, GradeEntry = new GuildGrade(1, "G1", rights) });
+            Allowed(rights, false, rights.ToString("x"));
+        }
+        // the page of a right that was taken away closes
+        b.Tab(GuildPage.Accept);
+        b.Answer(new GuildMessage(0x1d) { Grade = 1, GradeEntry = new GuildGrade(1, "G1", 0) });
+        Assert.That(b.W.Page, Is.EqualTo(GuildPage.Info));
+        Allowed(0, false, "none left");
+        // a letter that was being written stays, but is not sent
+        b.Answer(new GuildMessage(0x1d) { Grade = 1, GradeEntry = new GuildGrade(1, "G1", GuildWindowState.MailRight) });
+        b.Click(GuildSpot.Mail);
+        b.Type(GuildField.MailTitle, "title");
+        b.Type(GuildField.MailBody, "body");
+        b.Answer(new GuildMessage(0x1d) { Grade = 1, GradeEntry = new GuildGrade(1, "G1", 0) });
+        b.TakeSent();
+        b.Click(GuildSpot.PopupOk);
+        if (b.Boxes.Count > 0) b.Say(0);
+        Assert.That((b.Sent.Count, b.W.Waiting, b.W.Popup, b.W.Mail.Body), Is.EqualTo((0, false, GuildPopup.Mail, "body")));
+        b.W.ClosePopup();
+        b.Answer(new GuildMessage(0x15) { Name = "Ma", Grade = 3 });
+        Allowed(0, false, "another rank");
+        // made the master, and then no more
+        b.Answer(new GuildMessage(0x19) { Name = "Boss", NewName = "Ma" });
+        Allowed(All, true, "the master");
+        b.Tab(GuildPage.Manage);
+        b.Answer(new GuildMessage(0x19) { Name = "Ma", NewName = "Boss" });
+        Assert.That(b.W.Page, Is.EqualTo(GuildPage.Info));
+        Allowed(0, false, "no more the master");
     }
 
     // the question, what yes sends, and where its button is
@@ -751,5 +804,36 @@ public class GuildWindowTests
         b.Host.Release();
         Assert.That(b.C.Native, Is.Null);
         b.C.Close();
+    }
+
+    /// <summary>Guilds of one, of sixty and of a hundred: every member can be reached, and who comes, goes or logs in does not move the list.</summary>
+    [Test, GameData]
+    public void AListKeepsItsPlaceWhenMembersComeAndGo([Values(1, 60, 100)] int members)
+    {
+        var b = new Box(Guild(true, 0, members));
+        foreach (var page in new[] { GuildPage.Member, GuildPage.Manage })
+        {
+            b.Tab(page);
+            var rows = page == GuildPage.Member ? b.W.Members : b.W.Managed;
+            Assert.That(rows, Has.Count.EqualTo(members));
+            b.W.List.MoveTo(int.MaxValue);
+            Assert.That(b.W.ShownRows.End, Is.EqualTo(members), page + ": the last one can be reached");
+            if (members == 1) continue;
+            int at = members / 2;
+            b.W.List.MoveTo(at);
+            b.Answer(new GuildMessage(0x18) { Name = b.Book.Info.Members[2].Name, Time = 1_700_000_000 });
+            b.Answer(new GuildMessage(0x17) { Name = b.Book.Info.Members[2].Name });
+            Assert.That(b.W.List.First, Is.EqualTo(at), page + ": one logged in");
+            string gone = b.Book.Info.Members[^1].Name;
+            b.Answer(new GuildMessage(0x13) { Name = gone });
+            Assert.That((b.W.List.First, b.Book.FindMemberByName(gone)), Is.EqualTo((at, (GuildMember)null)), page + ": one left");
+            members--;
+            // at the end the list goes back with those who leave
+            b.W.List.MoveTo(int.MaxValue);
+            b.Answer(new GuildMessage(0x13) { Name = b.Book.Info.Members[^1].Name });
+            members--;
+            _ = b.W.Parts;
+            Assert.That(b.W.ShownRows.End, Is.EqualTo(members), page + ": no empty row at the end");
+        }
     }
 }

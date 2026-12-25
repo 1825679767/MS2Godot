@@ -4,8 +4,8 @@ using Ms2.Avm2;
 namespace Ms2.Ui.Hud;
 
 /// <summary>What of a guild window changed since it was last drawn.</summary>
-[Flags]
 /// <remarks><see cref="Look"/>: only what the mouse is on; every part is where it was.</remarks>
+[Flags]
 public enum GuildDirty { None = 0, Frame = 1, Page = 2, List = 4, Popup = 8, Time = 16, Look = 32, All = 63 }
 
 /// <summary>The small windows over the guild window; one is open at a time.</summary>

@@ -435,4 +435,44 @@ public class PhoneGuildWindowTests
         Assert.That((Shows("Early"), Shows("Late")), Is.EqualTo((true, false)));
     }
 
+    /// <summary>Every set of rights a rank can have, given while the window is open, frees and stops the same buttons as in the desktop's window.</summary>
+    [Test, GameData]
+    public void TheButtonsFollowTheRightsWhileTheWindowIsOpen()
+    {
+        var p = new Page(GuildWindowTests.Guild(false), features: OldGuilds);
+        foreach (int rights in GuildWindowTests.RightSets())
+        {
+            p.Book.Apply(new GuildMessage(0x1d) { Grade = 1, GradeEntry = new GuildGrade(1, "G1", rights) });
+            foreach (var (right, area, name) in new[] { (GuildWindowState.InviteRight, p.W.Bar, "invite"), (GuildWindowState.MailRight, p.W.Bar, "mail"), (GuildWindowState.NoticeRight, p.W.List, "notice"), (GuildWindowState.MarkRight, p.W.List, "mark") })
+                Assert.That(p.Can(area, name), Is.EqualTo((rights & right) != 0), $"{rights:x}: {name}");
+            Assert.That(p.Can(p.W.List, "capacity"), Is.False);
+            Assert.That(p.Part(p.W.Tabs, "tab AcceptMember") != null, Is.EqualTo((rights & GuildWindowState.InviteRight) != 0), $"{rights:x}");
+            Assert.That(p.Part(p.W.Tabs, "tab Manager"), Is.Null);
+        }
+    }
+
+    /// <summary>The list of a large guild stays where the finger left it, and the chosen member chosen, when others come and go.</summary>
+    [Test, GameData]
+    public void AListKeepsItsPlaceWhenMembersComeAndGo([Values("Member", "Manager")] string tab)
+    {
+        var p = new Page(GuildWindowTests.Guild(true, 0, 60));
+        p.Tab(tab);
+        var rows = p.Guild.Page == GuildPage.Manage ? p.Guild.Managed : p.Guild.Members;
+        string chosen = rows[30].Name;
+        p.Row(chosen);
+        double at = p.W.List.List.Scroll.Offset;
+        Assert.That(at, Is.GreaterThan(0));
+        string other = p.Book.Info.Members.Last(m => m.Name != chosen).Name;
+        p.Book.Apply(new GuildMessage(0x18) { Name = other, Time = 1_700_000_000 });
+        p.Book.Apply(new GuildMessage(0x17) { Name = other });
+        p.Book.Apply(new GuildMessage(0x13) { Name = other });
+        p.W.Settle();
+        Assert.That(p.W.List.List.Scroll.Offset, Is.EqualTo(at).Within(1));
+        Assert.That(p.W.Detail.Parts.Any(d => d.Texts.Any(t => t.Text == chosen)), "the chosen member is still the one shown");
+        // the chosen one leaves: the next buttons are not another member's without a choice
+        p.Book.Apply(new GuildMessage(0x13) { Name = chosen });
+        p.W.Settle();
+        Assert.That(p.W.Detail.Hidden || !p.W.Detail.Parts.Any(d => d.Texts.Any(t => t.Text == chosen)));
+        Assert.That((p.Sent.Count, p.Boxes.Count), Is.EqualTo((0, 0)));
+    }
 }

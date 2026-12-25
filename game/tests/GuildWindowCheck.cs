@@ -269,6 +269,7 @@ public partial class GuildWindowDriver : Node
                 await Shot($"{kind}-{page}-2");
             }
         }
+        if (NativeAsked) await Pad();
         // the option changes the open window at once, on its tab; a window asked for by the start does not follow it
         if (Pinned) return;
         await Open("master");
@@ -296,6 +297,28 @@ public partial class GuildWindowDriver : Node
         Choose(false);
         await Seconds(0.6);
         Check(Window != null, "and the native one after it");
+    }
+
+    /// <summary>A pad has no places in this window: its cursor works the tabs, the rows and the buttons, and the question after them.</summary>
+    async Task Pad()
+    {
+        await Open("master");
+        await PadHand.Use(this, true);
+        async Task Press(GuildSpot spot, int index, string what)
+        {
+            if (Window.PartOf(new(spot, index)) is not { } p) { Check(false, $"pad: {what} is not there"); return; }
+            Check(await PadHand.Click(this, GetWindow().GetFinalTransform() * At(p.X + p.Width / 2, p.Y + p.Height / 2)), $"pad: the cursor reaches {what}");
+        }
+        int tab = Window.Tabs.TakeWhile(static t => t.Page != GuildPage.Manage).Count();
+        await Press(GuildSpot.Tab, tab, "a tab");
+        await Seconds(0.3);
+        Check(Window.Page == GuildPage.Manage, "pad: a press opens the tab");
+        await Press(GuildSpot.Row, 2, "a member");
+        Check(Window.Chosen == Window.Managed[2], "pad: a press picks the member");
+        asked.Clear();
+        await Press(GuildSpot.Expel, 0, "expel");
+        Check(asked.Count == 1 && asked[0].StartsWith("box"), "pad: a press asks once: " + string.Join(", ", asked));
+        await PadHand.Use(this, false);
     }
 
     /// <summary>The option "Original windows", as its check box sets it.</summary>
