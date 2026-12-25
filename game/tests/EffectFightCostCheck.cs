@@ -26,18 +26,18 @@ namespace Ms2Godot.Tests;
 /// not drawn. In turn, MS2_FIGHT_ROUNDS times (default 5), 360 frames each after they settled:
 /// - all: everything drawn; - no effects: the same casts from a skill table without effect files, no hits;
 /// - without quads, mesh particles, meshes, ground, trails, glow: the nodes of that kind go on but are not drawn;
-/// - without clear meshes: a mesh whose alpha is at 0 and that shows nothing then is not drawn (it is drawn in "all").
-/// Every turn starts the same casts over, so all see the same fight.
+/// - with clear meshes: a mesh at alpha 0 that shows nothing then is drawn too, which it is not in "all" (EffectInstance.Draw).
+/// MS2_FIGHT_MODES=0,8: only these, by their place in this list. Every turn starts the same casts over, so all see the same fight.
 /// Printed: the medians of main and render thread CPU time and GPU time and their difference to "all", the live effects by kind,
 /// the time and bytes of the effects' own step, the starts. MS2_FIGHT_HOLD=seconds: then "all" runs on that long between two
 /// marker lines, for a profiler outside. MS2_FIGHT_SHOT=prefix: a picture of each case. MS2_FIGHT_PIXELS=n: instead, at n
-/// stopped moments, how many pixels the clear meshes change (0: they show nothing). Quits with 0 when casts and hits played.
+/// stopped moments, how many pixels the clear meshes change (must be 0: they show nothing). Quits with 0 when casts and hits played.
 /// </summary>
 public partial class EffectFightCostCheck : Node
 {
     const int Self = 1, Bean = 101, Rook = 102, Window = 360, CastEvery = 45, HitAfter = 15, BossEvery = 150;
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-    static readonly string[] Modes = { "all", "no effects", "without quads", "without mesh particles", "without meshes", "without ground", "without trails", "without glow", "without clear meshes" };
+    static readonly string[] Modes = { "all", "no effects", "without quads", "without mesh particles", "without meshes", "without ground", "without trails", "without glow", "with clear meshes" };
 
     readonly List<string> fails = new();
     readonly List<(int Due, string File, int Boss, bool Npc)> hits = new();
@@ -209,7 +209,6 @@ public partial class EffectFightCostCheck : Node
         tick++;
         if (fight) Fight();
         await Frame();
-        if (mode == 8) Walk(screen, n => { if (n is EffectInstance fx) EachMesh(fx, (g, clear) => { if (clear) { if (layers.TryAdd(g, g.Layers)) g.Layers = 0; } else if (layers.Remove(g, out uint l)) g.Layers = l; }); });
         RenderingServer.ForceDraw(false, 1.0 / 60);
         // at most 60 frames a second (--fixed-fps has no cap): past the GPU's rate the driver spins until a frame is done
         double left = 1000.0 / 60 - Stopwatch.GetElapsedTime(last).TotalMilliseconds;
@@ -288,32 +287,18 @@ public partial class EffectFightCostCheck : Node
         return true;
     }
 
-    static FieldInfo alphaField, hoField;
-    static FieldInfo matField;
-    static readonly Dictionary<ulong, bool> plainBlend = new();
-    /// <summary>
-    /// Whether a mesh of this material shows nothing at alpha 0: not one whose opacity is its vertex colours', whose blend takes
-    /// the colour without the alpha, or that writes depth.
-    /// </summary>
-    static bool ClearAtZero(ShaderMaterial m)
+    /// <summary>Each mesh the effect shows, and whether it is clear.</summary>
+    static void EachMesh(EffectInstance fx, Action<ClearMeshes.State> f)
     {
-        if (plainBlend.TryGetValue(m.GetInstanceId(), out bool known)) return known;
-        string code = m.Shader.Code;
-        return plainBlend[m.GetInstanceId()] = !code.Contains("blend_premul_alpha") && !code.Contains("depth_draw_always") && !m.GetShaderParameter("vc_opacity").AsBool();
+        if (!fx.IsVisibleInTree()) return;
+        foreach (var m in ClearMeshes.Of(fx)) if (m.Shown) f(m);
     }
 
-    /// <summary>
-    /// Each of the effect's own shown meshes, and whether it is clear: alpha 0 and nothing drawn at that alpha (a standard
-    /// material's; an _HO technique's counts as drawn).
-    /// </summary>
-    static void EachMesh(EffectInstance fx, Action<GeometryInstance3D, bool> f)
+    List<EffectInstance> Live()
     {
-        foreach (var ms in (System.Collections.IEnumerable)meshesField.GetValue(fx))
-        {
-            const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            nodeField ??= ms.GetType().GetField("Node", any); alphaField ??= ms.GetType().GetField("LastAlpha", any); hoField ??= ms.GetType().GetField("Ho", any); matField ??= ms.GetType().GetField("Mat", any);
-            if (nodeField.GetValue(ms) is MeshInstance3D g && g.IsVisibleInTree()) f(g, hoField.GetValue(ms) == null && (float)alphaField.GetValue(ms) <= 0.002f && ClearAtZero((ShaderMaterial)matField.GetValue(ms)));
-        }
+        var l = new List<EffectInstance>();
+        Walk(screen, n => { if (n is EffectInstance fx) l.Add(fx); });
+        return l;
     }
 
     readonly Dictionary<GeometryInstance3D, uint> layers = new();
@@ -330,6 +315,7 @@ public partial class EffectFightCostCheck : Node
     void SetMode(int m)
     {
         if (mode >= 2) { if (mode < 8) GetTree().NodeAdded -= OnAdded; foreach (var (g, l) in layers) if (IsInstanceValid(g)) g.Layers = l; layers.Clear(); }
+        if (m == 8 || mode == 8) ClearMeshes.DrawClear(Live(), m == 8);
         mode = m;
         typeof(RemoteLayer).GetField("skillMotions", Private).SetValue(layer, m == 1 ? bare : real);
         tick = 0; hits.Clear(); Array.Clear(castAt);
@@ -345,58 +331,20 @@ public partial class EffectFightCostCheck : Node
     }
     void HideBody(Node n) { if (n is GeometryInstance3D g && KindOf(n) < 0 && hidden.Add(g)) g.Layers = 0; }
 
-    /// <summary>At <paramref name="shots"/> stopped moments of the fight: the picture with every mesh, without the clear ones, and with every one again.</summary>
+    /// <summary>At <paramref name="shots"/> stopped moments of the fight: the picture with the clear meshes, without them, and without the others.</summary>
     async Task Pixels(string name, int shots)
     {
-        byte[] Draw()
-        {
-            RenderingServer.ForceDraw(false, 0);
-            using var img = screen.GetTexture().GetImage();
-            img.Convert(Image.Format.Rgba8);
-            return img.GetData();
-        }
-        // meshes of one depth change their order between two draws: a state is drawn eight times, every mesh switched off and then
-        // on again in a random order before each, and a pixel counts when its values in the one state all lie more than 8 from
-        // those in the other
-        var random = new Random(1);
-        (byte[] Lo, byte[] Hi) Range(List<(GeometryInstance3D G, uint L)> on, List<(GeometryInstance3D G, uint L)> off)
-        {
-            byte[] lo = null, hi = null;
-            foreach (var (g, _) in off) g.Layers = 0;
-            for (int k = 0; k < 8; k++)
-            {
-                foreach (var (g, _) in on) g.Layers = 0;
-                Draw();
-                foreach (var (g, l) in on.OrderBy(_ => random.Next())) g.Layers = l;
-                var a = Draw();
-                if (k == 0) { lo = a; hi = (byte[])a.Clone(); continue; }
-                for (int i = 0; i < a.Length; i++) { if (a[i] < lo[i]) lo[i] = a[i]; if (a[i] > hi[i]) hi[i] = a[i]; }
-            }
-            foreach (var (g, l) in off) g.Layers = l;
-            return (lo, hi);
-        }
-        (int, int) Apart((byte[] Lo, byte[] Hi) a, (byte[] Lo, byte[] Hi) b)
-        {
-            int n = 0, most = 0;
-            for (int i = 0; i < a.Lo.Length; i += 4)
-            {
-                int d = 0;
-                for (int k = 0; k < 3; k++) d = Math.Max(d, Math.Max(a.Lo[i + k] - b.Hi[i + k], b.Lo[i + k] - a.Hi[i + k]));
-                if (d > 8) n++;
-                most = Math.Max(most, d);
-            }
-            return (n, most);
-        }
         for (int s = 0; s < shots; s++)
         {
             for (int i = 0; i < 37; i++) await Step(true);
-            var off = new List<(GeometryInstance3D, uint)>(); var some = new List<(GeometryInstance3D, uint)>();
-            int shown = 0;
-            Walk(screen, n => { if (n is EffectInstance fx) EachMesh(fx, (g, c) => { shown++; if (c) off.Add((g, g.Layers)); else some.Add((g, g.Layers)); }); });
-            var none = new List<(GeometryInstance3D, uint)>(); var both = off.Concat(some).ToList();
-            var all = Range(both, none); var again = Range(both, none); var without = Range(some, off); var control = Range(off, some);
-            var (n1, m1) = Apart(all, without); var (n2, m2) = Apart(all, again); var (n3, m3) = Apart(all, control);
-            GD.Print(F($"fight [{name}] pixels {s}: {shown} meshes, {off.Count} clear; without them {n1} pixels differ (most {m1}), drawn again {n2} ({m2}), without the {some.Count} others {n3} ({m3})"));
+            var live = Live();
+            int shown = 0, clear = 0; var others = new HashSet<MeshInstance3D>();
+            foreach (var fx in live) EachMesh(fx, m => { shown++; if (m.Clear) clear++; else others.Add(m.Node); if (m.Clear == m.Node.Visible) fails.Add($"moment {s}: a mesh of alpha {m.Alpha} is {(m.Clear ? "clear but drawn" : "not drawn")}"); });
+            var with = ClearMeshes.Range(screen, live, true, 8); var again = ClearMeshes.Range(screen, live, true, 8);
+            var without = ClearMeshes.Range(screen, live, false, 8); var control = ClearMeshes.Range(screen, live, true, 8, others);
+            var (n1, m1) = ClearMeshes.Apart(with, without); var (n2, m2) = ClearMeshes.Apart(with, again); var (n3, m3) = ClearMeshes.Apart(with, control);
+            GD.Print(F($"fight [{name}] pixels {s}: {shown} meshes, {clear} clear; without them {n1} pixels differ (most {m1}), drawn again {n2} ({m2}), without the {others.Count} others {n3} ({m3})"));
+            if (n1 > n2) fails.Add($"moment {s}: the clear meshes change {n1} pixels");
         }
     }
 
@@ -407,12 +355,14 @@ public partial class EffectFightCostCheck : Node
         HideBodies();
         if (Num("MS2_FIGHT_PIXELS", 0) is > 0 and var shots) { await Pixels(name, shots); return; }
         int rounds = Num("MS2_FIGHT_ROUNDS", 5);
+        var ran = Env("MS2_FIGHT_MODES", string.Join(",", Enumerable.Range(0, Modes.Length))).Split(',').Select(int.Parse).Append(0).ToHashSet();
         var runs = Modes.Select(_ => new List<CpuClock>()).ToArray();
         double own = 0, keys = 0, ownBytes = 0, steps = 0, starts = 0, liveFx = 0, nodesLive = 0, hitsPlayed = 0; int samples = 0, ownFrames = 0, noneLive = 0;
-        var kinds = new double[6]; var shownKinds = new double[6]; double particles = 0, lights = 0, clear = 0, shownMeshes = 0; var draws = new double[Modes.Length, 3];
+        var kinds = new double[6]; var shownKinds = new double[6]; double particles = 0, lights = 0, clear = 0, shownMeshes = 0, quads = 0, clearQuads = 0; var draws = new double[Modes.Length, 3];
         for (int r = 0; r < rounds; r++)
             for (int m = 0; m < Modes.Length; m++)
             {
+                if (!ran.Contains(m)) continue;
                 SetMode(m);
                 for (int i = 0; i < 300; i++) await Step(true);
                 HideBodies();
@@ -442,7 +392,7 @@ public partial class EffectFightCostCheck : Node
                     samples++;
                     Walk(screen, n =>
                     {
-                        if (n is EffectInstance fx) { liveFx++; nodesLive += Count(fx); EachMesh(fx, (_, c) => { shownMeshes++; if (c) clear++; }); }
+                        if (n is EffectInstance fx) { liveFx++; nodesLive += Count(fx); EachMesh(fx, m => { shownMeshes++; if (m.Clear) clear++; }); foreach (float a in ClearMeshes.Quads(fx)) { quads++; if (a <= 0) clearQuads++; } }
                         int kind = KindOf(n);
                         if (kind < 0) return;
                         kinds[kind]++;
@@ -458,10 +408,11 @@ public partial class EffectFightCostCheck : Node
         if (cast == 0 || played == 0) fails.Add($"{cast} casts, {played} hits played");
         GD.Print(F($"fight [{name}] {layer.CastsPlayed} player casts played of {cast}, {hitsPlayed / ownFrames * 60:F1} hit effects/s, {starts / ownFrames * 60:F1} pooled effect starts/s; live {liveFx / samples:F0} effects of {nodesLive / samples:F0} nodes, {particles / samples:F0} particles, {lights / samples:F1} lights; left in \"no effects\" {noneLive / Math.Max(1, rounds)}"));
         GD.Print(F($"fight [{name}] nodes (drawn): ") + string.Join(", ", Enumerable.Range(0, 6).Select(i => F($"{Modes[i + 2][8..]} {kinds[i] / samples:F0} ({shownKinds[i] / samples:F0})"))));
-        GD.Print(F($"fight [{name}] {shownMeshes / samples:F0} shown meshes of the effects' own, {clear / samples:F0} of them with alpha 0"));
+        GD.Print(F($"fight [{name}] {shownMeshes / samples:F0} shown meshes of the effects' own, {clear / samples:F0} of them clear, not drawn; {quads / samples:F0} quad systems with particles, {clearQuads / samples:F0} of them at material alpha 0"));
         GD.Print(F($"fight [{name}] effects' own step {own / ownFrames:F3} ms wall, {steps / ownFrames:F0} steps, {ownBytes / ownFrames:F0} B a frame; alpha keys {keys / ownFrames:F3} ms"));
         for (int m = 0; m < Modes.Length && rounds > 0; m++)
         {
+            if (!ran.Contains(m)) continue;
             double D(Func<CpuClock, double> of) => CpuClock.Med(Enumerable.Range(0, rounds).Select(i => runs[0][i]), of) - CpuClock.Med(runs[m], of);
             double Lo(Func<CpuClock, double> of) => runs[m].Min(of); double Hi(Func<CpuClock, double> of) => runs[m].Max(of);
             GD.Print(F($"fight [{name}] {Modes[m]}: main {CpuClock.Med(runs[m], k => k.MainMs):F3} ({Lo(k => k.MainMs):F2}-{Hi(k => k.MainMs):F2}) render {CpuClock.Med(runs[m], k => k.RenderMs):F3} ({Lo(k => k.RenderMs):F2}-{Hi(k => k.RenderMs):F2}) other {CpuClock.Med(runs[m], k => k.OtherMs):F3} gpu {CpuClock.Med(runs[m], k => k.GpuMs):F3} ({Lo(k => k.GpuMs):F2}-{Hi(k => k.GpuMs):F2}) ms, {CpuClock.Med(runs[m], k => k.Bytes):F0} B; {draws[m, 0]:F0} objects {draws[m, 1]:F0} primitives {draws[m, 2]:F0} calls; less than all: main {D(k => k.MainMs):F3} render {D(k => k.RenderMs):F3} gpu {D(k => k.GpuMs):F3}, load {CpuClock.Load()}"));

@@ -51,6 +51,7 @@ public sealed partial class EffectInstance
             if (ms.Node.Skin != null) { twin.Skin = ms.Node.Skin; twin.Skeleton = TwinBones; }
             ms.Node.AddChild(twin);
             ms.Shadow = twin;
+            Draw(ms);
             if (ms.AlphaCast = ms.Def.Mesh.AlphaBlendOn) twin.SetMeta(BlendCaster, true);
             CastByAlpha(ms, ms.Ho != null ? ms.LastTint.W : ms.LastAlpha);
         }

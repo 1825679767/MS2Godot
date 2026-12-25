@@ -44,7 +44,8 @@ public sealed partial class EffectInstance : Node3D
         public bool AlphaCast, CastHeld;                         // a blended mesh's twin casts by the material's alpha now (CastByAlpha), and it is held back
         public FlipState[] Flips; public Texture2D Base; public bool Add;   // the flipbooks on drawn maps (SetupFlips), or null
         public bool NotFinite;                                   // hidden for a non-finite world transform (Place)
-        public bool Shown;                                       // Node.Visible as last set (Show)
+        public bool Shown;                                       // the effect shows it (Show)
+        public bool ClearAtZero, Drawn;                          // it shows nothing at alpha 0 (ClearsAtZero); Node.Visible as last set (Draw)
         public string BaseKey; public TexMap BaseMap, GlowMap, DetailMap, NormalMap, DarkMap, DecalMap, GlossMap;   // the base map's ModelMesh.Maps key ("base" or "shader0") and the drawn maps
         public TexTransform BaseT, GlowT, DetailT, NormalT, DarkT, DecalT, GlossT;   // working transforms the uv controllers write each frame
         public readonly float[] Rows = new float[6];             // their matrix rows, reused every frame (no per-frame allocation)
@@ -1508,6 +1509,7 @@ void fragment() {
         var twin = Own(new MeshInstance3D { Mesh = ms.Node.Mesh, MaterialOverride = gm, Name = NodeName(ms.Def.Mesh.Name ?? "mesh", "_glow"), Layers = GlowPass.Bit, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         if (ms.Node.Skin != null) { twin.Skin = ms.Node.Skin; twin.Skeleton = TwinBones; }   // drawn on the same bones (FollowBones)
         ms.Node.AddChild(twin);
+        Draw(ms);
         return gm;
     }
 
@@ -1783,7 +1785,16 @@ void fragment() {
         ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a);
         ms.Glow?.SetShaderParameter(FxParam.Alpha, a);
         CastByAlpha(ms, a);
+        Draw(ms);
     }
+
+    /// <summary>
+    /// A standard mesh shows nothing while its material's alpha is 0: the opacity is a product with it, and the blend weights
+    /// the colour by the opacity. Not one whose opacity is its vertex colours', one blended ONE / ONE (Unweighted: the colour
+    /// as it is), one that writes depth (it hides what is behind it at any opacity), or a haze mesh.
+    /// </summary>
+    static bool ClearsAtZero(EffectMesh em) =>
+        em.Ho == null && !em.VertexColors.Opacity && !em.Mesh.Shimmer && !em.Mesh.ZWrite && !Unweighted(em.Mesh.AlphaFlags);
 
     static void RestoreAlpha(MeshState ms)
     {
@@ -1886,6 +1897,7 @@ void fragment() {
             if (m.Normals == null) mat.SetShaderParameter(FxParam.LitNormals, false);
             Shade(ms, 0, false, true);
             mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = (float)em.Opacity(0, false));   // the static material alpha (portal meshes are 0.05-0.75)
+            ms.ClearAtZero = ClearsAtZero(em);
         }
         SetupFlips(ms);
         // No shadow of its own: a useShadow part's meshes get a shadow twin (CastShadows). Without useShadow the effect's
@@ -2722,7 +2734,37 @@ void fragment() {
         skel.SetBonePoseScale(k, Vector3.Zero);
     }
 
-    static void Show(MeshState ms, bool on) { if (on != ms.Shown) { ms.Shown = on; ms.Node.Visible = on; } }
+    static void Show(MeshState ms, bool on) { ms.Shown = on; Draw(ms); }
+
+    /// <summary>
+    /// Draws the mesh when it is shown and something of it can be seen: most meshes of a skill's effect wait at alpha 0 for
+    /// their keys or have faded out, and each cost its draw and its whole area on the GPU. Called where
+    /// <see cref="MeshState.Shown"/> and where the alpha is set, so a mesh is drawn in the frame its alpha leaves 0; placement,
+    /// keys and uv go on while it is not. A mesh with a glow or a shadow twin (its children) stays: the twin of an unblended
+    /// one draws at any alpha.
+    /// </summary>
+    static void Draw(MeshState ms)
+    {
+        bool on = ms.Shown && !(ms.LastAlpha <= 0f && ms.ClearAtZero && ms.Glow == null && ms.Shadow == null && !ClearDrawn);
+        if (on == ms.Drawn) return;
+        ms.Drawn = on;
+        ms.Node.Visible = on;
+    }
+
+#if MS2_TESTHOOKS
+    /// <summary>The checks: meshes at alpha 0 are drawn too, from their next <see cref="Draw"/> on (<see cref="RedrawClear"/>: at once).</summary>
+    internal static bool ClearDrawn;
+    internal void RedrawClear()
+    {
+        foreach (var ms in meshes) Draw(ms);
+        foreach (var ps in systems)
+            if (ps.Clones != null)
+                foreach (var cl in ps.Clones)
+                    if (cl != null) foreach (var ms in cl.Meshes) Draw(ms);
+    }
+#else
+    const bool ClearDrawn = false;
+#endif
 
     /// <summary>
     /// Whether node i is hidden on this frame: it or a node above it is culled. A node with an NiVisController takes the
