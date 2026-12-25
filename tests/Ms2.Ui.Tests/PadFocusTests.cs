@@ -335,6 +335,18 @@ public class PadFocusTests
     }
 
     [Test]
+    public void OtherWornItemsShowTheFocusedPlaceAnew()
+    {
+        var (f, w) = Entered();
+        w.LitAt = -1;
+        f.Renew();
+        Assert.That(w.LitAt, Is.EqualTo(Cell * 100));
+        f.Hide();
+        f.Renew();
+        Assert.That(w.LitAt, Is.EqualTo(-1), "hidden, nothing lights up");
+    }
+
+    [Test]
     public void ALineShowsNoMarksOfItsText()
     {
         var menu = new PadMenu().Begin("<b>Taxi</b>").Add("<FONT color='#FFD200' size='15' >Rotors Air Taxi</FONT>", null);

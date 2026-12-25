@@ -111,6 +111,14 @@ public sealed class PadFocus
         return true;
     }
 
+    /// <summary>What a tooltip compares with has changed: the focused place shows its own anew.</summary>
+    public void Renew()
+    {
+        if (!Shown || !On || Lifted != null) return;
+        Window.FocusGone();
+        Window.FocusOn(At);
+    }
+
     // ---- the places
 
     void List() { parts.Clear(); Window.ListPlaces(parts); }

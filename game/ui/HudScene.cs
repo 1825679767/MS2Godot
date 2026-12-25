@@ -7561,6 +7561,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void RefreshOwnWorn()
     {
+        padFocus.Renew();   // a tooltip compares with what is worn, and what was taken off had none while it was
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live == null) return;
         long now = live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
