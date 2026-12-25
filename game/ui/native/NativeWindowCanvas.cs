@@ -493,6 +493,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         DrawBlock(l, t, style, block, size, at, color, middle ? null : 0);
     }
 
+    /// <summary>A field with <paramref name="by"/> more below, where a line at a larger text size keeps its descenders.</summary>
+    protected static PictureText Taller(PictureText t, float by) => t with { Rect = t.Rect with { Size = t.Rect.Size + new Vector2(0, by) } };
+
     /// <summary>A text whose long lines go on in the next one, whatever the layout calls the field. At a larger text size it grows
     /// only as far as the field has the height for all its lines.</summary>
     protected internal void DrawAllLines(DrawLayer l, PictureText t, string s, Vector2 at)

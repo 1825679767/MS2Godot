@@ -250,6 +250,10 @@ public partial class EnchantWindowDriver : Node
                     else book.Apply(new ItemEnchantMessage.Failure(i.Uid, after, 0, 0, 0, a.Length > 1 ? (int)Num(1) : 1));
                     break;
                 case "taken": book.Apply(new ItemEnchantMessage.FailStackList(a.Length - 1, a.Skip(1).Select(long.Parse).ToArray())); break;
+                case "sale":        // percent, by an event; both windows
+                    Window.SaleRate = () => (float)Num(1) / 100f;
+                    if (Change is { } c) c.SaleRate = _ => (uint)(Num(1) * 100);
+                    break;
                 case "have": have = (int)Num(1); Window.BagChanged(); break;
                 case "windows": Settings.OriginalInventory = a[1] == "classic"; Call("ShowNativeParts"); await Frames(2); Check(Window.Native == null == Settings.OriginalInventory, "the open window did not change to " + a[1]); break;
                 case "twice": await Twice(); break;

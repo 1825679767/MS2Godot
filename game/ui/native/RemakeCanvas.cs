@@ -305,7 +305,7 @@ public sealed partial class RemakeCanvas : NativeWindowCanvas
         if (Field(lines, "m_itemName") is { } name) DrawRich(listText, name, info.ItemName ?? "", To(name, 4, 0));
         if (Field(lines, "m_remakeCount") is { } times) DrawText(listText, times, info.Count ?? "", To(times, 4, 25));
         if (Field(lines, "m_remakeFee") is { } fee && !string.IsNullOrEmpty(info.Fee)) DrawRich(listText, fee, info.Fee, To(fee, 0, 205));
-        if (Field(lines, "m_saleDesc") is { } sale && !string.IsNullOrEmpty(info.SaleDesc)) DrawRich(listText, sale, info.SaleDesc, To(sale, 4, 372));
+        if (Field(lines, "m_saleDesc") is { } sale && !string.IsNullOrEmpty(info.SaleDesc)) DrawRich(listText, Taller(sale, 10), info.SaleDesc, To(sale, 4, 348), shrinks: true);
         var (first, step) = DrawRows(boxText, info.Option, info.OptionCount);
         win.RowsDrawn(first + step, step);
     }

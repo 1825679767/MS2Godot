@@ -94,13 +94,37 @@ public class EnchantWindowTests
         i.Options = new() { new("a", "1", "2"), new("b", "1", "2") };
         var rows = EnchantRows.Of(i, chance);
         Assert.That((rows.Prop, rows.Slots, rows.EquipX), Is.EqualTo((propY, slots, equip)));
-        Assert.That((rows.Success, rows.Sale), Is.EqualTo((slots + 112 + 82, slots + 112 + 105)), "a row of two values is 41 high");
+        Assert.That((rows.Success, rows.Sale), Is.EqualTo((slots + 112 + 82, slots + 112 + 102)), "a row of two values is 41 high");
         i.Options = new() { new("a", null, "2"), new("b", null, "2") };
         i.Fee = "100";
         rows = EnchantRows.Of(i, chance);
         Assert.That((rows.Fee, rows.Options, rows.Success), Is.EqualTo((slots + 112, slots + 136, slots + 198)));
         i.Options = Enumerable.Repeat(new EnchantOptionLine("a", null, "2"), 5).ToList();
         Assert.That(EnchantRows.Of(i, chance).OptionCount, Is.EqualTo(3));
+    }
+
+    /// <summary>Charges, three rows and a discount are longer than the panel: every line is still whole, and none stands on another.</summary>
+    [Test]
+    public void ALongListStaysInThePanel([Values(18, 27)] double line, [Values(1, 2)] int chances, [Values] bool global, [Values] bool sale)
+    {
+        bool before = global, fee = !global;   // the substitute's cost is in the KMS data only, the wide rows in the other
+        var i = Rig.Info(1, 3, EnchantInfo.FailStackFrame, "45%");
+        i.Options = Enumerable.Repeat(new EnchantOptionLine("a", before ? "1" : null, "2"), 3).ToList();
+        i.Fee = fee ? "100" : "";
+        i.SaleDesc = sale ? "10%" : "";
+        double off = line * 1.4;
+        var r = EnchantRows.Of(i, line * chances, line, off);
+        double edge = 15.95 + EnchantWindow.PanelHeight - (EnchantWindow.ListY - EnchantWindow.PanelY);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Success + line, Is.LessThan(edge));
+            Assert.That(r.Sale + (sale ? off : 0), Is.LessThan(sale ? edge : double.MaxValue));
+            if (r.Sale > 0) Assert.That(r.Sale - r.Success, Is.GreaterThanOrEqualTo(18));
+            Assert.That(r.Stack, Is.GreaterThanOrEqualTo(r.Prop + line * chances));
+            Assert.That(r.Slots - r.Stack, Is.GreaterThanOrEqualTo(EnchantWindow.StackButtonY + EnchantWindow.StackButtonSize));
+            Assert.That(r.Fee - r.Slots, Is.GreaterThanOrEqualTo(100), "the counts under the slots");
+            Assert.That(r.OptionStep, Is.GreaterThanOrEqualTo(before ? 38 : 28), "a row's picture");
+        });
     }
 
     /// <summary>The bag's enchant button opens the window with an item: the answer comes without a click in the list.</summary>

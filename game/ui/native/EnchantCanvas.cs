@@ -315,13 +315,15 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
         listGround.Clear();
         if (win.Shown is not { } i) return;
         var lines = LinesOf(pics, FrameOf(i));
+        if (Field(lines, "m_successDesc") is { } line && Field(lines, "m_saleDesc") is { } off)
+            win.SetLines(BlockOf(line, assets.Str("$s_enchant_success_desc")).Height, string.IsNullOrEmpty(i.SaleDesc) ? 0 : BlockOf(off, i.SaleDesc).Height);
         if (Field(lines, "m_prop") is { } chance) win.ChanceHeight = string.IsNullOrEmpty(i.Prop) ? 0 : BlockOf(chance, i.Prop).Height;
         var rows = win.Rows;
-        if (Field(lines, "m_itemName") is { } name) DrawRich(listText, name, i.ItemName ?? "", To(name, 4, 0));
+        if (Field(lines, "m_itemName") is { } name) DrawRich(listText, name, i.ItemName ?? "", To(name, 4, rows.Name));
         if (Field(lines, "m_prop") is { } prop) DrawRich(listText, prop, i.Prop ?? "", To(prop, 4, rows.Prop));
         if (Field(lines, "m_enchantFee") is { } fee && !string.IsNullOrEmpty(i.Fee)) DrawRich(listText, fee, i.Fee, To(fee, 0, rows.Fee));
         if (Field(lines, "m_successDesc") is { } success) DrawText(listText, success, assets.Str("$s_enchant_success_desc"), To(success, 4, rows.Success));
-        if (Field(lines, "m_saleDesc") is { } sale && !string.IsNullOrEmpty(i.SaleDesc)) DrawText(listText, sale, i.SaleDesc, To(sale, 4, rows.Sale));
+        if (Field(lines, "m_saleDesc") is { } sale && !string.IsNullOrEmpty(i.SaleDesc)) DrawRich(listText, Taller(sale, 10), i.SaleDesc, To(sale, 4, rows.Sale), shrinks: true);
         var row = pics.Get(Option);
         for (int n = 0; n < rows.OptionCount; n++)
         {

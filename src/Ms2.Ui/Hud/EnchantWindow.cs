@@ -19,30 +19,54 @@ public readonly record struct EnchantHit(EnchantPart Part, int Index = 0)
 }
 
 /// <summary>Where the panel's lines stand under the item's name, which follows what there is to tell.</summary>
-public readonly record struct EnchantRows(double Prop, double Slots, int Ingredients, double Fee, double Options, double OptionStep, int OptionCount, double Success, double Sale)
+public readonly record struct EnchantRows(double Prop, double Slots, int Ingredients, double Fee, double Options, double OptionStep, int OptionCount, double Success, double Sale,
+    double Name, double Stack)
 {
     public const int MostOptions = 3;
 
-    /// <summary><paramref name="chance"/>: how high the text of the chance stands; an event's rate is a second line of it.</summary>
-    public static EnchantRows Of(EnchantInfo i, double chance)
+    /// <summary>
+    /// <paramref name="chance"/>: how high the text of the chance stands; an event's rate is a second line of it. <paramref name="line"/>:
+    /// how high a line of text is, <paramref name="saleLine"/>: the discount's, which is written larger. The original lets a list that is too long run under the panel's edge, the last lines cut (charges, three
+    /// rows and a discount at once do that); here the gaps between the lines give way first, and only when that is not enough the discount
+    /// stands over the item.
+    /// </summary>
+    public static EnchantRows Of(EnchantInfo i, double chance, double line = 18, double saleLine = 26)
+    {
+        bool sale = !string.IsNullOrEmpty(i?.SaleDesc);
+        var rows = Tight(i, chance, 0);
+        double over = (sale ? rows.Sale + saleLine : rows.Success + line) + Below - Bottom;
+        if (over <= 0) return rows;
+        var least = Tight(i, chance, 1);
+        double room = sale ? rows.Sale - least.Sale : rows.Success - least.Success;
+        if (over <= room) return Tight(i, chance, over / room);
+        if (!sale) return least;
+        over = rows.Success + line + Below - Bottom;
+        return Tight(i, chance, Math.Clamp(over / (rows.Success - least.Success), 0, 1)) with { Sale = OverItem };
+    }
+
+    /// <summary>The panel's lower edge and a place over the item, seen from the list, and what a line keeps clear under it.</summary>
+    const double Bottom = 380, OverItem = -148, Below = 5;
+
+    /// <summary><paramref name="tight"/>: from the original's gaps (0) to the smallest ones (1).</summary>
+    static EnchantRows Tight(EnchantInfo i, double chance, double tight)
     {
         bool gauge = i?.Frame == EnchantInfo.GaugeFrame, stack = i?.Frame == EnchantInfo.FailStackFrame;
-        double prop = stack || gauge ? 26 : 27, slots = gauge ? 72 : prop + chance + ChanceGap + (stack ? StackHeight : 0);
-        double y = slots + 112, fee = y;
+        double name = gauge ? 0 : -10 * tight, prop = name + (stack || gauge ? 26 : 27);
+        double charges = prop + chance + ChanceGap - 5 * tight, slots = gauge ? 72 : charges + (stack ? StackHeight - 6 * tight : 0);
+        double y = slots + 112 - 12 * tight, fee = y;
         if (!string.IsNullOrEmpty(i?.Fee)) y += 24;
         int count = Math.Min(MostOptions, i?.Options?.Count ?? 0);
         // the KMS row says the value in the name and is a line lower
         double step = count > 0 && i.Options[0].Before != null ? 41 : 31;
+        step -= 3 * tight;
         double success = y + count * step;
-        return new(prop, slots, i?.Ingredients?.Count ?? 0, fee, y, step, count, success, success + 23);
+        return new(prop, slots, i?.Ingredients?.Count ?? 0, fee, y, step, count, success, success + 20 - 2 * tight, name, charges);
     }
 
     public const double SlotStep = 80, StackHeight = 68, ChanceGap = 10;
     /// <summary>The slots stand in the middle, the equipment's first.</summary>
     public double EquipX => 152 - SlotStep / 2 * Ingredients;
     public double IngredientX(int i) => EquipX + SlotStep * (i + 1);
-    /// <summary>The charges' row over the slots.</summary>
-    public double Stack => Slots - StackHeight;
 }
 
 /// <summary>
@@ -108,14 +132,21 @@ public sealed class EnchantWindow : EnchantWindowState, IDrawnWindow
     public double ChanceHeight
     {
         get => chanceHeight;
-        set { if (chanceHeight != value) Rows = EnchantRows.Of(Shown, chanceHeight = value); }
+        set { if (chanceHeight != value) Rows = EnchantRows.Of(Shown, chanceHeight = value, lineHeight, saleHeight); }
+    }
+    double lineHeight = 18, saleHeight = 26;
+    /// <summary>How high one line of the panel's text and the line of a discount are as they are drawn.</summary>
+    public void SetLines(double line, double sale)
+    {
+        if (lineHeight == line && saleHeight == sale) return;
+        Rows = EnchantRows.Of(Shown, chanceHeight, lineHeight = line, saleHeight = sale);
     }
 
     // ---- what is to be drawn again
 
     protected override void Mark(EnchantDirty what)
     {
-        if ((what & (EnchantDirty.Info | EnchantDirty.Values)) != 0) Rows = EnchantRows.Of(Shown, chanceHeight);
+        if ((what & (EnchantDirty.Info | EnchantDirty.Values)) != 0) Rows = EnchantRows.Of(Shown, chanceHeight, lineHeight, saleHeight);
         bool first = !Dirty;
         dirty |= what;
         if (first && Dirty) Changed?.Invoke();
