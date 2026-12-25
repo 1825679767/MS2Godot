@@ -569,7 +569,8 @@ void fragment() {
 	// fully in shadow: sun ambient alone.
 	// lit0: the same colour fully in the sun's shadow (Shadow = 0)
 #ifdef CHAR_LIGHT
-	// ColorBoost (HandleColorBoost, types 1-3 alone, ms2standardmaterial.cpp:652-662) scales the lit composite before the albedo
+	// ColorBoost (HandleColorBoost, types 1-3 alone, ms2standardmaterial.cpp:652-662) scales the lit composite and the glow map
+	// added to it (:1541-1556), not the specular
 	t.rgb *= color_boost;
 #if !(defined(LIT) && defined(RT) && !defined(ADD))
 	vec3 lit, lit0, spec_lit, spec_lit0;
@@ -592,7 +593,7 @@ void fragment() {
 		vec3 full = emissive * t.rgb + sky_part + ms2_sun_color * (vec3(ki) + sss_color * kband) * dif * t.rgb;
 		vec3 extra = spec + ms2_sun_specular * kspec * mat_specular * char_gloss;
 		if (has_glow) {
-			extra += map_sample(glow_tex, 2, glow_uv).rgb;
+			extra += map_sample(glow_tex, 2, glow_uv).rgb * color_boost;
 		}
 		if (night_glow.x > 0.0 && ms2_night_glow > 0.0) {
 			float nm = night_glow.y < 0.0 ? 1.0 : smoothstep(night_glow.y, night_glow.z, max(max(t.r, t.g), t.b));
@@ -747,6 +748,9 @@ void fragment() {
 #endif
 	if (has_glow) {
 		vec3 g = map_sample(glow_tex, 2, glow_uv).rgb;
+#ifdef CHAR_LIGHT
+		g *= color_boost;
+#endif
 		c += g;
 		c0 += g;
 	}

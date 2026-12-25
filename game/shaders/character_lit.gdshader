@@ -17,9 +17,10 @@
 //   times the light's specular colour, the material specular colour and the gloss map. The cut-off tests the
 //   half-lambert term, so it never drops to zero on the dark side. Hair averages that with an anisotropic term: its
 //   tangent map gives a direction T in the surface plane and the highlight follows 1 - (T.H)^2.
-// - Final: (emissive + scene ambient * material ambient + diffuse * material diffuse) * colour boost, not clamped,
-//   times the dyed texture, plus the glow map (MS2StandardMaterial meshes, times GlowModifier), plus the specular; gamma
-//   space, written as the gamma value, as field_lit.gdshader.
+// - Final: ((emissive + scene ambient * material ambient + diffuse * material diffuse) * the dyed texture, plus the glow
+//   map (MS2StandardMaterial meshes, times GlowModifier)) * colour boost, not clamped, plus the specular; gamma space,
+//   written as the gamma value, as field_lit.gdshader. The glow joins the diffuse accumulator before HandleColorBoost
+//   scales it (ms2standardmaterial.cpp:1541-1556, then :417 and :652-662), so a hit flash brightens the glow too.
 //
 // light_form (ModelData.LightForm of the mesh's active material) picks one of three light forms:
 // - 0, the character light above: material types 1-3 (MS2StandardMaterial::Init, ms2standardmaterial.cpp:1816-1851,
@@ -573,7 +574,7 @@ void fragment() {
 	vec3 alb = lighting_e ? vec3(0.0) : dif_m * boost * t.rgb;
 	vec3 extra = spec;
 	if (has_glow && !(chaos_on > 0.5)) {
-		extra += map_sample(glow_tex, 2, g_uv).rgb * glow_scale;
+		extra += map_sample(glow_tex, 2, g_uv).rgb * (glow_scale * boost);
 	}
 	vec3 full = (chr && !lighting_e ? emi + ambient * amb_m + diffuse * dif_m : emi) * boost * t.rgb;
 	vec3 sky = chr && !lighting_e ? (ambient * amb_m + sun_ambient * (1.0 - chr_i) * dif_m) * boost * t.rgb : vec3(0.0);
@@ -595,17 +596,15 @@ void fragment() {
 	vec3 lit = lighting_e ? emi : emi + ambient * amb_m + diffuse * dif_m;
 	// ColorBoost scales the whole composite, emissive and ambient too, before the albedo and with nothing saturated
 	// (captures/02000110_450_1650_4350_char, PS 0x42a9d9d0: mad r0, c18.x, col * albedo, spec)
-	if (chr) {
-		lit *= color_boost;
-	}
-	vec3 c = lit * t.rgb;
+	float boost = chr ? color_boost : 1.0;
+	vec3 c = lit * boost * t.rgb;
 	bool chaos = chaos_on > 0.5;
-	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos)
+	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos); ColorBoost scales the glow with the lit colour
 	if (has_glow && !chaos) {
 #ifdef HAS_SEQ_FLIP
-		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? flip_sample(flip_glow_tex, 2, vec3(g_uv, seq_flip_glow)).rgb : map_sample(glow_tex, 2, g_uv).rgb) * glow_scale;
+		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? flip_sample(flip_glow_tex, 2, vec3(g_uv, seq_flip_glow)).rgb : map_sample(glow_tex, 2, g_uv).rgb) * (glow_scale * boost);
 #else
-		c += map_sample(glow_tex, 2, g_uv).rgb * glow_scale;
+		c += map_sample(glow_tex, 2, g_uv).rgb * (glow_scale * boost);
 #endif
 	}
 	c += spec;

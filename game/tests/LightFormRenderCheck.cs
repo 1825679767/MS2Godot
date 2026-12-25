@@ -274,6 +274,23 @@ public partial class LightFormRenderCheck : Node
         float nh = n.Dot((levelL + n).Normalized());
         Model("type1_boost_spec", Grey(SunSpecular * nh, "ColorBoost leaves the specular out"), specBoost);
 
+        // the glow map joins the diffuse accumulator before HandleColorBoost (ms2standardmaterial.cpp:1541-1556, :652-662): the
+        // glow 0.2 alone at ColorBoost 2 reads 0.4; type 0 has no ColorBoost, so its glow stays 0.2
+        cache["glow20.dds"] = SolidTex(new Color(0.2f, 0.2f, 0.2f));
+        ModelMesh Glow(string material, float boost)
+        {
+            var m = Quad(material, ambient: 0);
+            m.Diffuse = new float[] { 0, 0, 0 };
+            m.Textures["glow"] = "glow20.dds";
+            m.ExtraFloats["ColorBoost"] = boost;
+            return m;
+        }
+        Model("type1_glow", Grey(0.2f, "the glow map of a character material"), Glow("MS2CharacterMaterial", 1));
+        Model("type1_glow_boost", Grey(0.4f, "ColorBoost scales the glow map"), Glow("MS2CharacterMaterial", 2));
+        Model("type0_glow_boost", Grey(0.2f, "type 0 has no ColorBoost"), Glow("MS2StandardMaterial", 2));
+        Model("none_glow", Grey(0.2f, "NiStandardMaterial's glow map"), Glow(null, 1));
+        Model("chaos_glow", Grey(0f, "a chaos material applies no glow map"), Glow("MS2ChaosMaterial", 1));
+
         // the depth fog before the saturate (PS 0x42a9d9d0: the height fog's lrp v5.x, then the depth fog's mad by v6.x, then
         // the A8R8G8B8 write): emissive 1.6 under a 0.5 share to black stores 0.8; a saturate before the fog gives 0.5, and
         // Godot's environment fog on top (white, dense) would push it toward 1
@@ -361,6 +378,7 @@ public partial class LightFormRenderCheck : Node
         Pair("pair_skin", () => Char("MS2CharacterSkinMaterial", tex: null));
         Pair("pair_hair", () => Char("MS2CharacterHairMaterial", tex: null));
         Pair("pair_boost", () => Char("MS2CharacterMaterial", m => m.ExtraFloats["ColorBoost"] = 2));
+        Pair("pair_glow_boost", () => Char("MS2CharacterMaterial", m => { m.ExtraFloats["ColorBoost"] = 2; m.Textures["glow"] = "glow20.dds"; }));
         Pair("pair_specular", () => Char("MS2CharacterMaterial", Shiny));
         Pair("pair_normal", () => Char("MS2CharacterMaterial", m => { Shiny(m); m.Textures["normal"] = "tilt.dds"; }));
         Pair("pair_env", () => Char("MS2CharacterMaterial", m => { m.EnvMap = "env60.dds"; m.EnvU = new float[] { 1, 0, 0 }; m.EnvV = new float[] { 0, 0, 1 }; m.Textures["gloss"] = "half.dds"; }));

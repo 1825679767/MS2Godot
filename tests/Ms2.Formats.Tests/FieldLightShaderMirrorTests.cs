@@ -137,6 +137,20 @@ public class FieldLightShaderMirrorTests
         Assert.That(builder, Does.Contain(Flat("static string CharacterDefines(ModelMesh m) => !m.TakesCharacterLight() ? \"\"")), "the field shader's form");
     }
 
+    /// <summary>The glow map joins the diffuse accumulator (HandleMS2PostLightTextureApplication, ms2standardmaterial.cpp:1541-1556)
+    /// before HandleColorBoost scales it (:652-662), so every glow sample of a type 1-3 material takes ColorBoost: the flash of
+    /// a hit brightens the glow with the body. The pixels are in game/tests/LightFormRenderCheck.cs (type1_glow_boost).</summary>
+    [Test]
+    public void ColorBoostScalesTheGlowOfACharacterMaterial()
+    {
+        var glows = GameFile("shaders", "character_lit.gdshader").Split('\n').Where(l => l.Contains("map_sample(glow_tex")).ToArray();
+        Assert.That(glows, Has.Length.EqualTo(3), "raster, flip book, path traced");
+        Assert.That(glows, Has.All.Contains("* (glow_scale * boost);"));
+        string field = Flat(GameFile("shaders", "field_lit.gdshader"));
+        Assert.That(field, Does.Contain("extra += map_sample(glow_tex, 2, glow_uv).rgb * color_boost;"), "path traced");
+        Assert.That(field, Does.Contain("vec3 g = map_sample(glow_tex, 2, glow_uv).rgb; #ifdef CHAR_LIGHT g *= color_boost; #endif c += g; c0 += g;"), "raster");
+    }
+
     internal static string Flat(string s) => string.Join(" ", s.Split((char[])null!, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>The shader lines each mirror above copies, whitespace-flattened. Edit the shader and these, and the mirror.</summary>
