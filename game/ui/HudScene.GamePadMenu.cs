@@ -30,7 +30,7 @@ public partial class HudScene
     /// <summary>One key for the open bar. Its confirm key is the field's action key: held on after the bar closed it starts no talk.</summary>
     bool GamePadMenuKey(int id)
     {
-        if (!GamePadMenuShown || !gamePadMenu.KeyPressed(id)) return false;
+        if (!gamePadMenu.KeyPressed(id)) return false;
         if (hudModel.Keys.IsKeyBoundToAction(id, GamePadMenuController.ConfirmAction)) MessageBoxLayer.ConsumedInteract = true;
         return true;
     }
