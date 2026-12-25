@@ -392,16 +392,23 @@ public sealed partial class ReservedWords
     /// read the same plural as every other surface. In Korean, Japanese and Chinese the client's plural words read the singular
     /// names (Rw_ItemPlural, Rw_NpcPlural and Rw_NpcNamePlural for languages 0, 1 and 3, reservedwordtable.cpp:575-630 and
     /// 847-851), so the plural tables are the singular ones there; $masteryRecipePlural reads its own table in every language.
+    /// DEPARTURE: Korean files translated into English in their kr folder keep the plural of each English name, which the client,
+    /// written for Korean text, would leave out ("Destroy Savage Mecha Tyrano (0/20)").
     /// After the tables are read, before <see cref="ResolveTables"/>.
     /// </summary>
     public void BuildPlurals(string[] languages)
     {
         if (languages.Length == 0) return;
-        bool singularOnly = !Ms2.Formats.World.GameStrings.ReadsPlurals(languages[0]);
+        bool singularOnly = !Ms2.Formats.World.GameStrings.ReadsPlurals(languages[0]), korean = string.Equals(languages[0], "kr", StringComparison.OrdinalIgnoreCase);
         foreach (var (plural, singular) in new[] { (NpcNamePlural, NpcName), (ItemNamePlural, ItemName) })
             if (singularOnly)
             {
-                if (tables.TryGetValue(singular, out var names)) tables[plural] = names;
+                if (!tables.TryGetValue(singular, out var names)) continue;
+                var english = korean && tables.TryGetValue(plural, out var own)
+                    ? own.Where(kv => Ms2.Formats.World.GameStrings.IsPluralName(kv.Value) && !Ms2.Formats.World.GameStrings.HasHangul(names.GetValueOrDefault(kv.Key, ""))).ToList() : [];
+                if (english.Count > 0) names = new(names);
+                foreach (var (id, name) in english) names[id] = name;
+                tables[plural] = names;
             }
             else if (tables.TryGetValue(plural, out var d))
                 foreach (var id in d.Where(kv => !Ms2.Formats.World.GameStrings.IsPluralName(kv.Value)).Select(kv => kv.Key).ToList())

@@ -42,11 +42,11 @@ public class QuestTextWordsTests
 
     /// <summary>Rw_ItemPlural, Rw_NpcPlural and Rw_NpcNamePlural (reservedwordtable.cpp:575-630 and 847-851): Korean, Japanese and Chinese
     /// read the names themselves, whatever the plural tables hold.</summary>
-    [TestCase("kr", "Snail", "Leaf")]
     [TestCase("jp", "Snail", "Leaf")]
     [TestCase("cn", "Snail", "Leaf")]
     [TestCase("en", "Snails", "Leaves")]
     [TestCase("de", "Snails", "Leaves")]
+    [TestCase("kr", "Snails", "Leaves")]      // Korean files with English text in their kr folder
     public void ThePluralWordsReadTheNamesWhereALanguageHasNoPlurals(string language, string npc, string item)
     {
         var words = new ReservedWords();
@@ -57,6 +57,20 @@ public class QuestTextWordsTests
         words.BuildPlurals([language]);
         words.ResolveTables();
         Assert.That(words.ReplaceObjectWords("$npcNamePlural:7$ $itemPlural:8$"), Is.EqualTo(npc + " " + item));
+    }
+
+    /// <summary>With Korean text the names themselves, whatever stands in the plural tables: the name with the marker, the marker alone,
+    /// a row in English, or none.</summary>
+    [Test]
+    public void ThePluralWordsReadTheNamesOfKoreanText()
+    {
+        const string Name = "\uB2EC\uD33D\uC774";
+        var words = new ReservedWords();
+        words.AddTable(ReservedWords.NpcName, XDocument.Parse($@"<ms2><key id=""1"" name=""{Name}"" /><key id=""2"" name=""{Name}"" /><key id=""3"" name=""{Name}"" /><key id=""4"" name=""{Name}"" /></ms2>"), null);
+        words.AddTable(ReservedWords.NpcNamePlural, XDocument.Parse($@"<ms2><key id=""1"" name=""{Name}:s"" /><key id=""2"" name="":s"" /><key id=""3"" name=""Snails"" /></ms2>"), null);
+        words.BuildPlurals(["kr"]);
+        words.ResolveTables();
+        Assert.That(words.ReplaceObjectWords("$npcNamePlural:1$ $npcNamePlural:2$ $npcNamePlural:3$ $npcNamePlural:4$"), Is.EqualTo($"{Name} {Name} {Name} {Name}"));
     }
 
     [Test]
