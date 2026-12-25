@@ -95,7 +95,7 @@ public static class OwnPhoneText
             "Afficher : {0}", "Ma position", "Résultats de la recherche", "Prendre le taxi", "Taxi aérien ({0})", "Récompenses du boss", "Entrer dans le portail",
             "Plus", "Suivre", "Impossible pour le moment", "Impossible pour le moment.",
             "Glisse sur les compétences pour changer de page.", "Maintiens le bouton de potion pour le second objet.", "Touche l'icône du menu pour tout le reste.", "Interface réglée sur {0} % pour ton écran ({1} -> {2}).", "Garder", "Utiliser 100 %",
-            "Vérification du code de l'interface", "Création de l'interface à partir de vos fichiers du jeu (premier lancement avec ces fichiers)...", "Lecture des animations de l'interface", "Conversion du code de l'interface", "Compilation du code de l'interface", "Compilation du code de l'interface pour cet appareil",
+            "Vérification du code de l'interface", "Création de l'interface à partir de tes fichiers du jeu (premier lancement avec ces fichiers)...", "Lecture des animations de l'interface", "Conversion du code de l'interface", "Compilation du code de l'interface", "Compilation du code de l'interface pour cet appareil",
             "Lecture des mises en page de l'interface", "Lecture des images de l'interface", "Préparation des animations des personnages", "Lecture des lampadaires", "Terminé", "Préparation des graphismes pour cet appareil (une seule fois)...", "Ouverture des fenêtres du jeu", "Chargement de la carte", "Compilation des graphismes de la carte : {0} images pour l'instant"),
         ["es"] = Rows(
             "Merets", "Más", "Elige un objeto", "Este", "Equipado",
