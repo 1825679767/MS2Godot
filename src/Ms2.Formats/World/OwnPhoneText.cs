@@ -21,6 +21,7 @@ public static class OwnPhoneText
         "trade_mesos", "trade_put_in", "trade_take_back", "trade_is_in", "trade_open_bag",
         "party_listed",
         "guild_choose", "guild_none", "guild_no_right", "guild_memo",
+        "mail_wait", "mail_first_page", "mail_last_page",
     };
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Languages = new Dictionary<string, IReadOnlyDictionary<string, string>>
@@ -39,7 +40,8 @@ public static class OwnPhoneText
             "Dein Angebot ist gesperrt.", "Erst müssen beide Seiten ihr Angebot sperren.", "Wie viele Mesos?", "Hineinlegen",
             "Zurücknehmen", "Dieser Gegenstand liegt schon im Handel.", "Tasche öffnen",
             "Entferne zuerst deinen Eintrag, um ihn zu ändern.",
-            "Wähle etwas aus der Liste.", "Hier ist noch nichts.", "Dein Gildenrang erlaubt das nicht.", "Meine Notiz"),
+            "Wähle etwas aus der Liste.", "Hier ist noch nichts.", "Dein Gildenrang erlaubt das nicht.", "Meine Notiz",
+            "Einen Moment, die letzte Anfrage ist noch nicht beantwortet.", "Das ist die erste Seite.", "Das ist die letzte Seite."),
         ["pt"] = Rows(
             "Merets", "Mais", "Escolha um item", "Este", "Equipado",
             "Só no equipado", "Prévia", "Mostrar no chat", "Guia", "Ação principal",
@@ -54,7 +56,8 @@ public static class OwnPhoneText
             "Sua oferta está travada.", "Primeiro os dois lados precisam travar.", "Quantos mesos?", "Colocar",
             "Retirar", "Este item já está na troca.", "Abrir a bolsa",
             "Remova o seu anúncio primeiro para alterá-lo.",
-            "Escolha algo na lista.", "Ainda não há nada aqui.", "O seu cargo na guilda não permite isso.", "Minha nota"),
+            "Escolha algo na lista.", "Ainda não há nada aqui.", "O seu cargo na guilda não permite isso.", "Minha nota",
+            "Um momento, o último pedido ainda não foi respondido.", "Esta é a primeira página.", "Esta é a última página."),
         ["fr"] = Rows(
             "Merets", "Plus", "Choisis un objet", "Celui-ci", "Équipé",
             "Seulement sur l'objet équipé", "Aperçu", "Montrer dans le chat", "Guide", "Action principale",
@@ -69,7 +72,8 @@ public static class OwnPhoneText
             "Ton offre est verrouillée.", "Les deux côtés doivent d'abord verrouiller leur offre.", "Combien de mesos ?", "Déposer",
             "Reprendre", "Cet objet est déjà dans l'échange.", "Ouvrir le sac",
             "Retire d'abord ton annonce pour la modifier.",
-            "Choisis quelque chose dans la liste.", "Il n'y a encore rien ici.", "Ton rang dans la guilde ne le permet pas.", "Ma note"),
+            "Choisis quelque chose dans la liste.", "Il n'y a encore rien ici.", "Ton rang dans la guilde ne le permet pas.", "Ma note",
+            "Un instant, la dernière demande n'a pas encore reçu de réponse.", "C'est la première page.", "C'est la dernière page."),
         ["es"] = Rows(
             "Merets", "Más", "Elige un objeto", "Este", "Equipado",
             "Solo en el equipado", "Vista previa", "Mostrar en el chat", "Guía", "Acción principal",
@@ -84,7 +88,8 @@ public static class OwnPhoneText
             "Tu oferta está bloqueada.", "Primero ambos lados deben bloquear su oferta.", "¿Cuántos mesos?", "Poner",
             "Retirar", "Este objeto ya está en el intercambio.", "Abrir la bolsa",
             "Retira primero tu anuncio para cambiarlo.",
-            "Elige algo de la lista.", "Aquí todavía no hay nada.", "Tu rango en el gremio no lo permite.", "Mi nota"),
+            "Elige algo de la lista.", "Aquí todavía no hay nada.", "Tu rango en el gremio no lo permite.", "Mi nota",
+            "Un momento, la última petición aún no tiene respuesta.", "Esta es la primera página.", "Esta es la última página."),
         ["cn"] = Rows(
             "梅瑞特", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
@@ -99,7 +104,8 @@ public static class OwnPhoneText
             "我的物品已锁定。", "双方都需要先锁定。", "要放入多少金币？", "放入",
             "取回", "此道具已在交易中。", "打开背包",
             "请先删除登记再修改。",
-            "请从列表中选择。", "这里还没有内容。", "您的公会等级无法进行此操作。", "我的备注"),
+            "请从列表中选择。", "这里还没有内容。", "您的公会等级无法进行此操作。", "我的备注",
+            "请稍候，上一个请求尚未处理完。", "这是第一页。", "这是最后一页。"),
         ["jp"] = Rows(
             "メレット", "その他", "アイテムを選んでください", "このアイテム", "装備中",
             "装備中のものだけ", "プレビュー", "チャットに表示", "ガイド", "メイン操作",
@@ -114,7 +120,8 @@ public static class OwnPhoneText
             "自分の内容はロック中です。", "先に両方がロックする必要があります。", "メルをいくら入れますか？", "入れる",
             "戻す", "このアイテムはすでに取引に入っています。", "カバンを開く",
             "変更するには、先に登録を削除してください。",
-            "リストから選んでください。", "まだ何もありません。", "ギルドでの階級ではできません。", "自分のメモ"),
+            "リストから選んでください。", "まだ何もありません。", "ギルドでの階級ではできません。", "自分のメモ",
+            "少々お待ちください。前の操作の返事がまだ届いていません。", "最初のページです。", "最後のページです。"),
     };
 
     static Dictionary<string, string> Rows(params string[] words)

@@ -138,5 +138,8 @@ public static class OwnKoreanText
         ["$s_ms2godot_guild_none"] = "\uC544\uC9C1 \uC544\uBB34\uAC83\uB3C4 \uC5C6\uC2B5\uB2C8\uB2E4.",
         ["$s_ms2godot_guild_no_right"] = "\uD604\uC7AC \uAE38\uB4DC \uB4F1\uAE09\uC73C\uB85C\uB294 \uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.",
         ["$s_ms2godot_guild_memo"] = "\uB0B4 \uBA54\uBAA8",
+        ["$s_ms2godot_mail_wait"] = "\uC7A0\uC2DC\uB9CC\uC694. \uC55E\uC758 \uC694\uCCAD\uC744 \uC544\uC9C1 \uCC98\uB9AC\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4.",
+        ["$s_ms2godot_mail_first_page"] = "\uCCAB \uD398\uC774\uC9C0\uC785\uB2C8\uB2E4.",
+        ["$s_ms2godot_mail_last_page"] = "\uB9C8\uC9C0\uB9C9 \uD398\uC774\uC9C0\uC785\uB2C8\uB2E4.",
     };
 }

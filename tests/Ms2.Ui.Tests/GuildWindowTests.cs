@@ -297,7 +297,7 @@ public class GuildWindowTests
         return b;
     }
 
-    static GuildBook Seeking()
+    internal static GuildBook Seeking()
     {
         var b = Outside();
         (b.Level, b.Mesos, b.Property, b.LevelByExp) = (() => 50, () => 1_000_000, _ => new GuildProperty(100_000, 4, 60), _ => 3);

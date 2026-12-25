@@ -38,7 +38,7 @@ public sealed partial class PhoneGuildWindow : PhoneGuildPages
     protected override string T(string key) => Guild.Translate(key);
     /// <summary>The cup's text names its picture, one of the window's own movie, as one of the shared ones.</summary>
     protected override string SignOf(string icon) => icon == CupWord ? CupIcon : icon;
-    string More => T("$s_ms2godot_community_more");
+    string More => T("$s_ms2godot_bag_more");
     static string Number(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>The state behind the layout.</summary>

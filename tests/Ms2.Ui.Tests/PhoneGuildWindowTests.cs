@@ -451,6 +451,29 @@ public class PhoneGuildWindowTests
         }
     }
 
+    /// <summary>The pages use none of our own words that a language of the client has no text for: such a word would be shown in English.</summary>
+    [Test, GameData]
+    public void OurOwnWordsAreThereInEveryLanguage([Values] bool member)
+    {
+        var p = new Page(member ? GuildWindowTests.RichGuild() : GuildWindowTests.Seeking());
+        var own = new HashSet<string>();
+        p.Guild.Translate = key => { if (key.StartsWith("$s_ms2godot_", StringComparison.Ordinal)) own.Add(key); return key; };
+        if (!member) p.Book.Apply(new GuildMessage(0x57) { SearchCount = 1, Results = [new GuildSearchEntry { GuildId = 50, Name = "Guild", MemberCount = 5, Capacity = 60, MasterId = 70, MasterName = "Master" }] });
+        foreach (string tab in p.Guild.Tabs.Select(t => t.Name).Reverse().ToArray())
+        {
+            p.Tab(tab);
+            p.W.Settle();
+            if (p.W.List.List?.Parts.FirstOrDefault(r => r.Tap != null)?.Name is { } row) p.Tap(p.W.List, row);
+            p.W.Settle();
+        }
+        Assert.That(own, Does.Contain("$s_ms2godot_bag_more"));
+        foreach (string key in own)
+        {
+            Assert.That(OwnKoreanText.Rows.ContainsKey(key), key);
+            foreach (var (folder, rows) in OwnPhoneText.Languages) Assert.That(rows.ContainsKey(key), $"{folder}: {key}");
+        }
+    }
+
     /// <summary>The list of a large guild stays where the finger left it, and the chosen member chosen, when others come and go.</summary>
     [Test, GameData]
     public void AListKeepsItsPlaceWhenMembersComeAndGo([Values("Member", "Manager")] string tab)
