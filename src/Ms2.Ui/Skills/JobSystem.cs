@@ -76,13 +76,13 @@ public sealed class JobSystem
     public JobSystem(SkillTables tables) { t = tables ?? SkillTables.Empty; }
 
     /// <summary>The local player's job system as JobSystemCli reads it: the model's features and the skill set the player holds
-    /// now (CSkillSystem::GetSkillSet), the own skill tier levels (<see cref="UiModel.SkillTiers"/>), the book read.</summary>
+    /// now (CSkillSystem::GetSkillSet), the own skill tier and lapenshard levels, the book read.</summary>
     public static JobSystem ForPlayer(UiModel model, SkillBook book)
     {
         var jobs = new JobSystem(model.Tables.Skills)
         {
             IsFeatureEnabled = model.IsFeatureEnabled, SkillSet = () => model.SkillSets.Current, TierLevel = model.SkillTiers.GetSkillLevel,
-            NormalAttackSkill = () => model.NormalAttackSkill,
+            NormalAttackSkill = () => model.NormalAttackSkill, LapenshardLevel = id => model.LapenshardSkillLevel(id),
         };
         jobs.Read(book);
         jobs.FollowLevel(model.Player.Level);

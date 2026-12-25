@@ -73,8 +73,8 @@ public sealed class LapenshardData
 
     /// <summary>MyPC::UpdateLapenshardGrades (@0x14152fa20, mypc.cpp:4294): over the worn ids (the count table), those whose
     /// CItemLapenshardData mask is 1 (red) and whose item row exists give the item's skill id its highest skill level;
-    /// MyPC::GetLapenshardSkillLevel (:4335) reads it. STILL-OPEN: it reads 0 while CContentShutdown 0x5b is set, which this
-    /// client does not keep.</summary>
+    /// MyPC::GetLapenshardSkillLevel (:4335) reads it, 0 while CContentShutdown 0x5b is set (the HUD's
+    /// OwnLapenshardSkillLevel).</summary>
     /// <param name="mask">The lapenshard row's mask of an item id, null without a row.</param>
     /// <param name="skill">The item row's (skill id, skill level), null without a row.</param>
     public Dictionary<int, ushort> SkillGrades(Func<int, bool> hasRow, Func<int, uint?> mask, Func<int, (int Skill, int Level)?> skill)

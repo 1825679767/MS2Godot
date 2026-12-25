@@ -17,6 +17,8 @@ en: With the newest Korean client, the skill window opens in its new sharp look 
 ko: \uCD5C\uC2E0 \uD55C\uAD6D \uD074\uB77C\uC774\uC5B8\uD2B8\uC5D0\uC11C\uB3C4 \uC2A4\uD0AC \uCC3D\uC774 \uC6D0\uB798 \uCC3D \uB300\uC2E0 \uC0C8\uB86D\uACE0 \uC120\uBA85\uD55C \uCC3D\uC73C\uB85C \uC5F4\uB9BD\uB2C8\uB2E4.
 en: The guild championship can be joined. The game always refused, as it did not remember the guild chosen for it.
 ko: \uAE38\uB4DC \uCC54\uD53C\uC5B8\uC2ED\uC5D0 \uCC38\uAC00\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uCC38\uAC00\uD560 \uAE38\uB4DC\uB97C \uAC8C\uC784\uC774 \uAE30\uC5B5\uD558\uC9C0 \uBABB\uD574 \uD56D\uC0C1 \uAC70\uC808\uB418\uB358 \uBB38\uC81C\uB97C \uACE0\uCCE4\uC2B5\uB2C8\uB2E4.
+en: The skill of a worn red lapenshard counts as learned, at the lapenshard's level.
+ko: \uBD89\uC740 \uB77C\uD39C\uC0E4\uB4DC\uAC00 \uC8FC\uB294 \uC2A4\uD0AC\uC774 \uADF8 \uB77C\uD39C\uC0E4\uB4DC\uC758 \uB808\uBCA8\uB85C \uC801\uC6A9\uB429\uB2C8\uB2E4.
 
 [2026-12-25]
 en: Global servers: in Mushking Royale the extra skill rows stay in place, found items go into a free quick slot, and only blocks can be climbed.

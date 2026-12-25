@@ -16,7 +16,8 @@ namespace Ms2Godot.Tests;
 /// open or not. The guild battle's match asks the champion box with the guild window never opened (FindGuildDialog finds the registered
 /// dialog, usercommandcli.cpp:2229) and its yes sends Pvp 4. A party leader change that takes or gives the own lead stops the ensemble the
 /// character plays in (OnPartyLeaderChange, partymanager.cpp:1092). The championship's guild (Pvp 4) reaches the guild manager, so the next
-/// match asks to join instead of for a guild (guildmanager.cpp:2395). Quits with 0 when all hold, else 1.
+/// match asks to join instead of for a guild (guildmanager.cpp:2395). A red lapenshard's skill is learnt at the lapenshard's level
+/// (jobsystemcli.cpp:72, :99) until content 0x5b is shut down (mypc.cpp:4338). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class HudPartyGuildAnswersCheck : Node
 {
@@ -71,6 +72,7 @@ public partial class HudPartyGuildAnswersDriver : Node
             if (GetTree().CurrentScene is not HudScene hud || !Field.LoadComplete || ++wait < 30) return;
             ChampionBox(hud);
             TargetGuild();
+            LapenshardSkill(hud);
             LeaderChange(hud);
             Finish();
         }
@@ -103,6 +105,31 @@ public partial class HudPartyGuildAnswersDriver : Node
         if (book.TargetGuildId != 777) fails.Add($"Pvp 4 left the guild manager's target guild at {book.TargetGuildId}");
         book.Apply(new GuildMessage(0x28) { Accepted = true });
         if ((joins.Count, confirms) != (1, 0)) fails.Add($"the match with a target guild: {joins.Count} join boxes and {confirms} champion boxes, want 1 and 0");
+    }
+
+    void LapenshardSkill(HudScene hud)
+    {
+        var model = (Ms2.Ui.UiModel)typeof(HudScene).GetField("hudModel", Private)!.GetValue(hud)!;
+        var jobsOf = typeof(HudScene).GetMethod("EnsureSlotJobs", Private)!;
+        var worldOf = typeof(HudScene).GetMethods(Private).First(m => m.Name == "QuickSlotWorld" && m.GetParameters().Length == 0);
+        var rows = model.Tables.Lapenshards;
+        // a red lapenshard (mask 1) whose skill has the row of its level, above the level 1 every free skill has
+        var item = rows.ItemIds().Where(id => rows.Get(id) != null && rows.Mask(id) == 1).Select(id => model.Tables.Items.Get(id))
+            .FirstOrDefault(d => d != null && d.SkillId != 0 && d.SkillLevel > 1 && model.Tables.Skills.Skills.GetSkillLevelData((uint)d.SkillId, (ushort)d.SkillLevel) != null);
+        if (item == null) { fails.Add("the data has no red lapenshard with a skill above level 1"); return; }
+        model.Features.Add(0xd3);
+        uint skill = (uint)item.SkillId;
+        var jobs = (Ms2.Ui.Skills.JobSystem)jobsOf.Invoke(hud, null)!;
+        int Level() => jobs.LevelData(skill)?.Level ?? 0;
+        int World() => ((Ms2.Ui.Skills.SlotWorld)worldOf.Invoke(hud, null)!).LapenshardLevel(skill);
+        int bare = Level();
+        session.Lapenshards.Apply(new LapenshardMessage.Equipped(1, item.Id));
+        if (Level() != item.SkillLevel || World() != item.SkillLevel)
+            fails.Add($"lapenshard {item.Id}'s skill {skill} is at level {Level()} (slot check {World()}), want {item.SkillLevel}");
+        session.ContentShutdown.Apply(new ushort[] { 0x5b });
+        if (Level() != bare || World() != 0) fails.Add($"with content 0x5b shut down skill {skill} is at level {Level()} (slot check {World()}), want {bare} and 0");
+        session.ContentShutdown.Clear();
+        session.Lapenshards.Apply(new LapenshardMessage.Unequipped(1));
     }
 
     void LeaderChange(HudScene hud)
