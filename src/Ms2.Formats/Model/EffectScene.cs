@@ -924,6 +924,8 @@ public sealed class ForceDef
 {
     public ForceKind Kind; public string Name, Type; public bool Active = true;
     public Vec3 Axis; public double Strength, Decay, DeltaV, Percentage; public int ForceType;
+    /// <summary>NiPSGravityForce's random push per particle: nif.xml Turbulence, and Turbulence Scale (1 by default).</summary>
+    public double Turbulence, TurbulenceScale = 1;
     /// <summary>NiPSBombForce: DecayType 0 none, 1 linear, 2 exponential; SymmType 0 spherical, 1 cylindrical, 2 planar
     /// (NiPSForceDefinitions.h:93-133). Node is the force's object: the "Gravity Object", the "Bomb Object" or the
     /// "Drag Object". A force without one does nothing: its Update returns false and the forces step leaves it out of the
@@ -1869,6 +1871,7 @@ public sealed class EffectScene
                             switch (f.Type)
                             {
                                 case "NiPSGravityForce": fd.Kind = ForceKind.Gravity; fd.Axis = V3(f.Struct("Gravity Axis")); fd.Strength = f.Float("Strength"); fd.ForceType = (int)f.Int("Force Type"); fd.Decay = f.Float("Decay");
+                                    fd.Turbulence = f.Float("Turbulence"); fd.TurbulenceScale = f.Float("Turbulence Scale");
                                     long gob = f.IntOr("Gravity Object", -1);
                                     if (gob >= 0 && NodeOfBlock.TryGetValue((int)gob, out int gn)) fd.Node = gn;
                                     break;

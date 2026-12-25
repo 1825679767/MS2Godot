@@ -1271,7 +1271,7 @@ void fragment() {
     /// <c>fx_opacity_group</c> parameter once so <c>ms2_fx_opacity</c> dims it live without extra materials.</param>
     public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
-        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed);
+        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed); turbulence = ParticleForces.RandomState(seed);
         world = new Transform3D[scene.Nodes.Count]; done = new bool[scene.Nodes.Count];
         hidden = new bool[scene.Nodes.Count]; hidDone = new bool[scene.Nodes.Count]; visDyn = scene.Nodes.Any(n => n.Vis != null);
         if (effectLod && scene.AnyLod) { lodCulled = new bool[scene.Nodes.Count]; ApplyLod(); }
@@ -2798,6 +2798,7 @@ void fragment() {
 
     /// <summary>The gravity, bomb and drag forces on this step, in the effect's space (see Step).</summary>
     readonly List<ParticleForces.Step> forcesNow = new();
+    uint turbulence;   // the random state of the gravity turbulence (ParticleForces.RandomState)
 
     void Step(PSys ps, float dt, bool hide, Vector3 camLocal, Vector3 camRight, Vector3 camUp)
     {
@@ -2870,7 +2871,7 @@ void fragment() {
         // (NiPSGravityForce::Update, NiPSGravityForce.cpp:65-79); its Strength is an acceleration (scaled by psScale) and
         // its Decay is per system-space distance (divided by psScale); an NiPSGravityStrengthCtlr sets the strength
         // (ForceDef.StrengthAt). All three run in the list's order.
-        // STILL-OPEN: gravity turbulence (random, NiPSForceHelpers.inl:786-800) is not read or applied.
+        // Gravity's turbulence is an acceleration too (ParticleForces.Gravity), drawn along this effect's axes.
         forcesNow.Clear();
         for (int fi = 0; fi < d.Forces.Count; fi++)
         {
@@ -2886,6 +2887,7 @@ void fragment() {
                     Kind = f.Kind, Pos = new(w.Origin.X, w.Origin.Y, w.Origin.Z), Dir = new(dir.X, dir.Y, dir.Z),
                     DecayType = f.DecayType, SymmType = f.SymmType, ForceType = f.ForceType, Percentage = (float)f.Percentage,
                     DeltaV = (float)f.DeltaV * psScale, Strength = (float)f.StrengthAt(t) * psScale,
+                    Turbulence = ParticleForces.TurbulenceAmount(f.Turbulence, f.TurbulenceScale) * psScale,
                     Decay = f.Kind == ForceKind.Gravity ? (psScale != 0 ? (float)f.Decay / psScale : 0) : (float)f.Decay * psScale,
                     Range = f.Range >= float.MaxValue ? float.MaxValue : (float)f.Range * psScale,
                     Falloff = f.RangeFalloff >= float.MaxValue ? float.MaxValue : (float)f.RangeFalloff * psScale,
@@ -2927,7 +2929,7 @@ void fragment() {
                 var p0 = ps.Pos[i];
                 var pn = new System.Numerics.Vector3(p0.X, p0.Y, p0.Z);
                 var vn = new System.Numerics.Vector3(v.X, v.Y, v.Z);
-                vn = ParticleForces.Apply(vn, pn, forcesNow, dt);
+                vn = ParticleForces.Apply(vn, pn, forcesNow, dt, ref turbulence);
                 v = new Vector3(vn.X, vn.Y, vn.Z);
             }
             // then the colliders (ParticleColliders.Step): a particle that hits one moves to the hit and bounces, and the
