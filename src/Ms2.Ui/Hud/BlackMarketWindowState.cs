@@ -153,7 +153,7 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
     /// <summary>Whether a field takes text; one that does not shows its text gray.</summary>
     public bool Editable(MarketField f) => f switch
     {
-        MarketField.Least0 or MarketField.Least1 or MarketField.Least2 => OptionsOffered && StatOf(f - MarketField.Least0) != null,
+        >= MarketField.Least0 and <= MarketField.Least2 => OptionsOffered,
         >= MarketField.EnchantMin and <= MarketField.SocketMax => OptionsOffered,
         MarketField.Price => Sale != null,
         MarketField.Amount => Sale is { Count: > 0 },

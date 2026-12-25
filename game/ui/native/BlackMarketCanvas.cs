@@ -289,6 +289,14 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         DrawTextWithin(l, t, s, at, room, middle: TextWidth(t, s) > room);
     }
 
+    /// <summary>The same halfway down its field, as the cells of a row have their texts.</summary>
+    void DrawMiddle(DrawLayer l, PictureText t, string s, Vector2 at)
+    {
+        if (TextWidth(t, s) <= t.Rect.Size.X - 4)
+            at.Y += MathF.Max(0, t.Rect.Size.Y - (4 + assets.LineRatios(StyleOf(t).FontClass).Height * t.Style.Size) * t.Scale.Y) / 2;
+        DrawFitted(l, t, s, at);
+    }
+
     void DrawPage()
     {
         page.Clear(); side.Clear();
@@ -392,10 +400,10 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         DrawPicture(l, Only(pics, SlotSymbol, SlotGround), SlotAt(row));
         var name = Field(Row, "m_name");
         DrawLow(l, name, g.Name, at);
-        DrawRich(l, Field(Row, "m_period"), Note(win.NoteOf(row)), at, shrinks: true);
-        DrawFitted(l, Field(Row, "m_level"), g.Level.ToString(CultureInfo.InvariantCulture), at);
-        DrawFitted(l, Field(Row, "m_price_1"), g.UnitPrice, at);
-        DrawFitted(l, Field(Row, "m_price"), g.Price, at);
+        DrawRich(l, Field(Row, "m_period"), Note(win.NoteOf(row)), at, middle: true, shrinks: true);
+        DrawMiddle(l, Field(Row, "m_level"), g.Level.ToString(CultureInfo.InvariantCulture), at);
+        DrawMiddle(l, Field(Row, "m_price_1"), g.UnitPrice, at);
+        DrawMiddle(l, Field(Row, "m_price"), g.Price, at);
     }
 
     /// <summary>A text that stands at the lower edge of its field.</summary>
@@ -417,7 +425,8 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         var words = Field(MesoRow, "m_sellMesoText");
         var price = Field(MesoRow, "m_buyMerat");
         if (!string.IsNullOrEmpty(m.Words)) DrawRich(l, Within(words, right - 2, words.Rect.Position.Y, price.Rect.Position.X - right), m.Words, at, shrinks: true);
-        DrawRich(l, price, m.Price, at, shrinks: true);
+        // the picture of the money is higher than the field, which makes the price no smaller
+        DrawRich(l, price with { Rect = price.Rect.GrowIndividual(0, 4, 0, 4) }, m.Price, at, middle: true, shrinks: true);
         if (!string.IsNullOrEmpty(m.PerUnit)) DrawRich(l, Field(MesoRow, "m_buyMeratPerUnit"), m.PerUnit, at, shrinks: true);
         DrawRich(l, Field(MesoRow, "m_subText"), Note(m.Note), at, shrinks: true);
     }
@@ -489,7 +498,7 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
     {
         DrawLabels(sale, SheetBack(pics), SheetAt);
         DrawPicture(sale, Only(pics, SlotSymbol, SlotGround), SlotAt(SaleSlot));
-        DrawRich(sale, Field(Sheet, "m_name"), win.Sale?.Name ?? Marked(assets.Str("$s_blackmarket_notice_registeritem")), SheetAt, shrinks: true);
+        DrawRich(sale, Field(Sheet, "m_name"), win.Sale?.Name ?? Marked(assets.Str("$s_blackmarket_notice_registeritem")), SheetAt, middle: true, shrinks: true);
         Number("m_refPrice", win.ReferencePrice.Length > 0 ? Note(win.ReferencePrice) : assets.Str("$s_blackmarket_price_in_shop_unknown"));
         Number("m_totalprice", BlackMarketWindowState.Grouped(win.Total));
         // where the amount is not told in words, the most a sale can cost moves up into their place
@@ -497,7 +506,7 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         if (win.Setup.PriceWords) DrawRich(sale, Field(Sheet, "m_totalpriceNumberString"), win.Told(MarketText.PriceWords), SheetAt, shrinks: true);
         DrawLabel(sale, Field(Sheet, "m_textMaxPrice"), assets.Str("$s_blackmarket_max_sell_price"), SheetAt + up);
         Number("m_maxPrice", win.Sale?.MaxPrice ?? assets.Str("$s_blackmarket_max_sell_price_default"), up);
-        DrawRich(sale, Field(Sheet, "m_noticeFee"), win.Setup.Fee, SheetAt, shrinks: true);
+        DrawLow(sale, Field(Sheet, "m_noticeFee"), win.Setup.Fee, SheetAt);
 
         void Number(string child, string s, Vector2 moved = default) => DrawRich(sale, Field(Sheet, child), s, SheetAt + moved, shrinks: true);
     }
@@ -515,7 +524,7 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         }
         Tell(MesoCounter, "m_currentMeso", MarketText.HeldMesos);
         Tell(MesoCounter, "m_unitPriceTitle", MarketText.MesoPriceTitle);
-        Tell(MesoCounter, "m_marketPrice", MarketText.MesoAverage);
+        DrawRich(sale, Field(MesoCounter, "m_marketPrice"), win.Told(MarketText.MesoAverage), PageAt, middle: true, shrinks: true);
         if (!help)
         {
             DrawLabel(sale, Field(MesoCounter, "m_saleTotalPriceTitle"), assets.Str("$s_mesoMarket_sale_total_price"), PageAt);
