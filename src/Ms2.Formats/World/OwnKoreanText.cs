@@ -134,5 +134,9 @@ public static class OwnKoreanText
         ["$s_ms2godot_trade_is_in"] = "\uC774\uBBF8 \uAC70\uB798\uC5D0 \uC62C\uB9B0 \uC544\uC774\uD15C\uC785\uB2C8\uB2E4.",
         ["$s_ms2godot_trade_open_bag"] = "\uAC00\uBC29 \uC5F4\uAE30",
         ["$s_ms2godot_party_listed"] = "\uBC14\uAFB8\uB824\uBA74 \uBA3C\uC800 \uB4F1\uB85D\uC744 \uC0AD\uC81C\uD558\uC138\uC694.",
+        ["$s_ms2godot_guild_choose"] = "\uBAA9\uB85D\uC5D0\uC11C \uC120\uD0DD\uD558\uC138\uC694.",
+        ["$s_ms2godot_guild_none"] = "\uC544\uC9C1 \uC544\uBB34\uAC83\uB3C4 \uC5C6\uC2B5\uB2C8\uB2E4.",
+        ["$s_ms2godot_guild_no_right"] = "\uD604\uC7AC \uAE38\uB4DC \uB4F1\uAE09\uC73C\uB85C\uB294 \uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.",
+        ["$s_ms2godot_guild_memo"] = "\uB0B4 \uBA54\uBAA8",
     };
 }

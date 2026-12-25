@@ -1,7 +1,7 @@
 namespace Ms2.Formats.World;
 
 /// <summary>
-/// Our own texts of the phone pages of the npc shop, the black market, the trade and the party search, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
+/// Our own texts of the phone pages of the npc shop, the black market, the trade, the party search and the guild, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
 /// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder. A language's table takes them
 /// where neither its data nor a translation file has the key.
 /// </summary>
@@ -20,6 +20,7 @@ public static class OwnPhoneText
         "trade_open", "trade_changed", "trade_they_changed", "trade_mine_locked", "trade_both_first",
         "trade_mesos", "trade_put_in", "trade_take_back", "trade_is_in", "trade_open_bag",
         "party_listed",
+        "guild_choose", "guild_none", "guild_no_right", "guild_memo",
     };
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Languages = new Dictionary<string, IReadOnlyDictionary<string, string>>
@@ -37,7 +38,8 @@ public static class OwnPhoneText
             "Noch nicht gesperrt", "Geändert. Sieh nach", "Das andere Angebot hat sich geändert. Bitte sieh noch einmal nach.",
             "Dein Angebot ist gesperrt.", "Erst müssen beide Seiten ihr Angebot sperren.", "Wie viele Mesos?", "Hineinlegen",
             "Zurücknehmen", "Dieser Gegenstand liegt schon im Handel.", "Tasche öffnen",
-            "Entferne zuerst deinen Eintrag, um ihn zu ändern."),
+            "Entferne zuerst deinen Eintrag, um ihn zu ändern.",
+            "Wähle etwas aus der Liste.", "Hier ist noch nichts.", "Dein Gildenrang erlaubt das nicht.", "Meine Notiz"),
         ["pt"] = Rows(
             "Merets", "Mais", "Escolha um item", "Este", "Equipado",
             "Só no equipado", "Prévia", "Mostrar no chat", "Guia", "Ação principal",
@@ -51,7 +53,8 @@ public static class OwnPhoneText
             "Ainda não travado", "Mudou. Veja de novo", "A outra oferta mudou. Confira de novo.",
             "Sua oferta está travada.", "Primeiro os dois lados precisam travar.", "Quantos mesos?", "Colocar",
             "Retirar", "Este item já está na troca.", "Abrir a bolsa",
-            "Remova o seu anúncio primeiro para alterá-lo."),
+            "Remova o seu anúncio primeiro para alterá-lo.",
+            "Escolha algo na lista.", "Ainda não há nada aqui.", "O seu cargo na guilda não permite isso.", "Minha nota"),
         ["fr"] = Rows(
             "Merets", "Plus", "Choisis un objet", "Celui-ci", "Équipé",
             "Seulement sur l'objet équipé", "Aperçu", "Montrer dans le chat", "Guide", "Action principale",
@@ -65,7 +68,8 @@ public static class OwnPhoneText
             "Pas encore verrouillé", "Changé. Vérifie", "L'autre offre a changé. Vérifie-la à nouveau.",
             "Ton offre est verrouillée.", "Les deux côtés doivent d'abord verrouiller leur offre.", "Combien de mesos ?", "Déposer",
             "Reprendre", "Cet objet est déjà dans l'échange.", "Ouvrir le sac",
-            "Retire d'abord ton annonce pour la modifier."),
+            "Retire d'abord ton annonce pour la modifier.",
+            "Choisis quelque chose dans la liste.", "Il n'y a encore rien ici.", "Ton rang dans la guilde ne le permet pas.", "Ma note"),
         ["es"] = Rows(
             "Merets", "Más", "Elige un objeto", "Este", "Equipado",
             "Solo en el equipado", "Vista previa", "Mostrar en el chat", "Guía", "Acción principal",
@@ -79,7 +83,8 @@ public static class OwnPhoneText
             "Aún sin bloquear", "Ha cambiado. Revísala", "La otra oferta ha cambiado. Revísala de nuevo.",
             "Tu oferta está bloqueada.", "Primero ambos lados deben bloquear su oferta.", "¿Cuántos mesos?", "Poner",
             "Retirar", "Este objeto ya está en el intercambio.", "Abrir la bolsa",
-            "Retira primero tu anuncio para cambiarlo."),
+            "Retira primero tu anuncio para cambiarlo.",
+            "Elige algo de la lista.", "Aquí todavía no hay nada.", "Tu rango en el gremio no lo permite.", "Mi nota"),
         ["cn"] = Rows(
             "梅瑞特", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
@@ -93,7 +98,8 @@ public static class OwnPhoneText
             "尚未锁定", "已变更，请重新确认", "对方的物品已变更。请重新确认。",
             "我的物品已锁定。", "双方都需要先锁定。", "要放入多少金币？", "放入",
             "取回", "此道具已在交易中。", "打开背包",
-            "请先删除登记再修改。"),
+            "请先删除登记再修改。",
+            "请从列表中选择。", "这里还没有内容。", "您的公会等级无法进行此操作。", "我的备注"),
         ["jp"] = Rows(
             "メレット", "その他", "アイテムを選んでください", "このアイテム", "装備中",
             "装備中のものだけ", "プレビュー", "チャットに表示", "ガイド", "メイン操作",
@@ -107,7 +113,8 @@ public static class OwnPhoneText
             "まだロックしていません", "変更あり。再確認してください", "相手の内容が変わりました。もう一度確認してください。",
             "自分の内容はロック中です。", "先に両方がロックする必要があります。", "メルをいくら入れますか？", "入れる",
             "戻す", "このアイテムはすでに取引に入っています。", "カバンを開く",
-            "変更するには、先に登録を削除してください。"),
+            "変更するには、先に登録を削除してください。",
+            "リストから選んでください。", "まだ何もありません。", "ギルドでの階級ではできません。", "自分のメモ"),
     };
 
     static Dictionary<string, string> Rows(params string[] words)
