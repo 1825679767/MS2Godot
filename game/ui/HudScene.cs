@@ -2031,6 +2031,7 @@ public partial class HudScene : Node, IUiStageHost
                 t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
+            live.ShowEntryNotices();
             unwatchNotices = () => { live.Notice -= onNotice; live.ShutdownNotices.Notice = null; };
             WireUserChat(live);
             liveHome = live;

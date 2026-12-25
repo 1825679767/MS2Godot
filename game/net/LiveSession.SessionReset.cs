@@ -32,6 +32,7 @@ public partial class LiveSession
         r.Register(nameof(seamless), () => { seamless.Clear(); keptMap = 0; });   // a channel change on a kept field
         r.Register(nameof(channelBody), () => channelBody = null);
         r.Register(nameof(entryHold), () => entryHold.Clear());
+        r.Register(nameof(entryNotices), () => entryNotices.Clear());
         r.Register(nameof(oldLayers), () => FreeOldLayers(all: true));
         r.Register(nameof(attachedField), () => attachedField = default);
         r.Register(nameof(channelLayers), () => channelLayers.Clear());
