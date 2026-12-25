@@ -255,7 +255,10 @@ public sealed partial class OptionCanvas : NativeWindowCanvas
         var at = At(win.Box(new(OptionSpot.Sheet, p.Index)));
         var pic = pics.Get(SheetRow, p.Frame);
         DrawPicture(p.Layer, pic, at);
-        DrawWhole(p.Layer, Beside(Named(pic, Text), 0, OptionWindow.SheetHeight), assets.Str(g.Sheets[p.Index].Label), at);
+        // one line, made smaller when it is too long: a second one has no room in the row
+        var t = Named(pic, Text);
+        t = t with { Rect = new Rect2(t.Rect.Position.X, 0, t.Rect.Size.X, (float)OptionWindow.SheetHeight) };
+        DrawTextWithin(p.Layer, t, assets.Str(g.Sheets[p.Index].Label), at, t.Rect.Size.X - 4, middle: true);
     }
 
     void DrawThumb(Part p, ListScroll bar) => DrawPicture(p.Layer, pics.Get(Thumb, p.Frame, Scaled(1, bar.ThumbHeight / 25)), At(bar.X, bar.ThumbY));

@@ -96,6 +96,13 @@ public partial class OptionNativeDriver
         Middle("ok", OptionWindow.OkBox, 8, 9);
         for (int i = 0; i < win.Form.Groups.Count; i++) if (!win.Form.Groups[i].RedCircle) Middle("group " + i, win.Box(new(OptionSpot.Group, i)), 5, 7);
 
+        var search = OptionWindow.SearchText;
+        if (win.SearchField.Empty && Ink("the hint of the search", new(search.X, search.Y + 5, search.Width, search.Height - 10), 30) is { } hint)
+        {
+            Check(hint.End.X <= search.Width - .5, FormattableString.Invariant($"{when} the hint of the search: ends at {hint.End.X:0.0} of {search.Width:0.0}"));
+            Near("the hint of the search, down", hint.GetCenter().Y, (search.Height - 10) / 2, 3);
+        }
+
         double? edge = null;
         for (int i = 0; i < win.Form.CurrentGroup.Sheets.Count; i++)
         {
@@ -106,6 +113,9 @@ public partial class OptionNativeDriver
             Near($"side {i}, left", r.Position.X, edge ??= r.Position.X, 1.5);
             Near($"side {i}, down", r.GetCenter().Y, (b.Height - 10) / 2, 3);
             Check(r.End.X < b.Width - 6 - 1, $"{when} side {i}: reaches the end of its line");
+            // of two lines the second would reach the end of the row
+            if (Ink("side " + i, new(b.X + 5, b.Y + 2, b.Width - 6, b.Height - 4), 90) is { } most)
+                Check(most.Size.Y < b.Height - 4 - 1, FormattableString.Invariant($"{when} side {i}: {most.Size.Y:0.0} high, more than the one line its row has room for"));
         }
 
         var ticks = win.Rows.Where(c => c.Shown && !c.Dimmed && c.Label.Length > 0 && c.Kind is OptionKind.Check or OptionKind.Radio).ToArray();
