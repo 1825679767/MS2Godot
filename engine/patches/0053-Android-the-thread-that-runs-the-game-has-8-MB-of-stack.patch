@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 18:35:00 -0600
+Subject: [PATCH] Android: the thread that runs the game has 8 MB of stack
+
+On Android the engine runs the whole game, C# included, on a Java thread that
+was started without a stack size, which gives it 1 MB. The main thread of a
+desktop system has 8 MB. Mono puts every temporary value of a method on the
+stack, and the method list that the Godot generator writes for the client's
+HUD class now needs 1.1 MB for one call. The game closed each time it entered
+a field, without a message.
+
+Both render threads, Vulkan's and OpenGL's, now ask for 8 MB. The memory is
+reserved as address space and taken only when it is used.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../java/org/godotengine/godot/gl/GLSurfaceView.java      | 6 +++++-
+ .../main/java/org/godotengine/godot/vulkan/VkThread.kt    | 8 +++++++-
+ 2 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/platform/android/java/lib/src/main/java/org/godotengine/godot/gl/GLSurfaceView.java b/platform/android/java/lib/src/main/java/org/godotengine/godot/gl/GLSurfaceView.java
+index 8b25fdf..38943c0 100644
+--- a/platform/android/java/lib/src/main/java/org/godotengine/godot/gl/GLSurfaceView.java
++++ b/platform/android/java/lib/src/main/java/org/godotengine/godot/gl/GLSurfaceView.java
+@@ -1286,7 +1286,11 @@ public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback
+ 	 */
+ 	static class GLThread extends Thread {
+ 		GLThread(WeakReference<GLSurfaceView> glSurfaceViewWeakRef) {
+-			super();
++			// -- GODOT start --
++			// The whole game runs on this thread, C# included: the stack size of a desktop system's main thread
++			// instead of the 1 MB that Android gives when nothing is asked for.
++			super(null, null, "GLThread", 8L * 1024 * 1024);
++			// -- GODOT end --
+ 			mWidth = 0;
+ 			mHeight = 0;
+ 			mRequestRender = true;
+diff --git a/platform/android/java/lib/src/main/java/org/godotengine/godot/vulkan/VkThread.kt b/platform/android/java/lib/src/main/java/org/godotengine/godot/vulkan/VkThread.kt
+index 15d6f5d..6291ecc 100644
+--- a/platform/android/java/lib/src/main/java/org/godotengine/godot/vulkan/VkThread.kt
++++ b/platform/android/java/lib/src/main/java/org/godotengine/godot/vulkan/VkThread.kt
+@@ -41,9 +41,15 @@ import kotlin.concurrent.withLock
+  *
+  * The implementation is modeled after [android.opengl.GLSurfaceView]'s GLThread.
+  */
+-internal class VkThread(private val vkSurfaceView: VkSurfaceView, private val vkRenderer: VkRenderer) : Thread(TAG) {
++internal class VkThread(private val vkSurfaceView: VkSurfaceView, private val vkRenderer: VkRenderer) : Thread(null, null, TAG, STACK_SIZE) {
+ 	companion object {
+ 		private val TAG = VkThread::class.java.simpleName
++
++		/**
++		 * The whole game runs on this thread, C# included. Android gives a thread 1 MB of stack when nothing is
++		 * asked for, the main thread of a desktop system has 8 MB.
++		 */
++		private const val STACK_SIZE = 8L * 1024 * 1024
+ 	}
+ 
+ 	/**
+-- 
+2.54.0
+
