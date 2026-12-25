@@ -123,7 +123,8 @@ public sealed partial class ShopController
     /// its slot is the item's, a dual-wield item's the one GetHandSlot gives; a slot of 0 is FUN_140ec1950's class; then
     /// UIEquipIconContainer::EquipItem (@0x140e2a090): a new icon (equipItem, :149) or the slot's icon changed (changeEquipItem, :170);
     /// the icon's tooltip is OnEquipmentTooltip.
-    /// STILL-OPEN: OnEquipmentChanged, the clip's change handler.
+    /// The clip's change handler has nothing to do: OnEquipmentChanged looks up a package's first item it can show and does not use it
+    /// (global client 0x141b03d50, uishopdialog.cpp:3510).
     /// </summary>
     void AddPreviewIcon(Item item)
     {
