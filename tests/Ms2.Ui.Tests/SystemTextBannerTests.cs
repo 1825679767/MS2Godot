@@ -94,6 +94,13 @@ public class SystemTextBannerTests
 
         c.HideFieldName(false);
         Assert.That(h.Get(name, "visible"), Is.EqualTo(true), "the field name is gone for good");
+
+        // one that has played to its end shows nothing: a window opened and closed after it brings nothing back
+        advance(1000);
+        Assert.That((name.Frame, h.Get(name, "visible")), Is.EqualTo((0, (object)true)), "the banner rests on its empty first frame");
+        c.HideFieldName(true);
+        c.HideFieldName(false);
+        Assert.That((name.Frame, h.Get(name, "visible")), Is.EqualTo((0, (object)true)));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
