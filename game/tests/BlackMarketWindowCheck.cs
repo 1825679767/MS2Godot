@@ -211,6 +211,15 @@ public partial class BlackMarketWindowDriver : Node
         Reopen();
     }
 
+    /// <summary>A right click on an item of the bag.</summary>
+    void LayOut(long uid)
+    {
+        var item = market.Book.FindItem(uid);
+        var slot = new List<(string Name, object Value)>();
+        Ms2.Ui.Items.ItemSlot.Build(slot, item, true, 0x4415, Model, Model.ItemSlotSources);
+        Market.RegisterFromBag(item, Movie.Host.ToAs(slot.ToDictionary(s => s.Name, s => s.Value)));
+    }
+
     void Reopen()
     {
         var watch = Stopwatch.StartNew();
@@ -277,6 +286,16 @@ public partial class BlackMarketWindowDriver : Node
     /// <summary>A named object of the movie clicked in its middle, or <paramref name="dx"/>, <paramref name="dy"/> from its corner.</summary>
     async Task ClickOn(string[] path, MouseButton b, double? dx = null, double? dy = null)
     {
+        if (Window != null)
+        {
+            var at = PlaceOf(path);
+            Check(at != null, "the drawn window has no " + string.Join("/", path));
+            if (at is not { } p) return;
+            Move(At(p.X + (dx ?? p.Width / 2), p.Y + (dy ?? p.Height / 2))); await Frames(3);
+            if (b == MouseButton.None) return;
+            Button(b, true); await Frames(2); Button(b, false); await Frames(2);
+            return;
+        }
         var o = Call("BlackMarketObject", (object)path) as AsDisplayObject;
         Check(o != null, "no object " + string.Join("/", path));
         if (o == null) return;
@@ -295,6 +314,7 @@ public partial class BlackMarketWindowDriver : Node
             for (int i = 0; i < 600 && hud == null; i++) { await Frames(1); hud = GetTree().CurrentScene as HudScene; }
             await Seconds(3);
             if (BlackMarketWindowCheck.Arg("--steps") is { } file) await RunSteps(File.ReadAllLines(file));
+            else await CheckAll();
         }
         catch (Exception e) { Check(false, e.ToString()); }
         GD.Print(fails.Count == 0 ? "black market window: OK" : $"black market window: FAIL ({fails.Count})");
@@ -325,7 +345,7 @@ public partial class BlackMarketWindowDriver : Node
                 case "say": box?.Callback?.Invoke((int)Num(1), box); break;
                 case "count": box.ClickedTag = $"{box.ArgLong(0, 0)},{a[1]}"; box.Callback(0, box); break;
                 case "bag": Call("ToggleInventory"); break;
-                case "register": Market.RegisterFromBag(market.Book.FindItem((long)Num(1)), new Dictionary<string, object>()); break;
+                case "register": LayOut((long)Num(1)); break;
                 case "on": await ClickOn(a[1].Split('/'), a.Contains("right") ? MouseButton.Right : a.Contains("over") ? MouseButton.None : MouseButton.Left); break;
                 case "over": Move(At(Num(1), Num(2))); break;
                 case "click": await Click(Num(1), Num(2), button); break;
@@ -338,7 +358,7 @@ public partial class BlackMarketWindowDriver : Node
                 case "wait": await Seconds(Num(1)); break;
                 case "shot":
                     await Shot(a[1]);
-                    if (shotDir != null) File.WriteAllText(Path.Combine(shotDir, a[1] + ".txt"), Shown());
+                    if (shotDir != null) File.WriteAllText(Path.Combine(shotDir, a[1] + ".txt"), Shot());
                     break;
                 default: Check(false, "unknown step " + line); break;
             }
@@ -346,7 +366,7 @@ public partial class BlackMarketWindowDriver : Node
             GD.Print("STEP " + line);
             foreach (var q in asked.Where(q => !q.StartsWith("MouseCursor", StringComparison.Ordinal)).GroupBy(q => q)) GD.Print($"   asked {q.Key}" + (q.Count() > 1 ? $" x{q.Count()}" : ""));
             if (Movie?.Host.Entity is null) { GD.Print("   closed"); continue; }
-            var now = Shown().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var now = Shot().Split('\n', StringSplitOptions.RemoveEmptyEntries);
             if (a[0] is not ("open" or "reopen"))
             {
                 foreach (var l in before.Except(now).Take(24)) GD.Print("   - " + l);

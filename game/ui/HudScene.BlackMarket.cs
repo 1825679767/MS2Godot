@@ -122,6 +122,7 @@ public partial class HudScene
         if (!DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
         if (k.Keycode == Key.Enter) { blackMarket.Key(true); return true; }
         if (k.Keycode == Key.Tab) { blackMarket.Key(false); return true; }
+        if (k.Keycode is Key.Up or Key.Down && k.Pressed) return blackMarket.StepName(k.Keycode == Key.Up ? -1 : 1);
         return false;
     }
 
@@ -140,7 +141,7 @@ public partial class HudScene
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (BlackMarketOpen || live == null && offlineMarket == null) return;
-        if (blackMarketMovie != null) { blackMarketMovie.Host.Unload(); blackMarketMovie.QueueFree(); blackMarketMovie = null; }
+        DropMarketView();
         var t = hudModel.Tables;
         if (blackMarket == null)
         {
@@ -174,16 +175,12 @@ public partial class HudScene
                 PreviewHudOn = () => itemPreviewHudOn,    // ItemPreviewMgr::IsHudOn of OnClickBuy and OnRightClick
                 OpenPreview = item => OpenItemPreview(item, 0),
             };
-            c.Unloaded += () => { blackMarketMovie?.Host.Unload(); blackMarketMovie?.QueueFree(); blackMarketMovie = null; };
+            c.Unloaded += DropMarketView;
             blackMarket = c;
         }
         blackMarket.Searchable = t.BlackMarketSearchable;   // a collection that failed starts again here
         if (!blackMarket.CanOpen() || GuideRefusesOpen(blackMarket.TypeName)) return;   // vfunc_73 ends in UIDialog::vfunc_73 (uiblackmarketdialog.cpp:166)
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        blackMarketMovie = new MovieDialog(assets, blackMarket, hudModel, ScreenMode.PixelSize(GetWindow()));
-        GD.Print($"black market: load={blackMarketMovie.Loaded} in {sw.ElapsedMilliseconds} ms");
-        uiRoot.AddChild(blackMarketMovie);
-        if (blackMarketMovie.Loaded) blackMarket.Opened();
+        ShowMarketView();
     }
 
     /// <summary>Scripted runs: the dialog opened as the server's open answer (mode 0x16) does.</summary>

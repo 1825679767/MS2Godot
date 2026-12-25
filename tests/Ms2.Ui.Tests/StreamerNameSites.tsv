@@ -94,6 +94,8 @@ src/Ms2.Ui/Hud/BlackMarketDialogController.cs	s.Percent ? s.Name + " (%)" : s.Na
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	t.AutoCompleteName	-	game data
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	t.Name	-	game data
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	g.Name	-	game data
+src/Ms2.Ui/Hud/BlackMarketWindowState.cs	MarketField.Name	3	not a name: the field an item is searched in
 src/Ms2.Ui/Hud/BlueMarbleGameDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/BootyPopupController.cs	name	-	game data
 src/Ms2.Ui/Hud/BootyPopups.cs	name	-	game data
@@ -223,6 +225,7 @@ src/Ms2.Ui/Hud/MapleSurvivalBuyBundleDialogController.cs	Handler(name, a)	-	game
 src/Ms2.Ui/Hud/MapleSurvivalPassDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/MapleSurvivalSkinDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/MapleSurvivalSkinDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/MarketFields.cs	f == MarketField.Name ? null : f is >= MarketField.Least0 and <= MarketField.Least2 ? "0-9." : "0-9,"	1	not a name: the letters a field takes
 src/Ms2.Ui/Hud/MasteryController.cs	name	-	game data
 src/Ms2.Ui/Hud/MasteryObjectMarkController.cs	m.ObjName	-	game data
 src/Ms2.Ui/Hud/MasteryObjectMarkController.cs	n.Name	-	game data
