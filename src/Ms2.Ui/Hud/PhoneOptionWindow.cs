@@ -193,6 +193,9 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
 
     // ---- the pages
 
+    /// <summary>What the list of the pages calls this one.</summary>
+    string NameOf(OptionSheet s) => s.Group is { } g && !IsTouch(s) && g.Sheets.FindAll(o => !IsTouch(o) && Shows(o)).Count == 1 ? g.Label : s.Label;
+
     void BuildPages()
     {
         var l = pages.List;
@@ -215,19 +218,19 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
             y += M.Button + step;
         }
 
-        void AddSheet(OptionSheet s, string label, int indent) =>
-            Add("page " + s.Index, label, () => Go(s), s == Form.Current && !showsHits ? PhoneLook.CardOn : PhoneLook.Card, indent, Form.Reachable(s));
+        void AddSheet(OptionSheet s, int indent) =>
+            Add("page " + s.Index, NameOf(s), () => Go(s), s == Form.Current && !showsHits ? PhoneLook.CardOn : PhoneLook.Card, indent, Form.Reachable(s));
 
-        if (touch != null) AddSheet(touch, touch.Label, 0);
+        if (touch != null) AddSheet(touch, 0);
         for (int i = 0; i < Form.Groups.Count; i++)
         {
             var g = Form.Groups[i];
             var sheets = g.Sheets.FindAll(s => s != touch && Shows(s));
             if (sheets.Count == 0) continue;
-            if (sheets.Count == 1) { AddSheet(sheets[0], g.Label, 0); continue; }
+            if (sheets.Count == 1) { AddSheet(sheets[0], 0); continue; }
             bool unfolded = g == Form.CurrentGroup && Form.Current != touch;
             Add("group " + i, g.Label, () => Go(g.Last is { } last && sheets.Contains(last) ? last : sheets[0]), PhoneLook.CardHead, 0, g.Enabled, g.RedCircle);
-            if (unfolded) foreach (var s in sheets) AddSheet(s, s.Label, 2 * M.Gap);
+            if (unfolded) foreach (var s in sheets) AddSheet(s, 2 * M.Gap);
         }
         l.Content = Math.Max(0, y - step);
         l.Sized();
@@ -304,7 +307,7 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
             p.Box = new PhoneRect(0, y, l.View.W, h);
             double cap = Kit.Font.Cap(RowText), block = (lines.Count - 1) * pitch + cap + M.Gap + Kit.Font.Cap(small), first = y + (h - block) / 2 + cap / 2;
             for (int k = 0; k < lines.Count; k++) p.Texts.Add(new PhoneText(lines[k], RowText, PhoneKit.White, side, (int)Math.Round(first + k * pitch)));
-            p.Texts.Add(new PhoneText(Kit.Cut(hit.Page, small, room), small, Soft, side, (int)Math.Round(y + (h + block) / 2 - Kit.Font.Cap(small) / 2)));
+            p.Texts.Add(new PhoneText(Kit.Cut(Form.Read(NameOf(Form.SheetAt(hit.TabIndex))), small, room), small, Soft, side, (int)Math.Round(y + (h + block) / 2 - Kit.Font.Cap(small) / 2)));
             (p.Label, p.LabelSize) = (hit.Label, RowText);
             l.Parts.Add(p);
             y += h + Between;

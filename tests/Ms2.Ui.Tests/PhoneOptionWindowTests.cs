@@ -278,6 +278,22 @@ public class PhoneOptionWindowTests
     }
 
     [Test, GameData]
+    public void AMatchNamesItsPageAsTheListOfThePagesDoes()
+    {
+        var c = new Win(words: s => "words of " + s[1..]);
+        c.W.Opened(asked: false);
+        foreach (string word in new[] { "camera", "volume", "left-handed" })
+        {
+            c.W.SearchChanged(word);
+            c.W.Settle();
+            string under = c.W.Rows.List.Parts.First(p => p.Name == "hit 0").Texts[^1].Text;
+            c.Tap("hit 0");
+            c.W.Settle();
+            Assert.That(under, Is.EqualTo(c.W.Pages.List.Parts.Single(p => p.Chosen).Label), word);
+        }
+    }
+
+    [Test, GameData]
     public void AnotherScreenKeepsThePlaceAndWhatIsNotSaved()
     {
         var c = new Win();
