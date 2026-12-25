@@ -62,6 +62,25 @@ public class SystemMailTextTests
         }
     }
 
+    /// <summary>The Chinese files, played on a server that sends the Korean ids: every id of the folder's KR file has that file's
+    /// text (the creation mail among them, which the CN file lacks), and the ids only the CN file has keep theirs.</summary>
+    [Test, GameData("cms2")]
+    public void TheKoreanIdsHaveChineseTextOnChineseData()
+    {
+        var packs = TestData.Packs(RcGap.Data("MS2_CMS2_DATA"));
+        Dictionary<int, XElement> File(string name) =>
+            GameStrings.Parse(packs.Read("Xml", "string/cn/" + name)).Root!.Elements("mail")
+                .GroupBy(e => ReservedWords.Atoi((string)e.Attribute("id") ?? "0")).ToDictionary(g => g.Key, g => g.Last());
+        var kr = File("systemmailcontentkr.xml");
+        var cn = File("systemmailcontentcn.xml");
+        Assert.That(kr.ContainsKey(CreationMail) && !cn.ContainsKey(CreationMail), Is.True, "the creation mail is in the KR file only");
+        var rows = MailTexts.Rows(packs, new GameStrings(packs, "cn").Languages, LobbyFeatures.LocaleOf(packs));
+        foreach (var (id, e) in kr.Concat(cn.Where(c => !kr.ContainsKey(c.Key))))
+            if ((string)e.Attribute("subject") is { Length: > 0 } subject) Assert.That(rows[id].Subject, Is.EqualTo(subject), $"{id}");
+        var m = Load(packs, "cn").GetMail(CreationMail);
+        Assert.That(Text(m.Sender) && Text(m.Subject) && Text(m.Content), Is.True);
+    }
+
     /// <summary>A scene makes its own set (its character, its language): the words of a template are replaced when the template is
     /// asked for, once, not for every template of the file when the set is made.</summary>
     [GameData]
