@@ -170,13 +170,13 @@ public static class Settings
     static bool? nativeNpc;
 
     /// <summary>
-    /// The engine reads the models' geometry from the nif files itself and makes the meshes (<see cref="Ms2Godot.NativeMeshes"/>). A
-    /// prototype, off by default; MS2_NATIVE_MESHES=1, or [render] native_meshes=true in res://local.cfg or user://settings.cfg,
-    /// turns it on in an engine that has the module. Read once, at the first model builder.
+    /// The engine reads the models' geometry from the nif files itself and makes the meshes (<see cref="Ms2Godot.NativeMeshes"/>). On
+    /// by default; MS2_NATIVE_MESHES=0, or [render] native_meshes=false in res://local.cfg or user://settings.cfg, turns it off, and
+    /// an engine without the module leaves it off: the game's own reader makes them. Read once, at the first model builder.
     /// </summary>
     public static bool NativeMeshes
     {
-        get => nativeMeshes ??= Flag("MS2_NATIVE_MESHES", "render", "native_meshes", false);
+        get => nativeMeshes ??= Flag("MS2_NATIVE_MESHES", "render", "native_meshes", true);
         set => nativeMeshes = value;
     }
     static bool? nativeMeshes;
@@ -2176,6 +2176,7 @@ public static class Settings
         int prevMonitor = Monitor;
         var prevPadPromptStyle = PadPromptStyle;
         bakedNpc = null;
+        nativeMeshes = null;
         bakedRemote = null;
         rtShadows = null;
         rtAo = null;

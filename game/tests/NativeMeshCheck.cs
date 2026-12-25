@@ -94,7 +94,7 @@ public partial class NativeMeshCheck : Node
                 foreach (bool engine in new[] { false, true })
                 {
                     NativeMeshes.Use(engine);
-                    await Task.Run(() => Parallel.For(0, batch.Length, new ParallelOptions { MaxDegreeOfParallelism = 6 }, i =>
+                    Parallel.For(0, batch.Length, new ParallelOptions { MaxDegreeOfParallelism = 6 }, i =>
                     {
                         try
                         {
@@ -102,7 +102,7 @@ public partial class NativeMeshCheck : Node
                             if (engine) read[i].Engine = md; else read[i].Ours = md;
                         }
                         catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentException or KeyNotFoundException) { }
-                    }));
+                    });
                 }
                 for (int i = 0; i < batch.Length; i++)
                 {

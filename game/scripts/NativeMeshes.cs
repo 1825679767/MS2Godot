@@ -56,7 +56,7 @@ public static unsafe class NativeMeshes
         if (looked) return;
         looked = true;
         if (!Settings.NativeMeshes) return;
-        if (!ClassDB.ClassExists(ClassName)) { GD.PushWarning("native meshes: this engine build has no MS2NifServer"); return; }
+        if (!ClassDB.ClassExists(ClassName)) { GD.Print("models: this engine build cannot read the client's model files itself (no MS2NifServer); the game's own reader makes the meshes"); return; }
         var s = (Server*)(nint)ClassDB.ClassCallStatic(ClassName, GetApi).AsInt64();
         if (s->Core->Version != CoreVersion || s->Core->RequestSize != sizeof(Request) || s->SurfaceSize != sizeof(Surface))
         {
