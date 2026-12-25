@@ -5,7 +5,7 @@ namespace Ms2.Formats.Nif;
 /// <summary>
 /// A decoded struct or block: field name -> value, in file order.
 /// Values: long (integer basics), float (float/hfloat), NifStruct, long[]/float[] (basic arrays),
-/// <see cref="RawBytes"/> (binary arrays), object[] (arrays of structs or of rows).
+/// <see cref="RawBytes"/> (binary arrays), <see cref="KeyRows"/> (animation keys), object[] (other arrays of structs or of rows).
 /// </summary>
 public sealed class NifStruct : Dictionary<string, object>
 {
@@ -19,7 +19,7 @@ public sealed class NifStruct : Dictionary<string, object>
     public NifStruct Struct(string k) => (NifStruct)this[k];
     public long[] Ints(string k) => this[k] as long[] ?? Array.Empty<long>();
     public float[] Floats(string k) => this[k] as float[] ?? Array.Empty<float>();
-    public NifStruct[] Structs(string k) => this[k] is object[] a ? a.Cast<NifStruct>().ToArray() : Array.Empty<NifStruct>();
+    public NifStruct[] Structs(string k) => this[k] switch { object[] a => a.Cast<NifStruct>().ToArray(), KeyRows r => r.Structs(), _ => Array.Empty<NifStruct>() };
     public byte[] Bytes(string k) => this[k] switch { byte[] b => b, RawBytes r => r.Span.ToArray(), long[] l => l.Select(x => (byte)x).ToArray(), _ => throw new InvalidCastException(k) };
     /// <summary><see cref="Bytes"/> without a copy where the value is still in the file's bytes.</summary>
     public ReadOnlySpan<byte> ByteSpan(string k) => this[k] is RawBytes r ? r.Span : Bytes(k);
@@ -35,6 +35,35 @@ public sealed class RawBytes
     public int Length { get; }
     public ReadOnlySpan<byte> Span => file.AsSpan(start, Length);
     public RawBytes(byte[] file, int start, int length) { _ = file.AsSpan(start, length); this.file = file; this.start = start; Length = length; }
+}
+
+/// <summary>
+/// A Key or QuatKey array of floats where it lies in the file's bytes: a row a key (Time, Value, then Forward and Backward of a
+/// quadratic one or the TBC of a TBC one). A model exported with its animation holds tens of thousands of them, and most readers of
+/// the file ask for none; one that wants them as structs gets them from <see cref="Structs"/>.
+/// </summary>
+public sealed class KeyRows
+{
+    readonly byte[] file;
+    readonly int start;
+    readonly Func<NifReader, NifStruct> read;
+    readonly NifSpec spec;
+    public int Count { get; }
+    /// <summary>Floats a key.</summary>
+    public int Width { get; }
+    internal KeyRows(NifSpec spec, byte[] file, int start, int count, int width, Func<NifReader, NifStruct> read)
+    {
+        _ = file.AsSpan(start, checked(count * width * 4));
+        this.spec = spec; this.file = file; this.start = start; this.read = read; Count = count; Width = width;
+    }
+    public float At(int key, int k) => BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(start + (key * Width + k) * 4));
+    public NifStruct[] Structs()
+    {
+        var r = new NifReader(spec, file, start);
+        var o = new NifStruct[Count];
+        for (int i = 0; i < o.Length; i++) o[i] = read(r);
+        return o;
+    }
 }
 
 /// <summary>Reads nif.xml-described structs from a byte buffer (little endian).</summary>
@@ -144,6 +173,7 @@ public sealed class NifReader
         var fields = a.Sub ??= spec.Fields(a.Store);
         if (n is not null)
         {
+            if (n > 1 && a.Store is "Key" or "QuatKey" && Rows(fields, a.Store, tmpl, args, n.Value, btype) is { } rows) return rows;
             var arr = new object[n.Value];
             for (int i = 0; i < arr.Length; i++) arr[i] = Struct(fields, a.Store, tmpl, args, btype);
             return arr;
@@ -151,11 +181,33 @@ public sealed class NifReader
         return Struct(fields, a.Store, tmpl, args, btype);
     }
 
+    /// <summary>The key array left in the file's bytes (<see cref="KeyRows"/>), or null when its keys are not all floats: every key has the
+    /// first one's fields, as what a key holds hangs on the array's key type alone.</summary>
+    KeyRows Rows(List<NifField> fields, string name, string tmpl, Dictionary<string, double> args, int n, string btype)
+    {
+        int from = Pos, width = 0;
+        var first = Struct(fields, name, tmpl, args, btype);
+        int size = Pos - from;
+        bool Floats(NifStruct s)
+        {
+            foreach (var v in s.Values)
+                if (v is float) width++;
+                else if (v is not NifStruct t || !Floats(t)) return false;
+            return true;
+        }
+        Pos = from;
+        if (!Floats(first) || width * 4 != size || size == 0) return null;
+        var rows = new KeyRows(spec, b, from, n, width, r => r.Struct(fields, name, tmpl, args, btype));
+        Pos = from + n * size;
+        return rows;
+    }
+
     internal static double ToNum(object o) => o switch
     {
         long l => l, float f => f, null => 0,
         Array a => a.Length != 0 ? 1 : 0,
         RawBytes r => r.Length != 0 ? 1 : 0,
+        KeyRows k => k.Count != 0 ? 1 : 0,
         NifStruct s => s.Count != 0 ? 1 : 0,
         _ => 0,
     };
