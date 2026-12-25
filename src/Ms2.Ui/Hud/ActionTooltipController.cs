@@ -182,10 +182,10 @@ public sealed class ActionTooltipController : UiController
     /// next show puts the key back.</summary>
     void HideKey()
     {
-        if (ShownKind is "watch" or "lock" || Host.FindNamed("keyButton") is not { } key || Host.FindNamed("actionName") is not { } name) return;
+        if (ShownKind is "watch" or "lock" || Host.FindNamed("keyButton") is not { } key || Host.FindNamed("actionName") is not { } caption) return;
         Host.SetVisible(key, false);
         Host.SetChildVisible("keyName", false);
-        Host.Set(name, "x", (double)CaptionLeft);
+        Host.Set(caption, "x", (double)CaptionLeft);
     }
 
     const int CaptionLeft = 14;
