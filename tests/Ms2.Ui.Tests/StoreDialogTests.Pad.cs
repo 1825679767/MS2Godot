@@ -56,6 +56,9 @@ public partial class StoreDialogTests
     public void AFrameWithTheFocusOnTheBankCostsNoMemory()
     {
         var w = Rig(1);
-        PadWalk.CostsNothing(PadWalk.On(LoadNative(w.C, w.Model).N));
+        var f = PadWalk.On(LoadNative(w.C, w.Model).N);
+        PadWalk.CostsNothing(f);
+        f.StandOn((int)StorePart.Slot, 17);
+        PadWalk.CostsNothing(f);
     }
 }

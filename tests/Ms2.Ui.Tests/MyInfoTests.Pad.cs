@@ -55,6 +55,7 @@ public partial class MyInfoTests
         IPadWindow pad = n;
         var f = new PadFocus();
         f.Enter(n);
+        PadWalk.Rest(f);
         Assert.That(f.StandOn((int)CharacterSpot.Slot, free), Is.True);
         Assert.That((pad.WordFor(f.At), f.Act(PadAct.Confirm), taken.Count), Is.EqualTo(((string)null, false, 0)));
         f.StandOn((int)CharacterSpot.Slot, worn);
@@ -62,6 +63,17 @@ public partial class MyInfoTests
         f.Act(PadAct.Confirm);
         Assert.That(taken, Has.Count.EqualTo(1));
         Assert.That(taken[0], Does.Contain(n.Window.Binding(worn)));
+    }
+
+    /// <summary>Which item the slot holds is asked every frame.</summary>
+    [Test, GameData]
+    public void AFrameWithTheFocusOnASlotCostsNoMemory()
+    {
+        Packs();
+        var (n, _, _, _) = LoadNative();
+        var f = PadWalk.On(n);
+        for (int i = 0; i < n.Window.SlotCount; i++)
+            if (f.StandOn((int)CharacterSpot.Slot, i)) PadWalk.CostsNothing(f);
     }
 
     [Test, GameData]
