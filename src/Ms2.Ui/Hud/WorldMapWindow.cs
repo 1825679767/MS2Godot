@@ -393,7 +393,7 @@ public sealed class WorldMapWindow : WorldMapState, IDrawnWindow
         FocusSearch(false);
         if (f == null) return;
         long now = Clock();
-        if (f == last && now - lastAt <= BagWindow.DoubleClickMs) 
+        if (f == last && now - lastAt <= BagWindow.DoubleClickMs)
         {
             last = null;
             if (!lastAsked) AskAirTaxi(f);
