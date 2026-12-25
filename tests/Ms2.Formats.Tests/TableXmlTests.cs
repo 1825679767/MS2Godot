@@ -201,15 +201,12 @@ public class TableXmlTests
     public void AReadAllocatesNothingPerElement()
     {
         var data = Encoding.UTF8.GetBytes("<r>" + string.Concat(Enumerable.Range(0, 20000).Select(i => $"<e id=\"{i}\" name=\"n{i}\"/>")) + "</r>");
-        long Read()
+        long bytes = Alloc.Least(() =>
         {
-            long b0 = GC.GetAllocatedBytesForCurrentThread();
-            using (var x = TableXml.Read(data))
-                foreach (var e in x.Root.Elements("e")) e.TryGet("id", out _);
-            return GC.GetAllocatedBytesForCurrentThread() - b0;
-        }
-        Read(); Read();
-        Assert.That(Read(), Is.LessThan(1000));
+            using var x = TableXml.Read(data);
+            foreach (var e in x.Root.Elements("e")) e.TryGet("id", out _);
+        });
+        Assert.That(bytes, Is.LessThan(1000));
     }
 
     [Test]

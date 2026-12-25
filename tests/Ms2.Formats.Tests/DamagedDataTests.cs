@@ -49,9 +49,9 @@ public class DamagedDataTests
         using var pack = new SmallPack(("a.xml", Rows(80)));
         pack.DamageList(m => BinaryPrimitives.WriteInt64LittleEndian(m.Span[(4 + field)..], 0x30 * 40_000_000L));
         ArchiveList.Read(pack.List);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.That(ArchiveList.Read(pack.List), Is.Null);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(1 << 20));
+        ArchiveList read = null;
+        long bytes = Alloc.Least(() => { read = ArchiveList.Read(pack.List); });
+        Assert.That((read, bytes < 1 << 20), Is.EqualTo(((ArchiveList)null, true)), $"{bytes} bytes");
     }
 
     /// <summary>A list with changed bytes is a list, none, or fails as <see cref="PackIndex.Load"/> expects it to (the package's reader is asked then).</summary>
