@@ -38,6 +38,7 @@ public abstract partial class NativeWindowHost : IPadWindow
     protected virtual bool PadTab(int by) => false;
     protected virtual bool PadCategory(int by) => false;
     protected virtual bool PadAdjust(in PadPart place, int by) => false;
+    protected virtual bool PadAdjusts(in PadPart place) => false;
     /// <summary>The slot of a place whose item can be picked up: by itself the one a drag would begin on.</summary>
     protected virtual string PadItemSlot(in PadPart place) => SlotAt(place.MiddleX, place.MiddleY);
 
@@ -121,6 +122,7 @@ public abstract partial class NativeWindowHost : IPadWindow
     bool IPadWindow.StepTab(int by) => PadTab(by);
     bool IPadWindow.StepCategory(int by) => PadCategory(by);
     bool IPadWindow.Adjust(in PadPart place, int by) => PadAdjust(place, by);
+    bool IPadWindow.Adjusts(in PadPart place) => PadAdjusts(place);
 
     string IPadWindow.ItemSlot(in PadPart place) => PadItemSlot(place);
     string IPadWindow.DropSlot(in PadPart place) => SlotAt(place.MiddleX, place.MiddleY);

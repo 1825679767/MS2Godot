@@ -4,7 +4,7 @@ namespace Ms2.Ui.Pad;
 public enum PadAct { None, Confirm, Cancel, Menu, Lift, TabBefore, TabAfter, CategoryBefore, CategoryAfter }
 
 /// <summary>The buttons a label names; the game knows which key of the pad each one is.</summary>
-public enum PadSign { Confirm, Cancel, Menu, Lift, Tabs, Categories, Window }
+public enum PadSign { Confirm, Adjust, Cancel, Menu, Lift, Tabs, Categories, Window }
 public readonly record struct PadLabel(PadSign Sign, string Word);
 
 /// <summary>
@@ -36,6 +36,8 @@ public sealed class PadFocus
     long liftedItem;
 
     object page;
+    /// <summary>The place the focus had in the window it left while that stayed open (for a question, or to go to the next one).</summary>
+    (IPadWindow Window, object Page, PadPart At) stood;
     /// <summary>A question that came by itself takes no answer for this long: the press was meant for what was there before.</summary>
     public const double AnswerWait = 0.35;
     double deaf;
@@ -47,12 +49,15 @@ public sealed class PadFocus
 
     // ---- which window
 
-    /// <summary>The focus goes into a window, on the place it had there last when it is the same window, else on its first.</summary>
+    /// <summary>The focus goes into a window: back on its place there when it only left it for another one, else on its first.</summary>
     /// <param name="shown">The mark shows at once; else the pad's next press brings it.</param>
     public void Enter(IPadWindow window, bool shown = true)
     {
         if (window == Window) { if (shown) Show(); return; }
         Release();
+        var back = window != null && window == stood.Window ? stood : default;
+        // a question is not come back to, and the window under it is
+        if (Window is { TakesAll: false }) stood = On && Window.TakesPad ? (Window, page, At) : default;
         Window = window;
         On = false;
         Shown = shown && window != null;
@@ -66,6 +71,8 @@ public sealed class PadFocus
         List();
         var (kind, index) = window.FirstPlace;
         int at = parts.Find(kind, index);
+        if (back.Window != null && Equals(back.Page, page) && parts.Count > 0)
+            at = parts.Find(back.At.Kind, back.At.Index) is >= 0 and var there ? there : parts.Nearest(back.At.MiddleX, back.At.MiddleY);
         if (at < 0 && parts.Count > 0) at = 0;
         if (at >= 0) Stand(parts[at]);
     }
@@ -323,6 +330,7 @@ public sealed class PadFocus
         else
         {
             if (On && window.WordFor(At) is { Length: > 0 } word) into.Add(new(PadSign.Confirm, word));
+            if (On && window.Adjusts(At)) into.Add(new(PadSign.Adjust, own("change")));
             into.Add(new(PadSign.Cancel, own(window.TakesAll ? "back" : "close")));
             if (On && window.HasMenu(At)) into.Add(new(PadSign.Menu, own("more")));
             if (On && window.ItemSlot(At) is { } slot && window.ItemIn(slot) != 0) into.Add(new(PadSign.Lift, own("move")));

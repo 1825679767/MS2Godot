@@ -381,11 +381,11 @@ public abstract partial class NativeWindowHost : INativeWindowHost
 
     /// <summary>The mouse came to another part (or the part under it changed): the old tooltip goes. Returns whether a new one may
     /// come: a slot filled again under the mouse shows its tooltip anew, but not for another item that took the place of the one
-    /// the mouse came to.</summary>
+    /// the mouse came to. The pad's focus was put on the slot itself, so there it is the tooltip of what is in it now.</summary>
     protected bool NextTooltip(bool samePart, long uid)
     {
         HideTooltip();
-        if (samePart && uid != 0 && hoverUid != 0 && uid != hoverUid) return false;
+        if (samePart && !padOn && uid != 0 && hoverUid != 0 && uid != hoverUid) return false;
         hoverUid = uid;
         return Host != null && DragBinding == null && !window.TooltipWaits;
     }

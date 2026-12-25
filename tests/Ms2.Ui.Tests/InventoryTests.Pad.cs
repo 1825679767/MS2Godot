@@ -52,6 +52,23 @@ public partial class InventoryTests
         Assert.That(n.Player.RT.Errors, Is.Empty);
     }
 
+    /// <summary>What was worn comes into the slot of what is put on: the focus stands on it, with its tooltip.</summary>
+    [Test, GameData]
+    public void AnotherItemInTheFocusedSlotHasItsTooltip()
+    {
+        Packs();
+        var book = new ItemBook();
+        int[] ids = null;
+        var (n, c, _, o) = NativeDragBag(48, m => (ids = Named(m, 2)) is { Length: > 1 } ? new[] { Bag(ids[0], 60, 0, 1), Bag(ids[1], 61, 1, 1) } : Array.Empty<EquipItem>(), book);
+        void Run() { for (int i = 0; i < 5; i++) { n.Player.Tick(); c.Process(); n.Advance(0.033); } }
+        PadOn(n);
+        Run();
+        o.Clear();
+        book.Apply(new ItemMessage.Move(60, 1, 61, 0));
+        Run();
+        Assert.That(o.LastOrDefault(x => x.EndsWith("Tooltip")), Is.EqualTo("createTooltip"), string.Join(" ", o));
+    }
+
     [Test, GameData]
     public void ThePadCarriesAnItemToAnotherSlot()
     {

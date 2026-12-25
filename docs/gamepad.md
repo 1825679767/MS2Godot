@@ -7,7 +7,7 @@ question boxes have it. A window that opens while the pad is in use has the mark
 
 | Button (Xbox names) | In a window |
 |---|---|
-| D-pad | the next place in that direction; a list scrolls along, and at the end it goes on at the other side |
+| D-pad | the next place in that direction; a list scrolls along, and at the end it goes on at the other side. Left and right on a number change it: a count by one, money by its first digit |
 | A | what a click or double click does: use, equip, buy, sell, choose |
 | B | puts a carried item back, closes a list, then the window |
 | X | picks an item up, and puts it down at another place |

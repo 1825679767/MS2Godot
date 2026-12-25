@@ -49,9 +49,8 @@ public partial class MessageBoxWindow
     {
         FinishComposing();
         if (on.Part != BoxSpot.Input) { Click(on); return; }
-        // a quantity is given with left and right, so its line answers as with the Enter key; a text is typed first
-        if (Box is { Counts: true }) { if (EnterTaken) Click(new(BoxSpot.Button)); }
-        else FocusEntry(on.Index);
+        // how many are bought or sold is given with left and right; the answer is a button, so a second press in a hurry sells nothing
+        if (Box is { Counts: false }) FocusEntry(on.Index);
     }
 
     internal bool PadCloseList()

@@ -71,7 +71,7 @@ public partial class MessageBoxTests
         Assert.That(under.Answers, Is.EqualTo(new[] { (0, "tag") }));
     }
 
-    /// <summary>Left and right give the quantity; in a box that Enter does not answer the line itself buys nothing.</summary>
+    /// <summary>Left and right give the quantity; the line itself buys and sells nothing, also where Enter would.</summary>
     [TestCase(true)]
     [TestCase(false)]
     [GameData]
@@ -88,6 +88,28 @@ public partial class MessageBoxTests
         f.Move(-1, 0); f.Move(-1, 0);
         Assert.That(box.Amount, Is.EqualTo(1), "not below one");
         f.Act(PadAct.Confirm);
-        Assert.That(l.Answers, Has.Count.EqualTo(enter ? 1 : 0));
+        Assert.That(l.Answers, Is.Empty);
+        f.Move(0, 1); f.Move(0, 1);
+        f.Act(PadAct.Confirm);
+        Assert.That(l.Answers, Has.Count.EqualTo(1));
     }
+
+    /// <summary>How many to drop is a line of text for the keyboard; left and right change it too, up to all there are.</summary>
+    [Test, GameData]
+    public void LeftAndRightGiveATypedNumber()
+    {
+        var s = Drawn();
+        var l = Ask(5, more: b => b.SetInput(1, "3", 4, 0, 0));
+        var f = PadOn(s);
+        Assert.That((BoxSpot)f.At.Kind, Is.EqualTo(BoxSpot.Input));
+        string Now(int by) { f.Move(by, 0); return s.Window.Box.Entries[0].Text; }
+        Assert.That(new[] { Now(1), Now(-1), Now(-1), Now(-1) }, Is.EqualTo(new[] { "3", "2", "1", "1" }));
+        f.Move(0, 1);
+        f.Act(PadAct.Confirm);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag,1") }));
+    }
+
+    [TestCase(0, 1, 1000), TestCase(1000, 1, 2000), TestCase(9000, 1, 10000), TestCase(10000, 1, 20000), TestCase(25500, 1, 30000), TestCase(996838, 1, 1000000)]
+    [TestCase(0, -1, 0), TestCase(500, -1, 0), TestCase(1000, -1, 0), TestCase(10000, -1, 9000), TestCase(25500, -1, 20000), TestCase(1000000, -1, 900000)]
+    public void MoneyGoesByItsFirstDigit(long from, int by, long to) => Assert.That(MessageBoxContent.NextMoney(from, by), Is.EqualTo(to));
 }

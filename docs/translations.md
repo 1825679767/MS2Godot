@@ -74,6 +74,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_pad_untrack` | Windows used with a gamepad: "Stop tracking", takes a quest out of the tracker |
 | `$s_ms2godot_pad_boss` | Windows used with a gamepad: "Boss rewards", what the boss of a field on the world map leaves |
 | `$s_ms2godot_pad_portal` | Windows used with a gamepad: "Go through the portal", the way through the portal of a field on the world map |
+| `$s_ms2godot_pad_change` | Windows used with a gamepad: "Change", left and right on a number |
 | `$s_ms2godot_pad_type` | Windows used with a gamepad: "Type", confirm on a text field |
 | `$s_ms2godot_pad_choose` | Windows used with a gamepad: "Choose", confirm on a line of a list |
 | `$s_ms2godot_pad_more` | Windows used with a gamepad: "More", opens the list of what can be done with an item |

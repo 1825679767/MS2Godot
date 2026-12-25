@@ -562,6 +562,7 @@ public sealed class GameStrings
         ["$s_ms2godot_pad_boss"] = "Boss rewards",
         ["$s_ms2godot_pad_portal"] = "Go through the portal",
         ["$s_ms2godot_pad_type"] = "Type",
+        ["$s_ms2godot_pad_change"] = "Change",
         ["$s_ms2godot_pad_choose"] = "Choose",
         ["$s_ms2godot_pad_more"] = "More",
         ["$s_ms2godot_pad_move"] = "Pick up",

@@ -18,8 +18,7 @@ public sealed partial class MessageBoxWindowHost
     protected override string PadWord(in PadPart p) => (BoxSpot)p.Kind switch
     {
         BoxSpot.Slot or BoxSpot.Needed => null,
-        BoxSpot.Input when !Window.Box.Counts => PadOwn("type"),
-        BoxSpot.Input => Window.EnterTaken ? Window.Box.Labels[0] : null,
+        BoxSpot.Input => Window.Box.Counts ? null : PadOwn("type"),
         BoxSpot.Button => Window.Enabled(HitOf(p)) ? Window.Box.Labels[p.Index] : null,
         _ => Window.Enabled(HitOf(p)) ? base.PadWord(p) : null,
     };
@@ -29,10 +28,11 @@ public sealed partial class MessageBoxWindowHost
     protected override string PadItemSlot(in PadPart p) => null;
     protected override bool PadCancel() => Window.PadCloseList();
     protected override bool PadScroll(in PadPart p, int rows) => Window.ScrollBy(rows);
+    protected override bool PadAdjusts(in PadPart p) => (BoxSpot)p.Kind == BoxSpot.Input && Window.Box is { } box && box.IsNumber(p.Index);
     protected override bool PadAdjust(in PadPart p, int by)
     {
-        if ((BoxSpot)p.Kind != BoxSpot.Input || Window.Box is not { Counts: true } box) return false;
-        box.StepBy(by);
+        if (!PadAdjusts(p)) return false;
+        Window.Box.StepBy(p.Index, by);
         return true;
     }
 }

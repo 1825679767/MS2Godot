@@ -305,9 +305,34 @@ public class PadFocusTests
     }
 
     [TestCase("ok"), TestCase("restock"), TestCase("no"), TestCase("close"), TestCase("back"), TestCase("take"), TestCase("track"), TestCase("untrack"), TestCase("boss")]
-    [TestCase("portal"), TestCase("type"), TestCase("choose"), TestCase("more"), TestCase("move"), TestCase("put"), TestCase("tabs"), TestCase("categories"), TestCase("window")]
+    [TestCase("portal"), TestCase("type"), TestCase("change"), TestCase("choose"), TestCase("more"), TestCase("move"), TestCase("put"), TestCase("tabs"), TestCase("categories"), TestCase("window")]
     public void EachWordHasItsText(string word) =>
         Assert.That(Ms2.Formats.World.GameStrings.OwnFlashText.GetValueOrDefault(PadWords.Key + word), Is.Not.Null.And.Not.Empty);
+
+    /// <summary>After a question, or the way to another window and back, the focus is where it was; in a window opened anew it is on the first place.</summary>
+    [Test]
+    public void TheFocusComesBackToItsPlace()
+    {
+        var (f, bag) = Entered();
+        var ask = new Fake { All = true };
+        f.StandOn(Cell, 7);
+        f.Enter(ask);
+        ask.There = false;
+        f.Enter(bag);
+        Assert.That(Place(f), Is.EqualTo((Cell, 7)), "after a question");
+        var shop = new Fake();
+        f.Enter(shop);
+        f.StandOn(Button, 1);
+        f.Enter(bag);
+        Assert.That(Place(f), Is.EqualTo((Cell, 7)), "back from the shop");
+        f.Enter(shop);
+        Assert.That(Place(f), Is.EqualTo((Button, 1)), "and in the shop");
+        shop.There = false;
+        f.Enter(null);
+        shop.There = true;
+        f.Enter(shop);
+        Assert.That(Place(f), Is.EqualTo((Cell, 0)), "opened anew");
+    }
 
     [Test]
     public void ALineShowsNoMarksOfItsText()

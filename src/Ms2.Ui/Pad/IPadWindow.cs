@@ -50,6 +50,8 @@ public interface IPadWindow
     bool HasCategories => false;
     /// <summary>Left and right on a number or a slider change it. False: the direction moves the focus.</summary>
     bool Adjust(in PadPart place, int by) => false;
+    /// <summary>Whether a place is such a number, asked for the labels only.</summary>
+    bool Adjusts(in PadPart place) => false;
 
     /// <summary>The slot of a place as the drags name it, null for a place without an item that can be moved.</summary>
     string ItemSlot(in PadPart place) => null;

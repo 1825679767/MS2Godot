@@ -250,6 +250,7 @@ public partial class HudScene
         return sign switch
         {
             PadSign.Confirm => (keys.PadGlyph(PadConfirmKey(kind, cancel)), null),
+            PadSign.Adjust => (keys.PadGlyph(GamePadKeys.DpadLeft), keys.PadGlyph(GamePadKeys.DpadRight)),
             PadSign.Cancel => (keys.PadGlyph(cancel), null),
             PadSign.Menu => (keys.PadGlyph(GamePadKeys.KeyOfButton(3, kind)), null),
             PadSign.Lift => (keys.PadGlyph(GamePadKeys.KeyOfButton(2, kind)), null),
