@@ -49,6 +49,20 @@ public sealed class GameOptionController : UiController, IOptionTab
         return true;
     }
 
+    (double W, double H) laidOn;
+
+    /// <summary>
+    /// The size of the interface is chosen in this window, so it is there when the stage gets smaller around it. The client keeps the
+    /// place's share of the stage and lets the lower end, with the button that applies, hang out of the screen; here the window comes
+    /// back whole where it fits. A place the player gives it stays: only another stage size moves it.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        base.Layout(stageW, stageH);
+        if (laidOn != default && laidOn != (stageW, stageH) && !IsClosed) KeepWholeOnStage(stageW, stageH);
+        laidOn = (stageW, stageH);
+    }
+
     /// <summary>Escape first leaves what is open inside the window.</summary>
     public bool StepBack() => !IsClosed && Native?.StepBack() == true;
     public override bool EscapeKey() => StepBack() || base.EscapeKey();

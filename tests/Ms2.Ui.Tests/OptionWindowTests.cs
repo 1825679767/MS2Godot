@@ -1,3 +1,4 @@
+using System.Reflection;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
@@ -273,6 +274,26 @@ public class OptionWindowTests
 
     /// <summary>The window is made anew for the same form (another size, another kind of window): its page, its place and what is not
     /// saved are the same, and the window before it has let go.</summary>
+    /// <summary>The stage gets smaller around the open window, as a larger interface size does: the window is whole on it, with its buttons
+    /// under the page. A place the player gave it stays as long as the stage does.</summary>
+    [Test, GameData]
+    public void AWindowThatFitsStaysWholeOnASmallerStage()
+    {
+        var b = Open(1920, 1080);
+        foreach (var c in new[] { b.P.Movie.Movie, b.Host.Movie })
+        {
+            var e = (AsDisplayObject)c.Host.Entity;
+            typeof(UiController).GetField("placedFromFile", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(c, true);     // its place is the player's
+            (e.x, e.y) = (1200, 600);
+            c.LayoutAndClear(1920, 1080);
+            Assert.That((e.x, e.y), Is.EqualTo((1200.0, 600.0)), "a layout on the same stage moves nothing");
+            c.RestoreDevice(1920, 1080, 1160, 696);
+            c.LayoutAndClear(1160, 696);
+            Assert.That(e.x, Is.InRange(0, 1160 - 681), "from left to right");
+            Assert.That(e.y, Is.InRange(0, 696 - OptionWindow.ApplyBox.Bottom), "from top to bottom");
+        }
+    }
+
     [Test, GameData]
     public void AnotherWindowGoesOnWhereTheFirstOneStood()
     {

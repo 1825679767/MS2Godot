@@ -159,6 +159,19 @@ public abstract class UiController
         if (nx != x || ny != y) SetPosition(nx, ny);
     }
 
+    /// <summary>Moves a window that fits the stage wholly onto it.</summary>
+    protected void KeepWholeOnStage(double stageW, double stageH)
+    {
+        if (Host?.Entity == null || !HasDragBar || Opening) return;
+        var (x, y) = Position();
+        var (ox, oy) = WindowDragOrigin();
+        float w = WindowClampWidth(), h = WindowClampHeight();
+        float nx = w <= stageW ? Math.Clamp(x + ox, 0, (float)stageW - w) - ox : x, ny = h <= stageH ? Math.Clamp(y + oy, 0, (float)stageH - h) - oy : y;
+        if (nx == x && ny == y) return;
+        SetPosition(nx, ny);
+        if (hasOpenPos) openPos = (nx, ny);
+    }
+
     /// <summary>The clamp size at open time: <see cref="WindowClampWidth"/> / <see cref="WindowClampHeight"/> for a window that answers
     /// (an m_panel, or getWindowWidth and getWindowHeight on its entity), else the entity's own width and height. A movie without those
     /// methods is not invoked, which would only record an error on every layout.</summary>

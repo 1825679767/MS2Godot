@@ -43,6 +43,8 @@ public partial class OptionNativeDriver
             var screen = new Rect2(Vector2.Zero, GetViewport().GetVisibleRect().Size);
             var close = On(OptionWindow.CloseBox);
             Check(screen.Encloses(close), $"at {scale} the close button {close} is not on the screen {screen}");
+            var whole = On(new OptionBox(0, 0, OptionWindow.Width, OptionWindow.ApplyBox.Bottom));
+            if (whole.Size.X <= screen.Size.X && whole.Size.Y <= screen.Size.Y) Check(screen.Grow(1).Encloses(whole), $"at {scale} the window {whole} is not whole on the screen {screen}");
             measured = 0;
             foreach (int n in Numbers())
             {
