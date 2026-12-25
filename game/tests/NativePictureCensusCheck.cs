@@ -118,11 +118,11 @@ public partial class NativePictureCensusCheck : Node
         foreach (string left in art.Pictures.Missing) fails.Add($"{at}: asked for, not whole: {left}");
         foreach (string part in art.Pictures.Unknown) fails.Add($"{at}: asked for, not in the symbol: {part}");
 
-        // the names the window's code holds beside the ones it asked for: what is drawn later only
+        // the names the window's code holds beside the ones it asked for: what is drawn later only (a colour, "#0000FF", is no name)
         var symbols = new HashSet<string>(art.Pictures.Made.Select(m => m.Name.Split(' ')[0]));
         foreach (var type in naming)
             foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-                if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && art.Pictures.Has(name)) symbols.Add(name);
+                if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && (name[0] != '#' || int.TryParse(name[1..], out _)) && art.Pictures.Has(name)) symbols.Add(name);
 
         if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie or QuestCanvas.Movie)
             foreach (string name in BagSlotLook.Symbols) if (!art.Pictures.Has(name)) fails.Add($"{at}: no slot picture {name}");
