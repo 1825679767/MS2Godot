@@ -151,6 +151,11 @@ public class FieldLightShaderMirrorTests
         Assert.That(field, Does.Contain("vec3 g = map_sample(glow_tex, 2, glow_uv).rgb; #ifdef CHAR_LIGHT g *= color_boost; #endif c += g; c0 += g;"), "raster");
     }
 
+    /// <summary>The field's glow map follows the one rule (<see cref="MeshDye.AddedGlow"/>): a chaos material adds none.</summary>
+    [Test]
+    public void TheFieldMaterialAddsTheGlowByTheSameRule() =>
+        Assert.That(Flat(GameFile("scripts", "ModelBuilder.cs")), Does.Contain("var glow = m.AddedGlow() != null ? Texture(m.Textures[\"glow\"]) : null;"));
+
     internal static string Flat(string s) => string.Join(" ", s.Split((char[])null!, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>The shader lines each mirror above copies, whitespace-flattened. Edit the shader and these, and the mirror.</summary>

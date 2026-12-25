@@ -1857,7 +1857,7 @@ public sealed class ModelBuilder
             if (DayNight && m.NightGlow != Ms2.Formats.World.NightGlowForm.None) sm.SetShaderParameter(ShaderParam.NightGlow, NightGlowParam(m));
             if (m.Ambient != null) sm.SetShaderParameter(ShaderParam.MatAmbient, new Vector3(m.Ambient[0], m.Ambient[1], m.Ambient[2]));
             if (m.Diffuse != null) sm.SetShaderParameter(ShaderParam.MatDiffuse, new Vector3(m.Diffuse[0], m.Diffuse[1], m.Diffuse[2]));
-            var glow = m.Textures.TryGetValue("glow", out var glowName) ? Texture(glowName) : null;
+            var glow = m.AddedGlow() != null ? Texture(m.Textures["glow"]) : null;   // a chaos material adds none
             sm.SetShaderParameter(ShaderParam.HasGlow, glow != null);
             if (glow != null) sm.SetShaderParameter(ShaderParam.GlowTex, glow);
             // a sphere-mapped environment map adds env * gloss to the specular (HandleMS2PostLightTextureApplication,
