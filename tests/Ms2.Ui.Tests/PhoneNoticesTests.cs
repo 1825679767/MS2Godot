@@ -100,6 +100,7 @@ public class PhoneNoticesTests
     {
         var (h, c, movie) = Open();
         c.ShowMessage(Long, SystemTextController.Warning, 0);
+        for (int i = 0; i < 40; i++) h.Player.Tick();
         var clip = h.Child("m_gameWarnMessage") as AsMovieClip;
         var f = Field(h, "m_gameWarnMessage", "step1");
         var before = (f.Box, f.wordWrap, f.multiline, f.TextAutoSize, f.HasChosenSize, f.scaleX, clip.x, clip.y, clip.scaleX);
@@ -109,6 +110,87 @@ public class PhoneNoticesTests
         notices.Restore();
         Assert.That((f.Box, f.wordWrap, f.multiline, f.TextAutoSize, f.HasChosenSize, f.scaleX, clip.x, clip.y, clip.scaleX), Is.EqualTo(before));
         Assert.That(notices.Showing, Is.False);
+    }
+
+    static IEnumerable<AsTextField> Texts(AsContainer of)
+    {
+        foreach (var c in of.Children)
+            if (c is AsTextField f) { if (f.Text.Trim().Length > 0 && f.EffectivelyVisible) yield return f; }
+            else if (c is AsContainer inner) foreach (var t in Texts(inner)) yield return t;
+    }
+
+    /// <summary>The rows of a text on the screen, from its first letters' top to its last letters' foot.</summary>
+    static (double Top, double Foot) Rows(AsTextField f, FitPlace place)
+    {
+        int rows = f.numLines - (f.Text[^1] is '\n' or '\r' ? 1 : 0);
+        double high = f.textHeight * rows / f.numLines, y = f.VerticalAlign == "center" ? f.Box.Y + (f.Box.H - high) / 2 : f.Box.Y + 2;
+        return (place.Y + f.LocalToGlobal(0, y).Item2 * place.Scale, place.Y + f.LocalToGlobal(0, y + high).Item2 * place.Scale);
+    }
+
+    [Test]
+    [GameData]
+    public void LinesOfDifferentKindsStandApart([Values(1, 1.5)] double text, [Values(608, 420)] float floor)
+    {
+        var (h, c, movie) = Open();
+        var kinds = new[] { (SystemTextController.Gm, "m_gmMessage"), (SystemTextController.GuildMegaphone, "m_guildMegaphoneMessage"), (SystemTextController.Warning, "m_gameWarnMessage") };
+        if (floor < 608) kinds = kinds[1..];        // over the keyboard there is room for two
+        foreach (var (type, _) in kinds) c.ShowMessage(Long, type, 0);
+        var place = Settle(h, new PhoneNotices(), movie, Room(text, floor));
+        var rows = kinds.Select(k => (k.Item2, At: Rows(Texts((AsContainer)h.Child(k.Item2)).Single(), place))).OrderBy(r => r.At.Top).ToList();
+        for (int i = 1; i < rows.Count; i++)
+            Assert.That(rows[i].At.Top, Is.GreaterThanOrEqualTo(rows[i - 1].At.Foot), $"{rows[i].Item2} under {rows[i - 1].Item2}: {string.Join(" ", rows)}");
+        Assert.That(rows[^1].At.Foot, Is.LessThanOrEqualTo(floor), "above the buttons");
+        Assert.That(rows[0].At.Top, Is.GreaterThanOrEqualTo(0), "on the screen");
+    }
+
+    [Test]
+    [GameData]
+    public void NothingIsAskedWhileNoLineShows()
+    {
+        var (h, c, movie) = Open();
+        var notices = new PhoneNotices();
+        Assert.That(notices.Idle(movie), Is.True, "nothing was said yet");
+        c.ShowMessage(Long, SystemTextController.Warning, 0);
+        h.Player.Tick();
+        Assert.That(notices.Idle(movie), Is.False);
+        Settle(h, notices, movie, Room());
+        Assert.That(notices.Showing, Is.True);
+        uint now = 1000;
+        (c.TickMs, h.Player.Clock) = (() => now, () => now);
+        for (int i = 0; i < 900 && !notices.Idle(movie); i++) { now += 17; h.Player.AdvanceTime(17); c.Process(); h.Player.Tick(); }
+        Assert.That(notices.Idle(movie), Is.True, "the line has gone by itself");
+        Assert.That(notices.Showing, Is.False);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) notices.Idle(movie);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
+    [Test]
+    [GameData]
+    public void EveryLineStandsAboveTheButtonsAndEnds([Range(1, 12)] int type)
+    {
+        var (h, c, movie) = Open();
+        var notices = new PhoneNotices();
+        uint now = 1000;
+        (c.TickMs, h.Player.Clock) = (() => now, () => now);
+        void Say(string t) { if (type == SystemTextController.AiWarning) c.ShowTimedMessage(t, type, 4000); else c.ShowMessage(t, type, 0); }
+        Say(Long);
+        double foot = 0;
+        for (int i = 0; i < 1500; i++)
+        {
+            if (i == 60) Say(Long + "!");
+            now += 17;
+            h.Player.AdvanceTime(17);
+            c.Process();
+            h.Player.Tick();
+            if (notices.Idle(movie)) continue;
+            var place = notices.Place(movie, Room(1.5));
+            Assert.That(notices.Showing, Is.True);
+            if (i is 30 or 100) foreach (var f in Texts(movie)) foot = Math.Max(foot, Rows(f, place).Foot);
+        }
+        Assert.That(foot, Is.InRange(1, 608), "above the buttons");
+        Assert.That(notices.Idle(movie), Is.True, "nothing is asked of the screen when it has gone");
+        Assert.That(notices.Showing, Is.False, "the help may come back");
     }
 
     [Test]

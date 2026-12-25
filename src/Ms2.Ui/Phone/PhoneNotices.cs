@@ -12,7 +12,7 @@ public readonly record struct NoticeRoom(float Scale, float Middle, float Top, f
     /// size of the phone chat's lines, the red line's (24) larger than the open chat's.</summary>
     const double UnitAtReference = 1.89;
     /// <summary>The units the older quest lines stand above the movie's top.</summary>
-    const double Above = 54;
+    internal const double Above = 54;
 
     /// <param name="pcScale">The client's own scale: the lines never get smaller than on a PC.</param>
     /// <param name="over">The lowest pixel of what hangs from the upper edge (a boss's bar, a banner), 0 for nothing.</param>
@@ -56,11 +56,15 @@ public sealed class PhoneNotices
         new("m_letterMessage", 0, 95, Swell: 1.09f),
         new("m_interactMessage", 0, 42, Small: .78),
         new("m_guildMegaphoneMessage", 0, 230),
-        new("m_aiWarningMessage", 0, 230),
+        new("m_aiWarningMessage", 0, 260),
         new("m_fieldMessage", -5, 14, Fixed: true),
         new(Emergency, 0, 0, Fixed: true),
     ];
     const string Emergency = "m_emergency";
+    /// <summary>The lines that give way to each other, from the lowest on the screen to the highest.</summary>
+    static readonly int[] FromBelow = Enumerable.Range(0, Kinds.Length).Where(i => !Kinds[i].Fixed).OrderByDescending(i => Kinds[i].Top).ToArray();
+    /// <summary>The units between two of them.</summary>
+    const double Between = 4;
     /// <summary>The movie's width, and what the emergency line's art covers of it.</summary>
     const double MovieWidth = 1920, EmergencyWidth = 1900;
     const int Rows = 2;
@@ -84,6 +88,9 @@ public sealed class PhoneNotices
         public string Fit, Text;
         public double IconX, IconLead;
         public int Room, Below, Extra;
+        public bool Older;
+        /// <summary>In units: the height of the letters' rows, 0 without a text; how far under the line's place they begin.</summary>
+        public double High, Down;
     }
 
     readonly Clip[] clips = new Clip[Kinds.Length];
@@ -94,19 +101,47 @@ public sealed class PhoneNotices
     /// <summary>A line with a text is on the screen.</summary>
     public bool Showing { get; private set; }
 
+    /// <summary>No line is on the screen: there is nothing to fit, and the screen need not be asked for its room.</summary>
+    public bool Idle(AsContainer entity)
+    {
+        if (entity != movie) Take(entity);
+        Showing = false;
+        foreach (var c in clips) if (c != null && Seen(c)) return false;
+        return true;
+    }
+
+    /// <summary>The clip shows letters. One that has ended goes back to its first frame, or stays at its last with all of it faded out.</summary>
+    static bool Seen(Clip c) => c.At.Frame > 0 && Letters(c.At);
+
+    static bool Letters(AsDisplayObject of)
+    {
+        if (!of.IsVisible || of.alpha <= 0) return false;
+        if (of is AsTextField f) return f.Text.Length > 0;
+        if (of is AsContainer c)
+            for (int i = 0; i < c.Children.Count; i++) if (Letters(c.Children[i])) return true;
+        return false;
+    }
+
     /// <summary>Fits the lines that show into <paramref name="now"/> and tells where the movie is drawn.</summary>
     public FitPlace Place(AsContainer entity, in NoticeRoom now)
     {
         if (entity != movie) Take(entity);
         if (room != now) { room = now; rooms++; }
         Showing = false;
+        // lines of two rows, or raised from the buttons, would stand in the line above: each ends where the one under it begins
+        double free = double.MaxValue, spare = (room.Bottom - room.Top) / room.Scale + NoticeRoom.Above;
         for (int i = 0; i < clips.Length; i++)
         {
-            if (clips[i] is not { At: { IsVisible: true, Frame: > 0 } at } c) continue;
-            Showing |= OwnSize(at, true);
-            if (!Kinds[i].Fixed) Texts(at, c, Kinds[i], false, 0);
-            Put(c, Kinds[i]);
+            if (clips[i] is not { } c || !Seen(c)) continue;
+            Showing = true;
+            OwnSize(c.At, true);
+            if (Kinds[i].Fixed) { Put(c, Kinds[i], free, 0); continue; }
+            Texts(c.At, c, Kinds[i], false, 0);
+            var (first, last) = Reach(c, Kinds[i]);
+            if (last > first) spare -= last - first + Between;
         }
+        foreach (int i in FromBelow)
+            if (clips[i] is { } c && Seen(c)) free = Put(c, Kinds[i], free, Math.Max(0, spare));
         return new(room.Scale, (float)(room.Middle - (entity.x + MovieWidth / 2) * room.Scale), (float)(room.Top - entity.y * room.Scale));
     }
 
@@ -145,25 +180,34 @@ public sealed class PhoneNotices
     }
 
     /// <summary>The movie as a whole grows with the text size option, so the view does not enlarge its letters once more
-    /// (<paramref name="on"/>); true when a field under <paramref name="of"/> has a text.</summary>
-    static bool OwnSize(AsContainer of, bool on)
+    /// (<paramref name="on"/>).</summary>
+    static void OwnSize(AsContainer of, bool on)
     {
-        bool text = false;
         for (int i = 0; i < of.Children.Count; i++)
         {
-            if (of.Children[i] is AsTextField f)
-            {
-                f.HasChosenSize = on;
-                text |= f.Text.Length > 0;
-            }
-            else if (of.Children[i] is AsContainer c) text |= OwnSize(c, on);
+            if (of.Children[i] is AsTextField f) f.HasChosenSize = on;
+            else if (of.Children[i] is AsContainer c) OwnSize(c, on);
         }
-        return text;
+    }
+
+    /// <summary>Where a clip's letters begin and end under the movie's top while it stands still, its older lines with them.</summary>
+    static (double First, double Last) Reach(Clip c, in Kind kind)
+    {
+        double first = double.MaxValue, last = double.MinValue, older = 0;
+        foreach (var l in c.Lines)
+        {
+            if (l.High <= 0 || l.Field.Parent == null) continue;
+            if (l.Older) { older += l.High; continue; }
+            double begins = kind.Middle ? kind.Top + (l.Home.H - l.High) / 2 : kind.Top + l.Down;
+            (first, last) = (Math.Min(first, begins), Math.Max(last, begins + l.High));
+        }
+        return (first - older, last);
     }
 
     /// <summary>The clip off the client's place where the screen has less room: up from the buttons, and the emergency line's art
-    /// between the edges.</summary>
-    void Put(Clip c, in Kind kind)
+    /// between the edges. It ends above <paramref name="free"/>, where the line under it begins; returns where it begins itself.</summary>
+    /// <param name="spare">The units the lines leave free: as much of its box's height a line keeps from the buttons, as it rises from there.</param>
+    double Put(Clip c, in Kind kind, double free, double spare)
     {
         double x = c.X - kind.Off, y = c.Y, size = 1;
         if (kind.Clip == Emergency)
@@ -171,15 +215,20 @@ public sealed class PhoneNotices
             size = Math.Min(1, room.Widest * 2 / room.Scale / EmergencyWidth);
             x = MovieWidth / 2 - (MovieWidth / 2 - c.X) * size;
         }
-        else if (!kind.Fixed)
+        else if (!kind.Fixed && Reach(c, kind) is var (first, last) && last > first)
         {
-            double foot = 0;
+            double foot = last;
             foreach (var l in c.Lines) foot = Math.Max(foot, kind.Middle ? kind.Top + (l.Home.H + l.Box.H) / 2 : kind.Top + l.Box.H);
-            y -= Math.Max(0, foot - (room.Bottom - room.Top) / room.Scale);
+            double up = Math.Max(0, last + Math.Min(foot - last, spare) - (room.Bottom - room.Top) / room.Scale);
+            // not over the upper edge: with more lines than the screen holds the uppermost overlap
+            up = Math.Max(up, Math.Min(last - free, first + NoticeRoom.Above));
+            free = Math.Min(free, first - up - Between);
+            y -= up;
         }
         if (c.At.x != x) c.At.x = x;
         if (c.At.y != y) c.At.y = y;
         if (Math.Abs(c.At.scaleX - size) > 1e-6) c.At.scaleX = c.At.scaleY = size;
+        return free;
     }
 
     /// <summary>Every text of a clip. A clip with older lines above the new one has them in step2 and, above that, step3:
@@ -227,6 +276,9 @@ public sealed class PhoneNotices
         while (f.numLines - tail > 1 && size > kind.Small) { size = Math.Max(kind.Small, size - .02); At(0); }
         while (f.numLines - tail > Rows && size > Smallest) { size -= .05; At(0); }
         l.Extra = Math.Clamp(f.numLines - tail, 1, Rows) - 1;
+        l.Older = older;
+        l.High = f.Text.Length > tail ? (l.Extra + 1) * line * size : 0;
+        l.Down = kind.Middle || kind.Small == 1 ? 0 : (line - l.High) / 2;
         // an older line ends where the new one begins, so one of two lines goes up
         if (kind.Middle) At((l.Home.H - high * size) / 2);
         else if (kind.Small < 1) At((line - Math.Min(f.numLines - tail, Rows) * line * size) / 2);

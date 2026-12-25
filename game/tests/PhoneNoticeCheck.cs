@@ -160,9 +160,88 @@ public partial class PhoneNoticeDriver : Node
         await One(Lines[1], texts, true, "keys");
         await One(Lines[10], texts, true, "keys");
         TouchDisplay.TestKeyboard = 0;
+        await Together(texts);
+        await Changing(texts[0]);
         foreach (var line in Lines) Clip(line.Clip).visible = false;
         await Seconds(.3);
         Check(Help.Size.X > 0, "the first-run help is back after the notices");
+    }
+
+    /// <summary>A line that has ended may stay with all of it faded out.</summary>
+    static bool Seen(AsDisplayObject f)
+    {
+        for (var o = f; o != null; o = o.Parent) if (o.alpha <= .05) return false;
+        return true;
+    }
+
+    (Rect2 Box, string Of)[] OnScreen() =>
+        Lines.Select(l => Clip(l.Clip)).SelectMany(c => Texts(c).Where(f => f.Text.Trim().Length > 0 && f.EffectivelyVisible && Seen(f)).Select(f => (Drawn(f).Box, c.InstanceName))).ToArray();
+
+    /// <summary>The lines shown before end by themselves.</summary>
+    async Task AllGone()
+    {
+        foreach (var line in Lines) Clip(line.Clip).visible = true;
+        for (int i = 0; i < 60 && OnScreen().Length > 0; i++) await Seconds(.25);
+        await Seconds(.4);
+        Check(OnScreen().Length == 0, "the lines end by themselves: " + string.Join("; ", OnScreen()));
+        Check(!Field<Ms2.Ui.Phone.PhoneNotices>("phoneNotices").Showing, "no line is up any more");
+    }
+
+    /// <summary>What a player's group, a game master and a refusal say in one moment stands apart, over the buttons.</summary>
+    async Task Together(string[] texts)
+    {
+        foreach (int type in new[] { SystemTextController.Gm, SystemTextController.GuildMegaphone, SystemTextController.Warning })
+        {
+            if (type == SystemTextController.Gm) await AllGone();
+            Show(type, texts[type == SystemTextController.Warning ? 1 : 0]);
+        }
+        await Still(Clip("m_gameWarnMessage"), .6);
+        await Shot("together");
+        var now = OnScreen();
+        GD.Print("phone notice together: " + string.Join("; ", now));
+        Check(now.Length == 3, $"together: three lines, not {now.Length}");
+        for (int i = 0; i < now.Length; i++)
+        {
+            Check(now[i].Box.End.Y <= Place(TouchHudPart.Buttons).Position.Y && now[i].Box.Position.Y >= 0, $"together: {now[i]} on the free part of the screen");
+            for (int k = 0; k < i; k++) Check(!now[i].Box.Grow(-1).Intersects(now[k].Box.Grow(-1)), $"together: {now[i]} over {now[k]}");
+        }
+    }
+
+    /// <summary>The phone turned, a window opened and closed, and the options changed while a line is up.</summary>
+    async Task Changing(string text)
+    {
+        var safe = TouchDisplay.TestSafe;
+        async Task<bool> Now(string what, bool phone, Action set)
+        {
+            await AllGone();
+            Show(SystemTextController.Warning, text);
+            await Still(Clip("m_gameWarnMessage"), .3);
+            set();
+            await Seconds(.4);
+            if (OnScreen().Length == 0) { Show(SystemTextController.Warning, text); await Still(Clip("m_gameWarnMessage"), .3); }     // a slow run came too late
+            await Shot(what);
+            var on = OnScreen();
+            GD.Print($"phone notice {what}: form {PhoneWindows.Form} {string.Join("; ", on)}");
+            Check(on.Length == 1, $"{what}: the line stays up, {on.Length} on the screen");
+            Check((Movie.Fitted != null) == phone, $"{what}: {(phone ? "fitted" : "the client's place")}");
+            if (on.Length != 1) return false;
+            var m = PhoneUi.MetricsFor(GetWindow(), 1);
+            Check(on[0].Box.Position.X >= m.SafeLeft - 1 && on[0].Box.End.X <= m.SafeRight + 1 && Mathf.Abs(on[0].Box.GetCenter().X - Wanted.X * .5f) <= 6 * m.K, $"{what}: {on[0].Box} in the middle, inside the edges");
+            if (!phone) Check(Clip("m_gameWarnMessage") is { scaleX: 1 } c && Texts(c).All(f => f.scaleX == 1), $"{what}: the client's sizes");
+            return true;
+        }
+        var turned = new Vector4(safe.Z, safe.Y, safe.X, safe.W);
+        await Now("turned", true, () => TouchDisplay.TestSafe = turned);
+        await Now("turned back", true, () => TouchDisplay.TestSafe = safe);
+        await Now("window open", true, () => typeof(HudScene).GetMethod("ToggleInventory", Private).Invoke(hud, null));
+        Check(PhoneWindows.Covers, "window open: it has the screen");
+        await Now("window closed", true, () => typeof(HudScene).GetMethod("ToggleInventory", Private).Invoke(hud, null));
+        var (windows, compact) = (Settings.TouchWindows, Settings.TouchCompactControls);
+        await Now("original size", false, () => Settings.TouchWindows = TouchOptions.Mode.Off);
+        await Now("phone size", true, () => Settings.TouchWindows = windows);
+        await Now("compact off", true, () => Settings.TouchCompactControls = TouchOptions.Mode.Off);
+        await Now("compact on", true, () => Settings.TouchCompactControls = compact);
+        await AllGone();
     }
 
     /// <summary>The older text goes over to another field: no frame shows it before it is fitted.</summary>

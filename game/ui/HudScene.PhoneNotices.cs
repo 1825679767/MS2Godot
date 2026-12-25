@@ -16,7 +16,7 @@ public partial class HudScene
         [TouchHudPart.QuestStrip, TouchHudPart.Party, TouchHudPart.Quests, TouchHudPart.ChatLine, TouchHudPart.Navigator, TouchHudPart.Minimap];
 
     /// <summary>Per frame, between the movie's frame and its drawing: a text the movie hands on in that frame is never drawn unfitted.
-    /// Nothing is set while nothing changed.</summary>
+    /// Nothing is set while nothing changed, and nothing asked while no line shows.</summary>
     void TickPhoneNotices()
     {
         if (systemText is not { Released: false } m || m.Host?.Entity is not AsContainer entity) return;
@@ -27,6 +27,7 @@ public partial class HudScene
             m.FitTo(null);
             return;
         }
+        if (phoneNotices.Idle(entity)) return;
         m.FitTo(phoneNotices.Place(entity, NoticeRoomNow(m)));
     }
 
