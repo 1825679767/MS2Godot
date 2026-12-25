@@ -83,8 +83,8 @@ public partial class HudScene
     /// compact pick (mypc.cpp:1682), then vfunc_102 (<see cref="RouteOwn"/>). Without bAuto the key pick takes only a key
     /// just pressed, which comes as an event here (<see cref="CastKeys"/>), so only the compact pick is polled. 0 B/frame
     /// while no tab is held.
-    /// vfunc_104's refusals (:1671-1676): cube mode and the instrument state (0x2f) hold the pick (<see cref="SkillPickHeld"/>);
-    /// the character list scene needs no test. Scene 0x620000d is the character list (set on a server list result above 0,
+    /// vfunc_104's refusals (:1671-1676): cube mode holds the pick (<see cref="CubeModeHoldsPick"/>); the instrument state (0x2f)
+    /// is a move state of its own here, not one of the four this poll runs in. Scene 0x620000d is the character list (set on a server list result above 0,
     /// scenestatelogin.cpp:123, and on MoveResult case 1, networkservice.cpp:901), which is charselect.tscn here, a scene with
     /// no HUD: this poll and the slot tween (<see cref="TweenPressedSlots"/>, playerInfo null) never run in it. STILL-OPEN: the idle poll runs in the idle, walk, jump and fall states
     /// (the states without their own vfunc_8 here).

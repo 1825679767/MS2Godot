@@ -8,7 +8,8 @@ assembly's bytes (type and member names are UTF-8 in the metadata, string litera
   - every hook name of game/scripts/TestHooks.cs (the environment variables of the Hook class and the command-line options
     of the Flag class), which the release export must not carry (the constants are null there);
   - the name of every top-level class in game/tests (the test scenes' scripts), as a whole name in the metadata, and the
-    "Ms2Godot.Tests" namespace.
+    "Ms2Godot.Tests" namespace;
+  - the scripted live runs (MS2_LIVEDRIVE: LiveSession.AutoDrive and CombatRunSteps).
 Prints the counts and every hit; exit 0 when there is none, 1 when there is one, 2 on a usage error.
 """
 import argparse
@@ -48,16 +49,20 @@ def main():
     hit_names = [n for n in names if has(n)]
     hit_classes = [c for c in sorted(classes) if b"\0" + c.encode("utf-8") + b"\0" in data]
     ns = b"Ms2Godot.Tests" in data
+    hit_runs = [r for r in ("AutoDrive", "CombatRunSteps") if r.encode("utf-8") in data]
     if not a.quiet:
         print(f"hook names: {len(hit_names)} of {len(names)} in the assembly")
-        print(f"test classes: {len(hit_classes)} of {len(classes)} in the assembly; Ms2Godot.Tests namespace: {'yes' if ns else 'no'}")
+        print(f"test classes: {len(hit_classes)} of {len(classes)} in the assembly; Ms2Godot.Tests namespace: {'yes' if ns else 'no'}; "
+              f"scripted live runs: {'yes' if hit_runs else 'no'}")
     for n in hit_names:
         print(f"hook name in the assembly: {n}")
     for c in hit_classes:
         print(f"test class in the assembly: {c}")
     if ns:
         print("test namespace in the assembly: Ms2Godot.Tests")
-    return 1 if hit_names or hit_classes or ns else 0
+    for r in hit_runs:
+        print(f"scripted live run in the assembly: {r}")
+    return 1 if hit_names or hit_classes or ns or hit_runs else 0
 
 
 if __name__ == "__main__":

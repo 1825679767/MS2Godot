@@ -1401,6 +1401,19 @@ public class GuildBookTests {
         Assert.That(r.Lines, Is.EqualTo(new[] { ("c3bb(Ga,{1})", 0xd), ("c3bc(Unknown,{1})", 0xd), ("c3b9(Ga,{1})", 0xd), ("c3ba(Ga,{1})", 0xd), ("c450(1970,1)", 0xd) }));
     }
 
+    /// <summary>OnServerEnter (scenestategame.cpp:2123-2125): the login's and every channel's enter names the guild the championship
+    /// takes, so its members can still join after a move; the global form has the id alone.</summary>
+    [Test]
+    public void TheServerEnterNamesTheChampionshipGuild() {
+        var b = new GuildBook { CommonByKey = k => k };
+        b.ServerEnter(new ServerEnter { CharacterId = 1, ChampionGuildId = 42, ChampionGuildName = "Gd" });
+        Assert.That((b.TargetGuildId, b.TargetGuildName), Is.EqualTo((42L, "Gd")));
+        b.ServerEnter(new ServerEnter { CharacterId = 1, ChampionGuildId = 43 });
+        Assert.That((b.TargetGuildId, b.TargetGuildName), Is.EqualTo((43L, "")));
+        b.ServerEnter(new ServerEnter { CharacterId = 1 });
+        Assert.That(b.TargetGuildId, Is.Zero, "none chosen");
+    }
+
     /// <summary>NotifyGuildNoticeIfChanged (guildmanager.cpp:1394): the notice is one chat line per character entering, kept
     /// until a chat log listens; the same character's next server says nothing, no guild or an empty notice neither.</summary>
     [Test]

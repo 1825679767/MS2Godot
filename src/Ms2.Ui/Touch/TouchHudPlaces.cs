@@ -99,7 +99,10 @@ public sealed class TouchHudPlaces
     static readonly TouchAnchor Stay = A(TouchHudPart.Home, 0f, 0f), Safe = A(TouchHudPart.Safe, 0f, 0f), Across = A(TouchHudPart.Across, 0f, 0f);
 
     /// <summary>The standard table.</summary>
-    public static readonly TouchHudPlace[] Default =
+    public static readonly TouchHudPlace[] Default = [.. Default1(), .. Default2(), .. Default3()];
+
+    // Default in 3 parts: one method with all of it has a stack frame Mono on ARM64 may not handle (docs/stack-frames.md)
+    static TouchHudPlace[] Default1() => new TouchHudPlace[]
     {
         // the menu's bottom row: in the stick's corner or the skill buttons', at the window's edge as in the original; the icons above
         // it are always in the stick's corner, where a drag that starts on them is the stick's: on the row, or in its place
@@ -160,6 +163,9 @@ public sealed class TouchHudPlaces
         // its edge on the party's, or beside the party; beside a raid's party that has its place; or in the free corner;
         // the compact quests and party take that corner down to the stick: beside them, over the cast bar
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.MenuIcons, 0f, 1f, -4f), TouchWhen.MenuByStick),
+    };
+    static TouchHudPlace[] Default2() => new TouchHudPlace[]
+    {
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.Stick, .5f, 1f), TouchWhen.MenuBySkills),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Stick, 1f, 0f, 4f), A(TouchHudPart.CastBar, 0f, 1f, -4f)),
         new(TouchHudPart.Chat, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Screen, 0f, 0f, 3f), A(TouchHudPart.Stick, 0f, 1f, -3f)),
@@ -218,6 +224,9 @@ public sealed class TouchHudPlaces
         // the cast bar: with nothing left over the health globe it goes down to that
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.StatBar, .5f, .5f), A(TouchHudPart.StatBar, 0f, 1f, -4f), TouchWhen.FreeBuffs),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
+    };
+    static TouchHudPlace[] Default3() => new TouchHudPlace[]
+    {
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Debuffs, 0f, 1f, -4f)),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Fixed, Stay, A(TouchHudPart.Buffs, 0f, 1f, -4f)),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), Stay),

@@ -721,6 +721,8 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneGuild();
         RelayoutPhoneGuildHouse();
         RelayoutPhoneMarket();
+        RelayoutPhoneTrade();
+        RelayoutPhonePartySearch();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -1987,7 +1989,7 @@ public partial class HudScene : Node, IUiStageHost
             UpperHpBar = TargetBar,
             TickMs = () => (uint)Time.GetTicksMsec(),
             IsClassicBanners = () => Settings.ClassicSystemBanners,
-            SaidByWindow = SayInPhoneShop,
+            SaidByWindow = text => SayInPhoneShop(text) || SayInPhoneTrade(text) || SayInPhonePartySearch(text),
         };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
         SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
@@ -3564,6 +3566,7 @@ public partial class HudScene : Node, IUiStageHost
         CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
+        if (TradeEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the mesos typed into the trade window
         if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
         if (CommunityEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for a name or a note of the friends window
         if (CommunityLetterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
@@ -5423,6 +5426,7 @@ public partial class HudScene : Node, IUiStageHost
         slotSources.UsableState = itemUse.UsableState;
         slotSources.SkillCooldown = BagItemCooldown;
         slotSources.GemstoneLevel = hudModel.Tables.GemstoneUpgrades.Level;         // FUN_140626f20 (itemsocketsystemutil.cpp:205)
+        hudModel.LapenshardSkillLevel = OwnLapenshardSkillLevel;
         slotSources.LapenshardLevel = hudModel.Tables.Lapenshards.Level;            // CItemLapenshardTable::GetLevel (itemlapensharddata.cpp:356)
         slotSources.SummonUid = () => session?.Pets.SummonUid ?? 0;                 // the summoned pet's mark (asitemslot.cpp:1322)
         slotSources.QuestMark = ItemQuestMark;                                      // CQuestManager::FUN_1416ce6a0 (questmanager_2.cpp:1280)
@@ -7074,6 +7078,8 @@ public partial class HudScene : Node, IUiStageHost
         PrepareGuildArt();
         PrepareGuildHouseArt();
         PrepareMarketArt();
+        PrepareTradeArt();
+        PreparePartySearchArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         PrepareCommunityArt();
@@ -7121,6 +7127,7 @@ public partial class HudScene : Node, IUiStageHost
         // they cover the screen and sell from the bag inside them
         if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }
         if (PhoneMarket is { } market) { ShowShopBag(c, market); return; }
+        if (PhoneTrade is { } offers) { ShowShopBag(c, offers); return; }
         BindBoxAnswers();
         if (PhoneBagSet() is { } phone) { ShowPhoneBag(c, phone); return; }
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
@@ -7715,7 +7722,7 @@ public partial class HudScene : Node, IUiStageHost
             slotJobs = new Ms2.Ui.Skills.JobSystem(tables)
             {
                 IsFeatureEnabled = hudModel.IsFeatureEnabled, SkillSet = () => hudModel.SkillSets.Current, TierLevel = hudModel.SkillTiers.GetSkillLevel,
-                NormalAttackSkill = () => hudModel.NormalAttackSkill,
+                NormalAttackSkill = () => hudModel.NormalAttackSkill, LapenshardLevel = id => hudModel.LapenshardSkillLevel(id),
             };
             slotJobs.Read(live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10));
             (slotJobsBook, slotJobsSubJob) = (book, subJob);
@@ -7814,7 +7821,7 @@ public partial class HudScene : Node, IUiStageHost
         SlotWorldLive(world, live);
         world.IsMapType9 = id => slotField != null && slotField.Id == id && slotField.MapType == 9;
         world.EmotionLevel = id => live?.Emotions.LevelOf((int)id) is { } lv ? (ushort)lv : null;
-        world.LapenshardLevel = id => live != null && OwnLapenshardGrades(live).TryGetValue((int)id, out var g) ? g : (ushort)0;
+        world.LapenshardLevel = id => hudModel.LapenshardSkillLevel(id);
         // a lapenshard dropped on a quick slot (skillslot.cpp:581-590): MyPC::FUN_14152f860 and CItemLapenshardTable::GetEquipMask
         world.LapenshardEquipped = id => live != null && live.Lapenshards.IsEquipped(id, rid => hudModel.Tables.Lapenshards.Mask(rid) != null);
         world.LapenshardEquipMask = id => (int)(hudModel.Tables.Lapenshards.Mask(id) ?? 0);

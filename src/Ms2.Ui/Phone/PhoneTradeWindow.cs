@@ -9,7 +9,7 @@ namespace Ms2.Ui.Phone;
 /// What the phone windows that buy and sell share: the cards of their goods, amounts of money with their coin, the sheet of the chosen
 /// thing with what it is compared with, and over the button that costs something the amount, the reason against it and the price.
 /// </summary>
-public abstract class PhoneTradeWindow : PhoneWindow
+public abstract class PhoneTradeWindow : PhoneWindow, IPhoneBagPage
 {
     /// <summary>The slot name of the chosen thing's picture, and that of the worn one it is compared with.</summary>
     public const string ChosenKey = "chosen", EquippedKey = "equipped";

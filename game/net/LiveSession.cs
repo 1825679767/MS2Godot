@@ -2926,7 +2926,7 @@ public partial class LiveSession : Node
             StubHudData.Instance.VisitedFields = entry.Enter?.UnlockedMaps is { } maps ? new HashSet<int>(maps) : new HashSet<int>();   // DAT_143ab3058 (:2108-2114)
             StubHudData.Instance.LoadedFields.Clear();
             Me.Apply(entry.Enter);                 // the exp counters (OnServerEnter, scenestategame.cpp:2085-2086)
-            if (entry.Enter is { } enter) Guilds.NotifyNoticeIfChanged(enter.CharacterId);   // scenestategame.cpp:2126
+            if (entry.Enter is { } enter) Guilds.ServerEnter(enter);   // scenestategame.cpp:2123-2126
         });
         GD.Print($"live: {entry.Early.Count} packets before the field: {Quests.All.Count} quests, {Items.All.Count} items, adventure claimed {Adventure.Claimed.Count}, missions {Adventure.Missions.Count}");
         Ms2.Ui.FieldEnter.Take(fieldEntry, entry.Field, Breakables, Liftables, LiftTargets, Vibrates);   // the login's field: its breakables and lifts wait for its entities
@@ -4116,7 +4116,10 @@ public partial class LiveSession : Node
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
-    /// (<see cref="GameEntry.Replay"/>).</summary>
+    /// (<see cref="GameEntry.Replay"/>).
+    /// The branches stand in groups, tried in order. Mono gives every struct local and every copy of one its own place in the
+    /// method's stack frame; with all branches in one method that was 69,040 bytes, and Mono on ARM64 ends the process when it
+    /// compiles the store of a 12-byte vector that far from the frame's start.</summary>
     void Handle(Ms2.Net.Wire.RawPacket p)
     {
         try
@@ -4125,1369 +4128,18 @@ public partial class LiveSession : Node
             if (own) OnOwnStat(PlayerStat.Read(p.Reader()));
             else remote?.Tracker.Inbound(p);     // others' users and npcs (FieldTracker keeps the rest)
             if (own) { }
-            else if (game.Is(p, Inbound.FieldAddUser))
-            {
-                var u = FieldAddUser.Read(p.Reader(), game.Profile);
-                bool self = u.User.CharacterId == entry.Enter.CharacterId;
-                if (self)
-                {
-                    AutoEquip.ResetAutoEquip();   // the new MyPC (scenestategame.cpp:11123)
-                    OwnKept.Clear();              // its kept cast records (PCBase m_unk_8e8) start empty (:11119)
-                    ResetOwnGems();               // and wears no gem effect yet (the transparency slots, the tag skin)
-                    SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
-                    selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); ProfileImageService.ProductIcons.AskWorn(Me); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
-                    NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load
-                    // Record selfAddAt before CubeCraft.Set so pre-bind OnSetCraftMode and spawn-in-cube-mode reads see the
-                    // unsnapped spawn position (client sets position at scenestategame.cpp:11146-11181 before vfunc_135 at
-                    // :11192, though SetMyPC is in OnObjectCreated at :11214).
-                    selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
-                    CubeCraft.ConstructionUnlockOnEnter ??= ConstructionUnlockOnEnter;
-                    CubeCraft.CraftChanged ??= SyncCarriedModel;
-                    if (u.CubeMode != 0) EnsureCubeLocks();
-                    CubeCraft.NewPc(); if (CubeCraft.Set(u.CubeMode, u.CraftMode, u.CubeItem, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);
-                    BuildGuidesAfterMode(u.CubeMode, u.CraftMode);
-                    PrepareOwnAddUserRide(u);   // OnAddUser's ride block (scenestategame.cpp:11200-11213)
-                    bindPending = true; TryBindPlayer();   // OnAddUser builds the MyPC
-                    // NotifyCompleteMyPC: CQuestManager FUN_1416ca7a0 (questmanager_2.cpp:749) once the own PC is in (MyPC::vfunc_10,
-                    // mypc.cpp:1004); the field answer comes before it, when the level every start check reads is not known yet
-                    MarkQuestAvailableDirty();
-                    RecountQuestProgress(true);   // MyPC::vfunc_10 (mypc.cpp:1006): UpdateQuestProgress(1)
-                    // a new MyPC holds nothing; PC::vfunc_12 (pc.cpp:853-855) holds the AddUser i32 (scenestategame.cpp:11218)
-                    HeldItem.Release();
-                    HeldItem.AddUser(u.HeldObject, ItemExists?.Invoke(u.HeldObject) ?? true);
-                }
-                if (self)
-                {
-                    if (LiveCheck) GD.Print($"live: own buff list cleared by the own FieldAddUser, {u.Buffs.Count} listed");
-                    OwnBuff(null);
-                    foreach (var b in u.Buffs) OwnBuff(BuffPacket.FromAdd(b) with { FromList = true });
-                }
-                if (self) AddOwnSkins(u);
-                if (self && u.Book != null) { SkillBook = u.Book; ListOwnBook(); SkillBookChanged?.Invoke(-1); }
-                Mentoring.AddUser(u.ObjectId, u.User.MentorRole);   // PC::FUN_14165ffc0(proxy.m_180), scenestategame.cpp:11155, before OnObjectCreated (:11214)
-                if (self) OwnPcCreated?.Invoke();
-                if (self || LiveCheck) GD.Print($"live: FieldAddUser object {u.ObjectId} {(self ? "SELF" : "other")} char {u.User.CharacterId} '{u.User.Name}' pos {u.Position}");
-            }
-            else if (game.Is(p, Inbound.FieldRemoveUser))
-            {
-                var removed = FieldRemoveUser.Read(p.Reader());
-                WaterGunInfos.Remove(removed.ObjectId);
-                Cinematic.RemoveGameObject(removed.ObjectId);
-                if (removed.ObjectId == selfObject && selfObject > 0) OwnPcRemoved?.Invoke();
-                Mentoring.OnFieldRemoveUser(removed);   // CSceneStateGame::OnFieldRemoveUser (scenestategame.cpp:2387-2398): the PC and its role go together
-            }
-            else if (game.Is(p, Inbound.FieldAddItem))
-            {
-                var item = FieldAddItem.Read(p.Reader(), game.Profile);
-                drops?.Add(item);
-                bool made = drops?.Describe(item.ObjectId).Known == true;
-                if (LogPackets) GD.Print($"live: drop object {item.ObjectId} item {item.ItemId} amount {item.Amount} rarity {item.Rarity} owner type {item.OwnerType} char {item.OwnerUid} from {item.SourceObjectId}: {(made ? "made" : "not made")}");
-                DropAdded?.Invoke(item, made);
-            }
-            else if (game.Is(p, Inbound.FieldRemoveItem)) drops?.OnRemovePacket(FieldRemoveItem.Read(p.Reader()).ObjectId);
-            else if (game.Is(p, Inbound.FieldPickupItem) && drops != null)
-            {
-                var pick = FieldPickupItem.Read(p.Reader(), drops.Describe);
-                if (pick.Picked && pick.EpBall && pick.PickerId == selfObject && selfObject > 0)
-                {
-                    // scenestategame.cpp:2438-2446: the own EP gauge, not the stat
-                    var (ep, epMax) = pick.EpGauge(Me.Stats2[PlayerStat.Stamina], Me.Stats0[PlayerStat.Stamina]);
-                    StubHudData.Instance.EpCurrent = (int)ep; StubHudData.Instance.EpMax = (int)epMax;
-                    OwnEpBallPicked?.Invoke(ep, epMax);
-                }
-                drops.OnPickupPacket(pick);
-                if (pick.DropKnown && !pick.Picked) DropRefused?.Invoke(pick.ObjectId, pick.Mode);
-                if (pick.DropKnown) DropPickupRead?.Invoke(pick);
-                if (!pick.DropKnown) { if (LogPackets) GD.Print($"live: pickup object {pick.ObjectId}: no drop of this field, the rest unread"); }
-                else if (LogPackets || (pick.Picked && LiveCheck)) GD.Print($"live: pickup object {pick.ObjectId} picked {pick.Picked} by {pick.PickerId}{(pick.Picked ? "" : " mode " + pick.Mode)}{(pick.Meso != 0 ? " meso " + pick.Meso : "")}{(pick.EpBall ? " ep +" + pick.Ep : "")}");
-            }
-            else if (game.Is(p, Inbound.UserBattle) && p.Body.Length >= 5 && BitConverter.ToInt32(p.Body, 0) == selfObject
-                     && OwnCurStateId(OwnSkillStateRunsOf?.Invoke() ?? false) != StateWaitingSelect)
-            {
-                // CSceneStateGame::OnUserBattle (@0x141717580, scenestategame.cpp:3269-3288): SetEmotion(nEmotion), skipped
-                // while the actor is in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276)
-                int was = selfEmotion;
-                selfEmotion = p.Body[4];
-                SelfInBattle = selfEmotion != 0;
-                player?.SetBattleStance(SelfInBattle);
-                if (was != selfEmotion) BattleStanceChanged?.Invoke(selfObject, selfEmotion);   // SetEmotion's change guard (pcbase.cpp:1268)
-                if (was != selfEmotion && selfEmotion == 0) KillCount?.Hide();   // MyPC::vfunc_66(0) (mypc.cpp:1063-1068): battle off hides the kill counter
-            }
-            else if (game.Is(p, Inbound.Buff)) OnBuff(BuffPacket.Read(p.Reader()));
-            else if (game.Is(p, Inbound.ExpUp))
-            {
-                var e = ExpUp.Read(p.Reader());   // CSceneStateGame::OnExpUp (scenestategame.cpp:4129); no ExpectEnd: the client ignores trailing bytes
-                bool rested = Me.RestExp > 0;     // :4139 bRested: DAT_143ab28a8 before the packet's
-                Me.Apply(e);
-                // scenestategame.cpp:4145: an npc of the packet's id keeps the gain (CNpc::FUN_141094df0), else the own PC shows it
-                if (e.Mode == 0 && e.Gained > 0 && remote?.AddNpcExp(e.NpcId, e.Gained) != true) ExpGained?.Invoke(e.Gained, e.Type);
-                // :4174: the own character's exp tally for any mode 0 gain, whoever kept the number (with a local player)
-                if (e.Mode == 0 && e.Gained > 0 && selfObject > 0) BattleRecords.RecordExp(CharacterId, e.Gained);
-                if (e.Mode == 0) ExpLogged?.Invoke(e, rested);   // :4180 FUN_1413606c0 for every mode 0 packet, a gain of 0 too
-                if (LiveCheck) GD.Print($"live: exp up mode {e.Mode} +{e.Gained} exp {Me.Exp} rest {Me.RestExp}");
-            }
-            else if (game.Is(p, Inbound.FindFields))
-            {
-                var f = FindFields.Read(p.Reader());   // CSceneStateGame::OnFindFields (scenestategame.cpp:6497)
-                foreach (int id in f.FieldIds) StubHudData.Instance.VisitedFields.Add(id);   // DAT_143ab3058.Add
-                if (LiveCheck) GD.Print($"live: find fields {string.Join(",", f.FieldIds)}");
-            }
-            else if (game.Is(p, Inbound.DpsStat)) { }   // CSceneStateGame::OnDpsStat (scenestategame.cpp:4289) returns unless the CDPSMeterSystem meter runs; only UIDPSDialog starts it (dpsmetersystem.cpp:835), a developer dialog whose movie ships only in GfxDebug.m2d, so that developer log never runs here; the retail damage meters are ported
-            else if (game.Is(p, Inbound.PotentialAbility)) { }   // FUN_141734930 (scenestategame.cpp:3889) has an empty body: the client does nothing with it
-            else if (game.Is(p, Inbound.MyInfo)) OnMyInfo(MyInfoNotice.Read(p.Reader(), selfObject));
-            else if (game.Is(p, Inbound.ItemDrop)) { }   // CSceneStateGame::FUN_141717560 (scenestategame.cpp:3262) has an empty body: the client does nothing with it
-            else if (game.Is(p, Inbound.ItemUpdate))
-            {
-                var u = ItemUpdate.Read(p.Reader(), (obj, uid) =>
-                {
-                    if (obj == selfObject) return (true, true, Me.EquipByUid(uid));
-                    var (known, eq) = remote?.EquipOf(obj, uid) ?? (false, null);
-                    return (known, false, eq);
-                }, game.Profile);
-                if (u.Own && Me.EquipByUid(u.Uid) is { } worn) OwnItemUpdated?.Invoke(worn.Id);
-                if (u.Updated && u.ObjectId != selfObject) remote?.ItemUpdated(u.ObjectId, remote.EquipOf(u.ObjectId, u.Uid).Equip);
-                else if (u.Updated && Me.EquipByUid(u.Uid) is { } rebuilt) RedressOwn(rebuilt.Slot);
-                if (LiveCheck) GD.Print($"live: item update object {u.ObjectId} uid {u.Uid}{(u.Updated ? " (read again)" : u.Own ? " (own, item event)" : "")}");
-            }
-            else if (game.Is(p, Inbound.UserSkinColor))
-            {
-                var c = UserSkinColor.Read(p.Reader());   // CSceneStateGame::OnUserSkinColor (scenestategame.cpp:3239)
-                var skin = c.Skin;
-                if (c.ObjectId == selfObject && selfObject > 0)
-                {
-                    if (Me?.User != null) Me.User.Skin = skin;
-                    PreviewOwnSkinColor(skin);
-                    OwnSkinColor?.Invoke();   // :3252-3257: only the own player raises the item event hub's slot 0
-                }
-                else
-                {
-                    remote?.SetSkinColor(c.ObjectId, skin);
-                }
-                if (LiveCheck) GD.Print($"live: skin colour object {c.ObjectId}");
-            }
-            else if (game.Is(p, Inbound.BindItem))
-            {
-                var b = BindItem.Read(p.Reader(), Items.Get, Me.EquipByUid, game.Profile);   // CSceneStateGame::OnBindItem (scenestategame.cpp:8542)
-                if (b.Found && !b.Worn) Items.Apply(new ItemMessage.Update(b.Uid, b.Item));   // the bag's item read again: the inventory redraws
-                GD.Print($"live: bind item uid {b.Uid}{(b.Found ? (b.Worn ? " (worn)" : " (bag)") : " (unknown)")}");
-            }
-            else if (game.Is(p, Inbound.ItemScript))
-            {
-                if (ItemScriptCoupon.TryRead(p.Reader(), out int coupon)) { CashCouponSink?.Invoke(coupon); if (LiveCheck) GD.Print($"live: item script cash coupon {coupon}"); }
-                // the open box dialogs read the same packet in their hook (vfunc_79): the gacha's mode 5, the Lullu box's mode 0
-                else if (ItemScriptBoxResult.TryRead(p.Reader()) is { } box)
-                {
-                    if (LiveCheck) GD.Print($"live: item script box mode {box.Mode}, {box.Items.Count} item(s){(box.Items.Count > 0 ? $", first {box.Items[0].ItemId} x{box.Items[0].Count} rank {box.Items[0].Rank}{(box.Items[0].Special ? " special" : "")}" : "")}");
-                    ItemScriptBoxResulted?.Invoke(box);
-                }
-                // and the treasure map dialog its subs 2 and 3 (vfunc_79 @0x140c55960)
-                else if (ItemScriptTreasureMap.TryRead(p.Reader()) is { } map)
-                {
-                    if (LiveCheck) GD.Print($"live: item script treasure map {map}");
-                    ItemScriptTreasureMapped?.Invoke(map);
-                }
-            }
-            else if (game.Is(p, Inbound.ItemUse))
-            {
-                var n = ItemUseNotice.Read(p.Reader());   // CSceneStateGame::OnItemUse (scenestategame.cpp:8603)
-                if (n.Mode == 4) ItemUseNotify(n.ItemId);
-                if (n.MarksDialogDirty) GameMenuDirty?.Invoke();   // FindGameMenuDialog(0x4e28)->MarkDirty()
-                if (n.NoticeStringId != 0)
-                    Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.Hud.MessageBoxData.Common(n.NoticeStringId), 0, null, "");   // FUN_140d73bc0(id, 0, 0, "")
-                if (n.Codi is { } codi) ActiveCodiTab(codi);
-                if (n.Beauty is { Type: not 0 } bq) BeautyRequested?.Invoke(bq);   // SendBeauty (:8692): the beauty dialog 0x4eee opens from this event and sends the open request (0x17) only when it opened (HudScene.Beauty, BeautyShopFlow.OpenFor)
-                GD.Print($"live: item use mode {n.Mode}{(n.ItemId != 0 ? " item " + n.ItemId : "")}");
-            }
-            else if (game.Is(p, Inbound.ItemBox))
-            {
-                var n = ItemBoxResult.Read(p.Reader());   // CSceneStateGame::OnItemBox (scenestategame.cpp:8407)
-                ItemBoxResulted?.Invoke(n);
-                GD.Print($"live: item box {n.ItemId} opened {n.Opened} result {n.Result}");
-            }
-            else if (game.Is(p, Inbound.AppendMessageKillBoss))
-            {
-                var n = BossKillNotice.Read(p.Reader());   // UIMessengerBrowser::FUN_141a22ee0 (uimessenger.cpp:2983)
-                BossKillNoticed?.Invoke(n);
-                if (LiveCheck) GD.Print($"live: boss kill notice npc {n.NpcId} by {n.Killer}");
-            }
-            else if (game.Is(p, Inbound.AppendMessageAssistBonus))
-            {
-                var n = BossAssistNotice.Read(p.Reader());   // UIMessengerBrowser::FUN_141a22fc0 (uimessenger.cpp:2994)
-                BossAssistNoticed?.Invoke(n);
-                if (LiveCheck) GD.Print($"live: boss assist notice npc {n.NpcId}");
-            }
-            else if (game.Is(p, Inbound.ItemDropNotice))
-            {
-                var n = ItemDropNotice.Read(p.Reader());   // CSceneStateGame::OnItemDropNotice (scenestategame.cpp:8023)
-                ItemDropNoticed?.Invoke(n);
-                if (LiveCheck) GD.Print($"live: item drop notice item {n.ItemId} uid {n.Uid}");
-            }
-            else if (game.Is(p, Inbound.Meso))
-            {
-                var m = MesoUpdate.Read(p.Reader());
-                long delta = Me.Apply(m);
-                MarkQuestItemsDirty();   // OnMeso (scenestategame.cpp:7021)
-                if (delta > 0 && selfObject > 0) BattleRecords.RecordMeso(CharacterId, delta);   // :7016, with a local player
-                if (LiveCheck) GD.Print($"live: meso {m.Balance} ({delta:+#;-#;0}, kind {m.Kind})");
-                MesoChanged?.Invoke(delta, m.Kind);
-            }
-            else if (game.Is(p, Inbound.Meret)) { var m = MeretUpdate.Read(p.Reader()); Me.Apply(m); MeretReceived?.Invoke(m); }
-            else if (game.Is(p, Inbound.MeretUse)) MeretUseReceived?.Invoke(MeretUseUpdate.Read(p.Reader()));
-            else if (game.Is(p, Inbound.CurrencyToken)) { var ct = CurrencyTokenUpdate.Read(p.Reader()); Me.Apply(ct); CurrencyTokenReceived?.Invoke(ct); }
-            else if (game.Is(p, Inbound.PlaySystemSound)) SystemSoundReceived?.Invoke(SystemSound.Read(p.Reader()));
-            else if (game.Is(p, Inbound.SmartPush)) SmartPushReceived?.Invoke(SmartPushMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.GlobalPortal)) GlobalPortalReceived?.Invoke(GlobalPortalPacket.Read(p.Reader()));   // no ExpectEnd: mode 1 leaves its event id unread, as the client
-            else if (game.Is(p, Inbound.RecallScroll)) RecallScrollReceived?.Invoke(RecallScrollPacket.Read(p.Reader()));
-            else if (game.Is(p, Inbound.UserConditionEvent)) OnUserConditionEvent(UserConditionEventPacket.Read(p.Reader()));
-            else if (game.Is(p, Inbound.FittingDoll)) OnFittingDoll(FittingDollMessage.Read(p.Reader(), game.Profile, true));
-            else if (game.Is(p, Inbound.BuddyEmote)) OnBuddyEmote(BuddyEmoteMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.BuddyBadge)) OnBuddyBadge(BuddyBadgeMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.PlayArcade)) OnPlayArcade(PlayArcadeMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.Mapleopoly)) OnMapleopoly(MapleopolyMessage.Read(p.Reader(), game.Profile));
-            else if (game.Is(p, Inbound.CardReverseGame)) OnCardReverseGame(CardReverseMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.SpectateMushtopia)) OnSpectateMushtopia(SpectateMushtopiaMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.Ugd)) OnUgd(UgdReply.Read(p.Reader()));
-            else if (game.Is(p, Inbound.NoticeDialog)) NoticeDialogReceived?.Invoke(NoticeDialogMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.NewsNotification)) NewsNotificationReceived?.Invoke(NewsNotification.Read(p.Reader()));
-            else if (game.Is(p, Inbound.WebOpen))
-            {
-                var w = WebOpenMessage.Read(p.Reader());
-                if (LiveCheck) GD.Print($"live: web open kind {w.Type} url {w.Url}");
-                WebOpenReceived?.Invoke(w);
-            }
-            else if (game.Is(p, Inbound.UiText))
-            {
-                var t = UiText.Read(p.Reader());   // CSceneStateGame::FUN_141731190 (:7878): a recover number on the actor
-                if (t.Grade >= 0)
-                {
-                    var n = new Ms2.Ui.Hud.DamageNumber(t.ObjectId, t.Value, t.Grade, t.ObjectId);
-                    if (t.ObjectId == SelfObjectId)
-                    {
-                        // vfunc_111 runs the show test too (uidamagetext.cpp:609-680): DisplayMyTakeRecovery gates the own +N
-                        if (Ms2.Ui.Hud.DamageNumbers.ShowsOwnText(GameOptions.Current?.BattleOption ?? ownTextBattle, t, SelfObjectId))
-                            DamageNumbered?.Invoke(n, null, null);
-                    }
-                    else remote?.ShowNumber(n);
-                }
-            }
-            else if (game.Is(p, Inbound.AdventurerBar))
-            {
-                AdventurerBarCount = p.Reader().ReadInt();   // CSceneStateGame::OnAdventurerBar (scenestategame.cpp:4082): DAT_143ab2900
-                AdventurerBarChanged?.Invoke();              // the game menu's FUN_141939620
-                if (LiveCheck) GD.Print($"live: adventurer bar {AdventurerBarCount}");
-            }
-            else if (game.Is(p, Inbound.AdventureProtect))
-            {
-                AccountState = AdventureProtectPacket.Read(p.Reader()).State;   // CSceneStateGame::FUN_14173f7c0 (scenestategame.cpp:5371): DAT_143ab2943
-                if (LiveCheck) GD.Print($"live: adventure protect state={AccountState}");
-            }
-            else if (game.Is(p, Inbound.LevelUp))
-            {
-                var l = LevelUp.Read(p.Reader());  // CSceneStateGame::OnLevelUp (scenestategame.cpp:9511)
-                int selfOld = Me.User?.Level ?? 0;
-                bool selfLevel = Me.Apply(l);
-                int? oldLevel = selfLevel ? selfOld : remote?.LevelUp(l.ObjectId, l.Level);
-                if (oldLevel is { } was && l.Raises(was))
-                {
-                    InventoryButtonsDirty?.Invoke();   // :9534-9536 the inventory dialog (0x4e2d)'s UpdateButtonState
-                    GameMenuDirty?.Invoke();   // :9537-9539 FindGameMenuDialog(0x4e28)->MarkDirty()
-                    PlayPcEffect(l.ObjectId, selfLevel, LevelUpEffectKey);   // :9520-9540 EFFECT_LEVEL_UP on the PC or its ridee
-                }
-                if (selfLevel) OwnLevelChanged?.Invoke(selfOld, l.Level);   // :9541-9561, before status 6 and NotifyChangeMyLevel
-                if (selfLevel) guide?.OnChangeMyLevel();   // NotifyChangeMyLevel (CGuideManager::OnChangeMyLevel)
-                if (selfLevel) MarkQuestAvailableDirty();   // NotifyChangeMyLevel: CQuestManager::MarkLevelAndAvailableDirty (questmanager_2.cpp:727)
-                if (selfLevel) AutoEquipOnLevelUp(l.Level);   // :9565 Unk_Inventory::FUN_140a66990(nLevel), before UpdateExp(3)
-                if (selfLevel || LiveCheck) GD.Print($"live: level up object {l.ObjectId} level {l.Level}{(selfLevel ? " SELF" : "")}");
-            }
-            else if (game.Is(p, Inbound.SyncNumber))
-            {
-                syncNumber = SyncNumber.Read(p.Reader()).Number;
-                player?.OnSyncNumber();
-                GD.Print($"live: SyncNumber {syncNumber}");
-            }
-            else if (game.Is(p, Inbound.RequestFieldEnter))
-            {
-                OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
-            }
-            else if (game.Is(p, Inbound.Trigger))
-                OnTrigger(p.Body);
-            else if (game.Is(p, Inbound.Cinematic))
-            {
-                var cine = CinematicPacket.Read(p.Reader());
-                if (LogPackets) GD.Print($"live: cinematic {cine}");
-                Cinematic.Apply(cine);      // the HUD's pane (UICutSceneCinematic) runs the movie calls
-            }
-            else if (game.Is(p, Inbound.CameraInterpolation))
-                OnCameraInterpolation(CameraInterpolation.Read(p.Reader()));
-            else if (game.Is(p, Inbound.LocalCamera))
-                OnLocalCamera(LocalCamera.Read(p.Reader()));
-            else if (game.Is(p, Inbound.UserMoveByPortal))
-            {
-                var m = UserMoveByPortal.Read(p.Reader());
-                if (LiveCheck) GD.Print($"live: MoveByPortal object {m.ObjectId} pos {m.Position} rot {m.Rotation} portal {m.IsPortal}");
-                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); InteractObjects?.CancelCast(); player?.LeaveHomemade(); ReleasePc.Clear(); ClearQuestUserFind(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
-            }
-            else if (game.Is(p, Inbound.NpcTalk))
-            {
-                var t = NpcTalkMessage.Read(p.Reader(), game.Profile);   // UITalkManager::OnTalkPacket (uitalkcinematic.cpp:971)
-                GD.Print($"live: npc talk {t}");
-                NpcTalkReceived?.Invoke(t);
-            }
-            else if (game.Is(p, Inbound.Beauty))
-            {
-                BeautyPacketReceived?.Invoke(p.Body);
-            }
-            else if (game.Is(p, Inbound.Shop))
-            {
-                var sp = ShopPacket.Read(p.Reader(), game.Profile);   // UIShopDialog::OnShopPacket (uishopdialog.cpp:1524)
-                if (LiveCheck) GD.Print($"live: shop cmd {sp.Command}" + (sp.Error != null ? $" error {sp.Error.Error} for cmd {sp.Error.Command} value {sp.Error.Value}" : ""));
-                ShopReceived?.Invoke(sp);
-            }
-            else if (game.Is(p, Inbound.MeretMarket))
-            {
-                var mm = MeretMarketPacket.Read(p.Reader(), game.Profile);
-                if (mm != null)
-                {
-                    GD.Print($"live: merat market buy mode 0x{mm.Mode:x}");
-                    MeretMarketReceived?.Invoke(mm);
-                }
-                else
-                {
-                    // the other modes of CMeratMarketMan::OnMeretMarket (meratmarketman.cpp:338): decoded and kept for the market's later port
-                    // a body that does not read goes to Handle's catch: counted in PacketFaults and warned with its reader
-                    var mr = p.Reader();
-                    var mb = MeretMarketBrowse.Read(mr, game.Profile, Items.Get);
-                    if (mb.Known) { MeretMarketLast[mb.Mode] = mb; MeratHeld.Apply(mb); MeretMarketBrowseReceived?.Invoke(mb); }
-                    GD.Print($"live: merat market mode 0x{mb.Mode:x2}" + (mb.Known ? $", {mb.Products.Count} products" : ", not read") + $", {mr.Available} unread bytes");
-                }
-            }
-            else if (game.Is(p, Inbound.ItemMerge))
-            {
-                var mr = p.Reader();
-                var im = ItemMergePacket.Read(mr, game.Profile);   // CSceneStateGame::OnItemFusion (scenestategame.cpp:5906)
-                GD.Print($"live: item merge mode {im.Mode}");
-                ItemMergeReceived?.Invoke(im, mr);
-            }
-            else if (game.Is(p, Inbound.PetSkinBadge))
-            {
-                var pb = Ms2.Net.Packets.PetSkinBadge.Read(p.Reader());   // UIPetExtractionScrollDialog::vfunc_79 (@0x140e712e0)
-                GD.Print($"live: pet skin badge result {pb.Result}");
-                PetSkinBadgeReceived?.Invoke(pb);
-            }
-            else if (game.Is(p, Inbound.ChangeAttributes))
-            {
-                var cr = p.Reader();
-                var ca = ChangeAttributesPacket.Read(cr, GameProfile);   // UIItemRemakeOptionDialog::vfunc_79 (KMS @0x14129daa0, GMS2 @0x1409eaaf0)
-                GD.Print($"live: change attributes kind {ca.Kind}");
-                ChangeAttributesReceived?.Invoke(ca, cr);
-            }
-            else if (game.Is(p, Inbound.ChangeAttributesScroll))
-            {
-                var sr = p.Reader();
-                var cs = ChangeAttributesScrollPacket.Read(sr);   // UIItemRemakeScrollDialog::FUN_140f59230 (@0x140f59230)
-                GD.Print($"live: change attributes scroll type {cs.Type}");
-                ChangeAttributesScrollReceived?.Invoke(cs, sr);
-            }
-            else if (game.Is(p, Inbound.ItemSocketScroll))
-            {
-                var sr = p.Reader();
-                var ss = ItemSocketScrollPacket.Read(sr);   // UIItemSocketScrollDialog::OnItemSocketScrollPacket (@0x140f64a20)
-                GD.Print($"live: item socket scroll type {ss.Type}");
-                ItemSocketScrollReceived?.Invoke(ss, sr);
-            }
-            else if (game.Is(p, Inbound.ItemSocketSystem))
-            {
-                var ys = ItemSocketSystemPacket.Read(p.Reader(), GameProfile);   // CSceneStateGame::OnItemSocketSystem (@0x14173f550) + UIItemSocketSystemDialog (@0x140f69b50)
-                GD.Print($"live: item socket system op {ys.Op}");
-                ApplySocketGem(ys);
-                ItemSocketSystemReceived?.Invoke(ys);
-            }
-            else if (game.Is(p, Inbound.ItemRepackage))
-            {
-                var rr = p.Reader();
-                var rp = ItemRepackPacket.Read(rr);   // UIItemRePackingScrollDialog::OnRePackingScrollPacket (@0x140f62020)
-                GD.Print($"live: item repack type {rp.Type}");
-                ItemRepackReceived?.Invoke(rp, rr);
-            }
-            else if (game.Is(p, Inbound.ItemExchange))
-            {
-                var xp = ItemExchangePacket.Read(p.Reader());   // UIItemExchangeScrollDialog::vfunc_79 (@0x140f51360)
-                GD.Print($"live: item exchange kind {xp.Kind}");
-                ItemExchangeReceived?.Invoke(xp);
-            }
-            else if (game.Is(p, Inbound.GlamourAnvil))
-            {
-                var ep = ItemExtractionPacket.Read(p.Reader());   // UIItemExtractionScrollDialog::vfunc_79 (@0x140e4a010)
-                GD.Print($"live: item extraction result {ep.Result}");
-                ItemExtractionReceived?.Invoke(ep);
-            }
-            else if (game.Is(p, Inbound.TransferEnchant))
-            {
-                GD.Print("live: transfer enchant result");   // UIItemEnchantTransformDialog::vfunc_79: no body read
-                TransferEnchantReceived?.Invoke();
-            }
-            else if (game.Is(p, Inbound.LimitBreak))
-            {
-                var lr = p.Reader();
-                var lp = LimitBreakPacket.Read(lr, game.Profile);   // CSceneStateGame::OnLimitBreak (@0x14173f1a0, scenestategame.cpp:6859)
-                GD.Print($"live: limit break mode {lp.Mode}");
-                LimitBreakReceived?.Invoke(lp, lr);
-            }
-            else if (game.Is(p, Inbound.ItemDismantle))
-            {
-                var idp = ItemDismantlePacket.Read(p.Reader());   // CItemBreakManager::OnItemDismantlePacket (itembreakmanager.cpp:373)
-                GD.Print($"live: item dismantle mode {idp.Mode}");
-                ItemDismantleReceived?.Invoke(idp);
-            }
-            else if (game.Is(p, Inbound.SystemShop))
-            {
-                var ss = SystemShopPacket.Read(p.Reader());   // CSceneStateGame::OnSystemShop (scenestategame.cpp:7928)
-                GD.Print($"live: system shop type {ss.Type} ok {ss.Ok}");
-                SystemShopReceived?.Invoke(ss);
-            }
-            else if (game.Is(p, Inbound.Quest))
-            {
-                var q = ReadQuest(p);
-                bool known = GuideQuests.KnownBefore(Quests, q);   // RemoveQuest's early return on an unknown quest
-                // the quest listeners' vfunc_o10_3 lookup (questmanager_2.cpp:990-1090): modes 3, 4, 6 and 7 call them only for a quest the book had
-                bool had = q switch { QuestMessage.Complete done => Quests.Get(done.Id) != null, QuestMessage.Update upd => Quests.Get(upd.Id) != null, _ => known };
-                Quests.Apply(q);
-                RecountAfterQuestMessage(q);
-                if (q is QuestMessage.SummonPortal summon) { portalSummon.Set(summon.TargetObject, summon.RequestTick); SpawnQuestSummonPortalEffect(summon.TargetObject); }   // mode 0x12 spawns before its guide trigger
-                GuideOnQuest(q, known);
-                QuestReceived?.Invoke(q, had);
-                if (LiveCheck) GD.Print($"live: quest {q.GetType().Name} ({Quests.All.Count} quests)");
-            }
-            else if (game.Is(p, Inbound.Party))
-            {
-                var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
-                Party.Apply(m, CharacterId, PartyWindowOpen());
-                if (m is PartyExpireTimer expire) Me.SetDungeonExpire(expire.Value);   // FUN_14162ee10 (partymanager.cpp:1349)
-                remote?.RefreshPartyOpacity();
-                if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
-                    && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Ms2Godot.Ui.StreamerView.ShownName) != null)
-                    TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.PartyInvite, invite.PartyName);
-                if (LiveCheck) GD.Print($"live: party {m.GetType().Name} ({Party.Members.Count} members)");
-            }
-            else if (game.Is(p, Inbound.PartySearch))
-            {
-                var m = PartySearchMessage.Read(p.Reader());   // CPartyManager::OnMatchParty: the listing's register, remove, results and errors
-                Party.Apply(m);
-                GD.Print($"live: party search {m.GetType().Name}");
-            }
-            else if (game.Is(p, Inbound.GroupChat))
-            {
-                var m = GroupChatMessage.Read(p.Reader(), game.Profile);   // CGroupChatManager::OnGroupChat (@0x14137f2f0, groupchatmanager.cpp:577)
-                GroupChats.Apply(m);
-                groupChatPackets++;
-                if (LiveCheck) GD.Print($"live: group chat {m.GetType().Name} ({GroupChats.ChatCount} chats)");
-            }
-            else if (game.Is(p, Inbound.ItemInventory))
-            {
-                ApplyItems(p);
-                if (LiveCheck) GD.Print($"live: item packet ({Items.All.Count} items)");
-            }
-            else if (game.Is(p, Inbound.ItemLock))
-            {
-                try
-                {
-                    LockBook.Find = Items.Get;
-                    LockBook.StoreItem = i => Items.Apply(new ItemMessage.Update(i.Uid, i));
-                    var m = ItemLockMessage.Read(p.Reader(), Items.Get, game.Profile);   // CItemLockManager::OnItemLock (itemlockmanager.cpp)
-                    LockBook.Apply(m);
-                    GD.Print($"live: item lock {m.GetType().Name}");
-                }
-                catch (Exception e) { GD.PushWarning($"live: item lock packet: {e.Message}"); }
-            }
-            else if (game.Is(p, Inbound.ItemEnchant))
-            {
-                try
-                {
-                    EnchantBook.Send = SendEnchant;
-                    EnchantBook.StoreItem = StoreEnchantedItem;
-                    // CSceneStateGame::OnItemEnchant (scenestategame.cpp:6101): the result's item is FUN_1419be700's, bag or worn
-                    var m = ItemEnchantMessage.Read(p.Reader(), uid => Me.HeldByUid(Items.Get, uid), game.Profile);
-                    EnchantBook.Apply(m);
-                    GD.Print($"live: item enchant {m.GetType().Name}");
-                }
-                catch (Exception e) { GD.PushWarning($"live: item enchant packet: {e.Message}"); }
-            }
-            else if (game.Is(p, Inbound.EnchantScroll))
-            {
-                try
-                {
-                    ScrollBook.Send = SendEnchant;
-                    ScrollBook.Find = Items.Get;
-                    ScrollBook.StoreItem = i => Items.Apply(new ItemMessage.Update(i.Uid, i));
-                    var m = EnchantScrollMessage.Read(p.Reader(), ScrollBook.Context, game.Profile);   // CSceneStateGame::OnEnchantScroll (scenestategame.cpp:8081)
-                    ScrollBook.Apply(m);
-                    GD.Print($"live: enchant scroll {m.GetType().Name}");
-                }
-                catch (Exception e) { GD.PushWarning($"live: enchant scroll packet: {e.Message}"); }
-            }
-            else if (game.Is(p, Inbound.PetInventory))
-            {
-                try { OnPetInventory(p); }
-                catch (Exception e) { GD.PushWarning($"live: pet inventory packet: {e.Message}"); }
-            }
-            else if (game.Is(p, Inbound.StorageInventory))
-            {
-                try
-                {
-                    var m = StorageMessage.Read(p.Reader(), Storage.Id, game.Profile);   // CStore::Dispatch (store.cpp, 0x140de3480)
-                    Storage.Apply(m);
-                    GD.Print($"live: storage {m.GetType().Name} ({Storage.Count} items)");
-                }
-                catch (Exception e) { GD.PushWarning($"live: storage packet: {e.Message}"); }
-            }
-            else if (game.Is(p, Inbound.ItemPutOn))
-            {
-                var o = ItemPutOn.Read(p.Reader(), game.Profile);        // CSceneStateGame::OnItemPutOn (scenestategame.cpp:3080); display only, no c2s answer
-                bool ownEquipment = Me.Apply(o, WornLayer, ItemExists);
-                if (ownEquipment) RedressOwn();
-                else if (o.ObjectId != selfObject) remote?.PutOn(o, WornLayer, ItemExists);
-                // MyPC::vfunc_127 (mypc.cpp:4883-4892): a put-on item with an ItemPreset tells UIInventoryDialog::vfunc_26, the pose
-                if (ownEquipment && ItemDataOf(o.Item.Id) is { ItemPreset: not 0 } putOn) player?.OwnEquipPose(putOn.EquipSubtype);
-                if (LiveCheck) GD.Print($"live: item put on {o.Item.Id} uid {o.Item.Uid} slot {o.Item.Slot} kind {o.Kind} by {o.ObjectId}{(ownEquipment ? " (own equipment)" : "")}");
-            }
-            else if (game.Is(p, Inbound.ItemPutOff))
-            {
-                var o = ItemPutOff.Read(p.Reader());       // CSceneStateGame::OnItemPutOff (scenestategame.cpp:3144)
-                bool ownEquipment = Me.Apply(o, WornLayer);
-                if (ownEquipment) RedressOwn();
-                else if (o.ObjectId != selfObject) remote?.PutOff(o, WornLayer);
-                if (LiveCheck) GD.Print($"live: item put off uid {o.ItemUid} by {o.ObjectId}{(ownEquipment ? " (own equipment)" : "")}");
-            }
-            else if (game.Is(p, Inbound.ItemSkinPutOn)) OnSkinPutOn(ItemSkinPutOn.Read(p.Reader(), game.Profile));      // CSceneStateGame::OnItemSkinPutOn (scenestategame.cpp:3167)
-            else if (game.Is(p, Inbound.ItemSkinPutOff)) OnSkinPutOff(ItemSkinPutOff.Read(p.Reader()));                 // CSceneStateGame::OnItemSkinPutOff (:3196)
-            else if (game.Is(p, Inbound.Wardrobe)) OnWardrobe(WardrobeMessage.Read(p.Reader()));                         // UIClosetDialog::OnPacket
-            else if (game.Is(p, Inbound.Notice))
-            {
-                var n = NoticeMessage.Read(p.Reader());     // CSceneStateGame::OnNotice (scenestategame.cpp:9216); no ExpectEnd: the client ignores trailing bytes
-                if (Notice != null) Notice(n);
-                else if (n.IsEntryBox) entryNotices.Add(n);   // the entry's packets before a HUD exists
-                if (LiveCheck) GD.Print($"live: notice kind {n.Kind} flags 0x{n.Flags:x} text kind {n.Text.Kind}{(n.Text.Formatted ? $" id {n.Text.Id} args {n.Text.Args.Length}" : $" \"{n.Text.Text}\"")}");
-            }
-            else if (game.Is(p, Inbound.FollowNpc))
-            {
-                var f = FollowNpc.Read(p.Reader());         // CSceneStateGame::OnFollowNpc (scenestategame.cpp:5862-5869): no local player, nothing
-                if (remote != null && IsInstanceValid(remote)) remote.CatchUp(f.NpcId, npc: true);   // the dummy npc's FieldAddNpc came just before
-                if (player != null && IsInstanceValid(player))
-                {
-                    player.FindNpc = id => remote != null && IsInstanceValid(remote) ? remote.FollowPoseOf(id) : null;
-                    player.EnterTriggerFollowNpc(f.NpcId);
-                }
-                if (LiveCheck) GD.Print($"live: follow npc {f.NpcId}: state {player?.State}{(player?.FollowedNpc == f.NpcId ? " (following)" : "")}");
-            }
-            else if (game.Is(p, Inbound.NpcNotice))
-            {
-                var n = NpcNotice.Read(p.Reader());         // CSceneStateGame::OnNpcNotice (scenestategame.cpp:9145-9215)
-                string applied;
-                switch (n.Mode)
-                {
-                    case NpcNotice.OwnerEffect:
-                        applied = remote != null && remote.SetOwnerEffect(n.ObjectId, n.Model) ? $"owner effect {n.Model} on npc {n.ObjectId}" : $"no npc {n.ObjectId}";
-                        break;
-                    case NpcNotice.NpcScript:
-                        // CNpc::FUN_1410951d0 (unit_14108e1e0_npcactorandvibrate.cpp:1608-1613): the npc's model changes to the named
-                        // kfm (ChangeModel)
-                        applied = remote != null && remote.ChangeNpcModel(n.ObjectId, n.Script) ? $"npc {n.ObjectId} model {n.Script}" : $"no npc {n.ObjectId}";
-                        break;
-                    case NpcNotice.Announce or NpcNotice.SidePopup:
-                        applied = NpcNoticeReceived != null ? "shown" : "no HUD";
-                        NpcNoticeReceived?.Invoke(n);
-                        break;
-                    default: applied = "nothing"; break;
-                }
-                if (LiveCheck) GD.Print($"live: npc notice mode {n.Mode}: {applied}{(n.Mode == NpcNotice.SidePopup ? $" kind {n.Kind} npc {n.NpcId} icon {n.Icon}" : "")}");
-            }
-            else if (game.Is(p, Inbound.NpcRide))
-            {
-                var n = Ms2.Net.Packets.NpcRide.Read(p.Reader());   // CSceneStateGame::OnNpcRide (scenestategame.cpp:4871-4877)
-                bool found = remote != null && IsInstanceValid(remote) && remote.NpcRide(n);
-                if (LiveCheck) GD.Print($"live: npc ride {n.ObjectId} mode {n.Mode}{(n.Mode == 0 ? $" damage {n.AccumulatedDamage}" : n.Mode == 1 ? $" owner {n.Owner}" : "")}{(found ? "" : " (no npc)")}");
-            }
-            else if (game.Is(p, Inbound.TaskEvent))
-                OnTaskEvent(TaskEventMessage.Read(p.Reader()));   // CSceneStateGame::FUN_141736240 (scenestategame.cpp:1890)
-            else if (game.Is(p, Inbound.Payback))
-                OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
-            else if (game.Is(p, Inbound.WaterGunSkill))
-                OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
-            else if (game.Is(p, Inbound.SyncValue))
-            {
-                if (game.Profile.IsGms2) OnSyncValue(SyncValueMessage.Read(p.Reader()));   // the Korean handler is empty (@0x14173ddf0)
-            }
-            else if (game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator))
-            {
-                // the client reads both for its debug tools only and shows the player nothing: FUN_141720c60 (scenestategame.cpp:7677,
-                // a debug range shape) and OnItemOptionSimulator (:4937); known, so no unknown packet line
-            }
-            else if (game.Is(p, Inbound.DynamicBanword))
-            {
-                BanWords.Apply(DynamicBanwordMessage.Read(p.Reader()));   // CDynamicBanWordManager::Read (@0x14034a2c0)
-                if (LiveCheck) GD.Print($"live: ban word list version {BanWords.Version}, {BanWords.Count} word(s)");
-            }
-            else if (game.Is(p, Inbound.TermTag))
-            {
-                var t = Ms2.Net.Packets.TermTagMessage.Read(p.Reader());   // TermTagManagerCli::OnPacket (@0x140ad5f00)
-                Ms2.Net.Packets.TermTagStore.Instance.Apply(t);
-                if (LiveCheck) GD.Print($"live: term tag mode {t.Mode}: {t.Finished.Count} finished, {t.Running.Count} running (now {Ms2.Net.Packets.TermTagStore.Instance.RunningCount} running)");
-            }
-            else if (game.Is(p, Inbound.Insignia))
-            {
-                var n = Nametag.Read(p.Reader());           // CSceneStateGame::OnNametag (scenestategame.cpp:7314-7331)
-                bool ownTag = Me.Apply(n);
-                bool tagged = !ownTag && remote != null && remote.SetSymbol(n.ObjectId, n.Symbol, n.Shown);
-                if (LiveCheck) GD.Print($"live: name tag symbol {n.Symbol} shown {n.Shown} on {n.ObjectId}{(ownTag ? " (own)" : tagged ? $" (tag shows {remote.ShownSymbol(n.ObjectId)})" : " (not here)")}");
-            }
-            else if (game.Is(p, Inbound.UserChat))
-            {
-                var r = p.Reader();
-                var c = ChatMessage.Read(r);                // UIMessengerBrowser::vfunc_84 (uimessenger.cpp:2829); no ExpectEnd: the client ignores trailing bytes
-                UserChat?.Invoke(c, () => WeddingChatHall.Read(r));
-                if (LiveCheck) GD.Print($"live: chat type 0x{c.Type:x} from {c.Name}{(c.Common ? $" common {c.CommonId}" : "")} text {c.Text}");
-            }
-            else if (game.Is(p, Inbound.UserChatItemLink))
-            {
-                var links = ChatItemLinks.Read(p.Reader(), game.Profile);  // UIMessengerBrowser::vfunc_85 (uimessenger.cpp:2963); no ExpectEnd: the client ignores trailing bytes
-                UserChatItemLink?.Invoke(links);
-                if (LiveCheck) GD.Print($"live: chat item links {links.Items.Count}");
-            }
-            else if (game.Is(p, Inbound.MessengerBrowserStamp))
-            {
-                var stamp = MessengerBrowserStamp.Read(p.Reader());   // CSceneStateGame::OnMessengerBrowserStamp (scenestategame.cpp:6842)
-                MessengerBrowserStamped?.Invoke(stamp);
-                if (LiveCheck) GD.Print($"live: messenger browser hides [{string.Join(",", stamp.HiddenTypes)}]");
-            }
-            else if (game.Is(p, Inbound.GmCommand))
-            {
-                var g = GmCommand.Read(p.Reader(), PopupTextFeature());   // CSceneStateGame::OnGmCommand (scenestategame.cpp:5159); no ExpectEnd: the client ignores trailing bytes
-                GmCommands++;
-#if MS2_TESTHOOKS
-                if (CommunitySteps) LastGmCommand = g.ToString();
-#endif
-                if (LiveCheck) GD.Print($"live: gm command {g}");
-                if (g.IsPopupText) GmPopupText?.Invoke(g);
-            }
-            else if (game.Is(p, Inbound.BadgeEquip))
-            {
-                var b = BadgeEquipMessage.Read(p.Reader(), game.Profile);     // CSceneStateGame::OnBadgeEquip (scenestategame.cpp:11006); no ExpectEnd: the client ignores trailing bytes
-                bool ownGems = Me.Apply(b, ItemExists);
-                if (b.Mode == 4) GemEquipError?.Invoke(b.Error);
-                else if (b.Mode == 1 || (b.Mode == 0 && b.Item != null && (ItemExists?.Invoke(b.Item.Id) ?? true))) BadgeEquipped?.Invoke(b);   // mode 0: FUN_140523c40 (:11017)
-                if (LiveCheck) GD.Print($"live: badge equip mode {b.Mode} by {b.ObjectId}{(b.Mode == 4 ? $" error {b.Error}" : "")}{(ownGems ? " (own gems)" : "")}");
-            }
-            else if (game.Is(p, Inbound.Taxi))
-            {
-                var t = Ms2.Net.Packets.TaxiFound.Read(p.Reader());   // CSceneStateGame::OnTaxi (scenestategame.cpp:7902): the ids join DAT_143ab3078
-                if (t.Fields.Length > 0)                            // the client returns on an empty list
-                {
-                    StubHudData.Instance.FoundTaxis.UnionWith(t.Fields);
-                    TaxiFound?.Invoke(t);
-                    autoFind?.OnTaxiFound();   // OnTaxi's last call, FUN_1409f1970 (scenestategame.cpp:7923)
-                }
-                GD.Print($"live: taxi found {string.Join(",", t.Fields)} open {t.Open}");
-            }
-            else if (game.Is(p, Inbound.UserState))
-            {
-                var u = UserState.Read(p.Reader());     // OnUserState (scenestategame.cpp:5758): the state, then state 12 runs PC::vfunc_137
-                bool letIn = u.ObjectId == selfObject && !Me.DeathOnlyStates;   // PC::vfunc_124 (pc.cpp:1199)
-                Me.ApplyUserState(u.ObjectId, u.State);
-                if (u.ObjectId == selfObject) EndTaxiCall();    // any state set on the own player leaves StateTaxiCall (ChangeState, vfunc_5)
-                bool died = u.ObjectId == selfObject && u.State == 12 && Me.Dead;  // the dead branch runs each time, not only on the flip
-                // every state goes through vfunc_59, so ride, rope, climb and ladder from the server let go of the held item too
-                if (u.ObjectId == selfObject) HeldItem.UserState(u.State, Send);
-                if (died)
-                {
-                    GD.Print($"live: own player dead (state {u.State})");
-                    guide?.QueueOccurrence(GuideOccurrence.Dead, 0);   // MyPC::vfunc_137 when dead (mypc.cpp:1350)
-                }
-                // the body follows the state vfunc_59(state) left (scenestategame.cpp:5766, gated by PC::vfunc_124): state 12 enters
-                // StateDead with or without the dead flag (StateDead::vfunc_4, statedead.cpp:152), 0x18 StateRevival, and another
-                // state let in leaves them
-                if (u.ObjectId == selfObject && player != null && IsInstanceValid(player))
-                {
-                    SyncDeadFlag();
-                    if (Me.State == 0xc) OwnDeathState();
-                    else if (Me.State == 0x18) player.EnterRevival();
-                    else
-                    {
-                        player.LeaveDeath();
-                        // the class's enter with no data on the body (Ms2.Ui.OwnStateExit.BodyEntryOf)
-                        // riding, the state went to the ridee (pcbase.cpp:1107-1110), which takes only its own ids
-                        // (ridee.cpp:365-374): the mount, the one body here, enters those and keeps its state otherwise
-                        if (letIn && u.State is not (0xc or 0x18) && !player.RideeRefuses(u.State))
-                        {
-                            var entry = Ms2.Ui.OwnStateExit.BodyEntryOf(u.State);
-                            player.EnterServerState(entry);
-                            // StateLadder / StateRope with nothing in reach enter StateIdle (vfunc_59(1), stateladder.cpp:198-201,
-                            // statemanager.cpp:1257-1260), also when the body already stands
-                            if (entry is Ms2.Ui.BodyEntry.Ladder or Ms2.Ui.BodyEntry.Rope && player.State is not (Player.MoveState.Ladder or Player.MoveState.Rope)
-                                && Me.LeaveServerState(u.State))
-                                if (LiveCheck) GD.Print($"live: server state 0x{u.State:x} found nothing in reach and enters StateIdle");
-                        }
-                    }
-                }
-            }
-            else if (game.Is(p, Inbound.DeadUser))
-            {
-                var d = DeadUser.Read(p.Reader());      // OnDeadUser (scenestategame.cpp:6532)
-                Me.Die(d.ObjectId, d.Flag);
-                if (d.ObjectId == selfObject) EndTaxiCall();
-                if (d.ObjectId == selfObject && Me.Dead)        // the dead branch runs each time, not only on the flip
-                {
-                    GD.Print("live: own player dead");
-                    guide?.QueueOccurrence(GuideOccurrence.Dead, 0);   // MyPC::vfunc_137 when dead (mypc.cpp:1349)
-                }
-                // MyPC::vfunc_137 (mypc.cpp:1346-1348): IsDead -> vfunc_59(0xc), StateDead::vfunc_4 (statedead.cpp:152)
-                if (d.ObjectId == selfObject && Me.Dead) { ClearQuestUserFind(); HeldItem.EnterState(HeldItemState.Dead, Send); OwnDeathState(); }
-            }
-            else if (game.Is(p, Inbound.Revival))
-            {
-                var v = Revival.Read(p.Reader());       // OnRevival (scenestategame.cpp:7387)
-                bool revived = Me.Revive(v.ObjectId, v.Flag);
-                // MyPC's vfunc_59(0x18) (scenestategame.cpp:7400), run for the own actor whatever the flag: StateRevival on the body
-                if (v.ObjectId == selfObject && player != null && IsInstanceValid(player)) { SyncDeadFlag(); player.EnterRevival(); }
-                if (v.ObjectId == selfObject) { ReleasePc.Clear(); OwnRevivalStopsObserving?.Invoke(); }   // MyPC::StopObserving (scenestategame.cpp:7402)
-                if (revived)
-                {
-                    GD.Print("live: own player revived");
-                    guide?.QueueOccurrence(GuideOccurrence.Dead, 0);   // OnRevival of the own player (scenestategame.cpp:7405)
-                }
-                // OnRevival (scenestategame.cpp:7413): any revived PC's FUN_141661370(1, UserRevivalInvincibleTick, 100000004)
-                // (the other players' through the field tracker's UserRevivalEvent, RemoteLayer)
-                if (v.ObjectId == selfObject && selfObject >= 0) StartInvincible(Ms2.Ui.Hud.InvincibleBlink.RevivalTimer);
-            }
-            else if (game.Is(p, Inbound.RevivalConfirm))
-            {
-                var c = RevivalConfirm.Read(p.Reader());    // OnRevivalConfirm (scenestategame.cpp:7356)
-                var (effect, guideTrigger) = Me.ApplyRevivalConfirm(c);
-                if (effect) PlayOwnCommonEffect(RevivalPenaltyEndKey);     // InsertEffect of CommonResource +0x358 at the own PC
-                if (guideTrigger) guide?.AddTrigger(GuideTrigger.RevivalPanelty, 0, 0);
-                GD.Print($"live: revival confirm object {c.ObjectId} end tick {c.EndTick} count {c.Count}: effect {effect} guide {guideTrigger}");
-            }
-            else if (game.Is(p, Inbound.StateConsumeEp))
-            {
-                long ep = Me.Apply(StateConsumeEp.Read(p.Reader()));   // OnStateConsumeEp (scenestategame.cpp:5799): absolute EP
-                StubHudData.Instance.EpCurrent = (int)ep;
-            }
-            else if (game.Is(p, Inbound.StateFallDamage))
-            {
-                var fall = StateFallDamage.Read(p.Reader());
-                int g = Me.ApplyFallDamage(fall);    // OnStateFallDamage (scenestategame.cpp:5815)
-                if (g == -1 && player != null && IsInstanceValid(player)) player.EnterFallDamage();   // the own PC not dead: vfunc_59(0x1f)
-                if (LiveCheck) GD.Print($"live: fall damage object {fall.ObjectId} amount {fall.Amount}, guide value {g}");
-                if (g != 0) guide?.AddTrigger(GuideTrigger.FallDamage, g, 0);
-                if (Me.FallDamageVoice(fall, player != null && IsInstanceValid(player) && player.Mount != null) is { } voice)
-                    PlayOwnCommonEffect(voice);
-            }
-            else if (game.Is(p, Inbound.CharacterInfo))
-            {
-                // UIPCInfoDialog::vfunc_79 (uipcinfodialog.cpp:505): the answer to the CharacterInfo request for the character window
-                var answer = CharacterInfoAnswer.Read(p.Reader(), game.Profile);
-                CharacterInfoReceived?.Invoke(answer);
-            }
-            else if (game.Is(p, Inbound.RecallUser)) OnRecallUser(RecallUserPacket.Read(p.Reader()));   // OnRecallUser (scenestategame.cpp:4733): no ExpectEnd, the client reads no further
-            else if (game.Is(p, Inbound.Rank)) OnRank(Ms2.Net.Packets.RankLists.Read(p.Reader()));   // CRankViewer::OnPacket (rankugcmarketbuy.cpp:258)
-            else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader(), game.Profile));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
-            else if (game.Is(p, Inbound.FieldWar)) OnFieldWar(Ms2.Net.Packets.FieldWarMessage.Read(p.Reader()));   // CSceneStateGame::OnFieldWar (scenestategame.cpp:9102)
-            else if (game.Is(p, Inbound.WorldChampion)) OnWorldChampion(Ms2.Net.Packets.WorldChampionMessage.Read(p.Reader()));   // UIWorldChampionRewardDialog::OnPacket (uiworldchampionrewarddialog.cpp:243)
-            else if (game.Is(p, Inbound.QuizEvent)) OnQuizEvent(Ms2.Net.Packets.QuizEventMessage.Read(p.Reader()));   // CSceneStateGame::OnQuizEvent (scenestategame.cpp:4379)
-            else if (game.Is(p, Inbound.Microgame)) OnMicrogame(Ms2.Net.Packets.MicrogameMessage.Read(p.Reader(), CoupleDanceValue.Get()?.MaxRound ?? 0));   // OnMicrogamePacket (microgamemanagercli.cpp @0x140b73cc0)
-            else if (game.Is(p, Inbound.HomeInvite)) OnHomeInvite(HomeInvitePacket.Read(p.Reader()));      // OnHomeInvite (scenestategame.cpp:6591): no ExpectEnd
-            else if (game.Is(p, Inbound.PlayerHost))   // FUN_14173b5a0 (scenestategame.cpp:5086, modes 0-5, no ExpectEnd); modes 6, 7 go to
-            {                                          // UIItemBillBoardDialog::OnBillboardPacket @0x140c32020, which the dialog registers for its life
-                var host = PlayerHostPacket.Read(p.Reader());
-                if (host is PlayerHostPacket.Other { Mode: 6 or 7 }) OnPlayerHost(p); else OnPlayerHost(host);
-            }
-            else if (game.Is(p, Inbound.HomeAction)) OnHomeAction(HomeActionPacket.Read(p.Reader()));      // OnHomeAction (scenestategame.cpp:8321): no ExpectEnd
-            else if (game.Is(p, Inbound.FieldMaid)) OnFieldMaid(FieldMaidPacket.Read(p.Reader()));          // OnFieldMaid (scenestategame.cpp:1714)
-            else if (game.Is(p, Inbound.UserMaid)) OnUserMaid(UserMaidPacket.Read(p.Reader()));             // OnUserMaid (scenestategame.cpp:1717)
-            else if (game.Is(p, Inbound.MaidCraftItem)) OnMaidCraftItem(MaidCraftItemPacket.Read(p.Reader())); // CManufactureManager (networkservice.cpp:693)
-            else if (game.Is(p, Inbound.HomeBlock)) OnHomeBlock(HomeBlockPacket.Read(p.Reader()));         // OnHomeBlock (scenestategame.cpp:5437): no ExpectEnd
-            else if (game.Is(p, Inbound.AdminBlock)) OnAdminBlock(AdminBlockPacket.Read(p.Reader()));      // OnAdminBlock (scenestategame.cpp:3707): no ExpectEnd
-            else if (game.Is(p, Inbound.ShutdownNotice)) OnShutdownNotice(ShutdownNoticePacket.Read(p.Reader()));   // GetClientPlatform()'s handler (networkservice.cpp:695): no ExpectEnd
-            else if (game.Is(p, Inbound.Tombstone))
-            {
-                var t = TombstoneUpdate.Read(p.Reader());      // OnTombstone (scenestategame.cpp:9644) -> PC::FUN_14165d300
-                GD.Print($"live: tombstone object {t.ObjectId} kind {t.Kind} value {t.Value} hitter {t.Hitter} pet {t.Pet} (own tomb {Tomb != null && IsInstanceValid(Tomb)})");
-                if (Me.Apply(t) && Tomb != null && IsInstanceValid(Tomb))
-                {
-                    // PC::FUN_14165d300 (pc.cpp:3464) on the own tomb: the hit sound, the break's myPC_Resurrection voice, then the state
-                    if (Tomb.PlayPacketSounds(t.Kind, t.Hitter, true, Constants(), remote?.ViewerPosition, remote?.HitSoundRand ?? NoHitSoundRand)
-                        && player != null && IsInstanceValid(player))
-                        FieldAudio.Instance?.PlayEventVoice(Ms2.Audio.EventSoundTable.MyPcResurrection, Me.User.Gender, Me.User.JobCode, true,
-                            Ms2.Audio.SoundMusicEffectState.CasterMyPc,
-                            player.GlobalPosition, player.GlobalPosition, OwnBuffList?.SoundPitch ?? 0);
-                    Tomb.Hit(t.Kind, t.Value);
-                    if (t.Kind == 0) Me.TombBroken();      // FUN_14165d550's last step (pc.cpp:3506)
-                }
-                // OnTombstone's bPet (scenestategame.cpp:9655-9675): the pc's pet goes to state 1, out of StateSummonRevive, then
-                // while it is shown (vfunc_127) the system sound at its owner
-                if (t.Pet) PetTombSound(t.ObjectId, remote?.PetTombHit(t.ObjectId) ?? 0);
-            }
-            else if (game.Is(p, Inbound.ResponseRide)) OnResponseRide(ResponseRide.Read(p.Reader(), selfObject, game.Profile));   // OnResponseRide (:12026)
-            else if (game.Is(p, Inbound.RevivalCount))
-            {
-                var rc = RevivalCount.Read(p.Reader());
-                int before = Me.MesoRevivalsUsed;
-                Me.Apply(rc);   // OnRevivalCount (scenestategame.cpp:4092)
-                GD.Print($"live: revival count {rc.Used}: meso revives used {before} -> {Me.MesoRevivalsUsed}");
-            }
-            else if (game.Is(p, Inbound.DungeonReviveCount))
-            {
-                Me.Apply(DungeonReviveCount.Read(p.Reader()));   // OnDungeonReviveCount (:5074)
-                GD.Print($"live: dungeon revive count {Me.DungeonRevivalsUsed}");
-            }
-            else if (game.Is(p, Inbound.RoomStageDungeon))
-                OnRoomStageDungeon(RoomStageDungeonPacket.Read(p.Reader()));   // OnRoomStageDungeon (networkservice.cpp:1082)
-            else if (game.Is(p, Inbound.DungeonMission))
-                OnDungeonMission(p);   // PacketHandlerManager::Dispatch: RoomStageDungeonCli::OnPacket (roomstagedungeoncli.cpp) and the party window's FUN_141a77a40
-            else if (game.Is(p, Inbound.AutoRevive)) AutoReviveStarted?.Invoke(AutoRevive.Read(p.Reader()).DurationMs);   // OnAutoRevive (:4332)
-            else if (game.Is(p, Inbound.ItemPutOnOrOff))
-            {
-                var o = ItemPutOnOrOff.Read(p.Reader(), game.Profile);   // CSceneStateGame::OnItemPutOnOrOff (scenestategame.cpp:2575); no c2s answer
-                if (LiveCheck) GD.Print($"live: item put on/off {o}");
-                if (o is ItemPutOnOrOff.MoveWorn move && Me.Apply(move, WornLayer, out bool movedWorn) && movedWorn) RedressOwn();   // mode 5: FUN_1411e4150 + redress + hub vfunc_22
-            }
-            else if (game.Is(p, Inbound.KeyTable))
-            {
-                int mode = KeyTable.Apply(p.Reader(), game.Profile.IsGms2);   // CKeyTable::OnKeyTable (keytable.cpp:285); no ExpectEnd: the client ignores trailing bytes
-                // the bindings part names a stored table's size: a short one leaves actions unbound (blank guide key caps)
-                GD.Print($"live: key table mode {mode} ({KeyTable.PageCount} pages, page {KeyTable.CurrentPage}, "
-                    + $"{(KeyTable.UsesDefaultKeys ? "default keys" : KeyTable.Bindings.Count + " bindings")})");
-                KeyTableChanged?.Invoke(mode);
-            }
-            else if (game.Is(p, Inbound.GuideRecord))
-            {
-                var r = GuideRecordIn.Read(p.Reader());   // CSceneStateGame::OnGuideRecord (scenestategame.cpp:3878): CGuideManager::ReceiveStates
-                guide?.ReceiveStates(r);
-                var line = new System.Text.StringBuilder($"live: guide record {r.Steps.Count} step(s) bits 0x{r.Bits:x}");
-                for (int i = 0; i < r.Steps.Count; i++) line.Append(' ').Append(r.Steps[i].SaveId).Append(':').Append(r.Steps[i].Step);
-                GD.Print(line.ToString());
-            }
-            else if (game.Is(p, Inbound.Job))
-            {
-                var j = JobPacket.Read(p.Reader(), game.Profile);   // CSceneStateGame::OnJob (scenestategame.cpp:7449); no ExpectEnd: the client ignores trailing bytes
-                bool selfJob = j.ObjectId == selfObject;   // FindPCById: a PC not in the field yet drops the packet, as here
-                if (selfJob && j.Book != null)
-                {
-                    SkillBook = j.Book;
-                    // PC::GetJobGroupId / GetSubJob read the job system the book just went into (pc.cpp:1269-1277); the
-                    // NotifyStatusChanged(4) of modes 0/2/7 (:7463/:7485/:7506) is the HUD's redraw through Me.Changed
-                    Ms2.Ui.PlayerStateLive.ApplyJob(Me, j.Book, CaptionTables().Skills.Jobs);
-                    ListOwnBook(); SkillBookChanged?.Invoke(j.Mode);
-                }
-                if (selfJob && j.Mode == 2) MarkQuestAvailableDirty();   // NotifyChangeMyJob (scenestategame.cpp:7486): CQuestManager FUN_1416ca760
-                if (selfJob && j.Mode is 0 or 2 or 7) OwnJobChanged?.Invoke();
-                if (selfJob && j.Mode is 0 or 2 or 7) guide?.OnJobChanged(Me.User?.Job ?? 0);   // NotifyStatusChanged(4) with the sub job (scenestategame.cpp:7463/7485/7506)
-                if (selfJob && j.Mode == 3) ShowJobError(j.Error, j.ErrorValue);
-                // mode 2: the common resource's changeJobs effect on the PC, any PC the field has (scenestategame.cpp:7476-7481)
-                if (j.Mode == 2 && remote?.PlayJobChangeEffect(j.ObjectId) == true)
-                {
-                    if (selfJob) JobChangeEffects++;
-                    if (LiveCheck) GD.Print($"live: job change effect on object {j.ObjectId}");
-                }
-                GD.Print($"live: job mode {j.Mode} object {j.ObjectId}{(selfJob ? " SELF" : "")}" + (j.Book != null ? $" ({j.Book.Skills.Count} skills)" : j.Mode == 3 ? $" error {j.Error}" : ""));
-            }
-            else if (game.Is(p, Inbound.AttributePoint))
-            {
-                var m = AttributePointMessage.Read(p.Reader());   // OnAttributePoint (scenestategame.cpp:4270): the local player's CStatPointManager
-                if (m != null) Me.StatPoints.Apply(m);
-                GD.Print($"live: attribute points {m?.GetType().Name ?? "other mode"} (total {Me.StatPoints.Total}, used {Me.StatPoints.Used})");
-            }
-            else if (game.Is(p, Inbound.Achieve))
-            {
-                var m = AchieveMessage.Read(p.Reader());          // CAchieveManager::OnPacket (achievemanager.cpp:499, via networkservice.cpp:679)
-                bool refresh = m != null && Achieves.Apply(m);
-                if (refresh) AchievesChanged?.Invoke();
-                if (LiveCheck) GD.Print($"live: achieve {m?.GetType().Name ?? "other mode"} (tally {Achieves.Sum})");
-            }
-            else if (game.Is(p, Inbound.Mail))
-            {
-                var m = MailMessage.Read(p.Reader(), game.Profile);             // CSceneStateGame::OnMail (scenestategame.cpp:11496)
-                if (m != null) Mails.Apply(m, MailListOpen(), GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-                GD.Print($"live: mail {m?.GetType().Name ?? "other mode"} ({Mails.Mails.Count} mails, {Mails.Unread} unread)");
-            }
-            else if (game.Is(p, Inbound.Trade))
-            {
-                var m = TradeMessage.Read(p.Reader(), game.Profile);            // CTradeManagerEx::OnTrade (trademanagerex_1.cpp, @0x14185bd20)
-                if (m != null) Trades.OnTrade(m);
-                GD.Print($"live: trade code {m?.Code.ToString() ?? "?"}");
-            }
-            else if (game.Is(p, Inbound.BlackMarket))
-            {
-                var m = BlackMarketMessage.Read(p.Reader(), game.Profile);      // CBlackMarketMan::OnBlackMarket (networkservice.cpp:690, @0x140a20650)
-                BlackMarket.OnBlackMarket(m);
-                GD.Print($"live: black market mode {m.Mode} ({BlackMarket.OwnProducts.Count} own, {BlackMarket.SearchProducts.Count} found)");
-            }
-            else if (game.Is(p, Inbound.MesoMarket))
-            {
-                var r = p.Reader();
-                var m = MesoMarketMessage.Read(r, game.Profile);    // CMesoMarketMan::OnMesoMarket (networkservice.cpp:691, @0x140d6e490)
-                var book = MesoMarket;
-                book.OnMesoMarket(m);
-                string what = m switch
-                {
-                    MesoMarketMessage.Limits l => $"limits {l.Values}",
-                    MesoMarketMessage.Counts c => $"counts registered {c.RegisteredToday}, bought {c.BoughtThisMonth}",
-                    MesoMarketMessage.Result x => $"result {x.Code}",
-                    MesoMarketMessage.OwnRemoved x => $"own removed {x.Id} result {x.Code}",
-                    MesoMarketMessage.BuyResult x => $"buy {x.Id} result {x.Code}, bought {x.BoughtThisMonth}",
-                    _ => "",
-                };
-                GD.Print($"live: meso market mode {m.Mode} {what} ({book.OwnProducts.Count} own, {book.MarketProducts.Count} found), {r.Available} bytes left");
-            }
-            else if (game.Is(p, Inbound.Buddy))
-            {
-                var m = BuddyMessage.Read(p.Reader());            // CSceneStateGame::OnBuddy -> CBuddyManager::OnBuddy (buddymanager.cpp:95)
-                if (m != null) { Buddies.Apply(m); BuddyPacket?.Invoke(m); }
-#if MS2_TESTHOOKS
-                buddyPackets++;
-                if (CommunitySteps) buddySeen.Add(m?.Protocol ?? -1);
-#endif
-                if (LiveCheck) GD.Print($"live: buddy protocol {m?.Protocol.ToString() ?? "?"} ({Buddies.Count} entries, {Buddies.ReceivedCount} received, online {Buddies.OnlineCount}: {string.Join(",", Buddies.Buddies.Select(b => b.Name + "=" + b.Online))})");
-            }
-            else if (game.Is(p, Inbound.Club))
-            {
-                if (Clubs.FeatureEnabled())                                    // CClubClientManager::OnClub (clubcli.cpp:792): nothing is read with feature 0x56 off
-                {
-                    var m = Ms2.Net.Packets.ClubPacket.Read(p.Reader(), game.Profile);
-                    if (m == null || !Clubs.Apply(m)) ReadNotApplied("Club", m?.Mode ?? -1);   // only a mode outside the client switch (clubcli.cpp:792: 0-0x1e less 3, 0xb, 0xe) gets here
-                    if (LiveCheck) GD.Print($"live: club mode {m?.Mode.ToString() ?? "?"} ({Clubs.ClubCount} clubs, {Clubs.Clubs.Sum(x => x.MemberCount)} members, {Clubs.InviteCount} invites)");
-                }
-            }
-            else if (game.Is(p, Inbound.Guild))
-            {
-                var m = GuildMessage.Read(p.Reader(), game.Profile);            // CGuildManager::FUN_1413b6370 (guildmanager.cpp:301)
-                if (!Guilds.Apply(m)) ReadNotApplied("Guild", m.Type);   // only a type outside the client switch (guildmanager.cpp:301-420) gets here
-                RaiseGuildVsGameResult(m);
-                if (LiveCheck) GD.Print($"live: guild type 0x{m.Type:x2} (guild {Guilds.GuildId}, {Guilds.MyRequests.Count} mine, {Guilds.RequestsForGuild.Count} for the guild, {Guilds.SearchResults.Count} results)");
-            }
-            else if (game.Is(p, Inbound.Prestige))
-            {
-                var m = PrestigeMessage.Read(p.Reader());         // OnPrestige (scenestategame.cpp:8815); other kinds are dropped
-                // kind 2: FindPCById; the own PC's old level fills level 1 (:8856), then vfunc_140 (:8836). Other PCs'
-                // user blocks take it in the field tracker
-                bool ownLevel = m is PrestigeMessage.LevelUp up && up.ObjectId == selfObject && Me.User != null;
-                int ownOld = ownLevel ? Me.User.PrestigeLevel : 0;
-                if (m != null) Adventure.Apply(m, ownLevel ? Me.User.PrestigeLevel : null, MissionFeature());
-                if (ownLevel) Me.User.PrestigeLevel = ((PrestigeMessage.LevelUp)m).Value;
-                if (m is PrestigeMessage.LevelUp lu)
-                {
-                    // :8833-8849: the PC's old level, the new; on a rise EFFECT_ADVENTURE_LEVEL_UP on it or its ridee
-                    int? was = ownLevel ? ownOld : lu.ObjectId == selfObject ? null : remote?.AdventureLevelUp(lu.ObjectId, lu.Value);
-                    if (was is { } w && lu.Value > w) PlayPcEffect(lu.ObjectId, ownLevel, AdventureLevelUpEffectKey);
-                    if (ownLevel) OwnAdventureLevelChanged?.Invoke(ownOld, lu.Value);
-                }
-                if (m != null) PrestigeReceived?.Invoke(m);
-                if (LiveCheck) GD.Print($"live: prestige {m?.GetType().Name ?? "other kind"}");
-            }
-            else if (game.Is(p, Inbound.Lapenshard))
-            {
-                var m = LapenshardMessage.Read(p.Reader());        // OnLapenshard (scenestategame.cpp:8743); other modes are dropped
-                if (m != null) { Lapenshards.Apply(m); LapenshardReceived?.Invoke(m); }
-                GD.Print($"live: lapenshard {m?.GetType().Name ?? "other mode"} ({Lapenshards.Count} worn)");
-            }
-            else if (game.Is(p, Inbound.CharacterAbility))
-            {
-                var m = CharacterAbilityMessage.Read(p.Reader());  // CCharacterAbilityManager::OnCharacterAbility via DispatchPacket
-                var table = CharacterAbilityTable;
-                if (m != null && CharacterAbility.Apply(m, id => table == null || table.GetAbility(id) != null))
-                    CharacterAbilityReceived?.Invoke(m);
-                GD.Print($"live: character ability {m?.GetType().Name ?? "other mode"} ({CharacterAbility.Ids.Count} learned)");
-            }
-            else if (HandleOwnSkill(p)) { }
-            else if (HandleCombatEffect(p)) { }
-            else if (game.Is(p, Inbound.RegionSkill))
-            {
-                // OnRegionSkill (scenestategame.cpp:7718-7749): mode 0 adds the region skill object of the id, mode 1 removes
-                // it, mode 2 stops its loop effects. The ids serve mode 5's damage; the field's RegionSkills node draws the effects.
-                var m = Ms2.Net.Packets.RegionSkillMessage.Read(p.Reader());
-                if (m is Ms2.Net.Packets.RegionSkillMessage.Add add) regionSkills[m.Id] = (add.SkillId, add.Level);
-                // mode 1 leaves the id to the remote layer's drain (RegionSkillRemovedEvent), behind the damage packets that came
-                // before it (the client's packet switch runs them in order); with no remote layer it goes now
-                else if (m is Ms2.Net.Packets.RegionSkillMessage.Remove && remote == null) regionSkills.Remove(m.Id);
-                if (m != null) { LogRegionSkill(m); RegionSkillReceived?.Invoke(m); }
-                if (!LiveCheck) { }
-                else if (m is Ms2.Net.Packets.RegionSkillMessage.Add ra) GD.Print($"live: region {ra.Id} add, skill {ra.SkillId} level {ra.Level}, owner {ra.OwnerId}, {ra.Points.Length} point(s), first {(ra.Points.Length > 0 ? ra.Points[0] : default)}");
-                else if (m != null) GD.Print($"live: region {m.Id} {m.GetType().Name}");
-            }
-            else if (game.Is(p, Inbound.FieldProperty))
-            {
-                var fp = Ms2.Net.Packets.FieldPropertyMessage.Read(p.Reader(), game.Profile);
-                FieldProperties.Apply(fp);   // OnFieldProperty (scenestategame.cpp:3895)
-                if (fp is Ms2.Net.Packets.FieldPropertyMessage.Add { Property.Kind: var k } && !Ms2.Ui.Hud.FieldProperties.Applies(k)) ReadNotApplied("FieldProperty", k);
-                else if (fp is Ms2.Net.Packets.FieldPropertyMessage.List l)
-                    foreach (var x in l.Properties) if (!Ms2.Ui.Hud.FieldProperties.Applies(x.Kind)) ReadNotApplied("FieldProperty", x.Kind);
-            }
-            else if (game.Is(p, Inbound.FieldEntrance))
-                OnFieldEntrance(Ms2.Net.Packets.FieldEntrance.Read(p.Reader()));   // OnFieldEntrance (scenestategame.cpp:2366)
-            else if (game.Is(p, Inbound.Pvp))
-                OnPvp(Ms2.Net.Packets.PvpMessage.Read(p.Reader(), game.Profile));   // OnPvp (scenestategame.cpp:4986)
-            else if (game.Is(p, Inbound.TeamPvp))
-                OnTeamPvp(Ms2.Net.Packets.TeamPvpMessage.Read(p.Reader()));   // UIPvPGuildTeamDialog::vfunc_79 (uipvpguildteamdialog.cpp:230)
-            else if (game.Is(p, Inbound.PlayerKillNotice))
-            {
-                var kn = Ms2.Net.Packets.PlayerKillNotice.Read(p.Reader());   // OnPlayerKillNotice (scenestategame.cpp:4344)
-                if (LiveCheck) GD.Print($"live: kill notice mode {kn.Mode} {kn.Killer} {kn.Victim}");
-                PlayerKillNoticeReceived?.Invoke(kn);
-            }
-            else if (game.Is(p, Inbound.DungeonMatch))
-            {
-                var dm = Ms2.Net.Packets.DungeonMatchError.Read(p.Reader());   // OnDungeonMatch (scenestategame.cpp:5184): mode 0 only
-                if (dm != null) { GD.Print($"live: dungeon match error {dm.Error} ({dm.Param}, {dm.Name})"); DungeonMatchErrorReceived?.Invoke(dm); }
-            }
-            else if (game.Is(p, Inbound.DungeonHelp))
-            {
-                if (Ms2.Net.Packets.DungeonHelpMessage.Read(p.Reader()) is { } dh) DungeonHelpReceived?.Invoke(dh);   // uimessenger.cpp:3003
-            }
-            else if (game.Is(p, Inbound.DungeonWaiting))
-            {
-                var dw = Ms2.Net.Packets.DungeonWaiting.Read(p.Reader());   // UIDungeonLobby::OnRoomPacket (uidungeonlobby.cpp:68)
-                GD.Print($"live: dungeon waiting room {dw.RoomId} size {dw.Size}");
-                DungeonWaitingReceived?.Invoke(dw);
-            }
-            else if (game.Is(p, Inbound.ShadowExpedition))
-            {
-                var se = Ms2.Net.Packets.FieldGameScoreBoardPacket.Read(p.Reader());   // FieldGameScoreBoardCli::FUN_140f9c300 (uishadowexpeditionbossbar.cpp)
-                GD.Print($"live: shadow expedition type {se.Type} mode {se.Mode} {se.Cur}/{se.Max}");
-                ShadowExpeditionReceived?.Invoke(se);
-            }
-            else if (game.Is(p, Inbound.DarkStream))
-            {
-                var ds = Ms2.Net.Packets.DarkStreamPacket.Read(p.Reader());   // CSceneStateGame::OnDarkStream (@0x141734ca0, scenestategame.cpp:8120)
-                GD.Print($"live: dark stream mode {ds.Mode} score {ds.Score} result {(ds.Result == null ? "none" : $"{ds.Result.Value0},{ds.Result.Value1},{ds.Result.Value2},{ds.Result.Value3},{ds.Result.Value4} items {ds.Result.Items.Count}")}");
-                DarkStreamReceived?.Invoke(ds);
-            }
-            else if (game.Is(p, Inbound.DungeonReward))
-            {
-                var dr = Ms2.Net.Packets.DungeonRewardPacket.Read(p.Reader());   // UIDungeonRewardDialog::OnPacket (uidungeonrewarddialog.cpp:386)
-                GD.Print($"live: dungeon reward mode {dr.Mode} win {dr.Win} room {dr.RoomId} meso {dr.Main.GetMeso()}+{dr.Bonus.GetMeso()} exp {dr.Main.GetExp()}+{dr.Bonus.GetExp()} items {dr.Main.Items.Count}+{dr.Bonus.Items.Count}");   // main+bonus: the window adds the bonus after its two timers (FUN_140e23690)
-                DungeonRewardReceived?.Invoke(dr);
-            }
-            else if (game.Is(p, Inbound.RoomDungeon))
-                OnRoomDungeon(Ms2.Net.Packets.RoomDungeonReply.Read(p.Reader(), game.Profile));   // OnRoomDungeon (scenestategame.cpp:4531)
-            else if (game.Is(p, Inbound.WorldShareInfo))
-            {
-                // OnWorldShareInfo (scenestategame.cpp:9756-9784): mode 0's npc goes to the HUD's boss notice (its checks and
-                // UISidePopupTalk); any other mode does nothing
-                var w = Ms2.Net.Packets.WorldShareInfo.Read(p.Reader());
-                WorldShareInfoNotice = null;
-                if (w.Mode == 0) WorldShareInfoReceived?.Invoke(w.Npc);
-                string applied = w.Mode != 0 ? "nothing" : WorldShareInfoReceived == null ? "no HUD" : WorldShareInfoNotice ?? "to the HUD";
-                if (LiveCheck) GD.Print($"live: world share info mode {w.Mode} npc {w.Npc.NpcId} field {w.Npc.FieldId}: {applied}");
-            }
-            else if (game.Is(p, Inbound.Worldmap))
-            {
-                // UIWorldMapDialog::vfunc_79: mode 0 the icons (OnIconPacket), mode 1 the hot spot ranks (OnAdditionalInfoPacket)
-                var w = Ms2.Net.Packets.Worldmap.Read(p.Reader());
-                if (LiveCheck)
-                    GD.Print($"live: worldmap mode {w.Mode} npcs {w.Npcs?.Count ?? 0} extra {w.Extra?.Count ?? 0} ranks {w.Additional?.Count ?? -1}: {(WorldmapReceived != null ? "to the world map" : "no world map")}");
-                WorldmapReceived?.Invoke(w);
-            }
-            else if (game.Is(p, Inbound.MoveEventField))
-            {
-                // UIWorldMapDialog::vfunc_79 (uiworldmapdialog.cpp:413-420): mode 0 notice 0xa1, mode 1 notice 0xa4, while the map is open
-                var m = Ms2.Net.Packets.MoveEventField.Read(p.Reader());
-                if (LiveCheck) GD.Print($"live: move event field mode {m.Mode}: {(MoveEventFieldReceived != null ? "to the world map" : "no world map")}");
-                MoveEventFieldReceived?.Invoke(m.Mode);
-            }
-            else if (game.Is(p, Inbound.BannerList))
-                AdBanners.Apply(Ms2.Net.Packets.BannerList.Read(p.Reader()));   // CAdBannerManagerCli::OnBannerList (adbannermanagercli.cpp:31): read by Merat Market, Cash Shop, AdPushLimited, and Title/BannerAdvertising
-            else if (game.Is(p, Inbound.ServerList)) { }   // the server list sent again after the field entry: CSceneStateGame::OnPacket has no case for it (only CSceneStateLogin::OnPacket reads it, scenestatelogin.cpp:117), so the client drops it unread
-            else if (game.Is(p, Inbound.World)) { }   // CSceneStateGame::OnWorld (scenestategame.cpp:3883) reads no field: it sets WorldService m_2bc = 1 (worldservice_1.cpp:459), which no port code reads
-            else if (game.Is(p, Inbound.Wedding))
-                OnWeddingPacket(p);   // WeddingManager::OnPacket (weddingmanager.cpp:198)
-            else if (game.Is(p, Inbound.StoryBook))
-                OnStoryBook(p);   // UICartoonDialog::OnBookPacket (uicameraeditdialog.cpp:724), the handler its ctor registers
-            else if (game.Is(p, Inbound.BirthdayCard))
-                OnBirthdayCard(p);   // CSceneStateGame::OnBirthdayCard (scenestategame.cpp:6683)
-            else if (game.Is(p, Inbound.SuperWorldChat))
-                OnSuperWorldChat(p);   // CNetworkService::FUN_14153f8c0 (networkservice.cpp:1204)
-            else if (game.Is(p, Inbound.FieldBanner))
-                OnFieldBanner(p);      // WorldService::FUN_141bd9c20 (worldservice_1.cpp:8622)
-            else if (game.Is(p, Inbound.WeddingBillboard))
-                OnWeddingBillboard(p);   // UIWeddingBillboardDialog's raw handler (uiweddingbillboarddialog.cpp, FUN_140fc3300)
-            else if (game.Is(p, Inbound.UgcItemTitle)) OnUgcItemTitle(p);
-            else if (game.Is(p, Inbound.PlayInstrument)) OnPlayInstrument(p);
-            else if (game.Is(p, Inbound.Survival))
-                OnSurvival(p);   // CMapleSurvivalManager::OnPacket (the restored client's maplesurvival.cpp:520)
-            else if (game.Is(p, Inbound.SurvivalEvent))
-                OnSurvivalEvent(p);   // CSurvivalStormManager::OnPacket (the restored client's maplesurvival.cpp:687)
-            else if (game.Is(p, Inbound.DailyReset))
-            {
-                Quests.ResetRefreshCount();     // CQuestManager::ResetRefreshCount (questmanager_2.cpp:362)
-                DailyReset?.Invoke();           // UIDailyMissionDialog FUN_140bfff90 (uidailymissiondialog.cpp:116)
-                if (LiveCheck) GD.Print("live: daily reset");
-            }
-            else if (game.Is(p, Inbound.Mentoring))
-            {
-                var m = Ms2.Net.Packets.MentoringPacket.Read(p.Reader());   // CMentoringManager::OnPacket (mentoringmanager.cpp:255)
-                Mentoring.OnPacket(m);
-                MentoringReceived?.Invoke(m.Mode);  // UIMentoringDialog::OnPacket (@0x140e5f330), registered after the manager's handler
-                if (LiveCheck) GD.Print($"live: mentoring mode {m.Mode} (mentors {Mentoring.Mentors.Count}, mentees {Mentoring.Mentees.Count}, attend {Mentoring.AttendValue}, counts {Mentoring.CountA}/{Mentoring.CountB})");
-            }
-            else if (game.Is(p, Inbound.LegionBattle))
-            {
-                var lb = Ms2.Net.Packets.LegionBattle.Read(p.Reader());   // CSceneStateGame::OnLegionBattle (scenestategame.cpp:8480-8507)
-                SpawnGuarantees.Apply(lb);
-                if (LiveCheck) GD.Print($"live: legion battle mode {lb.Mode} rows {lb.Rows.Count} removed {lb.RemovedFieldId} (guarantees {SpawnGuarantees.Count})");
-            }
-            else if (game.Is(p, Inbound.InGameRank))
-            {
-                var rank = Ms2.Net.Packets.InGameRankAnswer.Read(p.Reader());
-                GameRanking.OnPacket(rank);   // CGameRankingCli::OnPacket (gamerankingcli.cpp:350)
-                if (LiveCheck) GD.Print($"live: in-game rank mode {rank.Mode} (personal {GameRanking.PersonalLifetimeSeconds}s, board {GameRanking.BoardLifetimeMinutes}m)");
-            }
-            else if (game.Is(p, Inbound.PremiumClub))
-                OnPremiumClub(Ms2.Net.Packets.PremiumClub.Read(p.Reader(), game.Profile));   // OnPremiumClub (scenestategame.cpp:8426)
-            else if (game.Is(p, Inbound.SetPcBang))
-                OnSetPcBang(Ms2.Net.Packets.SetPcBang.Read(p.Reader()));   // OnSetPcbang (scenestategame.cpp:7952)
-            else if (game.Is(p, Inbound.PcBangBonus))
-                OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader(), game.Profile));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
-            else if (game.Is(p, Inbound.Cash))
-                OnCash(Ms2.Net.Packets.CashPacket.Read(p.Reader()));   // CCashMarketMan::OnCash (cashinventorybag.cpp:304)
-            else if (game.Is(p, Inbound.SmartRecommendBilling))
-                OnSmartRecommendBilling(Ms2.Net.Packets.SmartRecommendBillingReply.Read(p.Reader()));   // UISmartRecommendBillingDialog::vfunc_79 (uismartrecommendbillingdialog.cpp:145)
-            else if (game.Is(p, Inbound.SteamCashShop))
-            {
-                // SteamCashShop (networkservice.cpp:703): the platform's own layout
-                if (game.Profile.IsGms2) OnNexonCash(Ms2.Net.Packets.NexonCashMessage.Read(p.Reader()));
-                else OnSteamCashShop(Ms2.Net.Packets.SteamCashShop.Read(p.Reader()));
-            }
-            else if (game.Is(p, Inbound.ResponsePet))
-                OnResponsePet(p);   // CPetManager::OnResponsePet (petmanager.cpp:722): the summon modes; the pet window's modes are read and left
-            else if (game.Is(p, Inbound.FunctionCube))
-                OnFunctionCube(p);
-            else if (game.Is(p, Inbound.FurnishingInventory))
-                Furnishing.Apply(Ms2.Net.Packets.FurnishingInventory.Read(p.Reader(), game.Profile));   // OnFurnishingInventory (scenestategame.cpp:9373): the cube stock the palette counts
-            else if (game.Is(p, Inbound.FurnishingStorage))
-                OnFurnishingStorage(Ms2.Net.Packets.FurnishingStorage.Read(p.Reader(), game.Profile));
-            else if (game.Is(p, Inbound.Vibrate))
-            {
-                var v = Ms2.Net.Packets.Vibrate.Read(p.Reader(), game.Profile);   // OnVibrate (scenestategame.cpp:5981)
-                var level = v.Mode is 0 or 1 ? SkillRows?.Invoke((uint)v.SkillId)?.GetLevelData(v.Level) : null;
-                var (offence, force, tags) = FieldVibrates.Attack(v, level);
-                var outcome = Vibrates.Apply(v, offence, (uint)ServerTick, force, tags);
-                if (LogPackets) GD.Print($"live: Vibrate mode {v.Mode} '{v.Entity}' skill {v.SkillId}/{v.Level}: {outcome}");
-            }
-            else if (game.Is(p, Inbound.HideVibrate))
-                Vibrates.Hide(Ms2.Net.Packets.VibrateName.Read(p.Reader()), (uint)ServerTick);   // OnHideVibrate (scenestategame.cpp:6018)
-            else if (game.Is(p, Inbound.ShowVibrate))
-                Vibrates.Show(Ms2.Net.Packets.VibrateName.Read(p.Reader()));   // OnShowVibrate (scenestategame.cpp:6026)
-            else if (game.Is(p, Inbound.SkillDamage))
-            {
-                // The records that hit the own player; MasteryEvents applies the client's mode drops (3 needs its PC, 5 its
-                // region skill object). One event per target record (MyPC::vfunc_113 posts each).
-                var d = SkillDamage.Read(p.Reader(), game.Profile);
-                // OnRegionSkillDamage's region hit effect, here in packet order: the remote layer's queue takes only damage
-                // with targets, and is drained after the region's remove when both came in one read
-                if (d.Mode == 5 && d.Raw == null)
-                {
-                    var hit = FieldEffects?.PlayHit(d.RegionId);
-                    if (LiveCheck) GD.Print($"live: region {d.RegionId} damage, {d.Targets.Count} target(s) [{string.Join(' ', d.Targets.Select(t => $"{t.TargetId}:{t.Hits.Length}"))}] owner {d.OwnerId} attack {d.AttackPoint}, hit effect {hit ?? "no field"}");
-                }
-                // mode 3's caster test is PCBase (players, npcs and pets; the tracker keeps the first two, and a pet
-                // is a PCBase in the client, so a pet's DoT on the own player cancels there but not here yet)
-                // a mode 5 packet ends at a target npc with property tag 0x1d and no anchors (scenestategame.cpp:7793-7820): no
-                // vfunc_35 and no vfunc_113 for it or any target after it
-                int reached = remote?.RecordsReached(d) ?? d.Targets.Count;
-                foreach (var total in Ms2.Ui.Hud.MasteryEvents.SelfRecords(d, selfObject,
-                             id => remote?.Tracker.HasObject(id) ?? (id == selfObject),
-                             id => remote?.Tracker.HasObject(id) ?? (id == selfObject), regionSkills.ContainsKey, reached))
-                {
-                    MarkCombatNow();
-                    SelfDamaged?.Invoke(total);
-                }
-                if (d.OwnerId == selfObject && selfObject != 0)
-                {
-                    for (int ti = 0; ti < reached; ti++)
-                        if (d.Targets[ti].TargetId != selfObject) { MarkCombatNow(); break; }
-                }
-                ReactToHits(d);   // PC::vfunc_33 and vfunc_35 on the own PC (LiveSession.Hits.cs)
-                // CSceneStateGame::FUN_14171e860 (scenestategame.cpp:7127-7143), mode 7: the own pc lets go of the grabber
-                if (d.Mode == 7 && d.Released != null && d.Released.Contains(selfObject) && player != null)
-                {
-                    bool released = player.GrabRelease(d.TargetId);
-                    if (LiveCheck) GD.Print($"live: mode 7 of {d.TargetId} names the own player: {(released ? "grab released" : "not held by it")}");
-                }
-                // PCBase::vfunc_113 (RecordDamage) at the end of the hit object's vfunc_33/34/35, for every record
-                BattleRecords.Record(d, objectInField ??= ObjectInField, objectInField, isRegionSkill ??= regionSkills.ContainsKey, reached);
-            }
-            else if (game.Is(p, Inbound.Mastery))
-            {
-                var m = MasteryMessage.Read(p.Reader());          // CSceneStateGame::OnMastery (scenestategame.cpp:3920)
-                if (m != null && Me.User != null)                 // only with a local player
-                {
-                    if (!Mastery.Loaded) Mastery.Load(Me.User.Mastery);
-                    uint gain = 0; int oldGrade = 0; bool up = false;
-                    if (m is MasteryMessage.ExpChanged e)
-                    {
-                        var table = MasteryTable ?? Ms2.Ui.Items.MasteryRecipeTable.Empty;
-                        (gain, oldGrade, up) = Mastery.SetExp(e.Type, e.Exp, table.Grade);
-                        if (Me.User.Mastery is { } mx && (uint)e.Type < mx.Length) mx[e.Type] = e.Exp;
-                    }
-                    else if (m is MasteryMessage.RewardReceived r) Mastery.MarkReceived(r.RewardId);
-                    MasteryReceived?.Invoke(m, gain, oldGrade, up);
-                }
-                if (LiveCheck) GD.Print($"live: mastery {m?.GetType().Name ?? "other mode"}");
-            }
-            else if (game.Is(p, Inbound.Fishing))
-                OnFishing(p.Reader());   // feature 0xb, then every mode (LiveSession.Fishing.cs); the book keeps modes 7 and 8
-            else if (game.Is(p, Inbound.StateFishingData))
-                OnStateFishingData(StateFishingDataPacket.Read(p.Reader()));   // OnStateFishingData (scenestategame.cpp:8510)
-            else if (game.Is(p, Inbound.Breakable))
-                Breakables.Apply(BreakableUpdate.Read(p.Reader()));     // OnBreakable (scenestategame.cpp:3667)
-            else if (game.Is(p, Inbound.Liftable))
-                Liftables.Apply(LiftableUpdate.Read(p.Reader()));       // OnLiftable (scenestategame.cpp:11941)
-            else if (game.Is(p, Inbound.MassiveEvent))
-                MassiveEventReceived?.Invoke(MassiveEventMessage.Read(p.Reader()));     // OnMassiveEvent (scenestategame.cpp:3858): the pane 0x4e4c reads it
-            else if (game.Is(p, Inbound.RoomTimer))
-                RoomTimerReceived?.Invoke(RoomTimerMessage.Read(p.Reader()));     // RoomTimerManager::Dispatch (scenestategame.cpp:1574)
-            else if (game.Is(p, Inbound.MinimapPing))
-                MinimapPinged?.Invoke(MinimapPingMessage.Read(p.Reader()));     // OnMinimapPing (scenestategame.cpp:6806)
-            else if (game.Is(p, Inbound.UserEnv))
-            {
-                var m = UserEnvMessage.Read(p.Reader());          // OnUserEnv (scenestategame.cpp:4414); the other modes are not kept
-                if (m is UserEnvMessage.Collection c) { CollectionGrades = c.Grades; CollectionChanged?.Invoke(); }
-                else if (m != null)
-                {
-                    Me.Apply(m);
-                    if (m is UserEnvMessage.TitleChanged tc && tc.ObjectId != Me.ObjectId)
-                    {
-                        // mode 1 on another PC: FindPCById, else nothing (scenestategame.cpp:4416-4421)
-                        bool tagged = remote != null && remote.SetTitle(tc.ObjectId, tc.Title);
-                        if (LiveCheck) GD.Print($"live: title {tc.Title} on player {tc.ObjectId}: {(tagged ? $"tag '{remote.ShownName(tc.ObjectId)}'" : "not here")}");
-                    }
-                    if (m is UserEnvMessage.TitleAdded ta) TitleAdded?.Invoke(ta.Id);   // mode 0: the reward notify's title toast (:4424-4433)
-                    Mastery.SeparateOtherHomes = game.Profile.IsGms2;
-                    if (Mastery.Apply(m)) MasteryEnvChanged?.Invoke();
-                    if (Fame.Apply(m) is var fame && fame != Ms2.Ui.FameBook.Change.None)    // modes 0xa-0xd
-                    {
-                        if (LiveCheck)
-                            GD.Print($"live: fame {fame}: points {string.Join(",", Fame.Points.Select(kv => $"{kv.Key}={kv.Value}"))}, log {Fame.Log.Count()}");
-                        FameChanged?.Invoke(fame);
-                    }
-                }
-                GD.Print($"live: user env {m?.GetType().Name ?? "other mode"} ({Me.Titles.Count} titles)");
-            }
-            else if (game.Is(p, Inbound.HomeCommand))
-            {
-                var m = HomeCommend.Read(p.Reader());             // OnHomeCommand (scenestategame.cpp:7975) mode 1
-                if (m != null) Me.Apply(m);
-                var vt = m == null ? HomeCommandVoteTime.Read(p.Reader()) : null;      // modes 0 / 2: the own last home vote
-                Housing.Apply(vt, accountId);
-                GD.Print($"live: home command {(m != null ? $"score {m.Point} object {m.ObjectId}" : vt != null ? $"vote time {vt.Time} account {vt.AccountId}" : "other mode")}");
-            }
-            else if (game.Is(p, Inbound.Ugc))
-            {
-                switch (UgcMessage.Read(p.Reader(), game.Profile))
-                {
-                    case UgcProfileImage pi: OnProfileImage(pi); break;
-                    case UgcSetMode sm: ProfileImageService.Images.Mode = sm.Value; GD.Print($"live: ugc mode {sm.Value}"); break;
-                    case UgcItemLookChanged il: OnUgcItemLook(il); break;
-                    case UgcBlueprintLookChanged bl: OnUgcBlueprintLook(bl); break;
-                    case UgcUploadError ue: GD.Print($"live: ugc upload error kind {ue.Kind} err 0x{ue.Error:x2}"); UgcUploadAnswer?.Invoke(ue); break;
-                    case UgcUploadAccepted ua: GD.Print($"live: ugc upload accepted kind {ua.Kind} uid {ua.Uid}"); UgcUploadAnswer?.Invoke(ua); break;
-                    case UgcUploadPath up: GD.Print($"live: ugc upload stored kind {up.Kind} uid {up.Uid} path {up.Path}"); UgcUploadAnswer?.Invoke(up); break;
-                    case UgcGetCostTable ct:
-                        MeratHeld.CostTable.Clear();
-                        foreach (var kv in ct.Steps) MeratHeld.CostTable[kv.Key] = kv.Value;
-                        break;
-                    case var bm when bm is UgcBannersLoaded or UgcBannerRegistration or UgcReserveBannerList or UgcReserveBannersConfirmed or UgcBannerPreReserve:
-                        UgcBannerMessage?.Invoke(bm); break;
-                    case var other: GD.Print($"live: ugc mode 0x{other.Mode:x2} (not read)"); break;
-                }
-            }
-            else if (game.Is(p, Inbound.ProxyGameObj))
-            {
-                var proxy = ProxyGameObj.Read(p.Reader());
-                Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
-                KeepPlayerProxy(proxy);
-                KeepPetProxy(proxy);
-            }
-            else if (game.Is(p, Inbound.SkillPoint))
-            {
-                SkillPoints.Apply(SkillPointPacket.Read(p.Reader(), game.Profile));   // CSceneStateGame::OnSkillPoint (scenestategame.cpp:4241)
-                SkillPointsChanged?.Invoke();
-                GD.Print($"live: skill points rank 1 {SkillPoints.RankTotal(1)} rank 2 {SkillPoints.RankTotal(2)} extra {SkillPoints.Extra}");
-            }
-            else if (game.Is(p, Inbound.CheckCharNameResult))
-            {
-                var m = CheckCharNameResult.Read(p.Reader());
-                GD.Print($"live: char name check: used {m.Used}, item {m.ItemUid}");
-                CharNameChecked?.Invoke(m);
-            }
-            else if (game.Is(p, Inbound.SkillMacro))
-            {
-                var m = SkillMacroPacket.Read(p.Reader());      // CSceneStateGame::OnSkillMacro @0x141737d60
-                GD.Print($"live: skill macro mode {m.Mode} ({m.Tabs.Count} tabs)");
-                if (m.Mode == 2) CompactConfigs = m.Tabs;       // CSkillSystem::FUN_141767ae0
-                else if (m.Mode == 0) SkillMacro?.Invoke(m);    // the open window's vfunc_79
-            }
-            else if (game.Is(p, Inbound.SkillBookTree))
-            {
-                var t = SkillBookTreePacket.Read(p.Reader(), game.Profile);   // UISkillBookTreeDialog::vfunc_79 (uiskillbookautodistributedialog.cpp:1962)
-                GD.Print($"live: skill book tree mode {t.Mode} ({t.Tabs.Count} tabs)");
-                SkillBookTree?.Invoke(t);
-            }
-            else if (game.Is(p, Inbound.FieldPortal)) OnFieldPortal(FieldPortalMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.InteractObject)) OnInteractObject(InteractObjectMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.InteractNpc)) OnInteractNpc(InteractNpcMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.GameEvent))
-            {
-                var ge = GameEventMessage.Read(p.Reader(), game.Profile.IsGms2);
-                OnGameEvent(ge);
-                ReactorRules.Apply(ge);   // GameEventManagerCli's reactor context (CGameRule)
-                TreeWaterings.Apply(ge);  // and its tree watering context (GameEventTreeWatering)
-                TrafficOptimizer.Apply(ge);   // GameEventTrafficOptimizerCli::OnStart / vfunc_6
-                ConstructShowItems.Apply(ge);   // GameEventConstructShowItem::OnStart / vfunc_6
-            }
-            else if (game.Is(p, Inbound.GameEventUserValue)) UserValues.Apply(GameEventUserValueMessage.Read(p.Reader()));   // FUN_140930fe0 @0x140930fe0
-            else if (game.Is(p, Inbound.Attendance)) OnAttendance(AttendanceMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.BonusGame)) { if (RouletteMessage.Read(p.Reader()) is { } rm) RouletteReceived?.Invoke(rm, Roulette.Apply(rm)); }   // UIRouletteDialog::OnRoulettePacket @0x141ac5e70
-            else if (game.Is(p, Inbound.Gamble)) GambleReceived?.Invoke(GambleMessage.Read(p.Reader()));   // UIGambleDialog vfunc_79 @0x1419354f0
-            else if (game.Is(p, Inbound.EventReward)) { EventRewardReceived?.Invoke(EventRewardMessage.Read(p.Reader())); if (EventRewardGrant.Read(p.Reader()) is { } grant) EventRewardGranted?.Invoke(grant); if (BingoStateMessage.Read(p.Reader()) is { } bingo) BingoStateReceived?.Invoke(bingo); if (BurningLevelups.Held.Count > 0 && BurningLevelupReply.Read(p.Reader()) is { } burning) BurningLevelupReplied?.Invoke(burning); }   // FUN_140e47f10 @0x140e47f10
-            else if (game.Is(p, Inbound.Reactor)) OnReactor(ReactorMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.TreeWatering)) OnTreeWatering(TreeWateringMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.ResponseCube)) OnResponseCube(p);
-            else if (game.Is(p, Inbound.HomeBank)) OnHomeBank(HomeServiceUsed.Read(p.Reader()));
-            else if (game.Is(p, Inbound.HomeDoctor)) OnHomeDoctor(HomeServiceUsed.Read(p.Reader()));
-            else if (game.Is(p, Inbound.LoadCubes)) OnLoadCubes(p);
-            else if (game.Is(p, Inbound.LoadUgcMap)) OnLoadUgcMap(p);
-            else if (game.Is(p, Inbound.SetCraftMode)) OnSetCraftMode(SetCraftMode.Read(p.Reader()));
-            else if (game.Is(p, Inbound.GuideObject)) { var go = GuideObjectMessage.Read(p.Reader(), game.Profile); if (go != null) OnGuideObject(go); }
-            else if (game.Is(p, Inbound.Emote)) OnEmote(EmoteMessage.Read(p.Reader(), game.Profile));
-            else if (game.Is(p, Inbound.ChatStamp)) OnChatStamp(ChatStampMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.GameToLogin)) OnGameToLogin(GameToLogin.Read(p.Reader()));
-            else if (game.Is(p, Inbound.GameToGame)) OnGameToGame(GameToGame.Read(p.Reader()));
-            else if (game.Is(p, Inbound.DynamicChannel)) OnDynamicChannel(DynamicChannelMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.Extension)) OnExtension(p);
-            else if (game.Is(p, Inbound.Gvg)) OnGvg(p);
-            else if (HandleSessionPacket(p)) { }
-            else if (game.Is(p, Inbound.Reconnect) || game.Is(p, Inbound.ReconnectUnk) || game.Is(p, Inbound.FinalizeReconnect)) { }   // handled on the session's network loop
-            else if (game.Is(p, Inbound.EnterUgcMap))
-            {
-                var m = EnterUgcMapMessage.Read(p.Reader());
-                GD.Print($"live: EnterUgcMap mode {m.Mode}");
-                PortalAction.OnEnterUgcMap(m);
-            }
-            else if (game.Is(p, Inbound.GlobalFactor))
-            {
-                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once
-                if (first) DataCache.SetQuestRates(Factors.QuestRates);   // QuestDataTable::FUN_14074ee30: the quests' exp and meso
-                GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
-            }
-            else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)
-            {
-                // the extended dialect's recharge refund; a malformed body is ignored (the other 0xE000-0xE00E packets fall to the quiet branch below)
-                if (Ms2.Net.Packets.RechargeRefund.TryRead(p.Body, out var refund)) Cooltimes.Refund(refund);
-            }
-            else if (p.Opcode == Ms2.Net.Packets.DialectExtension.FieldRewardsOp && game.Profile.ExtendedValues)
-            {
-                if (Ms2.Net.Packets.FieldRewardMessage.TryRead(p.Body, out var rewards)) FieldRewards.Apply(rewards);
-            }
+            else if (HandleFieldUsers(p)) { }
+            else if (HandleOwnGains(p)) { }
+            else if (HandlePurseAndGames(p)) { }
+            else if (HandleShopsAndQuests(p)) { }
+            else if (HandlePartyAndItems(p)) { }
+            else if (HandleChatAndStates(p)) { }
+            else if (HandleHomeAndRide(p)) { }
+            else if (HandleRecordsAndMarkets(p)) { }
+            else if (HandleSkillsAndDungeons(p)) { }
+            else if (HandleServicesAndPets(p)) { }
+            else if (HandleDamageAndWork(p)) { }
+            else if (HandleListsAndCubes(p)) { }
             else
             {
                 UnhandledOpcodes?.Add(p.Opcode);
@@ -5495,6 +4147,1453 @@ public partial class LiveSession : Node
             }
         }
         catch (Exception ex) { PacketFault(p, game?.Profile, ex); }
+    }
+
+    /// <summary>Users and items of the field: the user list, the own character at its entry, drops and pickups. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleFieldUsers(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.FieldAddUser))
+        {
+            var u = FieldAddUser.Read(p.Reader(), game.Profile);
+            bool self = u.User.CharacterId == entry.Enter.CharacterId;
+            if (self)
+            {
+                AutoEquip.ResetAutoEquip();   // the new MyPC (scenestategame.cpp:11123)
+                OwnKept.Clear();              // its kept cast records (PCBase m_unk_8e8) start empty (:11119)
+                ResetOwnGems();               // and wears no gem effect yet (the transparency slots, the tag skin)
+                SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
+                selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); ProfileImageService.ProductIcons.AskWorn(Me); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
+                NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load
+                // Record selfAddAt before CubeCraft.Set so pre-bind OnSetCraftMode and spawn-in-cube-mode reads see the
+                // unsnapped spawn position (client sets position at scenestategame.cpp:11146-11181 before vfunc_135 at
+                // :11192, though SetMyPC is in OnObjectCreated at :11214).
+                selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
+                CubeCraft.ConstructionUnlockOnEnter ??= ConstructionUnlockOnEnter;
+                CubeCraft.CraftChanged ??= SyncCarriedModel;
+                if (u.CubeMode != 0) EnsureCubeLocks();
+                CubeCraft.NewPc(); if (CubeCraft.Set(u.CubeMode, u.CraftMode, u.CubeItem, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);
+                BuildGuidesAfterMode(u.CubeMode, u.CraftMode);
+                PrepareOwnAddUserRide(u);   // OnAddUser's ride block (scenestategame.cpp:11200-11213)
+                bindPending = true; TryBindPlayer();   // OnAddUser builds the MyPC
+                // NotifyCompleteMyPC: CQuestManager FUN_1416ca7a0 (questmanager_2.cpp:749) once the own PC is in (MyPC::vfunc_10,
+                // mypc.cpp:1004); the field answer comes before it, when the level every start check reads is not known yet
+                MarkQuestAvailableDirty();
+                RecountQuestProgress(true);   // MyPC::vfunc_10 (mypc.cpp:1006): UpdateQuestProgress(1)
+                // a new MyPC holds nothing; PC::vfunc_12 (pc.cpp:853-855) holds the AddUser i32 (scenestategame.cpp:11218)
+                HeldItem.Release();
+                HeldItem.AddUser(u.HeldObject, ItemExists?.Invoke(u.HeldObject) ?? true);
+            }
+            if (self)
+            {
+                if (LiveCheck) GD.Print($"live: own buff list cleared by the own FieldAddUser, {u.Buffs.Count} listed");
+                OwnBuff(null);
+                foreach (var b in u.Buffs) OwnBuff(BuffPacket.FromAdd(b) with { FromList = true });
+            }
+            if (self) AddOwnSkins(u);
+            if (self && u.Book != null) { SkillBook = u.Book; ListOwnBook(); SkillBookChanged?.Invoke(-1); }
+            Mentoring.AddUser(u.ObjectId, u.User.MentorRole);   // PC::FUN_14165ffc0(proxy.m_180), scenestategame.cpp:11155, before OnObjectCreated (:11214)
+            if (self) OwnPcCreated?.Invoke();
+            if (self || LiveCheck) GD.Print($"live: FieldAddUser object {u.ObjectId} {(self ? "SELF" : "other")} char {u.User.CharacterId} '{u.User.Name}' pos {u.Position}");
+        }
+        else if (game.Is(p, Inbound.FieldRemoveUser))
+        {
+            var removed = FieldRemoveUser.Read(p.Reader());
+            WaterGunInfos.Remove(removed.ObjectId);
+            Cinematic.RemoveGameObject(removed.ObjectId);
+            if (removed.ObjectId == selfObject && selfObject > 0) OwnPcRemoved?.Invoke();
+            Mentoring.OnFieldRemoveUser(removed);   // CSceneStateGame::OnFieldRemoveUser (scenestategame.cpp:2387-2398): the PC and its role go together
+        }
+        else if (game.Is(p, Inbound.FieldAddItem))
+        {
+            var item = FieldAddItem.Read(p.Reader(), game.Profile);
+            drops?.Add(item);
+            bool made = drops?.Describe(item.ObjectId).Known == true;
+            if (LogPackets) GD.Print($"live: drop object {item.ObjectId} item {item.ItemId} amount {item.Amount} rarity {item.Rarity} owner type {item.OwnerType} char {item.OwnerUid} from {item.SourceObjectId}: {(made ? "made" : "not made")}");
+            DropAdded?.Invoke(item, made);
+        }
+        else if (game.Is(p, Inbound.FieldRemoveItem)) drops?.OnRemovePacket(FieldRemoveItem.Read(p.Reader()).ObjectId);
+        else if (game.Is(p, Inbound.FieldPickupItem) && drops != null)
+        {
+            var pick = FieldPickupItem.Read(p.Reader(), drops.Describe);
+            if (pick.Picked && pick.EpBall && pick.PickerId == selfObject && selfObject > 0)
+            {
+                // scenestategame.cpp:2438-2446: the own EP gauge, not the stat
+                var (ep, epMax) = pick.EpGauge(Me.Stats2[PlayerStat.Stamina], Me.Stats0[PlayerStat.Stamina]);
+                StubHudData.Instance.EpCurrent = (int)ep; StubHudData.Instance.EpMax = (int)epMax;
+                OwnEpBallPicked?.Invoke(ep, epMax);
+            }
+            drops.OnPickupPacket(pick);
+            if (pick.DropKnown && !pick.Picked) DropRefused?.Invoke(pick.ObjectId, pick.Mode);
+            if (pick.DropKnown) DropPickupRead?.Invoke(pick);
+            if (!pick.DropKnown) { if (LogPackets) GD.Print($"live: pickup object {pick.ObjectId}: no drop of this field, the rest unread"); }
+            else if (LogPackets || (pick.Picked && LiveCheck)) GD.Print($"live: pickup object {pick.ObjectId} picked {pick.Picked} by {pick.PickerId}{(pick.Picked ? "" : " mode " + pick.Mode)}{(pick.Meso != 0 ? " meso " + pick.Meso : "")}{(pick.EpBall ? " ep +" + pick.Ep : "")}");
+        }
+        else if (game.Is(p, Inbound.UserBattle) && p.Body.Length >= 5 && BitConverter.ToInt32(p.Body, 0) == selfObject
+                 && OwnCurStateId(OwnSkillStateRunsOf?.Invoke() ?? false) != StateWaitingSelect)
+        {
+            // CSceneStateGame::OnUserBattle (@0x141717580, scenestategame.cpp:3269-3288): SetEmotion(nEmotion), skipped
+            // while the actor is in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276)
+            int was = selfEmotion;
+            selfEmotion = p.Body[4];
+            SelfInBattle = selfEmotion != 0;
+            player?.SetBattleStance(SelfInBattle);
+            if (was != selfEmotion) BattleStanceChanged?.Invoke(selfObject, selfEmotion);   // SetEmotion's change guard (pcbase.cpp:1268)
+            if (was != selfEmotion && selfEmotion == 0) KillCount?.Hide();   // MyPC::vfunc_66(0) (mypc.cpp:1063-1068): battle off hides the kill counter
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>Buffs, experience, item changes and the item notices. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleOwnGains(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.Buff)) OnBuff(BuffPacket.Read(p.Reader()));
+        else if (game.Is(p, Inbound.ExpUp))
+        {
+            var e = ExpUp.Read(p.Reader());   // CSceneStateGame::OnExpUp (scenestategame.cpp:4129); no ExpectEnd: the client ignores trailing bytes
+            bool rested = Me.RestExp > 0;     // :4139 bRested: DAT_143ab28a8 before the packet's
+            Me.Apply(e);
+            // scenestategame.cpp:4145: an npc of the packet's id keeps the gain (CNpc::FUN_141094df0), else the own PC shows it
+            if (e.Mode == 0 && e.Gained > 0 && remote?.AddNpcExp(e.NpcId, e.Gained) != true) ExpGained?.Invoke(e.Gained, e.Type);
+            // :4174: the own character's exp tally for any mode 0 gain, whoever kept the number (with a local player)
+            if (e.Mode == 0 && e.Gained > 0 && selfObject > 0) BattleRecords.RecordExp(CharacterId, e.Gained);
+            if (e.Mode == 0) ExpLogged?.Invoke(e, rested);   // :4180 FUN_1413606c0 for every mode 0 packet, a gain of 0 too
+            if (LiveCheck) GD.Print($"live: exp up mode {e.Mode} +{e.Gained} exp {Me.Exp} rest {Me.RestExp}");
+        }
+        else if (game.Is(p, Inbound.FindFields))
+        {
+            var f = FindFields.Read(p.Reader());   // CSceneStateGame::OnFindFields (scenestategame.cpp:6497)
+            foreach (int id in f.FieldIds) StubHudData.Instance.VisitedFields.Add(id);   // DAT_143ab3058.Add
+            if (LiveCheck) GD.Print($"live: find fields {string.Join(",", f.FieldIds)}");
+        }
+        else if (game.Is(p, Inbound.DpsStat)) { }   // CSceneStateGame::OnDpsStat (scenestategame.cpp:4289) returns unless the CDPSMeterSystem meter runs; only UIDPSDialog starts it (dpsmetersystem.cpp:835), a developer dialog whose movie ships only in GfxDebug.m2d, so that developer log never runs here; the retail damage meters are ported
+        else if (game.Is(p, Inbound.PotentialAbility)) { }   // FUN_141734930 (scenestategame.cpp:3889) has an empty body: the client does nothing with it
+        else if (game.Is(p, Inbound.MyInfo)) OnMyInfo(MyInfoNotice.Read(p.Reader(), selfObject));
+        else if (game.Is(p, Inbound.ItemDrop)) { }   // CSceneStateGame::FUN_141717560 (scenestategame.cpp:3262) has an empty body: the client does nothing with it
+        else if (game.Is(p, Inbound.ItemUpdate))
+        {
+            var u = ItemUpdate.Read(p.Reader(), (obj, uid) =>
+            {
+                if (obj == selfObject) return (true, true, Me.EquipByUid(uid));
+                var (known, eq) = remote?.EquipOf(obj, uid) ?? (false, null);
+                return (known, false, eq);
+            }, game.Profile);
+            if (u.Own && Me.EquipByUid(u.Uid) is { } worn) OwnItemUpdated?.Invoke(worn.Id);
+            if (u.Updated && u.ObjectId != selfObject) remote?.ItemUpdated(u.ObjectId, remote.EquipOf(u.ObjectId, u.Uid).Equip);
+            else if (u.Updated && Me.EquipByUid(u.Uid) is { } rebuilt) RedressOwn(rebuilt.Slot);
+            if (LiveCheck) GD.Print($"live: item update object {u.ObjectId} uid {u.Uid}{(u.Updated ? " (read again)" : u.Own ? " (own, item event)" : "")}");
+        }
+        else if (game.Is(p, Inbound.UserSkinColor))
+        {
+            var c = UserSkinColor.Read(p.Reader());   // CSceneStateGame::OnUserSkinColor (scenestategame.cpp:3239)
+            var skin = c.Skin;
+            if (c.ObjectId == selfObject && selfObject > 0)
+            {
+                if (Me?.User != null) Me.User.Skin = skin;
+                PreviewOwnSkinColor(skin);
+                OwnSkinColor?.Invoke();   // :3252-3257: only the own player raises the item event hub's slot 0
+            }
+            else
+            {
+                remote?.SetSkinColor(c.ObjectId, skin);
+            }
+            if (LiveCheck) GD.Print($"live: skin colour object {c.ObjectId}");
+        }
+        else if (game.Is(p, Inbound.BindItem))
+        {
+            var b = BindItem.Read(p.Reader(), Items.Get, Me.EquipByUid, game.Profile);   // CSceneStateGame::OnBindItem (scenestategame.cpp:8542)
+            if (b.Found && !b.Worn) Items.Apply(new ItemMessage.Update(b.Uid, b.Item));   // the bag's item read again: the inventory redraws
+            GD.Print($"live: bind item uid {b.Uid}{(b.Found ? (b.Worn ? " (worn)" : " (bag)") : " (unknown)")}");
+        }
+        else if (game.Is(p, Inbound.ItemScript))
+        {
+            if (ItemScriptCoupon.TryRead(p.Reader(), out int coupon)) { CashCouponSink?.Invoke(coupon); if (LiveCheck) GD.Print($"live: item script cash coupon {coupon}"); }
+            // the open box dialogs read the same packet in their hook (vfunc_79): the gacha's mode 5, the Lullu box's mode 0
+            else if (ItemScriptBoxResult.TryRead(p.Reader()) is { } box)
+            {
+                if (LiveCheck) GD.Print($"live: item script box mode {box.Mode}, {box.Items.Count} item(s){(box.Items.Count > 0 ? $", first {box.Items[0].ItemId} x{box.Items[0].Count} rank {box.Items[0].Rank}{(box.Items[0].Special ? " special" : "")}" : "")}");
+                ItemScriptBoxResulted?.Invoke(box);
+            }
+            // and the treasure map dialog its subs 2 and 3 (vfunc_79 @0x140c55960)
+            else if (ItemScriptTreasureMap.TryRead(p.Reader()) is { } map)
+            {
+                if (LiveCheck) GD.Print($"live: item script treasure map {map}");
+                ItemScriptTreasureMapped?.Invoke(map);
+            }
+        }
+        else if (game.Is(p, Inbound.ItemUse))
+        {
+            var n = ItemUseNotice.Read(p.Reader());   // CSceneStateGame::OnItemUse (scenestategame.cpp:8603)
+            if (n.Mode == 4) ItemUseNotify(n.ItemId);
+            if (n.MarksDialogDirty) GameMenuDirty?.Invoke();   // FindGameMenuDialog(0x4e28)->MarkDirty()
+            if (n.NoticeStringId != 0)
+                Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.Hud.MessageBoxData.Common(n.NoticeStringId), 0, null, "");   // FUN_140d73bc0(id, 0, 0, "")
+            if (n.Codi is { } codi) ActiveCodiTab(codi);
+            if (n.Beauty is { Type: not 0 } bq) BeautyRequested?.Invoke(bq);   // SendBeauty (:8692): the beauty dialog 0x4eee opens from this event and sends the open request (0x17) only when it opened (HudScene.Beauty, BeautyShopFlow.OpenFor)
+            GD.Print($"live: item use mode {n.Mode}{(n.ItemId != 0 ? " item " + n.ItemId : "")}");
+        }
+        else if (game.Is(p, Inbound.ItemBox))
+        {
+            var n = ItemBoxResult.Read(p.Reader());   // CSceneStateGame::OnItemBox (scenestategame.cpp:8407)
+            ItemBoxResulted?.Invoke(n);
+            GD.Print($"live: item box {n.ItemId} opened {n.Opened} result {n.Result}");
+        }
+        else if (game.Is(p, Inbound.AppendMessageKillBoss))
+        {
+            var n = BossKillNotice.Read(p.Reader());   // UIMessengerBrowser::FUN_141a22ee0 (uimessenger.cpp:2983)
+            BossKillNoticed?.Invoke(n);
+            if (LiveCheck) GD.Print($"live: boss kill notice npc {n.NpcId} by {n.Killer}");
+        }
+        else if (game.Is(p, Inbound.AppendMessageAssistBonus))
+        {
+            var n = BossAssistNotice.Read(p.Reader());   // UIMessengerBrowser::FUN_141a22fc0 (uimessenger.cpp:2994)
+            BossAssistNoticed?.Invoke(n);
+            if (LiveCheck) GD.Print($"live: boss assist notice npc {n.NpcId}");
+        }
+        else if (game.Is(p, Inbound.ItemDropNotice))
+        {
+            var n = ItemDropNotice.Read(p.Reader());   // CSceneStateGame::OnItemDropNotice (scenestategame.cpp:8023)
+            ItemDropNoticed?.Invoke(n);
+            if (LiveCheck) GD.Print($"live: item drop notice item {n.ItemId} uid {n.Uid}");
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>Meso and tokens, small windows and games, texts, level up, field requests, cutscenes and cameras. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandlePurseAndGames(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.Meso))
+        {
+            var m = MesoUpdate.Read(p.Reader());
+            long delta = Me.Apply(m);
+            MarkQuestItemsDirty();   // OnMeso (scenestategame.cpp:7021)
+            if (delta > 0 && selfObject > 0) BattleRecords.RecordMeso(CharacterId, delta);   // :7016, with a local player
+            if (LiveCheck) GD.Print($"live: meso {m.Balance} ({delta:+#;-#;0}, kind {m.Kind})");
+            MesoChanged?.Invoke(delta, m.Kind);
+        }
+        else if (game.Is(p, Inbound.Meret)) { var m = MeretUpdate.Read(p.Reader()); Me.Apply(m); MeretReceived?.Invoke(m); }
+        else if (game.Is(p, Inbound.MeretUse)) MeretUseReceived?.Invoke(MeretUseUpdate.Read(p.Reader()));
+        else if (game.Is(p, Inbound.CurrencyToken)) { var ct = CurrencyTokenUpdate.Read(p.Reader()); Me.Apply(ct); CurrencyTokenReceived?.Invoke(ct); }
+        else if (game.Is(p, Inbound.PlaySystemSound)) SystemSoundReceived?.Invoke(SystemSound.Read(p.Reader()));
+        else if (game.Is(p, Inbound.SmartPush)) SmartPushReceived?.Invoke(SmartPushMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.GlobalPortal)) GlobalPortalReceived?.Invoke(GlobalPortalPacket.Read(p.Reader()));   // no ExpectEnd: mode 1 leaves its event id unread, as the client
+        else if (game.Is(p, Inbound.RecallScroll)) RecallScrollReceived?.Invoke(RecallScrollPacket.Read(p.Reader()));
+        else if (game.Is(p, Inbound.UserConditionEvent)) OnUserConditionEvent(UserConditionEventPacket.Read(p.Reader()));
+        else if (game.Is(p, Inbound.FittingDoll)) OnFittingDoll(FittingDollMessage.Read(p.Reader(), game.Profile, true));
+        else if (game.Is(p, Inbound.BuddyEmote)) OnBuddyEmote(BuddyEmoteMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.BuddyBadge)) OnBuddyBadge(BuddyBadgeMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.PlayArcade)) OnPlayArcade(PlayArcadeMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.Mapleopoly)) OnMapleopoly(MapleopolyMessage.Read(p.Reader(), game.Profile));
+        else if (game.Is(p, Inbound.CardReverseGame)) OnCardReverseGame(CardReverseMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.SpectateMushtopia)) OnSpectateMushtopia(SpectateMushtopiaMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.Ugd)) OnUgd(UgdReply.Read(p.Reader()));
+        else if (game.Is(p, Inbound.NoticeDialog)) NoticeDialogReceived?.Invoke(NoticeDialogMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.NewsNotification)) NewsNotificationReceived?.Invoke(NewsNotification.Read(p.Reader()));
+        else if (game.Is(p, Inbound.WebOpen))
+        {
+            var w = WebOpenMessage.Read(p.Reader());
+            if (LiveCheck) GD.Print($"live: web open kind {w.Type} url {w.Url}");
+            WebOpenReceived?.Invoke(w);
+        }
+        else if (game.Is(p, Inbound.UiText))
+        {
+            var t = UiText.Read(p.Reader());   // CSceneStateGame::FUN_141731190 (:7878): a recover number on the actor
+            if (t.Grade >= 0)
+            {
+                var n = new Ms2.Ui.Hud.DamageNumber(t.ObjectId, t.Value, t.Grade, t.ObjectId);
+                if (t.ObjectId == SelfObjectId)
+                {
+                    // vfunc_111 runs the show test too (uidamagetext.cpp:609-680): DisplayMyTakeRecovery gates the own +N
+                    if (Ms2.Ui.Hud.DamageNumbers.ShowsOwnText(GameOptions.Current?.BattleOption ?? ownTextBattle, t, SelfObjectId))
+                        DamageNumbered?.Invoke(n, null, null);
+                }
+                else remote?.ShowNumber(n);
+            }
+        }
+        else if (game.Is(p, Inbound.AdventurerBar))
+        {
+            AdventurerBarCount = p.Reader().ReadInt();   // CSceneStateGame::OnAdventurerBar (scenestategame.cpp:4082): DAT_143ab2900
+            AdventurerBarChanged?.Invoke();              // the game menu's FUN_141939620
+            if (LiveCheck) GD.Print($"live: adventurer bar {AdventurerBarCount}");
+        }
+        else if (game.Is(p, Inbound.AdventureProtect))
+        {
+            AccountState = AdventureProtectPacket.Read(p.Reader()).State;   // CSceneStateGame::FUN_14173f7c0 (scenestategame.cpp:5371): DAT_143ab2943
+            if (LiveCheck) GD.Print($"live: adventure protect state={AccountState}");
+        }
+        else if (game.Is(p, Inbound.LevelUp))
+        {
+            var l = LevelUp.Read(p.Reader());  // CSceneStateGame::OnLevelUp (scenestategame.cpp:9511)
+            int selfOld = Me.User?.Level ?? 0;
+            bool selfLevel = Me.Apply(l);
+            int? oldLevel = selfLevel ? selfOld : remote?.LevelUp(l.ObjectId, l.Level);
+            if (oldLevel is { } was && l.Raises(was))
+            {
+                InventoryButtonsDirty?.Invoke();   // :9534-9536 the inventory dialog (0x4e2d)'s UpdateButtonState
+                GameMenuDirty?.Invoke();   // :9537-9539 FindGameMenuDialog(0x4e28)->MarkDirty()
+                PlayPcEffect(l.ObjectId, selfLevel, LevelUpEffectKey);   // :9520-9540 EFFECT_LEVEL_UP on the PC or its ridee
+            }
+            if (selfLevel) OwnLevelChanged?.Invoke(selfOld, l.Level);   // :9541-9561, before status 6 and NotifyChangeMyLevel
+            if (selfLevel) guide?.OnChangeMyLevel();   // NotifyChangeMyLevel (CGuideManager::OnChangeMyLevel)
+            if (selfLevel) MarkQuestAvailableDirty();   // NotifyChangeMyLevel: CQuestManager::MarkLevelAndAvailableDirty (questmanager_2.cpp:727)
+            if (selfLevel) AutoEquipOnLevelUp(l.Level);   // :9565 Unk_Inventory::FUN_140a66990(nLevel), before UpdateExp(3)
+            if (selfLevel || LiveCheck) GD.Print($"live: level up object {l.ObjectId} level {l.Level}{(selfLevel ? " SELF" : "")}");
+        }
+        else if (game.Is(p, Inbound.SyncNumber))
+        {
+            syncNumber = SyncNumber.Read(p.Reader()).Number;
+            player?.OnSyncNumber();
+            GD.Print($"live: SyncNumber {syncNumber}");
+        }
+        else if (game.Is(p, Inbound.RequestFieldEnter))
+        {
+            OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
+        }
+        else if (game.Is(p, Inbound.Trigger))
+            OnTrigger(p.Body);
+        else if (game.Is(p, Inbound.Cinematic))
+        {
+            var cine = CinematicPacket.Read(p.Reader());
+            if (LogPackets) GD.Print($"live: cinematic {cine}");
+            Cinematic.Apply(cine);      // the HUD's pane (UICutSceneCinematic) runs the movie calls
+        }
+        else if (game.Is(p, Inbound.CameraInterpolation))
+            OnCameraInterpolation(CameraInterpolation.Read(p.Reader()));
+        else if (game.Is(p, Inbound.LocalCamera))
+            OnLocalCamera(LocalCamera.Read(p.Reader()));
+        else return false;
+        return true;
+    }
+
+    /// <summary>Portals, npc talk, shops, the item work windows and quests. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleShopsAndQuests(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.UserMoveByPortal))
+        {
+            var m = UserMoveByPortal.Read(p.Reader());
+            if (LiveCheck) GD.Print($"live: MoveByPortal object {m.ObjectId} pos {m.Position} rot {m.Rotation} portal {m.IsPortal}");
+            if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); InteractObjects?.CancelCast(); player?.LeaveHomemade(); ReleasePc.Clear(); ClearQuestUserFind(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
+        }
+        else if (game.Is(p, Inbound.NpcTalk))
+        {
+            var t = NpcTalkMessage.Read(p.Reader(), game.Profile);   // UITalkManager::OnTalkPacket (uitalkcinematic.cpp:971)
+            GD.Print($"live: npc talk {t}");
+            NpcTalkReceived?.Invoke(t);
+        }
+        else if (game.Is(p, Inbound.Beauty))
+        {
+            BeautyPacketReceived?.Invoke(p.Body);
+        }
+        else if (game.Is(p, Inbound.Shop))
+        {
+            var sp = ShopPacket.Read(p.Reader(), game.Profile);   // UIShopDialog::OnShopPacket (uishopdialog.cpp:1524)
+            if (LiveCheck) GD.Print($"live: shop cmd {sp.Command}" + (sp.Error != null ? $" error {sp.Error.Error} for cmd {sp.Error.Command} value {sp.Error.Value}" : ""));
+            ShopReceived?.Invoke(sp);
+        }
+        else if (game.Is(p, Inbound.MeretMarket))
+        {
+            var mm = MeretMarketPacket.Read(p.Reader(), game.Profile);
+            if (mm != null)
+            {
+                GD.Print($"live: merat market buy mode 0x{mm.Mode:x}");
+                MeretMarketReceived?.Invoke(mm);
+            }
+            else
+            {
+                // the other modes of CMeratMarketMan::OnMeretMarket (meratmarketman.cpp:338): decoded and kept for the market's later port
+                // a body that does not read goes to Handle's catch: counted in PacketFaults and warned with its reader
+                var mr = p.Reader();
+                var mb = MeretMarketBrowse.Read(mr, game.Profile, Items.Get);
+                if (mb.Known) { MeretMarketLast[mb.Mode] = mb; MeratHeld.Apply(mb); MeretMarketBrowseReceived?.Invoke(mb); }
+                GD.Print($"live: merat market mode 0x{mb.Mode:x2}" + (mb.Known ? $", {mb.Products.Count} products" : ", not read") + $", {mr.Available} unread bytes");
+            }
+        }
+        else if (game.Is(p, Inbound.ItemMerge))
+        {
+            var mr = p.Reader();
+            var im = ItemMergePacket.Read(mr, game.Profile);   // CSceneStateGame::OnItemFusion (scenestategame.cpp:5906)
+            GD.Print($"live: item merge mode {im.Mode}");
+            ItemMergeReceived?.Invoke(im, mr);
+        }
+        else if (game.Is(p, Inbound.PetSkinBadge))
+        {
+            var pb = Ms2.Net.Packets.PetSkinBadge.Read(p.Reader());   // UIPetExtractionScrollDialog::vfunc_79 (@0x140e712e0)
+            GD.Print($"live: pet skin badge result {pb.Result}");
+            PetSkinBadgeReceived?.Invoke(pb);
+        }
+        else if (game.Is(p, Inbound.ChangeAttributes))
+        {
+            var cr = p.Reader();
+            var ca = ChangeAttributesPacket.Read(cr, GameProfile);   // UIItemRemakeOptionDialog::vfunc_79 (KMS @0x14129daa0, GMS2 @0x1409eaaf0)
+            GD.Print($"live: change attributes kind {ca.Kind}");
+            ChangeAttributesReceived?.Invoke(ca, cr);
+        }
+        else if (game.Is(p, Inbound.ChangeAttributesScroll))
+        {
+            var sr = p.Reader();
+            var cs = ChangeAttributesScrollPacket.Read(sr);   // UIItemRemakeScrollDialog::FUN_140f59230 (@0x140f59230)
+            GD.Print($"live: change attributes scroll type {cs.Type}");
+            ChangeAttributesScrollReceived?.Invoke(cs, sr);
+        }
+        else if (game.Is(p, Inbound.ItemSocketScroll))
+        {
+            var sr = p.Reader();
+            var ss = ItemSocketScrollPacket.Read(sr);   // UIItemSocketScrollDialog::OnItemSocketScrollPacket (@0x140f64a20)
+            GD.Print($"live: item socket scroll type {ss.Type}");
+            ItemSocketScrollReceived?.Invoke(ss, sr);
+        }
+        else if (game.Is(p, Inbound.ItemSocketSystem))
+        {
+            var ys = ItemSocketSystemPacket.Read(p.Reader(), GameProfile);   // CSceneStateGame::OnItemSocketSystem (@0x14173f550) + UIItemSocketSystemDialog (@0x140f69b50)
+            GD.Print($"live: item socket system op {ys.Op}");
+            ApplySocketGem(ys);
+            ItemSocketSystemReceived?.Invoke(ys);
+        }
+        else if (game.Is(p, Inbound.ItemRepackage))
+        {
+            var rr = p.Reader();
+            var rp = ItemRepackPacket.Read(rr);   // UIItemRePackingScrollDialog::OnRePackingScrollPacket (@0x140f62020)
+            GD.Print($"live: item repack type {rp.Type}");
+            ItemRepackReceived?.Invoke(rp, rr);
+        }
+        else if (game.Is(p, Inbound.ItemExchange))
+        {
+            var xp = ItemExchangePacket.Read(p.Reader());   // UIItemExchangeScrollDialog::vfunc_79 (@0x140f51360)
+            GD.Print($"live: item exchange kind {xp.Kind}");
+            ItemExchangeReceived?.Invoke(xp);
+        }
+        else if (game.Is(p, Inbound.GlamourAnvil))
+        {
+            var ep = ItemExtractionPacket.Read(p.Reader());   // UIItemExtractionScrollDialog::vfunc_79 (@0x140e4a010)
+            GD.Print($"live: item extraction result {ep.Result}");
+            ItemExtractionReceived?.Invoke(ep);
+        }
+        else if (game.Is(p, Inbound.TransferEnchant))
+        {
+            GD.Print("live: transfer enchant result");   // UIItemEnchantTransformDialog::vfunc_79: no body read
+            TransferEnchantReceived?.Invoke();
+        }
+        else if (game.Is(p, Inbound.LimitBreak))
+        {
+            var lr = p.Reader();
+            var lp = LimitBreakPacket.Read(lr, game.Profile);   // CSceneStateGame::OnLimitBreak (@0x14173f1a0, scenestategame.cpp:6859)
+            GD.Print($"live: limit break mode {lp.Mode}");
+            LimitBreakReceived?.Invoke(lp, lr);
+        }
+        else if (game.Is(p, Inbound.ItemDismantle))
+        {
+            var idp = ItemDismantlePacket.Read(p.Reader());   // CItemBreakManager::OnItemDismantlePacket (itembreakmanager.cpp:373)
+            GD.Print($"live: item dismantle mode {idp.Mode}");
+            ItemDismantleReceived?.Invoke(idp);
+        }
+        else if (game.Is(p, Inbound.SystemShop))
+        {
+            var ss = SystemShopPacket.Read(p.Reader());   // CSceneStateGame::OnSystemShop (scenestategame.cpp:7928)
+            GD.Print($"live: system shop type {ss.Type} ok {ss.Ok}");
+            SystemShopReceived?.Invoke(ss);
+        }
+        else if (game.Is(p, Inbound.Quest))
+        {
+            var q = ReadQuest(p);
+            bool known = GuideQuests.KnownBefore(Quests, q);   // RemoveQuest's early return on an unknown quest
+            // the quest listeners' vfunc_o10_3 lookup (questmanager_2.cpp:990-1090): modes 3, 4, 6 and 7 call them only for a quest the book had
+            bool had = q switch { QuestMessage.Complete done => Quests.Get(done.Id) != null, QuestMessage.Update upd => Quests.Get(upd.Id) != null, _ => known };
+            Quests.Apply(q);
+            RecountAfterQuestMessage(q);
+            if (q is QuestMessage.SummonPortal summon) { portalSummon.Set(summon.TargetObject, summon.RequestTick); SpawnQuestSummonPortalEffect(summon.TargetObject); }   // mode 0x12 spawns before its guide trigger
+            GuideOnQuest(q, known);
+            QuestReceived?.Invoke(q, had);
+            if (LiveCheck) GD.Print($"live: quest {q.GetType().Name} ({Quests.All.Count} quests)");
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>Parties, group chat, the inventories, worn items, notices and npc rides. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandlePartyAndItems(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.Party))
+        {
+            var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
+            Party.Apply(m, CharacterId, PartyWindowOpen());
+            if (m is PartyExpireTimer expire) Me.SetDungeonExpire(expire.Value);   // FUN_14162ee10 (partymanager.cpp:1349)
+            remote?.RefreshPartyOpacity();
+            if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
+                && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Ms2Godot.Ui.StreamerView.ShownName) != null)
+                TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.PartyInvite, invite.PartyName);
+            if (LiveCheck) GD.Print($"live: party {m.GetType().Name} ({Party.Members.Count} members)");
+        }
+        else if (game.Is(p, Inbound.PartySearch))
+        {
+            var m = PartySearchMessage.Read(p.Reader());   // CPartyManager::OnMatchParty: the listing's register, remove, results and errors
+            Party.Apply(m);
+            GD.Print($"live: party search {m.GetType().Name}");
+        }
+        else if (game.Is(p, Inbound.GroupChat))
+        {
+            var m = GroupChatMessage.Read(p.Reader(), game.Profile);   // CGroupChatManager::OnGroupChat (@0x14137f2f0, groupchatmanager.cpp:577)
+            GroupChats.Apply(m);
+            groupChatPackets++;
+            if (LiveCheck) GD.Print($"live: group chat {m.GetType().Name} ({GroupChats.ChatCount} chats)");
+        }
+        else if (game.Is(p, Inbound.ItemInventory))
+        {
+            ApplyItems(p);
+            if (LiveCheck) GD.Print($"live: item packet ({Items.All.Count} items)");
+        }
+        else if (game.Is(p, Inbound.ItemLock))
+        {
+            try
+            {
+                LockBook.Find = Items.Get;
+                LockBook.StoreItem = i => Items.Apply(new ItemMessage.Update(i.Uid, i));
+                var m = ItemLockMessage.Read(p.Reader(), Items.Get, game.Profile);   // CItemLockManager::OnItemLock (itemlockmanager.cpp)
+                LockBook.Apply(m);
+                GD.Print($"live: item lock {m.GetType().Name}");
+            }
+            catch (Exception e) { GD.PushWarning($"live: item lock packet: {e.Message}"); }
+        }
+        else if (game.Is(p, Inbound.ItemEnchant))
+        {
+            try
+            {
+                EnchantBook.Send = SendEnchant;
+                EnchantBook.StoreItem = StoreEnchantedItem;
+                // CSceneStateGame::OnItemEnchant (scenestategame.cpp:6101): the result's item is FUN_1419be700's, bag or worn
+                var m = ItemEnchantMessage.Read(p.Reader(), uid => Me.HeldByUid(Items.Get, uid), game.Profile);
+                EnchantBook.Apply(m);
+                GD.Print($"live: item enchant {m.GetType().Name}");
+            }
+            catch (Exception e) { GD.PushWarning($"live: item enchant packet: {e.Message}"); }
+        }
+        else if (game.Is(p, Inbound.EnchantScroll))
+        {
+            try
+            {
+                ScrollBook.Send = SendEnchant;
+                ScrollBook.Find = Items.Get;
+                ScrollBook.StoreItem = i => Items.Apply(new ItemMessage.Update(i.Uid, i));
+                var m = EnchantScrollMessage.Read(p.Reader(), ScrollBook.Context, game.Profile);   // CSceneStateGame::OnEnchantScroll (scenestategame.cpp:8081)
+                ScrollBook.Apply(m);
+                GD.Print($"live: enchant scroll {m.GetType().Name}");
+            }
+            catch (Exception e) { GD.PushWarning($"live: enchant scroll packet: {e.Message}"); }
+        }
+        else if (game.Is(p, Inbound.PetInventory))
+        {
+            try { OnPetInventory(p); }
+            catch (Exception e) { GD.PushWarning($"live: pet inventory packet: {e.Message}"); }
+        }
+        else if (game.Is(p, Inbound.StorageInventory))
+        {
+            try
+            {
+                var m = StorageMessage.Read(p.Reader(), Storage.Id, game.Profile);   // CStore::Dispatch (store.cpp, 0x140de3480)
+                Storage.Apply(m);
+                GD.Print($"live: storage {m.GetType().Name} ({Storage.Count} items)");
+            }
+            catch (Exception e) { GD.PushWarning($"live: storage packet: {e.Message}"); }
+        }
+        else if (game.Is(p, Inbound.ItemPutOn))
+        {
+            var o = ItemPutOn.Read(p.Reader(), game.Profile);        // CSceneStateGame::OnItemPutOn (scenestategame.cpp:3080); display only, no c2s answer
+            bool ownEquipment = Me.Apply(o, WornLayer, ItemExists);
+            if (ownEquipment) RedressOwn();
+            else if (o.ObjectId != selfObject) remote?.PutOn(o, WornLayer, ItemExists);
+            // MyPC::vfunc_127 (mypc.cpp:4883-4892): a put-on item with an ItemPreset tells UIInventoryDialog::vfunc_26, the pose
+            if (ownEquipment && ItemDataOf(o.Item.Id) is { ItemPreset: not 0 } putOn) player?.OwnEquipPose(putOn.EquipSubtype);
+            if (LiveCheck) GD.Print($"live: item put on {o.Item.Id} uid {o.Item.Uid} slot {o.Item.Slot} kind {o.Kind} by {o.ObjectId}{(ownEquipment ? " (own equipment)" : "")}");
+        }
+        else if (game.Is(p, Inbound.ItemPutOff))
+        {
+            var o = ItemPutOff.Read(p.Reader());       // CSceneStateGame::OnItemPutOff (scenestategame.cpp:3144)
+            bool ownEquipment = Me.Apply(o, WornLayer);
+            if (ownEquipment) RedressOwn();
+            else if (o.ObjectId != selfObject) remote?.PutOff(o, WornLayer);
+            if (LiveCheck) GD.Print($"live: item put off uid {o.ItemUid} by {o.ObjectId}{(ownEquipment ? " (own equipment)" : "")}");
+        }
+        else if (game.Is(p, Inbound.ItemSkinPutOn)) OnSkinPutOn(ItemSkinPutOn.Read(p.Reader(), game.Profile));      // CSceneStateGame::OnItemSkinPutOn (scenestategame.cpp:3167)
+        else if (game.Is(p, Inbound.ItemSkinPutOff)) OnSkinPutOff(ItemSkinPutOff.Read(p.Reader()));                 // CSceneStateGame::OnItemSkinPutOff (:3196)
+        else if (game.Is(p, Inbound.Wardrobe)) OnWardrobe(WardrobeMessage.Read(p.Reader()));                         // UIClosetDialog::OnPacket
+        else if (game.Is(p, Inbound.Notice))
+        {
+            var n = NoticeMessage.Read(p.Reader());     // CSceneStateGame::OnNotice (scenestategame.cpp:9216); no ExpectEnd: the client ignores trailing bytes
+            if (Notice != null) Notice(n);
+            else if (n.IsEntryBox) entryNotices.Add(n);   // the entry's packets before a HUD exists
+            if (LiveCheck) GD.Print($"live: notice kind {n.Kind} flags 0x{n.Flags:x} text kind {n.Text.Kind}{(n.Text.Formatted ? $" id {n.Text.Id} args {n.Text.Args.Length}" : $" \"{n.Text.Text}\"")}");
+        }
+        else if (game.Is(p, Inbound.FollowNpc))
+        {
+            var f = FollowNpc.Read(p.Reader());         // CSceneStateGame::OnFollowNpc (scenestategame.cpp:5862-5869): no local player, nothing
+            if (remote != null && IsInstanceValid(remote)) remote.CatchUp(f.NpcId, npc: true);   // the dummy npc's FieldAddNpc came just before
+            if (player != null && IsInstanceValid(player))
+            {
+                player.FindNpc = id => remote != null && IsInstanceValid(remote) ? remote.FollowPoseOf(id) : null;
+                player.EnterTriggerFollowNpc(f.NpcId);
+            }
+            if (LiveCheck) GD.Print($"live: follow npc {f.NpcId}: state {player?.State}{(player?.FollowedNpc == f.NpcId ? " (following)" : "")}");
+        }
+        else if (game.Is(p, Inbound.NpcNotice))
+        {
+            var n = NpcNotice.Read(p.Reader());         // CSceneStateGame::OnNpcNotice (scenestategame.cpp:9145-9215)
+            string applied;
+            switch (n.Mode)
+            {
+                case NpcNotice.OwnerEffect:
+                    applied = remote != null && remote.SetOwnerEffect(n.ObjectId, n.Model) ? $"owner effect {n.Model} on npc {n.ObjectId}" : $"no npc {n.ObjectId}";
+                    break;
+                case NpcNotice.NpcScript:
+                    // CNpc::FUN_1410951d0 (unit_14108e1e0_npcactorandvibrate.cpp:1608-1613): the npc's model changes to the named
+                    // kfm (ChangeModel)
+                    applied = remote != null && remote.ChangeNpcModel(n.ObjectId, n.Script) ? $"npc {n.ObjectId} model {n.Script}" : $"no npc {n.ObjectId}";
+                    break;
+                case NpcNotice.Announce or NpcNotice.SidePopup:
+                    applied = NpcNoticeReceived != null ? "shown" : "no HUD";
+                    NpcNoticeReceived?.Invoke(n);
+                    break;
+                default: applied = "nothing"; break;
+            }
+            if (LiveCheck) GD.Print($"live: npc notice mode {n.Mode}: {applied}{(n.Mode == NpcNotice.SidePopup ? $" kind {n.Kind} npc {n.NpcId} icon {n.Icon}" : "")}");
+        }
+        else if (game.Is(p, Inbound.NpcRide))
+        {
+            var n = Ms2.Net.Packets.NpcRide.Read(p.Reader());   // CSceneStateGame::OnNpcRide (scenestategame.cpp:4871-4877)
+            bool found = remote != null && IsInstanceValid(remote) && remote.NpcRide(n);
+            if (LiveCheck) GD.Print($"live: npc ride {n.ObjectId} mode {n.Mode}{(n.Mode == 0 ? $" damage {n.AccumulatedDamage}" : n.Mode == 1 ? $" owner {n.Owner}" : "")}{(found ? "" : " (no npc)")}");
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>Task and value notices, chat, taxi, the users' states, death and revival. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleChatAndStates(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.TaskEvent))
+            OnTaskEvent(TaskEventMessage.Read(p.Reader()));   // CSceneStateGame::FUN_141736240 (scenestategame.cpp:1890)
+        else if (game.Is(p, Inbound.Payback))
+            OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
+        else if (game.Is(p, Inbound.WaterGunSkill))
+            OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
+        else if (game.Is(p, Inbound.SyncValue))
+        {
+            if (game.Profile.IsGms2) OnSyncValue(SyncValueMessage.Read(p.Reader()));   // the Korean handler is empty (@0x14173ddf0)
+        }
+        else if (game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator))
+        {
+            // the client reads both for its debug tools only and shows the player nothing: FUN_141720c60 (scenestategame.cpp:7677,
+            // a debug range shape) and OnItemOptionSimulator (:4937); known, so no unknown packet line
+        }
+        else if (game.Is(p, Inbound.DynamicBanword))
+        {
+            BanWords.Apply(DynamicBanwordMessage.Read(p.Reader()));   // CDynamicBanWordManager::Read (@0x14034a2c0)
+            if (LiveCheck) GD.Print($"live: ban word list version {BanWords.Version}, {BanWords.Count} word(s)");
+        }
+        else if (game.Is(p, Inbound.TermTag))
+        {
+            var t = Ms2.Net.Packets.TermTagMessage.Read(p.Reader());   // TermTagManagerCli::OnPacket (@0x140ad5f00)
+            Ms2.Net.Packets.TermTagStore.Instance.Apply(t);
+            if (LiveCheck) GD.Print($"live: term tag mode {t.Mode}: {t.Finished.Count} finished, {t.Running.Count} running (now {Ms2.Net.Packets.TermTagStore.Instance.RunningCount} running)");
+        }
+        else if (game.Is(p, Inbound.Insignia))
+        {
+            var n = Nametag.Read(p.Reader());           // CSceneStateGame::OnNametag (scenestategame.cpp:7314-7331)
+            bool ownTag = Me.Apply(n);
+            bool tagged = !ownTag && remote != null && remote.SetSymbol(n.ObjectId, n.Symbol, n.Shown);
+            if (LiveCheck) GD.Print($"live: name tag symbol {n.Symbol} shown {n.Shown} on {n.ObjectId}{(ownTag ? " (own)" : tagged ? $" (tag shows {remote.ShownSymbol(n.ObjectId)})" : " (not here)")}");
+        }
+        else if (game.Is(p, Inbound.UserChat))
+        {
+            var r = p.Reader();
+            var c = ChatMessage.Read(r);                // UIMessengerBrowser::vfunc_84 (uimessenger.cpp:2829); no ExpectEnd: the client ignores trailing bytes
+            UserChat?.Invoke(c, () => WeddingChatHall.Read(r));
+            if (LiveCheck) GD.Print($"live: chat type 0x{c.Type:x} from {c.Name}{(c.Common ? $" common {c.CommonId}" : "")} text {c.Text}");
+        }
+        else if (game.Is(p, Inbound.UserChatItemLink))
+        {
+            var links = ChatItemLinks.Read(p.Reader(), game.Profile);  // UIMessengerBrowser::vfunc_85 (uimessenger.cpp:2963); no ExpectEnd: the client ignores trailing bytes
+            UserChatItemLink?.Invoke(links);
+            if (LiveCheck) GD.Print($"live: chat item links {links.Items.Count}");
+        }
+        else if (game.Is(p, Inbound.MessengerBrowserStamp))
+        {
+            var stamp = MessengerBrowserStamp.Read(p.Reader());   // CSceneStateGame::OnMessengerBrowserStamp (scenestategame.cpp:6842)
+            MessengerBrowserStamped?.Invoke(stamp);
+            if (LiveCheck) GD.Print($"live: messenger browser hides [{string.Join(",", stamp.HiddenTypes)}]");
+        }
+        else if (game.Is(p, Inbound.GmCommand))
+        {
+            var g = GmCommand.Read(p.Reader(), PopupTextFeature());   // CSceneStateGame::OnGmCommand (scenestategame.cpp:5159); no ExpectEnd: the client ignores trailing bytes
+            GmCommands++;
+#if MS2_TESTHOOKS
+            if (CommunitySteps) LastGmCommand = g.ToString();
+#endif
+            if (LiveCheck) GD.Print($"live: gm command {g}");
+            if (g.IsPopupText) GmPopupText?.Invoke(g);
+        }
+        else if (game.Is(p, Inbound.BadgeEquip))
+        {
+            var b = BadgeEquipMessage.Read(p.Reader(), game.Profile);     // CSceneStateGame::OnBadgeEquip (scenestategame.cpp:11006); no ExpectEnd: the client ignores trailing bytes
+            bool ownGems = Me.Apply(b, ItemExists);
+            if (b.Mode == 4) GemEquipError?.Invoke(b.Error);
+            else if (b.Mode == 1 || (b.Mode == 0 && b.Item != null && (ItemExists?.Invoke(b.Item.Id) ?? true))) BadgeEquipped?.Invoke(b);   // mode 0: FUN_140523c40 (:11017)
+            if (LiveCheck) GD.Print($"live: badge equip mode {b.Mode} by {b.ObjectId}{(b.Mode == 4 ? $" error {b.Error}" : "")}{(ownGems ? " (own gems)" : "")}");
+        }
+        else if (game.Is(p, Inbound.Taxi))
+        {
+            var t = Ms2.Net.Packets.TaxiFound.Read(p.Reader());   // CSceneStateGame::OnTaxi (scenestategame.cpp:7902): the ids join DAT_143ab3078
+            if (t.Fields.Length > 0)                            // the client returns on an empty list
+            {
+                StubHudData.Instance.FoundTaxis.UnionWith(t.Fields);
+                TaxiFound?.Invoke(t);
+                autoFind?.OnTaxiFound();   // OnTaxi's last call, FUN_1409f1970 (scenestategame.cpp:7923)
+            }
+            GD.Print($"live: taxi found {string.Join(",", t.Fields)} open {t.Open}");
+        }
+        else if (game.Is(p, Inbound.UserState))
+        {
+            var u = UserState.Read(p.Reader());     // OnUserState (scenestategame.cpp:5758): the state, then state 12 runs PC::vfunc_137
+            bool letIn = u.ObjectId == selfObject && !Me.DeathOnlyStates;   // PC::vfunc_124 (pc.cpp:1199)
+            Me.ApplyUserState(u.ObjectId, u.State);
+            if (u.ObjectId == selfObject) EndTaxiCall();    // any state set on the own player leaves StateTaxiCall (ChangeState, vfunc_5)
+            bool died = u.ObjectId == selfObject && u.State == 12 && Me.Dead;  // the dead branch runs each time, not only on the flip
+            // every state goes through vfunc_59, so ride, rope, climb and ladder from the server let go of the held item too
+            if (u.ObjectId == selfObject) HeldItem.UserState(u.State, Send);
+            if (died)
+            {
+                GD.Print($"live: own player dead (state {u.State})");
+                guide?.QueueOccurrence(GuideOccurrence.Dead, 0);   // MyPC::vfunc_137 when dead (mypc.cpp:1350)
+            }
+            // the body follows the state vfunc_59(state) left (scenestategame.cpp:5766, gated by PC::vfunc_124): state 12 enters
+            // StateDead with or without the dead flag (StateDead::vfunc_4, statedead.cpp:152), 0x18 StateRevival, and another
+            // state let in leaves them
+            if (u.ObjectId == selfObject && player != null && IsInstanceValid(player))
+            {
+                SyncDeadFlag();
+                if (Me.State == 0xc) OwnDeathState();
+                else if (Me.State == 0x18) player.EnterRevival();
+                else
+                {
+                    player.LeaveDeath();
+                    // the class's enter with no data on the body (Ms2.Ui.OwnStateExit.BodyEntryOf)
+                    // riding, the state went to the ridee (pcbase.cpp:1107-1110), which takes only its own ids
+                    // (ridee.cpp:365-374): the mount, the one body here, enters those and keeps its state otherwise
+                    if (letIn && u.State is not (0xc or 0x18) && !player.RideeRefuses(u.State))
+                    {
+                        var entry = Ms2.Ui.OwnStateExit.BodyEntryOf(u.State);
+                        player.EnterServerState(entry);
+                        // StateLadder / StateRope with nothing in reach enter StateIdle (vfunc_59(1), stateladder.cpp:198-201,
+                        // statemanager.cpp:1257-1260), also when the body already stands
+                        if (entry is Ms2.Ui.BodyEntry.Ladder or Ms2.Ui.BodyEntry.Rope && player.State is not (Player.MoveState.Ladder or Player.MoveState.Rope)
+                            && Me.LeaveServerState(u.State))
+                            if (LiveCheck) GD.Print($"live: server state 0x{u.State:x} found nothing in reach and enters StateIdle");
+                    }
+                }
+            }
+        }
+        else if (game.Is(p, Inbound.DeadUser))
+        {
+            var d = DeadUser.Read(p.Reader());      // OnDeadUser (scenestategame.cpp:6532)
+            Me.Die(d.ObjectId, d.Flag);
+            if (d.ObjectId == selfObject) EndTaxiCall();
+            if (d.ObjectId == selfObject && Me.Dead)        // the dead branch runs each time, not only on the flip
+            {
+                GD.Print("live: own player dead");
+                guide?.QueueOccurrence(GuideOccurrence.Dead, 0);   // MyPC::vfunc_137 when dead (mypc.cpp:1349)
+            }
+            // MyPC::vfunc_137 (mypc.cpp:1346-1348): IsDead -> vfunc_59(0xc), StateDead::vfunc_4 (statedead.cpp:152)
+            if (d.ObjectId == selfObject && Me.Dead) { ClearQuestUserFind(); HeldItem.EnterState(HeldItemState.Dead, Send); OwnDeathState(); }
+        }
+        else if (game.Is(p, Inbound.Revival))
+        {
+            var v = Revival.Read(p.Reader());       // OnRevival (scenestategame.cpp:7387)
+            bool revived = Me.Revive(v.ObjectId, v.Flag);
+            // MyPC's vfunc_59(0x18) (scenestategame.cpp:7400), run for the own actor whatever the flag: StateRevival on the body
+            if (v.ObjectId == selfObject && player != null && IsInstanceValid(player)) { SyncDeadFlag(); player.EnterRevival(); }
+            if (v.ObjectId == selfObject) { ReleasePc.Clear(); OwnRevivalStopsObserving?.Invoke(); }   // MyPC::StopObserving (scenestategame.cpp:7402)
+            if (revived)
+            {
+                GD.Print("live: own player revived");
+                guide?.QueueOccurrence(GuideOccurrence.Dead, 0);   // OnRevival of the own player (scenestategame.cpp:7405)
+            }
+            // OnRevival (scenestategame.cpp:7413): any revived PC's FUN_141661370(1, UserRevivalInvincibleTick, 100000004)
+            // (the other players' through the field tracker's UserRevivalEvent, RemoteLayer)
+            if (v.ObjectId == selfObject && selfObject >= 0) StartInvincible(Ms2.Ui.Hud.InvincibleBlink.RevivalTimer);
+        }
+        else if (game.Is(p, Inbound.RevivalConfirm))
+        {
+            var c = RevivalConfirm.Read(p.Reader());    // OnRevivalConfirm (scenestategame.cpp:7356)
+            var (effect, guideTrigger) = Me.ApplyRevivalConfirm(c);
+            if (effect) PlayOwnCommonEffect(RevivalPenaltyEndKey);     // InsertEffect of CommonResource +0x358 at the own PC
+            if (guideTrigger) guide?.AddTrigger(GuideTrigger.RevivalPanelty, 0, 0);
+            GD.Print($"live: revival confirm object {c.ObjectId} end tick {c.EndTick} count {c.Count}: effect {effect} guide {guideTrigger}");
+        }
+        else if (game.Is(p, Inbound.StateConsumeEp))
+        {
+            long ep = Me.Apply(StateConsumeEp.Read(p.Reader()));   // OnStateConsumeEp (scenestategame.cpp:5799): absolute EP
+            StubHudData.Instance.EpCurrent = (int)ep;
+        }
+        else if (game.Is(p, Inbound.StateFallDamage))
+        {
+            var fall = StateFallDamage.Read(p.Reader());
+            int g = Me.ApplyFallDamage(fall);    // OnStateFallDamage (scenestategame.cpp:5815)
+            if (g == -1 && player != null && IsInstanceValid(player)) player.EnterFallDamage();   // the own PC not dead: vfunc_59(0x1f)
+            if (LiveCheck) GD.Print($"live: fall damage object {fall.ObjectId} amount {fall.Amount}, guide value {g}");
+            if (g != 0) guide?.AddTrigger(GuideTrigger.FallDamage, g, 0);
+            if (Me.FallDamageVoice(fall, player != null && IsInstanceValid(player) && player.Mount != null) is { } voice)
+                PlayOwnCommonEffect(voice);
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>Character info, ranks, contents games, the home and its maids, tombstones, rides, dungeon counts. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleHomeAndRide(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.CharacterInfo))
+        {
+            // UIPCInfoDialog::vfunc_79 (uipcinfodialog.cpp:505): the answer to the CharacterInfo request for the character window
+            var answer = CharacterInfoAnswer.Read(p.Reader(), game.Profile);
+            CharacterInfoReceived?.Invoke(answer);
+        }
+        else if (game.Is(p, Inbound.RecallUser)) OnRecallUser(RecallUserPacket.Read(p.Reader()));   // OnRecallUser (scenestategame.cpp:4733): no ExpectEnd, the client reads no further
+        else if (game.Is(p, Inbound.Rank)) OnRank(Ms2.Net.Packets.RankLists.Read(p.Reader()));   // CRankViewer::OnPacket (rankugcmarketbuy.cpp:258)
+        else if (game.Is(p, Inbound.HideAndSeek)) OnHideAndSeek(Ms2.Net.Packets.HideAndSeekMessage.Read(p.Reader(), game.Profile));   // CSceneStateGame::OnHideAndSeek (scenestategame.cpp:5208)
+        else if (game.Is(p, Inbound.FieldWar)) OnFieldWar(Ms2.Net.Packets.FieldWarMessage.Read(p.Reader()));   // CSceneStateGame::OnFieldWar (scenestategame.cpp:9102)
+        else if (game.Is(p, Inbound.WorldChampion)) OnWorldChampion(Ms2.Net.Packets.WorldChampionMessage.Read(p.Reader()));   // UIWorldChampionRewardDialog::OnPacket (uiworldchampionrewarddialog.cpp:243)
+        else if (game.Is(p, Inbound.QuizEvent)) OnQuizEvent(Ms2.Net.Packets.QuizEventMessage.Read(p.Reader()));   // CSceneStateGame::OnQuizEvent (scenestategame.cpp:4379)
+        else if (game.Is(p, Inbound.Microgame)) OnMicrogame(Ms2.Net.Packets.MicrogameMessage.Read(p.Reader(), CoupleDanceValue.Get()?.MaxRound ?? 0));   // OnMicrogamePacket (microgamemanagercli.cpp @0x140b73cc0)
+        else if (game.Is(p, Inbound.HomeInvite)) OnHomeInvite(HomeInvitePacket.Read(p.Reader()));      // OnHomeInvite (scenestategame.cpp:6591): no ExpectEnd
+        else if (game.Is(p, Inbound.PlayerHost))   // FUN_14173b5a0 (scenestategame.cpp:5086, modes 0-5, no ExpectEnd); modes 6, 7 go to
+        {                                          // UIItemBillBoardDialog::OnBillboardPacket @0x140c32020, which the dialog registers for its life
+            var host = PlayerHostPacket.Read(p.Reader());
+            if (host is PlayerHostPacket.Other { Mode: 6 or 7 }) OnPlayerHost(p); else OnPlayerHost(host);
+        }
+        else if (game.Is(p, Inbound.HomeAction)) OnHomeAction(HomeActionPacket.Read(p.Reader()));      // OnHomeAction (scenestategame.cpp:8321): no ExpectEnd
+        else if (game.Is(p, Inbound.FieldMaid)) OnFieldMaid(FieldMaidPacket.Read(p.Reader()));          // OnFieldMaid (scenestategame.cpp:1714)
+        else if (game.Is(p, Inbound.UserMaid)) OnUserMaid(UserMaidPacket.Read(p.Reader()));             // OnUserMaid (scenestategame.cpp:1717)
+        else if (game.Is(p, Inbound.MaidCraftItem)) OnMaidCraftItem(MaidCraftItemPacket.Read(p.Reader())); // CManufactureManager (networkservice.cpp:693)
+        else if (game.Is(p, Inbound.HomeBlock)) OnHomeBlock(HomeBlockPacket.Read(p.Reader()));         // OnHomeBlock (scenestategame.cpp:5437): no ExpectEnd
+        else if (game.Is(p, Inbound.AdminBlock)) OnAdminBlock(AdminBlockPacket.Read(p.Reader()));      // OnAdminBlock (scenestategame.cpp:3707): no ExpectEnd
+        else if (game.Is(p, Inbound.ShutdownNotice)) OnShutdownNotice(ShutdownNoticePacket.Read(p.Reader()));   // GetClientPlatform()'s handler (networkservice.cpp:695): no ExpectEnd
+        else if (game.Is(p, Inbound.Tombstone))
+        {
+            var t = TombstoneUpdate.Read(p.Reader());      // OnTombstone (scenestategame.cpp:9644) -> PC::FUN_14165d300
+            GD.Print($"live: tombstone object {t.ObjectId} kind {t.Kind} value {t.Value} hitter {t.Hitter} pet {t.Pet} (own tomb {Tomb != null && IsInstanceValid(Tomb)})");
+            if (Me.Apply(t) && Tomb != null && IsInstanceValid(Tomb))
+            {
+                // PC::FUN_14165d300 (pc.cpp:3464) on the own tomb: the hit sound, the break's myPC_Resurrection voice, then the state
+                if (Tomb.PlayPacketSounds(t.Kind, t.Hitter, true, Constants(), remote?.ViewerPosition, remote?.HitSoundRand ?? NoHitSoundRand)
+                    && player != null && IsInstanceValid(player))
+                    FieldAudio.Instance?.PlayEventVoice(Ms2.Audio.EventSoundTable.MyPcResurrection, Me.User.Gender, Me.User.JobCode, true,
+                        Ms2.Audio.SoundMusicEffectState.CasterMyPc,
+                        player.GlobalPosition, player.GlobalPosition, OwnBuffList?.SoundPitch ?? 0);
+                Tomb.Hit(t.Kind, t.Value);
+                if (t.Kind == 0) Me.TombBroken();      // FUN_14165d550's last step (pc.cpp:3506)
+            }
+            // OnTombstone's bPet (scenestategame.cpp:9655-9675): the pc's pet goes to state 1, out of StateSummonRevive, then
+            // while it is shown (vfunc_127) the system sound at its owner
+            if (t.Pet) PetTombSound(t.ObjectId, remote?.PetTombHit(t.ObjectId) ?? 0);
+        }
+        else if (game.Is(p, Inbound.ResponseRide)) OnResponseRide(ResponseRide.Read(p.Reader(), selfObject, game.Profile));   // OnResponseRide (:12026)
+        else if (game.Is(p, Inbound.RevivalCount))
+        {
+            var rc = RevivalCount.Read(p.Reader());
+            int before = Me.MesoRevivalsUsed;
+            Me.Apply(rc);   // OnRevivalCount (scenestategame.cpp:4092)
+            GD.Print($"live: revival count {rc.Used}: meso revives used {before} -> {Me.MesoRevivalsUsed}");
+        }
+        else if (game.Is(p, Inbound.DungeonReviveCount))
+        {
+            Me.Apply(DungeonReviveCount.Read(p.Reader()));   // OnDungeonReviveCount (:5074)
+            GD.Print($"live: dungeon revive count {Me.DungeonRevivalsUsed}");
+        }
+        else if (game.Is(p, Inbound.RoomStageDungeon))
+            OnRoomStageDungeon(RoomStageDungeonPacket.Read(p.Reader()));   // OnRoomStageDungeon (networkservice.cpp:1082)
+        else if (game.Is(p, Inbound.DungeonMission))
+            OnDungeonMission(p);   // PacketHandlerManager::Dispatch: RoomStageDungeonCli::OnPacket (roomstagedungeoncli.cpp) and the party window's FUN_141a77a40
+        else if (game.Is(p, Inbound.AutoRevive)) AutoReviveStarted?.Invoke(AutoRevive.Read(p.Reader()).DurationMs);   // OnAutoRevive (:4332)
+        else if (game.Is(p, Inbound.ItemPutOnOrOff))
+        {
+            var o = ItemPutOnOrOff.Read(p.Reader(), game.Profile);   // CSceneStateGame::OnItemPutOnOrOff (scenestategame.cpp:2575); no c2s answer
+            if (LiveCheck) GD.Print($"live: item put on/off {o}");
+            if (o is ItemPutOnOrOff.MoveWorn move && Me.Apply(move, WornLayer, out bool movedWorn) && movedWorn) RedressOwn();   // mode 5: FUN_1411e4150 + redress + hub vfunc_22
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>Keys, guide record, job, trophies, mail, trade, markets, buddies, clubs and guilds. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleRecordsAndMarkets(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.KeyTable))
+        {
+            int mode = KeyTable.Apply(p.Reader(), game.Profile.IsGms2);   // CKeyTable::OnKeyTable (keytable.cpp:285); no ExpectEnd: the client ignores trailing bytes
+            // the bindings part names a stored table's size: a short one leaves actions unbound (blank guide key caps)
+            GD.Print($"live: key table mode {mode} ({KeyTable.PageCount} pages, page {KeyTable.CurrentPage}, "
+                + $"{(KeyTable.UsesDefaultKeys ? "default keys" : KeyTable.Bindings.Count + " bindings")})");
+            KeyTableChanged?.Invoke(mode);
+        }
+        else if (game.Is(p, Inbound.GuideRecord))
+        {
+            var r = GuideRecordIn.Read(p.Reader());   // CSceneStateGame::OnGuideRecord (scenestategame.cpp:3878): CGuideManager::ReceiveStates
+            guide?.ReceiveStates(r);
+            var line = new System.Text.StringBuilder($"live: guide record {r.Steps.Count} step(s) bits 0x{r.Bits:x}");
+            for (int i = 0; i < r.Steps.Count; i++) line.Append(' ').Append(r.Steps[i].SaveId).Append(':').Append(r.Steps[i].Step);
+            GD.Print(line.ToString());
+        }
+        else if (game.Is(p, Inbound.Job))
+        {
+            var j = JobPacket.Read(p.Reader(), game.Profile);   // CSceneStateGame::OnJob (scenestategame.cpp:7449); no ExpectEnd: the client ignores trailing bytes
+            bool selfJob = j.ObjectId == selfObject;   // FindPCById: a PC not in the field yet drops the packet, as here
+            if (selfJob && j.Book != null)
+            {
+                SkillBook = j.Book;
+                // PC::GetJobGroupId / GetSubJob read the job system the book just went into (pc.cpp:1269-1277); the
+                // NotifyStatusChanged(4) of modes 0/2/7 (:7463/:7485/:7506) is the HUD's redraw through Me.Changed
+                Ms2.Ui.PlayerStateLive.ApplyJob(Me, j.Book, CaptionTables().Skills.Jobs);
+                ListOwnBook(); SkillBookChanged?.Invoke(j.Mode);
+            }
+            if (selfJob && j.Mode == 2) MarkQuestAvailableDirty();   // NotifyChangeMyJob (scenestategame.cpp:7486): CQuestManager FUN_1416ca760
+            if (selfJob && j.Mode is 0 or 2 or 7) OwnJobChanged?.Invoke();
+            if (selfJob && j.Mode is 0 or 2 or 7) guide?.OnJobChanged(Me.User?.Job ?? 0);   // NotifyStatusChanged(4) with the sub job (scenestategame.cpp:7463/7485/7506)
+            if (selfJob && j.Mode == 3) ShowJobError(j.Error, j.ErrorValue);
+            // mode 2: the common resource's changeJobs effect on the PC, any PC the field has (scenestategame.cpp:7476-7481)
+            if (j.Mode == 2 && remote?.PlayJobChangeEffect(j.ObjectId) == true)
+            {
+                if (selfJob) JobChangeEffects++;
+                if (LiveCheck) GD.Print($"live: job change effect on object {j.ObjectId}");
+            }
+            GD.Print($"live: job mode {j.Mode} object {j.ObjectId}{(selfJob ? " SELF" : "")}" + (j.Book != null ? $" ({j.Book.Skills.Count} skills)" : j.Mode == 3 ? $" error {j.Error}" : ""));
+        }
+        else if (game.Is(p, Inbound.AttributePoint))
+        {
+            var m = AttributePointMessage.Read(p.Reader());   // OnAttributePoint (scenestategame.cpp:4270): the local player's CStatPointManager
+            if (m != null) Me.StatPoints.Apply(m);
+            GD.Print($"live: attribute points {m?.GetType().Name ?? "other mode"} (total {Me.StatPoints.Total}, used {Me.StatPoints.Used})");
+        }
+        else if (game.Is(p, Inbound.Achieve))
+        {
+            var m = AchieveMessage.Read(p.Reader());          // CAchieveManager::OnPacket (achievemanager.cpp:499, via networkservice.cpp:679)
+            bool refresh = m != null && Achieves.Apply(m);
+            if (refresh) AchievesChanged?.Invoke();
+            if (LiveCheck) GD.Print($"live: achieve {m?.GetType().Name ?? "other mode"} (tally {Achieves.Sum})");
+        }
+        else if (game.Is(p, Inbound.Mail))
+        {
+            var m = MailMessage.Read(p.Reader(), game.Profile);             // CSceneStateGame::OnMail (scenestategame.cpp:11496)
+            if (m != null) Mails.Apply(m, MailListOpen(), GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            GD.Print($"live: mail {m?.GetType().Name ?? "other mode"} ({Mails.Mails.Count} mails, {Mails.Unread} unread)");
+        }
+        else if (game.Is(p, Inbound.Trade))
+        {
+            var m = TradeMessage.Read(p.Reader(), game.Profile);            // CTradeManagerEx::OnTrade (trademanagerex_1.cpp, @0x14185bd20)
+            if (m != null) Trades.OnTrade(m);
+            GD.Print($"live: trade code {m?.Code.ToString() ?? "?"}");
+        }
+        else if (game.Is(p, Inbound.BlackMarket))
+        {
+            var m = BlackMarketMessage.Read(p.Reader(), game.Profile);      // CBlackMarketMan::OnBlackMarket (networkservice.cpp:690, @0x140a20650)
+            BlackMarket.OnBlackMarket(m);
+            GD.Print($"live: black market mode {m.Mode} ({BlackMarket.OwnProducts.Count} own, {BlackMarket.SearchProducts.Count} found)");
+        }
+        else if (game.Is(p, Inbound.MesoMarket))
+        {
+            var r = p.Reader();
+            var m = MesoMarketMessage.Read(r, game.Profile);    // CMesoMarketMan::OnMesoMarket (networkservice.cpp:691, @0x140d6e490)
+            var book = MesoMarket;
+            book.OnMesoMarket(m);
+            string what = m switch
+            {
+                MesoMarketMessage.Limits l => $"limits {l.Values}",
+                MesoMarketMessage.Counts c => $"counts registered {c.RegisteredToday}, bought {c.BoughtThisMonth}",
+                MesoMarketMessage.Result x => $"result {x.Code}",
+                MesoMarketMessage.OwnRemoved x => $"own removed {x.Id} result {x.Code}",
+                MesoMarketMessage.BuyResult x => $"buy {x.Id} result {x.Code}, bought {x.BoughtThisMonth}",
+                _ => "",
+            };
+            GD.Print($"live: meso market mode {m.Mode} {what} ({book.OwnProducts.Count} own, {book.MarketProducts.Count} found), {r.Available} bytes left");
+        }
+        else if (game.Is(p, Inbound.Buddy))
+        {
+            var m = BuddyMessage.Read(p.Reader());            // CSceneStateGame::OnBuddy -> CBuddyManager::OnBuddy (buddymanager.cpp:95)
+            if (m != null) { Buddies.Apply(m); BuddyPacket?.Invoke(m); }
+#if MS2_TESTHOOKS
+            buddyPackets++;
+            if (CommunitySteps) buddySeen.Add(m?.Protocol ?? -1);
+#endif
+            if (LiveCheck) GD.Print($"live: buddy protocol {m?.Protocol.ToString() ?? "?"} ({Buddies.Count} entries, {Buddies.ReceivedCount} received, online {Buddies.OnlineCount}: {string.Join(",", Buddies.Buddies.Select(b => b.Name + "=" + b.Online))})");
+        }
+        else if (game.Is(p, Inbound.Club))
+        {
+            if (Clubs.FeatureEnabled())                                    // CClubClientManager::OnClub (clubcli.cpp:792): nothing is read with feature 0x56 off
+            {
+                var m = Ms2.Net.Packets.ClubPacket.Read(p.Reader(), game.Profile);
+                if (m == null || !Clubs.Apply(m)) ReadNotApplied("Club", m?.Mode ?? -1);   // only a mode outside the client switch (clubcli.cpp:792: 0-0x1e less 3, 0xb, 0xe) gets here
+                if (LiveCheck) GD.Print($"live: club mode {m?.Mode.ToString() ?? "?"} ({Clubs.ClubCount} clubs, {Clubs.Clubs.Sum(x => x.MemberCount)} members, {Clubs.InviteCount} invites)");
+            }
+        }
+        else if (game.Is(p, Inbound.Guild))
+        {
+            var m = GuildMessage.Read(p.Reader(), game.Profile);            // CGuildManager::FUN_1413b6370 (guildmanager.cpp:301)
+            if (!Guilds.Apply(m)) ReadNotApplied("Guild", m.Type);   // only a type outside the client switch (guildmanager.cpp:301-420) gets here
+            RaiseGuildVsGameResult(m);
+            if (LiveCheck) GD.Print($"live: guild type 0x{m.Type:x2} (guild {Guilds.GuildId}, {Guilds.MyRequests.Count} mine, {Guilds.RequestsForGuild.Count} for the guild, {Guilds.SearchResults.Count} results)");
+        }
+        else if (game.Is(p, Inbound.Prestige))
+        {
+            var m = PrestigeMessage.Read(p.Reader());         // OnPrestige (scenestategame.cpp:8815); other kinds are dropped
+            // kind 2: FindPCById; the own PC's old level fills level 1 (:8856), then vfunc_140 (:8836). Other PCs'
+            // user blocks take it in the field tracker
+            bool ownLevel = m is PrestigeMessage.LevelUp up && up.ObjectId == selfObject && Me.User != null;
+            int ownOld = ownLevel ? Me.User.PrestigeLevel : 0;
+            if (m != null) Adventure.Apply(m, ownLevel ? Me.User.PrestigeLevel : null, MissionFeature());
+            if (ownLevel) Me.User.PrestigeLevel = ((PrestigeMessage.LevelUp)m).Value;
+            if (m is PrestigeMessage.LevelUp lu)
+            {
+                // :8833-8849: the PC's old level, the new; on a rise EFFECT_ADVENTURE_LEVEL_UP on it or its ridee
+                int? was = ownLevel ? ownOld : lu.ObjectId == selfObject ? null : remote?.AdventureLevelUp(lu.ObjectId, lu.Value);
+                if (was is { } w && lu.Value > w) PlayPcEffect(lu.ObjectId, ownLevel, AdventureLevelUpEffectKey);
+                if (ownLevel) OwnAdventureLevelChanged?.Invoke(ownOld, lu.Value);
+            }
+            if (m != null) PrestigeReceived?.Invoke(m);
+            if (LiveCheck) GD.Print($"live: prestige {m?.GetType().Name ?? "other kind"}");
+        }
+        else if (game.Is(p, Inbound.Lapenshard))
+        {
+            var m = LapenshardMessage.Read(p.Reader());        // OnLapenshard (scenestategame.cpp:8743); other modes are dropped
+            if (m != null) { Lapenshards.Apply(m); LapenshardReceived?.Invoke(m); }
+            GD.Print($"live: lapenshard {m?.GetType().Name ?? "other mode"} ({Lapenshards.Count} worn)");
+        }
+        else if (game.Is(p, Inbound.CharacterAbility))
+        {
+            var m = CharacterAbilityMessage.Read(p.Reader());  // CCharacterAbilityManager::OnCharacterAbility via DispatchPacket
+            var table = CharacterAbilityTable;
+            if (m != null && CharacterAbility.Apply(m, id => table == null || table.GetAbility(id) != null))
+                CharacterAbilityReceived?.Invoke(m);
+            GD.Print($"live: character ability {m?.GetType().Name ?? "other mode"} ({CharacterAbility.Ids.Count} learned)");
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>The own skills and combat effects, field properties, pvp and dungeons. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleSkillsAndDungeons(Ms2.Net.Wire.RawPacket p)
+    {
+        if (HandleOwnSkill(p)) { }
+        else if (HandleCombatEffect(p)) { }
+        else if (game.Is(p, Inbound.RegionSkill))
+        {
+            // OnRegionSkill (scenestategame.cpp:7718-7749): mode 0 adds the region skill object of the id, mode 1 removes
+            // it, mode 2 stops its loop effects. The ids serve mode 5's damage; the field's RegionSkills node draws the effects.
+            var m = Ms2.Net.Packets.RegionSkillMessage.Read(p.Reader());
+            if (m is Ms2.Net.Packets.RegionSkillMessage.Add add) regionSkills[m.Id] = (add.SkillId, add.Level);
+            // mode 1 leaves the id to the remote layer's drain (RegionSkillRemovedEvent), behind the damage packets that came
+            // before it (the client's packet switch runs them in order); with no remote layer it goes now
+            else if (m is Ms2.Net.Packets.RegionSkillMessage.Remove && remote == null) regionSkills.Remove(m.Id);
+            if (m != null) { LogRegionSkill(m); RegionSkillReceived?.Invoke(m); }
+            if (!LiveCheck) { }
+            else if (m is Ms2.Net.Packets.RegionSkillMessage.Add ra) GD.Print($"live: region {ra.Id} add, skill {ra.SkillId} level {ra.Level}, owner {ra.OwnerId}, {ra.Points.Length} point(s), first {(ra.Points.Length > 0 ? ra.Points[0] : default)}");
+            else if (m != null) GD.Print($"live: region {m.Id} {m.GetType().Name}");
+        }
+        else if (game.Is(p, Inbound.FieldProperty))
+        {
+            var fp = Ms2.Net.Packets.FieldPropertyMessage.Read(p.Reader(), game.Profile);
+            FieldProperties.Apply(fp);   // OnFieldProperty (scenestategame.cpp:3895)
+            if (fp is Ms2.Net.Packets.FieldPropertyMessage.Add { Property.Kind: var k } && !Ms2.Ui.Hud.FieldProperties.Applies(k)) ReadNotApplied("FieldProperty", k);
+            else if (fp is Ms2.Net.Packets.FieldPropertyMessage.List l)
+                foreach (var x in l.Properties) if (!Ms2.Ui.Hud.FieldProperties.Applies(x.Kind)) ReadNotApplied("FieldProperty", x.Kind);
+        }
+        else if (game.Is(p, Inbound.FieldEntrance))
+            OnFieldEntrance(Ms2.Net.Packets.FieldEntrance.Read(p.Reader()));   // OnFieldEntrance (scenestategame.cpp:2366)
+        else if (game.Is(p, Inbound.Pvp))
+            OnPvp(Ms2.Net.Packets.PvpMessage.Read(p.Reader(), game.Profile));   // OnPvp (scenestategame.cpp:4986)
+        else if (game.Is(p, Inbound.TeamPvp))
+            OnTeamPvp(Ms2.Net.Packets.TeamPvpMessage.Read(p.Reader()));   // UIPvPGuildTeamDialog::vfunc_79 (uipvpguildteamdialog.cpp:230)
+        else if (game.Is(p, Inbound.PlayerKillNotice))
+        {
+            var kn = Ms2.Net.Packets.PlayerKillNotice.Read(p.Reader());   // OnPlayerKillNotice (scenestategame.cpp:4344)
+            if (LiveCheck) GD.Print($"live: kill notice mode {kn.Mode} {kn.Killer} {kn.Victim}");
+            PlayerKillNoticeReceived?.Invoke(kn);
+        }
+        else if (game.Is(p, Inbound.DungeonMatch))
+        {
+            var dm = Ms2.Net.Packets.DungeonMatchError.Read(p.Reader());   // OnDungeonMatch (scenestategame.cpp:5184): mode 0 only
+            if (dm != null) { GD.Print($"live: dungeon match error {dm.Error} ({dm.Param}, {dm.Name})"); DungeonMatchErrorReceived?.Invoke(dm); }
+        }
+        else if (game.Is(p, Inbound.DungeonHelp))
+        {
+            if (Ms2.Net.Packets.DungeonHelpMessage.Read(p.Reader()) is { } dh) DungeonHelpReceived?.Invoke(dh);   // uimessenger.cpp:3003
+        }
+        else if (game.Is(p, Inbound.DungeonWaiting))
+        {
+            var dw = Ms2.Net.Packets.DungeonWaiting.Read(p.Reader());   // UIDungeonLobby::OnRoomPacket (uidungeonlobby.cpp:68)
+            GD.Print($"live: dungeon waiting room {dw.RoomId} size {dw.Size}");
+            DungeonWaitingReceived?.Invoke(dw);
+        }
+        else if (game.Is(p, Inbound.ShadowExpedition))
+        {
+            var se = Ms2.Net.Packets.FieldGameScoreBoardPacket.Read(p.Reader());   // FieldGameScoreBoardCli::FUN_140f9c300 (uishadowexpeditionbossbar.cpp)
+            GD.Print($"live: shadow expedition type {se.Type} mode {se.Mode} {se.Cur}/{se.Max}");
+            ShadowExpeditionReceived?.Invoke(se);
+        }
+        else if (game.Is(p, Inbound.DarkStream))
+        {
+            var ds = Ms2.Net.Packets.DarkStreamPacket.Read(p.Reader());   // CSceneStateGame::OnDarkStream (@0x141734ca0, scenestategame.cpp:8120)
+            GD.Print($"live: dark stream mode {ds.Mode} score {ds.Score} result {(ds.Result == null ? "none" : $"{ds.Result.Value0},{ds.Result.Value1},{ds.Result.Value2},{ds.Result.Value3},{ds.Result.Value4} items {ds.Result.Items.Count}")}");
+            DarkStreamReceived?.Invoke(ds);
+        }
+        else if (game.Is(p, Inbound.DungeonReward))
+        {
+            var dr = Ms2.Net.Packets.DungeonRewardPacket.Read(p.Reader());   // UIDungeonRewardDialog::OnPacket (uidungeonrewarddialog.cpp:386)
+            GD.Print($"live: dungeon reward mode {dr.Mode} win {dr.Win} room {dr.RoomId} meso {dr.Main.GetMeso()}+{dr.Bonus.GetMeso()} exp {dr.Main.GetExp()}+{dr.Bonus.GetExp()} items {dr.Main.Items.Count}+{dr.Bonus.Items.Count}");   // main+bonus: the window adds the bonus after its two timers (FUN_140e23690)
+            DungeonRewardReceived?.Invoke(dr);
+        }
+        else if (game.Is(p, Inbound.RoomDungeon))
+            OnRoomDungeon(Ms2.Net.Packets.RoomDungeonReply.Read(p.Reader(), game.Profile));   // OnRoomDungeon (scenestategame.cpp:4531)
+        else if (game.Is(p, Inbound.WorldShareInfo))
+        {
+            // OnWorldShareInfo (scenestategame.cpp:9756-9784): mode 0's npc goes to the HUD's boss notice (its checks and
+            // UISidePopupTalk); any other mode does nothing
+            var w = Ms2.Net.Packets.WorldShareInfo.Read(p.Reader());
+            WorldShareInfoNotice = null;
+            if (w.Mode == 0) WorldShareInfoReceived?.Invoke(w.Npc);
+            string applied = w.Mode != 0 ? "nothing" : WorldShareInfoReceived == null ? "no HUD" : WorldShareInfoNotice ?? "to the HUD";
+            if (LiveCheck) GD.Print($"live: world share info mode {w.Mode} npc {w.Npc.NpcId} field {w.Npc.FieldId}: {applied}");
+        }
+        else if (game.Is(p, Inbound.Worldmap))
+        {
+            // UIWorldMapDialog::vfunc_79: mode 0 the icons (OnIconPacket), mode 1 the hot spot ranks (OnAdditionalInfoPacket)
+            var w = Ms2.Net.Packets.Worldmap.Read(p.Reader());
+            if (LiveCheck)
+                GD.Print($"live: worldmap mode {w.Mode} npcs {w.Npcs?.Count ?? 0} extra {w.Extra?.Count ?? 0} ranks {w.Additional?.Count ?? -1}: {(WorldmapReceived != null ? "to the world map" : "no world map")}");
+            WorldmapReceived?.Invoke(w);
+        }
+        else if (game.Is(p, Inbound.MoveEventField))
+        {
+            // UIWorldMapDialog::vfunc_79 (uiworldmapdialog.cpp:413-420): mode 0 notice 0xa1, mode 1 notice 0xa4, while the map is open
+            var m = Ms2.Net.Packets.MoveEventField.Read(p.Reader());
+            if (LiveCheck) GD.Print($"live: move event field mode {m.Mode}: {(MoveEventFieldReceived != null ? "to the world map" : "no world map")}");
+            MoveEventFieldReceived?.Invoke(m.Mode);
+        }
+        else if (game.Is(p, Inbound.BannerList))
+            AdBanners.Apply(Ms2.Net.Packets.BannerList.Read(p.Reader()));   // CAdBannerManagerCli::OnBannerList (adbannermanagercli.cpp:31): read by Merat Market, Cash Shop, AdPushLimited, and Title/BannerAdvertising
+        else return false;
+        return true;
+    }
+
+    /// <summary>Answers of the server's services, banners, survival, cash, pets, furnishings and vibrate objects. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleServicesAndPets(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.ServerList)) { }   // the server list sent again after the field entry: CSceneStateGame::OnPacket has no case for it (only CSceneStateLogin::OnPacket reads it, scenestatelogin.cpp:117), so the client drops it unread
+        else if (game.Is(p, Inbound.World)) { }   // CSceneStateGame::OnWorld (scenestategame.cpp:3883) reads no field: it sets WorldService m_2bc = 1 (worldservice_1.cpp:459), which no port code reads
+        else if (game.Is(p, Inbound.Wedding))
+            OnWeddingPacket(p);   // WeddingManager::OnPacket (weddingmanager.cpp:198)
+        else if (game.Is(p, Inbound.StoryBook))
+            OnStoryBook(p);   // UICartoonDialog::OnBookPacket (uicameraeditdialog.cpp:724), the handler its ctor registers
+        else if (game.Is(p, Inbound.BirthdayCard))
+            OnBirthdayCard(p);   // CSceneStateGame::OnBirthdayCard (scenestategame.cpp:6683)
+        else if (game.Is(p, Inbound.SuperWorldChat))
+            OnSuperWorldChat(p);   // CNetworkService::FUN_14153f8c0 (networkservice.cpp:1204)
+        else if (game.Is(p, Inbound.FieldBanner))
+            OnFieldBanner(p);      // WorldService::FUN_141bd9c20 (worldservice_1.cpp:8622)
+        else if (game.Is(p, Inbound.WeddingBillboard))
+            OnWeddingBillboard(p);   // UIWeddingBillboardDialog's raw handler (uiweddingbillboarddialog.cpp, FUN_140fc3300)
+        else if (game.Is(p, Inbound.UgcItemTitle)) OnUgcItemTitle(p);
+        else if (game.Is(p, Inbound.PlayInstrument)) OnPlayInstrument(p);
+        else if (game.Is(p, Inbound.Survival))
+            OnSurvival(p);   // CMapleSurvivalManager::OnPacket (the restored client's maplesurvival.cpp:520)
+        else if (game.Is(p, Inbound.SurvivalEvent))
+            OnSurvivalEvent(p);   // CSurvivalStormManager::OnPacket (the restored client's maplesurvival.cpp:687)
+        else if (game.Is(p, Inbound.DailyReset))
+        {
+            Quests.ResetRefreshCount();     // CQuestManager::ResetRefreshCount (questmanager_2.cpp:362)
+            DailyReset?.Invoke();           // UIDailyMissionDialog FUN_140bfff90 (uidailymissiondialog.cpp:116)
+            if (LiveCheck) GD.Print("live: daily reset");
+        }
+        else if (game.Is(p, Inbound.Mentoring))
+        {
+            var m = Ms2.Net.Packets.MentoringPacket.Read(p.Reader());   // CMentoringManager::OnPacket (mentoringmanager.cpp:255)
+            Mentoring.OnPacket(m);
+            MentoringReceived?.Invoke(m.Mode);  // UIMentoringDialog::OnPacket (@0x140e5f330), registered after the manager's handler
+            if (LiveCheck) GD.Print($"live: mentoring mode {m.Mode} (mentors {Mentoring.Mentors.Count}, mentees {Mentoring.Mentees.Count}, attend {Mentoring.AttendValue}, counts {Mentoring.CountA}/{Mentoring.CountB})");
+        }
+        else if (game.Is(p, Inbound.LegionBattle))
+        {
+            var lb = Ms2.Net.Packets.LegionBattle.Read(p.Reader());   // CSceneStateGame::OnLegionBattle (scenestategame.cpp:8480-8507)
+            SpawnGuarantees.Apply(lb);
+            if (LiveCheck) GD.Print($"live: legion battle mode {lb.Mode} rows {lb.Rows.Count} removed {lb.RemovedFieldId} (guarantees {SpawnGuarantees.Count})");
+        }
+        else if (game.Is(p, Inbound.InGameRank))
+        {
+            var rank = Ms2.Net.Packets.InGameRankAnswer.Read(p.Reader());
+            GameRanking.OnPacket(rank);   // CGameRankingCli::OnPacket (gamerankingcli.cpp:350)
+            if (LiveCheck) GD.Print($"live: in-game rank mode {rank.Mode} (personal {GameRanking.PersonalLifetimeSeconds}s, board {GameRanking.BoardLifetimeMinutes}m)");
+        }
+        else if (game.Is(p, Inbound.PremiumClub))
+            OnPremiumClub(Ms2.Net.Packets.PremiumClub.Read(p.Reader(), game.Profile));   // OnPremiumClub (scenestategame.cpp:8426)
+        else if (game.Is(p, Inbound.SetPcBang))
+            OnSetPcBang(Ms2.Net.Packets.SetPcBang.Read(p.Reader()));   // OnSetPcbang (scenestategame.cpp:7952)
+        else if (game.Is(p, Inbound.PcBangBonus))
+            OnPcBangBonus(Ms2.Net.Packets.PcBangBonus.Read(p.Reader(), game.Profile));   // UIPcBangDialog::OnPacket (uipcbangdialog.cpp:269)
+        else if (game.Is(p, Inbound.Cash))
+            OnCash(Ms2.Net.Packets.CashPacket.Read(p.Reader()));   // CCashMarketMan::OnCash (cashinventorybag.cpp:304)
+        else if (game.Is(p, Inbound.SmartRecommendBilling))
+            OnSmartRecommendBilling(Ms2.Net.Packets.SmartRecommendBillingReply.Read(p.Reader()));   // UISmartRecommendBillingDialog::vfunc_79 (uismartrecommendbillingdialog.cpp:145)
+        else if (game.Is(p, Inbound.SteamCashShop))
+        {
+            // SteamCashShop (networkservice.cpp:703): the platform's own layout
+            if (game.Profile.IsGms2) OnNexonCash(Ms2.Net.Packets.NexonCashMessage.Read(p.Reader()));
+            else OnSteamCashShop(Ms2.Net.Packets.SteamCashShop.Read(p.Reader()));
+        }
+        else if (game.Is(p, Inbound.ResponsePet))
+            OnResponsePet(p);   // CPetManager::OnResponsePet (petmanager.cpp:722): the summon modes; the pet window's modes are read and left
+        else if (game.Is(p, Inbound.FunctionCube))
+            OnFunctionCube(p);
+        else if (game.Is(p, Inbound.FurnishingInventory))
+            Furnishing.Apply(Ms2.Net.Packets.FurnishingInventory.Read(p.Reader(), game.Profile));   // OnFurnishingInventory (scenestategame.cpp:9373): the cube stock the palette counts
+        else if (game.Is(p, Inbound.FurnishingStorage))
+            OnFurnishingStorage(Ms2.Net.Packets.FurnishingStorage.Read(p.Reader(), game.Profile));
+        else if (game.Is(p, Inbound.Vibrate))
+        {
+            var v = Ms2.Net.Packets.Vibrate.Read(p.Reader(), game.Profile);   // OnVibrate (scenestategame.cpp:5981)
+            var level = v.Mode is 0 or 1 ? SkillRows?.Invoke((uint)v.SkillId)?.GetLevelData(v.Level) : null;
+            var (offence, force, tags) = FieldVibrates.Attack(v, level);
+            var outcome = Vibrates.Apply(v, offence, (uint)ServerTick, force, tags);
+            if (LogPackets) GD.Print($"live: Vibrate mode {v.Mode} '{v.Entity}' skill {v.SkillId}/{v.Level}: {outcome}");
+        }
+        else if (game.Is(p, Inbound.HideVibrate))
+            Vibrates.Hide(Ms2.Net.Packets.VibrateName.Read(p.Reader()), (uint)ServerTick);   // OnHideVibrate (scenestategame.cpp:6018)
+        else if (game.Is(p, Inbound.ShowVibrate))
+            Vibrates.Show(Ms2.Net.Packets.VibrateName.Read(p.Reader()));   // OnShowVibrate (scenestategame.cpp:6026)
+        else return false;
+        return true;
+    }
+
+    /// <summary>Skill damage, mastery, fishing, field objects, user environment, home commands and user content. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleDamageAndWork(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.SkillDamage))
+        {
+            // The records that hit the own player; MasteryEvents applies the client's mode drops (3 needs its PC, 5 its
+            // region skill object). One event per target record (MyPC::vfunc_113 posts each).
+            var d = SkillDamage.Read(p.Reader(), game.Profile);
+            // OnRegionSkillDamage's region hit effect, here in packet order: the remote layer's queue takes only damage
+            // with targets, and is drained after the region's remove when both came in one read
+            if (d.Mode == 5 && d.Raw == null)
+            {
+                var hit = FieldEffects?.PlayHit(d.RegionId);
+                if (LiveCheck) GD.Print($"live: region {d.RegionId} damage, {d.Targets.Count} target(s) [{string.Join(' ', d.Targets.Select(t => $"{t.TargetId}:{t.Hits.Length}"))}] owner {d.OwnerId} attack {d.AttackPoint}, hit effect {hit ?? "no field"}");
+            }
+            // mode 3's caster test is PCBase (players, npcs and pets; the tracker keeps the first two, and a pet
+            // is a PCBase in the client, so a pet's DoT on the own player cancels there but not here yet)
+            // a mode 5 packet ends at a target npc with property tag 0x1d and no anchors (scenestategame.cpp:7793-7820): no
+            // vfunc_35 and no vfunc_113 for it or any target after it
+            int reached = remote?.RecordsReached(d) ?? d.Targets.Count;
+            foreach (var total in Ms2.Ui.Hud.MasteryEvents.SelfRecords(d, selfObject,
+                         id => remote?.Tracker.HasObject(id) ?? (id == selfObject),
+                         id => remote?.Tracker.HasObject(id) ?? (id == selfObject), regionSkills.ContainsKey, reached))
+            {
+                MarkCombatNow();
+                SelfDamaged?.Invoke(total);
+            }
+            if (d.OwnerId == selfObject && selfObject != 0)
+            {
+                for (int ti = 0; ti < reached; ti++)
+                    if (d.Targets[ti].TargetId != selfObject) { MarkCombatNow(); break; }
+            }
+            ReactToHits(d);   // PC::vfunc_33 and vfunc_35 on the own PC (LiveSession.Hits.cs)
+            // CSceneStateGame::FUN_14171e860 (scenestategame.cpp:7127-7143), mode 7: the own pc lets go of the grabber
+            if (d.Mode == 7 && d.Released != null && d.Released.Contains(selfObject) && player != null)
+            {
+                bool released = player.GrabRelease(d.TargetId);
+                if (LiveCheck) GD.Print($"live: mode 7 of {d.TargetId} names the own player: {(released ? "grab released" : "not held by it")}");
+            }
+            // PCBase::vfunc_113 (RecordDamage) at the end of the hit object's vfunc_33/34/35, for every record
+            BattleRecords.Record(d, objectInField ??= ObjectInField, objectInField, isRegionSkill ??= regionSkills.ContainsKey, reached);
+        }
+        else if (game.Is(p, Inbound.Mastery))
+        {
+            var m = MasteryMessage.Read(p.Reader());          // CSceneStateGame::OnMastery (scenestategame.cpp:3920)
+            if (m != null && Me.User != null)                 // only with a local player
+            {
+                if (!Mastery.Loaded) Mastery.Load(Me.User.Mastery);
+                uint gain = 0; int oldGrade = 0; bool up = false;
+                if (m is MasteryMessage.ExpChanged e)
+                {
+                    var table = MasteryTable ?? Ms2.Ui.Items.MasteryRecipeTable.Empty;
+                    (gain, oldGrade, up) = Mastery.SetExp(e.Type, e.Exp, table.Grade);
+                    if (Me.User.Mastery is { } mx && (uint)e.Type < mx.Length) mx[e.Type] = e.Exp;
+                }
+                else if (m is MasteryMessage.RewardReceived r) Mastery.MarkReceived(r.RewardId);
+                MasteryReceived?.Invoke(m, gain, oldGrade, up);
+            }
+            if (LiveCheck) GD.Print($"live: mastery {m?.GetType().Name ?? "other mode"}");
+        }
+        else if (game.Is(p, Inbound.Fishing))
+            OnFishing(p.Reader());   // feature 0xb, then every mode (LiveSession.Fishing.cs); the book keeps modes 7 and 8
+        else if (game.Is(p, Inbound.StateFishingData))
+            OnStateFishingData(StateFishingDataPacket.Read(p.Reader()));   // OnStateFishingData (scenestategame.cpp:8510)
+        else if (game.Is(p, Inbound.Breakable))
+            Breakables.Apply(BreakableUpdate.Read(p.Reader()));     // OnBreakable (scenestategame.cpp:3667)
+        else if (game.Is(p, Inbound.Liftable))
+            Liftables.Apply(LiftableUpdate.Read(p.Reader()));       // OnLiftable (scenestategame.cpp:11941)
+        else if (game.Is(p, Inbound.MassiveEvent))
+            MassiveEventReceived?.Invoke(MassiveEventMessage.Read(p.Reader()));     // OnMassiveEvent (scenestategame.cpp:3858): the pane 0x4e4c reads it
+        else if (game.Is(p, Inbound.RoomTimer))
+            RoomTimerReceived?.Invoke(RoomTimerMessage.Read(p.Reader()));     // RoomTimerManager::Dispatch (scenestategame.cpp:1574)
+        else if (game.Is(p, Inbound.MinimapPing))
+            MinimapPinged?.Invoke(MinimapPingMessage.Read(p.Reader()));     // OnMinimapPing (scenestategame.cpp:6806)
+        else if (game.Is(p, Inbound.UserEnv))
+        {
+            var m = UserEnvMessage.Read(p.Reader());          // OnUserEnv (scenestategame.cpp:4414); the other modes are not kept
+            if (m is UserEnvMessage.Collection c) { CollectionGrades = c.Grades; CollectionChanged?.Invoke(); }
+            else if (m != null)
+            {
+                Me.Apply(m);
+                if (m is UserEnvMessage.TitleChanged tc && tc.ObjectId != Me.ObjectId)
+                {
+                    // mode 1 on another PC: FindPCById, else nothing (scenestategame.cpp:4416-4421)
+                    bool tagged = remote != null && remote.SetTitle(tc.ObjectId, tc.Title);
+                    if (LiveCheck) GD.Print($"live: title {tc.Title} on player {tc.ObjectId}: {(tagged ? $"tag '{remote.ShownName(tc.ObjectId)}'" : "not here")}");
+                }
+                if (m is UserEnvMessage.TitleAdded ta) TitleAdded?.Invoke(ta.Id);   // mode 0: the reward notify's title toast (:4424-4433)
+                Mastery.SeparateOtherHomes = game.Profile.IsGms2;
+                if (Mastery.Apply(m)) MasteryEnvChanged?.Invoke();
+                if (Fame.Apply(m) is var fame && fame != Ms2.Ui.FameBook.Change.None)    // modes 0xa-0xd
+                {
+                    if (LiveCheck)
+                        GD.Print($"live: fame {fame}: points {string.Join(",", Fame.Points.Select(kv => $"{kv.Key}={kv.Value}"))}, log {Fame.Log.Count()}");
+                    FameChanged?.Invoke(fame);
+                }
+            }
+            GD.Print($"live: user env {m?.GetType().Name ?? "other mode"} ({Me.Titles.Count} titles)");
+        }
+        else if (game.Is(p, Inbound.HomeCommand))
+        {
+            var m = HomeCommend.Read(p.Reader());             // OnHomeCommand (scenestategame.cpp:7975) mode 1
+            if (m != null) Me.Apply(m);
+            var vt = m == null ? HomeCommandVoteTime.Read(p.Reader()) : null;      // modes 0 / 2: the own last home vote
+            Housing.Apply(vt, accountId);
+            GD.Print($"live: home command {(m != null ? $"score {m.Point} object {m.ObjectId}" : vt != null ? $"vote time {vt.Time} account {vt.AccountId}" : "other mode")}");
+        }
+        else if (game.Is(p, Inbound.Ugc))
+        {
+            switch (UgcMessage.Read(p.Reader(), game.Profile))
+            {
+                case UgcProfileImage pi: OnProfileImage(pi); break;
+                case UgcSetMode sm: ProfileImageService.Images.Mode = sm.Value; GD.Print($"live: ugc mode {sm.Value}"); break;
+                case UgcItemLookChanged il: OnUgcItemLook(il); break;
+                case UgcBlueprintLookChanged bl: OnUgcBlueprintLook(bl); break;
+                case UgcUploadError ue: GD.Print($"live: ugc upload error kind {ue.Kind} err 0x{ue.Error:x2}"); UgcUploadAnswer?.Invoke(ue); break;
+                case UgcUploadAccepted ua: GD.Print($"live: ugc upload accepted kind {ua.Kind} uid {ua.Uid}"); UgcUploadAnswer?.Invoke(ua); break;
+                case UgcUploadPath up: GD.Print($"live: ugc upload stored kind {up.Kind} uid {up.Uid} path {up.Path}"); UgcUploadAnswer?.Invoke(up); break;
+                case UgcGetCostTable ct:
+                    MeratHeld.CostTable.Clear();
+                    foreach (var kv in ct.Steps) MeratHeld.CostTable[kv.Key] = kv.Value;
+                    break;
+                case var bm when bm is UgcBannersLoaded or UgcBannerRegistration or UgcReserveBannerList or UgcReserveBannersConfirmed or UgcBannerPreReserve:
+                    UgcBannerMessage?.Invoke(bm); break;
+                case var other: GD.Print($"live: ugc mode 0x{other.Mode:x2} (not read)"); break;
+            }
+        }
+        else if (game.Is(p, Inbound.ProxyGameObj))
+        {
+            var proxy = ProxyGameObj.Read(p.Reader());
+            Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
+            KeepPlayerProxy(proxy);
+            KeepPetProxy(proxy);
+        }
+        else return false;
+        return true;
+    }
+
+    /// <summary>Skill points and books, portals, interact objects, events, cubes, emotes and server moves. True when the packet was one of these (<see cref="Handle"/>).</summary>
+    bool HandleListsAndCubes(Ms2.Net.Wire.RawPacket p)
+    {
+        if (game.Is(p, Inbound.SkillPoint))
+        {
+            SkillPoints.Apply(SkillPointPacket.Read(p.Reader(), game.Profile));   // CSceneStateGame::OnSkillPoint (scenestategame.cpp:4241)
+            SkillPointsChanged?.Invoke();
+            GD.Print($"live: skill points rank 1 {SkillPoints.RankTotal(1)} rank 2 {SkillPoints.RankTotal(2)} extra {SkillPoints.Extra}");
+        }
+        else if (game.Is(p, Inbound.CheckCharNameResult))
+        {
+            var m = CheckCharNameResult.Read(p.Reader());
+            GD.Print($"live: char name check: used {m.Used}, item {m.ItemUid}");
+            CharNameChecked?.Invoke(m);
+        }
+        else if (game.Is(p, Inbound.SkillMacro))
+        {
+            var m = SkillMacroPacket.Read(p.Reader());      // CSceneStateGame::OnSkillMacro @0x141737d60
+            GD.Print($"live: skill macro mode {m.Mode} ({m.Tabs.Count} tabs)");
+            if (m.Mode == 2) CompactConfigs = m.Tabs;       // CSkillSystem::FUN_141767ae0
+            else if (m.Mode == 0) SkillMacro?.Invoke(m);    // the open window's vfunc_79
+        }
+        else if (game.Is(p, Inbound.SkillBookTree))
+        {
+            var t = SkillBookTreePacket.Read(p.Reader(), game.Profile);   // UISkillBookTreeDialog::vfunc_79 (uiskillbookautodistributedialog.cpp:1962)
+            GD.Print($"live: skill book tree mode {t.Mode} ({t.Tabs.Count} tabs)");
+            SkillBookTree?.Invoke(t);
+        }
+        else if (game.Is(p, Inbound.FieldPortal)) OnFieldPortal(FieldPortalMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.InteractObject)) OnInteractObject(InteractObjectMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.InteractNpc)) OnInteractNpc(InteractNpcMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.GameEvent))
+        {
+            var ge = GameEventMessage.Read(p.Reader(), game.Profile.IsGms2);
+            OnGameEvent(ge);
+            ReactorRules.Apply(ge);   // GameEventManagerCli's reactor context (CGameRule)
+            TreeWaterings.Apply(ge);  // and its tree watering context (GameEventTreeWatering)
+            TrafficOptimizer.Apply(ge);   // GameEventTrafficOptimizerCli::OnStart / vfunc_6
+            ConstructShowItems.Apply(ge);   // GameEventConstructShowItem::OnStart / vfunc_6
+        }
+        else if (game.Is(p, Inbound.GameEventUserValue)) UserValues.Apply(GameEventUserValueMessage.Read(p.Reader()));   // FUN_140930fe0 @0x140930fe0
+        else if (game.Is(p, Inbound.Attendance)) OnAttendance(AttendanceMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.BonusGame)) { if (RouletteMessage.Read(p.Reader()) is { } rm) RouletteReceived?.Invoke(rm, Roulette.Apply(rm)); }   // UIRouletteDialog::OnRoulettePacket @0x141ac5e70
+        else if (game.Is(p, Inbound.Gamble)) GambleReceived?.Invoke(GambleMessage.Read(p.Reader()));   // UIGambleDialog vfunc_79 @0x1419354f0
+        else if (game.Is(p, Inbound.EventReward)) { EventRewardReceived?.Invoke(EventRewardMessage.Read(p.Reader())); if (EventRewardGrant.Read(p.Reader()) is { } grant) EventRewardGranted?.Invoke(grant); if (BingoStateMessage.Read(p.Reader()) is { } bingo) BingoStateReceived?.Invoke(bingo); if (BurningLevelups.Held.Count > 0 && BurningLevelupReply.Read(p.Reader()) is { } burning) BurningLevelupReplied?.Invoke(burning); }   // FUN_140e47f10 @0x140e47f10
+        else if (game.Is(p, Inbound.Reactor)) OnReactor(ReactorMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.TreeWatering)) OnTreeWatering(TreeWateringMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.ResponseCube)) OnResponseCube(p);
+        else if (game.Is(p, Inbound.HomeBank)) OnHomeBank(HomeServiceUsed.Read(p.Reader()));
+        else if (game.Is(p, Inbound.HomeDoctor)) OnHomeDoctor(HomeServiceUsed.Read(p.Reader()));
+        else if (game.Is(p, Inbound.LoadCubes)) OnLoadCubes(p);
+        else if (game.Is(p, Inbound.LoadUgcMap)) OnLoadUgcMap(p);
+        else if (game.Is(p, Inbound.SetCraftMode)) OnSetCraftMode(SetCraftMode.Read(p.Reader()));
+        else if (game.Is(p, Inbound.GuideObject)) { var go = GuideObjectMessage.Read(p.Reader(), game.Profile); if (go != null) OnGuideObject(go); }
+        else if (game.Is(p, Inbound.Emote)) OnEmote(EmoteMessage.Read(p.Reader(), game.Profile));
+        else if (game.Is(p, Inbound.ChatStamp)) OnChatStamp(ChatStampMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.GameToLogin)) OnGameToLogin(GameToLogin.Read(p.Reader()));
+        else if (game.Is(p, Inbound.GameToGame)) OnGameToGame(GameToGame.Read(p.Reader()));
+        else if (game.Is(p, Inbound.DynamicChannel)) OnDynamicChannel(DynamicChannelMessage.Read(p.Reader()));
+        else if (game.Is(p, Inbound.Extension)) OnExtension(p);
+        else if (game.Is(p, Inbound.Gvg)) OnGvg(p);
+        else if (HandleSessionPacket(p)) { }
+        else if (game.Is(p, Inbound.Reconnect) || game.Is(p, Inbound.ReconnectUnk) || game.Is(p, Inbound.FinalizeReconnect)) { }   // handled on the session's network loop
+        else if (game.Is(p, Inbound.EnterUgcMap))
+        {
+            var m = EnterUgcMapMessage.Read(p.Reader());
+            GD.Print($"live: EnterUgcMap mode {m.Mode}");
+            PortalAction.OnEnterUgcMap(m);
+        }
+        else if (game.Is(p, Inbound.GlobalFactor))
+        {
+            bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once
+            if (first) DataCache.SetQuestRates(Factors.QuestRates);   // QuestDataTable::FUN_14074ee30: the quests' exp and meso
+            GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
+        }
+        else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)
+        {
+            // the extended dialect's recharge refund; a malformed body is ignored (the other 0xE000-0xE00E packets fall to the quiet branch below)
+            if (Ms2.Net.Packets.RechargeRefund.TryRead(p.Body, out var refund)) Cooltimes.Refund(refund);
+        }
+        else if (p.Opcode == Ms2.Net.Packets.DialectExtension.FieldRewardsOp && game.Profile.ExtendedValues)
+        {
+            if (Ms2.Net.Packets.FieldRewardMessage.TryRead(p.Body, out var rewards)) FieldRewards.Apply(rewards);
+        }
+        else return false;
+        return true;
     }
 
     /// <summary>
@@ -5762,6 +5861,7 @@ public partial class LiveSession : Node
         return flushed;
     }
 
+#if MS2_LIVEDRIVE
     /// <summary>Headless drive (MS2_LIVE_AUTO=1): the login button, then start with the first character.</summary>
     public static async Task AutoDrive(GameFlow flow)
     {
@@ -7595,7 +7695,8 @@ public partial class LiveSession : Node
             {
                 th.TradeCallback("OnLock", mesos);
                 await Frames(90);
-                for (int tries = 0; tries < 10 && !th.TradeBothLatched; tries++)
+                // by the clock: the two clients seldom run at the same frame rate, and the slow one still lays its things
+                for (ulong end = Time.GetTicksMsec() + 120_000; Time.GetTicksMsec() < end && th.TradeDialogShown && !th.TradeBothLatched;)
                 {
                     await Until(() => th.TradeBothLatched || !th.TradeMineLatched, 60 * 6);
                     if (!th.TradeMineLatched && th.TradeDialogShown) { GD.Print("live: trade: unlatched, locking again"); th.TradeCallback("OnLock", mesos); await Frames(60); }
@@ -8109,6 +8210,8 @@ public partial class LiveSession : Node
                     GD.Print($"live: party B: whisper {ph.PartySearchRowScripted(title1, "whisper")}");
                     await Frames(60 * 2);
                     PShot("whisper");
+                    GD.Print($"live: party B: open after the whisper {ph.PartySearchOpenScripted()}");    // a phone's page made room for the chat
+                    await Seen(title1);
                     GD.Print($"live: party B: chief menu {ph.PartySearchRowScripted(title1, "chief")}");
                     await Frames(60 * 2);
                     PShot("chief_menu");
@@ -8782,4 +8885,5 @@ public partial class LiveSession : Node
             foreach (var x in notes) GD.Print($"live: move {n}: probe {x}");
         }
     }
+#endif
 }

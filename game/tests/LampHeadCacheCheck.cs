@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 /// bit for bit.</item>
 /// <item>A field built after the pass reads no lamp model and takes the 4 from the file; its lamps (head, size, sight, turned
 /// by each placement) are the live field's, bit for bit.</item>
+/// <item>02020001, which places 7 auroras and 3 galaxy ribbons, takes none of them as a lamp (<see cref="NightLamps.IsCandidate"/>:
+/// the effect runtime plays them), on the raster as under the path tracer.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
@@ -26,6 +28,8 @@ public partial class LampHeadCacheCheck : Node
 {
     const string XBlock = "02000001_tw_tria";
     const int TriaLampModels = 4;
+    const string AuroraXBlock = "02020001_bf";
+    const int AuroraEffects = 10;
     readonly List<string> fails = new();
 
     public override void _Ready()
@@ -86,6 +90,12 @@ public partial class LampHeadCacheCheck : Node
                 else lampsSame++;
             }
             GD.Print($"LampHeadCacheCheck: {lampsSame} of {live.Count} field lamps the same; lamp heads read {liveReads} in {liveMs:0.0} ms live, {cachedReads} in {cachedMs:0.0} ms after the pass ({cachedStored} stored)");
+
+            // the models the effect runtime plays are no lamps
+            var aurora = FieldMap.Load(packs, new FlatLibrary(packs), AuroraXBlock);
+            Lamps(packs, spec, aurora, out _, out _, out _, out int effects);
+            GD.Print($"LampHeadCacheCheck: {AuroraXBlock}: {effects} effect models left out of the lamps");
+            if (effects != AuroraEffects) fails.Add($"{AuroraXBlock}: {effects} effect models left out of the lamps, expected {AuroraEffects}");
         }
         catch (Exception e) { fails.Add(e.ToString()); }
         finally
@@ -100,7 +110,10 @@ public partial class LampHeadCacheCheck : Node
     }
 
     // the raster's lamps of a fresh field with the day and night cycle (its own model entries: each reads or takes its heads)
-    static List<NightLamps.Lamp> Lamps(PackSet packs, Ms2.Formats.Nif.NifSpec spec, FieldMap map, out int reads, out int stored, out double ms)
+    static List<NightLamps.Lamp> Lamps(PackSet packs, Ms2.Formats.Nif.NifSpec spec, FieldMap map, out int reads, out int stored, out double ms) =>
+        Lamps(packs, spec, map, out reads, out stored, out ms, out _);
+
+    static List<NightLamps.Lamp> Lamps(PackSet packs, Ms2.Formats.Nif.NifSpec spec, FieldMap map, out int reads, out int stored, out double ms, out int effects)
     {
         var builder = new ModelBuilder(spec, packs) { DayNight = true, TextureArchives = [.. FieldBuilder.FieldTextureArchives] };   // as BuildSteps sets them
         var fb = new FieldBuilder(packs, AssetIndex.For(packs), builder) { DayNight = true, Lights = FieldLightSet.Read(map.Entities) };
@@ -108,6 +121,7 @@ public partial class LampHeadCacheCheck : Node
         reads = fb.NightLampHeadReads;
         stored = fb.NightLampHeadsStored;
         ms = fb.NightLampHeadMs;
+        effects = fb.NightLampEffects;
         return fb.Lamps;
     }
 
