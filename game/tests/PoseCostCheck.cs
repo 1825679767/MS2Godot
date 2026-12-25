@@ -58,7 +58,13 @@ public partial class PoseCostCheck : Node3D
     }
 
     static string Env(string name, string or) => System.Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : or;
-    async Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    /// <summary>The next frame, drawn without being shown: a virtual display's present spins on the render thread and would count as its work.</summary>
+    async Task Frame()
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        RenderingServer.ForceSync();
+        RenderingServer.ForceDraw(false, GetProcessDeltaTime());
+    }
 
     async Task Run()
     {
@@ -67,6 +73,7 @@ public partial class PoseCostCheck : Node3D
         RenderingServer.ViewportSetMeasureRenderTime(view, true);
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         ThreadCost.FindRenderThread();
+        RenderingServer.RenderLoopEnabled = false;
         packs = PackSet.Shared(Settings.DataDir);
         if (Env("MS2_POSE_STORE", "") is { Length: > 0 } dir) { System.IO.Directory.CreateDirectory(dir); NpcBakes.StoreDir = dir; }
         table = new NpcTable(packs);
