@@ -200,10 +200,13 @@ public partial class HudScene
     internal static Action WatchNearby(Ms2Godot.Net.LiveSession live, CommunityController c,
         Func<Ms2Godot.Net.LiveSession, Ms2.Net.Packets.ProxyGameObj, NearbyPlayer> row)
     {
+        bool replaced = false;   // the field's players went under the open window; the own proxy, no newcomer, brings its row back
+        Action cleared = () => { replaced = true; c.OnNearbyReplaced(); };
         Action<Ms2.Net.Packets.ProxyGameObj> came = p =>
         {
             bool other = p.CharacterId != 0 && p.CharacterId != live.CharacterId;
             if (other) c.OnPlayerAdded(c.ShowsNearby ? row(live, p) : null, true);
+            else if (replaced && p.CharacterId != 0) { replaced = false; c.OnNearbyReplaced(); }
         };
         Action<long> left = id => c.OnPlayerRemoved(id, id != 0 && id != live.CharacterId);
         Action<Ms2.Net.Packets.ProxyGameObj, int> changed = (p, flags) =>
@@ -213,7 +216,12 @@ public partial class HudScene
         live.PlayerProxyAdded += came;
         live.PlayerProxyRemoved += left;
         live.PlayerProxyChanged += changed;
-        return () => { live.PlayerProxyAdded -= came; live.PlayerProxyRemoved -= left; live.PlayerProxyChanged -= changed; };
+        live.PlayerProxiesCleared += cleared;
+        return () =>
+        {
+            live.PlayerProxyAdded -= came; live.PlayerProxyRemoved -= left; live.PlayerProxyChanged -= changed;
+            live.PlayerProxiesCleared -= cleared;
+        };
     }
 
     /// <summary>

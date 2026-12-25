@@ -1763,6 +1763,15 @@ public partial class LiveSession : Node
     /// <summary>The players of WorldService's proxy map (m_930), the own one too.</summary>
     readonly Ms2.Net.PlayerProxyMap playerProxies = new();
 
+    /// <summary>The field was left, by an entry in the game or for another server: WorldService's proxies go with it. A refused
+    /// entry leaves no field.</summary>
+    void ForgetProxies()
+    {
+        playerProxies.Clear();
+        petProxies.Clear();
+        PlayerProxiesCleared?.Invoke();
+    }
+
     void KeepPlayerProxy(ProxyGameObj p)
     {
         if (p.Command == 3)
@@ -1783,6 +1792,8 @@ public partial class LiveSession : Node
     public event Action<ProxyGameObj> PlayerProxyAdded;
     /// <summary>A player's proxy took an update (command 5) with these flags: the windows' vfunc_5 (:172).</summary>
     public event Action<ProxyGameObj, int> PlayerProxyChanged;
+    /// <summary>All of them went with the field.</summary>
+    public event Action PlayerProxiesCleared;
     /// <summary>The field's player proxies with their updates, the own one too.</summary>
     public IReadOnlyCollection<ProxyGameObj> PlayerProxies => playerProxies.All;
     /// <summary>The proxy of a character in the field with its updates (FindProxyObjectByOwner), else null.</summary>
@@ -3637,6 +3648,7 @@ public partial class LiveSession : Node
         if (player != null && IsInstanceValid(player)) player.LeaveUseFurniture();
         regionSkills.Clear(); RegionSkillLog.Clear(); ClearFieldEffects(); pendingTriggers.Clear(); triggerField = null; ClearGuideCamera();
         homeUgcMap = 0; homeUgcGroup = 0; cubeLocksTriedThisField = false;
+        ForgetProxies();
         ResetOwnGems();            // the old MyPC's gem effects go with it
         EffectNifs.Clear();        // the field's load empties m_848 (WorldService::FUN_141bcda90, worldservice_1.cpp:6950)
         FieldProperties.Clear();   // ClearFieldProperties on field leave (worldservice_1.cpp:5368)
@@ -4380,8 +4392,6 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RequestFieldEnter))
             {
-                playerProxies.Clear();                            // a new field: WorldService's proxies go with the old one
-                petProxies.Clear();
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))

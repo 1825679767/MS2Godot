@@ -469,6 +469,13 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         ShowRemoved(characterId);
     }
 
+    /// <summary>The players nearby are other ones: a channel change can keep the field and this window (not the client's, which
+    /// closes it with the field). The nearby tab on screen is built again.</summary>
+    public void OnNearbyReplaced()
+    {
+        if (ShowsNearby) BuildBuddyList(0);
+    }
+
     /// <summary>The nearby tab is on screen: a player that comes needs its row.</summary>
     public bool ShowsNearby => tab == 0 && !IsClosed && !NoMovie;
     /// <summary>vfunc_5's tests: a change with these flags writes a row. The host asks before it builds the row (every move of
