@@ -44,6 +44,19 @@ public class UnlistedItemTests
         Assert.That(ItemTradeRules.CanSellToShop(item, m.Tables.Items.Get, 0), Is.True, "the server decides on the sale");
     }
 
+    /// <summary>Items with data and no name: the Chinese files have some 900 that the Korean ones name. The Korean and the global
+    /// files keep the client's empty name; no list of what the files know takes the number for a name.</summary>
+    [Test]
+    [GameData]
+    public void AnItemWithoutANameIsCalledByItsNumberInTheChineseFiles()
+    {
+        var t = NewModel().Tables;
+        var unnamed = t.Items.Ids().Where(id => t.Items.Get(id) != null && t.ItemNameInFiles(id).Length == 0).Take(200).ToList();
+        Assert.That(unnamed, Has.Count.EqualTo(200));
+        Assert.That(unnamed.Select(t.ItemName), Is.EqualTo(unnamed.Select(id => DataSets.Name == "cms2" ? id.ToString() : "")));
+        if (DataSets.Name == "cms2") Assert.That(t.ItemName(11500885), Is.EqualTo("11500885"), "boots with a name in the Korean files");
+    }
+
     [Test]
     [GameData]
     public void ItsTooltipIsBuiltFromWhatTheServerSaid()

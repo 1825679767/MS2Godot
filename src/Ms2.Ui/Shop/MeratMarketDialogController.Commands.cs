@@ -1561,7 +1561,8 @@ public sealed partial class MeratMarketDialogController
 
     string ProductDisplayName(MeratProduct p) => p.Kind == 1
         ? MeratMarketRows.ProductName(p, Model)
-        : (Model?.Tables.ItemName(p.Premium?.ItemId ?? 0) is { Length: > 0 } n ? n : (p.Premium?.Name ?? ""));
+        : Model?.Tables.ItemNameInFiles(p.Premium?.ItemId ?? 0) is { Length: > 0 } n ? n
+        : p.Premium?.Name is { Length: > 0 } sent ? sent : Model?.Tables.ItemName(p.Premium?.ItemId ?? 0) ?? "";
 
     /// <summary>FUN_140ec0c70 (uimeratmarketcommon.cpp:1139) + CreateBillParam (uimeratmarketdialog.cpp:5015):
     /// validates UGC state/ownership, premium availability/limits and affordability, then opens MarketBillDialog (0x4f17).

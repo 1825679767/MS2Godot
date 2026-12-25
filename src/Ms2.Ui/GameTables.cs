@@ -727,11 +727,16 @@ public sealed partial class GameTables
 
     public string ItemName(int id)
     {
-        var key = id.ToString(CultureInfo.InvariantCulture);
-        // ours: an item the server named and the files do not know at all is called by its number
-        if (!itemNames.TryGetValue(key, out var n) || n == null) return Items?.Get(id) is { StandIn: true } ? key : "";
-        return ReservedWords.ReplaceGenderForms(n);
+        // ours: an item the server named and the files do not know at all is called by its number, and so is one of the Chinese files
+        // with data and no name (some 900 that have a name in the Korean files, whose servers they are played on)
+        if (ItemNameInFiles(id) is { Length: > 0 } name) return name;
+        return Items?.Get(id) is { } d && (d.StandIn || IsRegionCn) ? id.ToString(CultureInfo.InvariantCulture) : "";
     }
+
+    /// <summary>The item name the files hold, "" without one: for lists of what the files know, and where another name is at hand.</summary>
+    public string ItemNameInFiles(int id) =>
+        itemNames.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? ReservedWords.ReplaceGenderForms(n) : "";
+
     /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its
     /// pet id (string table 1) as common 0xcd6 s_word_battle_pet for a type 1 pet of CPetDataTable, 0xcd5 s_word_pet for another
     /// one, and unformatted when the pet has no row; an id without item data keeps its name.</summary>
