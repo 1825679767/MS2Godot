@@ -579,6 +579,8 @@ public partial class TouchHudDriver
         }
         yield return Settle(600);
 
+        Check(((TouchCorner)Get("touchCorner")).MarkBox is { Size: { X: > 8f, Y: > 8f } }, "the menu's icon has no mark for what wants a look");
+
         // the fight
         Buffs(9, 3);
         MakeBoss();
