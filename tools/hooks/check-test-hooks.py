@@ -29,6 +29,7 @@ CALLS_OK = {
     "game/scripts/UiCode.cs": {"GetEnvironmentVariable"},            # MS2_GC_LATENCY, MS2_GC_COMPACT_ON_LOAD
     "game/scripts/GameOptions.cs": {"GetCmdlineUserArgs"},           # --options-file, --language
     "game/net/LiveSession.cs": {"GetCmdlineArgs", "GetCmdlineUserArgs"},  # LaunchArgs: the launcher's --ticket/--ip/--port
+    "game/scripts/RunFiles.cs": {"GetCmdlineArgs", "GetCmdlineUserArgs", "GetCommandLineArgs"},  # --server-start: a start with a server's own game files; its arguments go on to the next client
     "game/ui/WebHost.cs": {"GetEnvironmentVariable"},               # XDG_RUNTIME_DIR: where the page frame files go
     "game/ui/QuickSetup.cs": {"GetEnvironmentVariable"},            # SteamDeck: the quick setup preselects the pad on a Steam Deck
     "game/ui/FrontEndPadLayer.cs": {"GetEnvironmentVariable"},      # SteamDeck / SDL_ENABLE_STEAM_SCREEN_KEYBOARD: Steam asks for its on-screen keyboard
@@ -49,7 +50,7 @@ NAMES_OK = {
     "MS2_TTS", "MS2_TTS_NOTICES", "MS2_TTS_CHAT", "MS2_TTS_VOICE", "MS2_TTS_RATE",
     "MS2_READABLE_FONT", "MS2_TEXT_SIZE", "MS2_REDUCE_FLASHING", "MS2_REDUCE_UI_MOTION", "MS2_SCREEN_READER",
     "MS2_DISCORD_PRESENCE", "MS2_DISCORD_HIDE_MAP", "MS2_DISCORD_APP_ID", "MS2_DISCORD_LARGE_IMAGE",
-    "MS2_FRAME_LIMIT", "MS2_BG_FRAME_LIMIT_ON", "MS2_BG_FRAME_LIMIT", "MS2_BG_VOLUME", "MS2_COMBAT_VOLUME", "MS2_NIGHT_MODE", "MS2_MUSIC_SHORT_PAUSE", "MS2_OTHER_VOLUME",
+    "MS2_FRAME_LIMIT", "MS2_BG_FRAME_LIMIT_ON", "MS2_BG_FRAME_LIMIT", "MS2_BG_VOLUME", "MS2_COMBAT_VOLUME", "MS2_NIGHT_MODE", "MS2_MASTER_LIMITER", "MS2_SOFT_VOLUME_STEPS", "MS2_MUSIC_SHORT_PAUSE", "MS2_OTHER_VOLUME",
     "MS2_UI_SCALE", "MS2_CAMERA_FOV", "MS2_CAMERA_ZOOM_MAX", "MS2_CAMERA_SMOOTH_COLLISION", "MS2_CAMERA_SMOOTH_FOLLOW", "MS2_CAMERA_ZOOM_NO_STOP", "MS2_CAMERA_MOUSE_SENSITIVITY", "MS2_CAMERA_MOUSE_INVERT_Y", "MS2_CAMERA_PAD_SENSITIVITY", "MS2_CAMERA_PAD_INVERT_Y", "MS2_PAD_DEAD_ZONE", "MS2_PAD_RUMBLE_STRENGTH", "MS2_HUD_MAX_ASPECT",
     "MS2_VIEW_DISTANCE", "MS2_HANDHELD_PRESET", "MS2_IDLE_FRAME_CAP",
     "MS2_PARTY_EFFECT_OPACITY", "MS2_OTHER_EFFECT_OPACITY", "MS2_PARTY_SUPPORT_ZONES",

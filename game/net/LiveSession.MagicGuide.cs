@@ -96,11 +96,13 @@ public sealed partial class LiveSession
     }
 
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:556-561): the end of the own cast <paramref name="castId"/> of a magic control
-    /// skill releases the own guide whose tag is that cast id (<see cref="SkillMagicGuides.ReleaseCast(SkillData, long)"/>).</summary>
+    /// skill releases the own guide whose tag is that cast id (<see cref="SkillMagicGuides.ReleaseCast(SkillData, long)"/>); the
+    /// global client's (@gms 0x140c7b830) removes it, so its magics go with it as at the guide's remove packet.</summary>
     public void ReleaseOwnMagicGuide(SkillData skill, long castId)
     {
         var g = MagicGuides?.ReleaseCast(skill, castId);
         if (g == null) return;
+        if (skill.IsGms2Row) MagicCasterRemoved?.Invoke(g.TagId);
         if (LiveCheck) GD.Print($"live: magic guide {g.GuideId} released by the end of cast {castId}");
     }
 

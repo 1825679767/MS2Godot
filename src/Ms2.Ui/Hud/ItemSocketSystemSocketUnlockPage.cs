@@ -469,10 +469,14 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
             equipItem = Item.Create(Model.Tables.Items, selected.ItemId, selected.Rarity);
             if (equipItem != null)
             {
-                var rec = new EquipItem { Id = selected.ItemId, Rarity = selected.Rarity, Amount = 1 };
+                var rec = new EquipItem
+                {
+                    Id = selected.ItemId, Rarity = selected.Rarity, Amount = 1, Options = Model.Tables.ItemOptions.MadeOptions(equipItem),
+                };
                 rec.Socket = new ItemSocket { MaxSlot = socket.MaxSlot };          // FUN_14052b420(open count)
                 for (int i = 0; i < socket.Gems.Count; i++) rec.Socket.Gems.Add(new SocketGem());
                 equipItem.Record = rec;
+                equipItem.MadeFromId = true;
             }
         }
         CreateItemInfoSlot(IngredientEquipName, equipItem, icon, flags);

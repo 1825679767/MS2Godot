@@ -32,11 +32,12 @@ public static class OptionTooltips
         ["pad_radial"] = "Hold the left stick button for a wheel of quick slots, emotes and calls.\n\n<FONT color='#FFD200' >Default: On. The original had no wheel.</FONT>",
         ["pad_prompt_style"] = "Which button art the game pad prompts use.\n\n<FONT color='#FFD200' >Default: Original (the game's own art for your pad).</FONT>",
         ["touch_mode"] = "Shows a stick, skill buttons and action buttons on the screen. A key or a gamepad hides them until the next touch.\n\n<FONT color='#FFD200' >Default: Auto (on for a touch device). On also shows them at a desktop, where the mouse is one finger.</FONT>",
-        ["touch_windows"] = "Opens the bag and other windows in a full screen layout with large buttons. A window that is open keeps its layout.\n\n<FONT color='#FFD200' >Default: Auto (on for a phone, off for a tablet or a desktop). On also uses them at a desktop.</FONT>",
+        ["touch_windows"] = "Draws windows large enough for a finger, the bag and the npc talk in a layout of their own. A window that is open keeps its form.\n\n<FONT color='#FFD200' >Default: Auto (large on a phone, somewhat larger on a tablet, off at a desktop). On also uses the phone's windows at a desktop.</FONT>",
         ["touch_size"] = "Size of the on-screen stick and buttons.\n\n<FONT color='#FFD200' >Default: 100%. Range 90 to 150%.</FONT>",
         ["touch_opacity"] = "How solid the on-screen controls are drawn.\n\n<FONT color='#FFD200' >Default: 80%. Range 30 to 100%.</FONT>",
         ["touch_left_handed"] = "Swaps the sides: the skill buttons on the left, the stick on the right.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["touch_menu_side"] = "The corner of the game menu's icons: the stick's, which leaves the other one to the skill buttons, or under the skill buttons.\n\n<FONT color='#FFD200' >Default: Beside the stick.</FONT>",
+        ["touch_compact"] = "The quest tracker folds to the traced quest and its goal, below the party's members. A tap opens the whole list, a tap beside it closes it. It needs the native windows (Original windows off).\n\n<FONT color='#FFD200' >Default: Auto (on for a phone, off for a tablet). Off = the original's places and sizes.</FONT>",
         ["touch_keep_page"] = "The skill buttons stay on the page you turned to.\n\n<FONT color='#FFD200' >Default: Off. Off = back to the first page after a cast or 3 seconds.</FONT>",
         ["touch_compact_controls"] = "Shows less on the screen: one menu icon, a small map, six skills on four pages round a large attack button, and at most five buffs. Tap the menu, the map or the health globe for the rest.\n\n<FONT color='#FFD200' >Default: On phones. Tablets have the full version.</FONT>",
         ["touch_fade"] = "The skill buttons of the compact controls go faint 3 seconds after a fight. A touch on one works at once.\n\n<FONT color='#FFD200' >Default: On. Off = always shown.</FONT>",
@@ -61,7 +62,7 @@ public static class OptionTooltips
         ["minimap_wheel_zoom"] = "The mouse wheel zooms the minimap. Shift+wheel resizes it.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["window_edge_snap"] = "Windows snap to screen edges and to each other. Hold Alt to drag freely.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
         ["original_reward_toasts"] = "Reward pop-ups show for their full time, one per reward.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Off = repeats are counted in one pop-up.</FONT>",
-        ["original_inventory"] = "Draws the bag, the character window, the npc talk and the item tooltips as the original's own windows, which takes longer.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Counts from the next one you open.</FONT>",
+        ["original_inventory"] = "Draws the bag, the character window, the skill book, the shop, the storage, the quest journal, the npc talk, the chat, the item tooltips, the minimap, your own buffs and the target bar as the original's own windows, which takes longer.\n\n<FONT color='#FFD200' >Default: Off. On = the original. Chat, minimap, buffs and the target bar change at once, the rest the next time you open it.</FONT>",
         ["world_map_zoom_glide"] = "The world map glides between zoom levels.\n\n<FONT color='#FFD200' >Default: On. Off = the original's jump.</FONT>",
         ["msgbox_close_fade"] = "Message boxes fade out when they close.\n\n<FONT color='#FFD200' >Default: On. Off = the original, which closes at once.</FONT>",
         ["msgbox_key_hints"] = "Message box buttons show their key, such as [Enter] or [Esc].\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
@@ -148,6 +149,8 @@ public static class OptionTooltips
         ["combat_volume"] = "Volume of skills, hits and monsters.\n\n<FONT color='#FFD200' >Default: 100%.</FONT>",
         ["other_volume"] = "Volume of other players' skills, hits, voices and instruments.\n\n<FONT color='#FFD200' >Default: 100%.</FONT>",
         ["night_mode"] = "Softens loud hits so voices stay clear at low volume.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",
+        ["master_limiter"] = "Turns down only the loudest peaks when many sounds add up, so they do not crackle. Quieter sound is not changed.\n\n<FONT color='#FFD200' >Default: On. Off = the original's raw mix.</FONT>",
+        ["soft_volume_steps"] = "Makes the low volume steps quieter, so each step changes the loudness more evenly. Step 0 stays silent and step 10 is as loud as before. Your saved steps do not change.\n\n<FONT color='#FFD200' >Default: Off. Off = the original's straight line.</FONT>",
         ["music_short_pause"] = "Starts a map's song again after a few seconds, not after about 35.\n\n<FONT color='#FFD200' >Default: Off. Off = the original's pause.</FONT>",
         ["headphone_spatial_audio"] = "3D sound for headphones: you hear where sounds come from.\n\n<FONT color='#FFD200' >Default: Off. Use it with headphones only.</FONT>",
         ["readable_font"] = "Uses a plain, easy to read font for interface text.\n\n<FONT color='#FFD200' >Default: Off. Off = the original's font.</FONT>",
@@ -167,6 +170,55 @@ public static class OptionTooltips
         ["pt_effect_glow"] = "Glowing skill effects light up the scene.\n\n<FONT color='#FFD200' >Experimental. Default: Off. Takes effect on the next map. Costs GPU time.</FONT>",
         ["monitor"] = "The monitor the game uses in full screen and in a window.\n\n<FONT color='#FFD200' >Default: your main monitor.</FONT>",
     };
+
+    /// <summary>The other languages of the tooltips above that have one, by settings key and string folder (the folders of
+    /// docs/translations.md; English is the text above). Written for this client.</summary>
+    static readonly Dictionary<string, Dictionary<string, string>> Translated = new(StringComparer.Ordinal)
+    {
+        ["master_limiter"] = new(StringComparer.Ordinal)
+        {
+            ["kr"] = "\uC18C\uB9AC\uAC00 \uACB9\uCCD0 \uAC00\uC7A5 \uD070 \uBD80\uBD84\uB9CC \uBD80\uB4DC\uB7FD\uAC8C \uB0AE\uCDB0 \uAE68\uC9C0\uB294 \uC18C\uB9AC\uB97C \uB9C9\uC2B5\uB2C8\uB2E4. \uB354 \uC791\uC740 \uC18C\uB9AC\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.\n\n<FONT color='#FFD200' >\uAE30\uBCF8\uAC12: \uCF1C\uC9D0. \uB044\uBA74 \uC6D0\uC791 \uADF8\uB300\uB85C\uC758 \uC18C\uB9AC\uC785\uB2C8\uB2E4.</FONT>",
+            ["jp"] = "\u97F3\u304C\u91CD\u306A\u3063\u305F\u3068\u304D\u306E\u4E00\u756A\u5927\u304D\u3044\u90E8\u5206\u3060\u3051\u3092\u306A\u3081\u3089\u304B\u306B\u4E0B\u3052\u3066\u3001\u97F3\u5272\u308C\u3092\u9632\u304E\u307E\u3059\u3002\u5C0F\u3055\u3044\u97F3\u306F\u5909\u308F\u308A\u307E\u305B\u3093\u3002\n\n<FONT color='#FFD200' >\u521D\u671F\u5024\uFF1A\u30AA\u30F3\u3002\u30AA\u30D5\u306B\u3059\u308B\u3068\u539F\u4F5C\u3069\u304A\u308A\u306E\u97F3\u306B\u306A\u308A\u307E\u3059\u3002</FONT>",
+            ["cn"] = "\u591A\u4E2A\u58F0\u97F3\u53E0\u52A0\u65F6\uFF0C\u53EA\u67D4\u548C\u538B\u4F4E\u6700\u54CD\u7684\u90E8\u5206\uFF0C\u907F\u514D\u7206\u97F3\u3002\u8F83\u5C0F\u7684\u58F0\u97F3\u4E0D\u53D7\u5F71\u54CD\u3002\n\n<FONT color='#FFD200' >\u9ED8\u8BA4\uFF1A\u5F00\u542F\u3002\u5173\u95ED\u540E\u4E3A\u539F\u7248\u7684\u539F\u59CB\u6DF7\u97F3\u3002</FONT>",
+            ["fr"] = "Baisse en douceur seulement les pics les plus forts quand beaucoup de sons s'additionnent, pour \u00E9viter la saturation. Les sons plus faibles ne changent pas.\n\n<FONT color='#FFD200' >Par d\u00E9faut : activ\u00E9. D\u00E9sactiv\u00E9 = le mixage brut de l'original.</FONT>",
+            ["de"] = "Senkt nur die lautesten Spitzen sanft ab, wenn sich viele Kl\u00E4nge addieren, damit nichts \u00FCbersteuert. Leisere Kl\u00E4nge bleiben unver\u00E4ndert.\n\n<FONT color='#FFD200' >Standard: An. Aus = die ungefilterte Mischung des Originals.</FONT>",
+            ["pt"] = "Baixa suavemente apenas os picos mais altos quando muitos sons se somam, para n\u00E3o estourar. Sons mais baixos n\u00E3o mudam.\n\n<FONT color='#FFD200' >Padr\u00E3o: ligado. Desligado = a mistura bruta do original.</FONT>",
+            ["es"] = "Baja con suavidad solo los picos m\u00E1s fuertes cuando se suman muchos sonidos, para que no se saturen. Los sonidos m\u00E1s bajos no cambian.\n\n<FONT color='#FFD200' >Predeterminado: activado. Desactivado = la mezcla sin procesar del original.</FONT>",
+        },
+        ["soft_volume_steps"] = new(StringComparer.Ordinal)
+        {
+            ["kr"] = "\uB0AE\uC740 \uBCFC\uB968 \uB2E8\uACC4\uB97C \uB354 \uC791\uAC8C \uB9CC\uB4E4\uC5B4 \uB2E8\uACC4\uB9C8\uB2E4 \uD06C\uAE30\uAC00 \uACE0\uB974\uAC8C \uBCC0\uD569\uB2C8\uB2E4. 0\uB2E8\uACC4\uB294 \uADF8\uB300\uB85C \uBB34\uC74C\uC774\uACE0 10\uB2E8\uACC4\uB294 \uC774\uC804\uACFC \uAC19\uC740 \uD06C\uAE30\uC785\uB2C8\uB2E4. \uC800\uC7A5\uB41C \uB2E8\uACC4\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.\n\n<FONT color='#FFD200' >\uAE30\uBCF8\uAC12: \uAEBC\uC9D0. \uB044\uBA74 \uC6D0\uC791\uC758 \uC9C1\uC120 \uACE1\uC120\uC785\uB2C8\uB2E4.</FONT>",
+            ["jp"] = "\u4F4E\u3044\u97F3\u91CF\u306E\u6BB5\u968E\u3092\u3088\u308A\u5C0F\u3055\u304F\u3057\u3066\u3001\u6BB5\u968E\u3054\u3068\u306E\u97F3\u306E\u5927\u304D\u3055\u306E\u5909\u5316\u3092\u5747\u7B49\u306B\u3057\u307E\u3059\u30020\u6BB5\u968E\u306F\u7121\u97F3\u306E\u307E\u307E\u300110\u6BB5\u968E\u306F\u4ECA\u307E\u3067\u3068\u540C\u3058\u5927\u304D\u3055\u3067\u3059\u3002\u4FDD\u5B58\u3055\u308C\u305F\u6BB5\u968E\u306F\u5909\u308F\u308A\u307E\u305B\u3093\u3002\n\n<FONT color='#FFD200' >\u521D\u671F\u5024\uFF1A\u30AA\u30D5\u3002\u30AA\u30D5\u306B\u3059\u308B\u3068\u539F\u4F5C\u306E\u76F4\u7DDA\u7684\u306A\u97F3\u91CF\u3067\u3059\u3002</FONT>",
+            ["cn"] = "\u8BA9\u8F83\u4F4E\u7684\u97F3\u91CF\u6863\u4F4D\u66F4\u8F7B\uFF0C\u4F7F\u6BCF\u4E00\u6863\u7684\u97F3\u91CF\u53D8\u5316\u66F4\u5747\u5300\u30020 \u6863\u4ECD\u4E3A\u9759\u97F3\uFF0C10 \u6863\u97F3\u91CF\u4E0E\u4EE5\u524D\u76F8\u540C\u3002\u5DF2\u4FDD\u5B58\u7684\u6863\u4F4D\u4E0D\u4F1A\u6539\u53D8\u3002\n\n<FONT color='#FFD200' >\u9ED8\u8BA4\uFF1A\u5173\u95ED\u3002\u5173\u95ED\u540E\u4E3A\u539F\u7248\u7684\u76F4\u7EBF\u97F3\u91CF\u66F2\u7EBF\u3002</FONT>",
+            ["fr"] = "Rend les premiers crans de volume plus faibles, pour que chaque cran change le volume plus r\u00E9guli\u00E8rement. Le cran 0 reste muet et le cran 10 est aussi fort qu'avant. Vos crans enregistr\u00E9s ne changent pas.\n\n<FONT color='#FFD200' >Par d\u00E9faut : d\u00E9sactiv\u00E9. D\u00E9sactiv\u00E9 = la ligne droite de l'original.</FONT>",
+            ["de"] = "Macht die unteren Lautst\u00E4rkestufen leiser, sodass sich jede Stufe gleichm\u00E4\u00DFiger anh\u00F6rt. Stufe 0 bleibt stumm, Stufe 10 ist so laut wie zuvor. Deine gespeicherten Stufen \u00E4ndern sich nicht.\n\n<FONT color='#FFD200' >Standard: Aus. Aus = die gerade Kurve des Originals.</FONT>",
+            ["pt"] = "Deixa os n\u00EDveis baixos de volume mais suaves, para que cada n\u00EDvel mude o volume de forma mais uniforme. O n\u00EDvel 0 continua mudo e o n\u00EDvel 10 \u00E9 t\u00E3o alto quanto antes. Os n\u00EDveis salvos n\u00E3o mudam.\n\n<FONT color='#FFD200' >Padr\u00E3o: desligado. Desligado = a linha reta do original.</FONT>",
+            ["es"] = "Hace que los niveles bajos de volumen suenen m\u00E1s suaves, para que cada nivel cambie el volumen de forma m\u00E1s pareja. El nivel 0 sigue en silencio y el nivel 10 suena igual que antes. Tus niveles guardados no cambian.\n\n<FONT color='#FFD200' >Predeterminado: desactivado. Desactivado = la l\u00EDnea recta del original.</FONT>",
+        },
+    };
+
+    /// <summary>The string folder the tooltips are shown in (the game's language: kr, jp, en, cn, fr, de, pt, es). English until
+    /// the options window says otherwise.</summary>
+    public static string Folder { get; set; } = "en";
+
+    static Dictionary<string, string> keyOfEnglish;
+
+    /// <summary>The tip text as it is shown in <see cref="Folder"/>: the translation of a tooltip that has one, else
+    /// <paramref name="tip"/> as it is (English, or a text that is not one of the tooltips above).</summary>
+    public static string Localize(string tip)
+    {
+        if (string.IsNullOrEmpty(tip) || Folder == "en") return tip;
+        if (keyOfEnglish == null)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var key in Translated.Keys) map[Texts[key]] = key;
+            keyOfEnglish = map;
+        }
+        return keyOfEnglish.TryGetValue(tip, out var k) && Translated[k].TryGetValue(Folder, out var text) ? text : tip;
+    }
+
+    /// <summary>The folders that have a translation of <paramref name="key"/> (for the tests).</summary>
+    public static IReadOnlyCollection<string> FoldersOf(string key) => key != null && Translated.TryGetValue(key, out var d) ? d.Keys : System.Array.Empty<string>();
 
     /// <summary>The tooltip of the row for <paramref name="key"/>, null when it has none.</summary>
     public static string Of(string key) => key != null && Texts.TryGetValue(key, out var t) ? t : null;

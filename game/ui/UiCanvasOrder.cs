@@ -21,6 +21,8 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public static class UiCanvasOrder
 {
+    /// <summary>The talk while a window it opened has a phone's whole screen (<see cref="PhoneWindows"/>): under the HUD's stage.</summary>
+    public const int TalkBehind = 7;
     /// <summary>The touch controls (our own, <see cref="TouchView"/>): under the HUD's stage, so an open window covers them.</summary>
     public const int Touch = 8;
     /// <summary>The screen mask (ScreenMask, 10), under the HUD's movies.</summary>
@@ -47,6 +49,8 @@ public static class UiCanvasOrder
     public const int Tooltip = 21;
     /// <summary>The top layer notice (TopLayerNotify, 38): over the tooltip, under the cursor.</summary>
     public const int TopLayerNotify = 22;
+    /// <summary>The small menu of a long press (our own, <see cref="Ms2Godot.Ui.FingerMenu"/>): over the tooltip the press brought up.</summary>
+    public const int FingerMenu = 23;
     /// <summary>The loading cover: over everything above.</summary>
     public const int LoadingCover = 100;
     /// <summary>The reconnect notice while the loading cover is up: its Cancel must be seen and reached there too.</summary>

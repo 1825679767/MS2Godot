@@ -452,6 +452,10 @@ public sealed class PhoneChat : IDrawnWindow
     public int TabCount => strip.Length;
     public string TabLabel(int index) => strip[index].Page.ShownLabel(strip[index].Tab);
     public bool TabMarked(int index) => index != SelectedTab && strip[index].Page.Marked(strip[index].Tab);
+    /// <summary>How many lines of a group chat are unread; 0 for the other tabs, which only know that there are new ones.</summary>
+    public int TabUnread(int index) => strip[index].Page is PhoneGroupPage g ? g.Unread : 0;
+    /// <summary>For checks: a line came into a tab that is not looked at, or was read.</summary>
+    public void MarkTabScripted(int index, bool on) { strip[index].Page.MarkScripted(strip[index].Tab, on); Mark(PhoneChatDirty.Tabs); }
     public bool IsGroupTab(int index) => strip[index].Page is PhoneGroupPage;
     public int SelectedTab => Shown == null ? -1 : IndexOf(Shown, Shown.ChosenTab);
 

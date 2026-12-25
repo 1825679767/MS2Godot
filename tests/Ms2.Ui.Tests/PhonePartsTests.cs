@@ -123,6 +123,64 @@ public class PhonePartsTests
         });
     }
 
+    static readonly PhoneScreen[] FingerScreens = { new(1280, 720, 267), new(2400, 1080, 440), new(2340, 1080, 480, Left: 90), Phone };
+
+    /// <summary>A screen less than 60 mm high has no room for the seven rows of the number pad at 7 mm each: 6.5 mm there.</summary>
+    static double LeastFor(PhoneMetrics m) => m.Screen.Height / m.Screen.Dpi * 25.4 < 60 ? m.Tap * 6.5 / PhoneMetrics.TapMm : m.Tap;
+
+    static void AFingerHits(PhoneMetrics m, IEnumerable<PhonePart> parts, string where)
+    {
+        foreach (var p in parts.Where(p => p.Tap != null || p.Slide != null))
+            Assert.That(Math.Min(p.Box.W, p.Box.H), Is.GreaterThanOrEqualTo(LeastFor(m)), $"{where}: {p.Name} {p.Box}");
+    }
+
+    /// <summary>The scale follows the pixels, and a small screen's are close together: what is tapped does not shrink below a finger.</summary>
+    [TestCaseSource(nameof(FingerScreens))]
+    public void AFingerHitsEveryPartOnASmallScreenToo(PhoneScreen s)
+    {
+        var w = new Window(Kit(s));
+        void Check(string where)
+        {
+            w.Settle();
+            foreach (var a in w.Areas.Where(a => !a.Hidden)) AFingerHits(w.M, a.Parts.Concat(a.List?.Parts ?? new()), where + ", " + a.Name);
+            Assert.That(w.Popup.Hidden || new PhoneRect(0, w.TitleBar.Y, s.Width, w.Inside.Bottom - w.TitleBar.Y).Has(w.Popup.Box), where + ": the popup is on the screen");
+            foreach (var p in w.Popup.Parts) Assert.That(w.Popup.Hidden || w.Popup.Box.Has(p.Box), $"{where}: {p.Name} is in the popup");
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(Math.Min(w.M.Button, w.M.Foot), Is.GreaterThanOrEqualTo(w.M.Tap));
+            Check("window");
+            w.Menu(new PhoneKit.Cell("one", "One", () => { }), new PhoneKit.Cell("two", "Two", () => { }));
+            Check("menu");
+            w.ClosePopup();
+            w.Number(new PhoneNumberAsk("How many?", 1, 99, 1, "Yes", "No", _ => { }));
+            Check("number");
+            w.ClosePopup();
+            w.Question(new PhoneQuestion("Sure?", "Really?", "Yes", "No", () => { }));
+            Check("question");
+        });
+    }
+
+    [TestCaseSource(nameof(FingerScreens))]
+    public void AFingerHitsEveryPartOfTheSmallWindows(PhoneScreen s)
+    {
+        var pins = new PinsViewTests.Host();
+        for (int i = 0; i < 12; i++) pins.AddHere("Pin " + i);
+        Assert.Multiple(() =>
+        {
+            foreach (SmallWindow v in new SmallWindow[] { new PinsView(pins), new ProfilesView(ProfilesViewTests.With(8)), new NewsView(Ms2.Ui.Launch.WhatsNew.All, false) })
+            {
+                var kit = new PhoneKit(new PhoneMetrics(s, v.ReferenceWidth), new Letters());
+                v.Lay(kit);
+                AFingerHits(kit.M, v.Parts, v.GetType().Name);
+                Assert.That(v.Box.H, Is.LessThanOrEqualTo(s.Height), v.GetType().Name);
+                foreach (var p in v.Parts) Assert.That(v.Box.Has(p.Box), $"{v.GetType().Name}: {p.Name} is in the window");
+                if (v is not NewsView) PinsViewTests.RowsStandOneGapApart(v, kit.M.Gap);
+                if (v.Find("note") is { } note) Assert.That(note.Box.H, Is.GreaterThan(kit.M.Text(48)), v.GetType().Name + "'s last line has room");
+            }
+        });
+    }
+
     [Test]
     public void AListFollowsTheFingerByThePixel()
     {
@@ -503,6 +561,33 @@ public class PhonePartsTests
         Assert.That((w.IsPlacing, closed), Is.EqualTo((false, 0)));
         w.Back();
         Assert.That(closed, Is.EqualTo(1));
+    }
+
+    /// <summary>A round part takes the finger only inside its circle.</summary>
+    [Test]
+    public void ARoundPartHasNoCorners()
+    {
+        var p = new PhonePart { Box = new PhoneRect(100, 100, 200, 200), Round = true };
+        Assert.That((p.Takes(200, 200), p.Takes(105, 200), p.Takes(110, 110), p.Takes(290, 290)), Is.EqualTo((true, true, false, false)));
+        p.Round = false;
+        Assert.That(p.Takes(110, 110), Is.True);
+    }
+
+    /// <summary>A part that leads to more places works while a place is waited for, and the wait goes on.</summary>
+    [Test]
+    public void ATapOnAPartThatKeepsDoesNotEndThePlacing()
+    {
+        var w = new Window(Kit(Phone));
+        w.Settle();
+        int put = 0;
+        w.Place((a, p) => a == w.Grid && p.Slot == 4, (_, p) => put = p.Slot);
+        w.Slot(3).Keeps = true;
+        var view = w.Grid.List.View;
+        void Tap(int slot) { var b = w.Slot(slot).Box; w.MouseDown(view.X + b.X + 5, view.Y + b.Y + 5); w.MouseUp(view.X + b.X + 5, view.Y + b.Y + 5, false); }
+        Tap(3);
+        Assert.That((w.IsPlacing, w.Taps, put), Is.EqualTo((true, 1, 0)));
+        Tap(4);
+        Assert.That((w.IsPlacing, w.Taps, put), Is.EqualTo((false, 1, 4)));
     }
 
     [Test]

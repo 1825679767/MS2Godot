@@ -17,6 +17,7 @@ public class CharacterListTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
+    [ThreadStatic] static dynamic lastPlayer;
     static (UiHost, CharacterListController) Load(params LobbyCharacterRow[] rows) => Load(null, rows);
 
     static (UiHost, CharacterListController) Load(Action<CharacterListController> setup, params LobbyCharacterRow[] rows)
@@ -37,6 +38,7 @@ public class CharacterListTests
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 60; i++) p.Tick();
         foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
+        lastPlayer = p;
         return (h, c);
     }
 
@@ -99,6 +101,38 @@ public class CharacterListTests
         Load(c => { c.SavedSn = (100 + n - 1).ToString(); c.CharacterRows = rowsShown; c.CharacterLimit = rowsShown; c.SelectCharacter += got.Add; }, rows);
         Assert.That(got, Is.Not.Empty);
         Assert.That(got[0], Is.EqualTo(expected));
+    }
+
+    /// <summary>The movie's list builds one renderer per shown row (maxRow, the server's second CharMaxCount value). A row past
+    /// them is not on the screen for a player to click; setting the list's index there moves it but no character is selected.
+    /// Showing more rows (the scripted delete run's way to reach a far character) makes the same index select its character.</summary>
+    [Test]
+    [GameData]
+    public void OnlyAShownRowSelectsItsCharacter()
+    {
+        var rows = Enumerable.Range(0, 60).Select(i => Row("N" + i, (100 + i).ToString(), "d.png")).ToArray();
+        var got = new List<string>();
+        var (h, c) = Load(x => { x.SavedSn = "100"; x.CharacterRows = 8; x.CharacterLimit = 60; x.SelectCharacter += got.Add; }, rows);
+        var list = h.Get(h.Entity, "m_charlist");
+        void Click(int row)
+        {
+            got.Clear();
+            c.Previewed(rows[Math.Max(0, c.ListIndex)].CharSN);
+            c.FadeInComplete();
+            h.Set(list, "selectedIndex", row);
+            for (int i = 0; i < 10; i++) lastPlayer.Tick();
+        }
+        Click(7);
+        Assert.That(got, Is.EqualTo(new[] { "107" }), "the last shown row selects its character");
+        Click(57);
+        Assert.That(got, Is.Empty, "a row past the shown ones selects nobody");
+        Assert.That(h.Invoke(h.Entity, "getCharacterRenderer", 57), Is.Null, "and has no renderer to click");
+
+        c.CharacterRows = ScriptedDelete.RowsToShow(57, c.CharacterRows, c.Characters.Count);
+        c.RefreshLobby();
+        for (int i = 0; i < 10; i++) lastPlayer.Tick();
+        Click(57);
+        Assert.That(got, Is.EqualTo(new[] { "157" }), "with rows for every character the far row selects its character");
     }
 
     /// <summary>UICharacterListDialog::OnCreatePC (@0x1418f1260, uicharacterlistdialog.cpp:1441): a game event's limit first (message
@@ -456,9 +490,9 @@ public class CharacterListTests
     // ---- the server list button (OnSceneLobbyServer, FUN_1418f11c0, OnEndPopdown) ---------------------------------------
 
     /// <summary>A mouse click on the dialog's m_serverlist button (m_content.m_serverlist; onClickServerlist -> OnSceneLobbyServer).</summary>
-    static void ClickServerList(UiHost h)
+    static void ClickServerList(UiHost h, string name = "m_serverlist", string parent = "m_content")
     {
-        var button = h.Child("m_serverlist", h.Child("m_content")) as AsDisplayObject;
+        var button = h.Child(name, h.Child(parent)) as AsDisplayObject;
         Assert.That(button, Is.Not.Null, "the server list button");
         var b = button.GetBounds(null);
         var p = h.Player;
@@ -511,6 +545,32 @@ public class CharacterListTests
         Assert.That(c.OnCallback("OnSceneLobbyServer", Array.Empty<object>()), Is.True);
         for (int i = 0; i < 240 && left.Login == 0; i++) h.Player.Tick();
         Assert.That((left.Server, left.Login, left.Other), Is.EqualTo((0, 1, 0)));
+    }
+
+    [Test]
+    [GameData("gms2")]
+    public void GlobalDataShowsTheRegionButtonInTheServerButtonsPlace()
+    {
+        var (h, c) = Load(c => (c.RegionListEnabled, c.ServerListEnabled) = CharacterListController.ListButtonsFor(LobbyFeatures.RegionOf(packs),
+            LobbyFeatures.IsEnabled(packs, "Develop")), Row("A", "11", "d.png"));
+        bool Shown(string name, string parent) => Rt.ToBoolean(h.Get(h.Child(name, h.Child(parent)), "visible"));
+        Assert.That((Shown("m_regionlist", "m_btns"), Shown("m_serverlist", "m_content")), Is.EqualTo((true, false)));
+        // the player's way back to the server list: the region button's click runs the server button's handler
+        var left = new Leaves(c);
+        c.Previewed("11");
+        c.FadeInComplete();
+        ClickServerList(h, "m_regionlist", "m_btns");
+        for (int i = 0; i < 240 && left.Server == 0; i++) h.Player.Tick();
+        Assert.That((left.Server, left.Login, left.Other), Is.EqualTo((1, 0, 0)));
+    }
+
+    [Test]
+    public void OnlyGlobalDataHasTheRegionButton()
+    {
+        Assert.That(CharacterListController.ListButtonsFor(2, true), Is.EqualTo(((bool?)true, false)));
+        Assert.That(CharacterListController.ListButtonsFor(2, false), Is.EqualTo(((bool?)false, false)));
+        foreach (int region in new[] { 0, 1, 3 })
+            Assert.That(CharacterListController.ListButtonsFor(region, true), Is.EqualTo(((bool?)null, true)), "region " + region);
     }
 
     /// <summary>Every region the data can name (GameOptionLocale.RegionId): only CN, the Tencent platform, quits to the login scene.</summary>

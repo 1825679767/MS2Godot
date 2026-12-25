@@ -40,6 +40,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
     /// <summary>The screen behind the window is darkened and takes no taps.</summary>
     public bool Dims { get; }
 
+    /// <summary>Off: there is no frame and no title bar, only the popup while it is open.</summary>
+    protected virtual bool Framed => true;
+
     /// <param name="top">The window's top edge in pixels, for one that leaves the upper part of the screen free; below the safe edge
     /// without one.</param>
     /// <param name="dims">Off: the screen beside the window stays as it is, and a tap there is the game's.</param>
@@ -68,7 +71,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public PhoneRect Window { get; }
     /// <summary>The part of the screen whose taps are the window's: all of it while the screen is dimmed or a popup is open (a tap
     /// beside the popup closes it).</summary>
-    public PhoneRect Touched => Dims || !Popup.Hidden ? new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height) : Window;
+    public PhoneRect Touched => Dims || !Popup.Hidden ? new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height) : Framed ? Window : default;
     /// <summary><see cref="Touched"/> changed.</summary>
     public Action TouchedChanged { get; set; }
     public PhoneRect TitleBar { get; }
@@ -146,8 +149,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
             a.Stale = false;
             a.Dirty = true;
             a.Parts.Clear();
-            if (a == Frame) BuildFrame();
-            else if (a == Bar) BuildBar();
+            if (a == Frame) { if (Framed) BuildFrame(); }
+            else if (a == Bar) { if (Framed) BuildBar(); }
             else if (a == Popup) BuildPopup();
             else if (a == Note) BuildNote();
             else Build(a);
@@ -188,7 +191,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         get
         {
             var b = SearchBox;
-            return new PhoneRect(b.X + M.Button, b.Y, b.W - M.Button - (searchText.Length > 0 ? M.Button : 2 * M.Gap), b.H);
+            return new PhoneRect(b.X + M.Button, b.Y, b.W - M.Button - (Clears ? M.Button : 2 * M.Gap), b.H);
         }
     }
     string searchText = "", searchHint = "";
@@ -201,6 +204,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Mark(Bar);
     }
     public bool SearchFocused => searchFocused;
+    /// <summary>The field has its cross without a text too: it shuts the search.</summary>
+    protected bool SearchShuts;
+    bool Clears => SearchShuts || searchText.Length > 0;
     protected virtual void SearchTapped() { }
     protected virtual void SearchCleared() { }
 
@@ -247,7 +253,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
             field.Texts.Add(new PhoneText(field.Label, field.LabelSize, searchText.Length > 0 ? PhoneKit.White : PhoneKit.InField, t.X, middle));
         }
         Bar.Parts.Add(field);
-        if (searchText.Length == 0) return;
+        if (!Clears) return;
         var clear = new PhonePart { Name = "clear search", Kind = PhoneKind.Button, Look = PhoneLook.None, Box = new PhoneRect(b.Right - M.Button, b.Y, M.Button, b.H), Tap = SearchCleared };
         Bar.Parts.Add(Kit.Face(clear, null, 0, 0, "close", M.S(44), iconColor: PhoneKit.OnCell));
     }
@@ -285,14 +291,21 @@ public abstract partial class PhoneWindow : IDrawnWindow
         }
     }
 
+    /// <summary>The back gesture's step out of an open search; false when none is open.</summary>
+    protected virtual bool LeaveSearch() => false;
+
     protected virtual void AskClose() => CloseAsked?.Invoke();
 
-    /// <summary>The back gesture: first what lies over the window goes, then the window.</summary>
-    public void Back()
+    /// <summary>The back gesture: first what lies over the window goes, then an open search, then the window.</summary>
+    public void Back() { if (!StepBack()) AskClose(); }
+
+    /// <summary>One step back inside the window; false when only the window itself is left to close.</summary>
+    protected bool StepBack()
     {
         if (placing != null) StopPlacing();
         else if (!Popup.Hidden) ClosePopup();
-        else AskClose();
+        else return LeaveSearch();
+        return true;
     }
 
     // ---- the finger
@@ -343,6 +356,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
         if (!inList) Show(true);
     }
+
+    /// <summary>The window opened by a tap on something else: a quick second one there is not for the window.</summary>
+    protected void OpenedBy(double x, double y) => (LastTap, tapAt) = ((x, y), Clock());
 
     /// <summary>A press so soon after a tap at the same place belongs to that tap.</summary>
     bool Second(double x, double y, double now) => now - tapAt < AgainTime && Near(x, y, LastTap.X, LastTap.Y, M.Button / 2.0);
@@ -401,7 +417,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         }
         var p = name == null ? null : area.At(downX, downY);
         if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
-        if (placing != null && !area.Popup) { Placed(area, p); return; }
+        if (placing != null && !area.Popup && p is not { Keeps: true, Off: false }) { Placed(area, p); return; }
         if (p == null || p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
         if (p.Tap != null && (p.Clicks || p.Kind is not (PhoneKind.Slot or PhoneKind.Field))) Click?.Invoke();
@@ -477,8 +493,12 @@ public abstract partial class PhoneWindow : IDrawnWindow
         placing = new Placing(can, put);
         Settle();
         foreach (var a in areas) Light(a);
+        PlacingChanged();
         if (!string.IsNullOrEmpty(say)) Say(say);
     }
+
+    /// <summary>The wait for a place began or ended.</summary>
+    protected virtual void PlacingChanged() { }
 
     protected void StopPlacing()
     {
@@ -486,6 +506,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         placing = null;
         Hush();
         foreach (var a in areas) Light(a);
+        PlacingChanged();
     }
 
     void Light(PhoneArea a)

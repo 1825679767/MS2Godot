@@ -110,5 +110,6 @@ public static class FreeControllers
     public static AnimationPlayer Of(Node model) => model?.GetNodeOrNull<AnimationPlayer>(PlayerPath);
 
     /// <summary>An off-screen gate's test for such a player: its clock drives nothing but the pose.</summary>
-    public static readonly Func<bool> MayStop = static () => true;
+    public static readonly Func<bool> MayStop = Always;
+    static bool Always() => true;
 }

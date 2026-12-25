@@ -69,6 +69,20 @@ public class Gms2JobRequestTests {
     }
 
     [Test]
+    public void APaidSkillTabNamesTheSkillWindowOfTheProfile() {
+        // UISkillBookTreeDialog::OnAddTabPayConfirm: u8 4, i32 the window's own UI id (@0x140ec8f60 0x4f2d, @gms 0x1407fb370 0x4f30), bool coupon
+        foreach (var (profile, ui) in new[] { (ProtocolProfile.Kms2525, 0x2d), (ProtocolProfile.Gms2, 0x30) }) {
+            foreach (bool coupon in new[] { false, true }) {
+                IOutPacket packet = new SkillBookTreeAddPaid(coupon);
+                var w = new ByteWriter();
+                if (packet is IProfileOutPacket p) p.Write(w, profile); else packet.Write(w);
+                Assert.That(w.ToArray(), Is.EqualTo(new byte[] { 4, (byte) ui, 0x4f, 0, 0, (byte) (coupon ? 1 : 0) }), $"{profile} coupon {coupon}");
+            }
+        }
+        Assert.That(ProtocolProfile.Gms2.Has(Outbound.RequestSkillBookTree), Is.True);
+    }
+
+    [Test]
     public void TheSkillBookLearnWritesJobMode7() {
         // JobSystemCli::SendRequest @0x140a6e190 (jobsystemcli.cpp:169-180): u8 7, then FUN_1401fdb50: i32 job, i64 uid, i32 skill, i16 level
         Assert.That(Bytes(new JobSkillLearnRequest(10, 0x0102030405060708, 10500001, 2)), Is.EqualTo(new byte[] {

@@ -178,7 +178,7 @@ public partial class HudScene
         if (systemMenu == null || systemMenu.IsClosed) OpenSystemMenu();
         if (systemMenu is not { IsClosed: false } menu) return false;
         // the leave button OnLoadInit gives the map types with a leave entry (SystemMenuController.HasLeaveEntry; a home, type 3, leaves through LeaveHome)
-        if (menu.MapType is not int t || !Ms2.Ui.Hud.SystemMenuController.HasLeaveEntry(t) || t == 3) return false;
+        if (menu.MapType is not int t || !Ms2.Ui.Hud.SystemMenuController.HasLeaveEntry(t, menu.Global) || t == 3) return false;
         menu.OnLeaveFieldClick();
         return true;
     }
@@ -257,6 +257,11 @@ public partial class HudScene
             shown.Add(movie.Host.Id);
             if (at != null || !movie.Host.Id.Contains(movieId) || movie.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject o) continue;
             var names = path.Split('.');
+            if (movie == MessageBoxLayer.NativeLayer)      // a box the engine draws has no children to name, only its buttons
+            {
+                if (names[^1] is ['m', '_', 'b', 'u', 't', 't', 'o', 'n', >= '0' and <= '2' and var button]) at = MessageBoxLayer.Instance?.ButtonPoint(button - '0');
+                continue;
+            }
             // the message box movie's controls hang under the clip its controller holds, not under the movie's root: a path
             // may name that clip first (msgbox1.m_button0) or go straight to its control (m_button0)
             if (movie == MessageBoxLayer.LayerMovie && MessageBoxLayer.Instance?.BoxClip is { } box)
@@ -524,8 +529,7 @@ public partial class HudScene
     /// <summary>Quick slot <paramref name="slot"/>'s icon scale (BaseSlot's contentCanvas.scaleX, which startIconTween's shrink
     /// and grow tweens drive: 1 at rest, 0.8 at the shrink's end); NaN without the slot.</summary>
     public double QuickSlotIconScaleScripted(int slot) =>
-        playerInfoMovie?.Host is { } h && playerInfo?.SlotObject(slot) is { } o && h.Get(o, "contentCanvas") is { } cc
-            ? Ms2.Avm2.Rt.ToNumber(h.Get(cc, "scaleX")) : double.NaN;
+        playerInfoMovie != null && playerInfo != null ? playerInfo.SlotIconScale(slot) : double.NaN;
 
     /// <summary>The quick slots' cooldown answer for skill <paramref name="skillId"/>: each slot holding it, whether the slot
     /// shows the skill's running cooldown (<see cref="Ms2.Ui.Skills.SkillSlotState.NotifyCooldownStart"/>, the check that runs

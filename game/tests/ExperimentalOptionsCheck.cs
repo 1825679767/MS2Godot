@@ -66,7 +66,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "music_short_pause", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono", TouchOptions.LeftHandedKey, TouchOptions.KeepPageKey, TouchOptions.PageReturnKey };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "screenshot_png", "screenshot_details", "screenshot_map_name", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop", "night_mode", "soft_volume_steps", "music_short_pause", "camera_mouse_invert_y", "camera_pad_invert_y", "audio_mono", TouchOptions.LeftHandedKey, TouchOptions.KeepPageKey, TouchOptions.PageReturnKey };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -84,6 +84,7 @@ public partial class ExperimentalOptionsDriver : Node
         (TouchOptions.SizeKey, 120, TouchOptions.SizeDefault),
         (TouchOptions.OpacityKey, 60, TouchOptions.OpacityDefault),
         (TouchOptions.MenuSideKey, (int)TouchOptions.MenuSide.Skills, (int)TouchOptions.MenuSide.Stick),
+        (TouchOptions.CompactKey, (int)TouchOptions.Mode.On, (int)TouchOptions.Mode.Auto),
         (TouchOptions.CompactControlsKey, (int)TouchOptions.Mode.Off, (int)TouchOptions.Mode.Auto),
         ("pad_dead_zone", 30, PadOptions.DeadZoneDefaultPercent),
         ("pad_rumble_strength", 40, PadOptions.RumbleDefaultPercent),
@@ -175,6 +176,8 @@ public partial class ExperimentalOptionsDriver : Node
         "screenshot_map_name" => Settings.ScreenshotMapName,
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "night_mode" => Settings.NightMode,
+        "master_limiter" => Settings.MasterLimiter,
+        "soft_volume_steps" => Settings.SoftVolumeSteps,
         "music_short_pause" => Settings.MusicShortPause,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
@@ -199,6 +202,7 @@ public partial class ExperimentalOptionsDriver : Node
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
         TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
+        TouchOptions.CompactKey => (int)Settings.TouchCompact,
         TouchOptions.CompactControlsKey => (int)Settings.TouchCompactControls,
         "pad_dead_zone" => Settings.PadDeadZone,
         "pad_rumble_strength" => Settings.PadRumbleStrength,
@@ -631,6 +635,14 @@ public partial class ExperimentalOptionsDriver : Node
         }
     }
 
+    /// <summary>The loud sound limiter is the last effect on Master while on, and not there while off.</summary>
+    void LimiterOnMaster(string where, bool want)
+    {
+        if (Settings.MasterLimiter != want) Fail($"{where}: the limiter setting is {Settings.MasterLimiter}, want {want}");
+        if (MasterLimiter.On != want) Fail($"{where}: the limiter on Master is {MasterLimiter.On}, want {want}");
+        else if (want && MasterLimiter.Index() != AudioServer.GetBusEffectCount(0) - 1) Fail($"{where}: the limiter is effect {MasterLimiter.Index()} of {AudioServer.GetBusEffectCount(0)}, want the last");
+    }
+
     // night mode is the compressor first on the Master bus while on, and no compressor of ours while off
     /// <summary>Once the toggle's fade is over: the compressor first on Master at full Mix with the threshold for the main
     /// volume, or gone from Master (nothing of ours on it while off).</summary>
@@ -765,6 +777,7 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(Control(TouchOptions.SizeKey), 120f);
         c.SetValue(Control(TouchOptions.OpacityKey), 60f);
         c.SetSelectedIndex(Control(TouchOptions.MenuSideKey), 1);
+        c.SetSelectedIndex(Control(TouchOptions.CompactKey), 1);
         c.SetSelectedIndex(Control(TouchOptions.CompactControlsKey), 2);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
@@ -805,6 +818,7 @@ public partial class ExperimentalOptionsDriver : Node
         Eq(TouchOptions.SizeKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.SizeKey)) ?? -1f), changed ? 120 : TouchOptions.SizeDefault);
         Eq(TouchOptions.OpacityKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.OpacityKey)) ?? -1f), changed ? 60 : TouchOptions.OpacityDefault);
         Eq(TouchOptions.MenuSideKey, c.GetSelectedIndex(Control(TouchOptions.MenuSideKey)), changed ? 1 : 0);
+        Eq(TouchOptions.CompactKey, c.GetSelectedIndex(Control(TouchOptions.CompactKey)), changed ? 1 : 0);
         Eq(TouchOptions.CompactControlsKey, c.GetSelectedIndex(Control(TouchOptions.CompactControlsKey)), changed ? 2 : 0);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
@@ -883,7 +897,7 @@ public partial class ExperimentalOptionsDriver : Node
         if (extraScaleOverride.HasValue) UiScale.SetExtraScale(extraScaleOverride.Value);
         if (!shotsOnly)
             foreach (var k in Keys)
-                if (InForce(k) || Stored(k, out _)) { Done($"{k} is on or stored before the check: run it in a user folder of its own, without MS2_* render variables"); return; }
+                if (InForce(k) != ExperimentalOptionPage.DefaultOf(k) || Stored(k, out _)) { Done($"{k} is not at its default or stored before the check: run it in a user folder of its own, without MS2_* render variables"); return; }
         assets = UiAssets.Shared(PackSet.Shared(Settings.DataDir));
         GameOptions.Save();
         byte[] optionFile = OptionFile();
@@ -1124,7 +1138,7 @@ public partial class ExperimentalOptionsDriver : Node
         await CheckShownAcrossTabs("after cancel", o, allOn);
         await CheckShownIntsAcrossTabs("after cancel", o, true);
         o.Dialog.ResetPages(0);
-        var allOff = Keys.ToDictionary(k => k, _ => false);
+        var allOff = Keys.ToDictionary(k => k, ExperimentalOptionPage.DefaultOf);   // a reset gives every row its default (off, but the limiter's on)
         await CheckShownAcrossTabs("reset", o, allOff);
         await To(o, "hdr_peak_nits");
         if (c.GetValue(SliderControl("hdr_peak_nits")) != HdrDisplay.DefaultPeakNits) Fail($"reset: hdr_peak_nits shows {c.GetValue(SliderControl("hdr_peak_nits"))}, want {HdrDisplay.DefaultPeakNits}");
@@ -1136,7 +1150,18 @@ public partial class ExperimentalOptionsDriver : Node
             Fail($"reset save: peak={Settings.HdrPeakNits} paperWhite={Settings.HdrPaperWhiteNits}");
         CheckStoredInts("reset", false);
         await NightModeOnMaster("reset", false);
+        LimiterOnMaster("reset", true);
         PathTracingStays("reset", false);
+        // the loud sound limiter row: off takes the limiter from Master and stores false, on puts it back last
+        await To(o, "master_limiter");
+        if (c.IsSelected(Control("master_limiter")) != true) Fail("reset: the loud sound limiter row shows off, want its default on");
+        c.SetSelected(Control("master_limiter"), false);
+        c.OnCallback("OnSave", System.Array.Empty<object>());
+        LimiterOnMaster("limiter off", false);
+        if (!Stored("master_limiter", out bool limiterStored) || limiterStored) Fail("limiter off: settings.cfg does not hold master_limiter=false");
+        c.SetSelected(Control("master_limiter"), true);
+        c.OnCallback("OnSave", System.Array.Empty<object>());
+        LimiterOnMaster("limiter on again", true);
         await Close("reset", o);
 
         // the login scene's own dialog (simple mode): Graphics with our entries, Sound, Language and Accessibility stay usable
@@ -1321,7 +1346,8 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.CameraSmoothFollow) Fail("reload restore: CameraSmoothFollow stayed true");
             if (Settings.CameraZoomNoStop) Fail("reload restore: CameraZoomNoStop stayed true");
             if (Settings.AudioMono || AudioOutput.MonoOn) Fail($"reload restore: AudioMono {Settings.AudioMono}, the downmix on Master {AudioOutput.MonoOn}");
-            if (AudioServer.GetBusEffectCount(0) != 0) Fail($"reload restore: Master keeps {AudioServer.GetBusEffectCount(0)} effects");
+            LimiterOnMaster("reload restore", true);   // the limiter is on by default
+            if (AudioServer.GetBusEffectCount(0) != 1) Fail($"reload restore: Master has {AudioServer.GetBusEffectCount(0)} effects, want only the limiter");
             if (ScreenReaderLayer.Instance != null) Fail("reload restore: the screen reader layer stayed with the option off");
         }
 

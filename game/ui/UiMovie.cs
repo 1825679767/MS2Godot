@@ -29,6 +29,9 @@ public sealed class UiScope
 
     public JsonObject Symbol(int id) => Symbols.Get(id);
 
+    /// <summary>The symbol as plain values (shared, nothing in it may be changed), null when the movie has none of that id.</summary>
+    public Ms2.Swf.LayoutSymbol Read(int id) => Symbols.Read(id);
+
     /// <summary>The atlas file <see cref="Bitmap"/> takes a bitmap id's texture from (null when it has none), without reading it.</summary>
     public string AtlasFile(int id)
     {
@@ -80,6 +83,16 @@ public sealed class UiMovie
             {
                 ["symbols"] = Ms2.Swf.LayoutCodec.Clone(v["symbols"]), ["images"] = v["images"]?.DeepClone(), ["subImages"] = v["subImages"]?.DeepClone(),
             }, assets) { MovieKey = k, RootKey = name };
+    }
+
+    /// <summary>The atlases its pictures lie in, to be read ahead.</summary>
+    public List<string> AtlasFiles()
+    {
+        var files = new HashSet<string>();
+        foreach (var sc in library.Values.Prepend(Scope))
+            foreach (int id in sc.SubImages.Keys.Concat(sc.Images.Keys))
+                if (sc.AtlasFile(id) is { Length: > 0 } f) files.Add(f);
+        return files.ToList();
     }
 
     readonly Dictionary<string, UiMovie> externals = new();

@@ -88,6 +88,31 @@ public class RcG26StarterLookTests
         Assert.That(byOwn, Is.GreaterThan(items / 2));
     }
 
+    /// <summary>Every starter look of the data: a top and bottom outfit (slots CL and PA) is worn without trousers, as
+    /// CItemDefaultData::GetCreateItems (@0x140584ff0) leaves them out; any other top comes with some.</summary>
+    [Test]
+    [GameData]
+    public void AStarterOverallIsWornWithoutTrousers()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var doc = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/defaultitems.xml"));
+        var jobs = doc.Root.Elements("key").Select(k => int.TryParse((string)k.Attribute("jobCode"), out int j) ? j : 0).Where(j => j != 0).Distinct().ToList();
+        var items = new Ms2.Ui.Items.ItemDataTable(packs);
+        var overalls = new List<int>();
+        int tops = 0;
+        foreach (var job in jobs)
+            for (int gender = 0; gender < 2; gender++)
+            {
+                var look = StarterLook.Build(packs, gender, job).items;
+                if (look.Find(i => i.Slot == EquipSlot.CL) is not { } top) continue;
+                bool overall = items.Get(top.Id).EquipSubtype == 0x16;
+                if (overall) overalls.Add(job); else tops++;
+                Assert.That(look.Exists(i => i.Slot == EquipSlot.PA), Is.EqualTo(!overall), $"job {job} gender {gender} top {top.Id}");
+            }
+        TestContext.Out.WriteLine($"{jobs.Count} jobs, {tops} looks with a top, overalls for jobs {string.Join(" ", overalls.Distinct())}");
+        Assert.That((tops > 0, overalls.Count > 0), Is.EqualTo((true, true)));
+    }
+
     [Test]
     [GameData("kms")]
     public void TheKmsLooksFitTheirGender() => LooksFitTheirGender(DataSets.Dir());

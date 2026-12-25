@@ -113,6 +113,9 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>A merge is sent and not answered. The movie keeps its button until the answer, and the original sends again on every
     /// press: the second merge of a fresh item took another crystal and its materials without the question a merged item gets.</summary>
     bool mergeSent;
+    /// <summary>The question that is open. A second press of the merge button puts another one on top; only the last one counts, so
+    /// the one below cannot merge the item once more after the first merge is answered.</summary>
+    MessageBoxData question;
 
     string T(string key) => Text != null ? Text(key) ?? key : Model?.Tables.Common(key) ?? key;
     string Loc(string key) => Host.Player.Translate?.Invoke("$" + key) ?? key;
@@ -181,14 +184,45 @@ public sealed class ItemMergeOptionDialogController : UiController
     void PickFirst()
     {
         // before the open answer, and while it waits for one or merges, the window takes none
-        if (FirstItem == 0 || Phase == 0 || !CanClose || Host?.Entity == null || closing) return;
+        if (FirstItem == 0 || Phase == 0 || Waiting && !refused || Host?.Entity == null || closing) return;
         long uid = FirstItem;
         FirstItem = 0;
-        if (mergeItems.Exists(i => i.Uid == uid)) SelectItem(uid);
+        int n = mergeItems.FindIndex(i => i.Uid == uid);
+        if (n < 0) return;
+        SelectItem(uid);
+        MarkPicked(n);
     }
 
-    /// <summary>vfunc_13: Escape or the action key may close the dialog except while waiting for the answer (4) or merging (5).</summary>
-    public bool CanClose => Phase != 4 && Phase != 5;
+    /// <summary>What the movie keeps of a click on its list (onSelectItem): the tile's data, with its place, in the private variable
+    /// m_selected. setSelectItem puts it into the slot when the materials are answered, and updateBag then marks the tile of that place.
+    /// Without it the slot stays empty.</summary>
+    void MarkPicked(int n)
+    {
+        var data = GetBinding(SlotName(MergeBag, n));
+        if (data == null) return;
+        Host.Set(data, "index", n);
+        Host.SetSlot(Host.Entity, "m_selected", data);
+        pickedTile = n;
+        ChooseTile();
+    }
+
+    int pickedTile = -1;        // of the item picked from outside
+
+    /// <summary>The list's own choice. A list that has not drawn its tiles cannot take it and drops the mark when it does, so it is made
+    /// again with the answer.</summary>
+    void ChooseTile()
+    {
+        int n = pickedTile;
+        if (n < 0) return;
+        if (Host.Child("m_itemBag") is { } c && Host.Child("bag", c) is { } list && !Rt.IsNullish(Host.Invoke(list, "getRendererAt", n)))
+            Host.Set(list, "selectedIndex", n);
+    }
+
+    /// <summary>Waiting for the answer to a question (4) or for the merge (5).</summary>
+    bool Waiting => Phase is 4 or 5;
+    /// <summary>vfunc_13: Escape or the action key may close the dialog except while <see cref="Waiting"/>. The GMS2 client's dialog
+    /// has neither phases nor that function: it always closes.</summary>
+    public bool CanClose => IsGms2 || !Waiting;
     /// <summary>vfunc_13 (uiitemmergeoptiondialog.cpp:430) has no UIDialog call: Esc (or action 0x493e2) is taken while it waits
     /// for the answer or merges (phase 4/5); otherwise it passes the dialog without closing it.</summary>
     public override bool EscapeKey() => !IsClosed && !CanClose;
@@ -211,7 +245,11 @@ public sealed class ItemMergeOptionDialogController : UiController
         Closed?.Invoke();
     }
 
-    void SetPhase(int phase) => Phase = phase;
+    void SetPhase(int phase) => (Phase, refused) = (phase, false);
+
+    /// <summary>The question got a no (4) or the merge was refused (5). The client keeps the phase then, but the window can take another
+    /// item.</summary>
+    bool refused;
 
     // ---- the packet (CSceneStateGame::OnItemFusion) ------------------------------------------------------------------
 
@@ -226,6 +264,7 @@ public sealed class ItemMergeOptionDialogController : UiController
             RefreshMaterialBag();
             if (Host?.Entity != null)
             {
+                ChooseTile();
                 if (IsGms2 || p.IsGms2) Host.Invoke(Host.Entity, "setSelectItem", UidText(ItemUid));   // GMS2 @0x140da5b50: single uid arg
                 else Host.Invoke(Host.Entity, "setSelectItem", UidText(ItemUid), Special);             // KMS FUN_140fdd6b0: two args
             }
@@ -358,6 +397,7 @@ public sealed class ItemMergeOptionDialogController : UiController
             _ => null,
         };
         if (key != null) Notice(T(key));
+        if (Phase == 5) { refused = true; PickFirst(); }
     }
 
     // ---- the movie's commands (vfunc_28) -----------------------------------------------------------------------------
@@ -368,7 +408,11 @@ public sealed class ItemMergeOptionDialogController : UiController
         {
             case "onmergeitemselect": SelectItem(ParseUid(args)); return true;
             case "onmaterialitemselect": SelectMaterial(ParseUid(args)); return true;
-            case "onmerge": ClickMerge(); return true;
+            case "onmerge":
+                // GMS2 @0x140da2d40 checks, asks about and merges the two uids the movie shows: a pick that waits for its answer is not shown yet
+                if (IsGms2 && args is { Length: >= 2 }) ClickMerge(ParseUid(args), ParseUid(args, 1));
+                else ClickMerge();
+                return true;
             case "onshowresult": Send(ResultTalk()); return true;
             case "onresetdialog": ResetDialog(); return true;
             case "ondebug":
@@ -381,10 +425,10 @@ public sealed class ItemMergeOptionDialogController : UiController
         return false;
     }
 
-    static long ParseUid(object[] args)
+    static long ParseUid(object[] args, int index = 0)
     {
-        if (args == null || args.Length == 0) return 0;
-        object a = args[0];
+        if (args == null || args.Length <= index) return 0;
+        object a = args[index];
         if (a is string s) return long.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out long v) ? v : 0;
         return a == null ? 0 : (long)Rt.ToNumber(a);
     }
@@ -395,6 +439,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     {
         if (Phase == 0) return;
         mergeSent = false;
+        pickedTile = -1;
         ItemUid = uid;
         if (Find(uid) is { } found) Special = HasMergedOptions(found);     // not found: m_bSpecial is kept
         SetPhase(2);
@@ -412,10 +457,12 @@ public sealed class ItemMergeOptionDialogController : UiController
 
     /// <summary>CheckMerge: 3 no item, 4 no material, 2 meso short, 1 an ingredient short (counted by tag when it has one, else
     /// by item id), else 0.</summary>
-    public int CheckMerge()
+    public int CheckMerge() => CheckMerge(ItemUid, MaterialUid);
+
+    int CheckMerge(long itemUid, long materialUid)
     {
-        if (Find(ItemUid) == null) return CheckNoItem;
-        if ((FindBag ?? Find)(MaterialUid) == null) return CheckNoMaterial;
+        if (Find(itemUid) == null) return CheckNoItem;
+        if ((FindBag ?? Find)(materialUid) == null) return CheckNoMaterial;
         if (Meso() < Proxy.Meso) return CheckLackMeso;
         foreach (var ing in Proxy.Ingredients)
             if (Have(ing) < ing.C) return CheckLackMaterial;
@@ -429,35 +476,43 @@ public sealed class ItemMergeOptionDialogController : UiController
     }
 
     /// <summary>onMerge: a refused check is its notice; an item that already holds merged options asks first (the warn box,
-    /// phase 4; its first button merges), else the merge is sent (mode 3) and the phase is 5.</summary>
-    public void ClickMerge()
+    /// phase 4; its first button merges), else the merge is sent (mode 3) and the phase is 5. The GMS2 client (@0x140da2d40) keeps the
+    /// two uids in the box, so its answer merges what was asked about, not what is picked by then.</summary>
+    public void ClickMerge() => ClickMerge(ItemUid, MaterialUid);
+
+    void ClickMerge(long itemUid, long materialUid)
     {
         if (mergeSent) return;
-        int err = CheckMerge();
+        int err = CheckMerge(itemUid, materialUid);
         if (err != CheckOk) { ShowMergeError(err); return; }
-        if (HasMergedOptions(Find(ItemUid)))
+        if (HasMergedOptions(Find(itemUid)))
         {
             var box = MessageBoxQueue.Create(WarnBoxType, T("s_item_merge_option_warn"), null, "");
             box.Callback = ConfirmMerge;
+            if (IsGms2) { box.Append(itemUid); box.Append(materialUid); }
             box.EnterAllowed = false;   // FUN_141a024a0(0), uiitemmergeoptiondialog.cpp:548
+            question = box;
             ShowData(box);
             SetPhase(4);
             return;
         }
-        RequestMerge();
+        RequestMerge(itemUid, materialUid);
     }
 
     bool ConfirmMerge(int button, MessageBoxData box)
     {
-        if (button == 0 && !closing) RequestMerge();
+        if (box != question) return true;
+        if (button != 0) { refused = Phase == 4; PickFirst(); }
+        else if (!closing) RequestMerge(IsGms2 ? box.ArgLong(0, 0) : ItemUid, IsGms2 ? box.ArgLong(1, 0) : MaterialUid);
         return true;
     }
 
-    void RequestMerge()
+    void RequestMerge(long item, long material)
     {
         if (mergeSent) return;
         mergeSent = true;
-        Send(ItemMergeRequest.Merge(ItemUid, MaterialUid));
+        question = null;
+        Send(ItemMergeRequest.Merge(item, material));
         SetPhase(5);
     }
 
@@ -472,6 +527,7 @@ public sealed class ItemMergeOptionDialogController : UiController
         ResetMergeItems();
         ShowMergePrice();
         SetPhase(1);
+        PickFirst();
     }
 
     // ---- the bags ----------------------------------------------------------------------------------------------------

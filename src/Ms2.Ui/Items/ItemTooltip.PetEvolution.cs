@@ -16,7 +16,7 @@ public sealed partial class ItemTooltip
         uint need = Tables.PetEvolution(d.LevelLimit, item.Rarity);
         if (need == 0) return;
         var r = item.Record;
-        if ((uint)(ushort)(r?.PetLevel ?? 0) < Tables.PetMaxLevel) return;
+        if (item.PetLevel < Tables.PetMaxLevel) return;
         uint point = (uint)(r?.PetEvolutionPoint ?? 0);
         Data["petEvolution"] = CommonF("s_pet_tooltip_evolution_point") + "gauge:\n\n";
         Data["petEvolutionGauge"] = Ms2.Quest.ClientFormat.Format("{0} / {1}", point, need);

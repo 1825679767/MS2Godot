@@ -215,15 +215,29 @@ public class Gms2ItemOptionTests
     }
 
     /// <summary>The rows of a comparison with one worn weapon: "name rate|value text up|down".</summary>
-    static List<string> CompareRows(UiModel m, EquipItem worn, EquipItem bag)
+    static List<string> CompareRows(UiModel m, EquipItem worn, EquipItem bag) => CompareRows(m, worn, ItemOf(m, bag));
+    static List<string> CompareRows(UiModel m, EquipItem worn, Item item)
     {
         worn.Slot = EquipSlot.RH;
         var tip = new ItemTooltip(m, 0x80) { OwnerEquipment = WornEquipment.Of(new PcInfo { Equips = new[] { worn } }, m.Tables.Items) };
-        tip.Fill(ItemOf(m, bag));
+        tip.Fill(item);
         var rows = tip.Data.TryGetValue("itemCompare", out var list) ? ((IEnumerable<object>)list).Cast<Dictionary<string, object>>().Select(r =>
             r["statName"] + (r.TryGetValue("statRate", out var x) ? " rate " + x : " value " + r["statValue"]) + ((bool)r["up"] ? " up" : " down")).ToList() : new();
         TestContext.Out.WriteLine(string.Join(" | ", rows));
         return rows;
+    }
+
+    /// <summary>A made item (a preview, a shop row) is compared by the options made for it, as an item with them in its record is.</summary>
+    [Test, GameData("gms2")]
+    public void AMadeItemIsComparedByItsOptions()
+    {
+        var m = NewModel();
+        var made = Item.Create(m.Tables.Items, Staff, 2);
+        var bag = Record(Staff, 2, 11);
+        bag.Options = new ItemTooltip(m, 0x80).MadeRecord(made).Options;
+        var want = CompareRows(m, Record(Staff, 2, 10), bag);
+        Assert.That(want, Is.Not.Empty.And.Some.StartsWith(m.Tables.StatName(0x1c) + " value ").And.All.EndsWith(" up"));
+        Assert.That(CompareRows(m, Record(Staff, 2, 10), made), Is.EqualTo(want));
     }
 
     /// <summary>A rate of 10.5 thousandths counts as 11 in the comparison, as it does in its own text.</summary>
@@ -257,6 +271,16 @@ public class Gms2ItemOptionTests
         var bag = Weapon(11);
         foreach (int s in new[] { 0x1b, 0x1c }) { bag.LimitBreak.Stat[s] = 0; bag.LimitBreak.StatRate[s] = 0.15f; }
         Assert.That(CompareRows(m, Weapon(10), bag), Is.EqualTo(new[] { m.Tables.StatName(0x1c) + " value 15 up" }));
+    }
+
+    /// <summary>The step of a pet's option: 1000 times 0.7 is 700 for a special ability, whose product is a single, and 699 for a stat's
+    /// whole number.</summary>
+    [Test]
+    public void APetsStepIsRoundedLikeTheClients()
+    {
+        Assert.That(ItemTooltip.PetStep(new OptionValue(1000, 0, true), false, 0.7f), Is.EqualTo(700));
+        Assert.That(ItemTooltip.PetStep(new OptionValue(1000, 0, true), true, 0.7f), Is.EqualTo(699));
+        Assert.That(ItemTooltip.PetStep(new OptionValue(0, 0.02f, true), false, 0.7f), Is.EqualTo(0));
     }
 
     /// <summary>A pet's constant option without a value and a rate has no row, and no line of its growth.</summary>
@@ -399,6 +423,8 @@ public class Gms2ItemOptionTests
             var rec = Record(id, 3);
             foreach (var (k, v) in stat) ItemOptionReader.Set(rec.Options, 0, k, 0, v, m.Tables.ItemOptions.IsStatRate(k));
             foreach (var (k, v) in special) ItemOptionReader.Set(rec.Options, 0, -1, k, v, m.Tables.ItemOptions.IsSpecialRate(k));
+            foreach (var (group, st, sp, v) in m.Tables.ItemOptions.Gms2MadeOptions(d, 3))
+                if (group == ItemOptionReader.Static) ItemOptionReader.Put(rec.Options, group, st, sp, v);
             var made = new ItemTooltip(m, 0);
             made.Fill(Item.Create(d, 3));
             made.Data.TryGetValue("itemStatus", out var a);

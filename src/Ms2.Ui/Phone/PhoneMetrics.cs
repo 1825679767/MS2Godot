@@ -69,9 +69,10 @@ public sealed class PhoneMetrics
     public int SafeBottom { get; }
 
     public int Gap => S(16);
-    /// <summary>The height of the buttons, and of those in an area's last row.</summary>
-    public int Button => S(144);
-    public int Foot => S(154);
+    /// <summary>The height of the buttons, and of those in an area's last row. On a small screen the reference's would be too small
+    /// for a finger.</summary>
+    public int Button => Hit(144);
+    public int Foot => Hit(154);
     /// <summary>The two text sizes of buttons.</summary>
     public int Big => S(48);
     public int Small => S(34);
@@ -85,6 +86,8 @@ public sealed class PhoneMetrics
     /// <summary>How far the frame of a chosen slot reaches beyond it: half of the gap, so the frame of a slot under the edge of a
     /// list does not show.</summary>
     public int Rim => Math.Max(1, Gap / 2);
+    /// <summary>A size of the reference for a part that is tapped: no smaller than a finger hits.</summary>
+    public int Hit(double reference) => Math.Max(S(reference), Tap);
     public int Tap => (int)Math.Ceiling(TapMm * Screen.Dpi / 25.4);
     public double Swipe => Math.Max(4, SwipeMm * Screen.Dpi / 25.4);
 

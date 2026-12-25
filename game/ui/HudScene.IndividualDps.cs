@@ -21,9 +21,19 @@ public partial class HudScene
     /// <summary>IsIndividualDamageMeterOn (@0x14125bb90): the switch and the allowed flag of the saved interface option.</summary>
     static bool IndividualMeterOn() => GameOptions.Current.InterfaceOption is { EnableIndividualDamageMeter: true, IndividualDamageMeterAllowed: true };
 
+    /// <summary>The end of LoadMap (worldservice_1.cpp:3909): both meters are allowed on every field; the global client
+    /// (@gms 0x140eca3f0) allows neither on a Mushking Royale squad field.</summary>
+    static void AllowDamageMeters()
+    {
+        if (GameOptions.Current?.InterfaceOption is not { } o) return;
+        o.IndividualDamageMeterAllowed = o.ChaosDamageMeterAllowed =
+            Ms2Godot.Net.LiveSession.Instance?.GlobalSurvivalKind != Ms2.Ui.Skills.SurvivalFieldRules.Squad;
+    }
+
     /// <summary>The game scene's open list (uiservice.cpp:749), with opt-in saved open/closed state when enabled.</summary>
     void IndividualDpsOnEntry()
     {
+        AllowDamageMeters();
         if (Settings.RememberUtilityPanels
             && UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), "IndividualDPSDialog") is bool savedOpen)
         {
@@ -42,7 +52,8 @@ public partial class HudScene
     void ShowIndividualDps(bool on)
     {
         if (SettingsBackupHost.Applying) return;       // MetersAfterImport
-        if (Settings.RememberUtilityPanels)
+        // a field that does not allow the meter says nothing about the player's own choice
+        if (Settings.RememberUtilityPanels && GameOptions.Current.InterfaceOption is not { IndividualDamageMeterAllowed: false })
             UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "IndividualDPSDialog", on);
         if (on) OpenIndividualDps(); else if (IndividualDpsOpen) individualDps.CloseFromOptions();
     }

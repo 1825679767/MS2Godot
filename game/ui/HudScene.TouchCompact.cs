@@ -45,6 +45,7 @@ public partial class HudScene
     Vector2 touchMenuAt;                    // the outermost entry's button in it, as the movie has it
     string touchMenuLayer, touchMenuWords, touchCloseWords;
     bool touchFolding;                      // some movies may be folded
+    bool windowOver;                        // a window has a phone's screen
     uint touchAway;                         // a bit for each of MayGoAway that no place is free for: at home it would be under the skills
     MinimapView touchMapSmall, touchMapTitled, touchMapLarge;
     double touchMapStage;
@@ -62,6 +63,7 @@ public partial class HudScene
     void SetTouchOpen(TouchOpen open)
     {
         if (open == touchOpen) return;
+        touchRests |= open == TouchOpen.Menu;       // an icon that comes up under the last tap's mouse would open its list
         TouchMouseAway(GetViewport());      // an icon's list goes with the menu
         if (open != TouchOpen.None) phoneChat?.Close();    // one of them is open at a time
         if (open == TouchOpen.Menu) gameMenu?.EntriesSeen();
@@ -109,16 +111,17 @@ public partial class HudScene
     void FoldTouchMovies()
     {
         bool compact = touchPlaced && touchLayout.IsCompact;
-        if (!compact && !phoneChatOpen && !touchFolding) return;
+        if (playerInfo != null) playerInfo.MessageLift = compact ? bottomAlign.Height : 0;     // a quest's progress over the icons at the health globe
+        if (!compact && !phoneChatOpen && !windowOver && !touchFolding) return;
         if (!compact) touchAway = 0;
-        touchFolding = compact || phoneChatOpen;
+        touchFolding = compact || phoneChatOpen || windowOver;
         bool menu = compact && touchOpen != TouchOpen.Menu, map = compact && touchOpen == TouchOpen.Map;
         FoldTouchMovie(gameMenuMovie, menu);
         FoldTouchMovie(upperHud, menu);
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
-        bool popupAway = map || phoneChatOpen || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
+        bool popupAway = map || phoneChatOpen || windowOver || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
         FoldTouchMovie(sidePopupMovie, popupAway);
         if (sidePopup != null) sidePopup.Away = popupAway;
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
@@ -126,9 +129,22 @@ public partial class HudScene
         FoldTouchMovie(survivalKillLogMovie, map);
         FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
         FoldTouchMovie(questGuide, map || phoneChatOpen || TouchAway(TouchHudPart.Quests));
-        FoldTouchMovie(globalPortalMovie, phoneChatOpen);       // the event's entrance stands over a left-handed chat's line
+        FoldTouchMovie(globalPortalMovie, phoneChatOpen || windowOver);       // the event's entrance stands over a left-handed chat's line
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
+    }
+
+    /// <summary>A guide's tip and arrows lie over everything, and their places are a PC's: with the phone's chat or a window over a
+    /// phone's screen they wait until it is closed. So do the talking guide at the side and an event's entrance.</summary>
+    void FoldGuide()
+    {
+        if (windowOver != PhoneWindows.HasScreen)
+        {
+            windowOver = !windowOver;
+            FoldTouchMovies();
+        }
+        bool away = phoneChatOpen || windowOver;
+        if (guideEvent != null && guideEvent.Folded != away) FoldTouchMovie(guideEvent, away);
     }
 
     /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
@@ -145,17 +161,27 @@ public partial class HudScene
     {
         uint away = 0;
         for (var part = TouchHudPlaces.FirstPlaced; (int)part < TouchParts; part++)
-            if (TouchHudPlaces.MayGoAway(part) && (touchPlaces.Width(part) > 0f ? !touchPlaces.HasPlace(part) : TouchAway(part))) away |= 1u << (int)part;
-        if (touchOpen == TouchOpen.Menu && (touchPlaces.Width(TouchHudPart.Party) > 0f ? touchPlaces.OnClockRow(TouchHudPart.Party) : TouchAway(TouchHudPart.Party)))
+            if (!(compactOn && part == TouchHudPart.Quests) && TouchHudPlaces.MayGoAway(part) && (touchPlaces.Width(part) > 0f ? !touchPlaces.HasPlace(part) : TouchAway(part))) away |= 1u << (int)part;
+        if (compactOn)
+        {
+            // the quests and the party are one panel, with a place under that row
+            if (touchPlaces.Width(TouchHudPart.QuestStrip) <= 0f) away |= 1u << (int)TouchHudPart.Quests | 1u << (int)TouchHudPart.Party;
+        }
+        else if (touchOpen == TouchOpen.Menu && (touchPlaces.Width(TouchHudPart.Party) > 0f ? touchPlaces.OnClockRow(TouchHudPart.Party) : TouchAway(TouchHudPart.Party)))
             away |= 1u << (int)TouchHudPart.Party;
         if (away == touchAway) return;
         touchAway = away;
         FoldTouchMovies();
     }
 
-    static void FoldTouchMovie(MovieDialog m, bool folded)
+    readonly List<MovieDialog> touchFolded = new();
+
+    void FoldTouchMovie(MovieDialog m, bool folded)
     {
-        if (m != null && m.Folded != folded && IsInstanceValid(m) && !m.Released) m.Folded = folded;
+        if (m == null || m.Folded == folded || !IsInstanceValid(m) || m.Released) return;
+        m.Folded = folded;
+        touchFolded.RemoveAll(static f => !IsInstanceValid(f) || f.Released || !f.Folded);
+        if (folded) touchFolded.Add(m);
     }
 
     /// <summary>The small map, with its bar while the menu is open, or the large one. It stands in its stage's corner; the table of
@@ -203,16 +229,19 @@ public partial class HudScene
         return new MinimapView(Math.Round(x, 2), Math.Round(y, 2), Math.Floor((right - left) / unit), Math.Floor((foot - gap - top) / unit), Whole: true);
     }
 
+    /// <summary>The own character is in a fight, or a boss's bar is up.</summary>
+    bool TouchFight => touchPlayer.InBattle || TargetBar is { BossBarShown: true };
+
     /// <summary>After the parts are placed: how strong the skills show, the menu's icon and the help.</summary>
     void TickTouchCompact(double delta)
     {
         bool compact = touchLayout.IsCompact;
-        bool fight = touchPlayer.InBattle || TargetBar is { BossBarShown: true };
+        bool fight = TouchFight;
         bool danger = touchFade.Hit(hudModel.Player.HpCur) | damageEffect is { Low: true };
         touchView.Strength = touchFade.Tick(delta, compact && Settings.TouchFade, fight || danger || touchReader.OnSkills || touchAssigning);
         if (touchCorner == null) return;
-        // an open window is drawn over the help and gets its taps
-        touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
+        // an open window is drawn over the help and gets its taps; the open chat has the place to itself
+        touchHelpBox = compact && !fight && !phoneChatOpen && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
             ? TouchHelpPlace(touchCorner.HelpSize(touchLayout.PxPerMm, TouchHelpLines)) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
         else touchCorner.ShowHelp(touchHelpBox.Position);
@@ -264,8 +293,8 @@ public partial class HudScene
     {
         for (var part = TouchHudPart.StatBar; (int)part < TouchParts; part++)
         {
-            // a cast is short, and the kill combo is a fight's: their places are kept while they show nothing
-            if (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && TouchPlaceBox(part).Intersects(r) && MovieDialog.IsViewShown(TouchPartMovie(part))) return false;
+            // a cast is short, the kill combo is a fight's, and an entrance is measured before it shows: their places are kept while they show nothing
+            if (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount or TouchHudPart.EventEntrance) && TouchPlaceBox(part).Intersects(r) && MovieDialog.IsViewShown(TouchPartMovie(part))) return false;
         }
         for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
             if (touchLayout.Radius(b) is > 0f and var radius && r.Grow(radius).HasPoint(new Vector2(touchLayout.X(b), touchLayout.Y(b)))) return false;
@@ -291,6 +320,31 @@ public partial class HudScene
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
 
+    /// <summary>What the arrow at the folded menu says to a finger. The client has it in no language: its text is about a mouse. Ours
+    /// stands in where it is translated, and in English.</summary>
+    string TouchMenuWords()
+    {
+        const string Key = "$s_ms2godot_guide_tap_menu";
+        string own = guideEvent?.Host?.Player?.Translate?.Invoke(Key) ?? "", english = Ms2.Formats.World.GameStrings.OwnFlashText[Key];
+        return own != Key && (own != english || assets.Language == "en") ? own : "";
+    }
+
+    /// <summary>The touch controls are up, or pause while a text is typed, in a layout that puts parts of the HUD away.</summary>
+    bool TouchHudFolds() => (touchUp || TouchPlays && InputBlock.TextFieldFocused()) && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
+
+    /// <summary>A guide's arrow points at nothing the player can see: a movie that is put away (the menu's own arrows go to its
+    /// icon instead, which goes with the controls while a text is typed), or the help for a keyboard.</summary>
+    bool TouchGuideTargetAway(Ms2.Ui.Guide.GuideDialogArrow arrow)
+    {
+        if (!TouchHudFolds()) return false;
+        if (string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return !touchUp;
+        if (arrow.ChildPath is { Count: > 0 } path && path[path.Count - 1] == "m_keyboardGuideButton") return true;
+        if (touchFolded.Count == 0 || Ms2.Ui.Hud.DialogGates.FindOpen(MovieDialog.Live, arrow.DialogName) is not { } dialog) return false;
+        foreach (var m in touchFolded)
+            if (IsInstanceValid(m) && m.Folded && m.Host?.Controller == dialog) return true;
+        return false;
+    }
+
     bool touchAssigning, touchBarReaches;   // a window with things for the slots is open; the original bar would lie on a skill button
     double touchBarLook;
 
@@ -299,10 +353,11 @@ public partial class HudScene
     /// take no skill, and the bar may lie on them while the window is open. Without it a drag off the round button empties a slot (<see cref="TouchAct.SlotOff"/>).</summary>
     bool TouchBarWanted(double delta)
     {
-        bool open = BarTakesDrags, now = open && !touchAssigning;
+        bool open = SlotsTakeDrags, drags = BarTakesDrags, now = open && !touchAssigning;
         touchAssigning = touchReader.Arranging = open;
-        if (!open) touchReader.KeepOn(0f, 0f, 0f, 0f);
-        if (!open || !touchLayout.IsCompact) return open;
+        if (!drags) touchReader.KeepOn(0f, 0f, 0f, 0f);
+        if (!touchLayout.IsCompact) return open;
+        if (!drags) return false;
         if (now || (touchBarLook -= delta) <= 0)
         {
             touchBarLook = .25;     // it may be folded out, or the window may change its size

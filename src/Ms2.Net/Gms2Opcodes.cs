@@ -14,7 +14,7 @@ namespace Ms2.Net;
 /// AdventureProtect (KMS 0x131), HomeBlock (KMS 0x138) and SkillRechargeUses (KMS 0x139) have no GMS2 handler: the GMS2 CSceneStateGame switch (0x140c0814f, eax-9 against 0x128) ends at 0x131 (WaterGunSkill), so these KMS opcodes with the +2 shift land past it and the client drops them.
 /// </summary>
 static class Gms2Opcodes {
-    public static readonly Dictionary<Inbound, ushort> InboundNumbers = new() {
+    public static readonly InboundNumbers InboundNumbers = new() {
         [Inbound.RequestVersion] = 0x01,
         [Inbound.VersionResult] = 0x02,
         [Inbound.RequestKey] = 0x04,
@@ -277,6 +277,7 @@ static class Gms2Opcodes {
         [Inbound.FieldBanner] = 0x115,      // KMS 0x113 + 2 (between SuperWorldChat 0x114 and Microgame 0x116)
         [Inbound.HomeAction] = 0xEC,            // upstream SendOp HomeAction
         [Inbound.WorldChampion] = 0x120,        // opcodes-kms2.tsv (confirmed, +2); upstream SendOp names 0x121 WorldChampion, but the GMS2 0x121 packets seen carry the field war announce
+        [Inbound.SyncValue] = 0x122,            // KMS2 0x120 + 2: the global switch's case of @gms 0x140c2bd20
         [Inbound.FieldWar] = 0x121,             // the KMS2 0x11F + 2 (inside the confirmed +2 band 0x11C..0x12B); the GMS2 0x121 packets seen carry the field war announce
         [Inbound.TaskEvent] = 0xFB,             // upstream SendOp TaskEvent
         [Inbound.HideAndSeek] = 0x12D,          // upstream SendOp HideAndSeek
@@ -299,7 +300,7 @@ static class Gms2Opcodes {
         [Inbound.SmartRecommendBilling] = 0xA2, // upstream SendOp SmartRecommendBilling
         [Inbound.Extension] = 0x7E00,       // the server extensions opcode, the same on every profile (docs/server-extensions.md); upstream never sends it
     };
-    public static readonly Dictionary<Outbound, ushort> OutboundNumbers = new() {
+    public static readonly OutboundNumbers OutboundNumbers = new() {
         [Outbound.RequestItemCreate] = 0x15,
         [Outbound.BonusGame] = 0x44,        // upstream RecvOp.BonusGame
         [Outbound.Gamble] = 0x61,

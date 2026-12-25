@@ -38,6 +38,7 @@ public static class MeratProductTooltip
         if (data == null) return null;
         var item = CreateItem(data, ItemGrade(model.Tables, u.ItemId));
         var rec = item.Record ??= NewRecord(item);
+        item.MadeFromId = true;
         if (music && u.Music is { } m)
         {
             rec.HasMusic = true;
@@ -67,6 +68,7 @@ public static class MeratProductTooltip
         var item = Item.Create(data, grade);
         if (!data.IsScoreItem) return item;
         item.Record = NewRecord(item);
+        item.MadeFromId = true;
         item.Record.RemainUses = data.MusicPlayCount;
         item.Record.HasMusic = data.CustomNote;
         return item;
@@ -158,6 +160,8 @@ public static class MeratProductTooltip
     /// SetEnablePreview of the item's side, which an exchange scroll's form does not show.</summary>
     internal static bool FillCompared(ItemTooltip tip, GameTables tables, Item worn, Item item, int lhsFlags, int rhsFlags, bool caption, bool preview = false)
     {
+        // GMS2: a skill book beside the skill it teaches (unit_141347b10.cpp:403), without a preview line
+        if (tip.FillSkillBook(item, caption ? tables.Common(0x758) ?? "" : null)) return true;
         if (string.Equals(item.Data.FunctionName, "ItemExchangeScroll", StringComparison.Ordinal))
         {
             if (tables.ExchangeScroll(item.ItemId) is not { } info) return false;

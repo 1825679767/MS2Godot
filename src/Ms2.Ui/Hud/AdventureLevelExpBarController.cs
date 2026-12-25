@@ -18,12 +18,19 @@ public sealed class AdventureLevelExpBarController : UiController
     /// <summary>CGameOption status m_bDisplayExpValue: the percent label on the bar.</summary>
     public bool ShowPoint = true;
 
+    /// <summary>The bar the engine draws in place of the movie; null while the movie runs.</summary>
+    public NativeExpBar Native { get; private set; }
+    /// <summary>Tells what draws the bar that it is there.</summary>
+    public Action<NativeExpBar> NativeMade;
+
     /// <summary>UIAdventureLevelExpBar::SetPointVisible (gameoptionstruct.cpp:1016): toggles m_point visibility.</summary>
     public void SetPointVisible(bool visible)
     {
         ShowPoint = visible;
-        if (Host != null) Host.SetVisible(Host.Child("m_point"), visible);
+        if (PartHost != null) Native?.ShowText(visible);
+        else if (Host != null) Host.SetVisible(Host.Child("m_point"), visible);
     }
+
     /// <summary>DAT_1439f8ccc: the exp bar's height (FUN_1418dd0c0 = it - 2).</summary>
     public int ExpBarHeight = 21;
 
@@ -31,6 +38,13 @@ public sealed class AdventureLevelExpBarController : UiController
     /// ASGameEntity::vfunc_25 = Invoke("alignment").</summary>
     public override void Layout(double stageW, double stageH)
     {
+        if (PartHost != null)
+        {
+            // where the movie's alignment puts it (measured)
+            Host.Align(Host.Entity, 2, 0, -(ExpBarHeight - 2), (int)stageW, NativeExpBar.Height);
+            Native?.SetWidth(stageW);
+            return;
+        }
         Host.Set(Host.Entity, "width", stageW);
         Host.Invoke("setExpBarHeight", (uint)(ExpBarHeight - 2));
         Host.Invoke("alignment");
@@ -41,9 +55,21 @@ public sealed class AdventureLevelExpBarController : UiController
     public override void OnLoadComplete()
     {
         if (!Model.IsFeatureEnabled(Feature)) { Host.SetVisible(Host.Entity, false); return; }
+        if (PartHost != null)
+        {
+            Native = new NativeExpBar(this, true);
+            Native.SetWidth(Host.Player.StageW);
+            NativeMade?.Invoke(Native);
+        }
         SetPoint(0);
-        Host.SetVisible(Host.Child("m_point"), ShowPoint);
+        SetPointVisible(ShowPoint);
         RideVisibility();
+    }
+
+    protected internal override void OnUnload()
+    {
+        Native = null;
+        base.OnUnload();
     }
 
     /// <summary>FUN_140ba7130 (uiadventurelevelexpbar.cpp:182-196): the bar hides while the own mount's hidePCInfo is set;
@@ -84,7 +110,8 @@ public sealed class AdventureLevelExpBarController : UiController
         float per = ExpPerLevel;
         float cur = (float)(Pc.AdventureExp * 100) / per;
         float next = (float)(DisplayedExp * 100) / per;
-        Host.Invoke("setPoint", cur, next, "0", Pc.Level >= Model.Tables.AdventureLevelStartLevel);
+        if (PartHost != null) Native?.SetPoint(cur, next);
+        else Host.Invoke("setPoint", cur, next, "0", Pc.Level >= Model.Tables.AdventureLevelStartLevel);
     }
 
     /// <summary>vfunc_45 "getExp" (@0x140ba74a0): s_tooltip_adventure_exp with cur and the exp per level, each with the

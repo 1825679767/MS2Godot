@@ -15,7 +15,7 @@ public partial class HudScene
     void PrepareBuffArt()
     {
         if (!Settings.OriginalInventory && !buffArtBroken && buffArt == null && assets != null)
-            buffArtStarted ??= Native.NativeWindowArt.Start(assets, Native.BuffStripCanvas.Movie, Native.BuffStripCanvas.Ask);
+            buffArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.BuffStripCanvas.Movie, Native.BuffStripCanvas.Ask);
     }
 
     Native.NativeWindowArt BuffArt()
@@ -40,7 +40,11 @@ public partial class HudScene
     void ShowBuffs()
     {
         if (playerInfo == null || playerInfoMovie == null) return;
-        playerInfo.BuffStripChanged = BuffStripChanged;
+        if (playerInfo.BuffStripChanged == null)
+        {
+            playerInfo.BuffStripChanged = BuffStripChanged;
+            if (playerInfo.BuffStrip is { } strip) BuffStripChanged(strip, true);       // made while the bar was loaded
+        }
         playerInfo.NativeBuffs = BuffArt() != null;
     }
 
@@ -51,7 +55,7 @@ public partial class HudScene
         Action<string> broken = what =>
         {
             RefuseBuffArt(what);
-            if (IsInstanceValid(this) && IsInsideTree()) ShowBuffs();
+            if (IsInstanceValid(this) && IsInsideTree()) ShowNativeParts();     // the bars around the icons need them too
         };
         view.AddNative(strip.Root, () => new Native.BuffStripCanvas(strip, assets, buffArt, view.ResolveImage, broken), broken);
     }

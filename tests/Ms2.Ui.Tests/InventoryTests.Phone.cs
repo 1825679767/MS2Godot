@@ -1,7 +1,9 @@
+using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using Ms2.Ui.Phone;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -169,6 +171,33 @@ public partial class InventoryTests
         me.Level = 60;
         ((ICharacterWindow)p.W.Worn).SetLevel(60);      // the panel stays open
         Assert.That(p.Part(p.W.Details, "main").Why, Is.Null);
+    }
+
+    /// <summary>A skill book of the global data has a tooltip of two sides (invenslot.cpp:1751); the phone's sheet shows the item's,
+    /// with its lines, as it does for any other item.</summary>
+    [Test, GameData("gms2")]
+    public void ASkillBooksSheetOfThePhonesBagIsTheItems()
+    {
+        Packs();
+        int id = Gms2SkillBookTooltipTests.Book;
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        Gms2SkillBookTooltipTests.SetPlayer(model);
+        var book = new ItemBook { TabOf = _ => 0, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(0, new[] { new EquipItem { Id = id, Uid = 1, InventorySlot = 0, Amount = 1, Rarity = 1 } }));
+        var p = LoadPhone(book, model);
+        p.W.ChooseSlot(0);
+        p.W.Settle();
+        Gms2SkillBookTooltipTests.IsBook(p.C.GetSlotTooltip("InventoryDialog.0"), model, id);
+        var item = new PhoneSheet();
+        var tip = new ItemTooltip(model, 0x80);
+        Assert.That(tip.Fill(p.C.SlotItem(0)), Is.True);
+        ItemSheet.Fill(item, (IReadOnlyDictionary<string, object>)tip.Data, "", "");
+        Assert.That(item.Lines, Is.Not.Empty);
+        Assert.That(p.W.Sheet.Lines.Select(Text), Is.EqualTo(item.Lines.Select(Text)));
+        Assert.That(p.W.Sheet.Name, Is.EqualTo(item.Name).And.Not.Empty);
+
+        static string Text(PhoneLine l) => string.Concat(l.Runs.Select(r => r.Text)) + "|" + l.Right;
     }
 
     [Test, GameData]
@@ -552,5 +581,125 @@ public partial class InventoryTests
         Assert.That(Picture(), Is.EqualTo(PhoneBagWindow.ClosedPicture));
         Assert.That(PhoneBagWindow.Pictures, Does.Contain(PhoneBagWindow.ClosedPicture));
         Assert.That(p.W.Middle.Find("worn " + worn.Slots[0].Binding).Icons.Single().Name, Is.EqualTo(PhoneBagWindow.KindPicture(worn.Slots[0].Kind)));
+    }
+
+    /// <summary>The phone's bag is made for a finger: a finger is the mouse on it, never led to the nearest part.</summary>
+    [Test, GameData]
+    public void AFingerIsTheMouseOnThePhonesBag()
+    {
+        Packs();
+        var p = LoadPhone();
+        var (x, y) = p.Middle(p.W.Grid, "slot 0");
+        Assert.That(p.N.Look(x, y).Spot, Is.EqualTo(FingerSpot.Raw));
+        Assert.That(p.N.Look(x, y).Hit, Is.EqualTo(FingerHit.None));
+    }
+
+    /// <summary>The window is laid out again when the screen changes, as when the device is turned: everything stays where it was.</summary>
+    [TestCase("", true), TestCase("", false), TestCase("ab", true), TestCase("ab", false), GameData]
+    public void ThePhonesBagLaidOutAgainKeepsItsPlace(string text, bool typing)
+    {
+        Packs();
+        var (p, next) = (LoadPhone(), LoadPhone(screen: PhonePartsTests.Phone with { Left = 300 }));
+        p.Tap(p.W.Kinds, p.W.Kinds.List.Parts[1].Name);
+        p.Tap(p.W.Kinds, p.W.Kinds.List.Parts[0].Name);
+        p.W.ChooseSlot(0);
+        p.W.Grid.List.Scroll.Jump(p.W.Grid.List.Scroll.Max);
+        p.W.SearchFocus(true);
+        if (text.Length > 0) p.N.Player.TypeText(text);
+        if (!typing) p.W.SearchFocus(false);
+        Assert.That(p.W.ChosenSlot, Is.Zero, "a place with an item");
+        next.W.State = p.W.State;
+        next.W.Settle();
+        Assert.That((next.W.Tab, next.W.ChosenSlot), Is.EqualTo((p.W.Tab, 0)));
+        Assert.That(next.W.Grid.List.Scroll.Offset, Is.EqualTo(next.W.Grid.List.Scroll.Max), "at the end of the list");
+        Assert.That((next.W.State.Search, next.N.Player.Focus == next.N.Search), Is.EqualTo((text, typing)));
+        if (!typing) return;
+        next.N.Player.TypeText("c");
+        Assert.That(next.W.State.Search, Is.EqualTo(text + "c"), "the next letter goes behind the text");
+    }
+
+    /// <summary>The press goes through the player here: it takes the focus from the field before the window hears of it.</summary>
+    [TestCase(true), TestCase(false), GameData]
+    public void ATapOnANameTheSearchFoundGoesToItsItem(bool onName)
+    {
+        Packs();
+        var p = LoadPhone();
+        p.W.SearchFocus(true);
+        p.N.Player.TypeText("a");
+        p.W.Settle();
+        Assert.That(p.W.PopupName, Is.EqualTo("found"));
+        string name = p.W.Popup.List.Parts[0].Texts[0].Text;
+        // beside the names is a tap that closes them
+        var (x, y) = onName ? p.Middle(p.W.Popup, "found 0") : (p.W.Popup.Box.X / 2.0, p.W.Popup.Box.Y + 5.0);
+        // the stage is smaller than the phone: its corner of the window would end before the names
+        double scale = Math.Max(PhonePartsTests.Phone.Width / p.N.Player.StageW, PhonePartsTests.Phone.Height / p.N.Player.StageH);
+        p.N.Place(0, 0, scale);
+        (double sx, double sy) = ((AsDisplayObject)p.N.Entity).LocalToGlobal(x / scale, y / scale);
+        p.Now += 1;
+        p.N.Player.MouseMove(sx, sy);
+        p.N.Player.MouseButton(true);
+        p.N.Player.MouseButton(false);
+        Assert.That(p.W.PopupName, Is.Null, $"the search is \"{p.W.State.Search}\"");
+        Assert.That((p.W.State.Search, p.N.Player.Focus == p.N.Search), Is.EqualTo((onName ? name : "a", false)));
+    }
+
+    [Test, GameData]
+    public void ThePhonesBagLaidOutAgainKeepsItsTabAndPage()
+    {
+        Packs();
+        var (p, next) = (LoadPhone(), LoadPhone());
+        p.Tap(p.W.Kinds, p.W.Kinds.List.Parts[2].Name);
+        p.Tap(p.W.Middle, "character");
+        next.W.State = p.W.State;
+        Assert.That((next.W.Tab, next.W.ShowsCharacter), Is.EqualTo((2, true)));
+        var place = p.Info;
+        p.Tap(p.W.Middle, p.W.Middle.Parts.First(q => q.Tap != null && q.Binding is { } b && place.ItemIn(b) != 0).Name);
+        next.W.State = p.W.State;
+        Assert.That(next.W.ChosenWorn, Is.EqualTo(p.W.ChosenWorn).And.Not.Null);
+    }
+
+    /// <summary>A bag that opens on a category far down its list shows that category, as one that was chosen there does.</summary>
+    [Test, GameData]
+    public void ThePhonesBagOpensWithItsCategoryInView([Values] bool first)
+    {
+        Packs();
+        var p = LoadPhone();
+        int last = p.W.Tabs.Count - 1;
+        if (first)
+        {
+            // the bag's first open: the category is chosen before anything was laid out
+            var fresh = new PhoneBagWindow(new PhoneKit(new PhoneMetrics(PhonePartsTests.Phone, PhoneBagWindow.LayoutWidth, 1), new PhonePartsTests.Letters()), p.C, new PhoneWorn());
+            ((IBagWindow)fresh).SetTabs(p.W.Tabs);
+            ((IBagWindow)fresh).Start(last, false);
+            Shows(fresh);
+        }
+        else
+        {
+            ((IBagWindow)p.W).SelectTab(last);
+            Shows(p.W);
+        }
+
+        void Shows(PhoneBagWindow w)
+        {
+            w.Settle();
+            var (l, cell) = (w.Kinds.List, w.Kinds.List.Parts[last]);
+            Assert.That(cell.Box.Bottom, Is.GreaterThan(l.View.H), "the last category lies below the first page");
+            Assert.That((cell.Box.Y >= l.Scroll.Offset, cell.Box.Bottom <= l.Scroll.Offset + l.View.H), Is.EqualTo((true, true)));
+        }
+    }
+
+    /// <summary>The field covers its place in the title bar at any scale of the stage; the window's text size has the player's one in it.</summary>
+    [TestCase(0.75), TestCase(1.0), TestCase(1.5), GameData]
+    public void ThePhoneBagsSearchFieldFillsItsPlace(double scale)
+    {
+        Packs();
+        var p = LoadPhone(text: 1.5);
+        p.N.Place(30, 0, scale);
+        var (f, box) = (p.N.Search, p.W.SearchTextBox);
+        Assert.That((f.x + 2 / scale) * scale + 30, Is.EqualTo(box.X).Within(3), "where the text begins");
+        Assert.That(f.width * scale, Is.EqualTo(box.W).Within(0.1), "as wide as its place");
+        Assert.That((f.y + f.height / 2) * scale, Is.EqualTo(box.Y + box.H / 2.0).Within(p.W.SearchTextSize * 0.2), "about halfway down");
+        Assert.That(f.height * scale, Is.GreaterThan(p.W.SearchTextSize * 1.2), "as high as a line");
+        Assert.That(f.HasChosenSize, Is.True);
     }
 }

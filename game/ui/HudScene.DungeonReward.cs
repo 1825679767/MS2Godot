@@ -30,6 +30,7 @@ public partial class HudScene
         Open = OpenDungeonReward,
         IsOpen = () => DungeonRewardOpen,
         CloseWindow = CloseDungeonReward,
+        HeldBack = () => Ms2Godot.Net.LiveSession.Instance?.GameProfile?.IsGms2 == true && ClosingPhotoWindow().HoldsReward,
     };
 
     /// <summary>OnPacket (@0x140e22130, :386): close an open window, reset, then the mode's state and open.</summary>
@@ -129,6 +130,7 @@ public partial class HudScene
     /// </summary>
     void OnSceneLeft()
     {
+        ClosePopupMenu();       // CloseAllDialogs' (unit_141274d10_uihelpers.cpp:172): the menu is no dialog, and a list's or the own one has no player who leaves
         CloseDungeonLobby();
         CloseBossBar();
         CloseArcadeOnSceneLeft();

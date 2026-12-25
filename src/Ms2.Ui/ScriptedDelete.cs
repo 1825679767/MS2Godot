@@ -13,4 +13,10 @@ public static class ScriptedDelete
             if (names[i] == wanted) return i;
         return -1;
     }
+
+    /// <summary>How many rows the list must show for the run to click row <paramref name="row"/>: the list builds only the server's
+    /// row count (CharMaxCount's second value) of renderers, and a far row of an account with more characters than that has
+    /// none, so a set index there moves the list's mark but selects nobody. The shown count when the row is among them, else every
+    /// character's row.</summary>
+    public static int RowsToShow(int row, int shown, int characters) => row < shown ? shown : Math.Max(shown, characters);
 }

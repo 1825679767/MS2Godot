@@ -92,13 +92,13 @@ public sealed partial class GameTables
     public static int NumberLanguageOf(GameTables tables, Func<int> language) =>
         tables != null ? tables.NumberLanguageFor(language?.Invoke() ?? tables.LanguageId) : language?.Invoke() ?? NumberText.DefaultLanguage;
 
-    static readonly string[] NumberStringKeys = Enumerable.Range(1, 15)
-        .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToArray();
+    static readonly HashSet<string> NumberStringKeys = Enumerable.Range(1, 15)
+        .Select(m => "s_number_string_" + Convert.ToString(m, 2).PadLeft(4, '0')).ToHashSet(StringComparer.Ordinal);
 
     bool ReadEnglishNumberTable()
     {
         if (packs == null || !packs.Exists("Xml", "string/en/stringcommon.xml")) return false;
-        var en = new GameStrings(packs, "en").Table("stringcommon", "value");
+        var en = new GameStrings(packs, "en").Table("stringcommon", "value", only: NumberStringKeys);
         return IsEnglishNumberTable(common, k => en.GetValueOrDefault(k));
     }
 
@@ -248,7 +248,12 @@ public sealed partial class GameTables
 
     GameTables() { }
 
-    public GameTables(PackSet packs, params string[] languages)
+    public GameTables(PackSet packs, params string[] languages) : this(packs, true, languages) { }
+
+    /// <param name="ofSession">false for tables made only to build pieces of the install's cache and let go after: the cast motions'
+    /// table (<see cref="Ms2.Formats.World.SkillTable.For"/>) must not take its rows from them. The first tables given to it stay, so on the first
+    /// launch after an install it read the skills <see cref="PrefetchSkillDamage"/> had read on a worker once more, on the frame.</param>
+    GameTables(PackSet packs, bool ofSession, string[] languages)
     {
         this.packs = packs;
         balance = BalanceOverlay.Of(packs);
@@ -434,15 +439,23 @@ public sealed partial class GameTables
         // :1352, not recursive), read on first use
         List<XElement> collect(XElement parent, string child, string key) => FeatureElements.Collect(packs, parent, child, key);
         var skillFiles = SkillFiles(packs);
-        // the cast motions' table (Ms2.Formats SkillTable: motions, effects, moves) is filled from the same read, so the field
-        // build's prefetch reads the files once for both and the first cast does not read them again on its frame
-        // and so is the attacks' damage table (SkillDamage): the per-skill GMS2 files cost about 2 s and 3 GB of garbage a read
-        var motionRows = new Ms2.Formats.World.SkillTable(collect);
+        // The cast motions' table (Ms2.Formats SkillTable: motions, effects, moves) and the attacks' damage table (SkillDamage)
+        // are filled from the same read. With the install's cache a skill is read at its first lookup in any of the three
+        // (SkillElementStore), else all files at once.
+        Ms2.Formats.World.SkillTable motionRows = null;
+        Skills.SkillDataTable skillRows = null;
         Ms2.Ui.Skills.SkillDamageTable.Feed damageFeed = null;
-        Skills = new Skills.SkillTables(r.Jobs, new Skills.SkillDataTable(() => FeedDamage(skillFiles.Select(SkillXml), f => damageFeed = f), collect,
-            e => { damageFeed?.Add(e); if (int.TryParse((string)e.Attribute("id"), out int id)) motionRows.Add(id, e); },
-            skillFiles.Count != 0 && Ms2.Ui.Skills.PerSkillFile.Id(skillFiles[0]) != null));
-        Ms2.Formats.World.SkillTable.SetSource(packs, FedRows(Skills.Skills, motionRows));
+        skillRows = new Skills.SkillDataTable(() => FeedDamage(skillFiles.Select(p => Ms2.Ui.Skills.SkillElementStore.Document(packs, p)), f => damageFeed = f), collect,
+            e =>
+            {
+                if (skillRows.ById) SkillDamage.AddOne(e);
+                else damageFeed?.Add(e);
+                if (int.TryParse((string)e.Attribute("id"), out int id)) motionRows.Add(id, e);
+            },
+            skillFiles.Count != 0 && Ms2.Ui.Skills.PerSkillFile.Id(skillFiles[0]) != null, () => Ms2.Ui.Skills.SkillElementStore.Open(packs));
+        motionRows = new Ms2.Formats.World.SkillTable(collect, skillRows);
+        Skills = new Skills.SkillTables(r.Jobs, skillRows);
+        if (ofSession) Ms2.Formats.World.SkillTable.SetSource(packs, FedRows(Skills.Skills, motionRows));
         additionalCache = packs.DataDir is { } dataDir ? Ms2.Ui.Skills.AdditionalCache.Open(AdditionalCacheOf(dataDir)) : null;
         Additional = NewAdditionalTable(packs, additionalCache);
         Stances = Ms2.Ui.Skills.StanceTable.Parse(Xml("table/stance.xml"));    // StanceTable::Load @0x140829730 (ms2.cpp:1812)
@@ -519,9 +532,9 @@ public sealed partial class GameTables
     /// need the string and option tables (the set and merge options) and the item rows (the coupons), so they are run on one
     /// set of tables, made only when a piece is missing.
     /// </summary>
-    static bool BuildTooltipPieces(PackSet packs, string language, string[] languages, CacheStore cache)
+    internal static bool BuildTooltipPieces(PackSet packs, string language, string[] languages, CacheStore cache)
     {
-        var source = new Lazy<GameTables>(() => new GameTables(packs, language));
+        var source = new Lazy<GameTables>(() => new GameTables(packs, false, new[] { language }));
         string config = PieceConfig(packs, languages);
         bool built = cache.Ensure("setitems", config, CacheBuild, () => source.Value.ParseSetItems());
         built |= cache.Ensure("mergeoptions", config, CacheBuild, () => source.Value.ParseMergeOptions());
@@ -621,7 +634,7 @@ public sealed partial class GameTables
         r.UserConditionEvents = TablePath.Resolve(packs, "userConditionEvent.xml") is { } uce ? UserConditionEventTable.Read(Xml(uce)) : new();
         // CGuildXmlData::LoadGuildProperty (@0x1404d5a50, guilddef_2.cpp:489): Table/GuildProperty.xml, <ms2>, the
         // <property> elements collected by level (FUN_14028faa0), each read by GuildProperty::FUN_1404d4990 ("level" f18,
-        // "accumExp" f1c, "fundMax" f28, "donationMax" f30) into a map by level
+        // "accumExp" f1c, "capacity" f20, "fundMax" f28, "donationMax" f30) into a map by level
         if (Xml("table/guildproperty.xml")?.Root is { Name.LocalName: "ms2" } guildRoot)
             foreach (var e in FeatureElements.Collect(packs, guildRoot, "property", "level"))
             {
@@ -629,8 +642,9 @@ public sealed partial class GameTables
                 int.TryParse((string)e.Attribute("accumExp"), out int accumExp);
                 long.TryParse((string)e.Attribute("fundMax"), out long fundMax);
                 int.TryParse((string)e.Attribute("donationMax"), out int donationMax);
+                int.TryParse((string)e.Attribute("capacity"), out int capacity);
                 r.GuildAccumExp[level] = accumExp;
-                r.GuildProperties[level] = new GuildProperty(fundMax, donationMax);
+                r.GuildProperties[level] = new GuildProperty(fundMax, donationMax, capacity);
             }
         // JobTable::Load (jobtable.cpp:309): table/job.xml
         // (GMS2: and each job skill's requirements from its skill/<nn>/<id>.xml)
@@ -1157,7 +1171,7 @@ public sealed partial class GameTables
     IReadOnlyDictionary<int, string> pvpTexts;
     /// <summary>StringManager category 3 (stringPVP.xml, stringidinterfacebase.cpp:221): PvP notice strings by PVPStringId, read on first use.</summary>
     public IReadOnlyDictionary<int, string> PvpTexts => pvpTexts ??= packs == null || strings == null
-        ? new Dictionary<int, string>() : Ms2.Formats.Text.PvpStringIds.Texts(strings.Table(Ms2.Formats.Text.PvpStringIds.StringFile, "name"));
+        ? new Dictionary<int, string>() : Ms2.Formats.Text.PvpStringIds.Texts(strings.Table(Ms2.Formats.Text.PvpStringIds.StringFile, "name"), Locale == "NA");
     /// <summary>StringManager::GetText(StringXmlCategory(3), PVPStringId(id)) (stringidinterface.cpp:114).</summary>
     public string Pvp(int id) => PvpTexts.TryGetValue(id, out var text) ? text ?? "" : "";
     /// <summary>ClientConstants IngredientFeeReduceLimit (+0x90fc, default 0.5, constantsblocks.cpp:1146): the cap of a remake
@@ -1315,7 +1329,7 @@ public sealed partial class GameTables
             Properties = new(properties);
             foreach (int level in properties.Keys)
                 if (set.Row(BalanceSection.GuildProperty, level, 3) is { } n)
-                    (AccumExp[level], Properties[level]) = ((int)n[0], new GuildProperty(n[1], (int)n[2]));
+                    (AccumExp[level], Properties[level]) = ((int)n[0], Properties[level] with { FundMax = n[1], DonationMax = (int)n[2] });
             set.Compare(nameof(BalanceSection.GuildProperty), properties.Select(own => (set.Row(BalanceSection.GuildProperty, own.Key, 3) != null,
                 (accumExp.GetValueOrDefault(own.Key), own.Value), (AccumExp.GetValueOrDefault(own.Key), Properties[own.Key]))));
         }
@@ -1406,25 +1420,26 @@ public sealed partial class GameTables
     /// which FUN_14081c880 (specialability.cpp:101) fills from the rows 1-0xce of LoadSpecialAbilityStringTable (:131,
     /// table/specialAbilityStringTable.xml &lt;key id option valueType&gt;) by case-insensitive option name, a name's first row
     /// kept (std::map insert). The resolver gives 0 for an unknown name and for a row whose valueType is 0 (the
-    /// m_bAllowAdditional test, additionalactionadditional.cpp:1240). A pack without the table (the GMS2 data) takes the
-    /// STAND-IN rows of <see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows"/>.
+    /// m_bAllowAdditional test, additionalactionadditional.cpp:1240). A pack without the table (the GMS2 data) takes all rows of
+    /// <see cref="Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows"/>, those past the client's numbers too.
     /// </summary>
     internal static Func<string, int> SpecialAbilityTypes(PackSet packs)
     {
         const string table = "table/specialabilitystringtable.xml";
         return SpecialAbilityTypes(packs.Exists("Xml", table) ? GameStrings.Parse(packs.Read("Xml", table))
-            : Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable());
+            : Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable(), packs.Exists("Xml", table) ? 0xcf : Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultRows.Length + 1);
     }
 
-    internal static Func<string, int> SpecialAbilityTypes(XDocument doc)
+    /// <summary>The names of the rows with an id below <paramref name="end"/>: 0xcf for the client's table.</summary>
+    internal static Func<string, int> SpecialAbilityTypes(XDocument doc, int end = 0xcf)
     {
         var rows = new Dictionary<int, (string Option, int ValueType)>();
         if (doc?.Root != null)
             foreach (var e in doc.Root.Elements("key"))
-                if (int.TryParse((string)e.Attribute("id"), out int id) && id is > 0 and < 0xcf)
+                if (int.TryParse((string)e.Attribute("id"), out int id) && id > 0 && id < end)
                     rows[id] = ((string)e.Attribute("option") ?? "", Ms2.Ui.Skills.Xml.Int(e, "valueType"));
         var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 1; i < 0xcf; i++)
+        for (int i = 1; i < end; i++)
             byName.TryAdd(rows.TryGetValue(i, out var r) ? r.Option : "", i);
         return name => byName.TryGetValue(name, out int t) && rows.TryGetValue(t, out var r) && r.ValueType != 0 ? t : 0;
     }
@@ -1679,17 +1694,17 @@ public sealed partial class GameTables
     /// The GMS2 data's skill description of a level: it has no stringSkillDescription.xml in any language, only
     /// string/&lt;lang&gt;/korskilldescription*.xml (13 files) with a &lt;key id level uiDescription&gt; row per skill level, the text
     /// already filled (no {n} field in any of the 5943 rows). The available rows (one per id and level, as LoadLevelDescFiles
-    /// keeps them) are read as one file; the level's row is taken, else the row of the highest level not above it
-    /// (FUN_141815330's rule for the level descriptions); "\n" is a line break. Null for data with a stringSkillDescription.xml
+    /// keeps them) are read as one file; only the level's own row is taken (CStringTable::FUN_141815160 of the global client
+    /// has no fall back to a lower level, stringtable.cpp:1526); "\n" is a line break. Null for data with a stringSkillDescription.xml
     /// (the KMS data, whose korskilldescription files the client does not read) and for a skill or level without a row.
-    /// INFERRED from the data: the GMS2 exe's string table is not in the decompiled source.
+    /// The tooltip asks for the tag "uiDescription" (ASTooltip::SetSkillDescription @gms 0x1405413a0; "name" in the Korean one).
     /// </summary>
     public string Gms2SkillDescription(uint id, ushort level)
     {
         if (gms2SkillDescs == null)
         {
             // built whole, then published by one write: a thread that finds the field set reads every row (GameTables.Shared)
-            var built = new Dictionary<uint, SortedDictionary<ushort, string>>();
+            var built = new Dictionary<uint, Dictionary<ushort, string>>();
             var langs = strings?.Languages ?? Array.Empty<string>();
             if (packs != null && !langs.Any(l => packs.Exists("Xml", $"string/{l}/stringskilldescription.xml")))
                 foreach (var lang in langs)
@@ -1699,13 +1714,13 @@ public sealed partial class GameTables
                         && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && n.IndexOf('/', prefix.Length) < 0).OrderBy(n => n, StringComparer.Ordinal).ToList();
                     if (files.Count == 0) continue;
                     var root = new XElement("ms2", files.SelectMany(n => GameStrings.Parse(packs.Read("Xml", n)).Root?.Elements() ?? Enumerable.Empty<XElement>()));
-                    var file = new Dictionary<uint, SortedDictionary<ushort, string>>();
+                    var file = new Dictionary<uint, Dictionary<ushort, string>>();
                     foreach (var e in FeatureElements.Collect(packs, root, "key", "id", "level"))
                     {
                         if ((string)e.Attribute("uiDescription") is not { Length: > 0 } text) continue;
                         uint key = (uint)ReservedWords.Atoi((string)e.Attribute("id") ?? "");
                         ushort lv = e.Attribute("level") is { } la ? (ushort)ReservedWords.Atoi((string)la) : (ushort)1;
-                        if (!file.TryGetValue(key, out var levels)) file[key] = levels = new SortedDictionary<ushort, string>();
+                        if (!file.TryGetValue(key, out var levels)) file[key] = levels = new Dictionary<ushort, string>();
                         levels[lv] = text.Replace("\\n", "\n");
                     }
                     foreach (var (k, v) in file) built.TryAdd(k, v);    // the first language that has the skill
@@ -1713,16 +1728,9 @@ public sealed partial class GameTables
             gms2SkillDescs = built;
         }
         if (!gms2SkillDescs.TryGetValue(id, out var byLevel)) return null;
-        if (byLevel.TryGetValue(level, out var exact)) return exact;
-        string below = null;
-        foreach (var (lv, t) in byLevel)
-        {
-            if (level < lv) break;
-            below = t;
-        }
-        return below;
+        return byLevel.GetValueOrDefault(level);
     }
-    Dictionary<uint, SortedDictionary<ushort, string>> gms2SkillDescs;
+    Dictionary<uint, Dictionary<ushort, string>> gms2SkillDescs;
 
     /// <summary>
     /// CStringTable::GetItemDescription (stringtable.cpp:737): the <paramref name="tag"/> text of the item's row in
@@ -2172,10 +2180,6 @@ public sealed partial class GameTables
     {
         return Ms2.Ui.Skills.PerSkillFile.Wrap(entry, Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", entry)));
     }
-    // streamed into the document (no text of the whole file); a file that does not read so goes the text route
-    XDocument SkillXml(string path) => packs.Exists("Xml", path)
-        ? Ms2.Ui.Skills.PerSkillFile.Document(path, () => Ms2.Formats.Text.PackXml.Reader(packs.OpenRead("Xml", path)), () => Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", path)))
-        : null;
     /// <summary>The skill table's documents, with <see cref="SkillDamage"/> fed from the same read (<paramref name="set"/> gives
     /// the feed to the skill table's each while they are read): stored when every document was given.</summary>
     IEnumerable<XDocument> FeedDamage(IEnumerable<XDocument> docs, Action<Ms2.Ui.Skills.SkillDamageTable.Feed> set)
@@ -2194,32 +2198,56 @@ public sealed partial class GameTables
     object skillDamageLock;
     /// <summary>The skill attacks' &lt;damage&gt; blocks (SkillDamage::Load, from the same SkillData files as
     /// <see cref="Skills"/>), read on first use or by <see cref="PrefetchSkillDamage"/>; one table for every thread.</summary>
-    public Ms2.Ui.Skills.SkillDamageTable SkillDamage => System.Threading.LazyInitializer.EnsureInitialized(ref skillDamage, ref skillDamageLock,
+    public Ms2.Ui.Skills.SkillDamageTable SkillDamage => System.Threading.Volatile.Read(ref skillDamage) ?? MakeSkillDamage();
+
+    // apart from the property: its delegate is made only here and not at every lookup
+    Ms2.Ui.Skills.SkillDamageTable MakeSkillDamage() => System.Threading.LazyInitializer.EnsureInitialized(ref skillDamage, ref skillDamageLock,
         () => { if (packs == null) return Ms2.Ui.Skills.SkillDamageTable.Empty; var files = SkillFiles(packs);
             return new Ms2.Ui.Skills.SkillDamageTable(() => Ms2.Ui.Skills.SkillDamageTable.DeferExisting(files, n => packs.Exists("Xml", n), SkillReader),
                 rows => FeatureElements.Collect(packs, rows, r => r.Value, r => r.Feature, r => r.Locale),
                 i => Ms2.Ui.Skills.PerSkillFile.Id(files[i]) == null
                     ? Ms2.Formats.Text.PackXml.Reader(new MemoryStream(packs.Read("Xml", files[i]), false))
-                    : new StringReader(SkillText(files[i]))); });
+                    : new StringReader(SkillText(files[i])), Skills?.Skills); });
     /// <summary>The source SkillTable.For takes <paramref name="rows"/> from: they are full once <paramref name="read"/> has read
-    /// the files (For waits for a read under way). A read that failed (the prefetch's) is not tried again here, on the cast's
+    /// the files (For waits for a read under way), or fill skill by skill with it. A read that failed (the prefetch's) is not tried again here, on the cast's
     /// frame: null, and For reads the files itself.</summary>
     internal static Func<Ms2.Formats.World.SkillTable> FedRows(Skills.SkillDataTable read, Ms2.Formats.World.SkillTable rows) => () =>
     {
         if (read.Failed) return null;
-        try { read.Load(); return rows; } catch { return null; }
+        try { if (!read.ById) read.Load(); return rows; } catch { return null; }
     };
-    /// <summary>Reads <see cref="SkillDamage"/> and the skill table on a worker thread while the field builds, so the first hit's damage event
-    /// (a skill damage with mode 1 reads the attack's damage) does not read every skilldata file on the frame.</summary>
+    /// <summary>Makes <see cref="SkillDamage"/> and the skill table ready on a worker thread while the field builds, so the first hit's damage event
+    /// (a skill damage with mode 1 reads the attack's damage) does not read the skilldata files on the frame: with the install's saved
+    /// elements (<see cref="Skills.SkillElementStore"/>) it opens them and reads the skills of <paramref name="jobCode"/>'s tree, and any other skill is read
+    /// at its first lookup; without, it reads every file.</summary>
+    /// <param name="jobCode">The own character's job (a user block's JobCode, the job group); 0 when it is not known (the first job's then: the readers' code is compiled here and not at the
+    /// first lookup on the frame, 20-40 ms).</param>
     /// <remarks>Named for the damage table it was made for; it reads the skill table too, and with it the cast motions' rows
     /// (Ms2.Formats SkillTable.For), and the skill descriptions the first skill tooltip reads (<see cref="SkillDescriptionText"/>,
     /// and on GMS2 data the 13 korskilldescription files of <see cref="Gms2SkillDescription"/>, which took that tooltip's frame).</remarks>
-    public System.Threading.Tasks.Task PrefetchSkillDamage() => System.Threading.Tasks.Task.Run(() =>
+    public System.Threading.Tasks.Task PrefetchSkillDamage(int jobCode = 0) => System.Threading.Tasks.Task.Run(() =>
     {
-        try { Skills.Skills.Load(); } catch { }
-        try { SkillDamage.Load(); } catch { }
+        bool byId = false;
+        try { byId = Skills.Skills.ById; if (!byId) Skills.Skills.Load(); } catch { }
+        try { if (byId) ReadJobSkills(jobCode); else SkillDamage.Load(); } catch { }
         try { SkillDescriptionText(0); Gms2SkillDescription(0, 0); } catch { }
     });
+    void ReadJobSkills(int jobCode)
+    {
+        var job = Skills.Jobs.GetJobData(jobCode) ?? Skills.Jobs.GetJobData(1);
+        if (job == null) return;
+        // the cast motions' table is these tables' own, but after a change of the language it stays the first language's
+        var motions = Ms2.Formats.World.SkillTable.For(packs);
+        void Read(uint id)
+        {
+            if (Skills.Skills.Read(id)) motions.Has((int)id);
+        }
+        foreach (var s in job.Skills)
+        {
+            Read(s.SkillId);
+            foreach (var sub in s.SubSkillIds) Read(sub);
+        }
+    }
     /// <summary>
     /// Reads the data of the worn items <paramref name="ids"/> on a worker (the field's prefetch, once the own look is known):
     /// an equipment tooltip compares the hovered item with the worn one of its slot (WornEquipment.Of), and on the KMS data

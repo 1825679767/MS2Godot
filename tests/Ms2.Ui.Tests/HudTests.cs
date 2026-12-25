@@ -51,11 +51,12 @@ public partial class HudTests
     }
 
     /// <summary>Loads <paramref name="c"/>'s movie on a 1920x1080 stage and runs <paramref name="ticks"/> movie frames after the load.</summary>
-    internal static UiHost Load(UiController c, UiModel m, int ticks = 30)
+    internal static UiHost Load(UiController c, UiModel m, int ticks = 30, ICharacterFolder folder = null)
     {
         var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
         p.StageW = 1920; p.StageH = 1080;
         var h = new UiHost(p, c, m);
+        if (folder != null) (h.Folder, h.ClientStageW, h.ClientStageH) = (folder, 1920, 1080);
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < ticks; i++) p.Tick();
         TestContext.WriteLine($"{c.Movie}: calls [{string.Join(", ", h.Calls)}] unhandled [{string.Join(", ", h.Unhandled)}]");
@@ -268,6 +269,35 @@ public partial class HudTests
         Assert.That(Rt.ToNumber(h.Get(o, "curHP")), Is.EqualTo(6_000_000_000d));
         Assert.That(Rt.ToNumber(h.Get(o, "maxHP")), Is.EqualTo(9_000_000_000d));
         Assert.That(Rt.ToNumber(h.Get(h.Obj(("curHP", unchecked((uint)6_000_000_000L))), "curHP")), Is.Not.EqualTo(6_000_000_000d), "the old (uint) cast cut it");
+    }
+
+    /// <summary>A damage record on the own PC plays the bar's hit frames, and the battle stance reaches it once per change: with
+    /// its init when it began before the bar was loaded.</summary>
+    [Test]
+    [GameData]
+    public void TheMainBarShowsAHitAndTheBattleStance([Values] bool before)
+    {
+        var m = Model();
+        m.Player.Battle = before;
+        var c = new MainPlayerInfoController();
+        var h = Load(c, m);
+        for (int i = 0; i < 40; i++) h.Player.Tick();
+        object info = h.Child("m_playerInfo"), stat = h.Get(info, "m_stat"), battle = h.Get(h.Get(stat, "m_job"), "battle");
+        int Frame(object of) => (int)Rt.ToNumber(h.Get(of, "currentFrame"));
+        bool Lit() => Frame(battle) <= 15;      // it stands at the end of its 15 battle frames, or of its 15 normal ones
+
+        Assert.That(Lit(), Is.EqualTo(before), "as it was loaded");
+        c.SetBattle(!before);
+        for (int i = 0; i < 40; i++) h.Player.Tick();
+        Assert.That((m.Player.Battle, Lit()), Is.EqualTo((!before, !before)), "after the change");
+
+        int rest = Frame(stat);
+        c.PlayHit();
+        h.Player.Tick();
+        Assert.That(Frame(stat), Is.Not.EqualTo(rest), "the hit frames run");
+        for (int i = 0; i < 40; i++) h.Player.Tick();
+        Assert.That(Frame(stat), Is.EqualTo(rest), "and end");
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     /// <summary>UIMainPlayerInfo::vfunc_13 (uimainplayerinfo.cpp:644-662) and FUN_1419f2b60 (:1320-1354): the keys bound to 300046
@@ -550,6 +580,86 @@ public partial class HudTests
         Assert.That(h3.RT.Errors, Is.Empty);
         Assert.That(Rt.ToBoolean(h3.Get(h3.Child("m_button1"), "enabled")), Is.False);
         Assert.That(Rt.ToBoolean(h3.Get(h3.Child("m_button2"), "enabled")), Is.False);
+    }
+
+    [Test]
+    public void TheKeyLayoutQuestionStaysAwayFromTouchDevices()
+    {
+        Assert.That(KeySettingSelectController.AsksByItself(true, false), Is.True, "a computer");
+        Assert.That(KeySettingSelectController.AsksByItself(false, false), Is.False, "without the mouse control feature");
+        Assert.That(KeySettingSelectController.AsksByItself(true, true), Is.False, "a phone or tablet");
+    }
+
+    // The global client's window after key table mode 9 (0x140682cc0, 0x140683140, 0x140683200): the choice is followed by one box for the
+    // game pad, and the window closes from the box's answer
+    [TestCase(PadKinds.Dual, 0, true, PadKinds.Dual)]
+    [TestCase(PadKinds.XInput, 0, true, PadKinds.XInput)]
+    [TestCase(PadKinds.XInput, 1, false, 0)]
+    [TestCase(PadKinds.None, 0, null, 0)]
+    [GameData]
+    public void AnAskedKeySettingSelectIsFollowedByThePadQuestion(int pad, int answer, bool? enabled, int loaded)
+    {
+        var m = Model();
+        m.Features.Add(Feature.GamePad);
+        m.Keys = new KeyTable(packs, "en");
+        var sent = new List<IReadOnlyList<KeyBinding>>();
+        m.Keys.KeysSentToServer += sent.Add;
+        var boxes = new List<(string Text, int Type, Func<int, MessageBoxData, bool> Answer)>();
+        bool? use = null;
+        var c = new KeySettingSelectController
+        {
+            AskGamepad = true,
+            SearchPad = () => pad,
+            SetGamepadEnabled = on => use = on,
+            ShowBox = (text, type, callback) => boxes.Add((text, type, callback)),
+            CommonByKey = key => key == "s_gameoption_input_gamepad_use_select" ? "use {0}?" : key,
+        };
+        var h = Load(c, m);
+        h.Player.Call(h.Child("m_button1"), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.Event").Construct("buttonClick", false, false) });
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That((boxes[0].Text, boxes[0].Type), Is.EqualTo(pad switch
+        {
+            PadKinds.Dual => ("use s_gameoption_input_gamepad_dual?", 1),
+            PadKinds.XInput => ("use s_gameoption_input_gamepad_xbox?", 1),
+            _ => ("s_gameoption_input_gamepad_disconnect", 0),
+        }));
+        for (int i = 0; i < 240; i++) h.Player.Tick();
+        Assert.That((c.IsClosed, sent.Count, use), Is.EqualTo((false, 1, (bool?)null)), "the window waits for the answer");
+
+        var expected = new KeyTable(packs, "en");
+        if (loaded != 0) expected.LoadDefaultPadKeys(loaded);
+        Assert.That(boxes[0].Answer(answer, null), Is.True);
+        for (int i = 0; i < 240 && !c.IsClosed; i++) h.Player.Tick();   // the window shrinks away first
+        Assert.That((c.IsClosed, use), Is.EqualTo((true, enabled)));
+        Assert.That(sent, Has.Count.EqualTo(loaded != 0 ? 2 : 1), "the pad file is sent as the layout was");
+        for (int key = 0x90; key < 0xb0 && loaded != 0; key++)
+            Assert.That(m.Keys.GamepadKeyText(key, true, loaded), Is.EqualTo(expected.GamepadKeyText(key, true, loaded)));
+    }
+
+    // opened by the HUD button or a key reset the window asks nothing; without the pad feature neither does an asked one
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [GameData]
+    public void AKeySettingSelectWithoutThePadQuestionClosesAtOnce(bool asked, bool padFeature)
+    {
+        var m = Model();
+        if (padFeature) m.Features.Add(Feature.GamePad); else m.Features.Remove(Feature.GamePad);
+        int boxes = 0;
+        var c = new KeySettingSelectController { AskGamepad = asked, SearchPad = () => PadKinds.Dual, ShowBox = (_, _, _) => boxes++ };
+        var h = Load(c, m);
+        h.Player.Call(h.Child("m_button1"), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.Event").Construct("buttonClick", false, false) });
+        for (int i = 0; i < 240 && !c.IsClosed; i++) h.Player.Tick();   // the window shrinks away first
+        Assert.That((c.IsClosed, boxes), Is.EqualTo((true, 0)));
+    }
+
+    [Test]
+    [GameData("gms2")]
+    public void ThePadQuestionsTextsAreInTheGlobalData()
+    {
+        foreach (var key in new[] { "s_gameoption_input_gamepad_use_select", "s_gameoption_input_gamepad_disconnect",
+                     PadKinds.DisplayNameKey(PadKinds.Dual), PadKinds.DisplayNameKey(PadKinds.XInput) })
+            Assert.That(tables.Common(key), Is.Not.Null.And.Not.Empty, key);
+        Assert.That(tables.Common("s_gameoption_input_gamepad_use_select"), Does.Contain("{0"));
     }
 
     // The upper HUD's input-mode dialog sets the move keys: Unk_PCMove::GetMoveDirection (@0x141683290) reads the move actions
@@ -1015,6 +1125,52 @@ public partial class HudTests
         Assert.That((c.ShownEntry(4).SkillId, c.ShownEntry(9).SkillId), Is.EqualTo((10500010, 0)), "the set stays on the slots");
         Remove(1);
         Assert.That(Enumerable.Range(0, 25).Where(i => !c.ShownEntry(i).IsEmpty), Is.EqualTo(new[] { 9 }), "the table's page");
+    }
+
+    /// <summary>CKeyTable @gms 0x14142f870 and 0x14142f830: the slots of a set show the item of the worn mount or glider skin, and the
+    /// saved layout names the default item, so another skin finds it again.</summary>
+    [Test]
+    [GameData]
+    public void ASurvivalSkinStandsInForItsItemInTheQuickSlots()
+    {
+        const int Ride = Ms2.Ui.Skills.SurvivalSkins.RideItem, Glider = Ms2.Ui.Skills.SurvivalSkins.GliderItem;
+        var m = Model();
+        var t = TwoPages();
+        m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
+        var table = Ms2.Ui.Skills.SkillSetTable.Load(System.Xml.Linq.XDocument.Parse(
+            $"""<ms2><skillSet id="5" version="5" slotLock="0" skillIDs="10500001" skillLevels="1" itemIDs="{Ride},{Glider}" /></ms2>"""), _ => true);
+        var skills = new Dictionary<int, int> { [Ride] = 10500010, [Glider] = 10500011, [901] = 10500012, [902] = 10500020 };
+        var c = new MainPlayerInfoController
+        {
+            SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = m.SkillSets.Current != null,
+                ItemData = id => skills.TryGetValue(id, out int s) ? new Ms2.Ui.Items.ItemData { Id = id, SkillId = s } : null },
+        };
+        m.SkillSets = new Ms2.Ui.Skills.SkillSetList { SaveKeySetting = c.SaveKeySetting };
+        c.Send = _ => { };
+        var h = Load(c, m);
+        var folder = new Folder();
+        h.Folder = folder;
+
+        m.SkillSets.Add(5, table);
+        c.ApplySkillSet();
+        Assert.That((c.ShownEntry(5).ItemId, c.ShownEntry(6).ItemId), Is.EqualTo((Ride, Glider)), "no skin: the items themselves");
+
+        void Wear(int ride, int glider) => m.SurvivalSkins.Apply(new SyncValueMessage(1, 1, [(1, ride.ToString()), (2, glider.ToString())]));
+        Wear(901, 902);
+        c.ApplySkillSet();
+        Assert.That((c.ShownEntry(5), c.ShownEntry(6)), Is.EqualTo((new QuickSlotEntry(10500012, 901, 0), new QuickSlotEntry(10500020, 902, 0))),
+            "the skins' items with their skills");
+
+        m.SkillSets.Remove(5, table);
+        var saved = System.Xml.Linq.XDocument.Parse(folder.Files["keySetting_SkillSet5_5.xml"]).Root.Elements("setting").Select(e => (int)e.Attribute("itemId"));
+        Assert.That(saved.Where(i => i != 0), Is.EqualTo(new[] { Ride, Glider }), "saved without the skins");
+        c.ApplySkillSet();
+
+        Wear(902, 901);
+        m.SkillSets.Add(5, table);
+        c.ApplySkillSet();
+        Assert.That((c.ShownEntry(5).ItemId, c.ShownEntry(6).ItemId), Is.EqualTo((902, 901)), "the loaded layout with the skins of now");
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     [Test]
@@ -4896,6 +5052,11 @@ public partial class HudTests
         // house name wins over map name when non-empty (CubeMapInformationService::FUN_1410c3330)
         Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
         Assert.That(Text(h, "fieldName", fm), Is.EqualTo("Test House"));
+
+        // a house is named after its owner until they rename it: streamer mode shows the map name
+        m.StreamerMode = () => true;
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
+        Assert.That(Text(h, "fieldName", fm), Is.EqualTo(tria));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

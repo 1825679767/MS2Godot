@@ -15,6 +15,7 @@ public partial class HudScene
     bool phoneBagBroken;                 // the player's UI packs lack a picture that it draws
     PhoneWorn phoneWorn;                 // for the character controller being opened as the bag's other half
     Func<Texture2D> phoneFigure;         // the figure of that controller, as large as the bag shows it
+    bool phoneBagAside;                  // the desktop's bag stands in for it until the windows that take items are closed
 
     /// <summary>The character's half has nothing of its own on the screen.</summary>
     sealed class NothingShown : INativeContent
@@ -25,8 +26,35 @@ public partial class HudScene
     }
 
     /// <summary>What the phone bag is made of when it is the one to open now, else null.</summary>
-    PhoneSet PhoneBagSet() => !phoneBagBroken && assets != null && PhoneUi.Chosen(GetWindow())
+    PhoneSet PhoneBagSet() => !phoneBagBroken && assets != null && PhoneUi.Chosen(GetWindow()) && !BagTakerOpen()
         ? PhoneUi.For(assets, GetWindow(), PhoneBagWindow.LayoutWidth) : null;
+
+    /// <summary>A window that takes items from the bag is open (<see cref="BagPartners"/>): the two are used side by side.</summary>
+    static bool BagTakerOpen()
+    {
+        foreach (var d in MovieDialog.Open)
+            if (!d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } c && BagPartners.Has(c.GetType())) return true;
+        return false;
+    }
+
+    /// <summary>The bag that covers the screen gives way to the desktop's beside a window that takes its items, and comes back
+    /// after it, at the same tab.</summary>
+    void WatchPhoneBag()
+    {
+        if (phoneBag == null && !phoneBagAside) return;
+        if (inventory is not { IsClosed: false }) { phoneBagAside = false; return; }
+        bool taker = BagTakerOpen();
+        if (phoneBag != null)
+        {
+            if (!taker) { phoneBag.Watch(inventory.Pc); return; }
+            phoneBagAside = true;
+        }
+        else if (taker) return;
+        else phoneBagAside = false;
+        int tab = inventory.View?.Tab ?? 0;
+        ShowInventory();
+        if (inventory is { IsClosed: false } c) c.ShowTab(tab);
+    }
 
     void ShowPhoneBag(InventoryController c, PhoneSet set)
     {
@@ -116,11 +144,14 @@ public partial class HudScene
         // the edges can change while the size stays: a device turned from one side to the other, a bar that comes or goes
         if ((phoneScreenWait -= delta) > 0) return;
         phoneScreenWait = PhoneScreenSeconds;
+        WatchPhoneMenu();
         var quests = PhoneQuests;
-        if (phoneBag == null && quests == null) return;
+        var skills = PhoneSkills;
+        if (phoneBag == null && quests == null && skills == null) return;
         var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
         if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
+        if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>
@@ -152,9 +183,14 @@ public partial class HudScene
         return m;
     }
 
-    /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one.</summary>
+    /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one, at the same
+    /// place and with the same search.</summary>
     void RelayoutPhoneBag()
     {
-        if (phoneBag != null && inventory is { IsClosed: false }) ShowInventory();
+        if (phoneBag == null || inventory is not { IsClosed: false }) return;
+        var state = phoneBag.State;
+        ShowInventory();
+        if (phoneBag != null) phoneBag.State = state;
+        else if (inventory is { IsClosed: false } c) c.ShowTab(state.Tab);      // the desktop's stands in for it now
     }
 }

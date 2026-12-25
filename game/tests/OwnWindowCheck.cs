@@ -100,7 +100,8 @@ public partial class OwnWindowCheck : Node
     {
         open = window;
         Check(open != null, "no window opened");
-        for (int i = 0; i < 600 && !open.Shown; i++) await Frames(1);
+        // the pictures are read beside the frames, which have no limit here
+        for (ulong end = Time.GetTicksMsec() + 60_000; !open.Shown && Time.GetTicksMsec() < end;) await Frames(1);
         Check(open.Shown, "the window does not show");
         Check(open.Pictures != null, "the window is drawn without the client's pictures");
         await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
@@ -127,6 +128,15 @@ public partial class OwnWindowCheck : Node
             Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Unicode = letter, Pressed = down });
             await Frames(2);
         }
+    }
+
+    /// <summary>A window that goes has another name.</summary>
+    bool IsOpen => IsInstanceValid(open) && !open.Name.ToString().EndsWith("Old");
+
+    async Task Back()
+    {
+        GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest);
+        await Frames(4);
     }
 
     async Task Press(JoyButton button)
@@ -240,6 +250,16 @@ public partial class OwnWindowCheck : Node
         await Measure("question");
         await Press(Key.Escape);
         Check(kept.List().Count == 8 && open.Shown && !((ProfilesView)open.View).Asking, "Esc is not a no to the question");
+        // the phone's back key: one step for each press
+        await Click("remove");
+        Check(((ProfilesView)open.View).Asking, "no second question");
+        await Back();
+        Check(IsOpen && kept.List().Count == 8 && !((ProfilesView)open.View).Asking, "the back key is not a no to the question alone");
+        await Click("name");
+        TouchDisplay.TestKeyboard = 100;
+        await Back();
+        Check(IsOpen && !open.Field.HasFocus(), "the back key with the keyboard up does not take the keyboard alone");
+        TouchDisplay.TestKeyboard = 0;
 
         // the pad's way: first press shows where it stands
         await Press(JoyButton.DpadDown);
@@ -348,6 +368,9 @@ public partial class OwnWindowCheck : Node
         Check(open.View is PinsView { Note: MapPinsWindow.NoMinimap }, "the button does not say why it is off");
         await Press(Key.Escape);
         await Closed("Escape");
+        await Opened(MapPinsWindow.Open());
+        await Back();
+        await Closed("the back key");
 
         var host = new PinsHost();
         await Opened(OwnWindow.Open(MapPinsWindow.NodeName, new PinsView(host)));

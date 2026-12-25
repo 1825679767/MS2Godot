@@ -286,7 +286,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AssetIndex.Prefetch(packs);
         packs.Prefetch("Resource/Exported", "Resource/Model/Map", "Resource/Model/Effect", "Resource/Model/Npc", "Resource/Model/Textures", "Resource/Image", "Resource/Model/Character", "Resource/Model/Item");   // every field's build opens these; their indexes open side by side
         World.FieldContents.Prefetch(packs);   // the npc and region spawn tables
-        Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).PrefetchSkillDamage();   // the first hit reads it
+        Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).PrefetchSkillDamage(Flow.Session.Chosen?.User?.JobCode ?? 0);   // the own job's skills; any other one is read at its first lookup, a field's npcs' and the skill book's behind the loading screen (EffectPreload)
         _ = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).PrefetchItemTooltip();   // the first item tooltip reads them
         World.NpcTalk.PrefetchScripts(packs);   // the first talk check reads it
         // shared UI movie parses overlap the field build; then the level-up notice and the revival dialog, which open on their own in play
@@ -629,6 +629,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         hdr = fd?.Hdr ?? hdr;
         if (fd != null) BlobShadow.Strength = fd.SimpleShadow;
         if (player != null && fd != null) player.CheckClimb = fd.CheckClimb;
+        if (player != null) player.Gms2Data = Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2;
         zoom.Setting = cam;
         zoom.ZoomOutScale = Settings.CameraZoomMax / 100f;
         homeCamera.ZoomOutScale = Settings.CameraZoomMax / 100f;
@@ -1191,7 +1192,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// (SwitchPostProcess), then MS2LightService::ScaleLightIntensity @0x1414c0820 (ms2lightservice.cpp:395-403), every
     /// light's stored Dimmer times 1.0 (HDR on) or 1.1. <paramref name="g"/> is the option being stored (the dialog's state).
     /// SetHdr tests the field's raw m_bHdr where this calls IsHdrEnabled; the two agree while FieldHdr.Enabled is always true
-    /// (fielddatacli.cpp:75 and :250).</summary>
+    /// (fielddatacli.cpp:75 and :250; every global field row has its hdr element).</summary>
     public void ApplyHdr(Ms2.Formats.Options.GameOption.Graphic g)
     {
         bool hdrOn = Ms2.Formats.Options.GraphicGates.IsHdrEnabled(fieldData, g);

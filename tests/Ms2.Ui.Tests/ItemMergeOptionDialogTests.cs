@@ -128,6 +128,31 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.C.ItemUid, Is.EqualTo(2));
     }
 
+    /// <summary>The picked item stands in the window's slot when its materials are answered, as after a click on its tile, and is the
+    /// chosen one of the list. It may lie below the rows the list shows.</summary>
+    [GameData]
+    [TestCase(2, true)]
+    [TestCase(2, false)]
+    [TestCase(30, true)]
+    public void AnItemItIsOpenedForStandsInTheSlot(int uid, bool drawn)
+    {
+        var r = new Rig();
+        for (int i = 1; i <= 40; i++) r.Add(i);
+        r.C.ResetMergeItems();
+        if (drawn) for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.C.Pick(uid);
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();       // the server's answer takes a while
+        r.C.OnPacket(new ItemMergePacket(1) { Materials = new long[] { 2 } });
+        for (int i = 0; i < 10; i++) r.Host.Player.Tick();
+        var slot = r.Host.Get(r.Host.Entity, "m_mergeSlot");
+        Assert.That(Rt.ToString(r.Host.Get(slot, "itemGUID")), Is.EqualTo(uid.ToString()));
+        var list = r.Host.Child("bag", r.Host.Child("m_itemBag"));
+        var marked = Enumerable.Range(0, 40).Where(i => r.Host.Invoke(list, "getRendererAt", i) is { } t && Rt.ToBoolean(r.Host.Get(t, "selected"))).ToArray();
+        Assert.That(marked, Is.EqualTo(new[] { uid - 1 }), $"selectedIndex {r.Host.Get(list, "selectedIndex")}");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
     [GameData]
     [Test]
     public void TheBagIdGoesOnTheInnerTileList()
@@ -412,6 +437,32 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Merge(1, 2)) }));
     }
 
+    /// <summary>An item picked in the phone bag while the window asks or merges is taken as soon as that is over, however it ends.</summary>
+    [GameData]
+    [TestCase("no")]
+    [TestCase("refused")]
+    [TestCase("done")]
+    public void AnItemPickedDuringAMergeIsTakenAfterIt(string end)
+    {
+        var r = new Rig();
+        var item = r.Add(1, merged: true); r.Add(2); r.Add(3);
+        r.C.ResetMergeItems();
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ClickMerge();
+        var box = r.Boxes.Single();
+        if (end != "no") box.Callback(0, box);
+        r.Sent.Clear();
+        r.C.Pick(3);
+        Assert.That((r.Sent.Count, r.C.ItemUid), Is.EqualTo((0, 1L)), "while it waits");
+        if (end == "no") box.Callback(1, box);
+        else if (end == "refused") r.C.ShowMergeError(1);
+        else { r.C.ShowMergeResult(item); r.C.ResetDialog(); }
+        Assert.That(r.C.ItemUid, Is.EqualTo(3));
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Selection(3)) }));
+        Assert.That(r.C.Phase, Is.EqualTo(2));
+    }
+
     [GameData]
     [Test]
     public void MergedItemAsksFirstAndTheFirstButtonSends()
@@ -430,6 +481,70 @@ public class ItemMergeOptionDialogTests
         box.Callback(0, box);
         Assert.That(r.Sent.Select(Hex).Single(), Is.EqualTo(Hex(ItemMergeRequest.Merge(1, 2))));
         Assert.That(r.C.Phase, Is.EqualTo(5));
+    }
+
+    /// <summary>The GMS2 client merges the two items the movie names (@0x140da2d40). A click on another item waits for the server's answer
+    /// before the movie shows it: until then the button still means the pair that is shown.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TheGms2ButtonMergesThePairTheMovieShows(bool merged)
+    {
+        var r = new Rig(true);
+        r.Add(1, merged: merged); r.Add(2); r.Add(3, merged: merged);
+        r.Picked(1, 2);
+        r.C.SelectItem(3);                                         // clicked, not answered
+        r.Sent.Clear();
+        r.C.OnCallback("onMerge", new object[] { "1", "2" });
+        foreach (var box in r.Boxes) box.Callback(0, box);
+        Assert.That(r.Boxes, Has.Count.EqualTo(merged ? 1 : 0));
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Merge(1, 2)) }));
+        r.Sent.Clear();
+        r.C.ShowMergeError(1);
+        r.Notices.Clear();
+        r.C.OnCallback("onMerge", new object[] { "1", "" });       // no material shown: the one of before is not taken for it
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Notices, Is.EqualTo(new[] { "s_item_merge_option_error_invalid_material" }));
+    }
+
+    /// <summary>Two presses put two questions up, one on the other. Answered with the first merge in between, the lower one would take a
+    /// second crystal: only the last question merges.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AQuestionUnderAnotherMergesNothing(bool isGms2)
+    {
+        var r = new Rig(isGms2);
+        var item = r.Add(1, merged: true); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(r.Boxes, Has.Count.EqualTo(2));
+        r.Boxes[1].Callback(0, r.Boxes[1]);
+        Assert.That(r.Sent, Has.Count.EqualTo(1));
+        r.C.ShowMergeResult(item);
+        r.Boxes[0].Callback(0, r.Boxes[0]);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the lower question");
+    }
+
+    /// <summary>The GMS2 client keeps the item and the material in the question (@0x140da2d40, answered @0x140da6b90): another pick while
+    /// it is open does not change what is merged. Its dialog has no phases, so it closes at any time.</summary>
+    [GameData]
+    [Test]
+    public void TheGms2QuestionMergesWhatItAskedAbout()
+    {
+        var r = new Rig(true);
+        r.Add(1, merged: true); r.Add(2); r.Add(3); r.Add(4);
+        r.Picked(1, 2);
+        r.C.ClickMerge();
+        var box = r.Boxes.Single();
+        Assert.That(box.Args, Is.EqualTo(new[] { "1", "2" }));
+        Assert.That((r.C.CanClose, r.C.EscapeKey()), Is.EqualTo((true, false)), "the question is open");
+        r.C.SelectItem(3); r.C.SelectMaterial(4);
+        r.Sent.Clear();
+        box.Callback(0, box);
+        Assert.That(r.Sent.Select(Hex).Single(), Is.EqualTo(Hex(ItemMergeRequest.Merge(1, 2))));
+        Assert.That((r.C.CanClose, r.C.EscapeKey()), Is.EqualTo((true, false)), "the merge is sent");
     }
 
     [GameData]

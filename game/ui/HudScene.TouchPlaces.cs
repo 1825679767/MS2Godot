@@ -34,6 +34,12 @@ public partial class HudScene
     /// <summary>Stage units: how far a popup's button reaches in from the edge; the field war's reaches further.</summary>
     const float SidePopupW = 66f;
     float touchPopupY = 699f, touchPopupW = SidePopupW;   // where the button's glow starts and how far it reaches, as measured last
+    /// <summary>Stage units: the speaker and its words of an open popup, and how far they reach over the popup's own origin.</summary>
+    const float PopupOpenOver = 118f, PopupOpenW = 600f, PopupOpenH = 502f;
+    AsDisplayObject touchPopup;     // the open popup, and where the script put it
+    double touchPopupHome, touchPopupAcross;
+    /// <summary>Stage units: the entrance of a field event, and its distance from the bottom with nothing under it.</summary>
+    const float EntranceW = 464f, EntranceH = 220f, EntranceBottom = 20f;
     /// <summary>Stage units: the quest button over the menu's portrait.</summary>
     internal const float QuestButtonW = 48f, QuestButtonH = 55f;
     /// <summary>Stage units: the health globe, and a full row of buffs.</summary>
@@ -83,6 +89,8 @@ public partial class HudScene
     /// Nothing moves while a finger is on the interface, except with the layout.</summary>
     void RefreshTouchPlaces(double delta)
     {
+        RefreshCompactPanel();
+        PlaceTouchPopup(false);
         touchPlaceWait -= delta;
         touchPlaceCheck -= delta;
         touchSettle -= delta;
@@ -94,6 +102,7 @@ public partial class HudScene
         (touchMenuBuilds, touchBuffRows) = (builds, buffRows);
         if (!changed && (touchPlaceCheck > 0 || touchUiFinger >= 0 || touchScrollFinger >= 0 || touchClickDown)) return;
         touchPlaceCheck = TouchPlaceCheckSeconds;
+        PlaceCompactParts();        // a movie loaded again has its loader at home
         uint shown = TouchPartsShown();
         int quests = questGuideSide == null ? 0 : (int)questGuideSide.ListTop * 100 + questGuideSide.ListedRows;
         if (!changed && shown == touchPlaceShown && quests == touchPlaceQuests && touchPlaceWait > 0) return;
@@ -121,6 +130,7 @@ public partial class HudScene
         TouchHudPart.CastBar => castingBar,
         TouchHudPart.KillLog => survivalKillLogMovie,
         TouchHudPart.KillCount => killCount,
+        TouchHudPart.EventEntrance => globalPortalMovie,
         _ => null,
     };
 
@@ -164,13 +174,14 @@ public partial class HudScene
         {
             if (part == TouchHudPart.Minimap && touchOpen == TouchOpen.Map && minimapSide?.Native != null) continue;     // it stays where the small one was put
             if (part == TouchHudPart.BossBar && compact && TouchBossAway) continue;
-            // these two are measured hidden too: a short cast would be over before its bar is in place, and the first kill would jump
+            // these are measured hidden too: a short cast would be over before its bar is in place, and the first kill and an entrance would jump
             if (TouchPartMovie(part) is not { } m || !IsInstanceValid(m) || m.Released || m.View == null || m.Host?.Entity is not AsContainer e
-                || (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && !(MovieDialog.IsShownOrFolded(m) && e.EffectivelyVisible))) continue;
+                || (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount or TouchHudPart.EventEntrance) && !(MovieDialog.IsShownOrFolded(m) && e.EffectivelyVisible))) continue;
             float u = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
             if (u <= 0f) continue;
             touchUnits[(int)part] = u;
             unit = Mathf.Max(unit, u);
+            if (compactOn && (part is TouchHudPart.Party or TouchHudPart.Quests)) continue;     // the panel has a place of its own
             if (part is TouchHudPart.Buffs or TouchHudPart.Debuffs && playerInfo?.BuffStrip != null)
             {
                 if (part == TouchHudPart.Buffs || !compact) SetTouchBuffs(part, u);
@@ -182,25 +193,32 @@ public partial class HudScene
             else SetTouchMovie(m, e, part, u);
         }
         if (unit <= 0f) return;
+        if (compactOn) SetCompactPlace();
         if (phoneChat != null) PhoneChatTable.Ask(touchPlaces, touchLayout);
         touchPlaces.Resolve(touchLayout, unit);
         touchPlaced = true;
         if (compact) PutTouchPartsAway();
+        TakeCompactPlace();
         for (var part = TouchHudPlaces.FirstPlaced; (int)part < TouchParts; part++)
         {
             if (touchPlaces.Width(part) <= 0f) continue;    // does not show: it stays where it was put
             var m = TouchPartMovie(part);
-            if (TouchInside(part)) continue;
+            if (m == null || TouchInside(part)) continue;
             var at = touchHomes[(int)part];
-            float dx = Mathf.Round(touchPlaces.X(part) - at.X), dy = Mathf.Round(touchPlaces.Y(part) - at.Y);
+            float dx = WholeShift(touchPlaces.X(part) - at.X), dy = WholeShift(touchPlaces.Y(part) - at.Y);
             MoveTouchMovie(part, m, touchPlaces.Moved(part) ? dx / touchUnits[(int)part] : 0.0, touchPlaces.Moved(part) ? dy / touchUnits[(int)part] : 0.0);
         }
+        PlaceTouchPopup(true);
         PlaceTouchNudges();
         PlaceTouchBuffs(false);
         PlaceTouchBuffs(true);
         if (touchPlaces.Width(TouchHudPart.Quests) > 0f && questGuideSide != null)
             questGuideSide.SetPageRoom(touchPlaces.Room(TouchHudPart.Quests) / touchUnits[(int)TouchHudPart.Quests] - questGuideSide.ListTop - QuestBar);
     }
+
+    /// <summary>Whole pixels. The home is measured less the shift the part has now, which is not exact: a half goes one way always, or
+    /// the part would stand a pixel off after another round.</summary>
+    static float WholeShift(float by) => Mathf.Floor(by + .52f);
 
     /// <summary>Where each part was measured this round, without its shift.</summary>
     readonly Vector2[] touchHomes = new Vector2[TouchParts];
@@ -237,10 +255,18 @@ public partial class HudScene
             touchPlaces.Set(part, at.X, at.Y, KillCountW * unit, KillCountH * unit);
             return;
         }
+        if (part == TouchHudPart.EventEntrance)
+        {
+            // the settled dialog's too: it opens from nothing
+            var at = touchHomes[(int)part] = new Vector2(touchLayout.Width - touchLayout.HudSide - EntranceW * unit, touchLayout.Height - (float)(globalPortal.BottomInset + EntranceBottom) * unit - EntranceH * unit);
+            touchPlaces.Set(part, at.X, at.Y, EntranceW * unit, EntranceH * unit);
+            return;
+        }
         var r = TouchRect(m, e);
         if (part == TouchHudPart.CastBar) r = TouchRect(m, e, TouchCalm(ref touchCastBar, m, e.VisibleBounds()));
-        // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes
-        if (r.Size == Vector2.Zero && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
+        // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes; the boss bar's is only the
+        // line it is centred by, and without a target it takes none
+        if (r.Size == Vector2.Zero && part != TouchHudPart.BossBar && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;
         r.Position -= shift;
         float minH = 0f;
@@ -266,7 +292,8 @@ public partial class HudScene
         {
             // the bars beside it are hidden; the player's name stands in the middle of a wide field
             float w = GlobeWidth * unit;
-            if (m.Host.Get(info, "m_tag") is AsTextField { width: > 0 } tag) w = Mathf.Max(w, (float)(tag.textWidth / tag.width) * TouchRect(m, tag).Size.X + 2f * TouchHudPlaces.Gap * unit);
+            if (playerInfo.Native is { } bar) w = Mathf.Max(w, TouchRect(m, info, bar.Info.TagLetters).Size.X + 2f * TouchHudPlaces.Gap * unit);
+            else if (m.Host.Get(info, "m_tag") is AsTextField { width: > 0 } tag) w = Mathf.Max(w, (float)(tag.textWidth / tag.width) * TouchRect(m, tag).Size.X + 2f * TouchHudPlaces.Gap * unit);
             r = new Rect2(g.GetCenter().X - w * .5f, g.Position.Y, w, g.Size.Y);
         }
         touchHomes[(int)part] = r.Position;
@@ -302,6 +329,57 @@ public partial class HudScene
         if (part == TouchHudPart.Minimap && moves) EventFieldMinimapLoaded();      // the event field's notices stand by its left edge
         (touchMovedX[i], touchMovedY[i]) = (x, y);
         touchMoved[i] = x != 0.0 || y != 0.0 ? m : null;
+    }
+
+    /// <summary>A side popup that opens over the phone's strip of quests stands under it while it is up, and at the other edge where a
+    /// left-handed player's buttons are; the buttons popups fold into keep their place. A click on such a button opens its popup inside the movie, so the movie is asked in each frame.</summary>
+    void PlaceTouchPopup(bool placed)
+    {
+        AsDisplayObject open = null;
+        var m = sidePopupMovie;
+        if (m != null && IsInstanceValid(m) && !m.Released && m.View != null && m.Host?.Entity is AsContainer e)
+            foreach (var k in e.Children)
+                if (k?.Class?.Name is { } name && (name.EndsWith("SidePopupTalk", StringComparison.Ordinal) || name.EndsWith("SidePopupFieldWar", StringComparison.Ordinal)
+                    || name.EndsWith("SidePopupWedding", StringComparison.Ordinal))) open = k;
+        if (open == touchPopup && !placed) return;
+        if (open != touchPopup)
+        {
+            HomeTouchPopup();
+            if (open == null) return;
+            (touchPopup, touchPopupHome) = (open, open.Matrix.Ty);
+        }
+        if (open == null) return;
+        float across = 0f, down = 0f, unit = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
+        if (compactOn && unit > 0f)
+        {
+            var (x, y) = open.Parent.LocalToGlobal(0, touchPopupHome - PopupOpenOver);
+            var at = m.View.GetGlobalTransformWithCanvas() * new Vector2((float)x, (float)y);
+            (across, down) = touchPlaces.PopupShift(touchLayout.HudSide, at.Y, PopupOpenW * unit, PopupOpenH * unit, (float)compactPanel.Height * CompactUnit);
+            (across, down) = (across / unit, down / unit);
+        }
+        ShiftTouchLoader(open, open.Matrix.Tx - touchPopupAcross + across, touchPopupHome + down);
+        if (across > 0f != touchPopupAcross > 0.0) ShowPopupPlate(open, across <= 0f);
+        touchPopupAcross = across;
+    }
+
+    /// <summary>The dark plate behind the speaker comes in from the left edge and would show its cut end at the other one.</summary>
+    static void ShowPopupPlate(AsDisplayObject popup, bool on)
+    {
+        if (popup is AsContainer { Children: { Count: > 1 } parts } && parts[0].InstanceName is not ("m_illust" or "m_msg")) parts[0].visible = on;
+    }
+
+    void HomeTouchPopup()
+    {
+        if (touchPopup is { Parent: not null } old) ShiftTouchLoader(old, old.Matrix.Tx - touchPopupAcross, touchPopupHome);
+        if (touchPopupAcross > 0.0) ShowPopupPlate(touchPopup, true);
+        (touchPopup, touchPopupAcross) = (null, 0.0);
+    }
+
+    void HomeTouchPart(TouchHudPart part)
+    {
+        if (touchMoved[(int)part] is not { } m) return;
+        HomeTouchMovie(m);
+        touchMoved[(int)part] = null;
     }
 
     static void HomeTouchMovie(MovieDialog m)
@@ -523,6 +601,19 @@ public partial class HudScene
         return false;
     }
 
+    /// <summary>The open list's box in stage units, for the guide's arrows.</summary>
+    (double X, double Y, double W, double H)? TouchOpenListBox()
+    {
+        if (!touchUp || !touchPlaced || !MovieDialog.IsViewShown(gameMenuMovie)) return null;
+        foreach (ref readonly var n in CollectionsMarshal.AsSpan(touchNudges))
+            if (TouchList(n) is { } list)
+            {
+                var r = TouchRect(gameMenuMovie, list);
+                return (r.Position.X / u, r.Position.Y / u, r.Size.X / u, r.Size.Y / u);
+            }
+        return null;
+    }
+
     /// <summary>The list a menu icon has open.</summary>
     AsContainer TouchList(in TouchNudge n) => n.List == null ? null : gameMenuMovie.Host.GetSlot(n.Button, "_dropdownRef") as AsContainer;
 
@@ -633,8 +724,8 @@ public partial class HudScene
             float unit = touchUnits[(int)n.Part];
             if (touchPlaces.Moved(n.Part))
             {
-                x += Mathf.Round(touchPlaces.X(n.Part) - touchHomes[(int)n.Part].X) / unit;
-                y += Mathf.Round(touchPlaces.Y(n.Part) - touchHomes[(int)n.Part].Y) / unit;
+                x += WholeShift(touchPlaces.X(n.Part) - touchHomes[(int)n.Part].X) / unit;
+                y += WholeShift(touchPlaces.Y(n.Part) - touchHomes[(int)n.Part].Y) / unit;
             }
             MoveTouchNudge(ref n, x, y);
         }
@@ -652,7 +743,8 @@ public partial class HudScene
             if (n.List == null) return;
             (n.ListLeft, n.ListBottom) = (Rt.ToNumber(host.Get(n.List, "left")), Rt.ToNumber(host.Get(n.List, "bottom")));
         }
-        object data = host.Get(n.Button, "dataProvider");
+        // the script's own variable: asking its getter is a call into the script, for each icon in every round
+        object data = host.GetSlot(n.Button, "_dataProvider") ?? host.Get(n.Button, "dataProvider");
         int rows = data is AsArray a ? a.Length : data != null ? (int)Rt.ToNumber(host.Get(data, "length")) : 0;
         if (n.ListFor == n.Middle.X && n.ListScale == scale && n.ListRows == rows) return;
         (n.ListFor, n.ListScale, n.ListRows) = (n.Middle.X, scale, rows);
@@ -692,7 +784,9 @@ public partial class HudScene
     /// <param name="layout">Also lay out again what stands by the minimap; not when the scene ends.</param>
     void HomeTouchPlaces(bool layout = true)
     {
+        LeaveCompactPanel();
         if (!touchPlaced) return;
+        HomeTouchPopup();
         touchPlaced = false;
         bool minimapMoved = touchMoved[(int)TouchHudPart.Minimap] is { } map && IsInstanceValid(map) && !map.Released;
         for (int i = 0; i < touchMoved.Length; i++)
@@ -739,6 +833,7 @@ public partial class HudScene
     {
         if (PhoneChatAt(at)) return TouchPiece.Taps;
         if (questGuide is { } quests && IsInstanceValid(quests) && MovieDialog.IsViewShown(quests) && quests.View.HitsShapesAt(at)) return TouchPiece.Taps;
+        if (CompactPanelAt(at)) return TouchPiece.Taps;
         if (TouchBuffAt(at)) return TouchPiece.Taps;      // held, it shows its tooltip
         if (TouchChatAt(at) is not { } m) return TouchPiece.None;
         return TouchChatLines(m).HasPoint(at) ? TouchPiece.Lines : TouchPiece.Taps;

@@ -1074,6 +1074,24 @@ public class RemotePcStatesTests {
         Assert.That(b.Played, Does.Contain(RemotePcStates.ActJumpFall));
     }
 
+    [Test] public void ASteeredCastsSequencePlaysAgainAtItsEndWhileTheGuideIsThere() {
+        // StateSkill::EndOfSequence of the global client (@gms 0x140c7db50): a magic control cast's sequence starts over
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.5f);
+        bool guide = true;
+        sm.CastControlled = () => guide;
+        sm.Cast(10600211, false, Vector3.Zero, 0f);
+        b.Seeks.Clear();
+        sm.CastSequenceEnded();
+        sm.CastSequenceEnded();
+        Assert.That((sm.Cur, b.Seeks.Count), Is.EqualTo((RemotePcStates.StateSkill, 2)));
+        Assert.That(b.Seeks, Is.All.EqualTo(0f), "from its start");
+        guide = false;
+        sm.CastSequenceEnded();
+        Assert.That((sm.Cur, b.Seeks.Count), Is.EqualTo((RemotePcStates.StateIdle, 2)), "without the guide the cast ends");
+    }
+
     [Test] public void AnEarlierMotionsEndWaitsInTheSkillStateForTheNextMotionOrFiveSeconds() {
         // FUN_1417ee120: EndOfSequence ends the state only on the level's last motion (CSkillRecord::FUN_141759e40,
         // m_nMotion + 1 >= GetMotionCount); after motion 0 of 2 the PC stays in StateSkill, dropping the walk records,
@@ -1484,6 +1502,31 @@ public class RemotePcStatesTests {
         Assert.That(stopped, Is.Empty);
         Assert.That(kept, Is.EqualTo(new[] { "flame.xml", "dash.xml" }));
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSkill));
+    }
+
+    /// <summary>The m_b31 of each effect request of a skill: the motion, loop keep and loop end effects ask the cast effect's
+    /// flag (stateskill.cpp:759, :2369, :2385), the end effect its own (:543, @gms 0x140c36130), the tag and loop effects
+    /// none (:823-832, :846-859); nor does a dash (state.cpp:1791-1795).</summary>
+    [TestCase(false, false)] [TestCase(true, false)] [TestCase(false, true)] [TestCase(true, true)]
+    public void EachSkillEffectSaysWhetherAHiddenPlayerShowsIt(bool cast, bool end) {
+        var sm = new RemotePcStates(new Body());
+        var seen = new List<(string, bool)>();
+        int next = 0;
+        sm.KeepEffect = fx => { seen.Add((fx, sm.EffectIgnoresHide)); return ++next; };
+        sm.TagEffect = (_, fx) => { seen.Add((fx, sm.EffectIgnoresHide)); return ++next; };
+        sm.InsertEffect = fx => seen.Add((fx, sm.EffectIgnoresHide));
+        sm.DashEffect = "dash";
+        sm.Spawn(); Run(sm, 0.5f);
+        sm.Cast(10100281, false, Vector3.Zero, 0f, tagEffects: new Dictionary<string, string> { ["Hit_01"] = "tag" },
+            effects: new SkillTagEffects.MotionEffects("motion", "loop", "end", "keep", "keepend", cast, end));
+        sm.CastTextKey("Hit_01", 0.1f);
+        sm.CastTextKey("loopstart", 0.2f);
+        sm.CastTextKey("startLoopKeepEffect", 0.3f);
+        sm.CastTextKey("endLoopKeepEffect", 0.4f);
+        Assert.That(sm.EffectIgnoresHide, Is.False, "no request is open");
+        sm.ChangeState(RemotePcStates.StateIdle);
+        Assert.That(seen, Is.EqualTo(new[] { ("motion", cast), ("tag", false), ("loop", false), ("keep", cast), ("keepend", cast), ("end", end) }));
+        Assert.That(sm.EffectIgnoresHide, Is.False, "no request is open");
     }
 
     [Test] public void ACastOnWaterGivesWayToTheSwim() {

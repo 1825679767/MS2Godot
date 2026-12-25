@@ -2,6 +2,7 @@ using System.Threading;
 using System.Globalization;
 using System.Numerics;
 using System.Xml.Linq;
+using SkillElements = Ms2.Formats.World.SkillElements;
 
 namespace Ms2.Ui.Skills;
 
@@ -11,6 +12,9 @@ public sealed class SkillLevelData
 {
     public ushort Level;
     public int Sp, Ep;
+    /// <summary>The GMS2 level's &lt;glideProperty onGroundDisable&gt; (SkillGlideData::LoadGlideProperty @gms 0x1404665c0,
+    /// skillglidedata_gms2.cpp:27): the skill is refused on or near the ground. A KMS row has it in its glide table row.</summary>
+    public bool OnGroundDisable;
     /// <summary>m_nCooldown in ms; GetCooldown (:917) is it times 0.001.</summary>
     public uint CooldownMs;
     public string StringParam = "";
@@ -410,7 +414,30 @@ public sealed class SkillCondition
     public float DefaultRechargingCooldownTime;
     public readonly List<uint> RequireEffect = new(), RequireMapCodes = new();
     public readonly List<int> HasNotAdditionalEffectGroup = new();
+
+    // The rest only a GMS2 <beginCondition> has (skill::BeginCondition, tested by CSkillSystem::CheckConditions
+    // @gms 0x140c42c60, skillsystem_gms2.cpp:499); a Korean row keeps the defaults, which its check does not read.
+    /// <summary>"level": the lowest player level.</summary>
+    public int Level;
+    /// <summary>"gender": the only gender that may cast it; 2 for both.</summary>
+    public int Gender = 2;
+    /// <summary>"target": the skill needs a target in its range.</summary>
+    public bool Target;
+    /// <summary>&lt;stat hp&gt; and &lt;stat ep&gt;: what the player must have (with <see cref="Sp"/> the only stats the data uses).</summary>
+    public int Hp, Ep;
+    /// <summary>&lt;job code&gt;: the job groups, one of which the player must have.</summary>
+    public readonly List<int> Jobs = new();
+    /// <summary>&lt;item id count rank&gt;: items the bag must hold; rank 0 for any rarity.</summary>
+    public readonly List<SkillNeedItem> Items = new();
+    /// <summary>&lt;requireAchieveCodes id&gt; with the &lt;requireAchieveGrades grade&gt; of the same place; grade 0 (none given) is
+    /// the trophy's highest one.</summary>
+    public readonly List<SkillNeedAchieve> Achieves = new();
 }
+
+/// <summary>An item a GMS2 skill needs in the bag (skill::NeedItem).</summary>
+public readonly record struct SkillNeedItem(int Id, int Rarity, int Count);
+/// <summary>A trophy grade a GMS2 skill needs; grade 0 is the highest one.</summary>
+public readonly record struct SkillNeedAchieve(int Id, int Grade);
 
 /// <summary>
 /// A &lt;combo&gt; block (Unk_SkillBlockA4::Load @0x140802ef0, skillleveldata.cpp:493): inputSkill, outputSkill, comboSkill,
@@ -647,6 +674,16 @@ public sealed class SkillData
     /// (<see cref="JobSystem.IsBookSkillKind"/>). Read from the GMS2 x64 dump's disassembly (not decompiled).
     /// </summary>
     public bool? Gms2NotBookKind;
+    /// <summary>The GMS2 &lt;kinds subType&gt; (Kinds::Load @gms 0x14045d110, skillbasic_gms2.cpp:176); 0 on a KMS row.</summary>
+    public int Gms2SubType;
+    /// <summary>The GMS2 &lt;kinds type&gt;: 0 active, 1 passive, 2 move, 3 a free skill; 0 on a KMS row.</summary>
+    public int Gms2Type;
+    /// <summary>kinds weaponDependency of a GMS2 row (SkillBasic::Kinds::Load @gms 0x14045d110): the skill stands for the normal
+    /// attack of the weapon in the hand (<see cref="SlotWorld.WeaponSkill"/>). The KMS client reads no such attribute.</summary>
+    public bool WeaponDependency;
+    /// <summary>The bit of a "skillUseDisable" mask (a field's or an effect's) that forbids the skill: the main type in the KMS
+    /// client (skillslot.cpp:3318), the sub type in the global one (skillsystem_gms2.cpp, CheckConditions).</summary>
+    public uint DisableBit => 1u << (IsGms2Row ? Gms2SubType : MainType);
     /// <summary>The &lt;basic&gt;&lt;combo&gt; block (Unk_SkillBlockA4::Load, loaded from &lt;basic&gt;, skilloverlapcompare.cpp:874);
     /// <see cref="SkillCombo.None"/> on a GMS2 row, whose blocks are per level (<see cref="SkillLevelData.Combo"/>, which a
     /// cast reads).</summary>
@@ -725,7 +762,7 @@ public sealed class SkillData
     static XElement Gms2Condition(List<XElement> levels, bool gms2Row) =>
         gms2Row ? levels.Select(l => l.Element("beginCondition")).FirstOrDefault(b => b != null) : null;
 
-    static void LoadConditionInto(XElement cond, SkillCondition c, List<SkillWeapon> weapons = null)
+    static void LoadConditionInto(XElement cond, SkillCondition c, List<SkillWeapon> weapons = null, bool gms2Row = false)
     {
         c.UseCoolDownShowUI = Xml.Bool(cond, "useCoolDownShowUI");
         c.OnlyShadowWorld = Xml.Bool(cond, "onlyShadowWorld");
@@ -742,6 +779,22 @@ public sealed class SkillData
         foreach (var r in cond.Elements("hasNotAdditionalEffectGroup")) c.HasNotAdditionalEffectGroup.Add(Xml.Int(r, "id"));
         if (weapons != null)
             foreach (var w in cond.Elements("weapon")) weapons.Add(new SkillWeapon(Xml.Int(w, "lh"), Xml.Int(w, "rh")));
+        if (!gms2Row) return;
+        c.Level = Xml.Int(cond, "level");
+        c.Gender = cond.Attribute("gender") != null ? Xml.Int(cond, "gender") : 2;
+        c.Target = Xml.Bool(cond, "target");
+        if (cond.Element("stat") is { } stat) (c.Hp, c.Ep) = (Xml.Int(stat, "hp"), Xml.Int(stat, "ep"));
+        foreach (var j in cond.Elements("job")) c.Jobs.Add(Xml.Int(j, "code"));
+        foreach (var i in cond.Elements("item"))
+            if (Xml.Int(i, "id") is var id && id != 0) c.Items.Add(new SkillNeedItem(id, Xml.Int(i, "rank"), Xml.Int(i, "count")));
+        var grades = cond.Elements("requireAchieveGrades").Select(g => Xml.Int(g, "grade")).ToList();
+        int place = 0;
+        foreach (var a in cond.Elements("requireAchieveCodes"))
+        {
+            int grade = place < grades.Count ? grades[place] : 0;
+            place++;
+            if (Xml.Int(a, "id") is var id && id != 0) c.Achieves.Add(new SkillNeedAchieve(id, grade));
+        }
     }
 
     static bool SameCondition(SkillCondition a, SkillCondition b) =>
@@ -750,7 +803,13 @@ public sealed class SkillData
         && a.OnlyBattleRidingState == b.OnlyBattleRidingState && a.AllowMapleSurvival == b.AllowMapleSurvival && a.Sp == b.Sp
         && a.DefaultRechargingCooldownTime == b.DefaultRechargingCooldownTime
         && a.RequireEffect.SequenceEqual(b.RequireEffect) && a.RequireMapCodes.SequenceEqual(b.RequireMapCodes)
-        && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup);
+        && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup)
+        && a.Level == b.Level && a.Gender == b.Gender && a.Target == b.Target && a.Hp == b.Hp && a.Ep == b.Ep
+        && a.Jobs.SequenceEqual(b.Jobs) && a.Items.SequenceEqual(b.Items) && a.Achieves.SequenceEqual(b.Achieves);
+
+    /// <summary>The rechargeMaxCount a &lt;skill&gt; element itself holds (basic/stateAttr); 0 without one.</summary>
+    internal static uint OwnRechargeMaxCount(XElement skill) =>
+        skill.Element("basic")?.Element("stateAttr") is { } state ? Xml.UInt(state, "rechargeMaxCount") : 0;
 
     /// <summary>
     /// SkillData::Load: id, originID; under &lt;basic&gt; mainType, &lt;ui&gt; icon / attackType / tooltip, &lt;kinds&gt; rangeType /
@@ -807,6 +866,7 @@ public sealed class SkillData
             s.OffsetNameTag = Xml.Int(kinds, "offsetNameTag");
             s.SpRecoverySkill = gms2Row && Xml.Int(kinds, "spRecoverySkill") != 0;
             s.OffsetHpBar = gms2Row ? Xml.Int(kinds, "offsetHPBar") : s.OffsetNameTag;
+            if (gms2Row) (s.Gms2Type, s.Gms2SubType, s.WeaponDependency) = (Xml.Int(kinds, "type"), Xml.Int(kinds, "subType"), Xml.Int(kinds, "weaponDependency") != 0);
             if (gms2Row)
                 s.Gms2NotBookKind = Xml.Int(kinds, "type") == 3
                     || Xml.Int(kinds, "emotionType") is 1 or 2 && !string.IsNullOrEmpty((string)kinds.Attribute("emotion"));
@@ -817,7 +877,7 @@ public sealed class SkillData
         {
             s.SuperArmor = Xml.UInt(state, "superArmor");
             s.SuperArmorApplyFieldType = Xml.Int(state, "superArmorApplyFieldType");
-            s.RechargeMaxCount = Xml.UInt(state, "rechargeMaxCount");
+            s.RechargeMaxCount = OwnRechargeMaxCount(e);
             s.CooldownGroupId = Xml.UInt(state, "cooldownGroupID");
             s.RechargeShareOrigin = Xml.Bool(state, "rechargeShareOrigin");
             if (gms2Row) s.RechargeOriginSkillId = Xml.UInt(state, "rechargeOriginSkillID");
@@ -841,7 +901,7 @@ public sealed class SkillData
         var levelRows = collect(e, "level", "value");
         bool hasBasicCondition = basic.Element("condition") != null;
         if ((basic.Element("condition") ?? Gms2Condition(levelRows, gms2Row)) is { } cond)
-            LoadConditionInto(cond, s.Condition, s.Weapons);
+            LoadConditionInto(cond, s.Condition, s.Weapons, gms2Row);
         foreach (var l in levelRows)
         {
             var lv = new SkillLevelData
@@ -889,9 +949,10 @@ public sealed class SkillData
             if (!hasBasicCondition && gms2Row && l.Element("beginCondition") is { } lbc)
             {
                 var lc = new SkillCondition();
-                LoadConditionInto(lbc, lc);
+                LoadConditionInto(lbc, lc, gms2Row: true);
                 if (!SameCondition(lc, s.Condition)) lv.Condition = lc;
             }
+            if (gms2Row && l.Element("glideProperty") is { } glide) lv.OnGroundDisable = Xml.Bool(glide, "onGroundDisable");
             if (s.OriginIdRaw == 0 && s.Gms2OriginSkill == 0)
                 s.Gms2OriginSkill = lv.Change.OriginSkill != 0 ? lv.Change.OriginSkill : lv.Combo.OriginSkill;
             if (lv.Level < 1) return s;
@@ -982,9 +1043,10 @@ public sealed class SkillData
 /// <summary>
 /// SkillDataTable (skilloverlapcompare.cpp:1195): every skilldata/*.xml file (FindSkillFiles: ./Data/Xml/SkillData), each
 /// &lt;skill&gt; under &lt;ms2&gt; added by id, a later one replacing (AddSkill :1295). The client loads the files in parallel, so
-/// which of two rows with the same id stays is not fixed; here the files go in name order. Read on first use.
+/// which of two rows with the same id stays is not fixed; here the files go in name order. Read on first use: skill by skill
+/// from the saved elements (<see cref="SkillElements"/>) when there are any, else every file at the first lookup.
 /// </summary>
-public sealed class SkillDataTable
+public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
 {
     readonly Func<IEnumerable<XDocument>> files;
     readonly Func<XElement, string, string, List<XElement>> collect;
@@ -997,9 +1059,12 @@ public sealed class SkillDataTable
     /// <param name="each">Also given each &lt;skill&gt; element as it is read, before its row is made (another table of the
     /// same files reads its own rows from it, so the files are read once); may be null.</param>
     /// <param name="gms2Rows">The files are the GMS2 per-skill files (<see cref="SkillAttackData.Gms2Row"/>).</param>
+    /// <param name="saved">The files' elements saved to be read one by one, asked for at the first lookup; null, or a null
+    /// result, for a table that reads <paramref name="files"/>.</param>
     public SkillDataTable(Func<IEnumerable<XDocument>> files, Func<XElement, string, string, List<XElement>> collect, Action<XElement> each = null,
-        bool gms2Rows = false)
+        bool gms2Rows = false, Func<SkillElements> saved = null)
     {
+        this.saved = saved;
         this.files = files;
         this.collect = collect;
         this.each = each;
@@ -1011,8 +1076,82 @@ public sealed class SkillDataTable
 
     readonly object loadLock = new();
 
-    /// <summary>Reads every skill file now (a worker thread may do it ahead of the first lookup); a lookup that comes while it reads waits for the one read.</summary>
-    public void Load() => All();
+    readonly Func<SkillElements> saved;
+    /// <summary>The rows read one by one from the saved elements, with what their reads share.</summary>
+    sealed class OneByOne(SkillElements elements)
+    {
+        public readonly SkillElements Elements = elements;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, SkillData> Rows = new();
+        public readonly SkillIntern Intern = new();
+        public bool Whole;
+    }
+    OneByOne oneByOne;
+    volatile bool savedAsked;
+
+    /// <summary>The rows of a table that reads skill by skill; null for one that reads the files.</summary>
+    OneByOne Single()
+    {
+        if (savedAsked || saved == null) return oneByOne;
+        lock (loadLock)
+        {
+            if (savedAsked) return oneByOne;
+            if (saved() is { } elements) oneByOne = new OneByOne(elements);
+            savedAsked = true;
+            return oneByOne;
+        }
+    }
+
+    /// <summary>The table reads skill by skill, each at its first lookup.</summary>
+    public bool ById => Single() != null;
+
+    /// <summary>The ids of the skills the files hold.</summary>
+    public IEnumerable<uint> Ids => Single() is { } one ? Enumerable.Range(0, one.Elements.Count).Select(one.Elements.Id) : All().Keys;
+
+    /// <summary>Reads skill <paramref name="id"/> unless it is read already; false for one the files do not hold. A table that
+    /// reads whole files reads them all.</summary>
+    public bool Read(uint id) => Row(id) != null;
+
+    SkillData Row(uint id)
+    {
+        if (Single() is not { } one) return All().TryGetValue(id, out var row) ? row : null;
+        if (one.Rows.TryGetValue(id, out var s)) return s;
+        if (!one.Elements.Has(id)) return null;
+        lock (loadLock) return ReadOne(one, id);
+    }
+
+    // under the lock: one reader at a time fills this table and the ones each feeds, and the shared values
+    SkillData ReadOne(OneByOne one, uint id)
+    {
+        if (one.Rows.TryGetValue(id, out var s)) return s;
+        var e = one.Elements.Element(id);
+        s = SkillData.Load(e, collect, gms2Rows, one.Intern);
+        each?.Invoke(e);
+        if (gms2Rows && s.RechargeOriginSkillId != 0)
+        {
+            // as ShareCharges: the origin's own count, whatever origin it names itself
+            if (one.Elements.Element(s.RechargeOriginSkillId) is { } origin) s.RechargeMaxCount = SkillData.OwnRechargeMaxCount(origin);
+            else s.RechargeOriginSkillId = 0;
+        }
+        one.Rows[id] = s;       // last: a lookup without the lock finds the other tables filled too
+        return s;
+    }
+
+    /// <summary>Every row of a table that reads skill by skill.</summary>
+    ICollection<SkillData> Whole(OneByOne one)
+    {
+        if (!Volatile.Read(ref one.Whole))
+            lock (loadLock)
+            {
+                for (int i = 0; i < one.Elements.Count; i++) ReadOne(one, one.Elements.Id(i));
+                Volatile.Write(ref one.Whole, true);
+            }
+        return one.Rows.Values;
+    }
+
+    /// <summary>Reads every skill now (a worker thread may do it ahead of the first lookup); a lookup that comes while it reads waits for the one read.</summary>
+    public void Load() => Every();
+
+    ICollection<SkillData> Every() => Single() is { } one ? Whole(one) : All().Values;
 
     volatile bool failed;
     /// <summary>The last read of the files threw (a later lookup reads them again; one that succeeds clears it).</summary>
@@ -1072,13 +1211,13 @@ public sealed class SkillDataTable
     public bool IsGms2 => gms2Rows;
 
     /// <summary>Every skill read, in no order (the data sweeps).</summary>
-    public IEnumerable<SkillData> Values => All().Values;
+    public IEnumerable<SkillData> Values => Every();
 
     /// <summary>GetSkillData @0x1407ee1d0 (:1233): null for 0 or an unknown id.</summary>
-    public SkillData GetSkillData(uint id) => id != 0 && All().TryGetValue(id, out var s) ? s : null;
+    public SkillData GetSkillData(uint id) => id != 0 ? Row(id) : null;
 
     /// <summary>Every row read (SkillDataTable's map), in no order.</summary>
-    public IEnumerable<SkillData> Rows => All().Values;
+    public IEnumerable<SkillData> Rows => Every();
 
     /// <summary>GetSkillLevelData @0x1407ee2f0 (:1246).</summary>
     public SkillLevelData GetSkillLevelData(uint id, int level) => GetSkillData(id)?.GetLevelData(level);

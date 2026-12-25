@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
@@ -19,9 +20,9 @@ public sealed record ItemDropEntry(int ItemId, int Count, int Rank, int Enchant,
 /// shopeventmanager.cpp:222) has no client callers in gameevent.cpp.
 /// <para>The GMS2 data has no individualItemDrop_Final.xml: it writes one flat &lt;individualDropBox individualDropBoxID
 /// dropGroup item item2 minCount maxCount enchantLevel showTooltip smartDropRate isApplySmartGenderDrop PackageUIShowGrade&gt;
-/// per item over table/individualitemdrop*.xml and the region folder's (table/na/individualitemdrop_*.xml).
+/// per item over eleven table/individualitemdrop*.xml files, each from the region folder (table/na/) when it holds the file.
 /// <see cref="Gms2Boxes"/> reads them as the same boxes: the rows of a box and dropGroup are one group, in the order they
-/// come, the group's flags from its first row (isApplySmartGenderDrop is written True/TRUE/0), and PackageUIShowGrade into
+/// come, the groups in ascending dropGroup, a group's flags from its first row (isApplySmartGenderDrop is written True/TRUE/0), and PackageUIShowGrade into
 /// Rank (GMS2 IndividualDropBox row loader @0x140272db0 -> +0x28 @0x140272e05, emitted by GetBoxItems/GetUniqueBoxItems
 /// @0x1402762c4).</para>
 /// </summary>
@@ -32,6 +33,8 @@ public sealed class IndividualDropTable
 
     readonly PackSet packs;
     Dictionary<int, List<Group>> boxes;
+    /// <summary>The data has the flat GMS2 rows (no individualItemDrop_Final.xml).</summary>
+    bool gms2;
 
     public static readonly IndividualDropTable Empty = new(null);
 
@@ -44,7 +47,7 @@ public sealed class IndividualDropTable
     {
         var boxes = new Dictionary<int, List<Group>>();
         if (packs == null) return boxes;
-        if (!packs.Exists("Xml", "table/individualitemdrop_final.xml")) return Gms2Boxes(boxes);
+        if (!packs.Exists("Xml", "table/individualitemdrop_final.xml")) { gms2 = true; return Gms2Boxes(boxes); }
         foreach (var b in GameStrings.Parse(packs.Read("Xml", "table/individualitemdrop_final.xml")).Root.Elements("dropBox"))
         {
             if (!FeatureElements.IsAvailable(packs, b)) continue;
@@ -80,37 +83,59 @@ public sealed class IndividualDropTable
         return boxes;
     }
 
-    /// <summary>The GMS2 data's flat rows as boxes (see the class notes); the plain table files first, then the region
-    /// folder's, each set in name order.</summary>
+    /// <summary>The files of the GMS2 table in the order the client loads them (LoadIndividualBoxes, GMS2 @0x140277810).</summary>
+    static readonly string[] Gms2Files =
+    {
+        "individualitemdrop.xml", "individualitemdrop_monster.xml", "individualitemdrop_gacha.xml", "individualitemdrop_event.xml",
+        "individualitemdrop_eventnpc.xml", "individualitemdrop_charge.xml", "individualitemdrop_quest_obj.xml", "individualitemdrop_quest_mob.xml",
+        "individualitemdrop_pet.xml", "individualitemdrop_gearbox.xml", "individualitemdrop_newgacha.xml",
+    };
+
+    /// <summary>The experience item, whose GMS2 rows give their counts in units of <see cref="Gms2ExpUnit"/>.</summary>
+    const int Gms2ExpItem = 90000008;
+    const float Gms2ExpUnit = 10000f;
+
+    /// <summary>
+    /// The GMS2 data's flat rows as boxes (LoadIndividualBoxes, GMS2 @0x140277810). A row's counts are floats, 0 when missing, the
+    /// experience item's times 10000, then cut to whole numbers (CItemDropInitParam::Load @0x1402730c0). Its item id is "item", or
+    /// "itemCode" when the row has one (@0x140272db0, after @0x140272fd0). A box keeps its groups in a map, so they list in ascending
+    /// dropGroup, whatever the file's order; a group whose dropCount and dropCountProbability lists differ in length does not load
+    /// (@0x140274bc0) and the row that would have made it is lost.
+    /// </summary>
     Dictionary<int, List<Group>> Gms2Boxes(Dictionary<int, List<Group>> into)
     {
-        string region = TablePath.Region(e => packs.Exists("Xml", e));
-        var names = packs.List("Xml").Where(n => n.EndsWith(".xml", StringComparison.Ordinal)
-                && (IsDropFile(n, "table/") || IsDropFile(n, "table/" + region + "/")))
-            .OrderBy(n => n.Count(c => c == '/')).ThenBy(n => n, StringComparer.Ordinal).ToList();
-        var groupsOf = new Dictionary<int, List<(int Group, Group Value)>>();
-        foreach (var name in names)
+        var groupsOf = new Dictionary<int, SortedDictionary<uint, Group>>();
+        foreach (var file in Gms2Files)
+        {
+            var name = TablePath.Resolve(packs, file);
+            if (name == null) continue;
             foreach (var e in GameStrings.Parse(packs.Read("Xml", name)).Root.Elements("individualDropBox"))
             {
                 if (!FeatureElements.IsAvailable(packs, e)) continue;
-                int box = Int(e, "individualDropBoxID"), groupId = Int(e, "dropGroup");
-                if (!groupsOf.TryGetValue(box, out var list)) groupsOf[box] = list = new();
-                int at = list.FindIndex(g => g.Group == groupId);
-                if (at < 0)
+                int box = Int(e, "individualDropBoxID");
+                uint groupId = (uint)Int(e, "dropGroup");
+                if (!groupsOf.TryGetValue(box, out var groups)) groupsOf[box] = groups = new();
+                if (!groups.TryGetValue(groupId, out var group))
                 {
-                    list.Add((groupId, new Group(Bool(e, "isApplySmartGenderDrop"), Int(e, "smartDropRate"), new List<Item>())));
-                    at = list.Count - 1;
+                    if (Tokens(e, "dropCount") != Tokens(e, "dropCountProbability")) continue;
+                    groups[groupId] = group = new Group(Bool(e, "isApplySmartGenderDrop"), Int(e, "smartDropRate"), new List<Item>());
                 }
-                int min = e.Attribute("minCount") != null ? Int(e, "minCount") : 1;
-                int max = Math.Max(min, Int(e, "maxCount"));
-                list[at].Value.Items.Add(new Item(Int(e, "item"), Int(e, "item2"), Int(e, "PackageUIShowGrade"), Int(e, "enchantLevel"), min, Int(e, "showTooltip"), Bool(e, "tradableCountDeduction"), GachaIcon(e), max, LifeType(e)));
+                int id = Int(e, "itemCode") is var code && code != 0 ? code : Int(e, "item");
+                group.Items.Add(new Item(id, Int(e, "item2"), Int(e, "PackageUIShowGrade"), Int(e, "enchantLevel"), Gms2Count(e, "minCount", id),
+                    Int(e, "showTooltip"), Bool(e, "tradableCountDeduction"), GachaIcon(e), Gms2Count(e, "maxCount", id), LifeType(e)));
             }
-        foreach (var (box, list) in groupsOf) into[box] = list.Select(g => g.Value).ToList();
+        }
+        foreach (var (box, groups) in groupsOf) into[box] = groups.Values.ToList();
         return into;
     }
 
-    static bool IsDropFile(string name, string folder) =>
-        name.StartsWith(folder + "individualitemdrop", StringComparison.Ordinal) && name.IndexOf('/', folder.Length) < 0;
+    static int Gms2Count(XElement e, string a, int item)
+    {
+        float v = float.TryParse((string)e.Attribute(a), NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : 0;
+        return (int)(item == Gms2ExpItem ? v * Gms2ExpUnit : v);
+    }
+
+    static int Tokens(XElement e, string a) => ((string)e.Attribute(a) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Length;
 
     static int Int(XElement e, string a) => ItemData.Atoi((string)e.Attribute(a) ?? "0");
 
@@ -173,6 +198,8 @@ public sealed class IndividualDropTable
     /// count, and marks that id seen too. Both carry the row's rank, enchant, showTooltip and tradable flag. The client's first test,
     /// ShutdownDropBox()->IsShutdown(box) (:1298), is left out: that list is only filled by CShutdownEventDropBox::AddShutdown
     /// (@0x1407d0150), which no client code calls, so it never refuses a box.
+    /// <para>The GMS2 client (@0x140276f80) lists the rows with showTooltip 2 too, and asks for the gender and the job in every
+    /// group, whatever its smart drop settings are.</para>
     /// </summary>
     public bool GetUniqueBoxItems(ItemDataTable items, int boxId, int job, int gender, List<ItemDropEntry> output)
     {
@@ -182,9 +209,9 @@ public sealed class IndividualDropTable
             foreach (var i in g.Items)
             {
                 var data = items.Get(i.ItemId);
-                if (data == null || seen.Contains(i.ItemId) || i.Tooltip == 2) continue;
-                if (g.SmartGender && !data.IsGenderAllowed(gender)) continue;
-                if (g.SmartDropRate > 0 && !data.IsJobRecommended(job)) continue;
+                if (data == null || seen.Contains(i.ItemId) || (!gms2 && i.Tooltip == 2)) continue;
+                if ((gms2 || g.SmartGender) && !data.IsGenderAllowed(gender)) continue;
+                if ((gms2 || g.SmartDropRate > 0) && !data.IsJobRecommended(job)) continue;
                 output.Add(new ItemDropEntry(i.ItemId, 1, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount, i.LifeType));
                 seen.Add(i.ItemId);
                 if (i.ItemId2 != 0)

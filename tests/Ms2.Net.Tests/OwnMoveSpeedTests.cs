@@ -48,6 +48,19 @@ public class OwnMoveSpeedTests {
         Assert.That(s.Speed(500, true, true, 0.5f), Is.EqualTo(600f));
     }
 
+    [Test] public void TheJumpHeightStatIsAHundredthOfTheJumpAndNeverBelowZero() {
+        var s = new OwnMoveSpeed();
+        Assert.That(s.JumpRate, Is.EqualTo(1f), "no stat row yet");
+        foreach (var (stat, rate) in new[] { (100L, 1f), (130L, 1.3f), (500L, 5f), (0L, 0f), (-20L, 0f) }) {
+            var row = Row(100, 100);
+            row[MoveSpeedRate.JumpHeightStat] = stat;
+            s.Apply(row);
+            Assert.That(s.JumpRate, Is.EqualTo(rate), $"{stat}");
+        }
+        s.Reset();
+        Assert.That(s.JumpRate, Is.EqualTo(1f), "after the session's reset");
+    }
+
     [Test] public void OnWaterTheSwimSpeedAbilityAdds() {
         var s = new OwnMoveSpeed();
         s.Apply(Row(100, 100));

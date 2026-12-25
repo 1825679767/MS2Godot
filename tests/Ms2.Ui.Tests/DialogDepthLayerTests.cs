@@ -84,10 +84,13 @@ public class DialogDepthLayerTests
         typeof(UiController).Assembly.GetTypes().Where(t => !t.IsAbstract && typeof(UiController).IsAssignableFrom(t)).OrderBy(t => t.Name);
 
     /// <summary>A controller without its ctor run, except the story book viewer: its layers are its book's, so it gets a fresh book
-    /// (the layers OpenBook leaves when it asks for none).</summary>
+    /// (the layers OpenBook leaves when it asks for none), and the drawn message box's own controller: its movie and layer are the
+    /// message box controller's.</summary>
     internal static UiController Make(Type t) => t == typeof(CartoonDialogController)
         ? new CartoonDialogController(new CartoonBook(() => null!))
-        : (UiController)RuntimeHelpers.GetUninitializedObject(t);
+        : t == typeof(MessageBoxWindowHost.Side)
+            ? new MessageBoxWindowHost.Side((MessageBoxController)RuntimeHelpers.GetUninitializedObject(typeof(MessageBoxController)))
+            : (UiController)RuntimeHelpers.GetUninitializedObject(t);
 
     /// <summary>The dialogs whose ctor (or a base class's) sets m_2c; every other dialog is on 0x19 (uidialog.cpp:202).</summary>
     static readonly Dictionary<Type, int> ClientLayers = new()

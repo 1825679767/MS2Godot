@@ -28,11 +28,12 @@ public sealed partial class NpcTalk
         if (talkArt == null && talkArtStarted == null && !talkArtBroken) talkArtStarted = NativeWindowArt.Start(assets, TalkCanvas.Movie, TalkCanvas.Ask);
     }
 
-    /// <summary>The window's art; null when the movie's window is to open, because the player chose it or because their UI packs
-    /// (own or damaged ones) lack something the native window draws.</summary>
+    /// <summary>The window's art; null when the movie's window is to open, because the player chose it, because the screen reader is
+    /// on (it reads the fields and buttons of a movie) or because their UI packs (own or damaged ones) lack something the native
+    /// window draws.</summary>
     NativeWindowArt TalkArt()
     {
-        if (Settings.OriginalInventory) return null;
+        if (Settings.OriginalInventory || Settings.ScreenReader) return null;
         if (artAssets == null || artAssets.Packs != packs) PrepareArt(ui);
         if (talkArtBroken) return null;
         try { talkArt ??= NativeWindowArt.Finish(talkArtStarted, artAssets, TalkCanvas.Movie, TalkCanvas.Ask); }
@@ -69,7 +70,7 @@ public sealed partial class NpcTalk
 
     MovieDialog openAgain;      // waits for the server's answer
 
-    /// <summary>The native window turned out to lack a part when it was drawn: the talk goes on, at its page, in the movie's. A request
+    /// <summary>The native window turned out to lack a part when it was drawn, or the phone's is for another screen: the talk goes on, at its page, in a new one. A request
     /// that is out is waited for: the new window would not know of it, and its page would be answered twice.</summary>
     void OpenAgain(MovieDialog asked)
     {
@@ -82,6 +83,20 @@ public sealed partial class NpcTalk
         keepTalkingAfterTeardown = true;
         Teardown();
         (script, page, packetNpc, specialNpc, withoutNpc) = kept;
-        OpenWindow(npc, set, quests);
+        sameTalk = true;
+        try { OpenWindow(npc, set, quests); }
+        finally { sameTalk = false; }
+    }
+
+    bool sameTalk;              // the window opens for a talk that goes on: the npc greets nobody again
+    double phoneScreenWait;
+    const double PhoneScreenSeconds = 0.5;
+
+    /// <summary>The phone's window is laid out for one screen: with another size or other safe edges it opens anew, at its page.</summary>
+    void WatchPhoneScreen(double delta)
+    {
+        if (window == null || (phoneScreenWait -= delta) > 0) return;
+        phoneScreenWait = PhoneScreenSeconds;
+        if (side?.Native is TalkPhoneWindow open && PhoneUi.ScreenOf(GetWindow()).Layout != open.M.Screen.Layout) OpenAgain(window);
     }
 }

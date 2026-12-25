@@ -34,13 +34,15 @@ public sealed class ProfilesView : SmallWindow
 
     public const string Heading = "Settings profiles", Empty = "No profiles yet. Enter a name and save.", NoChoice = "Choose a profile first.",
         NoKeys = "Keys can be saved in the game only.", PutBack = "The display was put back.";
-    const int Columns = 2, Rows = SettingsProfiles.MaxProfiles / Columns, Cell = 144, Gap = 16;
+    const int Columns = 2, Rows = SettingsProfiles.MaxProfiles / Columns, Gap = 16;
     const int GridHeight = Rows * Cell + (Rows + 1) * Gap;
 
     public override int ReferenceWidth => 1700;
     public override int ReferenceHeight => TitleBar + Gap + GridHeight + 3 * Gap + 2 * Cell + NoteHeight + Gap + Edge;
     const int NoteHeight = 140;
     protected override string Title => Heading;
+    protected override int CellRows => Rows + 2;
+    protected override int Spare => NoteHeight - 80;
     public override int FieldLength => SettingsProfiles.MaxNameLength;
     protected override string FirstFocus => profiles.Count > 0 ? "profile 0" : "name";
 
@@ -59,7 +61,7 @@ public sealed class ProfilesView : SmallWindow
 
     protected override void Build()
     {
-        int cell = M.S(Cell), gap = M.Gap;
+        int cell = CellHeight, gap = M.Gap;
         var grid = Grid(Rows, cell);
         Parts.Add(new PhonePart { Name = "list", Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = grid });
         if (profiles.Count == 0)

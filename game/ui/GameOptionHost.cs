@@ -30,6 +30,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     {
         this.packs = packs;
         this.common = common;
+        OptionTooltips.Folder = GameOptions.StringLanguage;   // the hover texts of our rows follow the game's language
         table = packs.Exists("Xml", "table/graphicoption.xml")
             ? GraphicOptionTable.Parse(PackXml.Parse(packs.Read("Xml", "table/graphicoption.xml")))
             : new GraphicOptionTable();
@@ -146,6 +147,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
         }
         // a notice this save raises (a voice waits for a restart) stays over the reload: the new language's text at once
         common = new GameStrings(packs, GameOptionLocale.StringDirectory(language)).Common();
+        OptionTooltips.Folder = GameOptionLocale.StringDirectory(language);
         SwitchWhenBuilt(language);
         return LanguageSwitch.Now;
     }
@@ -401,6 +403,9 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// active joypad chosen by <see cref="Ms2Godot.Movement.PadPoll"/> so HUD icons and button reads always agree.</summary>
     public static int DetectPadKind(bool padFeature) => ShotPadKind != 0 ? ShotPadKind : Ms2Godot.Movement.PadPoll.DetectedKind(padFeature);
 
+    /// <summary><see cref="DetectPadKind"/> with the pad option not counted (<see cref="Ms2Godot.Movement.PadPoll.SearchKind"/>).</summary>
+    public static int SearchPadKind(bool padFeature) => ShotPadKind != 0 ? ShotPadKind : Ms2Godot.Movement.PadPoll.SearchKind(padFeature);
+
     /// <summary>GetInputDeviceName (@0x141900b70, uicommon.cpp:1398) now: the pad family the prompts show, else the mouse mode
     /// (<see cref="Ms2.Ui.PadKinds.InputDeviceName"/>).</summary>
     public static string InputDeviceName(Ms2.Formats.Pack.PackSet packs)
@@ -411,6 +416,13 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     /// <summary>A shot's pad (<c>--pad-shot</c>, a headless run has no pad): the pad kind every prompt reads, 0 = the connected pad.</summary>
     public static int ShotPadKind;
+
+    /// <summary>The HUD's opener of UIKeySettingSelectDialog, for a key reset on global data; the front end has none, and a
+    /// touch device resets to the keyboard's file.</summary>
+    public Action KeySettingSelectAsked;
+    public bool PicksKeyLayout => KeySettingSelectAsked != null && Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2
+        && Ms2.Ui.Hud.KeySettingSelectController.AsksByItself(IsFeatureEnabled(0xaf), TouchDisplay.Device);
+    public void OpenKeySettingSelect() => KeySettingSelectAsked?.Invoke();
 
     public void ResetMessageBox(string padArg, Func<int, string, bool> callback)
     {

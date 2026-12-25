@@ -15,7 +15,16 @@ public sealed class FieldProps
 {
     readonly ModelBuilder builder;
     readonly Dictionary<string, (ModelData md, KfAnimation anim)> byLlid = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<(ModelData, int, Color, Hold, int), ArrayMesh> meshes = new();
+    /// <summary>What was built of each model mesh (<see cref="Mesh"/>), few per mesh: one for each tint and hold it stands with. A
+    /// dictionary keyed by all of it makes the runtime compile the dictionary for that key while the field is built.</summary>
+    readonly Dictionary<ModelMesh, List<BuiltMesh>> meshes = new(ReferenceEqualityComparer.Instance);
+    sealed class BuiltMesh
+    {
+        public Color Color;
+        public Hold Hold;
+        public int Part;
+        public ArrayMesh Mesh;
+    }
     /// <summary>Where a mesh's material controllers are held: nowhere (running), at the load (a static entity), at time 0 (stopped).</summary>
     enum Hold { None, Load, Start }
     readonly Dictionary<KfAnimation, Godot.Animation> anims = new(ReferenceEqualityComparer.Instance);
@@ -464,15 +473,18 @@ public sealed class FieldProps
     /// <paramref name="part"/> a traced lamp's lit part kind (<see cref="TracedParts"/>), else 0.</summary>
     ArrayMesh Mesh(ModelData md, int mi, Color col, Hold hold, int part)
     {
-        if (hold == Hold.Load && !md.Meshes[mi].AnimatesMaterial) hold = Hold.None;
-        if (meshes.TryGetValue((md, mi, col, hold, part), out var mesh)) return mesh;
         var m = md.Meshes[mi];
-        mesh = builder.BuildMesh(m, skin: m.Skinned, instanceColor: true, fieldColor: col);
+        if (hold == Hold.Load && !m.AnimatesMaterial) hold = Hold.None;
+        if (!meshes.TryGetValue(m, out var built)) meshes[m] = built = new();
+        foreach (var b in built)
+            if (b.Hold == hold && b.Part == part && b.Color == col) return b.Mesh;
+        var mesh = builder.BuildMesh(m, skin: m.Skinned, instanceColor: true, fieldColor: col);
         if (hold == Hold.Load) ModelBuilder.Freeze(mesh, freezeAt);
         else if (hold == Hold.Start) ModelBuilder.SetStopped(mesh.SurfaceGetMaterial(0) as ShaderMaterial, m, true);
         if (part != 0)
             for (var sm = mesh.SurfaceGetMaterial(0) as ShaderMaterial; sm != null; sm = sm.NextPass as ShaderMaterial)
                 sm.SetShaderParameter(ShaderParam.RtLampPart, part);
-        return meshes[(md, mi, col, hold, part)] = mesh;
+        built.Add(new BuiltMesh { Color = col, Hold = hold, Part = part, Mesh = mesh });
+        return mesh;
     }
 }

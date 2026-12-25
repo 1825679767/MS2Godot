@@ -51,8 +51,13 @@ public class PackReadTests
                 var data = new byte[length];
                 rnd.NextBytes(data);
                 var expected = (byte[])encryptXor.Invoke(null, new object[] { version, data.Clone(), (uint)length, (uint)length })!;
+                var parts = (byte[])data.Clone();
                 PackSet.Xor(version, data);
                 Assert.That(data, Is.EqualTo(expected), $"{version}, {length} bytes");
+                Maple2.File.IO.Crypto.Keys.CipherKeys.GetXorKey(version, out var xorKey);
+                for (int at = 0, n; at < length; at += n)
+                    PackSet.XorAt(xorKey, parts.AsSpan(at, n = Math.Min(length - at, rnd.Next(1, 3000))), at, length);
+                Assert.That(parts, Is.EqualTo(expected), $"{version}, {length} bytes in parts");
             }
         }
         Assert.That(versions, Is.GreaterThan(0));
@@ -67,6 +72,40 @@ public class PackReadTests
         string entry = packs.List("Resource/Movie/Common").First(n => n.EndsWith(".usm", StringComparison.OrdinalIgnoreCase));
         var usm = packs.Read("Resource/Movie/Common", entry);
         Assert.That(System.Text.Encoding.ASCII.GetString(usm, 0, 4), Is.EqualTo("CRID"), entry);
+    }
+
+    /// <summary>A XORed entry's stream gives the bytes <see cref="PackSet.Read"/> gives from any place on, for any length: inside a
+    /// key's run, over its end, and over the last bytes that are no whole word.</summary>
+    [Test]
+    [GameData]
+    public void AMovieEntryReadsInPlaceFromAnywhere()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var random = new Random(7);
+        var tails = new HashSet<int>();
+        foreach (var archive in new[] { "Resource/Movie/Item", "Resource/Movie/Emotion", "Resource/Movie/Common" })
+            foreach (var entry in packs.List(archive).Where(n => n.EndsWith(".usm", StringComparison.OrdinalIgnoreCase)).Take(12))
+            {
+                using var s = packs.OpenRead(archive, entry);
+                Assert.That(s.CanSeek, Is.True, entry);
+                if (s.Length > 30 << 20) continue;
+                var whole = packs.Read(archive, entry);
+                Assert.That(s.Length, Is.EqualTo(whole.Length), entry);
+                tails.Add(whole.Length & 3);
+                for (int i = 0; i < 300; i++)
+                {
+                    int at = i % 3 == 0 ? Math.Max(0, whole.Length - random.Next(1, 40)) : random.Next(whole.Length);
+                    int n = Math.Min(whole.Length - at, random.Next(1, i % 2 == 0 ? 40 : 9000));
+                    var part = new byte[n];
+                    s.Position = at;
+                    s.ReadExactly(part);
+                    if (!part.AsSpan().SequenceEqual(whole.AsSpan(at, n))) Assert.Fail($"{entry}: {n} bytes at {at} of {whole.Length}");
+                }
+                s.Position = whole.Length;
+                Assert.That(s.ReadByte(), Is.EqualTo(-1), entry);
+            }
+        Assert.That(tails, Is.Not.Empty);
+        TestContext.Out.WriteLine("lengths past a whole word: " + string.Join(" ", tails.Order()));
     }
 
     /// <summary>Entry sizes a damaged or cut-off install can claim: every way to read the entry refuses it before it makes a

@@ -25,6 +25,19 @@ public class BoldWordsTests
         Assert.That(w.ReplaceBoldWords("$petCollectGroup:3$"), Is.EqualTo("<u><a href='event:petCollectGroup,3'><FONT color='#5c2b00'>group three</FONT></a></u>"));
     }
 
+    /// <summary>Lists ask for thousands of names, most without a word: such a text is given back itself.</summary>
+    [Test]
+    public void ATextWithoutAWordIsNotCopied()
+    {
+        var w = Words();
+        string name = new('a', 3), one = "3$ a";
+        Assert.That(w.ReplaceObjectWords(name), Is.SameAs(name));
+        Assert.That(w.ReplaceValueWords(name), Is.SameAs(name));
+        Assert.That((w.ReplaceObjectWords(null), w.ReplaceValueWords(null)), Is.EqualTo(("", "")));
+        Assert.That((w.ReplaceObjectWords(one), w.ReplaceValueWords(one)), Is.EqualTo((one, one)), "a sign alone is no word");
+        Assert.That(w.ReplaceObjectWords("a $npcName:5$"), Is.EqualTo("a npc five"));
+    }
+
     [Test]
     public void ZeroIdsAndUnknownWords()
     {

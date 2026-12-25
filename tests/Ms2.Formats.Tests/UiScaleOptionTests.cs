@@ -21,6 +21,20 @@ public class UiScaleOptionTests
         Assert.That(1440f * GameOption.Interface.MinScaleFor(5120, 1440), Is.GreaterThanOrEqualTo(1080f - 1e-3f));
     }
 
+    /// <summary>The character list's panel is as high as the design: a larger scale stops there, and the client's own is untouched.</summary>
+    [Test]
+    public void TheLobbysStageStaysAsHighAsTheDesign()
+    {
+        static float Lobby(float w, float h, int percent) =>
+            GameOption.Interface.ScaledViewportFactor(w, h, 1f, percent, GameOption.Interface.DesignHeight);
+        foreach (var (w, h) in new[] { (3120f, 1440f), (2400f, 1080f), (2560f, 1440f), (1920f, 1080f), (3840f, 2160f) })
+            Assert.That(h * Lobby(w, h, 150), Is.GreaterThanOrEqualTo(1080f - 1e-3f), $"{w}x{h}");
+        Assert.That(1440f * Lobby(3120, 1440, 150), Is.EqualTo(1080f).Within(1e-3f), "as large as the panel allows");
+        Assert.That(Lobby(2560, 1600, 130), Is.EqualTo(GameOption.Interface.ScaledViewportFactor(2560, 1600, 1f, 130)), "room enough: the player's scale");
+        foreach (var (w, h) in new[] { (1366f, 700f), (2560f, 1080f), (3440f, 1440f) })
+            Assert.That(Lobby(w, h, 100), Is.EqualTo(GameOption.Interface.ViewportFactor(w, 1f)), $"{w}x{h} at 100 %");
+    }
+
     [Test]
     public void ExperimentalScaleDefaultMatchesClientBitForBit()
     {

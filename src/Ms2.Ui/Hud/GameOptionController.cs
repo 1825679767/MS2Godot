@@ -603,7 +603,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     void SetRowTip(AsObject control, string tip)
     {
         if (string.IsNullOrEmpty(tip)) return;
-        Host.Set(control, "tooltipData", Host.Obj(("className", "export_common_tooltip_tooltipText"), ("id", tip),
+        Host.Set(control, "tooltipData", Host.Obj(("className", "export_common_tooltip_tooltipText"), ("id", OptionTooltips.Localize(tip)),
             ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
     }
 
@@ -1568,7 +1568,8 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     enum ClientItemKind { Heading, Separator, Check, Radio, Button, Unlabelled }
 
-    struct ClientItem
+    // a class: a list of a struct of our own has no precompiled code, its sort alone is some twenty methods to compile in the window's first frame
+    sealed class ClientItem
     {
         public ClientItemKind Kind;
         public object Obj;

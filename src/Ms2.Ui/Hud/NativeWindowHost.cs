@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -25,7 +26,7 @@ public interface INativeWindow
     void RightDown(double x, double y);
     void RightUp(double x, double y);
     /// <summary>Returns whether something under the mouse scrolls.</summary>
-    bool Wheel(double x, double y, int notches);
+    bool Wheel(double x, double y, int steps);
     /// <summary>The mouse went down beside the window.</summary>
     void PressedOutside();
 
@@ -100,6 +101,9 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual string SlotAt(double x, double y) => null;
     /// <summary>The title bar lies at a place of the window: the mouse is the move cursor there.</summary>
     protected virtual bool BarAt(double x, double y) => false;
+    /// <summary>What a finger finds at a place of the window: what a tap takes, what a drag scrolls, and which other clicks it has.
+    /// Null for a window made for fingers: it gets them as the mouse and finds its parts itself.</summary>
+    protected abstract WindowLook? Finds(double x, double y);
     /// <summary>A link of a text lies at a place of the window.</summary>
     protected virtual bool LinkAt(double x, double y) => false;
 
@@ -107,6 +111,10 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual uint CursorAt(double x, double y) => BarAt(x, y) ? CursorDelegate.Move : LinkAt(x, y) ? CursorDelegate.Interact : CursorDelegate.Hand;
     /// <summary>A press on the window brings it over the other dialogs.</summary>
     protected virtual bool RaisedByPress => true;
+    /// <summary>The seconds of a window that fades in and out where it stands; null for one that slides.</summary>
+    protected virtual (double Open, double Close)? FadeOnly => null;
+    /// <summary>The window is seen in full until it is gone; what it draws may fade by itself.</summary>
+    protected virtual bool FadesItself => false;
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -129,6 +137,19 @@ public abstract class NativeWindowHost : INativeWindowHost
     // ---- the objects on the stage
 
     protected T Make<T>(string cls) where T : AsObject => (T)rt.GetClass(cls).Construct();
+
+    /// <summary>A field for typed white text of a size in the window's clip. The size is the window's own: a field the text size option
+    /// makes larger would have its caret where the letters of 100 % end.</summary>
+    protected AsTextField TextInput(AsMovieClip e, string name, double size, int maxChars)
+    {
+        var f = Make<AsTextField>("flash.text.TextField");
+        (f.name, f.type, f.maxChars, f.HasChosenSize) = (name, "input", maxChars, true);
+        var format = Make<AsTextFormat>("flash.text.TextFormat");
+        (format.font, format.size, format.color, format.align) = ("$Font_SD_Neo_1", size, 0xffffffu, "left");
+        f.defaultTextFormat = format;
+        e.addChild(f);
+        return f;
+    }
 
     protected AsSprite Box(AsContainer parent, string name, double width, double height)
     {
@@ -217,6 +238,18 @@ public abstract class NativeWindowHost : INativeWindowHost
     // ---- the mouse
 
     protected (double X, double Y) At() => Entity.GlobalToLocal(Player.MouseX, Player.MouseY);
+
+    /// <summary>A window that is closing takes no finger, as it takes no mouse.</summary>
+    public WindowLook Look(double x, double y)
+    {
+        if (Entity == null || motion == Motion.Close) return default;
+        var (lx, ly) = Entity.GlobalToLocal(x, y);
+        if (Finds(lx, ly) is not { } look) return default;
+        // a row is told in the window's own units, a finger moves in the stage's
+        if (look.Row > 0) look = look with { Row = Math.Abs(Entity.LocalToGlobal(0, look.Row).Y - Entity.LocalToGlobal(0, 0).Y) };
+        // the window's own ground is a place on it too: only beside a window is the finger the mouse
+        return look.Spot == FingerSpot.Raw ? look with { Spot = FingerSpot.Plain } : look;
+    }
 
     /// <summary>The event is on the window: an event of the free stage, or under another window, has the stage as its target.
     /// A window that is closing takes none.</summary>
@@ -388,7 +421,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     enum Motion { None, Open, Close }
     const double OpenTime = 0.16, SettleTime = 0.08, CloseTime = 0.1, StartOffset = 25, TopOffset = 7, LongestStep = 0.05;
     Motion motion;
-    double motionTime, motionScale, startOffset, topOffset, restY;
+    double motionTime, motionScale, startOffset, topOffset, restY, openTime, settleTime, closeTime;
 
     /// <summary>Time has to pass for the window: it moves, or something in it counts.</summary>
     public bool Running => motion != Motion.None || window.Counting;
@@ -396,10 +429,13 @@ public abstract class NativeWindowHost : INativeWindowHost
     void StartMotion(bool open)
     {
         if (motion != Motion.None) StopMotion();
+        if (!open && Player.Focus is AsTextField) Player.SetFocus(null, null);     // the keys are the game's again
         bool snappy = Host?.Model.EffectiveWindowAnimation == WindowAnimationMode.Snappy;
         motionScale = snappy ? WindowMotionOptions.SnappyDurationScale : 1;
         startOffset = StartOffset * (snappy ? WindowMotionOptions.SnappyStartOffsetScale : 1);
         topOffset = TopOffset * (snappy ? WindowMotionOptions.SnappyTopOffsetScale : 1);
+        (openTime, settleTime, closeTime) = (OpenTime, SettleTime, CloseTime);
+        if (FadeOnly is { } fade) (startOffset, topOffset, openTime, settleTime, closeTime) = (0, 0, fade.Open, 0, fade.Close);
         motion = open ? Motion.Open : Motion.Close;
         motionTime = 0;
         restY = Entity.y;
@@ -418,6 +454,19 @@ public abstract class NativeWindowHost : INativeWindowHost
         Entity.alpha = 1;
     }
 
+    /// <summary>Where the window stands without its motion.</summary>
+    protected (double X, double Y) Rest
+    {
+        get => (Entity.x, motion == Motion.None ? Entity.y : restY);
+        set
+        {
+            double moved = value.Y - Rest.Y;
+            Entity.x = value.X;
+            Entity.y += moved;
+            restY = value.Y;
+        }
+    }
+
     static double EaseOut(double t) => 1 - (1 - t) * (1 - t);
 
     void Step(double dt)
@@ -426,10 +475,10 @@ public abstract class NativeWindowHost : INativeWindowHost
         double t = motionTime / motionScale;
         if (motion == Motion.Close)
         {
-            if (t < CloseTime)
+            if (t < closeTime)
             {
-                double k = EaseOut(t / CloseTime);
-                Entity.alpha = 1 - k;
+                double k = EaseOut(t / closeTime);
+                Entity.alpha = FadesItself ? 1 : 1 - k;
                 Entity.y = restY + startOffset * k;
                 return;
             }
@@ -438,16 +487,16 @@ public abstract class NativeWindowHost : INativeWindowHost
             Entity.y = restY;
             Send("OnEndClose");
         }
-        else if (t < OpenTime)
+        else if (t < openTime)
         {
-            double k = EaseOut(t / OpenTime);
+            double k = EaseOut(t / openTime);
             Entity.alpha = k;
             Entity.y = restY + startOffset - (startOffset + topOffset) * k;
         }
-        else if (t < OpenTime + SettleTime)
+        else if (t < openTime + settleTime)
         {
             Entity.alpha = 1;
-            Entity.y = restY - topOffset * (1 - EaseOut((t - OpenTime) / SettleTime));
+            Entity.y = restY - topOffset * (1 - EaseOut((t - openTime) / settleTime));
         }
         else StopMotion();
     }

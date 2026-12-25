@@ -205,4 +205,12 @@ public class PvpPacketTests {
         Assert.That(PvpMessage.Read(r, ProtocolProfile.Gms2), Is.EqualTo(new PvpRankRow(1234567890123, -50, 2, 3, 0)));
         Assert.That(r.Available, Is.EqualTo(0));
     }
+
+    /// <summary>The length of a player's survival tail (Unk_PvpEntryBlock::OnMessage 0x76 of the global client); the Korean client does not know the mode.</summary>
+    [Test]
+    public void TheTailLengthIsTheGlobalClientsAlone() {
+        static ByteReader Packet() => R(w => { w.WriteByte(0x76); w.WriteLong(1234567890123); w.WriteInt(3); });
+        Assert.That(PvpMessage.Read(Packet(), ProtocolProfile.Gms2), Is.EqualTo(new PvpTailCount(1234567890123, 3)));
+        Assert.That(PvpMessage.Read(Packet()), Is.EqualTo(new PvpOther(0x76)));
+    }
 }

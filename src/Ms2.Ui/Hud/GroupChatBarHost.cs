@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Ms2.Avm2;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -43,6 +44,9 @@ public sealed class GroupChatBarHost : NativeWindowHost, IGroupBarView
         (Bar.Width, GroupChatBar.Height, Bar.Width, GroupChatBar.GripHeight);
 
     protected override bool BarAt(double x, double y) => Bar.HitTest(x, y).Part == GroupBarPart.Grip;
+
+    protected override WindowLook? Finds(double x, double y) =>
+        new(Bar.HitTest(x, y).Part is GroupBarPart.Window or GroupBarPart.New ? FingerHit.Target : FingerHit.None, FingerSpot.Plain);
 
     void OnHover(GroupBarHit from, GroupBarHit to)
     {

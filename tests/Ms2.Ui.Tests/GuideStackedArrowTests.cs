@@ -1,4 +1,5 @@
 using System.Numerics;
+using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
@@ -134,7 +135,7 @@ public class GuideStackedArrowTests
 
     sealed class FakeMenu : GuideDialog
     {
-        public override string TypeName => "FakeMenu";
+        public override string TypeName => "GameMenuDialog";
         public override bool Hidden => false;
         public override GuideNode Root { get; } = new FakeNode(0, 0, new()
         {
@@ -180,5 +181,138 @@ public class GuideStackedArrowTests
         Assert.That(c.ArrowPosition(10740), Is.EqualTo((280d, 200d)));
         c.ReleaseArrow(10382); c.ReleaseArrow(10740);
         Assert.That(c.DrawnArrowCount, Is.EqualTo(0));
+    }
+
+    static GuideDialogArrow EntryArrow(int id, string entry, int text) =>
+        new(id, new Vector3(-80, 23, 0), 1, 0, text, 0, "GameMenuDialog", -1, new[] { "m_menus", entry, "m_button" }, Array.Empty<string>(), "", 0);
+
+    /// <summary>Text, direction and place of every arrow the movie shows.</summary>
+    static string Shown(GuideEventController c, UiHost h)
+    {
+        c.Process();
+        var panel = (AsContainer)((AsContainer)h.Entity).Children.First(k => string.IsNullOrEmpty(k.InstanceName));
+        return string.Join(" | ", panel.Children.Where(k => Rt.ToBoolean(h.Get(k, "visible"))).Select(k =>
+            $"{string.Concat(Texts(k))} @{Math.Round(Rt.ToNumber(h.Get(k, "x")))},{Math.Round(Rt.ToNumber(h.Get(k, "y")))}"));
+        static IEnumerable<string> Texts(AsDisplayObject o) =>
+            o is AsTextField t ? [t.Text] : o is AsContainer k ? k.Children.SelectMany(Texts) : [];
+    }
+
+    /// <summary>A phone's layout folds the menu into one icon. Every arrow to one of its entries would lie at that icon: one shows,
+    /// and it says to open the menu. With the menu open the entries' own arrows show one after the other.</summary>
+    [Test]
+    [GameData]
+    public void OneMenuArrowShowsOnAPhone()
+    {
+        var (c, h) = LoadedPane();
+        c.Strings = GuideStrings.Parse(packsBySet.Value, "en");
+        c.DialogOfName = n => n == "GameMenuDialog" ? new FakeMenu() : null;
+        string own = c.GetGuideText(6), open = c.GetGuideText(600) is { Length: > 0 } click ? click : c.GetGuideText(5);
+        Assert.That(open, Is.Not.Empty);
+        Assert.That(open, Is.Not.EqualTo(own));
+
+        c.AddArrow(EntryArrow(1, "fame", 6));
+        c.AddArrow(MenuArrow(2, "contentsgroup"));
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((220d, 223d)), "no phone: both, at their own places");
+        Assert.That(c.ArrowPosition(2), Is.EqualTo((80d, 100d)));
+        string pc = Shown(c, h);
+        Assert.That(pc.Split(" | "), Has.Length.EqualTo(2), pc);
+
+        (double X, double Y)? icon = (40, 900);
+        c.FoldedMenuPos = () => icon;
+        c.OneMenuArrow = () => true;
+        string folded = Shown(c, h);
+        Assert.That(folded.Split(" | "), Has.Length.EqualTo(1), folded);
+        Assert.That(folded, Does.StartWith(open), "the next step is to open the menu");
+        Assert.That(c.ArrowPosition(2), Is.EqualTo((40d, 900d)), "at the icon, without the offset from an entry's corner");
+        Assert.That(c.ArrowPosition(1), Is.Null);
+
+        c.FoldedMenuWords = () => "Tap menu";
+        icon = null; Shown(c, h); icon = (40, 900);
+        Assert.That(Shown(c, h), Does.StartWith("Tap menu"), "a phone's own words");
+        c.FoldedMenuWords = () => "";
+        icon = null; Shown(c, h); icon = (40, 900);
+
+        c.ReleaseArrow(2);
+        Assert.That(Shown(c, h), Does.StartWith(open), "the entry's arrow stands alone: first the menu has to open");
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((40d, 900d)));
+
+        c.AddArrow(MenuArrow(2, "contentsgroup"));
+        icon = null;
+        Assert.That(c.ArrowPosition(2), Is.EqualTo((80d, 100d)), "the menu is open: its group first");
+        Assert.That(c.ArrowPosition(1), Is.Null);
+        c.ReleaseArrow(2);
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((220d, 223d)), "then the entry");
+        Assert.That(Shown(c, h), Does.StartWith(own), "with its own words");
+
+        (double, double, double, double)? list = (200, 100, 130, 300);
+        c.OpenMenuList = () => list;
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((220d, 223d)), "an arrow to a row of the open list stays");
+        c.AddArrow(MenuArrow(2, "contentsgroup"));
+        Assert.That(Shown(c, h), Is.Empty, "one to another icon would lie on the rows: it waits");
+        Assert.That(c.ArrowPosition(2), Is.Null);
+        list = null;
+        Assert.That(c.ArrowPosition(2), Is.EqualTo((80d, 100d)), "the list is closed");
+        c.FoldedMenuWords = () => "Tap menu";
+        c.ReleaseArrow(2);
+        Assert.That(Shown(c, h), Does.StartWith(own), "an entry says what it is");
+        c.AddArrow(MenuArrow(2, "contentsgroup"));
+        Assert.That(Shown(c, h), Does.StartWith("Tap menu"), "a group of the open menu is not asked for with a mouse");
+        c.OneMenuArrow = null;
+        c.FoldedMenuPos = null;
+        Assert.That(Shown(c, h), Is.EqualTo(pc), "back on the PC layout both stand as before");
+    }
+
+    /// <summary>An arrow whose group is not there gives way to one that points at something.</summary>
+    [Test]
+    [GameData]
+    public void AMenuArrowWithoutAPlaceDoesNotHoldTheNext()
+    {
+        var (c, _) = LoadedPane();
+        c.DialogOfName = n => n == "GameMenuDialog" ? new FakeMenu() : null;
+        c.OneMenuArrow = () => true;
+        c.AddArrow(MenuArrow(1, "nosuchgroup"));
+        c.AddArrow(EntryArrow(2, "fame", 6));
+        c.AddArrow(EntryArrow(3, "fame", 5));
+        Assert.That(c.ArrowPosition(1), Is.Null);
+        Assert.That(c.ArrowPosition(2), Is.EqualTo((220d, 223d)));
+        Assert.That(c.ArrowPosition(3), Is.Null, "the one that came first");
+    }
+
+    /// <summary>What a phone's layout puts away takes its arrow with it.</summary>
+    [Test]
+    [GameData]
+    public void AnArrowPointsAtWhatAPhoneShows()
+    {
+        var (c, _) = LoadedPane();
+        var menu = new FakeMenu();
+        c.DialogOfName = _ => menu;
+        c.AddArrow(new GuideDialogArrow(1, default, 2, 1, 5, 0, "UpperHudDialog", -1, new[] { "m_menus", "contentsgroup" }, Array.Empty<string>(), "", 0));
+        c.AddArrow(new GuideDialogArrow(2, new(10, 5, 0), 2, 1, 6, 0, "MainPlayerInfo", -1, Array.Empty<string>(), Array.Empty<string>(), "myInfoSkillID", 7));
+        c.SkillQuickSlot = _ => 2;
+        var (own, ownSlot) = (c.ArrowPosition(1), c.ArrowPosition(2));
+        Assert.That(own, Is.EqualTo((100d, 100d)));
+        Assert.That(ownSlot, Is.Not.Null);
+
+        string asked = null;
+        c.TargetAway = a => { asked = a.DialogName; return a.DialogName == "UpperHudDialog"; };
+        Assert.That(c.ArrowPosition(1), Is.Null, asked);
+        c.TargetAway = _ => false;
+        Assert.That((c.ArrowPosition(1), c.ArrowPosition(2)), Is.EqualTo((own, ownSlot)));
+    }
+
+    /// <summary>Choosing runs every frame a guide is up: it leaves nothing behind.</summary>
+    [Test]
+    [GameData]
+    public void ChoosingTheMenuArrowAllocatesNothing()
+    {
+        var (c, _) = LoadedPane();
+        var menu = new FakeMenu();
+        c.DialogOfName = _ => menu;
+        c.FoldedMenuPos = () => (40, 900);
+        c.OneMenuArrow = () => true;
+        c.AddArrow(EntryArrow(1, "fame", 6));
+        c.AddArrow(MenuArrow(2, "contentsgroup"));
+        c.ArrowPosition(1);
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) c.ArrowPosition(2); }), Is.Zero);
     }
 }

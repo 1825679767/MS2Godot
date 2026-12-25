@@ -130,7 +130,7 @@ public sealed class DtEventDialogController : UiController
     /// <summary>The reward item made with the step's rank and count and bound as an item slot; the binding name, "" for an unknown item.</summary>
     string Bind(DtRewardStep step)
     {
-        var made = Item.Create(Model.Tables.Items, (int)step.D, (int)step.F);
+        var made = Item.CreatePlain(Model.Tables.Items, (int)step.D, (int)step.F);
         if (made == null) return "";
         made.SetCountClamped((int)step.E);
         string bind = string.Create(CultureInfo.InvariantCulture, $"{TypeName}_{binds.Count + 1}");

@@ -19,47 +19,58 @@ sealed record PhoneSet(PhoneMetrics Metrics, PhoneArt Art, PhoneInk Ink)
 
 /// <summary>
 /// The one place that says whether a window opens in its layout for a phone, and gives what every such window needs. The frames and
-/// icons are made once for a size of the parts, at the first open of a phone window and not in the field load, which must stay small;
-/// then they stay: no window makes its own.
+/// icons are made once for a size of the parts, on workers some frames after the first field is in (<see cref="Prepare"/>), so that
+/// the field load stays small and no open waits; then they stay: no window makes its own.
 /// Main thread.
 /// </summary>
 static class PhoneUi
 {
-    /// <summary>The client's pictures that the windows with a phone layout show, a row for each window.</summary>
-    static readonly string[][] Windows = { PhoneBagWindow.Pictures, PhoneQuestWindow.Pictures, TalkPhoneWindow.Icons.ToArray() };
+    /// <summary>The windows with a phone layout, a row for each: the width it needs at the reference height and the client's pictures
+    /// it shows.</summary>
+    static readonly (int Width, string[] Pictures)[] Windows =
+    {
+        (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
+        (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
+        (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
+    };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
     static readonly Dictionary<double, (PhoneArt Art, PhoneInk Ink)> ready = new();
-    /// <summary>Whether the pictures of any size are made or being made. For the check.</summary>
+    /// <summary>Whether the pictures of any size are made or being made, and whether a worker still makes some. For the check.</summary>
     internal static bool Made => started.Count > 0 || ready.Count > 0;
+    internal static bool Working => started.Values.Any(t => !t.IsCompleted);
     static PhoneScreen screen;
     static UiAssets source;
 
     /// <summary>Whether a window that opens now takes its phone layout ([touch] touch_windows), which none does with
-    /// "Original windows" on. One that is open keeps its own.</summary>
+    /// "Original windows" on. One that is open keeps its own. The screen is measured only where that decides: on a PC the display
+    /// server gives the density after its picture is out, a whole frame of waiting at each window and message box.</summary>
     public static bool Chosen(Window window)
     {
-        var size = ScreenMode.PixelSize(window);
-        return TouchOptions.PhoneWindows(Settings.TouchWindows, TouchScreen.Device, Math.Min(size.X, size.Y), Density(window), Settings.OriginalInventory);
+        var (mode, device) = (Settings.TouchWindows, TouchDisplay.Device);
+        return WindowFit.OwnLayout(mode, device, WindowFit.BySize(mode, device) ? TouchDisplay.Read(window).ShortSideMm : 0, Settings.OriginalInventory);
     }
-
-    /// <summary>The density in the pixels the windows are laid out in, which are larger than the screen's while the content is stretched.</summary>
-    static double Density(Window window) => TouchScreen.Dpi / Stretch(window);
-
-    static double Stretch(Window window) => Math.Max(0.01, window.GetFinalTransform().Scale.X);
 
     /// <summary>The screen as the phone windows see it. A monitor counts as a tablet at least (<see cref="TouchLayout.ShortSideMm"/>).</summary>
     public static PhoneScreen ScreenOf(Window window)
     {
         var size = ScreenMode.PixelSize(window);
-        var insets = TouchScreen.Insets / (float)Stretch(window);
-        double dpi = Math.Max(Density(window), Math.Min(size.X, size.Y) * 25.4 / TouchLayout.ShortSideMm);
+        var (_, density, insets) = TouchDisplay.Read(window);
+        double dpi = Math.Max(density, Math.Min(size.X, size.Y) * 25.4 / TouchLayout.ShortSideMm);
         return new PhoneScreen(size.X, size.Y, dpi, (int)MathF.Ceiling(insets.X), (int)MathF.Ceiling(insets.Y),
             (int)MathF.Ceiling(insets.Z), (int)MathF.Ceiling(insets.W));
     }
 
     /// <summary>The sizes of a window that needs <paramref name="width"/> at the reference height, on the screen as it is now.</summary>
     public static PhoneMetrics MetricsFor(Window window, int width) => new(ScreenOf(window), width, Settings.TextSize / 100.0);
+
+    /// <summary>Starts the pictures of every phone window on workers, when these windows are the chosen ones. What is chosen or
+    /// changes later (the option, the text size, the screen) is made at the next open.</summary>
+    public static void Prepare(UiAssets assets, Window window)
+    {
+        if (assets == null || !Chosen(window)) return;
+        foreach (var (width, _) in Windows) Begin(assets, MetricsFor(window, width));
+    }
 
     static void Begin(UiAssets assets, PhoneMetrics m)
     {
@@ -71,8 +82,11 @@ static class PhoneUi
             (source, screen) = (assets, m.Screen);
         }
         if (!ready.ContainsKey(m.K) && !started.ContainsKey(m.K))
-            started[m.K] = PhoneArt.Start(assets, m, Windows.SelectMany(w => w).Distinct());
+            started[m.K] = PhoneArt.Start(assets, m, Windows.SelectMany(w => w.Pictures).Distinct());
     }
+
+    /// <summary>Starts making what a window that opens soon is made of, on a worker.</summary>
+    public static void Start(UiAssets assets, Window window, int width) => Begin(assets, MetricsFor(window, width));
 
     /// <summary>What a window that opens now is made of; null when the player's UI packs lack a part, then the desktop's window opens.</summary>
     /// <param name="width">The width it needs between the safe edges at the reference height (<see cref="PhoneMetrics"/>).</param>

@@ -28,7 +28,7 @@ public sealed class PhoneBagHost : PhoneWindowHost
         window.CloseAsked = () => Send("onCloseDialog");
         window.SearchFocus = Focus;
         window.WindowFocus = on => Player.SetFocus(on ? Entity : null, null);
-        window.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
+        window.SearchTextSet = text => { if (Search != null && Search.text != text) { Search.text = text; Search.setSelection(text.Length, text.Length); } };
         controller.Native = window;
     }
 
@@ -40,33 +40,17 @@ public sealed class PhoneBagHost : PhoneWindowHost
 
     protected override void Built(AsMovieClip e)
     {
-        var f = Search = Make<AsTextField>("flash.text.TextField");
-        f.name = "m_inputSearch";
-        f.type = "input";
-        f.maxChars = BagWindow.SearchMaxChars;
-        var format = Make<AsTextFormat>("flash.text.TextFormat");
-        format.font = "$Font_SD_Neo_1"; format.size = Window.SearchTextSize; format.color = PhoneKit.White; format.align = "left";
-        f.defaultTextFormat = format;
+        var f = Search = TextInput(e, "m_inputSearch", Window.SearchTextSize, BagWindow.SearchMaxChars);
         f.visible = false;
-        e.addChild(f);
         Listen(f, "change", _ => { Window.SearchChanged(f.text); controller.OnSearchTextChanged(); });
         Listen(f, "focusIn", _ => Window.SearchFocusChanged(true));
         Listen(f, "focusOut", _ => { f.visible = false; Window.SearchFocusChanged(false); });
         Window.Start();
     }
 
-    /// <summary>The field's text has the window's size in pixels, whatever the stage's scale is.</summary>
     protected override void Placed(double x, double y, double scale)
     {
-        if (Search == null) return;
-        const double Margin = 2;   // of a text field around its text
-        var box = Window.SearchTextBox;
-        double line = Window.SearchTextSize * 1.25;
-        Search.scaleX = Search.scaleY = 1 / scale;
-        Search.x = (box.X - Margin - x) / scale;
-        Search.y = (box.Y + (box.H - line) / 2 - Margin - y) / scale;
-        Search.width = box.W / scale;
-        Search.height = (line + 2 * Margin) / scale;
+        if (Search != null) PlaceField(Search, Window.SearchTextBox, Window.SearchTextSize);
     }
 
     protected override long ItemIn(string binding) => controller.FindSlotItem(binding)?.Uid ?? 0;

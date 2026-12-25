@@ -153,35 +153,47 @@ public partial class MouseMove : Node
     /// itself, also for a control that appears under a still cursor: no walk of the scene. Only a press elsewhere, a touch tap with no
     /// motion before it, hit-tests the controls at the point. A loaded field holds about 26,000 nodes and that walk took 5 to 25 ms.
     /// </summary>
-    public static bool ControlTakesMouse(Viewport vp, Vector2 at)
+    public static bool ControlTakesMouse(Viewport vp, Vector2 at) => ControlAt(vp, at) != null;
+
+    /// <summary>That control, or null.</summary>
+    public static Control ControlAt(Viewport vp, Vector2 at)
     {
         LastWalkNodes = 0;
-        if ((lastMotion - at).LengthSquared() < 0.25f) return ControlTakesMouse(vp);
+        if ((lastMotion - at).LengthSquared() < 0.25f) return vp.GuiGetHoveredControl() is { MouseFilter: not Control.MouseFilterEnum.Ignore } hovered ? hovered : null;
         for (int i = vp.GetChildCount() - 1; i >= 0; i--)
-            if (HitControl(vp.GetChild(i), at)) return true;
-        return false;
+            if (HitControl(vp.GetChild(i), at) is { } hit) return hit;
+        return null;
     }
 
     /// <summary>The tap's hit test: a visible Control with a mouse filter other than Ignore holds the point. A hidden or clipping
     /// control hides its children as the GUI does. Windows and sub-viewports (an avatar preview's SubViewport) are other viewports,
     /// with their own coordinates, and are not searched. A view of the UI movie is not searched either: the sampled flag
     /// (<see cref="Ui.As3View.AnyMouseOverUi"/>) covers it, and the Controls it builds (text fields, masks) are MouseFilter Ignore.</summary>
-    static bool HitControl(Node n, Vector2 at)
+    static Control HitControl(Node n, Vector2 at)
     {
-        if (n is Viewport or Ui.As3View) return false;
+        if (n is Viewport or Ui.As3View) return null;
         LastWalkNodes++;
-        if (n is CanvasItem { Visible: false }) return false;
-        if (n is CanvasLayer { Visible: false }) return false;
+        if (n is CanvasItem { Visible: false }) return null;
+        if (n is CanvasLayer { Visible: false }) return null;
         if (n is Control c)
         {
             var local = c.GetGlobalTransformWithCanvas().AffineInverse() * at;
             bool inside = new Rect2(Vector2.Zero, c.Size).HasPoint(local);
-            if (inside && c.MouseFilter != Control.MouseFilterEnum.Ignore) return true;
-            if (c.ClipContents && !inside) return false;
+            if (inside && c.MouseFilter != Control.MouseFilterEnum.Ignore) return c;
+            if (c.ClipContents && !inside) return null;
         }
         for (int i = n.GetChildCount() - 1; i >= 0; i--)
-            if (HitControl(n.GetChild(i), at)) return true;
-        return false;
+            if (HitControl(n.GetChild(i), at) is { } hit) return hit;
+        return null;
+    }
+
+    /// <summary>A finger on it opens its list. The engine closes an open list on any press beside it, and the mouse that stands for the
+    /// finger comes after the touch: that press must not be sent. With a list open already it is, for that is what closes it.</summary>
+    public static bool FingerOpensList(Viewport vp, Control c)
+    {
+        if (c is not (OptionButton or MenuButton)) return false;
+        foreach (var w in vp.GetEmbeddedSubwindows()) if (w is Popup { Visible: true }) return false;
+        return true;
     }
 
     /// <summary>CMouseController::IsCursorInWindow (@0x140ad3dd0, mousecontroller.cpp:929-943): 0 to the width and height, both ends in.</summary>
@@ -477,7 +489,8 @@ public partial class MouseMove : Node
             Ms2.Ui.LivePortal portal => Ms2.Ui.MouseInteract.PortalHint(t, portal.Type, portal.TargetMap),
             Ms2.Ui.LiveInteractObject obj => Ms2.Ui.MouseInteract.ObjectHint(t, obj.RowId),
             World.FieldNpcs.Placed npc => npc.Row == null ? ""
-                : Ms2.Ui.MouseInteract.NpcHint(t, npc.Row.Id, Net.LiveSession.Instance is { } hl && hl.NpcHoldable(npc.ObjectId)),
+                : Ms2.Ui.MouseInteract.NpcHint(t, npc.Row.Id, Net.LiveSession.Instance is { } hl && hl.NpcHoldable(npc.ObjectId),
+                    npc.MaidUid != 0 ? Net.LiveSession.Instance?.Maids.Find(npc.MaidUid) : null),
             _ => Ms2.Ui.MouseInteract.FixedHint(t, p),
         };
     }

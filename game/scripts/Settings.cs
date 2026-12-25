@@ -13,7 +13,10 @@ public static class Settings
     public const string UserConfig = "user://settings.cfg";
     public const string DownloadedNifXml = "user://nifxml/nif.xml";
 
-    public static string DataDir => Get("MS2_DATA", "data") ?? AndroidDefault("Data");
+    /// <summary>The game files this run plays with: a server's own folder (<see cref="RunFiles"/>), else the common one.</summary>
+    public static string DataDir => RunFiles.Folder ?? CommonDataDir;
+    /// <summary>The game files of every start and of every server without its own.</summary>
+    public static string CommonDataDir => Get("MS2_DATA", "data") ?? AndroidDefault("Data");
     public static string NifXml => nifXml ??= ResolveNifXml();
 
     static string nifXml;
@@ -110,15 +113,16 @@ public static class Settings
     public static bool Ready => DataProblem(DataDir) == null && NifProblem(NifXml) == null;
 
     /// <summary>Null when the folder looks like a client Data folder, else what is missing.</summary>
-    public static string DataProblem(string dir)
+    public static string DataProblem(string dir) => Ms2.Ui.Launch.GameFolder.Problem(dir) is { } key ? Ms2.Ui.Launch.LaunchText.Of(key) : null;
+
+    /// <summary>The choice of a client's Data folder, for the setup screen and for a server's own files: the platform's own dialog where it
+    /// has one, Godot's otherwise. Android's gives no path a file can be opened by, so Godot's shows the app's own folder there.</summary>
+    internal static FileDialog DataFolderDialog()
     {
-        if (string.IsNullOrEmpty(dir)) return "No folder chosen.";
-        if (!System.IO.Directory.Exists(dir)) return "The folder does not exist.";
-        if (Ms2.Formats.Pack.PackSet.ResolveFile(dir, "Xml.m2d") == null) return "Xml.m2d is not in this folder. Choose the client's Data folder.";
-        var model = Ms2.Formats.Pack.PackSet.ResolveDirectory(dir, "Resource/Model");
-        if (model == null || System.IO.Directory.GetFiles(model, "*.m2d", new System.IO.EnumerationOptions { MatchCasing = System.IO.MatchCasing.CaseInsensitive }).Length == 0)
-            return "Resource/Model has no .m2d packs.";
-        return null;
+        var d = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "Client Data folder" };
+        if (OperatingSystem.IsAndroid()) d.UseNativeDialog = false;
+        if (AndroidFilesDir() is { } dir) d.CurrentDir = dir;
+        return d;
     }
 
     public static string NifProblem(string file)
@@ -188,8 +192,9 @@ public static class Settings
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
     /// <summary>
-    /// The options row "Original windows": the next open of the bag, the character window and the npc talk and the next item tooltip
-    /// run the original's movie instead of the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// The options row "Original windows": the next open of the bag, the character window, the skill book, the shop, the storage,
+    /// the quest journal and the npc talk and the next item tooltip run the original's movie instead of the ones drawn without it; the chat, the minimap, the own buffs,
+    /// the target bar and the message boxes change at once (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
     /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory
@@ -1642,6 +1647,26 @@ public static class Settings
     }
     static bool? nightMode;
 
+    /// <summary>Port extension, the Sound tab's loud sound limiter: a hard limiter last on the Master bus
+    /// (<see cref="Ms2Godot.MasterLimiter"/>) that turns down only the peaks that would clip when many sounds add up. On by default;
+    /// [render] master_limiter=false or MS2_MASTER_LIMITER=0 turns it off (the raw mix of the original).</summary>
+    public static bool MasterLimiter
+    {
+        get => masterLimiter ??= RenderFlag(Ms2.Formats.Options.MasterLimiterOptions.Key, true);
+        set => masterLimiter = value;
+    }
+    static bool? masterLimiter;
+
+    /// <summary>Port extension, the Sound tab's softer low volume steps (<see cref="Ms2.Formats.Options.SoundCurve"/>): the volume
+    /// steps 0 to 10 play on a curve whose low steps are quieter. Off by default (the original's straight line);
+    /// [render] soft_volume_steps=true or MS2_SOFT_VOLUME_STEPS=1 turns it on.</summary>
+    public static bool SoftVolumeSteps
+    {
+        get => softVolumeSteps ??= RenderFlag(Ms2.Formats.Options.SoundCurve.Key, false);
+        set => softVolumeSteps = value;
+    }
+    static bool? softVolumeSteps;
+
     /// <summary>Port extension, the Sound tab's shorter pause between songs: a field cue's long silent segment
     /// (<see cref="Ms2.Audio.MusicLongPause"/>) is passed over, so the song starts again after its own end
     /// (<see cref="FieldAudio"/> reads it every frame). Off by default (the client's 33 to 40 s of silence);
@@ -1939,6 +1964,8 @@ public static class Settings
         "bg_volume" => "MS2_BG_VOLUME",
         "combat_volume" => "MS2_COMBAT_VOLUME",
         "night_mode" => "MS2_NIGHT_MODE",
+        "master_limiter" => "MS2_MASTER_LIMITER",
+        "soft_volume_steps" => "MS2_SOFT_VOLUME_STEPS",
         "music_short_pause" => "MS2_MUSIC_SHORT_PAUSE",
         "other_volume" => "MS2_OTHER_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
@@ -2144,6 +2171,8 @@ public static class Settings
         bgVolume = null;
         combatVolume = null;
         nightMode = null;
+        masterLimiter = null;
+        softVolumeSteps = null;
         musicShortPause = null;
         headphoneSpatialAudio = null;
         otherVolume = null;
@@ -2246,6 +2275,8 @@ public static class Settings
         global::Ms2Godot.HdrOutput.Apply();
         SoundBuses.ApplyCombatVolume();
         global::Ms2Godot.NightMode.Apply();
+        global::Ms2Godot.MasterLimiter.Apply();
+        SoundBuses.ApplySoftVolumeSteps();
         ScreenMode.ApplyUiNativeRes();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
@@ -2862,7 +2893,8 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
 
-    /// <summary>When windows open in their layout for a phone ([touch] touch_windows): auto (a phone), on or off (PhoneUi.Chosen).</summary>
+    /// <summary>The windows' form for fingers ([touch] touch_windows): auto (by the device and its screen), on (as on a phone) or
+    /// off (as on a PC). A window reads it when it opens.</summary>
     public static Ms2.Formats.Options.TouchOptions.Mode TouchWindows
     {
         get => touchWindows ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_windows"));
@@ -2901,6 +2933,32 @@ public static class Settings
         set { touchMenuSide = value; TouchRevision++; }
     }
     static Ms2.Formats.Options.TouchOptions.MenuSide? touchMenuSide;
+
+    /// <summary>The quest tracker and the party frames as one small panel ([touch] touch_compact): 0 on a phone, 1 always, 2 never.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchCompact
+    {
+        get => touchCompact ??= (Ms2.Formats.Options.TouchOptions.Mode)TouchNumber("touch_compact", 0, 0, 2);
+        set { touchCompact = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchCompact;
+
+    /// <summary>What the player left open in the small panel: the quest list and a mission's goals ([touch] compact_quests_open,
+    /// compact_mission_open in user://settings.cfg).</summary>
+    public static (bool List, bool Goals) ReadCompactPanel()
+    {
+        var cfg = new ConfigFile();
+        if (!SettingsFile.Read(cfg, UserConfig)) return (false, false);
+        return (cfg.GetValue("touch", "compact_quests_open", false).AsBool(), cfg.GetValue("touch", "compact_mission_open", false).AsBool());
+    }
+
+    public static void SaveCompactPanel(bool list, bool goals)
+    {
+        var file = SettingsFile.Open();
+        file.Config.SetValue("touch", "compact_quests_open", list);
+        file.Config.SetValue("touch", "compact_mission_open", goals);
+        var err = file.Save();
+        if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} compact panel not saved ({err})");
+    }
 
     /// <summary>The skill page stays after a cast instead of going back to the first ([touch] touch_keep_page).</summary>
     public static bool TouchKeepPage
@@ -3007,6 +3065,7 @@ public static class Settings
         touchChainPlace = null;
         touchLeftHanded = null;
         touchMenuSide = null;
+        touchCompact = null;
         touchKeepPage = null;
         touchCompactControls = null;
         touchFade = null;

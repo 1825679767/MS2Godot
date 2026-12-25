@@ -1,6 +1,7 @@
 using System.Reflection;
 using Godot;
 using Ms2.Avm2;
+using Ms2.Formats.Options;
 using Ms2Godot.Ui;
 
 namespace Ms2Godot.Tests;
@@ -31,6 +32,7 @@ public partial class ExpBarMaskDriver : Node
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     const long Exp = 252_508_058;
     int stage, wait, before;
+    bool asked, original;
     readonly ulong startMs = Time.GetTicksMsec();
 
     static int Rect2iErrors()
@@ -69,6 +71,7 @@ public partial class ExpBarMaskDriver : Node
     void Finish(bool ok, string what)
     {
         if (AxisRectCases() is { } bad) { ok = false; what += "; " + bad; }
+        if (asked) Settings.OriginalInventory = original;
         GD.Print($"exp bar mask: {(ok ? "ok" : "FAIL")} {what}");
         GetTree().Quit(ok ? 0 : 1);
         SetProcess(false);
@@ -82,6 +85,13 @@ public partial class ExpBarMaskDriver : Node
             case 0:
             {
                 if (GetTree().CurrentScene is not HudScene hud || !Field.LoadComplete) return;
+                if (!asked)
+                {
+                    // the mask is the original bar's: the drawn one has none
+                    (asked, original) = (true, Settings.OriginalInventory);
+                    Settings.OriginalInventory = true;
+                    typeof(HudScene).GetMethod("ShowNativeParts", Private)!.Invoke(hud, null);
+                }
                 var bar = (MovieDialog)typeof(HudScene).GetField("expBarMovie", Private)!.GetValue(hud);
                 if (bar?.Host?.Controller is not Ms2.Ui.Hud.ExpBarController c || !bar.Loaded) return;
                 if (++wait < 30) return;

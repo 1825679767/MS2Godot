@@ -57,14 +57,25 @@ sealed class MoviePreviews
     }
 
     /// <summary>The loader is the picture of a tooltip on the screen.</summary>
-    bool Stands(AsLoader loader) => controller.Root is { } root && Loaders(root).Contains(loader);
+    bool Stands(AsLoader loader) => controller.Root is { } root && Holds(root, loader);
 
     // the VideoTooltip keeps its loader in m_imageLoader, a private member: found among the object's slots
-    static IEnumerable<AsLoader> Loaders(AsContainer c)
+    static bool Holds(AsContainer c, AsLoader loader)
     {
         foreach (var child in c.Children)
-            if (child is AsContainer sub)
-                foreach (var loader in IsPreview(sub) ? sub.Slots.OfType<AsLoader>() : Loaders(sub)) yield return loader;
+            if (child is AsContainer sub && (IsPreview(sub) ? Array.IndexOf(sub.Slots, loader) >= 0 : Holds(sub, loader))) return true;
+        return false;
+    }
+
+    void Remember(AsContainer c)
+    {
+        foreach (var child in c.Children)
+        {
+            if (child is not AsContainer sub) continue;
+            if (!IsPreview(sub)) { Remember(sub); continue; }
+            foreach (var slot in sub.Slots)
+                if (slot is AsLoader loader) previews.AddOrUpdate(loader, null);
+        }
     }
 
     // a VideoTooltip, or a symbol whose class extends it (the item tooltip's is export_common_tooltip_video)
@@ -77,8 +88,7 @@ sealed class MoviePreviews
 
     void Changed()
     {
-        if (controller.Root is { } root)
-            foreach (var loader in Loaders(root)) previews.AddOrUpdate(loader, null);
+        if (controller.Root is { } root) Remember(root);
         for (int i = waiting.Count - 1; i >= 0; i--)
             if (!Stands(waiting[i].Loader))
             {

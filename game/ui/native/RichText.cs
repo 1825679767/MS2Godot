@@ -66,6 +66,8 @@ public sealed class RichText : Ms2.Ui.Hud.ILaidText
     public float Height { get; internal set; }
     /// <summary>The height of its first line.</summary>
     public float LineHeight { get; internal set; }
+    /// <summary>From one line to the next, with the gap between them; of a single line its height.</summary>
+    public float Pitch => Lines.Length > 1 ? Lines[1].Baseline - Lines[0].Baseline : LineHeight;
     /// <summary>How far under this block's top the next one starts when both stand in one field.</summary>
     public float Advance { get; internal set; }
     /// <summary>Its text without the markup.</summary>
@@ -288,7 +290,8 @@ public sealed partial class TextPainter
             TextLine plain = null;
             if (sized) (plain = new TextLine()).AddString(text.Substring(from, Math.Max(0, to - from)), font, ramp);
             var rid = plain?.GetRid() ?? line;
-            float asc = (float)ts.ShapedTextGetAscent(rid), desc = (float)ts.ShapedTextGetDescent(rid);
+            var (tall, deep) = TextNode.LineHeights(ts, rid);
+            float asc = (float)tall, desc = (float)deep;
             plain?.Dispose();
             return (asc + Math.Max(0, fontHeight - asc - desc) / 2 - engineBaseline) * k;
         }
@@ -451,7 +454,7 @@ public sealed partial class TextPainter
         var label = new Vector2(MathF.Floor(start.X + Gutter + 0.5f) - start.X,
             MathF.Floor(start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - engine + 0.5f) - start.Y);
         var to = align ?? style.Align;
-        bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
+        bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow || style.Blur > 0;
         bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left, partOfMore);
         var own = stretch ?? Vector2.One;
         var at = new Placed(ci, field.Position + (room + (label - room) * shrink + new Vector2(0, lower)) * own, shrink * own, engine, byLine, top, pages);
@@ -468,11 +471,26 @@ public sealed partial class TextPainter
         RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
     }
 
+    /// <summary>
+    /// Where the chars from <paramref name="first"/> up to <paramref name="end"/> stand in a line of a block drawn into
+    /// <paramref name="field"/>: from X to Y on the baseline Z; null when the line has none of them.
+    /// </summary>
+    public Vector3? SpanOf(PaintStyle style, RichText block, int line, int first, int end, Rect2 field, HorizontalAlignment? align = null, float lower = 0)
+    {
+        var l = block.Lines[line];
+        float from = float.MaxValue, to = 0;
+        foreach (ref readonly var g in l.Glyphs.AsSpan())
+            if (g.At >= first && g.At < end) { from = Math.Min(from, g.X); to = Math.Max(to, g.X + g.Advance); }
+        if (to <= from) return null;
+        float x = field.Position.X + Gutter + Slack(l, align ?? style.Align, field.Size.X - 2 * Gutter, 0);
+        return new Vector3(x + from, x + to, field.Position.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size + l.Baseline + lower);
+    }
+
     /// <summary>Where a block is drawn: its label's corner, how large along each side, and the first line's baseline under the corner.</summary>
     readonly record struct Placed(Rid Item, Vector2 At, Vector2 Size, float Baseline, bool ByLine, float Top, List<Texture2D> Pages);
 
     /// <summary>A line's x: to the twip as the client places it (TextNode.ClientLineX), or in whole raster pixels
-    /// (<paramref name="k"/>) as a label places the lines of a text with a shadow.</summary>
+    /// (<paramref name="k"/>) as a label places the lines of a text with a hard shadow.</summary>
     static float Slack(RichText.Line line, HorizontalAlignment align, float inner, float k)
     {
         if (align is not (HorizontalAlignment.Center or HorizontalAlignment.Right)) return 0;

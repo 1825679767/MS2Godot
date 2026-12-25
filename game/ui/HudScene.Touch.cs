@@ -50,6 +50,8 @@ public partial class HudScene
     object touchBarSlot;                    // its first slot then
     uint touchDown;                         // the fingers on the screen
     int touchUiFinger = -1;                 // the finger that is the mouse now
+    bool touchUiControl;                    // it landed on one of the engine's controls, whose buttons take the touch itself and not that mouse
+    bool touchUiList;                       // and that one opens a list, which the mouse would close again
     Vector2 touchClickAt;
     bool touchRests;                        // the mouse rests on an icon with no finger on it
     bool touchListTap;                      // the finger that is the mouse went down on an icon with a list: a tap, no press
@@ -105,7 +107,7 @@ public partial class HudScene
             case InputEventMouseMotion mm when touchMouseMode && mm.Device != InputEvent.DeviceIdEmulation:
                 return (touchDown & 1u << TouchMouse) != 0 && TouchMove(TouchMouse, mm.Position, vp);
             case InputEventKey { Pressed: true, Echo: false } k when touchUp && k.Keycode is not (Key.None or Key.Back or Key.Volumedown
-                or Key.Volumeup or Key.Volumemute) && !TouchTyping:
+                or Key.Volumeup or Key.Volumemute) && k.Device != InputEvent.DeviceIdEmulation && !TouchTyping:
             case InputEventJoypadButton { Pressed: true } when touchUp:
                 touchHidden = true;
                 break;
@@ -123,15 +125,23 @@ public partial class HudScene
     {
         touchDown |= 1u << f;
         touchFrom[f] = at;
+        FingerBesideCompactList(f, at, vp);
         if (!touchUp)
         {
-            // not up: the finger is the mouse, as without the controls; it also brings them back once it is lifted
+            // not up: the finger is the mouse, as without the controls; it also brings them back once it is lifted. After a key the
+            // player taps for them and cannot see what of the HUD will be there: only a window takes that tap.
+            bool wakes = TouchWaits && !FingerOnWindow(vp, at);
             touchHidden = false;
             touchOwner[f] = TouchOwner.None;
             if (f == TouchMouse || !touchMouseOff) return false;
-            touchOwner[f] = TouchOwner.Ui;
+            touchOwner[f] = wakes ? TouchOwner.Wakes : TouchOwner.Ui;
         }
         else touchOwner[f] = f == TouchMouse ? MouseOwner(vp, at) : TouchOwnerAt(vp, at);
+        if (touchOwner[f] == TouchOwner.Ui && f != TouchMouse && PhoneWindows.Active)
+        {
+            touchOwner[f] = TouchOwner.None;        // the windows read their own fingers
+            return false;
+        }
         switch (touchOwner[f])
         {
             case TouchOwner.Controls:
@@ -144,12 +154,16 @@ public partial class HudScene
                 {
                     EndTouchClick(vp);
                     touchUiFinger = f;
+                    var control = MouseMove.ControlAt(vp, at);
+                    touchUiControl = control != null;
+                    touchUiList = MouseMove.FingerOpensList(vp, control);
                     touchListTap = touchUp && TouchListIcon(vp, at) >= 0;
                     if (touchListTap) break;
                     if (!TouchListAt(at)) TouchMouseAway(vp);
                     at = TouchClickSpot(vp, at);
                     SendTouchMouse(vp, at, MouseButtonMask.Left);
-                    SendTouchButton(vp, at, true);
+                    if (!touchUiList) SendTouchButton(vp, at, true);
+                    if (touchUiControl) return true;
                 }
                 break;
             case TouchOwner.Own:
@@ -188,7 +202,11 @@ public partial class HudScene
                 break;
             case TouchOwner.Ui:
                 if (f == TouchMouse) return false;
-                if (f == touchUiFinger && !touchListTap) SendTouchMouse(vp, at, MouseButtonMask.Left);
+                if (f == touchUiFinger && !touchListTap)
+                {
+                    SendTouchMouse(vp, at, MouseButtonMask.Left);
+                    if (touchUiControl) return true;
+                }
                 break;
             case TouchOwner.Scroll:
                 if (f != touchScrollFinger) break;
@@ -204,6 +222,7 @@ public partial class HudScene
     {
         if ((touchDown & 1u << f) == 0) return false;
         touchDown &= ~(1u << f);
+        TapBesideCompactList(f, at, lost);
         switch (touchOwner[f])
         {
             case TouchOwner.None:
@@ -227,7 +246,8 @@ public partial class HudScene
                     touchListTap = false;
                     break;
                 }
-                SendTouchButton(vp, TouchClickSpot(vp, lost ? touchFrom[f] : at), false, lost);
+                if (!touchUiList) SendTouchButton(vp, TouchClickSpot(vp, lost ? touchFrom[f] : at), false, lost);
+                if (touchUiControl) return true;
                 if (!TouchBuffAt(touchFrom[f])) break;
                 touchRests = true;      // a buff's tooltip goes with the finger
                 TouchMouseAway(vp);
@@ -252,10 +272,15 @@ public partial class HudScene
         return at.DistanceSquaredTo(touchFrom[f]) > slip * slip;
     }
 
-    TouchOwner TouchOwnerAt(Viewport vp, Vector2 at) =>
-        TouchRoute.Of(TouchLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None,
+    TouchOwner TouchOwnerAt(Viewport vp, Vector2 at) => PhoneWindows.TakesFingers ? TouchOwner.Ui :
+        TouchRoute.Of(TouchLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None && !CompactListAt(at),
             touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at), FishingFloatShown,
             TouchSpotAt(at) != CompactSpot.None);
+
+    /// <summary>A key or a pad put the controls away while the field is played: the next finger brings them back.</summary>
+    bool TouchWaits => touchOn && touchHidden && TouchAllowed();
+
+    static bool FingerOnWindow(Viewport vp, Vector2 at) => PhoneWindows.TakesFingers || MouseMove.ControlTakesMouse(vp, at) || TouchRoute.IsWindow(As3View.TopLayerAt(vp, at));
 
     /// <summary>The topmost movie's layer under a finger; the whole cell of a menu icon counts as the icon.</summary>
     int TouchLayerAt(Viewport vp, Vector2 at)
@@ -310,6 +335,7 @@ public partial class HudScene
         EndTouchClick(vp);
         if (TouchListIcon(vp, at) is >= 0 and var icon) { TapTouchList(vp, icon); return; }
         if (!TouchListAt(at)) TouchMouseAway(vp);
+        PhoneWindows.Pressed(at);
         at = TouchClickSpot(vp, at);
         touchClickAt = at;
         touchClickDown = true;
@@ -333,8 +359,9 @@ public partial class HudScene
     void TickTouch(double delta)
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
-        if (touchPlaced && (!touchOn || touchHidden)) HomeTouchPlaces();
-        if (!touchUp && touchHidBar != null && !BarStaysAway) HideBarForTouch(false);
+        FoldGuide();
+        if ((touchPlaced || compactOn) && (!touchOn || touchHidden)) HomeTouchPlaces();
+        if (!touchUp) HideBarForTouch(BarStaysAway);
         if (!touchOn && !touchUp && !touchMouseOff && touchView == null) return;
         var vp = GetViewport();
         EndTouchClick(vp);
@@ -343,12 +370,21 @@ public partial class HudScene
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {
-            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old
-            if (touchMouseOff && touchDown == 0) { touchMouseOff = false; As3View.FingerMouse = null; Input.EmulateMouseFromTouch = true; }
+            // from here the engine moves the mouse to a finger: the place a held one left since the controls went is old. While the
+            // controls only wait for a finger it stays theirs, else that finger would be a click as well
+            bool waits = TouchWaits;
+            if (waits) TakeTouchMouse();
+            if (touchMouseOff && touchDown == 0)
+            {
+                if (!PhoneWindows.Active) As3View.FingerMouse = null;       // the windows' own fingers keep it
+                if (!waits) GiveTouchMouse();
+            }
             if (!touchOn && touchDown == 0) FreeTouch();
             if (!allowed || touchDown != 0 || Input.IsMouseButtonPressed(MouseButton.Left)) return;
             StartTouch();
         }
+        // the large windows give the engine's mouse from touch back when they go
+        TakeTouchMouse();
         int windows = As3View.WindowsIn(vp);
         // with the last buff gone nothing is open any more: the next tap is the world's
         if (windows > touchWindows || touchOpen == TouchOpen.Buffs && !TouchHasBuffs) SetTouchOpen(TouchOpen.None);
@@ -357,6 +393,7 @@ public partial class HudScene
         RefreshTouchPlaces(delta);
         RefreshTouchSlots(delta);
         if ((TouchContextChanged(delta) || windows > touchWindows) && touchReader.AnyFinger) touchReader.ReleaseAll();
+        if (windows > touchWindows && touchDown != 0) DropWaitingTouches();
         touchWindows = windows;
 
         touchReader.HoldPage = touchAssigning;     // a skill or an item may be on its way to a slot of the page that shows
@@ -381,7 +418,7 @@ public partial class HudScene
     {
         touchRevision = Settings.TouchRevision;
         bool was = touchOn;
-        touchOn = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
+        touchOn = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
         touchMouseMode = Settings.TouchMode == TouchOptions.Mode.On;
         bool turned = touchTurns;
         touchTurns = touchOn && Settings.TouchCameraDrag;
@@ -428,7 +465,7 @@ public partial class HudScene
         UiStage.OutsideSlot = TouchDropSlot;
         touchUp = true;
         touchMouseSeen = false;
-        if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; touchMouseOff = true; }
+        TakeTouchMouse();
         TouchInput.Reset();
         TouchInput.Active = true;
         TouchInput.OwnsMouse = TouchOwnsMouse;
@@ -460,6 +497,19 @@ public partial class HudScene
         SyncTouchCompact();
     }
 
+    /// <summary>The engine's own mouse from touch is off for the controls, also when a phone's windows had turned it off before.</summary>
+    void TakeTouchMouse()
+    {
+        touchMouseOff = true;
+        if (Input.EmulateMouseFromTouch) Input.EmulateMouseFromTouch = false;
+    }
+
+    void GiveTouchMouse()
+    {
+        touchMouseOff = false;
+        PhoneWindows.EngineMouseBack();
+    }
+
     void FreeTouch()
     {
         if (touchLayer != null && IsInstanceValid(touchLayer)) touchLayer.QueueFree();
@@ -478,20 +528,29 @@ public partial class HudScene
         touchClickDown = false;
         ForgetTouchFingers(vp);
         As3View.FingerMouse = null;
-        if (touchMouseOff) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
+        if (touchMouseOff) GiveTouchMouse();
     }
 
     /// <summary>The app lost the focus or the scene ends: the lifts may never come.</summary>
     void ForgetTouchFingers(Viewport vp)
     {
         if (touchDown == 0) return;
-        if (touchUiFinger >= 0 && !touchListTap) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
+        if (touchUiFinger >= 0 && !touchListTap && !touchUiList) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
         (touchUiFinger, touchListTap) = (-1, false);
         touchScrollFinger = -1;
         if (touchActionFinger >= 0) HoldFishing(false);
         touchActionFinger = -1;
         touchDown = 0;
         touchMouseSeen = false;
+    }
+
+    /// <summary>A window opened: a finger that had yet to be a tap, the stick or a scroll was meant for what was there before, so
+    /// its lift is no click on the window.</summary>
+    void DropWaitingTouches()
+    {
+        for (int f = 0; f < TouchMouse; f++)
+            if ((touchDown & 1u << f) != 0 && touchOwner[f] is TouchOwner.Either or TouchOwner.Own or TouchOwner.Scroll) touchOwner[f] = TouchOwner.Ui;
+        touchScrollFinger = -1;
     }
 
     bool TouchContextChanged(double delta)
@@ -513,9 +572,7 @@ public partial class HudScene
         touchAreaWait -= delta;
         if (size == touchSize && touchAreaWait > 0) return;
         touchAreaWait = TouchAreaSeconds;
-        float scale = Mathf.Max(0.01f, vp.GetFinalTransform().Scale.X);
-        float dpi = TouchScreen.Dpi / scale;
-        Vector4 insets = TouchScreen.Insets / scale;
+        var (_, dpi, insets) = TouchDisplay.Read(vp);
         // a place of its own and not the measured one: the buttons must not move when an icon comes or goes
         float unit = gameMenuMovie is { Released: false, View: { } menu } ? Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
         bool compact = TouchCompactWanted(size, dpi);
@@ -691,12 +748,15 @@ public partial class HudScene
         return best;
     }
 
-    /// <summary>The skill window and the bag drag onto the original bar's slots.</summary>
-    bool BarTakesDrags => skillBookMovie != null || InventoryOpen;
+    /// <summary>The skill window and the bag give things to the slots.</summary>
+    bool SlotsTakeDrags => skillBookMovie != null || InventoryOpen;
 
-    /// <summary>A phone's controls pause while a text is typed: the original bar does not come up in their place, nor in the moment
-    /// between the text and the controls.</summary>
-    bool BarStaysAway => TouchPlays && touchLayout.IsCompact && (InputBlock.TextFieldFocused() || TouchAllowed()) && !BarTakesDrags;
+    /// <summary>They are dragged onto the original bar's slots too. Not on a phone: there the window covers the screen, and has its own way to a slot.</summary>
+    bool BarTakesDrags => SlotsTakeDrags && PhoneWindows.Form != WindowForm.Phone;
+
+    /// <summary>A phone's controls pause while a text is typed, a talk runs or a message box is up: the original bar does not come up
+    /// in their place.</summary>
+    bool BarStaysAway => TouchPlays && touchLayout.IsCompact && !BarTakesDrags;
 
     /// <summary>The original bar (slots, page arrows and number, minimise buttons) goes while the round slots show, and comes back
     /// with the skill window or the bag, which drag onto its slots. The movie shows the other bar itself when the pad's option
@@ -727,6 +787,7 @@ public partial class HudScene
         {
             case TouchAct.FieldTap when touchOpen != TouchOpen.None: SetTouchOpen(TouchOpen.None); break;
             case TouchAct.FieldTap: TouchFieldTap(vp, new Vector2(e.X, e.Y)); break;
+            case TouchAct.FieldHold: TouchFieldHold(new Vector2(e.X, e.Y)); break;
             case TouchAct.SlotUse: PressTouchSlot(e.Slot == touchReader.ChainPlace ? TouchChainSlot() : e.Slot, e.Slot, new Vector2(e.X, e.Y), true); break;
             case TouchAct.SlotDown: PressTouchSlot(e.Slot, e.Slot, new Vector2(e.X, e.Y), false); break;
             case TouchAct.SlotUp: LetGoTouchKey(e.Slot); break;
@@ -864,13 +925,21 @@ public partial class HudScene
 
     // ---- the marked monster ----
 
-    /// <summary>A tap on the field: the monster there is marked; a tap on anything else takes the mark away and is the mouse's
-    /// click there.</summary>
+    /// <summary>A tap on the field: the monster there is marked; a tap on anything else takes the mark away. On a phone another player
+    /// there opens the menu, which the mouse has on its other button; else the tap is the mouse's click.</summary>
     void TouchFieldTap(Viewport vp, Vector2 at)
     {
         int beside = TouchEnemyAt(at, out bool under);
         touchTarget = TouchRoute.Marked(under ? beside : 0, beside, beside != 0 && !under && Field.Active?.MousePicksAt(at) == true);
-        if (touchTarget == 0) TouchClick(vp, at);
+        if (touchTarget == 0 && !TouchPlayerTap(at)) TouchClick(vp, at);
+    }
+
+    /// <summary>A finger held on the field: the right mouse button there, also in a fight, where a tap opens no menu. On a phone it means
+    /// the player a tap there means.</summary>
+    void TouchFieldHold(Vector2 at)
+    {
+        PhoneWindows.Pressed(at);
+        OnFieldRightMouseDown(at, PhoneMenuChosen && FieldPopupAllowed(out var me, out var camera) ? TouchPlayerAt(at, me, camera) : 0);
     }
 
     ReadOnlySpan<HitCandidate> TouchEnemies()

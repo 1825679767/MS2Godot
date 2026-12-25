@@ -164,6 +164,7 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
         // entering the lobby sets interface size 1 (UISceneLobby::vfunc_48 @0x141acdaf0, uiscenelobbyselect.cpp:209); a map
         // change of the open lobby only loads the field again and keeps the size
         if (!reselecting) UiScale.SetOptionScale(1f);
+        UiScale.SetLobby(true);
         FrontEndPadWatch.Attach(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
         if (Net.LiveSession.Instance is { } session)
@@ -478,6 +479,7 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
             // m_1e8, the list's EndList flag, and CBanTextChecker::FUN_140225210(name, reason, 1) for the start's rename check
             CheckNames = Net.LiveSession.Instance?.CheckNames ?? false,
         };
+        (c.RegionListEnabled, c.ServerListEnabled) = CharacterListController.ListButtonsFor(LobbyFeatures.RegionOf(features), LobbyFeatures.IsEnabled(features, "Develop"));
         Ms2.Formats.Text.BanTextChecker names = null;
         c.CheckName = name => (names ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language)).CheckCharacterName(name, out _, true);
         int lang = Array.IndexOf(new[] { "KR", "JP", "EN", "CN", "FR", "DE", "PT", "ES" }, (assets.Language ?? "").ToUpperInvariant());

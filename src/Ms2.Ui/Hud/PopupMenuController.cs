@@ -57,6 +57,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public override string TypeName => "PopUpMenu";                // GetTypeName (:1809)
     protected override bool IsDialog => false;                     // a UISwfEntity, loaded once (vfunc_2, :1815)
     public override int LoadLayer => CommonDepth.PopupMenu;   // m_2c = 0x1d (uipartydialog.cpp:1804)
+    /// <summary>What stands in for the movie: a menu drawn by the game, which takes the same "open" and sends the same "MenuItemClick".
+    /// Null with the movie.</summary>
+    public Func<UiHost, Avm2.AsObject> Opening;
+    public override Avm2.AsObject FindEntity() => Opening != null ? Opening(Host) : base.FindEntity();
     /// <summary>m_58 = 0 in the UIPopUpMenu ctor (uipartydialog.cpp:1803): hidden at load (vfunc_8(m_58)).</summary>
     public override bool VisibleOnLoad => false;
 
@@ -75,6 +79,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public const int HomeSmite = 600, HomeRevive = 0x259, HomeKick = 0x25a;
     /// <summary>UIPopUpMenu::AddProposeMenu (uipartydialog.cpp:2447,3090): 0x321 Propose.</summary>
     public const int Propose = 0x321;
+    /// <summary>The items that end or take away something. A menu for fingers keeps them from under the finger that opened it.</summary>
+    public static bool IsDanger(int id) => id is LeaveParty or KickFromParty or MakePartyLeader or VoteToKick or Unfriend or Block or HomeBlockAdd or HomeSmite or HomeKick;
     /// <summary>The pet items: 0x1f9 the pet window (SendRequestPet), 0x1fa the unsummon (FUN_141a86b80).</summary>
     public const int ViewPet = 0x1f9, UnsummonPet = 0x1fa;
 
@@ -123,6 +129,14 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// <summary>PopUpMenuForBanner (@0x141a8b020, uipartydialog.cpp:3814-3827) and UIPopUpMenu::FUN_141a7ff60 (@0x141a7ff60,
     /// :2255-2277): mode 2 (screen position scaled to stage), flags 0x40 (Report only), type 0, menu kind 1 (m_110), target kind 4.</summary>
     public const int BannerMenuMode = 2, BannerMenuFlags = 0x40, BannerMenuType = 0, BannerMenuKind = 1, BannerTargetKind = 4;
+
+    /// <summary>Ours: the party window's Summon Party and Create Club as entries of a member's menu, where the compact party panel
+    /// leaves their buttons out. Their words are the buttons' own.</summary>
+    public const int SummonParty = 0x10002, CreateClub = 0x10003;
+    /// <summary>Which of the party window's buttons stand in a member's menu now; the window's own rules say which are shown.</summary>
+    public Func<PartyButtons> PartyButtonsInMenu = () => PartyButtons.None;
+    /// <summary>One of them was chosen: what its button does.</summary>
+    public event Action<PartyButtons> PartyButtonChosen;
 
     long bannerUploadUid;           // m_b8: spBanner->m_upload.m_uid (:2271)
     string bannerUploadName = "";   // m_c0: spBanner->m_upload.m_strName (:2272)
@@ -279,6 +293,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
 
     bool closed = true;                         // m_100
     readonly List<int> items = new();           // m_118
+    (int Flags, int Kind) built;                // what the open menu's items were made with
     object list;                                // m_f0: the movie's PopupMenu, as "open" returned it
     PopupMenuTarget target;
 
@@ -678,9 +693,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         entityKey = 0;
         AccountId = accountId;                                          // m_a0 (FUN_141a7f090)
         var t = new PopupMenuTarget { X = x, Y = y, Name = name, CharacterId = characterId, Alive = true, Online = true, ByName = true };
-        items.Clear();
-        BuildItems(flags, kind, t);
-        if (!string.IsNullOrEmpty(copyLineText)) items.Add(CopyMessage);
+        ListItems(flags, kind, t);
         if (items.Count == 0) return false;
         var menu = new List<object>();
         foreach (int id in items)
@@ -846,8 +859,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     {
         if (Host?.Entity == null) return false;
         if (Field != null && !Field.PopupMenu) return false;
-        items.Clear();
-        BuildItems(flags, kind, t);
+        ListItems(flags, kind, t);
         if (items.Count == 0) return false;
         float dirX = 1.0f, x = t.X, y = t.Y, offset = 0;
         int dirY = 1;
@@ -868,7 +880,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         }
         var menu = new List<object>();
         foreach (int id in items)                                       // BuildMenuItemArray (:2876)
-            menu.Add(new Dictionary<string, object> { ["id"] = (uint)id, ["label"] = Model.Tables.PopupMenuName(id) });
+            menu.Add(new Dictionary<string, object> { ["id"] = (uint)id, ["label"] = Label(id) });
         var obj = new Dictionary<string, object>
         {
             ["type"] = menuType, ["menu"] = menu, ["posx"] = x, ["posy"] = y - offset, ["name"] = MenuKind == PetMenuKind ? t.Name : MenuName(t.Name),
@@ -883,6 +895,54 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         Host.SetVisible(Host.Entity, true);                             // vfunc_8(1)
         return true;
     }
+
+    void ListItems(int flags, int kind, PopupMenuTarget t)
+    {
+        built = (flags, kind);
+        items.Clear();
+        BuildItems(flags, kind, t);
+        if (info == PartySlotInfo)
+        {
+            var more = PartyButtonsInMenu();
+            if ((more & PartyButtons.Recall) != 0) Add(SummonParty);
+            if ((more & PartyButtons.CreateClub) != 0) Add(CreateClub);
+        }
+        if (t.ByName && !string.IsNullOrEmpty(copyLineText)) items.Add(CopyMessage);
+    }
+
+    /// <summary>
+    /// Whether a line of the open menu would still be in it: the party, the friends, the guild, the club or the field may have changed since it
+    /// was opened. The original does not ask (its menu closes on a disband, on getting the lead and with the player's proxy) and
+    /// sends the line; the menu for fingers does (<see cref="PhoneMenuHost"/>).
+    /// </summary>
+    public bool StillOffers(int id)
+    {
+        if (closed || !items.Contains(id)) return false;
+        if (target == null) return true;                                // the copy line's own menu
+        bool? online = MenuKind switch
+        {
+            PartyMenuKind => Party.Find(target.CharacterId) is { } m ? !m.Offline : null,
+            GuildMenuKind => Guild?.FindMemberByName(target.Name) is { } g ? g.Offline == 0 : null,
+            CommunityMenuKind when BuddyId != 0 => Buddies?.FindById(BuddyId) is { } b ? b.Online : null,
+            _ => null,
+        };
+        if (online is { } now) target.Online = now;
+        var shown = items.ToArray();
+        ListItems(built.Flags, built.Kind, target);
+        bool still = items.Contains(id);
+        items.Clear();
+        items.AddRange(shown);
+        return still;
+    }
+
+    string Localized(string key) => Host.Player.Translate?.Invoke(key) ?? key;
+
+    string Label(int id) => id switch
+    {
+        SummonParty => Localized("$s_party_recall_button"),       // the buttons' own captions, which only the movies' texts have
+        CreateClub => Localized("$s_party_createclub_button"),
+        _ => Model.Tables.PopupMenuName(id),
+    };
 
     /// <summary>
     /// FUN_141a83810 (:2723) for the party slot's (0x63fe) or guild member's (0x63de) flags: trade, the character items, the group chat, the house
@@ -1005,11 +1065,16 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     {
         100, 0x65, 0x66, 200, 0xc9, 0xca, 0xcb, 0xcc, 0xcd, 300, 0x12d, 400, 0x191, 0x192, 500, 0x1f5, 0x1f6, 0x1f7, 0x1f8,
         0x1f9, 0x1fa, 0x1fb, 0x1fc, 600, 0x259, 0x25a, 0x2bd, 0x321, 0x385, 0x386, 0x387, CopyMessage,
+        SummonParty, CreateClub,
     };
     bool Registered(int id) => Handled.Contains(id) && (id != GrantFurnishingRights || Model.IsFeatureEnabled(0x100));
 
     /// <summary>AddPopupMenu (:2890): only ids with a handler.</summary>
     void Add(int id) { if (Registered(id)) items.Add(id); }
+
+    /// <summary>The open menu's list, a new one at each open; null while none is shown.</summary>
+    public Avm2.Flash.AsDisplayObject ShownList =>
+        !closed && list is Avm2.Flash.AsDisplayObject o && Avm2.Rt.ToBoolean(Host.Get(list, "visible")) ? o : null;
 
     /// <summary>ClosePopup (:2337): the list's close and the state reset.</summary>
     public void ClosePopup()
@@ -1232,6 +1297,12 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                     if (CopyText != null) CopyText(copyLineText);
                     else (Host?.Player?.Clipboard ?? Avm2.Flash.Player.SharedClipboard)?.SetText(copyLineText);
                 }
+                break;
+            case SummonParty:
+                PartyButtonChosen?.Invoke(PartyButtons.Recall);
+                break;
+            case CreateClub:
+                PartyButtonChosen?.Invoke(PartyButtons.CreateClub);
                 break;
             default:
                 ItemClicked?.Invoke(id, target);

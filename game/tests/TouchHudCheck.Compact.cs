@@ -48,12 +48,16 @@ public partial class TouchHudDriver
 
     // ---- fingers ----
 
+    ulong tapMs;        // how long the last tap was down
+
     IEnumerable<int> Tap(Vector2 at, int frames = 3)
     {
+        ulong from = Time.GetTicksMsec();
         Finger(0, at, true);
         yield return frames;
         Finger(0, at, false);
-        yield return 3;
+        tapMs = Time.GetTicksMsec() - from;
+        yield return 6;
     }
 
     /// <summary>The movies a finger counts as windows.</summary>
@@ -230,6 +234,7 @@ public partial class TouchHudDriver
         Add("Buffs", PlaceBox(TouchHudPart.Buffs), Open != "Buffs");
         if (Open == "Map") Add("Map", OnScreen((MovieDialog)Get("minimap"), (AsDisplayObject)((MovieDialog)Get("minimap")).Host.Entity), true);
         else Add("Map", PlaceBox(TouchHudPart.Minimap), true, true);
+        if (Get("compactOn") is true) foreach (var (name, r) in PanelBoxes()) Add("Panel " + name, r);
         Add("Menu", MenuBox, true, true);
         Add("Help", HelpBox, true);
         if (Open == "Menu")
@@ -319,6 +324,16 @@ public partial class TouchHudDriver
                     CheckCompact(when);
                     Shot("places-" + when);
                     yield return 1;
+                    if (open != "None") continue;
+                    Cast();     // the last one may be over
+                    // a combo beside the cast bar, the boss bar and the buttons
+                    for (int i = 0; i < 34; i++) hud.KillCount.OnNpcKilled(true, 1, 0, false, 10, 10);
+                    yield return Settle(900);
+                    Check(ViewShown(PartMovie(TouchHudPart.KillCount)) && PartMovie(TouchHudPart.KillCount).Host.Entity is AsDisplayObject { EffectivelyVisible: true }
+                        && ViewShown(PartMovie(TouchHudPart.CastBar)), $"{when}: the kill counter or the cast bar does not show");
+                    CheckCompact(when + "-kills");
+                    Shot("places-" + when + "-kills");
+                    yield return Settle(6000);
                 }
                 SetOpen("None");
             }
@@ -448,6 +463,16 @@ public partial class TouchHudDriver
         CheckCompact("help");
         Shot("compact-help");
         yield return 1;
+        if (Get("phoneChat") is PhoneChat chat)
+        {
+            chat.Open();
+            yield return Settle(400);
+            Check(chat.IsOpen && HelpBox.Size.X <= 0f, $"the help at {HelpBox} lies over the open chat");
+            chat.Close();
+            yield return Settle(400);
+            Check(HelpBox.Size.X > 0f && !Settings.TouchHelpRead, "the help is not back after the chat");
+        }
+        else Check(false, "the chat has no phone form");
         foreach (int w in Tap(HelpBox.GetCenter())) yield return w;
         yield return Settle(300);
         Check(HelpBox.Size.X <= 0f && Settings.TouchHelpRead, "a tap does not close the help");

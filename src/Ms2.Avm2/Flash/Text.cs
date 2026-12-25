@@ -89,10 +89,25 @@ public class AsTextField : AsInteractiveObject
     RectD box = new(0, 0, 100, 100);
     AsTextFormat format;
     int version;
-    public string Text { get => plainText; set { parsedFrom = null; if (plainText != value) { plainText = value; MarkChanged(); } } }
+    public string Text { get => plainText; set { parsedFrom = null; if (plainText != value) { plainText = value; if (!keyWrites) keyboardVersion++; MarkChanged(); } } }
+    int keyboardVersion;
+    bool keyWrites;     // the text is being set for a key the player typed
+    /// <summary>
+    /// Goes up when the text or the caret changed by anything but the player's keys, or a key was refused or changed. An on-screen
+    /// keyboard that edits a copy of its own (Android's does) has to be given the text again then, or its next correction deletes
+    /// the wrong characters. It goes up at each press on the field as well: the player can close such a keyboard without the field
+    /// losing the focus, and asks for it again with a tap. The client has no such keyboard.
+    /// </summary>
+    public int KeyboardVersion => keyboardVersion;
+    /// <summary>A typed character did not go in as it was typed, so a keyboard with a copy of the text holds one the field has not.</summary>
+    internal void KeyRefused() => keyboardVersion++;
+    void WriteTyped(string value) { keyWrites = true; Text = value; keyWrites = false; }
     /// <summary>The last htmlText assigned (kept for the renderer).</summary>
     public string Html { get => html; set { if (html != value) { html = value; MarkChanged(); } } }
     public bool IsHtml { get => isHtml; set { if (isHtml != value) { isHtml = value; MarkChanged(); } } }
+    /// <summary>Only digits are of use here although the field takes every character: a phone shows its digits, and those are not
+    /// learned as a word.</summary>
+    public bool KeyboardDigits;
     /// <summary>The text itself has the size the player chose (its markup says so), so the view does not enlarge the field again.
     /// Set before the text, whose change draws the field.</summary>
     public bool HasChosenSize;
@@ -1669,7 +1684,12 @@ public class AsTextField : AsInteractiveObject
     /// <summary>Both ends clamped into the text, the order kept: the caret goes to <paramref name="e"/> and
     /// <paramref name="b"/> is the anchor a Shift key extends from (TextField::SetSelection @0x1425bcfc0, which calls
     /// EditorKit::SetSelection: SetCursorPos(e), then DocView::SetSelection(b, e) as given).</summary>
-    [As] public void setSelection(int b, int e) => Select(Math.Clamp(b, 0, Text.Length), Math.Clamp(e, 0, Text.Length));
+    [As] public void setSelection(int b, int e)
+    {
+        var (begin, end, left) = (SelBegin, SelEnd, CaretAtBegin);
+        Select(Math.Clamp(b, 0, Text.Length), Math.Clamp(e, 0, Text.Length));
+        if ((begin, end, left) != (SelBegin, SelEnd, CaretAtBegin)) keyboardVersion++;
+    }
     [As] public int selectionBeginIndex => SelBegin;
     [As] public int selectionEndIndex => SelEnd;
     [As] public int caretIndex => CaretAtBegin ? SelBegin : SelEnd;
@@ -1784,6 +1804,7 @@ public class AsTextField : AsInteractiveObject
     public void TypeText(string s)
     {
         if (!Editable) return;
+        string typed = s;
         if (restrict != null)
         {
             var sb = new StringBuilder(s.Length);
@@ -1791,9 +1812,10 @@ public class AsTextField : AsInteractiveObject
             s = sb.ToString();
         }
         if (maxChars > 0) s = s[..Math.Min(s.Length, Math.Max(0, maxChars - (Text.Length - (SelEnd - SelBegin))))];
+        if (s != typed) KeyRefused();
         if (s.Length == 0) return;
         var b = Math.Min(SelBegin, Text.Length); var e = Math.Min(SelEnd, Text.Length);
-        Text = Text[..b] + s + Text[e..]; Html = null; EditorChanged();
+        WriteTyped(Text[..b] + s + Text[e..]); Html = null; EditorChanged();
         SelBegin = SelEnd = b + s.Length;
         Changed();
         Send("flash.events.Event", "change", true);
@@ -1809,7 +1831,7 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) return;
         int b = SelBegin, e = SelEnd;
         if (b == e && b > 0) b--;
-        if (b != e) { Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); Changed(); }
+        if (b != e) { WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; CaretAtBegin = false; Html = null; EditorChanged(); Changed(); }
         Send("flash.events.Event", "change", true);
     }
 
@@ -1823,7 +1845,7 @@ public class AsTextField : AsInteractiveObject
         if (!Editable) return;
         var (b, e) = SelRange();
         if (b == e) { if (b >= Text.Length) return; e = b + 1; }
-        Text = Text[..b] + Text[e..]; SelBegin = SelEnd = b; Html = null; EditorChanged(); Changed();
+        WriteTyped(Text[..b] + Text[e..]); SelBegin = SelEnd = b; Html = null; EditorChanged(); Changed();
         Send("flash.events.Event", "change", true);
     }
 
@@ -1956,6 +1978,8 @@ public class AsTextField : AsInteractiveObject
 
         // the lookup takes the floored point (GetCursorPosAtPoint(ax, ay))
         int pos = CursorPosAtPoint(Box.X + ax / 20, Box.Y + ay / 20);
+        keyboardVersion++;
+        dragged = false;
         SetCursorPos(pos);
         if (!selectable || MouseCaptured) return;
         MouseCaptured = true;
@@ -1985,12 +2009,19 @@ public class AsTextField : AsInteractiveObject
         double ax = Math.Floor((x - Box.X) * 20), ay = Math.Floor((y - Box.Y) * 20);
         lastPressX = ax; lastPressY = ay;
         int pos = CursorPosAtPoint(Box.X + ax / 20, Box.Y + ay / 20);
+        int was = caretIndex;
         SetCursorPos(pos);
         if (selectable) Select(Anchor, pos);
+        dragged |= caretIndex != was;
     }
+    bool dragged;       // the caret moved with the button held; a keyboard is told once, at the release
 
     /// <summary>The left button's release (EditorKit::OnMouseUp @0x142619040): the mouse capture ends.</summary>
-    public void MouseUp() { if (selectable) MouseCaptured = false; }
+    public void MouseUp()
+    {
+        if (selectable) MouseCaptured = false;
+        if (dragged) { dragged = false; keyboardVersion++; }
+    }
 
     /// <summary>A lost focus (EditorKit::OnKillFocus @0x142618bb0): the shift state and the mouse capture end.</summary>
     public void KillEditorFocus() { ShiftPressed = false; MouseCaptured = false; }

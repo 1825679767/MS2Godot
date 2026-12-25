@@ -43,13 +43,16 @@ public sealed class GameStrings
     public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key", bool available = false)
     {
         foreach (var lang in Languages)
-            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith($"string/{lang}/{prefix}", StringComparison.OrdinalIgnoreCase)
+        {
+            string start = $"string/{lang}/{prefix}";   // once per language, not per entry of the archive
+            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
                                                                  && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n))
             {
                 XDocument x;
                 try { x = Parse(packs.Read("Xml", entry)); } catch { continue; }
                 yield return x.Descendants(element).Where(e => !available || FeatureElements.IsAvailable(packs, e)).ToList();
             }
+        }
     }
 
     /// <summary>
@@ -69,17 +72,19 @@ public sealed class GameStrings
     /// data no table read here has such parts (only the kor*description tables, which are not), so its tables read as before.
     /// STILL-OPEN: the GMS2 exe is packed, so how its string table load orders the parts is not read; the order here
     /// (main file, then _1, _2, ...) only matters for an id in two files, which the data does not have.
+    /// With <paramref name="only"/> the table holds just the rows of these ids, each with the text the whole table gives it.
     /// </summary>
-    public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id")
+    public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id", IReadOnlySet<string> only = null)
     {
-        var d = MergedRows(name, valueAttr, idAttr);
+        var d = MergedRows(name, valueAttr, idAttr, only);
         FixPlurals(name, valueAttr, d);
         return ExpandObjectWords(name, valueAttr, d);
     }
 
     /// <summary>The rows of <see cref="Table"/> as the languages and parts merge, before the plural names are built and the object
-    /// words replaced (the raw winning text of every id).</summary>
-    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id")
+    /// words replaced (the raw winning text of every id, or of the ids in <paramref name="only"/>: a row wins or loses against
+    /// the other rows of its own id alone).</summary>
+    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id", IReadOnlySet<string> only = null)
     {
         var set = sets.GetValue(packs, _ => new SetTables());
         lock (set.Reads) set.Reads[name] = set.Reads.GetValueOrDefault(name) + 1;   // its own lock: a shared table's read holds the gate of that table only
@@ -92,8 +97,8 @@ public sealed class GameStrings
             var own = new Dictionary<string, string>(StringComparer.Ordinal);
             HashSet<string> empty = skipEmpty ? new(StringComparer.Ordinal) : null;
             string entry = $"string/{lang}/{name}.xml";
-            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty);
-            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty);
+            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty, only);
+            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty, only);
             foreach (var (id, value) in own)
             {
                 if (!d.TryGetValue(id, out string had))
@@ -346,12 +351,13 @@ public sealed class GameStrings
         return clientTables.Contains(name);
     }
 
-    void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty)
+    void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty,
+        IReadOnlySet<string> only)
     {
         foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))    // Descendants("key"), streamed
         {
             var id = r.GetAttribute(idAttr);
-            if (id == null) continue;
+            if (id == null || only?.Contains(id) == false) continue;
             if (gated && !FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) continue;
             string value = r.GetAttribute(valueAttr);
             if (skipEmpty && string.IsNullOrEmpty(value)) { empty.Add(id); continue; }
@@ -544,6 +550,9 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
         // the quest journal for touch
+        ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
+        ["$s_ms2godot_touch_main"] = "Main action",
+        ["$s_ms2godot_touch_other"] = "Other action",
         ["$s_ms2godot_quest_track"] = "Track",
         ["$s_ms2godot_quest_tracked"] = "Tracked",
         ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
@@ -609,6 +618,79 @@ public sealed class GameStrings
         ["$s_ms2godot_bag_news"] = "News",
         ["$s_ms2godot_bag_wedding"] = "Wedding",
         ["$s_ms2godot_bag_guide"] = "Guide",
+        ["$s_ms2godot_skill_put"] = "Put in a slot",
+        ["$s_ms2godot_skill_move"] = "Move to another slot",
+        ["$s_ms2godot_skill_take_out"] = "Remove from slot",
+        ["$s_ms2godot_skill_tap_place"] = "Tap a slot",
+        ["$s_ms2godot_skill_swap"] = "Tap another slot to swap",
+        ["$s_ms2godot_skill_page"] = "Page {0}",
+        ["$s_ms2godot_skill_same_places"] = "Sizes and arrangement as in play.",
+        ["$s_ms2godot_skill_empty_place"] = "This slot is empty. Choose a skill, then \"Put in a slot\".",
+        ["$s_ms2godot_skill_fixed_place"] = "This slot cannot be changed now.",
+        ["$s_ms2godot_skill_passive"] = "A passive skill always works. It needs no slot.",
+        ["$s_ms2godot_skill_learn_first"] = "Learn this skill first.",
+        ["$s_ms2godot_skill_save_first"] = "Save the skills first.",
+        ["$s_ms2godot_skill_not_now"] = "Not possible now.",
+        ["$s_ms2godot_skill_not_learnt"] = "Not learned yet",
+        ["$s_ms2godot_skill_level"] = "Skill level",
+        ["$s_ms2godot_skill_no_lower"] = "This level cannot be taken back.",
+        ["$s_ms2godot_skill_no_raise"] = "This is the highest level.",
+        ["$s_ms2godot_skill_no_points"] = "No skill points left.",
+        ["$s_ms2godot_skill_no_reset"] = "No skill points to take back.",
+        ["$s_ms2godot_skill_no_save"] = "Nothing to save.",
+        ["$s_ms2godot_skill_add_build"] = "Add a build",
+        ["$s_ms2godot_skill_choose"] = "Choose a skill",
+        // the page before the login: the saved servers
+        ["$s_ms2godot_server_connect"] = "Connect",
+        ["$s_ms2godot_server_single"] = "Single Player",
+        ["$s_ms2godot_server_add"] = "Add",
+        ["$s_ms2godot_server_add_title"] = "Add Server",
+        ["$s_ms2godot_server_edit_title"] = "Edit Server",
+        ["$s_ms2godot_server_address"] = "Address",
+        ["$s_ms2godot_server_address_hint"] = "host:port",
+        ["$s_ms2godot_server_game"] = "Version",
+        ["$s_ms2godot_server_signal"] = "Signal",
+        ["$s_ms2godot_server_korean"] = "Korean",
+        ["$s_ms2godot_server_global"] = "Global",
+        ["$s_ms2godot_server_checking"] = "Checking",
+        ["$s_ms2godot_server_up"] = "Online",
+        ["$s_ms2godot_server_down"] = "No answer",
+        ["$s_ms2godot_server_ms"] = "{0} ms",
+        ["$s_ms2godot_server_last"] = "Last played",
+        ["$s_ms2godot_server_empty"] = "No servers yet",
+        ["$s_ms2godot_server_empty_hint"] = "Add a server with its name and address, or play alone.",
+        ["$s_ms2godot_server_ask_remove"] = "Remove \"{0}\" from the list?",
+        ["$s_ms2godot_server_ask_quit"] = "Do you want to quit?",
+        ["$s_ms2godot_server_ask_down"] = "\"{0}\" does not answer.\nTry to connect all the same?",
+        ["$s_ms2godot_server_streamer"] = "Turn off Streamer Mode in Options to edit a server.",
+        ["$s_ms2godot_server_no_name"] = "Enter a name.",
+        ["$s_ms2godot_server_no_address"] = "Enter the address as host:port.",
+        ["$s_ms2godot_server_one_colon"] = "Write the address as host:port, with one colon.",
+        ["$s_ms2godot_server_no_host"] = "There is no host before the colon.",
+        ["$s_ms2godot_server_host_spaces"] = "The host cannot contain spaces.",
+        ["$s_ms2godot_server_bad_port"] = "The port must be a number from 1 to 65535.",
+        ["$s_ms2godot_server_gone"] = "That server is no longer in the list.",
+        ["$s_ms2godot_server_not_saved"] = "The server list could not be saved.",
+        ["$s_ms2godot_server_not_read"] = "Not saved: the saved list could not be read, and saving would replace it.",
+        ["$s_ms2godot_server_choose"] = "Choose a server first.",
+        ["$s_ms2godot_server_files"] = "Game Files",
+        ["$s_ms2godot_server_files_default"] = "Default",
+        ["$s_ms2godot_server_files_pick"] = "Choose",
+        ["$s_ms2godot_server_files_own"] = "Own files",
+        ["$s_ms2godot_server_files_hint"] = "The first start with other game files prepares them once (about 1 GB).",
+        ["$s_ms2godot_server_files_checking"] = "Checking the game files...",
+        ["$s_ms2godot_server_files_of"] = "Game files: {0}",
+        ["$s_ms2godot_server_files_none"] = "No folder chosen.",
+        ["$s_ms2godot_server_files_gone"] = "The folder does not exist.",
+        ["$s_ms2godot_server_files_no_xml"] = "Xml.m2d is not in this folder. Choose the client's Data folder.",
+        ["$s_ms2godot_server_files_no_model"] = "Resource/Model has no .m2d packs.",
+        ["$s_ms2godot_server_files_unread"] = "The files in this folder cannot be read.",
+        ["$s_ms2godot_server_ask_global"] = "\"{0}\" is a global server, and its game files here are Korean.\nChoose other files, or connect all the same?",
+        ["$s_ms2godot_server_ask_korean"] = "\"{0}\" is a Korean server, and its game files here are global.\nChoose other files, or connect all the same?",
+        ["$s_ms2godot_server_restarting"] = "Starting again with the game files of \"{0}\"...",
+        ["$s_ms2godot_server_ask_close"] = "The game cannot start itself again here.\nClose it and start it again: it then goes on to \"{0}\".",
+        ["$s_ms2godot_server_close"] = "Close",
+        ["$s_ms2godot_server_not_started"] = "The game could not start itself again.",
     };
 
     /// <summary>

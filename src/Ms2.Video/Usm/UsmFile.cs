@@ -32,7 +32,8 @@ public sealed class UsmFile
         public int Channel;
         /// <summary>The stream's header table (VIDEO_HDRINFO / AUDIO_HDRINFO), if it had one.</summary>
         public UtfTable Header;
-        /// <summary>The data payloads joined.</summary>
+        /// <summary>The data payloads joined; empty for the pictures of a movie that reads its file as it plays
+        /// (<see cref="Length"/> and <see cref="DataChunks"/> then count what its opening came across).</summary>
         public byte[] Data = Array.Empty<byte>();
         public int Length;
         public int DataChunks;
@@ -99,6 +100,63 @@ public sealed class UsmFile
             }
         });
         return usm;
+    }
+
+    /// <summary>Everything of a movie but its pictures' data, which <paramref name="reader"/> gives as it plays. A movie whose
+    /// directory names one video stream and nothing else is read up to its first picture; any other is gone through to its end
+    /// from chunk to chunk, for its sound and its subtitles.</summary>
+    internal static UsmFile Read(UsmReader reader)
+    {
+        var usm = new UsmFile();
+        bool onlyPictures = false;
+        List<(Stream Of, long Start, int Length)> sound = null;
+        while (reader.NextChunk(out var c))
+        {
+            if (c.Signature == SigCrid)
+            {
+                if (c.Type == ChunkType.Header && usm.Directory == null && (usm.Directory = TryTable(reader.Payload(c))) is { } dir)
+                    onlyPictures = OnlyPictures(dir);
+                continue;
+            }
+            if (c.Signature == SigSubtitle)
+            {
+                if (c.Type == ChunkType.Data && TryCue(reader.Payload(c)) is { } cue) usm.Subtitles.Add(cue);
+                continue;
+            }
+            if (c.Signature != SigVideo && c.Signature != SigAudio) { usm.UnknownChunks++; continue; }
+
+            var list = c.Signature == SigVideo ? usm.Video : usm.Audio;
+            Stream s = null;
+            foreach (var known in list) if (known.Channel == c.Channel) s = known;
+            if (s == null) list.Add(s = new Stream { Signature = c.Signature, Channel = c.Channel });
+            if (c.Type == ChunkType.Header) s.Header ??= TryTable(reader.Payload(c));
+            if (c.Type != ChunkType.Data) continue;
+            s.Length += c.Length;
+            s.DataChunks++;
+            if (c.Signature == SigAudio) (sound ??= new()).Add((s, c.Start, c.Length));
+            else if (onlyPictures && c.Length > 0) break;
+        }
+        foreach (var s in usm.Audio)
+        {
+            if (s.Length == 0) continue;
+            s.Data = new byte[s.Length];
+            int at = 0;
+            foreach (var (of, start, length) in sound)
+            {
+                if (of != s) continue;
+                reader.ReadAt(start, s.Data.AsSpan(at, length));
+                at += length;
+            }
+        }
+        return usm;
+    }
+
+    /// <summary>The directory's rows are the file itself and one video stream.</summary>
+    static bool OnlyPictures(UtfTable directory)
+    {
+        for (int r = 1; r < directory.RowCount; r++)
+            if (directory.Long(r, "stmid") != SigVideo) return false;
+        return directory.RowCount == 2;
     }
 
     /// <summary>Every whole chunk in file order: signature, channel, type and its payload's place.</summary>

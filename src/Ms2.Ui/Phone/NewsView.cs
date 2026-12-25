@@ -17,12 +17,13 @@ public sealed class NewsView : SmallWindow
     public const string Heading = "What's new", Ok = "OK";
     // "new tidings", "confirm": the words of the Korean client's own windows
     const string KoreanHeading = "\uC0C8\uB85C\uC6B4 \uC18C\uC2DD", KoreanOk = "\uD655\uC778";
-    const int Gap = 16, Notes = 900, Cell = 144, OkWidth = 520, Dot = 14;
+    const int Gap = 16, Notes = 900, OkWidth = 520, Dot = 14;
 
     public override int ReferenceWidth => 1700;
     public override int ReferenceHeight => TitleBar + Gap + Notes + Gap + Cell + Gap + Edge;
     protected override string Title => korean ? KoreanHeading : Heading;
     protected override string FirstFocus => "ok";
+    protected override int CellRows => 1;
     public override PhonePart Default => Find("ok");
 
     protected override void Build()
@@ -53,7 +54,7 @@ public sealed class NewsView : SmallWindow
         List.Content = y;
         List.Bar = y > List.View.H ? new PhoneRect(panel.Right - M.S(20), List.View.Y, M.S(8), List.View.H) : default;
         List.Sized();
-        var foot = Row(Notes + Gap, Cell);
+        var foot = Below(panel, CellHeight);
         int wide = M.S(OkWidth);
         Parts.Add(Kit.Button("ok", new PhoneRect(foot.X + (foot.W - wide) / 2, foot.Y, wide, foot.H), korean ? KoreanOk : Ok, Close, size: M.Text(LabelSize), look: PhoneLook.Yellow));
     }

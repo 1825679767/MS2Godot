@@ -64,6 +64,9 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
+| `$s_ms2godot_guide_tap_menu` | The arrow of a guide at the folded menu's icon, on a phone: tap the menu (the client's own says click) |
+| `$s_ms2godot_touch_main` | The menu after a finger was held on an item in a window: does what a double click does |
+| `$s_ms2godot_touch_other` | The same menu: does what the right mouse button does |
 | `$s_ms2godot_quest_track` | The button beside a quest in the quest journal for touch: track the quest |
 | `$s_ms2godot_quest_tracked` | The same button of a quest that is tracked |
 | `$s_ms2godot_quest_always_tracked` | Why that button cannot be pressed for a quest of a kind the tracker always shows |
@@ -244,6 +247,78 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_news` | Bag on a phone: "News", the menu behind Character |
 | `$s_ms2godot_bag_wedding` | Bag on a phone: "Wedding", the menu behind Character |
 | `$s_ms2godot_bag_guide` | Bag on a phone: "Guide", the menu behind Character |
+| `$s_ms2godot_skill_put` | Skills on a phone: "Put in a slot", button of a chosen skill: the next tap says which quick slot |
+| `$s_ms2godot_skill_move` | Skills on a phone: "Move to another slot", button of a chosen skill that is in a quick slot already |
+| `$s_ms2godot_skill_take_out` | Skills on a phone: "Remove from slot", button of a tapped quick slot |
+| `$s_ms2godot_skill_tap_place` | Skills on a phone: "Tap a slot", said while a skill waits for its quick slot |
+| `$s_ms2godot_skill_swap` | Skills on a phone: "Tap another slot to swap", said while a skill of a quick slot waits for another one |
+| `$s_ms2godot_skill_page` | Skills on a phone: "Page {0}", tab over the quick slots; {0} is the page's number |
+| `$s_ms2godot_skill_same_places` | Skills on a phone: "Sizes and arrangement as in play.", under the quick slots, which look as the touch controls have them |
+| `$s_ms2godot_skill_empty_place` | Skills on a phone: "This slot is empty. Choose a skill, then 'Put in a slot'.", said at a tap on an empty quick slot |
+| `$s_ms2godot_skill_fixed_place` | Skills on a phone: "This slot cannot be changed now.", said on a button that cannot be used now |
+| `$s_ms2godot_skill_passive` | Skills on a phone: "A passive skill always works. It needs no slot.", said on 'Put in a slot' of a passive skill |
+| `$s_ms2godot_skill_learn_first` | Skills on a phone: "Learn this skill first.", said on 'Put in a slot' of a skill without a level |
+| `$s_ms2godot_skill_save_first` | Skills on a phone: "Save the skills first.", said on 'Put in a slot' of a skill whose first level is not saved |
+| `$s_ms2godot_skill_not_now` | Skills on a phone: "Not possible now.", said on a button that cannot be used now |
+| `$s_ms2godot_skill_not_learnt` | Skills on a phone: "Not learned yet", under the name of a skill without a level |
+| `$s_ms2godot_skill_level` | Skills on a phone: "Skill level", over the buttons that take a level off a skill or add one |
+| `$s_ms2godot_skill_no_lower` | Skills on a phone: "This level cannot be taken back.", said on '-1' |
+| `$s_ms2godot_skill_no_raise` | Skills on a phone: "This is the highest level.", said on '+1' |
+| `$s_ms2godot_skill_no_points` | Skills on a phone: "No skill points left.", said on '+1' and on the presets' button |
+| `$s_ms2godot_skill_no_reset` | Skills on a phone: "No skill points to take back.", said on the reset button |
+| `$s_ms2godot_skill_no_save` | Skills on a phone: "Nothing to save.", said on the save button |
+| `$s_ms2godot_skill_add_build` | Skills on a phone: "Add a build", button that adds one more tab of skills |
+| `$s_ms2godot_skill_choose` | Skills on a phone: "Choose a skill", in the empty details |
+| `$s_ms2godot_server_connect` | The big button of the server page before the login: connect to the chosen server |
+| `$s_ms2godot_server_single` | Its button to play alone, without a server |
+| `$s_ms2godot_server_add` | Button: add a server to the list; also the button of the dialog that adds it |
+| `$s_ms2godot_server_add_title` | Title of the dialog that adds a server |
+| `$s_ms2godot_server_edit_title` | Title of the dialog that changes a saved server |
+| `$s_ms2godot_server_address` | Column head and field label: the internet address of a server |
+| `$s_ms2godot_server_address_hint` | What the empty address field shows: the form of an address, a host name, a colon and the port number |
+| `$s_ms2godot_server_game` | Column head: which game version a server runs, Korean or global |
+| `$s_ms2godot_server_signal` | Column head: how well a server can be reached |
+| `$s_ms2godot_server_korean` | A server of the Korean version |
+| `$s_ms2godot_server_global` | A server of the global version |
+| `$s_ms2godot_server_checking` | State of a server that has not answered yet |
+| `$s_ms2godot_server_up` | State of a server that answers |
+| `$s_ms2godot_server_down` | State of a server that does not answer |
+| `$s_ms2godot_server_ms` | The time a server took to answer, {0} is the number of milliseconds |
+| `$s_ms2godot_server_last` | Mark of the server that was used last |
+| `$s_ms2godot_server_empty` | In the middle of the empty server list |
+| `$s_ms2godot_server_empty_hint` | Under it: what to do |
+| `$s_ms2godot_server_ask_remove` | Question before a server is removed, {0} is its name |
+| `$s_ms2godot_server_ask_quit` | Question before the program ends |
+| `$s_ms2godot_server_ask_down` | Question before connecting to a server that did not answer, {0} is its name |
+| `$s_ms2godot_server_streamer` | Why a server cannot be edited: its address would show on the stream |
+| `$s_ms2godot_server_no_name` | Error in the dialog: the name is empty |
+| `$s_ms2godot_server_no_address` | Error in the dialog: the address is empty |
+| `$s_ms2godot_server_one_colon` | Error in the dialog |
+| `$s_ms2godot_server_no_host` | Error in the dialog |
+| `$s_ms2godot_server_host_spaces` | Error in the dialog |
+| `$s_ms2godot_server_bad_port` | Error in the dialog |
+| `$s_ms2godot_server_gone` | Error in the dialog |
+| `$s_ms2godot_server_not_saved` | Under the list, after a change |
+| `$s_ms2godot_server_not_read` | Under the list, after a change |
+| `$s_ms2godot_server_choose` | Under the list: a button needs a chosen server |
+| `$s_ms2godot_server_files` | Field label in the dialog of a server: which folder of game files it is played with |
+| `$s_ms2godot_server_files_default` | The value there for the folder all servers use, and the button back to it |
+| `$s_ms2godot_server_files_pick` | The button there that opens the choice of a folder |
+| `$s_ms2godot_server_files_own` | In the list while streaming, instead of the folder: the server has its own game files |
+| `$s_ms2godot_server_files_hint` | In the dialog after a folder was chosen |
+| `$s_ms2godot_server_files_checking` | Under the list and in the dialog, while a folder is read |
+| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next five texts: why the folder of a server cannot be used |
+| `$s_ms2godot_server_files_none` | Why a folder of game files cannot be used; the setup screen says it too |
+| `$s_ms2godot_server_files_gone` | The same |
+| `$s_ms2godot_server_files_no_xml` | The same |
+| `$s_ms2godot_server_files_no_model` | The same |
+| `$s_ms2godot_server_files_unread` | The same |
+| `$s_ms2godot_server_ask_global` | Question before connecting with game files of the other version, {0} is the server's name |
+| `$s_ms2godot_server_ask_korean` | The same |
+| `$s_ms2godot_server_restarting` | Under the list, while the game starts itself again, {0} is the server's name |
+| `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
+| `$s_ms2godot_server_close` | The button of that question that ends the program |
+| `$s_ms2godot_server_not_started` | Under the list |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`) and `OwnDialogText.cs` beside it. A test checks that every
 key there is listed in this table.

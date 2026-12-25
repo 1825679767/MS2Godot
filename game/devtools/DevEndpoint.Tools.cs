@@ -166,7 +166,8 @@ public partial class DevEndpoint
     /// input {key|text|mouse|action, pressed, ...}: key "A" / "Enter" (pressed omitted = press and release); text types each
     /// character as a key press and release that carries it (a focused text field takes it as typed); mouse "move" | "left" |
     /// "right" | "middle" | "wheel_up" | "wheel_down" with x, y (pressed omitted = click; shift/ctrl/alt/meta modifiers set
-    /// directly or inherited from held modifier keys); action name with pressed, strength.
+    /// directly or inherited from held modifier keys); touch "tap" | "drag" | "down" | "move" | "up" (<see cref="Touch"/>); action
+    /// name with pressed, strength.
     /// </summary>
     JsonNode Input(Request r)
     {
@@ -288,7 +289,8 @@ public partial class DevEndpoint
                 Godot.Input.ParseInputEvent(new InputEventJoypadButton { Device = 0, ButtonIndex = button, Pressed = down, Pressure = down ? 1f : 0f });
             return new JsonObject { ["sent"] = "pad button " + button };
         }
-        throw new ArgumentException("input needs key, mouse, action or pad");
+        if (r.GetString("touch") is { } finger) return Touch(r, finger);
+        throw new ArgumentException("input needs key, mouse, touch, action or pad");
     }
 
     // ---- log ------------------------------------------------------------------------------------------------------

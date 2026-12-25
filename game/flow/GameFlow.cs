@@ -89,6 +89,11 @@ public partial class GameFlow : Node
         SoundBuses.ApplyAtStartup();   // the saved volumes (the same FUN_141243860), before the first screen's first sound
         Session.Reset();       // before the login music's read ahead: no reset after it drops what the login screen takes
         ReadAheadLoginBgm();   // every start reaches the login screen: its music's first read overlaps the UI layers' load below
+        string liveLogin = Net.LiveSession.CommandLineLogin;
+        string firstScene = GetTree().CurrentScene?.SceneFilePath;
+        var start = LaunchRoute.Decide(firstScene, liveLogin, shotDir != null, RunFiles.TakeServer());
+        if (start.Server is { } own) Net.LiveSession.UseServer(own.Host, own.Port);     // chosen before the game started again with its files
+        if (start.Mode == LaunchMode.Launcher) { ChooseNextBackdrop(); Ui.LauncherScene.Prepare(); }   // read while the UI layers load
         Ui.MessageBoxLayer.Ensure(this);   // CUIService::CreateAllDialogs registers the one message box layer (uiservice.cpp:2345)
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
         Ui.MouseCursorLayer.Ensure(this);  // and then the cursor movie (LoadMouseCursorMovie, gfxmanager.cpp:137)
@@ -159,9 +164,6 @@ public partial class GameFlow : Node
         // The launcher is MS2Godot's own pre-login page. A live address in the environment skips it, as do the test and
         // perf scenes and a scripted flow run, so those start exactly as they did before it existed.
         // --ip/--port with --ticket (the Lith launcher's own start) or MS2_LIVE_ACCOUNT start the live mode without the page
-        string liveLogin = Net.LiveSession.CommandLineLogin;
-        string firstScene = GetTree().CurrentScene?.SceneFilePath;
-        var start = LaunchRoute.Decide(firstScene, liveLogin, shotDir != null, null);
         // a launcher ticket with its address: the Nexon platform's passport start, the login scene connects with no dialog
         PassportStart = liveLogin != null && start.Mode == LaunchMode.Live && LaunchRoute.LoginStartFor(Net.LiveSession.LaunchArgs()) == LoginStart.Passport;
         if (PassportStart) GD.Print("flow: the launcher ticket's start: no login dialog, the login scene connects by itself");
@@ -363,6 +365,7 @@ public partial class GameFlow : Node
         {
             case State.Launcher:
                 DiscordPresence.SetMenus();
+                ChooseNextBackdrop();
                 Change(LauncherScene);
                 break;
             case State.Login:
@@ -409,6 +412,7 @@ public partial class GameFlow : Node
             // the draws of the read ahead first (the same row and cue), then new ones (a later login entry picks anew)
             var drawn = loginDraws;
             loginDraws = null;
+            backdropChosen = false;
             int at = 0;
             Func<int, int> pick = shotDir != null ? _ => 0 : n => (int)((drawn != null && at < drawn.Count ? drawn[at++] : GD.Randi()) % (uint)n);
             SelectLoginBackdrop(packs, loginBgBgm, pick);
@@ -447,6 +451,33 @@ public partial class GameFlow : Node
             if (xblock != null && packs.Exists(Ms2.Formats.World.MapXBlock.Archive, Ms2.Formats.World.MapXBlock.Entry(xblock)))
                 SelectedLoginBgDay = Ms2.Formats.World.MapXBlock.BgDay(Ms2.Formats.World.MapXBlock.Load(packs, xblock), pick);
         }
+    }
+
+    bool backdropChosen;
+
+    /// <summary>
+    /// Picks the backdrop of the login screen that follows the launcher, which shows it already: the draws are kept, so the login
+    /// screen picks the same one.
+    /// </summary>
+    void ChooseNextBackdrop()
+    {
+        if (backdropChosen || string.IsNullOrEmpty(Settings.DataDir)) return;
+        backdropChosen = true;
+        try
+        {
+            var packs = PackSet.Shared(Settings.DataDir);
+            LoadLoginBgBgm(packs);
+            var kept = loginDraws;
+            var draws = new List<uint>();
+            SelectLoginBackdrop(packs, loginBgBgm, n =>
+            {
+                uint r = kept != null && draws.Count < kept.Count ? kept[draws.Count] : GD.Randi();
+                draws.Add(r);
+                return (int)(r % (uint)n);
+            });
+            if (kept == null || draws.Count > kept.Count) loginDraws = draws;
+        }
+        catch (Exception ex) { GD.PushWarning("flow launcher backdrop: " + ex.Message); }
     }
 
     void LoadLoginBgBgm(PackSet packs)

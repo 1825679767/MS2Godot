@@ -99,6 +99,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         HandheldPreset.Key => Settings.HandheldPresetOn,
         "night_mode" => Settings.NightMode,
+        "master_limiter" => Settings.MasterLimiter,
+        "soft_volume_steps" => Settings.SoftVolumeSteps,
         "music_short_pause" => Settings.MusicShortPause,
         "day_night" => Settings.DayNight,
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
@@ -224,6 +226,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         TouchOptions.CompactChatKey => (int)Settings.TouchCompactChat,
         TouchOptions.WindowsKey => (int)Settings.TouchWindows,
         TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
+        TouchOptions.CompactKey => (int)Settings.TouchCompact,
         TouchOptions.CompactControlsKey => (int)Settings.TouchCompactControls,
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
@@ -249,6 +252,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "night_mode":
                 Settings.NightMode = on;
                 NightMode.Apply();
+                break;
+            case "master_limiter":
+                Settings.MasterLimiter = on;
+                MasterLimiter.Apply();
+                break;
+            case "soft_volume_steps":
+                Settings.SoftVolumeSteps = on;
+                SoundBuses.ApplySoftVolumeSteps();
                 break;
             case "music_short_pause": Settings.MusicShortPause = on; break;
             case "day_night": Settings.DayNight = on; break;
@@ -319,6 +330,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "original_inventory":
                 Settings.OriginalInventory = on;
                 TooltipLayer.OriginalWindowsChanged();   // the next open of a window and the next tooltip read it
+                MessageBoxLayer.DrawingChanged();
                 OriginalWindowsChanged?.Invoke();
                 break;
             case "world_map_zoom_glide":
@@ -335,7 +347,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "readable_font": Settings.ReadableFont = on; break;
             case "reduce_flashing": Settings.ReduceFlashing = on; break;
             case "reduce_ui_motion": Settings.ReduceUiMotion = on; break;
-            case "screen_reader": Settings.ScreenReader = on; ScreenReaderLayer.Sync(); break;
+            case "screen_reader": Settings.ScreenReader = on; ScreenReaderLayer.Sync(); MessageBoxLayer.DrawingChanged(); break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
@@ -437,8 +449,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
             case TouchOptions.CompactChatKey: Settings.TouchCompactChat = (TouchOptions.Mode)value; break;
-            case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // read when a window opens (PhoneUi)
+            case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // a window reads it when it opens
             case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
+            case TouchOptions.CompactKey: Settings.TouchCompact = (TouchOptions.Mode)value; break;
             case TouchOptions.CompactControlsKey: Settings.TouchCompactControls = (TouchOptions.Mode)value; break;
             case TouchOptions.SizeKey: Settings.TouchSize = value; break;
             case TouchOptions.OpacityKey: Settings.TouchOpacity = value; break;

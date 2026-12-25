@@ -436,7 +436,9 @@ public class EffectCasterKindSiteTests
         Assert.That(hud, Does.Not.Contain("InsertsMotionEffectAtCast"), "the cast itself inserts no no-sequence effect");
 
         var remote = File.ReadAllText(Path.Combine(game, "net", "RemoteLayer.Casts.cs")).Replace("\r\n", "\n");
-        Assert.That(remote, Does.Contain("if (r.CastStartEcho.Take(castUid, motionIndex, sync)) InsertOnRemote(r, motion.MotionEffect, skillId);"));
+        Assert.That(remote, Does.Contain("if (r.CastStartEcho.Take(castUid, motionIndex, sync)) InsertOnRemote(r, motion.MotionEffect, skillId, motion.IgnoreOptimalHideCastEffect);"));
+        Assert.That(remote.Split("ownerHidden: !ignoreHide && OptimalHidden(ownerId)").Length - 1, Is.EqualTo(2),
+            "a kept and an inserted skill effect are refused while the optimizer hides the PC (effectservice.cpp:249)");
         Assert.That(remote, Does.Contain("castUid: s.CastUid, sync: true);"), "a remote SkillSync inserts every time, as the client does");
     }
 

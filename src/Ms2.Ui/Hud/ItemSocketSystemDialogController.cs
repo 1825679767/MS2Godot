@@ -360,7 +360,7 @@ public abstract class ItemSocketSystemPage
         if (item == null) return null;
         if (grade != 0) item.Rarity = grade;
         item.Count = 1;
-        var rec = new EquipItem { Id = id, Rarity = item.Rarity, Amount = 1 };
+        var rec = new EquipItem { Id = id, Rarity = item.Rarity, Amount = 1, Options = Model.Tables.ItemOptions.MadeOptions(item) };
         if (bindOwner) item.Uid = rec.Uid = Owner.GenerateUniqueId();
         if (source != null)
         {
@@ -369,6 +369,7 @@ public abstract class ItemSocketSystemPage
             rec.LockState = (byte)source.LockState; rec.UnlockTime = source.UnlockTime;
         }
         item.Record = rec;
+        item.MadeFromId = true;
         return item;
     }
 

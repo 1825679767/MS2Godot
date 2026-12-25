@@ -77,18 +77,18 @@ public partial class ItemTooltipLookCheck
         }
         Add("line_vip", Tip(Made(First(d => d.Vip || d.Wedding))));
         Add("line_quest_book", Tip(Made(Any(d => d.FunctionName == "QuestStart"))));
-        // the trade lines and the main stat, whose rules differ between the two clients: no trade left, a trade counted, the same item worn
+        // the trade lines and the main stat, whose rules differ between the two clients: no trade left, a trade counted, the same item as a preview of its id
         Item Rank4(int id) => id == 0 ? null : Item.Create(t.Items, id, 4);
         int One(int id, Func<ItemData, bool> pick) => t.Items.Get(id) is { } d && t.ItemName(id).Length != 0 && pick(d) ? id : First(pick);
         Add("line_trade_none", Tip(Rank4(One(11860113, d => d.IsEquipItem && ItemTradeRules.RuleOf(d, 4) is 8 or 0x18))));
         int counted = One(11800075, d => d.IsEquipItem && ItemTradeRules.IsTradeCounted(d));
         Add("line_trade_count", Tip(Rank4(counted)));
         var wearing = First(d => d.IsEquipItem && d.Gms2 is { TradableCount: > 0, TradableCountDeduction: > 0 });
-        foreach (bool worn in new[] { false, true })
+        foreach (bool preview in new[] { false, true })
         {
             if (Rank4(wearing != 0 ? wearing : counted) is not { } held) continue;
-            held.IsEquipped = worn;
-            Add(worn ? "line_trade_worn" : "line_trade_held", Tip(held));
+            held.MadeFromId = preview;
+            Add(preview ? "line_trade_preview" : "line_trade_held", Tip(held));
         }
         Add("line_main_stat", Tip(Rank4(First(d => d.IsEquipItem && d.EquipSubtype is 0x12 or 0x13 && d.ConstantId != 0 && d.Gms2 is not { RepresentOption: 0x19 or Gms2ItemRules.NoStat }))));
         model.FeatureEnabledByName = enabled;

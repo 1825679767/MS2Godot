@@ -79,18 +79,11 @@ static class RcLane
         return v;
     }
 
-    /// <summary>The GMS2 number of an inbound member (Gms2Opcodes is internal; the test reads its table).</summary>
+    /// <summary>The GMS2 number of an inbound member.</summary>
     public static ushort Gms2Inbound(Inbound value)
     {
-        var t = typeof(Inbound).Assembly.GetType("Ms2.Net.Gms2Opcodes");
-        var f = t?.GetField("InboundNumbers", StaticFlags);
-        if (f?.GetValue(null) is IDictionary d)
-        {
-            if (d.Contains(value)) return Convert.ToUInt16(d[value], CultureInfo.InvariantCulture);
-            Assert.Fail($"Gms2Opcodes has no row for Inbound.{value} at origin/main");
-        }
-        Assert.Fail("Ms2.Net.Gms2Opcodes.InboundNumbers is not readable at origin/main");
-        return 0;
+        if (!Gms2Opcodes.InboundNumbers.TryGet(value, out ushort number)) Assert.Fail($"Gms2Opcodes has no row for Inbound.{value} at origin/main");
+        return number;
     }
 
     static object Missing(object o, string path)

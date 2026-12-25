@@ -98,7 +98,7 @@ public sealed class MessageBoxData
     /// <summary>m_strLinkTitle / m_strLinkUrl (+0x1f0 / +0x1f8): the hyper link a box with flag 0x40 shows (FillObj
     /// uimessageboxdata.cpp:219) and opens on onHyperLinkClick (GetLinkUrl). The client sets them with flag 0x40 in
     /// FUN_141a02a70 (@0x141a02a70), called only by the account delete boxes (uicharacterlistdialog.cpp:1846, :1857).
-    /// STILL-OPEN: that account delete flow is not ported, so no box sets a link yet.</summary>
+    /// STILL-OPEN: that account delete flow is not ported, so no box sets a link yet (both forms draw one).</summary>
     public string LinkTitle = "", LinkUrl = "";
     // check boxes (flag 8)
     public string Check0 = "", Check1 = "";
@@ -348,6 +348,9 @@ public sealed class MessageBoxData
     /// <summary>SetCheckbox1 @0x141a02560.</summary>
     public void SetCheckbox1(string label, bool selected) { Flags |= 8; Check1 = label ?? ""; Check1Selected = selected; }
 
+    /// <summary>The answer is refused with anything but digits, though the input takes all: <see cref="Avm2.Flash.AsTextField.KeyboardDigits"/>.</summary>
+    public bool InputDigits;
+
     /// <summary>SetInput @0x141a01d30.</summary>
     public void SetInput(int mode, string def, int max, int showLimit, int maxLine)
     {
@@ -422,6 +425,13 @@ public sealed class MessageBoxData
     {
         if (shown && HasTimer) Timer.Button = 1;
     }
+
+    /// <summary>What the player did in this box before another one took its place, while it waits in the queue.</summary>
+    internal BoxState? Left;
+    /// <summary>A button of the box was pressed.</summary>
+    internal bool Answered;
+    /// <summary>A password the player gave as an answer does not come back with its box (an error box took its place): it is typed anew.</summary>
+    internal bool KeepsTyped => !Answered || !InputDigits && InputType != 5;
 
     /// <summary>FUN_141a03470 (unit_141a00db0.cpp:674): a box closed mid-countdown keeps its seconds left running
     /// (Start(m_nArmed * 1000)), for its return from the queue.</summary>
@@ -647,7 +657,7 @@ public sealed class MessageBoxData
         for (int i = 0; i < RequiredItems.Count; i++)
         {
             var (itemId, rarity, count) = RequiredItems[i];
-            var item = Items.Item.Create(model.Tables.Items, itemId, rarity);
+            var item = Items.Item.CreatePlain(model.Tables.Items, itemId, rarity);
             if (item == null) continue;
             item.SetCountClamped(count);
             string bind = "MsgBoxRequieData_" + Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_" +

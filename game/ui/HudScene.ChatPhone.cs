@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Formats.Options;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
@@ -20,27 +21,30 @@ public partial class HudScene
     Task<Native.NativeWindowArt> phoneArtStarted, phoneButtonArtStarted;
     bool phoneArtBroken;
 
-    /// <summary>A keyboard's height for tests at a desktop (MS2_TOUCH_KEYBOARD, in window pixels).</summary>
-    static readonly float TouchTestKeyboard =
-        float.TryParse(TestHooks.Env(Hook.TOUCH_KEYBOARD), System.Globalization.CultureInfo.InvariantCulture, out float h) && h > 0f ? h : 0f;
-
     /// <summary>The options and the screen ask for the phone's chat. The touch controls hidden by a key do not matter: the chat must
     /// not change its form for a key press.</summary>
     bool WantsPhoneChat()
     {
         if (Settings.OriginalInventory || phoneArtBroken) return false;
-        bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
+        bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
         if (!touch) return false;
-        var size = DisplayServer.WindowGetSize();
-        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, Mathf.Min(size.X, size.Y) / TouchScreen.Dpi * 25.4f);
+        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, TouchDisplay.Read(GetWindow()).ShortSideMm);
+    }
+
+    /// <summary>An item of the bag is linked into the chat's typed line. The phone's bag fills the screen behind that chat, whose
+    /// see-through page cannot be read over it: the bag closes first, so the line keeps the keys. Beside a window that takes its items it stays.</summary>
+    void LinkFromBag(Item item)
+    {
+        if (phoneChat != null && phoneBag != null && inventory is { IsClosed: false, ItemsGoTo: 0 }) inventory.Close();
+        ChatLog.LinkItem(item);
     }
 
     /// <summary>The phone's pictures are flattened on a worker while the rest of the display is made.</summary>
     void PreparePhoneChatArt()
     {
         if (assets == null || phoneArt != null || !WantsPhoneChat()) return;
-        phoneArtStarted ??= Native.NativeWindowArt.Start(assets, Native.ChatCanvas.Movie, Native.PhoneChatCanvas.Ask);
-        phoneButtonArtStarted ??= Native.NativeWindowArt.Start(assets, Native.PhoneChatCanvas.ButtonMovie, Native.PhoneChatCanvas.AskButton);
+        phoneArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.ChatCanvas.Movie, Native.PhoneChatCanvas.Ask);
+        phoneButtonArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.PhoneChatCanvas.ButtonMovie, Native.PhoneChatCanvas.AskButton);
     }
 
     /// <summary>The phone's chat is wanted and its pictures are there.</summary>
@@ -77,6 +81,7 @@ public partial class HudScene
             if (chat != phoneChat || groupMessenger is not { } m || !IsInstanceValid(m)) return;
             m.SwapDepthLayer(Ms2.Ui.CommonDepth.Dialog);
             if (touchOpen != TouchOpen.None) SetTouchOpen(TouchOpen.None);      // one of them is open at a time
+            if (compactOn) compactPanel.OpenList(false);
         };
         return chat;
     }
@@ -143,7 +148,7 @@ public partial class HudScene
         if (phoneChatRevision != Settings.TouchRevision) ShowChat();
         if (phoneChatOpen != (phoneChat?.IsOpen == true))
         {
-            phoneChatOpen = !phoneChatOpen;
+            compactPanel.Chat = phoneChatOpen = !phoneChatOpen;
             FoldTouchMovies();      // the quest guide and the side popup stand where the window opens
         }
         if (phoneChat == null || !IsInstanceValid(groupMessenger) || groupMessenger.View is not { } view) return;
@@ -151,13 +156,6 @@ public partial class HudScene
         var place = view.GetGlobalTransformWithCanvas();
         double unit = Mathf.Abs(place.Scale.X);
         if (unit <= 0 || touchLayout.Width <= 0) return;
-        phoneChat.Place(PhoneChatTable.At(touchLayout, touchPlaced ? touchPlaces : null, unit, place.Origin.X, phoneChat.IsOpen ? KeyboardHeight() : 0));
-    }
-
-    /// <summary>The height of the system's keyboard over the window, in the units of the touch layout.</summary>
-    double KeyboardHeight()
-    {
-        float height = TouchTestKeyboard > 0f ? (phoneChat.Shown?.InputFocused == true ? TouchTestKeyboard : 0f) : OS.HasFeature("mobile") ? DisplayServer.VirtualKeyboardGetHeight() : 0f;
-        return height <= 0f ? 0 : height / Mathf.Max(0.01f, GetViewport().GetFinalTransform().Scale.X);
+        phoneChat.Place(PhoneChatTable.At(touchLayout, touchPlaced ? touchPlaces : null, unit, place.Origin.X, phoneChat.IsOpen ? TouchDisplay.Keyboard(GetViewport()) : 0));
     }
 }

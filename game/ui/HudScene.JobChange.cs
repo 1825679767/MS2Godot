@@ -41,7 +41,7 @@ public partial class HudScene
                 return Ms2.Ui.Skills.SkillTooltip.Build(tables, tipPlayer, id, jobs.FindSkill(id)?.Level ?? 1, 0x10, false);
             },
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
-            ClientSize = () => UiScale.ClientSize(GetWindow()),
+            ClientSize = () => MovieDialog.ClientSize(GetWindow(), jobChangeMovie),
         };
         c.Unloaded += CloseJobChangeMovie;
         jobChange = c;
