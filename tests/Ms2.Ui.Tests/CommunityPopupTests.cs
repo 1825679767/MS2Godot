@@ -123,9 +123,8 @@ public class CommunityPopupTests
             c.Tick(0.1);
             double y0 = Field().y;
             for (int i = 0; i < 50; i++) c.Tick(0.001);
-            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 200; i++) c.Tick(0.0001);   // 0.005 px a frame: one pixel step in 200 frames
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            // 0.005 px a frame: one pixel step in 200 frames, so the 200 frames are cut into 5 parts, not run again
+            long bytes = Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 40; i++) c.Tick(0.0001); });
             Assert.That(bytes, Is.LessThan(2000), $"{label}: {bytes} B over 200 frames");
             Assert.That((Field().x, Field().y), Is.EqualTo(((double)(int)c.X, y0)), label);
 

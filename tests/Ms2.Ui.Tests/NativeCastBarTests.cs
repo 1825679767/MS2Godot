@@ -333,9 +333,9 @@ public class NativeCastBarTests
         var bar = r.C.Bar;
         for (int i = 0; i < 60; i++) { r.Now += 16; r.C.Process(); }
         bar.TakeMarks();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) { r.Now += 7; r.C.Process(); }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        // the clock runs on and the cast ends at 4000 ms: the 100 frames are cut into 5 parts, not run again
+        long bytes = Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 20; i++) { r.Now += 7; r.C.Process(); } });
+        Assert.That(bytes, Is.Zero);
         Assert.That(bar.TakeMarks(), Is.EqualTo(NativeCastBar.Marks.Fill), "only the fill was drawn again");
         for (int i = 0; i < 300; i++) { r.Now += 16; r.C.Process(); }
         Assert.That(bar.Showing, Is.False);

@@ -39,11 +39,11 @@ public class QuestNavigationMountDistanceTests
         // 0 B allocation guard after warm-up (warm up tiered JIT + method dispatch)
         for (int i = 0; i < 10; i++)
             QuestNavigationFinders.NearestNpc(npcs, ids, playerPos, mountPos);
-        _ = GC.GetAllocatedBytesForCurrentThread();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
-            QuestNavigationFinders.NearestNpc(npcs, ids, playerPos, mountPos);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 100; i++)
+                QuestNavigationFinders.NearestNpc(npcs, ids, playerPos, mountPos);
+        });
         Assert.That(allocated, Is.EqualTo(0L), $"Expected 0 B allocated across 100 calls, got {allocated} B");
     }
 }

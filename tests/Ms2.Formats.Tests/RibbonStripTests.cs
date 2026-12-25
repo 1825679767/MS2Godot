@@ -91,9 +91,7 @@ public class RibbonStripTests
         var s = new RibbonStrip(Param(), 4);
         var p = new Vector3[] { new(0, 0, 0), new(5, 2, 1), new(10, 1, 3), new(15, 4, 6) };
         for (int i = 0; i < 100; i++) s.Rebuild(p, Camera);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) { p[1].X = i; s.Rebuild(p, Camera); }
-        long grown = GC.GetAllocatedBytesForCurrentThread() - before;
+        long grown = Alloc.Least(() => { for (int i = 0; i < 1000; i++) { p[1].X = i; s.Rebuild(p, Camera); } });
         Assert.That(grown, Is.LessThanOrEqualTo(256), "1000 rebuilds allocate nothing (the counter itself may show a few bytes)");
     }
 

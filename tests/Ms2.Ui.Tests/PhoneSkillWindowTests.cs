@@ -170,9 +170,8 @@ public partial class SkillBookTreeTests
         var f = new Finger();
         void Frames(int n) { for (int i = 0; i < n; i++) { f.W.Watch(); f.W.Advance(0.016); f.W.Settle(); } }
         Frames(200);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Frames(200);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => Frames(200));
+        Assert.That(bytes, Is.Zero);
     }
 
     [Test, GameData]

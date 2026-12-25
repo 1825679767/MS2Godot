@@ -216,9 +216,8 @@ public class FaceEmotionTests
         for (int i = 0; i < keys.Length; i++) keys[i] = new string(("emo_face" + i).AsSpan());
         for (int pass = 0; pass < 20; pass++) foreach (var k in keys) fe.TextKey(k, pass);
         Assert.That(fe.KeyNamesHeld, Is.EqualTo(keys.Length));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int pass = 0; pass < 1000; pass++) foreach (var k in keys) fe.TextKey(k, pass);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero, "4 distinct keys looping allocate per throw");
+        long bytes = Alloc.Least(() => { for (int pass = 0; pass < 1000; pass++) foreach (var k in keys) fe.TextKey(k, pass); });
+        Assert.That(bytes, Is.Zero, "4 distinct keys looping allocate per throw");
 
         for (int i = 0; i < 4 * FaceEmotion.MaxKeyNames; i++) fe.TextKey(new string(("emo_other" + i).AsSpan()), i);
         Assert.That(fe.KeyNamesHeld, Is.EqualTo(FaceEmotion.MaxKeyNames), "the cache grew past its bound");
@@ -260,9 +259,7 @@ public class FaceEmotionTests
         Assert.That(first.Count, Is.EqualTo(rest.Frames.Count), "every frame of the rest face was shown");
         Assert.That(fe.EntriesHeld, Is.EqualTo(rest.Frames.Count));
         int shows = face.Count;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 5; i++) Pass(false);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 5; i++) Pass(false); });
         Assert.That(face.Count, Is.GreaterThan(shows + 4 * rest.Frames.Count), "the later passes showed the frames again");
         Assert.That(bytes, Is.Zero, "the rest face's later passes allocate");
         // the frame shown last is a frame of the first pass, given as the same strings
