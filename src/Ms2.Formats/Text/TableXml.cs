@@ -73,6 +73,14 @@ public sealed class TableXml : IDisposable
     /// <summary>A document already in memory in the same form (the tests); it is copied.</summary>
     public static implicit operator TableXml(XDocument doc) => doc?.Root == null ? null : Of(doc.Root);
 
+    /// <summary>
+    /// Whether a read failed on the file itself: no XML, or an entry its archive does not give back whole (a damaged or cut-off
+    /// install; what is thrown depends on the byte that changed). A table passes over such a file, as the client does where its
+    /// reader gives no document, and keeps the rows of the others.
+    /// </summary>
+    public static bool Unreadable(Exception e) =>
+        e is System.Xml.XmlException or InvalidDataException or FormatException or IOException or UnauthorizedAccessException;
+
     public static TableXml Read(PackSet packs, string archive, string entry)
     {
         var data = packs.ReadRented(archive, entry, out int length, out bool lent);

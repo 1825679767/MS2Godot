@@ -40,7 +40,7 @@ public sealed class GuideTable
     {
         if (!packs.Exists("Xml", path)) return;
         TableXml.Node root;
-        try { root = TableXml.Read(packs, "Xml", path).Root; } catch (XmlException) { return; }
+        try { root = TableXml.Read(packs, "Xml", path).Root; } catch (Exception bad) when (TableXml.Unreadable(bad)) { return; }
         if (!root.Is("ms2"))
         {
             BadFiles.Add(path);

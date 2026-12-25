@@ -44,7 +44,7 @@ public static class PerFileTable
         ForEach(files.Length, i =>
         {
             TableXml.Node root = default;
-            try { root = TableXml.Read(packs, "Xml", files[i].Value).Root; } catch (System.Xml.XmlException) { }
+            try { root = TableXml.Read(packs, "Xml", files[i].Value).Root; } catch (Exception bad) when (TableXml.Unreadable(bad)) { }
             read[i] = new FileRow(files[i].Key, root, root.Exists ? FeatureElements.SelectEnvironment(packs, root) : default);
         });
         return read;

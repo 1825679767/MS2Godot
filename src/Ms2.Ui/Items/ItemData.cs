@@ -1171,7 +1171,7 @@ public sealed class ItemDataTable
         PerFileTable.ForEach(files.Length, i =>
         {
             try { passed[i] = ReadPerItem(files[i].Key, files[i].Value) is { } d && rule(d); }
-            catch (System.Xml.XmlException) { }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         });
         return files.Where((_, i) => passed[i]).Select(f => f.Key).ToArray();
     }

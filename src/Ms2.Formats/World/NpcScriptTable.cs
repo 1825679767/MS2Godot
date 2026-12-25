@@ -224,7 +224,7 @@ public sealed class NpcScriptTable
             int id = 0;
             if (perNpc && !int.TryParse(stem, NumberStyles.None, CultureInfo.InvariantCulture, out id)) return;
             TableXml x;
-            try { x = TableXml.Read(packs, "Xml", files[i]); } catch (System.Xml.XmlException) { return; }
+            try { x = TableXml.Read(packs, "Xml", files[i]); } catch (Exception bad) when (TableXml.Unreadable(bad)) { return; }
             using (x)
             {
                 var list = new List<(int, Read)>();

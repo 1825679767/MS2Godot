@@ -64,7 +64,7 @@ public sealed class GameStrings
         Parallel.For(0, files.Count, i =>
         {
             TableXml table;
-            try { table = TableXml.Read(packs, "Xml", files[i]); } catch (System.Xml.XmlException) { return; }
+            try { table = TableXml.Read(packs, "Xml", files[i]); } catch (Exception bad) when (TableXml.Unreadable(bad)) { return; }
             using (table)
             {
                 var rows = read[i] = new(table.ItemCount);

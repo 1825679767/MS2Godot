@@ -388,7 +388,7 @@ public sealed class NpcTable
         if (!packs.Exists("Xml", entry)) return LazyRows<NpcRow>.None;
         TableXml x;
         try { x = TableXml.Read(packs, "Xml", entry); }
-        catch (Exception e) when (e is System.Xml.XmlException or IOException) { return LazyRows<NpcRow>.None; }
+        catch (Exception bad) when (TableXml.Unreadable(bad)) { return LazyRows<NpcRow>.None; }
         // the file's several <environment locale feature> rows are folded by FUN_14028f8d0 (CNpcData::Load, npcdata.cpp:776)
         return new LazyRows<NpcRow>(x.Root.Elements("npc"), n => Ms2.Ui.FeatureElements.SelectEnvironment(packs, n),
             (id, env) => names.Value.Fill(ParseRow(id, env, default, dummies)), last: true);
@@ -401,7 +401,7 @@ public sealed class NpcTable
             using var x = TableXml.Read(packs, "Xml", entry);
             return Ms2.Ui.FeatureElements.SelectEnvironment(packs, x.Root) is { Exists: true } env ? names.Value.Fill(ParseRow(id, env, x.Root, dummies)) : null;
         }
-        catch (Exception e) when (e is System.Xml.XmlException or IOException) { return null; }
+        catch (Exception bad) when (TableXml.Unreadable(bad)) { return null; }
     }
 
     /// <summary>The ids of the data's npcs. Lists every npcdata file; GMS2's from the file names, so one without an available

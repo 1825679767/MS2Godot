@@ -29,7 +29,7 @@ public static class QuestKinds
                         QuestTable.ParseGuideType(q.Element("guide")["guideType"]))));
                 }
             }
-            catch (System.Xml.XmlException) { }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         });
         var rows = new Dictionary<int, (int, int, int, int)>();
         foreach (var list in read) foreach (var (id, row) in list) rows.TryAdd(id, row);

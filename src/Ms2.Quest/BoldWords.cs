@@ -163,7 +163,7 @@ public sealed partial class ReservedWords
         TableXml Doc(string entry)
         {
             try { return TableXml.Read(packs, A, entry); }
-            catch (System.Xml.XmlException) { return null; }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { return null; }
         }
         var entries = packs.List(A).ToList();
         // the table's entry as the pack names it: the locale folder first, then the plain path (GetXmlPath("Table", file))
@@ -269,7 +269,7 @@ public sealed partial class ReservedWords
                 foreach (var env in item.Elements("environment"))
                     if (available(env["locale"], env["feature"])) { ids.Add(FieldMissions.Long(item["id"])); break; }
         }
-        catch (System.Xml.XmlException) { }
+        catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         return ids;
     }
 }

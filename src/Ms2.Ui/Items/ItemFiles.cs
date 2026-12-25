@@ -35,11 +35,18 @@ public sealed class ItemFiles
         itemIndex = new(() => ItemDataTable.PerItemIndex(packs.List("Xml")));
     }
 
+    // the file in arrays of its own size: it stays for the session. None for one that can not be read
+    static TableXml Kept(PackSet packs, string entry)
+    {
+        try { return TableXml.Read(packs, "Xml", entry); }
+        catch (Exception bad) when (TableXml.Unreadable(bad)) { return null; }
+    }
+
     // the rows by id; of two rows with one id the item tables keep the first, the models the last (LoadModelFile)
     (TableXml File, Dictionary<int, TableXml.Node> Rows) Read(string entry, string row, bool last)
     {
         if (!packs.Exists("Xml", entry)) return default;
-        var file = TableXml.Read(packs, "Xml", entry);
+        if (Kept(packs, entry) is not { } file) return default;
         var rows = new Dictionary<int, TableXml.Node>();
         foreach (var e in file.Root.Elements(row))
             if (int.TryParse(e["id"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
@@ -66,7 +73,7 @@ public sealed class ItemFiles
         if (id < 0) return default;
         if (Data(id / 100000).Rows is { } rows) return rows.GetValueOrDefault(id);
         if (!itemIndex.Value.TryGetValue(id, out var entry)) return default;
-        return ownItems.GetOrAdd(id, static (_, a) => new(() => FeatureElements.SelectEnvironment(a.packs, TableXml.Read(a.packs, "Xml", a.entry).Root)), (packs, entry)).Value;
+        return ownItems.GetOrAdd(id, static (_, a) => new(() => Kept(a.packs, a.entry) is { } file ? FeatureElements.SelectEnvironment(a.packs, file.Root) : default), (packs, entry)).Value;
     }
 
     /// <summary>The item model's row (KMS: its &lt;ItemModel&gt;; GMS2: the root of its file, which has no id), default when the data has none.</summary>
@@ -75,11 +82,7 @@ public sealed class ItemFiles
         if (id < 0) return default;
         if (ModelRows(id / 100000) is { } rows) return rows.GetValueOrDefault(id);
         if (!PerFileTable.Entries(packs, "itempreset/").TryGetValue(id, out var entry)) return default;
-        return ownModels.GetOrAdd(id, static (_, a) => new(() =>
-        {
-            try { return TableXml.Read(a.packs, "Xml", a.entry).Root; }
-            catch (System.Xml.XmlException) { return default; }
-        }), (packs, entry)).Value;
+        return ownModels.GetOrAdd(id, static (_, a) => new(() => Kept(a.packs, a.entry)?.Root ?? default), (packs, entry)).Value;
     }
 
     /// <summary><see cref="ItemRow"/> as an element, null when the data has none.</summary>

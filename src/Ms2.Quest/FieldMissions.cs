@@ -51,9 +51,12 @@ public sealed class FieldMissions
         var found = new TableXml[files.Length];
         Ms2.Formats.World.PerFileTable.ForEach(files.Length, i =>
         {
-            var bytes = packs.Read("Xml", files[i]);
-            if (bytes.AsSpan().IndexOf(QuestType4) < 0) return;
-            try { found[i] = TableXml.Read(bytes); } catch (System.Xml.XmlException) { }
+            try
+            {
+                var bytes = packs.Read("Xml", files[i]);
+                if (bytes.AsSpan().IndexOf(QuestType4) >= 0) found[i] = TableXml.Read(bytes);
+            }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         });
         foreach (var file in found)
             if (file != null) using (file) m.AddQuests(file, packs);
@@ -67,7 +70,7 @@ public sealed class FieldMissions
             foreach (var entry in names.Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
                                                 && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal))
             {
-                try { using var doc = TableXml.Read(packs, "Xml", entry); m.AddDescriptions(doc, rows, wanted); } catch (System.Xml.XmlException) { }
+                try { using var doc = TableXml.Read(packs, "Xml", entry); m.AddDescriptions(doc, rows, wanted); } catch (Exception bad) when (TableXml.Unreadable(bad)) { }
             }
             foreach (var (id, d) in rows)
             {

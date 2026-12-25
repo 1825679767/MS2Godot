@@ -37,7 +37,7 @@ public sealed class RowFiles
         Parallel.For(0, tables.Length, i =>
         {
             try { tables[i] = Rows(new OneFile(packs, files[i]), element, id); }
-            catch (System.Xml.XmlException) { }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         });
         foreach (var table in tables)
             if (table != null)
@@ -60,7 +60,7 @@ public sealed class RowFiles
                 listed |= length == 0;
                 list.Add((Number(e[id]), length == 0 ? new Row(null, 0, 0, e) : new Row(file, start, length, default)));
             }
-        if (!listed) table.Dispose();
+        if (listed) table; else table.Dispose();
         return list;
     }
 

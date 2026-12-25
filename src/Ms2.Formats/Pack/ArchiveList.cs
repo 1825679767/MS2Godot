@@ -88,7 +88,7 @@ static class ArchiveList
     static byte[] Block(PackVersion version, byte[] file, int at, int coded, ulong packed, int length)
     {
         int n = PackSet.Decode(version, packed, Coding, file.AsSpan(at, coded));
-        if (n < 0) return null;
+        if (n < 0 || length > n * (long)PackSet.MaxInflate) return null;   // no buffer by a length the block can not give
         var body = new byte[length];
         using var z = new ZLibStream(new MemoryStream(file, at, n, false), CompressionMode.Decompress);
         // the read past the last byte is what checks the stream's checksum

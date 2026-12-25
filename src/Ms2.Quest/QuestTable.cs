@@ -320,11 +320,11 @@ public sealed partial class QuestTable
         bool koreanGivesWay = languages.Length == 0 || !string.Equals(languages[0], "kr", StringComparison.OrdinalIgnoreCase);   // the game's own order is kr first: its folder is the one it reads
         var entries = packs.List("Xml").ToList();
         if (packs.Exists("Xml", QuestDataFile))
-            try { using var x = TableXml.Read(packs, "Xml", QuestDataFile); t.AddQuests(x); } catch (System.Xml.XmlException) { }
+            try { using var x = TableXml.Read(packs, "Xml", QuestDataFile); t.AddQuests(x); } catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         else t.AddPerFileQuests(packs);      // GMS2: quest/<id>.xml
         t.BuildIndexes();
         if (packs.Exists("Xml", "table/questgrouptable.xml"))
-            try { using var x = TableXml.Read(packs, "Xml", "table/questgrouptable.xml"); t.AddGroups(x); } catch (System.Xml.XmlException) { }
+            try { using var x = TableXml.Read(packs, "Xml", "table/questgrouptable.xml"); t.AddGroups(x); } catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         t.Rewards = QuestRewards.Load(packs, locale, t.Available);
 
         t.Words.ReadTables(packs, languages, t.Available);
@@ -353,7 +353,7 @@ public sealed partial class QuestTable
             {
                 string file = files[i][(files[i].LastIndexOf('/') + 1)..].ToLowerInvariant();
                 if (!file.Contains("chapterdescription", StringComparison.Ordinal) && !file.StartsWith("questdescription", StringComparison.Ordinal)) return;
-                try { docs[i] = TableXml.Read(packs, "Xml", files[i]); } catch (System.Xml.XmlException) { }
+                try { docs[i] = TableXml.Read(packs, "Xml", files[i]); } catch (Exception bad) when (TableXml.Unreadable(bad)) { }
             });
             for (int i = 0; i < docs.Length; i++)
             {
@@ -387,7 +387,7 @@ public sealed partial class QuestTable
                 using var x = TableXml.Read(packs, "Xml", files[i].Value);
                 if (Ms2.Ui.FeatureElements.SelectEnvironment(packs, x.Root).Element("quest") is { Exists: true } q) read[i] = Load((uint)files[i].Key, q, featureOn);
             }
-            catch (System.Xml.XmlException) { }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { }
         });
         foreach (var d in read) if (d != null) Add(d);
     }

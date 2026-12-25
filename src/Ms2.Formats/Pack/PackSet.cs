@@ -241,7 +241,7 @@ public sealed class PackSet : IDisposable
     }
 
     /// <summary>More than a deflated byte can inflate to (a match of 258 bytes takes two bits or more: under 1032).</summary>
-    const ulong MaxInflate = 1032;
+    internal const ulong MaxInflate = 1032;
 
     public byte[] Read(string archive, string entry)
     {

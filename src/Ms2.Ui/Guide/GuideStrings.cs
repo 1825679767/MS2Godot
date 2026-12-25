@@ -35,7 +35,7 @@ public sealed class GuideStrings
         if (path == null) return s;
         TableXml.Node root;
         try { root = TableXml.Read(packs, "Xml", path).Root; }
-        catch (Exception e) when (e is System.Xml.XmlException or IOException) { return s; }
+        catch (Exception bad) when (TableXml.Unreadable(bad)) { return s; }
         if (!root.Is("ms2")) return s;
         var words = new ReservedWords(new GameStrings(packs, language), null);
         foreach (var k in root.Elements("key"))
