@@ -52,11 +52,6 @@ public static class MonitorChoice
         return Math.Clamp(primaryScreen, 0, screenCount - 1);
     }
 
-    /// <summary>Whether Windows fullscreen/full-window may use <c>DisplayNative.SetDisplayMode</c> (which calls
-    /// <c>ChangeDisplaySettingsW(NULL, ...)</c> on the primary display). Secondary monitors stay borderless at the
-    /// monitor's native mode with viewport content scaling so the primary monitor's mode is never disturbed.</summary>
-    public static bool UsesNativeModeChange(int targetScreen, int primaryScreen) => targetScreen == primaryScreen;
-
     /// <summary>Dropdown rows for the options UI: Primary (Default) first, followed by each connected monitor.</summary>
     public static List<(string Label, int Index)> BuildRows(IReadOnlyList<MonitorInfo> screens)
     {

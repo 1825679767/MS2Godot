@@ -23,9 +23,8 @@ public static class StartupDisplayFile
     /// The file's text. <paramref name="screenMode"/> is the option's screen mode (0 full screen, 1 window, 2 full window),
     /// <paramref name="width"/> x <paramref name="height"/> its size, <paramref name="msaaIndex"/> its antialiasing index
     /// (<see cref="GraphicOptionTable.GetMultisampleValue"/>) and <paramref name="vsync"/> its vsync flag. The window is what
-    /// the game makes of the request once it runs: on Windows (<paramref name="windows"/>) the popup of w x h on the primary monitor
-    /// (topmost unless the full window, windowservice.cpp:293-334), elsewhere the plan of <see cref="ScreenModes.Plan"/> on a
-    /// screen of <paramref name="screenWidth"/> x <paramref name="screenHeight"/> (the window manager's full-screen state, or
+    /// the game makes of the request once it runs: on Windows (<paramref name="windows"/>) a borderless popup at the
+    /// desktop size, elsewhere the plan of <see cref="ScreenModes.Plan"/> (the window manager's full-screen state, or
     /// the framed window of the size clamped to the screen and centred by the engine). <paramref name="pathTracing"/> (our own
     /// path tracing option) turns on the engine's path tracing switch, which the engine reads once as it starts (it makes its
     /// mesh buffers ray tracing inputs from then on); off, the file has no line for it and the engine keeps its default (off).
@@ -33,17 +32,10 @@ public static class StartupDisplayFile
     public static string Render(int screenMode, int width, int height, int msaaIndex, bool vsync, int screenWidth, int screenHeight, bool windows, bool pathTracing = false, int initialScreen = MonitorChoice.Primary)
     {
         var r = new WindowRequest(screenMode == 0, screenMode == 2, width, height);
-        int mode, w, h;
-        bool borderless, top;
-        if (r.Borderless && windows)
-        {
-            (mode, w, h, borderless, top) = (ModeWindowed, r.Width, r.Height, true, !r.Maximize);
-        }
-        else
-        {
-            var plan = ScreenModes.Plan(r, screenWidth, screenHeight);
-            (mode, w, h, borderless, top) = (plan.WmFullscreen ? ModeFullscreen : ModeWindowed, plan.Width, plan.Height, plan.Borderless, plan.TopMost);
-        }
+        var plan = ScreenModes.Plan(r, screenWidth, screenHeight);
+        // The saved resolution controls the viewport. Start at desktop size even before scripts run.
+        int mode = plan.WmFullscreen && !windows ? ModeFullscreen : ModeWindowed;
+        var (w, h, borderless, top) = (plan.Width, plan.Height, plan.Borderless, plan.TopMost);
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         sb.Append("; the window and renderer the game starts with, written from the saved options; the game rewrites this file\n");

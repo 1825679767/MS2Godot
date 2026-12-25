@@ -179,6 +179,7 @@ public partial class LauncherScene : Control, ILanguageScene
             behind.Visible = false;
             page = new ServerPlainPage(servers);
         }
+        if (options is { IsOpen: true }) page.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Disabled;
         AddChild(page);
         MoveChild(page, 1);
         PlaceLogo();
@@ -332,6 +333,9 @@ public partial class LauncherScene : Control, ILanguageScene
             options = null;
             return;
         }
+        // The server page covers the viewport and consumes GUI clicks before the
+        // options movie receives _UnhandledInput. Keep it drawn but non-interactive.
+        page.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Disabled;
         textSize = Settings.TextSize;
         SetProcess(true);
     }
@@ -341,7 +345,11 @@ public partial class LauncherScene : Control, ILanguageScene
     {
         bool phone = !plain && PhoneUi.Chosen(GetWindow());
         if (textSize != Settings.TextSize || !plain && phone != page is ServerPhonePage) { textSize = Settings.TextSize; if (phone == page is ServerPhonePage) Relayout(); else BuildPage(); }
-        if (!options.IsOpen) SetProcess(false);
+        if (!options.IsOpen)
+        {
+            page.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Inherited;
+            SetProcess(false);
+        }
     }
 
     public void ReloadForLanguage()

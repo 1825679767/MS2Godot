@@ -43,15 +43,15 @@ public class StartupDisplayFileTests
         Assert.That(Value(t, "window/size/always_on_top"), Is.EqualTo("false"));
     }
 
-    [TestCase(0, "true")]
-    [TestCase(2, "false")]
-    public void OnWindowsTheBorderlessModesStartAsThePopupCentredOnThePrimary(int screenMode, string topmost)
+    [TestCase(0)]
+    [TestCase(2)]
+    public void WindowsBorderlessStartsAtDesktopSizeEvenWithALowSavedResolution(int screenMode)
     {
-        var t = StartupDisplayFile.Render(screenMode, 1600, 900, 0, true, 1920, 1080, windows: true);
+        var t = StartupDisplayFile.Render(screenMode, 1024, 768, 0, true, 3840, 2160, windows: true);
         Assert.That(Value(t, "window/size/mode"), Is.EqualTo("0"));
         Assert.That(Value(t, "window/size/borderless"), Is.EqualTo("true"));
-        Assert.That(Value(t, "window/size/always_on_top"), Is.EqualTo(topmost), "topmost unless the full window");
-        Assert.That((Value(t, "window/size/window_width_override"), Value(t, "window/size/window_height_override")), Is.EqualTo(("1600", "900")));
+        Assert.That(Value(t, "window/size/always_on_top"), Is.EqualTo("false"));
+        Assert.That((Value(t, "window/size/window_width_override"), Value(t, "window/size/window_height_override")), Is.EqualTo(("3840", "2160")));
         Assert.That(Value(t, "window/size/initial_position_type"), Is.EqualTo("1"), "an absolute position is the whole desktop's, not the primary's");
         Assert.That(t, Does.Not.Contain("initial_position="), "no absolute position, it goes stale with the monitor layout");
     }

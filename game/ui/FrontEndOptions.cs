@@ -134,6 +134,13 @@ public sealed partial class FrontEndOptions : Node
     public override void _Process(double delta)
     {
         dialog.Update();
+        // A resolution switch can change the logical viewport without resizing the
+        // borderless OS window. Reposition the open dialog and its hit targets together.
+        if (IsViewShown)
+        {
+            var size = ScreenMode.PixelSize(GetWindow());
+            if (!movie.Fits(size)) movie.Relayout(size);
+        }
         if (IsViewShown && dialog.IsEditingKey && GameOptions.GamePad.Use && host.Keys is Ms2.Ui.KeyTable keys)
             dialog.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(HudScene.padKeyDown), keys.FindActivePadKey(HudScene.padKeyDown));
     }

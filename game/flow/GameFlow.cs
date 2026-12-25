@@ -253,16 +253,13 @@ public partial class GameFlow : Node
         QuitWithoutSend();
     }
 
-    /// <summary>WM_DESTROY (windowservice.cpp:786-791): restore the display mode and post the quit message; no packet.</summary>
+    /// <summary>Quit without sending another disconnect packet.</summary>
     void QuitWithoutSend()
     {
         GameTts.Stop();
-        DisplayNative.RestoreDisplayMode();
         GetTree().Quit(0);
     }
 
-    /// <summary>WindowService WM_CLOSE and WM_DESTROY (windowservice.cpp:772-791): restore display mode; outside Login
-    /// show the "gameexit" confirm box instead of exiting immediately.</summary>
     public override void _Notification(int what)
     {
         if (what == NotificationWMCloseRequest)
@@ -271,12 +268,8 @@ public partial class GameFlow : Node
                 SceneIdFor(Current),
                 CommonStrings(),
                 Ui.MessageBoxLayer.Instance != null,
-                DisplayNative.RestoreDisplayMode,
+                null,
                 QuitWithoutSend);
-        }
-        else if (what == NotificationPredelete)
-        {
-            DisplayNative.RestoreDisplayMode();
         }
         else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut
             || what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
@@ -297,7 +290,6 @@ public partial class GameFlow : Node
         MusicController.ResetShared();   // WorldService::OnShutdown (worldservice_1.cpp:10583) -> CSoundEventMgr::ResetMusicState
         FieldAudio.ResetSession();   // and no music read ahead is kept
         SelectedLoginBgDay = null;
-        DisplayNative.RestoreDisplayMode();
         NifCache.Clear();   // CNifLoadingService::OnShutdown: ClearTextureCache, ClearNifCache (@0x141555e90)
         UiBridge.ToHost -= OnHost;
         CharacterCreateScene.CharacterCreated -= OnCreated;

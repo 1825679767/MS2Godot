@@ -5,21 +5,9 @@ using Ms2.Formats.Options;
 namespace Ms2Godot;
 
 /// <summary>
-/// The game window's screen mode and size, from the graphic options as the client sets them: at startup
-/// (MS2RenderService::OnInit, ms2renderservice.cpp:699-743, <see cref="ScreenModes.Startup"/>) and from the options
-/// dialog (FUN_14125e910, <see cref="ScreenModes.Switch"/>), both ending in CWindowService::ApplyWindowMode
-/// (windowservice.cpp:291-375):
-/// <list type="bullet">
-/// <item>window (screen mode 1): a fixed-size window with a frame (style 0xca0000), the client area w x h clamped to the
-/// screen, centred; the display mode is restored first.</item>
-/// <item>full window (2) and full screen (0): the display is switched to w x h (SetDisplayMode) and the window becomes a
-/// frameless popup at 0,0 of w x h, topmost unless it is the full window.</item>
-/// </list>
-/// Windows does exactly that, through <see cref="DisplayNative"/>. Linux deviation: the desktop's display mode is never
-/// changed (a crash would leave the monitor at the game's resolution, and Wayland does not allow it). The full window is a
-/// window in the window manager's full-screen state (no panel, no gap) whose content is rendered at w x h and scaled to the
-/// screen with its aspect kept (<see cref="Emulated"/>), which looks like the client's mode switch without touching the
-/// desktop (<see cref="ScreenModes.Plan"/>).
+/// Windowed mode fits the monitor's work area. Both full-window and full-screen modes cover
+/// the target monitor at its desktop resolution. The requested game size is a viewport size,
+/// so the same transform applies to rendering and pointer input without changing the desktop.
 /// </summary>
 public static class ScreenMode
 {
@@ -31,7 +19,7 @@ public static class ScreenMode
     /// size when they cannot be read.</summary>
     public static ScreenModes Modes => modes ??= new ScreenModes(DisplayNative.Enumerate() ?? new List<DisplayMode> { Desktop() });
 
-    /// <summary>Linux full window: the size the content is rendered at; null otherwise.</summary>
+    /// <summary>The virtual resolution for a scaled borderless window, or null for native pixels.</summary>
     public static Vector2I? Emulated { get; private set; }
 
     static bool Headless => DisplayServer.GetName() == "headless";
@@ -268,45 +256,22 @@ public static class ScreenMode
         else if (r.Borderless)
         {
             int target = Screen;
+            var screen = DisplayServer.ScreenGetSize(target);
+            var plan = ScreenModes.Plan(r, screen.X, screen.Y);
+            Emulated = new Vector2I(plan.ContentWidth, plan.ContentHeight);
             if (OperatingSystem.IsWindows())
             {
-                if (MonitorChoice.UsesNativeModeChange(target, DisplayServer.GetPrimaryScreen()))
-                {
-                    // SetDisplayMode, then the popup at 0,0 of w x h, topmost unless full window (windowservice.cpp:293-334)
-                    DisplayNative.SetDisplayMode(r.Width, r.Height);
-                    Emulated = null;
-                    w.Mode = Window.ModeEnum.Windowed;
-                    w.Borderless = true;
-                    w.AlwaysOnTop = !r.Maximize;
-                    w.CurrentScreen = target;
-                    w.Size = new Vector2I(r.Width, r.Height);
-                    w.Position = DisplayServer.ScreenGetPosition(target);
-                }
-                else
-                {
-                    // Intentional QoL extension: ChangeDisplaySettingsW(NULL, ...) in DisplayNative only targets the
-                    // primary display; on a secondary monitor keep the desktop mode untouched and run a borderless
-                    // window covering the target monitor with ScreenModes.Plan viewport content scaling.
-                    DisplayNative.RestoreDisplayMode();
-                    var screen = DisplayServer.ScreenGetSize(target);
-                    var plan = ScreenModes.Plan(r, screen.X, screen.Y);
-                    Emulated = new Vector2I(plan.ContentWidth, plan.ContentHeight);
-                    w.Mode = Window.ModeEnum.Windowed;
-                    w.Borderless = true;
-                    w.AlwaysOnTop = plan.TopMost;
-                    w.CurrentScreen = target;
-                    w.Size = screen;
-                    w.Position = DisplayServer.ScreenGetPosition(target);
-                }
+                // A regular borderless popup, including on the primary display. Never change
+                // the physical mode, even temporarily: that also invalidates Windows DPI mapping.
+                w.Mode = Window.ModeEnum.Windowed;
+                w.Borderless = true;
+                w.AlwaysOnTop = plan.TopMost;
+                w.CurrentScreen = target;
+                w.Size = screen;
+                w.Position = DisplayServer.ScreenGetPosition(target);
             }
             else
             {
-                // Linux deviation (see the class summary): the window manager's full-screen state at the screen's size, the content
-                // rendered at w x h (ScreenModes.Plan). A plain borderless window is clamped to the work area by the window
-                // manager: the panel stays and the content shows bars.
-                var screen = DisplayServer.ScreenGetSize(target);
-                var plan = ScreenModes.Plan(r, screen.X, screen.Y);
-                Emulated = new Vector2I(plan.ContentWidth, plan.ContentHeight);
                 if (plan.WmFullscreen && w.Mode == Window.ModeEnum.Fullscreen && w.CurrentScreen != target)
                     w.Mode = Window.ModeEnum.Windowed;   // WM ignores screen moves while already fullscreen
                 w.AlwaysOnTop = plan.TopMost;
@@ -318,8 +283,6 @@ public static class ScreenMode
         }
         else
         {
-            // RestoreDisplayMode, then a framed window of w x h clamped to the screen and centred (windowservice.cpp:337-374)
-            DisplayNative.RestoreDisplayMode();
             Emulated = null;
             bool wasFullscreen = w.Mode == Window.ModeEnum.Fullscreen;
             w.Mode = Window.ModeEnum.Windowed;
@@ -335,29 +298,21 @@ public static class ScreenMode
         GD.Print($"display: window {w.Mode} borderless={w.Borderless} at {w.Position} size {w.Size}{(Emulated is { } e ? $", content {e.X}x{e.Y}" : "")}");
     }
 
-    /// <summary>The client size of the framed window of a request and the frame the window has now: the size clamped to the
-    /// screen (windowservice.cpp:337-374) and, on Linux, to the work area less the frame, as the window manager makes a new
-    /// window (<see cref="ScreenModes.FitFramed"/>); the frame is zero until the window manager has told the window its frame.</summary>
+    /// <summary>Fit the entire decorated window inside the usable area, including at desktop resolution.</summary>
     static (Vector2I Size, Vector2I Frame, Rect2I Area) FramedSize(Window w, WindowRequest r)
     {
         var screen = DisplayServer.ScreenGetSize(Screen);
         var first = ScreenModes.WindowedPlacement(r.Width, r.Height, screen.X, screen.Y, 0, 0);
         var frame = w.GetSizeWithDecorations() - w.Size;
         var size = new Vector2I(first.Width, first.Height);
-        var area = new Rect2I(DisplayServer.ScreenGetPosition(Screen), screen);
-        if (!OperatingSystem.IsWindows())
-        {
-            var work = DisplayServer.ScreenGetUsableRect(Screen);
-            var fit = ScreenModes.FitFramed(first.Width, first.Height, work.Size.X, work.Size.Y, frame.X, frame.Y);
-            if (fit.Width != size.X || fit.Height != size.Y) { size = new Vector2I(fit.Width, fit.Height); area = work; }
-        }
-        return (size, frame, area);
+        var work = DisplayServer.ScreenGetUsableRect(Screen);
+        if (work.Size.X <= 0 || work.Size.Y <= 0)
+            work = new Rect2I(DisplayServer.ScreenGetPosition(Screen), screen);
+        var fit = ScreenModes.FitFramed(size.X, size.Y, work.Size.X, work.Size.Y, Math.Max(0, frame.X), Math.Max(0, frame.Y));
+        return (new Vector2I(fit.Width, fit.Height), frame, work);
     }
 
-    /// <summary>The framed window of a request: its client size clamped to the screen, centred (windowservice.cpp:337-374). On
-    /// Linux the framed window also has to fit the work area (<see cref="FramedSize"/>): leaving the full-screen state the
-    /// window manager keeps the size set here, and a window whose frame reaches past the screen's edge runs at about 2 frames
-    /// a second (GitHub issue #10). Returns the client size.</summary>
+    /// <summary>Centre the framed window in the work area.</summary>
     static Vector2I PlaceWindowed(Window w, WindowRequest r)
     {
         var screen = DisplayServer.ScreenGetSize(Screen);
@@ -398,7 +353,7 @@ public static class ScreenMode
 
     /// <summary>
     /// Scenes that lay out in window pixels (the lobby, the HUD) call this instead of switching the content scale off: off
-    /// normally, or the emulated w x h on Linux in the full window. Returns the restore action for when the scene leaves
+    /// normally, or the emulated w x h in the full window. Returns the restore action for when the scene leaves
     /// (it runs once). Scopes nest: the content scale the window had before the first one comes back when the last one
     /// ends, so a scene change between two such scenes, or one under the loading screen (which holds its own scope,
     /// <see cref="Ui.LoadingMovie"/>), never turns the stretch on in between.
@@ -423,10 +378,7 @@ public static class ScreenMode
     }
 
     /// <summary>
-    /// The size a scene in window pixels lays out at (<see cref="UseWindowPixels"/>): the emulated w x h in the Linux full
-    /// window, the window's own size otherwise. The client sizes every movie to the back buffer (GFxMovie::vfunc_7,
-    /// gfxmovie.cpp:146), which a full window's SetDisplayMode makes w x h (windowservice.cpp:293-334); the window's OS
-    /// size there is the screen's, so a movie laid out at it is wider than what is drawn and cut off at the right.
+    /// Logical size used by both the UI layout and the viewport's input transform.
     /// </summary>
     public static Vector2I PixelSize(Window w) => w == Root && Emulated is { } e ? e : w.Size;
 

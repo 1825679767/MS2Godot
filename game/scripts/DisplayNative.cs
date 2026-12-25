@@ -4,11 +4,7 @@ using Ms2.Formats.Options;
 namespace Ms2Godot;
 
 /// <summary>
-/// The operating system's display modes. Windows: the client's own calls, EnumDisplaySettings for the list and
-/// ChangeDisplaySettings to switch (NiDX9Renderer::SetDisplayMode / RestoreDisplayMode, NiDX9Renderer.cpp:4129-4162,
-/// the desktop mode remembered at device creation, :785). Linux: the list only, read from XRandR (the primary output's
-/// modes; Wine builds its EnumDisplaySettings list from the same source); the desktop's mode is never changed there (see
-/// <see cref="ScreenMode"/>).
+/// Enumerate the adapter's resolutions for the graphics menu. The desktop mode is never changed.
 /// </summary>
 public static class DisplayNative
 {
@@ -27,22 +23,8 @@ public static class DisplayNative
         return null;
     }
 
-    /// <summary>Windows only: SetDisplayMode(w, h), 32 bpp. True when the display is at w x h afterwards.</summary>
-    public static bool SetDisplayMode(int width, int height) => OperatingSystem.IsWindows() && Win.SetDisplayMode(width, height);
-
-    /// <summary>Windows only: RestoreDisplayMode, back to the desktop's mode if it was changed.</summary>
-    public static void RestoreDisplayMode()
-    {
-        if (OperatingSystem.IsWindows()) Win.Restore();
-    }
-
     static class Win
     {
-        const int ENUM_CURRENT_SETTINGS = -1;
-        const uint DM_BITSPERPEL = 0x40000, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000;
-        const uint CDS_FULLSCREEN = 4;
-        const int DISP_CHANGE_SUCCESSFUL = 0;
-
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct DEVMODE
         {
@@ -59,14 +41,6 @@ public static class DisplayNative
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int mode, ref DEVMODE dm);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string device, ref DEVMODE dm, IntPtr hwnd, uint flags, IntPtr param);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string device, IntPtr dm, IntPtr hwnd, uint flags, IntPtr param);
-
-        static bool changed;           // m_bMS2DisplayModeChanged
-        static int curW, curH;         // m_kMS2DisplayMode
-        static int origW, origH;       // m_kMS2OriginalMode
-        static bool hooked;
-
         static DEVMODE New() => new() { dmSize = (ushort)Marshal.SizeOf<DEVMODE>(), dmDeviceName = "", dmFormName = "" };
 
         public static List<DisplayMode> Enumerate()
@@ -78,52 +52,6 @@ public static class DisplayNative
             return list;
         }
 
-        /// <summary>
-        /// SetDisplayMode (NiDX9Renderer.cpp:4129-4148): nothing when the display is already at that size, else
-        /// ChangeDisplaySettings to 32 bpp w x h. Deviation: the client passes CDS_UPDATEREGISTRY, which also makes the mode
-        /// the desktop's stored one; this passes CDS_FULLSCREEN, a temporary change Windows undoes when the process ends, so
-        /// a crash cannot leave the desktop at the game's resolution. RestoreDisplayMode also runs on exit and on an
-        /// unhandled exception.
-        /// </summary>
-        public static bool SetDisplayMode(int width, int height)
-        {
-            if (curW == 0)
-            {
-                var cur = New();
-                if (EnumDisplaySettingsW(null, ENUM_CURRENT_SETTINGS, ref cur)) { origW = curW = (int)cur.dmPelsWidth; origH = curH = (int)cur.dmPelsHeight; }
-            }
-            if (curW == width && curH == height) return true;
-            var dm = New();
-            dm.dmPelsWidth = (uint)width;
-            dm.dmPelsHeight = (uint)height;
-            dm.dmBitsPerPel = 32;
-            dm.dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT;
-            Hook();
-            if (ChangeDisplaySettingsExW(null, ref dm, IntPtr.Zero, CDS_FULLSCREEN, IntPtr.Zero) != DISP_CHANGE_SUCCESSFUL) return false;
-            changed = true;
-            curW = width;
-            curH = height;
-            return true;
-        }
-
-        /// <summary>RestoreDisplayMode (NiDX9Renderer.cpp:4151-4162): back to the remembered desktop mode (here: the
-        /// registry mode, which the temporary change left untouched).</summary>
-        public static void Restore()
-        {
-            if (!changed) return;
-            ChangeDisplaySettingsExW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
-            changed = false;
-            curW = origW;
-            curH = origH;
-        }
-
-        static void Hook()
-        {
-            if (hooked) return;
-            hooked = true;
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => Restore();
-            AppDomain.CurrentDomain.UnhandledException += (_, _) => Restore();
-        }
     }
 
     static class X11

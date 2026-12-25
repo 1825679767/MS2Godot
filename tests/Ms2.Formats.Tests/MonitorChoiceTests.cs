@@ -120,18 +120,17 @@ public class MonitorChoiceTests
     }
 
     [Test]
-    public void WindowsSecondaryMonitorAvoidsPrimarySetDisplayMode()
+    public void WindowsNeverChangesTheDesktopMode()
     {
-        Assert.That(MonitorChoice.UsesNativeModeChange(0, 0), Is.True);
-        Assert.That(MonitorChoice.UsesNativeModeChange(1, 0), Is.False);
-        Assert.That(MonitorChoice.UsesNativeModeChange(0, 1), Is.False);
-        Assert.That(MonitorChoice.UsesNativeModeChange(1, 1), Is.True);
         string root = "";
         for (var d = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); d != null; d = d.Parent)
             if (File.Exists(Path.Combine(d.FullName, "MS2Godot.sln"))) { root = d.FullName; break; }
         Assert.That(root, Is.Not.Empty);
-        var src = File.ReadAllText(Path.Combine(root, "game/scripts/ScreenMode.cs"));
-        Assert.That(src, Does.Contain("MonitorChoice.UsesNativeModeChange(target, DisplayServer.GetPrimaryScreen())"));
+        var native = File.ReadAllText(Path.Combine(root, "game/scripts/DisplayNative.cs"));
+        Assert.That(native, Does.Not.Contain("ChangeDisplaySettings"));
+        var popup = ScreenModes.Plan(new WindowRequest(false, true, 1024, 768), 3840, 2160);
+        Assert.That((popup.Width, popup.Height), Is.EqualTo((3840, 2160)));
+        Assert.That((popup.ContentWidth, popup.ContentHeight), Is.EqualTo((1024, 768)));
     }
 
     [Test]
