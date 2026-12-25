@@ -17,27 +17,29 @@ namespace Ms2.Ui.Tests;
 /// No method of the client gets a stack frame so large that Mono's ARM64 compiler ends the game on a phone
 /// (docs/stack-frames.md). Only that compiler knows a frame. What fills one can be read from the built method, though:
 /// <see cref="Score"/> adds up the structs it holds or copies, its code and its string literals. In the frames measured on
-/// ARM64, every method of 14,000 bytes or more scores 17,477 or more, whatever the length of its code.
+/// ARM64, every method of 14,000 bytes or more scores 15,643 or more, whatever the length of its code. The score does not
+/// depend on the .NET version that runs the test.
 /// </summary>
 public class StackFrameTests
 {
-    const int Limit = 17000;
+    const int Limit = 15500;
 
     /// <summary>Methods over <see cref="Limit"/> whose frame was measured with Mono's ARM64 compiler (all under 16 KB): that
-    /// frame in bytes (2,000: less than that), and the score then. Measure again when one grows by more than a tenth.</summary>
+    /// frame in bytes (for the string id tables the largest of the eight), and the score then. Measure again when one grows by more than a tenth.</summary>
     static readonly Dictionary<string, (int Frame, int Score)> Measured = new()
     {
-        ["PhysXChainSim:Step"] = (2000, 30965),
-        ["UseFurnitureState:ComputeBonePose"] = (2416, 26237),
-        ["FieldBuilder/<BuildSteps>:MoveNext"] = (7760, 21590),
-        ["PhysXChainSim:Project"] = (2000, 20361),
-        ["BirdMovement:Update"] = (2000, 20068),
-        ["PhysXChainSim:Relative"] = (2000, 19600),
-        ["Decompiler:Simulate"] = (6848, 16928),
-        ["GameEventMessage:ReadBody"] = (8944, 17868),
-        ["EffectInstance:Step"] = (6624, 17470),
+        ["FieldBuilder/<BuildSteps>:MoveNext"] = (7760, 19866),
         ["UICharacterCreateDialogContract:.cctor"] = (14496, 17477),
-        ["PhysXChain:Read"] = (2064, 17161),
+        ["GameEventMessage:ReadBody"] = (8944, 17156),
+        ["Gms2CommonStringIds:Keys1"] = (6976, 16798),
+        ["Gms2CommonStringIds:Keys2"] = (6976, 16764),
+        ["Gms2CommonStringIds:Keys3"] = (6976, 16998),
+        ["Gms2CommonStringIds:Keys4"] = (6976, 16658),
+        ["CommonStringIds:Keys1"] = (6976, 16798),
+        ["CommonStringIds:Keys2"] = (6976, 16564),
+        ["CommonStringIds:Keys3"] = (6976, 16798),
+        ["CommonStringIds:Keys4"] = (6976, 16653),
+        ["UICharacterListDialogContract:.cctor"] = (13472, 16213),
     };
 
     [Test]
@@ -131,7 +133,7 @@ public class StackFrameTests
     static int Score(MethodBase m) => Score(m, 0);
 
     /// <summary>Struct locals, struct arguments, results and field reads (each copy has its own place), the same of the small
-    /// methods the compiler takes in, one byte per byte of code and 8 more per string literal.</summary>
+    /// methods of ours the compiler takes in, one byte per byte of code and 8 more per string literal.</summary>
     static int Score(MethodBase m, int depth)
     {
         if (m.GetMethodBody() is not { } body) return 0;
@@ -168,6 +170,8 @@ public class StackFrameTests
     static bool TakenIn(MethodBase m, OpCode call)
     {
         if (call == OpCodes.Newobj && !m.DeclaringType!.IsValueType || call == OpCodes.Callvirt && m.IsVirtual && !m.IsFinal) return false;
+        // .NET's own methods look different inside from one version to the next, and the newest one installed runs this test
+        if (m.Module.Assembly.Location.StartsWith(RuntimeEnvironment.GetRuntimeDirectory(), StringComparison.Ordinal)) return false;
         var how = m.MethodImplementationFlags;
         if ((how & MethodImplAttributes.NoInlining) != 0 || m.GetMethodBody() is not { } body || body.ExceptionHandlingClauses.Count > 0) return false;
         int code = body.GetILAsByteArray()!.Length;
