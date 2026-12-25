@@ -130,7 +130,7 @@ public class UiEventLimitsTests
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore($"no Sound/MS2Sound.fev under {variable}");
         using var packs = new PackSet(d);
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        var lib = new SoundLibrary(soundDir, AudioData.IsKr(packs) ? voice : 2);
+        var lib = new SoundLibrary(soundDir, AudioData.IsKr(packs) ? voice : DataSets.VoiceLanguage(soundDir));
         var seen = new HashSet<FevEvent>();
         var bad = new List<string>();
         int voiceEvents = 0, events = 0;
@@ -182,7 +182,7 @@ public class UiEventLimitsTests
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore($"no Sound/MS2Sound.fev under {variable}");
         using var packs = new PackSet(d);
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        var lib = new SoundLibrary(soundDir, AudioData.IsKr(packs) ? voice : 2);
+        var lib = new SoundLibrary(soundDir, AudioData.IsKr(packs) ? voice : DataSets.VoiceLanguage(soundDir));
         var system = new Dictionary<FevEvent, string>();
         foreach (var (key, p) in table.Rows)
             foreach (int gender in new[] { 0, 1 })

@@ -290,7 +290,14 @@ public partial class CharacterWindowDriver : Node
             Check(Settings.OriginalInventory || UiAssets.AtlasMainUnnamed == unasked, $"open {i}: the main thread read {UiAssets.AtlasMainUnnamed - unasked} atlases itself that were not asked for ahead ({UiAssets.AtlasMainUnnamedLast})");
         }
         Check(IsOpen(Me), "the window is open");
-        if (!Settings.OriginalInventory) CheckPreparedArt();
+        if (!Settings.OriginalInventory)
+        {
+            CheckPreparedArt();
+            // the web guide button, which only the Chinese files show, is not an empty plate
+            var texts = Field<UiAssets>("assets");
+            foreach (var b in new[] { CharacterSpot.WebGuide, CharacterSpot.Reset })
+                Check(CharacterCanvas.LabelKey(b) is { } key && texts.Str(key) is { Length: > 0 } text && text != key, $"the {b} button has its text");
+        }
         Move(new Vector2(5, 5)); await Seconds(0.3); await Shot("open");
         Move(Worn(10)); await Seconds(1.2); await Shot("hover-weapon");
         var sounds = new List<string>();

@@ -478,7 +478,7 @@ public sealed class QuestDialogController : UiController
             Map = Detail.Map,
             Buttons = Detail.Buttons,
             EndTime = Detail.EndTime,
-            ItemMatchesJob = Detail.ItemMatchesJob ?? ((itemId, job) => items.Get(itemId) is { } d && d.IsJobRecommended(job)),
+            ItemMatchesJob = Detail.ItemMatchesJob ?? ((itemId, job) => items.Reward(itemId) is { } d && d.IsJobRecommended(job)),
             ItemRank = Detail.ItemRank ?? (itemId => items.Get(itemId)?.Rank ?? 0),
             BindRewardIcon = Detail.BindRewardIcon ?? RewardIconName,
         };

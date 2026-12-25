@@ -292,8 +292,14 @@ public sealed class UiAssets
         // the kept library has no glyphs (Dependency): the font's outlines are read from a parse of that font alone,
         // dropped once its TTF is built (TtfWriter.BuildClass: in the assembly whose build keys the per-install font files)
         var packs = Packs;
-        return Dependency("gfxfontlib") is { } lib ? TtfWriter.BuildClass(lib, () => Gfx(packs, "gfxfontlib"), fontClass) : null;
+        var (library, name) = FontSource(fontClass);
+        return Dependency(library) is { } lib ? TtfWriter.BuildClass(lib, () => Gfx(packs, library), fontClass, name) : null;
     }
+
+    /// <summary>The library movie a class's font is in, and the font's name when the client's font config maps the class
+    /// (<see cref="Ms2.Ui.ClientFonts"/>: the Chinese client's fonts); else gfxfontlib, by the class.</summary>
+    internal (string Library, string Name) FontSource(string fontClass) =>
+        Ms2.Ui.ClientFonts.Of(Packs) is { } config && config.FontOf(fontClass) is { } name ? (config.Library, name) : ("gfxfontlib", null);
 
     /// <summary>
     /// The font's ascent per pixel of font size, as Scaleform lays out a line: DefineFont2/3 Ascent over its EM square
@@ -312,15 +318,10 @@ public sealed class UiAssets
         fontClass ??= "";
         if (fontMetrics.TryGetValue(fontClass, out var m)) return m;
         m = new FontMetrics { Ascent = Fallback.GetAscent(100) / 100f, Height = (Fallback.GetAscent(100) + Fallback.GetDescent(100)) / 100f };
-        var lib = fontClass.Length == 0 ? null : Dependency("gfxfontlib");
-        if (lib != null)
-            foreach (var c in lib.Characters.Values)
-                if (c.Font != null && c.ClassName == fontClass && c.Font.HasLayout && c.Font.Ascent > 0)
-                {
-                    m = new FontMetrics { Ascent = (float)c.Font.Ascent / c.Font.EmSquare, Height = (float)(c.Font.Ascent + c.Font.Descent) / c.Font.EmSquare,
-                        Leading = (float)c.Font.Leading / c.Font.EmSquare };
-                    break;
-                }
+        var (library, name) = FontSource(fontClass);
+        var lib = fontClass.Length == 0 ? null : Dependency(library);
+        if (lib != null && TtfWriter.Find(lib, fontClass, name)?.Font is { HasLayout: true, Ascent: > 0 } f)
+            m = new FontMetrics { Ascent = (float)f.Ascent / f.EmSquare, Height = (float)(f.Ascent + f.Descent) / f.EmSquare, Leading = (float)f.Leading / f.EmSquare };
         return fontMetrics[fontClass] = m;
     }
 
@@ -1299,7 +1300,7 @@ public sealed class UiAssets
     public string Str(string key)
     {
         if (string.IsNullOrEmpty(key)) return key;
-        if (strings == null || stringsLanguage != Language) { strings = StringTable(Language); stringsLanguage = Language; }
+        if (strings == null || stringsLanguage != Language) { strings = StringTable(Packs, Language); stringsLanguage = Language; }
         return strings.TryGetValue(key, out var v) ? Ms2.Formats.World.TouchWords.Shown(key, genderWords.ReplaceGenderForms(v), Language) : key;
     }
 
@@ -1312,15 +1313,15 @@ public sealed class UiAssets
     Dictionary<string, string> strings;
     string stringsLanguage;
 
-    Dictionary<string, string> StringTable(string language)
+    /// <summary>The flash string table of <paramref name="language"/>, read at the first ask; on any thread.</summary>
+    public static Dictionary<string, string> StringTable(Ms2.Formats.Pack.PackSet packs, string language)
     {
-        var packs = Packs;
         return stringTables.GetOrCreateValue(packs).GetOrAdd(language ?? "", _ => new Lazy<Dictionary<string, string>>(() =>
         {
             Dictionary<string, string> table = null;
             // korFlash, usmSubtitleText and stringMovie (NiGFxLocalizeManager::LoadStringTables)
             try { table = GameStrings.FlashTable(packs, language, LobbyFeatures.LocaleOf(packs)); }
-            catch (Exception e) { GD.PushWarning($"UI string table: {e.Message}"); }
+            catch (Exception e) { EngineCalls.Warn($"UI string table: {e.Message}"); }
             table ??= new Dictionary<string, string>();
             table.TryAdd("$", "");
             return table;

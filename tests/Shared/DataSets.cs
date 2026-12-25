@@ -7,7 +7,8 @@ using NUnit.Framework.Internal.Builders;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// The game data sets one test run covers: the KMS data in MS2_DATA and the GMS2 data in MS2_GMS2_DATA. A fixture that reads
+/// The game data sets one test run covers: the KMS data in MS2_DATA, the GMS2 data in MS2_GMS2_DATA and, when that variable is
+/// set, the Chinese data in MS2_CMS2_DATA. A fixture that reads
 /// game data is marked <see cref="DataFixtureAttribute"/> and its data tests <see cref="GameDataAttribute"/>; the fixture is then
 /// built once per data set (Name(kms), Name(gms2)) holding the data tests, and once more under its plain name holding the
 /// tests that read no data, so those run once. Each build is its own instance of the class, so instance fields are per data set.
@@ -16,7 +17,12 @@ namespace Ms2Godot.Tests;
 public static class DataSets
 {
     /// <summary>The data sets in run order: name (the fixture suffix) and the environment variable that holds the folder.</summary>
-    public static readonly (string Name, string Var)[] All = { ("kms", "MS2_DATA"), ("gms2", "MS2_GMS2_DATA") };
+    public static readonly (string Name, string Var)[] All = [("kms", "MS2_DATA"), ("gms2", "MS2_GMS2_DATA"), .. IsSet(Cms2Var) ? [("cms2", Cms2Var)] : Array.Empty<(string, string)>()];
+
+    /// <summary>The Chinese data, a set of its own only in a run that names its folder: the other runs build no fixture for it.</summary>
+    public const string Cms2Var = "MS2_CMS2_DATA";
+
+    static bool IsSet(string variable) => Environment.GetEnvironmentVariable(variable) is { Length: > 0 } d && Directory.Exists(d);
 
     internal const string Property = "DataSet";
 
@@ -82,9 +88,13 @@ public static class DataSets
         }
     }
 
-    /// <summary>True when the running data test reads KMS data: its set is the KMS one and the KMS slot does not hold the GMS2 data. The
+    /// <summary>True when the running data test reads KMS data: its set is the KMS one, or the Chinese one (the same build's tables and movies), and the KMS slot does not hold the GMS2 data. The
     /// condition for an assertion on KMS rows inside a test that runs on both sets.</summary>
-    public static bool HoldsKmsData => Name == All[0].Name && !KmsSlotHoldsGms2Data;
+    public static bool HoldsKmsData => Name == "cms2" || Name == All[0].Name && !KmsSlotHoldsGms2Data;
+
+    /// <summary>The voice language of the banks a data set's Sound folder holds: 0 Korean, 3 Chinese, else 2 English.</summary>
+    public static int VoiceLanguage(string soundDir) =>
+        File.Exists(Path.Combine(soundDir, "MS2Sound_Voice_Kor_def.fsb")) ? 0 : File.Exists(Path.Combine(soundDir, "MS2Sound_Voice_cn.fsb")) ? 3 : 2;
 
     /// <summary>True when <paramref name="packs"/> is the later GMS2 build (the Steam depot, after the 2021 GMS2 set): NA data whose feature
     /// list turns LithBalance_01 on (table/feature.xml NA="47"; the 2021 set and the KMS data have no such row, so it is off there). The one
@@ -161,6 +171,7 @@ public sealed class DataCaseAttribute(params object[] arguments) : TestCaseAttri
         // fixture is built only inside a set). That used to build nothing, so the test silently never ran; now it is reported.
         if (set == null) return [NotRunnable(method, suite, "a [DataCase] test needs [GameData] and a [DataFixture] class: it is built for no data set and would never run")];
         if (Arguments.Length == 0 || Arguments[0] is not string v) return [NotRunnable(method, suite, "a [DataCase]'s first argument is the data set's variable (MS2_DATA, MS2_GMS2_DATA)")];
+        if (v == DataSets.Cms2Var && set != "cms2") return [];
         bool own = DataSets.All.Any(s => s.Var == v) ? v == DataSets.VarOf(set) : set == DataSets.All[0].Name;
         return own ? BuildFrom(method, suite) : [];
     }

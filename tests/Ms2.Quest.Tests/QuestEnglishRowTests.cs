@@ -143,7 +143,7 @@ public class QuestEnglishRowTests
     /// The game's own order, kr first: its folder is the one it reads, so no en row replaces a kr text. Every quest field equals what
     /// the marker-only rule gave (the loader's rule before the Korean-row change), on both data sets.
     /// </summary>
-    [Test, GameData]
+    [Test, GameData("kms", "gms2")]     // it reads the Korean folder
     public void QuestTextsFollowTheMarkerOnlyRuleWhenKrIsFirst()
     {
         using var packs = new PackSet(RcGap.Data(DataSets.Var));

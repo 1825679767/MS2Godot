@@ -138,7 +138,7 @@ public sealed partial class MessageBoxContent
     string Counted(string message)
     {
         if (!CountsLetters) return message;
-        return $"{message} (Max {Said((long)Entries[0].Text.Length)} / {Said((long)Entries[0].MaxChars)}{Field("textCountMsg")})";
+        return $"{message} ({Field("maxLineMsg")} {Said((long)Entries[0].Text.Length)} / {Said((long)Entries[0].MaxChars)}{Field("textCountMsg")})";
     }
 
     /// <summary>What was typed, as the answer carries it.</summary>

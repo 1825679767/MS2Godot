@@ -27,7 +27,7 @@ public class PlayInstrumentDialogTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     const long InstrumentUid = 900, ScoreUidA = 901, ScoreUidB = 902;

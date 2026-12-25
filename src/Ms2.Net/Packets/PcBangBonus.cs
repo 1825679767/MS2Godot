@@ -133,7 +133,7 @@ public sealed record PcBangBonus(
 
     static (int ItemId, short Rank, int Count) ReadItemEntity(ByteReader r)
     {
-        int itemId = r.ReadInt();
+        int itemId = ItemReader.Name(r.ReadInt());
         short rank = r.ReadShort();
         int count = r.ReadInt();
         r.ReadBool(); r.ReadBool(); r.ReadBool(); r.ReadBool();

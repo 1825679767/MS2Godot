@@ -490,4 +490,24 @@ public class ItemSocketSystemDialogTests
         Assert.That(SocketTransferPage.TransferCost(3, 0), Is.EqualTo((0x58, 0)));
     }
 
+
+    // FUN_1406284f0 (itemsocketsystemutil.cpp:509): rate, skin type, region, count
+    [TestCase(5, 0, 0, 18)]
+    [TestCase(5, 0, 2, 18)]
+    [TestCase(5, 0, 3, 2600)]
+    [TestCase(7, 0, 3, 5000)]
+    [TestCase(8, 0, 3, 8000)]
+    [TestCase(10, 0, 3, 15000)]
+    [TestCase(10, 1, 3, 0)]
+    public void TheGemFeeDependsOnTheRegion(int rate, int skin, int region, int count) =>
+        Assert.That(GemStoneManagePage.FeeCount(rate, skin, region), Is.EqualTo(count));
+
+    // GetSocketUnlockCost (itemsocketsystemutil.cpp:545): the level term counts to 56, not at all with the Chinese client
+    [TestCase(4, 70, 0, 0, 320)]
+    [TestCase(4, 70, 0, 3, 200)]
+    [TestCase(5, 53, 0, 0, 520)]
+    [TestCase(5, 53, 0, 3, 400)]
+    [TestCase(5, 53, 1, 3, 690)]
+    public void TheUnlockCostDependsOnTheRegion(int rarity, int level, int skin, int region, int count) =>
+        Assert.That(SocketUnlockPage.UnlockCost(rarity, level, skin, region).Single().Count, Is.EqualTo(count));
 }

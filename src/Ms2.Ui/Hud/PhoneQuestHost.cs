@@ -32,7 +32,7 @@ public sealed class PhoneQuestHost : PhoneWindowHost
         quests.CanTrack = () => Send("CanAdd") is { } can && Ms2.Avm2.Rt.ToBoolean(can);
         quests.LinkAsked = address => QuestWindowHost.Follow(controller, address);
         quests.SlotMembers = controller.SlotMembers;
-        quests.Translate = Localize;
+        quests.Translate = TextOf;
         quests.CloseAsked = window.CloseAsked = () => Send("onCloseDialog");
         quests.GuideAsked = controller.OpenGuide;
         if (controller.Log != null) window.Notes = new QuestNotes(controller.Log);

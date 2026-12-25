@@ -63,14 +63,14 @@ public class PetInventoryPacketTests {
     }
 
     [Test, NonParallelizable]
-    public void AnUnknownIdStopsTheRead() {
+    public void AnItemWithoutDataHidesNothing() {
         var was = ItemReader.Known;
         try {
             ItemReader.Known = id => id != 5;
             var p = ProtocolProfile.Kms2525;
             var load = (PetInventoryMessage.Load)Read(w => { w.WriteByte(4); w.WriteShort(3); Item(w, p, 20000001, 11, 0, 3); Item(w, p, 5, 12, 1, 1); Item(w, p, 20000002, 13, 2, 1); });
-            Assert.That(load.Items.Select(i => i.Uid), Is.EqualTo(new[] { 11L }));
-            Assert.That(Read(w => { w.WriteByte(0); Item(w, p, 5, 12, 1, 1); }), Is.EqualTo(new PetInventoryMessage.Add(null)));
+            Assert.That(load.Items.Select(i => i.Uid), Is.EqualTo(new[] { 11L, 12L, 13L }));
+            Assert.That(((PetInventoryMessage.Add)Read(w => { w.WriteByte(0); Item(w, p, 5, 12, 1, 1); })).Item.Uid, Is.EqualTo(12L));
         } finally { ItemReader.Known = was; }
     }
 

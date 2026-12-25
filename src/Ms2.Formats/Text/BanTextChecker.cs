@@ -61,6 +61,7 @@ public sealed class BanTextChecker
     /// <summary>The checker over the pack's Xml string folder for <paramref name="lang"/> (en, kr, ...).</summary>
     public static BanTextChecker FromPacks(PackSet packs, string lang)
     {
+        lang = World.GameStrings.Folder(packs, lang);
         string Read(string entry)
         {
             entry = entry.ToLowerInvariant();

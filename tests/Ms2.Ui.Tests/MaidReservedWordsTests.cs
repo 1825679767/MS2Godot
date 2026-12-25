@@ -120,7 +120,7 @@ public class MaidReservedWordsTests
         int npcs = 0, lines = 0;
         var used = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var bad = new List<string>();
-        foreach (string language in new[] { "en", "kr", "de", "pt" }.Where(l => packs.Exists("Xml", $"string/{l}/scriptnpcmaid.xml")))
+        foreach (string language in new[] { "en", "kr", "de", "pt", "cn" }.Where(l => packs.Exists("Xml", $"string/{l}/scriptnpcmaid.xml") || packs.Exists("Xml", $"string/{l}/scriptnpc.xml")))
         {
             var scripts = NpcScriptTable.Load(packs, language);
             var tables = GameTables.Shared(packs, language);
@@ -162,7 +162,7 @@ public class MaidReservedWordsTests
         using var packs = TestData.Packs(DataSets.Dir());
         int lines = 0;
         var bad = new List<string>();
-        foreach (string language in new[] { "en", "kr", "de", "pt" }.Where(l => packs.Exists("Xml", $"string/{l}/scriptnpcnam.xml")))
+        foreach (string language in new[] { "en", "kr", "de", "pt", "cn" }.Where(l => packs.Exists("Xml", $"string/{l}/scriptnpcnam.xml") || packs.Exists("Xml", $"string/{l}/scriptnpc.xml")))
         {
             var scripts = NpcScriptTable.Load(packs, language);
             var source = MaidReservedWords.Source.Of(GameTables.Shared(packs, language));

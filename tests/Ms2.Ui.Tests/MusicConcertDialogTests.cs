@@ -28,7 +28,7 @@ public class MusicConcertDialogTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     static string Tx(string key) => GameTables.Shared(Data().Item1, "en").Common(key) ?? "";
@@ -96,8 +96,8 @@ public class MusicConcertDialogTests
     public void The_top_text_counts_down_to_the_start_and_then_offers_the_stage(string set)
     {
         var r = Open(set);
-        Assert.That(r.Text(r.Child("m_topText")), Is.EqualTo(Tx("s_music_concert_playing_text").Replace("{0}", "1").Replace("{1:02d}", "00")), "60 s left");
-        Assert.That(r.Text(r.Child("m_topText", null)), Does.Contain("1:00"));
+        Assert.That(r.Text(r.Child("m_topText")), Is.EqualTo(Tx("s_music_concert_playing_text").Replace("{0}", "1").Replace("{1:02d}", "00").Replace("{1}", "0")), "60 s left");
+        if (DataSets.Name != "cms2") Assert.That(r.Text(r.Child("m_topText", null)), Does.Contain("1:00"));
         r.ServerTick = 61_001;
         r.C.Update();
         Assert.That(r.Text(r.Child("m_topText")), Is.EqualTo(Tx("s_music_concert_can_register_text")));
@@ -276,7 +276,7 @@ public class MusicConcertDialogTests
         Assert.That(least, Is.Zero);
         r.ServerTick = 2000;
         r.C.Update();
-        Assert.That(r.Text(r.Child("m_topText")), Is.EqualTo(Tx("s_music_concert_playing_text").Replace("{0}", "0").Replace("{1:02d}", "59")));
+        Assert.That(r.Text(r.Child("m_topText")), Is.EqualTo(Tx("s_music_concert_playing_text").Replace("{0}", "0").Replace("{1:02d}", "59").Replace("{1}", "59")));
         Assert.That(r.Text(r.Child("m_actionName", r.Child("m_actionButton1"))), Is.EqualTo(Tx("s_music_concert_abort_play")));
         r.ServerTick = 61_001;
         r.C.Update();

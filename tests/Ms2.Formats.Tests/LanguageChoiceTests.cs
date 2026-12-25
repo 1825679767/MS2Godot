@@ -125,8 +125,9 @@ public class LanguageChoiceTests
         Assert.That(offered, Has.All.Matches<int>(HasStr), $"{DataSets.Name}: every offered language has strings");
         Assert.That(offered, Contains.Item(LanguageChoice.Preselect(region, offered, 0x409)), DataSets.Name);
         if (region == 0) Assert.That(offered, Is.EqualTo(new[] { Kr }), "KMS");
+        else if (region == 3) Assert.That(offered, Is.EqualTo(new[] { Cn }), "CMS");
         else if (DataSets.IsLaterGms2Build(packs)) Assert.That(offered, Is.EqualTo(new[] { En, Kr, Jp, Cn, De, Pt }), "the later GMS2 build: English, Korean, Japanese, Chinese, German, Portuguese");
         else Assert.That(offered, Is.EqualTo(new[] { En, De, Pt }), "GMS2");
-        Assert.That(LanguageChoice.Preselect(region, offered, 0x407), Is.EqualTo(region == 0 ? Kr : De), DataSets.Name);
+        Assert.That(LanguageChoice.Preselect(region, offered, 0x407), Is.EqualTo(region == 0 ? Kr : region == 3 ? Cn : De), DataSets.Name);
     }
 }

@@ -71,7 +71,7 @@ public class RcG20SelectPoseTests
         var table = EffectTable.For(packs);
         var soundDir = Path.Combine(DataSets.Dir(), "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore($"no Sound/MS2Sound.fev under {DataSets.Dir()}");
-        var lib = new SoundLibrary(soundDir, TablePath.Region(e => packs.Exists("Xml", e)) == "kr" ? 0 : 2);
+        var lib = new SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir));
         var parts = new List<EffectPart>();
         var voices = new HashSet<string>();
         int nifs = 0;

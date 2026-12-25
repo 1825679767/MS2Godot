@@ -227,6 +227,28 @@ public class GameDataTests
         Assert.That(font.Glyphs.Any(g => g.Code == 'A' && g.Contours.Count > 0));
     }
 
+    /// <summary>A character the font lists without an outline (every Hangul syllable in the Chinese client's font) is one the TTF
+    /// does not have, so the fallback font draws it; a space or a filler stays the font's own blank.</summary>
+    [Test]
+    public void ACharacterWithoutAnOutlineIsLeftToTheFallbackFont()
+    {
+        List<List<(int, int, bool)>> box() => new() { new() { (0, 0, true), (500, 0, true), (500, -700, true), (0, -700, true) } };
+        var font = new FontData { Name = "test", EmSquare = 1024, HasLayout = true, Ascent = 900, Descent = 124 };
+        foreach (var (code, drawn) in new[] { (' ', false), ('A', true), ('\u00E9', false), ('\u3000', false), ('\u3164', false), ('\u4F60', true), ('\uAC00', false), ('\uAC01', true) })
+            font.Glyphs.Add(new Glyph { Code = code, Advance = 600, Contours = drawn ? box() : new() });
+        Assert.That(string.Concat(CmapOf(TtfWriter.Build(font))), Is.EqualTo(" A\u3000\u3164\u4F60\uAC01"));
+    }
+
+    /// <summary>The characters of a TTF's cmap (format 4, as TtfWriter writes it), in order.</summary>
+    static IEnumerable<char> CmapOf(byte[] ttf)
+    {
+        int U16(int at) => ttf[at] << 8 | ttf[at + 1];
+        int table = Enumerable.Range(0, U16(4)).Select(i => 12 + i * 16).Where(at => System.Text.Encoding.ASCII.GetString(ttf, at, 4) == "cmap").Select(at => U16(at + 8) << 16 | U16(at + 10)).Single() + 12;
+        int segments = U16(table + 6) / 2, ends = table + 14, starts = ends + segments * 2 + 2;
+        for (int s = 0; s < segments; s++)
+            for (int c = U16(starts + s * 2); c <= U16(ends + s * 2) && c != 0xFFFF; c++) yield return (char)c;
+    }
+
     [Test]
     [GameData]
     public void EveryMovieInGfxPackParses()

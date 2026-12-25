@@ -218,7 +218,7 @@ public partial class WorldMapTests
         Assert.That(sent, Has.Count.EqualTo(1));
         Assert.That(sent[0].Item1, Is.EqualTo(1), "mode 1 asks the ranks");
         var tile = table.FindTile(Tria);
-        var henesys = table.FindTile(table.FindSearch("Henesys").MappedId);
+        var henesys = table.FindTile(table.FindSearch(Henesys).MappedId);
         c.OnWorldmap(new Worldmap(1, null, null, new[] { new WorldmapRanking((int)Tria, 2, 4), new WorldmapRanking((int)henesys.FieldId, 1, 7) }));
         Settle(h, c);
         Assert.That(rt.Errors, Is.Empty);

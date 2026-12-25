@@ -279,6 +279,8 @@ public partial class LiveSession : Node
         Vibrates.Cells = FieldCubeCells;   // a cube vibrate object's Transparency goes with its cube
         CubeCraft.CurrentItemSelected += CubeSelection.CraftItemSelected;
         CubeCraft.CubeTurning = key => triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes?.IsTurning(key) == true;   // CCubeMotionManager::FUN_14115b500 (cubecraft_2.cpp:1094-1096)
+        CubeCraft.RegionCn = GameOptions.RegionCn;
+        CubeCraft.Scales = () => triggerField != null && IsInstanceValid(triggerField) ? triggerField.PlacedCubes?.Scales : null;
         Party.BattleRecords = BattleRecords;
         Party.PreloadPlayer += PreloadPlayer;
         WireCashMarket();
@@ -2795,6 +2797,8 @@ public partial class LiveSession : Node
             ItemReader.UgcMode ??= () => ProfileImageService.Images.Mode;      // CUgcManager::GetMode, set by UgcSetMode
             ItemReader.Known ??= id => { try { return Kinds().Known(id); } catch { return true; } };   // data unavailable: read every id
             Items.TabOf = id => { try { return Kinds().TabOf(id, ExtendedTabs); } catch { return 7; } };
+            ItemReader.NamedUnlisted ??= id => { try { SharedItemTable().NoteFromServer(id); } catch (Exception e) { GD.Print($"live: item data unavailable ({e.Message})"); } };
+            Items.Unlisted = ItemReader.Unlisted;
             Items.BaseSlots ??= BaseSlotTable();
             if (Inventory == null) { Inventory = new InventoryView(Items); Inventory.RequestSort = (tab, stack) => Send(new ItemInventorySortRequest((byte) tab, stack)); Inventory.RequestMove = (uid, slot) => Send(new ItemInventoryMoveRequest(uid, slot)); Inventory.RequestEquip = (uid, slot, mode) => Send(new ItemEquipRequest(uid, slot, mode)); Inventory.RequestUnequip = uid => Send(new ItemUnequipRequest(uid)); Inventory.RequestSwapEquip = (uid, slot) => Send(new ItemSwapEquipRequest(uid, slot)); Inventory.RequestEquipGem = (uid, slot) => Send(new GemEquipRequest(uid, slot)); Inventory.RequestUnequipGem = slot => Send(new GemUnequipRequest(slot)); Inventory.RequestUse = (uid, arg) => Send(new ItemUseRequest(uid, arg)); Inventory.RequestDrop = (uid, n) => Send(new ItemInventoryDropRequest(uid, n)); Inventory.RequestDestroy = uid => Send(new ItemInventoryDestroyRequest(uid)); Inventory.RequestExpand = tab => Send(new ItemInventoryExpandRequest((byte) tab)); Inventory.ServerTime = () => GameSession?.ServerTime ?? 0; Inventory.CharacterId = () => CharacterId; Inventory.CanUseItem = CanUseOwnItem; }
             Items.MaxStackOf = id => { try { return Kinds().SlotMax(id); } catch { return uint.MaxValue; } };
@@ -3379,7 +3383,7 @@ public partial class LiveSession : Node
         // CItem::GetIconPath of the dropped record, for the model and the pickup text (dropitem.cpp:386-414, :693)
         Func<Ms2.Ui.GameTables> iconTables = () => Ms2.Ui.GameTables.Shared(field.Packs, GameOptions.StringLanguage);
         Func<FieldAddItem, string> dropIcon = d => Ms2.Ui.Items.DropIcon.PathOf(d, iconTables, kinds.IconPath);
-        var dropLayer = drops = new DropLayer(field, builder, entry.Enter.CharacterId, kinds.Known,
+        var dropLayer = drops = new DropLayer(field, builder, entry.Enter.CharacterId, kinds.Shown,
             id => kinds.ExtraOf(id) is { } x && x.HasFlag(ItemExtra.Pet), dropIcon);
         dropLayer.Send = Send;
         dropLayer.Reached = (item, picker, meso) =>
@@ -4698,6 +4702,7 @@ public partial class LiveSession : Node
         else if (game.Is(p, Inbound.ItemPutOn))
         {
             var o = ItemPutOn.Read(p.Reader(), game.Profile);        // CSceneStateGame::OnItemPutOn (scenestategame.cpp:3080); display only, no c2s answer
+            if (ItemDataOf(o.Item.Id) is { StandIn: true } unlisted) unlisted.SkinType = o.Kind == 1 ? 1 : 0;   // only the put-on kind tells its layer
             bool ownEquipment = Me.Apply(o, WornLayer, ItemExists);
             if (ownEquipment) RedressOwn();
             else if (o.ObjectId != selfObject) remote?.PutOn(o, WornLayer, ItemExists);

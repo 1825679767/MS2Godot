@@ -337,8 +337,9 @@ public sealed class MeratHeldProducts
 
     /// <summary>GetRegisteredDesignCount (@0x140d5b170) for the register fee: FUN_1406a50b0(m_products)
     /// (meratmarketbasketinfo.cpp:2355) counts the held ugc products that are not music and are on sale (m_n28 == 2; the CN
-    /// region also counts state 1, neither KMS nor GMS2 is CN). The Maple2 server counts its active listings the same way.</summary>
-    public int DesignCount => products.Values.Count(p => p?.Ugc is { } u && !IsMusicType(u) && u.State == 2);
+    /// region also counts state 1). The Maple2 server counts its active listings the same way.</summary>
+    public int DesignCount(bool regionCn) =>
+        products.Values.Count(p => p?.Ugc is { } u && !IsMusicType(u) && (u.State == 2 || regionCn && u.State == 1));
 
     /// <summary>GetMarketRegisterFee (@0x1406a5240, meratmarketbasketinfo.cpp:2391) = CLua::CalcMarketRegisterFee(count,
     /// GetLocaleName()) (luautil.cpp:563-578): the Lua calcMarketRegisterFee(n, locale) of the data's lua/Precompiled.m2d

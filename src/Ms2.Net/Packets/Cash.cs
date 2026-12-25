@@ -83,7 +83,7 @@ public sealed record CashProductData(
     {
         int sn = r.ReadInt();
         string name = r.ReadUnicodeString();
-        int itemId = r.ReadInt();
+        int itemId = ItemReader.Name(r.ReadInt());
         byte rank = r.ReadByte();
         long price = r.ReadLong();
         long val = r.ReadLong();

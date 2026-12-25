@@ -91,6 +91,7 @@ public class TtsSpeakerTests
         string ko = "\uC548\uB155\uD558\uC138\uC694";
         Assert.That(TtsSpeaker.DetectLanguage("Hello world"), Is.EqualTo("en"));
         Assert.That(TtsSpeaker.DetectLanguage(ko), Is.EqualTo("ko"));
+        Assert.That(TtsSpeaker.DetectLanguage("\u4F60\u597D"), Is.EqualTo("zh"));
 
         tts.SpeakTalkPage("NPC", "Hello world", false);
         tts.SpeakTalkPage("NPC", ko, false);

@@ -74,6 +74,12 @@ public sealed partial class GameTables
 
     /// <summary>The client's locale this data is (<see cref="LobbyFeatures.LocaleOf"/>); "KR" for a table set without packs.</summary>
     public string Locale => LobbyFeatures.LocaleOf(packs);
+    /// <summary>The locale of the servers this data is played on. DEPARTURE: the Chinese files are played on servers for the Korean version
+    /// (README.md), which charge by the Korean formulas, so what a server charges is reckoned with this one: the Chinese
+    /// formulas would show other prices than are paid, and refuse a player who has enough.</summary>
+    public string ServerLocale => IsRegionCn ? "KR" : Locale;
+    /// <summary>CFeatureManager::IsRegionCN for this data: the Chinese client's files.</summary>
+    public bool IsRegionCn => string.Equals(Locale, "CN", StringComparison.OrdinalIgnoreCase);
 
     readonly int languageId = NumberText.DefaultLanguage;
     /// <summary>Client language id (GetLanguage @0x1406516a0, localepath.cpp:388: 0 KR, 1 JP, 2 EN, 3 CN, 4 FR, 5 DE,
@@ -725,10 +731,16 @@ public sealed partial class GameTables
 
     public string ItemName(int id)
     {
-        var key = id.ToString(CultureInfo.InvariantCulture);
-        if (!itemNames.TryGetValue(key, out var n) || n == null) return "";
-        return ReservedWords.ReplaceGenderForms(n);
+        // ours: an item the server named and the files do not know at all is called by its number, and so is one of the Chinese files
+        // with data and no name (some 900 that have a name in the Korean files, whose servers they are played on)
+        if (ItemNameInFiles(id) is { Length: > 0 } name) return name;
+        return Items?.Get(id) is { } d && (d.StandIn || IsRegionCn) ? id.ToString(CultureInfo.InvariantCulture) : "";
     }
+
+    /// <summary>The item name the files hold, "" without one: for lists of what the files know, and where another name is at hand.</summary>
+    public string ItemNameInFiles(int id) =>
+        itemNames.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? ReservedWords.ReplaceGenderForms(n) : "";
+
     /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its
     /// pet id (string table 1) as common 0xcd6 s_word_battle_pet for a type 1 pet of CPetDataTable, 0xcd5 s_word_pet for another
     /// one, and unformatted when the pet has no row; an id without item data keeps its name.</summary>

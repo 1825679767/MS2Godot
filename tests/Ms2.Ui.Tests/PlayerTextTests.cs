@@ -366,7 +366,7 @@ public class PlayerTextTests
     /// chat field renders them bold with no literal &lt;b&gt; tags, while arbitrary &lt;b&gt; or other HTML in player chat stays escaped.
     /// </summary>
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void PartyAndChaosDpsNoticeRendersBoldInPartyChatNotLiteralTags()
     {
         var (c, h, m, _, _) = HudTests.ChatWindow();
@@ -452,7 +452,7 @@ public class PlayerTextTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void IsDpsNoticeMatchesAllSevenModesOnBothDataSets()
     {
         var t = HudTests.Model().Tables;

@@ -128,7 +128,8 @@ public class UpperHpBarFitTests
                             var (hpW, typeW) = widths[c.ShownClip];
                             if (!k.Over) fb.Count(h, fmt, g, hpW, typeW);   // an over-max accumulation has no percent
                             var (bx, bw) = baseBox[slot];
-                            if (System.Math.Abs(Num(h, f, "x") + Num(h, f, "width") - (bx + bw)) > 0.01) { moved++; if (fails.Count < 12) fails.Add("right edge moved " + what); }
+                            // a twip (0.05) is the grid the field is set on
+                            if (System.Math.Abs(Num(h, f, "x") + Num(h, f, "width") - (bx + bw)) > 0.06) { moved++; if (fails.Count < 12) fails.Add($"right edge moved {Num(h, f, "x") + Num(h, f, "width") - (bx + bw):0.####} {what}"); }
                             if (fmt == BossHpFormat.Raw
                                 && System.Math.Min(((Ms2.Avm2.Flash.AsTextField)f).TextW(), bw - 4) <= bx + bw - 2 - 6 - left
                                 && (Num(h, f, "width") != bw || Num(h, f, "x") != bx)) { rawBoxChanged++; if (fails.Count < 12) fails.Add("raw box changed " + what); }

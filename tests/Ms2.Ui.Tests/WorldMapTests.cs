@@ -87,6 +87,9 @@ public partial class WorldMapTests
 
     const uint Tria = 2000001;
 
+    /// <summary>The town's name in the data's language ("Henesys" in the English tables).</summary>
+    static string Henesys => NewModel().Tables.MapName(2000076);
+
     [Test]
     [GameData]
     public void TriaHasATileAndHenesysIsFound()
@@ -95,7 +98,7 @@ public partial class WorldMapTests
         var tile = table.FindTile(Tria);
         Assert.That(tile, Is.Not.Null);
         Assert.That(table.WorldTiles(tile.World).Count(), Is.GreaterThan(50));
-        var henesys = table.FindSearch("Henesys");
+        var henesys = table.FindSearch(Henesys);
         Assert.That(henesys, Is.Not.Null);
         Assert.That(table.FindTile(henesys.MappedId)?.World, Is.EqualTo(tile.World), "Henesys is on Tria's island");
     }
@@ -173,8 +176,8 @@ public partial class WorldMapTests
     public void SearchAndClickSelectHenesys()
     {
         var (h, c, rt) = Load();
-        c.SetPendingSearch("Henesys");
-        uint henesys = table.FindSearch("Henesys").MappedId;
+        c.SetPendingSearch(Henesys);
+        uint henesys = table.FindSearch(Henesys).MappedId;
         Assert.That(c.OnCallback("onClickSearchInfo", new object[] { henesys }), Is.True);
         Assert.That(c.SelectedField, Is.EqualTo(henesys));
         Assert.That(c.OnCallback("OnRadioBtn", new object[] { 3 }), Is.True);
@@ -256,7 +259,7 @@ public partial class WorldMapTests
         // AddPartyMemberIcons (uiworldmapdialog.cpp:1247): the member's field m_28 gets (s_worldmap_tooltip_party name, the channel line);
         // the channel line is the enabled string for the current channel, else the disabled one (FUN_141b621d0); createMap carries both arrays
         var (_, c, _) = Load();
-        var henesys = table.FindSearch("Henesys").MappedId;
+        var henesys = table.FindSearch(Henesys).MappedId;
         var tria = table.FindTile(Tria);
         var other = table.FindTile(henesys);
         Assert.That(other.FieldId, Is.Not.EqualTo(tria.FieldId));
@@ -348,7 +351,7 @@ public partial class WorldMapTests
         // AddBuddyIcons (uiworldmapdialog.cpp:1273): an online entry that is no party member and is not in a dungeon (channel 0) adds
         // (s_worldmap_tooltip_friend name, the channel line) to its map m_9c; createMap carries buddy and buddyChannel (FUN_141b5ec30)
         var (_, c, _) = Load();
-        var henesys = table.FindSearch("Henesys").MappedId;
+        var henesys = table.FindSearch(Henesys).MappedId;
         var tria = table.FindTile(Tria);
         var other = table.FindTile(henesys);
         BuddyInfo Friend(long id, string name, int map, int channel, bool online) =>
@@ -438,29 +441,30 @@ public partial class WorldMapTests
             foreach (int n in bosses)
             {
                 string name = tables.NpcName(n);
+                bool Of(string t) => t == name || t.StartsWith(name + " ");   // a name can be the end of another boss's
                 c.SpawnGuarantee = _ => null;
                 var before = Texts(c.NameSearch(name), "bossMonster");
                 var plainIds = ((IEnumerable<object>)c.NameSearch(name)["bossMonster"]).Cast<Dictionary<string, object>>().ToList();
                 c.SpawnGuarantee = g.Find;
                 var after = Texts(c.NameSearch(name), "bossMonster");
                 Assert.That(after.Select(t => t.Replace(Suffix("11:05"), "")), Is.EqualTo(before), $"{n}: only the time is added");
-                bool shown = before.Any(t => t.Contains(name));
+                bool shown = before.Any(Of);
                 if (ScheduledFieldBosses.Contains(n)) Assert.That(shown, Is.True, $"{n} {name} is found by the map search");
                 if (shown)
                 {
                     searched++;
-                    Assert.That(after.Any(t => t.Contains(name) && t.EndsWith(Suffix("11:05"))), Is.True, $"{n}: the search shows the clock");
+                    Assert.That(after.Any(t => Of(t) && t.EndsWith(Suffix("11:05"))), Is.True, $"{n} {name}: the search shows the clock: {string.Join(" | ", after)}");
                     // its field's details: the clock today, the month/day on another day
-                    uint field = (uint)plainIds.First(d => ((string)d["text"]).Contains(name))["id"];
+                    uint field = (uint)plainIds.First(d => Of((string)d["text"]))["id"];
                     var details = c.FieldDetails(field);
-                    if (details != null && Texts(details, "bossMonster").Any(t => t.Contains(name)))
+                    if (details != null && Texts(details, "bossMonster").Any(Of))
                     {
                         detailed++;
-                        Assert.That(Texts(details, "bossMonster").Any(t => t.Contains(name) && t.EndsWith(Suffix("11:05"))), Is.True, $"{n} field {field}");
+                        Assert.That(Texts(details, "bossMonster").Any(t => Of(t) && t.EndsWith(Suffix("11:05"))), Is.True, $"{n} field {field}");
                         g.Set(key++, n, 0);   // a later key: the first row still wins
                         c.SpawnGuarantee = tomorrows.Find;
                         string day = ClientFormat.Format(common("s_common_month_day"), 12, 4);
-                        Assert.That(Texts(c.FieldDetails(field), "bossMonster").Any(t => t.Contains(name) && t.EndsWith(Suffix(day))), Is.True, $"{n}: tomorrow is a day");
+                        Assert.That(Texts(c.FieldDetails(field), "bossMonster").Any(t => Of(t) && t.EndsWith(Suffix(day))), Is.True, $"{n}: tomorrow is a day");
                         c.SpawnGuarantee = _ => null;
                         Assert.That(Texts(c.FieldDetails(field), "bossMonster").Any(t => t.Contains("11:05") || t.Contains(Suffix(day))), Is.False, $"{n}: no row, no time");
                     }
@@ -485,7 +489,7 @@ public partial class WorldMapTests
     public void HenesysSearchFindsItsNotablePerson()
     {
         var (_, c, _) = Load();
-        var o = c.NameSearch("Henesys");
+        var o = c.NameSearch(Henesys);
         Assert.That(Texts(o, "map"), Has.Count.EqualTo(2));
         Assert.That(Texts(o, "indoor"), Has.Count.EqualTo(3));
         Assert.That(Texts(o, "npc"), Has.Count.EqualTo(1), "the doctor in Henesys Hospital");

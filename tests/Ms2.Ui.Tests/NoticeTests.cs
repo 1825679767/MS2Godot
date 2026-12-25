@@ -283,8 +283,8 @@ public class NoticeTests
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
             sets++;
             using var packs = new PackSet(dir);
-            bool gms2 = !UiDataRows.IsKr(packs);
-            string label = gms2 ? "GMS2" : "KMS";
+            bool gms2 = UiDataRows.IsNa(packs);
+            string label = gms2 ? "GMS2" : UiDataRows.IsKr(packs) ? "KMS" : "CMS2";
             labels.Add(label);
             string lang = packs.Exists("Xml", "string/kr/stringcommon.xml") ? "kr" : "en";
             var c = new NoticeController { Tables = GameTables.Shared(packs, lang) };
@@ -312,7 +312,7 @@ public class NoticeTests
     /// </summary>
     static readonly string[] DataGaps =
     {
-        "KMS: s_item_opt_sa_improve_acquire_potion has no KMS id",
+        "KMS: s_item_opt_sa_improve_acquire_potion has no KMS id", "CMS2: s_item_opt_sa_improve_acquire_potion has no KMS id",
         "GMS2: 2669 s_mentoring_new_mentor_mail_sender has no text", "GMS2: 2670 s_mentoring_new_mentor_mail_title has no text",
         "GMS2: 2671 s_mentoring_new_mentor_mail_content has no text", "GMS2: 3105 s_err_wedding_chat_cannot_use_no_reservation has no text",
         "GMS2: 3106 s_err_wedding_chat_cannot_use_complete has no text", "GMS2: 3429 s_wedding_mail_title_receiver has no text",

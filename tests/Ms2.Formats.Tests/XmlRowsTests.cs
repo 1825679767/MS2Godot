@@ -62,7 +62,7 @@ public class XmlRowsTests
         var dataDir = DataSets.Dir();
         var packs = new PackSet(dataDir);
         int files = 0;
-        foreach (var entry in packs.List("Xml").Where(n => (n.StartsWith("string/en/") || n.StartsWith("string/kr/")) && n.EndsWith(".xml")).OrderBy(n => n))
+        foreach (var entry in packs.List("Xml").Where(n => (n.StartsWith("string/en/") || n.StartsWith("string/kr/") || n.StartsWith("string/cn/")) && n.EndsWith(".xml")).OrderBy(n => n))
         {
             Same(packs.Read("Xml", entry), "key", entry);
             files++;
