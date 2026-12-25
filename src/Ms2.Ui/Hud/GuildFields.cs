@@ -26,6 +26,8 @@ public sealed class GuildFields
     public Action Scrolled = static () => { };
     /// <summary>The caret came to a field, or left all of them.</summary>
     public Action<GuildField> Focused = static _ => { };
+    /// <summary>A layout that puts the fields shown where they belong itself, with their text's size (<see cref="Style"/>); null for the places on the stage.</summary>
+    public Action<GuildField, AsTextField> PlaceOwn;
     /// <summary>The text size option, in percent.</summary>
     public int Percent { get; private set; } = 100;
 
@@ -124,19 +126,28 @@ public sealed class GuildFields
             field.visible = shown;
             if (!shown && player.Stage.focus == field) player.SetFocus(null, null);
         }
+        if (shown && PlaceOwn != null) { PlaceOwn(f, field); return; }
         if (!shown || placed[(int)f] == (x, y, width, height, Percent)) return;
         placed[(int)f] = (x, y, width, height, Percent);
         double size = TextSize * Percent / 100, line = TextMeasure.LineHeight(Face, size, 0), leading = f == GuildField.MailBody ? Leading : 0;
-        var format = (AsTextFormat)player.RT.GetClass("flash.text.TextFormat").Construct();
-        (format.size, format.leading) = (size, leading);
-        if (f == GuildField.Count) format.align = "right";
-        field.defaultTextFormat = format;
-        field.setTextFormat(format);
+        Style(field, size, leading, f == GuildField.Count);
         if (f == GuildField.MailBody) LineHeight = line + leading;
         else (y, height) = (y + (height - line) / 2, line);
         (field.x, field.y, field.width, field.height) = (x - Gutter, y - Gutter, width + 2 * Gutter, height + 2 * Gutter);
         if (f == GuildField.MailBody) Scrolled();
     }
+
+    void Style(AsTextField field, double size, double leading, bool right)
+    {
+        var format = (AsTextFormat)player.RT.GetClass("flash.text.TextFormat").Construct();
+        (format.size, format.leading) = (size, leading);
+        if (right) format.align = "right";
+        field.defaultTextFormat = format;
+        field.setTextFormat(format);
+    }
+
+    /// <summary>A field's text gets a size, and its lines a distance.</summary>
+    public void Style(GuildField f, double size, double line) => Style(Of(f), size, line - TextMeasure.LineHeight(Face, size, 0), false);
 
     /// <summary>The caret goes into a field, or out of them all.</summary>
     public void Focus(GuildField f)

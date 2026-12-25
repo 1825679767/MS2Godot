@@ -377,6 +377,17 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         s.Set("History", "lastMemberSortindex", memberSort);
     }
 
+    /// <summary>Ours: a window over the whole stage has no place to save, but its tab and order are kept as the desktop's are, in the
+    /// file that has the desktop's place, or for the session where there is none.</summary>
+    public override void SaveTransform()
+    {
+        base.SaveTransform();
+        if (!CoversStage || Host.Entity == null) return;
+        var s = DialogSettings.Parse(TypeName, Host.Folder?.Read(TypeName + ".xml"));
+        SaveSettings(s ?? new DialogSettings(TypeName));
+        if (s != null) Host.Folder.Write(TypeName + ".xml", s.ToString());
+    }
+
     int? ShownTab() => Native != null ? Native.Category : Host.Child("m_category") is { } bar ? Rt.ToInt32(Host.Get(bar, "selectedIndex")) : null;
     int? ShownSort() => memberPage != null && Native != null ? Native.Sort : memberPage != null && Host.Child("m_sortDropdown", memberPage) is { } sort ? Rt.ToInt32(Host.Get(sort, "selectedIndex")) : null;
 

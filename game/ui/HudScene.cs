@@ -716,6 +716,7 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneCommunity();
         RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
+        RelayoutPhoneGuild();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -8380,6 +8381,7 @@ public partial class HudScene : Node, IUiStageHost
         if (AchieveOpen) achieve.Process();  // UIAchieveDialog::vfunc_15: the trophies a packet named
         StoreTick();                         // UIStoreDialog::vfunc_15
         MailSendTick();
+        PhoneGuildTick();
         MailTick();                          // FUN_1408e48f0 and UIMailListDialog::vfunc_15
         RevivalTick();                       // UIRevivalDialog::vfunc_72 and its open on the own death
         SurvivalGameTick();                  // UISurvivalKillLogDialog::vfunc_72

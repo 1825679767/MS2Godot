@@ -347,6 +347,10 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
 | `$s_ms2godot_server_close` | The button of that question that ends the program |
 | `$s_ms2godot_server_not_started` | Under the list |
+| `$s_ms2godot_guild_choose` | Phone guild page: beside a list with nothing chosen in it |
+| `$s_ms2godot_guild_none` | Phone guild page: in place of an empty list |
+| `$s_ms2godot_guild_no_right` | Phone guild page: a button the player's rank may not use |
+| `$s_ms2godot_guild_memo` | Phone guild page: the button that writes the player's own note in the member list |
 | `$s_ms2godot_mail_wait` | Phone mail page: a second button while the server has not answered the first |
 | `$s_ms2godot_mail_tick_first` | Phone mail page: collect or delete with no letter ticked |
 | `$s_ms2godot_mail_no_ticks` | Phone mail page: "all" on a page whose letters cannot be ticked |

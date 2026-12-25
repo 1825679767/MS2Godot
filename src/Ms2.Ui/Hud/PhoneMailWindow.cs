@@ -21,7 +21,6 @@ public sealed class PhoneMailWindow : PhoneWindow
     public const string TitlePicture = Shared + "export_common_mainmanu@70";
     const string BoxOff = Movie + "export_checkbox@up:all", BoxOn = Movie + "export_checkbox@selected_up:all";
     const string GiftPicture = Movie + "maillist_renderer_mail/m_content/m_attachment", WritePicture = Movie + "maillist_icon_send:alpha";
-    const string BackPicture = Movie + "export_btn_page_prev:alpha", OnPicture = Movie + "export_btn_page_next:alpha";
     const string MesoPicture = Shared + "export_icon_meso", MeratPicture = Shared + "export_icon_merat", MeratRedPicture = Movie + "export_icon_redmerat";
     static string AmountPicture(MailMoney kind) => kind switch
     {
@@ -30,7 +29,7 @@ public sealed class PhoneMailWindow : PhoneWindow
     /// <summary>The pictures the window needs, loaded before it opens.</summary>
     public static readonly string[] Pictures =
     [
-        TitlePicture, BoxOff, BoxOn, GiftPicture, WritePicture, BackPicture, OnPicture, MesoPicture, MeratPicture, MeratRedPicture,
+        TitlePicture, BoxOff, BoxOn, GiftPicture, WritePicture, PageBack, PageOn, MesoPicture, MeratPicture, MeratRedPicture,
         .. TokenCurrency.Signs,
     ];
 
@@ -151,7 +150,7 @@ public sealed class PhoneMailWindow : PhoneWindow
     /// <summary>What is done with the ticked letters, and the pages.</summary>
     void BuildFoot(PhoneRect foot)
     {
-        int g = M.Gap, page = Math.Max(M.S(150), M.Tap), number = M.S(110), pages = 2 * page + number, box = M.Foot;
+        int g = M.Gap, pages = TurnWidth, box = M.Foot;
         list.Parts.Add(Kit.Button("tick all", new PhoneRect(foot.X, foot.Y, box, foot.H), null, Mail.PickAll, why: Mail.CanMarkAny ? null : Own("no_ticks"),
             icon: Mail.AllMarked ? BoxOn : BoxOff, iconHeight: M.S(56), row: "foot"));
         string why = Mail.Waiting ? Own("wait") : Mail.AnyMarked ? null : Own("tick_first");
@@ -160,18 +159,7 @@ public sealed class PhoneMailWindow : PhoneWindow
             new("read ticked", T("$s_mail_read"), Mail.PickReadMarked, why), new("take ticked", T("$s_mail_receive"), Mail.PickTakeMarked, why),
             new("delete ticked", T("$s_mail_delete"), Mail.PickDeleteMarked, why),
         }, M.Big);
-        int x = foot.Right - pages;
-        void Turn(string name, int at, bool on, bool can, string icon)
-        {
-            var p = Kit.Button(name, new PhoneRect(at, foot.Y, page, foot.H), null, () => Mail.PickPage(on), why: can ? null : Own(on ? "last_page" : "first_page"), icon: icon, iconHeight: M.S(48), row: "foot");
-            p.Key = Mail.PageNumber.ToString(CultureInfo.InvariantCulture);
-            list.Parts.Add(p);
-        }
-        Turn("page back", x, false, Mail.CanGoBack, BackPicture);
-        var shown = new PhonePart { Name = "page", Kind = PhoneKind.Field, Look = PhoneLook.None, Box = new PhoneRect(x + page + g, foot.Y, foot.Right - x - 2 * (page + g), foot.H), Row = "foot" };
-        shown.Texts.Add(new PhoneText(Mail.PageNumber.ToString(CultureInfo.InvariantCulture), M.Big, PhoneKit.White, shown.Box.X + shown.Box.W / 2, foot.Y + foot.H / 2, PhoneAlign.Middle));
-        list.Parts.Add(shown);
-        Turn("page on", foot.Right - page, true, Mail.CanGoOn, OnPicture);
+        BuildTurn(list, foot, Mail.PageNumber, Mail.CanGoBack, Mail.CanGoOn, Mail.PickPage, Own("first_page"), Own("last_page"));
     }
 
     /// <summary>A letter: its box to tick, and a card with the title over the sender and the time that is left.</summary>
@@ -209,18 +197,9 @@ public sealed class PhoneMailWindow : PhoneWindow
             p.Texts.Add(new PhoneText(left, leftSize, Soft, x + end, middle, PhoneAlign.Right));
             end -= (int)Math.Ceiling(Kit.Width(left, leftSize)) + side;
         }
-        Put(p, PhoneMarkup.Text(r.Title), M.S(46), r.Read ? PhoneKit.Quiet : r.Ad ? Gold : PhoneKit.White, x + at, middle - M.S(34), end - at);
-        Put(p, PhoneMarkup.Text(r.Sender), M.S(38), r.Read ? PhoneKit.Quiet : Soft, x + at, middle + M.S(32), end - at);
+        Kit.Put(p, PhoneMarkup.Text(r.Title), M.S(46), r.Read ? PhoneKit.Quiet : r.Ad ? Gold : PhoneKit.White, x + at, middle - M.S(34), end - at);
+        Kit.Put(p, PhoneMarkup.Text(r.Sender), M.S(38), r.Read ? PhoneKit.Quiet : Soft, x + at, middle + M.S(32), end - at);
         into.Add(p);
-    }
-
-    /// <summary>A line of a part, smaller or cut when it is longer than its room.</summary>
-    void Put(PhonePart p, string s, int size, uint color, int x, int middle, double room)
-    {
-        if (s.Length == 0) return;
-        int small = Math.Min(size, M.Small);
-        while (size > small && Kit.Width(s, size) > room) size = Math.Max(small, size - Math.Max(1, size / 16));
-        p.Texts.Add(new PhoneText(Kit.Cut(s, size, room), size, color, x, middle));
     }
 
     /// <summary>What can be done with a player who wrote: the menu opens under the finger.</summary>

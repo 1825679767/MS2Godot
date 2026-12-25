@@ -154,6 +154,20 @@ public abstract class GuildWindowState : IGuildWindow
         if (Page == s.Page) Mark(name == "m_history" ? GuildDirty.List : GuildDirty.Page);
     }
 
+    /// <summary>The window is laid out anew for another screen: what the player had open and typed goes on.</summary>
+    public void TakeOver(GuildWindowState was, bool letter)
+    {
+        if (was.Category < was.tabs.Length && Array.IndexOf(tabs, was.tabs[was.Category]) is >= 0 and var tab && tab != Category) OpenTab(tab);
+        SetSort(was.Sort);
+        if (was.Page != Page) return;
+        PickInner(was.Inner);
+        if (was.chosen is { } name) PickMember(name);
+        if (was.Slot is { } slot) PickSlot(slot);
+        Mail = was.Mail;
+        if (letter) OpenPopup(GuildPopup.Mail);
+        FieldsDue();
+    }
+
     // ---- the calls of the controller
 
     static object At(object[] a, int i) => i < a.Length ? a[i] : null;
@@ -286,6 +300,7 @@ public abstract class GuildWindowState : IGuildWindow
 
     /// <summary>The label with the number of those who ask to be taken in, and the one for nobody.</summary>
     protected const string AskingTab = "$s_guild_main_tab_accept_member_with_count", QuietTab = "$s_guild_main_tab_menu16";
+    internal const string AskingLabel = AskingTab;
 
     GuildTab[] TabsNow()
     {
