@@ -85,6 +85,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// <summary>FUN_1412751b0(text, type): a chat line.</summary>
     public event Action<string, int> ChatLine;
     public event Action<string> PlaySound;
+    /// <summary>Ends the talk the window belongs to, and the window with it: a window with a close button of its own asks for it.</summary>
+    public Action Leave;
     /// <summary>vfunc_85(type): NpcTalkModifyRequest of the type (100 picked, 0x66 the remake animation ended, 0x67 applied).</summary>
     public event Action<int> TalkModify;
 
@@ -762,8 +764,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
             applied = true;
         }
         else if (!Gms2) Send(ChangeAttributesRequest.Keep());
-        string final = Tip.RemakeOptionText("s_itemremake_final_random_option", picked, RemakeMode, true, out _);
-        var kept = new RemakeFinal { Text = final, Binding = BindItemToSlot(picked, ResultSlot, names198) };
+        string final = Tip.RemakeOptionText("s_itemremake_final_random_option", picked, RemakeMode, true, out int rows);
+        var kept = new RemakeFinal { Text = final, OptionCount = (uint)rows, Binding = BindItemToSlot(picked, ResultSlot, names198) };
         if (Native != null) Native.Applied(kept); else Host.Invoke(Ani, "selectComplete", kept.ToAs(Host));
         Store(picked);
         FillBag();
@@ -979,11 +981,11 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// selected), then the progress sound.</summary>
     void ShowRemakeResult(Item cur, Item next)
     {
-        string stat0 = Tip.RemakeOptionText("s_itemremake_cur_random_option", cur, RemakeMode, true, out _);
-        string stat1 = Tip.RemakeOptionText("s_itemremake_new_random_option", next, RemakeMode, true, out _);
+        string stat0 = Tip.RemakeOptionText("s_itemremake_cur_random_option", cur, RemakeMode, true, out int count0);
+        string stat1 = Tip.RemakeOptionText("s_itemremake_new_random_option", next, RemakeMode, true, out int count1);
         var m = new RemakeResult
         {
-            ItemName = ColoredName(cur), Uid = cur.Uid, Before = stat0, After = stat1,
+            ItemName = ColoredName(cur), Uid = cur.Uid, Before = stat0, After = stat1, BeforeCount = (uint)count0, AfterCount = (uint)count1,
             Count = Fmt("s_itemremake_remake_count", cur.Record?.RemakeCount ?? 0),
             Binding = BindItemToSlot(cur, ResultSlot, names198),
         };

@@ -138,7 +138,7 @@ public abstract class RemakeWindowState : IRemakeWindow
     public void Result(RemakeResult result)
     {
         if (result == null) return;
-        (Phase, Outcome, Kept, Marked, Selected, asked) = (RemakePhase.Film, result, null, result.Uid, 0, false);
+        (Phase, Outcome, Kept, Selected, asked) = (RemakePhase.Film, result, null, 0, false);
         (frame, rest, film) = (FilmFrom, FilmRest, 0);
         Mark(RemakeDirty.All);
         Moved();
@@ -146,7 +146,7 @@ public abstract class RemakeWindowState : IRemakeWindow
 
     public void Applied(RemakeFinal final)
     {
-        (Phase, Kept, asked) = (RemakePhase.Applied, final, false);
+        (Phase, Kept, Marked, asked) = (RemakePhase.Applied, final, 0, false);   // the work is done: no item is marked
         (frame, rest, film) = (KeepFrom, KeepRest, 0);
         Mark(RemakeDirty.All);
         Moved();
@@ -168,10 +168,10 @@ public abstract class RemakeWindowState : IRemakeWindow
         RemakePhase.Choice => true,
         _ => false,
     };
-    /// <summary>The button takes the item once more after a set was kept.</summary>
+    /// <summary>The button says what it does next: with the choice it keeps a set, after that it takes the item once more.</summary>
     public string ButtonKey => Phase switch
     {
-        RemakePhase.Film or RemakePhase.Choice => "$s_itemremake_apply",
+        RemakePhase.Choice => "$s_itemremake_apply",
         RemakePhase.Applied when !asked => "$s_itemremake_retry",
         _ => "$s_itemremake_try",
     };
@@ -190,10 +190,10 @@ public abstract class RemakeWindowState : IRemakeWindow
         if (last != RemakeWait.Select) Unask();
     }
 
-    /// <summary>Nothing was asked, or nobody answers: the mark goes back to the item shown.</summary>
+    /// <summary>Nothing was asked, or nobody answers: the mark goes back to the item to change, if one is in the window.</summary>
     void Unask()
     {
-        long own = Uid;
+        long own = Phase == RemakePhase.Chosen ? Shown.Uid : 0;
         if (Marked == own && !asked) return;
         (Marked, asked) = (own, false);
         Mark(RemakeDirty.Items | RemakeDirty.Button);

@@ -199,12 +199,15 @@ public sealed class RemakeWindow : RemakeWindowState, IDrawnWindow
         _ => true,
     };
 
-    /// <summary>The whole text of a box, and where the box stands.</summary>
+    /// <summary>The original centres the text over the box's left part, whose right end the attributes seldom reach.</summary>
+    const double TipWidth = 258;
+
+    /// <summary>The whole text of a box, and the place it stands over.</summary>
     public (string Text, double X, double Y, double Width, double Height, int Align)? TextTooltip(RemakeHit h) => h.Part switch
     {
-        RemakePart.Option => (Shown.Option, BoxX, OptionY, BoxWidth, BoxHeight, 1),
-        RemakePart.Set => (h.Index == 0 ? Outcome.Before : Outcome.After, BoxX, SetTop(h.Index), BoxWidth, BoxHeight, 1),
-        RemakePart.Kept => (Kept.Text, BoxX, KeptY, BoxWidth, BoxHeight, 1),
+        RemakePart.Option => (Shown.Option, BoxX, OptionY, TipWidth, BoxHeight, 1),
+        RemakePart.Set => (h.Index == 0 ? Outcome.Before : Outcome.After, BoxX, SetTop(h.Index), TipWidth, BoxHeight, 1),
+        RemakePart.Kept => (Kept.Text, BoxX, KeptY, TipWidth, BoxHeight, 1),
         _ => null,
     };
 

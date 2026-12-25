@@ -47,6 +47,8 @@ public sealed class RemakeResult
 {
     public string ItemName, Count, Binding, Before, After;
     public long Uid;
+    /// <summary>How many attributes each set has; the movie isn't told.</summary>
+    public uint BeforeCount, AfterCount;
 
     /// <summary>The object of the movie's setEnchantResult.</summary>
     public AsObject ToAs(UiHost host) => host.Obj(("itemName", ItemName), ("remakeCount", Count), ("binding", Binding),
@@ -57,6 +59,8 @@ public sealed class RemakeResult
 public sealed class RemakeFinal
 {
     public string Text, Binding;
+    /// <summary>How many attributes it has; the movie isn't told.</summary>
+    public uint OptionCount;
 
     /// <summary>The object of the movie's selectComplete.</summary>
     public AsObject ToAs(UiHost host) => host.Obj(("remakeStatFinal", Text), ("binding", Binding));

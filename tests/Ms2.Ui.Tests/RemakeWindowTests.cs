@@ -217,6 +217,47 @@ public class RemakeWindowTests
     }
 
     [Test]
+    public void TheButtonNamesWhatThePressDoes()
+    {
+        var r = new Rig();
+        Assert.That(r.W.ButtonKey, Is.EqualTo("$s_itemremake_try"));
+        r.Answer(Rig.Info());
+        Assert.That(r.W.ButtonKey, Is.EqualTo("$s_itemremake_try"));
+        r.Roll(10);
+        Assert.That((r.W.Phase, r.W.ButtonKey), Is.EqualTo((RemakePhase.Film, "$s_itemremake_try")), "during the film");
+        r.Run(120);
+        Assert.That((r.W.Phase, r.W.ButtonKey), Is.EqualTo((RemakePhase.Choice, "$s_itemremake_apply")));
+        r.W.Applied(new RemakeFinal { Text = "new", Binding = ItemRemakeOptionDialogController.ResultSlot });
+        Assert.That((r.W.Phase, r.W.ButtonKey), Is.EqualTo((RemakePhase.Applied, "$s_itemremake_retry")));
+    }
+
+    /// <summary>The bag's item keeps its golden mark while it is worked on: until a set is kept. An old result never had one.</summary>
+    [Test]
+    public void TheItemIsMarkedUntilASetIsKept()
+    {
+        var r = new Rig();
+        r.Click(RemakePart.Item, 0);
+        r.Answer(Rig.Info());
+        r.Roll();
+        Assert.That((r.W.Phase, r.W.Marked), Is.EqualTo((RemakePhase.Choice, 1L)));
+        r.W.Applied(new RemakeFinal { Text = "new", Binding = ItemRemakeOptionDialogController.ResultSlot });
+        Assert.That(r.W.Marked, Is.Zero);
+        var old = new Rig();
+        old.Roll();
+        Assert.That((old.W.Phase, old.W.Marked), Is.EqualTo((RemakePhase.Choice, 0L)));
+    }
+
+    [Test]
+    public void TheTextOfABoxStandsOverItsLeftPart()
+    {
+        var r = new Rig();
+        r.Answer(Rig.Info());
+        var tip = r.W.TextTooltip(new(RemakePart.Option, 0)).Value;
+        Assert.That((tip.X, tip.Width), Is.EqualTo(((double)RemakeWindow.BoxX, 258.0)));
+        Assert.That(tip.Width, Is.LessThan(RemakeWindow.BoxWidth));
+    }
+
+    [Test]
     public void AtRestNothingIsMade()
     {
         var r = new Rig();
