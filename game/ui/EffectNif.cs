@@ -6,7 +6,7 @@ using Ms2.Formats.Pack;
 namespace Ms2Godot.Ui;
 
 /// <summary>An effect xml's nif part as a model (CNifEffect).</summary>
-public static class EffectNif
+public static partial class EffectNif
 {
     public const string EffectArchive = "Resource/Model/Effect";
 
@@ -64,36 +64,11 @@ public static class EffectNif
         public int[] LodTags;
         /// <summary>The nif's controllers of any kind have a time (<see cref="EffectScene.ControllerTime"/> above 0).</summary>
         public bool Timed;
-        /// <summary>The meshes built from <see cref="Md"/> per builder (<see cref="MeshesFor"/>).</summary>
-        public readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelBuilder, MeshTable> Meshes = new();
+        /// <summary>The meshes built from <see cref="Md"/>, per builder.</summary>
+        public readonly BuilderMeshes Meshes = new();
         /// <summary>The clips of the nif's controllers started again every so many seconds (<see cref="ClipOf"/>), by those
         /// seconds; an entry's rows name one or two.</summary>
         public readonly Dictionary<float, Animation> PeriodClips = new();
-    }
-
-    /// <summary>
-    /// One builder's meshes of an entry, shared by every instance it builds (as <see cref="Net.EffectObjectModel"/>'s and the
-    /// field npcs' tables): a mesh and its materials are built once, and a node that changes one (a fade, a texture override)
-    /// copies it first (MaterialCopy). A mesh's materials take the builder's texture archives and day-night flag, so a table
-    /// built under others is not reused (<see cref="MeshesFor"/>).
-    /// </summary>
-    sealed class MeshTable
-    {
-        public string[] Archives;
-        public bool DayNight;
-        public readonly Dictionary<ModelMesh, ArrayMesh> Meshes = new();
-    }
-
-    /// <summary>The shared mesh table of <paramref name="model"/> for <paramref name="builder"/>; a new one when the builder's
-    /// texture archives (a new array: every change assigns one) or its day-night flag differ from the ones it was built under.</summary>
-    static Dictionary<ModelMesh, ArrayMesh> MeshesFor(Parts model, ModelBuilder builder)
-    {
-        if (!model.Meshes.TryGetValue(builder, out var t) || t.Archives != builder.TextureArchives || t.DayNight != builder.DayNight)
-        {
-            t = new MeshTable { Archives = builder.TextureArchives, DayNight = builder.DayNight };
-            model.Meshes.AddOrUpdate(builder, t);
-        }
-        return t.Meshes;
     }
 
     /// <summary>The <see cref="NifCache"/> key of an effect nif entry's shared model parts (<see cref="Parts"/>; its own prefix,
@@ -147,7 +122,7 @@ public static class EffectNif
     /// <summary>The emitting particle systems of one effect nif entry (<see cref="Scene"/> null: none), kept in the process's
     /// model cache (<see cref="NifCache"/>, the client's CNifLoadingService) under <see cref="ParticlesKey"/>, so an entry
     /// without systems is kept too and read once. The scene is shared by every instance (as the field shares a model's).</summary>
-    sealed class ParticleScene { public EffectScene Scene; }
+    internal sealed class ParticleScene { public EffectScene Scene; }
     static int particleSeed;
 
     /// <summary>The <see cref="NifCache"/> key of an effect nif entry's particle-only scene (its own prefix: the entry's full
@@ -195,8 +170,8 @@ public static class EffectNif
     {
         // an effect nif's textures ship in the effect archive (as CombatLayer and FieldBuilder search it); appended, so a
         // name already found in an earlier archive resolves as before
-        if (!builder.TextureArchives.Contains(EffectArchive)) builder.TextureArchives = builder.TextureArchives.Append(EffectArchive).ToArray();
-        string entry = part.FilePath.Replace('\\', '/').ToLowerInvariant();
+        SearchEffects(builder);
+        string entry = EntryOf(part.FilePath);
         // the nif is parsed once per entry (Parts); a miss of either cache below reads it, at most once per build
         NifFile nif = null;
         NifFile Nif() => nif ??= GlowWeights.Load(builder.Spec, packs, EffectArchive, entry);
@@ -205,7 +180,7 @@ public static class EffectNif
         if (model.Spec != builder.Spec) model = Read(builder.Spec, entry, Nif());
         var md = model.Md;
         // its texture names by the client's effect texture lookup (ModelBuilder.BuildEffect)
-        var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry, MeshesFor(model, builder));
+        var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry, model.Meshes.For(builder));
         AddLodCull(root, model, part);
         if (!part.UseShadow) NoShadows(root);
         root.SetMeta(FieldShadows.EffectRootMeta, true);
