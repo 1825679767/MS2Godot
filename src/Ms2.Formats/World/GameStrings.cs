@@ -587,6 +587,8 @@ public sealed class GameStrings
         ["$s_ms2godot_pad_tabs"] = "Tabs",
         ["$s_ms2godot_pad_categories"] = "Categories",
         ["$s_ms2godot_pad_window"] = "Next window",
+        ["$s_ms2godot_pad_mark"] = "Mark",
+        ["$s_ms2godot_pad_unmark"] = "Remove the mark",
         ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
         ["$s_ms2godot_touch_main"] = "Main action",
         ["$s_ms2godot_touch_other"] = "Other action",

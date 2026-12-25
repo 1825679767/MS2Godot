@@ -198,7 +198,7 @@ public abstract class MailSendState : IMailSendWindow
 /// The window a letter is written in, drawn without its movie, in the original's layout (symbol mailsend_dialog_body of the player's
 /// file). The texts are typed into the runtime's own fields, which <see cref="MailSendWindowHost"/> puts on it.
 /// </summary>
-public sealed class MailSendWindow : MailSendState, IDrawnWindow
+public sealed partial class MailSendWindow : MailSendState, IDrawnWindow
 {
     public const double Width = 470, Height = 596, BarHeight = 42;
     public const double BoxX = 125, BoxWidth = 324, BoxHeight = 30, ReceiverY = 57, TitleY = 93, ContentY = 138, ContentHeight = 364;
@@ -388,12 +388,16 @@ public sealed class MailSendWindow : MailSendState, IDrawnWindow
         var from = pressed;
         LetGo();
         MouseMove(x, y);
-        if (from.Part == MailSendSpot.None || hover != from) return;
-        switch (from.Part)
+        if (from.Part != MailSendSpot.None && hover == from) Click(from);
+    }
+
+    void Click(MailSendHit on)
+    {
+        switch (on.Part)
         {
             case MailSendSpot.Close: CloseAsked?.Invoke(); break;
             case MailSendSpot.Send: PickSend(); break;
-            case MailSendSpot.Name: PickName(from.Index); break;
+            case MailSendSpot.Name: PickName(on.Index); break;
             // beside the letter's lines the box is the letter too
             case MailSendSpot.Receiver when !ReceiverFocused: Focus(MailField.Receiver, false); break;
             case MailSendSpot.Title when Focused != MailField.Title: Focus(MailField.Title, false); break;

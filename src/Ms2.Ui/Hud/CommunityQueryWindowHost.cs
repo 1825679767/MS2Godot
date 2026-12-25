@@ -5,7 +5,7 @@ using Ms2.Ui.Touch;
 namespace Ms2.Ui.Hud;
 
 /// <summary>The small friend window drawn by the engine (<see cref="NativeWindowHost"/>), over <see cref="CommunityQueryController"/>.</summary>
-public sealed class CommunityQueryWindowHost : NativeWindowHost
+public sealed partial class CommunityQueryWindowHost : NativeWindowHost
 {
     public readonly CommunityQueryWindow Window;
 
