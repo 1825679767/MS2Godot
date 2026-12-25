@@ -19,7 +19,7 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/pad_windows.tscn; args after `--`: --size WxH, --shot-dir DIR, --pad-shot-model NAME, --text PERCENT, --part 1..4): the windows drawn
+/// Display check (res://tests/pad_windows.tscn; args after `--`: --size WxH, --shot-dir DIR, --pad-shot-model NAME, --text PERCENT, --part 1..9): the windows drawn
 /// by the engine, opened, used and closed with a pad alone in a HudScene without a session. After the setup only
 /// InputEventJoypadButton and InputEventJoypadMotion are sent, but for the one mouse move that has to hide the mark. Each window leaves
 /// shots, and the mark, the labels and the list are measured: whole and on the screen at every place. Quits with 0 when every step holds.
@@ -224,9 +224,9 @@ public partial class PadWindowsDriver : Node
             if (Field<Task>(task) is { } art) await art;
         }
         FillBag();
-        // the parts stand alone, so four of them may run beside each other
+        // the parts stand alone, so some of them may run beside each other
         var parts = new Func<Task>[] { async () => { await Bag(); await Shop(); }, async () => { await Character(); await Box(); await Mouse(); await Skills(); },
-            async () => { await Quests(); await Map(); }, async () => { await Bank(); await Mail(); await Friends(); } };
+            async () => { await Quests(); await Map(); }, async () => { await Bank(); await Mail(); await Friends(); }, Trade, Market, Guild, Enchant, Party };
         int only = int.Parse(PadWindowsCheck.Arg("--part") ?? "0");
         if (only > 1)
         {
