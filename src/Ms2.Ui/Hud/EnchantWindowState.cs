@@ -222,10 +222,10 @@ public abstract class EnchantWindowState : IEnchantWindow
         if (last != EnchantWait.Select) Unask();
     }
 
-    /// <summary>Nothing was asked, or nobody answers: the mark goes back to the item shown.</summary>
+    /// <summary>Nothing was asked, or nobody answers: the mark goes back to the item shown, which keeps it until the film's end.</summary>
     void Unask()
     {
-        long own = Phase == EnchantPhase.Chosen ? Shown?.Uid ?? 0 : 0;
+        long own = Phase is EnchantPhase.Chosen or EnchantPhase.Film ? Shown?.Uid ?? 0 : 0;
         if (Marked == own && !asked) return;
         (Marked, asked) = (own, false);
         Mark(EnchantDirty.Items | EnchantDirty.Button);

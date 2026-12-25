@@ -200,7 +200,7 @@ public class EnchantWindowTests
         r.Told.Clear();
         r.Run(EnchantWindowState.CompleteTick - 1);
         foreach (var p in new[] { EnchantPart.Enchant, EnchantPart.Item, EnchantPart.Catalyst }) r.Click(p);
-        Assert.That((r.W.Filming, r.W.ButtonOn), Is.EqualTo((true, false)));
+        Assert.That((r.W.Filming, r.W.ButtonOn, r.W.Marked), Is.EqualTo((true, false, 1L)), "the item keeps its mark until the film's end");
         Assert.That(r.Told, Is.Empty);
         r.Run(2);
         Assert.That(r.Told, Is.EqualTo(new[] { "onComplete()" }));
