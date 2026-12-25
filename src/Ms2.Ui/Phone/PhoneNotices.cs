@@ -76,6 +76,9 @@ public sealed class PhoneNotices
         public AsMovieClip At;
         public double X, Y;
         public readonly List<Line> Lines = new(3);
+        /// <summary>In units under the movie's top: where its letters begin and end, and how far it is raised, in the room of that number.</summary>
+        public double First, Last, Up;
+        public int UpRoom;
     }
 
     /// <summary>A text field with what the client gave it.</summary>
@@ -106,12 +109,18 @@ public sealed class PhoneNotices
     {
         if (entity != movie) Take(entity);
         Showing = false;
-        foreach (var c in clips) if (c != null && Seen(c)) return false;
-        return true;
+        bool idle = true;
+        foreach (var c in clips) if (c != null && Seen(c)) idle = false;
+        return idle;
     }
 
     /// <summary>The clip shows letters. One that has ended goes back to its first frame, or stays at its last with all of it faded out.</summary>
-    static bool Seen(Clip c) => c.At.Frame > 0 && Letters(c.At);
+    static bool Seen(Clip c)
+    {
+        if (c.At.Frame > 0 && Letters(c.At)) return true;
+        c.First = c.Last = c.Up = 0;
+        return false;
+    }
 
     static bool Letters(AsDisplayObject of)
     {
@@ -137,8 +146,8 @@ public sealed class PhoneNotices
             OwnSize(c.At, true);
             if (Kinds[i].Fixed) { Put(c, Kinds[i], free, 0); continue; }
             Texts(c.At, c, Kinds[i], false, 0);
-            var (first, last) = Reach(c, Kinds[i]);
-            if (last > first) spare -= last - first + Between;
+            Reach(c, Kinds[i]);
+            if (c.Last > c.First) spare -= c.Last - c.First + Between;
         }
         foreach (int i in FromBelow)
             if (clips[i] is { } c && Seen(c)) free = Put(c, Kinds[i], free, Math.Max(0, spare));
@@ -190,22 +199,24 @@ public sealed class PhoneNotices
         }
     }
 
-    /// <summary>Where a clip's letters begin and end under the movie's top while it stands still, its older lines with them.</summary>
-    static (double First, double Last) Reach(Clip c, in Kind kind)
+    /// <summary>Where a clip's letters begin and end under the movie's top while it stands still, its older lines with them. A line that
+    /// leaves goes over to the field of an older one: its place stays the one it had.</summary>
+    static void Reach(Clip c, in Kind kind)
     {
         double first = double.MaxValue, last = double.MinValue, older = 0;
         foreach (var l in c.Lines)
         {
-            if (l.High <= 0 || l.Field.Parent == null) continue;
+            if (l.High <= 0 || l.Field.Parent == null || l.Field.Text.Length == 0) continue;
             if (l.Older) { older += l.High; continue; }
             double begins = kind.Middle ? kind.Top + (l.Home.H - l.High) / 2 : kind.Top + l.Down;
             (first, last) = (Math.Min(first, begins), Math.Max(last, begins + l.High));
         }
-        return (first - older, last);
+        if (last > first) (c.First, c.Last) = (first - older, last);
     }
 
     /// <summary>The clip off the client's place where the screen has less room: up from the buttons, and the emergency line's art
-    /// between the edges. It ends above <paramref name="free"/>, where the line under it begins; returns where it begins itself.</summary>
+    /// between the edges. It ends above <paramref name="free"/>, where the line under it begins; returns where it begins itself. Raised
+    /// once, it stays there until it is gone, also when the line under it goes first.</summary>
     /// <param name="spare">The units the lines leave free: as much of its box's height a line keeps from the buttons, as it rises from there.</param>
     double Put(Clip c, in Kind kind, double free, double spare)
     {
@@ -215,14 +226,16 @@ public sealed class PhoneNotices
             size = Math.Min(1, room.Widest * 2 / room.Scale / EmergencyWidth);
             x = MovieWidth / 2 - (MovieWidth / 2 - c.X) * size;
         }
-        else if (!kind.Fixed && Reach(c, kind) is var (first, last) && last > first)
+        else if (!kind.Fixed && c.Last > c.First)
         {
-            double foot = last;
+            double foot = c.Last;
             foreach (var l in c.Lines) foot = Math.Max(foot, kind.Middle ? kind.Top + (l.Home.H + l.Box.H) / 2 : kind.Top + l.Box.H);
-            double up = Math.Max(0, last + Math.Min(foot - last, spare) - (room.Bottom - room.Top) / room.Scale);
+            double up = Math.Max(0, c.Last + Math.Min(foot - c.Last, spare) - (room.Bottom - room.Top) / room.Scale);
             // not over the upper edge: with more lines than the screen holds the uppermost overlap
-            up = Math.Max(up, Math.Min(last - free, first + NoticeRoom.Above));
-            free = Math.Min(free, first - up - Between);
+            up = Math.Max(up, Math.Min(c.Last - free, c.First + NoticeRoom.Above));
+            if (c.UpRoom == rooms) up = Math.Max(up, c.Up);
+            (c.Up, c.UpRoom) = (up, rooms);
+            free = Math.Min(free, c.First - up - Between);
             y -= up;
         }
         if (c.At.x != x) c.At.x = x;

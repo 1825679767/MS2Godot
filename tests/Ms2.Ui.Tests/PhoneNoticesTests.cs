@@ -193,6 +193,39 @@ public class PhoneNoticesTests
         Assert.That(notices.Showing, Is.False, "the help may come back");
     }
 
+    /// <summary>The lines do not end together: one that stays keeps its place while the one under it goes.</summary>
+    [Test]
+    [GameData]
+    public void ALineStaysWhereItIsUntilItHasGone()
+    {
+        var (h, c, movie) = Open();
+        var notices = new PhoneNotices();
+        uint now = 1000;
+        (c.TickMs, h.Player.Clock) = (() => now, () => now);
+        foreach (int type in new[] { SystemTextController.Gm, SystemTextController.GuildMegaphone, SystemTextController.Warning }) c.ShowMessage(Long, type, 0);
+        var stood = new Dictionary<AsTextField, (double Top, double Foot)>();
+        int most = 0;
+        for (int i = 0; i < 400; i++)
+        {
+            now += 17;
+            h.Player.AdvanceTime(17);
+            c.Process();
+            h.Player.Tick();
+            var place = notices.Place(movie, Room(1.5));
+            // a line that leaves goes over to step2 and rises as it fades, which is the movie's own
+            var full = movie.Children.OfType<AsContainer>().SelectMany(m => Texts(m).Where(f => m.alpha * f.Parent.alpha > .99 && f.Parent.InstanceName != "step2")).ToDictionary(f => f, f => Rows(f, place));
+            foreach (var (f, at) in full)
+            {
+                if (stood.TryGetValue(f, out var was)) Assert.That(at.Top, Is.EqualTo(was.Top).Within(1), $"frame {i}: {f.Parent.InstanceName} of {f.Parent.Parent.InstanceName} moved");
+                foreach (var (g, other) in full)
+                    if (f != g) Assert.That(at.Foot <= other.Top || other.Foot <= at.Top, $"frame {i}: {at} over {other}");
+            }
+            (stood, most) = (full, Math.Max(most, full.Count));
+        }
+        Assert.That(most, Is.EqualTo(3));
+        Assert.That(notices.Idle(movie), Is.True);
+    }
+
     [Test]
     [GameData]
     public void AStandingLineCostsNothingPerFrame()
