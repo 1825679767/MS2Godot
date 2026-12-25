@@ -600,9 +600,18 @@ public sealed class GuildBook
     }
 
     /// <summary>CGuildManager m_targetGuildId and m_targetGuildName: the guild the championship takes (SetTargetGuild @0x1413bc1f0,
-    /// SetTargetGuildAndNotify @0x1413bc250, Pvp mode 4); 0 and empty before one came.</summary>
+    /// SetTargetGuildAndNotify @0x1413bc250): the server enter's and Pvp mode 4's; 0 and empty before one came.</summary>
     public long TargetGuildId { get; set; }
     public string TargetGuildName { get; set; } = "";
+
+    /// <summary>OnServerEnter's guild part (scenestategame.cpp:2123-2126): the guild the championship takes, which every server sends again
+    /// at the login and at a channel change, then the guild's notice (<see cref="NotifyNoticeIfChanged"/>).</summary>
+    public void ServerEnter(ServerEnter enter)
+    {
+        TargetGuildId = enter.ChampionGuildId;
+        TargetGuildName = enter.ChampionGuildName ?? "";   // the global form has no name
+        NotifyNoticeIfChanged(enter.CharacterId);
+    }
 
     /// <summary>Unk_GuildSeason::FUN_1404c6160 (@0x1404c6160, commonfiles/guilddef_1.cpp:148): the season's begin is before now and its end after.</summary>
     public bool SeasonRunning()
