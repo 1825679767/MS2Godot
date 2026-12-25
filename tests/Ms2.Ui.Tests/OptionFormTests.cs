@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Xml.Linq;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
@@ -290,6 +291,38 @@ public class OptionFormTests
         }
         p.Movie.Dialog.Call("OnSave"); p.Form.Apply();
         bad.AddRange(KeptDifferences(p, "defaults applied"));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
+    }
+
+    /// <summary>Reads the options from a file with every number outside of what its row can have, as an older version's or an edited file may
+    /// have them. How many there are.</summary>
+    static int Spoil(GameOption opt, string value)
+    {
+        var file = new XDocument(new XElement("ms2"));
+        opt.Save(file);
+        int n = 0;
+        foreach (var a in file.Descendants().Attributes())
+            if (!a.Name.LocalName.Contains("ersion") && double.TryParse(a.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)) { a.Value = value; n++; }
+        opt.Load(file, _ => true);
+        return n;
+    }
+
+    /// <summary>A stored number no row can have shows as in the movie, and the same is kept of it by Apply.</summary>
+    [Test, GameData]
+    public void NumbersOutOfRangeAreTheMovies([Values("-7", "0", "100000")] string value, [Values] bool features)
+    {
+        int n = 0;
+        var p = Open(features, setup: host => n = Spoil(host.Opt, value));
+        Assert.That(n, Is.GreaterThan(20));
+        var bad = new List<string>();
+        foreach (int tab in p.Tabs.Keys)
+        {
+            p.Show(tab);
+            bad.AddRange(Differences(p, tab));
+        }
+        p.Form.SetApplyEnabled(true);
+        p.Movie.Dialog.Call("OnSave"); p.Form.Apply();
+        bad.AddRange(KeptDifferences(p, "applied"));
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
     }
 

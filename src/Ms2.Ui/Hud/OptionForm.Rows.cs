@@ -46,7 +46,7 @@ public sealed partial class OptionForm
                 Kind = d.Kind, Name = d.Name ?? "", Label = d.Text ?? "", Def = d, X = d.X, Width = d.Width, Height = d.Height,
                 Min = d.Min, Max = d.Max, Step = d.Step, Value = d.Min, Group = d.Group, Tip = d.Tip, PictureTip = d.PictureTip,
                 MaxChars = d.Kind == OptionKind.Input ? 4 : 0, Shown = d.Clip == null, Enabled = d.Name != "m_shimmer",
-                Items = Choices(d.Name), Index = d.Kind == OptionKind.Drop ? 0 : -1,
+                Items = Choices(d.Name), Index = Choices(d.Name).Count > 0 ? 0 : -1,      // a list the dialog fills has nothing chosen before
             });
         }
     }
