@@ -160,9 +160,7 @@ public class PhoneNoticesTests
         for (int i = 0; i < 900 && !notices.Idle(movie); i++) { now += 17; h.Player.AdvanceTime(17); c.Process(); h.Player.Tick(); }
         Assert.That(notices.Idle(movie), Is.True, "the line has gone by itself");
         Assert.That(notices.Showing, Is.False);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) notices.Idle(movie);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 1000; i++) notices.Idle(movie); }), Is.Zero);
     }
 
     [Test]
@@ -235,8 +233,6 @@ public class PhoneNoticesTests
         var notices = new PhoneNotices();
         var room = Room();
         for (int i = 0; i < 50; i++) notices.Place(movie, room);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) notices.Place(movie, room);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(1000), "bytes in 1000 frames");
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 1000; i++) notices.Place(movie, room); }), Is.LessThan(1000), "bytes in 1000 frames");
     }
 }
