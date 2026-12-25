@@ -93,7 +93,8 @@ public partial class HudScene
         }
         c.OpenDialog += id =>
         {
-            if (id == TokenPocketController.UiId) { if (!TokenPocketOpen) OpenTokenPocket(); }
+            // a phone's shop shows the player's money on top and covers the pocket, which would be left standing in the field after it
+            if (id == TokenPocketController.UiId) { if (!TokenPocketOpen && PhoneShopSet() == null) OpenTokenPocket(); }
             else if (id == MaidRecipeListDialogController.UiId) { }      // opened by OpenMaidRecipe with the maid id and the position
             else GD.Print($"shop: dialog 0x{id:x} is not in this HUD");
         };

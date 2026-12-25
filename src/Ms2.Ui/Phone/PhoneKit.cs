@@ -186,6 +186,9 @@ public sealed class PhoneKit
     public void TabRow(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int active, int size) =>
         Spread(into, row, box, cells, size, 0, false, M.CellGap, PhoneKind.Tab, active);
 
+    /// <summary>Where a tab of <see cref="TabRow"/> begins, for what stands over it.</summary>
+    public int TabLeft(PhoneRect box, int tabs, int tab) => box.X + Round(tab * (double)(box.W + M.CellGap) / tabs);
+
     void Spread(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int size, int iconHeight, bool column, int gap, PhoneKind kind, int active)
     {
         int n = cells.Count, first = into.Count, least = size;
@@ -268,6 +271,10 @@ public sealed class PhoneKit
         p.Texts.Add(new PhoneText(s, size, color, x, middle, align));
         return p;
     }
+
+    /// <summary>How far to move a text whose field takes its place while it is written, so that its letters stay where they are: a page
+    /// sets the first letter's ink at its place, a field the letter's own room.</summary>
+    public int Written(string text, int size) => string.IsNullOrEmpty(text) ? 0 : (int)Math.Round(Font.Ink(text, size).Left);
 
     public PhonePart Divider(int x, int y, int width) => new() { Name = "line", Kind = PhoneKind.Line, Look = PhoneLook.Divider, Box = new PhoneRect(x, y, width, M.S(3)) };
 

@@ -150,14 +150,16 @@ public partial class HudScene
         var goods = PhoneShop;
         var market = PhoneMarket;
         var map = PhoneMapPage?.Window;
-        if (phoneBag == null && quests == null && skills == null && goods == null && market == null && map == null) return;
-        var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
+        if (phoneBag == null && quests == null && skills == null && goods == null && market == null && map == null && PhoneMail == null && PhoneMailSend == null) return;
+        var screen = PhoneUi.ScreenOf(GetWindow());
+        var layout = screen.Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
         if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
         if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
         if (goods != null && layout != goods.M.Screen.Layout) RelayoutPhoneShop();
         if (market != null && layout != market.M.Screen.Layout) RelayoutPhoneMarket();
         if (map != null && layout != map.M.Screen.Layout) RelayoutPhoneMap();
+        RelayoutPhoneMail(screen);
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>

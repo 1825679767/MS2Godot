@@ -279,6 +279,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_skill_add_build` | Skills on a phone: "Add a build", button that adds one more tab of skills |
 | `$s_ms2godot_skill_choose` | Skills on a phone: "Choose a skill", in the empty details |
 | `$s_ms2godot_shop_not_now` | Shop on a phone: "Not possible now.", why a button is grey when the game gives no reason of its own |
+| `$s_ms2godot_shop_locked` | Shop on a phone: "This item is locked.", why a locked item cannot be sold |
 | `$s_ms2godot_shop_wait` | Shop on a phone: "One moment, please.", why the buttons are grey while the server's answer is awaited |
 | `$s_ms2godot_shop_price_changed` | Shop on a phone: "The price has changed. Please look again.", said instead of buying when the price is another one than the one shown |
 | `$s_ms2godot_shop_price` | Shop on a phone: "Price", word left of the price of a chosen product |
@@ -346,6 +347,14 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
 | `$s_ms2godot_server_close` | The button of that question that ends the program |
 | `$s_ms2godot_server_not_started` | Under the list |
+| `$s_ms2godot_mail_wait` | Phone mail page: a second button while the server has not answered the first |
+| `$s_ms2godot_mail_tick_first` | Phone mail page: collect or delete with no letter ticked |
+| `$s_ms2godot_mail_no_ticks` | Phone mail page: "all" on a page whose letters cannot be ticked |
+| `$s_ms2godot_mail_first_page` | Phone mail page: the page button at the first page |
+| `$s_ms2godot_mail_last_page` | Phone mail page: the page button at the last page |
+| `$s_ms2godot_mail_no_answer` | Phone mail page: reply to a letter of the game |
+| `$s_ms2godot_mail_nothing_inside` | Phone mail page: collect on a letter with nothing in it |
+| `$s_ms2godot_mail_offer_runs` | Phone mail page: delete on an offer that still runs |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`) and `OwnDialogText.cs` beside it. A test checks that every
 key there is listed in this table.

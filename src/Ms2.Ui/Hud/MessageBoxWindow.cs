@@ -291,7 +291,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     /// <summary>Gives a line the keys, all of it selected.</summary>
     void FocusEntry(int at)
     {
-        if (at >= typing.Length) return;
+        if (at < 0 || at >= typing.Length) return;
         typing[at].Focus(true);
         typing[at].Select(0, typing[at].Text.Length);
     }
@@ -591,8 +591,11 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         MouseMove(x, y);
         if (fresh > 0)
         {
-            // the press took the keys from the line the box opened with, and with them the phone's keyboard
-            if (Array.IndexOf(typing, last) is >= 0 and var at) FocusEntry(at);
+            // A line of text answers nothing: it has the press, and the phone's keyboard again when the player had closed that. Any
+            // other press took the keys from the line the box opened with, and with them the keyboard.
+            bool onLine = Hover.Part == BoxSpot.Input && Hover.Index < typing.Length;
+            if (onLine || last != null) FocusEntry(onLine ? Hover.Index : Array.IndexOf(typing, last));
+            if (onLine) typing[Hover.Index].AskKeyboard();
             return;
         }
         Press(Hover);

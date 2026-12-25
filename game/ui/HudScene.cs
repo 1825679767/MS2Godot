@@ -713,6 +713,7 @@ public partial class HudScene : Node, IUiStageHost
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
         RelayoutPhoneShop();
+        RelayoutPhoneMail();
         RelayoutPhoneMarket();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
@@ -7058,6 +7059,7 @@ public partial class HudScene : Node, IUiStageHost
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
         PrepareStoreArt();
+        PrepareMailArt();
         PrepareMarketArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();

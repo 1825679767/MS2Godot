@@ -82,6 +82,7 @@ public static class OwnKoreanText
         ["$s_ms2godot_skill_add_build"] = "\uC2A4\uD0AC \uD0ED \uCD94\uAC00",
         ["$s_ms2godot_skill_choose"] = "\uC2A4\uD0AC\uC744 \uC120\uD0DD\uD558\uC138\uC694",
         ["$s_ms2godot_shop_not_now"] = "\uC9C0\uAE08\uC740 \uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.",
+        ["$s_ms2godot_shop_locked"] = "\uC7A0\uACA8 \uC788\uB294 \uC544\uC774\uD15C\uC785\uB2C8\uB2E4.",
         ["$s_ms2godot_shop_wait"] = "\uC7A0\uC2DC\uB9CC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.",
         ["$s_ms2godot_shop_price_changed"] = "\uAC00\uACA9\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uD655\uC778\uD574 \uC8FC\uC138\uC694.",
         ["$s_ms2godot_shop_price"] = "\uAC00\uACA9",

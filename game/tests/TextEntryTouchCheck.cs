@@ -65,6 +65,8 @@ public partial class TextEntryTouchDriver : Node
 
     void Check(bool ok, string what) { if (ok) return; failures++; GD.Print("text entry touch: FAIL " + what); }
     async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+    /// <summary>The last tap says nothing about the focus any more, on a slow computer too.</summary>
+    async Task TapOver() { await Seconds(KeyboardAsk.PressMs / 1000.0 + 0.05); await Frames(KeyboardAsk.PressFrames + 1); }
     async Task Seconds(double s) { for (ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); Time.GetTicksMsec() < end;) await Frames(1); }
 
     async Task<bool> Until(Func<bool> done, string what, double seconds = 120)
@@ -242,6 +244,7 @@ public partial class TextEntryTouchDriver : Node
         }
         // from field to field, as Tab goes
         await Tap(Place(id)().GetCenter());
+        await TapOver();
         Press(Key.Tab, '\t');
         await Until(() => SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Password } && KeyboardUp, "Tab from the id to the password: its keyboard", 3);   // the movie takes the key in its own frame
         Check(logins == 0, "a login was sent before Enter");
@@ -269,7 +272,7 @@ public partial class TextEntryTouchDriver : Node
         Check(!line.VirtualKeyboardEnabled && !hidden.VirtualKeyboardEnabled && !amount.GetLineEdit().VirtualKeyboardEnabled, "a Godot line opens the keyboard itself");
         await Tap(line.GetGlobalRect().GetCenter());
         Check(KeyboardUp, "a tap on the quiet line opened no keyboard");
-        await Seconds(0.3);     // the tap is long over
+        await TapOver();
         hidden.GrabFocus();
         await Frames(4);
         Check(KeyboardUp && SystemKeyboard.Calls[^1].Kind == Kind.Password, "the keyboard did not go along to the next line");
@@ -310,7 +313,7 @@ public partial class TextEntryTouchDriver : Node
         Check(Line(0).HasFocus(), "the dialog gave its first field no focus");
         Quiet("the dialog for a new server", n);
         await Field("server name", () => Line(0).GetGlobalRect(), () => Line(0).Text, Kind.Default, Line(0).MaxLength, "abc", null);
-        await Seconds(0.3);     // the tap is long over
+        await TapOver();
         Press(Key.Enter, '\r');
         await Until(() => Line(1).HasFocus() && KeyboardUp && SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Url }, "Enter in the name: the address with its keyboard", 3);
         await Frames(KeyboardAsk.EnterFrames + 6);
@@ -364,7 +367,8 @@ public partial class TextEntryTouchDriver : Node
         typeof(HudScene).GetMethod("OpenShop", Private, System.Type.EmptyTypes)!.Invoke(hud, null);
         var shop = (MovieDialog)typeof(HudScene).GetField("shopMovie", Private)!.GetValue(hud);
         await Seconds(1.5);
-        var search = Inputs((AsDisplayObject)shop.Host.Entity).FirstOrDefault();
+        // the phone's page shows the field once it is tapped
+        var search = Inputs((AsDisplayObject)shop.Host.Entity, true).FirstOrDefault();
         if (search == null) { Check(false, "the shop has no search field"); return; }
         await Field("shop search", Place(search), () => search.text, Kind.Default, 15, "abc", new Vector2(4, 360));
 
@@ -379,13 +383,15 @@ public partial class TextEntryTouchDriver : Node
         own.Close();
         await Seconds(0.5);
         Check(!KeyboardUp, "the closed small window left the keyboard up");
+        await TapOver();        // a field that opens under it would have the keyboard
 
         // a letter: Enter is a line break of its text, though the window has the key first
         typeof(HudScene).GetMethod("OpenMailSend", Private)!.Invoke(hud, new object[] { null });
         var mail = (MovieDialog)typeof(HudScene).GetField("mailSendMovie", Private)!.GetValue(hud);
         await Seconds(1.5);
         Check(!KeyboardUp, "the letter's window opened the keyboard by itself");
-        var letter = Inputs((AsDisplayObject)mail.Host.Entity).FirstOrDefault(f => f.multiline);
+        // the phone's page shows the field once it is tapped
+        var letter = Inputs((AsDisplayObject)mail.Host.Entity, true).FirstOrDefault(f => f.multiline);
         if (letter == null) { Check(false, "the letter has no text field"); return; }
         await Field("letter", Place(letter), () => letter.text, Kind.Multiline, 1000, "abc", null);
         int before = letter.text.Length;
@@ -477,10 +483,10 @@ public partial class TextEntryTouchDriver : Node
         Check(KeyboardUp, $"{name}: a tap opened no keyboard once the real one was gone");
     }
 
-    static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o)
+    static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o, bool hidden = false)
     {
-        if (!o.IsVisible) yield break;
+        if (!o.IsVisible && !hidden) yield break;
         if (o is AsTextField { type: "input" } tf) yield return tf;
-        if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var f in Inputs(k)) yield return f;
+        if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var f in Inputs(k, hidden)) yield return f;
     }
 }

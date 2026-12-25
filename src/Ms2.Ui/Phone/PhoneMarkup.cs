@@ -40,6 +40,40 @@ public static class PhoneMarkup
         return lines;
     }
 
+    /// <summary>The lines of a letter as they were written: an empty one stays, and so do the signs at a line's start.</summary>
+    public static List<List<PhoneRun>> Paragraphs(string html, uint color)
+    {
+        var lines = new List<List<PhoneRun>>();
+        if (string.IsNullOrEmpty(html)) return lines;
+        var (text, formats) = HtmlText.Parse(html, literalNewLines: true, perChar: true);
+        for (int at = 0; at <= text.Length;)
+        {
+            int end = text.IndexOfAny(LineEnds, at);
+            if (end < 0) end = text.Length;
+            var runs = new List<PhoneRun>();
+            for (int i = at; i < end;)
+            {
+                if (formats[i].Image is { } image)
+                {
+                    if (image.Src is { Length: > 0 } name) runs.Add(new PhoneRun("", color, name));
+                    i++;
+                    continue;
+                }
+                uint of = ColorOf(formats[i], color);
+                int from = i;
+                while (i < end && formats[i].Image == null && ColorOf(formats[i], color) == of) i++;
+                runs.Add(new PhoneRun(text[from..i].Replace('\u00a0', ' '), of));
+            }
+            lines.Add(runs.TrueForAll(static r => r.Icon == null && r.Text.Trim().Length == 0) ? new List<PhoneRun>() : runs);
+            at = end + (end + 1 < text.Length && text[end] == '\r' && text[end + 1] == '\n' ? 2 : 1);
+        }
+        while (lines.Count > 0 && lines[^1].Count == 0) lines.RemoveAt(lines.Count - 1);
+        return lines;
+    }
+    static readonly char[] LineEnds = { '\r', '\n' };
+
+    static uint ColorOf(HtmlFormat f, uint color) => !string.IsNullOrEmpty(f.Url) ? PhoneKit.Gold : f.Color is { } own ? Readable(own) : color;
+
     /// <summary>The text alone, on one line.</summary>
     public static string Text(string html) => Joined(html, ' ');
 
@@ -104,7 +138,7 @@ public static class PhoneMarkup
                 if (c == '-' && setIn && !dot && i + 1 < to && !char.IsDigit(text[i + 1])) { goes = true; continue; }
             }
             // a link is not something that is "not now", whatever its colour is on the original's paper
-            uint now = !string.IsNullOrEmpty(formats[i].Url) ? PhoneKit.Gold : formats[i].Color is { } own ? Readable(own) : color;
+            uint now = ColorOf(formats[i], color);
             if (now != of) { End(); of = now; }
             // the texts have a space before a coloured name and one inside it
             bool space = Blank(c);
