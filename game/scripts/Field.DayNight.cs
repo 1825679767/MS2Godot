@@ -37,7 +37,7 @@ public partial class Field
     bool? timeShownNight;
 
     static readonly StringName NightGlowName = "ms2_night_glow", EnvToneName = "ms2_env_tone";
-    static readonly StringName FxOwnName = "ms2_fx_own", FxAmbientName = "ms2_fx_ambient", FxSunName = "ms2_fx_sun_color", FxSunAmbientName = "ms2_fx_sun_ambient";
+    static readonly StringName FxOwnName = "ms2_fx_own", FxAmbientName = "ms2_fx_ambient", FxSunName = "ms2_fx_sun_color", FxSunAmbientName = "ms2_fx_sun_ambient", FxSunSpecularName = "ms2_fx_sun_specular";
     /// <summary>The ms2_env_tone the shaders hold: one unless a cycle field set it.</summary>
     static Vector3 envToneShown = Vector3.One;
 
@@ -289,12 +289,13 @@ public partial class Field
     static Vector3 fxAmbientShown;
 
     /// <summary>The field's own light colours (before the hour's) for the effects (ms2_fx_*: EffectInstance's LightDecl).</summary>
-    static void SetFxLight(Vector3 ambient, Vector3 sun, Vector3 sunAmbient)
+    static void SetFxLight(Vector3 ambient, Vector3 sun, Vector3 sunAmbient, Vector3 sunSpecular)
     {
         fxAmbientShown = ambient;
         RenderingServer.GlobalShaderParameterSet(FxAmbientName, ambient);
         RenderingServer.GlobalShaderParameterSet(FxSunName, sun);
         RenderingServer.GlobalShaderParameterSet(FxSunAmbientName, sunAmbient);
+        RenderingServer.GlobalShaderParameterSet(FxSunSpecularName, sunSpecular);
         SetFxOwn(true);
     }
 

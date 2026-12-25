@@ -26,7 +26,7 @@ public static class FieldLights
     /// <summary>Rows (vec4 globals) per light.</summary>
     const int Rows = 6;
     /// <summary>The light mask is a float instance uniform: 24 bits are exact.</summary>
-    const int MaxLights = 24;
+    internal const int MaxLights = 24;
     /// <summary>How many lamp and glowing object lights the path tracer gets (<see cref="NightLamps.Traced"/>): what its
     /// light buffer (<see cref="EffectGlow.TracerLights"/>) holds besides the sun and the <see cref="MaxLights"/> field and effect lights, so it never drops one of
     /// those, nor a lamp's light as the camera moves.</summary>
@@ -54,14 +54,14 @@ public static class FieldLights
     public static int Add(FieldLightSet set, float dimmerScale)
     {
         scale = dimmerScale;
-        fieldBoost = 1;
+        SetFieldBoost(1);
         nightLamps = 0;
         SetLamps(null);
         int n = Math.Min(set?.Lights.Count ?? 0, MaxLights);
         if (set != null && set.Lights.Count > MaxLights) GD.PushWarning($"field lights: {set.Lights.Count} lights, using the first {MaxLights}");
         current = set;
         Array.Clear(data);
-        for (int i = 0; i < n; i++) PutLight(i, set.Lights[i], scale * (set.Lights[i].Night ? nightLamps : 1));
+        for (int i = 0; i < n; i++) PutLight(i, set.Lights[i], scale * (set.Lights[i].Night ? nightLamps : 1), true);
         Publish(n);
         return n;
     }
@@ -139,17 +139,26 @@ public static class FieldLights
         scale = dimmerScale;
         if (current == null) return;
         int n = Math.Min(current.Lights.Count, MaxLights);
-        for (int i = 0; i < n; i++) PutLight(i, current.Lights[i], scale * (current.Lights[i].Night ? nightLamps : fieldBoost));
+        for (int i = 0; i < n; i++) PutLight(i, current.Lights[i], scale * (current.Lights[i].Night ? nightLamps : fieldBoost), true);
         Refresh();
         PublishLampDim();
     }
+
+    /// <summary>Sets <see cref="fieldBoost"/> and its inverse for the effect shaders (ms2_fx_lamp), which take the field's own
+    /// lights (row 0's flag 8) without it, as the rest of their light (EffectInstance's LightDecl).</summary>
+    static void SetFieldBoost(float boost)
+    {
+        if (fieldBoost != boost) RenderingServer.GlobalShaderParameterSet(FxLampName, boost > 0 ? 1f / boost : 1f);
+        fieldBoost = boost;
+    }
+    static readonly StringName FxLampName = "ms2_fx_lamp";
 
     /// <summary>Sets the field's own lights' extra dimmer factor (<see cref="fieldBoost"/>) and the night lamp lights'
     /// (<see cref="nightLamps"/>); unchanged ones do nothing.</summary>
     public static void SetDayNight(float boost, float night)
     {
         if (fieldBoost == boost && nightLamps == night) return;
-        fieldBoost = boost;
+        SetFieldBoost(boost);
         nightLamps = night;
         Rescale(scale);
     }
@@ -537,14 +546,14 @@ public static class FieldLights
         Publish(top);
     }
 
-    static void PutLight(int i, FieldLight l, float scale)
+    static void PutLight(int i, FieldLight l, float scale, bool boosted = false)
     {
         var pos = FieldBuilder.ToGodotPoint(l.Position);
         var dir = FieldBuilder.ToGodotPoint(l.Direction).Normalized();
         float dim = l.Dimmer * scale;
         bool ambient = l.Ambient[0] * dim != 0 || l.Ambient[1] * dim != 0 || l.Ambient[2] * dim != 0;
         const int w = MaxLights;
-        Put(data, w, i, 0, pos.X, pos.Y, pos.Z, (l.Spot ? 1 : 0) + (ambient ? 2 : 0));
+        Put(data, w, i, 0, pos.X, pos.Y, pos.Z, (l.Spot ? 1 : 0) + (ambient ? 2 : 0) + (l.Night ? 4 : boosted ? 8 : 0));
         FieldLightSet.PutColourRows(data, w, i, l, scale);
         Put(data, w, i, 4, dir.X, dir.Y, dir.Z, l.OuterCos);
         Put(data, w, i, 5, l.InnerCos, l.Exponent, 0, 0);
