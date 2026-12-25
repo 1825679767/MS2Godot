@@ -45,7 +45,7 @@ public static partial class TouchWords
         + "|(?:\uB354\uBE14|\uC6B0|\uC88C)~\uD074\uB9AD|\uB9C8\uC6B0\uC2A4|\uC624\uB978\uCABD \uBC84\uD2BC");
 
     /// <summary>What no finger does: a click with Shift, Control or another key held, and a pad's stick.</summary>
-    static readonly Regex NoFinger = Rx(@"(?<![a-z])(?:shift|ctrl|strg)(?![a-z])|gamepad|(?:left|right) stick|[左右]スティック|摇杆|along with the .{1,30} shortcut|umschalt|回车|组合键|快捷键与|hold the .{1,24} key and (?:right|left|double)[- ]?click"
+    static readonly Regex NoFinger = Rx(@"(?<![a-z])(?:shift|ctrl|strg)(?![a-z])|gamepad|(?:left|right) stick|[左右]スティック|摇杆|along with the .{1,30} shortcut|umschalt|回车|组合键|快捷键与|hold the .{1,24} key and (?:right|left|double)[- ]?click|\]~\+~mouse"
         + "|\\]~(?:\u30AD\u30FC|\u952E) \\+|\\]~\uD0A4 \\+ \uB9C8\uC6B0\uC2A4|\uC2A4\uD2F1\uC744? \uB354\uBE14|\uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8");
 
     static readonly (Regex From, string To)[] Swaps = Rules(

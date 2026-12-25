@@ -52,6 +52,7 @@ public class TouchWordsTests
     [TestCase("Double-click the left stick to run.")]
     [TestCase("左スティックのダブルクリック")]
     [TestCase("Equip it by right-clicking along with the skin tab shortcut.")]
+    [TestCase("<FONT color='#FFD200'>[{0}]</FONT> + <FONT color='#FFFFFF'>Mouse <FONT color='#FFD200'>right-click</FONT> to equip to the Skin tab.</FONT>")]
     [TestCase("\uC7A5\uCC29 \uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8 \uC6B0\uD074\uB9AD\uD558\uBA74")]
     public void OtherTextsStay(string text) => Assert.That(TouchWords.Swapped(text), Is.SameAs(text));
 
