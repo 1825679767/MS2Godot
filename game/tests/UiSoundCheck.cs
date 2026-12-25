@@ -18,9 +18,10 @@ namespace Ms2Godot.Tests;
 ///   silence it, and the restored option brings it back;
 /// - a click burst decodes nothing after the first click and keeps to the UI players made at open; its bytes per click
 ///   are printed beside the old path's (resolve, decode and a new stream per click);
-/// - a long row (a 10 s jingle) plays without its stream being kept for the session, while the click's is kept;
-/// - no UI sound is decoded on the main thread: a first play, by key, by path or by handle, starts once its wave is decoded
-///   on a pool thread (a handle stopped before that stays silent);
+/// - a long row (a 10 s jingle) plays from its frames, decoded as it is heard (half a second ahead, never the whole wave), and
+///   gives its event instance back when it is stopped, while the click's decoded stream is kept;
+/// - no UI sound is decoded whole on the main thread: a first play, by key, by path or by handle, starts once a pool thread has
+///   its wave (a handle stopped before that stays silent);
 /// - a field's sound asked ahead (the sale sign popup's) and played before its pool decode has landed takes that decode: the
 ///   wave is decoded once, not again at the play;
 /// - the same long row asked as a HUD key (the low health voice's waves are over the kept-stream limit for some jobs) is
@@ -41,6 +42,7 @@ public partial class UiSoundCheck : Node
     const string LongRow = "System_Quiz_Start_01";
     Node field;
     AudioStreamPlayer closePlayer;
+    MusicVoice longPlayer;
 
     public override void _Ready()
     {
@@ -141,6 +143,11 @@ public partial class UiSoundCheck : Node
         GD.Print($"ui sound: long row {LongRow} played {longPlayed}, streams kept {keptBefore} -> {players.DecodedStreams}");
         if (!longPlayed) fails.Add($"{LongRow}: nothing played");
         if (players.KeptStream(LongRow) != null) fails.Add($"{LongRow}: its stream kept for the session");
+        longPlayer = null;
+        for (int i = 0; i < FieldAudio.UiPlayerCount; i++)
+            if (audio.UiPlayer(i) is { Playing: true, Streamed: true } streamed) longPlayer = streamed;
+        GD.Print($"ui sound: long row streamed {longPlayer != null}, {longPlayer?.Length ?? 0:F1} s, voices fed {StreamFeeder.Count}");
+        if (longPlayer == null || longPlayer.Length < 9) fails.Add($"{LongRow}: not played from its frames");
         if (keptBefore == 0) fails.Add("button_click's stream was not kept");
 
         // a field's sound asked ahead (the sale sign popup's, on a field with a sale post) and played at once, before its pool
@@ -163,11 +170,13 @@ public partial class UiSoundCheck : Node
         audio.StopUi(cut);
         players.LandPlays();
         int byHandle = 0;
-        foreach (var n in audio.GetChildren()) if (n is AudioStreamPlayer { Playing: true, Stream: AudioStreamWav }) byHandle++;
+        foreach (var n in audio.GetChildren()) if (n is MusicVoice { Playing: true, Streamed: true }) byHandle++;
         GD.Print($"ui sound: handles {handle} and {cut} (stopped at once): {byHandle} playing, {audio.UiHandlesPlaying} held; " +
                  $"decoded on the main thread since the open {PlayDecodes.Count - mainDecodes}");
         if (handle == 0 || byHandle != 1 || audio.UiHandlesPlaying != 1) fails.Add($"handle sounds: {byHandle} playing and {audio.UiHandlesPlaying} held, not 1");
+        int fed = StreamFeeder.Count;
         audio.StopUi(handle);
+        if (StreamFeeder.Count != fed - 1) fails.Add($"a stopped handle: {StreamFeeder.Count} voices still fed, not {fed - 1}");
         if (audio.SystemSoundPath(UiController.OpenSound) is not { } openPath || !audio.PlayEvent(openPath)) fails.Add("dialog_open by its path: nothing played");
         players.LandPlays();
         if (PlayDecodes.Count != mainDecodes) fails.Add($"{PlayDecodes.Count - mainDecodes} UI wave(s) decoded on the main thread");
@@ -191,7 +200,8 @@ public partial class UiSoundCheck : Node
         GD.Print($"ui sound: old path (resolve, decode, new stream): {oldBytes} B per click");
 
         // a field move: the dialogs close (dialog_close) and the old field is taken out and freed in the same frame
-        for (int i = 0; i < FieldAudio.UiPlayerCount; i++) audio.UiPlayer(i).Stop();
+        for (int i = 0; i < FieldAudio.UiPlayerCount; i++) audio.UiPlayer(i).StopVoice();
+        if (StreamFeeder.Count != 0) fails.Add($"every UI player stopped: {StreamFeeder.Count} voices still fed");
         if (!UiSound.Play(UiController.CloseSound)) fails.Add("field move: dialog_close: nothing played");
         for (int i = 0; i < FieldAudio.UiPlayerCount; i++)
             if (audio.UiPlayer(i) is { Playing: true } p) closePlayer = p;

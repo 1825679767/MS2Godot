@@ -10,7 +10,7 @@ namespace Ms2Godot.Tests;
 /// fail"), so eight claims in one frame play one voice line and the other seven are dropped (the result of each is false, as the
 /// client's PlaySystemSound returns 0), and the next claim after the line has ended plays again. A sound of another event (a
 /// click, the other reward's line) still plays beside the line. The event's instance belongs to the line's player: it is free
-/// the moment the player's Finished fires, whatever the clip's length says. A looping handle sound (the gacha rolling) gives
+/// the moment the player's Ended fires (the line plays from its frames), whatever the clip's length says. A looping handle sound (the gacha rolling) gives
 /// its instance back when the field audio that played it leaves. Every assert of the first step runs in the frame of the
 /// claims (a hitch after the open cannot end the line before it is looked at). Needs MS2_DATA. Quits with 0 when it holds,
 /// else 1.
@@ -21,7 +21,7 @@ public partial class UiVoiceLimitCheck : Node
     Node field;
     FieldAudio audio;
     Ms2.Audio.FevEvent lineEvent;
-    AudioStreamPlayer linePlayer;
+    MusicVoice linePlayer;
     int stage;
     double waited;
     bool lineEnded;
@@ -68,12 +68,13 @@ public partial class UiVoiceLimitCheck : Node
                 if (sounding != 1) fails.Add($"{sounding} instances of the voice event sound, not 1");
                 if (limits.Failed - failedBefore != 7) fails.Add($"{limits.Failed - failedBefore} claims dropped, not 7");
                 for (int i = 0; i < FieldAudio.UiPlayerCount; i++) if (audio.UiPlayer(i) is { Playing: true } p) linePlayer = p;
+                if (linePlayer?.Streamed != true) fails.Add("the voice line does not play from its frames");
                 bool click = audio.PlayUi("button_click");
                 UiAudio.Instance.LandPlays();
                 if (!click || Playing() != playing + 1) fails.Add("a click did not play beside the voice line");
                 if (linePlayer == null) { fails.Add("no player plays the voice line"); Finish(); return; }
                 // the line's own end frees its instance: connected after the accountant's handler, so it runs after it
-                linePlayer.Finished += () =>
+                linePlayer.Ended += () =>
                 {
                     lineEnded = true;
                     int left = limits.SoundingOf(lineEvent, Now());

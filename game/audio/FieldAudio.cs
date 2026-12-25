@@ -123,7 +123,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// <summary>The UI players (<see cref="UiAudio.PlayerCount"/>).</summary>
     public const int UiPlayerCount = UiAudio.PlayerCount;
     /// <summary>UI player <paramref name="i"/> (null before <see cref="Open"/>), for the checks.</summary>
-    internal AudioStreamPlayer UiPlayer(int i) => ui?.Player(i);
+    internal MusicVoice UiPlayer(int i) => ui?.Player(i);
     /// <summary>The waves decoded and kept so far: the 3D voices' and the UI rows' (<see cref="UiAudio"/>), for the checks.</summary>
     internal int DecodedStreams => decoded.Count + (ui?.DecodedStreams ?? 0);
     MusicSegment activeSegment;

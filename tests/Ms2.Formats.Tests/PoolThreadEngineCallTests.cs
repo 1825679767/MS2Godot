@@ -48,9 +48,10 @@ public class PoolThreadEngineCallTests
             "(EventFadeIn) are Ms2.Audio (no engine); the batch's generation (PredecodeBatches, Ms2.Audio) is read with Volatile; " +
             "the warning goes through EngineCalls, and the stream is built on the main thread (KeepPredecoded, its own queue " +
             "drained in _Process)"),
-        new("audio/UiAudio.cs", "LandDecoding(clip, key, d, baked)", null,
-            "WithStream, one UI wave decoded for the plays that wait for it: Bake as PredecodeHud's (SafeDecode and EventFadeIn, " +
-            "Ms2.Audio, no engine; the warning through EngineCalls), and the stream is built on the main thread (LandDecoding, " +
+        new("audio/UiAudio.cs", "LandDecoding(clip, (key, keep), d, frames, baked)", null,
+            "WithWave, one UI wave for the plays that wait for it: a kept one by Bake as PredecodeHud's (SafeDecode and EventFadeIn), " +
+            "another's frames read from its bank (SoundClip.Mp3 under the clip's lock, MpegStream.Open), all Ms2.Audio, no engine; " +
+            "the warning through EngineCalls, and the stream is built and the play started on the main thread (LandDecoding, " +
             "the same queue drained in _Process)"),
         new("audio/AmbientSounds.cs", "SafeDecode.Try(clip, () => EventLoopPcm.Open(clip.Mp3, key.Item2), out var failure)", null,
             "MpegFrameRun into a kept buffer, or a long loop's frame offsets (MpegStream), the channel correlation and power share and the fade-in (EventLoopPcm, Ms2.Audio: no engine); the warning goes through EngineCalls"),
