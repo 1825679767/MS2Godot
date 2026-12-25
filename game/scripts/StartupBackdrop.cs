@@ -230,7 +230,13 @@ public sealed partial class StartupBackdrop : Control
 
     public void SetPhase(string text) => PhaseLabel.Text = text ?? "";
 
-    public void SetProgress(double value) => ProgressBar.Value = value;
+    /// <summary>The phase's done part (0 to 1); below 0 for a phase that can not tell it: the bar then moves without a percentage.</summary>
+    public void SetProgress(double value)
+    {
+        bool unknown = value < 0;
+        if (ProgressBar.Indeterminate != unknown) { ProgressBar.Indeterminate = unknown; ProgressBar.ShowPercentage = !unknown; }
+        if (!unknown) ProgressBar.Value = value;
+    }
 
     /// <summary>Creates a readable dark translucent panel for the first-run data-folder setup form over the cover
     /// (<paramref name="opaque"/>: no cover or wordmark shows through).</summary>

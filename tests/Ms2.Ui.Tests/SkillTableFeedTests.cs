@@ -102,7 +102,7 @@ public class SkillTableFeedTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var fed = SkillTable.For(packs);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;     // perf-ok: the first call is the question, a second finds the kept table; read before the count, which reads every skill
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;     // alloc-window: the first call is the question, a second finds the kept table; read before the count, which reads every skill
         TestContext.Progress.WriteLine($"SkillTable.For after the prefetch: {clock.Elapsed.TotalMilliseconds:F2} ms, {bytes / 1024} KiB");
         Assert.That(bytes, Is.LessThan(64 * 1024), "the rows came from the prefetch, not a second read");
         var own = new SkillTable(packs);

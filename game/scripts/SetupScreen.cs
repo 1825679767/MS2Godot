@@ -278,7 +278,7 @@ public partial class SetupScreen : Control
             // its machine code, compiled ahead of time for this machine, so no dialog's first open waits for the JIT
             if (UiCode.Built(data))
             {
-                uiPhase = "Compiling the UI code for this machine";
+                progress("Compiling the UI code for this machine", -1);
                 double? s = Precompiled.Compile(UiCode.DllPath(data));
                 if (s >= 0) EngineCalls.Print($"UI code precompiled in {s:F1} s");
             }
@@ -308,7 +308,7 @@ public partial class SetupScreen : Control
             if (bakePcs)
                 try
                 {
-                    uiPhase = "Baking the player animations";
+                    progress("Baking the player animations", -1);
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     int n = Net.RemoteBakes.BuildAll(packs, spec);
                     if (n == 0 && Ui.PerfLog.On) EngineCalls.Print($"pc bakes: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms");
