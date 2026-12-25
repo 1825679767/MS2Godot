@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
@@ -6,38 +8,99 @@ using Ms2.Formats.World;
 namespace Ms2.Ui.Items;
 
 /// <summary>
-/// The item and item model rows as elements, for the readers that walk the XML themselves (the character create page):
-/// KMS keeps them in itemdata/&lt;id / 100000&gt;.xml (&lt;item id&gt;) and itemmodel/&lt;id / 100000&gt;.xml (&lt;ItemModel id&gt;); GMS2 keeps
-/// one file per item (item/&lt;a&gt;/&lt;bb&gt;/&lt;id&gt;.xml, its available &lt;environment&gt; returned) and per model (itempreset/..., the rows
-/// of <see cref="PerFileTable.ItemModels"/>). The KMS files are read where the pack has them, so the KMS data never touches
-/// the per-file folders. A data-shape adapter: the client reads its own layout (itemdata.cpp), and the GMS2 client's reader is
-/// unread (STILL-OPEN). The rows are shared and read only.
+/// The item and item model rows of a pack set, which the item tables, the worn models and the character create page read:
+/// KMS keeps them in itemdata/&lt;id / 100000&gt;.xml (&lt;item id&gt;) and itemmodel/&lt;id / 100000&gt;.xml (&lt;ItemModel id&gt;,
+/// CItemDataTable::LoadModelFile, itemdatatable.cpp:1569); GMS2 keeps one file per item (item/&lt;a&gt;/&lt;bb&gt;/&lt;id&gt;.xml) and per
+/// model (itempreset/&lt;a&gt;/&lt;bb&gt;/&lt;id&gt;.xml, whose &lt;ms2&gt; root holds the children of an &lt;ItemModel&gt; row). A file is
+/// listed at the first question about one of its rows (some milliseconds for the largest KMS file, a fraction of one for a
+/// GMS2 file) and kept. The KMS files are read where the pack has them, so the KMS data never touches the per-file folders. A
+/// data-shape adapter: the GMS2 client's reader is unread (STILL-OPEN). Any thread; the elements are shared and read only.
 /// </summary>
 public sealed class ItemFiles
 {
+    static readonly PackCache<ItemFiles> shared = new();
+    /// <summary>The pack set's rows, one object for the session.</summary>
+    public static ItemFiles Of(PackSet packs) => shared.GetValue(packs, static p => new ItemFiles(p));
+
     readonly PackSet packs;
-    readonly Dictionary<int, XElement> dataRoots = new(), modelRoots = new();
-    readonly Dictionary<int, XElement> perItem = new();
-    Dictionary<int, string> index;
+    // each file is read once: a thread that asks for it while it is read waits for that read
+    readonly ConcurrentDictionary<int, Lazy<(TableXml File, Dictionary<int, TableXml.Node> Rows)>> dataFiles = new(), modelFiles = new();
+    readonly ConcurrentDictionary<int, Lazy<TableXml.Node>> ownItems = new(), ownModels = new();     // GMS2, by id
+    readonly ConcurrentDictionary<int, XElement> items = new(), models = new();
+    readonly Lazy<Dictionary<int, string>> itemIndex;
 
-    public ItemFiles(PackSet packs) { this.packs = packs; }
-
-    /// <summary>The item's data (KMS: its &lt;item&gt; row; GMS2: the environment of its file), null when the data has none.</summary>
-    public XElement Item(int id)
+    public ItemFiles(PackSet packs)
     {
-        int prefix = id / 100000;
-        string entry = $"itemdata/{prefix}.xml";
-        if (packs.Exists("Xml", entry))
-        {
-            if (!dataRoots.TryGetValue(prefix, out var root)) dataRoots[prefix] = root = PackXml.Parse(packs.Read("Xml", entry))?.Root;
-            return root?.Elements("item").FirstOrDefault(e => (string)e.Attribute("id") == id.ToString());
-        }
-        if (perItem.TryGetValue(id, out var row)) return row;
-        index ??= ItemDataTable.PerItemIndex(packs.List("Xml"));
-        if (index.TryGetValue(id, out var file) && GameStrings.Parse(packs.Read("Xml", file))?.Root is { } r)
-            row = FeatureElements.SelectEnvironment(packs, r);
-        return perItem[id] = row;
+        this.packs = packs;
+        itemIndex = new(() => ItemDataTable.PerItemIndex(packs.List("Xml")));
     }
+
+    // the rows by id; of two rows with one id the item tables keep the first, the models the last (LoadModelFile)
+    (TableXml File, Dictionary<int, TableXml.Node> Rows) Read(string entry, string row, bool last)
+    {
+        if (!packs.Exists("Xml", entry)) return default;
+        var file = TableXml.Read(packs, "Xml", entry);
+        var rows = new Dictionary<int, TableXml.Node>();
+        foreach (var e in file.Root.Elements(row))
+            if (int.TryParse(e["id"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                if (last) rows[id] = e;
+                else rows.TryAdd(id, e);
+        return (file, rows);
+    }
+
+    (TableXml File, Dictionary<int, TableXml.Node> Rows) Data(int prefix) => dataFiles.GetOrAdd(prefix, static (p, self) =>
+        new(() => self.Read($"itemdata/{p:000}.xml", "item", false)), this).Value;
+
+    Dictionary<int, TableXml.Node> ModelRows(int prefix) => modelFiles.GetOrAdd(prefix, static (p, self) =>
+        new(() => self.Read($"itemmodel/{p}.xml", "ItemModel", true)), this).Value.Rows;
+
+    /// <summary>itemdata/&lt;prefix&gt;.xml, null when the pack has no such file (GMS2). Kept: do not dispose of it.</summary>
+    public TableXml DataFile(int prefix) => Data(prefix).File;
+
+    /// <summary>Whether the pack keeps the items of <paramref name="id"/>'s prefix in one file (KMS).</summary>
+    public bool HasDataFile(int id) => DataFile(id / 100000) != null;
+
+    /// <summary>The item's row (KMS: its &lt;item&gt;; GMS2: the available &lt;environment&gt; of its file), default when the data has none.</summary>
+    public TableXml.Node ItemRow(int id)
+    {
+        if (id < 0) return default;
+        if (Data(id / 100000).Rows is { } rows) return rows.GetValueOrDefault(id);
+        if (!itemIndex.Value.TryGetValue(id, out var entry)) return default;
+        return ownItems.GetOrAdd(id, static (_, a) => new(() => FeatureElements.SelectEnvironment(a.packs, TableXml.Read(a.packs, "Xml", a.entry).Root)), (packs, entry)).Value;
+    }
+
+    /// <summary>The item model's row (KMS: its &lt;ItemModel&gt;; GMS2: the root of its file, which has no id), default when the data has none.</summary>
+    public TableXml.Node ModelRow(int id)
+    {
+        if (id < 0) return default;
+        if (ModelRows(id / 100000) is { } rows) return rows.GetValueOrDefault(id);
+        if (!PerFileTable.Entries(packs, "itempreset/").TryGetValue(id, out var entry)) return default;
+        return ownModels.GetOrAdd(id, static (_, a) => new(() =>
+        {
+            try { return TableXml.Read(a.packs, "Xml", a.entry).Root; }
+            catch (System.Xml.XmlException) { return default; }
+        }), (packs, entry)).Value;
+    }
+
+    /// <summary><see cref="ItemRow"/> as an element, null when the data has none.</summary>
+    public XElement Item(int id) => items.TryGetValue(id, out var row) ? row : items.GetOrAdd(id, ItemRow(id).ToXElement());
+
+    /// <summary><see cref="ModelRow"/> as an &lt;ItemModel id&gt; element, null when the data has none.</summary>
+    public XElement Model(int id) => models.TryGetValue(id, out var row) ? row : models.GetOrAdd(id, ModelElement(id));
+
+    XElement ModelElement(int id)
+    {
+        var e = ModelRow(id).ToXElement();
+        if (e == null || e.Name == "ItemModel") return e;
+        e.Name = "ItemModel";
+        e.ReplaceAttributes(new XAttribute("id", id.ToString(CultureInfo.InvariantCulture)));
+        return e;
+    }
+
+    /// <summary>Every item model row of an id prefix (id / 100000; 102 hair, 113 caps), for the checks.</summary>
+    public IEnumerable<XElement> Models(int prefix) =>
+        (ModelRows(prefix) is { } rows ? rows.Keys : PerFileTable.Entries(packs, "itempreset/").Keys.Where(id => id / 100000 == prefix).Order().Select(id => (int)id))
+        .Select(Model).Where(e => e != null);
 
     /// <summary>The &lt;customize&gt; an item is dyed by (<see cref="ItemModelTable.ForItem"/>'s rule on the elements): the model
     /// row's when it names a palette, else the item row's own when that does (GMS2), else the model row's. The item row is
@@ -51,18 +114,4 @@ public sealed class ItemFiles
     }
 
     static bool HasPalette(XElement customize) => ItemData.Atoi((string)customize?.Attribute("colorPalette") ?? "0") != 0;
-
-    /// <summary>The item model row (&lt;ItemModel id&gt;) of a model id, null when the data has none.</summary>
-    public XElement Model(int id) => Models(id / 100000).FirstOrDefault(e => (string)e.Attribute("id") == id.ToString());
-
-    /// <summary>Every item model row (&lt;ItemModel id&gt;) of an id prefix (id / 100000; 102 hair, 113 caps).</summary>
-    public IEnumerable<XElement> Models(int prefix)
-    {
-        if (!modelRoots.TryGetValue(prefix, out var root))
-        {
-            string entry = $"itemmodel/{prefix}.xml";
-            modelRoots[prefix] = root = PerFileTable.Choose(packs.Exists("Xml", entry), () => PackXml.Parse(packs.Read("Xml", entry)), () => PerFileTable.ItemModels(packs, prefix))?.Root;
-        }
-        return root?.Elements("ItemModel") ?? Enumerable.Empty<XElement>();
-    }
 }

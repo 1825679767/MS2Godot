@@ -67,51 +67,6 @@ public class ItemTooltipTablesTests
         Assert.That(tables.ItemDescription(old.Keys.First(), "nosuchtag"), Is.EqualTo(""));
     }
 
-    [Test]
-    [GameData]
-    public void CachedItemDescriptionsEqualTheParsedOnes()
-    {
-        var packs = new PackSet(DataSets.Dir());
-        var dir = Path.Combine(Path.GetTempPath(), "ms2-itemdesc-" + Guid.NewGuid().ToString("N"));
-        var store = new CacheStore(dir);
-        var outcomes = new List<CacheStore.Outcome>();
-        var (of, logged) = (CacheStore.Of, CacheStore.Logged);
-        try
-        {
-            var parsed = ItemDescriptionTable.Parse(packs, Languages);
-            CacheStore.Of = p => p == packs ? store : null;
-            CacheStore.Logged = outcomes.Add;
-            Assert.That(ItemDescriptionTable.BuildCache(packs, Languages, store), Is.True);
-            Assert.That(ItemDescriptionTable.BuildCache(packs, Languages, store), Is.False, "built once");
-            var cached = ItemDescriptionTable.Load(packs, Languages);
-            Assert.That(outcomes.Select(o => (o.Piece, o.Source)), Is.EqualTo(new[] { ("itemdescription", "cache") }));
-            Assert.That(ItemDescriptionTable.FirstDifference(parsed, cached), Is.Null);
-            Assert.That(cached.Count, Is.EqualTo(parsed.Count).And.GreaterThan(0));
-            // the setup step builds it with the game tables
-            var dir2 = dir + "-gt";
-            try
-            {
-                var store2 = new CacheStore(dir2);
-                Assert.That(GameTables.BuildCache(packs, "en", store2), Is.True);
-                Assert.That(ItemDescriptionTable.BuildCache(packs, Languages, store2), Is.False, "built by GameTables.BuildCache");
-                // and the tooltip's lookup reads that cache file, not the language files
-                CacheStore.Of = p => p == packs ? store2 : null;
-                outcomes.Clear();
-                var tables = new GameTables(packs, "en");
-                int id = parsed.Ids.First();
-                Assert.That(tables.ItemDescription(id, "name"), Is.EqualTo(new GameTables(packs, "en").ItemDescription(id, "name")));
-                Assert.That(outcomes.Select(o => (o.Piece, o.Source)), Does.Contain(("itemdescription", "cache")));
-                Assert.That(outcomes.Where(o => o.Piece == "itemdescription").Select(o => o.Source), Has.All.EqualTo("cache"));
-            }
-            finally { if (Directory.Exists(dir2)) Directory.Delete(dir2, true); }
-        }
-        finally
-        {
-            (CacheStore.Of, CacheStore.Logged) = (of, logged);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        }
-    }
-
     // the records hold lists, which compare by reference
     static string Show(ItemModelTable.Asset a) =>
         (a with { MaleDummies = [], FemaleDummies = [] }) + "|" + string.Join(";", a.MaleDummies ?? []) + "|" + string.Join(";", a.FemaleDummies ?? []);
@@ -119,44 +74,41 @@ public class ItemTooltipTablesTests
     static string Show(ItemModelTable.Model m) => m == null ? "null"
         : (m with { DefaultColors = [], SlotTypes = [], ColorDelays = [] }) + "|" + string.Join(",", m.DefaultColors ?? []) + "|" + string.Join(",", m.SlotTypes ?? []) + "|" + string.Join(",", m.ColorDelays ?? []);
 
+    /// <summary>Every model row of the data, read by its id alone, against the XML reader's tree of its file.</summary>
     [Test]
-    [GameData("gms2")]
-    public void PresetRowsAreThePrefixRows()
+    [GameData]
+    public void AModelsRowIsItsFilesRow()
     {
         var packs = new PackSet(DataSets.Dir());
-        var index = PerFileTable.PresetIndex(packs.List("Xml"));
-        Assert.That(index, Is.Not.Empty, "GMS2 data has itempreset files");
-        int presets = 0;
-        foreach (var (prefix, names) in index)
-        {
-            // a preset in two folders (GMS2: 12200212 and 12200213 under 1/17 and 1/22) is the same file twice, so either is the row
-            foreach (var g in names.GroupBy(n => n.Id).Where(g => g.Count() > 1))
-                Assert.That(g.Select(n => Convert.ToHexString(packs.Read("Xml", n.Name))).Distinct().Count(), Is.EqualTo(1), $"preset {g.Key}'s files");
-            var rows = new Dictionary<long, XElement>();
-            foreach (var e in PerFileTable.ItemModels(packs, prefix).Root.Elements("ItemModel")) rows[(long)e.Attribute("id")] = e;   // the table's rule: the later row
-            foreach (var (id, _) in names)
+        var rows = new Dictionary<int, XElement>();
+        foreach (var name in packs.List("Xml"))
+            if (name.StartsWith("itemmodel/", StringComparison.Ordinal))
+                foreach (var e in PackXml.Parse(packs.Read("Xml", name)).Root.Elements("ItemModel")) rows[(int)e.Attribute("id")] = e;   // LoadModelFile: the later row
+            else if (name.StartsWith("itempreset/", StringComparison.Ordinal))
             {
-                var row = PerFileTable.ItemModel(packs, id);
-                Assert.That(row != null, Is.EqualTo(rows.ContainsKey(id)), $"preset {id}");
-                if (row != null) Assert.That(XNode.DeepEquals(row, rows[id]), Is.True, $"preset {id}");
-                presets++;
+                // a preset in two folders (GMS2: 12200212 and 12200213 under 1/17 and 1/22) is the same file twice, so either is the row
+                int id = int.Parse(Path.GetFileNameWithoutExtension(name));
+                var row = new XElement("ItemModel", new XAttribute("id", id.ToString()), PackXml.Parse(packs.Read("Xml", name)).Root.Elements());
+                if (rows.TryGetValue(id, out var other)) Assert.That(XNode.DeepEquals(row, other), Is.True, $"preset {id}'s files");
+                rows[id] = row;
             }
-        }
-        Assert.That(PerFileTable.ItemModel(packs, 999_999_999), Is.Null);
+        Assert.That(rows.Count, Is.GreaterThan(5000));
 
-        // the table built per preset gives what it gave from the prefix document
+        var files = ItemFiles.Of(packs);
         var table = new ItemModelTable(packs);
-        foreach (var (prefix, names) in index)
-            foreach (var (id, _) in names)
-            {
-                var row = PerFileTable.ItemModels(packs, prefix).Root.Elements("ItemModel").First(e => (long)e.Attribute("id") == id);
-                var assets = ItemModelTable.ParseAssets(row);
-                var got = table.GetAssets((int)id);
-                Assert.That(got.Count, Is.EqualTo(assets.Count), $"preset {id} assets");
-                for (int i = 0; i < got.Count; i++) Assert.That(Show(got[i]), Is.EqualTo(Show(assets[i])), $"preset {id} asset {i}");
-                Assert.That(Show(table.Get((int)id)), Is.EqualTo(Show(ItemModelTable.ModelOf(row))), $"preset {id}");
-            }
-        TestContext.Out.WriteLine($"{presets} presets");
+        var bad = new List<string>();
+        foreach (var (id, row) in rows)
+        {
+            if (!XNode.DeepEquals(row, files.Model(id))) bad.Add($"{id} row");
+            var assets = ItemModelTable.ParseAssets(row);
+            if (!table.GetAssets(id).Select(Show).SequenceEqual(assets.Select(Show))) bad.Add($"{id} assets");
+            if (Show(table.Get(id)) != Show(ItemModelTable.ModelOf(row))) bad.Add($"{id} model");
+        }
+        Assert.That(bad, Is.Empty);
+        Assert.That(files.Model(999_999_999), Is.Null);
+        Assert.That(table.Get(999_999_999), Is.Null);
+        Assert.That(files.Models(113).Count(), Is.EqualTo(rows.Keys.Count(id => id / 100000 == 113)));
+        TestContext.Out.WriteLine($"{rows.Count} models");
     }
 
     // worn gear both data sets hold (the starter and test items other tests read)

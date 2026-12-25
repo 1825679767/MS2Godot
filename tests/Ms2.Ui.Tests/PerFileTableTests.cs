@@ -133,14 +133,6 @@ public class PerFileTableTests
     }
 
     [Test]
-    public void PresetFilesAreIndexedByTheirModelFilePrefixInIdOrder()
-    {
-        var ix = PerFileTable.PresetIndex(new[] { "itempreset/1/14/11400031.xml", "itempreset/1/14/11400016.xml", "itempreset/0/00/00000001.xml", "itempreset/1/14/readme.xml", "item/1/14/11400016.xml" });
-        Assert.That(ix.Keys, Is.EquivalentTo(new[] { 114, 0 }));
-        Assert.That(ix[114].Select(x => x.Id), Is.EqualTo(new long[] { 11400016, 11400031 }));
-    }
-
-    [Test]
     [GameData("gms2")]
     public void ThePresetsGiveAnItemItsModels()
     {

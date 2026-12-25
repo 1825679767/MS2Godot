@@ -2331,16 +2331,19 @@ public sealed partial class GameTables
         }
     }
 
+    /// <summary>A test's own collection of the ids.</summary>
+    internal Func<int[]> BlackMarketIds;
+
     BlackMarketSearchable ReadBlackMarketSearchable()
     {
         if (packs == null) return BlackMarketSearchable.Empty;
         if (TablePath.Resolve(packs, "blackMarketSearchableItemID.xml") is { } entry)
             return new BlackMarketSearchable(GameStrings.Parse(packs.Read("Xml", entry)), ItemName);
         var items = Items;
-        return BlackMarketSearchable.Collect(() => BlackMarketItemIds.Of(packs, items), ItemName, (_, stopped) =>
+        return BlackMarketSearchable.Collect(BlackMarketIds ?? (() => BlackMarketItemIds.Collect(packs, items)), ItemName, (_, stopped) =>
         {
             if (stopped == null) return;
-            CacheStore.Logged?.Invoke(new CacheStore.Outcome { Piece = BlackMarketItemIds.Piece, Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message });
+            CacheStore.Logged?.Invoke(new CacheStore.Outcome { Piece = "blackmarketnames", Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message });
         });
     }
 

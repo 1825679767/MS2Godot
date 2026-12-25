@@ -7,7 +7,7 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// The tooltip tables' and item models' cache files when they can not be used as they are: cut, damaged or of another string
+/// The tooltip tables' cache files when they can not be used as they are: cut, damaged or of another string
 /// language. A read then gives what the XML holds and writes the file again, and the setup step does the same without a read.
 /// </summary>
 [NonParallelizable]   // sets process-wide hooks the product reads
@@ -18,15 +18,10 @@ public class TooltipCacheRecoveryTests
 
     static bool IsNew(string file) =>
         Regex.Match(Path.GetFileName(file), @"^(.+)-[^-]+\.bin$") is { Success: true } m
-        && (Pieces.Contains(m.Groups[1].Value) || m.Groups[1].Value.StartsWith("itemmodel-", StringComparison.Ordinal));
+        && Pieces.Contains(m.Groups[1].Value);
 
     static bool Build(PackSet packs, string language, CacheStore store) =>
-        GameTables.BuildCache(packs, language, store) | ItemModelTable.BuildCache(packs, store);
-
-    static int[] Models(PackSet packs) => packs.List("Xml").Any(n => n == "itemmodel/113.xml")
-        ? Regex.Matches(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "itemmodel/113.xml")), "<ItemModel[^>]* id=\"(\\d+)\"")
-            .Select(m => int.Parse(m.Groups[1].Value)).ToArray()
-        : Array.Empty<int>();
+        GameTables.BuildCache(packs, language, store);
 
     static void SameRows(PackSet packs, string language)
     {
@@ -39,8 +34,6 @@ public class TooltipCacheRecoveryTests
         Assert.That(Snapshot.Diff(a.BeautyCoupons, b.BeautyCoupons), Is.Null);
         Assert.That(b.GachaBoxes.ShopIds(), Is.EqualTo(a.GachaBoxes.ShopIds()));
         foreach (int id in a.Items.Ids().Take(3000)) Assert.That(b.Housing.PriceOf((uint)id), Is.EqualTo(a.Housing.PriceOf((uint)id)));
-        var (m, n) = (new ItemModelTable(plain), new ItemModelTable(packs));
-        foreach (int id in Models(plain)) Assert.That(Snapshot.Diff(m.Get(id), n.Get(id)), Is.Null, $"model {id}");
     }
 
     static void WithStore(Action<PackSet, CacheStore, string> body)
@@ -76,14 +69,13 @@ public class TooltipCacheRecoveryTests
     public void ASpoiledFileIsParsedAgainAndRewritten([Values("empty", "cut", "bit")] string how) => WithStore((packs, store, dir) =>
     {
         var files = Directory.GetFiles(dir).Where(IsNew).ToDictionary(f => f, File.ReadAllBytes);
-        Assert.That(files.Keys.Count(f => !Path.GetFileName(f).StartsWith("itemmodel-", StringComparison.Ordinal)), Is.EqualTo(Pieces.Length));
+        Assert.That(files.Count, Is.EqualTo(Pieces.Length));
 
         // the read of a session
         foreach (var f in files.Keys) Spoil(f, how);
         SameRows(packs, "en");
         foreach (var (f, whole) in files)
-            if (!Path.GetFileName(f).StartsWith("itemmodel-", StringComparison.Ordinal))
-                Assert.That(File.ReadAllBytes(f), Is.EqualTo(whole), $"{Path.GetFileName(f)} after a read");
+            Assert.That(File.ReadAllBytes(f), Is.EqualTo(whole), $"{Path.GetFileName(f)} after a read");
 
         // the setup step, which looks at the bodies
         foreach (var f in files.Keys) Spoil(f, how);

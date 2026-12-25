@@ -126,19 +126,20 @@ public static class PerFileTable
     /// <summary>
     /// GMS2's itemmodel: itempreset/&lt;a&gt;/&lt;bb&gt;/&lt;id&gt;.xml, one file per model whose &lt;ms2&gt; root holds the children of the KMS
     /// itemmodel/&lt;id / 100000&gt;.xml &lt;ItemModel id&gt; row (slots with their assets, customize). The rows of one prefix file, or null
-    /// when the pack has no preset of that prefix. Read only. The customize element is the file's own. The client reads
+    /// when the pack has no preset of that prefix. Read only. For the checks that walk a prefix: the game reads a model's own file
+    /// (Ms2.Ui.Items.ItemFiles). The customize element is the file's own. The client reads
     /// colorPalette from it (itemdatastruct.cpp:936); 262 of the 7079 customize elements of the GMS2 presets have one (hair 10200001
     /// has colorPalette="2"), the others carry colordetail / ch0 / ch2 only. STILL-OPEN: whether the KMS rows of those others had
     /// a colorPalette the GMS2 data dropped, and where their default dye then comes from.
     /// </summary>
     public static XDocument ItemModels(PackSet packs, int prefix)
     {
-        var cache = presets.GetOrCreateValue(packs);
-        lock (cache)
+        var docs = presets.GetOrCreateValue(packs);
+        lock (docs)
         {
-            cache.Index ??= PresetIndex(packs.List("Xml"));
-            if (!cache.Index.TryGetValue(prefix, out var names)) return null;
-            if (cache.Docs.TryGetValue(prefix, out var d)) return d;
+            if (docs.TryGetValue(prefix, out var d)) return d;
+            var names = Entries(packs, "itempreset/").Where(e => e.Key / 100000 == prefix).OrderBy(e => e.Key).ToList();
+            if (names.Count == 0) return null;
             var root = new XElement("ms2");
             foreach (var (id, name) in names)
             {
@@ -146,50 +147,9 @@ public static class PerFileTable
                 try { file = PackXml.Parse(packs.Read("Xml", name)).Root; } catch (System.Xml.XmlException) { continue; }
                 if (file != null) root.Add(new XElement("ItemModel", new XAttribute("id", id.ToString(CultureInfo.InvariantCulture)), file.Elements()));
             }
-            return cache.Docs[prefix] = new XDocument(root);
+            return docs[prefix] = new XDocument(root);
         }
     }
 
-    /// <summary>
-    /// The &lt;ItemModel id&gt; row of one GMS2 preset, the shape <see cref="ItemModels"/> gives it: the itempreset file of
-    /// <paramref name="id"/> alone (one file, where the prefix document reads every preset of the prefix: 140 files for the
-    /// first item tooltip's prefix). Null when the pack has no such preset or its file does not parse. Not kept: the
-    /// caller keeps what it builds from the row.
-    /// </summary>
-    public static XElement ItemModel(PackSet packs, long id)
-    {
-        var cache = presets.GetOrCreateValue(packs);
-        string name;
-        lock (cache)
-        {
-            cache.Index ??= PresetIndex(packs.List("Xml"));
-            if (!cache.Index.TryGetValue((int)(id / 100000), out var names)) return null;
-            int i = names.BinarySearch((id, null), PresetOrder);
-            if (i < 0) return null;
-            name = names[i].Name;
-        }
-        XElement file;
-        try { file = PackXml.Parse(packs.Read("Xml", name)).Root; } catch (System.Xml.XmlException) { return null; }
-        return file == null ? null : new XElement("ItemModel", new XAttribute("id", id.ToString(CultureInfo.InvariantCulture)), file.Elements());
-    }
-
-    static readonly Comparer<(long Id, string Name)> PresetOrder = Comparer<(long Id, string Name)>.Create((a, b) => a.Id.CompareTo(b.Id));
-
-    sealed class Presets { public Dictionary<int, List<(long Id, string Name)>> Index; public readonly Dictionary<int, XDocument> Docs = new(); }
-    static readonly PackCache<Presets> presets = new();
-
-    /// <summary>prefix (id / 100000) -> the itempreset files of it, in id order.</summary>
-    internal static Dictionary<int, List<(long Id, string Name)>> PresetIndex(IEnumerable<string> names)
-    {
-        var index = new Dictionary<int, List<(long, string)>>();
-        foreach (var n in names)
-        {
-            if (!n.StartsWith("itempreset/", StringComparison.Ordinal) || !n.EndsWith(".xml", StringComparison.Ordinal) || IdOf(n) is not long id) continue;
-            int prefix = (int)(id / 100000);
-            if (!index.TryGetValue(prefix, out var l)) index[prefix] = l = new();
-            l.Add((id, n));
-        }
-        foreach (var l in index.Values) l.Sort((a, b) => a.Item1.CompareTo(b.Item1));
-        return index;
-    }
+    static readonly PackCache<Dictionary<int, XDocument>> presets = new();
 }

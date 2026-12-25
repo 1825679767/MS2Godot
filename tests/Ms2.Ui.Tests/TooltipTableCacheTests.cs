@@ -8,7 +8,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>
 /// The small tables an item tooltip reads (set items, merge options, extraction, enchant transform, beauty coupons, housing,
-/// gacha boxes) and the item models come from the per-install cache the setup step writes, not from their XML, and hold what
+/// gacha boxes) come from the per-install cache the setup step writes, not from their XML, and hold what
 /// the XML parse gives.
 /// </summary>
 [NonParallelizable]   // sets process-wide hooks the product reads
@@ -118,44 +118,5 @@ public class TooltipTableCacheTests
         long cache = Bytes(packs);
         TestContext.Out.WriteLine($"{DataSets.Name}: parse {parse / 1024} KB, cache {cache / 1024} KB");
         Assert.That(cache, Is.LessThan(parse / 3));
-    });
-
-    [Test]
-    [GameData]
-    public void TheItemModelsComeFromTheCache() => WithStore((packs, store, outcomes) =>
-    {
-        // the GMS2 data has a file per preset and no itemmodel/<n>.xml: nothing to write there
-        var files = packs.List("Xml").Select(n => Regex.Match(n, @"^itemmodel/(\d+)\.xml$")).Where(m => m.Success)
-            .Select(m => int.Parse(m.Groups[1].Value)).ToList();
-        Assert.That(ItemModelTable.BuildCache(packs, store), Is.EqualTo(files.Count > 0));
-        Assert.That(files.Count > 0, Is.EqualTo(DataSets.Name == "kms"));
-        Assert.That(ItemModelTable.BuildCache(packs, store), Is.False);
-        var parsed = new ItemModelTable(new PackSet(DataSets.Dir()));
-        var cached = new ItemModelTable(packs);
-        outcomes.Clear();
-        long parseBytes = 0, cacheBytes = 0;
-        int rows = 0;
-        foreach (int file in files)
-        {
-            var ids = Regex.Matches(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", $"itemmodel/{file}.xml")), "<ItemModel[^>]* id=\"(\\d+)\"")
-                .Select(m => int.Parse(m.Groups[1].Value)).ToList();
-            if (ids.Count == 0) continue;
-            long a = GC.GetAllocatedBytesForCurrentThread();
-            parsed.Get(ids[0]);
-            long b = GC.GetAllocatedBytesForCurrentThread();
-            cached.Get(ids[0]);
-            long c = GC.GetAllocatedBytesForCurrentThread();
-            if (rows > 0) { parseBytes += b - a; cacheBytes += c - b; }   // the first file pays the set-up of both readers
-            foreach (int id in ids)
-            {
-                Assert.That(Snapshot.Diff(parsed.Get(id), cached.Get(id)), Is.Null, $"model {id}");
-                rows++;
-            }
-        }
-        TestContext.Out.WriteLine($"{DataSets.Name}: {files.Count} files, {rows} models, parse {parseBytes / 1024} KB, cache {cacheBytes / 1024} KB");
-        Assert.That(outcomes.Where(o => o.Piece.StartsWith("itemmodel-")).Select(o => o.Source), Is.All.EqualTo("cache"));
-        if (files.Count == 0) return;
-        Assert.That(outcomes.Count(o => o.Piece.StartsWith("itemmodel-")), Is.GreaterThan(0));
-        Assert.That(cacheBytes, Is.LessThan(parseBytes / 3));
     });
 }

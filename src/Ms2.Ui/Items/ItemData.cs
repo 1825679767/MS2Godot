@@ -273,7 +273,7 @@ public sealed class ItemData
     {
         var d = new ItemData { Id = id };
         if (env.Element("customize") is { Exists: true } own && Atoi(own["colorPalette"] ?? "0") != 0)
-            d.OwnColourHead = ItemModelTable.HeadOf(own.ToXElement(), Array.Empty<int>());
+            d.OwnColourHead = ItemModelTable.HeadOf(own, Array.Empty<int>());
         if (env.Element("basic") is { Exists: true } b)
         {
             Int(b, "originID", ref d.OriginId);
@@ -1062,7 +1062,7 @@ public sealed class ItemDataTable
         string entry = $"itemdata/{file:000}.xml";                 // LoadItemDataFile: "{0:03d}.xml"
         if (!packs.Exists("Xml", entry)) return LazyRows<ItemData>.None;
         hasItemdata = true;                                         // only ever set: a thread's miss never clears another's find
-        return ParseFile(entry);
+        return Rows(ItemFiles.Of(packs).DataFile(file));
     }
 
     /// <summary>Every item the data holds, in file order (the KMS itemdata/&lt;nnn&gt;.xml rows, else the GMS2 per-item files'
@@ -1086,7 +1086,9 @@ public sealed class ItemDataTable
     }
 
     /// <summary>LoadItemDataFile: the root's &lt;item&gt; rows with an available environment, the first row of an id kept.</summary>
-    internal LazyRows<ItemData> ParseFile(string entry) => new(TableXml.Read(packs, "Xml", entry).Root.Elements("item"), e => FeatureElements.SelectEnvironment(packs, e), Row);
+    internal LazyRows<ItemData> ParseFile(string entry) => Rows(TableXml.Read(packs, "Xml", entry));
+
+    LazyRows<ItemData> Rows(TableXml file) => new(file.Root.Elements("item"), e => FeatureElements.SelectEnvironment(packs, e), Row);
 
     ItemData Row(int id, TableXml.Node environment)
     {
@@ -1156,20 +1158,22 @@ public sealed class ItemDataTable
     }
 
     /// <summary>
-    /// The rows of the per-item files whose id <paramref name="wanted"/> holds, in the order of their paths, each read when it
-    /// is asked for and not kept (a sweep over thousands of items would otherwise leave them all in memory), as the file
-    /// states them: without what <see cref="Get"/> fills in from other tables. A file that does not read is passed over.
+    /// The ids of <paramref name="wanted"/> whose per-item file passes <paramref name="rule"/>, in the order of their paths. The
+    /// files are read side by side on a few threads and no row is kept (they are thousands). A row is judged as its file states
+    /// it: without what <see cref="Get"/> fills in from other tables. A file that does not read is passed over.
     /// </summary>
-    internal IEnumerable<ItemData> SweepPerItem(IReadOnlySet<int> wanted)
+    internal int[] SweepPerItem(IReadOnlySet<int> wanted, Func<ItemData, bool> rule)
     {
-        if (packs == null) yield break;
-        foreach (var (id, entry) in perItemIndex.Value.Where(e => wanted.Contains(e.Key)).OrderBy(e => e.Value, StringComparer.Ordinal))
+        if (packs == null) return Array.Empty<int>();
+        var files = perItemIndex.Value.Where(e => wanted.Contains(e.Key)).OrderBy(e => e.Value, StringComparer.Ordinal).ToArray();
+        var passed = new bool[files.Length];
+        GlobalTransferType(); GlobalTransferTypeNA();
+        PerFileTable.ForEach(files.Length, i =>
         {
-            ItemData d;
-            try { d = ReadPerItem(id, entry); }
-            catch (System.Xml.XmlException) { continue; }
-            if (d != null) yield return d;
-        }
+            try { passed[i] = ReadPerItem(files[i].Key, files[i].Value) is { } d && rule(d); }
+            catch (System.Xml.XmlException) { }
+        });
+        return files.Where((_, i) => passed[i]).Select(f => f.Key).ToArray();
     }
 
     /// <summary><see cref="PerItemFiles.Index(IEnumerable{string})"/>: id -> entry for every item/.../&lt;id&gt;.xml, empty when the
