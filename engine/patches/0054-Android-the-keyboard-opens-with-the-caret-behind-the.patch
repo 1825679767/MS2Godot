@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 20:51:39 -0600
+Subject: [PATCH] Android: the keyboard opens with the caret behind the text
+
+The field that takes the keyboard's keys got its text and caret first and
+its input type after that. A type other than the last one sets the text
+anew and leaves the caret in front of it, so backspace could not delete
+what the field held when the keyboard opened. The type now comes first,
+the caret goes behind the text when no selection is given, and a keyboard
+that is up already is told of the new text.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java | 28 +++++++++++--------
+ 1 file changed, 16 insertions(+), 12 deletions(-)
+
+diff --git a/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java b/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java
+index 58cb401..3d5aac2 100644
+--- a/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java
++++ b/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java
+@@ -128,18 +128,6 @@ public class GodotEditText extends EditText {
+ 				String text = edit.mOriginText;
+ 				if (edit.requestFocus()) {
+ 					edit.removeTextChangedListener(edit.mInputWrapper);
+-					setMaxInputLength(edit);
+-					edit.setText("");
+-					edit.append(text);
+-					if (msg.arg2 != -1) {
+-						int selectionStart = Math.min(msg.arg1, edit.length());
+-						int selectionEnd = Math.min(msg.arg2, edit.length());
+-						edit.setSelection(selectionStart, selectionEnd);
+-						edit.mInputWrapper.setSelection(true);
+-					} else {
+-						edit.mInputWrapper.setSelection(false);
+-					}
+-
+ 					int inputType = InputType.TYPE_CLASS_TEXT;
+ 					String acceptCharacters = null;
+ 					switch (edit.getKeyboardType()) {
+@@ -179,9 +167,25 @@ public class GodotEditText extends EditText {
+ 						}
+ 					}
+ 
++					// After the input type: a changed type sets the text anew, with the caret in front of it.
++					setMaxInputLength(edit);
++					edit.setText("");
++					edit.append(text);
++					if (msg.arg2 != -1) {
++						int selectionStart = Math.min(msg.arg1, edit.length());
++						int selectionEnd = Math.min(msg.arg2, edit.length());
++						edit.setSelection(selectionStart, selectionEnd);
++						edit.mInputWrapper.setSelection(true);
++					} else {
++						edit.setSelection(edit.length());
++						edit.mInputWrapper.setSelection(false);
++					}
++
+ 					edit.mInputWrapper.setOriginText(text);
+ 					edit.addTextChangedListener(edit.mInputWrapper);
+ 					final InputMethodManager imm = (InputMethodManager)mRenderView.getView().getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
++					// The keyboard may be up for another text already, and learns of this one and its caret only here.
++					imm.restartInput(edit);
+ 					imm.showSoftInput(edit, 0);
+ 				}
+ 			} break;
+-- 
+2.54.0
+
