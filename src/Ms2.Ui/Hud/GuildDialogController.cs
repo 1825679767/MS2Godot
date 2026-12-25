@@ -378,11 +378,11 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>Ours: a window over the whole stage has no place to save, but its tab and order are kept as the desktop's are, in the
-    /// file that has the desktop's place, or for the session where there is none.</summary>
+    /// file that has the desktop's place. Without a character's folder they are kept for the session.</summary>
     public override void SaveTransform()
     {
         base.SaveTransform();
-        if (!CoversStage || Host.Entity == null) return;
+        if (Host.Entity == null || !CoversStage && Host.Folder != null) return;
         var s = DialogSettings.Parse(TypeName, Host.Folder?.Read(TypeName + ".xml"));
         SaveSettings(s ?? new DialogSettings(TypeName));
         if (s != null) Host.Folder.Write(TypeName + ".xml", s.ToString());

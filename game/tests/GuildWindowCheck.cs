@@ -21,6 +21,7 @@ namespace Ms2Godot.Tests;
 /// the guild window of a HudScene without a session, over guilds of its own: outside a guild, as its master and as a member who may do
 /// nothing. Every page, every small window and the option that brings the original window. Quits with 0 when all of it holds.
 /// --guilds out,master,member: only some of the guilds.
+/// --part align: the places of the labels and cut texts of the native window instead.
 /// --old-guilds: the older system of guilds, which has the championship.
 /// --steps FILE plays the steps of a text file instead and prints what the window asked and sent at each.
 /// </summary>
@@ -234,7 +235,7 @@ public partial class GuildWindowDriver : Node
             for (int i = 0; i < 600 && hud == null; i++) { await Frames(1); hud = GetTree().CurrentScene as HudScene; }
             if (int.TryParse(GuildWindowCheck.Arg("--text"), out int percent)) Settings.TextSize = percent;
             await Seconds(3);
-            if (GuildWindowCheck.Arg("--steps") is { } file) await RunSteps(File.ReadAllLines(file)); else await Pages();
+            if (GuildWindowCheck.Arg("--steps") is { } file) await RunSteps(File.ReadAllLines(file)); else if (GuildWindowCheck.Arg("--part") == "align") await CheckAlign(); else await Pages();
         }
         catch (Exception e) { Check(false, e.ToString()); }
         GD.Print(fails.Count == 0 ? "guild window: OK" : $"guild window: FAIL ({fails.Count})");
@@ -266,14 +267,38 @@ public partial class GuildWindowDriver : Node
         }
         // the option changes the open window at once, on its tab; a window asked for by the start does not follow it
         if (Pinned) return;
-        bool native = Guild.Native != null;
-        Settings.OriginalInventory = native;
+        await Open("master");
+        for (int i = 0; i < Window.Tabs.Count; i++) if (Window.Tabs[i].Page == GuildPage.Manage) { Window.PickTab(i); break; }
+        await Seconds(0.4);
+        Choose(true);
         await Seconds(0.8);
-        Check(Guild.Native != null != native, "the option brings the other window");
-        Settings.OriginalInventory = !native;
+        Check(Guild is { IsClosed: false, Native: null }, "the option brings the original window");
+        await Shot("option-original");
+        Choose(false);
         await Seconds(0.8);
-        Check(Guild.Native != null == native, "and this one again");
-        await Shot("again");
+        Check(Window?.Page == GuildPage.Manage, "and the native one again, on its page");
+        await Shot("option-native");
+        // closed and opened in one step, with an answer's window over it
+        Window?.PickMail();
+        Guild.CloseAtOnce();
+        Call("OpenGuild");
+        await Seconds(0.6);
+        Check(Window is { Popup: GuildPopup.None }, "closed and opened at once it is there, without the letter");
+        Choose(true);
+        Guild.CloseAtOnce();
+        Call("OpenGuild");
+        await Seconds(0.6);
+        Check(Guild is { IsClosed: false, Native: null }, "closed and opened at once the original is there");
+        Choose(false);
+        await Seconds(0.6);
+        Check(Window != null, "and the native one after it");
+    }
+
+    /// <summary>The option "Original windows", as its check box sets it.</summary>
+    void Choose(bool original)
+    {
+        Settings.OriginalInventory = original;
+        Call("ShowNativeParts");
     }
 
     async Task RunSteps(string[] lines)
@@ -287,7 +312,7 @@ public partial class GuildWindowDriver : Node
             {
                 case "open": await Open(a[1]); break;
                 case "page": Guild.OpenCategoryPage(a[1]); if (a[1] == "ChampionShipHistroy") GuildFixture.History(book); await Seconds(0.4); break;
-                case "windows": Settings.OriginalInventory = a[1] == "classic"; await Seconds(0.8); break;
+                case "windows": Choose(a[1] == "classic"); await Seconds(0.8); break;
                 case "over": Move(At(Num(1), Num(2))); break;
                 case "click": await Click(Num(1), Num(2), a.Contains("right") ? MouseButton.Right : MouseButton.Left); break;
                 case "down": Button(MouseButton.Left, true); break;
