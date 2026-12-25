@@ -106,26 +106,12 @@ public static class DataCache
         return tables.Read;
     }
 
-    /// <summary>The copies of the client's tables, file lists and asset catalog an earlier version kept.</summary>
-    static void RemoveTableFiles(string dataDir)
-    {
-        if (!System.IO.Directory.Exists(UiCode.RootPath)) return;
-        static bool Gone(System.Exception e) => e is System.IO.IOException or System.UnauthorizedAccessException;
-        foreach (var d in System.IO.Directory.GetDirectories(UiCode.RootPath, "data-*"))
-            try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) when (Gone(e)) { }
-        var code = System.IO.Path.GetDirectoryName(UiCode.DllPath(dataDir));
-        var old = System.IO.Directory.GetFiles(UiCode.RootPath, "xml-stamp*.txt")
-            .Concat(System.IO.Directory.Exists(code) ? System.IO.Directory.GetFiles(code, "additional-*") : System.Array.Empty<string>());
-        foreach (var f in old)
-            try { System.IO.File.Delete(f); } catch (System.Exception e) when (Gone(e)) { }
-    }
-
     /// <summary>The setup step (a worker thread): writes the files that are missing; the names of those built.</summary>
     public static List<string> Build(PackSet packs, System.Action<string, double> progress)
     {
         var built = new List<string>();
         if (CacheStore.Mode == "off") return built;
-        RemoveTableFiles(packs.DataDir);
+        OldCopies.Remove(UiCode.RootPath, System.IO.Path.GetDirectoryName(UiCode.DllPath(packs.DataDir)));
         // the movies' layouts (keyed by the Gfx archive, in the UI code's folder): a dialog's first open reads its file
         const string layoutPhase = "Reading the client's UI layouts";
         progress?.Invoke(layoutPhase, 0);

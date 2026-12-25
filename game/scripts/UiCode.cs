@@ -169,10 +169,6 @@ public static class UiCode
             if (!stays && !Ms2.Formats.Cache.CacheStore.RecentlyTouched(d, PruneGrace))
                 try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) { all = false; EngineCalls.Warn($"per-install files: {d}: {e.Message}"); }
         }
-        // the navmeshes earlier versions kept, one per visited map: a field needs none now
-        var navmesh = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(RootPath), "navmesh");
-        if (System.IO.Directory.Exists(navmesh))
-            try { System.IO.Directory.Delete(navmesh, true); } catch (System.Exception e) { EngineCalls.Warn($"per-install files: {navmesh}: {e.Message}"); }
         if (all) used.Forget(wanted, now);      // else the rest goes at the next start
         try { System.IO.File.Delete(System.IO.Path.Combine(RootPath, "gfx-stamp.txt")); } catch (System.IO.IOException) { }   // the stamp file of the first layout
     }
