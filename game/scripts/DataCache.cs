@@ -10,36 +10,20 @@ using Ms2Godot.Ui;
 namespace Ms2Godot;
 
 /// <summary>
-/// What the game keeps per install of the player's client (built by the setup screen): the archives' file lists and the asset
-/// catalog in user://uigen/data-KEY/, where KEY hashes the archives the client's tables are in (Xml.m2d and its index), and the UI's
-/// layouts, fonts and images next to the UI code. The tables themselves are read from the client's files (no copy is kept). Each file's
-/// own key adds the hash of its archive and the build of the code (<see cref="CacheStore"/>), so a changed client or build reads as a
-/// missing file. MS2_UICACHE=off reads the archives as without the files; =check reads both and logs the first difference.
+/// What the game keeps per install of the player's client (built by the setup screen): the UI's layouts, fonts and images, next to
+/// the UI code in user://uigen. The archives' file lists, the asset catalog and the client's tables have no saved copy: they are
+/// read from the client's files. MS2_UICACHE=off reads as without the files; =check reads both and logs the first difference.
 /// </summary>
 public static class DataCache
 {
-    const string InputsFile = "inputs.txt";
-    static readonly object gate = new();
-    static string storeData;
-    static CacheStore store;
-
-    // The caches are in place before the first archive opens (the Xml index is read before any UI asset exists), whichever
-    // scene the game starts in (called by the module initializer, <see cref="Precompiled"/>, after the libraries' precompiled
-    // images are loaded). Only the hooks are set here; nothing is read or hashed until a pack set asks.
-    internal static void Init() => Use();
-
-    /// <summary>Points the per-install files the libraries read (<see cref="CacheStore.Of"/>) at this install's store.</summary>
-    public static void Use()
-    {
-        CacheStore.Of = p => Store(p.DataDir);
-        CacheStore.HashOf = f => UiCode.Stamps.Hash(f);
-        CacheStore.Logged = Log;
-    }
+    /// <summary>The log of the per-install files, in place before the first is read (called by the module initializer,
+    /// <see cref="Precompiled"/>, after the libraries' precompiled images are loaded).</summary>
+    internal static void Init() => CacheStore.Logged = Log;
 
     static void Log(CacheStore.Outcome outcome)
     {
         if (outcome == null) return;
-        // check mode: a cached table that differs from the rebuilt one is a cache bug, not a log line
+        // check mode: a saved file that differs from the rebuilt one is a cache bug, not a log line
         if (outcome.Diff != null) EngineCalls.Warn("table cache: " + outcome);
         else if (PerfLog.On)
         {
@@ -47,67 +31,6 @@ public static class DataCache
             string asker = outcome.Source == "parse" ? "\n" + string.Join("\n", new System.Diagnostics.StackTrace(1).ToString().Split('\n').Take(24)) : "";
             EngineCalls.Print("table cache: " + outcome + asker);
         }
-    }
-
-    /// <summary>The client archives the tables are read from.</summary>
-    static IEnumerable<string> Inputs(string dataDir) => new[] { "Xml.m2d", "Xml.m2h" }.Select(f => PackSet.ResolveFile(dataDir, f) ?? System.IO.Path.Combine(dataDir, f));
-
-    /// <summary>The store of a data folder, or null when its archives can't be hashed (the tables are then parsed).</summary>
-    public static CacheStore Store(string dataDir)
-    {
-        lock (gate)
-        {
-            if (storeData == dataDir) return store;
-            CacheStore s = null;
-            try
-            {
-                var hashes = Inputs(dataDir).Select(f => UiCode.Stamps.Hash(f)).ToArray();
-                var key = System.Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", hashes))));
-                var dir = System.IO.Path.Combine(UiCode.RootPath, "data-" + key[..16].ToLowerInvariant());
-                System.IO.Directory.CreateDirectory(dir);
-                var inputs = System.IO.Path.Combine(dir, InputsFile);
-                // a list missing or cut short (a process stopped while writing it before it was written this way) is written again
-                if (!(InputsOf(dir) is { } had && had.SequenceEqual(hashes))) WriteInputs(inputs, hashes);
-                s = new CacheStore(dir);
-            }
-            catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException)
-            {
-                EngineCalls.Warn("table cache: " + e.Message);
-            }
-            storeData = dataDir;
-            return store = s;
-        }
-    }
-
-    /// <summary>Writes the folder's archive hashes whole or not at all (a temporary file renamed into place): a folder whose
-    /// list is cut short would read as made for other archives and be pruned with its tables.</summary>
-    internal static void WriteInputs(string path, string[] hashes)
-    {
-        var tmp = path + ".tmp" + System.Environment.ProcessId;
-        try
-        {
-            // the temporary files of earlier writes that did not finish (their process gone)
-            var name = System.IO.Path.GetFileName(path) + ".tmp";
-            foreach (var f in System.IO.Directory.GetFiles(System.IO.Path.GetDirectoryName(path), name + "*"))
-                if (int.TryParse(System.IO.Path.GetFileName(f).AsSpan(name.Length), out int pid) && !Ms2.Formats.Cache.CacheStore.Running(pid))
-                    try { System.IO.File.Delete(f); } catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { }
-            System.IO.File.WriteAllLines(tmp, hashes);
-            System.IO.File.Move(tmp, path, true);
-        }
-        catch
-        {
-            try { System.IO.File.Delete(tmp); } catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { }
-            throw;
-        }
-    }
-
-    /// <summary>The archive hashes a data-KEY folder was made for, or null when it is not one.</summary>
-    public static string[] InputsOf(string dir)
-    {
-        if (!System.IO.Path.GetFileName(dir).StartsWith("data-", System.StringComparison.Ordinal)) return null;
-        var f = System.IO.Path.Combine(dir, InputsFile);
-        try { return System.IO.File.Exists(f) ? System.IO.File.ReadAllLines(f).Where(l => l.Length == 40).ToArray() is { Length: > 0 } h ? h : null : null; }
-        catch (System.IO.IOException) { return null; }
     }
 
     /// <summary>The session's settings a quest table load depends on (the string languages, the locale, the enabled features).</summary>
@@ -183,38 +106,26 @@ public static class DataCache
         return tables.Read;
     }
 
-    /// <summary>The copies of the client's tables an earlier version kept: every table is read from the client's own files now.</summary>
-    static void RemoveTableFiles(string dataDir, string dir)
+    /// <summary>The copies of the client's tables, file lists and asset catalog an earlier version kept.</summary>
+    static void RemoveTableFiles(string dataDir)
     {
-        var old = System.IO.Directory.GetFiles(dir, "*.bin").Where(f => System.IO.Path.GetFileName(f) is var n
-            && !n.StartsWith("index-", System.StringComparison.Ordinal) && !n.StartsWith("asset-web-", System.StringComparison.Ordinal)).ToList();
+        if (!System.IO.Directory.Exists(UiCode.RootPath)) return;
+        static bool Gone(System.Exception e) => e is System.IO.IOException or System.UnauthorizedAccessException;
+        foreach (var d in System.IO.Directory.GetDirectories(UiCode.RootPath, "data-*"))
+            try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) when (Gone(e)) { }
         var code = System.IO.Path.GetDirectoryName(UiCode.DllPath(dataDir));
-        if (System.IO.Directory.Exists(code)) old.AddRange(System.IO.Directory.GetFiles(code, "additional-*"));
-        old.AddRange(System.IO.Directory.GetFiles(UiCode.RootPath, "xml-stamp*.txt"));
+        var old = System.IO.Directory.GetFiles(UiCode.RootPath, "xml-stamp*.txt")
+            .Concat(System.IO.Directory.Exists(code) ? System.IO.Directory.GetFiles(code, "additional-*") : System.Array.Empty<string>());
         foreach (var f in old)
-            try { System.IO.File.Delete(f); } catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { }
+            try { System.IO.File.Delete(f); } catch (System.Exception e) when (Gone(e)) { }
     }
 
     /// <summary>The setup step (a worker thread): writes the files that are missing; the names of those built.</summary>
     public static List<string> Build(PackSet packs, System.Action<string, double> progress)
     {
         var built = new List<string>();
-        var s = Store(packs.DataDir);
-        if (s == null || CacheStore.Mode == "off") return built;
-        s.RemoveLeftovers();
-        RemoveTableFiles(packs.DataDir, s.Dir);
-        const string phase = "Reading the client's archives";
-        progress?.Invoke(phase, 0);
-        // the archives' file lists (each keyed by its own index file): a session opens them from these, not the .m2h
-        var archives = PackIndex.Archives(packs.DataDir).ToList();
-        for (var i = 0; i < archives.Count; i++)
-        {
-            var m2d = PackSet.ResolveFile(packs.DataDir, archives[i] + ".m2d") ?? System.IO.Path.Combine(packs.DataDir, archives[i] + ".m2d");
-            if (PackIndex.BuildCache(archives[i], m2d, s)) built.Add("index " + archives[i]);
-            progress?.Invoke(phase, (double)(i + 1) / archives.Count);
-        }
-        // the asset-web catalog (keyed by its own archive): a field build resolves its models' llids from this file
-        if (AssetIndex.BuildCache(packs, s)) built.Add("asset catalog");
+        if (CacheStore.Mode == "off") return built;
+        RemoveTableFiles(packs.DataDir);
         // the movies' layouts (keyed by the Gfx archive, in the UI code's folder): a dialog's first open reads its file
         const string layoutPhase = "Reading the client's UI layouts";
         progress?.Invoke(layoutPhase, 0);

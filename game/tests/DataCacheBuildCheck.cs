@@ -8,11 +8,10 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless run (res://tests/data_cache_build.tscn, MS2_DATA = the data folder) of the setup step's build of the per-install files
-/// (<see cref="DataCache.Build"/>: the archive indexes, the asset catalog, the layouts and the UI atlases) on the
+/// (<see cref="DataCache.Build"/>: the layouts, the fonts and the UI atlases) on the
 /// install's real cache folder (put XDG_DATA_HOME on a folder of its own): prints what was built and the time, the way the
-/// setup step does. Run it after a build, again after a build that changed only Ms2.Formats: the layouts, the atlases and the
-/// archive indexes are keyed by their data and a format version (not by the library's build), so the second run builds none
-/// of them (the asset catalog, keyed by the library's build, is built again).
+/// setup step does. Run it after a build, again after a build that changed only Ms2.Formats: the layouts and the atlases
+/// are keyed by their data and a format version (not by the library's build), so the second run builds none of them.
 /// </summary>
 public partial class DataCacheBuildCheck : Node
 {

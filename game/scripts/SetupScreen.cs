@@ -251,12 +251,8 @@ public partial class SetupScreen : Control
         backdrop.ShowProgress("Building the UI from your client's movies (first launch with this client)...", indeterminate: false);
         shownPhase = null;
         Ms2.Formats.Pack.PackSet packs = null;
-        // the archives' index files (2 MB) decide the entry lists a session reads: hashed again at every setup, so a changed
-        // index never opens with an old list (the archives themselves are hashed again before a build reads them)
-        try { foreach (var a in Ms2.Formats.Pack.PackIndex.Archives(data)) UiCode.Stamps.Hash(System.IO.Path.Combine(data, a + ".m2h"), reread: true); }
-        catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { GD.PushWarning("table cache: " + e.Message); }
         try { packs = Ms2.Formats.Pack.PackSet.Shared(data); DataCache.ReadTables(packs, GameOptions.StringLanguage); }
-        catch (System.Exception e) { GD.PushWarning("table cache: " + e.Message); }
+        catch (System.Exception e) { GD.PushWarning("client files: " + e.Message); }
         backdrop.SetTipPacks(packs);
         // the worker makes no engine call: the per-install folder and the build folders are read here, its log lines go
         // through EngineCalls
@@ -286,7 +282,7 @@ public partial class SetupScreen : Control
                 double? s = Precompiled.Compile(UiCode.DllPath(data));
                 if (s >= 0) EngineCalls.Print($"UI code precompiled in {s:F1} s");
             }
-            // the archives' file lists and the UI's layouts, fonts and images, once per install (UiCode.Prune keeps them with their client)
+            // the UI's layouts, fonts and images, once per install (UiCode.Prune keeps them with their client)
             if (packs != null)
                 try
                 {

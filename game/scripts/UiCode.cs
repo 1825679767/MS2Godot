@@ -135,9 +135,9 @@ public static class UiCode
         return list.Lost ? null : list.Entries.Select(e => e.Files).Append(servers.Common).ToList();
     }
 
-    /// <summary>The hashes of the files a folder's preparation is made of.</summary>
+    /// <summary>The hash of the file a folder's preparation is made of.</summary>
     static string[] HashesOf(string dataDir) =>
-        new[] { "Resource/Gfx.m2d", "Xml.m2d", "Xml.m2h" }.Select(f => Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, f)).Where(f => f != null).Select(f => Stamps.Hash(f)).ToArray();
+        Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, "Resource/Gfx.m2d") is { } gfx ? new[] { Stamps.Hash(gfx) } : System.Array.Empty<string>();
 
     /// <summary>The setup step's last work (a worker): notes that the game runs with this folder, and removes what was prepared for one
     /// that no server uses any more.</summary>
@@ -165,7 +165,7 @@ public static class UiCode
         foreach (var d in System.IO.Directory.GetDirectories(RootPath))
         {
             var name = System.IO.Path.GetFileName(d);
-            bool stays = UiGenerator.HashOfKey(name) is { } gfx ? kept.Has(gfx) : DataCache.InputsOf(d) is { } inputs && inputs.All(kept.Has);
+            bool stays = UiGenerator.HashOfKey(name) is { } gfx && kept.Has(gfx);
             if (!stays && !Ms2.Formats.Cache.CacheStore.RecentlyTouched(d, PruneGrace))
                 try { System.IO.Directory.Delete(d, true); } catch (System.Exception e) { all = false; EngineCalls.Warn($"per-install files: {d}: {e.Message}"); }
         }

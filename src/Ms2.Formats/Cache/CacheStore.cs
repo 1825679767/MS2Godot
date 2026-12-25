@@ -5,7 +5,7 @@ using System.Text;
 namespace Ms2.Formats.Cache;
 
 /// <summary>
-/// The cache files of one client data folder (one Xml.m2d): one file per piece and configuration, named by a hash of its
+/// The cache files of one client's UI: one file per piece and configuration, named by a hash of its
 /// key. A key is the piece, its configuration (language, locale, features) and the build of the code that makes and reads
 /// it (the module version ids of its assemblies), so a changed parser or table class reads as a missing file. A missing,
 /// stale or damaged file is parsed again; the parse is also the reference the check mode compares the cache with.
@@ -20,14 +20,8 @@ public sealed class CacheStore
 
     public CacheStore(string dir) => Dir = dir;
 
-    /// <summary>The store of a pack set's data folder (set by the game; null, or a null store, parses every table).</summary>
-    public static Func<Pack.PackSet, CacheStore> Of;
-
     /// <summary>Told each <see cref="Get{T}"/> outcome (the game's perf log).</summary>
     public static Action<Outcome> Logged;
-
-    /// <summary>The SHA-1 (lower-case hex) of a client file (set by the game, which remembers it per file; null keys nothing by file).</summary>
-    public static Func<string, string> HashOf;
 
     /// <summary>The build part of a key: the module version id of each assembly (deterministic builds: it changes with the code).</summary>
     public static string Build(params Assembly[] code) =>

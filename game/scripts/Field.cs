@@ -307,10 +307,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             _ = UiCode.RootPath;
             var loadTask = System.Threading.Tasks.Task.Run(() =>
             {
-                var a = AssetIndex.For(packs);
                 var f = new FlatLibrary(packs);
                 var m = FieldMap.Load(packs, f, fieldName);
-                return (a, f, m);
+                return (AssetIndex.For(packs), f, m);   // last: a session's first field reads the catalog beside this (the prefetch above)
             });
             _ = loadTask.ContinueWith(static t => _ = t.Exception, System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
             while (!loadTask.IsCompleted) await NextFrame();
