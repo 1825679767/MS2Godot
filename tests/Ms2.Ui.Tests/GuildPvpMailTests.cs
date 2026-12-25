@@ -85,6 +85,32 @@ public class GuildPvpMailTests
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PvpRequest(3) }));
     }
 
+    /// <summary>A question on its way when the game is left is not answered any more: the next login's window does not wait for it.</summary>
+    [Test]
+    public void LeavingTheGameEndsTheWait()
+    {
+        var b = Book(new List<IOutPacket>(), new List<string>());
+        b.SendPvp(4);
+        Assert.That(b.Waiting, Is.True);
+        b.LeaveGame();
+        Assert.That(b.Waiting, Is.False);
+    }
+
+    /// <summary>A packet that makes the book ask again keeps the window waiting for that answer.</summary>
+    [Test]
+    public void ARequestSentWhileAPacketIsAppliedIsStillWaitedFor()
+    {
+        var b = Book(new List<IOutPacket>(), new List<string>());
+        void Ask(string _, int __, bool ___) => b.SendPvp(4);
+        b.Notice += Ask;
+        b.SendPvp(1);
+        b.Apply(new GuildMessage(0x4f) { ErrorKind = 1, ErrorCode = 1 });
+        bool asked = b.Waiting;
+        b.Notice -= Ask;
+        b.Apply(new GuildMessage(0x4f) { ErrorKind = 1, ErrorCode = 1 });
+        Assert.That((asked, b.Waiting), Is.EqualTo((true, false)));
+    }
+
     [Test]
     public void RegistPvpChecksTheSeasonTheChampionshipTheRightAndTheShutdownBeforeTheSend()
     {

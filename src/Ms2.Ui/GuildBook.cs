@@ -42,6 +42,7 @@ public sealed class GuildBook
     public bool Waiting { get; private set; }
     public event Action WaitingRefresh;
     long askedAt;
+    int asks;
     /// <summary>A question the server never answers holds the buttons no longer than this many milliseconds.</summary>
     public const int WaitMs = 5000;
     /// <summary>A clock for the wait, in milliseconds.</summary>
@@ -50,6 +51,7 @@ public sealed class GuildBook
     void Ask(IOutPacket packet)
     {
         askedAt = ClockMs();
+        asks++;
         SetWaiting(true);
         Send(packet);
     }
@@ -973,7 +975,6 @@ public sealed class GuildBook
     /// <summary>ClearSearchResults: the guild dialog's close clears the results.</summary>
     public void ClearSearchResults() => results.Clear();
 
-    /// <summary>FUN_1413b6370: one Guild packet.</summary>
     /// <summary>OnPacketVsGameTicket (@0x1413c4420, guildmanager.cpp:2653), mode 0x76 and the tail of 0x3d and 0x3e: f354 = the
     /// flag; with the notify flag the line of the register (3 when registered) or unregister ticket key, type 3; then the
     /// dialog's UpdateEventButtons.</summary>
@@ -983,11 +984,17 @@ public sealed class GuildBook
         VsGameRefresh?.Invoke();
     }
 
-    /// <summary>Applies a Guild packet; false for a type with no case here (the reader keeps it as a bare type), so the
+    /// <summary>FUN_1413b6370: applies one Guild packet; false for a type with no case here (the reader keeps it as a bare type), so the
     /// caller can show it as read but not applied.</summary>
     public bool Apply(GuildMessage m)
     {
-        SetWaiting(false);
+        int asked = asks;
+        try { return ApplyPacket(m); }
+        finally { if (asks == asked) SetWaiting(false); }      // after it: whoever waits looks at the guild as it is now
+    }
+
+    bool ApplyPacket(GuildMessage m)
+    {
         switch (m.Type)
         {
             case 0:
@@ -1783,6 +1790,7 @@ public sealed class GuildBook
     {
         expelledOffline.Clear();   // lines of a login that never reached the HUD are not the next character's
         heldNotice = "";
+        SetWaiting(false);         // no answer to a request of that login comes any more
         if (!InGuild) return;
         ResetGuild();
         StorageHistoryReceived = false;
