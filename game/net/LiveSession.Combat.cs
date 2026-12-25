@@ -84,6 +84,7 @@ public partial class LiveSession
         await frames(2);
     }
 
+#if MS2_LIVEDRIVE   // not in an Android export (docs/stack-frames.md)
     public static async Task CombatRun(GameFlow flow, Func<int, Task> frames, Func<Func<bool>, int, Task> until, string stepsOverride = null)
     {
         try { await CombatRunSteps(flow, frames, until, stepsOverride); }
@@ -10201,6 +10202,7 @@ public partial class LiveSession
             live.MesoChanged -= onMesoChanged;
         }
     }
+#endif
 
     /// <summary>The survskin step's category order: the tail, the glide on foot, then the mount (a glide pick while riding
     /// shows nothing new).</summary>

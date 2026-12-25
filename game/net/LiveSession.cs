@@ -4111,7 +4111,7 @@ public partial class LiveSession : Node
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
     /// (<see cref="GameEntry.Replay"/>).
     /// The branches stand in groups, tried in order. Mono gives every struct local and every copy of one its own place in the
-    /// method's stack frame; with all branches in one method that was far over 32 KB, and Mono on ARM64 ends the process when it
+    /// method's stack frame; with all branches in one method that was 69,040 bytes, and Mono on ARM64 ends the process when it
     /// compiles the store of a 12-byte vector that far from the frame's start.</summary>
     void Handle(Ms2.Net.Wire.RawPacket p)
     {
@@ -5853,6 +5853,7 @@ public partial class LiveSession : Node
         return flushed;
     }
 
+#if MS2_LIVEDRIVE
     /// <summary>Headless drive (MS2_LIVE_AUTO=1): the login button, then start with the first character.</summary>
     public static async Task AutoDrive(GameFlow flow)
     {
@@ -8873,4 +8874,5 @@ public partial class LiveSession : Node
             foreach (var x in notes) GD.Print($"live: move {n}: probe {x}");
         }
     }
+#endif
 }
