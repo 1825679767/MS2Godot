@@ -19,10 +19,10 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/pad_windows.tscn; args after `--`: --size WxH, --shot-dir DIR, --pad-shot-model NAME): the windows drawn
+/// Display check (res://tests/pad_windows.tscn; args after `--`: --size WxH, --shot-dir DIR, --pad-shot-model NAME, --text PERCENT, --part 1..4): the windows drawn
 /// by the engine, opened, used and closed with a pad alone in a HudScene without a session. After the setup only
 /// InputEventJoypadButton and InputEventJoypadMotion are sent, but for the one mouse move that has to hide the mark. Each window leaves
-/// shots. Quits with 0 when every step holds.
+/// shots, and the mark, the labels and the list are measured: whole and on the screen at every place. Quits with 0 when every step holds.
 /// </summary>
 public partial class PadWindowsCheck : Node
 {
@@ -32,6 +32,7 @@ public partial class PadWindowsCheck : Node
         if (Arg("--size")?.Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
         ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
         MoveInput.GamePad = true;
+        Settings.TextSize = int.Parse(Arg("--text") ?? "100");
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new PadWindowsDriver { Name = "PadWindowsDriver" });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }
@@ -64,9 +65,79 @@ public partial class PadWindowsDriver : Node
     void Set(string name, object value) => typeof(HudScene).GetField(name, Private)!.SetValue(hud, value);
     object Call(string name, params object[] args) => typeof(HudScene).GetMethod(name, Private)!.Invoke(hud, args);
 
+    // ---- what the mark, the labels and the list take of the screen
+
+    string Drawn()
+    {
+        if (View is not { Visible: true } v) return "";
+        var screen = GetViewport().GetVisibleRect().Grow(1);
+        var wrong = new List<string>();
+        void On(string what, Rect2 box) { if (box.Size.X > 0 && !screen.Encloses(box)) wrong.Add($"{what} {box}"); }
+        On("mark", v.Mark);
+        On("labels", v.LabelBox);
+        On("list", v.MenuBox);
+        if (!v.Whole) wrong.Add("words cut");
+        if (v.Labels.Count == 0) wrong.Add("no labels");
+        if (v.MenuBox.Size.X > 0 && v.LabelBox.Intersects(v.MenuBox)) wrong.Add("the labels cover the list");
+        if (v.Mark.Size.X > 0 && v.Labels.Count > 0 && v.LabelBox.Intersects(v.Mark)) wrong.Add($"the labels {v.LabelBox} cover the place {v.Mark}");
+        return string.Join(", ", wrong);
+    }
+
+    /// <summary>Goes through the window by the d-pad and measures at each place.</summary>
+    async Task Sweep(string what)
+    {
+        var wrong = new List<string>();
+        var dear = new List<string>();
+        var seen = new HashSet<(int, int)>();
+        var tick = typeof(HudScene).GetMethod("TickPadFocus", Private)!.CreateDelegate<Action<PadInput, double>>(hud);
+        void Tick() => tick(PadInput.Shared, 0.001);
+        for (int i = 0; i < 72; i++)
+        {
+            await Press((i / 6 % 4) switch { 0 => Down, 1 => Right, 2 => Up, _ => i % 2 == 0 ? Left : Down });
+            seen.Add((Focus.At.Kind, Focus.At.Index));
+            if (Drawn() is { Length: > 0 } bad) wrong.Add($"{Where}: {bad}");
+            Tick();
+            if (Bytes(20, Tick) is > 0 and var bytes) dear.Add($"{Where}: {bytes / 20}");
+        }
+        Check(wrong.Count == 0, $"{what}: mark and labels whole and on the screen at {seen.Count} places{string.Concat(wrong.Distinct().Take(6).Select(w => "\n      " + w))}");
+        Check(dear.Count == 0, $"{what}: a frame with the resting mark allocates nothing at any of them{string.Concat(dear.Distinct().Take(8).Select(w => "\n      " + w))}");
+        await Held(what);
+    }
+
+    static long Bytes(int frames, Action frame)
+    {
+        long at = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < frames; i++) frame();
+        return GC.GetAllocatedBytesForCurrentThread() - at;
+    }
+
+    /// <summary>A direction is held: the frames between two steps allocate nothing.</summary>
+    async Task Held(string what)
+    {
+        var tick = typeof(HudScene).GetMethod("TickPadFocus", Private)!.CreateDelegate<Action<PadInput, double>>(hud);
+        void Tick() => tick(PadInput.Shared, 0.02);
+        foreach (var way in new[] { Down, Up })
+        {
+            Send(way, true);
+            await Frames(2);
+            Bytes(200, Tick);
+            long steps = 0, between = 0, moved = 0;
+            for (int i = 0; i < 200; i++)
+            {
+                int version = Focus.Version;
+                long held = Bytes(1, Tick);
+                if (Focus.Version == version) between += held; else { steps++; moved += held; }
+            }
+            Send(way, false);
+            await Frames(3);
+            Check(between == 0, $"{what}: {way} held: {between} bytes between the steps, {moved / Math.Max(1, steps)} a step ({steps})");
+        }
+    }
+
     async Task Shot(string name)
     {
         await Frames(3);
+        if (Drawn() is { Length: > 0 } bad) Check(false, $"{name}: {bad}");
         if (shotDir == null) return;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
@@ -153,15 +224,89 @@ public partial class PadWindowsDriver : Node
             if (Field<Task>(task) is { } art) await art;
         }
         FillBag();
-        await Bag();
-        await Shop();
-        await Character();
-        await Box();
-        await Mouse();
-        await Skills();
-        await Quests();
-        await Map();
-        await Bank();
+        // the parts stand alone, so four of them may run beside each other
+        var parts = new Func<Task>[] { async () => { await Bag(); await Shop(); }, async () => { await Character(); await Box(); await Mouse(); await Skills(); },
+            async () => { await Quests(); await Map(); }, async () => { await Bank(); await Mail(); await Friends(); } };
+        int only = int.Parse(PadWindowsCheck.Arg("--part") ?? "0");
+        if (only > 1)
+        {
+            // the pad is in use, as after the first part
+            await Press(Right);
+            await Until(In<BagWindowHost>);
+            await Seconds(0.6);
+            await Closed("the bag");
+        }
+        for (int i = 0; i < parts.Length; i++) if (only == 0 || only == i + 1) await parts[i]();
+    }
+
+    async Task Mail()
+    {
+        var book = new MailBook((MailTexts)Call("MailTexts"));
+        foreach (var m in MailFixture.Letters(30)) book.AddIfNew(m);
+        typeof(HudScene).GetField("offlineMails", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, book);
+        Call("OpenMail");
+        var sent = new List<string>();
+        MessageBoxData box = null;
+        var c = Field<MailListController>("mail");
+        c.Send = p => sent.Add(p.GetType().Name);
+        c.ShowBox = d => box = d;
+        book.Apply(new MailMessage.EndList(), true, MailFixture.Now);
+        Check(await Until(In<MailWindowHost>), "the mailbox has the focus: " + Where);
+        if (Focus.Window is not MailWindowHost host) return;
+        await Seconds(1);
+        Check((MailSpot)Focus.At.Kind == MailSpot.Row, "on a letter: " + Where);
+        await Shot("mail");
+        await Press(South);
+        await Seconds(0.5);
+        Check(host.Window.Letter != null, "confirm opens it: " + Where);
+        await Press(Down, South);
+        await Seconds(0.5);
+        await Shot("mail-letter");
+        await Press(North);
+        Check(Focus.Menu.Open, "its list: " + string.Join(", ", Focus.Menu.Lines.Select(l => l.Label)));
+        await Shot("mail-list");
+        await Press(East);
+        // out of the rows, which go on from page to page, into the letter
+        for (int i = 0; i < 4 && (MailSpot)Focus.At.Kind == MailSpot.Row; i++) await Press(Right);
+        Check(await Walk((int)MailSpot.Remove, 0), "the button that deletes: " + Where);
+        sent.Clear();
+        await Press(South);
+        await Seconds(0.5);
+        Check(sent.Count == 0 && (box != null || Focus.Menu.Open), $"deleting is asked: {box?.Msg} {Where}");
+        if (Focus.Menu.Open) await Press(East);
+        await Sweep("mail");
+        await Closed("the mailbox");
+    }
+
+    async Task Friends()
+    {
+        CommunityWindowDriver.Fill(hud, false);
+        Call("OpenCommunity");
+        Check(await Until(In<CommunityWindowHost>), "the friends window has the focus: " + Where);
+        if (Focus.Window is not CommunityWindowHost host) return;
+        await Seconds(1);
+        Check((CommunityPart)Focus.At.Kind == CommunityPart.Row, "on a player: " + Where);
+        while (host.Window.Model.Tab != CommunityModel.Friends && host.Window.Model.Tab < host.Window.Model.TabCount - 1) await Press(JoyButton.RightShoulder);
+        for (int i = 0; i < 8 && (CommunityPart)Focus.At.Kind != CommunityPart.Row; i++) await Press(Down);
+        await Shot("friends");
+        await Press(South);
+        Check(Focus.Menu.Open && Focus.Menu.Lines.Count > 1, $"the player's list on tab {host.Window.Model.Tab}: " + string.Join(", ", Focus.Menu.Lines.Select(l => l.Label)));
+        await Shot("friends-list");
+        await Press(East);
+        var c = Field<CommunityController>("community");
+        var sent = new List<string>();
+        c.Send = p => sent.Add(p.GetType().Name);
+        while (host.Window.Model.Tab != CommunityModel.Requests && host.Window.Model.Tab < host.Window.Model.TabCount - 1) await Press(JoyButton.RightShoulder);
+        await Seconds(0.5);
+        Check((CommunityPart)Focus.At.Kind == CommunityPart.Row, "on a request: " + Where);
+        await Press(South, Down, South);
+        await Seconds(0.5);
+        Check(Focus.Menu.Open && Focus.Menu.At == 0 && sent.Count == 0, "declining is asked: " + Where);
+        await Shot("friends-question");
+        await Press(South);
+        Check(!Focus.Menu.Open && sent.Count == 0, "and begins on no: " + string.Join(", ", sent));
+        await Sweep("friends");
+        await Closed("the friends window");
     }
 
     async Task Bag()
@@ -197,6 +342,7 @@ public partial class PadWindowsDriver : Node
         Check(await Until(Ms2.Ui.InputBlock.TextFieldFocused), "confirm types into it");
         await Press(East);
         Check(await Until(() => !Ms2.Ui.InputBlock.TextFieldFocused()) && In<BagWindowHost>(), "cancel ends the typing, the bag stays: " + Where);
+        await Sweep("bag");
         bool cast = Field<GameMenuController>("gameMenu") != null;
         await Press(East);
         Check(await Until(() => Focus.Window == null) && !PadInput.Shared.WindowFocus && cast, "cancel closes the bag: " + Where);
@@ -257,6 +403,7 @@ public partial class PadWindowsDriver : Node
         await Seconds(0.5);
         Check(Labels.Contains("Window: "), "labels with two windows: " + Labels);
         await Shot("shop-bag");
+        await Sweep("shop and bag");
         await Press(JoyButton.RightStick, JoyButton.RightStick);
         await Press(East);
         await Until(() => Focus.Window == null, 2);
@@ -278,6 +425,7 @@ public partial class PadWindowsDriver : Node
         Check(w.SelectedTab != tab, "the right shoulder: the next tab");
         await Press(JoyButton.LeftShoulder);
         await Shot("character-back");
+        await Sweep("character");
     }
 
     sealed class Answers : IMessageBoxListener
@@ -352,6 +500,7 @@ public partial class PadWindowsDriver : Node
             await Seconds(0.3);
             Check(!Focus.Menu.Open && w.Skill(at).Level == level, "and its list takes it back: " + w.Skill(at).Level);
         }
+        await Sweep("skills");
         await Closed("the skill window");
     }
 
@@ -391,6 +540,7 @@ public partial class PadWindowsDriver : Node
         await Press(JoyButton.RightShoulder);
         await Trigger(JoyAxis.TriggerRight);
         Check(w.Tab != tab && w.SubTab != list, $"the next tab and the next list: {w.Tab} {w.SubTab}");
+        await Sweep("quests");
         await Closed("the journal");
     }
 
@@ -419,6 +569,7 @@ public partial class PadWindowsDriver : Node
         await Press(South);
         await Seconds(0.5);
         await Shot("map-small");
+        await Sweep("map");
         await Closed("the world map");
     }
 
@@ -446,6 +597,8 @@ public partial class PadWindowsDriver : Node
         await Press(Right);
         await Seconds(0.5);
         await Shot("bank");
+        await Sweep("bank");
+        await Walk((int)StorePart.Slot, 1);
         sent.Clear();
         await Press(South);
         Check(sent.SequenceEqual(new[] { nameof(StorageWithdrawRequest) }), "confirm takes the item out once: " + string.Join(", ", sent));

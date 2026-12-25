@@ -56,6 +56,9 @@ gives it the pad's buttons, `PadFocusView` draws the mark, the lists and the but
 - `XWindowHost.Pad.cs`: `HasPadPlaces`, `PadFirst`, `PadLight`, `PadPress`, and as needed `PadWord` (the confirm label, null for
   nothing), `PadLines` (the item's list), `PadTab`, `PadCategory`, `PadScroll`, `PadCancel` (what closes inside the window first).
 - What costs or loses something and has no question of the original's goes through `menu.Ask`, which begins on no.
+- `PadThing`: what lies on a place whose content can change (an item's uid, a letter's id). A press just after it changed does nothing.
+  `PadPlaceOf` finds it again in a list whose rows move, and the focus goes along.
+- `PlayerLines` puts the menu of a player into the pad's list; `PadLinks` finds the links of a text.
 - Slots are carried by the names `SlotAt` gives the mouse's drags. A frame with a resting focus allocates nothing.
 - Tests: `PadWalk.ReachesAll` and `PadWalk.CostsNothing`; `tests/pad_windows.tscn` uses all windows by pad events only.
 

@@ -4,6 +4,10 @@
 # Newest version first. A version begins with its date, a second one of the same day has a number behind it: [2026-12-24.2]
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
+[2026-12-25.3]
+en: The gamepad's mark also works in the mailbox and the friends window, and a press meant for one item no longer reaches the one that took its place.
+ko: \uAC8C\uC784\uD328\uB4DC\uB85C \uC6B0\uD3B8\uD568\uACFC \uCE5C\uAD6C \uCC3D\uB3C4 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB204\uB974\uB294 \uC21C\uAC04 \uC544\uC774\uD15C\uC774 \uBC14\uB00C\uC5B4\uB3C4 \uADF8 \uC790\uB9AC\uC5D0 \uC0C8\uB85C \uC628 \uC544\uC774\uD15C\uC5D0\uB294 \uC801\uC6A9\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
+
 [2026-12-25.2]
 en: The friends window is drawn anew and stays sharp at every size. On phones it has its own page: tap a friend to whisper, visit or open the menu.
 ko: \uCE5C\uAD6C \uCC3D\uC744 \uC0C8\uB85C \uADF8\uB824 \uBAA8\uB4E0 \uD06C\uAE30\uC5D0\uC11C \uC120\uBA85\uD569\uB2C8\uB2E4. \uD734\uB300\uD3F0\uC5D0\uB294 \uC804\uC6A9 \uD654\uBA74\uC774 \uC788\uC5B4 \uCE5C\uAD6C\uB97C \uB204\uB974\uBA74 \uADD3\uC18D\uB9D0, \uC9D1 \uBC29\uBB38, \uBA54\uB274 \uBC84\uD2BC\uC774 \uD06C\uAC8C \uB098\uC635\uB2C8\uB2E4.
