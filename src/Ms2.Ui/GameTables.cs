@@ -74,6 +74,10 @@ public sealed partial class GameTables
 
     /// <summary>The client's locale this data is (<see cref="LobbyFeatures.LocaleOf"/>); "KR" for a table set without packs.</summary>
     public string Locale => LobbyFeatures.LocaleOf(packs);
+    /// <summary>The locale of the servers this data is played on. DEPARTURE: the Chinese files are played on servers for the Korean version
+    /// (README.md), which charge by the Korean formulas, so what a server charges is reckoned with this one: the Chinese
+    /// formulas would show other prices than are paid, and refuse a player who has enough.</summary>
+    public string ServerLocale => IsRegionCn ? "KR" : Locale;
     /// <summary>CFeatureManager::IsRegionCN for this data: the Chinese client's files.</summary>
     public bool IsRegionCn => string.Equals(Locale, "CN", StringComparison.OrdinalIgnoreCase);
 
@@ -1108,10 +1112,7 @@ public sealed partial class GameTables
     /// <summary>PaybackTable (Table/PaybackTable.xml and the period constants), read on first use. The caller checks feature 0x109.</summary>
     public PaybackTable Payback => payback ??= packs == null || !packs.Exists("Xml", "table/paybacktable.xml")
         ? new PaybackTable(null, _ => true, PaybackStartDate, PaybackEndDate, PaybackRewardMinutes)
-        : new PaybackTable(Xml("table/paybacktable.xml"), e => FeatureElements.IsAvailable(packs, e), PaybackStartDate, PaybackEndDate, PaybackRewardMinutes)
-        {
-            IsLocaleEnabled = IsRegionCn && LobbyFeatures.IsEnabledByName(packs, FeatureTable.Names[0x43 - 1]),
-        };
+        : new PaybackTable(Xml("table/paybacktable.xml"), e => FeatureElements.IsAvailable(packs, e), PaybackStartDate, PaybackEndDate, PaybackRewardMinutes);
     /// <summary>ClientConstants pvpBtiRewardItem (+0x4f70, Define default 90000006, constantsblocks.cpp:961): the team PvP result's
     /// reward item (UIPvPTeamResultDialog::FUN_1413457f0).</summary>
     public int PvpBtiRewardItem = 90000006;

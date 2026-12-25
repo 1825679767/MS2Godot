@@ -201,7 +201,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
                 Host.Invoke(e, "bindProgress", progressKey, t.ItemName(recipe.ProductItemId) ?? "");
             }
             long left = craft.ReadyTime - ServerTime();
-            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left, Model?.Tables?.Locale))));
+            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left, Model?.Tables?.ServerLocale))));
             State = left > 0 ? 1 : 2;
         }
         Host.Invoke(e, "setProgress", State, DebugMode());
@@ -294,7 +294,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
         long left = craft.ReadyTime - ServerTime();
         if (left > 0)
         {
-            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left, Model?.Tables?.Locale))));
+            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left, Model?.Tables?.ServerLocale))));
             int total = craft.Value3C;
             int permille = total > 0 ? (int)(1000 - left * 1000 / total) : 0;
             Host.Invoke(e, "updateProgressGauge", TimeText(left, false, true), permille);
@@ -409,7 +409,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     void ReceiveByMerat()
     {
         if (Craft() is not { } craft) return;
-        long cost = MeratCost(craft.ReadyTime - ServerTime(), Model?.Tables?.Locale);
+        long cost = MeratCost(craft.ReadyTime - ServerTime(), Model?.Tables?.ServerLocale);
         bool paid = FeatureOn(MeratPriceFeature) ? HasRedMerat(cost) || HasMerat(cost) : HasMerat(cost);
         if (!paid) { Notice(0x35); return; }
         if (!Maid(out var npc, out var maid)) return;

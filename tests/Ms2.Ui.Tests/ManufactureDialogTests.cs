@@ -154,6 +154,24 @@ public class ManufactureDialogTests
         Assert.That(d.Sent, Is.EqualTo(new IOutPacket[] { new MaidCraftIdRequest(6, Uid) }));
     }
 
+    /// <summary>The price asked for is the one the server takes: with the Chinese files, played on servers for the Korean version, the
+    /// Korean price and not the Chinese script's sixfold one.</summary>
+    [Test]
+    [GameData]
+    public void OnRecieveByMeratAsksForTheServersPrice()
+    {
+        var d = new Dlg(Maid(MaidId()));
+        int recipe = tables.MaidRecipeGroup(MaidId())[d.FirstRow()].RecipeId;
+        var asked = new List<long>();
+        d.C.HasMerat = d.C.HasRedMerat = cost => { asked.Add(cost); return true; };
+        d.Book.Apply(new MaidCraftItemPacket.Set(1, new ManufactureRecord(0, Uid, recipe, Now, 3600, 3600)));
+        d.C.OnCallback("onRecieveByMerat", Array.Empty<object>());
+        Assert.That(asked, Is.EqualTo(new[] { 27L }));
+        Assert.That(d.Sent, Is.EqualTo(new IOutPacket[] { new MaidCraftIdRequest(7, Uid) }));
+        Assert.That(ManufactureDialogController.MeratCost(3600, "CN"), Is.EqualTo(157), "the Chinese script's");
+        Assert.That(tables.ServerLocale, Is.EqualTo(DataSets.Name == "gms2" ? "NA" : "KR"));
+    }
+
     /// <summary>The book's events: a record set or removed and a user maid change refill the status window, the list modes do
     /// not; mode 3 says whether the affinity level rose.</summary>
     [Test]

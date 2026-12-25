@@ -88,8 +88,9 @@ public sealed class PaybackTable
     public long StartTime => start;
 
     /// <summary>IsLocaleEnabled @0x14071bc00 (paybacktable.cpp:112): the China region with feature 0x43 (the red merat,
-    /// FUN_14036d650), where the share is paid back in red merat.</summary>
-    public bool IsLocaleEnabled { get; init; }
+    /// FUN_14036d650), where the share is paid back in red merat. DEPARTURE: false with the Chinese files too, as the servers they are
+    /// played on (<see cref="GameTables.ServerLocale"/>) pay merat.</summary>
+    public bool IsLocaleEnabled => false;
 
     /// <summary>GetLevelPercent @0x14071b4e0: (weight * 100) / total as a float.</summary>
     public float LevelPercent(LevelEntry e) => (float)unchecked(e.Weight * 100) / totalWeight;
