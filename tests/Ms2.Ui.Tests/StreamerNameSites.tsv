@@ -313,6 +313,7 @@ src/Ms2.Ui/Hud/PhoneMarketHost.cs	MarketField.Name	1	not a name: the field an it
 src/Ms2.Ui/Hud/PhoneMarketWindow.cs	MarketField.Name	3	not a name: the field an item is searched in
 src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " label" + (i > 0 ? " " + i : "")	-	game data
 src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " to"	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.Sheet.cs	sale.Name	-	game data
 src/Ms2.Ui/Hud/PhoneMarketWindow.Sheet.cs	sheet.Name	-	game data
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data

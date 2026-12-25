@@ -420,7 +420,9 @@ public partial class BlackMarketWindowTests
         r.W.PickDetails();
         r.W.PickField(MarketField.MaxLevel);
         r.W.Key(false);
-        Assert.That(r.W.Focused, Is.EqualTo(MarketField.EnchantMin), "the stats have none picked");
+        Assert.That(r.W.Focused, Is.EqualTo(MarketField.Least0), "a value may be typed before its stat is picked");
+        for (int i = 0; i < 3; i++) r.W.Key(false);
+        Assert.That(r.W.Focused, Is.EqualTo(MarketField.EnchantMin));
     }
 
     [Test, GameData]

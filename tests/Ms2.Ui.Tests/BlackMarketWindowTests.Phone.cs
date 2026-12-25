@@ -18,6 +18,7 @@ public partial class BlackMarketWindowTests
 
         public Rig OnPhone(PhoneScreen s, double text = 1)
         {
+            C.BeforeReplaced();
             C.Native = null;
             Phone = new PhoneMarketWindow(new PhoneKit(new PhoneMetrics(s, PhoneMarketWindow.LayoutWidth, text), new PhonePartsTests.Letters()), C) { Clock = () => clock };
             var host = new PhoneMarketHost(C, Phone);
@@ -48,7 +49,7 @@ public partial class BlackMarketWindowTests
             Pass(1200);
             Tap(Phone.Details, "search");
             Pass(1200);
-            Assert.That(Take().OfType<BlackMarketSearchRequest>().Count(), Is.EqualTo(1), $"one search; page {Phone.State.Page} loading {Phone.State.Loading} waiting {Phone.State.Waiting} says {string.Join(" ", Phone.Note.Parts.SelectMany(q => q.Texts).Select(t => t.Text))} popup {Phone.PopupName}");
+            Assert.That(Take().OfType<BlackMarketSearchRequest>().Count(), Is.EqualTo(1), "one search");
             Book.OnBlackMarket(new BlackMarketMessage.SearchResult(found));
             C.ReplyReceived(4);
             Phone.Settle();
@@ -82,11 +83,16 @@ public partial class BlackMarketWindowTests
         var main = r.Phone.Details.Find("main");
         var dearer = r.Product(1);
         dearer.UnitPrice = 5000;
+        r.Pass(1200);
+        r.Phone.State.PickSearch();
+        r.Pass(1200);
+        Assert.That(r.Take().OfType<BlackMarketSearchRequest>().Count(), Is.EqualTo(1), "searched again");
         r.Book.OnBlackMarket(new BlackMarketMessage.SearchResult(new[] { r.Product(2), dearer }));
         r.C.ReplyReceived(4);
         main.Tap();
         Assert.That((r.Boxes.Count, r.Sent.Count), Is.EqualTo((0, 0)), "the price is another one by now");
         r.Phone.Settle();
+        if (r.Phone.ChosenRow < 0) r.Tap(r.Phone.Goods, "listing 1");
         r.Tap(r.Phone.Details, "main");
         Assert.That(r.Boxes, Has.Count.EqualTo(1), "drawn anew, it asks");
     }
