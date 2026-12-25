@@ -216,8 +216,18 @@ public class EffectMaterialTests
         Assert.That(e.LightForm, Is.EqualTo(2));
         mat.Material = "MS2AlphaBoostMaterial";
         Assert.That(e.LightForm, Is.EqualTo(2));
+        foreach (var name in new[] { "MS2CharacterMaterial", "MS2CharacterSkinMaterial", "MS2CharacterHairMaterial", "MS2ChaosMaterial" })
+        {
+            mat.Material = name;
+            Assert.That(e.LightForm, Is.EqualTo(3), name);
+        }
+        mat.VertexColorFlags = 0;
+        Assert.That(e.LightForm, Is.EqualTo(0), "LIGHTING_E under a character material");
+        Assert.That(e.CharacterMaterial, "which keeps its ColorBoost");
+        mat.VertexColorFlags = 8;
         mat.Material = "NiStandardMaterial";
         Assert.That(e.LightForm, Is.EqualTo(1), "a non-MS2 name");
+        Assert.That(e.CharacterMaterial, Is.False);
         mat.VertexColorFlags = 0;
         Assert.That(e.LightForm, Is.EqualTo(0), "LIGHTING_E");
         Assert.That(EffectMesh.Light(0, true, 1, 0.5, 0.8, 0.3), Is.EqualTo((0.0, 0.0)));
@@ -225,13 +235,19 @@ public class EffectMaterialTests
         var (a2, d2) = EffectMesh.Light(2, true, 0.25, 0.5, 0.8, 0.3);
         Assert.That(a2, Is.EqualTo(0.5));
         Assert.That(d2, Is.EqualTo(0.2 + 0.3 * 0.75).Within(1e-12));
+        // the character light: turned away by 60 degrees it is still a sixteenth of the sun, and the light's ambient takes the rest
+        double i3 = EffectMesh.CharacterIntensity(-0.5, 0);
+        Assert.That(i3, Is.EqualTo(0.0625).Within(1e-12));
+        var (a3, d3) = EffectMesh.Light(3, true, i3, 0.5, 0.8, 0.3);
+        Assert.That(a3, Is.EqualTo(0.5));
+        Assert.That(d3, Is.EqualTo(0.8 * 0.0625 + 0.3 * 0.9375).Within(1e-12));
         Assert.That(EffectMesh.Light(1, false, 1, 0.5, 0.8, 0.3), Is.EqualTo((0.5, 0.0)), "no normals: the ambient light alone");
         Assert.That(EffectMesh.Light(1, true, -0.5, 0.5, 0.8, 0.3), Is.EqualTo((0.8, 0.0)), "facing away");
     }
 
     /// <summary>Every effect nif's blocks by light form, on both data sets: LIGHTING_E blocks take none, MS2 standard
-    /// materials (and the boost) MS2Light, the rest the default Light fragment. Counts the mesh blocks without normals (the
-    /// ambient light alone), the character-type names (half-Lambert, drawn as form 2) and the vertex-coloured blocks per form.</summary>
+    /// materials (and the boost) MS2Light, the character names their half-Lambert, the rest the default Light fragment. Counts the mesh blocks without normals (the
+    /// ambient light alone), the character-type names and the vertex-coloured blocks per form.</summary>
     [Test, GameData]
     public void EveryBlockTakesItsLightForm()
     {
@@ -251,13 +267,12 @@ public class EffectMaterialTests
             var items = sc.Meshes.Select(m => ("mesh", m)).Concat(sc.Systems.Select(s => ("system", s.Material)));
             foreach (var (kind, em) in items)
             {
-                int f = em.LightForm, want = em.LightingE ? 0 : ModelData.IsStandardMaterial(em.ActiveMaterial) ? 2 : 1;
+                int f = em.LightForm, want = em.LightingE ? 0 : ModelData.StandardMaterialType(em.ActiveMaterial) switch { > 0 => 3, 0 => 2, _ => 1 };
                 if (f != want) bad.Add($"{entry} {kind} {em.Mesh.Name}: form {f}, want {want}");
                 Add($"{kind} form {f}");
                 if (em.VertexColors.Any) Add($"{kind} form {f}, vertex colours");
                 if (kind == "mesh" && em.Mesh.Normals == null) Add($"mesh form {f}, no normals");
-                if (f == 2 && em.ActiveMaterial.Contains("Character", StringComparison.Ordinal) || f == 2 && em.ActiveMaterial.Contains("Chaos", StringComparison.Ordinal))
-                    Add($"{kind} {em.ActiveMaterial} (half-Lambert, open)");
+                if (f == 3) Add($"{kind} {em.ActiveMaterial}");
             }
         }
         TestContext.Out.WriteLine($"{DataSets.Var}: {nifs} nifs");
@@ -265,6 +280,7 @@ public class EffectMaterialTests
         Assert.That(nifs, Is.GreaterThan(1000));
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
         Assert.That(count.GetValueOrDefault("system form 1"), Is.GreaterThan(0));
+        Assert.That(count.GetValueOrDefault("mesh form 3"), Is.GreaterThan(1000));
     }
 
     const string Flamethrower = "ch/skill/heavygunner/eff_heavygunner_flamethrower_loop_01_a.nif";

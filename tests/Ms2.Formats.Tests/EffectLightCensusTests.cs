@@ -84,7 +84,7 @@ public class EffectLightCensusTests
         for (int c = 0; c < 3; c++)
         {
             double o = Old(em, lit[c], dif[c], amb[c], l.Ambient[c]);
-            double n = New(em, em.LightForm, normals, ndl, lit[c], dif[c], amb[c], l.Ambient[c], l.Sun[c], l.SunAmbient[c]);
+            double n = New(em, em.LightForm, normals, em.LightForm == EffectMesh.CharacterLight ? EffectMesh.CharacterIntensity(ndl, 0) : ndl, lit[c], dif[c], amb[c], l.Ambient[c], l.Sun[c], l.SunAmbient[c]);
             oldMax = Math.Max(oldMax, o); newMax = Math.Max(newMax, n);
             worst = Math.Max(worst, Math.Abs(n - o));
         }

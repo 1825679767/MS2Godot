@@ -396,7 +396,7 @@ public sealed class EffectMesh
     }
 
     /// <summary>How the field's lights shade the block: 0 not at all (LightingE: the emissive alone), 1 through Gamebryo's
-    /// "Light" fragment, 2 through MS2's "MS2Light".
+    /// "Light" fragment, 2 through MS2's "MS2Light", 3 (<see cref="CharacterLight"/>) through "MS2CharacterLight".
     /// The lights reach an effect: CEffectService attaches every light entity (FlatModel 0x2c4767f5: the field's ambient
     /// and directional lights) to each effect root it keeps (AttachEntityLight, effectservice.cpp:1780-1810), and a skill
     /// effect's EffectNode passes them down with useLighting, true by default (LightUnaffectedNode::UpdateEffectsDownward,
@@ -407,10 +407,18 @@ public sealed class EffectMesh
     /// 2, an MS2StandardMaterial of type 0 (MS2StandardMaterial and MS2AlphaBoostMaterial, MS2StandardMaterial::Init,
     /// ms2standardmaterial.cpp:1816-1850; HandleMS2Light :852-875): diffuseAccum += sun * N.L + its ambient colour * (1 - N.L),
     /// the ambient accumulator untouched (MS2Light, ms2materialnodelibrary.cpp:316-328).
-    /// Without normals the directional lights are dropped (NiStandardMaterial.cpp:668-673) and the ambient light alone stays.
-    /// STILL-OPEN: the character types (MS2CharacterMaterial and the Chaos names) use MS2CharacterLight's half-Lambert
-    /// (ms2materialnodelibrary.cpp:1084-1110) and are drawn here as 2; the field's point lights are not added.</summary>
-    public int LightForm => LightingE ? 0 : ModelData.IsStandardMaterial(ActiveMaterial) ? 2 : 1;
+    /// 3, the character types 1-3 (<see cref="CharacterMaterial"/>): MS2CharacterLight's half-Lambert and rim from the camera's
+    /// light direction (ms2materialnodelibrary.cpp:1084-1440), i = half-Lambert + rim in place of N.L in form 2's sum.
+    /// The field's point and spot lights come through the same fragments, each times its attenuation (the effect shader's LightDecl).
+    /// Without normals the directional lights are dropped (NiStandardMaterial.cpp:668-673) and the ambient light alone stays.</summary>
+    public int LightForm => LightingE ? 0 : CharacterMaterial ? CharacterLight : ModelData.IsStandardMaterial(ActiveMaterial) ? 2 : 1;
+
+    /// <summary>The light form of the character materials (<see cref="LightForm"/>).</summary>
+    public const int CharacterLight = 3;
+
+    /// <summary>The block draws with a character material (MS2CharacterMaterial, its Skin and Hair forms and the Chaos names,
+    /// <see cref="ModelData.StandardMaterialType"/> 1-3): the character light and ColorBoost (ms2standardmaterial.cpp:652-660).</summary>
+    public bool CharacterMaterial => ModelData.StandardMaterialType(ActiveMaterial) > 0;
 
     /// <summary>The light form a block of an effect part draws with: <paramref name="form"/> (<see cref="LightForm"/>) when the
     /// part's root passes the field lights down, 0 when its &lt;attachInfo useLighting&gt; is false (EffectPart.UseLighting):
@@ -419,7 +427,8 @@ public sealed class EffectMesh
     public static int PartLightForm(int form, bool useLighting) => useLighting ? form : 0;
 
     /// <summary>The ambient and diffuse accumulators of light form <paramref name="form"/> (<see cref="LightForm"/>) for one
-    /// channel: the field's ambient light, the directional light's colour and ambient colour, and ndl = max(0, N . -dir).
+    /// channel: the field's ambient light, the directional light's colour and ambient colour, and ndl = max(0, N . -dir), or for
+    /// form 3 the character light's intensity (<see cref="CharacterIntensity"/>) in its place, which can go above 1.
     /// The effect shader's light_vert is this, per vertex.</summary>
     public static (double Amb, double Dif) Light(int form, bool normals, double ndl, double ambient, double sun, double sunAmbient)
     {
@@ -428,6 +437,9 @@ public sealed class EffectMesh
         ndl = Math.Max(ndl, 0);
         return form == 1 ? (ambient + sunAmbient, sun * ndl) : (ambient, sun * ndl + sunAmbient * (1 - ndl));
     }
+
+    /// <summary>MS2CharacterLight's intensity: the half-Lambert of the raw N.L with the rim added (character_lit, light_char).</summary>
+    public static double CharacterIntensity(double ndl, double rim) => (0.5 * ndl + 0.5) * (0.5 * ndl + 0.5) + rim;
 }
 
 /// <summary>

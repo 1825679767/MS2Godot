@@ -26,7 +26,7 @@ public static class FieldLights
     /// <summary>Rows (vec4 globals) per light.</summary>
     const int Rows = 6;
     /// <summary>The light mask is a float instance uniform: 24 bits are exact.</summary>
-    const int MaxLights = 24;
+    internal const int MaxLights = 24;
     /// <summary>How many lamp and glowing object lights the path tracer gets (<see cref="NightLamps.Traced"/>): what its
     /// light buffer (<see cref="EffectGlow.TracerLights"/>) holds besides the sun and the <see cref="MaxLights"/> field and effect lights, so it never drops one of
     /// those, nor a lamp's light as the camera moves.</summary>
@@ -544,7 +544,7 @@ public static class FieldLights
         float dim = l.Dimmer * scale;
         bool ambient = l.Ambient[0] * dim != 0 || l.Ambient[1] * dim != 0 || l.Ambient[2] * dim != 0;
         const int w = MaxLights;
-        Put(data, w, i, 0, pos.X, pos.Y, pos.Z, (l.Spot ? 1 : 0) + (ambient ? 2 : 0));
+        Put(data, w, i, 0, pos.X, pos.Y, pos.Z, (l.Spot ? 1 : 0) + (ambient ? 2 : 0) + (l.Night ? 4 : 0));
         FieldLightSet.PutColourRows(data, w, i, l, scale);
         Put(data, w, i, 4, dir.X, dir.Y, dir.Z, l.OuterCos);
         Put(data, w, i, 5, l.InnerCos, l.Exponent, 0, 0);
