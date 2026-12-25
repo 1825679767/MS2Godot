@@ -53,11 +53,5 @@ public sealed class CreateTables
     public int SubJob1(int jobGroup) => jobTable.GetSubJob1(jobGroup);
 
     /// <summary>The xblock name of a map id (table/fielddata.xml, its selected environment).</summary>
-    public string XBlockOf(int mapId)
-    {
-        var x = packs.Exists("Xml", "table/fielddata.xml") ? Xml("table/fielddata.xml") : Ms2.Formats.World.FieldData.Document(packs);
-        var fd = x?.Root.Elements("fieldData").FirstOrDefault(e => (int?)e.Attribute("id") == mapId);
-        var env = Ms2.Formats.World.FieldData.SelectedEnvironment(packs, fd);
-        return (string)env?.Element("xblock")?.Attribute("name");
-    }
+    public string XBlockOf(int mapId) => Ms2.Formats.World.FieldData.XBlockOf(packs, mapId);
 }

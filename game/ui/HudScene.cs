@@ -179,7 +179,6 @@ public partial class HudScene : Node, IUiStageHost
         var dataDir = Settings.DataDir;
         if (string.IsNullOrEmpty(dataDir)) { GD.PushError("Set MS2_DATA (the client's Data folder), or fill in local.cfg."); GetTree().Quit(2); return; }
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
-        DataCache.BuildTablesOnce(assets.Packs);   // before the first table is read; nothing after a setup step or a start through the login
         PrepareBuffArt();
         PrepareTargetBarArt();
         PrepareKillCastArt();
@@ -3998,7 +3997,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The session's quest tables (<see cref="questTable"/>), read once for every dialog that asks (the quest log, the
     /// achievements, mail, fame, mastery, the fishing book, the side popups): the ones the npc dialogs read
-    /// (<see cref="TextTables.Quests"/>), from the per-install cache, so the first of them to open does not parse the quest XML.
+    /// (<see cref="TextTables.Quests"/>), read by the field load's worker, so the first of them to open does not read the quest files.
     /// The scene keeps the ones it took: a language change shows from the next scene, and this one is whole until it goes.
     /// </summary>
     QuestTable SessionQuestTable() => questTable ??= TextTables.Quests.Get(assets.Packs, assets.Language);
@@ -4019,7 +4018,7 @@ public partial class HudScene : Node, IUiStageHost
             SessionQuestTable();
             perf?.Step("quest-table");
             perf?.Done();
-            fieldCodes ??= QuestTable.FieldCodes(assets.Packs, FieldData.Document(assets.Packs));   // the session's parsed table
+            fieldCodes ??= QuestTable.FieldCodes(assets.Packs);
             var live = Ms2Godot.Net.LiveSession.Instance;
             IQuestState state = questFixture ? new QuestShotState(questTable, data.Player.Level)
                 : live?.GameSession != null

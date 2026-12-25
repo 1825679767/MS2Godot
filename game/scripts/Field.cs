@@ -17,7 +17,7 @@ namespace Ms2Godot;
 /// </summary>
 public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFollow, Ms2.Ui.ILocalCameraTarget, ITargetCameraView, Ms2.Ui.Hud.IFieldLights, Ms2.Ui.Hud.IFieldScene
 {
-    /// <summary>The field a session opens in when nothing names another (Tria): the setup step builds its navmesh.</summary>
+    /// <summary>The field a session opens in when nothing names another (Tria).</summary>
     public const string StartField = "02000001_tw_tria";
 
     /// <summary>The scene-tree group every field joins, so the HUD finds it without walking the tree.</summary>
@@ -272,7 +272,6 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         GlowPass.Wanted = TestHooks.Env(Hook.NOGLOW) != "1";   // glow twins are built only for a field with the glow pass
         var sw = System.Diagnostics.Stopwatch.StartNew();
         packs = PackSet.Shared(data);
-        DataCache.BuildTablesOnce(packs);   // before the first table is read; nothing after a setup step or the game scene's own call
         // --field takes an xblock name or a map id; a map id gives the xblock of that map's own fielddata entry (its <xblock name>,
         // which is not the id: map 52000065 is xblock "52000065_QD")
         if (fieldArg && int.TryParse(fieldName, out int fieldId))
@@ -296,10 +295,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             _ = UiCode.RootPath;
             var loadTask = System.Threading.Tasks.Task.Run(() =>
             {
-                var a = AssetIndex.For(packs);
                 var f = new FlatLibrary(packs);
                 var m = FieldMap.Load(packs, f, fieldName);
-                return (a, f, m);
+                return (AssetIndex.For(packs), f, m);   // last: a session's first field reads the catalog beside this (the prefetch above)
             });
             _ = loadTask.ContinueWith(static t => _ = t.Exception, System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
             while (!loadTask.IsCompleted) await NextFrame();
@@ -312,9 +310,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             await Budget();
             map = FieldMap.Load(packs, flats, fieldName);
         }
-        // the navmesh (F9 / --nav: its overlay) loads on a worker thread beside the build: a first visit builds it, seconds of
-        // CPU and hundreds of MB of allocations, so the loading screen waits for it (below) rather than the play's first seconds
-        var nav = NavDebug.Start(this, packs, assets, spec, flats, fieldName, navOn);
+        NavDebug.Start(this, packs, assets, spec, flats, fieldName, navOn);
         SpawnPoints = new FieldSpawnPoints(map.Entities);
         Bushes.Fill(map.Entities);
         long tMap = sw.ElapsedMilliseconds;
@@ -435,15 +431,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         bool offlineContents = SpawnsLocalPlayer && !Net.LiveSession.Active;
         await contents.PrepareAsync(map, fieldName, player, offlineContents, staged ? Budget : null,
             (c, t) => ReportScaledProgress(Ms2.Ui.LoadingProgressController.ContentsProgress(c, t)));
-        // the navmesh's load ends under the loading screen (only there: a field built in one frame does not wait for it)
-        if (staged)
-        {
-            long waitFrom = sw.ElapsedMilliseconds;
-            while (!nav.Loaded) await NextFrame();
-            var how = nav.Failure is { } failure ? $"failed after {nav.LoadMs:0} ms ({failure})" : $"loaded in {nav.LoadMs:0} ms";
-            GD.Print($"MS2Godot navmesh {fieldName}: {how}, the loading screen waited {sw.ElapsedMilliseconds - waitFrom} ms for it");
-            UiCode.CompactUnderCover(fieldName);   // the build's last step, under the loading screen (its settle frames follow, still covered)
-        }
+        if (staged) UiCode.CompactUnderCover(fieldName);   // the build's last step, under the loading screen (its settle frames follow, still covered)
         // From here to the end of the load, one frame: FieldContents.FinishStart adopts the loading screen into the field,
         // so no frame is drawn between it and Loaded. The field is enabled again first, as it was throughout the one-frame
         // build: its colliders are back in the physics space for what follows (the camera's near-plane test in its first placement).
@@ -460,7 +448,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // the own PC's idle bore effects, listed for the own preload before the own sounds are queued
         await ListOwnBoreEffects();
         BuildOwnBoreClips();
-        StartFieldSoundsAndQuest(builder, map, fieldName, nav, questNpc);
+        StartFieldSoundsAndQuest(builder, map, fieldName, questNpc);
         EndLoad();
     }
 
@@ -651,7 +639,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     }
 
     /// <summary>LoadField: the npc and step sounds, the own player's last hooks and the quest guide.</summary>
-    void StartFieldSoundsAndQuest(ModelBuilder builder, FieldMap map, string fieldName, NavDebug nav, int questNpc)
+    void StartFieldSoundsAndQuest(ModelBuilder builder, FieldMap map, string fieldName, int questNpc)
     {
         // the sounds of the field's npcs' effects (their spawn, hit, dead and skill effects, EffectPreload.NpcFiles), decoded
         // ahead on the pool threads so an npc's first cast, hit or death does not decode its sound in that frame; the files are
@@ -690,7 +678,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         if (player != null)
         {
-            player.ValidPosition = nav.ValidPosition;
+            player.ValidPosition = p => World.FieldFloor.Near(GetWorld3D().DirectSpaceState, new Vector3(p.X, p.Z, -p.Y));
             AddChild(new World.VoidFallFadeLayer(player));   // the void fall fade option's dip (off = the client's cut)
         }
         if (SpawnsLocalPlayer) Quest = World.QuestGuide.Start(this, packs, builder, map, player, hdrFieldId(fieldName), questNpc);   // --quest-npc ID: the quest guide beam

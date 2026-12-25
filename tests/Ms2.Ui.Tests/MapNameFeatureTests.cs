@@ -28,8 +28,8 @@ public class MapNameFeatureTests
         var rows = new List<(string, string, bool)>();
         foreach (var entry in packs.List("Xml").Where(n => files.IsMatch(n)))
             foreach (var r in Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))
-                if (r.GetAttribute("id") is { } id)
-                    rows.Add((id, r.GetAttribute(attr), FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")));
+                if (r["id"] is { } id)
+                    rows.Add((id, r[attr], FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "")));
         return rows;
     }
 
@@ -93,8 +93,8 @@ public class MapNameFeatureTests
         var path = Ms2.Formats.Pack.TablePath.Resolve(packs, "string.xml");
         Assert.That(path, Is.Not.Null);
         var tables = Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", path), "key")
-            .Where(k => k.GetAttribute("name") != null && FeatureElements.IsAvailable(packs, k.GetAttribute("locale") ?? "", k.GetAttribute("feature") ?? ""))
-            .Select(k => k.GetAttribute("name")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Where(k => k["name"] != null && FeatureElements.IsAvailable(packs, k["locale"] ?? "", k["feature"] ?? ""))
+            .Select(k => k["name"]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         int checkedTables = 0, droppedIds = 0, totalIds = 0;
         foreach (var name in tables)
         {

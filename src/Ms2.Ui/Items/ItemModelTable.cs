@@ -1,10 +1,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Numerics;
-using System.Xml.Linq;
-using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
-using Ms2.Formats.World;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Items;
 
@@ -134,18 +132,18 @@ public sealed class ItemModelTable
     }
 
     /// <summary>ItemModelHead::Load (@0x140546a90, itemdatastruct.cpp:930-950) of a &lt;customize&gt; element (none: no dye).</summary>
-    public static Model HeadOf(XElement customize, IReadOnlyList<int> slotTypes)
+    public static Model HeadOf(TableXml.Node customize, IReadOnlyList<int> slotTypes)
     {
         bool color = false, scale = false, rotation = false, translation = false, capAttach = false; int palette = 0;
         var ids = new List<int>();
         IReadOnlyList<int> delays = Array.Empty<int>();
-        if (customize != null)
+        if (customize.Exists)
         {
             ItemData.Bool(customize, "color", ref color);
             ItemData.Bool(customize, "scale", ref scale);
             ItemData.Bool(customize, "rotation", ref rotation);
             ItemData.Bool(customize, "translation", ref translation);
-            capAttach = (string)customize.Attribute("capAttach") == "1" || (string)customize.Element("CP")?.Attribute("attach") == "1";
+            capAttach = customize["capAttach"] == "1" || customize.Element("CP")["attach"] == "1";
             // GMS2 presets spell the transform flags per part instead: <customize><HR scale pony/>, <FD scale rotation translation/>
             // or <CP scale xrotation yrotation zrotation/></customize>; no KMS model has those children. The model's own part
             // counts (its first slot; a cap without slots, as before), so a hair's flags are the ones its KMS row carries on the
@@ -154,10 +152,10 @@ public sealed class ItemModelTable
             var kind = slotTypes.Count > 0 ? ItemCustomizeModel.KindOf(SlotName(slotTypes[0])) : ItemCustomizeModel.Kind.Cap;
             var part = ItemCustomizeModel.Flags(customize, kind);
             scale |= part.Scale; rotation |= part.Rotation; translation |= part.Translation;
-            palette = ItemData.Atoi((string)customize.Attribute("colorPalette") ?? "0");
-            ids = ((string)customize.Attribute("defaultColorIndex") ?? "-1").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            palette = ItemData.Atoi(customize["colorPalette"] ?? "0");
+            ids = (customize["defaultColorIndex"] ?? "-1").Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(ItemData.Atoi).ToList();
-            string delayAttr = (string)customize.Attribute("colorDelay");
+            string delayAttr = customize["colorDelay"];
             if (!string.IsNullOrEmpty(delayAttr))
             {
                 var parsed = delayAttr.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(ItemData.Atoi).ToArray();
@@ -185,160 +183,49 @@ public sealed class ItemModelTable
             : m;
     }
 
-    readonly PackSet packs;
-    // Read from every thread that asks (GameTables.Shared hands one table to every window and to the field's prefetch): a lookup
-    // is lock-free on a ConcurrentDictionary, a miss fills under one lock (re-checked inside, so a file is parsed once) and a
-    // filled per-file table is built whole before it is published and read only after.
-    readonly object fill = new();
-    readonly ConcurrentDictionary<int, Dictionary<int, Model>> files = new();
-    readonly ConcurrentDictionary<int, Dictionary<int, IReadOnlyList<Asset>>> assetFiles = new();
-    // GMS2 (no itemmodel/<file>.xml): one itempreset file per preset asked for (PerFileTable.ItemModel), kept per preset
-    readonly ConcurrentDictionary<int, bool> kmsFiles = new();
-    readonly ConcurrentDictionary<int, Model> presetModels = new();
-    readonly ConcurrentDictionary<int, IReadOnlyList<Asset>> presetAssets = new();
-    // the item controllers (ItemCustomizeModel), by preset; filled the same way, a KMS file's rows parsed once
-    readonly ConcurrentDictionary<int, Dictionary<int, ItemCustomizeModel>> customizeFiles = new();
-    readonly ConcurrentDictionary<int, ItemCustomizeModel> presetCustomizes = new();
-
-    bool KmsFile(int file)
-    {
-        if (kmsFiles.TryGetValue(file, out var has)) return has;
-        lock (fill) return kmsFiles.GetOrAdd(file, f => packs.Exists("Xml", $"itemmodel/{f}.xml"));
-    }
+    readonly ItemFiles files;
+    // Read from every thread that asks (GameTables.Shared hands one table to every window and to the field's prefetch): what a
+    // preset's row says is made at the first question about it, from the row itself (<see cref="ItemFiles.ModelRow"/>)
+    readonly ConcurrentDictionary<int, Model> models = new();
+    readonly ConcurrentDictionary<int, IReadOnlyList<Asset>> assets = new();
+    readonly ConcurrentDictionary<int, ItemCustomizeModel> customizes = new();
 
     public static readonly ItemModelTable Empty = new(null);
 
-    public ItemModelTable(PackSet packs) { this.packs = packs; }
+    public ItemModelTable(PackSet packs) { files = packs == null ? null : ItemFiles.Of(packs); }
+
+    TableXml.Node Row(int preset) => files?.ModelRow(preset) ?? default;
 
     /// <summary>GetModel: the model of a preset, null when none.</summary>
-    public Model Get(int preset)
-    {
-        int file = (int)((uint)preset / 100000);                                   // ItemModelData::FUN_14054aec0
-        if (packs != null && !KmsFile(file))
-        {
-            if (presetModels.TryGetValue(preset, out var pm)) return pm;
-            lock (fill)
-                return presetModels.GetOrAdd(preset, p => PerFileTable.ItemModel(packs, (uint)p) is { } row ? ModelOf(row) : null);
-        }
-        if (!files.TryGetValue(file, out var models))
-            lock (fill) models = files.GetOrAdd(file, CachedModels);
-        return models.TryGetValue(preset, out var m) ? m : null;
-    }
+    public Model Get(int preset) => models.TryGetValue(preset, out var m) ? m
+        : models.GetOrAdd(preset, Row(preset) is { Exists: true } row ? ModelOf(row) : null);
 
     /// <summary>The &lt;asset&gt; entries of <paramref name="preset"/> across its &lt;slots&gt;, empty when unknown.</summary>
-    public IReadOnlyList<Asset> GetAssets(int preset)
-    {
-        int file = (int)((uint)preset / 100000);
-        if (packs != null && !KmsFile(file))
-        {
-            if (presetAssets.TryGetValue(preset, out var pa)) return pa;
-            lock (fill)
-                return presetAssets.GetOrAdd(preset, p => PerFileTable.ItemModel(packs, (uint)p) is { } row ? ParseAssets(row) : Array.Empty<Asset>());
-        }
-        if (!assetFiles.TryGetValue(file, out var byId))
-            lock (fill) byId = assetFiles.GetOrAdd(file, LoadAssets);
-        return byId.TryGetValue(preset, out var list) ? list : Array.Empty<Asset>();
-    }
+    public IReadOnlyList<Asset> GetAssets(int preset) => assets.TryGetValue(preset, out var a) ? a : assets.GetOrAdd(preset, ParseAssets(Row(preset)));
 
     /// <summary>The item controller of a preset's model (<see cref="ItemCustomizeModel.Read"/>), <see cref="ItemCustomizeModel.None"/>
     /// when unknown.</summary>
-    public ItemCustomizeModel GetCustomize(int preset)
-    {
-        int file = (int)((uint)preset / 100000);
-        if (packs != null && !KmsFile(file))
-        {
-            if (presetCustomizes.TryGetValue(preset, out var pc)) return pc;
-            lock (fill)
-                return presetCustomizes.GetOrAdd(preset, p => ItemCustomizeModel.Read(PerFileTable.ItemModel(packs, (uint)p)));
-        }
-        if (!customizeFiles.TryGetValue(file, out var byId))
-            lock (fill) byId = customizeFiles.GetOrAdd(file, LoadCustomizes);
-        return byId.TryGetValue(preset, out var c) ? c : ItemCustomizeModel.None;
-    }
+    public ItemCustomizeModel GetCustomize(int preset) =>
+        customizes.TryGetValue(preset, out var c) ? c : customizes.GetOrAdd(preset, ItemCustomizeModel.Read(Row(preset)));
 
     /// <summary>The item controller of an item's model preset; <see cref="ItemCustomizeModel.None"/> without one.</summary>
     public ItemCustomizeModel CustomizeFor(ItemData d) => d == null || d.ItemPreset == 0 ? ItemCustomizeModel.None : GetCustomize(d.ItemPreset);
 
-    Dictionary<int, ItemCustomizeModel> LoadCustomizes(int file)
-    {
-        var byId = new Dictionary<int, ItemCustomizeModel>();
-        string path = $"itemmodel/{file}.xml";
-        if (packs == null) return byId;
-        var doc = PerFileTable.Choose(packs.Exists("Xml", path), () => GameStrings.Parse(packs.Read("Xml", path)), () => PerFileTable.ItemModels(packs, file));
-        if (doc == null) return byId;
-        foreach (var e in doc.Root.Elements("ItemModel"))
-            byId[ItemData.Atoi((string)e.Attribute("id") ?? "0")] = ItemCustomizeModel.Read(e);
-        return byId;
-    }
-
-    /// <summary>The cache piece of itemmodel/&lt;file&gt;.xml's models.</summary>
-    internal static string Piece(int file) => $"itemmodel-{file:000}";
-
-    // a file's models from the install's cache: a tooltip asks one model of a file that holds hundreds
-    Dictionary<int, Model> CachedModels(int file) => packs == null ? new()
-        : CacheStore.Load(packs, Piece(file), LobbyFeatures.Stamp(packs), Code, () => Load(file), _ => { });
-
-    static string Code => CacheStore.Build(typeof(ItemModelTable).Assembly, typeof(PackSet).Assembly);
-
-    /// <summary>Writes the store's file of each itemmodel/&lt;n&gt;.xml's models that is missing (the setup step); true when any
-    /// was written. The GMS2 data has a file per preset (<see cref="PerFileTable.ItemModel"/>) and gets none.</summary>
-    public static bool BuildCache(PackSet packs, CacheStore store)
-    {
-        var t = new ItemModelTable(packs);
-        bool built = false;
-        foreach (var name in packs.List("Xml"))
-        {
-            if (!name.StartsWith("itemmodel/", StringComparison.Ordinal) || !name.EndsWith(".xml", StringComparison.Ordinal)) continue;
-            if (!int.TryParse(name.AsSpan("itemmodel/".Length, name.Length - "itemmodel/".Length - 4), NumberStyles.None,
-                    CultureInfo.InvariantCulture, out int file)) continue;
-            built |= store.Ensure(Piece(file), LobbyFeatures.Stamp(packs), Code, () => t.Load(file));
-        }
-        return built;
-    }
-
-    Dictionary<int, Model> Load(int file)
-    {
-        var models = new Dictionary<int, Model>();
-        string path = $"itemmodel/{file}.xml";
-        if (packs == null) return models;
-        var doc = PerFileTable.Choose(packs.Exists("Xml", path), () => GameStrings.Parse(packs.Read("Xml", path)), () => PerFileTable.ItemModels(packs, file));    // GMS2: itempreset/
-        if (doc == null) return models;
-        foreach (var e in doc.Root.Elements("ItemModel"))
-            models[ItemData.Atoi((string)e.Attribute("id") ?? "0")] = ModelOf(e);
-        return models;
-    }
-
     /// <summary>The model of an &lt;ItemModel&gt; row.</summary>
-    internal static Model ModelOf(XElement e)
+    internal static Model ModelOf(TableXml.Node e)
     {
-        var slots = e.Element("slots")?.Elements("slot").Select(x => x.Attribute("name") is { } n ? SlotType(n.Value) : 0).ToList()
-            ?? new List<int>();
+        var slots = new List<int>();
+        foreach (var slot in e.Element("slots").Elements("slot")) slots.Add(SlotType(slot["name"]));
         return HeadOf(e.Element("customize"), slots);
     }
 
-    Dictionary<int, IReadOnlyList<Asset>> LoadAssets(int file)
-    {
-        var byId = new Dictionary<int, IReadOnlyList<Asset>>();
-        string path = $"itemmodel/{file}.xml";
-        if (packs == null) return byId;
-        var doc = PerFileTable.Choose(packs.Exists("Xml", path), () => GameStrings.Parse(packs.Read("Xml", path)), () => PerFileTable.ItemModels(packs, file));
-        if (doc == null) return byId;
-        foreach (var e in doc.Root.Elements("ItemModel"))
-        {
-            int id = ItemData.Atoi((string)e.Attribute("id") ?? "0");
-            byId[id] = ParseAssets(e);
-        }
-        return byId;
-    }
-
     /// <summary>Parses all &lt;slots&gt;&lt;slot&gt;&lt;asset&gt; elements of an &lt;ItemModel&gt; (ModelGroup::Load @0x140544cf0, ModelPart::Load @0x140543ca0).</summary>
-    public static IReadOnlyList<Asset> ParseAssets(XElement itemModel)
+    public static IReadOnlyList<Asset> ParseAssets(TableXml.Node itemModel)
     {
         var list = new List<Asset>();
-        if (itemModel?.Element("slots") is not { } slots) return list;
-        foreach (var slot in slots.Elements("slot"))
+        foreach (var slot in itemModel.Element("slots").Elements("slot"))
         {
-            string slotName = (string)slot.Attribute("name") ?? "";
+            string slotName = slot["name"] ?? "";
             int slotType = SlotType(slotName);
             foreach (var asset in slot.Elements("asset"))
                 list.Add(ParseAsset(slotType, slotName, asset));
@@ -347,14 +234,14 @@ public sealed class ItemModelTable
     }
 
     /// <summary>ModelPart::Load (@0x140543ca0, commonfiles/itemdatastruct.cpp:287-412) and ItemDummyInfo::Load (@0x140314350, commonfiles/dungeonmatch.cpp:36-46).</summary>
-    public static Asset ParseAsset(int slotType, string slotName, XElement asset)
+    public static Asset ParseAsset(int slotType, string slotName, TableXml.Node asset)
     {
-        string name = (string)asset.Attribute("name") ?? "";
-        string selfNode = (string)asset.Attribute("selfnode") ?? "";
-        string targetNode = (string)asset.Attribute("targetnode") ?? "";
-        string attachNode = (string)asset.Attribute("attachnode") ?? "";
-        int gender = asset.Attribute("gender") is { } ga ? ItemData.Atoi(ga.Value) : 2;
-        int weapon = asset.Attribute("weapon") is { } wa ? ItemData.Atoi(wa.Value) : 0;
+        string name = asset["name"] ?? "";
+        string selfNode = asset["selfnode"] ?? "";
+        string targetNode = asset["targetnode"] ?? "";
+        string attachNode = asset["attachnode"] ?? "";
+        int gender = asset["gender"] is { } ga ? ItemData.Atoi(ga) : 2;
+        int weapon = asset["weapon"] is { } wa ? ItemData.Atoi(wa) : 0;
         bool replace = false, pony = false;
         ItemData.Bool(asset, "replace", ref replace);
         ItemData.Bool(asset, "pony", ref pony);
@@ -362,14 +249,14 @@ public sealed class ItemModelTable
         var female = new List<Dummy>();
         foreach (var d in asset.Elements("dummy"))
         {
-            int dg = d.Attribute("gender") is { } dga ? ItemData.Atoi(dga.Value) : 2;
+            int dg = d["gender"] is { } dga ? ItemData.Atoi(dga) : 2;
             if (dg is < 0 or > 2) continue;
-            string seq = (string)d.Attribute("sequence") ?? "";
-            string dt = (string)d.Attribute("targetnode") ?? "";
+            string seq = d["sequence"] ?? "";
+            string dt = d["targetnode"] ?? "";
             if (dt.Length == 0) dt = targetNode;     // itemdatastruct.cpp:393-394: if (kEntry.targetnode.IsEmpty()) kEntry.targetnode = name10
-            var rot = ParseVec3((string)d.Attribute("rotation"));
-            var pos = ParseVec3((string)d.Attribute("translation"));
-            float step = d.Attribute("step") is { } sa && float.TryParse(sa.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var sf) ? sf : 0.0003f;
+            var rot = ParseVec3(d["rotation"]);
+            var pos = ParseVec3(d["translation"]);
+            float step = d["step"] is { } sa && float.TryParse(sa, NumberStyles.Float, CultureInfo.InvariantCulture, out var sf) ? sf : 0.0003f;
             bool worldMode = false, worldLerp = false;
             ItemData.Bool(d, "worldmode", ref worldMode);
             ItemData.Bool(d, "worldlerp", ref worldLerp);

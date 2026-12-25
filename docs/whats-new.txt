@@ -4,6 +4,10 @@
 # Newest version first. A version begins with its date, a second one of the same day has a number behind it: [2026-12-24.2]
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
+[2026-12-25.4]
+en: The first start no longer spends a long time preparing the game's tables: they are read from your game files when needed. Maps need no preparation either.
+ko: \uCCAB \uC2E4\uD589 \uB54C \uAC8C\uC784 \uB370\uC774\uD130\uB97C \uC624\uB798 \uC900\uBE44\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uD544\uC694\uD55C \uB0B4\uC6A9\uC740 \uAC8C\uC784 \uD30C\uC77C\uC5D0\uC11C \uBC14\uB85C \uC77D\uC73C\uBA70, \uB9F5\uB3C4 \uB530\uB85C \uC900\uBE44\uD560 \uD544\uC694\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.
+
 [2026-12-25.3]
 en: When a trade starts, an open shop, Meret Market or bank window closes.
 ko: \uAC70\uB798\uAC00 \uC2DC\uC791\uB418\uBA74 \uC5F4\uB824 \uC788\uB358 \uC0C1\uC810, \uBA54\uB7FF \uB9C8\uCF13, \uCC3D\uACE0 \uCC3D\uC774 \uB2EB\uD799\uB2C8\uB2E4.

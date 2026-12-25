@@ -66,7 +66,7 @@ public class RcG12MapPropertiesTests
             var f = FieldData.FromEntry(packs, fd);
             if (f == null) continue;
             fields++;
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             var prop = env.Element("property") ?? fd.Element("property");
             var drop = env.Element("drop");
             var cash = env.Element("cashCall");

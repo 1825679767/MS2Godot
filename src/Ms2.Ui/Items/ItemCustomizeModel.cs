@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Numerics;
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 using Ms2.Net.Packets;
 
 namespace Ms2.Ui.Items;
@@ -72,22 +72,22 @@ public sealed class ItemCustomizeModel
     public Range RangeAt(int i) => i >= 0 && i < Ranges.Count ? Ranges[i] : new Range(0, 1, false);
 
     /// <summary>The controller of an &lt;ItemModel&gt; row (no &lt;customize&gt;: nothing editable); <see cref="None"/> without a slot.</summary>
-    public static ItemCustomizeModel Read(XElement model)
+    public static ItemCustomizeModel Read(TableXml.Node model)
     {
-        var cust = model?.Element("customize");
-        var slot = model?.Element("slots")?.Element("slot");
-        if (slot == null) return None;
-        var type = KindOf((string)slot.Attribute("name"));
-        var ranges = slot.Elements("scale")
-            .Select(s => new Range(F(s, "min", 0), F(s, "max", 1), (string)s.Attribute("reverse") == "1", Floats((string)s.Attribute("value")))).ToList();
+        var cust = model.Element("customize");
+        var slot = model.Element("slots").Element("slot");
+        if (!slot.Exists) return None;
+        var type = KindOf(slot["name"]);
+        var ranges = slot.Elements("scale").ToList()
+            .Select(s => new Range(F(s, "min", 0), F(s, "max", 1), s["reverse"] == "1", Floats(s["value"]))).ToList();
         var assets = slot.Elements("asset").ToList();
         bool morph = false;
         var pony = new List<IReadOnlyList<Preset>>();
         var ponies = new List<PonyPart>();
         if (type == Kind.Hair)
         {
-            morph = assets.Count > 0 && ((string)assets[^1].Attribute("replace") ?? "0") != "0";
-            foreach (var a in assets.Where(a => (string)a.Attribute("pony") == "1"))
+            morph = assets.Count > 0 && (assets[^1]["replace"] ?? "0") != "0";
+            foreach (var a in assets.Where(a => a["pony"] == "1"))
             {
                 pony.Add(Presets(a));
                 ponies.Add(new PonyPart((int)F(a, "zalign", 0), (int)F(a, "placeable", 0), pony[^1].Count));
@@ -103,7 +103,7 @@ public sealed class ItemCustomizeModel
             Morph = morph, Ranges = ranges, Positions = positions, PonyCustoms = pony, Ponies = ponies,
             CapCustoms = cap ? Presets(assets[0]) : new List<Preset>(), CapPoints = cap ? Points(assets[0]) : new List<Vector3>(),
             TurnMin = turnMin, TurnMax = turnMax,
-            CapAttach = type == Kind.Cap && ((string)cust?.Attribute("capAttach") == "1" || (string)cust?.Element("CP")?.Attribute("attach") == "1"),
+            CapAttach = type == Kind.Cap && (cust["capAttach"] == "1" || cust.Element("CP")["attach"] == "1"),
         };
     }
 
@@ -117,17 +117,17 @@ public sealed class ItemCustomizeModel
     /// the 465 hair and decal items and the 1362 caps both data sets have, those give the same flags as the KMS element's
     /// attributes. ItemModelTable.HeadOf and the character creation's reader take theirs from here too.
     /// </summary>
-    public static (bool Scale, bool Rotation, bool Translation) Flags(XElement cust, Kind type)
+    public static (bool Scale, bool Rotation, bool Translation) Flags(TableXml.Node cust, Kind type)
     {
-        if (cust == null) return default;
-        static bool On(XElement e, string a) => (string)e?.Attribute(a) == "1";
-        if (cust.Attribute("scale") != null || cust.Attribute("rotation") != null || cust.Attribute("translation") != null)
+        if (!cust.Exists) return default;
+        static bool On(TableXml.Node e, string a) => e[a] == "1";
+        if (cust.Has("scale") || cust.Has("rotation") || cust.Has("translation"))
             return (On(cust, "scale"), On(cust, "rotation"), On(cust, "translation"));
         return type switch
         {
-            Kind.Hair when cust.Element("HR") is { } hr => (On(hr, "scale"), false, On(hr, "pony")),
-            Kind.Decal when cust.Element("FD") is { } fd => (On(fd, "scale"), On(fd, "rotation"), On(fd, "translation")),
-            Kind.Cap when cust.Element("CP") is { } cp => (On(cp, "scale"), On(cp, "xrotation") || On(cp, "yrotation") || On(cp, "zrotation"), false),
+            Kind.Hair when cust.Element("HR") is { Exists: true } hr => (On(hr, "scale"), false, On(hr, "pony")),
+            Kind.Decal when cust.Element("FD") is { Exists: true } fd => (On(fd, "scale"), On(fd, "rotation"), On(fd, "translation")),
+            Kind.Cap when cust.Element("CP") is { Exists: true } cp => (On(cp, "scale"), On(cp, "xrotation") || On(cp, "yrotation") || On(cp, "zrotation"), false),
             _ => default,
         };
     }
@@ -300,18 +300,18 @@ public sealed class ItemCustomizeModel
         return true;
     }
 
-    static List<Preset> Presets(XElement parent) => parent == null ? new() : parent.Elements("custom")
-        .Select(e => new Preset((string)e.Attribute("icon") ?? "", V((string)e.Attribute("position")), V((string)e.Attribute("rotation")))).ToList();
+    static List<Preset> Presets(TableXml.Node parent) => parent.Elements("custom").ToList()
+        .Select(e => new Preset(e["icon"] ?? "", V(e["position"]), V(e["rotation"]))).ToList();
 
     // ModelPart::Load's points: each &lt;userrotation axis="x|y|z" default="a,b,.."&gt; resizes the list to its count and sets that axis
-    static List<Vector3> Points(XElement asset)
+    static List<Vector3> Points(TableXml.Node asset)
     {
         var pts = new List<Vector3>();
         foreach (var r in asset.Elements("userrotation"))
         {
-            int axis = ((string)r.Attribute("axis") ?? "").ToLowerInvariant() switch { "x" => 0, "y" => 1, "z" => 2, _ => -1 };
+            int axis = (r["axis"] ?? "").ToLowerInvariant() switch { "x" => 0, "y" => 1, "z" => 2, _ => -1 };
             if (axis < 0) continue;
-            var v = Floats((string)r.Attribute("default"));
+            var v = Floats(r["default"]);
             if (pts.Count > v.Length) pts.RemoveRange(v.Length, pts.Count - v.Length);
             while (pts.Count < v.Length) pts.Add(Vector3.Zero);
             for (int i = 0; i < v.Length; i++)
@@ -324,13 +324,13 @@ public sealed class ItemCustomizeModel
         return pts;
     }
 
-    static (Vector3 Min, Vector3 Max) Limits(XElement asset)
+    static (Vector3 Min, Vector3 Max) Limits(TableXml.Node asset)
     {
         Vector3 min = default, max = default;
         foreach (var r in asset.Elements("userrotation"))
         {
             float lo = F(r, "min", 0), hi = F(r, "max", 0);
-            switch (((string)r.Attribute("axis") ?? "").ToLowerInvariant())
+            switch ((r["axis"] ?? "").ToLowerInvariant())
             {
                 case "x": min.X = lo; max.X = hi; break;
                 case "y": min.Y = lo; max.Y = hi; break;
@@ -343,8 +343,8 @@ public sealed class ItemCustomizeModel
     static float[] Floats(string s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(v => float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : 0f).ToArray();
 
-    static float F(XElement e, string attr, float def) =>
-        float.TryParse((string)e.Attribute(attr), NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : def;
+    static float F(TableXml.Node e, string attr, float def) =>
+        float.TryParse(e[attr], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : def;
 
     static Vector3 V(string s)
     {

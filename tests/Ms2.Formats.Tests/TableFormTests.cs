@@ -5,16 +5,11 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// Two per-install table caches are keyed by their data and a form version, not by the build of Ms2.Formats (every game update
-/// touches that library, and each such update built these again at every player's setup): the movies' layouts
-/// (game/scripts/LayoutCache.cs; 27 to 47 s at setup, Debug build) and the archives' file lists (PackIndex; 2 to 4 s). The
-/// version is what says "what the files hold changed", and these tests keep that honest: the code the files' bytes come from is
-/// hashed here (for the layouts, Ms2.Swf but the files no layout byte comes from: see LayoutSkipped), and an edit to it fails
-/// until the version is bumped (the bytes changed) or the new hash is recorded (they did not), either way on purpose.
-/// The other table caches (quests, game tables, guide, per-file rows, asset catalog) stay on the module version ids: their
-/// bytes come from parsers spread over Ms2.Formats, Ms2.Quest and Ms2.Ui (PackXml, FeatureElements, GameStrings, ...), so
-/// a guard over them is either the whole assemblies (it would fire on every edit, no saving) or marked regions that a missed
-/// edit leaves stale in a player's folder.
+/// The movies' layouts kept per install (game/scripts/LayoutCache.cs; 27 to 47 s at setup, Debug build) are keyed by their data and
+/// a form version, not by the build of Ms2.Formats (every game update touches that library, and each such update built these again at
+/// every player's setup). The version is what says "what the files hold changed", and these tests keep that honest: the code the
+/// files' bytes come from is hashed here (Ms2.Swf but the files no layout byte comes from: see LayoutSkipped), and an edit to it
+/// fails until the version is bumped (the bytes changed) or the new hash is recorded (they did not), either way on purpose.
 /// </summary>
 public class TableFormTests
 {
@@ -112,37 +107,5 @@ public class TableFormTests
         var code = Regex.Replace(Regex.Replace(FormGuard.Read(LayoutCacheFile), @"///.*", ""), @"//.*", "");
         Assert.That(code, Does.Contain("Remove(Piece(key), CacheStore.Key(Piece(key), s.Config + \",\" + key, Build))"));
         Assert.That(code, Does.Not.Contain("Remove(Piece(key), s.Config"));
-    }
-
-    // ---- pack indexes: PackIndex.cs and the archive reader package (its build id is in the key), keyed by PackIndex.FormVersion ----
-    const int IndexRecordedVersion = 1;
-    const string IndexRecordedHash = "1ac63e62a4730305";
-    const string PackIndexFile = "src/Ms2.Formats/Pack/PackIndex.cs";
-
-    [Test]
-    public void PackIndexCodeIsHashedAtItsVersion()
-    {
-        var hash = FormGuard.Hash(FormGuard.Read(PackIndexFile));
-        var version = PackIndex.FormVersion;
-        Assert.That(version, Is.GreaterThanOrEqualTo(IndexRecordedVersion), "PackIndex.FormVersion went down");
-        Assert.That(hash == IndexRecordedHash && version == IndexRecordedVersion, Is.True,
-            $"The archive index code changed: hash {hash} of {PackIndexFile} at PackIndex.FormVersion {version}, recorded hash {IndexRecordedHash} at " +
-            $"FormVersion {IndexRecordedVersion}. The per-install index cache is keyed by FormVersion (and the archive reader package's build), not by " +
-            "the game build, so pick one:\n" +
-            $"(a) the edit changes what an index file holds (Write, Read or FromReader give other bytes or entries): bump PackIndex.FormVersion " +
-            $"to {version + (version == IndexRecordedVersion ? 1 : 0)}, then set IndexRecordedVersion = {version + (version == IndexRecordedVersion ? 1 : 0)} " +
-            $"and IndexRecordedHash = \"{hash}\" in tests/Ms2.Formats.Tests/TableFormTests.cs (every install builds its indexes again once, 2 to 4 s);\n" +
-            $"(b) the index files stay byte for byte the same (Opens, Archives, Load, a comment, a rename): set IndexRecordedHash = \"{hash}\" and " +
-            "leave the version.");
-    }
-
-    /// <summary>The key's build part holds the form version and the reader package's build id, and not Ms2.Formats' own.</summary>
-    [Test]
-    public void PackIndexKeyHasNoFormatsBuildId()
-    {
-        var formats = typeof(PackIndex).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..12];
-        Assert.That(PackIndex.Build, Does.StartWith("form" + PackIndex.FormVersion + ","));
-        Assert.That(PackIndex.Build, Does.Not.Contain(formats), "the index key names the Ms2.Formats build again");
-        Assert.That(PackIndex.Build.Split(',').Length, Is.EqualTo(2), "form version + the reader package's build id");
     }
 }

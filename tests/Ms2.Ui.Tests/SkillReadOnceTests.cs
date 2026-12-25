@@ -7,7 +7,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>
 /// The skill files are read once for the skill table, the cast motions' rows and the attacks' damage table: the damage table
-/// is fed the skill table's elements (SkillDamageTable.BeginFeed), and a GMS2 per-skill file is parsed once
+/// is given the skill table's elements (SkillDamageTable.AddOne), and a GMS2 per-skill file is parsed once
 /// (PerSkillFile.Document) instead of parsed, written back, wrapped and parsed again. Both give what the text route gives.
 /// </summary>
 [DataFixture]
@@ -41,34 +41,6 @@ public class SkillReadOnceTests
         }
         var plain = PerSkillFile.Document("skilldata/000.xml", () => new StringReader("<ms2><skill id=\"1\"/></ms2>"), () => throw new AssertionException("no text read"));
         Assert.That((string)plain.Root.Element("skill").Attribute("id"), Is.EqualTo("1"), "a skilldata file is parsed as it is");
-    }
-
-    [Test]
-    public void AFedTableIsItsOwnRead()
-    {
-        const string file = "<ms2><skill id=\"1\"><basic/><level value=\"1\"><motion><attack hitImmuneBreak=\"1\"><damage rate=\"0.5\" count=\"2\"/></attack></motion></level>"
-            + "<level value=\"2\"><motion><attack><damage rate=\"0.7\"/></attack><attack/></motion><motion/></level></skill>"
-            + "<skill id=\"2\"><level value=\"1\"/></skill><skill id=\"1\"><basic/><level value=\"1\"><motion><attack><damage rate=\"0.9\"/></attack></motion></level></skill></ms2>";
-        var own = new SkillDamageTable(() => new[] { new StringReader(file) }, rows => rows);
-        var fed = new SkillDamageTable(() => throw new AssertionException("a fed table reads no file"), rows => rows);
-        var feed = fed.BeginFeed();
-        foreach (var s in XDocument.Parse(file).Root.Elements("skill")) feed.Add(s);
-        feed.End();
-        Same(own, fed);
-        Assert.That(fed.Get(1, 1, 0, 0).Rate, Is.EqualTo(0.9f), "the later skill 1 replaces the first");
-        Assert.That(fed.BeginFeed(), Is.Null, "a read table takes no feed");
-        Assert.That(SkillDamageTable.Empty.BeginFeed(), Is.Null);
-    }
-
-    [Test]
-    public void AFeedThatComesAfterTheTablesOwnReadIsDropped()
-    {
-        var own = new SkillDamageTable(() => new[] { new StringReader("<ms2><skill id=\"1\"><basic/><level value=\"1\"><motion><attack><damage rate=\"0.5\"/></attack></motion></level></skill></ms2>") }, rows => rows);
-        var feed = own.BeginFeed();
-        Assert.That(own.Get(1, 1, 0, 0).Rate, Is.EqualTo(0.5f));
-        feed.Add(XElement.Parse("<skill id=\"1\"><basic/><level value=\"1\"><motion><attack><damage rate=\"0.9\"/></attack></motion></level></skill>"));
-        feed.End();
-        Assert.That(own.Get(1, 1, 0, 0).Rate, Is.EqualTo(0.5f));
     }
 
     static void Same(SkillDamageTable want, SkillDamageTable got)

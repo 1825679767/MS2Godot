@@ -499,18 +499,8 @@ public sealed class SkillDamageTable
         d.Skills[id] = max;
     }
 
-    /// <summary>
-    /// A read of the table from the &lt;skill&gt; elements another reader of the same files parses (the skill table's read,
-    /// SkillDataTable's each), given in that read's order, so the files are not read and parsed a second time: the same walk
-    /// as the table's own read, over each element. <see cref="Feed.End"/> stores it unless the table was read meanwhile (a
-    /// lookup that came first reads the files itself, as without a feed). Null when the table is read already, and for
-    /// <see cref="Empty"/>.
-    /// </summary>
-    public Feed BeginFeed() => ReferenceEquals(this, Empty) || System.Threading.Volatile.Read(ref skills) != null ? null : new Feed(this);
-
-    /// <summary>See <see cref="BeginFeed"/>. One thread gives the elements (the skill table's read); an element whose walk throws
-    /// drops the feed, so the table later reads the files itself and the other reader's read goes on.</summary>
-    public sealed class Feed
+    /// <summary>One element's levels at a time (<see cref="AddOne"/>), the lists reused from skill to skill.</summary>
+    sealed class Feed
     {
         readonly SkillDamageTable table;
         readonly Loaded d = new();
@@ -519,40 +509,21 @@ public sealed class SkillDamageTable
         readonly List<LevelRow> rows = new();
         readonly List<SkillAttackDamage[]> motions = new();
         readonly List<SkillAttackDamage> attacks = new();
-        bool broken;
 
         internal Feed(SkillDamageTable table) => this.table = table;
 
-        /// <summary>The next &lt;skill&gt; element under a file's &lt;ms2&gt; root.</summary>
-        public void Add(System.Xml.Linq.XElement skill)
+        /// <summary>One &lt;skill&gt; element's levels, into <paramref name="to"/>; none when its walk throws.</summary>
+        internal void Give(System.Xml.Linq.XElement skill, System.Collections.Concurrent.ConcurrentDictionary<long, SkillAttackDamage[][]> to)
         {
-            if (broken) return;
             try
             {
                 using var r = skill.CreateReader();
-                if (r.MoveToContent() != XmlNodeType.Element) return;
-                table.Levels(r, values, shared, d, SkillId(r, values), rows, motions, attacks);
-            }
-            catch (Exception) { broken = true; }
-        }
-
-        /// <summary>One element's levels, into <paramref name="to"/>.</summary>
-        internal void Give(System.Xml.Linq.XElement skill, System.Collections.Concurrent.ConcurrentDictionary<long, SkillAttackDamage[][]> to)
-        {
-            Add(skill);
-            if (!broken)
+                if (r.MoveToContent() == XmlNodeType.Element) table.Levels(r, values, shared, d, SkillId(r, values), rows, motions, attacks);
                 foreach (var (key, levels) in d.Levels) to[key] = levels;
-            broken = false;
+            }
+            catch (Exception) { }
             d.Levels.Clear();
             d.Skills.Clear();
-        }
-
-        /// <summary>Every file given: the table takes the read unless it holds one already.</summary>
-        public void End()
-        {
-            if (broken) return;
-            lock (table.loadLock)
-                if (table.skills == null) System.Threading.Volatile.Write(ref table.skills, d);
         }
     }
 

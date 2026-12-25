@@ -13,8 +13,7 @@ namespace Ms2Godot;
 /// <see cref="LanguageTable.All"/> (<see cref="GameOptions.SwitchLanguageNow"/>), and so does the test that fails for one that
 /// stays in the old language. A new kept table with text goes here (or keys itself by the language, as <see cref="GameTables.Shared"/>
 /// and <see cref="WindowTables"/> do), not into a static field of its reader.
-/// The loads run on any thread: they take the language from their argument and call no engine code
-/// (<see cref="UiCode.RootPath"/>, the table cache's folder, is read on the main thread first: <see cref="Follow"/>, <see cref="Prefetch"/>).
+/// The loads run on any thread: they take the language from their argument and call no engine code.
 /// </summary>
 public static class TextTables
 {
@@ -70,7 +69,6 @@ public static class TextTables
     /// <summary>Starts a table's read on a worker (main thread).</summary>
     public static void Prefetch<T>(LanguageTable<T> table, PackSet packs) where T : class
     {
-        _ = UiCode.RootPath;
         table.Prefetch(packs, GameOptions.StringLanguage);
     }
 
@@ -78,7 +76,6 @@ public static class TextTables
     /// (<see cref="LanguageTable.FollowAll"/>). Null when none was in use.</summary>
     public static System.Threading.Tasks.Task Follow(PackSet packs)
     {
-        _ = UiCode.RootPath;
         return LanguageTable.FollowAll(packs, GameOptions.StringLanguage);
     }
 }

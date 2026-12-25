@@ -158,16 +158,13 @@ public sealed partial class EquipApplier
         foreach (var item in p.Items)
         {
             if (item.Slot == EquipSlot.SK) continue;
-            int id = item.Id, prefix = id / 100000, model = id;
-            bool file = packs.Exists("Xml", $"itemdata/{prefix}.xml");
-            if (!file || presets.ContainsKey(prefix) || Done(TableKind.Items, prefix, () => ReadItems(packs, prefix)))
+            int id = item.Id, model = id;
+            if (shared.RowsRead.Contains(id) || Done(TableKind.Item, id, () => ReadItem(packs, id)))
             {
-                var byItem = RowsOf(prefix);
-                if (!file && !shared.RowsRead.Contains(id) && Done(TableKind.Item, id, () => ReadItem(packs, shared, id))) OwnRow(id, byItem);
-                if (byItem.TryGetValue(id, out int preset)) model = preset;
+                OwnRow(id);
+                if (presets.TryGetValue(id, out int preset)) model = preset;
             }
-            int models = model / 100000;
-            if (!docs.ContainsKey(models) && Done(TableKind.Models, models, () => ReadModels(packs, models))) ModelsOf(models);
+            if (!docs.ContainsKey(model) && Done(TableKind.Model, model, () => ItemRowFiles.Model(model))) FindModel(model);
         }
         // the item's own data, which the wear rule and the name tag's enchant symbol ask for
         if (p.Rule != null && LiveSession.ItemTable() is { } data)
