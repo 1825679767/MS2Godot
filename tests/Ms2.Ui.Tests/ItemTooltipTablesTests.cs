@@ -74,6 +74,10 @@ public class ItemTooltipTablesTests
     static string Show(ItemModelTable.Model m) => m == null ? "null"
         : (m with { DefaultColors = [], SlotTypes = [], ColorDelays = [] }) + "|" + string.Join(",", m.DefaultColors ?? []) + "|" + string.Join(",", m.SlotTypes ?? []) + "|" + string.Join(",", m.ColorDelays ?? []);
 
+    /// <summary>The row without its comments, and with &lt;a&gt;&lt;/a&gt; as &lt;a/&gt;: DeepEquals tells them apart, no reader does.</summary>
+    static XElement Plain(XElement e) => e == null ? null
+        : new(e.Name, e.Attributes(), e.Nodes().Where(n => n is not XComment).Select(n => n is XElement child ? Plain(child) : n));
+
     /// <summary>Every model row of the data, read by its id alone, against the XML reader's tree of its file.</summary>
     [Test]
     [GameData]
@@ -87,7 +91,7 @@ public class ItemTooltipTablesTests
             else if (name.StartsWith("itempreset/", StringComparison.Ordinal))
             {
                 // a preset in two folders (GMS2: 12200212 and 12200213 under 1/17 and 1/22) is the same file twice, so either is the row
-                int id = int.Parse(Path.GetFileNameWithoutExtension(name));
+                if (!int.TryParse(Path.GetFileNameWithoutExtension(name), out int id)) continue;     // empty.xml
                 var row = new XElement("ItemModel", new XAttribute("id", id.ToString()), PackXml.Parse(packs.Read("Xml", name)).Root.Elements());
                 if (rows.TryGetValue(id, out var other)) Assert.That(XNode.DeepEquals(row, other), Is.True, $"preset {id}'s files");
                 rows[id] = row;
@@ -99,7 +103,7 @@ public class ItemTooltipTablesTests
         var bad = new List<string>();
         foreach (var (id, row) in rows)
         {
-            if (!XNode.DeepEquals(row, files.Model(id))) bad.Add($"{id} row");
+            if (!XNode.DeepEquals(Plain(row), Plain(files.Model(id)))) bad.Add($"{id} row");
             var assets = ItemModelTable.ParseAssets(row);
             if (!table.GetAssets(id).Select(Show).SequenceEqual(assets.Select(Show))) bad.Add($"{id} assets");
             if (Show(table.Get(id)) != Show(ItemModelTable.ModelOf(row))) bad.Add($"{id} model");
