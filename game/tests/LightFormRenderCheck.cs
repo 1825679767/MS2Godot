@@ -347,24 +347,25 @@ public partial class LightFormRenderCheck : Node
 
         // models placed in a field with a character material: the npc's light
         cache["tilt.dds"] = SolidTex(new Color(0.75f, 0.5f, 0.93f));   // a normal map leaning along the tangent
-        ModelMesh Char(string material, Action<ModelMesh> more = null)
+        ModelMesh Char(string material, Action<ModelMesh> more = null, string tex = "half.dds")
         {
-            var m = Quad(material, ambient: 0.5f, emissive: 0.1f, tex: "half.dds");
+            var m = Quad(material, ambient: 0.5f, emissive: 0.1f, tex: tex);
             m.Tangents = new float[] { 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0 };
             m.Binormals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 };
             more?.Invoke(m);
             return m;
         }
         void Shiny(ModelMesh m) { m.SpecularOn = true; m.Specular = new float[] { 1, 1, 1 }; m.Glossiness = 4; m.Textures["gloss"] = "half.dds"; }
-        Pair("pair_character", () => Char("MS2CharacterMaterial"));
-        Pair("pair_skin", () => Char("MS2CharacterSkinMaterial"));
-        Pair("pair_hair", () => Char("MS2CharacterHairMaterial"));
+        // no base map (white): the lights of the two materials are then far enough apart to tell
+        Pair("pair_character", () => Char("MS2CharacterMaterial", tex: null));
+        Pair("pair_skin", () => Char("MS2CharacterSkinMaterial", tex: null));
+        Pair("pair_hair", () => Char("MS2CharacterHairMaterial", tex: null));
         Pair("pair_boost", () => Char("MS2CharacterMaterial", m => m.ExtraFloats["ColorBoost"] = 2));
         Pair("pair_specular", () => Char("MS2CharacterMaterial", Shiny));
         Pair("pair_normal", () => Char("MS2CharacterMaterial", m => { Shiny(m); m.Textures["normal"] = "tilt.dds"; }));
         Pair("pair_env", () => Char("MS2CharacterMaterial", m => { m.EnvMap = "env60.dds"; m.EnvU = new float[] { 1, 0, 0 }; m.EnvV = new float[] { 0, 0, 1 }; m.Textures["gloss"] = "half.dds"; }));
-        Pair("pair_rim", () => Char("MS2CharacterMaterial", m => { m.ExtraFloats["FresnelBoost"] = 5; m.ExtraFloats["FresnelExponent"] = 1; }), camPos, new Vector3(-90, 0, 0), 0.1f);
-        Pair("pair_blend", () => Char("MS2CharacterMaterial", m => { m.AlphaFlags = 0x10ED; }));
+        Pair("pair_rim", () => Char("MS2CharacterMaterial", m => { m.ExtraFloats["FresnelBoost"] = 5; m.ExtraFloats["FresnelExponent"] = 1; }), new Vector3(0, 5, 8.66f), new Vector3(-90, 0, 0), 0.05f);
+        Pair("pair_blend", () => Char("MS2CharacterMaterial", m => { m.AlphaFlags = 0x10ED; }, tex: null));
 
         for (int i = 0; i < 4; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var px = new Dictionary<string, Color>();
