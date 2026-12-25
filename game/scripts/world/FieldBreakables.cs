@@ -204,7 +204,7 @@ public sealed class FieldBreakables
         if (m.Effect is { } dead)
         {
             m.EffectPlayed();
-            if (effects != null && effects.Has(dead)) effects.Insert(dead, e.Transform with { T = m.Position }, false, 0, 1);
+            if (effects != null && effects.Has(dead)) effects.Insert(dead, e.Transform with { T = m.Position }, false, 0, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         }
         if (actors.TryGetValue(e, out var a)) OnActorState(m, a, state);
         if (!targets.TryGetValue(e, out var t)) return;
