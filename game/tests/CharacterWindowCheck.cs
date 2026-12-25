@@ -369,19 +369,11 @@ public partial class CharacterWindowDriver : Node
         Check(Movie(Me) == null, $"open {i}: the window is gone after its close");
     }
 
-    /// <summary>What a frame allocates in which the field does nothing of its own: the lowest tenth of single frames.</summary>
+    /// <summary>What a frame allocates in which the field does nothing of its own.</summary>
     async Task<long> BytesAFrame(int frames)
     {
         await Seconds(1.5);
-        var each = new long[frames];
-        for (int i = 0; i < frames; i++)
-        {
-            long at = GC.GetAllocatedBytesForCurrentThread();
-            await Frames(1);
-            each[i] = GC.GetAllocatedBytesForCurrentThread() - at;
-        }
-        Array.Sort(each);
-        return each[frames / 10];
+        return await IdleFrames.Bytes(this, frames);
     }
 
     async Task PartRelease()

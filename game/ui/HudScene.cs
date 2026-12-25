@@ -709,6 +709,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) before[i] = resizing[i].ResizeViewport(window);   // ResizeMovies
         RelayoutPhoneBag();
         RelayoutPhoneQuests();
+        RelayoutPhoneMap();
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
@@ -1390,7 +1391,7 @@ public partial class HudScene : Node, IUiStageHost
     /// nothing is held while the map is not drawn.</summary>
     void OnWorldMapLayerChanged(int _, bool __)
     {
-        if (worldMap != null && !MovieLayerHost.Layers.IsVisible(worldMap.DepthLayer)) worldMapSide?.Zoom?.Settle();
+        if (worldMap != null && !MovieLayerHost.Layers.IsVisible(worldMap.DepthLayer)) worldMapSide?.SettleZoom();
     }
 
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
@@ -1743,6 +1744,8 @@ public partial class HudScene : Node, IUiStageHost
             OpenMenuList = TouchOpenListBox,
             OneMenuArrow = TouchHudFolds,
             TargetAway = TouchGuideTargetAway,
+            // folded alone, an unseen tip would still take the back key before the page does
+            TipsWait = GuideWaits,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
             TouchSlotPos = GuideTouchSlotPos,
@@ -3550,6 +3553,7 @@ public partial class HudScene : Node, IUiStageHost
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
         if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
+        if (WorldMapEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for the world map's
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
         if (e is InputEventKey choiceKey && !Ms2.Ui.InputBlock.TextFieldFocused() && !UiFocus.IsTyping
             && !AnyChatInputActive()
@@ -4321,6 +4325,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (GuideRefusesOpen("WorldMapDialog")) return;
         if (worldMap != null) { worldMap.Host.Unload(); worldMap.QueueFree(); worldMap = null; }
+        PrepareWorldMapArt();                 // on a worker, while the map's data is read here
         var model = NewModel(hudModel);       // GetBossIconTooltip's BuildNpcRewardPreview reads the local player
         if (worldMapSide == null)
         {
@@ -4364,14 +4369,6 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // CGameOption etc displayEpicQuest / displayWorldQuestV2 / displayRepeatQuest: the quest log's settings
             worldMapSide.QuestDisplayOptions = () => (GameOptions.Etc.DisplayEpicQuest, GameOptions.Etc.DisplayWorldQuestV2, GameOptions.Etc.DisplayRepeatQuest);
-            // the tiles the open queued, read on a worker while the movie takes five a frame; the ones no frame took go at the close
-            worldMapSide.TilesQueued = images =>
-            {
-                var entries = new List<string>(images.Count);
-                foreach (var url in images) entries.Add(Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(url));
-                worldMapTileReads ??= new UiAssets.ImageReadAhead();
-                assets.PrefetchImages(entries, worldMapTileReads);
-            };
             Settings.WorldMapZoomGlideChanged -= ApplyWorldMapZoomGlide;
             Settings.WorldMapZoomGlideChanged += ApplyWorldMapZoomGlide;
             MovieLayerHost.Layers.Changed -= OnWorldMapLayerChanged;
@@ -4481,7 +4478,7 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.RemainingMissionAttackCount = () => 0;
             worldMapSide.SendMissionAttack = null;
         }
-        worldMap = new MovieDialog(assets, worldMapSide, model, ScreenMode.PixelSize(GetWindow()));
+        worldMap = OpenWorldMapMovie(worldMapSide, model);
         uiRoot.AddChild(worldMap);
     }
 

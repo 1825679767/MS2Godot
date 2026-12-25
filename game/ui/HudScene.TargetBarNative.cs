@@ -87,5 +87,6 @@ public partial class HudScene
         ShowExpBars();
         ShowParty();
         ShowQuestGuide();
+        ShowWorldMap();
     }
 }

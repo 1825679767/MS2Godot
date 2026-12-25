@@ -265,6 +265,15 @@ public partial class DialogCloseAllDriver : Node
         book.MouseUp(X, Y);
     }
 
+    void ClickNativeX(WorldMapWindow map)
+    {
+        xName = "the native world map's X";
+        var (left, top, width, height) = map.Box(new WorldMapHit(WorldMapSpot.Close));
+        map.MouseMove(left + width / 2, top + height / 2);
+        map.MouseDown(left + width / 2, top + height / 2);
+        map.MouseUp(left + width / 2, top + height / 2, shift: false);
+    }
+
     void ClickNativeX(CharacterWindow window)
     {
         xName = "the native character window's X";
@@ -484,6 +493,7 @@ public partial class DialogCloseAllDriver : Node
                 if (c is InventoryController { Native: BagWindow bag }) { ClickNativeX(bag); return true; }
                 if (c is SkillBookTreeController { Native: SkillWindow book }) { ClickNativeX(book); return true; }
                 if (c is MyInfoController { Native: CharacterWindow own }) { ClickNativeX(own); return true; }
+                if (c is WorldMapController { Native: WorldMapWindow map }) { ClickNativeX(map); return true; }
                 var x = FindX(m);
                 if (x == null && OnCloseX.TryGetValue(c.GetType().Name, out var cite))
                 {
