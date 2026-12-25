@@ -210,7 +210,7 @@ public class ItemMergeOptionDialogTests
         var r = new Rig();
         r.C.Text = k => k == "s_item_merge_option_consume_meso" ? "{0} meso" : k;
         string Label() => Rt.ToString(r.Host.Get(r.Host.Child("m_merge"), "label"));
-        r.C.ShowMergePrice();
+        r.C.ShowMergePrice(false);
         Assert.That(Label(), Is.EqualTo("0 meso"));
         r.Add(1); r.Add(2);
         r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
@@ -218,6 +218,25 @@ public class ItemMergeOptionDialogTests
         Assert.That(Label(), Is.EqualTo("400,000 meso"));
         r.C.OnCallback("onResetDialog", Array.Empty<object>());
         Assert.That(Label(), Is.EqualTo("400,000 meso"), "m_spProxy is kept by onResetDialog (:565)");
+    }
+
+    /// <summary>The global ShowMergePrice (@0x140da5940 in its exe) writes the price only for an item: onResetDialog hands it none.</summary>
+    [GameData]
+    [Test]
+    public void TheGlobalPriceGoesBackToZeroOnAReset()
+    {
+        var r = new Rig(isGms2: true);
+        r.C.Text = k => k == "s_item_merge_option_consume_meso" ? "{0} meso" : k;
+        string Label() => Rt.ToString(r.Host.Get(r.Host.Child("m_merge"), "label"));
+        r.Add(1); r.Add(2);
+        r.C.ResetMergeItems();
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        Assert.That(r.C.ClickBagTile(1, false), Is.True);
+        r.C.OnPacket(new ItemMergePacket(1) { IsGms2 = true, Proxy = new MergeOptionProxy(400000, Array.Empty<MergeIngredient>(),
+            Array.Empty<int>(), Array.Empty<MergeOptionRange>(), Array.Empty<MergeOptionRange>()) { Step = 1 } });
+        Assert.That(Label(), Is.EqualTo("400,000 meso"));
+        r.C.OnCallback("onResetDialog", Array.Empty<object>());
+        Assert.That(Label(), Is.EqualTo("0 meso"));
     }
 
     [Test]

@@ -925,8 +925,15 @@ public partial class LiveSession : Node
     /// <summary>RequestSkillBookTree mode 0 (UISkillBookTreeDialog::OnLoadComplete): a read request for the saved tabs.</summary>
     public void RequestSkillBookTree() => Send(new SkillBookTreeRequest());
     /// <summary>The character window's stat point requests (CStatPointManager::RequestAdd / RequestReset, FUN_140710590): as
-    /// <see cref="SendSkillBook"/>, false when the packet went nowhere.</summary>
-    public bool SendAttributePoint(Ms2.Net.Wire.IOutPacket packet) => SendSkillBook(packet);
+    /// <see cref="SendSkillBook"/>, false when the packet went nowhere. Points are added with the packets the protocol has for them
+    /// (<see cref="AttributePointAddRequest.For"/>).</summary>
+    public bool SendAttributePoint(Ms2.Net.Wire.IOutPacket packet)
+    {
+        if (packet is not AttributePointAddRequest add || game is not { } g) return SendSkillBook(packet);
+        foreach (var one in add.For(g.Profile))
+            if (!SendSkillBook(one)) return false;
+        return true;
+    }
     /// <summary>The skill window's own requests (FUN_140710590): the tab save (RequestSkillBookTree mode 1) and Job.</summary>
     /// <summary>False when the packet went nowhere (no game connection, or the profile has no number for it): the window must not
     /// wait for an answer then.</summary>

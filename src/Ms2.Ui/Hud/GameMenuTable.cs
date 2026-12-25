@@ -196,7 +196,7 @@ public sealed class GameMenuTable
         new(39, "pet", "$s_gamemenu_btn_pet", "s_tooltip_gamemenu_pet", "", 400035, 0x4f38, 140, Action: GameMenuActions.TogglePetSystem),
         new(40, "live", "$s_gamemenu_btn_live_cam", "s_tooltip_gamemenu_live_cam", "", 400015, 0x4e6a, 0, Action: "FUN_14193c780"),
         new(41, "timerun", "$s_gamemenu_btn_time_run_event", "s_tooltip_gamemenu_time_run_event", "", 0, 0x4f43, 0, Action: "FUN_14193c800", EnabledBy: "UITimeRunEventDialog::FUN_140ee3290"),
-        new(42, "mentoring", "$s_gamemenu_btn_mentoring", "s_tooltip_gamemenu_mentoring", "", 0, 0x4f4b, 0, Action: "FUN_14193c930", EnabledBy: "UIMentoringDialog::IsAvailable"),
+        new(MentoringId, "mentoring", "$s_gamemenu_btn_mentoring", "s_tooltip_gamemenu_mentoring", "", 0, 0x4f4b, 0, Action: "FUN_14193c930", EnabledBy: "UIMentoringDialog::IsAvailable"),
         new(43, "dailymission", "$s_gamemenu_popup_dailymission", "s_tooltip_gamemenu_dailymission", "", 400036, 0x4f53, 0, EnabledBy: "UIDailyMissionDialog::FUN_140bffff0"),
         new(44, "fame", "$s_gamemenu_popup_fame", "s_tooltip_gamemenu_fame", "", 0, 0x4f54, 0, Action: "FUN_14193cea0"),
         new(45, "gallery", "$s_gamemenu_popup_galleryevent", "s_tooltip_gamemenu_gallery", "", 0, 0x4f59, 0, Action: "FUN_14193cf60"),
@@ -240,6 +240,9 @@ public sealed class GameMenuTable
     /// </summary>
     public const int FieldRewardsId = 900, FishingBookId = 901;
 
+    /// <summary>The mentoring window's entry.</summary>
+    public const int MentoringId = 42;
+
     /// <summary>The names of available elements that are no entry here (a feature of the data's own server, say): they are left out.</summary>
     public IReadOnlyList<string> UnknownNames => unknown;
     readonly List<string> unknown = new();
@@ -275,8 +278,10 @@ public sealed class GameMenuTable
 
     /// <summary>Init @0x140cf10d0: RegisterDefs, then LoadXml. <paramref name="featureOn"/> is CFeatureManager by id,
     /// <paramref name="available"/> IsElementAvailable (the element's locale and feature), <paramref name="movieExists"/> whether the data
-    /// has a movie (null: every one).</summary>
-    public GameMenuTable(XDocument xml, Func<int, bool> featureOn, Func<XElement, bool> available, Func<string, bool> movieExists = null)
+    /// has a movie (null: every one). <paramref name="global"/>: the global client's RegisterDefs (0x1406ea5c0) binds no m_isEnabled to
+    /// the mentoring entry, so it shows without a mentoring event too (its click then tells why nothing opens).</summary>
+    public GameMenuTable(XDocument xml, Func<int, bool> featureOn, Func<XElement, bool> available, Func<string, bool> movieExists = null,
+        bool global = false)
     {
         foreach (var d in AllDefs)
         {
@@ -284,7 +289,8 @@ public sealed class GameMenuTable
             if (d.Id == FieldRewardsId && movieExists?.Invoke(RewardDashboardDialogController.MovieName) == false) continue;
             if (d.Feature != 0 && !featureOn(d.Feature)) continue;
             var def = d.Id == 51 && !featureOn(251) ? d with { UiId = 0x4f87 }
-                : d.Id == 50 && featureOn(SurvivalPassFeature) ? d with { UiId = 0x4fc1 } : d;
+                : d.Id == 50 && featureOn(SurvivalPassFeature) ? d with { UiId = 0x4fc1 }
+                : d.Id == MentoringId && global ? d with { EnabledBy = null } : d;
             defs[def.Id] = def;
             order.Add(def);
         }
@@ -339,7 +345,7 @@ public sealed class GameMenuTable
         var xml = packs.Exists("Xml", "table/gamemenu.xml") ? GameStrings.Parse(packs.Read("Xml", "table/gamemenu.xml")) : null;
         return new GameMenuTable(xml, featureOn, e => LobbyFeatures.IsLocaleInList(packs, (string)e.Attribute("locale") ?? "")
             && LobbyFeatures.IsEnabledByName(packs, (string)e.Attribute("feature")),
-            movie => packs.Exists("Resource/Gfx", movie + ".gfx"));
+            movie => packs.Exists("Resource/Gfx", movie + ".gfx"), LobbyFeatures.RegionOf(packs) == 2);
     }
 
     static int SetOf(string type) =>

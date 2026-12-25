@@ -53,13 +53,14 @@ public partial class HudScene
     /// <summary>The live run's leave home (the home info panel's leave button).</summary>
     internal void LeaveHomeScripted() => LeaveFromHomeInfo();
 
-    /// <summary>UISystemMenuDialog::LeaveHome (@0x141b13b30); the box answers are FUN_141b14510 (button 0: SendRequestMoveFieldMode3)
+    /// <summary>UISystemMenuDialog::LeaveHome (@0x141b13b30; global client 0x140e66b40); the box answers are FUN_141b14510 (button 0: SendRequestMoveFieldMode3)
     /// and the last box's lambda (button 0: RequestMoveField u8 1).</summary>
     void LeaveHome()
     {
         var live = Net.LiveSession.Instance;
         if (live == null) return;
-        AskToLeaveHome(live, HomeReturn.LeaveHome(hudModel.HasLocalPlayer, live.CubeMap.PlotMode, live.CubeMap.DesignChanged, live.HomeReturnMap));
+        AskToLeaveHome(live, HomeReturn.LeaveHome(LobbyFeatures.RegionOf(assets.Packs) == 2, hudModel.HasLocalPlayer,
+            live.CubeMap.PlotMode, live.CubeMap.DesignChanged, live.HomeReturnMap));
     }
 
     /// <summary>UIHomeInfoDialog's leave (@0x1412c7600; global client 0x140a07cf0): <see cref="HomeReturn.LeaveFromHomeInfo"/>.</summary>
