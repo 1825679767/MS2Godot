@@ -62,7 +62,7 @@ public partial class FrontEndOptionsDriver : Node
     /// pages outside the Game and Controls lists, whose buttons are off.</summary>
     async System.Threading.Tasks.Task<bool> CheckOpen(string where, System.Func<FrontEndOptions> options)
     {
-        if (!await Until(() => options() is { IsOpen: true, Movie: not null } o && o.Host.Movie?.Host?.Entity != null, 600))
+        if (!await Until(() => options() is { IsOpen: true, Movie: not null } o && o.Host.Movie is { } c && (c.Form != null || c.Host?.Entity != null), 600))
         {
             Fail($"{where}: OnGameOption opened no options dialog");
             return false;
@@ -135,8 +135,9 @@ public partial class FrontEndOptionsDriver : Node
         // the shadow choice on the graphics page (0 off, 1 level 2, 2 level 3), then the movie's save
         var o = list.Options;
         var movie = o.Host.Movie;
-        movie.SetSelectedIndex("m_shadow", 2);
-        if (movie.GetSelectedIndex("m_shadow") != 2) Fail($"the graphics page has no shadow menu to set ({movie.GetSelectedIndex("m_shadow")})");
+        var controls = movie.Controls;     // the page's controls, whichever window draws them
+        controls.SetSelectedIndex("m_shadow", 2);
+        if (controls.GetSelectedIndex("m_shadow") != 2) Fail($"the graphics page has no shadow menu to set ({controls.GetSelectedIndex("m_shadow")})");
         movie.OnCallback("OnSave", System.Array.Empty<object>());
         if (GameOptions.Current.GraphicOption.ShadowLevel != 3) Fail($"the save left shadow level {GameOptions.Current.GraphicOption.ShadowLevel}, not 3");
         GameOptions.Load();

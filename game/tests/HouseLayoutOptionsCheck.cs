@@ -26,6 +26,7 @@ public partial class HouseLayoutOptionsCheck : Node
         ScreenMode.UseWindowPixels(GetWindow());   // the HUD lays out in window pixels, so 1920x1080 shows the dialog at its size
         CharacterFolder.Shot = new CharacterFolder(1001, 2002);
         var assets = UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));
+        Settings.OriginalInventory = true;      // it reads the original window's own objects
         var opts = new FrontEndOptions(assets, 0);
         AddChild(opts);
         opts.Open();

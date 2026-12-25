@@ -109,7 +109,7 @@ skill_window	-		--window-ui=native ;; --window-ui=classic
 phone_chat	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@	--options-file @OPTS@ --size 3120x1440 --safe 145,0,0,0 --groupchat-fixture		--fixed-fps 60
 touch_hud	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@	--options-file @TMP@/opt-1.xml --size 3120x1440 --part compact ;; --options-file @TMP@/opt-2.xml --size 3120x1440 --part compact-places ;; --options-file @TMP@/opt-3.xml --size 3120x1440 --part state ;; --options-file @TMP@/opt-4.xml --size 3120x1440 --part layouts ;; --options-file @TMP@/opt-5.xml --size 3120x1440 --part quests-right ;; --options-file @TMP@/opt-6.xml --size 3120x1440 --part compact-guests ;; --options-file @TMP@/opt-7.xml --size 3120x1440 --part compact-after ;; --options-file @TMP@/opt-8.xml --size 3120x1440 --safe 145,0,0,0 --part quests-window	1500
 chat_web_link_check	-	MS2_SHELL_OPEN_LOG=@TMP@/shell-open.log	--options-file @OPTS@ --window-ui=classic
-experimental_options	-	XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
+experimental_options	-	XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@ --window-ui=classic
 settings_backup_check	-	XDG_DATA_HOME=@TMP@/xdg	
 wild_pet_tag	-		--options-file @OPTS@
 minimap_and_scale	-	XDG_DATA_HOME=@TMP@/xdg	--window-ui=classic ;; --window-ui=native
