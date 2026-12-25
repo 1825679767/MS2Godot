@@ -157,6 +157,7 @@ public static unsafe class NativePoses
             int at = server->SlotAdd(server->Self, m.Own.Pointer, &code, &width);
             if (at < 0) return null;
             m.Own.Users++;
+            GC.KeepAlive(m);
             return new Slot(new Held(at, m.Own), code);
         }
     }
@@ -186,18 +187,20 @@ public static unsafe class NativePoses
             nint c;
             fixed (byte* p = kf) fixed (byte* n = Encoding.Latin1.GetBytes((name ?? "") + "\0")) fixed (ClipInfo* i = &info)
                 c = server->Core->ClipRead(Own.Pointer, p, kf.Length, n, i, err, 160);
+            GC.KeepAlive(this);   // collected during the call, the model could be freed under it
             why = c == 0 ? Marshal.PtrToStringUTF8((nint)err) : null;
             return c;
         }
 
         /// <summary>The clip's bones hold what the playing clip has no keys for, where no clip filled in before did.</summary>
-        public void Fill(nint clip) => server->Core->ClipFill(Own.Pointer, clip);
+        public void Fill(nint clip) { server->Core->ClipFill(Own.Pointer, clip); GC.KeepAlive(this); }
 
         /// <summary>The clip of the nif's own controllers from <paramref name="frames"/> poses of every bone.</summary>
         public void Free(Pose[] poses, byte[] mask, int frames, double duration, int loop)
         {
             fixed (Pose* p = poses) fixed (byte* m = mask)
                 server->Core->ClipFree(Own.Pointer, server->Core->ClipSampled(Own.Pointer, p, m, frames, duration, loop));
+            GC.KeepAlive(this);
         }
 
         /// <summary>The box the entries' boxes stay in over the clip.</summary>
@@ -205,6 +208,7 @@ public static unsafe class NativePoses
         {
             var o = stackalloc float[6];
             fixed (float* b = boxes) server->Core->ClipBounds(Own.Pointer, clip, b, boxes.Length / 6, samples, o);
+            GC.KeepAlive(this);
             if (o[0] > o[3]) return default;
             var lo = new Vector3(o[0], o[1], o[2]);
             return new Aabb(lo, new Vector3(o[3], o[4], o[5]) - lo);

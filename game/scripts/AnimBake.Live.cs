@@ -266,6 +266,7 @@ public sealed unsafe partial class BakedPlayer
         lastA = new Vector4(slot.Code, 1, 0, 0); lastB = new Vector4(0, 1, 0, 0); lastT = Vector4.Zero;
         pushed = true;
         foreach (var r in rids) Write(r, lastA, lastB, lastT);
+        slot.At->Active = 1;   // at rest until its first clip, and for good when the engine reads none of its clips
     }
 
     static NativePoses.Playing At(AnimBake.Clip c, double phase, double start, double rate, int loop) =>

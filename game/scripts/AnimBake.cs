@@ -1573,8 +1573,8 @@ public sealed partial class BakedPlayer
     /// <summary>The frame pair of the playing clip at <paramref name="now"/>.</summary>
     public (int A, int B, float F) FramesAt(double now) => Frames(cur, curLoop, PhaseA(now));
 
-    /// <summary>True when a clip is playing and <paramref name="bone"/> is in the bake's bone table (guards <see cref="BoneGlobal"/> before the first Play/Mirror).</summary>
-    public bool CanPoseBone(int bone) => cur != null && bake != null && (uint)bone < (uint)bake.BoneEntry.Length;
+    /// <summary>True when a clip is playing and <paramref name="bone"/> is in the bake's bone table (guards <see cref="BoneGlobal"/> before the first Play/Mirror; a live body has its rest pose then).</summary>
+    public bool CanPoseBone(int bone) => (cur != null || slot != null) && bake != null && (uint)bone < (uint)bake.BoneEntry.Length;
 
     /// <summary>Whether <paramref name="bone"/> is posed by the free clip (<see cref="AnimBake.FreeBone"/>).</summary>
     public bool Free(int bone) => freeClip != null && bake.FreeBone[bone];

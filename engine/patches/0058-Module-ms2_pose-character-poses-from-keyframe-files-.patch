@@ -18,13 +18,13 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  modules/ms2_pose/SCsub               |    8 +
  modules/ms2_pose/config.py           |    6 +
- modules/ms2_pose/ms2_pose_core.cpp   | 1322 ++++++++++++++++++++++++++
+ modules/ms2_pose/ms2_pose_core.cpp   | 1360 ++++++++++++++++++++++++++
  modules/ms2_pose/ms2_pose_core.h     |  141 +++
- modules/ms2_pose/ms2_pose_server.cpp |  288 ++++++
- modules/ms2_pose/ms2_pose_server.h   |  126 +++
+ modules/ms2_pose/ms2_pose_server.cpp |  294 ++++++
+ modules/ms2_pose/ms2_pose_server.h   |  127 +++
  modules/ms2_pose/register_types.cpp  |   47 +
  modules/ms2_pose/register_types.h    |   36 +
- 8 files changed, 1974 insertions(+)
+ 8 files changed, 2019 insertions(+)
  create mode 100644 modules/ms2_pose/SCsub
  create mode 100644 modules/ms2_pose/config.py
  create mode 100644 modules/ms2_pose/ms2_pose_core.cpp
@@ -62,10 +62,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/ms2_pose/ms2_pose_core.cpp b/modules/ms2_pose/ms2_pose_core.cpp
 new file mode 100644
-index 0000000..d6b11d1
+index 0000000..3827972
 --- /dev/null
 +++ b/modules/ms2_pose/ms2_pose_core.cpp
-@@ -0,0 +1,1322 @@
+@@ -0,0 +1,1360 @@
 +/**************************************************************************/
 +/*  ms2_pose_core.cpp                                                     */
 +/**************************************************************************/
@@ -613,10 +613,22 @@ index 0000000..d6b11d1
 +	}
 +}
 +
++// Keys far outside of any real clip can leave the range of a float on their way through the bones: such a bone is drawn as
++// a point, as one with a key that is no number.
++static inline void bounded(Pose &p) {
++	if (!std::isfinite(p.q[0] + p.q[1] + p.q[2] + p.q[3] + p.t[0] + p.t[1] + p.t[2] + p.s)) {
++		p = { { 0, 0, 0, 1 }, { 0, 0, 0 }, 0 };
++	}
++}
++
 +static void pose_bones(const State *s, double now, Pose *o) {
-+	Pose *l = scratch(0, s->model->bones.size());
++	const size_t nb = s->model->bones.size();
++	Pose *l = scratch(0, nb);
 +	locals(*s, now, l);
 +	globals(s->model, l, o);
++	for (size_t i = 0; i < nb; i++) {
++		bounded(o[i]);
++	}
 +}
 +
 +static void pose_bone(const State *s, double now, int32_t bone, Pose *o) {
@@ -629,6 +641,7 @@ index 0000000..d6b11d1
 +		compose(l[p], r, up);
 +		r = up;
 +	}
++	bounded(r);
 +	*o = r;
 +}
 +
@@ -684,6 +697,7 @@ index 0000000..d6b11d1
 +	for (const EntryDesc &e : m->entries) {
 +		Pose p;
 +		entry_pose(g[e.bone], e, p);
++		bounded(p);
 +		for (int k = 0; k < 4; k++) {
 +			o[k] = p.q[k] * 0.5f + 0.5f;
 +		}
@@ -791,6 +805,9 @@ index 0000000..d6b11d1
 +	}
 +
 +	bool header() {
++		if (!b || n <= 0) {
++			return fail("an empty file");
++		}
 +		const void *line = memchr(b, '\n', size_t(n));
 +		if (!line) {
 +			return fail("no header line");
@@ -799,6 +816,9 @@ index 0000000..d6b11d1
 +		uint32_t version = u32(o);
 +		if (version < 0x14050002u) {
 +			return fail("a version before 20.5.0.2");
++		}
++		if (get<uint8_t>(o + 4) != 1) {
++			return fail("not little endian");
 +		}
 +		o += 4 + 1 + 4;
 +		uint32_t nb = u32(o);
@@ -858,6 +878,12 @@ index 0000000..d6b11d1
 +	Reader r;
 +	Clip &c;
 +	const Model *m;
++	int64_t taken = 0, most; // bytes of keys read so far: blocks can be shared, but a damaged file could name one for ever
++
++	bool take(int64_t bytes) {
++		taken += bytes;
++		return taken <= most || r.fail("more keys than the file holds");
++	}
 +
 +	// how much each difference to a neighbour adds to the tangents of a key (Kochanek and Bartels 1984), with the lengths
 +	// of the spans on both sides taken into account
@@ -1037,6 +1063,9 @@ index 0000000..d6b11d1
 +			return r.fail("keys in a block of another type");
 +		}
 +		int64_t at = r.block(block), end = at + r.size(block);
++		if (!take(end - at)) {
++			return false;
++		}
 +		uint32_t n = r.u32(at);
 +		at += 4;
 +		if (n != 0) {
@@ -1111,6 +1140,9 @@ index 0000000..d6b11d1
 +		const int64_t n = int64_t(points) * dim;
 +		if (int64_t(handle) + n > (is_short ? shorts : floats)) {
 +			return r.fail("control points past their block");
++		}
++		if (!take(n * (is_short ? 2 : 4))) {
++			return false;
 +		}
 +		o.kind = is_short ? CURVE_SPLINE_SHORT : CURVE_SPLINE;
 +		o.dim = uint8_t(dim);
@@ -1284,7 +1316,7 @@ index 0000000..d6b11d1
 +
 +public:
 +	ClipReader(const uint8_t *bytes, int64_t length, const Model *p_model, Clip &p_clip) :
-+			r(bytes, length), c(p_clip), m(p_model) {}
++			r(bytes, length), c(p_clip), m(p_model), most(length * 16) {}
 +
 +	const char *why() const { return r.why; }
 +
@@ -1318,6 +1350,9 @@ index 0000000..d6b11d1
 +		}
 +		int64_t rest = at + 8 + 4 * int64_t(n);
 +		c.duration = r.f32(rest + 4);
++		if (!std::isfinite(c.duration)) {
++			c.duration = 0; // a still pose
++		}
 +		uint32_t cycle = r.u32(rest + 8);
 +		c.loop = cycle == 0 ? LOOP_REPEAT : cycle == 1 ? LOOP_PING_PONG : LOOP_HOLD;
 +		for (uint32_t i = 0; i < n; i++) {
@@ -1348,6 +1383,9 @@ index 0000000..d6b11d1
 +}
 +
 +static const Clip *clip_read(Model *model, const uint8_t *bytes, int64_t length, const char *sequence, ClipInfo *info, char *error, int32_t error_size) {
++	if (length > INT32_MAX) {
++		length = 0;
++	}
 +	auto c = std::make_unique<Clip>();
 +	ClipReader r(bytes, length, model, *c);
 +	ClipInfo i = {};
@@ -1537,10 +1575,10 @@ index 0000000..5ee705b
 +} // namespace ms2pose
 diff --git a/modules/ms2_pose/ms2_pose_server.cpp b/modules/ms2_pose/ms2_pose_server.cpp
 new file mode 100644
-index 0000000..b5a4e30
+index 0000000..ef59b01
 --- /dev/null
 +++ b/modules/ms2_pose/ms2_pose_server.cpp
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,294 @@
 +/**************************************************************************/
 +/*  ms2_pose_server.cpp                                                   */
 +/**************************************************************************/
@@ -1691,6 +1729,17 @@ index 0000000..b5a4e30
 +
 +void MS2PoseServer::_model_free(MS2PoseServer *p_server, ms2pose::Model *p_model) {
 +	p_server->dying.push_back(p_model);
++	// a window that is not drawn (minimised, or a run without one) has no next frame to do it in
++	if (!p_server->pending.load(std::memory_order_acquire)) {
++		p_server->_free_models();
++	}
++}
++
++void MS2PoseServer::_free_models() {
++	for (ms2pose::Model *m : dying) {
++		ms2pose::api()->model_free(m);
++	}
++	dying.clear();
 +}
 +
 +// Room for p_rows rows: a new texture under the same Texture2D. What it held is written again by the next frame.
@@ -1750,10 +1799,7 @@ index 0000000..b5a4e30
 +	// the frame before is drawn by now (the engine waits for it), so its tasks and its upload are done
 +	_finish_tasks();
 +	last_eval_usec = double(eval_usec.exchange(0));
-+	for (ms2pose::Model *m : dying) {
-+		ms2pose::api()->model_free(m);
-+	}
-+	dying.clear();
++	_free_models();
 +	frame++;
 +	jobs.clear();
 +	posed = 0;
@@ -1768,7 +1814,7 @@ index 0000000..b5a4e30
 +	}
 +	for (int i = 0; i < high; i++) {
 +		const ms2pose::State &st = states[i];
-+		if (!st.model || !st.active || !st.cur.clip) {
++		if (!st.model || !st.active) {
 +			continue;
 +		}
 +		if (st.radius > 0 && ((frame + i) & 3) != 0) {
@@ -1824,17 +1870,15 @@ index 0000000..b5a4e30
 +			RS::get_singleton()->call_on_render_thread(callable_mp_static(+[](RID p_old) { RD::get_singleton()->free_rid(p_old); }).bind(texture_rd));
 +		}
 +	}
-+	for (ms2pose::Model *m : dying) {
-+		ms2pose::api()->model_free(m);
-+	}
++	_free_models();
 +	free(states);
 +}
 diff --git a/modules/ms2_pose/ms2_pose_server.h b/modules/ms2_pose/ms2_pose_server.h
 new file mode 100644
-index 0000000..c70fdba
+index 0000000..cb343f0
 --- /dev/null
 +++ b/modules/ms2_pose/ms2_pose_server.h
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,127 @@
 +/**************************************************************************/
 +/*  ms2_pose_server.h                                                     */
 +/**************************************************************************/
@@ -1941,6 +1985,7 @@ index 0000000..c70fdba
 +	void _frame();
 +	void _upload();
 +	void _finish_tasks();
++	void _free_models();
 +	bool _grow(int p_width, int p_rows);
 +	static void _pose(void *p_self, uint32_t p_index);
 +

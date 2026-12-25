@@ -17,13 +17,13 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  modules/ms2_nif/SCsub              |   8 +
  modules/ms2_nif/config.py          |   6 +
- modules/ms2_nif/ms2_nif_core.cpp   | 842 +++++++++++++++++++++++++++++
+ modules/ms2_nif/ms2_nif_core.cpp   | 898 +++++++++++++++++++++++++++++
  modules/ms2_nif/ms2_nif_core.h     | 116 ++++
- modules/ms2_nif/ms2_nif_server.cpp | 150 +++++
+ modules/ms2_nif/ms2_nif_server.cpp | 154 +++++
  modules/ms2_nif/ms2_nif_server.h   |  74 +++
  modules/ms2_nif/register_types.cpp |  44 ++
  modules/ms2_nif/register_types.h   |  36 ++
- 8 files changed, 1276 insertions(+)
+ 8 files changed, 1336 insertions(+)
  create mode 100644 modules/ms2_nif/SCsub
  create mode 100644 modules/ms2_nif/config.py
  create mode 100644 modules/ms2_nif/ms2_nif_core.cpp
@@ -61,10 +61,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/ms2_nif/ms2_nif_core.cpp b/modules/ms2_nif/ms2_nif_core.cpp
 new file mode 100644
-index 0000000..9bcece7
+index 0000000..896fe06
 --- /dev/null
 +++ b/modules/ms2_nif/ms2_nif_core.cpp
-@@ -0,0 +1,842 @@
+@@ -0,0 +1,898 @@
 +/**************************************************************************/
 +/*  ms2_nif_core.cpp                                                      */
 +/**************************************************************************/
@@ -101,6 +101,7 @@ index 0000000..9bcece7
 +#include <cmath>
 +#include <cstdio>
 +#include <cstring>
++#include <type_traits>
 +#include <vector>
 +
 +namespace ms2nif {
@@ -184,6 +185,9 @@ index 0000000..9bcece7
 +		}
 +		return static_cast<File *>(nullptr);
 +	};
++	if (!bytes || length <= 0) {
++		return fail("an empty file");
++	}
 +	const uint8_t *line = static_cast<const uint8_t *>(memchr(bytes, '\n', size_t(std::min<int64_t>(length, 128))));
 +	if (!line) {
 +		return fail("no header line");
@@ -316,6 +320,20 @@ index 0000000..9bcece7
 +	return v;
 +}
 +
++// A value outside of the type's range goes to the nearest one it has, no number to 0.
++template <class V>
++static V number(double v) {
++	if constexpr (std::is_same_v<V, float>) {
++		return float(v);
++	} else {
++		return v >= -2147483648.0 && v <= 2147483647.0 ? V(v) : v > 0 ? V(INT32_MAX) : v < 0 ? V(INT32_MIN) : V(0);
++	}
++}
++
++static int32_t plus(int32_t a, int32_t b) {
++	return int32_t(uint32_t(a) + uint32_t(b));
++}
++
 +// Calls use(vertex, value 0..width-1 as V) over a component's values, the format decided once.
 +template <class S, class V, class Use>
 +static void each_as(const Stream &s, const Component &c, V (*to)(S), Use use) {
@@ -333,9 +351,9 @@ index 0000000..9bcece7
 +static void each(const Stream &s, const Component &c, Use use) {
 +	const int code = c.format & 0xff;
 +	if (code >= 0x35 && code <= 0x38) {
-+		each_as<float, V>(s, c, +[](float v) { return V(v); }, use);
++		each_as<float, V>(s, c, +[](float v) { return number<V>(v); }, use);
 +	} else if (code >= 0x31 && code <= 0x34) {
-+		each_as<uint16_t, V>(s, c, +[](uint16_t v) { return V(half(v)); }, use);
++		each_as<uint16_t, V>(s, c, +[](uint16_t v) { return number<V>(half(v)); }, use);
 +	} else if (code >= 0x01 && code <= 0x04) {
 +		each_as<int8_t, V>(s, c, +[](int8_t v) { return V(v); }, use);
 +	} else if (code <= 0x10) {
@@ -347,7 +365,7 @@ index 0000000..9bcece7
 +	} else if (code <= 0x24) {
 +		each_as<int32_t, V>(s, c, +[](int32_t v) { return V(v); }, use);
 +	} else {
-+		each_as<uint32_t, V>(s, c, +[](uint32_t v) { return V(v); }, use);
++		each_as<uint32_t, V>(s, c, +[](uint32_t v) { return number<V>(v); }, use);
 +	}
 +}
 +
@@ -406,6 +424,17 @@ index 0000000..9bcece7
 +	}
 +};
 +
++// Submeshes may share elements, but a damaged file could name one large region many thousand times.
++static bool too_many(const std::vector<Region> &regions, int32_t total) {
++	int64_t sum = 0;
++	for (const Region &g : regions) {
++		sum += g.count;
++	}
++	return sum > int64_t(total) * 8;
++}
++
++static constexpr int32_t MAX_STREAMS = 256, MAX_FORMATS = 256, MAX_REGIONS = 65536, MAX_VERTICES = 1 << 24;
++
 +static const char *read_layout(const File &f, int32_t block, Layout &o) {
 +	if (block < 0 || block >= int32_t(f.blocks.size()) || !f.is(block, "NiMesh")) {
 +		return "not an NiMesh";
@@ -423,6 +452,9 @@ index 0000000..9bcece7
 +	o.submeshes = r.get<uint16_t>();
 +	r.skip(1 + 16); // instancing, bound
 +	const int32_t refs = r.count(15);
++	if (refs > MAX_STREAMS) {
++		return "too many streams";
++	}
 +	o.streams.resize(refs);
 +	for (int32_t i = 0; i < refs && r.ok; i++) {
 +		Stream &s = o.streams[i];
@@ -448,12 +480,20 @@ index 0000000..9bcece7
 +		Reader q{ f.bytes, d.offset, int64_t(d.offset) + d.length };
 +		s.bytes = int32_t(q.get<uint32_t>());
 +		q.skip(4); // cloning
-+		s.regions.resize(q.count(8));
++		const int32_t regions = q.count(8);
++		if (regions > MAX_REGIONS) {
++			return "a stream of too many regions";
++		}
++		s.regions.resize(regions);
 +		for (Region &g : s.regions) {
 +			g.start = int32_t(q.get<uint32_t>());
 +			g.count = int32_t(q.get<uint32_t>());
 +		}
-+		s.formats.resize(q.count(4));
++		const int32_t formats = q.count(4);
++		if (formats > MAX_FORMATS) {
++			return "a stream of too many components";
++		}
++		s.formats.resize(formats);
 +		for (uint32_t &v : s.formats) {
 +			v = q.get<uint32_t>();
 +		}
@@ -482,7 +522,7 @@ index 0000000..9bcece7
 +			if (t.at[k] == 1) {
 +				seen++;
 +			} else if (seen == 2) {
-+				access = access * 10 + (t.at[k] - '0');
++				access = (access * 10 + (t.at[k] - '0')) & 0xffff; // only the lowest bit counts
 +			}
 +		}
 +		s.readable = seen >= 2 && (access & 1);
@@ -501,13 +541,20 @@ index 0000000..9bcece7
 +	each<float>(s, *c, [o, w](int32_t i, int32_t k, float v) { o[int64_t(i) * w + k] = v; });
 +}
 +
++// Two values a vertex, or none: whoever takes the part counts on its size.
++static void read_uv(const Layout &l, const Component *c, int32_t vertices, std::vector<float> &out) {
++	if (c && c->width == 2 && l.streams[c->stream].count >= vertices) {
++		read_floats(l, c, out);
++		out.resize(size_t(vertices) * 2);
++	}
++}
++
 +// Three values a vertex, made unit length; a zero vector stays.
 +static void read_directions(const Layout &l, const Component *c, int32_t vertices, std::vector<float> &out) {
-+	read_floats(l, c, out);
-+	if (int64_t(out.size()) < int64_t(vertices) * 3) {
-+		out.clear();
++	if (!c || c->width != 3 || l.streams[c->stream].count < vertices) {
 +		return;
 +	}
++	read_floats(l, c, out);
 +	out.resize(size_t(vertices) * 3);
 +	for (int32_t v = 0; v < vertices; v++) {
 +		float *d = &out[size_t(v) * 3];
@@ -560,6 +607,9 @@ index 0000000..9bcece7
 +	int32_t *w = raw.data();
 +	each<int32_t>(s, *c, [w](int32_t i, int32_t, int32_t v) { w[i] = v; });
 +	std::vector<Region> regions = l.regions("INDEX", s.count), base = vertex_regions;
++	if (too_many(regions, s.count)) {
++		return false;
++	}
 +	const bool strips = l.primitive == 1;
 +	if (regions.empty() || base.empty() || regions.size() != base.size()) {
 +		if (!strips) {
@@ -576,12 +626,12 @@ index 0000000..9bcece7
 +		const int32_t n = regions[m].count, add = base[m].start;
 +		if (!strips) {
 +			for (int32_t i = 0; i < n; i++) {
-+				out.push_back(in[i] + add);
++				out.push_back(plus(in[i], add));
 +			}
 +			continue;
 +		}
 +		for (int32_t i = 0; i + 2 < n; i++) {
-+			const int32_t odd = i & 1, x = in[i + odd] + add, y = in[i + 1 - odd] + add, z = in[i + 2] + add;
++			const int32_t odd = i & 1, x = plus(in[i + odd], add), y = plus(in[i + 1 - odd], add), z = plus(in[i + 2], add);
 +			if (x != y && y != z && x != z) {
 +				out.push_back(x);
 +				out.push_back(y);
@@ -661,7 +711,7 @@ index 0000000..9bcece7
 +				w[k] = 0;
 +				at = 0;
 +			}
-+			if (w[k] < 1e-6) {
++			if (!(w[k] >= 1e-6) || !std::isfinite(w[k])) {
 +				w[k] = 0;
 +			}
 +			j[k] = w[k] == 0 ? 0 : bones[p.start + at];
@@ -748,6 +798,9 @@ index 0000000..9bcece7
 +		return fail("no positions");
 +	}
 +	const int32_t vertices = l.streams[cp->stream].count;
++	if (vertices > MAX_VERTICES) {
++		return fail("too many vertices");
++	}
 +	Mesh o;
 +	auto pick = [&](const char *plain, const char *bind) { return skinned ? l.find2(bind, plain) : l.find2(plain, bind); };
 +	read_floats(l, cp, o.floats[PART_POSITION]);
@@ -755,7 +808,7 @@ index 0000000..9bcece7
 +	read_directions(l, pick("TANGENT", "TANGENT_BP"), vertices, o.floats[PART_TANGENT]);
 +	read_directions(l, pick("BINORMAL", "BINORMAL_BP"), vertices, o.floats[PART_BINORMAL]);
 +	for (uint32_t k = 0; k < 4; k++) {
-+		read_floats(l, l.find("TEXCOORD", k), o.floats[PART_UV0 + k]);
++		read_uv(l, l.find("TEXCOORD", k), vertices, o.floats[PART_UV0 + k]);
 +	}
 +	if (const Component *c = l.find("COLOR")) {
 +		if (c->width >= 3 && l.streams[c->stream].count >= vertices) {
@@ -777,6 +830,9 @@ index 0000000..9bcece7
 +		}
 +	}
 +	const std::vector<Region> regions = l.regions(position, vertices);
++	if (too_many(regions, vertices)) {
++		return fail("submeshes that overlap");
++	}
 +	if (!read_index(l, regions, o.index)) {
 +		return fail("no index");
 +	}
@@ -1031,10 +1087,10 @@ index 0000000..350d7cf
 +} // namespace ms2nif
 diff --git a/modules/ms2_nif/ms2_nif_server.cpp b/modules/ms2_nif/ms2_nif_server.cpp
 new file mode 100644
-index 0000000..532153a
+index 0000000..18628c7
 --- /dev/null
 +++ b/modules/ms2_nif/ms2_nif_server.cpp
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,154 @@
 +/**************************************************************************/
 +/*  ms2_nif_server.cpp                                                    */
 +/**************************************************************************/
@@ -1069,7 +1125,6 @@ index 0000000..532153a
 +
 +#include "core/object/class_db.h"
 +
-+
 +static Vector3 vector_at(const float *p_from, int p_vertex) {
 +	return Vector3(p_from[p_vertex * 3], p_from[p_vertex * 3 + 1], p_from[p_vertex * 3 + 2]);
 +}
@@ -1098,13 +1153,16 @@ index 0000000..532153a
 +	if (nv == 0 || info.counts[ms2nif::PART_INDEX] < 3) {
 +		return Ref<ArrayMesh>();
 +	}
-+	const auto part = [&](int p_part) { return info.counts[p_part] ? static_cast<const float *>(a->mesh_part(q->mesh, p_part)) : nullptr; };
++	// null: the mesh has no such part, or one of another size than its vertices ask for
++	const auto part = [&](int p_part, int p_width) { return info.counts[p_part] == nv * p_width ? static_cast<const float *>(a->mesh_part(q->mesh, p_part)) : nullptr; };
++	const float *position = part(ms2nif::PART_POSITION, 3);
++	ERR_FAIL_NULL_V(position, Ref<ArrayMesh>());
 +
 +	Array arrays;
 +	arrays.resize(Mesh::ARRAY_MAX);
 +	static_assert(sizeof(Vector3) == 12 && sizeof(Vector2) == 8 && sizeof(Color) == 16);
-+	arrays[Mesh::ARRAY_VERTEX] = copy_of<Vector3>(part(ms2nif::PART_POSITION), nv);
-+	const float *normal = part(ms2nif::PART_NORMAL), *tangent = part(ms2nif::PART_TANGENT), *binormal = part(ms2nif::PART_BINORMAL);
++	arrays[Mesh::ARRAY_VERTEX] = copy_of<Vector3>(position, nv);
++	const float *normal = part(ms2nif::PART_NORMAL, 3), *tangent = part(ms2nif::PART_TANGENT, 3), *binormal = part(ms2nif::PART_BINORMAL, 3);
 +	if (normal) {
 +		arrays[Mesh::ARRAY_NORMAL] = copy_of<Vector3>(normal, nv);
 +	}
@@ -1130,13 +1188,13 @@ index 0000000..532153a
 +		}
 +		arrays[Mesh::ARRAY_TANGENT] = t;
 +	}
-+	if (const float *uv = part(ms2nif::PART_UV0)) {
++	if (const float *uv = part(ms2nif::PART_UV0, 2)) {
 +		arrays[Mesh::ARRAY_TEX_UV] = copy_of<Vector2>(uv, nv);
 +	}
-+	if (const float *uv = (q->flags & SURFACE_UV2) ? part(ms2nif::PART_UV1) : nullptr) {
++	if (const float *uv = (q->flags & SURFACE_UV2) ? part(ms2nif::PART_UV1, 2) : nullptr) {
 +		arrays[Mesh::ARRAY_TEX_UV2] = copy_of<Vector2>(uv, nv);
 +	}
-+	if (const float *color = (q->flags & SURFACE_COLOR) ? part(ms2nif::PART_COLOR) : nullptr) {
++	if (const float *color = (q->flags & SURFACE_COLOR) ? part(ms2nif::PART_COLOR, 4) : nullptr) {
 +		arrays[Mesh::ARRAY_COLOR] = copy_of<Color>(color, nv);
 +	}
 +	if (q->flags & (SURFACE_SKIN | SURFACE_ON_BONE)) {
@@ -1147,14 +1205,16 @@ index 0000000..532153a
 +		int32_t *b = bones.ptrw();
 +		float *w = weights.ptrw();
 +		if (q->flags & SURFACE_SKIN) {
-+			ERR_FAIL_COND_V(info.counts[ms2nif::PART_JOINTS] != nv * 4, Ref<ArrayMesh>());
++			const float *weight = part(ms2nif::PART_WEIGHTS, 4);
++			ERR_FAIL_COND_V(info.counts[ms2nif::PART_JOINTS] != nv * 4 || !weight, Ref<ArrayMesh>());
 +			const int32_t *joints = static_cast<const int32_t *>(a->mesh_part(q->mesh, ms2nif::PART_JOINTS));
 +			for (int i = 0; i < nv * 4; i++) {
 +				ERR_FAIL_INDEX_V(joints[i], q->joint_count, Ref<ArrayMesh>());
 +				b[i] = q->joint_map[joints[i]];
 +			}
-+			memcpy(w, part(ms2nif::PART_WEIGHTS), sizeof(float) * nv * 4);
++			memcpy(w, weight, sizeof(float) * nv * 4);
 +		} else {
++			ERR_FAIL_COND_V(q->joint_count < 1, Ref<ArrayMesh>());
 +			memset(b, 0, sizeof(int32_t) * nv * 4);
 +			memset(w, 0, sizeof(float) * nv * 4);
 +			for (int i = 0; i < nv; i++) {
