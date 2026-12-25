@@ -2143,6 +2143,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return Shop() is { } shop && shop.CanSellItem(item) && shop.RequestSellItem(item, count);
     }
 
+    /// <summary>The click sells this item without any question: one plain cheap piece, or an item with a time limit
+    /// (<see cref="TrySellItem"/>, <see cref="ShowSellDialog"/>).</summary>
+    public bool SellsUnasked(Item item) => item != null && Model != null
+        && (ShiftHeld() || ItemTradeRules.HasPeriod(item) || item.Count <= 1 && QuestLinks(item).Count == 0 && !AsksToSell(item, 1));
+
     /// <summary>FUN_141a002b0 (uimessagebox.cpp:2390; the sell, sell confirm and drop boxes' yes): uid 0 passes; otherwise
     /// 1 &lt;= count &lt;= item.Count, else notice 0xee formatted with (1, have) and returns false.</summary>
     public bool IsItemCountValid(long uid, int count)

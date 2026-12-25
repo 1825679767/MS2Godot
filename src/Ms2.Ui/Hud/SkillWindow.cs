@@ -20,7 +20,7 @@ public enum SkillDirty { None = 0, Tabs = 1, Body = 2, Points = 4, Buttons = 8, 
 /// authored size), which part is under the mouse, and what a press, a drag or a right click does. The content comes from
 /// <see cref="SkillBookTreeController"/>; nothing here knows a rule of the skill tree.
 /// </summary>
-public sealed class SkillWindow : ISkillWindow, IDrawnWindow
+public sealed partial class SkillWindow : ISkillWindow, IDrawnWindow
 {
     public const double Width = 940, Height = 932;
     /// <summary>What the window's frame takes, more than the panel the stage counts; the title's icon stands above it.</summary>
@@ -424,12 +424,17 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         // the tree may have been filled again since the press: the skill counts, not its place
         if (from.Part == SkillPart.None || Hover.Part != from.Part || SkillOf(Hover) != skill || skill == 0 && Hover != from || !Enabled(Hover)) return;
         if (Rests(from.Part)) restUntil[from.Part - SkillPart.Apply] = Clock() + ButtonRestMs;
-        switch (from.Part)
+        Click(from.Part, from.Index, skill);
+    }
+
+    void Click(SkillPart part, int index, uint skill)
+    {
+        switch (part)
         {
             case SkillPart.Close: Close(); break;
-            case SkillPart.Tab: PickTab(from.Index); break;
+            case SkillPart.Tab: PickTab(index); break;
             case SkillPart.AddTab: AddTab(); break;
-            case SkillPart.Rank: PickRank(from.Index); break;
+            case SkillPart.Rank: PickRank(index); break;
             case SkillPart.Lapenshard: OpenLapenshard(); break;
             case SkillPart.Prev: LowerSkill(skill); break;
             case SkillPart.Next: RaiseSkill(skill); break;
