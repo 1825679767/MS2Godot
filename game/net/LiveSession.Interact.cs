@@ -1870,6 +1870,7 @@ public partial class LiveSession
         ctx.Massive = Construction.IsMassiveConstruction((uint)(fieldEntry.Current?.MapId ?? 0), serverChannel, accountId);
         ctx.Housing = Housing;
         ctx.Table = CubeCraft.Locks?.Housing;
+        ctx.Stock = Furnishing;
         ctx.UgcMaps = UgcMaps();
         ctx.FieldId = fieldEntry.Current?.MapId ?? 0;
         ctx.HomeUgcMap = homeUgcMap;

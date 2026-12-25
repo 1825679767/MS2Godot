@@ -436,7 +436,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         finally { fb.EndPrep(); }
         var fieldWorld = fb.World;
         AddChild(fieldWorld);
-        AddChild(new AlphaSort(fb.AlphaEntries, fieldWorld));   // the client's alpha key on the field's blended draws
+        var alphaSort = new AlphaSort(fb.AlphaEntries, fieldWorld);   // the client's alpha key on the field's blended draws
+        AddChild(alphaSort);
         Fade = new World.FieldFade(fb.FadeDraws, () => player?.GlobalPosition, () => camera);   // BGTransparencyMgr
         Fade.QuickOn = static () => Settings.QuickPropFade;   // the quick fade, an option (not in the original)
         Fade.MountHeight = () => player?.Mount?.Data?.Height ?? 0f;
@@ -551,10 +552,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
-        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
+        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, Sort = alphaSort, Lifts = Net.LiveSession.Instance?.Liftables, Dolls = Net.LiveSession.Instance?.FittingDolls, DollModel = item => Net.FittingDollLayer.BuildGuideDoll(builder, item), OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
         if (Interacts != null)
         {
-            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline
+            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline, and a lift cube's
+            Interacts.LiftCube = name => Net.LiveSession.Instance?.Liftables.Find(name)?.CubeKey;
             if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
         }
         BindRainColumns();
