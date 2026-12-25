@@ -48,8 +48,19 @@ public sealed partial class OwnWindow : CanvasLayer
 
     OwnWindow(string name, SmallWindow view)
     {
-        (this.view, Name, Layer) = (view, name, 30);
+        (this.view, Name) = (view, name);
         ProcessMode = ProcessModeEnum.Always;
+        GiveWay();
+    }
+
+    /// <summary>A message box is shown (the note about a crash and the news can open together): it takes the clicks and the keys, so
+    /// it is drawn over this window, which waits behind it.</summary>
+    static bool Behind => !Ms2.Ui.Hud.MessageBoxQueue.IsIdle;
+
+    void GiveWay()
+    {
+        int layer = Behind ? UiCanvasOrder.MessageBox - 1 : 30;
+        if (Layer != layer) Layer = layer;
     }
 
     /// <summary>Opens a window; one of the same name that is open goes.</summary>
@@ -140,6 +151,7 @@ public sealed partial class OwnWindow : CanvasLayer
     /// up it only takes the keyboard.</summary>
     public static bool GoBack(Node root)
     {
+        if (Behind) return false;
         for (int i = root.GetChildCount() - 1; i >= 0; i--)
         {
             if (root.GetChild(i) is not OwnWindow { leaving: false } w) continue;
@@ -227,6 +239,7 @@ public sealed partial class OwnWindow : CanvasLayer
     public override void _Process(double delta)
     {
         if (leaving) return;
+        GiveWay();
         Follow();
         if (metrics == null) return;
         if (view.Ticks) view.Tick(delta);
@@ -480,7 +493,7 @@ public sealed partial class OwnWindow : CanvasLayer
     /// <summary>Keys and pad presses are the window's; a release goes on, or something behind would stay held.</summary>
     public override void _Input(InputEvent e)
     {
-        if (leaving) return;
+        if (leaving || Behind) return;
         bool typing = field != null && field.HasFocus();
         switch (e)
         {
