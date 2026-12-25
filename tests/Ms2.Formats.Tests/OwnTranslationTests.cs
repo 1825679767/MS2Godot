@@ -97,9 +97,9 @@ public class OwnTranslationTests
     {
         var chinese = OwnPhoneText.Languages["cn"];
         Assert.That(chinese.Keys, Is.EquivalentTo(GameStrings.OwnFlashText.Keys.Where(k => k.StartsWith("$s_ms2godot_", StringComparison.Ordinal))));
-        // names and units that read the same
+        // names and units that read the same, and texts of numbers alone
         foreach (var (key, text) in chinese)
-            Assert.That(text.Any(c => c is >= '\u4e00' and <= '\u9fff') || text == GameStrings.OwnFlashText[key], $"{key}: {text}");
+            Assert.That(text.Any(c => c is >= '\u4e00' and <= '\u9fff') || !text.Any(char.IsLetter) || text == GameStrings.OwnFlashText[key], $"{key}: {text}");
     }
 
     /// <summary>The name of a text of ours is put together in the code, so nothing else notices when a text is taken away that a
