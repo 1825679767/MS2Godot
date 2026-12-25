@@ -41,7 +41,7 @@ public class Gms2InventoryTabGuideTests
     {
         var packs = new PackSet(DataSets.Dir());
         gms2 = LobbyFeatures.LocaleOf(packs) == "NA";
-        table = GuideTable.Parse(packs);
+        table = GuideTable.Load(packs);
     }
 
     InventoryController Inventory() => new() { View = new InventoryView(new ItemBook()), Gms2TabIds = gms2 };
@@ -56,7 +56,7 @@ public class Gms2InventoryTabGuideTests
     IEnumerable<(string File, int Event, string Parent, XElement Condition, string[] Arrows)> TabConditions()
     {
         foreach (var f in table.Files)
-        foreach (var ev in f.Events)
+        foreach (var ev in f.Events.Trees())
         {
             var arrows = ev.Descendants()
                 .Where(e => string.Equals((string)e.Attribute("type"), "UIArrowDialog", StringComparison.OrdinalIgnoreCase))

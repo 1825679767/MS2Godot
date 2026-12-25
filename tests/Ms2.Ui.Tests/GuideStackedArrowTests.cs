@@ -101,7 +101,7 @@ public class GuideStackedArrowTests
         var table = GuideTable.Load(packsBySet.Value);
         int rows = 0, bad = 0;
         string first = null;
-        foreach (var ev in table.Events)
+        foreach (var ev in table.Events.Trees())
             foreach (var xml in ev.Descendants("action").Where(a => (string)a.Attribute("type") == "uiArrowDialog"))
             {
                 var g = new GuideManager(new World(2000001, 99, c, string.Equals((string)xml.Attribute("controllerType"), "gamepad", StringComparison.OrdinalIgnoreCase) ? 1 : 0));
@@ -204,7 +204,7 @@ public class GuideStackedArrowTests
     public void OneMenuArrowShowsOnAPhone()
     {
         var (c, h) = LoadedPane();
-        c.Strings = GuideStrings.Parse(packsBySet.Value, "en");
+        c.Strings = GuideStrings.Load(packsBySet.Value, "en");
         c.DialogOfName = n => n == "GameMenuDialog" ? new FakeMenu() : null;
         string own = c.GetGuideText(6), open = c.GetGuideText(600) is { Length: > 0 } click ? click : c.GetGuideText(5);
         Assert.That(open, Is.Not.Empty);

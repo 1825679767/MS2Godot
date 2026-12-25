@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 using Ms2.Quest;
 
 namespace Ms2.Ui.Guide;
@@ -13,28 +13,28 @@ namespace Ms2.Ui.Guide;
 /// </summary>
 static class GuideXml
 {
-    public static void Int(XElement e, string name, ref int v) => QuestTable.QueryInt(e, name, ref v);
-    public static void UInt(XElement e, string name, ref int v) => QuestTable.QueryUInt(e, name, ref v);
-    public static void Bool(XElement e, string name, ref bool v) => QuestTable.QueryBool(e, name, ref v);
+    public static void Int(TableXml.Node e, string name, ref int v) => QuestTable.QueryInt(e, name, ref v);
+    public static void UInt(TableXml.Node e, string name, ref int v) => QuestTable.QueryUInt(e, name, ref v);
+    public static void Bool(TableXml.Node e, string name, ref bool v) => QuestTable.QueryBool(e, name, ref v);
 
     /// <summary>XmlGetAttr into a CStringA: the attribute's text when it is present.</summary>
-    public static void String(XElement e, string name, ref string v)
+    public static void String(TableXml.Node e, string name, ref string v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s != null) v = s;
     }
 
     /// <summary>XmlGetAttr into a float (QueryFloatAttribute, sscanf "%f").</summary>
-    public static void Float(XElement e, string name, ref float v)
+    public static void Float(TableXml.Node e, string name, ref float v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s != null && ScanFloat(s, out float f)) v = f;
     }
 
     /// <summary>FUN_1413b1d00: an optional int, unset unless the attribute reads as one.</summary>
-    public static int? OptInt(XElement e, string name)
+    public static int? OptInt(TableXml.Node e, string name)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s == null || !ScanIntPrefix(s)) return null;
         int n = 0;
         QuestTable.QueryInt(e, name, ref n);
@@ -42,9 +42,9 @@ static class GuideXml
     }
 
     /// <summary>FUN_1413b1ed0: an optional bool (QueryBoolAttribute).</summary>
-    public static bool? OptBool(XElement e, string name)
+    public static bool? OptBool(TableXml.Node e, string name)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (string.IsNullOrEmpty(s)) return null;
         switch (s.ToLowerInvariant())
         {
@@ -55,9 +55,9 @@ static class GuideXml
     }
 
     /// <summary>XmlQuery Point3 (@0x140874760): "x,y,z"; anything but exactly three values leaves it.</summary>
-    public static bool Point3(XElement e, string name, ref Vector3 v)
+    public static bool Point3(TableXml.Node e, string name, ref Vector3 v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s == null) return false;
         var f = Floats(s, ",");
         if (f.Count != 3) return false;
@@ -66,16 +66,16 @@ static class GuideXml
     }
 
     /// <summary>FUN_1413b1e70: an optional Point3.</summary>
-    public static Vector3? OptPoint3(XElement e, string name)
+    public static Vector3? OptPoint3(TableXml.Node e, string name)
     {
         var v = Vector3.Zero;
         return Point3(e, name, ref v) ? v : null;
     }
 
     /// <summary>FUN_1413b1d60: "a-b" (exactly two values) into a range.</summary>
-    public static void Range(XElement e, string name, ref GuideRange v)
+    public static void Range(TableXml.Node e, string name, ref GuideRange v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s == null) return;
         var parts = Tokens(s, "-");
         if (parts.Count != 2) return;
@@ -83,7 +83,7 @@ static class GuideXml
     }
 
     /// <summary>ReadValueList (guideaction.cpp @0x141386ab0): the "v" of each <paramref name="child"/> element.</summary>
-    public static List<int> IntList(XElement e, string child)
+    public static List<int> IntList(TableXml.Node e, string child)
     {
         var list = new List<int>();
         foreach (var c in e.Elements(child))
@@ -96,7 +96,7 @@ static class GuideXml
     }
 
     /// <summary>ReadValueList (@0x141386b50): the "v" text of each <paramref name="child"/> element.</summary>
-    public static List<string> StringList(XElement e, string child)
+    public static List<string> StringList(TableXml.Node e, string child)
     {
         var list = new List<string>();
         foreach (var c in e.Elements(child))

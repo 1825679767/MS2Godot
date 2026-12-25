@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Guide;
 
@@ -92,18 +92,18 @@ public sealed class GuideEntity
     /// <summary>Load (@0x1413a33c0): the attributes, then the open, close and cancel &lt;condition&gt; lists and the
     /// openAction &lt;action&gt; list, in the element order. A bad condition or action throws
     /// <see cref="GuideLoadException"/>.</summary>
-    public void Load(XElement e)
+    public void Load(TableXml.Node e)
     {
         GuideXml.UInt(e, "id", ref Id);
         GuideXml.UInt(e, "saveId", ref SaveId);
         GuideXml.UInt(e, "saveStep", ref SaveStep);
-        DefaultSaveStep = e.Attribute("saveStep") == null;
+        DefaultSaveStep = !e.Has("saveStep");
         GuideXml.Int(e, "isForce", ref Force);
         GuideXml.Int(e, "isNoSave", ref NoSave);
         GuideXml.String(e, "desc", ref Desc);
         foreach (var child in e.Elements())
         {
-            switch (child.Name.LocalName)
+            switch (child.Name)
             {
                 case "open": LoadConditions(child, OpenConditions); break;
                 case "close": LoadConditions(child, CloseConditions); break;
@@ -115,7 +115,7 @@ public sealed class GuideEntity
         }
     }
 
-    static void LoadConditions(XElement e, List<GuideCondition> list)
+    static void LoadConditions(TableXml.Node e, List<GuideCondition> list)
     {
         foreach (var c in e.Elements("condition")) list.Add(GuideCondition.Create(c));
     }

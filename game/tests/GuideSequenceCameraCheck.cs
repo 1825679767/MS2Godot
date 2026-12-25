@@ -87,7 +87,7 @@ public partial class GuideSequenceCameraCheck : Node
   <openAction><action type=""sequenceCamera"" isUseCinematicCutScene=""{cut}"">{camIds}</action></openAction>
 </event></ms2>");
         var tbl = new GuideTable();
-        tbl.Files.Add(new GuideTableFile("table/test.xml", root.Elements("event").ToList()));
+        tbl.Files.Add(new GuideTableFile("table/test.xml", root.Elements("event").Select(e => (Ms2.Formats.Text.TableXml.Node)e).ToList()));
         g.Load(tbl);
         if (g.LoadErrors.Count > 0) throw new InvalidOperationException(string.Join("; ", g.LoadErrors));
         g.AddTrigger(GuideTrigger.ShopOpen, 1);

@@ -134,6 +134,27 @@ public class TableXmlTests
     }
 
     [Test]
+    public void ARowsTextIsADocumentOfItsOwn()
+    {
+        byte[] Bytes(string t) => System.Text.Encoding.UTF8.GetBytes(t);
+        var data = Bytes("\uFEFF<?xml version=\"1.0\"?>\r\n<ms2>\n<a id=\"1\"><b/>t</a><!-- c -->\n<a id='2'/>\n<c x=\"&lt;\"> </c >\n</ms2>\n");
+        using var x = TableXml.Read(data);
+        var rows = x.Root.Elements().ToList();
+        Assert.That(rows.Count, Is.EqualTo(3));
+        foreach (var row in rows)
+        {
+            var (start, length) = x.RowText(row);
+            using var one = TableXml.Read(data.AsSpan(start, length).ToArray());
+            Assert.That(Differs(row.ToXElement(), one.Root), Is.Null);
+        }
+        Assert.That(x.RowText(default), Is.EqualTo((0, 0)));
+        using var mixed = TableXml.Read(Bytes("<ms2><a/>text<b/></ms2>"));
+        Assert.That(mixed.RowText(mixed.Root.Element("a")).Length, Is.EqualTo(0), "text between the rows");
+        using var odd = TableXml.Read(Bytes("<!DOCTYPE ms2><ms2><a/></ms2>"));
+        Assert.That(odd.RowText(odd.Root.Element("a")).Length, Is.EqualTo(0), "a file the fast pass does not take");
+    }
+
+    [Test]
     public void AMissingElementAnswersAsAnEmptyOne()
     {
         using var x = TableXml.Read(Encoding.UTF8.GetBytes("<a><b c=\"1\"/></a>"));

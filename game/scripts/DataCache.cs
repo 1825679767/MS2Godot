@@ -276,7 +276,6 @@ public static class DataCache
             try { if (build()) built.Add(name); }
             catch (System.Exception e) when (failed != null) { failed.Add($"{name} ({e.GetBaseException().Message})"); }
         }
-        Table("guide events", () => Ms2.Ui.Guide.GuideTable.BuildCache(packs, s));
         // the item models' heads and slots: an item's first tooltip and its worn look read them
         Table("item models", () => Ms2.Ui.Items.ItemModelTable.BuildCache(packs, s));
         Table("glide rows", () => Ms2.Ui.Skills.GlideDataTable.BuildCache(packs, s));
@@ -305,8 +304,7 @@ public static class DataCache
         }
         Table("gametables", () => Ms2.Ui.GameTables.BuildCache(packs, c.Language, s), 0.5);
         // the npc talk scripts and their texts: every field's first talk check reads them
-        Table("npc scripts", () => NpcScriptTable.BuildCache(packs, c.Language, s), 0.8);
-        Table("guide strings", () => Ms2.Ui.Guide.GuideStrings.BuildCache(packs, c.Language, s), 1);
+        Table("npc scripts", () => NpcScriptTable.BuildCache(packs, c.Language, s), 1);
     }
 
     /// <summary>The chosen languages' builds: one at a time, and only the language the player wants now.</summary>

@@ -57,6 +57,19 @@ public sealed class TableXml : IDisposable
     /// <summary>The element at a place in document order, default when a text is there.</summary>
     public Node At(int i) => items[i].NameLength < 0 ? default : new Node(this, i);
 
+    /// <summary>
+    /// Where the text of <paramref name="row"/>, a child of the root, lies in the bytes that were read: a document of its own, so
+    /// a reader that keeps the bytes and these places lists a row when it is asked for (<see cref="Read(byte[])"/> of the part)
+    /// and does not hold the whole file's list. Default when the file was not plain or text lies between the rows.
+    /// </summary>
+    public (int Start, int Length) RowText(Node row)
+    {
+        if (!Plain || lent || !row.Exists) return default;
+        int start = items[row.Index].Name - 1, next = items[row.Index].Next;
+        int end = next == 0 ? text.AsSpan().LastIndexOf("</"u8) : items[next].NameLength < 0 ? -1 : items[next].Name - 1;
+        return end > start ? (start, end - start) : default;
+    }
+
     /// <summary>A document already in memory in the same form (the tests); it is copied.</summary>
     public static implicit operator TableXml(XDocument doc) => doc?.Root == null ? null : Of(doc.Root);
 
@@ -455,6 +468,7 @@ public sealed class TableXml : IDisposable
         readonly TableXml doc;
         readonly int at;
         internal Node(TableXml doc, int at) { this.doc = doc; this.at = at; }
+        internal int Index => at;
 
         public bool Exists => doc != null;
 
