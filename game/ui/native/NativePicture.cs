@@ -17,6 +17,8 @@ public struct PictureQuad
     /// <summary><see cref="Grey"/>: the movie takes its colours out; a canvas that shows such a state draws it with a material.</summary>
     public bool Turned, Add, Grey;
     public Color Mul;
+    /// <summary>A filled outline instead of a rectangle, in the picture's place; <see cref="Dst"/> is the box around it.</summary>
+    public Vector2[] Outline;
 }
 
 /// <summary>A text field of a flattened symbol: its rect in the picture's space, its placement scale and its format.</summary>
@@ -47,7 +49,7 @@ public sealed class NativePicture
     public readonly List<PictureQuad> Quads = new();
     public readonly List<PictureText> Texts = new();
 
-    /// <summary>What the flattening could not express (a turned mask, a polygon fill), for the scene test.</summary>
+    /// <summary>What the flattening could not express (a turned mask, an outline a mask cuts), for the scene test.</summary>
     public readonly List<string> Left = new();
 
     /// <summary>The box a mask cuts turned pieces to, in the picture's place: a rectangle cannot be cut there, so the canvas item
@@ -107,6 +109,8 @@ public sealed class NativePicture
         }
     }
 
+    static readonly Color[] fill = new Color[1];
+
     /// <summary>Issues the quads of one blend mode into <paramref name="ci"/>, moved by <paramref name="at"/>.</summary>
     public void Draw(Rid ci, Vector2 at, Color modulate, bool add = false)
     {
@@ -117,6 +121,14 @@ public sealed class NativePicture
             var color = q.Mul * modulate;
             if (color.A <= 0) continue;
             var dst = q.Dst;
+            if (q.Outline != null)
+            {
+                fill[0] = color;
+                RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(0, at));
+                RenderingServer.CanvasItemAddPolygon(ci, q.Outline, fill);
+                RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
+                continue;
+            }
             if (q.Turned) RenderingServer.CanvasItemAddSetTransform(ci, new Transform2D(q.Xf.X, q.Xf.Y, q.Xf.Origin + at));
             else dst.Position += at;
             if (q.Tex != null) q.Tex.DrawRectRegion(ci, dst, q.Src, color);
@@ -463,7 +475,7 @@ public sealed partial class NativePictures
     }
 
     /// <summary>A shape's paths as rectangles in their colours and its fills' matrices, worked out once for every picture (of any
-    /// window) that has the shape in it. A path that no rectangle draws has no box.</summary>
+    /// window) that has the shape in it. A path that no rectangle draws has no box (<see cref="PictureQuad.Outline"/>).</summary>
     sealed class Filled
     {
         public (Color Color, Rect2? Box)[] Paths;
@@ -527,6 +539,27 @@ public sealed partial class NativePictures
         public Vector2 Shift;          // from the mapped point to the point the placement gives
         public Transform2D Inner = Transform2D.Identity;   // content to the grid sprite
         public Vector2 Point(float x, float y) => new Vector2(Nine.MapX(x), Nine.MapY(y)) + Shift;
+        /// <summary>The points of an outline and those where it goes over a line of the grid: between two of them the grid stretches
+        /// all alike, so the edges stay straight.</summary>
+        public List<Vector2> Parted(Vector2[] points, int count)
+        {
+            var g = Nine.Grid;
+            var all = new List<Vector2>(count + 8);
+            Span<float> cuts = stackalloc float[4];
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 a = Inner * points[i], b = Inner * points[(i + 1) % count];
+                cuts[0] = (g.Position.X - a.X) / (b.X - a.X);
+                cuts[1] = (g.End.X - a.X) / (b.X - a.X);
+                cuts[2] = (g.Position.Y - a.Y) / (b.Y - a.Y);
+                cuts[3] = (g.End.Y - a.Y) / (b.Y - a.Y);
+                cuts.Sort();
+                all.Add(a);
+                float last = 0;
+                foreach (float t in cuts) if (t > last + 1e-4f && t < 1 - 1e-4f) { all.Add(a.Lerp(b, t)); last = t; }
+            }
+            return all;
+        }
     }
 
     sealed class Walker
@@ -658,11 +691,12 @@ public sealed partial class NativePictures
         void Shape(LayoutSymbol sym, UiScope scope, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip)
         {
             var filled = Filled.Of(sym);
-            foreach (var (fill, box) in filled.Paths)
+            for (int n = 0; n < filled.Paths.Length; n++)
             {
+                var (fill, box) = filled.Paths[n];
                 var color = fill * mul;
                 if (color.A < 1.5f / 255) continue;      // hit areas
-                if (box is not { } r) { To.Left.Add("polygon"); continue; }
+                if (box is not { } r) { Outline(Points(sym.Paths[n]), xf, color, add, grid, clip); continue; }
                 r = r.Abs();
                 if (grid != null)
                 {
@@ -688,6 +722,30 @@ public sealed partial class NativePictures
                 else { To.Left.Add("no bitmap"); continue; }
                 Bitmap(tex, file, region, filled.Fills[i], xf, mul, add, grid, clip);
             }
+        }
+
+        /// <summary>A path that is no rectangle: its points at their places, through a grid as well; not where a mask cuts it.</summary>
+        void Outline(Vector2[] points, Transform2D xf, Color color, bool add, Grid grid, Rect2? clip)
+        {
+            int count = points.Length;
+            if (count > 1 && points[0].IsEqualApprox(points[count - 1])) count--;    // closed by its first point again
+            if (count < 3) { To.Left.Add("polygon of two points"); return; }
+            Vector2[] at;
+            if (grid != null)
+            {
+                var parted = grid.Parted(points, count);
+                at = new Vector2[parted.Count];
+                for (int i = 0; i < at.Length; i++) at[i] = grid.Outer * grid.Point(parted[i].X, parted[i].Y);
+            }
+            else
+            {
+                at = new Vector2[count];
+                for (int i = 0; i < count; i++) at[i] = xf * points[i];
+            }
+            var box = new Rect2(at[0], Vector2.Zero);
+            foreach (var p in at) box = box.Expand(p);
+            if (clip is { } c && !c.Encloses(box)) { To.Left.Add("polygon cut by a mask"); return; }
+            Owner.pieces.Add(new PictureQuad { Dst = box, Mul = color, Add = add, Grey = grey, Outline = at });
         }
 
         void Bitmap(Texture2D tex, string file, Rect2 region, Transform2D fm, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip)
