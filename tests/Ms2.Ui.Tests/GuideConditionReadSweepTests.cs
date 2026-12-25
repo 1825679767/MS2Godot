@@ -161,8 +161,8 @@ public class GuideConditionReadSweepTests
         int[] total = new int[sets.Count], stubbed = new int[sets.Count];
         for (int si = 0; si < sets.Count; si++)
         {
-            var table = GuideTable.Parse(new PackSet(sets[si].Dir));
-            foreach (var ev in table.Events)
+            var table = GuideTable.Load(new PackSet(sets[si].Dir));
+            foreach (var ev in table.Events.Trees())
             foreach (var e in ev.Descendants("condition"))
             {
                 string type = (string)e.Attribute("type") ?? "";

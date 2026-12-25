@@ -43,7 +43,7 @@ public class GuideKeyPromptTests
     static (GuideEventController c, UiHost h, object tutorial) Open()
     {
         var model = Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1920; p.StageH = 1080;
         var h = new UiHost(p, c, model);

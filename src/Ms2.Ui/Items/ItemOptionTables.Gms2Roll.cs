@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Items;
 
@@ -110,9 +110,9 @@ public sealed partial class ItemOptionTables
         if (all == null)
         {
             all = new(StringComparer.OrdinalIgnoreCase);
-            foreach (var e in Root("table/itemoptionvariation.xml")?.Elements("option") ?? Enumerable.Empty<XElement>())
+            foreach (var e in Root("table/itemoptionvariation.xml").Elements("option"))
             {
-                string option = (string)e.Attribute("OptionName") ?? "";
+                string option = e["OptionName"] ?? "";
                 if (!all.TryGetValue(option, out var bands)) all[option] = bands = (new(), new());
                 if (Band(e, "OptionValue", 1) is { } v) bands.Values.Add(v);
                 if (Band(e, "OptionRate", 1000) is { } r) bands.Rates.Add(r);
@@ -126,9 +126,9 @@ public sealed partial class ItemOptionTables
             if (b.Min <= value && b.Max >= value) return (int)b.Spread;
         return (int)list[^1].Spread;
 
-        static SpreadBand? Band(XElement e, string prefix, double scale)
+        static SpreadBand? Band(TableXml.Node e, string prefix, double scale)
         {
-            double? N(string part) => double.TryParse((string)e.Attribute(prefix + part), System.Globalization.NumberStyles.Float,
+            double? N(string part) => double.TryParse(e[prefix + part], System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out double x) ? Math.Round(x * scale, 3) : null;
             return N("Min") is { } min && N("Max") is { } max && N("Variation") is { } spread ? new SpreadBand(min, max, spread) : null;
         }
@@ -148,8 +148,8 @@ public sealed partial class ItemOptionTables
         Dictionary<string, int> ReadOrder()
         {
             var read = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var e in Root("table/itemoptionvariation_pet.xml")?.Elements("option") ?? Enumerable.Empty<XElement>())
-                read.TryAdd((string)e.Attribute("name") ?? "", read.Count);
+            foreach (var e in Root("table/itemoptionvariation_pet.xml").Elements("option"))
+                read.TryAdd(e["name"] ?? "", read.Count);
             return read;
         }
     }
@@ -169,23 +169,20 @@ public sealed partial class ItemOptionTables
     {
         var picks = Volatile.Read(ref staticPicks);
         if (picks == null)
-            Volatile.Write(ref staticPicks, picks = StoreOf() is { } store ? FromStore(store, StaticPickPiece, ParseStaticPicks) : ParseStaticPicks());
-        return picks.Rows;
+            Volatile.Write(ref staticPicks, picks = ParseStaticPicks());
+        return picks;
     }
-    StaticPicks staticPicks;
+    Dictionary<int, int> staticPicks;
 
-    /// <summary>The per-install cache's piece of the static pick counts: 2 MB of XML for one number per code and grade.</summary>
-    const string StaticPickPiece = "itemoptionstaticpick";
-    sealed class StaticPicks { public Dictionary<int, int> Rows = new(); }
     static int StaticKey(int code, int grade) => code * 10 + grade;
 
-    StaticPicks ParseStaticPicks()
+    Dictionary<int, int> ParseStaticPicks()
     {
-        var picks = new StaticPicks();
+        var picks = new Dictionary<int, int>();
         foreach (var e in Gms2Rows("itemoption/option/static/"))
         {
-            var pick = ((string)e.Attribute("optionNumPick") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            picks.Rows.TryAdd(StaticKey(Int(e, "code"), Int(e, "grade")), pick.Length == 0 ? 0 : ItemData.Atoi(pick[^1]));
+            var pick = (e["optionNumPick"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            picks.TryAdd(StaticKey(Int(e, "code"), Int(e, "grade")), pick.Length == 0 ? 0 : ItemData.Atoi(pick[^1]));
         }
         return picks;
     }

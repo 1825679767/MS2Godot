@@ -4,7 +4,7 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// One NifSpec serves the whole process (the field's navmesh loads on a worker while the main thread builds models): its
+/// One NifSpec serves the whole process (workers read models while the main thread builds others): its
 /// field and expression lists, filled on first use, give the same answers when many threads fill them at once.
 /// </summary>
 public class NifSpecConcurrencyTests

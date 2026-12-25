@@ -226,49 +226,6 @@ public class SplitArchiveTests
     }
 
     [Test]
-    public void TheIndexCacheHoldsThePartsAndADamagedOneIsBuiltAgain()
-    {
-        WriteArchive(Map, PackVersion.OS2F, Files);
-        var m2d = Path.Combine(root, Map + ".m2d");
-        var dir = Path.Combine(root, "store");
-        var store = new CacheStore(dir);
-        var outcomes = new List<CacheStore.Outcome>();
-        var (of, logged, hashOf) = (CacheStore.Of, CacheStore.Logged, CacheStore.HashOf);
-        var mode = Environment.GetEnvironmentVariable("MS2_UICACHE");
-        try
-        {
-            Environment.SetEnvironmentVariable("MS2_UICACHE", null);
-            CacheStore.Of = _ => store;
-            CacheStore.Logged = outcomes.Add;
-            CacheStore.HashOf = p => Convert.ToHexString(SHA1.HashData(File.ReadAllBytes(p))).ToLowerInvariant();
-            Assert.That(PackIndex.BuildCache(Map, m2d, store), Is.True);
-            Assert.That(PackIndex.BuildCache(Map, m2d, store), Is.False, "built once");
-            string Open()
-            {
-                outcomes.Clear();
-                using var packs = new PackSet(root);
-                ReadsAll(packs);
-                return $"{outcomes.Single().Source} {outcomes.Single().Diff}".Trim();
-            }
-            Assert.That(Open(), Is.EqualTo("cache"));
-            Environment.SetEnvironmentVariable("MS2_UICACHE", "check");
-            Assert.That(Open(), Is.EqualTo("check"), "the cached list is the parsed one, parts and all");
-            Environment.SetEnvironmentVariable("MS2_UICACHE", null);
-            var file = Directory.GetFiles(dir, "index-*.bin").Single();
-            var bytes = File.ReadAllBytes(file);
-            bytes[^7] ^= 0x5a;
-            File.WriteAllBytes(file, bytes);
-            Assert.That(Open(), Is.EqualTo("parse"));
-            Assert.That(Open(), Is.EqualTo("cache"));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("MS2_UICACHE", mode);
-            (CacheStore.Of, CacheStore.Logged, CacheStore.HashOf) = (of, logged, hashOf);
-        }
-    }
-
-    [Test]
     public void DisposeClosesTheParts()
     {
         if (!OperatingSystem.IsLinux()) Assert.Ignore("counts /proc/self/fd");

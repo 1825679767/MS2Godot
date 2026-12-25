@@ -61,7 +61,7 @@ public class GuideLineFitTests
     static HashSet<uint> Shown(bool summary)
     {
         var ids = new HashSet<uint>();
-        foreach (var e in GuideTable.Parse(Data().Packs).Events)
+        foreach (var e in GuideTable.Load(Data().Packs).Events.Trees())
             foreach (var a in e.Descendants("action"))
             {
                 string type = (string)a.Attribute("type");

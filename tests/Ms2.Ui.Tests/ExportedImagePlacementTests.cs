@@ -132,7 +132,7 @@ public class ExportedImagePlacementTests
             var missing = new HashSet<string>(asked);
             foreach (var k in Ms2.Formats.Text.XmlRows.Elements(Packs().Read("Xml", entry), "key"))
             {
-                string id = k.GetAttribute("id"), value = k.GetAttribute("value");
+                string id = k["id"], value = k["value"];
                 if (id?.StartsWith("s_minimap_") != true || value?.Contains("<img", StringComparison.OrdinalIgnoreCase) != true) continue;
                 missing.Remove(id);
                 var (text, formats) = HtmlText.Parse(value);

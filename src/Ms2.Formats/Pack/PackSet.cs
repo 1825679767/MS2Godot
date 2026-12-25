@@ -188,7 +188,7 @@ public sealed class PackSet : IDisposable
             var path = ResolveFile(DataDir, rel);
             var index = path != null ? PackIndex.CompanionPath(path, ".m2h") : SplitIndex(archive);
             if (path == null && index == null) throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
-            var entries = PackIndex.Load(this, archive, path ?? Path.ChangeExtension(index, ".m2d"));
+            var entries = PackIndex.Load(path ?? Path.ChangeExtension(index, ".m2d"));
             var a = new Archive
             {
                 Path = path,
@@ -294,7 +294,7 @@ public sealed class PackSet : IDisposable
     }
 
     /// <summary>More than a deflated byte can inflate to (a match of 258 bytes takes two bits or more: under 1032).</summary>
-    const ulong MaxInflate = 1032;
+    internal const ulong MaxInflate = 1032;
 
     public byte[] Read(string archive, string entry)
     {
@@ -487,13 +487,16 @@ public sealed class PackSet : IDisposable
     /// (<see cref="Cache.SparePool{T}"/>): a full collection after the load frees them, where the plain pool held them all.</summary>
     internal static readonly ArrayPool<byte> Buffers = new Cache.SparePool<byte>(4 << 20, 4);
 
-    static int FastAes(in PackIndex.Head h, Encryption flag, Span<byte> src, out bool decoded)
+    /// <summary>A coded block decoded in place (base64 over AES), without its inflate: the bytes it gives, or -1.</summary>
+    internal static int Decode(PackVersion version, ulong packed, Encryption flag, Span<byte> block) => FastAes(version, packed, flag, block, out _);
+
+    static int FastAes(PackVersion version, ulong packed, Encryption flag, Span<byte> src, out bool decoded)
     {
         decoded = false;
         try
         {
             if (((uint)flag & 0xee000000) != 0xee000000) return Miss();
-            CipherKeys.GetKeyAndIV(h.Version, (uint)h.CompressedFileSize, out var key, out var iv);
+            CipherKeys.GetKeyAndIV(version, (uint)packed, out var key, out var iv);
             if (key == null || iv == null || iv.Length != 16 || (key.Length != 16 && key.Length != 24 && key.Length != 32)) return Miss();
             decoded = true;
             if (Base64.DecodeFromUtf8InPlace(src, out int written) != System.Buffers.OperationStatus.Done) return Miss();
@@ -580,7 +583,7 @@ public sealed class PackSet : IDisposable
                     var span = buf.AsSpan(0, size);
                     if (!ReadEncoded(a, in h, span)) return null;
                     var flag = (Encryption)((uint)h.BufferFlag & ~ZlibFlag);   // the package's decrypt, without its inflate
-                    length = FastAes(in h, flag, span, out bool decoded);
+                    length = FastAes(h.Version, h.CompressedFileSize, flag, span, out bool decoded);
                     if (length >= 0) { give = pooled = true; return buf; }
                     // the package's decrypt takes an array of exactly the encoded bytes
                     byte[] exact;

@@ -38,7 +38,7 @@ public sealed class SyncRecord
     public int SkillId;
     /// <summary>m_n68 (+0x68, optional bit 1): StateGlideData's glide id (StateGlideData::vfunc_2 @0x1417c1160, state.cpp:2089-2093,
     /// m_n20 = m_n68). GMS2 has no bit for it (<see cref="StateSync.WriteGms2"/>) and keeps its glide rows per skill file
-    /// (GlideDataTable.LoadFromPerSkillFiles, the row id is the skill id): there it is the record's skill id. INFERRED: the
+    /// (GlideDataTable.Levels, the row id is the skill id): there it is the record's skill id. INFERRED: the
     /// GMS2 x64 StateGlideData reader is not in the restored source.</summary>
     public int GlideId;
     /// <summary>m_n6c (+0x6c, optional bit 2; GMS2 bit 0 with the skill): StateSkillData's level (StateSkillData::vfunc_2

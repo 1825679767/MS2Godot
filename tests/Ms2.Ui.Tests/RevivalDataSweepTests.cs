@@ -85,7 +85,7 @@ public class RevivalDataSweepTests
         foreach (var fd in doc.Root!.Elements("fieldData"))
         {
             // CFieldData::LoadFieldData (fielddata.cpp:583, :591): an entry without a selected environment is skipped, a later id replaces
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             if ((int?)fd.Attribute("id") is int id) rows[id] = fd;
         }
@@ -95,7 +95,7 @@ public class RevivalDataSweepTests
         int elsewhere = 0, noPenalty = 0, noHere = 0, meratLimited = 0, home = 0, auto = 0;
         foreach (var (id, fd) in rows.OrderBy(r => r.Key))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             var prop = env.Element("property") ?? fd.Element("property");
             var want = ClientRead(id, prop);
             var ours = FieldData.FindById(packs, id);

@@ -18,7 +18,7 @@ public class GameStringsPartsTests
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in XmlRows.Elements(packs.Read("Xml", entry), "key"))
-            if (r.GetAttribute("id") is { } id && (!gated || (Ms2.Ui.FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "") && !string.IsNullOrEmpty(r.GetAttribute("name")) && !GameStrings.IsUntranslated(r.GetAttribute("name"))))) ids.Add(id);
+            if (r["id"] is { } id && (!gated || (Ms2.Ui.FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "") && !string.IsNullOrEmpty(r["name"]) && !GameStrings.IsUntranslated(r["name"])))) ids.Add(id);
         return ids;
     }
 

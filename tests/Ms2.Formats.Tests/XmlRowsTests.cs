@@ -16,17 +16,7 @@ public class XmlRowsTests
         rows.Select(e => string.Join("|", e.Attributes().Select(a => a.Name + "=" + a.Value))).ToList();
 
     static List<string> Streamed(byte[] data, string name, bool rootChildren) =>
-        XmlRows.Elements(data, name, rootChildren).Select(r =>
-        {
-            var parts = new List<string>();
-            if (r.MoveToFirstAttribute())
-            {
-                do parts.Add(XName.Get(r.LocalName, r.NamespaceURI) + "=" + r.Value);
-                while (r.MoveToNextAttribute());
-                r.MoveToElement();
-            }
-            return string.Join("|", parts);
-        }).ToList();
+        Dom(XmlRows.Elements(data, name, rootChildren).Select(r => r.ToXElement()));
 
     static void Same(byte[] data, string name, string what)
     {
@@ -52,8 +42,8 @@ public class XmlRowsTests
         var data = head.Concat(body).ToArray();
         Same(data, "key", "synthetic");
         Assert.That(XmlRows.Elements(data, "key").Count(), Is.EqualTo(5));
-        Assert.That(XmlRows.Elements(data, "key", true).Select(r => r.GetAttribute("id")), Is.EqualTo(new[] { "1", "2", "7" }));
-        var names = XmlRows.Elements(data, "key").Select(r => r.GetAttribute("name")).ToList();
+        Assert.That(XmlRows.Elements(data, "key", true).Select(r => r["id"]), Is.EqualTo(new[] { "1", "2", "7" }));
+        var names = XmlRows.Elements(data, "key").Select(r => r["name"]).ToList();
         Assert.That(names, Is.EqualTo(new[] { "Tria & Co", "a\nb\tc d e", "inner", null, "bad \uFFFD here" }));
     }
 

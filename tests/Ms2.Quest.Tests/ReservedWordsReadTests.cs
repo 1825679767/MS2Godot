@@ -1,13 +1,14 @@
 using System.Reflection;
 using System.Text;
 using System.Xml.Linq;
+using Ms2.Formats.Text;
 using Ms2.Formats.Pack;
 using NUnit.Framework;
 
 namespace Ms2.Quest.Tests;
 
 /// <summary>
-/// The streamed reads of the reserved word tables and of LoadBold's item, npc and dictionary files give what the document
+/// The reads of the reserved word tables and of the item and dictionary files from their bytes give what the document
 /// reads (the code before them, kept here as the reference) gave: on synthetic files and on every table of the data.
 /// </summary>
 [DataFixture]
@@ -36,6 +37,7 @@ public class ReservedWordsReadTests
         (string.IsNullOrEmpty(loc) || loc.Equals("NA", StringComparison.OrdinalIgnoreCase)) && feature != "Off";
 
     static bool AvailX(XElement e) => Avail((string)e.Attribute("locale"), (string)e.Attribute("feature"));
+    static bool NodeAvail(TableXml.Node e) => Avail(e["locale"], e["feature"]);
 
     [Test]
     public void ARowTableMatchesTheDocumentTable()
@@ -53,7 +55,7 @@ public class ReservedWordsReadTests
             var dom = new ReservedWords(); var rows = new ReservedWords();
             foreach (var f in files)
             {
-                dom.AddTable(ReservedWords.NpcName, XDocument.Parse(f.TrimStart('﻿')), AvailX, fillOnly);
+                dom.AddTable(ReservedWords.NpcName, XDocument.Parse(f.TrimStart('﻿')), NodeAvail, fillOnly);
                 rows.AddTable(ReservedWords.NpcName, Encoding.UTF8.GetBytes(f), Avail, fillOnly);
             }
             AssertSameTables(dom, rows);
@@ -110,61 +112,6 @@ public class ReservedWordsReadTests
         }
     }
 
-    // ---- LoadBold's row files ---------------------------------------------------------------------------------------
-
-    static bool Rows(byte[] xml, string row, Action<System.Xml.XmlReader> start, Action<System.Xml.XmlReader> env, Action end) =>
-        (bool)typeof(ReservedWords).GetMethod("Rows", Private)!.Invoke(null, new object[] { xml, row, start, env, end })!;
-
-    static XElement Pick(XElement e) => e.Elements("environment").Where(AvailX).LastOrDefault();
-
-    // the document reads as they were (LoadBold before the row reads)
-    static List<long> DomItems(string xml)
-    {
-        XDocument d;
-        try { d = XDocument.Parse(xml); } catch (System.Xml.XmlException) { return new(); }
-        return d.Root!.Elements("item").Where(i => Pick(i) != null).Select(i => FieldMissions.Long((string)i.Attribute("id"))).ToList();
-    }
-
-    static List<(long, int)> DomNpcs(string xml)
-    {
-        XDocument d;
-        try { d = XDocument.Parse(xml); } catch (System.Xml.XmlException) { return new(); }
-        var l = new List<(long, int)>();
-        foreach (var n in d.Root!.Elements("npc"))
-            if (Pick(n) is { } env) l.Add((FieldMissions.Long((string)n.Attribute("id")), FieldMissions.Int((string)env.Attribute("friendly"))));
-        return l;
-    }
-
-    static List<long> RowItems(byte[] xml)
-    {
-        var ids = new List<long>(); string id = null; bool picked = false;
-        return Rows(xml, "item", r => { id = r.GetAttribute("id"); picked = false; }, r => picked |= Avail(r.GetAttribute("locale"), r.GetAttribute("feature")),
-                    () => { if (picked) ids.Add(FieldMissions.Long(id)); }) ? ids : new();
-    }
-
-    static List<(long, int)> RowNpcs(byte[] xml)
-    {
-        var l = new List<(long, int)>(); string id = null, friendly = null; bool picked = false;
-        return Rows(xml, "npc", r => { id = r.GetAttribute("id"); picked = false; },
-                    r => { if (Avail(r.GetAttribute("locale"), r.GetAttribute("feature"))) { picked = true; friendly = r.GetAttribute("friendly"); } },
-                    () => { if (picked) l.Add((FieldMissions.Long(id), FieldMissions.Int(friendly))); }) ? l : new();
-    }
-
-    [TestCase("<ms2><item id='1'><environment/></item><item id='2'><environment locale='KR'/></item><item id='3'/>"
-              + "<item id='4'><environment feature='Off'/><environment locale='NA'/></item><item id='5'><x><environment/></x></item>"
-              + "<item id='6'/><item id='6'><environment/></item><other><item id='7'><environment/></item></other></ms2>")]
-    [TestCase("<ms2><item id='1'><environment/></item><item id='2'><environment></item></ms2>")]     // malformed: nothing kept
-    [TestCase("<item id='1'><environment/></item>")]                                                    // the root is not a row
-    public void ItemRowsMatchTheDocument(string xml) =>
-        Assert.That(RowItems(Encoding.UTF8.GetBytes(xml)), Is.EqualTo(DomItems(xml)));
-
-    [TestCase("<ms2><npc id='1'><environment friendly='2'/><environment friendly='1' locale='NA'/><environment friendly='3' locale='KR'/></npc>"
-              + "<npc id='2'><environment friendly='0' feature='Off'/></npc><npc id='3'><environment/></npc>"
-              + "<npc id='1'><environment friendly='5'/><basic><environment friendly='9'/></basic></npc></ms2>")]
-    [TestCase("<ms2><npc id='1'><environment friendly='2'/></npc><npc></ms2>")]
-    public void NpcRowsMatchTheDocument(string xml) =>
-        Assert.That(RowNpcs(Encoding.UTF8.GetBytes(xml)), Is.EqualTo(DomNpcs(xml)));
-
     // ---- the data ---------------------------------------------------------------------------------------------------
 
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
@@ -192,7 +139,7 @@ public class ReservedWordsReadTests
                 string entry = $"string/{lang}/{file}.xml";
                 if (!p.Exists("Xml", entry)) continue;
                 var bytes = p.Read("Xml", entry);
-                dom.AddTable(table, XDocument.Parse(Text(bytes)), AvailX, fillOnly: true);
+                dom.AddTable(table, XDocument.Parse(Text(bytes)), NodeAvail, fillOnly: true);
                 rows.AddTable(table, bytes, Avail, fillOnly: true);
                 files++;
             }
@@ -200,25 +147,28 @@ public class ReservedWordsReadTests
         AssertSameTables(dom, rows);
     }
 
+    /// <summary>An item exists for the words when its row in the item files has an available environment.</summary>
     [Test]
     [GameData("kms")]
-    public void EveryItemAndNpcFileMatches()
+    public void AnItemExistsWhenOneOfItsEnvironmentsIsAvailable()
     {
-        // Tests ReservedWords.Rows against KMS multi-row itemdata/*.xml and npcdata/*.xml tables (GMS2 has per-file item/ and npc/ only).
         using var p = new PackSet(RcGap.KmsData());
-        int items = 0, npcs = 0;
-        foreach (var entry in p.List("Xml").Where(n => n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
-        {
-            bool item = entry.StartsWith("itemdata/", StringComparison.OrdinalIgnoreCase), npc = entry.StartsWith("npcdata/", StringComparison.OrdinalIgnoreCase);
-            if (!item && !npc) continue;
-            var bytes = p.Read("Xml", entry);
-            if (item) { var a = DomItems(Text(bytes)); Assert.That(RowItems(bytes), Is.EqualTo(a), entry); items += a.Count; }
-            else { var a = DomNpcs(Text(bytes)); Assert.That(RowNpcs(bytes), Is.EqualTo(a), entry); npcs += a.Count; }
-        }
-        TestContext.WriteLine($"items {items}, npcs {npcs}");
+        var w = new ReservedWords();
+        w.WireBold(p, Avail);
+        int items = 0, without = 0;
+        foreach (var entry in p.List("Xml").Where(n => n.StartsWith("itemdata/", StringComparison.Ordinal) && n.EndsWith(".xml", StringComparison.Ordinal)))
+            foreach (var i in XDocument.Parse(Text(p.Read("Xml", entry))).Root!.Elements("item").GroupBy(i => FieldMissions.Long((string)i.Attribute("id"))))
+            {
+                bool there = i.Any(row => row.Elements("environment").Any(AvailX));
+                Assert.That(w.ItemExists(i.Key), Is.EqualTo(there), $"{entry} {i.Key}");
+                items++;
+                if (!there) without++;
+            }
+        TestContext.WriteLine($"items {items}, {without} without an available environment");
         Assert.That(items, Is.GreaterThan(1000));
-        Assert.That(npcs, Is.GreaterThan(100));
+        Assert.That(w.ItemExists(99_999_999), Is.False);
     }
+
     [TestCase("monsterwebfinder_npc.xml")]
     [TestCase("monsterwebfinder_mob.xml")]
     [TestCase("itemwebfinder.xml")]
@@ -230,9 +180,10 @@ public class ReservedWordsReadTests
         Assert.That(entry, Is.Not.Null, file + " is not in the data");
         var bytes = p.Read("Xml", entry);
         var dom = XDocument.Parse(Text(bytes)).Root!.Elements("key").Where(k => FieldMissions.Int((string)k.Attribute("value")) != 0)
-            .Select(k => FieldMissions.Long((string)k.Attribute("id"))).ToHashSet();
-        var ids = new List<long>();
-        Assert.That(Rows(bytes, "key", r => { if (FieldMissions.Int(r.GetAttribute("value")) != 0) ids.Add(FieldMissions.Long(r.GetAttribute("id"))); }, null, null), Is.True);
-        Assert.That(ids.ToHashSet().SetEquals(dom), Is.True);
+            .Select(k => FieldMissions.Int((string)k.Attribute("id"))).ToHashSet();
+        var w = new ReservedWords();
+        w.LoadBold(p, (_, _) => true, new Dictionary<int, int>());
+        var read = file switch { "monsterwebfinder_npc.xml" => w.DictionaryNpcs, "monsterwebfinder_mob.xml" => w.DictionaryMobs, _ => w.DictionaryItems };
+        Assert.That(read.Select(e => e.Id).ToHashSet().SetEquals(dom), Is.True);
     }
 }

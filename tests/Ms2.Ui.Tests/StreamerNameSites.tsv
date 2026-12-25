@@ -72,7 +72,7 @@ src/Ms2.Ui/FieldObjectStates.cs	lifts[name].Position	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	m.Name	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	name	-	game data
 src/Ms2.Ui/GameEventStates.cs	name	-	game data
-src/Ms2.Ui/GameTables.cs	new CacheStore.Outcome { Piece = BlackMarketItemIds.Piece, Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message }	1	not drawn: an exception's type in a log
+src/Ms2.Ui/GameTables.cs	new CacheStore.Outcome { Piece = "blackmarketnames", Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message }	1	not drawn: an exception's type in a log
 src/Ms2.Ui/GuildBook.cs	GetGrade(m.Grade)?.Name ?? ""	-	game data
 src/Ms2.Ui/GuildBook.cs	grade.Name	-	game data
 src/Ms2.Ui/GuildBook.cs	m.Name	13	masked where it is drawn: the line's function puts ShownName on it

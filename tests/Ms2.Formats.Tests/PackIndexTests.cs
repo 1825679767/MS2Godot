@@ -1,12 +1,10 @@
 using Maple2.File.IO;
-using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 using NUnit.Framework;
 
 namespace Ms2.Formats.Tests;
 
-/// <summary>An archive opened from its index cache file lists and reads what the package reader's open does.</summary>
-[NonParallelizable]   // sets process-wide hooks the product reads
+/// <summary>An archive's list read from its own index file lists and reads what the package reader's open does.</summary>
 [DataFixture]
 public class PackIndexTests
 {
@@ -28,76 +26,80 @@ public class PackIndexTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>Every archive of the client: the list read from the .m2h itself holds the entries the package's reader lists, in its order.</summary>
     [Test]
     [GameData]
-    public void CachedIndexEqualsThePackageReaders()
+    public void EveryListIsThePackageReaders()
     {
         var data = DataSets.Dir();
-        var dir = Path.Combine(Path.GetTempPath(), "ms2-index-" + Guid.NewGuid().ToString("N"));
-        var store = new CacheStore(dir);
-        var outcomes = new List<CacheStore.Outcome>();
-        var (of, logged, hashOf) = (CacheStore.Of, CacheStore.Logged, CacheStore.HashOf);
         // an install can hold an index the client does not open (KMS2_DEV: empty XmlDebug): it lists nothing and has no map to read (EmptyArchiveTests)
         var archives = PackIndex.Archives(data).Where(a => PackIndex.Opens(Path.Combine(data, a + ".m2h"))).ToList();
-        Assert.That(archives, Does.Contain("Xml").And.Contain("Resource/Gfx"));
         archives.RemoveAll(a => PackIndex.IsSplit(Path.Combine(data, a + ".m2h")));   // the package opens no archive of several files (SplitArchiveTests)
-        using var cachedPacks = new PackSet(data);
+        Assert.That(archives, Does.Contain("Xml").And.Contain("Resource/Gfx"));
+        using var packs = new PackSet(data);
+        var rnd = new Random(5);
+        int entries = 0;
+        foreach (var a in archives)
+        {
+            using var reader = new M2dReader(Path.Combine(data, a + ".m2d"));
+            var want = PackIndex.FromReader(reader);
+            var got = ArchiveList.Read(Path.Combine(data, a + ".m2h"));
+            Assert.That(got, Is.Not.Null, $"{a}: not laid out as the client's");
+            Assert.That(got.Length, Is.EqualTo(want.Length), a);
+            for (int i = 0; i < want.Length; i++)
+                if (got[i].ToString() != want[i].ToString()) Assert.Fail($"{a} entry {i}: {got[i]} vs {want[i]}");
+            entries += want.Length;
+
+            // the name table as the reader's open built it (the first spelling of a name keeps its place)
+            var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < want.Length; i++) byName[want[i].Name] = i;
+            Assert.That(packs.List(a), Is.EqualTo(byName.Keys), a);
+            foreach (var f in reader.Files.OrderBy(_ => rnd.Next()).Take(25))
+            {
+                var n = f.Name.Replace('\\', '/');
+                Assert.That(packs.Exists(a, n), Is.True, $"{a}: {n}");
+                Assert.That(packs.FindByFileName(a, Path.GetFileName(n)),
+                    Is.EqualTo(want.First(m => string.Equals(Path.GetFileName(m.Name), Path.GetFileName(n), StringComparison.OrdinalIgnoreCase)).Name), $"{a}: {n}");
+                if (f.FileHeader.FileSize > 0 && f.FileHeader.FileSize < 4 << 20 && ((uint)f.FileHeader.BufferFlag & 0xff000000) != 0xff000000)
+                    Assert.That(packs.Read(a, n), Is.EqualTo(reader.GetBytes(f)), $"{a}: {n}");
+            }
+        }
+        TestContext.Progress.WriteLine($"{data}: {archives.Count} archives, {entries} entries");
+    }
+
+    /// <summary>An index cut short, or with a changed byte in it, gives no list or one that fails to read: never other entries.</summary>
+    [Test]
+    [GameData]
+    public void ADamagedListIsNotRead()
+    {
+        var data = DataSets.Dir();
+        // the smallest index of the client
+        var m2h = PackIndex.Archives(data).Select(a => Path.Combine(data, a + ".m2h")).Where(PackIndex.Opens).OrderBy(f => new FileInfo(f).Length).First();
+        var whole = File.ReadAllBytes(m2h);
+        var want = ArchiveList.Read(m2h).Select(e => e.ToString()).ToList();
+        var copy = Path.Combine(Path.GetTempPath(), "ms2-list-" + Guid.NewGuid().ToString("N") + ".m2h");
         try
         {
-            CacheStore.Of = p => p == cachedPacks ? store : null;
-            CacheStore.Logged = o => { lock (outcomes) outcomes.Add(o); };
-            CacheStore.HashOf = p => Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(File.ReadAllBytes(p))).ToLowerInvariant();
-            foreach (var a in archives) Assert.That(PackIndex.BuildCache(a, Path.Combine(data, a + ".m2d"), store), Is.True, a);
-            Assert.That(PackIndex.BuildCache("Xml", Path.Combine(data, "Xml.m2d"), store), Is.False, "built once");
-            var rnd = new Random(5);
-            foreach (var a in archives)
+            foreach (int length in new[] { 4, 30, 70, whole.Length / 2, whole.Length - 1 })
             {
-                using var reader = new M2dReader(Path.Combine(data, a + ".m2d"));
-                var names = reader.Files.Select(f => f.Name.Replace('\\', '/')).ToList();
-                // the name table as the reader's open built it (the first spelling of a name keeps its place)
-                var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 0; i < names.Count; i++) byName[names[i]] = i;
-                Assert.That(cachedPacks.List(a), Is.EqualTo(byName.Keys), a);
-                foreach (var f in reader.Files.OrderBy(_ => rnd.Next()).Take(25))
-                {
-                    var n = f.Name.Replace('\\', '/');
-                    Assert.That(cachedPacks.Exists(a, n), Is.True, $"{a}: {n}");
-                    Assert.That(cachedPacks.FindByFileName(a, Path.GetFileName(n)),
-                        Is.EqualTo(names.First(m => string.Equals(Path.GetFileName(m), Path.GetFileName(n), StringComparison.OrdinalIgnoreCase))), $"{a}: {n}");
-                    if (f.FileHeader.FileSize > 0 && f.FileHeader.FileSize < 4 << 20 && ((uint)f.FileHeader.BufferFlag & 0xff000000) != 0xff000000)
-                        Assert.That(cachedPacks.Read(a, n), Is.EqualTo(reader.GetBytes(f)), $"{a}: {n}");
-                }
+                File.WriteAllBytes(copy, whole[..length]);
+                Assert.That(Listed(copy), Is.Null, $"{length} of {whole.Length} bytes");
             }
-            Assert.That(outcomes.Select(o => o.Source).Distinct(), Is.EqualTo(new[] { "cache" }));
-            Assert.That(outcomes.Count, Is.EqualTo(archives.Count));
-            // the check mode compares the cached list with the reader's entry by entry
-            var mode = Environment.GetEnvironmentVariable("MS2_UICACHE");
-            Environment.SetEnvironmentVariable("MS2_UICACHE", "check");
-            try
+            for (int at = 70; at < whole.Length; at += Math.Max(1, whole.Length / 40))
             {
-                outcomes.Clear();
-                using var checkPacks = new PackSet(data);
-                CacheStore.Of = p => p == checkPacks ? store : null;
-                foreach (var a in archives) checkPacks.List(a);
-                Assert.That(outcomes.Select(o => (o.Source, o.Diff)).Distinct(), Is.EqualTo(new[] { ("check", (string)null) }));
+                var bytes = (byte[])whole.Clone();
+                bytes[at] = bytes[at] == (byte)'A' ? (byte)'B' : (byte)'A';
+                File.WriteAllBytes(copy, bytes);
+                var got = Listed(copy);
+                Assert.That(got == null || got.SequenceEqual(want), Is.True, $"byte {at} changed");
             }
-            finally { Environment.SetEnvironmentVariable("MS2_UICACHE", mode); }
-            // a damaged file reads as missing: the archive opens with the reader and the file is written again
-            var xml = Directory.GetFiles(dir, "index-xml-*.bin").Single();
-            var bytes = File.ReadAllBytes(xml);
-            bytes[^7] ^= 0x5a;
-            File.WriteAllBytes(xml, bytes);
-            outcomes.Clear();
-            using var again = new PackSet(data);
-            CacheStore.Of = p => p == again ? store : null;
-            Assert.That(again.List("Xml").Count(), Is.EqualTo(cachedPacks.List("Xml").Count()));
-            Assert.That(outcomes.Single().Source, Is.EqualTo("parse"));
-            Assert.That(CacheFile.Read(xml, CacheFile.KeyOf(xml)), Is.Not.Null, "rewritten whole");
         }
-        finally
-        {
-            (CacheStore.Of, CacheStore.Logged, CacheStore.HashOf) = (of, logged, hashOf);
-            try { Directory.Delete(dir, true); } catch (IOException) { }
-        }
+        finally { File.Delete(copy); }
+    }
+
+    static List<string> Listed(string m2h)
+    {
+        try { return ArchiveList.Read(m2h)?.Select(e => e.ToString()).ToList(); }
+        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException) { return null; }
     }
 }

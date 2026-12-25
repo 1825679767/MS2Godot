@@ -97,7 +97,7 @@ public sealed class MinimapIcons
     /// <summary>
     /// <paramref name="fieldNpcs"/> and <paramref name="taxiFields"/> are CFieldMetaTable's m_fieldNpcs (field -> its npcs, in
     /// file order) and m_taxi fields: the caller passes the field meta table it already holds, so the 1.8 MB
-    /// fieldmetadata.xml is not read a second time here. The indoor fields come from the shared FieldData document.
+    /// fieldmetadata.xml is not read a second time here. The indoor fields come from the shared field table.
     /// <paramref name="connectedFields"/> is the table's FUN_1406fc2f0 (FieldMeta.ConnectedFields): without it a group is only itself.
     /// <paramref name="timedNpcFields"/> are the (npc, field) pairs with a time window (FieldMeta.TimedNpcFields) and
     /// <paramref name="npcOpen"/> asks whether a timed pair's window is open now (the quest state's NpcFieldOpen); without
@@ -117,14 +117,12 @@ public sealed class MinimapIcons
         mapNames = text.Shared("mapname");
         functionNames = text.Shared("npcfunctionname");
         // CFieldData: <indoor type="1|2"/> makes a field indoor (mask 2 or 4)
-        if (FieldData.Exists(packs))
-            foreach (var fd in FieldData.Document(packs).Root!.Elements("fieldData"))
-            {
-                if (!int.TryParse((string)fd.Attribute("id"), out int fid)) continue;
-                var env = FieldData.SelectedEnvironment(packs, fd) ?? fd.Element("environment");
-                var ind = env?.Element("indoor") ?? fd.Element("indoor");
-                if (ind != null && (string)ind.Attribute("type") is "1" or "2") indoor.Add(fid);
-            }
+        foreach (var fd in FieldData.Rows(packs))
+        {
+            var env = fd.Environment.Exists ? fd.Environment : fd.Element.Element("environment");
+            var ind = env.Element("indoor") is { Exists: true } own ? own : fd.Element.Element("indoor");
+            if (ind["type"] is "1" or "2") indoor.Add(fd.Id);
+        }
     }
 
     public bool IsIndoor(int fieldId) => indoor.Contains(fieldId);
@@ -282,22 +280,11 @@ public sealed class MinimapIcons
     {
         foreach (var r in Text.XmlRows.Elements(xml, "interact", rootChildren: true))
         {
-            if (!available(r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? ""))
+            if (!available(r["locale"] ?? "", r["feature"] ?? ""))
                 continue;
-            bool ok = int.TryParse(r.GetAttribute("id"), out int id);
-            int.TryParse(r.GetAttribute("type"), out int type);
-            string icon = null;
-            if (!r.IsEmptyElement)
-            {
-                using var sub = r.ReadSubtree();
-                sub.Read();
-                while (sub.Read())
-                    if (sub.NodeType == System.Xml.XmlNodeType.Element && sub.Depth == 1 && sub.LocalName == "display" && sub.NamespaceURI.Length == 0)
-                    {
-                        icon = sub.GetAttribute("minimapIcon") ?? "";
-                        break;
-                    }
-            }
+            bool ok = int.TryParse(r["id"], out int id);
+            int.TryParse(r["type"], out int type);
+            string icon = r.Element("display")["minimapIcon"];
             if (ok) rows[id] = (icon ?? "", type);
         }
     }

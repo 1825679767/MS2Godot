@@ -127,11 +127,4 @@ public static class NavMeshBuilder
             if (File.Exists(tmp)) File.Delete(tmp);
         }
     }
-
-    public static DtNavMesh Load(string path)
-    {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read);
-        using var br = new BinaryReader(fs);
-        return new DtMeshSetReader().Read(br, NavConfig.VertsPerPoly);
-    }
 }

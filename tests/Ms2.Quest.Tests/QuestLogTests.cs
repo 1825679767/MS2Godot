@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Text;
 using NUnit.Framework;
 
 namespace Ms2.Quest.Tests;
@@ -47,7 +48,7 @@ public class QuestLogTests
             ["s_quest_list_level_equal"] = "Lv. {0}", ["s_quest_repeat_daily"] = "[Daily]",
         };
         t.Common = k => common.TryGetValue(k, out var v) ? v : "";
-        var avail = (Func<XElement, bool>)t.Available;
+        var avail = (Func<TableXml.Node, bool>)t.Available;
         t.Words.AddTable(ReservedWords.ContinentName, XDocument.Parse(@"<ms2><key id=""1"" name=""East"" /><key id=""2"" name=""West"" /></ms2>"), avail);
         t.Words.AddTable(ReservedWords.IslandName, XDocument.Parse(@"<ms2><key id=""1"" name=""Isle"" /></ms2>"), avail);
         t.Words.AddTable(ReservedWords.RegionName, XDocument.Parse(@"<ms2><key id=""5"" name=""Forest"" /></ms2>"), avail);
