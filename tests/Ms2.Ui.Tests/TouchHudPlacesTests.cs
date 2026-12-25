@@ -796,6 +796,43 @@ public class TouchHudPlacesTests
         }
     }
 
+    /// <summary>With all the buttons shown a large interface on a phone has no room for the chat window in its own size: it is made
+    /// smaller for a place clear of them. With the usual size it is not, and further rounds change nothing.</summary>
+    [Test]
+    public void With_all_buttons_the_chat_is_made_smaller_before_it_lies_under_them([ValueSource(nameof(Large))] Screen s, [Values] bool left,
+        [Values] bool byStick, [Values(0, 60, 224)] int partyH)
+    {
+        var (l, p) = Place(s, left, partyH > 0, byStick: byStick, partyH: partyH, free: true);
+        if (s is { W: 2400, Unit: 1.5f, L: 0, R: 0 }) Assert.That(p.HasPlace(P.Chat));
+        if (s.Unit <= 1.25f) Assert.That((p.HasPlace(P.Chat), p.Scale(P.Chat)), Is.EqualTo((true, 1f)));
+        if (!p.HasPlace(P.Chat)) return;       // the other hand's or a cut-out's edge leaves none: at home, as before
+        Assert.That(p.Scale(P.Chat), Is.InRange(.7f, 1f));
+        Assert.That(p.Width(P.Chat), Is.EqualTo(408 * s.Unit * p.Scale(P.Chat)).Within(.1f));
+        var first = (p.X(P.Chat), p.Y(P.Chat), p.Width(P.Chat));
+        for (int round = 0; round < 3; round++)
+        {
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.Chat, l, b), Is.False, $"{b}");
+            foreach (var o in new[] { P.BossBar, P.StatBar, P.Party, P.Minimap, P.MenuRow, P.MenuIcons, P.Buffs, P.Debuffs, P.CastBar, P.Portrait })
+                Assert.That(Overlap(p, P.Chat, o), Is.False, $"{o}");
+            Round(p, l, s, partyH > 0, partyH: partyH, free: true);
+            Assert.That((p.X(P.Chat), p.Y(P.Chat), p.Width(P.Chat)), Is.EqualTo(first));
+        }
+    }
+
+    /// <summary>The chat made smaller gives way where the quest tracker has a place without it.</summary>
+    [Test]
+    public void The_smaller_chat_does_not_take_the_trackers_place([Values(3120, 2400)] int width)
+    {
+        var s = Large.First(x => x.W == width && x.L > 0 && x.Unit == (width == 3120 ? 2f : 1.5f));
+        var (l, p) = Place(s, false, party: false, free: true);
+        for (int round = 0; round < 3; round++)
+        {
+            Assert.That(p.HasPlace(P.Quests));
+            if (p.HasPlace(P.Chat)) Assert.That(Overlap(p, P.Chat, P.Quests), Is.False);
+            Round(p, l, s, false, free: true);
+        }
+    }
+
     /// <summary>The icon that stands alone over the compact menu's upper row is under nothing: the notices' handle was on it.</summary>
     [Test]
     public void Nothing_lies_on_the_menus_seventh_icon([ValueSource(nameof(Tight))] Screen s, [Values] bool left, [Values] bool byStick)

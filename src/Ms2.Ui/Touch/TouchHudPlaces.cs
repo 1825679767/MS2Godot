@@ -448,6 +448,8 @@ public sealed class TouchHudPlaces
             Place(part, phone);
             if (part == TouchHudPart.MenuIcons) PlaceOuterIcon();
             if (part == TouchHudPart.Debuffs && portraitLater) Place(TouchHudPart.Portrait, phone);
+            if (part == TouchHudPart.Quests && !HasPlace(part) && !layout.IsCompact && Scale(TouchHudPart.Chat) < 1f) PlaceQuestsFirst(phone);
+            if (part is TouchHudPart.Chat or TouchHudPart.Notice) PlaceSmallerChat(phone);
         }
     }
 
@@ -523,6 +525,33 @@ public sealed class TouchHudPlaces
     }
     /// <summary>The smallest the chat is made, in percent. It is for a large interface: its text is then about the usual size.</summary>
     const int ChatLeast = 75;
+
+    /// <summary>With all the buttons on the screen the chat window is made smaller only where no place has room for it, a large
+    /// interface on a phone: at home it would be under the buttons. The kill count, there for some seconds, can lose its place to it.</summary>
+    void PlaceSmallerChat(bool phone)
+    {
+        const TouchHudPart part = TouchHudPart.Chat;
+        if (layout.IsCompact || placed[(int)part].Home.W <= 0f || HasPlace(part)) return;
+        box[(int)part].Shown = false;       // not in its own way
+        for (int percent = 95; percent >= FullChatLeast; percent -= 5)
+            if (TakeFirst(part, phone, false, percent * .01f)) break;
+        box[(int)part].Shown = true;
+    }
+    /// <summary>The smaller chat gives its place up when the quest tracker finds one without it, and looks for another after that.</summary>
+    void PlaceQuestsFirst(bool phone)
+    {
+        var chat = kept[(int)TouchHudPart.Chat];
+        kept[(int)TouchHudPart.Chat].Row = 0;
+        Place(TouchHudPart.Chat, phone);
+        Place(TouchHudPart.Quests, phone);
+        if (HasPlace(TouchHudPart.Quests)) return;
+        box[(int)TouchHudPart.Quests].Shown = false;
+        kept[(int)TouchHudPart.Chat] = chat;
+        Place(TouchHudPart.Chat, phone);
+        box[(int)TouchHudPart.Quests].Shown = true;
+    }
+    /// <summary>The same for all the buttons, in percent: at 150 % the text has the size of a 100 % interface.</summary>
+    const int FullChatLeast = 70;
 
     /// <summary>How large the part is drawn in its place, of its own size: below 1 for a chat window that had to be made smaller.</summary>
     public float Scale(TouchHudPart part) => kept[(int)part] is { Row: > 0, Scale: > 0f } k ? k.Scale : 1f;
