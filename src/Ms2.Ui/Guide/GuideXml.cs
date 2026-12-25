@@ -128,7 +128,7 @@ static class GuideXml
 
     static bool ScanIntPrefix(string s) => Regex.IsMatch(s, @"^\s*[+-]?\d");
 
-    static bool ScanFloat(string s, out float f)
+    internal static bool ScanFloat(string s, out float f)
     {
         f = 0;
         var m = Regex.Match(s, @"^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?");

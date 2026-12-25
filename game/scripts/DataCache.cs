@@ -279,9 +279,6 @@ public static class DataCache
         }
         Table("field graph", () => { built.AddRange(QuestMapGraph.BuildCache(packs, s)); return false; });
         progress?.Invoke(0.1);
-        // the item files' rows by id (CItemDataTable::LoadItemDataFile): an item window's first open reads the rows it shows
-        // (before the tables: the beauty coupons look their items up)
-        Table("item files", () => Ms2.Ui.Items.ItemDataTable.BuildCache(packs, s));
         Table("map files", () => PerFileTable.BuildCache(packs, s, "map/", "fieldData"));
         Table("npc files", () => PerFileTable.BuildCache(packs, s, "npc/", "npc"));
         Table("quest files", () => PerFileTable.BuildCache(packs, s, "quest/", "quest"));

@@ -1,94 +1,51 @@
-using System.Buffers.Binary;
-using Ms2.Formats.Cache;
+using System.Runtime.InteropServices;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Items;
 
 /// <summary>
-/// The rows of one itemdata/&lt;nnn&gt;.xml (CItemDataTable::LoadItemDataFile, itemdatatable.cpp:743-765) as the install cache
-/// keeps them: an id index and each row's own snapshot, so a lookup reads the one row it asks for and never the file's other
-/// rows. Built from the parse (<see cref="Write"/>), the rows read back are the parse's rows field for field (the cache
-/// check, <see cref="Diff"/>). A row is read on its first lookup and that object is answered from then on.
+/// The rows of one itemdata/&lt;nnn&gt;.xml (CItemDataTable::LoadItemDataFile, itemdatatable.cpp:743-765), read from the file's
+/// bytes: the file is listed once (<see cref="TableXml"/>, about a millisecond for the largest) and each row is made on its
+/// first lookup from its own element; that object is answered from then on. The client makes every row of the file at once.
 /// </summary>
 sealed class ItemDataFile
 {
-    // body: count, then count (id, end offset) pairs in id order, then the rows' snapshot bytes one after the other
-    readonly byte[] body;
-    readonly int[] ids, ends;
-    readonly int start;
-    readonly ItemData[] read;
-    // a parsed file holds its rows already (no cache store, or the file was built in this session)
-    readonly Dictionary<int, ItemData> rows;
+    // the environment of each item with an available one, the first row of an id kept (std::map::insert)
+    readonly Dictionary<int, Row> rows = new();
+    readonly Func<int, TableXml.Node, ItemData> make;
 
-    public ItemDataFile(Dictionary<int, ItemData> rows) => this.rows = rows;
+    struct Row { public TableXml.Node Environment; public ItemData Data; }
 
-    ItemDataFile(byte[] body)
+    /// <summary>A file the pack does not have.</summary>
+    public static readonly ItemDataFile Absent = new();
+    ItemDataFile() { }
+
+    /// <param name="doc">the file, kept by this object</param>
+    /// <param name="pick">an item's environment, default when none is available</param>
+    /// <param name="make">the row of an id and its environment</param>
+    public ItemDataFile(TableXml doc, Func<TableXml.Node, TableXml.Node> pick, Func<int, TableXml.Node, ItemData> make)
     {
-        this.body = body;
-        int n = BinaryPrimitives.ReadInt32LittleEndian(body);
-        if (n < 0 || 4 + 8L * n > body.Length) throw new InvalidDataException("itemdata cache: bad row count");
-        ids = new int[n];
-        ends = new int[n];
-        for (int i = 0, o = 4; i < n; i++, o += 8)
-        {
-            ids[i] = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(o));
-            ends[i] = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(o + 4));
-            if (i > 0 && (ids[i] <= ids[i - 1] || ends[i] < ends[i - 1])) throw new InvalidDataException("itemdata cache: bad index");
-        }
-        start = 4 + 8 * n;
-        if (n > 0 && start + ends[n - 1] != body.Length) throw new InvalidDataException("itemdata cache: bad length");
-        read = new ItemData[n];
+        this.make = make;
+        foreach (var e in doc.Root.Elements("item"))
+            if (int.TryParse(e["id"], out int id) && !rows.ContainsKey(id) && pick(e) is { Exists: true } environment)
+                rows[id] = new Row { Environment = environment };
     }
 
-    public int Count => rows?.Count ?? ids.Length;
+    public int Count => rows.Count;
 
-    /// <summary>The row of <paramref name="id"/>, null when the file has none.</summary>
+    /// <summary>The row of <paramref name="id"/>, null when the file has none. Any thread; one object per id.</summary>
     public ItemData Get(int id)
     {
-        if (rows != null) return rows.TryGetValue(id, out var d) ? d : null;
-        int i = Array.BinarySearch(ids, id);
-        if (i < 0) return null;
-        if (Volatile.Read(ref read[i]) is { } kept) return kept;
-        int from = i == 0 ? 0 : ends[i - 1];
-        var row = Snapshot.Read<ItemData>(body.AsMemory(start + from, ends[i] - from));
-        // two threads reading the row at once keep the first copy (as the parse's files dictionary does)
-        return Interlocked.CompareExchange(ref read[i], row, null) ?? row;
+        ref var row = ref CollectionsMarshal.GetValueRefOrNullRef(rows, id);   // the map does not change after the constructor
+        if (System.Runtime.CompilerServices.Unsafe.IsNullRef(ref row)) return null;
+        if (Volatile.Read(ref row.Data) is { } kept) return kept;
+        var made = make(id, row.Environment);
+        return Interlocked.CompareExchange(ref row.Data, made, null) ?? made;
     }
 
     /// <summary>Every row, in id order.</summary>
     public IEnumerable<ItemData> All()
     {
-        if (rows != null) { foreach (var id in rows.Keys.Order()) yield return rows[id]; yield break; }
-        foreach (var id in ids) yield return Get(id);
-    }
-
-    public static byte[] Write(ItemDataFile f)
-    {
-        var order = f.All().ToList();
-        var parts = order.Select(Snapshot.Write).ToList();
-        int head = 4 + 8 * parts.Count;
-        var body = new byte[head + parts.Sum(p => p.Length)];
-        BinaryPrimitives.WriteInt32LittleEndian(body, parts.Count);
-        int end = 0;
-        for (int i = 0; i < parts.Count; i++)
-        {
-            parts[i].CopyTo(body, head + end);
-            end += parts[i].Length;
-            BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(4 + 8 * i), order[i].Id);
-            BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(8 + 8 * i), end);
-        }
-        return body;
-    }
-
-    public static ItemDataFile Read(byte[] body) => new(body);
-
-    /// <summary>The first difference of two files' rows (the ids, then each row's fields), or null.</summary>
-    public static string Diff(ItemDataFile a, ItemDataFile b)
-    {
-        var ra = a.All().ToList();
-        var rb = b.All().ToList();
-        if (ra.Count != rb.Count) return $"rows {ra.Count} != {rb.Count}";
-        for (int i = 0; i < ra.Count; i++)
-            if (Snapshot.Diff(ra[i], rb[i]) is { } d) return $"item {ra[i].Id}: {d}";
-        return null;
+        foreach (int id in rows.Keys.Order()) yield return Get(id);
     }
 }
