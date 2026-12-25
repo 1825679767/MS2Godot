@@ -120,6 +120,10 @@ public partial class HudScene
         FoldTouchMovie(upperHud, menu);
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
+        // at home: the owner's words, the house's tools and its points stand where a PC has room; here that is over the quests and the chat
+        FoldTouchMovie(homeInfoMovie, menu);
+        FoldTouchMovie(homeMenuMovie, menu);
+        FoldTouchMovie(housingPointMovie, menu);
         // the large map has their room
         bool popupAway = map || phoneChatOpen || windowOver || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
         FoldTouchMovie(sidePopupMovie, popupAway);
@@ -186,6 +190,16 @@ public partial class HudScene
         m.Folded = folded;
         touchFolded.RemoveAll(static f => !IsInstanceValid(f) || f.Released || !f.Folded);
         if (folded) touchFolded.Add(m);
+    }
+
+    /// <summary>The windows the controls put away: they stay open, so that their coming back with the menu is no new window, which would
+    /// close the menu again. 0 B.</summary>
+    int FoldedWindows()
+    {
+        int n = 0;
+        foreach (var m in touchFolded)
+            if (MovieDialog.IsShownOrFolded(m) && m.Folded && TouchRoute.IsWindow(m.TouchLayer)) n++;
+        return n;
     }
 
     /// <summary>The small map, with its bar while the menu is open, or the large one. It stands in its stage's corner; the table of
