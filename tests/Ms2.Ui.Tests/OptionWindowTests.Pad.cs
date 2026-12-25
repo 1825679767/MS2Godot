@@ -174,6 +174,23 @@ public partial class OptionWindowTests
         Assert.That((w.MenuOpen, Hit(f.At).Part, w.Rows[f.At.Index]), Is.EqualTo((false, OptionSpot.Row, w.Focused)), "the focus is on the match");
     }
 
+    /// <summary>The focus leaves the search with a syllable still being composed: it is looked for too.</summary>
+    [Test, GameData]
+    public void WhatIsBeingComposedStaysWhenTheFocusLeaves()
+    {
+        var (b, w, f) = PadOn();
+        var comp = new ImeComposition();
+        w.FinishTyping = t => t.Finish(comp);
+        To(f, OptionSpot.Search, 0);
+        f.Act(PadAct.Confirm);
+        w.SearchField.Pens = t => Enumerable.Range(0, t.Length + 1).Select(i => i * 8.0).ToArray();
+        comp.Update("so", 2, 0);
+        w.SearchField.Update(comp);
+        Assert.That((w.SearchField.Composing, b.Form.Query), Is.EqualTo((true, "")));
+        To(f, OptionSpot.Defaults, 0);
+        Assert.That((w.SearchField.Focused, b.Form.Query), Is.EqualTo((false, "so")));
+    }
+
     [Test, GameData]
     public void AKeyCellWaitsAndIsLeft()
     {

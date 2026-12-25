@@ -119,7 +119,7 @@ public sealed partial class OptionWindow
         }
         (mouseX, mouseY) = (at.X + at.Width / 2, at.Y + at.Height / 2);
         SetHover(on);
-        if (Typing && FieldAt(on) is not { Focused: true }) FocusField(null);
+        if (Typing && FieldAt(on) is not { Focused: true }) { FinishComposing(null); FocusField(null); }
     }
 
     /// <summary>No row that can be used comes before (-1) or after (1) this one.</summary>
@@ -140,6 +140,7 @@ public sealed partial class OptionWindow
             field.Focus(true);
             return;
         }
+        FinishComposing(null);
         FocusField(null);
         var row = on.Part == OptionSpot.Row ? Rows[on.Index] : null;
         if (on.Part == OptionSpot.Cell) Form.EditKey(Page.KeyRows[on.Index / 4], on.Index % 4);

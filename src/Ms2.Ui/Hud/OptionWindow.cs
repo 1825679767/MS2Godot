@@ -745,7 +745,8 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     /// <summary>The syllable being composed belongs to what is looked for: a press beside the field ends it. True when there was one.</summary>
     bool FinishComposing(NativeTextField to)
     {
-        var from = search is { Composing: true } ? search : filter is { Composing: true } ? filter : null;
+        // what a field draws can still show the last composition, but only the one with the keys has one
+        var from = search is { Composing: true, Focused: true } ? search : filter is { Composing: true, Focused: true } ? filter : null;
         if (from == null || from == to) return false;
         FinishTyping?.Invoke(from);
         return true;
