@@ -235,7 +235,7 @@ public partial class BlackMarketWindowDriver : Node
         GD.Print($"   opened in {watch.Elapsed.TotalMilliseconds:0.0} ms, {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} KB");
         Market.ShowBox = d => { asked.Add($"box {d.Type} \"{d.Title}\" \"{d.Msg}\""); box = d; };
         Market.ShowText = t => asked.Add($"box \"{t}\"");
-        Market.ShowTerms = (bit, title, text, cb) => { asked.Add($"terms {bit} \"{title}\" \"{text}\""); box = new MessageBoxData(6) { Callback = cb }; };
+        Market.ShowTerms = (bit, title, text, cb) => { asked.Add($"terms {bit} \"{title}\" \"{text}\""); return box = new MessageBoxData(6) { Callback = cb }; };
         Market.Notice = t => asked.Add($"notice \"{t}\"");
         Market.ItemMessage = (i, t) => asked.Add($"item message {i.ItemId} \"{t}\"");
         Listen();

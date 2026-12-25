@@ -118,6 +118,8 @@ public sealed class BlackMarketBook
     public bool Reload { get; private set; }
     /// <summary>The goods the last answer to a search held, those of unknown items too (they are in no list).</summary>
     public int LastAnswer { get; private set; }
+    /// <summary>The search asked for last found no answer: the goods of the one before stay and can be added to.</summary>
+    public void KeepSearch() => Reload = false;
     /// <summary>Mode 6's m_nF8, m_tmA, m_tmB. STILL-OPEN: nothing in the client reads them back.</summary>
     public byte StatusFlag { get; private set; }
     public long StatusTimeA { get; private set; }

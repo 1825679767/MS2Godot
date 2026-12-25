@@ -48,7 +48,8 @@ public partial class BlackMarketWindowTests
             C = new BlackMarketDialogController(Book)
             {
                 MesoBook = Meso, ShowBox = Boxes.Add, ShowText = t => Shown.Add("box " + t), Notice = t => Shown.Add("notice " + t),
-                ShowTerms = (_, _, _, cb) => Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb }),
+                ShowTerms = (_, _, _, cb) => { Boxes.Add(new MessageBoxData(0) { Msg = "terms", Callback = cb }); return Boxes[^1]; },
+                CloseBox = b => Boxes.Remove(b),
                 AgreeTerms = _ => { }, ServerTime = () => Now, OwnAccountId = () => 77, Table = Tables.BlackMarket, Milliseconds = () => Ms,
                 FeatureEnabled = id => id is 0x15 or 0xf3 or 0x2e,
             };
@@ -196,21 +197,6 @@ public partial class BlackMarketWindowTests
         Assert.That((r.W.GoodsAt(0).Id, r.Boxes.Count, r.Take().OfType<BlackMarketCancelRequest>().Count()), Is.EqualTo((2L, 0, 0)), "other goods came under the mouse");
         r.Click(b);
         Assert.That(r.Boxes, Has.Count.EqualTo(1), "a new press is for them");
-    }
-
-    [Test, GameData]
-    public void AnAnswerThatNeverComesFreesTheButtons()
-    {
-        var r = new Rig();
-        r.Search(r.Product(1));
-        r.Click(Rig.RowButton(0));
-        r.Say(0);
-        r.Take();
-        r.Pass(4000);
-        Assert.That(r.W.Waiting, Is.True);
-        r.Pass(2000);
-        Assert.That(r.W.Waiting, Is.False);
-        Assert.That(r.Sent, Is.Empty, "and nothing is sent again");
     }
 
     // ---- selling

@@ -71,7 +71,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     /// <summary>ShowMessageBox(text, 0, 0, ""): a plain box.</summary>
     public Action<string> ShowText = t => MessageBoxQueue.ShowMessageBox(t, 0, null, "");
     /// <summary>ShowTermsMessageBoxWithCallback(bit, title, text, callback).</summary>
-    public Action<int, string, string, Func<int, MessageBoxData, bool>> ShowTerms =
+    public Func<int, string, string, Func<int, MessageBoxData, bool>, MessageBoxData> ShowTerms =
         (bit, title, text, cb) => MessageBoxQueue.ShowTermsWithCallback(bit, title, text, cb);
     /// <summary>FUN_140d74e50(bit): the terms bit agreed.</summary>
     public Action<int> AgreeTerms = MessageBoxQueue.Agree;
@@ -148,6 +148,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     {
         Book.SendOwnList();
         MesoBook?.SendLoad();
+        if (AnswerAwaited) Probe();      // from before the market closed, or showed in another form
     }
 
     /// <summary>vfunc_72: dead while open → the dead notice and close.</summary>
@@ -181,6 +182,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         Host.Invoke("initData");
     }
 
+        GoOnWaiting();
     object detailButton;
     Func<object[], object> detailHandler;
 
@@ -220,7 +222,8 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         keys.Give();
         base.Close();
         curPage = -1;
-        waiting = Waits.No;
+        DropQuestion();
+        if (Native == null) DropWait();
         search.Shutdown();
         register.Shutdown();
         mesoSearch.Shutdown();
@@ -459,7 +462,11 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
 
     bool Down => Host == null || IsClosed;   // vfunc_55
 
-    public void BuildOwnerItemList(IReadOnlyList<BlackMarketEntry> own) { if (!Down) register.BuildOwnerItemList(own); }
+    public void BuildOwnerItemList(IReadOnlyList<BlackMarketEntry> own)
+    {
+        if (!Down) register.BuildOwnerItemList(own);
+        OwnListCame();
+    }
     public void OwnAdded(BlackMarketEntry entry) { if (!Down) register.OwnAdded(entry); }
     public void OwnRemoved(BlackMarketEntry entry, int reason) { if (!Down) register.OwnRemoved(entry, reason); }
     public void BuildItemList(int first, int end, int tail) { if (!Down) search.BuildItemList(first, end, tail); }
@@ -480,8 +487,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     /// <summary>vfunc_79: the register page's OnReplyReceived, then the search page's.</summary>
     public void ReplyReceived(int action)
     {
-        if (Down) return;
-        register.OnReplyReceived(action);
+        register.OnReplyReceived(action);       // a market that closed meanwhile has its answer all the same
         search.OnReplyReceived(action);
     }
 
@@ -494,7 +500,12 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     void Lock(bool enable)
     {
         if (Root == null) return;
-        if (Native != null) { WaitFor(enable ? Waits.No : Waits.Items); return; }
+        WaitFor(enable ? Waits.No : Waits.Items);
+        if (Native == null) LockRoot(enable);
+    }
+
+    void LockRoot(bool enable)
+    {
         Host.Set(Root, "mouseChildren", enable);
         Host.Set(Root, "mouseEnabled", enable);
     }
@@ -630,14 +641,12 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     {
         public int Action, Count;
         public long Key;
-        public string Keyword = "";
         public void SetProduct(int action, long key, int count) { Action = action; Key = key; Count = count; }
-        public void SetKeyword(int action, string keyword) { Action = action; Keyword = keyword; }
-        public void Reset() { Action = 0; Key = 0; Count = 0; Keyword = ""; }
-        /// <summary>Done(action): the pending action answered → reset, true.</summary>
+        public void Reset() { Action = 0; Key = 0; Count = 0; }
+        /// <summary>Done(action): the pending action answered → reset, true. Without a request no answer is one to it.</summary>
         public bool Done(int action)
         {
-            if (Action != action) return false;
+            if (Action == 0 || Action != action) return false;
             Reset();
             return true;
         }
@@ -908,10 +917,10 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             if (d.FeatureEnabled(0x111) && d.AccountState() != 7) { d.ShowText(d.Common(0xd56)); return true; }
             string msg = d.KeyFormat("s_mesoMarket_ask_buy_text", Grp(p.Meso), Grp(p.Price));
             // uiblackmarketpagemeso.cpp:186: ShowYesNoMessageBox (@0x140d74230, box type 1, Yes/No preset)
-            d.ShowBox(new MessageBoxData(1)
+            d.Ask(new MessageBoxData(1)
             {
                 Msg = msg,
-                Callback = (result, _) => { if (result == 0 && !d.Locked && B.SendBuy(id)) d.WaitFor(Waits.Mesos); return true; },
+                Callback = (result, _) => { if (result == 0 && !d.Down && !d.Locked && B.SendBuy(id)) d.WaitForMesos(); return true; },
             });
             return true;
         }
@@ -1123,10 +1132,10 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             if (B.FindOwnProduct(id) is not { } p) return true;
             string key = p.IsExpired(d.ServerTime()) ? "s_mesoMarket_ask_stopsale_expire" : "s_mesoMarket_ask_stopsale";
             // uiblackmarketpagemeso.cpp:511: ShowYesNoMessageBox (@0x140d74230, box type 1, Yes/No preset)
-            d.ShowBox(new MessageBoxData(1)
+            d.Ask(new MessageBoxData(1)
             {
                 Msg = d.KeyFormat(key, Grp(p.Meso)),
-                Callback = (result, _) => { if (result == 0 && !d.Locked && B.SendCancel(id)) d.WaitFor(Waits.Mesos); return true; },
+                Callback = (result, _) => { if (result == 0 && !d.Down && !d.Locked && B.SendCancel(id)) d.WaitForMesos(); return true; },
             });
             return true;
         }
@@ -1164,12 +1173,12 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             string text = d.KeyFormat("s_mesoMarket_register_terms_content", d.SellEndDay(),
                 BlackMarketBook.RegisterDepositPercent, BlackMarketBook.RegisterDepositMax, FormatPercent(d.Book.CostRatePermyriad()),
                 d.Tables?.MailExpiryDays ?? 30, l.SaleDays, l.TaxPercent, l.RangePercent, l.DailyRegisterLimit, l.MonthlyBuyLimit);
-            d.ShowTerms(7, title, text, (result, _) =>
+            d.question = d.ShowTerms(7, title, text, (result, _) =>
             {
                 if (result == 0)
                 {
                     d.AgreeTerms(7);
-                    if (!d.Locked && B.SendRegister(meso, price)) d.WaitFor(Waits.Mesos);
+                    if (!d.Down && !d.Locked && B.SendRegister(meso, price)) d.WaitForMesos();
                 }
                 return true;
             });
@@ -1334,10 +1343,10 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         public void Shutdown()
         {
             page = itemList = inputName = null;
-            request.Reset();
+            if (!d.AnswerAwaited) request.Reset();
             KeepFor(d.KeepsSearch);
             cond = null; pending = 0; sendPending = false; optionId = -1; optionsBuilt = false; autoCompleteName = false; namesAwaited = false;
-            shownPage = 0; wantedPage = -1; ended = searched = false;
+            shownPage = 0; wantedPage = -1; ended = false; held = null;
             tabs.Clear();
         }
 
@@ -1384,7 +1393,6 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         public void Tick()
         {
             if (namesAwaited && !d.Searchable.Pending) UpdateNameCandidates();
-            WatchSearch();
             if (!sendPending || pending <= 0 || cond == null) return;
             if (!CanSearchNow) return;
             if (d.Native == null) Host.Invoke("updateNoticeSymbolFrom", (object)"loading", page);
@@ -1394,6 +1402,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             sendPending = false;
         }
 
+            askedOrder = ++d.order;
         public bool OnCallback(string name, object[] a)
         {
             switch (name.ToLowerInvariant())
@@ -1664,6 +1673,8 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             if (d.Native != null) { ShowAnswer(first); return; }
             int total = d.Book.SearchProducts.Count;
             bool added = first < total;
+            held = cond.Copy();
+            ended = d.Book.LastAnswer < Batch;
             var rows = added ? Rows(first, end, tail + 1) : new List<object>();
             Host.Invoke("buildItemList", rows, added ? total : 0, first == 0);
             if (!added && first > 0) Host.Invoke(page, "offsetTotalItemCount", total);
@@ -1698,12 +1709,13 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             {
                 pending = 0;
                 sendPending = false;
-                if (d.Native != null) { wantedPage = -1; ShowNotice(); return; }
+                if (d.Native != null) { Refused(); return; }
                 Host.Invoke("errorSearchFromDelay");
             }
         }
 
-        public void OnReplyReceived(int action) { if (request.Done(action)) d.Lock(true); }
+        public void OnReplyReceived(int action) { if (request.Done(action)) d.Answered(); }
+        public void DropRequest() => request.Reset();
 
         public void ClickBuy(long id, string state)
         {
@@ -1742,7 +1754,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             box.SetItemEntry(e.Item, d.ColoredName(e.Item), 0, 1, (int)roll, e.Product.PriceFor(1), 1, d.Model.Tables.Items.TextColor);
             box.Callback = CountAnswer;
             box.Append(e.Id);
-            d.ShowBox(box);
+            d.Ask(box);
         }
 
         /// <summary>FUN_140f113e0: yes → the count from the click tag ("id,count") → the confirm.</summary>
@@ -1754,7 +1766,10 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             if (parts.Length < 2) return true;
             long id = box.ArgLong(0, 0);
             int n = MessageBoxData.WToI(parts[1]);
-            if (d.Book.FindSearchProduct(id) is { Item: not null } e) Confirm(e, n);
+            if (d.Book.FindSearchProduct(id) is not { Item: not null } e) return true;
+            // others may have bought of it while the count was asked for
+            if (n < 1 || n > e.Remain) d.ShowText(d.CommonKey("s_blackmarket_error_purchase_count"));
+            else Confirm(e, n);
             return true;
         }
 
@@ -1779,13 +1794,13 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             box.Append(e.Id);
             box.Append(n);
             box.Append(price);
-            d.ShowBox(box);
+            d.Ask(box);
         }
 
         /// <summary>OnBuyCountMsgBox (@0x140f115b0): yes → BuyProduct.</summary>
         bool BuyAnswer(int result, MessageBoxData box)
         {
-            if (result == 0) BuyProduct(box.ArgLong(0, 0), box.ArgInt(1, 0), box.ArgLong(2, 0));
+            if (result == 0 && !d.Down) BuyProduct(box.ArgLong(0, 0), box.ArgInt(1, 0), box.ArgLong(2, 0));
             return true;
         }
 
@@ -1797,7 +1812,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             // the listing changed while the question stood: the player agreed to another price, or to pieces that are gone
             if (n > e.Remain) { d.ShowText(d.CommonKey("s_blackmarket_error_purchase_count")); return; }
             if (e.Product.PriceFor(n) != agreed) { Confirm(e, n); return; }
-            if (d.Native != null && d.Locked) return;
+            if (d.Locked) return;
             if (d.Book.Mesos() < e.Product.PriceFor(n)) { d.Notice(d.Common(0x34)); return; }
             d.Lock(false);
             request.SetProduct(5, 0, 0);
@@ -1897,7 +1912,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             LaidOut = null;
             shownOwn.Clear();
             ResetItem();
-            request.Reset();
+            if (!d.AnswerAwaited) request.Reset();
         }
 
         /// <summary>vfunc_3: the own list once.</summary>
@@ -2003,7 +2018,8 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             if (d.Native != null) d.Native.SetReferencePrice(text); else Host.Invoke("setRefPrice", (object)text);
         }
 
-        public void OnReplyReceived(int action) { if (request.Done(action)) d.Lock(true); }
+        public void OnReplyReceived(int action) { if (request.Done(action)) d.Answered(); }
+        public void DropRequest() => request.Reset();
 
         /// <summary>FUN_140f13420 (@0x140f13420): setRegisterItem(the slot, FUN_140f14650's data), then SelectItem. The movie's
         /// setRegisterItem only forwards slot.data to selectRegisterItem (IDragSlot is a typed parameter), and the bag slot's data
@@ -2040,7 +2056,6 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         public void OnClickCancelSell(long id)
         {
             if (d.Book.FindOwnProduct(id) is not { Item: not null } e) return;
-            request.SetProduct(3, id, e.Remain);
             long price = e.Product.PriceFor(e.Remain);
             string msg = e.GetState(true, d.ServerTime()) switch
             {
@@ -2051,17 +2066,18 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             var box = new MessageBoxData(0x11) { Msg = msg };
             box.SetItemEntry(e.Item, d.ColoredName(e.Item), 1, 0, -1, -1, 1, d.Model.Tables.Items.TextColor);
             box.SetButtonLabelIds(0x477, 0x478, 0);
-            box.Callback = CancelAnswer;
-            d.ShowBox(box);
+            box.Callback = (result, _) => { if (result == 0) TakeBack(id); return true; };
+            d.Ask(box);
         }
 
-        /// <summary>FUN_140f13950: yes → the root locked and SendBlackMarketMode3 of the kept id; no → the request reset.</summary>
-        bool CancelAnswer(int result, MessageBoxData box)
+        /// <summary>FUN_140f13950's yes: the request kept as action 3, the root locked and SendBlackMarketMode3. The original keeps the
+        /// request from the question on; here the question has its own listing, which another view of the window leaves alone.</summary>
+        void TakeBack(long id)
         {
-            if (result == 0 && d.Native != null && d.Locked) request.Reset();
-            else if (result == 0) { d.Lock(false); d.Book.SendCancel(request.Key); }
-            else request.Reset();
-            return true;
+            if (d.Down || d.Locked) return;
+            request.SetProduct(3, id, 0);
+            d.Lock(false);
+            d.Book.SendCancel(id);
         }
 
         /// <summary>OnClickRegister (@0x140f13e70): the book's checks in order with their boxes; the terms box last.</summary>
@@ -2083,8 +2099,7 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
                     d.ShowText(ClientFormat.Format(d.Common(0x933), BlackMarketBook.OwnProductLimit));
                     return;
                 case BlackMarketBook.RegisterCheck.Terms:
-                    request.SetKeyword(2, $"{uid},{price},{count}");
-                    d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), TermsText(), TermsAnswer);
+                    d.question = d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), TermsText(), (result, _) => TermsAnswer(result, uid, price, count));
                     return;
             }
         }
@@ -2105,9 +2120,9 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
 
         /// <summary>FUN_140f13a10: yes → terms bit 6 agreed; with a fee discount the notice 0x949 first, whose close sends;
         /// else SendRegisterRequest at once.</summary>
-        bool TermsAnswer(int result, MessageBoxData box)
+        bool TermsAnswer(int result, long uid, long price, int count)
         {
-            if (result != 0) return true;
+            if (result != 0 || d.Down) return true;
             d.AgreeTerms(6);
             if (d.Book.FeeDiscountRate() >= 0)
             {
@@ -2115,26 +2130,25 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
                 {
                     Msg = ClientFormat.Format(d.Common(0x949), d.FeeDate(d.Book.FeeDiscountBegin()), d.FeeDate(d.Book.FeeDiscountEnd()),
                         d.FormatPercentLocalized(d.Book.FeeDiscountRate())),
-                    Callback = (_, _) => { SendRegisterRequest(); return true; },
+                    Callback = (_, _) => { SendRegisterRequest(uid, price, count); return true; },
                 };
-                d.ShowBox(n);
+                d.Ask(n);
                 return true;
             }
-            SendRegisterRequest();
+            SendRegisterRequest(uid, price, count);
             return true;
         }
 
-        /// <summary>SendRegisterRequest (@0x140f13d80): the kept "uid,price,count" → SendBlackMarketMode2 (no lock here).</summary>
-        void SendRegisterRequest()
+        /// <summary>SendRegisterRequest (@0x140f13d80): SendBlackMarketMode2 of what the terms were asked for (no lock in the original).</summary>
+        void SendRegisterRequest(long uid, long price, int count)
         {
-            var parts = request.Keyword.Split(',');
-            if (parts.Length < 3) return;
+            if (d.Down || d.Locked) return;
             if (d.Native != null)
             {
-                if (d.Locked) return;
+                request.SetProduct(2, uid, count);
                 d.Lock(false);      // the drawn window waits for the answer: a second press lists nothing twice
             }
-            d.Book.SendRegister(ParseInt64(parts[0]), ParseInt64(parts[1]), MessageBoxData.WToI(parts[2]));
+            d.Book.SendRegister(uid, price, count);
         }
     }
 }

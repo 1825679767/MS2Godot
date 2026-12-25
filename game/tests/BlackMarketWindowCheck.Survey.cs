@@ -157,7 +157,7 @@ public partial class BlackMarketWindowDriver
     {
         Open(20, 4);
         Market.ShowBox = b => { boxes++; MessageBoxQueue.Show(b); };
-        Market.ShowTerms = (bit, title, text, answer) => { boxes++; MessageBoxQueue.ShowTermsWithCallback(bit, title, text, answer); };
+        Market.ShowTerms = (bit, title, text, answer) => { boxes++; return MessageBoxQueue.ShowTermsWithCallback(bit, title, text, answer); };
     }
 
     async Task Answer(string how)

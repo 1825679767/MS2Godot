@@ -127,6 +127,8 @@ public interface IBlackMarketWindow
     void ClearName();
     /// <summary>One page of the goods found.</summary>
     void SetGoods(IReadOnlyList<MarketGoods> goods, int page, bool canGoBack, bool canGoOn);
+    /// <summary>The last search or sorting found no answer: what showed before it still stands.</summary>
+    void SearchRefused();
     void SetOwnGoods(IReadOnlyList<MarketGoods> goods);
     void SetMesos(bool own, IReadOnlyList<MarketMesos> rows);
     void SetNotice(int page, MarketNotice notice);

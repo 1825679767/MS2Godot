@@ -52,23 +52,70 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
 
     // ---- one request at a time
 
+        GoOnWaiting();
     enum Waits { No, Items, Mesos }
     Waits waiting;
-    long waitsSince;
-    /// <summary>A server that says nothing for this long will not answer any more.</summary>
+    /// <summary>The server owes an answer to a purchase, a sale or a listing taken back.</summary>
+    public bool AnswerAwaited => waiting != Waits.No;
+
+    // The server answers in the order it is asked in. An answer that is long in coming may still come, and a purchase made again
+    // before it does buys twice: so the own list is asked for, and once that is here an answer that is still missing never comes.
+    long waitsSince, probedAt;
+    int order, waitOrder, probeOrder;        // the requests in their order; probeOrder 0: the own list was not asked for
+    /// <summary>After this long without an answer the server is asked whether one still comes.</summary>
     const int AnswerMs = 5000;
 
     void WaitFor(Waits what)
     {
-        if (Native == null) return;
         waiting = what;
         waitsSince = Milliseconds();
-        Native.SetWaiting(what != Waits.No);
+        waitOrder = ++order;
+        Native?.SetWaiting(what != Waits.No);
     }
 
     void WatchAnswer()
     {
-        if (waiting != Waits.No && Milliseconds() - waitsSince > AnswerMs) WaitFor(Waits.No);
+        if (Native == null) return;
+        long now = Milliseconds();
+        if (!(waiting != Waits.No && now - waitsSince > AnswerMs || search.AnswerLate(now))) return;
+        if (probeOrder != 0 && now - probedAt <= AnswerMs) return;
+        Probe();
+        Book.SendOwnList();
+    }
+
+    /// <summary>The answer to what was asked for is here.</summary>
+    void Answered() { if (Down) waiting = Waits.No; else Lock(true); }
+
+    void DropWait()
+    {
+        waiting = Waits.No;
+        probeOrder = 0;
+        search.DropRequest();
+        register.DropRequest();
+    }
+
+    /// <summary>The original does not wait for the answers of the meso pages.</summary>
+    void WaitForMesos() { if (Native != null) WaitFor(Waits.Mesos); }
+
+    void Probe()
+    {
+        if (probeOrder == 0) probeOrder = ++order;
+        probedAt = Milliseconds();
+    }
+
+    /// <summary>The own list came.</summary>
+    void OwnListCame()
+    {
+        if (probeOrder == 0) return;
+        int before = probeOrder;
+        probeOrder = 0;
+        if (waiting != Waits.No && waitOrder < before)
+        {
+            search.DropRequest();
+            register.DropRequest();
+            Answered();
+        }
+        if (!Down) search.NoAnswer(before);
     }
 
     void MesosAnswered(MesoMarketMessage m)
@@ -80,6 +127,21 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
 
     int firstPage;
     /// <summary>The goods found stay for the view that comes.</summary>
+    // ---- the open question
+
+    MessageBoxData question;
+    /// <summary>Takes a box off the screen, answered or not.</summary>
+    public Action<MessageBoxData> CloseBox = MessageBoxQueue.Withdraw;
+
+    void Ask(MessageBoxData box) { question = box; ShowBox(box); }
+
+    /// <summary>The market closes: nothing is bought or sold any more by a question that is left over.</summary>
+    void DropQuestion()
+    {
+        if (question is { } q) CloseBox(q);
+        question = null;
+    }
+
     bool KeepsSearch;
 
     /// <summary>The window's view goes, another one comes; the market itself stays open. A drawn window begins on the page the old
@@ -94,7 +156,13 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         mesoSearch.Shutdown();
         mesoRegister.Shutdown();
         mesoSingle.Shutdown();
-        waiting = Waits.No;
+    }
+
+    /// <summary>A view that comes while an answer is out waits for it as the one before did.</summary>
+    void GoOnWaiting()
+    {
+        if (Native != null) Native.SetWaiting(waiting != Waits.No);
+        else if (waiting == Waits.Items) LockRoot(false);
     }
 
     // ---- what the player does
@@ -155,9 +223,12 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         string typedName = "";
         const int SearchAnswerMs = 10000;
 
-        IReadOnlyList<BlackMarketEntry> Found => d.Book.SearchProducts;
+        IReadOnlyList<BlackMarketEntry> Found => held != null ? d.Book.SearchProducts : Array.Empty<BlackMarketEntry>();
+        int askedOrder;
 
         public List<MarketChoice> KindsIn(int category) => Choices(SubTabs(category));
+        /// <summary>The search whose goods show, with the page it was last asked for; null before the first answer.</summary>
+        BlackMarketSearch held;
 
         public List<string> NamesWith(string text)
         {
@@ -178,7 +249,8 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
 
         public bool SearchAnew(MarketQuery q)
         {
-            if (!Search(q)) return false;
+            if (pending > 0) return false;
+            if (!Search(q)) { cond = held?.Copy(); return false; }
             wantedPage = 0;
             return true;
         }
@@ -202,7 +274,6 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
             if (pending != 0 || (on ? !CanGoOn : shownPage == 0)) return;
             int page = shownPage + (on ? 1 : -1);
             if (page * PageRows < Found.Count) { shownPage = page; ShowRows(); return; }
-            if (cond == null) return;
             // an answer holds ten pages, and the server counts in pages: the eleventh comes after the first
             cond.Page += Batch / PageRows;
             wantedPage = page;
@@ -211,7 +282,6 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
 
         void ShowAnswer(int first)
         {
-            ended = d.Book.LastAnswer < Batch;
             if (first == 0) shownPage = 0;
             else if (wantedPage * PageRows < Found.Count && wantedPage >= 0) shownPage = wantedPage;
             wantedPage = -1;
@@ -230,38 +300,47 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
             d.Native.SetGoods(rows, shownPage + 1, shownPage > 0, CanGoOn);
         }
 
-        BlackMarketSearch keptSearch;
-        int keptPage;
-        bool keptEnd;
-        void KeepFor(bool another) => (keptSearch, keptPage, keptEnd) = another && pending == 0 ? (cond, shownPage, ended) : default;
+        sealed record Kept(BlackMarketSearch Held, int Page, bool Ended, BlackMarketSearch Asked, int Pending, bool SendPending, int Wanted, long At, int Order);
+        Kept kept;
+        void KeepFor(bool another) => kept = another ? new(held, shownPage, ended, cond, pending, sendPending, wantedPage, asked, askedOrder) : null;
 
-        /// <summary>The view before this one had found goods: they show again, on the page that it showed.</summary>
+        /// <summary>The view before this one had found goods: they show again, on the page that it showed. A search that is still out
+        /// goes on.</summary>
         void ShowKept()
         {
-            if (d.Native == null || keptSearch == null) return;
-            (cond, shownPage, ended, searched) = (keptSearch, Math.Clamp(keptPage, 0, Math.Max(0, (Found.Count - 1) / PageRows)), keptEnd, true);
-            keptSearch = null;
+            var k = kept;
+            kept = null;
+            if (d.Native == null || k == null) return;
+            (held, ended) = (k.Held, k.Ended);
+            shownPage = Math.Clamp(k.Page, 0, Math.Max(0, (Found.Count - 1) / PageRows));
+            (cond, pending, sendPending, wantedPage, asked, askedOrder) = (k.Asked, k.Pending, k.SendPending, k.Wanted, k.At, k.Order);
+            if (held == null && pending == 0) { cond = null; return; }
             ShowRows();
             ShowNotice();
         }
 
-        bool searched;
-        void ShowNotice()
-        {
-            if (pending != 0) searched = true;
-            d.Native.SetNotice(0, pending != 0 ? MarketNotice.Loading : Found.Count > 0 && searched ? MarketNotice.None : searched ? MarketNotice.Empty : MarketNotice.Start);
-        }
+        void ShowNotice() =>
+            d.Native.SetNotice(0, pending != 0 ? MarketNotice.Loading : Found.Count > 0 ? MarketNotice.None : held != null ? MarketNotice.Empty : MarketNotice.Start);
 
-        /// <summary>The server let a search go without an answer: the player can search again.</summary>
-        void WatchSearch()
+        public bool AnswerLate(long now) => pending != 0 && !sendPending && now - asked >= SearchAnswerMs;
+
+        /// <summary>The server let a search go without an answer (what was asked for later than <paramref name="before"/> may still
+        /// have one): the player can search again.</summary>
+        public void NoAnswer(int before) { if (d.Native != null && pending != 0 && !sendPending && askedOrder < before) Refused(); }
+
+        /// <summary>The goods of the search before stay, and so does what turns their pages and sorts them.</summary>
+        void Refused()
         {
-            if (d.Native == null || pending == 0 || sendPending || d.Milliseconds() - asked < SearchAnswerMs) return;
             pending = 0;
             wantedPage = -1;
             ShowNotice();
         }
     }
+            sendPending = false;
 
+            cond = held?.Copy();
+            d.Book.KeepSearch();
+            d.Native.SearchRefused();
     sealed partial class RegisterPage
     {
         readonly List<BlackMarketEntry> shownOwn = new();
