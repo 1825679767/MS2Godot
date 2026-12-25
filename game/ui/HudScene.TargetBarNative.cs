@@ -91,5 +91,6 @@ public partial class HudScene
         ShowMailWindows();
         ShowWorldMap();
         ShowEnchantWindow();
+        ShowMarketWindow();
     }
 }

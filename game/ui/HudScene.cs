@@ -718,6 +718,7 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneCommunity();
         RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
+        RelayoutPhoneMarket();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -7068,6 +7069,7 @@ public partial class HudScene : Node, IUiStageHost
         if (enchantArt == null && enchantArtStarted == null) PrepareEnchantArt();
         PrepareStoreArt();
         PrepareMailArt();
+        PrepareMarketArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         PrepareCommunityArt();
@@ -7112,7 +7114,9 @@ public partial class HudScene : Node, IUiStageHost
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
-        if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }     // it covers the screen and sells from the bag inside it
+        // they cover the screen and sell from the bag inside them
+        if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }
+        if (PhoneMarket is { } market) { ShowShopBag(c, market); return; }
         BindBoxAnswers();
         if (PhoneBagSet() is { } phone) { ShowPhoneBag(c, phone); return; }
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
@@ -8303,6 +8307,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchPhoneBag();
         PhoneSkills?.Watch();
         PhoneShop?.Watch(delta);
+        PhoneMarket?.Watch(delta);
         WatchPhoneScreen(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15
