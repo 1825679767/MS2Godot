@@ -515,6 +515,24 @@ public class CommunityTests
         Assert.That(boxes, Has.Count.EqualTo(2));
     }
 
+    /// <summary>A double click on the visit button: one box asks and one move goes out.</summary>
+    [Test]
+    public void AVisitAskedTwiceHasOneBox()
+    {
+        var up = new List<MessageBoxData>();
+        var c = new CommunityController(Book())
+        {
+            Common = Text, ShowBox = up.Add, BoxWaits = up.Contains, SelfCharacterId = () => 7,
+            NearbyPlayers = () => new[] { new NearbyPlayer(205, "Eve", "", 21, 100, "", "", (0, 0, 0)) },
+            VisitState = () => new HomeVisitState(true, 7, false, false, false, true, false, 1, 1),
+        };
+        for (int i = 0; i < 2; i++) Assert.That(c.OnCallback("onhomevisit", new object[] { "205" }), Is.True);
+        Assert.That(up, Has.Count.EqualTo(1));
+        up.Clear();
+        c.OnCallback("onhomevisit", new object[] { "205" });
+        Assert.That(up, Has.Count.EqualTo(1), "after its answer it asks again");
+    }
+
     [Test]
     public void TheVipButtonRaisesThePageAndSendsTheRewardRequestOnlyWithTheFeature()
     {

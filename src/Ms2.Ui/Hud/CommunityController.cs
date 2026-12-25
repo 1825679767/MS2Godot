@@ -119,6 +119,9 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     public Func<HomeVisitState> VisitState = () => default;
     /// <summary>ShowSystemNotice(id, 1, 0): FUN_1418fd330's refusal text.</summary>
     public Action<string> VisitNotice = _ => { };
+    /// <summary>The box is up or waits behind another one (<see cref="MessageBoxQueue.Contains"/>).</summary>
+    public Func<MessageBoxData, bool> BoxWaits = MessageBoxQueue.Contains;
+    MessageBoxData visitBox;
     /// <summary>FUN_1418fd740: OnHomeVisitConfirm's move.</summary>
     public HomeVisitMove Visit = new();
     /// <summary>OnVIPGMClick: FindWebBrowser(0x4e6a)->Navigate(the constant at +0x8838, true); the host opens the in-game web browser.</summary>
@@ -215,6 +218,14 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         return true;
     }
 
+    /// <summary>Ends a note that is typed in the list, as a click elsewhere does: before the window goes for another one, or draws other
+    /// notes than the one it began with.</summary>
+    public void EndNote()
+    {
+        OnKey(true);
+        editingId = 0;
+    }
+
     /// <summary>OnMessage (@0x1418d3720) from the popup: "editMemo" and the id runs the movie's editMemo (the id as a
     /// number, FUN_140c1c8c0). 1 when handled.</summary>
     public bool PopupCommand(string command, string id)
@@ -287,8 +298,10 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                     id = target; kind = 8;
                     if (Nearby(id) is { } p) who = p.Name;
                 }
+                if (BoxWaits(visitBox)) return true;     // a second press before the box took the mouse: one box, one move
                 // FUN_1418fd330(id) != 0, then FUN_1418fde20(0, id, kind, name) with OnHomeVisitConfirm (:944): 1; a refusal 0
-                return HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, ShownName(who, false), Common, VisitNotice, Visit.Move, ShowBox) != null;
+                visitBox = HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, ShownName(who, false), Common, VisitNotice, Visit.Move, ShowBox);
+                return visitBox != null;
             }
             case "onbuddypopupmenu":
             {
@@ -690,6 +703,10 @@ public sealed class CommunityController : UiController, IMessageBoxListener
 
     public override void OnStreamerModeChanged()
     {
-        if (!IsClosed && !NoMovie) BuildBuddyList(tab);
+        if (IsClosed || NoMovie) return;
+        // the typed note began as the one the row drew before: compared with the new one it would look changed, and an empty box would
+        // take the note away
+        EndNote();
+        BuildBuddyList(tab);
     }
 }

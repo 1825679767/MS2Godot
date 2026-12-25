@@ -118,6 +118,27 @@ public class PhoneCommunityWindowTests
         Assert.That((c.Has("accept"), c.Model.RowCount), Is.EqualTo((false, 1)), "the answer that comes late takes the request away");
     }
 
+    /// <summary>Another tab, a list that comes anew and a row that changes are no answer.</summary>
+    [Test]
+    public void AnAnswerOnItsWayOutlivesTheTabAndTheList()
+    {
+        var c = new Win(CommunityModel.Requests, Row("1", "Ann"));
+        c.Row("1");
+        c.Button("accept");
+        c.Model.SelectTab(CommunityModel.Friends);
+        c.Model.SelectTab(CommunityModel.Requests);
+        c.Model.SetRows(new[] { Row("1", "Ann") });
+        c.Model.UpdateRow(Row("1", "Ann", offline: true));
+        c.Take();
+        c.Row("1");
+        c.Button("accept");
+        c.Button("decline");
+        Assert.That(c.Take(), Is.Empty);
+        c.Model.Advance(CommunityModel.AnswerSeconds + 0.1);
+        c.Button("accept");
+        Assert.That(c.Take(), Is.EqualTo("OnAcceptBuddy(1)"));
+    }
+
     [Test]
     public void AnOwnRequestIsTakenBackOnce()
     {

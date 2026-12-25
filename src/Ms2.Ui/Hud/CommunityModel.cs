@@ -18,6 +18,8 @@ public sealed class CommunityModel : ICommunityWindow
     public const double AnswerSeconds = 3;
 
     readonly List<CommunityRow> rows = [];
+    /// <summary>The entries with an answer on its way and how long their buttons still rest. It outlives the tab and a list that comes
+    /// anew: neither is the server's answer, and a request answered twice brings an error back.</summary>
     readonly Dictionary<string, double> asked = [];
     readonly bool[] fresh = new bool[5];
     readonly int[] counts = new int[5];
@@ -86,7 +88,6 @@ public sealed class CommunityModel : ICommunityWindow
         FinishMemo();
         Tab = tab;
         rows.Clear();
-        asked.Clear();
         Mark(CommunityChange.Tabs | CommunityChange.Rows);
         Restarted?.Invoke();
         Send("OnChangeTab", tab);
@@ -97,7 +98,6 @@ public sealed class CommunityModel : ICommunityWindow
         rows.Clear();
         rows.AddRange(all);
         Sort();
-        asked.Clear();
         if (Editing != null && IndexOf(Editing) < 0) DropMemo();
         Mark(CommunityChange.Rows | CommunityChange.Memo);
     }
@@ -127,7 +127,6 @@ public sealed class CommunityModel : ICommunityWindow
         int at = IndexOf(row.Id);
         if (at < 0) return;
         if (rows[at].New) row = row with { New = true };   // the controller tells a new row's mark once
-        asked.Remove(row.Id);
         if (rows[at] == row) return;
         rows[at] = row;
         Sort();

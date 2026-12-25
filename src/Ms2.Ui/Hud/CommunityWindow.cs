@@ -219,9 +219,10 @@ public sealed class CommunityWindow : IDrawnWindow
         if ((what & CommunityChange.Rows) != 0)
         {
             Scroll.SetRows(Model.RowCount, ShownRows);
+            PlaceField();      // the row with the typed note may stand elsewhere now
             Mark(CommunityDirty.Rows | CommunityDirty.Scroll | CommunityDirty.Trophies);
             // another row may be under the mouse now: what was pressed on the one before does not act on it
-            if (InRows(Hover.Part) && IdAt(Hover.Index) != hoverId) Hover = default;
+            if (InRows(Hover.Part) && IdAt(Hover.Index) != hoverId) SetHover(default);
             if (InRows(Pressed.Part) && IdAt(Pressed.Index) != pressedId) Pressed = default;
             if (InRows(rightPressed.Part) && IdAt(rightPressed.Index) != rightId) rightPressed = default;
         }
