@@ -628,8 +628,9 @@ public sealed class NxController
             if (!have)
             {
                 float margin = Mathf.Max(unsafeD - t1, 0) + 0.01f;
-                if (!TestMotion(from + dir * t1, dir * ProbeMotion, margin, true) || motionResult.GetCollisionCount() == 0) break;
-                ReadContact(0, out normal, out point, out rid, out shapeIdx, out colliderId);
+                if (TestMotion(from + dir * t1, dir * ProbeMotion, margin, true) && motionResult.GetCollisionCount() > 0)
+                    ReadContact(0, out normal, out point, out rid, out shapeIdx, out colliderId);
+                else if (it > 0 || castHit || !TouchAt(from + dir * t1, dir, unsafeD - t1, out normal, out point, out rid, out shapeIdx, out colliderId)) break;
             }
             have = false;
             found = true;
@@ -655,6 +656,46 @@ public sealed class NxController
             return new Contact(safe, -dir, null, false, Vector3.Zero);
         }
         return Touched(t1, normal, point, rid, shapeIdx, colliderId, dir);
+    }
+
+    /// <summary>
+    /// What a capsule touches at <paramref name="at"/>, just short of an end known to be inside a solid shape (<see cref="InsideSolid"/>),
+    /// where the rest test with the bracket's own margin reports nothing: the test's first step frees the shape from the margin
+    /// and at map coordinates (float steps of 0.001) may free it whole, so no contact is left. A margin of one skin always
+    /// leaves one. Of its contacts the nearest that opposes <paramref name="dir"/> and lies within the bracket
+    /// (<paramref name="span"/>) is taken. Without it the sweep had no surface to slide along: a body sliding round the edge
+    /// of a turned cube stopped there for good.
+    /// </summary>
+    bool TouchAt(Vector3 at, Vector3 dir, float span, out Vector3 normal, out Vector3 point, out Rid rid, out int shapeIdx, out ulong colliderId)
+    {
+        normal = point = default;
+        rid = default;
+        shapeIdx = -1;
+        colliderId = 0;
+        if (shapeNode.Shape is not CapsuleShape3D cap) return false;
+        endMotion.From = new Transform3D(Basis.Identity, at);
+        endMotion.Motion = dir * ProbeMotion;
+        endMotion.Margin = skin;
+        endMotion.RecoveryAsCollision = true;
+        if (!PhysicsServer3D.BodyTestMotion(body.GetRid(), endMotion, motionResult)) return false;
+        var local = shapeNode.Transform;
+        var centre = at + local.Origin;
+        var half = local.Basis.Y.Normalized() * (cap.Height / 2 - cap.Radius);
+        float least = Mathf.Max(span, 0) + 0.01f;
+        int best = -1;
+        for (int i = 0, n = motionResult.GetCollisionCount(); i < n; i++)
+        {
+            var nor = motionResult.GetCollisionNormal(i);
+            if (nor.Dot(dir) > -1e-3f) continue;
+            var pt = motionResult.GetCollisionPoint(i);
+            float gap = Mathf.Abs(Mathf.Min((centre + half - pt).Dot(nor), (centre - half - pt).Dot(nor)) - cap.Radius);
+            if (gap >= least) continue;
+            least = gap;
+            best = i;
+        }
+        if (best < 0) return false;
+        ReadContact(best, out normal, out point, out rid, out shapeIdx, out colliderId);
+        return true;
     }
 
     void ReadContact(int i, out Vector3 normal, out Vector3 point, out Rid rid, out int shapeIdx, out ulong colliderId)
