@@ -147,10 +147,11 @@ public sealed class PhoneEnchantWindow : PhoneUpgradeWindow
             parts.Add(Kit.Button("charge less", row with { W = M.Button }, "-", () => table.StackDown(), why: table.StackDownOn ? null : "", size: M.Big));
             parts.Add(Kit.Button("charge more", new PhoneRect(row.Right - M.Button, row.Y, M.Button, M.Button), "+", () => table.StackUp(), why: table.StackUpOn ? null : "", size: M.Big));
             int width = row.W - 2 * (M.Button + g), middle = row.X + row.W / 2;
-            var label = Kit.Text("charges", PhoneMarkup.Text(T("$s_enchant_fail_stack_point")), M.Text(36), PhoneKit.White, middle, row.Y + row.H / 4, PhoneAlign.Middle, width - 2 * g);
-            var count = Kit.Text("charge count", string.Create(CultureInfo.InvariantCulture, $"({now}/{most})"), M.Text(44), PhoneKit.Gold, middle, row.Y + row.H * 3 / 4, PhoneAlign.Middle, width - 2 * g);
+            int upper = row.Y + row.H / 4, lower = row.Y + row.H * 3 / 4;
+            var label = Kit.Text("charges", PhoneMarkup.Text(T("$s_enchant_fail_stack_point")), M.Text(36), PhoneKit.White, middle, upper, PhoneAlign.Middle, width - 2 * g);
+            var count = Kit.Text("charge count", string.Create(CultureInfo.InvariantCulture, $"({now}/{most})"), M.Text(44), PhoneKit.Gold, middle, lower, PhoneAlign.Middle, width - 2 * g);
             // the two lines stand together in the middle, by the capitals of the sizes they fit in with
-            int up = (int)Math.Round((Kit.Font.Cap(count.LabelSize) - Kit.Font.Cap(label.LabelSize)) / 4);
+            int up = (int)Math.Round((upper + lower - 2 * row.Y - row.H) / 2.0 + (Kit.Font.Cap(count.LabelSize) - Kit.Font.Cap(label.LabelSize)) / 4);
             // the original tells what charges are over a small sign beside them
             var info = Kit.Button("charge info", new PhoneRect(row.X + M.Button + g, row.Y, width, M.Button), null,
                 () => Say(PhoneMarkup.Text(T("$s_enchant_fail_stack_info_tooltip"))), PhoneLook.Cell);
