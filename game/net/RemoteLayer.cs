@@ -2031,6 +2031,9 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); LiveSession.Instance?.RandomTargetPcGone(old.ObjectId); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                 if (old != null) { DropMagicGuide(old); TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                 long dressAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                bool parts = LiveSession.LiveCheck && !SpawnCost.On;
+                var paused = GC.GetTotalPauseDuration();
+                if (parts) { SpawnCost.On = true; SpawnCost.Reset(); }
                 var gear = TakeGear(add);
                 Remote added;
                 SpawnCost.Enter(SpawnCost.Part.Hooks);
@@ -2047,12 +2050,18 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 SpawnCost.Enter(SpawnCost.Part.Mount);
                 RideOn(added, add.User.Ride);
                 SpawnCost.Leave();
+                SpawnCost.Enter(SpawnCost.Part.Buffs);
                 AddUserBuffs(added, add.User);
+                SpawnCost.Leave();
+                SpawnCost.Enter(SpawnCost.Part.Shown);
                 PcShown?.Invoke(Shown(added));
+                SpawnCost.Leave();
                 SpawnCost.Leave();
                 double took = System.Diagnostics.Stopwatch.GetElapsedTime(dressAt).TotalMilliseconds;
                 dressMs += took; dressed++;
+                if (parts) SpawnCost.On = false;
                 if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}, dressed in {took:0.0} ms" +
+                    $" ({(parts ? SpawnCost.Longest() : "")}; collector {(GC.GetTotalPauseDuration() - paused).TotalMilliseconds:0.0} ms)" +
                     $" (main thread reads so far: {EquipApplier.TableMainReads} item tables, {EquipApplier.ItemDataMainReads} item data, {EquipApplier.GearMainReads} gear models, {Mount.ModelsRead} mounts)");
                 break;
             case UserRemovedEvent rem:
