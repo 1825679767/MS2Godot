@@ -46,13 +46,7 @@ static class GameSessionContext
     /// <summary>Runs <paramref name="body"/> of <paramref name="owner"/> on a new LiveSession.</summary>
     public static void Run(Type owner, string body)
     {
-        var dll = GameAssembly(out var problem);
-        if (problem != null)
-        {
-            // the CI builds the whole solution first: a missing game assembly there is a broken test, not a missing step
-            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"))) Assert.Fail(problem);
-            Assert.Inconclusive(problem);
-        }
+        BuiltGame();
         var (tests, session) = Loaded.Value;
         var live = Activator.CreateInstance(session, true);
         GC.SuppressFinalize(live);   // the engine object behind it does not exist
@@ -61,8 +55,19 @@ static class GameSessionContext
         method.CreateDelegate<Action<object>>()(live);
     }
 
+    /// <summary>The built game assembly; without one the running test is inconclusive, on the CI a failure.</summary>
+    internal static string BuiltGame()
+    {
+        var dll = GameAssembly(out var problem);
+        if (problem == null) return dll;
+        // the CI builds the whole solution first: a missing game assembly there is a broken test, not a missing step
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"))) Assert.Fail(problem);
+        Assert.Inconclusive(problem);
+        return null;
+    }
+
     /// <summary>The game assembly the solution build of this test's configuration made, and why it cannot be used.</summary>
-    internal static string GameAssembly(out string problem)
+    static string GameAssembly(out string problem)
     {
         problem = null;
         var root = new DirectoryInfo(AppContext.BaseDirectory);
