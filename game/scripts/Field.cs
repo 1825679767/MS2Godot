@@ -699,6 +699,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // sets (SetAdvancedEffect has no caller); with multisampling the mask reads the resolved depth, asked for only then
         bool dof = Ms2.Formats.Options.DepthOfField.Enabled(GameOptions.Current.GraphicOption);
         bloom.Dof = dof;
+        Net.EffectInstance.SoftParticles = dof;   // the same option enables SoftParticlesManager (gameoptionstruct.cpp:1983-1987)
         bloom.SyncDepth();
         AddChild(camera);
         if (PathTracer.Active) PtSet(true);
@@ -1175,8 +1176,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// <summary>The HDR switch of SetSoftParticlesOption @0x1409a4c60 (applyeffect.cpp:473-494), run after the field load by
     /// ApplyEffect::Initialize (applyeffect.cpp:727-735, from worldservice_1.cpp:6696): BloomRenderStep (step 3) on or off, and
     /// GlowRenderClick (click 8) on only with step 3 active. Off, the frame is only converted out (Ms2Bloom.ConvertOnly) and
-    /// the glow target is not drawn. The soft-particle constants it also sets reach no effect the client plays (EffectInstance,
-    /// SoftParticlesMaterial).</summary>
+    /// the glow target is not drawn. The soft particles have their own switch (EffectInstance.SoftParticles).</summary>
     void SwitchPostProcess(bool hdrOn)
     {
         if (bloom != null) bloom.ConvertOnly = !hdrOn;
@@ -1270,7 +1270,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Color amb = ambientColor, sun = sunColor, sunAmb = sunAmbient, spec = sunSpecular;
         if (dayNightOn)
         {
-            SetFxLight(Rgb(amb, ambient), Rgb(sun, sunDim), Rgb(sunAmb, sunDim));
+            SetFxLight(Rgb(amb, ambient), Rgb(sun, sunDim), Rgb(sunAmb, sunDim), Rgb(spec, sunDim));
             DayNightColours(ref amb, ref sun, ref sunAmb, ref spec);
             if (environment != null) environment.AmbientLightColor = amb;
             dayNightShownAmbient = amb; dayNightShownSun = sun;

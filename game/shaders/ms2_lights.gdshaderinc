@@ -9,7 +9,7 @@
 // No shadow map from these lights (FieldLights), so the fragments' Shadow input keeps its default 1.0
 // (ms2materialnodelibrary.cpp:88-93).
 // Light data comes from FieldLights as global vec4 uniforms, ms2_l<light>_<row>, six rows per light:
-//   0 position.xyz (Godot space), flags (1 spot, 2 the ambient colour is not black, 4 a night lamp)   1 diffuse * dimmer, constant
+//   0 position.xyz (Godot space), flags (1 spot, 2 the ambient colour is not black, 4 a night lamp, 8 one of the field's own)   1 diffuse * dimmer, constant
 //   2 ambient * dimmer, linear                              3 specular * dimmer, quadratic
 //   4 direction.xyz, cos outer                              5 cos inner, exponent
 // Godot has no array global uniforms, so each row is its own and the loops over the lights are written out per light

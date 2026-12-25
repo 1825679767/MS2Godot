@@ -267,7 +267,7 @@ public class EffectMaterialTests
             var items = sc.Meshes.Select(m => ("mesh", m)).Concat(sc.Systems.Select(s => ("system", s.Material)));
             foreach (var (kind, em) in items)
             {
-                int f = em.LightForm, want = em.LightingE ? 0 : ModelData.StandardMaterialType(em.ActiveMaterial) switch { > 0 => 3, 0 => 2, _ => 1 };
+                int f = em.LightForm, want = em.LightingE && !em.SpecularLit ? 0 : em.Mesh.Shimmer || em.ActiveMaterial == "MS2GlassMaterial" ? 2 : ModelData.StandardMaterialType(em.ActiveMaterial) switch { > 0 => 3, 0 => 2, _ => 1 };
                 if (f != want) bad.Add($"{entry} {kind} {em.Mesh.Name}: form {f}, want {want}");
                 Add($"{kind} form {f}");
                 if (em.VertexColors.Any) Add($"{kind} form {f}, vertex colours");
@@ -281,6 +281,90 @@ public class EffectMaterialTests
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
         Assert.That(count.GetValueOrDefault("system form 1"), Is.GreaterThan(0));
         Assert.That(count.GetValueOrDefault("mesh form 3"), Is.GreaterThan(1000));
+    }
+
+    /// <summary>A shimmer block draws with MS2ShimmerMaterial whatever it names, and that and MS2GlassMaterial are standard
+    /// materials of type 0 (ms2shimmermaterial.cpp:28): MS2Light, no ColorBoost, no character light.</summary>
+    [Test]
+    public void ShimmerAndGlassTakeTheStandardLight()
+    {
+        foreach (var name in new[] { null, "MS2CharacterMaterial", "SoftParticlesMaterial", "MS2StandardMaterial" })
+        {
+            var e = new EffectMesh { Mesh = new ModelMesh { VertexColorFlags = 8, Material = name, Shimmer = true } };
+            Assert.That(e.LightForm, Is.EqualTo(2), name);
+            Assert.That(e.CharacterMaterial || e.SoftParticles, Is.False, name);
+            Assert.That(e.DetailOpacity, name);
+        }
+        var glass = new EffectMesh { Mesh = new ModelMesh { VertexColorFlags = 8, Material = "MS2GlassMaterial" } };
+        Assert.That(glass.LightForm, Is.EqualTo(2));
+        Assert.That(glass.GlassMaterial && glass.DetailOpacity && glass.Surface);
+    }
+
+    /// <summary>What makes a block a lit surface: a specular that is not black or has a colour controller, an environment map,
+    /// a normal map with its tangents, a character material or the glass; without normals the lights and the reflection have
+    /// nothing to work on. LIGHTING_E drops the diffuse and ambient only, so the lights stay for its specular.</summary>
+    [Test]
+    public void LitSurfaces()
+    {
+        ModelMesh Plain() => new() { VertexColorFlags = 8, Material = "MS2StandardMaterial", Normals = new float[3], Specular = new[] { 0f, 0.5f, 0f } };
+        var m = Plain(); var e = new EffectMesh { Mesh = m };
+        Assert.That(e.Surface, Is.False, "the specular is not enabled");
+        m.SpecularOn = true;
+        Assert.That(e.SpecularLit && e.Surface && !e.PixelLit, "a specular, per vertex");
+        m.VertexColorFlags = 0;
+        Assert.That(e.LightForm, Is.EqualTo(2), "LIGHTING_E with a specular");
+        double[] emi = new double[3], dif = new double[3], amb = new double[3];
+        e.Shade(0, true, emi, dif, amb);
+        Assert.That(dif.Concat(amb), Is.All.EqualTo(0.0));
+        m.Specular = new float[3];
+        Assert.That(e.Surface, Is.False, "a black specular");
+        Assert.That(e.LightForm, Is.EqualTo(0));
+        m.Specular = new[] { 1f, 1f, 1f }; m.Normals = null;
+        Assert.That(e.Surface, Is.False, "no normals");
+        m = Plain(); m.EnvMap = "e.dds";
+        Assert.That(new EffectMesh { Mesh = m }.EnvLit);
+        m = Plain(); m.Textures["normal"] = "n.dds";
+        Assert.That(new EffectMesh { Mesh = m }.PixelLit, Is.False, "no tangents");
+        m.Tangents = new float[3];
+        Assert.That(new EffectMesh { Mesh = m }.PixelLit);
+        m = Plain(); m.Material = "EffectDissolve_HO"; m.SpecularOn = true; m.EnvMap = "e.dds";
+        Assert.That(new EffectMesh { Mesh = m }.Surface, Is.False, "a technique has no lights");
+    }
+
+    /// <summary>The effect nifs' lit surfaces, on both data sets: how many blocks draw a specular, a gloss map, a normal map
+    /// and an environment map, and the material systems (none has any of them but the character light).</summary>
+    [Test, GameData]
+    public void LitSurfacesInTheData()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var spec = new NifSpec(NifEnv.NifXml());
+        var count = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        void Add(string k, bool on) { if (on) count[k] = count.GetValueOrDefault(k) + 1; }
+        foreach (var entry in packs.List(Archive).Where(e => e.EndsWith(".nif", StringComparison.Ordinal)))
+        {
+            EffectScene sc;
+            try { sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry))); }
+            catch (Exception) { continue; }
+            foreach (var em in sc.Meshes)
+            {
+                Add("surface", em.Surface); Add("specular", em.SpecularLit); Add("environment", em.EnvLit); Add("glass", em.GlassMaterial);
+                Add("normal", em.Surface && em.Mesh.PixelLit && em.Mesh.Textures.ContainsKey("normal"));
+                Add("gloss", (em.SpecularLit || em.EnvLit) && em.Mesh.Textures.ContainsKey("gloss"));
+                Add("dye", em.CharacterMaterial && em.Mesh.Textures.ContainsKey("shader0"));
+                Add("dye without a base map", em.CharacterMaterial && em.Mesh.Textures.ContainsKey("shader0") && !em.Mesh.Textures.ContainsKey("base"));
+                Add("shimmer with a surface", em.Surface && em.Mesh.Shimmer); Add("shimmer with a dark map", em.Mesh.Shimmer && em.Mesh.Textures.ContainsKey("dark"));
+            }
+            foreach (var s in sc.Systems)
+            {
+                Add("system, character", s.Material.CharacterMaterial); Add("system, soft", s.Material.SoftParticles);
+                Add("system, specular or environment", s.Material.Mesh.SpecularOn && s.Material.Mesh.Specular is { } c && c.Any(v => v != 0) || s.Material.Mesh.EnvMap != null);
+            }
+        }
+        foreach (var (k, c) in count) TestContext.Out.WriteLine($"{DataSets.Var} lit surfaces: {k}: {c}");
+        Assert.That(count.GetValueOrDefault("specular"), Is.GreaterThan(1500));
+        Assert.That(count.GetValueOrDefault("normal"), Is.GreaterThan(400));
+        Assert.That(count.GetValueOrDefault("environment"), Is.GreaterThan(30));
+        Assert.That(count.GetValueOrDefault("system, specular or environment"), Is.EqualTo(0), "the quad shader has neither");
     }
 
     const string Flamethrower = "ch/skill/heavygunner/eff_heavygunner_flamethrower_loop_01_a.nif";

@@ -323,8 +323,54 @@ public sealed class EffectMesh
     /// client calls SetDefaultMaterial), which takes the detail colour only (NiStandardMaterial::HandleDetailMap,
     /// NiStandardMaterial.cpp:4765-4774), as does SoftParticlesMaterial. The EffectUVDistortion*_HO and EffectDissolve*_HO
     /// names draw through their effect file's technique (<see cref="Ho"/>), which reads the detail map's red channel as a
-    /// mask and not through this.</summary>
-    public bool DetailOpacity => ModelData.IsStandardMaterial(ActiveMaterial);
+    /// mask and not through this.
+    /// MS2GlassMaterial and MS2ShimmerMaterial are MS2StandardMaterials too and keep that stage.</summary>
+    public bool DetailOpacity => StandardLit;
+
+    /// <summary>The client draws the block with an MS2StandardMaterial or one of its classes that keep its light and detail
+    /// stages: the names of ModelData.IsStandardMaterial, MS2GlassMaterial (ms2glassmaterial.cpp:22) and, whatever the block
+    /// names, MS2ShimmerMaterial for a shimmer block (see <see cref="Ho"/>).</summary>
+    bool StandardLit => Mesh?.Shimmer == true || GlassMaterial || ModelData.IsStandardMaterial(ActiveMaterial);
+
+    /// <summary>MS2GlassMaterial: its highlights raise the opacity (CalculateDiffuseOnlyAlpha, ms2materialnodelibrary.cpp:1457-1524).</summary>
+    public bool GlassMaterial => Mesh?.Shimmer != true && ActiveMaterial == "MS2GlassMaterial";
+
+    /// <summary>MS2CharacterHairMaterial, whose specular takes the hair's tangent map (custom map 1).</summary>
+    public bool HairMaterial => CharacterMaterial && ActiveMaterial == "MS2CharacterHairMaterial";
+
+    /// <summary>SoftParticlesMaterial: the block fades in front of the scene (ms2materiallibrary.cpp:297-307, softparticlesmaterial.cpp).</summary>
+    public bool SoftParticles => Mesh?.Shimmer != true && ActiveMaterial == "SoftParticlesMaterial";
+
+    /// <summary>The block has a specular: an enabled NiSpecularProperty (NiStandardMaterial.cpp:612-635), a colour that is or
+    /// becomes other than black (a controller of target 2), and normals, without which no light is a directional or a point one.</summary>
+    public bool SpecularLit => Ho == null && Mesh is { SpecularOn: true, Normals: not null }
+        && (Mesh.Specular != null && (Mesh.Specular[0] != 0 || Mesh.Specular[1] != 0 || Mesh.Specular[2] != 0) || HasColor(2));
+
+    /// <summary>The block has a sphere environment map to add (NiTextureEffect; it needs the normals).</summary>
+    public bool EnvLit => Ho == null && Mesh is { EnvMap: not null, Normals: not null };
+
+    /// <summary>The lights run per pixel: a character material always (MS2StandardMaterial types 1-3), any other with a normal
+    /// or parallax map and tangents (NiStandardMaterial.cpp:640-675; ModelMesh.PixelLit).</summary>
+    public bool PixelLit => Ho == null && (CharacterMaterial || Mesh is { PixelLit: true });
+
+    /// <summary>The block draws with the lit surface form of the effect mesh shader (EffectInstance, FX_SURFACE): it has
+    /// something the plain form leaves out. Never under a technique of <see cref="Ho"/>.</summary>
+    public bool Surface => Ho == null && Mesh != null && (PixelLit || SpecularLit || EnvLit || GlassMaterial);
+
+    bool HasColor(int target)
+    {
+        foreach (var c in Colors) if (c.Target == target) return true;
+        return false;
+    }
+
+    /// <summary>The material's specular colour at effect time t, into <paramref name="spec"/> (as <see cref="Shade"/>'s colours). No allocation.</summary>
+    public void SpecularAt(double t, bool started, double[] spec)
+    {
+        double[] s = null;
+        foreach (var a in Colors)
+            if (a.Target == 2 && (started || a.Ctl is not { Active: false })) s = a.Curve(a.Ctl != null ? a.Ctl.Local(t) : t);
+        for (int i = 0; i < 3; i++) spec[i] = s != null ? s[i] : Mesh.Specular != null ? Mesh.Specular[i] : 0;
+    }
 
     /// <summary>The block draws its glow mask into the glow target: it has a glow map and does not blend, or blends SRCALPHA /
     /// INVSRCALPHA (NiAlphaProperty 6 / 7), the client's glow-click rule for a mesh (FUN_1414cffc0,
@@ -360,8 +406,7 @@ public sealed class EffectMesh
     /// The client's diffuse coefficient is emissive + matAmbient * ambientAccum + matDiffuse * diffuseAccum
     /// (ComputeShadingCoefficients; NiStandardMaterial::HandleColorAccumulation, NiStandardMaterial.cpp:3677-3740), and the
     /// base map's colour is multiplied by it. The accumulators are the lights' (<see cref="LightForm"/>), which the shader
-    /// adds per vertex, as the client's vertex lighting does: an effect mesh has no shadow, normal or parallax map path that
-    /// would force per-pixel lighting (NiStandardMaterial.cpp:640-675).
+    /// adds per vertex, as the client's vertex lighting does, or per pixel (<see cref="PixelLit"/>).
     /// A mesh without any colour gets nothing from emissive and diffuse: an additive mesh lit only by its ambient colour
     /// (portal_b's Box01: ambient blue, diffuse and emissive black) draws that colour, not white.
     /// Without an NiMaterialProperty: diffuse white, emissive and ambient black.
@@ -410,15 +455,19 @@ public sealed class EffectMesh
     /// 3, the character types 1-3 (<see cref="CharacterMaterial"/>): MS2CharacterLight's half-Lambert and rim from the camera's
     /// light direction (ms2materialnodelibrary.cpp:1084-1440), i = half-Lambert + rim in place of N.L in form 2's sum.
     /// The field's point and spot lights come through the same fragments, each times its attenuation (the effect shader's LightDecl).
+    /// A shimmer block draws with MS2ShimmerMaterial whatever it names, and that material and MS2GlassMaterial hand
+    /// MS2StandardMaterial::Init a name of type 0 (ms2shimmermaterial.cpp:28, ms2glassmaterial.cpp): form 2, no character light.
+    /// LIGHTING_E keeps the lights for a block with a specular, which that mode does not drop: its diffuse and ambient are 0
+    /// in <see cref="Shade"/>.
     /// Without normals the directional lights are dropped (NiStandardMaterial.cpp:668-673) and the ambient light alone stays.</summary>
-    public int LightForm => LightingE ? 0 : CharacterMaterial ? CharacterLight : ModelData.IsStandardMaterial(ActiveMaterial) ? 2 : 1;
+    public int LightForm => LightingE && !SpecularLit ? 0 : CharacterMaterial ? CharacterLight : StandardLit ? 2 : 1;
 
     /// <summary>The light form of the character materials (<see cref="LightForm"/>).</summary>
     public const int CharacterLight = 3;
 
     /// <summary>The block draws with a character material (MS2CharacterMaterial, its Skin and Hair forms and the Chaos names,
-    /// <see cref="ModelData.StandardMaterialType"/> 1-3): the character light and ColorBoost (ms2standardmaterial.cpp:652-660).</summary>
-    public bool CharacterMaterial => ModelData.StandardMaterialType(ActiveMaterial) > 0;
+    /// <see cref="ModelData.StandardMaterialType"/> 1-3): the character light and ColorBoost (ms2standardmaterial.cpp:652-660). Not a shimmer block, drawn with MS2ShimmerMaterial.</summary>
+    public bool CharacterMaterial => Mesh?.Shimmer != true && ModelData.StandardMaterialType(ActiveMaterial) > 0;
 
     /// <summary>The light form a block of an effect part draws with: <paramref name="form"/> (<see cref="LightForm"/>) when the
     /// part's root passes the field lights down, 0 when its &lt;attachInfo useLighting&gt; is false (EffectPart.UseLighting):
