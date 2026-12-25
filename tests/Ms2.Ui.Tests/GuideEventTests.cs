@@ -113,7 +113,9 @@ public class GuideEventTests
             for (int i = 0; i < 300 && Rt.ToBoolean(h.Invoke(panel, "isShowing")); i++) { h.Player.Tick(); now += 16; c.Process(); }
             Assert.That((Rt.ToBoolean(h.Invoke(panel, "isShowing")), Rt.ToBoolean(h.Get(panel, "visible"))), Is.EqualTo((false, true)),
                 name + ": past its opening the panel is up and reads not showing");
+            Assert.That(c.LineUp, name + ": it is still up");
             c.Hide();
+            Assert.That(c.LineUp, Is.False, name + ": the leave took it");
             for (int i = 0; i < 60; i++) { h.Player.Tick(); now += 16; c.Process(); }
             Assert.That(Rt.ToBoolean(h.Get(panel, "visible")), Is.False, name + ": the leave hides it");
             Assert.That(Contents(h, panel), Is.Empty, name + ": and empties it");
@@ -172,11 +174,11 @@ public class GuideEventTests
         c.ShowSummary(7, 110, 100);
         now += 101;
         c.Process();
-        Assert.That(c.SummaryShowing, Is.False);
+        Assert.That((c.SummaryShowing, c.LineUp), Is.EqualTo((false, false)));
         // HideSummary of another guide id is ignored; of its own it hides
         c.ShowSummary(7, 110, 0);
         c.HideSummary(9);
-        Assert.That(c.SummaryShowing, Is.True);
+        Assert.That((c.SummaryShowing, c.LineUp), Is.EqualTo((true, true)));
         c.HideSummary(0);
         Assert.That(c.SummaryShowing, Is.False);
     }
@@ -211,7 +213,9 @@ public class GuideEventTests
 
         c.HideTutorial(9);
         Assert.That(c.TutorialShowing, Is.True, "the tutorial of another guide id is left");
+        Assert.That(c.LineUp);
         c.HideTutorial(4);
+        Assert.That(c.LineUp, Is.False);
         Assert.That(c.TutorialShowing, Is.False, "hideTutorial went to the hide label");
     }
 

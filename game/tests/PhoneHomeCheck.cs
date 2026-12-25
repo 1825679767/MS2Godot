@@ -221,6 +221,26 @@ public partial class PhoneHomeDriver : Node
         Expect("left", true, "gameMenuMovie");
         await Open(0);
         Expect("left", false, "gameMenuMovie");
+        await GuideLine();
+    }
+
+    /// <summary>The guide's line in the middle of the screen (the quest of the first house shows one) and the first-use help have
+    /// the same place: the help waits.</summary>
+    async Task GuideLine()
+    {
+        bool Help() => ((Rect2)typeof(HudScene).GetField("touchHelpBox", Private).GetValue(hud)).Size.X > 0f;
+        bool read = Settings.TouchHelpRead;
+        Settings.TouchHelpRead = false;
+        await Frames(10);
+        Check(Help(), "guide line: no help before it");
+        hud.GuideEvent.ShowSummary(1, 110);
+        await Frames(40);
+        Check(!Help(), "guide line: the help lies under it");
+        await Shot("guideline");
+        hud.GuideEvent.HideSummary(1);
+        await Frames(10);
+        Check(Help(), "guide line: the help is not back after it");
+        Settings.TouchHelpRead = read;
     }
 
     static IEnumerable<string> Said(AsContainer of)

@@ -185,6 +185,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         tipQueue.Clear();
         tipsHeld = false;
         guide = 0;
+        LineUp = false;
         expiry = 0;
         tutorialLine = summaryLine = 0;           // a Layout while hidden lays the emptied panes out unscaled
         if (loopEffect != 0)
@@ -208,6 +209,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         Host.Invoke("showSummary");
         PlayVoice(textId);
         guide = entityId;
+        LineUp = true;
         expiry = durationMs > 0 ? NowMs() + (uint)durationMs : 0;
     }
 
@@ -219,8 +221,13 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         Host.Invoke("hideSummary");
         summaryLine = 0;
         guide = 0;
+        LineUp = false;
         expiry = 0;
     }
+
+    /// <summary>Ours: a summary or a tutorial line is up, from its show to its hide. The movie's own isShowing ends with the line's
+    /// opening, and asking it is a call into the movie.</summary>
+    public bool LineUp { get; private set; }
 
     /// <summary>IsSummaryShowing (@0x14195b810).</summary>
     public bool SummaryShowing => summary != null && Rt.ToBoolean(Host.Invoke(summary, "isShowing"));
@@ -251,6 +258,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             Host.Invoke(tutorial, "gotoAndPlayText", "show");
         }
         guide = entityId;
+        LineUp = true;
     }
 
     /// <summary>HideTutorial (@0x14195b490).</summary>
@@ -261,6 +269,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         Host.Invoke("hideTutorial");
         tutorialLine = 0;
         guide = 0;
+        LineUp = false;
     }
 
     /// <summary>IsTutorialShowing (@0x14195b760).</summary>
