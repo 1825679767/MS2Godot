@@ -27,6 +27,17 @@ public static class TtfWriter
         return null;
     }
 
+    /// <summary>
+    /// Whether a character draws nothing of its own (spaces, controls, the Hangul fillers) or is none (unassigned, private use).
+    /// Any other character the font lists without an outline is one it lacks: the Chinese client's font lists every Hangul
+    /// syllable like that, the Korean client's bold one the rare ones. The client draws nothing there; ours leaves the
+    /// character out of the font, so the fallback font draws it.
+    /// </summary>
+    public static bool IsBlank(char c) => c is '\u115F' or '\u1160' or '\u3164' or '\uFFA0' or '\u2800' || char.GetUnicodeCategory(c) is
+        System.Globalization.UnicodeCategory.SpaceSeparator or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator
+        or System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.Surrogate
+        or System.Globalization.UnicodeCategory.PrivateUse or System.Globalization.UnicodeCategory.OtherNotAssigned;
+
     public static byte[] Build(FontData f)
     {
         double k = (double)Units / f.EmSquare;
@@ -89,7 +100,7 @@ public static class TtfWriter
         { var m = new MemoryStream(); var w = new BE(m); foreach (var o in loca) w.U32((uint)o); tables["loca"] = m.ToArray(); }
         tables["glyf"] = glyf.ToArray();
         // cmap format 4
-        { var pairs = f.Glyphs.Select((g, i) => (Code: (int)g.Code, Gid: i + 1)).Where(p => p.Code != 0 && p.Code < 0xFFFF).GroupBy(p => p.Code).Select(g => g.First()).OrderBy(p => p.Code).ToList();
+        { var pairs = f.Glyphs.Select((g, i) => (Code: (int)g.Code, Gid: i + 1)).Where(p => p.Code != 0 && p.Code < 0xFFFF && (f.Glyphs[p.Gid - 1].Contours.Count > 0 || IsBlank((char)p.Code))).GroupBy(p => p.Code).Select(g => g.First()).OrderBy(p => p.Code).ToList();
           var segs = new List<(int Start, int End, int Delta)>();
           foreach (var p in pairs)
           {
