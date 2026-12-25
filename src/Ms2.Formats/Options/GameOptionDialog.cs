@@ -1175,6 +1175,7 @@ public sealed class CameraOptionPage : OptionPage
 
     /// <summary>Formats the single Camera Shake Strength label/value readout shown above the slider.</summary>
     public static string FormatVibrateStrengthLabel(int percent, bool locked) =>
+        OptionText.Chinese ? $"镜头震动强度：{percent}%" + (locked ? "（已锁定）" : "") :
         locked ? "Camera Shake Strength: " + percent + "% (locked)" : "Camera Shake Strength: " + percent + "%";
 
     public GameOption.Camera State = new();
@@ -2780,7 +2781,7 @@ public sealed class GraphicOptionPage : OptionPage
         if (!askKeep) return;
         askKeep = false;
         keepAskedMs = Host.NowMs;
-        Host.PageTimedBox(KeepDisplayQuestion, KeepDisplayTag, KeepDisplaySeconds, this);
+        Host.PageTimedBox(OptionText.Text(KeepDisplayQuestion), KeepDisplayTag, KeepDisplaySeconds, this);
     }
 
     /// <summary>The display keep question's answer: 0 keeps; anything else (no, Esc, the countdown) reverts.</summary>

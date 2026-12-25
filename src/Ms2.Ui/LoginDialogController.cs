@@ -26,6 +26,7 @@ public sealed class LoginDialogController : UiController
     public string SavedId = "";
     /// <summary>GetRegionCode(GetRegion()), initData's fourth argument.</summary>
     public string RegionCode = "KR";
+    public string LocaleNameLabel { get; set; }
 
     /// <summary>GameOption m_bSaveId, as OnLoadComplete and OnSaveID set it.</summary>
     public bool SaveId { get; private set; }
@@ -57,6 +58,8 @@ public sealed class LoginDialogController : UiController
         SaveId = kept?.SaveId ?? SavedId.Length > 0;
         SaveIdChanged?.Invoke(SaveId);
         Host.Invoke(Host.Entity, "initData", kept?.Id ?? SavedId, SaveId, true, RegionCode);
+        if (LocaleNameLabel != null && Host.Get(Host.Entity, "m_chkLocaledName") is { } locale)
+            Host.Set(locale, "label", LocaleNameLabel);
         if (kept is not { } input) return;
         SetInputText("m_inputID", input.Id);
         SetInputText("m_inputPW", input.Password);

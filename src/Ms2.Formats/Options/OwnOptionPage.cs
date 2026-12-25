@@ -63,8 +63,8 @@ public sealed class AccessibilityOptionPage : OwnOptionPage
 
     public AccessibilityOptionPage(IExperimentalStore store) : base(Key, OwnOptionTab.Accessibility, store) { }
 
-    public override string Label => "Accessibility";
-    public override string Tooltip => "Text size, speech and vision aids";
+    public override string Label => OptionText.Text("Accessibility");
+    public override string Tooltip => OptionText.Text("Text size, speech and vision aids");
 }
 
 /// <summary>Our Output page: one more entry in the Sound page list after the client's Basic Settings (the output device,
@@ -75,7 +75,7 @@ public sealed class SoundOutputOptionPage : OwnOptionPage
 
     public SoundOutputOptionPage(IExperimentalStore store) : base(Key, OwnOptionTab.SoundOutput, store) { }
 
-    public override string Label => "Output";
+    public override string Label => OptionText.Text("Output");
     public override string Tooltip => OwnPages.CategoryTooltip("Output", "Where and how the game's sound plays.");
     public override int ParentGroup => 2;
 }
@@ -96,7 +96,7 @@ public sealed class OwnEntryPage : OwnOptionPage
         listFirst = entry.ListFirst;
     }
 
-    public override string Label => label;
+    public override string Label => OptionText.Text(label);
     public override string Tooltip => tooltip;
     public override int ParentGroup => parentGroup;
     public override bool ListFirst => listFirst;
@@ -135,5 +135,5 @@ public static class OwnPages
     /// <summary>A side-list entry's hover tooltip, in the form of the client's own entries: the label in the yellow
     /// title font, a small gap, then <paramref name="about"/>.</summary>
     public static string CategoryTooltip(string label, string about) =>
-        "<FONT color='#FFD200' size='15' >" + label + "</FONT>\n<FONT size='3'> </FONT>\n" + about;
+        "<FONT color='#FFD200' size='15' >" + OptionText.Text(label) + "</FONT>\n<FONT size='3'> </FONT>\n" + OptionText.Text(about);
 }

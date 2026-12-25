@@ -1390,7 +1390,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Set(go, "focusable", false);
         Host.Set(go, "label", "");
         Host.Set(go, "tooltipData", Host.Obj(
-            ("className", "export_common_tooltip_tooltipText"), ("id", "Go to the first match"), ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
+            ("className", "export_common_tooltip_tooltipText"), ("id", OptionText.Text("Go to the first match")), ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
         Host.Invoke(dialog, "addChild", go);
         Host.Invoke(go, "validateNow");
         Host.Invoke(go, "addEventListener", "click", searchGo ??= OnSearchGo, false, 0, false);
@@ -1495,8 +1495,9 @@ public sealed class GameOptionController : UiController, IOptionTab
         var dp = Host.Get(searchHits, "dataProvider");
         if (Rt.IsNullish(dp)) return;
         Host.Invoke(dp, "cleanUp");
-        string head = searchQuery.Length == 0 ? "Search results"
-            : searchResults.Count == 0 ? "No matches"
+        string head = searchQuery.Length == 0 ? OptionText.Text("Search results")
+            : searchResults.Count == 0 ? OptionText.Text("No matches")
+            : OptionText.Chinese ? $"共 {searchResults.Count} 项"
             : searchResults.Count == 1 ? "1 match" : searchResults.Count + " matches";
         Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = head, ["index"] = 0 });
         for (int i = 0; i < searchResults.Count; i++)
@@ -2073,7 +2074,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <summary>SetTextW ("text").</summary>
     public void SetText(string name, string text)
     {
-        if (Child(name) is { } c) Host.Set(c, "text", text ?? "");
+        if (Child(name) is { } c) Host.Set(c, "text", OptionText.Text(text) ?? "");
     }
 
     /// <summary>UIComponent::SetEnabled ("enabled").</summary>
@@ -2100,7 +2101,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
         else Host.Set(c, "menuRowCount", (uint)rows.Count);
         foreach (var r in rows)
-            if (!Rt.IsNullish(dp)) Host.Invoke(dp, "push", new Dictionary<string, object> { ["modeid"] = r.ModeId, ["label"] = r.Label });
+            if (!Rt.IsNullish(dp)) Host.Invoke(dp, "push", new Dictionary<string, object> { ["modeid"] = r.ModeId,
+                ["label"] = OptionText.Chinese ? r.Label?.Replace(" Wide)", " 宽屏)") : r.Label });
         Host.Set(c, "selectedIndex", selected);
         Host.Invoke(c, "invalidate");
         Host.Invoke(c, "validateNow");
@@ -2117,7 +2119,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         int curTab = initMovieTab > 0 ? initMovieTab : (Dialog?.Tab ?? 0);
         bool ownCtrl = curTab > 0 && ownChildrenByTab.TryGetValue(curTab, out var map) && map.ContainsKey(name);
         if (ownCtrl && rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
-        foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = r.Label, ["index"] = r.Index });
+        foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = ownCtrl ? OptionText.Choice(r.Label) : r.Label, ["index"] = r.Index });
         Host.Invoke(c, "invalidate");
         Host.Invoke(c, "validateNow");
         return true;
@@ -2243,7 +2245,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Set(filter, "y", listY);
         Host.Set(filter, "width", filterW);
         Host.Set(filter, "height", barH);
-        Host.Set(filter, "defaultText", "Filter keys...");
+        Host.Set(filter, "defaultText", OptionText.Text("Filter keys..."));
         Host.Invoke(tab, "addChild", filter);
         Host.Invoke(filter, "validateNow");
 
@@ -2275,7 +2277,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             Host.Set(clearBtn, "focusable", false);
             Host.Set(clearBtn, "label", "X");
             Host.Set(clearBtn, "tooltipData", Host.Obj(
-                ("className", "export_common_tooltip_tooltipText"), ("id", "Clear filter"), ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
+                ("className", "export_common_tooltip_tooltipText"), ("id", OptionText.Text("Clear filter")), ("align", "topLeft"), ("onDelay", 300.0), ("offDelay", 5000.0)));
             Host.Invoke(tab, "addChild", clearBtn);
             Host.Invoke(clearBtn, "validateNow");
             Func<object[], object> onClearFilter = _ =>

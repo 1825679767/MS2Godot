@@ -94,7 +94,7 @@ public static class OptionSearch
         !string.IsNullOrEmpty(text) && text.AsSpan().IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
 
     /// <summary>The page list name of the page at <paramref name="page"/>: our page's label, else the client page's.</summary>
-    public static string PageName(OptionPage page) => page switch
+    public static string PageName(OptionPage page) => OptionText.Text(page switch
     {
         OwnOptionPage own => own.Label,
         _ => (OwnOptionTab)page.Id switch
@@ -108,7 +108,7 @@ public static class OptionSearch
             OwnOptionTab.GamePad => "Gamepad Settings",
             _ => "",
         },
-    };
+    });
 
     /// <summary>The rows matching <paramref name="query"/>: the open tab's first, then the other tabs in page list order;
     /// within a tab the client's rows (<paramref name="clientRows"/>, top to bottom) and then the port-added rows below

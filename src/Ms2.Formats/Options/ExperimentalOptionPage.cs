@@ -487,7 +487,8 @@ public sealed class OwnOptionSlice
         : string.IsNullOrEmpty(o.Unit) ? value.ToString() : value + o.Unit;
 
     /// <summary>An integer slider's label with its value ("Scroll speed: 3").</summary>
-    public static string IntSliderLabelText(in ExperimentalOptionPage.IntOption o, int value) => o.Label + ": " + FormatSliderValue(o, value);
+    public static string IntSliderLabelText(in ExperimentalOptionPage.IntOption o, int value) =>
+        OptionText.Slider(o.Key, o.Label, FormatSliderValue(o, value));
 
     public void FillControls(IOptionTab tab)
     {
@@ -1627,6 +1628,8 @@ public static class ExperimentalOptionPage
     internal static OwnRow[] DefaultLayoutFor(OwnOptionTab tab)
     {
         var m = MetaByTab[TabSlot(tab)];
+        // The shared default layout is English. Never cache Chinese rows in it.
+        if (OptionText.Chinese) return BuildLayoutFor(tab);
         return m.DefaultLayout ??= BuildLayoutFor(tab);
     }
 
@@ -1860,8 +1863,8 @@ public static class ExperimentalOptionPage
         string section = null;
         void Row(OwnRow row, string key, string note, string lockText)
         {
-            rows.Add(row with { Tip = OptionTooltips.Of(key) ?? note, Section = section });
-            if (lockText != null) rows.Add(new OwnRow(OwnRowKind.Note, NoteName(row.Name), lockText));
+            rows.Add(OptionText.Row(row with { Tip = OptionTooltips.Of(key) ?? note, Section = section }, key));
+            if (lockText != null) rows.Add(new OwnRow(OwnRowKind.Note, NoteName(row.Name), OptionText.Text(lockText)));
         }
         bool ChoiceShown(in ChoiceOption c) =>
             choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)];
@@ -1902,7 +1905,7 @@ public static class ExperimentalOptionPage
             if (IsGroupLabel(tab, header))
             {
                 if (started) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-                rows.Add(new OwnRow(OwnRowKind.Header, null, header));
+                rows.Add(new OwnRow(OwnRowKind.Header, null, OptionText.Text(header)));
                 started = afterLabel = true;
             }
             if (nChecks > 0)
@@ -2024,7 +2027,8 @@ public static class ExperimentalOptionPage
     public static string LabelName(string control) => control + "Label";
 
     /// <summary>A float slider's label with its value, as the client's sliders show theirs ("Background volume: 40%").</summary>
-    public static string SliderLabelText(in SliderOption s, float value) => $"{s.Label}: {(int)MathF.Round(value)}{s.Unit}";
+    public static string SliderLabelText(in SliderOption s, float value) =>
+        OptionText.Slider(s.Key, s.Label, $"{(int)MathF.Round(value)}{s.Unit}");
 
     /// <summary>Default numeric value of a float slider key.</summary>
     public static float DefaultNumber(string key)
