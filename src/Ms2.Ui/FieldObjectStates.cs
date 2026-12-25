@@ -518,9 +518,9 @@ public sealed class BreakableObjects
 /// for every entity of model 0x32767dd (net hash of "MS2Liftable") with kind = property 0x3773e9e0 ("ItemStackCount").
 /// Updates that come before the field's lifts are attached wait for them (<see cref="Holding"/>).</para>
 /// <para>DestroyLiftByName on a lift without an entity is CMainSystem::DestroyEntity(0), which does nothing
-/// (mainsystem.cpp:432-439): such a lift stays in the list, as here. The client binds a mode 3 lift to its placed cube's
-/// entity (cubemapinformationservice_3.cpp:5689-5694, name "objCode_cellKey"); the placed cubes have no entity here
-/// (STILL-OPEN), so that lift keeps none.</para>
+/// (mainsystem.cpp:432-439): such a lift stays in the list, as here. A mode 3 lift takes its placed cube's entity
+/// (cubemapinformationservice_3.cpp:5689-5694, name "objCode_cellKey": <see cref="BindCube"/>, <see cref="CubeLifts"/>) and
+/// goes with it.</para>
 /// <para>The host draws <see cref="ActiveSet"/> and <see cref="Removed"/> (world/FieldLiftables).</para>
 /// <para>The quest masks (ParseQuestMask) arrive in the Liftable packet's four strings; UpdateConditions runs at BindEntity, at
 /// every SetState of a lift with an entity, and for all lifts when a quest changed (<see cref="UpdateLiftConditions"/>).</para>

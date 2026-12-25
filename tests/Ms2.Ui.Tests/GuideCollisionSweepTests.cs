@@ -23,7 +23,7 @@ public class GuideCollisionSweepTests
         var packs = TestData.Packs(DataSets.Dir());
         var flats = new FlatLibrary(packs);
         var ugc = new UgcMapTable(packs);
-        int fields = 0, entities = 0;
+        int fields = 0, entities = 0, boxes = 0;
         var groups = new SortedDictionary<int, int>();
         var hits = new SortedDictionary<string, int>();
         foreach (var entry in packs.List("Xml").Where(e => e.StartsWith("ugcmap/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal))
@@ -35,9 +35,12 @@ public class GuideCollisionSweepTests
             fields++;
             foreach (var e in map.Entities)
             {
-                if (!e.Has("PropCollisionGroup")) continue;
+                // a whitebox that names no group is in 3 (worldservice_1.cpp:3748-3756)
+                bool box = e.HasMixin("PhysXWhitebox");
+                if (!e.Has("PropCollisionGroup") && !box) continue;
                 entities++;
-                int g = (int)e.Number("PropCollisionGroup");
+                if (box) boxes++;
+                int g = (int)e.Number("PropCollisionGroup", GuideGroup);
                 groups[g] = groups.GetValueOrDefault(g) + 1;
                 if (g == GuideGroup) hits[$"{xb} {e.Raw.ModelName}"] = hits.GetValueOrDefault($"{xb} {e.Raw.ModelName}") + 1;
             }
@@ -54,7 +57,7 @@ public class GuideCollisionSweepTests
             var e = new FieldEntity { Raw = new XEntity { Id = "p", ModelName = d.InstallPreset }, Flat = flat };
             if (e.Has("PropCollisionGroup") && (int)e.Number("PropCollisionGroup") == GuideGroup) hits[$"item {id} preset {d.InstallPreset}"] = 1;
         }
-        TestContext.Out.WriteLine($"{env}: {fields} build fields, {entities} entities with a group ({string.Join(", ", groups.Select(g => $"{g.Key}: {g.Value}"))}), "
+        TestContext.Out.WriteLine($"{env}: {fields} build fields, {entities} entities with a group, {boxes} whiteboxes ({string.Join(", ", groups.Select(g => $"{g.Key}: {g.Value}"))}), "
             + $"{items} furnishings, {presets} presets; group {GuideGroup}: {hits.Count} {string.Join("; ", hits.Take(20).Select(h => $"{h.Key} x{h.Value}"))}");
         Assert.That(fields, Is.GreaterThan(0));
         Assert.That(items, Is.GreaterThan(0));
