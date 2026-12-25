@@ -442,6 +442,10 @@ src/Ms2.Ui/Shop/MeratPacks.cs	row.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	m.Name ?? ""	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "")	-	game data
 src/Ms2.Ui/Shop/MeratPurchaseQueue.cs	b.Name	-	game data
+src/Ms2.Ui/Shop/PhoneShopWindow.Goods.cs	T(l.Name)	-	game data
+src/Ms2.Ui/Shop/PhoneShopWindow.Sheet.cs	data.TryGetValue("tooltip", out object name) ? name : null	-	game data
+src/Ms2.Ui/Shop/PhoneShopWindow.Sheet.cs	sheet.Name	-	game data
+src/Ms2.Ui/Shop/ShopController.Offers.cs	name	-	game data
 src/Ms2.Ui/Shop/ShopController.cs	Npcs?.Find(info.NpcId)?.Name ?? ""	-	game data
 src/Ms2.Ui/Shop/ShopController.cs	name	-	game data
 src/Ms2.Ui/Shop/ShopWindow.cs	name	1	not drawn: the name of the call the shop's controller takes
