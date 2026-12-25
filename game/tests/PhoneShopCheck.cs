@@ -157,7 +157,11 @@ public partial class PhoneShopDriver : Node
             FillBag();
             (model.Tables.ShopBuyConfirmPrice, model.Tables.ShopSellConfirmPrice) = (1500, 10_000);      // data without them asks before every purchase
             // as at the start of a session with these windows chosen
+            ulong began = Time.GetTicksMsec();
             PhoneUi.Start(Field<UiAssets>("assets"), GetWindow(), PhoneShopWindow.LayoutWidth);
+            for (int i = 0; i < 6000 && PhoneUi.Working; i++) await Frames(1);
+            Check(!PhoneUi.Working, "the pictures of the phone windows are still being made");
+            GD.Print($"phone shop: the pictures were made {Time.GetTicksMsec() - began} ms after their start");
             await Seconds(3);
             switch (part)
             {
