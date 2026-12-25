@@ -8101,6 +8101,8 @@ public partial class LiveSession : Node
                     GD.Print($"live: party B: whisper {ph.PartySearchRowScripted(title1, "whisper")}");
                     await Frames(60 * 2);
                     PShot("whisper");
+                    GD.Print($"live: party B: open after the whisper {ph.PartySearchOpenScripted()}");    // a phone's page made room for the chat
+                    await Seen(title1);
                     GD.Print($"live: party B: chief menu {ph.PartySearchRowScripted(title1, "chief")}");
                     await Frames(60 * 2);
                     PShot("chief_menu");
