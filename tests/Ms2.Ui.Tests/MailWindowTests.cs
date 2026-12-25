@@ -241,6 +241,21 @@ public class MailWindowTests
         }
     }
 
+    /// <summary>A question that was open while another request went out sends no second one.</summary>
+    [Test, GameData]
+    public void AQuestionAnsweredDuringARequestSendsNothing()
+    {
+        var b = new Box(phone, M(101, 1, 5, read: 1), M(101, 2, 6, read: 1, meso: 50));
+        b.Pick(1);
+        b.W.PickRemove();
+        Assert.That(b.Boxes, Has.Count.EqualTo(1));
+        b.Pick(2);
+        b.W.PickAct();
+        Assert.That(b.Take(), Has.Length.EqualTo(1));
+        b.Say(0);
+        Assert.That(b.Take(), Is.EqualTo(Nothing));
+    }
+
     /// <summary>The mark for all says what the page's marks say, also after the list was written again.</summary>
     [Test, GameData]
     public void TheMarkForAllFollowsTheList()

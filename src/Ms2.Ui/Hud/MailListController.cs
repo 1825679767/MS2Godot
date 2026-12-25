@@ -799,11 +799,13 @@ public sealed class MailListController : UiController
 
     static string Arg0(MessageBoxData d) => d.Args.Count > 0 ? d.Args[0] : "";     // FUN_141a02fd0(0, "")
 
+    // of a drawn window a question that was open while another request went out sends no second one, as its buttons do (Waits)
+
     /// <summary>SendMailMode13 (@0x1419e7c80): OK deletes the one mail (u8 0xd, count 1, GetId) unless an attachment is
     /// locked (box s_itemlock_mail_remove).</summary>
     bool OnRemoveAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
+        if (button != 0 || Native != null && Waits) return true;
         long id = unchecked((long)ReservedWords.ParseUInt64(Arg0(d)));
         if (HasLockedAttachment(id))
         {
@@ -819,7 +821,7 @@ public sealed class MailListController : UiController
     /// <summary>SendMailMode18 (@0x1419e7640): OK marks the listed mails read (u8 0x12).</summary>
     bool OnReadListAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
+        if (button != 0 || Native != null && Waits) return true;
         var ids = ParseMailIds(Arg0(d), false);
         Ask(new MailReadListRequest(ids), () => AnyLeft(ids, static m => !m.IsRead));
         return true;
@@ -828,7 +830,7 @@ public sealed class MailListController : UiController
     /// <summary>SendMailMode19 (@0x1419e77c0): OK takes what the listed mails hold (u8 0x13).</summary>
     bool OnReceiveListAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
+        if (button != 0 || Native != null && Waits) return true;
         var ids = ParseMailIds(Arg0(d), false);
         Ask(new MailCollectListRequest(ids), () => AnyLeft(ids, Claimable));
         return true;
@@ -840,7 +842,7 @@ public sealed class MailListController : UiController
     /// </summary>
     bool OnDeleteListAnswer(int button, MessageBoxData d)
     {
-        if (button != 0) return true;
+        if (button != 0 || Native != null && Waits) return true;
         bool found = (d.ClickedTag ?? "").Contains("true", StringComparison.Ordinal);
         var ids = ParseMailIds(Arg0(d), !found);
         if (ids.Any(HasLockedAttachment))
