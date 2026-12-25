@@ -309,6 +309,11 @@ src/Ms2.Ui/Hud/PhoneMailWindow.cs	card.Groom + " & " + card.Bride	1	masked where
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	open.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	r.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMapWindow.cs	name	-	game data
+src/Ms2.Ui/Hud/PhoneMarketHost.cs	MarketField.Name	1	not a name: the field an item is searched in
+src/Ms2.Ui/Hud/PhoneMarketWindow.cs	MarketField.Name	3	not a name: the field an item is searched in
+src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " label" + (i > 0 ? " " + i : "")	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " to"	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.Sheet.cs	sheet.Name	-	game data
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
@@ -436,6 +441,8 @@ src/Ms2.Ui/Phone/PhoneMenuWindow.cs	name	2	masked where it is drawn: the value i
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data
+src/Ms2.Ui/Phone/PhoneTradeWindow.cs	data.TryGetValue("tooltip", out object name) ? name : null	-	game data
+src/Ms2.Ui/Phone/PhoneTradeWindow.cs	name + " " + i	-	game data
 src/Ms2.Ui/Phone/PinsView.cs	p.Name	1	the name the user typed: the map pin's
 src/Ms2.Ui/Phone/ProfilesView.cs	p.Name	1	the name the user typed: the settings profile's
 src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data

@@ -445,6 +445,7 @@ public partial class PhoneMarketDriver : Node
             int want = how is "yes" or "Enter" ? 1 : 0;
             byHand = false;
             await Open(20, 4);
+            MarketFixture.HoldClock(Market, () => Win?.State.Waiting == true);
             await Tap(Win.Details, "search");
             await Seconds(0.4);
             byHand = true;
@@ -461,9 +462,9 @@ public partial class PhoneMarketDriver : Node
             Check(Win.State.Waiting == (want == 1), $"buy, {how}: the button waits only while an answer is out");
             if (want == 1)
             {
-                await Look("buy-waits-" + how);
                 await Tap(Win.Details, "main", 2);
                 Check(Sent("BlackMarketBuyRequest") == 1 && MessageBoxQueue.Current() == null, "nothing else is bought while an answer is out");
+                await Look("buy-waits-" + how);
                 market.Refuse = 1;
                 market.Answer();
                 await Seconds(0.4);
@@ -505,8 +506,20 @@ public partial class PhoneMarketDriver : Node
             for (int i = 0; want == 1 && i < 3 && MessageBoxQueue.Current() != null; i++) await Answer(how == "Enter" ? "Enter" : "yes");
             Check(Sent("BlackMarketRegisterRequest") == want && Sent("") == want, $"sell, {how}: {string.Join("; ", asked)}");
             Check(want == 0 || LastSent().Contains("250"), "the sale has its price: " + LastSent());
-            market.Answer();
+            // the server takes the item out of the bag before it answers
+            var bag = Field<ItemBook>("offlineBook");
+            var sold = bag.Get(pile);
+            if (want == 1)
+            {
+                bag.Apply(new ItemMessage.Remove(pile));
+                await Seconds(0.3);
+                Check(Win?.State.Sale?.Uid == pile && Win.State.Waiting, $"the page stays while the item has left the bag and the answer is out: {Win?.State.Sale?.Uid} waits {Win?.State.Waiting}");
+                await Look("sold-" + how);
+            }
+            market.Answer(sold);
             await Seconds(0.4);
+            Check(Win != null && (want == 0) == (Win.State.Sale != null), $"sell, {how}: the counter is {(want == 1 ? "empty" : "as it was")}");
+            if (want == 1) bag.Apply(new ItemMessage.Add(sold));
             await ShutBoxes();
 
             // one of the own listings back
@@ -523,6 +536,12 @@ public partial class PhoneMarketDriver : Node
             await Seconds(0.4);
             Check(market.Own.Count == own - want && !Win.State.Waiting, $"take back, {how}: {market.Own.Count} of {own} are left");
             await ShutBoxes();
+            // one of them sold: the server tells so, and the new list has to be asked for
+            market.Own.RemoveAt(0);
+            market.Book.OnBlackMarket(new BlackMarketMessage.Sold { Mode = 7 });
+            market.Answer();
+            await Seconds(0.4);
+            Check(Win.State.Told(MarketText.OwnCount).Contains($"{market.Own.Count}/{BlackMarketBook.OwnProductLimit}"), $"sold: {market.Own.Count} are left, the page says {Win.State.Told(MarketText.OwnCount)}");
             GD.Print($"   questions, {how}: done");
         }
         byHand = false;

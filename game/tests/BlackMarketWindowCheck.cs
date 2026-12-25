@@ -90,8 +90,15 @@ sealed class MarketFixture
         ? $"search({c.MajorCategory}-{c.MinorCategory} level {c.MinLevel}-{c.MaxLevel} job {c.JobGroup:x} rank {c.Rank} name \"{c.Name}\" page {c.Page} sort {c.Sort:x} option {c.OptionSearch} enchant {c.EnchantMin}-{c.EnchantMax} sockets {c.SocketMin}-{c.SocketMax} stats {string.Join(",", c.StatMin.Zip(c.StatMax, (a, b) => a + ":" + b))})"
         : p.GetType().Name + "(" + string.Join(", ", p.GetType().GetProperties().Where(f => f.CanRead && f.Name is not ("EqualityContract" or "Op")).Select(f => f.GetValue(p))) + ")";
 
-    /// <summary>Answers everything asked so far, in its order.</summary>
-    public void Answer()
+    /// <summary>The market's clock stands while an answer is out: pictures on a busy computer take longer than the window waits.</summary>
+    public static void HoldClock(BlackMarketDialogController market, Func<bool> waiting)
+    {
+        long now = 0;
+        market.Milliseconds = () => waiting() ? now : now = System.Environment.TickCount64;
+    }
+
+    /// <summary>Answers everything asked so far, in its order. <paramref name="sold"/>: the item on sale when it has left the bag already.</summary>
+    public void Answer(EquipItem sold = null)
     {
         while (Asked.TryDequeue(out var p))
             switch (p)
@@ -107,7 +114,7 @@ sealed class MarketFixture
                     break;
                 case BlackMarketRegisterRequest r:
                     if (Refused(2, 0)) break;
-                    var item = Book.FindItem(r.ItemUid);
+                    var item = sold != null && sold.Uid == r.ItemUid ? InventoryController.ToItem(sold, items) : Book.FindItem(r.ItemUid);
                     var made = new BlackMarketProduct
                     {
                         Id = next++, Count = r.Count, UnitPrice = r.Price, ListedTime = Now, ExpireTime = Now + 2 * Day, ItemId = item.ItemId, ItemUid = r.ItemUid, Rarity = (byte)item.Rarity,

@@ -205,6 +205,7 @@ public partial class BlackMarketWindowDriver
             // a purchase
             Fresh();
             await Seconds(0.5);
+            MarketFixture.HoldClock(Market, () => Window?.Waiting == true);
             Window.PickSearch();
             await Seconds(0.4);
             byHand = true;

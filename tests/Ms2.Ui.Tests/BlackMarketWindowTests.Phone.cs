@@ -48,7 +48,7 @@ public partial class BlackMarketWindowTests
             Pass(1200);
             Tap(Phone.Details, "search");
             Pass(1200);
-            Assert.That(Take().OfType<BlackMarketSearchRequest>().Count(), Is.EqualTo(1), "one search");
+            Assert.That(Take().OfType<BlackMarketSearchRequest>().Count(), Is.EqualTo(1), $"one search; page {Phone.State.Page} loading {Phone.State.Loading} waiting {Phone.State.Waiting} says {string.Join(" ", Phone.Note.Parts.SelectMany(q => q.Texts).Select(t => t.Text))} popup {Phone.PopupName}");
             Book.OnBlackMarket(new BlackMarketMessage.SearchResult(found));
             C.ReplyReceived(4);
             Phone.Settle();
