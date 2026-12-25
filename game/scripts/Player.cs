@@ -659,7 +659,8 @@ public partial class Player : CharacterBody3D
         switch (State)
         {
             case MoveState.Idle:
-                kVel = Vector3.Zero;
+                // m_kVelocity stays (StateIdle::vfunc_3 passes a zero move, stateidle.cpp:194-199; only StopJump, the touch of
+                // the ground, clears it): a walk let go past an edge falls straight for 100 ms, then drifts on in StateFall
                 IdleTick();     // StateIdle::vfunc_8's subs and UpdateIdleTimers (stateidle.cpp:222-292)
                 // StateInteraction::vfunc_8 (@0x1417d18c0, stateinteractdata.cpp:353-402): polls move input and
                 // sequence skills only, never SwingJump, Ladder/Rope, Jump (0x493e1), or Crawl (0x493e5)
@@ -824,7 +825,6 @@ public partial class Player : CharacterBody3D
                 break;
 
             case MoveState.Land:
-                kVel = Vector3.Zero;
                 if (OnWater) { Enter(MoveState.Idle); break; }
                 if (hasInput) { Enter(MoveState.Walk); break; }
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
@@ -1467,7 +1467,8 @@ public partial class Player : CharacterBody3D
         else fallTimerRunning = true;                                               // :287-288, StartInfinite if not running
         if (stop)
         {
-            // StopJump (@0x141240730): the jump ends and the fall timer is reset (StateJump then goes to StateLand)
+            // StopJump (@0x141240730): the jump ends, m_kVelocity and the fall timer are cleared (StateJump then goes to StateLand)
+            kVel = Vector3.Zero;
             airTime = 0;
             fallTimerRunning = false;
             if (lift.Falling) EndLift();                                            // :245-246, 269-270, 281-282
