@@ -1102,6 +1102,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     {
         if (Model == null || !Model.HasLocalPlayer) return;
         if ((uint)pendingPoints == 0) return;
+        if (Veiled) { pendingPoints = 0; return; }     // ours, as in CanChangeStatPoints: held since before the field
         if (CostId(row) is not int stat) return;
         RequestAdd(stat, pendingPoints);
         pendingPoints = 0;
