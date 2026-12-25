@@ -10,21 +10,26 @@ what the field held when the keyboard opened. The type now comes first,
 the caret goes behind the text when no selection is given, and a keyboard
 that is up already is told of the new text.
 
+The old text goes before the type: a changed type tells the keyboard at
+once of the text that stands in the field, and from a password to a plain
+text field that was the password, as plain text.
+
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java | 28 +++++++++++--------
- 1 file changed, 16 insertions(+), 12 deletions(-)
+ platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java | 26 +++++++++++++++++++-----------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
 
 diff --git a/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java b/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java
-index 58cb401..3d5aac2 100644
+index 58cb401..6d0161d 100644
 --- a/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java
 +++ b/platform/android/java/lib/src/main/java/org/godotengine/godot/input/GodotEditText.java
-@@ -128,18 +128,6 @@ public class GodotEditText extends EditText {
+@@ -128,17 +128,8 @@ public class GodotEditText extends EditText {
  				String text = edit.mOriginText;
  				if (edit.requestFocus()) {
  					edit.removeTextChangedListener(edit.mInputWrapper);
 -					setMaxInputLength(edit);
--					edit.setText("");
++					// Before the input type: a changed type hands the keyboard the text that stands here, which can be a password.
+ 					edit.setText("");
 -					edit.append(text);
 -					if (msg.arg2 != -1) {
 -						int selectionStart = Math.min(msg.arg1, edit.length());
@@ -34,17 +39,15 @@ index 58cb401..3d5aac2 100644
 -					} else {
 -						edit.mInputWrapper.setSelection(false);
 -					}
--
+ 
  					int inputType = InputType.TYPE_CLASS_TEXT;
  					String acceptCharacters = null;
- 					switch (edit.getKeyboardType()) {
-@@ -179,9 +167,25 @@ public class GodotEditText extends EditText {
+@@ -179,9 +170,24 @@ public class GodotEditText extends EditText {
  						}
  					}
  
 +					// After the input type: a changed type sets the text anew, with the caret in front of it.
 +					setMaxInputLength(edit);
-+					edit.setText("");
 +					edit.append(text);
 +					if (msg.arg2 != -1) {
 +						int selectionStart = Math.min(msg.arg1, edit.length());
