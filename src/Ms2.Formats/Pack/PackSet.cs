@@ -242,10 +242,18 @@ public sealed class PackSet : IDisposable
             var ends = new ulong[a.Parts.Length];
             foreach (var h in a.ByName.Values) ends[h.Part] = Math.Max(ends[h.Part], h.Offset > long.MaxValue ? ulong.MaxValue : h.Offset + h.EncodedFileSize);
             for (int i = 0; i < ends.Length; i++)
-                if (PackIndex.PartPath(a.Index, a.Parts[i]) is not { } file || (ulong)new FileInfo(file).Length < ends[i])
+                if (PackIndex.PartPath(a.Index, a.Parts[i]) is not { } file || SizeOf(file) is not { } size || (ulong)size < ends[i])
                     return Path.GetRelativePath(DataDir, MissingPath(a, a.Parts[i])).Replace('\\', '/');
         }
         return null;
+    }
+
+    /// <summary>The bytes a read of the file finds: of the file a link leads to, not of the link itself; null when it leads nowhere.</summary>
+    static long? SizeOf(string path)
+    {
+        var file = new FileInfo(path);
+        if (file.LinkTarget != null) file = file.ResolveLinkTarget(true) as FileInfo;
+        return file is { Exists: true } ? file.Length : null;
     }
 
     static string MissingPath(Archive a, string part) => Path.Combine(Path.GetDirectoryName(a.Index)!, PackIndex.PartName(a.Index, part));

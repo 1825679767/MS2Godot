@@ -195,6 +195,28 @@ public class SplitArchiveTests
         Assert.That(packs.MissingPart(), Is.Null);
     }
 
+    /// <summary>A folder whose files are links to files kept elsewhere holds all its parts; a link that leads nowhere is a missing one.</summary>
+    [Test]
+    [Platform(Exclude = "Win", Reason = "making a link needs rights there")]
+    public void PartsThatAreLinksRead()
+    {
+        WriteArchive(Map, PackVersion.OS2F, Files);
+        var kept = Directory.CreateDirectory(Path.Combine(root, "kept")).FullName;
+        foreach (var f in Directory.GetFiles(Path.Combine(root, "Resource", "Model"), "Map*"))
+        {
+            var target = Path.Combine(kept, Path.GetFileName(f) + ".bin");
+            File.Move(f, target);
+            File.CreateSymbolicLink(f, target);
+        }
+        using (var packs = new PackSet(root))
+        {
+            ReadsAll(packs);
+            Assert.That(packs.MissingPart(), Is.Null);
+        }
+        File.Delete(Path.Combine(kept, "Map_f21.m2d.bin"));
+        using (var packs = new PackSet(root)) Assert.That(packs.MissingPart(), Is.EqualTo("Resource/Model/Map_f21.m2d"));
+    }
+
     [Test]
     public void AMissingPartIsNamedAndTheOthersRead()
     {
