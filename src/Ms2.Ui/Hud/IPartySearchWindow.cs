@@ -35,6 +35,8 @@ public interface IPartySearchWindow
     void SetSearching(bool on);
     /// <summary>What stands in the search field.</summary>
     string SearchText { get; set; }
+    /// <summary>Writes a text that was not searched for into the field.</summary>
+    void Write(string text);
 
     /// <summary>Back or Escape closed something inside the window.</summary>
     bool StepBack();

@@ -44,9 +44,11 @@ public abstract class PartySearchState : IPartySearchWindow
     public bool Listed { get; private set; }
     bool ended = true, wantsNext;
 
-    public bool CanGoBack => !Searching && Page > 0;
+    /// <summary>No page is turned while a line stands in the listings' place.</summary>
+    bool Turns => !Searching && Notice.Length == 0;
+    public bool CanGoBack => Turns && Page > 0;
     /// <summary>The server gives a page at a time: behind a full last page there may be more.</summary>
-    public bool CanGoOn => !Searching && (Total > (Page + 1) * PageRows || !ended && Total == (Page + 1) * PageRows);
+    public bool CanGoOn => Turns && (Total > (Page + 1) * PageRows || !ended && Total == (Page + 1) * PageRows);
 
     public void ShowResults(int total, bool first)
     {
@@ -131,6 +133,7 @@ public abstract class PartySearchState : IPartySearchWindow
         get => Line?.Text ?? "";
         set { Line?.SetText(value ?? ""); Sought = value ?? ""; Mark(PartyDirty.Search); }
     }
+    public void Write(string text) { Line?.SetText(text ?? ""); Mark(PartyDirty.Search); }
     /// <summary>What is being composed in the field becomes text.</summary>
     protected virtual void Finish() { }
 

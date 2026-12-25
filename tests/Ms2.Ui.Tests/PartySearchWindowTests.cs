@@ -34,12 +34,13 @@ public partial class PartySearchWindowTests
         public UiHost Host, RegisterHost;
         public NativeWindowHost Stage, RegisterStage;
         public string Refused = "bad";
+        public bool Hidden;
         readonly PackSet packs = TestData.Packs(DataSets.Dir());
         readonly UiModel model;
 
         public Finder()
         {
-            model = new UiModel(new GameTables(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
+            model = new UiModel(new GameTables(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true, StreamerMode = () => Hidden };
             Book.Send = Sent.Add;
             C = new PartySearchDialogController(Book)
             {
@@ -155,6 +156,70 @@ public partial class PartySearchWindowTests
         f.Click(PartySpot.PageOn);
         f.Answer(0);
         Assert.That((f.W.Page, f.W.Rows.Count, f.W.CanGoOn, f.W.Notice), Is.EqualTo((0, 12, false, "")));
+    }
+
+    /// <summary>The next page of another search is none of the listings that are shown: its first page comes instead.</summary>
+    [Test, GameData]
+    public void AfterASearchThatBroughtNothingTheNextPageBeginsAnew([Values] bool refused)
+    {
+        var f = new Finder().Open();
+        f.Answer(12);
+        f.Type("raid");
+        f.C.EnterKey();
+        f.Now += 500;
+        f.C.Tick();
+        if (refused) f.Book.Apply(new PartySearchError(2, 0x6c));
+        else { f.Now += PartySearchDialogController.AnswerMs; f.C.Tick(); }
+        f.Take();
+        Assert.That((f.W.Searching, f.W.CanGoOn), Is.EqualTo((false, true)));
+        f.Click(PartySpot.PageOn);
+        f.Now += 500;
+        f.C.Tick();
+        // a refused text is taken out of the field, and the listings shown are those without one
+        Assert.That(f.Searches(), Is.EqualTo(new[] { refused ? Asked(2) : Asked(text: "raid") }));
+        f.Give(12, refused ? 12 : 20);
+        Assert.That((f.W.Page, f.W.Rows[0].Id, f.Book.Results.Count), Is.EqualTo(refused ? (1, 112L, 24) : (0, 120L, 12)));
+        if (!refused) return;
+        f.Type("raid");
+        f.C.EnterKey();
+        f.Answer(12, 40);
+        f.Type("x");
+        f.C.EnterKey();
+        f.Now += 500;
+        f.C.Tick();
+        f.Book.Apply(new PartySearchError(2, 0x6c));
+        f.Take();
+        f.Click(PartySpot.PageOn);
+        f.Now += 500;
+        f.C.Tick();
+        Assert.That(f.Searches(), Is.EqualTo(new[] { Asked() }), "the shown ones were another text's");
+    }
+
+    [Test, GameData]
+    public void NoPageTurnsWhileALineStandsInTheListingsPlace()
+    {
+        var f = new Finder().Open();
+        f.Answer(12);
+        f.Click(PartySpot.PageOn);
+        f.Answer(12, 12);
+        Assert.That((f.W.CanGoBack, f.W.CanGoOn), Is.EqualTo((true, true)));
+        f.Type("bad");
+        f.C.EnterKey();
+        Assert.That((f.W.Notice, f.W.CanGoBack, f.W.CanGoOn), Is.EqualTo(("cb33bad", false, false)));
+    }
+
+    [Test, GameData]
+    public void ATextNotSearchedForStaysWhenTheWindowBecomesAnotherOne()
+    {
+        var f = new Finder().Open();
+        f.Answer(12);
+        f.Take();
+        f.Type("raid");
+        f.C.ShowAgain();
+        f.Open();
+        Assert.That((f.W.SearchText, f.W.Sought, f.W.Rows.Count), Is.EqualTo(("raid", "", 12)));
+        f.C.Tick();
+        Assert.That(f.Take(), Is.Empty);
     }
 
     [Test, GameData]
@@ -308,6 +373,28 @@ public partial class PartySearchWindowTests
         Assert.That(f.Menus.Single().Id, Is.EqualTo(303));
         f.RightClick(3, PartySpot.Row);
         Assert.That(f.Menus.Count, Is.EqualTo(1));
+    }
+
+    [Test, GameData]
+    public void InStreamerModeNoLeaderIsNamedAndTheWhisperStillReachesThem([Values] bool phone)
+    {
+        var f = phone ? new Finder().OpenPhone() : new Finder().Open();
+        f.Answer(3);
+        string[] Drawn()
+        {
+            if (!phone) return [.. f.W.Rows.Select(r => r.Leader)];
+            f.Ph.Settle();
+            return [.. f.Ph.List.List.Parts.SelectMany(p => p.Texts).Select(t => t.Text)];
+        }
+        Assert.That(Drawn(), Does.Contain("Leader0").And.Contain("Leader1").And.Contain("Mine"));
+        f.Hidden = true;
+        f.C.OnStreamerModeChanged();
+        Assert.That(Drawn(), Has.None.Contain("Leader").And.None.Contain("Mine"));
+        f.W.PickWhisper(1);
+        Assert.That(f.Whispers, Is.EqualTo(new[] { "Leader1" }));
+        f.Hidden = false;
+        f.C.OnStreamerModeChanged();
+        Assert.That(Drawn(), Does.Contain("Leader0").And.Contain("Mine"));
     }
 
     [Test, GameData]

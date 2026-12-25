@@ -144,6 +144,8 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     uint searchOutMs;
     long joinId;
     uint joinMs;
+    /// <summary>What the held listings were asked for with. A search can fail, and the pages after them are not another search's.</summary>
+    (int Kind, string Text) held, sent;
 
     void ShowNative()
     {
@@ -159,14 +161,17 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         Native.SetSorts([.. Sorts.Select(s => Common(s.Label) ?? "")], Math.Max(0, Array.FindIndex(Sorts, s => s.Sort == Condition.Kind)));
         Native.SetListed(!book.Recruitment.IsEmpty);
         Native.SearchText = Condition.Text ?? "";
+        if (again && typed != null) Native.Write(typed);
+        typed = null;
         if (again && !SearchQueued && !book.SearchPending) ShowResults(true);
         else QueueSearch(1);
         TellSearching();
     }
 
     bool shownAgain;
-    /// <summary>The open window is drawn in another form: its search, sort and listings go on in it.</summary>
-    public void ShowAgain() => shownAgain = true;
+    string typed;
+    /// <summary>The open window is drawn in another form: its search, sort and listings go on in it, and what is written and not searched for yet.</summary>
+    public void ShowAgain() => (shownAgain, typed) = (true, Native?.SearchText);
 
     void TellSearching() => Native?.SetSearching(SearchQueued || searchOut);
 
@@ -191,10 +196,12 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         return rows;
     }
 
-    /// <summary>Queues the search of a page after those the list holds; false while another search is out.</summary>
+    /// <summary>Queues the search of a page after those the list holds; false while another search is out, and when the last one brought no
+    /// listings: then its first page is asked for again.</summary>
     public bool AskPage(int page)
     {
         if (Condition == null || SearchQueued || searchOut) return false;
+        if (book.SearchPending || held != (Condition.Kind, Condition.Text ?? "")) { Refresh(); return false; }
         QueueSearch(page);
         TellSearching();
         return true;
@@ -247,6 +254,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         if (Native != null) TickNative();
         if (searchOut && Native != null || !SearchQueued || !IsSearchDelayElapsed() || Condition == null) return;
         book.Search(Condition);
+        sent = (Condition.Kind, Condition.Text ?? "");
         lastSearchMs = TickMs();
         SearchQueued = false;
         if (Native != null) (searchOut, searchOutMs) = (true, lastSearchMs);
@@ -315,6 +323,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     /// text for no listing, else "").</summary>
     void OnResults(IReadOnlyList<PartyRecruit> list, int start)
     {
+        if (start == 0) held = sent;
         if (Native != null)
         {
             searchOut = false;
