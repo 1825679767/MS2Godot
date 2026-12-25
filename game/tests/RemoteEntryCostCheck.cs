@@ -178,25 +178,42 @@ public partial class RemoteEntryCostCheck : Node3D
         }, print, false);
     }
 
+    [System.Runtime.InteropServices.DllImport("libc")]
+    static extern int getrusage(int who, long[] usage);
+
+    /// <summary>The calling thread's page faults that read the disk and its waits (a lock, a worker, the disk) so far (Linux only).</summary>
+    static (long DiskFaults, long Waits) ThreadWaits()
+    {
+        var u = new long[18];      // two times of two fields, then the counters: 5 is the major faults, 12 the voluntary switches
+        return OperatingSystem.IsLinux() && getrusage(1 /* this thread */, u) == 0 ? (u[4 + 5], u[4 + 12]) : (0, 0);
+    }
+
     /// <summary>Runs a pass: the events, then the frames until all are taken and <see cref="Settle"/> more (the baked swaps).</summary>
     async System.Threading.Tasks.Task Pass(string name, List<Pc> group, Action send, bool print, bool shown)
     {
         await Frame();
         var ticks = new long[SpawnCost.Parts]; var bytes = new long[SpawnCost.Parts]; var calls = new long[SpawnCost.Parts];
-        double worst = 0, swap0 = RemoteBakes.SwapMs; int frames = 0, shownAt = -1, firstAt = -1;
+        int late0 = RemoteLayer.GearHoldTimeouts;
+        double cpu = 0, worst = 0, wall = 0, worstWall = 0, swap0 = RemoteBakes.SwapMs; int frames = 0, shownAt = -1, firstAt = -1;
         var order = new List<int>();
         RemoteLayer.DressedAtOnce = 0;
         var clock = Stopwatch.StartNew();
         double shownMs = 0;
+        var pause0 = GC.GetTotalPauseDuration();
+        var waits0 = ThreadWaits();
         SpawnCost.Reset(); SpawnCost.On = true;
         send();   // the packets: the adds start their preps as they are read
         for (int tail = 0; tail < Settle && frames < 1500; frames++)
         {
             if (frames > 0) { SpawnCost.Reset(); SpawnCost.On = true; }
+            long from = Stopwatch.GetTimestamp();
             await Frame();
+            double whole = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+            if (shownAt < 0) { wall += whole; worstWall = Math.Max(worstWall, whole); }
             SpawnCost.On = false;
             double ms = 0;
             for (int p = 0; p < SpawnCost.Parts; p++) { ticks[p] += SpawnCost.Ticks[p]; bytes[p] += SpawnCost.Bytes[p]; calls[p] += SpawnCost.Calls[p]; ms += SpawnCost.Ticks[p] * 1000.0 / Stopwatch.Frequency; }
+            cpu += SpawnCost.CpuMs;
             worst = Math.Max(worst, ms);
             int here = 0;
             foreach (var p in group) if (layer.HasUser(p.User.ObjectId)) { here++; if (shown && !order.Contains(p.User.ObjectId)) order.Add(p.User.ObjectId); }
@@ -204,13 +221,15 @@ public partial class RemoteEntryCostCheck : Node3D
             bool all = shown ? here == group.Count : here == 0;
             if (all && layer.Tracker.Events.IsEmpty && layer.HeldUsers == 0) { if (shownAt < 0) { shownAt = frames; shownMs = clock.Elapsed.TotalMilliseconds; } tail++; }
         }
+        var pause = GC.GetTotalPauseDuration() - pause0;
+        var waits = ThreadWaits();
         Check(shownAt >= 0, $"{name}: not all {group.Count} players {(shown ? "shown" : "gone")}");
         if (!print) return;
         var ci = CultureInfo.InvariantCulture;
         double sum = ticks.Sum() * 1000.0 / Stopwatch.Frequency;
         var parts = Enumerable.Range(0, SpawnCost.Parts).Where(p => calls[p] > 0).OrderByDescending(p => ticks[p])
             .Select(p => string.Create(ci, $"{(SpawnCost.Part)p} {ticks[p] * 1000.0 / Stopwatch.Frequency:0.00}ms/{bytes[p] / 1024.0:0}K/{calls[p]}"));
-        GD.Print(string.Create(ci, $"entry cost [{group.Count} {name}] sum {sum:0.00} ms, {bytes.Sum() / 1024.0:0} KB, worst frame {worst:0.00} ms, bake swaps {RemoteBakes.SwapMs - swap0:0.00} ms, most at once {RemoteLayer.DressedAtOnce}, first at frame {firstAt}, all at frame {shownAt} ({shownMs:0} ms): {string.Join(", ", parts)}"));
+        GD.Print(string.Create(ci, $"entry cost [{group.Count} {name}] sum {sum:0.00} ms (cpu {cpu:0.00}), {bytes.Sum() / 1024.0:0} KB, worst frame {worst:0.00} ms, whole frames until shown {wall:0} ms, longest {worstWall:0.0} ms, bake swaps {RemoteBakes.SwapMs - swap0:0.00} ms, {RemoteLayer.GearHoldTimeouts - late0} past the hold, gc pause {pause.TotalMilliseconds:0.0} ms, {waits.DiskFaults - waits0.DiskFaults} disk faults, {waits.Waits - waits0.Waits} waits, most at once {RemoteLayer.DressedAtOnce}, first at frame {firstAt}, all at frame {shownAt} ({shownMs:0} ms): {string.Join(", ", parts)}"));
     }
 
     async System.Threading.Tasks.Task Shot(string file)

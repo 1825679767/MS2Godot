@@ -2034,32 +2034,35 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 bool parts = LiveSession.LiveCheck && !SpawnCost.On;
                 var paused = GC.GetTotalPauseDuration();
                 if (parts) { SpawnCost.On = true; SpawnCost.Reset(); }
-                var gear = TakeGear(add);
-                Remote added;
-                SpawnCost.Enter(SpawnCost.Part.Hooks);
-                try { added = users[add.User.ObjectId] = Spawn(add.User); }
-                finally { if (gear != null) equip.Release(gear); }
-                UsersSpawned++; ArmCodi();
-                OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
-                added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
-                TargetBar()?.Track(added.ObjectId);
-                SyncTargetBar(added);
-                // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
-                // (PCBase::vfunc_10 -> vfunc_120(GetRideOnAction()), pcbase.cpp:921)
-                if (add.User.Ride != null) Ms2.Ui.RidePassengers.Load(add.User.Passengers, added.Passengers);
-                SpawnCost.Enter(SpawnCost.Part.Mount);
-                RideOn(added, add.User.Ride);
-                SpawnCost.Leave();
-                SpawnCost.Enter(SpawnCost.Part.Buffs);
-                AddUserBuffs(added, add.User);
-                SpawnCost.Leave();
-                SpawnCost.Enter(SpawnCost.Part.Shown);
-                PcShown?.Invoke(Shown(added));
-                SpawnCost.Leave();
-                SpawnCost.Leave();
+                try
+                {
+                    var gear = TakeGear(add);
+                    Remote added;
+                    SpawnCost.Enter(SpawnCost.Part.Hooks);
+                    try { added = users[add.User.ObjectId] = Spawn(add.User); }
+                    finally { if (gear != null) equip.Release(gear); }
+                    UsersSpawned++; ArmCodi();
+                    OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
+                    added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
+                    TargetBar()?.Track(added.ObjectId);
+                    SyncTargetBar(added);
+                    // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
+                    // (PCBase::vfunc_10 -> vfunc_120(GetRideOnAction()), pcbase.cpp:921)
+                    if (add.User.Ride != null) Ms2.Ui.RidePassengers.Load(add.User.Passengers, added.Passengers);
+                    SpawnCost.Enter(SpawnCost.Part.Mount);
+                    RideOn(added, add.User.Ride);
+                    SpawnCost.Leave();
+                    SpawnCost.Enter(SpawnCost.Part.Buffs);
+                    AddUserBuffs(added, add.User);
+                    SpawnCost.Leave();
+                    SpawnCost.Enter(SpawnCost.Part.Shown);
+                    PcShown?.Invoke(Shown(added));
+                    SpawnCost.Leave();
+                    SpawnCost.Leave();
+                }
+                finally { if (parts) SpawnCost.On = false; }
                 double took = System.Diagnostics.Stopwatch.GetElapsedTime(dressAt).TotalMilliseconds;
                 dressMs += took; dressed++;
-                if (parts) SpawnCost.On = false;
                 if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}, dressed in {took:0.0} ms" +
                     $" ({(parts ? SpawnCost.Longest() : "")}; collector {(GC.GetTotalPauseDuration() - paused).TotalMilliseconds:0.0} ms)" +
                     $" (main thread reads so far: {EquipApplier.TableMainReads} item tables, {EquipApplier.ItemDataMainReads} item data, {EquipApplier.GearMainReads} gear models, {Mount.ModelsRead} mounts)");

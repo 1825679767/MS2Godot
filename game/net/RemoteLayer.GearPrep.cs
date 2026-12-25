@@ -174,7 +174,9 @@ public sealed partial class RemoteLayer
     EquipApplier.GearPrep TakeGear(UserAddedEvent e)
     {
         if (!gearPreps.Remove(e, out var p)) return null;
+        SpawnCost.Enter(SpawnCost.Part.Prep);
         equip.Take(p);
+        SpawnCost.Leave();
         return p;
     }
 

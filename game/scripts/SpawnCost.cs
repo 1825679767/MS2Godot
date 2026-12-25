@@ -21,13 +21,35 @@ public static class SpawnCost
 
     static readonly int[] stack = new int[64];
     static int depth, thread;
-    static long ticksAt, bytesAt;
+    static long cpu;
+
+    /// <summary>The processor time of the parts since the last <see cref="Reset"/>: without the waits for a worker, the disk or a
+    /// processor another program holds, which the ticks count (Linux; 0 elsewhere).</summary>
+    public static double CpuMs => cpu / 1e6;
+
+#if MS2_TESTHOOKS
+    static long ticksAt, bytesAt, cpuAt;
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct TimeSpec { public long Sec, Nsec; }
+    [System.Runtime.InteropServices.DllImport("libc")]
+    static extern int clock_gettime(int clock, out TimeSpec at);
+    static long CpuNow() => OperatingSystem.IsLinux() && clock_gettime(3 /* the thread's own time */, out var t) == 0 ? t.Sec * 1000000000 + t.Nsec : 0;
+
+    /// <summary>The time and bytes since the last mark go to the part on top.</summary>
+    static void Charge()
+    {
+        long t = Stopwatch.GetTimestamp(), b = GC.GetAllocatedBytesForCurrentThread(), c = CpuNow();
+        if (depth > 0) { Ticks[stack[depth - 1]] += t - ticksAt; Bytes[stack[depth - 1]] += b - bytesAt; cpu += c - cpuAt; }
+        ticksAt = t; bytesAt = b; cpuAt = c;
+    }
+#endif
 
     /// <summary>Starts over; the caller's thread is the one counted.</summary>
     public static void Reset()
     {
         thread = System.Environment.CurrentManagedThreadId;
         depth = 0;
+        cpu = 0;
         Array.Clear(Ticks); Array.Clear(Bytes); Array.Clear(Calls);
     }
 
@@ -59,13 +81,5 @@ public static class SpawnCost
         foreach (var p in Enum.GetValues<Part>().Where(p => Ms(p) >= from).OrderByDescending(Ms))
             s.Append(s.Length > 0 ? ", " : "").Append(p).Append(' ').Append(Ms(p).ToString("0.0")).Append(" ms");
         return s.ToString();
-    }
-
-    /// <summary>The time and bytes since the last mark go to the part on top.</summary>
-    static void Charge()
-    {
-        long t = Stopwatch.GetTimestamp(), b = GC.GetAllocatedBytesForCurrentThread();
-        if (depth > 0) { Ticks[stack[depth - 1]] += t - ticksAt; Bytes[stack[depth - 1]] += b - bytesAt; }
-        ticksAt = t; bytesAt = b;
     }
 }
