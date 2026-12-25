@@ -65,6 +65,8 @@ public sealed class PhoneScroll
         double speed = 0;
         int last = count - 1, first = last;
         while (first > 0 && count - first < Kept && time - ts[(first - 1) % Kept] <= Recent) first--;
+        // a slow frame's one step is longer than that: it still tells the speed when the finger left right after it
+        if (first == last && first > 0 && time - ts[last % Kept] <= Recent) first--;
         if (first < last && ts[last % Kept] > ts[first % Kept])
             speed = (ys[first % Kept] - ys[last % Kept]) / Math.Max(0.004, time - ts[first % Kept]);
         MoveTo(Rest(exact + speed * Glide, speed));

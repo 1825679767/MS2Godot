@@ -41,6 +41,18 @@ public partial class HudScene
     /// <summary>The worn lapenshard's item id of slot <paramref name="slot"/> (1 to 6), 0 for none or a shut window.</summary>
     public int WornLapenshardScripted(int slot) => lapenshard?.WornItemId(slot) ?? 0;
 
+    /// <summary>The first red lapenshard whose skill has a row for the lapenshard's own level above 1, with that skill and level; zeros without one.</summary>
+    public (int Id, uint Skill, int Level) RedLapenshardScripted()
+    {
+        foreach (int id in hudModel.Tables.Lapenshards.ItemIds())
+            if (hudModel.Tables.Lapenshards.Mask(id) == 1 && hudModel.Tables.Items.Get(id) is { SkillId: not 0, SkillLevel: > 1 } d
+                && hudModel.Tables.Skills.Skills.GetSkillLevelData((uint)d.SkillId, (ushort)d.SkillLevel) != null) return (id, (uint)d.SkillId, d.SkillLevel);
+        return default;
+    }
+
+    /// <summary>The level the own job system has <paramref name="skill"/> at, 0 for a skill not learnt.</summary>
+    public int OwnSkillLevelScripted(uint skill) => EnsureSlotJobs()?.LevelData(skill)?.Level ?? 0;
+
     /// <summary>Opens the character window when it is closed (ToggleDialog(0x2711)'s open). True when it is open.</summary>
     public bool OpenMyInfoScripted()
     {

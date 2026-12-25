@@ -123,7 +123,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// <summary>The UI players (<see cref="UiAudio.PlayerCount"/>).</summary>
     public const int UiPlayerCount = UiAudio.PlayerCount;
     /// <summary>UI player <paramref name="i"/> (null before <see cref="Open"/>), for the checks.</summary>
-    internal AudioStreamPlayer UiPlayer(int i) => ui?.Player(i);
+    internal MusicVoice UiPlayer(int i) => ui?.Player(i);
     /// <summary>The waves decoded and kept so far: the 3D voices' and the UI rows' (<see cref="UiAudio"/>), for the checks.</summary>
     internal int DecodedStreams => decoded.Count + (ui?.DecodedStreams ?? 0);
     MusicSegment activeSegment;
@@ -1811,7 +1811,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         var clip = library.ResolveEvent(eventName);
         if (clip == null) return library.FindEvent(eventName) != null;
         // an item's own sound, of many: decoded for this play, as before the UI rows were kept; false when its event's limit drops it
-        bool played = ui.PlayClip(clip, keep: false) != null;
+        bool played = ui.PlayClip(clip, keep: false);
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: event {eventName} -> {clip.Name} volume {clip.Volume:F2}{(clip.Loops ? " loops" : "")}{(played ? "" : " not played")}");
         return played;
     }
@@ -2668,16 +2668,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     }
 
     // The banks hold MPEG layer II, which Godot's mp3 decoder rejects: play the decoded PCM.
-    static AudioStreamWav Stream(int rate, int channels, byte[] data, bool loop) => new()
-    {
-        Format = AudioStreamWav.FormatEnum.Format16Bits,
-        Stereo = channels == 2,
-        MixRate = rate,
-        Data = data,
-        LoopMode = loop ? AudioStreamWav.LoopModeEnum.Forward : AudioStreamWav.LoopModeEnum.Disabled,
-        LoopBegin = 0,
-        LoopEnd = data.Length / (2 * channels),
-    };
+    static AudioStreamWav Stream(int rate, int channels, byte[] data, bool loop) =>
+        EventStream(rate, channels, data, loop, 0, data.Length / (2 * channels));
 
     /// <summary>The stream of an event's sound: looping as the event does, with the event's fade-in baked into its start
     /// (<see cref="EventFadeIn"/>).</summary>
@@ -2690,9 +2682,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// samples for it.</summary>
     internal static AudioStreamWav EventStream(int rate, int channels, byte[] data, bool loops, int begin, int end)
     {
-        var wav = Stream(rate, channels, data, loops);
-        wav.LoopBegin = begin;
-        wav.LoopEnd = end;
+        var wav = new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, Stereo = channels == 2, MixRate = rate };
+        if (loops) WavData.SetLoop(wav, data, begin, end);
+        else (wav.Data, wav.LoopBegin, wav.LoopEnd) = (data, begin, end);
         return wav;
     }
 }

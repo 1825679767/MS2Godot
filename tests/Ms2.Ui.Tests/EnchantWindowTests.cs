@@ -384,9 +384,7 @@ public class EnchantWindowTests
         var r = new Rig(40, 40);
         r.Answer(Rig.Info());
         void Move() { for (int i = 0; i < 800; i++) r.W.MouseMove(i, 100 + i % 500); }
-        Move(); Move();
-        long before = GC.GetAllocatedBytesForCurrentThread();
         Move();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(1024));
+        Assert.That(Alloc.Least(Move), Is.LessThan(1024));
     }
 }

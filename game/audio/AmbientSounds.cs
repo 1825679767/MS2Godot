@@ -492,9 +492,8 @@ public partial class AmbientSounds : Node3D
             streams[key] = wav = new AudioStreamWav
             {
                 Format = AudioStreamWav.FormatEnum.Format16Bits, Stereo = pcm.Channels == 2, MixRate = pcm.Rate,
-                LoopMode = AudioStreamWav.LoopModeEnum.Forward, LoopBegin = pcm.LoopBegin, LoopEnd = pcm.LoopEnd,
             };
-            WavData.Set(wav, pcm.Bytes);
+            WavData.SetLoop(wav, pcm.Bytes, pcm.LoopBegin, pcm.LoopEnd);
             pcm.Release();   // the stream holds its own copy; the loop's other emitters take the stream
         }
         var stereo = pcm.Stereo;

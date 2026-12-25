@@ -130,6 +130,8 @@ public sealed class UiModel
     public Skills.SurvivalSkins SurvivalSkins = new();
     /// <summary>The own PC's CSkillTierOptionManager (PC m_spSkillTier1110): the skill levels its item tier options give.</summary>
     public readonly Skills.SkillTierOptionManager SkillTiers = new();
+    /// <summary>MyPC::GetLapenshardSkillLevel of the own player (mypc.cpp:4335); 0 for a skill no worn lapenshard gives.</summary>
+    public Func<uint, ushort> LapenshardSkillLevel = _ => 0;
     /// <summary>PC::GetNormalAttackSkillId of the own player now (<see cref="Skills.SlotWorld.NormalAttackSkill"/>); 0 before the first.</summary>
     public int NormalAttackSkill;
     /// <summary>The client's feature switches (CFeatureManager::IsFeatureEnabled id) the HUD code tests.</summary>

@@ -12,8 +12,8 @@ namespace Ms2Godot.Ui;
 /// packets (0x74). Modes 0, 1, 2 and 4 go to the dialog; mode 5 reads the item body into the inventory item of the uid and shows
 /// the result (or the error), as CSceneStateGame::OnItemFusion does. The npc talk's open-dialog action ("ItemMergeOptionDialog",
 /// OpenOrQueueDialog uitalkcinematic.cpp:1250) and the inventory's onClickItemMerge (the merge smith's talk without the npc, then the
-/// same action, uiinventorydialog.cpp:920-943) open it. Live only. STILL-OPEN: the revert dialog 0x4f3d (mode 6 only refreshes the
-/// item).
+/// same action, uiinventorydialog.cpp:920-943) open it. Live only. The revert dialog 0x4f3d is
+/// HudScene.ItemMergeRevert's.
 /// </summary>
 public partial class HudScene
 {

@@ -123,5 +123,16 @@ public static class OwnKoreanText
         ["$s_ms2godot_pad_unmark"] = "\uCCB4\uD06C \uD574\uC81C",
         ["$s_ms2godot_market_own"] = "\uB0B4 \uD310\uB9E4 \uBAA9\uB85D",
         ["$s_ms2godot_market_not_taken"] = "\uC774 \uC544\uC774\uD15C\uC740 \uBE14\uB799\uB9C8\uCF13\uC5D0 \uD310\uB9E4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.",
+        ["$s_ms2godot_trade_open"] = "\uC544\uC9C1 \uC7A0\uADF8\uC9C0 \uC54A\uC74C",
+        ["$s_ms2godot_trade_changed"] = "\uBCC0\uACBD\uB428. \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694",
+        ["$s_ms2godot_trade_they_changed"] = "\uC0C1\uB300\uBC29\uC758 \uAC70\uB798 \uB0B4\uC6A9\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uD655\uC778\uD574 \uC8FC\uC138\uC694.",
+        ["$s_ms2godot_trade_mine_locked"] = "\uB0B4 \uBB3C\uD488\uC774 \uC7A0\uACA8 \uC788\uC2B5\uB2C8\uB2E4.",
+        ["$s_ms2godot_trade_both_first"] = "\uBA3C\uC800 \uC591\uCABD \uBAA8\uB450 \uC7A0\uAC00\uC57C \uD569\uB2C8\uB2E4.",
+        ["$s_ms2godot_trade_mesos"] = "\uBA54\uC18C\uB97C \uC5BC\uB9C8\uB098 \uC62C\uB9B4\uAE4C\uC694?",
+        ["$s_ms2godot_trade_put_in"] = "\uC62C\uB9AC\uAE30",
+        ["$s_ms2godot_trade_take_back"] = "\uB418\uB3CC\uB9AC\uAE30",
+        ["$s_ms2godot_trade_is_in"] = "\uC774\uBBF8 \uAC70\uB798\uC5D0 \uC62C\uB9B0 \uC544\uC774\uD15C\uC785\uB2C8\uB2E4.",
+        ["$s_ms2godot_trade_open_bag"] = "\uAC00\uBC29 \uC5F4\uAE30",
+        ["$s_ms2godot_party_listed"] = "\uBC14\uAFB8\uB824\uBA74 \uBA3C\uC800 \uB4F1\uB85D\uC744 \uC0AD\uC81C\uD558\uC138\uC694.",
     };
 }

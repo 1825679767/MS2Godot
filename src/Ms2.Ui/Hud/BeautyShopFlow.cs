@@ -6,21 +6,21 @@ namespace Ms2.Ui.Hud;
 /// The host side of the beauty shop dialog (UIBeautyShopDialog 0x4eee): when it opens, where the shop packets go and how it ends.
 /// The dialog opens from the beauty item's use (<see cref="BeautyReq"/>, SendBeauty scenestategame.cpp:8692) and only while the
 /// own-avatar <see cref="IBeautyCustomize"/> exists: without it the page can neither show a change nor pay, so the dialog stays
-/// shut (STILL-OPEN: the Customize rebuild, step 3). Inbound 0x31 packets reach the dialog only while it is open (the client
+/// shut. Inbound 0x31 packets reach the dialog only while it is open (the client
 /// registers its handler at open and removes it at close, uibeautyshopdialog.cpp:513, :519).
 /// <para>Leaving (FUN_1418c9cd0 @0x1418c9cd0: the worn slot is restored by the controller, then the field camera goes back, vfunc_149,
-/// and SetSubScene(<see cref="BeautyShopDialogController.ExitSubScene"/>)) closes the dialog. STILL-OPEN: the field camera call and
-/// the sub scene setter are not ported; <see cref="ExitSubScene"/> is the host's hook for them.</para>
+/// and SetSubScene(<see cref="BeautyShopDialogController.ExitSubScene"/>)) closes the dialog; <see cref="ExitSubScene"/> is the
+/// host's hook for the camera and the sub scene.</para>
 /// </summary>
 public sealed class BeautyShopFlow
 {
-    /// <summary>The own-avatar customize of the open dialog; null until step 3 lands it, and the dialog does not open then.</summary>
+    /// <summary>The own-avatar customize of the open dialog; null without an own player, and the dialog does not open then.</summary>
     public Func<IBeautyCustomize> CreateCustomize = () => null;
     /// <summary>Builds the controller with the host-set parts (payment, bill, sales, send).</summary>
     public Func<BeautyShopDialogController> CreateController;
     /// <summary>The host shows the controller's movie.</summary>
     public Action<BeautyShopDialogController> Show;
-    /// <summary>FUN_1418c9cd0's camera and sub scene part, run by the host on leaving (not ported).</summary>
+    /// <summary>FUN_1418c9cd0's camera and sub scene part, run by the host on leaving.</summary>
     public Action ExitSubScene;
     public Action<string> Log = _ => { };
 

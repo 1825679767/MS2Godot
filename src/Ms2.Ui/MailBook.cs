@@ -57,7 +57,7 @@ public sealed class MailBook
     public event Action<long> ReadMail;
     /// <summary>UIMailListDialog::RequestRefresh on the open list.</summary>
     public event Action RefreshRequested;
-    /// <summary>Mode 1 (the mail was sent): the draft reset and the send dialog's close (STILL-OPEN, no send dialog).</summary>
+    /// <summary>Mode 1 (the mail was sent): the draft reset and the send dialog's close.</summary>
     public event Action Sent;
     /// <summary>Mode 0x14's error code, before its notice: the send dialog's selectRecvName test (UIMailSendDialog::vfunc_79).</summary>
     public event Action<int> ErrorCode;

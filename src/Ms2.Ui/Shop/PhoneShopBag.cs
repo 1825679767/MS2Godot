@@ -4,6 +4,15 @@ using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Shop;
 
+/// <summary>A phone window with the bag inside it.</summary>
+public interface IPhoneBagPage
+{
+    /// <summary>The bag's controller runs: its slots can be shown.</summary>
+    void ShowBag(PhoneShopBag bag);
+    /// <summary>The bag was closed.</summary>
+    void BagGone(PhoneShopBag bag);
+}
+
 /// <summary>
 /// The bag while the phone shop shows its slots: <see cref="InventoryController"/> runs as in its own window, and what it says is
 /// kept here for the shop's page, which draws it. It has nothing of its own on the screen.
@@ -42,7 +51,7 @@ public sealed class PhoneShopBag : IBagWindow
         Changed?.Invoke();
     }
     void IBagWindow.Start(int tabButton, bool devMode) => Turn(tabButton);
-    void IBagWindow.SelectTab(int tabButton) => Turn(tabButton);
+    void IBagWindow.SelectTab(int tabButton) => Pick(tabButton);
     /// <summary>A tap on a category: the window's own tab bar turns first, then the controller hears of it (OnTabChanged).</summary>
     public void Pick(int tab)
     {

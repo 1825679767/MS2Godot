@@ -14,12 +14,14 @@ using Ms2Godot.World;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless check (res://tests/social_wiring.tscn) of two pieces the HUD joins, on the offline HUD:
+/// Headless check (res://tests/social_wiring.tscn) of three pieces the HUD joins, on the offline HUD:
 /// <list type="number">
 /// <item>the mail list's reply button toggles the write window (ReplyToMail, uimaillistdialog.cpp:585): the first reply opens it
 /// with the mail, a second one closes it;</item>
 /// <item>the player menu's trade request (UIPopUpMenu::SendTradeRequest, uipartydialog.cpp:3261) while a guide event holds the
-/// trade window shut (UIDialog::vfunc_73, uidialog.cpp:668): the notice, nothing sent; after the hold it is sent.</item>
+/// trade window shut (UIDialog::vfunc_73, uidialog.cpp:668): the notice, nothing sent; after the hold it is sent;</item>
+/// <item>a starting trade (CTradeManagerEx::OnTradeStarted, trademanagerex_1.cpp:533-535) closes the npc shop, the Meret market
+/// and the bank before its own window opens.</item>
 /// </list>
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -58,7 +60,7 @@ public partial class SocialWiringDriver : Node
 
     async Task Run()
     {
-        try { await MailReply(); TradeRefusal(); }
+        try { await MailReply(); TradeRefusal(); await TradeStartCloses(); }
         catch (Exception e) { Check(false, "threw " + e); }
         Finish();
     }
@@ -109,6 +111,49 @@ public partial class SocialWiringDriver : Node
         finally
         {
             GuideManager.Current = guideBefore;
+            instance.SetValue(null, before);
+            live.Free();
+        }
+    }
+
+    /// <summary>The three windows open offline; the session is the check's own only while the trade starts.</summary>
+    async Task TradeStartCloses()
+    {
+        object Call(string name, params object[] args) => typeof(HudScene).GetMethod(name, Private, Type.EmptyTypes)!.Invoke(hud, args);
+        Call("OpenShop");
+        hud.OpenMeratMarket();
+        typeof(HudScene).GetMethod("ShowStoreWindow", Private, new[] { typeof(StoreDialogController) })!
+            .Invoke(hud, new object[] { new StoreDialogController { Book = new() } });
+        var shop = (Ms2.Ui.Shop.ShopController)Get(hud, "shop");
+        var market = hud.MeratMarketDialog;
+        var bank = (StoreDialogController)Get(hud, "store");
+        // closing or closed: the close tween runs on after the call (UiController.Close)
+        static bool Shut(Ms2.Ui.UiController c) => c.IsClosed || c.CloseRuns;
+        for (int i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Check(!Shut(shop) && market != null && !Shut(market) && !Shut(bank), "the shop, the market and the bank are not open before the trade");
+
+        var instance = typeof(LiveSession).GetProperty(nameof(LiveSession.Instance))!;
+        object before = instance.GetValue(null);
+        var live = new LiveSession();
+        AddChild(live);
+        try
+        {
+            instance.SetValue(null, live);
+            typeof(HudScene).GetField("tradesWatched", Private)!.SetValue(hud, false);
+            Call("WatchTrades");
+            live.Trades.FindPlayer = _ => new Ms2.Ui.TradePartner("Mapler", "");
+            bool openAtStart = true;
+            live.Trades.OpenDialog += _ => openAtStart = !Shut(shop) || !Shut(market) || !Shut(bank);
+            var watched = (Action)Get(hud, "unwatchTrades");
+            live.Trades.OnTrade(new TradeMessage(5) { Id = 9 });
+            Check(Shut(shop), "the npc shop is open after the trade started");
+            Check(Shut(market), "the Meret market is open after the trade started");
+            Check(Shut(bank), "the bank is open after the trade started");
+            Check(!openAtStart, "a window the start closes was open as the trade's opened");
+            watched?.Invoke();
+        }
+        finally
+        {
             instance.SetValue(null, before);
             live.Free();
         }
