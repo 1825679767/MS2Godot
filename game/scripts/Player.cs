@@ -655,6 +655,7 @@ public partial class Player : CharacterBody3D
         if (waterRideOffDue) RideOffOnWater();
         if (Mount != null) { UpdateRunEffects(hasInput); UpdateRunXSubs(); }
 
+        var stateBefore = State;
         switch (State)
         {
             case MoveState.Idle:
@@ -813,8 +814,10 @@ public partial class Player : CharacterBody3D
                     // (TryUseChairOrBed(nSide, 0xbadf0a13): StateLadder sub 0x2a, or 0x30 for side 2); a rope there alone lands
                     if (!skill && grounded && Climbs != null && TryLadder(FallTouchSide)) break;
                 }
-                if (grounded) Enter(MoveState.Land);
-                break;
+                if (!grounded) break;
+                // StateFall::vfunc_9 enters the land in the frame that touches down, and StateLand::vfunc_8 reads that frame's keys
+                Enter(MoveState.Land);
+                goto case MoveState.Land;
 
             case MoveState.Crawl:
                 CrawlUpdate(dir, hasInput);
@@ -935,6 +938,14 @@ public partial class Player : CharacterBody3D
             case MoveState.WaitingSelect:
                 WaitingSelectUpdate();
                 break;
+        }
+        // The client moves a state in the frame after the one whose keys entered it (vfunc_3 before vfunc_8), and once more in the
+        // frame whose keys leave it: a walk of n key frames is n moves. Here the keys come before the move, so the walk (and the
+        // swim) moves in the frame that enters it; without this each walk start and each landing with a key held lost a move
+        if (hasInput && State != stateBefore && State is (MoveState.Walk or MoveState.Swim))
+        {
+            baseSpeed = Mount != null ? RideSpeed() : State == MoveState.Swim ? MoveConfig.SwimSpeed : WalkMode ? MoveConfig.WalkSpeed : MoveConfig.RunSpeed;
+            kVel = dir * RatedSpeed(baseSpeed);
         }
         prevRawInput = rawInput;
         skillHeldLastFrame = skill;
