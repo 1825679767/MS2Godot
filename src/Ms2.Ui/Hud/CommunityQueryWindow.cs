@@ -6,7 +6,7 @@ public enum CommunityQueryPart { None, Panel, Bar, Name, Memo, Ok, Cancel }
 /// The small friend window drawn without its movie, in the original's layout (symbol buddy_dialog_msgbox): what stands where and what
 /// the mouse does (<see cref="CommunityQueryModel"/> holds the question). It has no engine reference.
 /// </summary>
-public sealed class CommunityQueryWindow : IDrawnWindow
+public sealed partial class CommunityQueryWindow : IDrawnWindow
 {
     /// <summary>The place the window takes on the stage, without the shade of its frame.</summary>
     const double Width = 356, Height = 226;
@@ -127,9 +127,13 @@ public sealed class CommunityQueryWindow : IDrawnWindow
         var from = Pressed;
         EndPress();
         MouseMove(x, y);
-        if (Hover != from) return;
-        if (from == CommunityQueryPart.Ok) Model.Ok();
-        else if (from == CommunityQueryPart.Cancel) Model.Cancel();
+        if (Hover == from) Click(from);
+    }
+
+    void Click(CommunityQueryPart on)
+    {
+        if (on == CommunityQueryPart.Ok) Model.Ok();
+        else if (on == CommunityQueryPart.Cancel) Model.Cancel();
     }
 
     public void RightDown(double x, double y) { }

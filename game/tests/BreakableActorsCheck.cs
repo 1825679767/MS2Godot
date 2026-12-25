@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
@@ -23,6 +24,8 @@ namespace Ms2Godot.Tests;
 /// blended copy or changed mesh left, no work after it. Each breakable with NxCollision stands in a box the pc can't
 /// walk into (MakeNxBoxController, breakableobject.cpp:656-705): a ray from above meets it; it goes when broken or hidden
 /// and is back at state 2.
+/// A broken breakable with a dead effect (reactionEffectXml) plays it once, at its place, with the own pc's object kind
+/// (FUN_140ae0a90, breakableobject.cpp); one whose name is no effect ("0") plays nothing.
 /// Quits with 0 when it holds, else 1. Needs MS2_DATA and MS2_NIFXML (or local.cfg).
 /// </summary>
 public partial class BreakableActorsCheck : Node
@@ -64,6 +67,51 @@ public partial class BreakableActorsCheck : Node
         draws = new FieldBreakables(markers, fb.BreakableMeshDraws, fb.BreakableFadeDraws, colliders);   // markers attached first
         AddChild(draws.Fader);
         draws.BindActors(fnpcs.BreakableActors);
+    }
+
+    sealed class Fx : IRegionSkillEffects
+    {
+        public readonly List<(string Effect, Xform At, int Kind)> Played = new();
+        public bool Has(string effect) => effect != "0";
+        public int Spawn(string effect, Xform at, bool always, int randomIndex) => 0;
+        public void Insert(string effect, Xform at, bool always, int randomIndex) => Played.Add((effect, at, -1));
+        public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind) => Played.Add((effect, at, casterKind));
+        public void FadeOut(int handle, float seconds) { }
+    }
+
+    /// <summary>The dead effect of a broken breakable, set on the marker here: this field's name none.</summary>
+    void DeadEffect()
+    {
+        var fx = new Fx();
+        // by reflection, so the check also builds against a FieldBreakables without it
+        var bind = typeof(FieldBreakables).GetMethod("Bind");
+        if (bind == null) { fails.Add("the breakables play no effects"); return; }
+        bind.Invoke(draws, new object[] { fx });
+        var set = typeof(BreakableObjects.Marker).GetProperty("DeadEffect");
+        const string effect = "BG/Common/Sound/Eff_Object_SpringFarm_RockDrop_01.xml";
+        set.SetValue(target, effect);
+        State(3); State(4); State(2);
+        set.SetValue(target, "0");
+        State(3); State(2);
+        set.SetValue(target, null);
+        State(3); State(2);
+        var p = target.Position;
+        if (fx.Played.Count != 1 || fx.Played[0].Effect != effect || fx.Played[0].Kind != 1 || !fx.Played[0].At.T.Equals(p))
+            fails.Add($"{target.Name}: the dead effect played {fx.Played.Count} times ({string.Join("; ", fx.Played)}), want once at {p}, kind 1");
+        if (target.Effect != null) fails.Add($"{target.Name}: the dead effect is left to play");
+        // a moving one that has turned at its end (moveRoundType 2) plays it turned as well
+        var turned = typeof(BreakableObjects.Marker).GetProperty("Rotation");
+        var rest = target.Rotation;
+        turned.SetValue(target, new Vec3(rest.X, rest.Y, rest.Z + 90));
+        fx.Played.Clear();
+        set.SetValue(target, effect);
+        State(3); State(2);
+        set.SetValue(target, null);
+        turned.SetValue(target, rest);
+        Vec3 X(Xform x) => x.Apply(new Vec3(1, 0, 0)) - x.T;
+        Vec3 was = X(target.Entity.Transform), now = fx.Played.Count == 1 ? X(fx.Played[0].At) : default;
+        if (Math.Abs(now.X + was.Y) > 1e-4 || Math.Abs(now.Y - was.X) > 1e-4 || Math.Abs(now.Z - was.Z) > 1e-4)
+            fails.Add($"{target.Name}: turned by 90 degrees the dead effect's x axis is {now}, the entity's {was}");
     }
 
     void State(byte state) =>
@@ -121,6 +169,7 @@ public partial class BreakableActorsCheck : Node
                  ?? withAnim.FirstOrDefault(m => fnpcs.BreakableActors.ContainsKey(m.Entity));
         if (target == null) return;
         actor = fnpcs.BreakableActors[target.Entity];
+        DeadEffect();
         State(3);
         if (draws.Box(target) != null) fails.Add($"{target.Name}: the box is still up in state 3");
         string revive = target.ReviveAnims.Length > 0 ? target.ReviveAnims[0] : null;

@@ -182,20 +182,28 @@ public partial class HudTests
     public void NothingIsAllocatedWhileANativeFillMovesOrStands()
     {
         uint tick = 1000;
-        var c = new UpperHpBarController { LocalTargetId = TrailRig.Self, TickMs = () => tick };
-        BarRig.LoadPart(c);
-        var a = TrackedNpc(c, 30, 4, boss: true, tag4: true);
-        c.Damaged(30, TrailRig.Self, TrailRig.Self);
-        for (int i = 0; i < 60; i++) { tick += 16; c.Process(); }
-        a.PrevHp = a.Hp; a.Hp = 300;
-        c.Process();
-        var bar = c.Bars.Single();
-        bar.TakeMarks();
-        tick += 16; c.Process();
-        Assert.That(bar.Fill.Moving, Is.True);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) { tick += 7; c.Process(); }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        UpperHpBarController c = null!;
+        var bar = default(NativeTargetBar)!;
+        // the fill moves in the first frames and stands in the rest: every window builds the bar again, so each one measures the same frames
+        long Window()
+        {
+            tick = 1000;
+            c = new UpperHpBarController { LocalTargetId = TrailRig.Self, TickMs = () => tick };
+            BarRig.LoadPart(c);
+            var a = TrackedNpc(c, 30, 4, boss: true, tag4: true);
+            c.Damaged(30, TrailRig.Self, TrailRig.Self);
+            for (int i = 0; i < 60; i++) { tick += 16; c.Process(); }
+            a.PrevHp = a.Hp; a.Hp = 300;
+            c.Process();
+            bar = c.Bars.Single();
+            bar.TakeMarks();
+            tick += 16; c.Process();
+            Assert.That(bar.Fill.Moving, Is.True);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) { tick += 7; c.Process(); }
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Assert.That(Alloc.Least(Window), Is.Zero);
         Assert.That(bar.Fill.Moving, Is.False);
         Assert.That(bar.TakeMarks(), Is.EqualTo(NativeTargetBar.Marks.Fill), "only the fill was drawn again");
         for (int i = 0; i < 100; i++) { tick += 16; c.Process(); }

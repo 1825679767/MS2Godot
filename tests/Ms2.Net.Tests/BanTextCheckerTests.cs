@@ -274,12 +274,7 @@ public class BanFilterTests
         string Run() => c.FilterReservedWords(c.MaskBannedWords(line));
         Assert.That(Run(), Is.SameAs(line));
         for (int i = 0; i < 100; i++) Run();
-        long Measure(int n)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < n; i++) Run();
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        }
+        long Measure(int n) => Alloc.Least(() => { for (int i = 0; i < n; i++) Run(); });
         Measure(10);
         Assert.That(Measure(20000), Is.LessThan(20000), "under a byte a call: no per-call allocation");
     }

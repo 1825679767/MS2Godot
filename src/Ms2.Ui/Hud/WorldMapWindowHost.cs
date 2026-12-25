@@ -8,7 +8,7 @@ namespace Ms2.Ui.Hud;
 /// <see cref="WorldMapController"/> as the movie's callbacks do. Beside the window's clip its player holds the search's text field,
 /// which keeps the runtime's editing, clipboard and input method.
 /// </summary>
-public sealed class WorldMapWindowHost : NativeWindowHost
+public sealed partial class WorldMapWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1920, StageHeight = 1080;
 

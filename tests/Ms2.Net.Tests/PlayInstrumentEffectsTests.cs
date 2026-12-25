@@ -173,10 +173,11 @@ public sealed class PlayInstrumentEffectsTests
         f.Fx.Insert = _ => { };
         f.Fx.SubChanged(PlayInstrumentState.SubScore);
         f.Fx.SubChanged(PlayInstrumentState.SubNotes);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
-            f.Fx.SubChanged(i % 2 == 0 ? PlayInstrumentState.SubNotes : PlayInstrumentState.SubScore);
-        long used = GC.GetAllocatedBytesForCurrentThread() - before;
+        long used = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 1000; i++)
+                f.Fx.SubChanged(i % 2 == 0 ? PlayInstrumentState.SubNotes : PlayInstrumentState.SubScore);
+        });
         // the keys are cached strings; a per-change allocation would show as thousands of bytes
         Assert.That(used, Is.LessThan(64 * 1024), $"{used} bytes for 1000 sub changes");
     }

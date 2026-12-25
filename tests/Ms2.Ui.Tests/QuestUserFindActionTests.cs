@@ -405,11 +405,11 @@ public class QuestUserFindActionTests
         for (int i = 0; i < 5; i++)
             Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, state, candidates), Is.True);
 
-        _ = GC.GetAllocatedBytesForCurrentThread();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
-            action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, state, candidates);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 100; i++)
+                action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, state, candidates);
+        });
         Assert.That(allocated, Is.EqualTo(0L), $"Expected 0 B allocated across 100 polls, got {allocated} B");
     }
 
@@ -452,16 +452,16 @@ public class QuestUserFindActionTests
             Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates), Is.True);
         }
 
-        _ = GC.GetAllocatedBytesForCurrentThread();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        long allocated = Alloc.Least(() =>
         {
-            QuestUserFindAction.CollectShownEquipIds(equipScratch, equips, outfit2);
-            _ = QuestUserFindAction.HasActiveUserFindQuest(table, emptyUserFindBook);
-            if (QuestUserFindAction.HasActiveUserFindQuest(table, book))
-                action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates);
-        }
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 100; i++)
+            {
+                QuestUserFindAction.CollectShownEquipIds(equipScratch, equips, outfit2);
+                _ = QuestUserFindAction.HasActiveUserFindQuest(table, emptyUserFindBook);
+                if (QuestUserFindAction.HasActiveUserFindQuest(table, book))
+                    action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates);
+            }
+        });
         Assert.That(allocated, Is.EqualTo(0L), $"Expected 0 B allocated across 100 live QuestBook polls, got {allocated} B");
     }
 

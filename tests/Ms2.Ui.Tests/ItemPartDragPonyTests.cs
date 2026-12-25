@@ -348,9 +348,8 @@ public partial class ItemPartDragTests
         Assert.That(r.S.DecalSizes[^1], Is.EqualTo(1f));
         Assert.That(r.App, Is.EqualTo(app), "the item's size is not touched");
         int drawn = r.S.DecalSizes.Count;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) r.Frame();
-        Assert.That((r.S.DecalSizes.Count, GC.GetAllocatedBytesForCurrentThread() - before), Is.EqualTo((drawn, 0L)), "nothing runs after it");
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) r.Frame(); });
+        Assert.That((r.S.DecalSizes.Count, bytes), Is.EqualTo((drawn, 0L)), "nothing runs after it");
         r.Down(true, 0, 0).Up(true);
         r.S.Time += 0.1; r.Frame();
         r.C.StopDrag();

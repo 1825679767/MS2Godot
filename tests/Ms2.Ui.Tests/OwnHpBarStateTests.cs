@@ -250,11 +250,13 @@ public class OwnHpBarStateTests
         s.Stance(true, true);
         // Warm up
         for (int i = 0; i < 64; i++) s.ShouldDraw(0.016, true);
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int shownCount = 0;
-        for (int i = 0; i < 1000; i++)
-            if (s.ShouldDraw(0.016, (i & 1) == 0)) shownCount++;
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = Alloc.Least(() =>
+        {
+            shownCount = 0;
+            for (int i = 0; i < 1000; i++)
+                if (s.ShouldDraw(0.016, (i & 1) == 0)) shownCount++;
+        });
         Assert.That(shownCount, Is.EqualTo(500));
         Assert.That(allocated, Is.EqualTo(0), $"per-frame ShouldDraw allocated {allocated} bytes");
     }

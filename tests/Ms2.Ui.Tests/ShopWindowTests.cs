@@ -6,7 +6,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The shop window without a movie (<see cref="ShopWindow"/>): where its parts are, what the mouse does to them, and what is drawn again.</summary>
 [TestFixture]
-public class ShopWindowTests
+public partial class ShopWindowTests
 {
     sealed class Shop
     {

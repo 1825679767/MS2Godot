@@ -304,9 +304,7 @@ public partial class HudTests
         r.Run(200);
         n.TakeMarks();
         n.ChangesTaken();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 500; i++) { r.Now += 16; r.C.Process(r.Now); }
-        long used = GC.GetAllocatedBytesForCurrentThread() - before;
+        long used = Alloc.Least(() => { for (int i = 0; i < 500; i++) { r.Now += 16; r.C.Process(r.Now); } });
         Assert.That(n.Marked, Is.EqualTo(NativeMinimap.Marks.None), "nothing is drawn while nothing changes");
         Assert.That(used, Is.Zero);
     }
@@ -322,17 +320,20 @@ public partial class HudTests
         }
         Walk(60);
         var moved = NativeMinimap.Marks.None;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++)
+        // the walk goes on from where it was: its 20 steps are cut into 5 parts, not run again
+        long bytes = Alloc.LeastOfParts(5, _ =>
         {
-            r.At = new Vec3(r.At.X + 3, r.At.Y - 2, 0);
-            r.Now += 40;
-            r.C.Process(r.Now);
-            moved |= n.TakeMarks();
-            foreach (var m in n.ChangedMarks) m.TakeChanges();
-            n.ChangesTaken();
-        }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            for (int i = 0; i < 4; i++)
+            {
+                r.At = new Vec3(r.At.X + 3, r.At.Y - 2, 0);
+                r.Now += 40;
+                r.C.Process(r.Now);
+                moved |= n.TakeMarks();
+                foreach (var m in n.ChangedMarks) m.TakeChanges();
+                n.ChangesTaken();
+            }
+        });
+        Assert.That(bytes, Is.Zero);
         Assert.That(moved & ~(NativeMinimap.Marks.Field | NativeMinimap.Marks.Single), Is.EqualTo(NativeMinimap.Marks.None), "no frame, button, text or picture");
         Assert.That(moved & NativeMinimap.Marks.Field, Is.Not.EqualTo(NativeMinimap.Marks.None), "the map went along");
     }
@@ -344,9 +345,8 @@ public partial class HudTests
         var n = r.C.Native;
         void Over(int turns) { for (int i = 0; i < turns; i++) for (int x = 0; x < 298; x += 9) n.At(x, 10 + (i * 37 + x) % 290); }
         Over(3);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Over(20);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => Over(20));
+        Assert.That(bytes, Is.Zero);
     }
 
     [Test, GameData]

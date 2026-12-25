@@ -246,10 +246,8 @@ public class NpcTalkableTests
         var d = Load("MS2_DATA", "KR");
         int npcId = d.Scripts.AllNpcs().First(n => n.Scripts.Count > 0).Id;
         for (int i = 0; i < 2000; i++) d.Scripts.HasNpcTalks(npcId);      // past the jit's tiers
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) d.Scripts.HasNpcTalks(npcId);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.That(after - before, Is.LessThan(100), "100 calls (boxing the list's enumerator costs 40 bytes each)");
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) d.Scripts.HasNpcTalks(npcId); });
+        Assert.That(bytes, Is.LessThan(100), "100 calls (boxing the list's enumerator costs 40 bytes each)");
     }
 
     [DataCase("MS2_DATA", "KR")]

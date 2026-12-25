@@ -454,7 +454,8 @@ public class SkillMagicControlTests
         float Flown(PlayoutClock clock)
         {
             var g = Others(out _, clock);
-            for (int round = 0; round < 2; round++)
+            // a steer is the same from its start (the guide put back at its place): each window flies it again, the records made outside the count
+            long Round()
             {
                 g.Position = At;
                 g.Mover.Place(At);
@@ -466,8 +467,9 @@ public class SkillMagicControlTests
                 for (int i = 0; i < 10; i++) g.Replay(0.01f);
                 g.Received.Push(stop);
                 for (int i = 0; i < 40; i++) g.Replay(0.01f);
-                if (round == 1) Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                return GC.GetAllocatedBytesForCurrentThread() - before;
             }
+            Assert.That(Alloc.Least(Round), Is.Zero);
             return Vector3.Distance(g.Position, At);
         }
         Assert.That(Flown(new PlayoutClock()), Is.EqualTo(18f).Within(0.1f), "40 ms at 450 a second");

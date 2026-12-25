@@ -76,6 +76,38 @@ public sealed class PadInput
     public static bool IsRadialKey(int key) => key is PadRadial.Button or GamePadKeys.DpadLeft or GamePadKeys.DpadRight
         or RightStickLeft or RightStickRight or RightStickUp or RightStickDown;
 
+    /// <summary>Port extension: a window drawn by the engine has the pad's focus (<see cref="Pad.PadFocus"/>). The keys it is used with
+    /// read up for the gated reads, so they reach no quick slot, menu or attack; the left stick still walks. A key that is still held
+    /// when the focus goes stays taken until it is up, so the press that closed the window does nothing in the field.</summary>
+    public bool WindowFocus
+    {
+        get => windowFocus;
+        set
+        {
+            if (windowFocus && !value) { heldBack |= buttons & WindowButtons; stickBack |= rv != 0; }
+            windowFocus = value;
+        }
+    }
+    bool windowFocus, stickBack;
+    uint heldBack, waits;
+
+    /// <summary>An open window's mark is hidden and the next press only brings it back: that press is the window's from its first
+    /// read on, which is the own player's move and comes before the window's.</summary>
+    /// <param name="any">Any of the window's buttons brings it; else, with <paramref name="next"/>, only the one for the next window.</param>
+    public void WindowWaits(bool any, bool next) => waits = any ? WindowButtons : next ? ButtonBit(GamePadKeys.RightStick) : 0;
+
+    // every button but the left stick's press, start and select: those are the game's radial menu, pad menu and cursor mode
+    static readonly uint WindowButtons = 0xffffu & ~(ButtonBit(GamePadKeys.LeftStick) | ButtonBit(GamePadKeys.Start) | ButtonBit(GamePadKeys.Select));
+
+    /// <summary>A key a window with the focus takes now (<see cref="WindowFocus"/>), also as one of a combo's two.</summary>
+    bool WindowTakes(int key)
+    {
+        if (!windowFocus && heldBack == 0 && !stickBack) return false;
+        if (IsComboKey(key, out int first, out int second)) return WindowTakes(first) || WindowTakes(second);
+        uint bit = ButtonBit(key);
+        return ((windowFocus ? WindowButtons : heldBack) & bit) != 0 || (windowFocus || stickBack) && key is RightStickUp or RightStickDown;
+    }
+
     /// <summary>m_nHeldKey: the modifier (L1, L2, R1, R2) the gated press read last saw held, -1 for none.</summary>
     public int HeldModifier { get; private set; } = -1;
 
@@ -87,10 +119,13 @@ public sealed class PadInput
     /// With <paramref name="present"/> false (the pad pulled) the state is cleared as <see cref="Clear"/> does, the cursor mode kept.</summary>
     public void Update(bool present, uint pressedButtons, int leftH, int leftV, int rightH, int rightV)
     {
+        heldBack &= buttons;    // of a key that was up already a frame ago nothing is left to keep back
+        stickBack &= rv != 0;
         lastButtons = buttons; lastLh = lh; lastLv = lv; lastRh = rh; lastRv = rv; lastMh = mh; lastMv = mv;
         if (!present) { Clear(keepCursorMode: true); return; }
         Present = true;
         buttons = pressedButtons;
+        heldBack |= buttons & ~lastButtons & waits;
         lh = leftH; lv = leftV; rh = rightH; rv = rightV;
         mh = leftH; mv = leftV;   // until SetLeftStickRound gives the round values, the move's values are the axis values
     }
@@ -128,7 +163,8 @@ public sealed class PadInput
     public void Clear(bool keepCursorMode = false)
     {
         Present = false;
-        buttons = lastButtons = 0;
+        buttons = lastButtons = heldBack = waits = 0;
+        stickBack = false;
         lh = lv = rh = rv = lastLh = lastLv = lastRh = lastRv = 0;
         mh = mv = lastMh = lastMv = 0;
         LetGoClicks();
@@ -256,13 +292,13 @@ public sealed class PadInput
     {
         if (!AppActive) return false;
         if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
-        if (RadialOpen && IsRadialKey(key)) return false;
+        if (RadialOpen && IsRadialKey(key) || WindowTakes(key)) return false;
         if (IsComboKeyDown(key) == 1) return true;
         if (!allowGroup && IsButton(key))
         {
             for (int m = GamePadKeys.L1; m <= GamePadKeys.R2; m++)
             {
-                if (!IsKeyDown(m)) continue;
+                if (!IsKeyDown(m) || WindowTakes(m)) continue;
                 return m == key && ModifierActsAlone(m);
             }
         }
@@ -279,13 +315,13 @@ public sealed class PadInput
     {
         if (!AppActive) return false;
         if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
-        if (RadialOpen && IsRadialKey(key)) return false;
+        if (RadialOpen && IsRadialKey(key) || WindowTakes(key)) return false;
         if (WasComboKeyPressed(key) == 1) return true;
         if (IsButton(key))
         {
             for (int m = GamePadKeys.L1; m <= GamePadKeys.R2; m++)
             {
-                if (IsKeyDown(m))
+                if (IsKeyDown(m) && !WindowTakes(m))
                 {
                     if (HeldModifier != m)
                     {
@@ -306,11 +342,11 @@ public sealed class PadInput
     {
         if (!AppActive) return false;
         if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
-        if (RadialOpen && IsRadialKey(key)) return false;
+        if (RadialOpen && IsRadialKey(key) || WindowTakes(key)) return false;
         if (WasComboKeyReleased(key) == 1) return true;
         if (IsButton(key))
             for (int m = GamePadKeys.L1; m <= GamePadKeys.R2; m++)
-                if (IsKeyDown(m)) return false;
+                if (IsKeyDown(m) && !WindowTakes(m)) return false;
         return WasKeyReleased(key);
     }
 
