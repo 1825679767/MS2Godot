@@ -174,7 +174,7 @@ On a touch device a stick and skill buttons show on the screen; they can be trie
 dotnet test MS2Godot.sln -c Release
 ```
 
-Tests that need game data skip without it. Point `MS2_DATA` at a `Data` folder (and `MS2_GMS2_DATA` at a GMS2 one) to run
+Tests that need game data skip without it. Point `MS2_DATA` at a `Data` folder (and `MS2_GMS2_DATA` at a GMS2 one, `MS2_CMS2_DATA` at a CMS2 one) to run
 them. CI (`.github/workflows/ci.yml`) builds on .NET 8 and 10 and runs the suites. More: [Testing](https://github.com/riyukuro/MS2Godot/wiki/Testing).
 
 ## Repo layout
