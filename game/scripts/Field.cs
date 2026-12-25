@@ -1175,7 +1175,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// <summary>The HDR switch of SetSoftParticlesOption @0x1409a4c60 (applyeffect.cpp:473-494), run after the field load by
     /// ApplyEffect::Initialize (applyeffect.cpp:727-735, from worldservice_1.cpp:6696): BloomRenderStep (step 3) on or off, and
     /// GlowRenderClick (click 8) on only with step 3 active. Off, the frame is only converted out (Ms2Bloom.ConvertOnly) and
-    /// the glow target is not drawn. STILL-OPEN: the soft-particle shader constants it also sets (soft depth is not drawn).</summary>
+    /// the glow target is not drawn. The soft-particle constants it also sets reach no effect the client plays (EffectInstance,
+    /// SoftParticlesMaterial).</summary>
     void SwitchPostProcess(bool hdrOn)
     {
         if (bloom != null) bloom.ConvertOnly = !hdrOn;

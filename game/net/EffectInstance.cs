@@ -1411,8 +1411,10 @@ void fragment() {
                 // NiStandardMaterial::HandleInitialSpecAmbDiffEmissiveColor, NiStandardMaterial.cpp:4377-4450). Nearly every
                 // system is AMB_DIFF with E_A_D (flags 40): the emissive is added to the key colour times the light, so a dark key
                 // colour over a dark texture still shows the emissive.
-                // SoftParticlesManager::RegisterModel takes only objects whose material is already SoftParticlesMaterial
-                // (softparticlesmanager.cpp:133-162); three systems name it. STILL-OPEN: their soft-depth opacity is not drawn.
+                // SoftParticlesMaterial (three systems name it) fades with the depth behind only where SoftParticlesManager has
+                // registered the object (softparticlesmanager.cpp:133-162: the entity SceneGraphAdded event and SetEnabled's walk
+                // of the scene). The effects CEffectService attaches never are, so their depth constant stays 0 and the
+                // opacity term 1: they cut into the ground in the client too, and draw here as they are.
                 ps.Shading = new MeshState { Def = d.Material, Mat = mat, Base = tex, BaseKey = baseKey, BaseMap = baseMap, GlowMap = glowMap, DetailMap = detailMap, DarkMap = darkMap, DecalMap = decalMap };
                 SetRows(ps.Shading, baseMap?.Transform, 0, true);
                 SetRows(ps.Shading, glowMap?.Transform, 1, true);
