@@ -294,7 +294,7 @@ public class SessionResetTests
         ["guideCameraTarget"] = "field-scoped camera target cleared on cube leave",
         ["liftLimits"] = "field-scoped cube lift limits replaced on field entry",
         ["CubeKeys"] = "field-scoped UgcKeyController cleared on field leave",
-        ["removeConfirm"] = "field-scoped RemoveConfirmListener",
+        ["removeConfirm"] = "the question before a cube is removed: holds nothing of its own",
         ["ugcLeft"] = "the live harness's design step (MS2_TESTHOOKS): what it saw before its make button",
         ["CubeCraft"] = "field-scoped CubeCraftState cleared on cube service reset",
         ["cubeCraftOwner"] = "field-scoped CubeCraftOwner adapter",

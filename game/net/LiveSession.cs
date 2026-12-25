@@ -7595,7 +7595,8 @@ public partial class LiveSession : Node
             {
                 th.TradeCallback("OnLock", mesos);
                 await Frames(90);
-                for (int tries = 0; tries < 10 && !th.TradeBothLatched; tries++)
+                // by the clock: the two clients seldom run at the same frame rate, and the slow one still lays its things
+                for (ulong end = Time.GetTicksMsec() + 120_000; Time.GetTicksMsec() < end && th.TradeDialogShown && !th.TradeBothLatched;)
                 {
                     await Until(() => th.TradeBothLatched || !th.TradeMineLatched, 60 * 6);
                     if (!th.TradeMineLatched && th.TradeDialogShown) { GD.Print("live: trade: unlatched, locking again"); th.TradeCallback("OnLock", mesos); await Frames(60); }
@@ -8109,6 +8110,8 @@ public partial class LiveSession : Node
                     GD.Print($"live: party B: whisper {ph.PartySearchRowScripted(title1, "whisper")}");
                     await Frames(60 * 2);
                     PShot("whisper");
+                    GD.Print($"live: party B: open after the whisper {ph.PartySearchOpenScripted()}");    // a phone's page made room for the chat
+                    await Seen(title1);
                     GD.Print($"live: party B: chief menu {ph.PartySearchRowScripted(title1, "chief")}");
                     await Frames(60 * 2);
                     PShot("chief_menu");

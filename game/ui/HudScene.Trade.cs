@@ -10,8 +10,7 @@ namespace Ms2Godot.Ui;
 /// The trade: CTradeManagerEx (the session's <see cref="TradeBook"/>, the Trade packets 0x82 and sends 0x49) and its dialog
 /// UITradeDialogEx (0x4e83, movie uitradedialogex) with its C++ side as <see cref="TradeDialogController"/>. Live only: with
 /// no session there is no partner, so nothing opens. The item material sounds (TradeSlot::PlayItemSound, PlayItemSoundByUid)
-/// play. STILL-OPEN: the item event dispatcher's listeners (UIItemEventDispatcher vfunc_17/18) are logged; the dialogs
-/// the start closes (0x4e3b, 0x4ec1, 0x4e47) are not in this HUD.
+/// play. STILL-OPEN: the item event dispatcher's listeners (UIItemEventDispatcher vfunc_17/18) are logged.
 /// </summary>
 public partial class HudScene
 {
@@ -20,7 +19,7 @@ public partial class HudScene
     bool tradesWatched;
     Action unwatchTrades;
 
-    bool TradeOpen => trade != null && !trade.IsClosed;
+    bool TradeOpen => trade != null && !trade.IsClosed && !trade.CloseRuns;
 
     /// <summary>
     /// The book's UI calls (CTradeManagerEx's handlers): ShowSystemNotice (bLog as a chat line of kind 0x14), the chat lines
@@ -50,11 +49,18 @@ public partial class HudScene
         void Open(int id) { if (id == TradeBook.DialogId) OpenTrade(); }
         void Close(int id)
         {
-            if (id == TradeBook.DialogId) { if (TradeOpen) trade.Close(); }
-            else GD.Print($"trade: dialog 0x{id:x} is not in this HUD");
+            switch (id)
+            {
+                case TradeBook.DialogId: if (TradeOpen) trade.Close(); break;
+                // the start closes these three, as movies and as native windows: the npc shop, the merat market and the bank
+                case Ms2.Ui.Shop.ShopController.UiId: if (ShopOpen) shop.RequestClose(); break;
+                case Ms2.Ui.Shop.MeratMarketDialogController.UiId: MeratMarketDialog?.Close(); break;
+                case StoreDialogController.UiId: if (BankOpen) store.Close(); break;
+                default: GD.PushWarning($"trade: dialog 0x{id:x} is not known"); break;
+            }
         }
-        void Item(Ms2.Ui.Items.Item item, bool added) =>
-            GD.Print($"trade: item event {(added ? "added" : "removed")} {item?.Uid} (the dispatcher's listeners are not ported)");
+        // the event's listeners draw the bag's slot of the item again
+        void Item(Ms2.Ui.Items.Item item, bool added) { if (item != null) inventory?.RefreshItemSlot(item.Uid); }
         void TradeReq(string requester) => TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.TradeRequest, requester);
         book.Notice += Notice;
         book.ChatLine += Chat;
@@ -73,7 +79,8 @@ public partial class HudScene
     }
 
     /// <summary>The book the inventory and the popup menu use: the session's, null offline.</summary>
-    static TradeBook Trades => Ms2Godot.Net.LiveSession.Instance?.Trades;
+    static TradeBook Trades => Ms2Godot.Net.LiveSession.Instance?.Trades ?? offlineTrades;
+    static TradeBook offlineTrades;     // a display check's own
 
     /// <summary>
     /// OpenDialog(0x4e83) from OnTradeStarted: the movie runs its own ActionScript with UITradeDialogEx's C++ side. vfunc_66
@@ -81,12 +88,13 @@ public partial class HudScene
     /// </summary>
     void OpenTrade()
     {
-        if (TradeOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
-        if (tradeMovie != null) { tradeMovie.Host.Unload(); tradeMovie.QueueFree(); tradeMovie = null; }
-        var me = live.Me;
+        if (TradeOpen || Trades is not { } book) return;
+        DropTradeView();        // a trade that starts while the last one's window still shrinks gets its own at once
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        var me = live?.Me;
         var c = new TradeDialogController
         {
-            Book = live.Trades,
+            Book = book,
             MyName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "",
             MyProfile = () => me?.User is { } u ? Ms2Godot.Net.ProfileImageService.Images.Path(u.CharacterId, u.Picture, true) : "",
             // FUN_141028be0(id, picture, 1): the default image for a picture not downloaded yet
@@ -99,8 +107,9 @@ public partial class HudScene
             OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null,
             Language = ClientLanguageIndex,
             SummaryEnabled = () => Settings.TradeSummary,
-            FeeReduceRate = () => live.OwnAbilityRate(0x40),             // CEquipment::GetAbilityRate(0x40) in UpdateFee
-            IsVip = () => live.Me.PremiumTime > live.ServerTime,         // PC::IsVip (pc.cpp:2209)
+            BagTakes = offered => TradeBagRoom.Takes(live?.Inventory, id => live?.Items?.MaxStackOf?.Invoke(id) ?? 1u, offered),
+            FeeReduceRate = () => live?.OwnAbilityRate(0x40) ?? 0,            // CEquipment::GetAbilityRate(0x40) in UpdateFee
+            IsVip = () => live != null && live.Me.PremiumTime > live.ServerTime,        // PC::IsVip (pc.cpp:2209)
         };
         TradeLocksHeard = 0;
         c.SystemSound += key =>
@@ -115,18 +124,22 @@ public partial class HudScene
             if (inventory == null || inventory.IsClosed) OpenInventory();
             trade?.PlaceBesideOpenedInventory();
         };
-        c.InventoryTradeClosed += () => GD.Print("trade: the inventory's trade mode end (FUN_141999e00) is not ported");
+        c.InventoryTradeClosed += () => inventory?.AddFlags();
         c.Button += name => GD.Print($"trade: {name} is not ported");
-        c.Unloaded += () =>
-        {
-            tradeMovie?.Host.Unload(); tradeMovie?.QueueFree(); tradeMovie = null;
-        };
+        c.Unloaded += () => { if (trade == c) DropTradeView(); };
         trade = c;
         var t = System.Diagnostics.Stopwatch.StartNew();
-        tradeMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-        GD.Print($"trade: load={tradeMovie.Loaded} in {t.ElapsedMilliseconds} ms with {live.Trades.PartnerName}");
+        tradeMovie = NewTradeView(c);
+        GD.Print($"trade: load={tradeMovie.Loaded} in {t.ElapsedMilliseconds} ms with {book.PartnerName}");
         uiRoot.AddChild(tradeMovie);
-        c.PlaceBesideInventory();
+        ShowTradeBag();
+    }
+
+    void DropTradeView()
+    {
+        var m = tradeMovie;
+        tradeMovie = null;
+        m?.Host.Unload(); m?.QueueFree();
     }
 
     // ---- scripted live runs (MS2_LIVE_TRADE) ---------------------------------------------------------------------------
@@ -205,11 +218,17 @@ public partial class HudScene
     /// <summary>Scripted runs: the partner's side latched in the open dialog.</summary>
     public bool TradePartnerLatched => TradeOpen && trade.PartnerLatched;
 
-    /// <summary>Scripted runs: a click on the movie's Confirm, as the mouse makes it (its CLICK listener onConfirm sends
+    /// <summary>Scripted runs: a click on Confirm, as the mouse makes it (its CLICK listener onConfirm sends
     /// OnConfirm and turns both buttons off; the button's ButtonDelayTimer drops a click within 500 ms of the last). A
     /// button turned off (an unlock since the last check) takes no mouse click: false, nothing dispatched.</summary>
     public bool TradeClickConfirm()
     {
+        if (TradeOpen && trade.Native is TradeState own)
+        {
+            if (!own.CanConfirm) return false;
+            own.PickConfirm();
+            return true;
+        }
         if (!TradeOpen || trade.Host is not { } host || host.Child("m_btnConfirm") is not { } button) return false;
         if (!Ms2.Avm2.Rt.ToBoolean(host.Get(button, "enabled"))) return false;
         host.Invoke(button, "dispatchEvent", host.RT.Construct(host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
@@ -222,6 +241,7 @@ public partial class HudScene
     /// <summary>Scripted runs: the movie's Confirm and Cancel buttons are on.</summary>
     public (bool Confirm, bool Cancel) TradeButtonsOn()
     {
+        if (TradeOpen && trade.Native is TradeState own) return (own.CanConfirm, own.CanCancel);
         if (!TradeOpen || trade.Host is not { } host) return (false, false);
         bool On(string name) => host.Child(name) is { } b && Ms2.Avm2.Rt.ToBoolean(host.Get(b, "enabled"));
         return (On("m_btnConfirm"), On("m_btnCancel"));
