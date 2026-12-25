@@ -107,8 +107,8 @@ public sealed class PhoneMailWindow : PhoneWindow
 
     protected override void BeforeSettle()
     {
-        // what a slot held was taken while its details are open
-        if (PopupName == ItemPopup && ItemTooltip(item.Binding) is not { Count: > 0 }) ClosePopup();
+        // something was taken while an item's details are open: the others moved up, and the slot holds another one or none
+        if (PopupName == ItemPopup && (Mail.Letter?.Slots ?? 0) != itemsThen) ClosePopup();
         RowsAreOthers();
     }
 
@@ -409,11 +409,13 @@ public sealed class PhoneMailWindow : PhoneWindow
     // ---- an item's details
 
     readonly PhoneSheet item = new();
+    int itemsThen;      // how many the letter held when the details opened
     const string OkLabel = "$s_worldmap_setting_ok", ItemPopup = "item";
 
     void ShowItem(string binding)
     {
         if (ItemTooltip(binding) is not { Count: > 0 } tip) return;
+        itemsThen = Mail.Letter?.Slots ?? 0;
         item.Clear();
         ItemSheet.Fill(item, tip, "", "");
         (item.Slot, item.Binding) = (0, binding);

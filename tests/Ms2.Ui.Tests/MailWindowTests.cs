@@ -39,6 +39,7 @@ public class MailWindowTests
         public readonly List<MessageBoxData> Boxes = new();
         public long Now = 1000, Ms;
         public UiHost Host;
+        public PhoneMailWindow Page;
         public MailWindowState W => (MailWindowState)C.Native;
         readonly GameTables tables;
 
@@ -54,7 +55,7 @@ public class MailWindowTests
         public void Open(bool phone)
         {
             C.Native = null;
-            NativeWindowHost host = phone ? new PhoneMailHost(C, new PhoneMailWindow(Kit(PhoneMailWindow.LayoutWidth))) : new MailWindowHost(C);
+            NativeWindowHost host = phone ? new PhoneMailHost(C, Page = new PhoneMailWindow(Kit(PhoneMailWindow.LayoutWidth))) : new MailWindowHost(C);
             (host.Player.StageW, host.Player.StageH) = (1920, 1080);
             Host = new UiHost(host.Player, C, new UiModel(tables) { HasLocalPlayer = true });
             Assert.That(Host.Load(), Is.True);
@@ -125,6 +126,22 @@ public class MailWindowTests
         Assert.That((b.W.Letter.Holds, b.W.Letter.Slots, b.W.Rows[0].Holds), Is.EqualTo((true, 1, true)));
         b.Answer(new MailMessage.Collected(1, true, 1, 1001));
         Assert.That((b.W.Letter.Holds, b.W.Letter.Slots, b.W.Rows[0].Holds, b.W.Waiting), Is.EqualTo((false, 0, false, false)));
+    }
+
+    /// <summary>The items after a taken one move up: the details of the slot they stood in would be those of another item.</summary>
+    [Test, GameData]
+    public void OnAPhoneTheDetailsOfAnItemCloseWhenTheItemsMoveUp()
+    {
+        if (!phone) return;
+        var b = new Box(true, With(M(101, 1, 5, read: 1), 0, 1, 2));
+        b.Pick(1);
+        b.Page.Settle();
+        b.Page.LetterArea.Find("item 1").Tap();
+        b.Page.Settle();
+        Assert.That(b.Page.PopupName, Is.EqualTo("item"));
+        b.Answer(new MailMessage.Collected(1, true, 0, 1001));
+        b.Page.Settle();
+        Assert.That((b.W.Letter.Slots, b.Page.PopupName), Is.EqualTo((2, (string)null)));
     }
 
     /// <summary>The answer for one letter does not open it over another one that is read meanwhile.</summary>
