@@ -3,6 +3,7 @@ using System.Linq;
 using Godot;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Shop;
 
 namespace Ms2Godot.Ui;
 
@@ -10,8 +11,8 @@ namespace Ms2Godot.Ui;
 /// The trade: CTradeManagerEx (the session's <see cref="TradeBook"/>, the Trade packets 0x82 and sends 0x49) and its dialog
 /// UITradeDialogEx (0x4e83, movie uitradedialogex) with its C++ side as <see cref="TradeDialogController"/>. Live only: with
 /// no session there is no partner, so nothing opens. The item material sounds (TradeSlot::PlayItemSound, PlayItemSoundByUid)
-/// play. STILL-OPEN: the item event dispatcher's listeners (UIItemEventDispatcher vfunc_17/18) are logged; the dialogs
-/// the start closes (0x4e3b, 0x4ec1, 0x4e47) are not in this HUD.
+/// play. The start closes the npc shop, the Meret market and the bank (<see cref="CloseForTrade"/>). STILL-OPEN: the item event
+/// dispatcher's listeners (UIItemEventDispatcher vfunc_17/18) are logged.
 /// </summary>
 public partial class HudScene
 {
@@ -51,7 +52,7 @@ public partial class HudScene
         void Close(int id)
         {
             if (id == TradeBook.DialogId) { if (TradeOpen) trade.Close(); }
-            else GD.Print($"trade: dialog 0x{id:x} is not in this HUD");
+            else CloseForTrade(id);
         }
         void Item(Ms2.Ui.Items.Item item, bool added) =>
             GD.Print($"trade: item event {(added ? "added" : "removed")} {item?.Uid} (the dispatcher's listeners are not ported)");
@@ -70,6 +71,18 @@ public partial class HudScene
             book.Dialog = () => null;
             tradesWatched = false;
         };
+    }
+
+    /// <summary>The windows a starting trade closes before its own opens (CTradeManagerEx::OnTradeStarted @0x14185cd10,
+    /// trademanagerex_1.cpp:533-535): UIShopDialog, UIMeratMarketDialog, UIStoreDialog.</summary>
+    void CloseForTrade(int id)
+    {
+        switch (id)
+        {
+            case ShopController.UiId: if (ShopOpen) shop.Close(); break;
+            case MeratMarketDialogController.UiId: MeratMarketDialog?.Close(); break;
+            case StoreDialogController.UiId: if (BankOpen) store.Close(); break;
+        }
     }
 
     /// <summary>The book the inventory and the popup menu use: the session's, null offline.</summary>
