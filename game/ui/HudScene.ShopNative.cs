@@ -14,7 +14,7 @@ public partial class HudScene
     /// <summary>The pictures of all forms are flattened on a worker, so the first open only draws.</summary>
     void PrepareShopArt()
     {
-        if (!Settings.OriginalInventory && !shopArtBroken && assets != null)
+        if (!Settings.OriginalInventory && !shopArtBroken && assets != null && (shopPhoneBroken || !PhoneUi.Chosen(GetWindow())))
             shopArtStarted = Native.NativeWindowArt.Start(assets, Native.ShopCanvas.Movie, Native.ShopCanvas.Ask);
     }
 
@@ -41,6 +41,7 @@ public partial class HudScene
     MovieDialog NewShopView(ShopController c, Action again)
     {
         c.Native = null;
+        if (PhoneShopSet() is { } set) return NewPhoneShopView(c, set, again);
         var art = ShopArt();
         var native = art != null ? new ShopWindowHost(c) : null;
         if (c.Native != null) c.Native.OwnCoinIcon = Native.ShopCanvas.HasCoinIcon(art.Pictures);
@@ -52,6 +53,20 @@ public partial class HudScene
                 if (shopMovie == m && IsInsideTree()) again();
             }));
         return m;
+    }
+
+    /// <summary>The open shop gets the view that is the one to open now; what it holds stays.</summary>
+    void ReplaceShopView()
+    {
+        if (!ShopOpen || shopMovie is not { } shown) return;
+        var c = shop;
+        ReleaseShopAvatar();
+        shopMovie = shown.ReplacedBy(() =>
+        {
+            var next = NewShopView(c, ReplaceShopView);
+            HookShopAvatar(next, c);
+            return next;
+        });
     }
 
     ShopWindow NativeShop => shop?.Native as ShopWindow;

@@ -178,6 +178,13 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         MarkAll();
     }
 
+    /// <summary>It is the model of a window that fills the screen (a phone's): it has no place of its own beside the bag.</summary>
+    public bool Covers { get; init; }
+    bool IShopWindow.CoversStage => Covers;
+    /// <summary>Back or Escape was pressed: true when something inside the window took it.</summary>
+    public Func<bool> Stepped;
+    bool IShopWindow.StepBack() => Stepped?.Invoke() == true;
+
     public bool Enabled { get; private set; } = true;
     void IShopWindow.SetEnabled(bool on)
     {
@@ -185,7 +192,10 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         Enabled = on;
         if (!on) Drop();
         Rehover();
+        EnabledChanged?.Invoke();
     }
+    /// <summary>The window waits for an answer, or no longer does.</summary>
+    public Action EnabledChanged;
 
     public string Talk { get; private set; } = "";
     void IShopWindow.SetTalk(string html) { Talk = html ?? ""; Mark(ShopDirty.Talk); }
@@ -221,6 +231,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public double GaugeAt { get; private set; }
     /// <summary>The time is over: the truck is gone and its empty cart stands at the end.</summary>
     public bool TimerOver { get; private set; }
+    /// <summary>The seconds until the next restock, 0 without one.</summary>
+    public double SecondsLeft => interval == 0 || TimerOver ? 0 : Math.Max(0, (timerEnd - Clock()) / 1000.0);
 
     void IShopWindow.SetTimer(uint left, uint interval)
     {
@@ -394,11 +406,14 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     {
         if (rows.RemoveAll(r => r.Serial == serial) > 0) Counted();
     }
+    /// <summary>A listed product says something else, wherever the list is scrolled to.</summary>
+    public Action<int> RowChanged;
     void IShopWindow.UpdateProduct(ShopRow row)
     {
         int index = rows.FindIndex(r => r.Kind == row.Kind && r.Serial == row.Serial);
         if (index < 0) return;
         rows[index] = row;
+        RowChanged?.Invoke(index);
         int cell = index - FirstCell;
         if (cell is >= 0 and < ShopLayout.Cells) { ReadLook(cell); Mark(ShopDirty.None, 1u << cell); }
         if (hover.OnProduct && hover.Index == index) Rehover(true);
