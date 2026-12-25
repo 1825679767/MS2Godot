@@ -153,4 +153,24 @@ public partial class ShopTests
         Assert.That(s.C.BuyCount(13, 40, 0), Is.False);
         Assert.That(s.Notices, Is.Not.Empty);
     }
+
+    [Test, GameData]
+    public void AReasonIsReadableWholeAndACategoryIsCalledByItsName()
+    {
+        var s = new Stall();
+        s.Choose(14);
+        string key = s.Main.Why, whole = "Diese Ware ist f\u00fcr heute ausverkauft und wird erst mit der n\u00e4chsten Lieferung f\u00fcr Versorgungsg\u00fcter wieder angeboten, "
+            + "also morgen fr\u00fch oder nach der sofortigen Auff\u00fcllung durch den H\u00e4ndler der Gilde. Bis dahin gibt es sie nur im Schwarzmarkt.";
+        foreach (double text in new[] { 1, 1.5 })
+        {
+            s = new Stall(text: text, words: k => k.TrimStart('$') == key ? whole : k.TrimStart('$'));
+            s.Choose(14);
+            Assert.That(s.Main.Why, Is.EqualTo(whole));
+            var lines = s.W.Details.Parts.Where(p => p.Name.StartsWith("reason ", StringComparison.Ordinal)).SelectMany(p => p.Texts).Select(t => t.Text.Trim());
+            Assert.That(string.Join(" ", lines), Is.EqualTo(whole), "text x " + text);
+        }
+        s = new Stall();
+        Assert.That(s.W.Shop.Lines.Any(l => l.Depth > 0), Is.True, "no category lies in another one");
+        foreach (var p in s.W.Kinds.List.Parts) Assert.That(p.Label, Does.Not.StartWith("\u00b7"));
+    }
 }
