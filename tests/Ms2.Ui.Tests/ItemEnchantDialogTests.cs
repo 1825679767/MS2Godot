@@ -353,6 +353,28 @@ public class ItemEnchantDialogTests
         Assert.That(r.Get(o, "options"), Is.Not.Null);
     }
 
+    /// <summary>FormatFailStackText and FUN_1419c8020 of the global client: without feature 0xe1 the failure names the broken item or the
+    /// protector it used up, and the info names the risk; with it, and in the Korean client, the fail stack count.</summary>
+    [GameData]
+    [Test]
+    public void AFailureThatCanBreakTheItemSaysWhatItDid()
+    {
+        var r = new Rig();
+        var it = r.Add(5);
+        r.AddItem(6, it.ItemId);
+        r.Select(5, r.Info(5) with { Protector0 = 6, InfoFlags = 2 });
+        string count = r.C.FailStackText(it, 3);
+        Assert.That((count, Rt.ToString(r.Get(r.C.BuildInfo(), "desc"))), Is.EqualTo((Ms2.Quest.ClientFormat.Format(r.Model.Tables.Common("s_itemenchant_fail_get_fail_stack_count"), 3), "")));
+        r.C.IsGms2 = true;
+        it.Record.Options = ItemOptions.ForGms2();
+        Assert.That(r.C.FailStackText(it, 3), Is.EqualTo(Ms2.Quest.ClientFormat.Format(r.Model.Tables.Common("s_itemenchant_fail_protect") ?? "", r.Model.Tables.ItemName(it.ItemId))));
+        Assert.That(Rt.ToString(r.Get(r.C.BuildInfo(), "desc")), Is.EqualTo("$s_enchant_fail_desc2"));
+        it.Record.Enchant.HistoryItemId = 11;
+        Assert.That(r.C.FailStackText(it, 0), Is.EqualTo(r.Model.Tables.Common("s_itemenchant_fail_break") ?? ""));
+        r.Model.Features.Add(ItemOptionReader.EnchantReformation);
+        Assert.That((r.C.FailStackText(it, 3), Rt.ToString(r.Get(r.C.BuildInfo(), "desc"))), Is.EqualTo((count, "")));
+    }
+
     [GameData]
     [Test]
     public void TheFrameFollowsTheModeAndTheFailStack()

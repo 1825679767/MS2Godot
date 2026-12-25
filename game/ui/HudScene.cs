@@ -2146,6 +2146,7 @@ public partial class HudScene : Node, IUiStageHost
         live.EnchantBook.Find = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, hudModel.Tables.Items);   // inventory or worn (FUN_1419be700)
         live.EnchantBook.FindInInventory = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, null, hudModel.Tables.Items);   // the protectors: the inventory only (FindItemByUid, uiitemenchantdialog.cpp:982)
         live.EnchantBook.CanEnchantItem = hudModel.Tables.ItemOptions.CanEnchant;
+        live.EnchantBook.IsDamaged = item => Ms2.Ui.Items.ItemOptionReader.IsDamaged(item.Record, hudModel);
         live.EnchantBook.NoticeWithoutWindow = EnchantNotice;
         BindTalkDialogs(live);
         BindPetWindows(live);

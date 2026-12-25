@@ -47,6 +47,9 @@ public class ItemRepackingScrollCheckTests
         Assert.That(ItemRepackingScroll.Check(Earring(), null, On, Now), Is.EqualTo(ItemRepackingScroll.InvalidScroll));
         var expired = Earring(); expired.ExpiryTime = Now;
         Assert.That(ItemRepackingScroll.Check(expired, Row(), On, Now), Is.EqualTo(ItemRepackingScroll.InvalidTargetData));
+        var damaged = Earring(); damaged.Record.Options = ItemOptions.ForGms2(); damaged.Record.Enchant.HistoryItemId = 11;
+        Assert.That(ItemRepackingScroll.Check(damaged, Row(), Off, Now), Is.EqualTo(ItemRepackingScroll.InvalidTargetData), "damaged by its enchant");
+        Assert.That(ItemRepackingScroll.Check(damaged, Row(), On, Now), Is.EqualTo(ItemRepackingScroll.Ok), "the feature that ended the damage");
         var noHistory = Earring(level: 1); noHistory.Record.Enchant.HistoryEnabled = false;
         Assert.That(ItemRepackingScroll.Check(noHistory, Row(), On, Now), Is.EqualTo(ItemRepackingScroll.RemainCount));
         var listed = Earring(level: 1); listed.Data.RePackingScrollIds = new[] { 6, 7 };
