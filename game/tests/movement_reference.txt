@@ -391,6 +391,21 @@ expect 59 60.83 0 1
 expect 71 130.83 0 1
 expect 83 136.67 0 1
 expect 89 136.67 0 1
+course jump_turn_in_air@60 0.0 0.0 1.0 60
+speed 350 1.0 1.0 1.0
+land 0.05
+key 0.3 0.7 1 0 0
+key 0.6 0.65 0 0 1
+key 0.7 1.2 -1 0 0
+end 1.6
+expect 11 0 0 1
+expect 23 29.17 0 1
+expect 35 99.17 0 1
+expect 47 110.83 0 165.68
+expect 59 40.83 0 191.99
+expect 71 -29.17 0 58.31
+expect 83 -46.67 0 1
+expect 95 -46.67 0 1
 course jump_release_in_air@60 0.0 0.0 1.0 60
 speed 350 1.0 1.0 1.0
 land 0.05
@@ -405,6 +420,22 @@ expect 59 239.17 0 191.99
 expect 71 309.17 0 58.31
 expect 83 326.67 0 1
 expect 95 326.67 0 1
+course jump_diag_release@60 0.0 0.0 1.0 60
+within 6
+speed 350 1.0 1.0 1.0
+land 0.05
+key 0.3 0.8 1 1 0
+key 0.6 0.65 0 0 1
+key 0.8 1.2 1 0 0
+end 1.6
+expect 11 0 0 1
+expect 23 20.62 20.62 1
+expect 35 70.12 70.12 1
+expect 47 119.62 119.62 165.68
+expect 59 187.91 123.74 191.99
+expect 71 257.91 123.74 58.31
+expect 83 275.41 123.74 1
+expect 95 275.41 123.74 1
 course drop_300@60 0.0 0.0 301.0 60
 speed 350 1.0 1.0 1.0
 land 0.05

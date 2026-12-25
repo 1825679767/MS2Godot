@@ -239,8 +239,9 @@ public partial class FadeAwayCheck : Node3D
         return r;
     }
 
-    // no cast: right pressed on frame n turns the drift on frame n + 1 (StateJump::vfunc_3 steers by the m_pos98 that
-    // StateJump::vfunc_8 stored the frame before, statejump.cpp:175-222; mypc.cpp:2941-2966 runs vfunc_3 first)
+    // no cast: right pressed on frame n turns the drift on frame n. The client's turns one frame later (StateJump::vfunc_3
+    // steers by the direction StateJump::vfunc_8 stored the frame before, statejump.cpp:175-222), and so does everything
+    // else of its jump (it rises in the frame after the press), so this is its path, one frame earlier
     void JumpLatch()
     {
         var r = JumpLeftHeld(new Vector3(-1500, 5, 750));
@@ -252,7 +253,7 @@ public partial class FadeAwayCheck : Node3D
         float x2 = pc.GlobalPosition.X;
         GD.Print($"fade away jump latch: x move {x1 - x0:0.##} on the press frame, {x2 - x1:0.##} on the next (state {pc.State})");
         if (pc.State != Player.MoveState.Jump) fails.Add($"jump latch: state {pc.State}, not still in the jump");
-        if (!(x1 - x0 < -0.5f)) fails.Add($"jump latch: the press frame moved {x1 - x0:0.##} along x, not still left");
+        if (!(x1 - x0 > 0.5f)) fails.Add($"jump latch: the press frame moved {x1 - x0:0.##} along x, not right");
         if (!(x2 - x1 > 0.5f)) fails.Add($"jump latch: the frame after the press moved {x2 - x1:0.##} along x, not right");
         Frame(r, 90);
     }

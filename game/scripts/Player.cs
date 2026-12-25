@@ -266,7 +266,8 @@ public partial class Player : CharacterBody3D
     bool snapDown;                        // ours: this frame's first move may stick to the ground below (Settings.GroundSnap)
     bool moveShapeHit;                    // GameObjectControllerHitReport m_bHit: ClearHit before the move, set by onShapeHit
     float fallStartY = float.NaN;         // PCBase m_posC10
-    Vector2 prevInput, prevRawInput;
+    Vector2 prevInput, prevRawInput;      // the direction the last step moved by; the last keys DiagonalHold compared
+    Vector2 prevKeys;                     // the keys of the last step, held or not: a key's press is its change from here
     bool wallHit;                         // PCBase m_unk_c68: a side hit in the air while descending
     bool prevJump;
     float diagHold;
@@ -608,9 +609,14 @@ public partial class Player : CharacterBody3D
         if (ServerStateHold?.Invoke() == true) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }
         var rawInput = Input2 != Vector2.Zero ? Input2 : MouseInput;
         if (confused) rawInput = -rawInput;
-        var input = DiagonalHold(rawInput, dt);
+        // the held diagonal is FUN_141683900's, which the walk, the swim and the other moves on the ground read; StateIdle,
+        // StateJump, StateFall and StateLand take GetMoveDirection, the keys as they are (stateidle.cpp:235, statejump.cpp:222,
+        // statefall.cpp:170, stateland.cpp:115)
+        var held = DiagonalHold(rawInput, dt);
+        var input = State is MoveState.Idle or MoveState.Jump or MoveState.Fall or MoveState.Land ? rawInput : held;
         bool jumpPressed = JumpHeld && !prevJump;
-        bool upPressed = input.Y > 0 && prevInput.Y <= 0, downPressed = input.Y < 0 && prevInput.Y >= 0;
+        // a pressed key is the key's own edge (IsActionKeyPressed), not one of the held diagonal
+        bool upPressed = rawInput.Y > 0 && prevKeys.Y <= 0, downPressed = rawInput.Y < 0 && prevKeys.Y >= 0;
         // Responsive rope (Settings.ResponsiveRope, off = the client): a held Up key takes a rope where the client wants a
         // fresh press. The reach test stays FindRope's; after a rope the latch waits for Up to be let go, so jumping off
         // a rope with Up held never takes it again
@@ -618,9 +624,10 @@ public partial class Player : CharacterBody3D
         else if (input.Y <= 0) ropeUpLatch = false;
         bool ropeHeld = input.Y > 0 && !upPressed && !ropeUpLatch && Mount == null && Settings.ResponsiveRope;
         // Unk_PCMove::GetPressedMoveDirection: only the axes whose key went down this frame
-        var pressedInput = new Vector2(input.X != prevInput.X ? input.X : 0, input.Y != prevInput.Y ? input.Y : 0);
+        var pressedInput = new Vector2(rawInput.X != prevKeys.X ? rawInput.X : 0, rawInput.Y != prevKeys.Y ? rawInput.Y : 0);
         prevJump = JumpHeld;
         prevInput = input;
+        prevKeys = rawInput;
         var dir = WorldDir(input);
         // GameObject m_pos98: each state stores its move buffer's GetMoveDirection (stateidle.cpp:235, statejump.cpp:222,
         // statefall.cpp:170), the camera-relative input (unit_141682f80.cpp:313-335: x +1 left, y +1 forward), not the world move
@@ -740,10 +747,13 @@ public partial class Player : CharacterBody3D
                 // standing jump steers at 1 m/s. m_pos98 is the move buffer's direction StateJump::vfunc_8 stored last frame
                 // (:217-222): MyPC::vfunc_53 runs the state's vfunc_3 (PCBase::vfunc_53 -> CStateManager::Update,
                 // statemanager.cpp:224-231) before its vfunc_8 (mypc.cpp:2941-2966), so a key pressed mid-jump turns the drift
-                // one frame later. The own cast enters StateSkill in that vfunc_8, after this frame's steer; on our side it
-                // comes before the step, so the cast's first frame still steers, and the skill frames after it do not
+                // one frame later. Here the frame's keys come before its move and the jump rises in the frame that starts it, one
+                // frame before the client's, so the drift takes this frame's direction: the same path from the same keys. The own
+                // cast enters StateSkill in that vfunc_8, after this frame's steer; on our side it comes before the step, so the
+                // cast's first frame still steers by the last direction, and the skill frames after it do not
                 // (StateSkill::vfunc_3 sets no velocity, stateskill.cpp:605-629)
-                var steer = skill && skillHeldLastFrame ? Vector3.Zero : WorldDir(new Vector2(-lastMoveDir.X, lastMoveDir.Y));
+                var steerInput = skill ? lastMoveDir : moveDir;
+                var steer = skill && skillHeldLastFrame ? Vector3.Zero : WorldDir(new Vector2(-steerInput.X, steerInput.Y));
                 if (steer != Vector3.Zero)
                 {
                     if (!jumpHadInput && jumpFirstSteer) { jumpFirstSteer = false; baseSpeed = MoveConfig.AirSteerSpeed; }
