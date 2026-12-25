@@ -712,6 +712,9 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneMap();
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
+        RelayoutPhoneShop();
+        RelayoutPhoneCommunity();
+        RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
@@ -1317,7 +1320,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
-            OriginalWindowsChanged = ShowNativeParts,
+            OriginalWindowsChanged = () => { ShowNativeParts(); ReplaceShopView(); },
             WorldMapZoomGlideChanged = _ => ApplyWorldMapZoomGlide(),
             MenuButtonLabelsDefault = MenuButtonLabelsDataDefault,
             CloseOptions = () => { optionDialog?.DropAllChanges(); optionDialog?.Close(); },
@@ -1979,6 +1982,7 @@ public partial class HudScene : Node, IUiStageHost
             UpperHpBar = TargetBar,
             TickMs = () => (uint)Time.GetTicksMsec(),
             IsClassicBanners = () => Settings.ClassicSystemBanners,
+            SaidByWindow = SayInPhoneShop,
         };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
         SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
@@ -3554,6 +3558,8 @@ public partial class HudScene : Node, IUiStageHost
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
         if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
+        if (CommunityEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for a name or a note of the friends window
+        if (CommunityLetterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (WorldMapEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for the world map's
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
         if (e is InputEventKey choiceKey && !Ms2.Ui.InputBlock.TextFieldFocused() && !UiFocus.IsTyping
@@ -7059,6 +7065,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareMailArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
+        PrepareCommunityArt();
         World.NpcTalk.PrepareArt(assets);
         MessageBoxLayer.Instance?.PrepareArt();
         if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());
@@ -7100,6 +7107,7 @@ public partial class HudScene : Node, IUiStageHost
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
+        if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }     // it covers the screen and sells from the bag inside it
         BindBoxAnswers();
         if (PhoneBagSet() is { } phone) { ShowPhoneBag(c, phone); return; }
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
@@ -8287,6 +8295,7 @@ public partial class HudScene : Node, IUiStageHost
         if (inventory != null && !inventory.IsClosed) inventory.Process();     // UIInventoryDialog::vfunc_15
         WatchPhoneBag();
         PhoneSkills?.Watch();
+        PhoneShop?.Watch(delta);
         WatchPhoneScreen(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15

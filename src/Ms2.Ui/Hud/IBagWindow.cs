@@ -21,6 +21,8 @@ public interface IBagWindow : IItemSearchField
     (double Width, double Height) CentredSize { get; }
     /// <summary>The window covers the whole screen and stays at its corner.</summary>
     bool CoversStage => false;
+    /// <summary>It has no window of its own: another one shows it among its parts.</summary>
+    bool Inside => false;
 
     void SetTabs(IReadOnlyList<BagTab> tabs);
     /// <summary>The bag opened on the tab button (initData).</summary>

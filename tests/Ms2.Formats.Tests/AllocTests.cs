@@ -24,6 +24,20 @@ public class AllocTests
     }
 
     [Test]
+    public void OneTimeAllocationsInTwoWindowsDoNot()
+    {
+        int window = 0;
+        Assert.That(Alloc.Least(() => { if (++window <= 2) sink = new byte[4096]; }), Is.Zero);
+    }
+
+    [Test]
+    public void AListThatGrowsShows()
+    {
+        var list = new System.Collections.Generic.List<int>();
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 1000; i++) list.Add(i); }), Is.GreaterThan(4000));
+    }
+
+    [Test]
     public void APerCallAllocationShowsInEveryPart()
     {
         int parts = 0;

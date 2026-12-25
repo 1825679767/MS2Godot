@@ -388,7 +388,7 @@ public partial class HudScene
             var live = Ms2Godot.Net.LiveSession.Instance;
             var c = new PopupMenuController
             {
-                Party = partyBook,
+                Party = partyBook ?? new(),                 // offline there is none
                 SelfCharacterId = live?.CharacterId ?? PartyFixture.SelfCharacterId,
                 // FUN_141028be0(id, picture, 1): a picture not downloaded yet, or none, gives the default image
                 ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),
@@ -409,6 +409,7 @@ public partial class HudScene
             c.PartyButtonsInMenu = () => party?.Part?.Compact != null ? party.Frames.Buttons & NativeParty.InMenu : PartyButtons.None;
             c.PartyButtonChosen += which => party?.PressButton(which);
             // FUN_141a83ed0: the buddy and block items' UIMsg to UICommunityQueryDialog (0x4e4e)'s OnMessage
+            c.Whispered = ClosePhoneCommunity;
             c.BuddyQuery = (query, kind, name, buddyId, charId) => CommunityQuery().OnQuery(query, kind, name, buddyId, charId);
             c.Messenger = ChatLog;                                  // Unk_MdState m_48: the chat windows' browser
             c.VisitState = BuildHomeVisitState;                     // FUN_1418fd330's state (Visit House)

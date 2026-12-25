@@ -132,6 +132,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     }
 
     public override bool CoversStage => Native is { CoversStage: true };
+    /// <summary>The bag is a part of another window (<see cref="IBagWindow.Inside"/>): that one is in front and takes the Escape key.</summary>
+    protected override bool ListedLast => Native is { Inside: true };
+    public override bool EscapeKey() => Native is not { Inside: true } && base.EscapeKey();
 
     protected override bool AlignEntity(double stageW, double stageH)
     {
@@ -2092,9 +2095,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     void SellItemConfirmedStep(Item item, int count)
     {
         if (item == null || Model == null) return;
-        long total = SellPriceOf(item) * count;
-        bool ask = item.Rarity > (Shop()?.IsGms2 == true ? 2 : 3) || item.Data.HasSkinType || total >= Model.Tables.ShopSellConfirmPrice;
-        if (ask)
+        if (AsksToSell(item, count))
         {
             var box = MessageBoxQueue.Create(0x11, Model.Tables.Common(0x28c), null, $"{SellConfirmBox},{count}");
             box.ItemUid = item.Uid;
@@ -2114,6 +2115,32 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         {
             Shop()?.RequestSellItem(item, count);
         }
+    }
+
+    bool AsksToSell(Item item, int count) =>
+        item.Rarity > (Shop()?.IsGms2 == true ? 2 : 3) || item.Data.HasSkinType || SellPriceOf(item) * count >= Model.Tables.ShopSellConfirmPrice;
+
+    /// <summary>What a window that has the amount on itself asks before it sells: the texts of the boxes the client shows for this item
+    /// (a quest needs it; it is rare or worth much), null when it sells without one.</summary>
+    public string SellQuestion(Item item, int count)
+    {
+        if (item == null || Model == null) return null;
+        string text = null;
+        if (QuestLinks(item).Count != 0)
+            text = Ms2.Quest.ClientFormat.Format(Model.Tables.Common(item.Count > 1 ? "s_msg_quest_item_sell_stack" : "s_msg_quest_item_sell") ?? "", QuestNames(item));
+        if (!AsksToSell(item, count)) return text;
+        string sure = Model.Tables.Common(0x28c) ?? "";
+        return string.IsNullOrEmpty(text) ? sure : text + "\n" + sure;
+    }
+
+    /// <summary>What a shop pays for one piece.</summary>
+    public long SellPrice(Item item) => item == null || Model == null ? 0 : SellPriceOf(item);
+
+    /// <summary>Sells some of an item after the window's own question, with the checks of the client's boxes.</summary>
+    public bool SellNow(long uid, int count)
+    {
+        if (uid == 0 || count <= 0 || FindItem(uid) is not { } item || !IsItemCountValid(uid, count)) return false;
+        return Shop() is { } shop && shop.CanSellItem(item) && shop.RequestSellItem(item, count);
     }
 
     /// <summary>FUN_141a002b0 (uimessagebox.cpp:2390; the sell, sell confirm and drop boxes' yes): uid 0 passes; otherwise

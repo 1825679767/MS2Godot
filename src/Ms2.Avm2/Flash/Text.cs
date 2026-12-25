@@ -1830,10 +1830,17 @@ public class AsTextField : AsInteractiveObject
     /// that text the field scrolls to (CompositionString::SetCursorPosition @0x142619e80). Returns the lines the field shows.</summary>
     public List<(string Line, int Start)> Compose(string text, int caret)
     {
+        bool first = composing == null;
         composing = LinesOf(text);
         ShowPlace(composing, caret);
+        if (first) ComposingChanged?.Invoke();
         return composing;
     }
+
+    /// <summary>An input method composes in the field: what it shows is more than its text.</summary>
+    public bool IsComposing => composing != null;
+    /// <summary>An input method began to compose in the field, or is done.</summary>
+    public event Action ComposingChanged;
 
     /// <summary>The input method is done or was left: the field's own lines count again.</summary>
     public void EndCompose()
@@ -1842,6 +1849,7 @@ public class AsTextField : AsInteractiveObject
         composing = null;
         MarkChanged();
         ShowCaret();
+        ComposingChanged?.Invoke();
     }
 
     // EditorKit::SetCursorPos ends with ScrollToCursor: every way to set the caret scrolls the field to it

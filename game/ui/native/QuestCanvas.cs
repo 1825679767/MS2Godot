@@ -16,7 +16,6 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     // the movie has no search: the field of the other windows, from the movie all share
     const string SearchField = "export_input_text_for_rbtn", Magnifier = "export_btn_search", Cross = "export_btn_cancel_s";
     const double SearchFieldWidth = 90;
-    const int PulseFrames = 80;
     const string QuestRow = QuestWindowState.QuestRow, ChapterRow = QuestWindowState.ChapterRow, ContinentRow = QuestWindowState.ContinentRow, RegionRow = QuestWindowState.RegionRow;
     const string State = QuestRow + "/m_stateIcon", Name_ = QuestRow + "/m_name", New = "quest_new_icon", Opener = ChapterRow + "/icon";
     const string Info = "qd_entity_info", Content = Info + "/m_container", Goals = Content + "/summary", Rewards = Content + "/reward", Ground = "bg", GoalLabel = "qd_label_condition";
@@ -301,20 +300,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     void DrawSearch()
     {
         search.Clear(); searchAdd.Clear();
-        if (win.SearchFocused)
-        {
-            // the renderer plays the light's frames, nothing is drawn again for them
-            int frame = pics.State(SearchField, "focused").End;
-            for (int f = 0; f < PulseFrames; f++)
-            {
-                var pic = pics.Get(SearchField, frame, SearchPlace, f);
-                RenderingServer.CanvasItemAddAnimationSlice(search.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(search.Id, SearchCorner, Colors.White);
-                if (!pic.HasAdd) continue;
-                RenderingServer.CanvasItemAddAnimationSlice(searchAdd.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(searchAdd.Id, SearchCorner, Colors.White, true);
-            }
-        }
+        if (win.SearchFocused) DrawPulse(search, searchAdd, SearchField, SearchPlace, SearchCorner);
         else
         {
             DrawPicture(search, pics.Get(SearchField, pics.State(SearchField, win.Hover.Part == QuestSpot.Search ? "over" : "default").End, SearchPlace), SearchCorner);
