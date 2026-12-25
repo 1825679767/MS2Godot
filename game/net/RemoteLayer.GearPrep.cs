@@ -19,10 +19,10 @@ namespace Ms2Godot.Net;
 /// </summary>
 public sealed partial class RemoteLayer
 {
-    /// <summary>The longest an add waits for its gear prep. Past it the dress waits for the workers on the main thread (the
-    /// frame stops), so it is long enough for a prep on a loaded machine (measured past half a second with every core busy);
-    /// a prep usually ends in a few frames.</summary>
-    public const double GearHoldMs = 1000;
+    /// <summary>The longest an add waits for its gear prep. Past it the dress waits for the workers on the main thread: the
+    /// frame stops and the player comes no sooner than by waiting on. So it only covers a worker that never ends (one that
+    /// fails ends its prep by itself); a prep usually ends in a few frames, on a loaded machine or a slow disk past a second.</summary>
+    public const double GearHoldMs = 10_000;
     /// <summary>Off: every add dresses with the main thread's reads (the shape before, for checks).</summary>
     public static bool GearPrepOff;
     /// <summary>Adds taken at <see cref="GearHoldMs"/> with their workers still on them (for logs and checks).</summary>
@@ -166,7 +166,7 @@ public sealed partial class RemoteLayer
         SpawnCost.Leave();
         if (done) return true;
         if (p.Ms < GearHoldMs) return false;
-        GearHoldTimeouts++;
+        if (!p.Late) { p.Late = true; GearHoldTimeouts++; }
         return true;
     }
 

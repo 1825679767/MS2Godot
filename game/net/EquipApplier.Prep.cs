@@ -85,6 +85,8 @@ public sealed partial class EquipApplier
         /// <summary>The kfm files the take handed to the dress.</summary>
         internal readonly List<string> Kfms = new();
         internal bool Dropped;
+        /// <summary>Its player was counted as held past its time.</summary>
+        public bool Late;
         /// <summary>How many of <see cref="Models"/> the texture stage or the effects' nif listing has looked at.</summary>
         internal int FxListed;
         internal readonly long Started = Stopwatch.GetTimestamp();
@@ -100,6 +102,11 @@ public sealed partial class EquipApplier
     public static int GearFxReadOff;
     /// <summary>The workers' gear model reads and texture decodes (each once, for every prep that needs it; logs and checks).</summary>
     public static int GearWorkerReads, GearWorkerDecodes;
+
+#if MS2_TESTHOOKS
+    /// <summary>Checks only: called by a worker before it reads its models (a slow disk).</summary>
+    internal static Action ReadHook;
+#endif
 
     /// <summary>The kfm files a taken prep read, for the dress's <see cref="AttachKfm"/> (let go by <see cref="Release"/>).</summary>
     readonly Dictionary<string, KfmFile> preppedKfms = new(StringComparer.OrdinalIgnoreCase);
@@ -377,6 +384,9 @@ public sealed partial class EquipApplier
     /// the texture files their meshes name looked up (no engine call). A model every prep let go meanwhile is skipped.</summary>
     void ReadGear(List<GearModel> batch)
     {
+#if MS2_TESTHOOKS
+        ReadHook?.Invoke();
+#endif
         HashSet<string> names = null, keys = null;
         foreach (var m in batch)
         {

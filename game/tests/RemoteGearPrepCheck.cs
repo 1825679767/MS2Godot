@@ -34,6 +34,7 @@ namespace Ms2Godot.Tests;
 ///   leaves the shared reads to the others in the same gear, and pixels a first sharer's dress did not take go to the next;
 /// - a hold ended by a handler of another dress in the same pass is dressed once;
 /// - a layer freed with a prep running lets it go;
+/// - workers on a slow disk stop no frame: the player waits past a second, the ones in kept gear come meanwhile;
 /// - a player who wears nothing waits for no read: it is shown in the frame of its packet.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -96,7 +97,7 @@ public partial class RemoteGearPrepCheck : Node3D
         return u;
     }
 
-    /// <summary>Frames until the layer's queue is empty (at most <paramref name="max"/>, and longer than a held add waits on the clock:
+    /// <summary>Frames until the layer's queue is empty (at most <paramref name="max"/>, and at least five seconds on the clock:
     /// without a window 600 frames pass in less time than the workers need); the frames it took.</summary>
     async System.Threading.Tasks.Task<int> Settle(RemoteLayer l, int max = 600)
     {
@@ -421,6 +422,26 @@ public partial class RemoteGearPrepCheck : Node3D
         layer.PcShown -= onShown; layer.PcLeft -= onLeft;
         Check(held98 == 2 && layer.HasUser(98) && layer.HasUser(99) && shown99 == 1 && left99 == 0 && layer.UsersSpawned == spawned98 + 2,
             $"a hold ended inside another dress: held {held98}, 99 shown {shown99} time(s), left {left99} time(s), spawned {layer.UsersSpawned - spawned98} (2 expected)");
+
+        // workers that take 1.6 s (a slow disk): the frames go on, the player comes when they are done, one in kept gear before it
+        using (var gate = new System.Threading.ManualResetEventSlim())
+        {
+            int late0 = RemoteLayer.GearHoldTimeouts;
+            EquipApplier.ReadHook = () => gate.Wait(4000);
+            layer.Tracker.AddUser(new UserAddedEvent(0, User(100, 1, 110), false));
+            for (int i = 0; i < 4; i++) await Frame();
+            layer.Tracker.AddUser(new UserAddedEvent(0, User(101, 1, 10), false));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double longest = 0, last = 0;
+            while (clock.ElapsedMilliseconds < 1600) { await Frame(); double now = clock.Elapsed.TotalMilliseconds; longest = Math.Max(longest, now - last); last = now; }
+            bool early = layer.HasUser(100), other = layer.HasUser(101);
+            gate.Set();
+            EquipApplier.ReadHook = null;
+            await Settle(layer);
+            GD.Print($"remote gear prep: slow workers: longest frame {longest:0} ms, {RemoteLayer.GearHoldTimeouts - late0} past the hold, player 101 shown meanwhile {other}");
+            Check(!early && longest < 1000 && RemoteLayer.GearHoldTimeouts == late0, $"slow workers stopped a frame for {longest:0} ms (player 100 shown {early})");
+            Check(other && layer.HasUser(100), $"slow workers: the player in kept gear shown meanwhile {other}, the waiting one after them {layer.HasUser(100)}");
+        }
 
         // a layer freed while its prep runs lets the prep go
         plain.Tracker.AddUser(new UserAddedEvent(0, User(70, 0, 40), false));
