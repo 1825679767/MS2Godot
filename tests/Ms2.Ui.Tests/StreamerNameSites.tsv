@@ -321,8 +321,8 @@ src/Ms2.Ui/Hud/PhoneMailWindow.cs	r.Sender	1	masked where it is made: the value 
 src/Ms2.Ui/Hud/PhoneMapWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhonePartyRegisterWindow.cs	name	1	not a name: the label of a line
 src/Ms2.Ui/Hud/PhonePartySearchWindow.cs	r.Leader	1	masked where it is made: the value is the shown name
+src/Ms2.Ui/Hud/PhonePlayerTradeWindow.cs	tip.TryGetValue("tooltip", out object name) ? name : null	-	game data
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
-src/Ms2.Ui/Hud/PhoneTradeWindow.cs	tip.TryGetValue("tooltip", out object name) ? name : null	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	writer	1	masked where it is drawn: the value is the shown name

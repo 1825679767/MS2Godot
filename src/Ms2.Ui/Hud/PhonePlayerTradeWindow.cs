@@ -11,7 +11,7 @@ namespace Ms2.Ui.Hud;
 /// do now are <see cref="TradeState"/>'s, as for the window with a mouse; what goes in from the bag passes the bag's own checks
 /// (<see cref="InventoryController.TryAddToTrade"/>). A tap on an item only shows it, its button moves it.
 /// </summary>
-public sealed class PhoneTradeWindow : PhoneWindow, IPhoneBagPage
+public sealed class PhonePlayerTradeWindow : PhoneWindow, IPhoneBagPage
 {
     /// <summary>The width the layout needs at the reference height, between the safe edges.</summary>
     public const int LayoutWidth = 2826;
@@ -22,7 +22,7 @@ public sealed class PhoneTradeWindow : PhoneWindow, IPhoneBagPage
     public static readonly string[] Pictures = Enumerable.Range(0, ItemBook.Tabs).Select(PhoneBagWindow.CategoryPicture).Where(static p => p != null)
         .Append(PhoneBagWindow.MesoPicture).Distinct().ToArray();
 
-    sealed class State(PhoneTradeWindow w) : TradeState
+    sealed class State(PhonePlayerTradeWindow w) : TradeState
     {
         public override (double Width, double Height) CentredSize => (w.M.Screen.Width, w.M.Screen.Height);
         public override bool CoversStage => true;
@@ -65,7 +65,7 @@ public sealed class PhoneTradeWindow : PhoneWindow, IPhoneBagPage
     string No => Word("s_word_cancel", Common(0x476));
     static string Shown(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
-    public PhoneTradeWindow(PhoneKit kit, TradeDialogController controller) : base(kit)
+    public PhonePlayerTradeWindow(PhoneKit kit, TradeDialogController controller) : base(kit)
     {
         this.controller = controller;
         state = new State(this);

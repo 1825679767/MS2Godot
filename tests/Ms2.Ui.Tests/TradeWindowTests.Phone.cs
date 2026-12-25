@@ -14,7 +14,7 @@ public partial class TradeWindowTests
 {
     sealed class Phone
     {
-        public PhoneTradeWindow W;
+        public PhonePlayerTradeWindow W;
         public readonly TradeDialogController C;
         public InventoryController Bag;
         public readonly ItemBook Book = new() { TabOf = id => id >= 20000000 ? 3 : 0, BaseSlots = _ => 48 };
@@ -47,7 +47,7 @@ public partial class TradeWindowTests
 
         void Open(PhoneScreen screen)
         {
-            var w = W = new PhoneTradeWindow(new PhoneKit(new PhoneMetrics(screen, PhoneTradeWindow.LayoutWidth), new PhonePartsTests.Letters()), C) { Clock = () => now };
+            var w = W = new PhonePlayerTradeWindow(new PhoneKit(new PhoneMetrics(screen, PhonePlayerTradeWindow.LayoutWidth), new PhonePartsTests.Letters()), C) { Clock = () => now };
             w.OpenBag = () => OpenBag(w);
             w.ShutBag = () => { if (w.Bag is { } b && !b.Controller.IsClosed) b.Controller.CloseAtOnce(); };
             shell = new PhoneTradeHost(C, w);
@@ -58,7 +58,7 @@ public partial class TradeWindowTests
             w.Settle();
         }
 
-        void OpenBag(PhoneTradeWindow w)
+        void OpenBag(PhonePlayerTradeWindow w)
         {
             Bag = new InventoryController { View = new InventoryView(Book), Trade = () => C.IsClosed ? null : C.Book, ShowBox = Boxes.Add };
             var (bag, host) = (Bag, new PhoneShopBagHost(Bag));

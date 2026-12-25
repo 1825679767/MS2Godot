@@ -15,16 +15,16 @@ public partial class HudScene
     bool TradePhoneChosen => !tradePhoneBroken && PhoneUi.Chosen(GetWindow());
 
     /// <summary>The trade for fingers while it is open.</summary>
-    PhoneTradeWindow PhoneTrade => TradeOpen && tradeMovie?.View?.Native is Native.PhoneTradeCanvas c ? c.Window : null;
+    PhonePlayerTradeWindow PhoneTrade => TradeOpen && tradeMovie?.View?.Native is Native.PhoneTradeCanvas c ? c.Window : null;
 
     bool SayInPhoneTrade(string text) => PhoneTrade is { } open && SayInPhone(tradeMovie, open, text);
 
     MovieDialog NewPhoneTradeView(TradeDialogController c)
     {
-        if (!TradePhoneChosen || PhoneUi.For(assets, GetWindow(), PhoneTradeWindow.LayoutWidth) is not { } set) return null;
+        if (!TradePhoneChosen || PhoneUi.For(assets, GetWindow(), PhonePlayerTradeWindow.LayoutWidth) is not { } set) return null;
         // the bag is inside the page: the one that covers the screen would only lie under it
         if (phoneBag != null && inventory is { IsClosed: false } under) under.CloseAtOnce();
-        var win = new PhoneTradeWindow(set.Kit(), c);
+        var win = new PhonePlayerTradeWindow(set.Kit(), c);
         win.OpenBag = () => ShowShopBag(CreateShopBag(), win);
         win.ShutBag = () => { if (win.Bag is { } bag && inventory == bag.Controller && !inventory.IsClosed) inventory.CloseAtOnce(); };
         var host = new PhoneTradeHost(c, win);

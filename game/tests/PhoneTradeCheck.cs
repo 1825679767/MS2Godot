@@ -60,7 +60,7 @@ public partial class PhoneTradeDriver : Node
 
     TradeDialogController Trade => Field<TradeDialogController>("trade");
     PhoneTradeCanvas Canvas => Field<MovieDialog>("tradeMovie")?.View?.Native as PhoneTradeCanvas;
-    PhoneTradeWindow Win => Canvas?.Window;
+    PhonePlayerTradeWindow Win => Canvas?.Window;
 
     void Button(Vector2 at, bool down) => Input.ParseInputEvent(new InputEventMouseButton
     {

@@ -9,7 +9,7 @@ sealed partial class PhoneTradeCanvas : PhoneCanvas
 {
     static readonly StringName NodeName = "PhoneTradeCanvas";
     /// <summary>What it draws, and the pictures and letters it draws it with (for the scripted runs and the picture check).</summary>
-    public PhoneTradeWindow Window { get; }
+    public PhonePlayerTradeWindow Window { get; }
     public PhoneSet Set { get; }
     readonly BagSlotLook look = new();
     readonly List<(string, object)> members = new();

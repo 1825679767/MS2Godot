@@ -6,10 +6,10 @@ namespace Ms2.Ui.Hud;
 /// movie's callbacks do, so its rules and packets are the same ones as with a mouse.</summary>
 public sealed class PhoneTradeHost : PhoneWindowHost
 {
-    public readonly PhoneTradeWindow Window;
+    public readonly PhonePlayerTradeWindow Window;
     readonly TradeDialogController controller;
 
-    public PhoneTradeHost(TradeDialogController controller, PhoneTradeWindow window)
+    public PhoneTradeHost(TradeDialogController controller, PhonePlayerTradeWindow window)
         : base(controller.Movie, window, StoreWindowHost.StageWidth, StoreWindowHost.StageHeight)
     {
         (this.controller, Window) = (controller, window);
