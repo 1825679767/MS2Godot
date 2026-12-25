@@ -37,7 +37,7 @@ public sealed class NifSpec
     readonly Dictionary<string, string> storage = new();
     readonly Dictionary<string, XElement> structs = new();
     readonly Dictionary<string, XElement> objs = new();
-    // filled on first use; concurrent (workers read models with the spec the main thread builds models with,
+    // filled on first use; concurrent (a field's navmesh loads on a worker with the spec the main thread builds models with,
     // and one spec serves the whole process): a racing fill computes the same value twice
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, NifExpr> exprCache = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<NifField>> fieldCache = new();
