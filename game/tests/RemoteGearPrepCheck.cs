@@ -33,7 +33,8 @@ namespace Ms2Godot.Tests;
 ///   different gear prepared right after each other get their own files' pixels; a player leaving before its dress
 ///   leaves the shared reads to the others in the same gear, and pixels a first sharer's dress did not take go to the next;
 /// - a hold ended by a handler of another dress in the same pass is dressed once;
-/// - a layer freed with a prep running lets it go.
+/// - a layer freed with a prep running lets it go;
+/// - a player who wears nothing waits for no read: it is shown in the frame of its packet.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteGearPrepCheck : Node3D
@@ -111,6 +112,8 @@ public partial class RemoteGearPrepCheck : Node3D
         await Frame();
         // the bodies first (a body's own textures are not gear)
         layer.Tracker.AddUser(new UserAddedEvent(0, User(10, 1, 10, false), false));
+        layer._Process(0);
+        Check(layer.HasUser(10), "a player who wears nothing was held for a read of the workers");
         layer.Tracker.AddUser(new UserAddedEvent(0, User(11, 0, 10, false), false));
         plain.Tracker.AddUser(new UserAddedEvent(0, User(10, 1, 10, false), false));
         await Settle(layer); await Settle(plain);

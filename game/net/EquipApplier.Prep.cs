@@ -144,8 +144,10 @@ public sealed partial class EquipApplier
     bool ListTables(GearPrep p)
     {
         p.Tables.Clear();
-        // the lists of the archives ListGear looks in: the first lookup in one reads its list (6 MB for the effects')
-        Done(TableKind.Archives, 0, () => packs.Exists(ItemArchive, "") | packs.Exists(Ui.EffectNif.EffectArchive, ""));
+        // the lists of the archives ListGear looks in: the first lookup in one reads its list (6 MB for the effects'); a player
+        // who wears nothing looks in none and waits for nothing
+        if (p.Items.Exists(i => i.Slot != EquipSlot.SK))
+            Done(TableKind.Archives, 0, () => packs.Exists(ItemArchive, "") | packs.Exists(Ui.EffectNif.EffectArchive, ""));
         foreach (var item in p.Items)
         {
             if (item.Slot == EquipSlot.SK) continue;
