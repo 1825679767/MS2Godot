@@ -580,6 +580,12 @@ public abstract class GuildWindowState : IGuildWindow
     {
         if (Free && (uint)row < (uint)Requests.Count) Tell(accept ? "OnAcceptMemeber" : "OnRejectMember", Requests[row].RequestId);
     }
+    public void SetListed(bool listed)
+    {
+        if (Listed == listed) return;
+        Listed = listed;
+        Mark(GuildDirty.Page);
+    }
     public void PickListed()
     {
         if (!Free) return;

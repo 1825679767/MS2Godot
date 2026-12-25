@@ -293,7 +293,14 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         else Host.Invoke(page, method, args);
     }
 
-    void UpdateWaiting() => Native?.SetWaiting(Book.Waiting);
+    void UpdateWaiting()
+    {
+        Native?.SetWaiting(Book.Waiting);
+        if (!Book.Waiting) UpdateListed();
+    }
+
+    /// <summary>The tick changes with the click; one that was refused, not answered or not sent goes back to what the guild has.</summary>
+    void UpdateListed() => Native?.SetListed((byte)Book.PropensityFocus != 0);
 
     /// <summary>A clip inside a page; the window drawn by the engine has its texts at the page itself.</summary>
     object Inside(string clip, object page) => Native != null ? page : Host.Child(clip, page);
@@ -2204,6 +2211,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 return true;
             case "onchageregistsearch":                 // the movie's spelling (:1423)
                 if (args.Length > 0) Book.SetPropensity(Rt.ToBoolean(args[0]) ? 1 : 0, Book.Propensity);
+                if (!Book.Waiting) UpdateListed();
                 return true;
             case "onclickdonate":
             {

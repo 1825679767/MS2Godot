@@ -46,4 +46,6 @@ public interface IGuildWindow
     Action<bool> VsGamePicked { get; set; }
     /// <summary>The server was asked for something and has not answered yet.</summary>
     void SetWaiting(bool waiting);
+    /// <summary>Whether others find the guild in the search, as the server has it.</summary>
+    void SetListed(bool listed);
 }

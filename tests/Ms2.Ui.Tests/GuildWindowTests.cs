@@ -610,6 +610,32 @@ public class GuildWindowTests
         }
     }
 
+    /// <summary>The tick of the search list shows what the guild has: a refusal, no answer and a click that is not sent put it back.</summary>
+    [Test, GameData]
+    public void TheTickOfTheSearchListIsTheGuilds()
+    {
+        var b = new Box(RichGuild());
+        b.Tab(GuildPage.Accept);
+        foreach (bool answer in new[] { true, false })
+        {
+            b.Ms += 1000;
+            b.Click(GuildSpot.Listed);
+            Assert.That((b.W.Listed, b.TakeSent().Length), Is.EqualTo((true, 1)));
+            if (answer) b.Refuse(); else { b.Ms += GuildBook.WaitMs + 1; b.Book.Update(); }
+            b.Boxes.Clear();
+            Assert.That(b.W.Listed, Is.False, "answer " + answer);
+        }
+        b.Ms += 1000;
+        b.Click(GuildSpot.Listed);
+        b.Answer(new GuildMessage(0x44) { Focus = 1, Value = b.Book.Propensity });
+        Assert.That((b.W.Listed, b.W.Waiting), Is.EqualTo((true, false)));
+        b.Book.Info.Grades[0] = new GuildGrade(0, "G0", 0);
+        b.Book.Info.MasterCharId = 13;
+        b.Ms += 1000; b.TakeSent();
+        b.Click(GuildSpot.Listed);
+        if (b.TakeSent().Length == 0) Assert.That(b.W.Listed, Is.True, "without the right");
+    }
+
     /// <summary>The order by raid points comes with the raids; whoever has the most is first, and those who are away stay behind.</summary>
     [Test, GameData]
     public void TheMembersCanBeSortedByTheirRaids()
