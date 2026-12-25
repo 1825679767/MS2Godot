@@ -340,8 +340,8 @@ public partial class EffectFightCostCheck : Node
             var live = Live();
             int shown = 0, clear = 0; var others = new HashSet<MeshInstance3D>();
             foreach (var fx in live) EachMesh(fx, m => { shown++; if (m.Clear) clear++; else others.Add(m.Node); if (m.Clear == m.Node.Visible) fails.Add($"moment {s}: a mesh of alpha {m.Alpha} is {(m.Clear ? "clear but drawn" : "not drawn")}"); });
-            var with = ClearMeshes.Range(screen, live, true, 8); var again = ClearMeshes.Range(screen, live, true, 8);
-            var without = ClearMeshes.Range(screen, live, false, 8); var control = ClearMeshes.Range(screen, live, true, 8, others);
+            var with = ClearMeshes.Picture(screen, live, true); var again = ClearMeshes.Picture(screen, live, true);
+            var without = ClearMeshes.Picture(screen, live, false); var control = ClearMeshes.Picture(screen, live, true, others);
             var (n1, m1) = ClearMeshes.Apart(with, without); var (n2, m2) = ClearMeshes.Apart(with, again); var (n3, m3) = ClearMeshes.Apart(with, control);
             GD.Print(F($"fight [{name}] pixels {s}: {shown} meshes, {clear} clear; without them {n1} pixels differ (most {m1}), drawn again {n2} ({m2}), without the {others.Count} others {n3} ({m3})"));
             if (n1 > n2) fails.Add($"moment {s}: the clear meshes change {n1} pixels");
