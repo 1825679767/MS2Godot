@@ -95,7 +95,7 @@ public partial class HudScene
         void Packet(Ms2.Net.Packets.BuddyMessage m)
         {
             if (CommunityOpen) community.OnPacket(m);
-            if (CommunityQueryOpen) communityQuery.OnPacket(m);
+            communityQuery?.OnPacket(m);                // closed too: a refusal that comes late still says so
             closingPhotoWindow?.OnBuddyPacket(m);       // UIDungeonClosingPhotoDialog::vfunc_79, an open dialog only
         }
         book.Notice += Notice;
@@ -200,10 +200,13 @@ public partial class HudScene
     internal static Action WatchNearby(Ms2Godot.Net.LiveSession live, CommunityController c,
         Func<Ms2Godot.Net.LiveSession, Ms2.Net.Packets.ProxyGameObj, NearbyPlayer> row)
     {
+        bool replaced = false;   // the field's players went under the open window; the own proxy, no newcomer, brings its row back
+        Action cleared = () => { replaced = true; c.OnNearbyReplaced(); };
         Action<Ms2.Net.Packets.ProxyGameObj> came = p =>
         {
             bool other = p.CharacterId != 0 && p.CharacterId != live.CharacterId;
             if (other) c.OnPlayerAdded(c.ShowsNearby ? row(live, p) : null, true);
+            else if (replaced && p.CharacterId != 0) { replaced = false; c.OnNearbyReplaced(); }
         };
         Action<long> left = id => c.OnPlayerRemoved(id, id != 0 && id != live.CharacterId);
         Action<Ms2.Net.Packets.ProxyGameObj, int> changed = (p, flags) =>
@@ -213,7 +216,12 @@ public partial class HudScene
         live.PlayerProxyAdded += came;
         live.PlayerProxyRemoved += left;
         live.PlayerProxyChanged += changed;
-        return () => { live.PlayerProxyAdded -= came; live.PlayerProxyRemoved -= left; live.PlayerProxyChanged -= changed; };
+        live.PlayerProxiesCleared += cleared;
+        return () =>
+        {
+            live.PlayerProxyAdded -= came; live.PlayerProxyRemoved -= left; live.PlayerProxyChanged -= changed;
+            live.PlayerProxiesCleared -= cleared;
+        };
     }
 
     /// <summary>
@@ -251,6 +259,9 @@ public partial class HudScene
                 HomeBlocks = HomeBlocks(),
             };
             c.QueryRequested += (a, b) => CommunityQuery().OnQuery(a, b);
+            c.NoteRequested += (kind, name, id, character) => CommunityQuery().OnQuery(0, kind, name,
+                id.ToString(System.Globalization.CultureInfo.InvariantCulture), character.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            c.WhisperRequested += name => { ChatLog?.Whisper(name); ClosePhoneCommunity(); };
             c.PopupRequested += (x, y, id, tab) =>                     // OnBuddyPopupMenu (uibuddyeventlistener.cpp:557)
             {
                 var menu = EnsurePopupMenu();
@@ -268,7 +279,7 @@ public partial class HudScene
             unwatchCommunity = live == null ? null : WatchNearby(live, c, NearbyRowOf);
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        communityMovie = new MovieDialog(assets, community, hudModel, ScreenMode.PixelSize(GetWindow()));
+        communityMovie = NewCommunityMovie(community);
         GD.Print($"community: load={communityMovie.Loaded} in {sw.ElapsedMilliseconds} ms ({book.Count} entries)");
         uiRoot.AddChild(communityMovie);
         gameMenu?.OnDialogOpened(0x4e4d);
@@ -304,7 +315,7 @@ public partial class HudScene
         if (GuideRefusesOpen("CommunityQueryDialog")) return;
         if (CommunityQueryOpen) return;
         if (communityQueryMovie != null) { communityQueryMovie.Host.Unload(); communityQueryMovie.QueueFree(); communityQueryMovie = null; }
-        communityQueryMovie = new MovieDialog(assets, communityQuery, hudModel, ScreenMode.PixelSize(GetWindow()));
+        communityQueryMovie = NewCommunityQueryMovie(communityQuery);
         GD.Print($"community: query load={communityQueryMovie.Loaded} (mode {communityQuery.Mode})");
         uiRoot.AddChild(communityQueryMovie);
     }
@@ -315,13 +326,22 @@ public partial class HudScene
         if (CommunityOpen) community.Process();
     }
 
+    /// <summary>Enter answers the question for a name, or ends the note that is written; it would open the chat else.</summary>
+    bool CommunityEnterKey(InputEvent e) =>
+        e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.KpEnter } k && !UiFocus.IsTyping && !AnyChatInputActive() && CommunityKeys(k);
+
+    /// <summary>A letter typed at the open question while neither of its boxes has the keys (<see cref="CommunityQueryController.HoldsLetters"/>).</summary>
+    bool CommunityLetterKey(InputEvent e) =>
+        e is InputEventKey { Pressed: true, CtrlPressed: false, AltPressed: false, MetaPressed: false } k && (k.Unicode >= ' ' || k.Keycode is >= Key.Space and < Key.Special)
+            && communityQuery is { HoldsLetters: true } && ViewShown(communityQueryMovie) && !UiFocus.IsTyping && !AnyChatInputActive() && !Ms2.Ui.InputBlock.TextFieldFocused();
+
     /// <summary>
     /// The friend dialogs' vfunc_13: UIDialog's first (Escape closes), then the query's Enter (onEnterKey) and Tab
     /// (onTabKey), and the list's Enter while a block memo is edited (endEditBanMemo). The query is modal, so it is asked first.
     /// </summary>
     bool CommunityKeys(InputEventKey k)
     {
-        bool enter = k.Keycode == Key.Enter;
+        bool enter = k.Keycode is Key.Enter or Key.KpEnter;
         if (CommunityQueryOpen && ViewShown(communityQueryMovie))
         {
             if (communityQuery.OnKey(enter, k.Keycode == Key.Tab)) return true;

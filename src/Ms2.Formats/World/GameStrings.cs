@@ -563,6 +563,9 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Pick the gear you want to take past its cap.</font>",
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
+        // the friends window for touch
+        ["$s_ms2godot_community_more"] = "More",
+        ["$s_ms2godot_community_choose"] = "Choose a player from the list",
         // the quest journal for touch
         // the windows used with a gamepad
         ["$s_ms2godot_pad_ok"] = "OK",

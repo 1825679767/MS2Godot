@@ -93,8 +93,9 @@ public sealed partial class StoreWindowHost : NativeWindowHost
                 return new(FingerHit.Target, FingerSpot.Plain, Window.List.Last > 0 ? StoreWindow.CandidateHeight : 0);
             case StorePart.ScrollUp or StorePart.ScrollDown or StorePart.Thumb or StorePart.Track
                 or StorePart.CandidateUp or StorePart.CandidateDown or StorePart.CandidateThumb or StorePart.CandidateTrack or StorePart.Grip:
+                // a track with nothing to scroll does nothing, but is no disabled button: what lies beside it still gets the finger, as in the original
                 bool on = Window.Enabled(h) && (h.Part != StorePart.Track || Window.Scroll.Last > 0);
-                return new(on ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !on);
+                return new(on ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !Window.Enabled(h));
             default:   // the count of slots too: it only has a tooltip
                 return new(FingerHit.None, FingerSpot.Plain, row);
         }
