@@ -16,7 +16,10 @@ namespace Ms2.Formats.World;
 public static partial class TouchWords
 {
     /// <summary>The last input was a finger (the game's input reader sets it).</summary>
-    public static bool On;
+    public static bool On { get => LastInput.Finger; set => LastInput.Finger = value; }
+
+    // apart from the rules: they are built when the first text is swapped, not when a PC asks whether to
+    static class LastInput { public static bool Finger; }
 
     const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 

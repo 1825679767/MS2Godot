@@ -65,6 +65,38 @@ public class TouchWordsTests
     [TestCase("The table is stable.", false)]
     public void ASentenceNamesAKey(string text, bool names) => Assert.That(TouchWords.NamesKey(text), Is.EqualTo(names));
 
+    sealed class OwnCopy : System.Runtime.Loader.AssemblyLoadContext { }
+
+    /// <summary>A PC asks "was it a finger?" for its first text: that does not build the hundred rules (0.8 MB, 20 to 55 ms).</summary>
+    [Test]
+    public void AskingForTheSwitchBuildsNoRules()
+    {
+        // a copy of the assembly of our own: nothing in it has run yet
+        var words = new OwnCopy().LoadFromAssemblyPath(typeof(TouchWords).Assembly.Location).GetType(typeof(TouchWords).FullName!)!;
+        var shown = words.GetMethod(nameof(TouchWords.Shown), new[] { typeof(string) })!.CreateDelegate<Func<string, string>>();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        string text = shown("Double-click to open.");
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(text, Is.EqualTo("Double-click to open."));
+        Assert.That(bytes, Is.LessThan(100_000));
+    }
+
+    /// <summary>A tooltip asks again for each part it draws: a text already known costs nothing.</summary>
+    [Test]
+    public void AKnownTextAllocatesNothing()
+    {
+        const string text = "Double-click to open this one.", key = "$s_known_text";
+        TouchWords.Swapped(text); TouchWords.Swapped(key, text, "en");
+        long least = long.MaxValue;
+        for (int t = 0; t < 5; t++)      // another fixture may empty the memory in between
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) { TouchWords.Swapped(text); TouchWords.Swapped(key, text, "en"); }
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.Zero);
+    }
+
     // what a table's reader puts in later, and the tags: the same before and after
     static readonly Regex Marks = new(@"\{\d+\}|\[\[[^\]]*\]\]|\$(?!key:)[A-Za-z]+(?::[^$]*)?\$|<[^<>]*>");
     static readonly string[] Tables = { "korflash", "stringcommon", "koritemdescription", "loadingdescription", "stringguide", "stringmail", "script" };
