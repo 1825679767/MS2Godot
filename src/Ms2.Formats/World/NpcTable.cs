@@ -307,8 +307,8 @@ public sealed class NpcRow
 
 /// <summary>
 /// CNpcDataTable: the npc rows of the player's data, read when one is asked for, as the client does (NpcDataTableCli::Find
-/// loads npcdata/&lt;id / 100000&gt;.xml on the first npc of it): the file is listed once and a row is made from its element on
-/// its first <see cref="Find"/>. GMS2 has one file per npc, npc/&lt;aa&gt;/&lt;bb&gt;/&lt;id&gt;.xml, read alone.
+/// loads npcdata/&lt;id / 100000&gt;.xml on the first npc of it): the places of the file's rows are found once and a row is
+/// made from its part of the file on its first <see cref="Find"/>. GMS2 has one file per npc, npc/&lt;aa&gt;/&lt;bb&gt;/&lt;id&gt;.xml, read alone.
 /// </summary>
 public sealed class NpcTable
 {
@@ -316,8 +316,8 @@ public sealed class NpcTable
     readonly IReadOnlyList<EffectDummy> dummies;
     readonly Lazy<Names> names;
     // read by every thread that holds the table: a file is read once, and a thread that asks for it meanwhile waits for it
-    readonly ConcurrentDictionary<int, Lazy<LazyRows<NpcRow>>> files = new();
-    readonly ConcurrentDictionary<int, NpcRow> perFile = new();
+    readonly ConcurrentDictionary<int, Lazy<RowFiles>> files = new();
+    readonly ConcurrentDictionary<int, NpcRow> made = new();
     readonly bool grouped;                   // npcdata/<nnn>.xml; else a file per npc
 
     /// <summary>The npc rows, their names and titles read in <paramref name="language"/> (a string folder such as "kr",
@@ -373,26 +373,22 @@ public sealed class NpcTable
     public NpcRow Find(int id)
     {
         if (id <= 0) return null;
-        if (grouped) return File(id / 100000).Get(id);
-        if (perFile.TryGetValue(id, out var row)) return row;
-        // an id without a file is not kept: a sweep over an id range would keep one empty row per id
-        return PerFileTable.Entries(packs, "npc/").TryGetValue(id, out var entry) ? perFile.GetOrAdd(id, ReadOne(id, entry)) : null;
+        if (made.TryGetValue(id, out var row)) return row;
+        if (grouped) return File(id / 100000) is var file && file.Has((uint)id) ? made.GetOrAdd(id, ReadRow(file, id)) : null;
+        // an id without a row or a file is not kept: a sweep over an id range would keep one empty row per id
+        return PerFileTable.Entries(packs, "npc/").TryGetValue(id, out var entry) ? made.GetOrAdd(id, ReadOne(id, entry)) : null;
     }
 
-    LazyRows<NpcRow> File(int number) => files.GetOrAdd(number, static (n, self) => new Lazy<LazyRows<NpcRow>>(() => self.ReadFile(n),
-        LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
-
-    LazyRows<NpcRow> ReadFile(int number)
+    RowFiles File(int number) => files.GetOrAdd(number, static (n, self) => new Lazy<RowFiles>(() =>
     {
-        string entry = $"{Folder}{number:000}.xml";
-        if (!packs.Exists("Xml", entry)) return LazyRows<NpcRow>.None;
-        TableXml x;
-        try { x = TableXml.Read(packs, "Xml", entry).Keep(); }
-        catch (Exception bad) when (TableXml.Unreadable(bad)) { return LazyRows<NpcRow>.None; }
-        // the file's several <environment locale feature> rows are folded by FUN_14028f8d0 (CNpcData::Load, npcdata.cpp:776)
-        return new LazyRows<NpcRow>(x.Root.Elements("npc"), n => Ms2.Ui.FeatureElements.SelectEnvironment(packs, n),
-            (id, env) => names.Value.Fill(ParseRow(id, env, default, dummies)), last: true);
-    }
+        string entry = $"{Folder}{n:000}.xml";
+        return new RowFiles(self.packs, self.packs.Exists("Xml", entry) ? new[] { entry } : Array.Empty<string>(), "npc");
+    }, LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
+
+    // of two rows with one id the last with an available environment counts; the row's several <environment locale feature>
+    // are folded by FUN_14028f8d0 (CNpcData::Load, npcdata.cpp:776)
+    NpcRow ReadRow(RowFiles file, int id) => file.First((uint)id, n => Ms2.Ui.FeatureElements.SelectEnvironment(packs, n) is { Exists: true } env
+        ? names.Value.Fill(ParseRow(id, env, default, dummies)) : null);
 
     NpcRow ReadOne(int id, string entry)
     {
@@ -404,14 +400,14 @@ public sealed class NpcTable
         catch (Exception bad) when (TableXml.Unreadable(bad)) { return null; }
     }
 
-    /// <summary>The ids of the data's npcs. Lists every npcdata file; GMS2's from the file names, so one without an available
+    /// <summary>The ids of the data's npcs. Reads every npc of the npcdata files; GMS2's from the file names, so one without an available
     /// environment is among them.</summary>
     public IEnumerable<int> Ids()
     {
         if (!grouped) return PerFileTable.Entries(packs, "npc/").Keys.Select(id => (int)id);
         return packs.List("Xml").Where(n => n.StartsWith(Folder, StringComparison.Ordinal) && n.EndsWith(".xml", StringComparison.Ordinal))
             .Select(n => int.TryParse(n.AsSpan(Folder.Length, n.Length - Folder.Length - 4), NumberStyles.None, CultureInfo.InvariantCulture, out int f) ? f : -1)
-            .Where(f => f >= 0).SelectMany(f => File(f).Ids);
+            .Where(f => f >= 0).SelectMany(f => File(f).Ids).Select(id => (int)id).Where(id => Find(id) != null);
     }
 
     /// <summary>Every row, in no set order. Reads every npc of the data: for the checks and whole-list tools, not the game.</summary>

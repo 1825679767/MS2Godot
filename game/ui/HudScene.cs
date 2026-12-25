@@ -3989,7 +3989,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The session's quest tables (<see cref="questTable"/>), read once for every dialog that asks (the quest log, the
     /// achievements, mail, fame, mastery, the fishing book, the side popups): the ones the npc dialogs read
-    /// (<see cref="TextTables.Quests"/>), from the per-install cache, so the first of them to open does not parse the quest XML.
+    /// (<see cref="TextTables.Quests"/>), read by the field load's worker, so the first of them to open does not read the quest files.
     /// The scene keeps the ones it took: a language change shows from the next scene, and this one is whole until it goes.
     /// </summary>
     QuestTable SessionQuestTable() => questTable ??= TextTables.Quests.Get(assets.Packs, assets.Language);

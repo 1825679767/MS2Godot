@@ -5948,7 +5948,7 @@ public partial class LiveSession
                 {
                     hud.SubmitChatLine($"/coord {at.X + dx:0} {at.Y + dy:0} {at.Z + 50:0} -f");
                     await frames(60);
-                    // an account without the GM command runs there along the field's navmesh route (straight when it has none)
+                    // an account without the GM command runs there along the field's navmesh route (started with --nav, which builds the mesh; else straight)
                     var to = new Vector3(at.X + dx, at.Z, -(at.Y + dy));
                     var me = FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition);
                     var route = (triggerFieldOf(live)?.GetNodeOrNull<NavDebug>(NavDebugPath)?.Navigation)?.FindPath(me.X, me.Y, me.Z, at.X + dx, at.Y + dy, at.Z);
